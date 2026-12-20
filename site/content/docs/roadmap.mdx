@@ -20,6 +20,8 @@ description: what is done, what is being worked on, and what comes later
 - the core switch mod
 - the MCP bridge: tools work over stdio against herdr-core; no grants, tokens or remote path
 - desktop notifications: built, clicking one does nothing yet
+- the `rex` command: Rex's cli on dactyl-core, 91 of 200 rows working
+- lua scripting: Rex-style scripts and `init.lua` actions, 95 of 187 api rows working
 
 ## later
 
@@ -35,9 +37,8 @@ description: what is done, what is being worked on, and what comes later
   - everyday features: ports, files, undo close, links
   - an app fork, if a requirement the mod api cannot meet is due to ship
 - cli and scripting
-  - a `rex` alias for the Dactyl cli
-  - cli parity: every Rex command has a Dactyl command with the same name and flags
-  - Rex scripting: run Rex's lua scripts
+  - cli parity: the 27 Rex commands and flags that need dactyl-core changes (moving panes, server flags, ssh agent forwarding)
+  - Rex scripting: the 36 api rows that need core events and calls dactyl-core lacks, and a layout the core holds
   - the 46 Rex shortcuts not bound yet
 - clients
   - packages: a tarball and an AppImage first

@@ -1,0 +1,540 @@
+#!/usr/bin/env bash
+# runs rex against a throwaway dactyl-core with its own config, state and socket folders
+# usage: test.sh            folders under a new temp dir
+#        REX_TEST_DIR=/path test.sh
+set -u
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REX="$HERE/rex"
+ROOT="${REX_TEST_DIR:-$(mktemp -d)}"
+# short names: a unix socket path is limited to 107 bytes
+D="$ROOT/r$$"
+SESSION="rt"
+mkdir -p "$D"/{config,state,r,home,bin,app,work}
+chmod 700 "$D/r" "$D/state"
+SOCK="$D/r/dactyl-core/$SESSION.sock"
+
+command -v dcore >/dev/null || { echo "dcore not found in PATH" >&2; exit 1; }
+
+BASE=(env -i HOME="$D/home" PATH="$D/bin:$PATH" TERM=xterm-256color SHELL=/bin/sh
+  XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state" XDG_RUNTIME_DIR="$D/r"
+  DC_SESSION="$SESSION" HERDR_APP_HOME="$D/app" STUB_DIR="$D/app" REX_OPENER="$D/bin/opener")
+NOAPP=("${BASE[@]}" REX_HERDR_APP="$D/bin/no-such-herdr-app")
+APP=("${BASE[@]}" REX_HERDR_APP="$D/bin/herdr-app")
+R() { "${NOAPP[@]}" "$REX" "$@"; }
+RA() { "${APP[@]}" "$REX" "$@"; }
+DC() { "${BASE[@]}" dcore "$@"; }
+J() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+
+cat >"$D/bin/herdr-app" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$STUB_DIR/calls.log"
+case "$1" in
+  status) cat "$STUB_DIR/status.json" ;;
+  ls) cat "$STUB_DIR/ls.json" ;;
+  commands) echo '[{"name":"pane.zoom","args":[{"name":"pane","required":false}],"about":"Show only this pane."}]' ;;
+  do) echo '{"ok":true}' ;;
+esac
+EOF
+cat >"$D/bin/opener" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" >>"$STUB_DIR/opened.log"
+EOF
+cat >"$D/bin/ssh" <<'EOF'
+#!/bin/sh
+for last; do :; done
+DC_SESSION=peer exec sh -c "$last"
+EOF
+chmod +x "$D/bin/herdr-app" "$D/bin/opener" "$D/bin/ssh"
+echo '{"global":{"ctrl-shift-z":"pane.zoom","alt-h":"pane.go:left","ctrl-shift-p":{"command":"mod.open","args":{"name":"palette"}}},"terminal":{"ctrl-shift-c":"terminal.copy"}}' >"$D/app/keys.json"
+
+PASS=0
+FAIL=0
+ok() { PASS=$((PASS + 1)); }
+bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
+eq() { if [ "$2" = "$3" ]; then ok; else bad "$1: got '$2', want '$3'"; fi; }
+has() { case "$2" in *"$3"*) ok ;; *) bad "$1: '$3' not in '$(printf %s "$2" | head -c 300)'" ;; esac; }
+lacks() { case "$2" in *"$3"*) bad "$1: '$3' found" ;; *) ok ;; esac; }
+code() { local name="$1" want="$2"; shift 2; "$@" >/dev/null 2>&1; eq "$name (exit status)" "$?" "$want"; }
+
+SERVER_PID="$(DC server start --json | J "d['pid']" 2>/dev/null)"
+BG=()
+finish() {
+  for p in "${BG[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+  if [ -n "${PEER_PID:-}" ] && kill -0 "$PEER_PID" 2>/dev/null; then
+    "${BASE[@]}" DC_SESSION=peer dcore server stop >/dev/null 2>&1
+    sleep 0.5
+    kill -0 "$PEER_PID" 2>/dev/null && kill "$PEER_PID"
+  fi
+  if [ -n "${SERVER_PID:-}" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+    DC server stop >/dev/null 2>&1
+    sleep 0.5
+    kill -0 "$SERVER_PID" 2>/dev/null && kill "$SERVER_PID"
+  fi
+  echo "passed $PASS, failed $FAIL (folders: $D)"
+  [ "$FAIL" -eq 0 ]
+}
+trap finish EXIT
+
+[ -n "$SERVER_PID" ] || { DC server start --json; echo "could not start a throwaway dactyl-core" >&2; exit 1; }
+[ -S "$SOCK" ] || { echo "throwaway server has no socket at $SOCK" >&2; exit 1; }
+[ "$(DC ls --json | J "len(d['terminals'])")" = "0" ] || { echo "throwaway server is not empty, stopping" >&2; exit 1; }
+cd "$D/work"
+
+# server and identity
+out="$(R server status --json)"
+eq "server status address" "$(echo "$out" | J "d['address']")" "unix://$SOCK"
+eq "server status pid" "$(echo "$out" | J "d['pid']")" "$SERVER_PID"
+eq "ls empty" "$(R ls --json)" '{"sessions":[]}'
+has "server start when running" "$(R server start --json)" '"pid":'"$SERVER_PID"
+has "version" "$(R version)" "rex 0.1.0"
+eq "version json" "$(R version --json | J "d['version']")" "0.1.0"
+has "whoami" "$(R whoami --json | J "d['server']['address']")" "$SOCK"
+has "help" "$(R help)" "session new"
+has "help command" "$(R help split)" "--ratio"
+has "command --help" "$(R ls --help)" "rex session ls"
+echo "one
+two" >>"$D/state/dactyl-core/$SESSION/core.log"
+eq "server logs -n" "$(R server logs -n 1)" "two"
+has "server logs --all" "$(R server logs --all)" "one"
+eq "server logs --state-dir" "$(R server logs --state-dir "$D/state" -n 1)" "two"
+"${NOAPP[@]}" "$REX" server logs -n 1 --follow >"$D/follow.log" &
+FL=$!
+BG+=($FL)
+sleep 0.5; echo three >>"$D/state/dactyl-core/$SESSION/core.log"; sleep 0.8; kill "$FL"
+eq "server logs --follow" "$(tr '\n' ' ' <"$D/follow.log")" "two three "
+
+has "skill show" "$(R skill show | head -5)" "dcore"
+eq "session ls" "$(R session ls --json)" '{"sessions":[]}'
+has "global flags" "$(R -v --timeout 5s --color never --autostart=true server status)" "$SERVER_PID"
+code "bad --color" 2 R --color loud ls
+code "bad --timeout" 2 R --timeout soon ls
+
+has "server start --env on a running server" "$(R server start --env MARK=1 2>&1 >/dev/null)" "MARK was not applied"
+SECOND=("${NOAPP[@]}" DC_SESSION=s2)
+SECOND_PID="$("${SECOND[@]}" "$REX" server start --env MARK=1 --json | J "d['pid']")"
+[ "$SECOND_PID" != "$SERVER_PID" ] && ok || bad "server start did not start a second server"
+"${SECOND[@]}" "$REX" run --shell=none --wait -- sh -c 'test "$MARK" = 1' >/dev/null; eq "server start --env reaches programs" "$?" "0"
+"${SECOND[@]}" "$REX" server stop; sleep 1
+kill -0 "$SECOND_PID" 2>/dev/null && { bad "server stop left the server running"; kill "$SECOND_PID"; } || ok
+
+has "a group name lists its commands" "$(R forward)" "rex forward share"
+has "session group" "$(R session)" "rex session move"
+
+# exit statuses
+code "unknown command" 1 R terminfo status
+has "unknown command line" "$(R config check 2>&1)" "rex: the command 'config check' is not supported yet"
+code "unknown subcommand" 1 R block stream x
+code "bad flag" 2 R ls --nope
+code "missing target" 3 R capture -b nothere
+code "no server program" 4 "${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" ls
+code "autostart off" 4 "${NOAPP[@]}" DC_SESSION=absent$$ "$REX" --autostart=false ls
+[ -e "$D/r/dactyl-core/absent$$.sock" ] && bad "autostart=false started a server" || ok
+
+# sessions, windows, blocks
+out="$(R new work --json --cwd "$D/work" --window main --env FOO=bar)"
+SID="$(echo "$out" | J "d['session_id']")"
+WID="$(echo "$out" | J "d['window_id']")"
+B1="$(echo "$out" | J "d['block_ids'][0]")"
+has "new session id" "$SID" "session:sp"
+eq "new label" "$(echo "$out" | J "d['label']")" "work"
+eq "new plain output" "$(R new plain | cut -c1-10)" "session:sp"
+eq "ls json" "$(R ls --json | J "[s['label'] for s in d['sessions']]")" "['work', 'plain']"
+has "ls -q" "$(R ls -q)" "$SID"
+has "ls full ids" "$(R ls --short=false)" "$SID"
+lacks "ls short ids" "$(R ls)" "$SID"
+eq "window label" "$(R window ls -s work --json | J "d['windows'][0]['label']")" "main"
+
+out="$(R split -s work --label logs --json -- sh -c 'echo from-logs; sleep 600')"
+B2="$(echo "$out" | J "d['block_ids'][0]")"
+eq "split anchor" "$(echo "$out" | J "d['anchor_block_id']")" "$B1"
+eq "split same window" "$(echo "$out" | J "d['window_id']")" "$WID"
+eq "split ids" "$(echo "$out" | J "d['split_ids']")" "[]"
+out="$(R run -s work --label tests --json -- sh -c 'sleep 600')"
+B3="$(echo "$out" | J "d['block_ids'][0]")"
+W2="$(echo "$out" | J "d['window_id']")"
+[ "$W2" != "$WID" ] && ok || bad "run did not make a new window"
+eq "window count" "$(R window ls -s work -q | wc -l)" "2"
+eq "window ls -A" "$(R window ls -A -q | wc -l)" "3"
+eq "block ls" "$(R block ls -s work -q | tr '\n' ' ')" "$B1 $B2 $B3 "
+eq "block ls -w" "$(R block ls -s work -w 2 -q)" "$B3"
+eq "block ls -A" "$(R block ls -A --json | J "len(d['blocks'])")" "4"
+eq "block ls --local" "$(R block ls -A --local -q | wc -l)" "4"
+code "bad split direction" 2 R split -s work --split sideways
+code "bad ratio" 2 R split -s work --ratio 100
+eq "split with direction" "$(R split -b logs --split=below --ratio 30 --focus=false --json | J "d['window_id']")" "$WID"
+eq "run --split uses the anchor's window" "$(R run -b logs --split=left --json -- sleep 600 | J "d['anchor_block_id']")" "$B2"
+eq "split -w anchors on that window" "$(R split -s work -w 2 --json | J "d['anchor_block_id']")" "$B3"
+eq "window new" "$(R window new -s work extra --json -- sleep 600 | J "d['label']")" "extra"
+eq "window new listed" "$(R window ls -s work --json | J "[w['label'] for w in d['windows']]")" "['main', '', 'extra']"
+
+# targets
+eq "target by label, any case" "$(R session inspect WORK --json | J "d['session_id']")" "$SID"
+eq "target by suffix" "$(R session inspect "${SID: -6}" --json | J "d['session_id']")" "$SID"
+eq "target by full id" "$(R window inspect "$WID" --json | J "d['label']")" "main"
+eq "window by position" "$(R window inspect -s work 3 --json | J "d['label']")" "extra"
+eq "session from block id" "$(R window ls -s "$B1" -q | head -1)" "$WID"
+R session new dup >/dev/null; R session new dup >/dev/null
+code "ambiguous target" 3 R session inspect dup
+has "ambiguous message" "$(R session inspect dup 2>&1)" 'Error: session target "dup" is ambiguous'
+eq "context from REX_BLOCK" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" session inspect --json | J "d['label']")" "work"
+eq "block context from REX_BLOCK" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" block inspect --json | J "d['label']")" "logs"
+eq "whoami location" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" whoami --json | J "d['location']['window_id']")" "$WID"
+
+OTHER=("${NOAPP[@]}" DC_SESSION=elsewhere$$)
+eq "-S socket path" "$("${OTHER[@]}" "$REX" --autostart=false -S "$SOCK" ls -q | head -1)" "$SID"
+eq "-S unix:// address" "$("${OTHER[@]}" "$REX" --autostart=false -S "unix://$SOCK" ls -q | head -1)" "$SID"
+eq "REX_SERVER" "$("${OTHER[@]}" REX_SERVER="$SOCK" "$REX" --autostart=false ls -q | head -1)" "$SID"
+eq "REX_SESSION" "$("${NOAPP[@]}" REX_SESSION=work "$REX" window ls -q | head -1)" "$WID"
+code "REX_CLIENT" 3 "${APP[@]}" REX_CLIENT=studio "$REX" do pane.zoom
+has "-v says what was not applied" "$(R -v split -s work --split=left --json -- true 2>&1 >/dev/null)" "were not applied"
+eq "version without dcore" "$("${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" version)" "rex 0.1.0 (dactyl rex-cli, dcore not found)"
+
+# typing and reading
+sleep 0.5
+eq "capture --trim" "$(R capture -b logs --trim)" "from-logs"
+R send -b "$B1" 'echo raw-$((2+3))'
+sleep 0.3
+lacks "send adds no enter" "$(R capture -b "$B1")" "raw-5"
+R send-key -b "$B1" enter
+sleep 0.5
+has "send then send-key" "$(R capture -b "$B1")" "raw-5"
+R send --submit -b "$B1" 'echo env-$FOO in $PWD'
+sleep 0.6
+has "submit, env and cwd" "$(R capture -b "$B1")" "env-bar in $D/work"
+printf 'echo piped-$((3*3))\n' | R send -s work -w 1
+sleep 0.5
+has "send from stdin" "$(R capture -s work -w 1)" "piped-9"
+printf 'echo sub-$((6*7))\n' | R send --submit -b "$B1"
+sleep 0.6
+has "submit from stdin" "$(R capture -b "$B1")" "sub-42"
+R block send -b "$B1" 'sleep 300'
+R block send-key -b "$B1" enter
+sleep 0.4
+R send-key -b "$B1" ctrl+c
+R send --submit -b "$B1" 'echo after-$((1+1))'
+sleep 0.6
+has "ctrl+c" "$(R block capture -b "$B1")" "after-2"
+code "send-key --action" 1 R send-key -b "$B1" --action release a
+code "physical key" 1 R send-key -b "$B1" '[Slash]'
+has "capture vt" "$(R capture -b "$B1" --format vt | cat -v)" "^["
+code "capture html" 1 R capture -b "$B1" --format html
+eq "capture ends with newline" "$(R capture -b logs | tail -c 1 | od -An -c | tr -d ' ')" '\n'
+
+# shells
+out="$(R run -s work --shell sh --keep-open --json -- sh -c 'echo via-$0')"
+sleep 0.8
+has "run --shell" "$(R capture -b "$(echo "$out" | J "d['block_ids'][0]")")" "via-sh"
+eq "run --shell argv" "$(R block inspect "$(echo "$out" | J "d['block_ids'][0]")" --json | J "d['command'][:3]")" "['sh', '-l', '-c']"
+out="$(R run -s work --keep-open --json -- echo plain)"
+eq "run goes through the login shell" "$(R block inspect "$(echo "$out" | J "d['block_ids'][0]")" --json | J "d['command'][:4]")" "['/bin/sh', '-l', '-c', 'exec \"\$@\"']"
+out="$(R run -s work --interactive --keep-open --json -- sh -c 'echo flags-$-')"
+eq "run --interactive argv" "$(R block inspect "$(echo "$out" | J "d['block_ids'][0]")" --json | J "d['command'][:3]")" "['/bin/sh', '-l', '-i']"
+for sh in zsh fish bash; do
+  command -v "$sh" >/dev/null || continue
+  BS="$(R run -s work --shell "$sh" --keep-open --json -- sh -c 'echo "via $1"; exit 6' x "$sh" | J "d['block_ids'][0]")"
+  sleep 1.2
+  has "run --shell $sh" "$(R capture -b "$BS")" "via $sh"
+  R wait "$BS"; eq "run --shell $sh passes the exit status" "$?" "6"
+done
+BV="$("${NOAPP[@]}" COPIED=from-here "$REX" run -s work --env COPIED --env SET=x --keep-open --json -- sh -c 'echo $COPIED-$SET' | J "d['block_ids'][0]")"
+sleep 0.8
+eq "run --env NAME copies from this shell" "$(R capture -b "$BV" --trim)" "from-here-x"
+code "run --env NAME that is not set" 2 R run -s work --env NOT_SET_ANYWHERE -- true
+out="$(R run -s work --shell=none --keep-open --json -- echo direct)"
+eq "run --shell=none argv" "$(R block inspect "$(echo "$out" | J "d['block_ids'][0]")" --json | J "d['command']")" "['echo', 'direct']"
+
+# waiting
+R run -s work --wait -- sh -c 'exit 5' >/dev/null; eq "run --wait status" "$?" "5"
+has "run --wait prints the block first" "$(R run -s work --wait -- true)" "block:t"
+BW="$(R split -s work --json -- sh -c 'sleep 1; exit 7' | J "d['block_ids'][0]")"
+out="$(R wait --json "$BW")"; eq "wait status" "$?" "7"
+eq "wait json" "$out" '{"exit_code":7,"error":"exit status 7"}'
+R wait --for 1s logs >/dev/null; eq "wait --for timeout" "$?" "1"
+code "wait unknown" 3 R wait nothere
+BK="$(R new keeper --keep-open --json -- sh -c 'echo kept-output' | J "d['block_ids'][0]")"
+sleep 0.8
+eq "keep-open stays listed" "$(R block ls -s keeper --json | J "d['blocks'][0]['state']")" "exited"
+eq "keep-open capture" "$(R capture -b "$BK" --trim)" "kept-output"
+R wait "$BK"; eq "wait on exited keep-open block" "$?" "0"
+BX="$(R new closing --json -- sleep 600 | J "d['block_ids'][0]")"
+"${NOAPP[@]}" "$REX" wait -s closing 1 --json >"$D/waitwin.out" &
+WW=$!
+BG+=($WW)
+sleep 0.5; R block close "$BX"
+wait "$WW"; eq "wait for a window by position" "$?" "0"
+has "wait window json" "$(cat "$D/waitwin.out")" '{"window_id":"window:tb'
+
+code "wait on a block that already closed" 3 R wait "$BW"
+
+# renaming and inspecting
+R session rename plain renamed
+has "session rename" "$(R ls --json)" '"label":"renamed"'
+R window rename -s work 2 second
+eq "window rename" "$(R window inspect "$W2" --json | J "d['label']")" "second"
+R block rename "$B3" tests2
+eq "block rename" "$(R block inspect tests2 --json | J "d['block_id']")" "$B3"
+eq "session inspect windows" "$(R session inspect work --json | J "len(d['windows'])")" "$(R window ls -s work -q | wc -l)"
+has "block inspect methods" "$(R block inspect logs)" "process write format ports"
+
+# block types, methods, api
+eq "block types" "$(R block types --json | J "d['block_types'][0]['flavor']")" "dev.dactyl.terminal.shell"
+out="$(R block new -b logs --label typed --json dev.dactyl.terminal.shell '{"argv":["sleep","600"]}')"
+eq "block new" "$(R block inspect typed --json | J "d['command']")" "['sleep', '600']"
+code "block new unknown flavor" 3 R block new com.example.notes.page
+eq "block call process" "$(R block call -b logs process | J "d['name']")" "sleep"
+R block call -b "$B1" write '{"data":"echo called-$((5+5))\n"}' >/dev/null
+sleep 0.5
+has "block call write and format" "$(echo '{"trim":true}' | R block call -b "$B1" format - | J "d['text']")" "called-10"
+eq "do terminal method" "$(R do dev.dactyl.terminal.process -b logs | J "d['name']")" "sleep"
+has "actions" "$(R actions --json)" "dev.dactyl.terminal.write"
+has "api list" "$(R api list -q)" "terminal.list"
+has "api describe" "$(R api describe terminal.kill)" "Method: terminal.kill"
+eq "api describe json" "$(R api describe terminal.kill --json | J "d['name']")" "terminal.kill"
+code "api describe unknown" 3 R api describe nope.nope
+eq "api call" "$(R api call server.status | J "d['pid']")" "$SERVER_PID"
+eq "api call args" "$(R api call terminal.get "{\"terminal\":\"${B1#block:}\"}" | J "d['address']")" "${B1#block:}"
+printf '#!/bin/sh\necho "$@"\n' >"$D/bin/lua-stand-in"; chmod +x "$D/bin/lua-stand-in"
+LUA=("${NOAPP[@]}" REX_LUA="$D/bin/lua-stand-in" "$REX")
+eq "do -e is handed to the lua runner" "$("${LUA[@]}" do -e 'return 1' --json)" "do -e return 1 --json"
+eq "do SCRIPT is handed over" "$("${LUA[@]}" do ./layout.lua branch=main)" "do ./layout.lua branch=main"
+eq "do custom action is handed over" "$("${LUA[@]}" -v do dev_layout branch=main)" "do dev_layout branch=main"
+
+# events
+"${NOAPP[@]}" "$REX" events --all --json >"$D/events-all.log" 2>&1 &
+BG+=($!)
+"${NOAPP[@]}" "$REX" events --json >"$D/events-server.log" 2>&1 &
+BG+=($!)
+"${NOAPP[@]}" "$REX" events -s work >"$D/events-work.log" 2>&1 &
+BG+=($!)
+sleep 0.6
+R new evs -- sh -c 'sleep 0.5; exit 3' >/dev/null
+BE="$(R split -s work --json -- sh -c 'sleep 0.5; exit 4' | J "d['block_ids'][0]")"
+sleep 2
+all="$(cat "$D/events-all.log")"
+has "event session_created" "$all" '{"type":"session_created","payload":{"session":{"session_id":"session:sp'
+has "event block_created" "$all" '"type":"block_created","payload":{"block_id":"block:t'
+has "event child_exited" "$all" '"name":"child_exited","payload":{"exit_code":3,"error":"exit status 3"}'
+has "event block_closed" "$all" '"reason":"exit"'
+has "event session_destroyed" "$all" '{"type":"session_destroyed","payload":{"session_id":"session:sp'
+BKE="$(R new kept-ev --keep-open --json -- true | J "d['block_ids'][0]")"
+sleep 0.8
+lacks "keep-open block is not closed by its exit" "$(grep "$BKE\"" "$D/events-all.log")" "block_closed"
+R block close "$BKE"
+sleep 0.6
+has "closing it sends block_closed" "$(grep "$BKE\"" "$D/events-all.log")" '"reason":"request"'
+has "server scope has sessions" "$(cat "$D/events-server.log")" "session_created"
+lacks "server scope has no block events" "$(cat "$D/events-server.log")" "block_event"
+has "session scope, readable lines" "$(cat "$D/events-work.log")" "child_exited {\"exit_code\":4"
+lacks "session scope leaves other sessions out" "$(cat "$D/events-work.log")" "exit_code\":3"
+
+# the window, through a stand-in that records what it is asked
+T1="${B1#block:}"; T2="${B2#block:}"
+echo "{\"space\":\"${SID#session:}\",\"tab\":\"${WID#window:}\",\"focused_pane\":\"p2\"}" >"$D/app/status.json"
+echo "{\"spaces\":[{\"id\":\"${SID#session:}\",\"tabs\":[{\"id\":\"${WID#window:}\",\"terminals\":[{\"terminal\":\"$T1\",\"pane\":\"p1\"},{\"terminal\":\"$T2\",\"pane\":\"p2\"}]}]}]}" >"$D/app/ls.json"
+echo '{"tabs":{"'"${WID#window:}"'":{"zoomed":"p1"}}}' >"$D/app/view.json"
+last() { tail -n 1 "$D/app/calls.log"; }
+eq "default block is the window's focused pane" "$(RA block inspect --json | J "d['block_id']")" "$B2"
+eq "default session is the window's" "$(RA session inspect --json | J "d['label']")" "work"
+RA focus left; eq "focus direction" "$(last)" 'do pane.go {"direction": "left"}'
+RA focus logs; eq "focus block" "$(last)" "do pane.focus {\"terminal\": \"$T2\"}"
+RA focus -s work 2; eq "focus window" "$(last)" "do tab.select {\"id\": \"${W2#window:}\"}"
+RA block focus "$B1"; eq "block focus" "$(last)" "do pane.focus {\"terminal\": \"$T1\"}"
+RA window focus next; eq "window focus next" "$(last)" 'do tab.next {}'
+RA window focus -s work second; eq "window focus" "$(last)" "do tab.select {\"id\": \"${W2#window:}\"}"
+RA zoom -b logs; eq "zoom" "$(last)" 'do pane.zoom {"pane": "p2"}'
+RA zoom "$B1" --off; eq "zoom --off when zoomed" "$(last)" 'do pane.zoom {"pane": "p1"}'
+before="$(wc -l <"$D/app/calls.log")"
+RA zoom "$B1" --on
+eq "zoom --on when already zoomed sends nothing" "$(grep -c 'do pane.zoom' "$D/app/calls.log")" "2"
+RA swap "$B1" logs; eq "swap" "$(last)" 'do pane.swap {"pane": "p1", "target": "p2"}'
+code "swap across windows" 1 RA swap "$B1" "$B3"
+RA do pane.split direction=right; eq "do window command" "$(last)" 'do pane.split {"direction": "right"}'
+RA -C dactyl do tab.select index=2 --json >/dev/null; eq "do typed args" "$(last)" 'do tab.select {"index": 2}'
+RA do app.theme --args '{"name":"dactyl"}'; eq "do --args" "$(last)" 'do app.theme {"name": "dactyl"}'
+code "unknown client" 3 RA -C studio do pane.zoom
+eq "client ls" "$(RA client ls --json | J "d['clients'][0]['client_id']")" "client:dactyl-window"
+eq "client ls -q" "$(RA client ls -q)" "client:dactyl-window"
+eq "client ls -s the shown session" "$(RA client ls -s work -q | wc -l)" "1"
+eq "client ls -s another session" "$(RA client ls -s keeper -q | wc -l)" "0"
+eq "client ls without a window" "$(R client ls --json)" '{"clients":[]}'
+eq "client inspect" "$(RA client inspect --json | J "d['actions'][0]['name']")" "pane.zoom"
+eq "actions -C" "$(RA -C dactyl actions --json | J "d['actions'][0]['args'][0]['name']")" "pane"
+RA app "$D/work"; eq "app FOLDER with the window open" "$(last)" "do tab.new {\"folder\": \"$D/work\"}"
+RA block zoom -b logs; eq "block zoom" "$(last)" 'do pane.zoom {"pane": "p2"}'
+RA block swap logs "$B1"; eq "block swap" "$(last)" 'do pane.swap {"pane": "p2", "target": "p1"}'
+code "window command without a window" 4 R focus left
+code "session move outside the window" 1 RA session move work --index 1
+code "window move --to" 1 RA window move -s work 2 --to renamed
+code "focus next" 1 RA focus next
+
+# the window's document decides names and order when it lists a session
+DOC="{\"spaces\":[{\"id\":\"zz\",\"name\":\"ghost\",\"tabs\":[]},{\"id\":\"${SID#session:}\",\"name\":\"From Window\",\"tabs\":[{\"id\":\"${W2#window:}\",\"name\":\"tab two\",\"root\":{}},{\"id\":\"${WID#window:}\",\"name\":\"\",\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"block\",\"content\":{\"terminal\":\"$T2\"}},{\"type\":\"block\",\"content\":{\"terminal\":\"$T1\"}}]}}]}]}"
+R api call doc.set "{\"name\":\"herdr-app\",\"version\":0,\"value\":$DOC}" >/dev/null
+eq "document names the session" "$(R ls --json | J "d['sessions'][0]['label']")" "From Window"
+eq "document orders windows" "$(R window ls -s "$SID" --json | J "[w['label'] for w in d['windows']][:2]")" "['tab two', 'main']"
+eq "document orders blocks" "$(R block ls -s "$SID" -w "$WID" -q | head -2 | tr '\n' ' ')" "$B2 $B1 "
+RA session rename "$SID" again; eq "rename goes to the window" "$(last)" "do space.rename {\"id\": \"${SID#session:}\", \"name\": \"again\"}"
+RA window rename "$W2" t2; eq "window rename goes to the window" "$(last)" "do tab.rename {\"id\": \"${W2#window:}\", \"name\": \"t2\"}"
+RA session move "$SID" --index 1; eq "session move" "$(last)" "do space.move {\"id\": \"${SID#session:}\", \"index\": 1}"
+RA window move "$W2" --after "$WID"; eq "window move --after" "$(last)" "do tab.move {\"id\": \"${W2#window:}\", \"index\": 2}"
+RA window move "$WID" --index 99 >/dev/null 2>&1; has "window move --index past the end" "$(last)" "\"index\": "
+code "window move needs one place" 2 RA window move "$W2" --index 1 --before "$WID"
+code "rename of a window session without the window" 4 R session rename "$SID" nope
+RA new named --window first >/dev/null
+has "new names the session in the window" "$(cat "$D/app/calls.log")" '"name": "named"}'
+has "new names the first window in the window" "$(cat "$D/app/calls.log")" '"name": "first"}'
+ver="$(R api call doc.get '{"name":"herdr-app"}' | J "d['version']")"
+R api call doc.set "{\"name\":\"herdr-app\",\"version\":$ver,\"value\":null}" >/dev/null
+eq "label is back without the document" "$(R session inspect "$SID" --json | J "d['label']")" "again"
+
+# keymap, open, hosts
+eq "keymap" "$(R keymap --json | J "[b['action'] for b in d['bindings'] if b['keys']==['ctrl+shift+z']]")" "['pane.zoom']"
+eq "keymap args" "$(R keymap --json | J "[b['args'] for b in d['bindings'] if b['keys']==['alt+h']]")" "['left']"
+eq "keymap scope" "$(R keymap --json | J "[b['mode'] for b in d['bindings'] if b['action']=='terminal.copy']")" "['terminal']"
+has "keymap table" "$(R keymap)" "mod.open"
+echo hi >"$D/work/note.txt"
+R open https://example.com/login note.txt
+eq "open url" "$(head -1 "$D/app/opened.log")" "https://example.com/login"
+eq "open file" "$(tail -1 "$D/app/opened.log")" "$D/work/note.txt"
+ln -s "$REX" "$D/bin/rex-open"
+"${NOAPP[@]}" "$D/bin/rex-open" mailto:someone@example.com
+eq "rex-open" "$(tail -1 "$D/app/opened.log")" "mailto:someone@example.com"
+eq "hosts" "$(R hosts --json)" '{"hosts":[]}'
+eq "hosts list" "$(R hosts list --json)" '{"hosts":[]}'
+code "hosts add needs ssh" 1 R hosts add studio https://studio.example:7443
+code "hosts edit needs a change" 2 R hosts edit studio
+code "hosts remove unknown" 1 R hosts remove studio
+
+# files: the server is this machine, so :path is a path under its home
+mkdir -p "$D/work/site/css"; echo a >"$D/work/a.txt"; echo b >"$D/work/site/css/x.css"
+R cp a.txt :docs/
+eq "cp to the server" "$(cat "$D/home/docs/a.txt")" "a"
+R cp -r site :docs/
+eq "cp -r" "$(cat "$D/home/docs/site/css/x.css")" "b"
+R cp ':docs/*.txt' "$D/work/back.txt"
+eq "cp from the server, pattern" "$(cat "$D/work/back.txt")" "a"
+has "cp --progress" "$(R cp --progress a.txt :docs/again.txt 2>&1)" "a.txt -> $D/home/docs/again.txt"
+code "cp directory needs -r" 2 R cp site :other/
+code "cp both sides local" 2 R cp a.txt b.txt
+code "cp missing source" 1 R cp ':docs/none*' .
+code "cp to a named host" 1 R cp a.txt web:/var/www/
+
+# forwards
+python3 -m http.server 0 --bind 127.0.0.1 --directory "$D/work" >"$D/http.log" 2>&1 &
+BG+=($!)
+HTTP_PID=$!
+sleep 0.8
+PORT="$(ss -Hltnp 2>/dev/null | grep "pid=$HTTP_PID," | awk '{print $4}' | sed 's/.*://' | head -1)"
+if [ -n "$PORT" ]; then
+  "${NOAPP[@]}" "$REX" forward new -L "0:127.0.0.1:$PORT" -R "$D/work/fw.sock:127.0.0.1:$PORT" &
+  FW=$!
+  BG+=($FW)
+  sleep 0.8
+  out="$(R forward ls --json)"
+  eq "forward ls" "$(echo "$out" | J "sorted(f['direction'] for f in d['forwards'])")" "['client -> server', 'server -> client']"
+  eq "forward state" "$(echo "$out" | J "d['forwards'][0]['state']")" "active"
+  LP="$(echo "$out" | J "[f['listen'] for f in d['forwards'] if f['direction'].startswith('client')][0]")"
+  eq "forward -L carries tcp" "$(curl -s "http://$LP/a.txt")" "a"
+  eq "forward -R to a socket" "$(curl -s --unix-socket "$D/work/fw.sock" http://x/a.txt)" "a"
+  FID="$(R forward ls -q | head -1)"
+  R forward close "$FID"
+  eq "forward close one" "$(R forward ls -q | wc -l)" "1"
+  R forward close --all
+  sleep 0.8
+  kill -0 "$FW" 2>/dev/null && bad "forward new still runs after close --all" || ok
+  [ -e "$D/work/fw.sock" ] && bad "forward left its socket" || ok
+  FREE="$(python3 -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1])")"
+  "${NOAPP[@]}" "$REX" forward open "localhost:$PORT" -b 127.0.0.1 -p "$FREE" -s "$SID" --url-only >"$D/fp.out" &
+  FW=$!
+  BG+=($FW)
+  sleep 0.8
+  eq "forward open --bind --port" "$(cat "$D/fp.out")" "http://127.0.0.1:$FREE"
+  eq "forward ls -s" "$(R forward ls -s "$SID" -q | wc -l)" "1"
+  eq "forward ls -s other session" "$(R forward ls -s keeper -q | wc -l)" "0"
+  kill "$FW"; sleep 0.4
+  "${NOAPP[@]}" "$REX" forward open "$PORT" --url-only >"$D/fo.out" &
+  FW=$!
+  BG+=($FW)
+  sleep 0.8
+  has "forward open prints a url" "$(cat "$D/fo.out")" "http://127.0.0.1:"
+  eq "forward open carries tcp" "$(curl -s "$(cat "$D/fo.out")/a.txt")" "a"
+  kill "$FW"; sleep 0.5
+  eq "forward open cleans up on TERM" "$(R forward ls -q | wc -l)" "0"
+  "${NOAPP[@]}" "$REX" forward share "http://127.0.0.1:$PORT/a.txt" >"$D/fs.out" &
+  FW=$!
+  BG+=($FW)
+  sleep 0.8
+  eq "forward share" "$(curl -s "$(cat "$D/fs.out")")" "a"
+  kill "$FW"; wait "$FW"; eq "stopped forward status" "$?" "130"
+  BP="$(R run -s "$SID" --label web --json -- python3 -m http.server 0 --bind 127.0.0.1 --directory "$D/work" | J "d['block_ids'][0]")"
+  sleep 1.2
+  eq "block call ports" "$(R block call -b web ports | J "len(d['ports'])")" "1"
+  "${NOAPP[@]}" "$REX" forward open web --url-only >"$D/fb.out" &
+  FW=$!
+  BG+=($FW)
+  sleep 0.8
+  eq "forward open BLOCK" "$(curl -s "$(cat "$D/fb.out")/a.txt")" "a"
+  kill "$FW"
+  echo '{"forward_id":"forward:0000deadbeef","pid":1,"direction":"client -> server","listen":"127.0.0.1:1","connect":"127.0.0.1:2","session_id":null}' >"$D/state/dactyl-rex/forwards/0000deadbeef.json"
+  eq "forward ls shows an orphan" "$(R forward ls --json | J "[f['state'] for f in d['forwards'] if f['forward_id'].endswith('deadbeef')]")" "['orphaned']"
+  R forward close --orphaned
+  eq "forward close --orphaned" "$(R forward ls -q | grep -c deadbeef)" "0"
+  code "forward new needs -L or -R" 2 R forward new
+  code "bad forward spec" 2 R forward new -L nonsense
+else
+  bad "could not find the scratch http server's port (ss missing?)"
+fi
+
+# completion
+R completion bash >"$D/c.bash"; bash -n "$D/c.bash" && ok || bad "bash completion does not parse"
+has "bash completion words" "$(cat "$D/c.bash")" "forward"
+if command -v zsh >/dev/null; then R completion zsh >"$D/_rex"; zsh -n "$D/_rex" && ok || bad "zsh completion does not parse"; fi
+if command -v fish >/dev/null; then R completion fish >"$D/rex.fish"; "${BASE[@]}" fish -n "$D/rex.fish" && ok || bad "fish completion does not parse"; fi
+code "completion nu" 1 R completion nu
+
+# another machine: the stand-in ssh runs a second throwaway core in the same folders
+R hosts add box ssh://me@box.example:2222; eq "hosts add" "$?" "0"
+[ -S "$D/r/dactyl-core/peer.sock" ] && PEER_PID="$("${BASE[@]}" DC_SESSION=peer dcore server status --json | J "d['pid']")"
+out="$(R hosts list --json)"
+eq "hosts list label" "$(echo "$out" | J "d['hosts'][0]['label']")" "box"
+eq "hosts list endpoint" "$(echo "$out" | J "d['hosts'][0]['endpoints']")" "['ssh://me@box.example:2222']"
+has "hosts table" "$(R hosts)" "ssh://me@box.example:2222"
+out="$(R new far --host box --json -- sh -c 'echo on-box; sleep 600')"
+BF="$(echo "$out" | J "d['block_ids'][0]")"
+has "new --host" "$BF" "block:box/t"
+eq "block ls -H" "$(R block ls -A -H box -q)" "$BF"
+lacks "block ls --local" "$(R block ls -A --local -q)" "$BF"
+sleep 0.6
+eq "capture on another machine" "$(R capture -b "$BF" --trim)" "on-box"
+eq "-S machine lists its sessions only" "$(R -S box ls --json | J "[s['label'] for s in d['sessions']]")" "['far']"
+has "-S machine starts there" "$(R -S box new far2 --json -- sleep 600 | J "d['block_ids'][0]")" "block:box/t"
+R hosts edit box --label box2
+eq "hosts edit --label" "$(R hosts --json | J "d['hosts'][0]['label']")" "box2"
+R kill far far2
+R hosts remove box2
+eq "hosts remove" "$(R hosts --json)" '{"hosts":[]}'
+
+# closing and stopping
+R block close tests2
+lacks "block close" "$(R block ls -A -q)" "$B3"
+code "kill is all or nothing" 3 R kill keeper nothere
+has "nothing killed" "$(R ls --json)" '"label":"keeper"'
+R window close -s "$SID" 1
+lacks "window close" "$(R window ls -A -q)" "$WID"
+"${NOAPP[@]}" "$REX" wait "$SID" &
+WP=$!
+BG+=($WP)
+sleep 0.5
+R kill "$SID"
+wait "$WP"; eq "wait for a session" "$?" "0"
+lacks "kill" "$(R ls -q)" "$SID"
+code "server stop --if-idle with live terminals" 1 R server stop --if-idle
+for s in $(R ls -q); do R session kill "$s"; done
+eq "all sessions gone" "$(R ls --json)" '{"sessions":[]}'
+has "run with no session starts one" "$(R run --json -- sleep 600 | J "d['session_id']")" "session:sp"
+eq "one session" "$(R ls -q | wc -l)" "1"
+R kill "$(R ls -q)"
+R server stop --if-idle; eq "server stop --if-idle" "$?" "0"
+sleep 1
+kill -0 "$SERVER_PID" 2>/dev/null && bad "server still runs after stop" || ok
