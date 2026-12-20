@@ -1,4 +1,16 @@
 {
   "title": "Dactyl",
-  "pages": ["index", "install", "setups", "components", "architecture", "compare", "decisions", "roadmap", "contribute"]
+  "pages": [
+    "index",
+    "showcase",
+    "install",
+    "keys",
+    "setups",
+    "components",
+    "architecture",
+    "compare",
+    "decisions",
+    "roadmap",
+    "contribute"
+  ]
 }

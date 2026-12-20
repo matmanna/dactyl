@@ -20,8 +20,6 @@ description: the recommended setup, a separate Dactyl window on dactyl-core
 
 ## 1. build dactyl-core
 
-<Unverified>these commands come from `plan/13-dactyl-core.md`. they were not run for these docs.</Unverified>
-
 ```sh
 cd core
 sh scripts/fetch-ghostty.sh
@@ -33,16 +31,12 @@ cargo build --locked --release -p dactyl-core
 
 ## 2. check the binaries
 
-run during the writing of these docs:
-
 ```sh
 herdr-app --version   # herdr-app 0.1.21
 dactyl-core --version # dcore 0.1.23
 ```
 
 ## 3. start the Dactyl window
-
-<Unverified>`run-dactyl.sh` was not run for these docs, since it starts a window. `plan/13-dactyl-core.md` records it working on 2026-12-18.</Unverified>
 
 ```sh
 clients/linux/setup/run-dactyl.sh
@@ -68,8 +62,6 @@ clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
 - `--apply` installs into your real `~/.config/herdr-app` instead. that is the [dactyl layout on Herdr](/setups#dactyl-layout-on-herdr) setup
 
 ## after the first start
-
-<Unverified />
 
 - go back to Herdr's terminals in the same window: close it, then `DACTYL_CORE_KIND=herdr clients/linux/setup/run-dactyl.sh`
 - dactyl-core keeps running after you switch. `dcore server stop` parks its terminals

@@ -1,0 +1,108 @@
+---
+title: keyboard shortcuts
+description: every shortcut in the recommended setup, and how to change them
+---
+
+- linux bindings. the list is `clients/linux/keys.json` plus herdr-app's own defaults
+- source for the mapping from Rex: `plan/12-keybinds.md`, written 2026-12-18
+- copy and paste stay `ctrl-shift-c` and `ctrl-shift-v`
+
+## window and app
+
+| action | keys | note |
+| --- | --- | --- |
+| close (pane, else tab, else window) | `ctrl-shift-w` | closes the whole tab; `ctrl-shift-x` closes one pane |
+| command palette | `ctrl-shift-p` |  |
+| pane menu | `ctrl-shift-space` |  |
+| settings | `ctrl-,` |  |
+
+## sessions
+
+| action | keys | note |
+| --- | --- | --- |
+| new session | `ctrl-shift-n` |  |
+| change session | `ctrl-shift-k` |  |
+
+## tabs
+
+| action | keys | note |
+| --- | --- | --- |
+| new tab | `ctrl-shift-t` |  |
+| close tab | `ctrl-alt-w` |  |
+| next tab | `ctrl-tab`, `ctrl-pagedown` |  |
+| previous tab | `ctrl-shift-tab`, `ctrl-pageup` |  |
+| go to tab 1 to 9 | `ctrl-1` to `ctrl-9` |  |
+| move tab backward | `ctrl-shift-up` | wraps at the ends |
+| move tab forward | `ctrl-shift-down` | wraps at the ends |
+
+## panes
+
+| action | keys | note |
+| --- | --- | --- |
+| split right | `ctrl-shift-d` |  |
+| split down | `ctrl-alt-d` |  |
+| focus pane left, right, up, down | `ctrl-alt-arrows` |  |
+| move pane left, right, up, down | `ctrl-alt-shift-arrows` | swaps with the neighbour |
+| zoom pane | `ctrl-shift-enter` |  |
+| close pane | `ctrl-shift-x` | Rex has it on the same key as close |
+| scroll page up | `shift-pageup` |  |
+| scroll page down | `shift-pagedown` |  |
+| scroll to top | `ctrl-shift-home` |  |
+| scroll to bottom | `ctrl-shift-end` |  |
+
+## find and view
+
+| action | keys | note |
+| --- | --- | --- |
+| find | `ctrl-shift-f` |  |
+| increase, decrease, reset font size | `ctrl-=`, `ctrl--`, `ctrl-0` | zooms the whole interface, as rex-rune does |
+| toggle sidebar | `ctrl-shift-b` | hiding the sidebar moves the tabs into the top bar |
+| toggle toolbar layout | `ctrl-shift-s` | Rex has above, left and right; dactyl has above and left |
+| toggle activity | `ctrl-shift-.` and `ctrl->` | sidebar shown: the sidebar switches to activity. sidebar hidden: activity opens as a popup |
+
+## how keys were chosen
+
+| rule | why |
+| --- | --- |
+| Rex's `cmd+x` becomes `ctrl-shift-x` | linux has no `cmd`, and plain `ctrl+letter` belongs to the shell |
+| Rex's `alt+cmd+x` becomes `ctrl-alt-x` | same choice rex-rune made for pane focus |
+| plain `ctrl+letter`, `alt+letter` and function keys are never taken | programs in the terminal need them |
+| no `super` bindings | the window manager owns them |
+
+- cost: `ctrl-alt` chords are used for 10 bindings, so emacs users lose `C-M-d`, `C-M-w` and `C-M-arrows` inside Dactyl
+
+## herdr-app keys that still work
+
+- splits: `ctrl-shift-o`, `ctrl-shift-e`
+- zoom: `ctrl-shift-z`
+- pane focus: `alt-h/j/k/l`, `alt-left`, `alt-right`
+- pane swap: `alt-shift-h/j/k/l`
+
+## different from Rex
+
+| key | Rex | Dactyl |
+| --- | --- | --- |
+| `ctrl-shift-w` | closes the focused pane first | closes the whole tab. `ctrl-shift-x` closes one pane |
+| `ctrl-shift-k` | change session | change session. herdr-app's picker lost this key |
+| move tab | stops at the ends | wraps at the ends |
+| font size keys | change terminal font size | zoom the whole interface |
+
+- 34 of Rex's 80 default shortcuts are bound. the rest need commands that herdr-app does not have yet; the list is in `plan/12-keybinds.md`
+
+## change a key
+
+- file: `keys.json` in the app home, `~/.herdr-app-dactyl/keys.json` in the recommended setup
+- two sections: `global` and `terminal`
+- a binding is a key and a command, with an optional argument after a colon
+
+```json
+{
+  "global": {
+    "ctrl-shift-d": "pane.split:right",
+    "ctrl-shift-p": { "command": "mod.open", "args": { "name": "dactyl-palette" } }
+  }
+}
+```
+
+- list every command: `herdr-app commands`
+- `install.sh` merges keys and never removes one. a key deleted from the repo's `keys.json` stays in an existing app home until you remove it there

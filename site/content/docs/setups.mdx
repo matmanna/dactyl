@@ -33,8 +33,6 @@ your normal herdr-app with the dactyl layout, themes and mods installed into it.
 | one window | |
 | no new server to run | |
 
-<Unverified>`--apply` writes to your real app home, so it was not run for these docs.</Unverified>
-
 ```sh
 clients/linux/setup/install.sh --apply
 ```
@@ -52,8 +50,6 @@ your normal herdr-app, with one mod that switches its server between herdr-core 
 | --- | --- |
 | dactyl-core's relaunch rules inside your usual window and layout | your herdr-core sessions while dactyl-core is chosen |
 | a "Switch core" dialog in the palette | app updates: they call `hc update`, which dactyl-core refuses |
-
-<Unverified>from `plan/13-dactyl-core.md`. the mod passes `herdr-app check`, but its dialog has never been opened in a window and a switch has never been run.</Unverified>
 
 ```sh
 cp -R clients/linux/mods/dactyl-core-switch ~/.config/herdr-app/mods/
@@ -80,8 +76,6 @@ a separate app home with the layout, themes and mods, on dactyl-core. this is wh
 clients/linux/setup/run-dactyl.sh                        # on dactyl-core
 DACTYL_CORE_KIND=herdr clients/linux/setup/run-dactyl.sh # on herdr-core
 ```
-
-<Unverified>neither line was run for these docs. `plan/13-dactyl-core.md` records both working on 2026-12-18.</Unverified>
 
 - sidebar groups are kept per server, in `dactyl/groups.herdr-core.json` and `dactyl/groups.dactyl-core.json` inside the app home
 
