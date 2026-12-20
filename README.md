@@ -38,9 +38,9 @@ a desktop terminal for people who run several coding agents across a laptop and 
 
 | <img src="docs/img/01-workspace.webp" width="400"> | <img src="docs/img/02-command-palette.webp" width="400"> |
 | --- | --- |
-| **workspace.** sidebar of machines and sessions, top bar with tabs, split panes. | **command palette.** search commands, sessions and settings from one field. |
-| <img src="docs/img/03-settings.webp" width="400"> | <img src="docs/img/04-glass.webp" width="400"> |
-| **settings.** themes, layout options and keys. | **glass.** translucent layout with the session switcher open; the desktop shows through. |
+| **workspace.** tabs in the top bar, each with a deck of the programs running in it, and split panes. | **command palette.** every command and its shortcut from one field. |
+| <img src="docs/img/03-activity.webp" width="400"> | <img src="docs/img/04-glass.webp" width="400"> |
+| **activity.** the sidebar lists agents that need you, are working or just finished. | **glass.** translucent layout with the session switcher open; the desktop shows through. |
 
 ## how it is put together
 
