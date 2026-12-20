@@ -15,8 +15,6 @@
 
 a desktop terminal for people who run several coding agents across a laptop and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source.
 
-early and linux only. nothing is released; you build it from this repo.
-
 ## what it does
 
 - terminals keep running when the window closes
@@ -37,8 +35,6 @@ early and linux only. nothing is released; you build it from this repo.
   - packaged releases
 
 ## screens
-
-design mockups from the paper file, with made-up sessions. the running app is close to these but not identical.
 
 | <img src="assets/reference/desktop-workspace.png" width="400"> | <img src="assets/reference/desktop-command-palette.png" width="400"> |
 | --- | --- |
