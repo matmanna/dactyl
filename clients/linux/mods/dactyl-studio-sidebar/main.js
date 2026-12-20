@@ -2,7 +2,7 @@
 // Single-line rows: 22px icon tile, title, right-aligned status or dim path.
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, closeOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
@@ -47,6 +47,11 @@ function inkOn(hex) {
 
 import { nextCommand } from "herdr";
 
+function matchesFilter(space, needle) {
+  if (!needle) return true;
+  return [space.name, space.folder, ...(space.tabs ?? []).map((t) => t.name)].some((x) => String(x ?? "").toLowerCase().includes(needle));
+}
+
 export default class DactylStudioSidebar extends View {
   init(_props, cx) {
     cx.spawn(async (cx) => {
@@ -67,7 +72,28 @@ export default class DactylStudioSidebar extends View {
     this.was = new Map();
     this.pressed = null;
     this.over = null;
+    this.filterAt = shared("dactyl.sidebar.filter") ?? null;
+    this.filtering = false;
+    this.filter = InputState.new({ placeholder: "Filter sessions" });
+    this.filter.on("change", (_e, cx) => cx.notify());
+    this.filter.on("submit", (_e, cx) => {
+      const first = spaces().find((s) => matchesFilter(s, this.needle()));
+      if (first) run("space.select", { id: first.id });
+      this.endFilter(cx);
+    });
+    this.filter.on("blur", (_e, cx) => { if (!this.needle()) { this.filtering = false; cx.notify(); } });
     watchUserPrograms(cx);
+  }
+
+  needle() {
+    return this.filtering ? this.filter.value().toLowerCase().trim() : "";
+  }
+
+  endFilter(cx) {
+    this.filter.set_value("");
+    this.filtering = false;
+    this.filter.blur();
+    cx.notify();
   }
 
   sessionPanes(spaceId, allPanes) {
@@ -262,7 +288,14 @@ export default class DactylStudioSidebar extends View {
     const activity = mode === "activity";
     const rev = shared("dactyl.groups.rev") ?? null;
     if (rev !== this.groupsRev) { this.groupsRev = rev; this.loadGroups(cx); }
-    const list = spaces();
+    const asked = shared("dactyl.sidebar.filter") ?? null;
+    if (asked !== this.filterAt) {
+      this.filterAt = asked;
+      this.filtering = true;
+      cx.timer.after(30, () => this.filter.focus());
+    }
+    const needle = this.needle();
+    const list = spaces().filter((s) => matchesFilter(s, needle));
     const allPanes = panes();
     const agentList = agents();
     const agentsBySpace = new Map();
@@ -352,7 +385,7 @@ export default class DactylStudioSidebar extends View {
           .h(folded ? 0 : full).transition("height", { duration: MOTION, easing: "ease-out" }).children(inner));
       }
     }
-    if (!list.length) rows.push(asleep(t, "No sessions yet"));
+    if (!list.length) rows.push(asleep(t, needle ? "No matches" : "No sessions yet"));
     // activity replaces the list with one card per reporting agent, grouped by state
     if (activity) rows.splice(0, rows.length, ...activityCards(t));
     // Footer: theme, spacer, search, activity
@@ -374,6 +407,15 @@ export default class DactylStudioSidebar extends View {
     return v_flex().id("dactyl-studio").size_full().bg(t.chrome).pt(10).px(12).pb(12).gap(0)
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
       
+      .when(this.filtering && !activity, (e) => e.child(
+        h_flex().id("studio-filter").w_full().h(32).px(10).mb(6).gap(8).items_center().flex_none().rounded(8).bg(t.background)
+          .on_key_down((ev, cx) => {
+            if (ev.key !== "escape") return;
+            cx.stop_propagation();
+            this.endFilter(cx);
+          })
+          .child(svg("mods/dactyl-studio-sidebar/search.svg").size(14).flex_none().text_color(t.dim))
+          .child(Input.new(this.filter).flex_1().h_full().text_size(13).text_color(t.foreground))))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("studio-list").absolute().inset_0().overflow_y_scroll().children(rows)))
       .child(footer);

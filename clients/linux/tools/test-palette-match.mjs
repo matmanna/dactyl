@@ -71,7 +71,7 @@ const cases = [
   ["ssh", ["Switch session or machine", "Add remote host", "New session on buildbox", "Settings: machines"], []],
   ["gaps", "Pane gaps"],
   ["scroll speed", "Terminal scroll speed"],
-  ["core", "Switch core"],
+  ["core", ["Switch core", "Update core"], []],
   ["qqqq", null],
 ];
 

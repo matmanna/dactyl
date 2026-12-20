@@ -65,7 +65,7 @@ action = "never"
 
 ## mods
 
-each mod is a folder with `mod.json` and `main.js`, run by herdr-app. all eleven pass `herdr-app check` (run for these docs, against an installed copy).
+each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one passes `herdr-app check` against an installed copy.
 
 | mod | what it does | state |
 | --- | --- | --- |
@@ -81,6 +81,8 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. all eleven
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
 | `dactyl-telemetry` | asks once whether to share usage data with the Dactyl project, and stores the answer | <S v="partial" /> |
 | `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
+| `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
+| `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
 
 - palette: one list of app commands, `palette` entries from every mod's `mod.json`, sessions, tabs, panes, machines, themes, layouts and settings
   - ranking: exact, then prefix, word start, initials (`nt` finds new tab), letters in order, one typo; recently used entries rank higher
@@ -88,6 +90,8 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. all eleven
   - other words work too (`text size` finds zoom); the table is `SYNONYMS` in `clients/linux/mods/dactyl-palette/catalog.js`
   - recent entries are kept in `dactyl/palette-recent.json` in the app home
   - matcher test: `node clients/linux/tools/test-palette-match.mjs`
+- shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
+  - test: `node clients/linux/tools/test-keys.mjs`
 - toast: clicking a desktop notification does nothing yet
 - telemetry: no server exists, so nothing is sent whatever the answer
 - ports: opened from the plug button in the top bar; the mod also registers a "Ports" palette entry in its `mod.json`

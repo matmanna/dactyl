@@ -14,6 +14,7 @@ description: every shortcut in the recommended setup, and how to change them
 | command palette | `ctrl-shift-p` |  |
 | pane menu | `ctrl-shift-space` |  |
 | settings | `ctrl-,` |  |
+| dismiss notice | `ctrl-alt-.` | closes the notifications on screen |
 
 ## command palette
 
@@ -34,7 +35,9 @@ description: every shortcut in the recommended setup, and how to change them
 | action | keys | note |
 | --- | --- | --- |
 | new session | `ctrl-shift-n` |  |
+| new session on host | `ctrl-alt-n` | pick this computer or a remote machine |
 | change session | `ctrl-shift-k` |  |
+| go to anything | `ctrl-alt-p` | the command palette with `@` typed: sessions, tabs, panes and machines |
 
 ## tabs
 
@@ -52,16 +55,64 @@ description: every shortcut in the recommended setup, and how to change them
 
 | action | keys | note |
 | --- | --- | --- |
-| split right | `ctrl-shift-d` |  |
+| split right | `ctrl-shift-d`, `ctrl-shift-right` |  |
 | split down | `ctrl-alt-d` |  |
+| split left | `ctrl-shift-left` |  |
+| split up | `ctrl-alt-shift-d` |  |
+| split best fit | `ctrl-alt-enter` | right in a wide pane, down in a tall one |
 | focus pane left, right, up, down | `ctrl-alt-arrows` |  |
+| focus next, previous pane | `ctrl-shift-]`, `ctrl-shift-[` | wraps within the tab |
+| navigate back, forward | `ctrl-alt-[`, `ctrl-alt-]` | the panes you were in before, in any tab or session |
 | move pane left, right, up, down | `ctrl-alt-shift-arrows` | swaps with the neighbour |
 | zoom pane | `ctrl-shift-enter` |  |
 | close pane | `ctrl-shift-x` | Rex has it on the same key as close |
+| go to directory | `ctrl-shift-g` | in a shell pane it runs `cd`; in any other pane it opens a new tab there |
+| insert path | `ctrl-shift-i` | pastes the chosen path at the cursor, and leaves it on the clipboard |
+| copy mode | `ctrl-alt-c` | keys below |
 | scroll page up | `shift-pageup` |  |
 | scroll page down | `shift-pagedown` |  |
 | scroll to top | `ctrl-shift-home` |  |
 | scroll to bottom | `ctrl-shift-end` |  |
+
+## go to directory and insert path
+
+- both open a list with a search field. `up` and `down` move, `enter` chooses, `esc` closes
+- a query that starts with `/`, `~`, `./` or `../` lists that folder. `tab` puts the selected row in the field, to go one folder deeper
+
+| list | shows |
+| --- | --- |
+| go to directory | folders of open panes and sessions, folders under the pane's folder, and zoxide's folders when zoxide is installed |
+| insert path | files in the pane's folder: what git tracks or would track in a repository, else everything four levels deep |
+
+- insert path needs `wl-copy`, `xclip` or `xsel`
+
+## copy mode
+
+- `ctrl-alt-c` puts a cursor on the terminal's cursor. move it, select, copy. the keys are Rex's
+- `esc` or `q` leaves and scrolls back to where the terminal was
+
+| keys | does |
+| --- | --- |
+| `h` `j` `k` `l`, arrows | move one cell |
+| `w` `b` `e`, `W` `B` `E` | next word, previous word, end of word; capitals count punctuation as part of the word |
+| `0` or `home`, `^`, `$` or `end` | line start, first character, last character |
+| `H` `M` `L` | top, middle, bottom of the screen |
+| `ctrl-u` `ctrl-d` | half a page up, down |
+| `ctrl-b` or `pageup`, `ctrl-f` or `pagedown` | a page up, down |
+| `ctrl-y` `ctrl-e` | scroll one row up, down |
+| `g` `G` | top, bottom of the history |
+| `{` `}` | previous, next blank row |
+| `%` | matching bracket |
+| `f` `F` `t` `T` then a character | find it on the line: forward, backward, and stopping one short |
+| `;` `,` | repeat the find, same way and other way |
+| `/` `?` then text and `enter` | search forward, backward. lowercase text ignores case |
+| `n` `N` | repeat the search, same way and other way |
+| `1` to `9`, then `0` | a count for the next motion |
+| `v` `V` | start or end a selection: by character, by line |
+| `shift-arrows`, `alt-shift-left`, `alt-shift-right`, `shift-home`, `shift-end`, `shift-pageup`, `shift-pagedown` | move and select |
+| `o` | jump to the other end of the selection |
+| `y` or `enter` | copy the selection and leave |
+| `D` | copy to the end of the line and leave |
 
 ## find and view
 
@@ -72,6 +123,7 @@ description: every shortcut in the recommended setup, and how to change them
 | toggle sidebar | `ctrl-shift-b` | hiding the sidebar moves the tabs into the top bar |
 | toggle toolbar layout | `ctrl-shift-s` | Rex has above, left and right; dactyl has above and left |
 | toggle activity | `ctrl-shift-.` and `ctrl->` | sidebar shown: the sidebar switches to activity. sidebar hidden: activity opens as a popup |
+| focus tab filter | `ctrl-alt-f` | shows the sidebar and a filter field over the session list. `enter` shows the first match, `esc` clears it |
 
 ## how keys were chosen
 
@@ -79,10 +131,12 @@ description: every shortcut in the recommended setup, and how to change them
 | --- | --- |
 | Rex's `cmd+x` becomes `ctrl-shift-x` | linux has no `cmd`, and plain `ctrl+letter` belongs to the shell |
 | Rex's `alt+cmd+x` becomes `ctrl-alt-x` | same choice rex-rune made for pane focus |
+| Rex's `cmd+x` becomes `ctrl-alt-x` when `ctrl-shift-x` already has Rex's `shift+cmd+x` | go to anything next to the palette, best fit next to zoom |
 | plain `ctrl+letter`, `alt+letter` and function keys are never taken | programs in the terminal need them |
 | no `super` bindings | the window manager owns them |
 
-- cost: `ctrl-alt` chords are used for 10 bindings, so emacs users lose `C-M-d`, `C-M-w` and `C-M-arrows` inside Dactyl
+- cost: `ctrl-alt` chords are used for 19 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
+- cost: `ctrl-shift-left` and `ctrl-shift-right` split panes, so programs that select by word with those keys lose them inside Dactyl
 
 ## herdr-app keys that still work
 
@@ -99,14 +153,40 @@ description: every shortcut in the recommended setup, and how to change them
 | `ctrl-shift-k` | change session | change session. herdr-app's picker lost this key |
 | move tab | stops at the ends | wraps at the ends |
 | font size keys | change terminal font size | zoom the whole interface |
+| split best fit | not documented | right when the pane has at least 2.1 columns per row, else down |
+| navigate back, forward | not documented how far back | the last 50 panes since the window opened |
+| go to directory | not documented what `enter` does | `cd` in a shell pane, a new tab elsewhere |
+| insert path | inserts at the cursor | pastes at the cursor through the clipboard |
+| copy mode selection | character, line and block | character and line |
 
-- 34 of Rex's 80 default shortcuts are bound. the rest need commands that herdr-app does not have yet
+- 60 of Rex's 80 default shortcuts are bound
+- 2 have a command and no key: close window (it quits on linux) and install update (it restarts the window)
+- 18 need commands that herdr-app does not have yet
+
+| Rex shortcut | missing in herdr-app |
+| --- | --- |
+| new window | a second window |
+| toggle full screen | a full screen command |
+| Rex diagnostics | a diagnostics view |
+| relaunch when idle | an update that waits for agents |
+| undo close | undo for a closed tab, pane or session |
+| refresh sessions | a refresh command |
+| mark as unread | a command that sets a tab's status |
+| float pane, minimize floating window, minimize all | floating panes |
+| send key (5 keys) | Rex's docs do not say what each key sends |
+| jump to previous, next prompt | prompt marks in scrollback |
+| quick look | a preview command |
+| find next, find previous | search commands outside the find bar; `enter` and `shift-enter` work inside it |
+| reveal toolbar, reveal pane header | the top bar and pane headers are always shown |
+
+- Rex's key sequences (`ctrl+b>c`) and key modes have no equivalent in `keys.json`. Rex ships no default sequence or mode
 
 ## change a key
 
 - file: `keys.json` in the app home, `~/.herdr-app-dactyl/keys.json` in the recommended setup
 - two sections: `global` and `terminal`
 - a binding is a key and a command, with an optional argument after a colon
+- commands that start with `dactyl-topbar.` or `dactyl-toast.` belong to Dactyl's mods
 
 ```json
 {

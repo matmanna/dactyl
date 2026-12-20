@@ -422,14 +422,16 @@ function choicesOf(entry) {
 
 export default class DactylPalette extends View {
   init(_props, cx) {
-    this.query = "";
+    const start = shared("dactyl.palette.start");
+    this.query = typeof start?.query === "string" && Date.now() - Number(start.at) < 3000 ? start.query : "";
     this.sel = 0;
     this.scroll = 0;
     this.maxScroll = 0;
     this.pick = null;
     this.rowsFor = null;
     this.index = buildIndex();
-    this.input = InputState.new({ placeholder: "Search commands, sessions and settings" });
+    this.input = InputState.new({ placeholder: "Search commands, sessions and settings", value: this.query });
+    if (this.query) this.input.set_selected_range({ start: this.query.length, end: this.query.length });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.runAt(this.sel, cx));
     this.input.focus();

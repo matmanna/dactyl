@@ -8,6 +8,7 @@ import { spaces, panes, agents, theme, run, openOverlay, closeOverlay, window, l
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, below } from "./dactyl-status.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
+import { KeyCommands } from "./dactyl-keys.js";
 
 const DECK_H = 20;
 
@@ -52,6 +53,12 @@ function toggleActivity() {
   openOverlay({ mod: "dactyl-activity", kind: "popup", frame: "none", width: 320, at: below(b, 320, "right") });
 }
 
+function focusFilter() {
+  if (!sidebarShown()) toggleSidebar();
+  if ((shared("dactyl.sidebar.mode") ?? "studio") === "activity") setShared("dactyl.sidebar.mode", "studio");
+  setShared("dactyl.sidebar.filter", Date.now());
+}
+
 let activityAt = null;
 
 const switcherOpen = () => Date.now() - (Number(shared("dactyl.switcher.alive")) || 0) < 1000;
@@ -93,6 +100,7 @@ export default class DactylTopbar extends View {
       else if (!have.hidden && Number(want.px) && want.px !== have.px) run("layout.resize", { id: "sidebar", px: want.px });
       this.adoptUntil = Date.now() + 1500;
     }
+    this.keys = new KeyCommands();
     this.widths = new Map();
     this.recency = new Recency();
     this.hoverTab = null;
@@ -103,6 +111,8 @@ export default class DactylTopbar extends View {
         const c = await nextCommand();
         if (c === "activity") toggleActivity();
         if (c === "layout") toggleSidebar();
+        if (c === "filter") focusFilter();
+        this.keys.run(c, cx);
         cx.notify();
       }
     });
@@ -110,6 +120,7 @@ export default class DactylTopbar extends View {
 
   render(cx) {
     const t = theme();
+    this.keys.observe();
     const list = spaces();
     const active = list.find((s) => s.active);
     const allPanes = panes();
@@ -130,6 +141,9 @@ export default class DactylTopbar extends View {
     // remembered so turning glass back on returns to the same blur
     const shown = shared("layout");
     if ((shown === "dactyl-glass" || shown === "dactyl-frost") && shared("dactyl.glass.blur") !== (shown === "dactyl-glass")) setShared("dactyl.glass.blur", shown === "dactyl-glass");
+
+    // a session other than the one shown needs you: the dot on the pill's icon says so
+    const elsewhere = deckMark(mostUrgent(agentStates(agents().filter((a) => a.space && a.space !== active?.id)))?.state, t);
 
     const parts = [];
     // Sidebar toggle
@@ -153,7 +167,11 @@ export default class DactylTopbar extends View {
           closeOverlay("dactyl-pane-menu");
           openOverlay({ mod: "dactyl-device-switcher", kind: "popup", frame: "none", width: 300, at: this.deviceAt ? below(this.deviceAt, 300) : { x: sw + 60, y: 58 } });
         })
-        .child(svg(`mods/dactyl-topbar/${active?.machine ? "server" : here.laptop ? "laptop" : "desktop"}.svg`).size(16).text_color(t.muted))
+        .child(div().relative().size(16).flex_none()
+          .child(svg(`mods/dactyl-topbar/${active?.machine ? "server" : here.laptop ? "laptop" : "desktop"}.svg`).size(16).text_color(t.muted))
+          .when(Boolean(elsewhere.attentionColor), (e) => e.child(
+            div().absolute().left(8).top(-5).size(12).rounded(6).bg(t.chrome).flex().items_center().justify_center()
+              .child(div().size(8).rounded(4).flex_none().bg(elsewhere.attentionColor)))))
         .child(
           div().child(div().text_size(13).line_height("15px").font_semibold().text_color(t.foreground).truncate().max_w(96).child(project))
             .child(div().text_size(11).line_height("13px").text_color(t.muted).child(machineName(active?.machine)))

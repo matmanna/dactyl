@@ -1,6 +1,6 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, run, theme, window, exec, appHome, checking } from "herdr";
+import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextCommand } from "herdr";
 import { reportOf, lineOf, stateOf } from "./dactyl-status.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
@@ -21,7 +21,13 @@ export default class DactylToast extends View {
     const w = window();
     // the window is not in front: hand the notification to the desktop and show nothing here
     this.away = Boolean(w) && !checking() && (!w.active || !w.visible);
-    if (!this.away) return;
+    if (!this.away) {
+      if (checking()) return;
+      cx.spawn(async () => {
+        for (;;) if ((await nextCommand()) === "dismiss") closeOverlay(p.overlay);
+      });
+      return;
+    }
     const body = [p.body, said(p)].filter(Boolean).join("\n");
     exec("notify-send", [
       "--app-name=Dactyl",

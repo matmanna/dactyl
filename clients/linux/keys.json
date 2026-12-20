@@ -44,7 +44,29 @@
     "ctrl-alt-w": "tab.close",
     "ctrl-shift-.": "dactyl-topbar.activity",
     "ctrl->": "dactyl-topbar.activity",
-    "ctrl-shift-s": "layout.toggle:sidebar"
+    "ctrl-shift-s": "layout.toggle:sidebar",
+    "ctrl-alt-n": "dactyl-topbar.host",
+    "ctrl-shift-left": "dactyl-topbar.split_left",
+    "ctrl-shift-right": "pane.split:right",
+    "ctrl-alt-shift-d": "dactyl-topbar.split_up",
+    "ctrl-alt-enter": "dactyl-topbar.split_auto",
+    "ctrl-shift-]": "dactyl-topbar.pane_next",
+    "ctrl-}": "dactyl-topbar.pane_next",
+    "ctrl-shift-[": "dactyl-topbar.pane_prev",
+    "ctrl-{": "dactyl-topbar.pane_prev",
+    "ctrl-alt-[": "dactyl-topbar.back",
+    "ctrl-alt-]": "dactyl-topbar.forward",
+    "ctrl-alt-p": "dactyl-topbar.go",
+    "ctrl-shift-g": "dactyl-topbar.go_dir",
+    "ctrl-shift-i": "dactyl-topbar.insert_path",
+    "ctrl-alt-c": {
+      "command": "mod.open",
+      "args": {
+        "name": "dactyl-copy-mode"
+      }
+    },
+    "ctrl-alt-f": "dactyl-topbar.filter",
+    "ctrl-alt-.": "dactyl-toast.dismiss"
   },
   "terminal": {
     "shift-pageup": {
