@@ -36,11 +36,11 @@ a desktop terminal for people who run several coding agents across a laptop and 
 
 ## screens
 
-| <img src="assets/reference/desktop-workspace.png" width="400"> | <img src="assets/reference/desktop-command-palette.png" width="400"> |
+| <img src="docs/img/01-workspace.webp" width="400"> | <img src="docs/img/02-command-palette.webp" width="400"> |
 | --- | --- |
 | **workspace.** sidebar of machines and sessions, top bar with tabs, split panes. | **command palette.** search commands, sessions and settings from one field. |
-| <img src="assets/reference/desktop-settings.png" width="400"> | <img src="assets/reference/desktop-workspace-glass.png" width="400"> |
-| **settings.** themes, layout options and keys. | **glass.** translucent layout; needs compositor blur on linux. |
+| <img src="docs/img/03-settings.webp" width="400"> | <img src="docs/img/04-glass.webp" width="400"> |
+| **settings.** themes, layout options and keys. | **glass.** translucent layout with the session switcher open; the desktop shows through. |
 
 ## how it is put together
 
