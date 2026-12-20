@@ -9,6 +9,7 @@ import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, below } from "./dactyl-status.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
 import { KeyCommands } from "./dactyl-keys.js";
+import { markState } from "./dactyl-unread.js";
 
 const DECK_H = 20;
 
@@ -188,7 +189,7 @@ export default class DactylTopbar extends View {
       const order = this.recency.order(tab.id, tabPanes);
       const ring = this.hoverTab === tab.id ? t.hover : tab.active ? t.raised : t.chrome;
       const progs = order.programs.length ? order.programs : [null];
-      const state = mostUrgent(agentStates(agentList.filter((a) => a.tab === tab.id)))?.state ?? tab.status ?? null;
+      const state = markState(mostUrgent(agentStates(agentList.filter((a) => a.tab === tab.id)))?.state ?? tab.status ?? null, Boolean(shared("dactyl.unread")?.[tab.id]));
       const mark = state && state !== "idle" ? indicator(state, t, 6) : null;
       const icon = div().relative().w(deckWidth(progs.length, DECK_H)).h(DECK_H).flex_none()
         .child(div().absolute().left(0).top(0).when(state === "blocked" || state === "failed" || state === "done", (e) => e.loop("top", { from: 1, to: -3, period: 640, easing: "ease-out" }))

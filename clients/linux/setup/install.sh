@@ -63,6 +63,10 @@ mkdir -p "$APP_HOME/dactyl"
 cp -R "$HERE/icons" "$APP_HOME/dactyl/icons"
 cp "$HERE/assets/dactyl.png" "$APP_HOME/dactyl/icons/app.png"
 cp "$HERE/assets/sleep.svg" "$APP_HOME/dactyl/icons/sleep.svg"
+mkdir -p "$APP_HOME/dactyl/lua"
+cp "$HERE/../../integrations/rex-lua/dactyl-lua" "$HERE/../../integrations/rex-lua/rex.lua" "$APP_HOME/dactyl/lua/"
+chmod +x "$APP_HOME/dactyl/lua/dactyl-lua"
+[ -e "$APP_HOME/dactyl/sequences.json" ] || cp "$HERE/assets/sequences.json" "$APP_HOME/dactyl/sequences.json"
 python3 -I "$HERE/setup/merge.py" "$HERE" "$APP_HOME"
 
 # Only the real home touches herdr-core config (restore_screen = true, D10).

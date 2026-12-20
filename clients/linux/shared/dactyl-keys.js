@@ -1,5 +1,6 @@
 import { panes, focused, run, terminalRows, settings, setShared } from "herdr";
 import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "./dactyl-nav.js";
+import { ExtraCommands } from "./dactyl-extra.js";
 
 const OVERLAYS = { host: "host", go_dir: "dir", insert_path: "path" };
 
@@ -33,11 +34,13 @@ function autoDirection(info) {
 export class KeyCommands {
   constructor() {
     this.nav = new NavHistory();
+    this.extra = new ExtraCommands();
   }
 
   observe() {
     const f = focused();
     if (f?.pane) this.nav.observe({ space: f.space, tab: f.tab, pane: f.pane });
+    this.extra.observe();
   }
 
   split(direction, first, cx) {
@@ -91,7 +94,7 @@ export class KeyCommands {
     } else if (OVERLAYS[command]) {
       setShared("dactyl.go.mode", { mode: OVERLAYS[command], at: Date.now() });
       run("mod.open", { name: "dactyl-go" });
-    } else return false;
+    } else return this.extra.run(command, cx);
     return true;
   }
 }

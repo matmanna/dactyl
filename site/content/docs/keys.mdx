@@ -15,6 +15,11 @@ description: every shortcut in the recommended setup, and how to change them
 | pane menu | `ctrl-shift-space` |  |
 | settings | `ctrl-,` |  |
 | dismiss notice | `ctrl-alt-.` | closes the notifications on screen |
+| toggle full screen | `ctrl-alt-shift-f` | asks the window manager: niri, Hyprland, sway, or `wmctrl` on others |
+| diagnostics | `ctrl-shift-,` | errors, versions, dactyl-core machines and the end of the log |
+| close window | `ctrl-alt-shift-w` | asks first. closing the window quits on linux; terminals keep running |
+| install update | `ctrl-alt-shift-u` | asks first. restarts into the downloaded update. with none downloaded, it starts the download |
+| relaunch when idle | `ctrl-alt-shift-r` | asks first. restarts once no agent has been working for a few seconds. press again to cancel |
 
 ## command palette
 
@@ -37,6 +42,7 @@ description: every shortcut in the recommended setup, and how to change them
 | new session | `ctrl-shift-n` |  |
 | new session on host | `ctrl-alt-n` | pick this computer or a remote machine |
 | change session | `ctrl-shift-k` |  |
+| undo close | `ctrl-alt-shift-t` | reopens the last closed tab, pane or session, up to 20 back |
 | go to anything | `ctrl-alt-p` | the command palette with `@` typed: sessions, tabs, panes and machines |
 
 ## tabs
@@ -50,6 +56,7 @@ description: every shortcut in the recommended setup, and how to change them
 | go to tab 1 to 9 | `ctrl-1` to `ctrl-9` |  |
 | move tab backward | `ctrl-shift-up` | wraps at the ends |
 | move tab forward | `ctrl-shift-down` | wraps at the ends |
+| mark as unread | `ctrl-alt-u` | flags the tab until you come back to it. press again to clear |
 
 ## panes
 
@@ -65,6 +72,10 @@ description: every shortcut in the recommended setup, and how to change them
 | navigate back, forward | `ctrl-alt-[`, `ctrl-alt-]` | the panes you were in before, in any tab or session |
 | move pane left, right, up, down | `ctrl-alt-shift-arrows` | swaps with the neighbour |
 | zoom pane | `ctrl-shift-enter` |  |
+| float pane | `ctrl-alt-shift-enter` | moves the pane into a floating window; press again in the floating window to dock it |
+| minimize floating window | `ctrl-alt-m` | hides the focused floating window; with none focused, brings back the last hidden one |
+| minimize all floating windows | `ctrl-alt-shift-m` | hides every floating window, or brings them all back when all are hidden |
+| quick look | `ctrl-shift-y` | previews the files and links on screen |
 | close pane | `ctrl-shift-x` | Rex has it on the same key as close |
 | go to directory | `ctrl-shift-g` | in a shell pane it runs `cd`; in any other pane it opens a new tab there |
 | insert path | `ctrl-shift-i` | pastes the chosen path at the cursor, and leaves it on the clipboard |
@@ -73,6 +84,54 @@ description: every shortcut in the recommended setup, and how to change them
 | scroll page down | `shift-pagedown` |  |
 | scroll to top | `ctrl-shift-home` |  |
 | scroll to bottom | `ctrl-shift-end` |  |
+
+## undo close and unread
+
+- undo close keeps the last 20 closes, including panes that exited. a session reopens with its tabs and panes, a tab with its panes side by side
+- each pane reopens in the folder it was in, and agents start again from their command. a terminal that is still running in the core is attached again instead
+- the layout of a tab with several panes is not restored
+- a flagged tab shows the finished dot on its top bar tab and its row in the session list. the session list shows tab rows for sessions with two or more tabs
+
+## floating panes
+
+- a floating pane is a window over the layout with a title bar: minimize and dock buttons, and drag to move
+- its terminal keeps running while floating or hidden. docking puts it back to the right of the focused pane
+- floating windows are remembered when the window restarts
+
+## quick look
+
+- lists the files, folders and links on the focused terminal's screen, and in the selection when there is one. only paths that exist are listed
+- `up` and `down` move, the right side previews the first 40 lines or the folder's entries, `enter` opens the item with `xdg-open`, `esc` closes
+
+## key sequences and modes
+
+- `ctrl-alt-space` opens a small bar that reads the next keys and runs what `sequences.json` maps them to
+- file: `dactyl/sequences.json` in the app home. the one shipped has nothing bound
+- a sequence is chords joined with `>`, as in Rex: `ctrl+b>c` means `ctrl+b`, then `c`
+- a chord is modifiers joined with `+` and a key: `ctrl+b`, `shift+c` or `C`, `space`, `enter`, `esc`
+- an action is a keys.json action: `"tab.new"`, `"pane.split:right"`, or `{ "command": "tab.select", "args": { "index": 2 } }`
+- `"mode:name"` as an action enters a mode. the keys in `modes.name` run until `esc`
+
+```json
+{
+  "sequences": {
+    "ctrl+b>c": "tab.new",
+    "ctrl+b>%": "pane.split:right",
+    "ctrl+b>r": "mode:resize"
+  },
+  "modes": {
+    "resize": {
+      "h": "pane.resize:left",
+      "l": "pane.resize:right"
+    }
+  }
+}
+```
+
+- the bar starts empty: press `ctrl-alt-space`, then `ctrl+b`, then `c`
+- to start a sequence from its first chord, bind that chord in `keys.json` to a command named `dactyl-topbar.leader_` plus the chord: `"ctrl-b": "dactyl-topbar.leader_ctrl-b"` then makes `ctrl-b` then `c` work. this takes `ctrl-b` from programs in the terminal
+- a key that matches nothing, or `esc`, closes the bar
+- a sequence that is the start of a longer one cannot also run a command; the bar reports it when it opens
 
 ## go to directory and insert path
 
@@ -135,7 +194,7 @@ description: every shortcut in the recommended setup, and how to change them
 | plain `ctrl+letter`, `alt+letter` and function keys are never taken | programs in the terminal need them |
 | no `super` bindings | the window manager owns them |
 
-- cost: `ctrl-alt` chords are used for 19 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
+- cost: `ctrl-alt` chords are used for 29 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
 - cost: `ctrl-shift-left` and `ctrl-shift-right` split panes, so programs that select by word with those keys lose them inside Dactyl
 
 ## herdr-app keys that still work
@@ -158,28 +217,26 @@ description: every shortcut in the recommended setup, and how to change them
 | go to directory | not documented what `enter` does | `cd` in a shell pane, a new tab elsewhere |
 | insert path | inserts at the cursor | pastes at the cursor through the clipboard |
 | copy mode selection | character, line and block | character and line |
+| key sequences | any key starts one | `ctrl-alt-space` starts one, or a chord bound to `dactyl-topbar.leader_<chord>` |
+| undo close | reopens the last closed pane | reopens a tab or session as well; pane layout inside a tab is not restored |
+| mark as unread | marks a tab or pane | marks a tab |
+| float pane | floats the pane or docks it | the same, in a window with a title bar |
+| quick look | previews files and links on screen | lists them and previews files and folders |
+| relaunch when idle | waits until windows are out of sight | waits until no agent is working |
 
-- 60 of Rex's 80 default shortcuts are bound
-- 2 have a command and no key: close window (it quits on linux) and install update (it restarts the window)
-- 18 need commands that herdr-app does not have yet
+- 71 of Rex's 80 default shortcuts are bound
+- 9 need something herdr-app does not have yet
 
 | Rex shortcut | missing in herdr-app |
 | --- | --- |
-| new window | a second window |
-| toggle full screen | a full screen command |
-| Rex diagnostics | a diagnostics view |
-| relaunch when idle | an update that waits for agents |
-| undo close | undo for a closed tab, pane or session |
-| refresh sessions | a refresh command |
-| mark as unread | a command that sets a tab's status |
-| float pane, minimize floating window, minimize all | floating panes |
-| send key (5 keys) | Rex's docs do not say what each key sends |
-| jump to previous, next prompt | prompt marks in scrollback |
-| quick look | a preview command |
+| new window | a second window on the same app home. herdr-app refuses to start another one there |
+| refresh sessions | a command that re-reads a core. the window reads its cores live |
+| jump to previous, next prompt | prompt marks in scrollback. `terminal.scroll` only goes by lines, pages, top and bottom |
 | find next, find previous | search commands outside the find bar; `enter` and `shift-enter` work inside it |
+| send key (5 keys) | Rex's docs do not say what each key sends |
 | reveal toolbar, reveal pane header | the top bar and pane headers are always shown |
 
-- Rex's key sequences (`ctrl+b>c`) and key modes have no equivalent in `keys.json`. Rex ships no default sequence or mode
+- Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on `ctrl-alt-space`; `keys.json` itself takes single chords only
 
 ## change a key
 

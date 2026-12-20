@@ -202,7 +202,7 @@ const keys = JSON.parse(text("keys.json"));
 const palette = JSON.parse(text("mods/dactyl-topbar/mod.json")).palette.map((p) => p.command);
 const bound = Object.values(keys.global).filter((a) => typeof a === "string" && a.startsWith("dactyl-topbar."));
 eq("every top bar key has a palette entry", bound.filter((a) => !["dactyl-topbar.activity", "dactyl-topbar.layout"].includes(a) && !palette.includes(a)), []);
-const handled = text("shared/dactyl-keys.js") + text("mods/dactyl-topbar/main.js");
+const handled = text("shared/dactyl-keys.js") + text("shared/dactyl-extra.js") + text("mods/dactyl-topbar/main.js");
 eq("every top bar command is handled", [...new Set([...bound, ...palette])].filter((a) => !new RegExp(`["' ]${a.split(".")[1]}["':]`).test(handled)), []);
 eq("no key is bound twice across spellings", Object.keys(keys.global).length, new Set(Object.keys(keys.global).map((k) => k.toLowerCase())).size);
 

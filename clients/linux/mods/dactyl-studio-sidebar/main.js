@@ -6,6 +6,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, closeOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
+import { markState } from "./dactyl-unread.js";
 import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
@@ -240,7 +241,7 @@ export default class DactylStudioSidebar extends View {
     const shownTabs = tabs;
     const rows = shownTabs.map((tab) => {
       const summary = mostUrgent(agentStates(mine.get(tab.id) ?? []));
-      const state = summary?.state ?? (tab.status ?? null);
+      const state = markState(summary?.state ?? (tab.status ?? null), Boolean(shared("dactyl.unread")?.[tab.id]));
       const line = lineOf(state, summary?.report);
       const mark = indicator(state, t, 6);
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);

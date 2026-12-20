@@ -1,0 +1,62 @@
+import { View, div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { theme, run, closeOverlay, props, shared, appHome, readTextFile, commands, notify, checking } from "herdr";
+import { parse, Leader, eventToken, toRun, normalizeChord } from "./sequences.js";
+
+const FRESH = 15000;
+
+export default class DactylLeader extends View {
+  init(_props, cx) {
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+    this.leader = null;
+    this.bare = false;
+    if (checking()) return;
+    const start = shared("dactyl.leader.start");
+    const prefix = start && Date.now() - (start.at ?? 0) < FRESH ? normalizeChord(start.prefix) : null;
+    cx.spawn(async (cx) => {
+      let file = null;
+      try {
+        const text = await readTextFile(`${appHome()}/dactyl/sequences.json`);
+        file = text ? JSON.parse(text) : null;
+      } catch (e) {
+        notify({ title: "Key sequences", body: `sequences.json: ${String(e?.message ?? e)}`, level: "error" });
+        return this.close();
+      }
+      const parsed = parse(file);
+      if (parsed.errors.length) notify({ title: "Key sequences", body: parsed.errors[0], level: "warning", timeout: 6000 });
+      this.bare = !parsed.tree.next?.size && !parsed.modes.size;
+      this.leader = new Leader(parsed, prefix);
+      this.handle.focus();
+      cx.notify();
+    });
+  }
+
+  close() {
+    closeOverlay(props()?.overlay);
+  }
+
+  render() {
+    const t = theme();
+    const l = this.leader;
+    const hint = !l ? "" : this.bare ? "No sequences bound" : l.options().slice(0, 8).join("  ");
+    return h_flex().id("dactyl-leader").w(320).h(34).px(12).gap(10).items_center().rounded(10)
+      .bg(t.popover).border(1).border_color(t.border).text_size(13)
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => {
+        cx.stop_propagation();
+        if (!l || this.bare) return this.close();
+        const token = eventToken(e);
+        if (["shift", "control", "alt", "meta", "super"].includes(e.key)) return;
+        const r = l.feed(token);
+        if (r.run) {
+          const call = toRun(r.run, commands());
+          if (call) run(call[0], call[1]);
+        }
+        if (r.done) this.close();
+        else cx.notify();
+      })
+      .child(div().flex_none().font_medium().text_color(t.foreground).child(l?.label() || "Keys"))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(hint));
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Dactyl Confirm",
+  "focusable": false,
+  "overlay": { "kind": "dialog", "width": 360 }
+}

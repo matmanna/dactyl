@@ -1,0 +1,187 @@
+// run: node clients/linux/tools/test-extras.mjs
+import { readFileSync } from "node:fs";
+import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO } from "../shared/dactyl-undo.js";
+import { toggle, settle, markState } from "../shared/dactyl-unread.js";
+import { parseProbe, fullscreenPlan, readyToUpdate } from "../shared/dactyl-system.js";
+import { add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "../shared/dactyl-float.js";
+import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
+import { rowText, screenText, candidates, resolve, selectedText, isBinary } from "../mods/dactyl-quicklook/scan.js";
+import { strip, tail, errorsOf, sections } from "../mods/dactyl-diagnostics/report.js";
+
+let failed = 0;
+const eq = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${name.padEnd(62)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
+};
+
+// undo close
+const pane = (id, tab, extra = {}) => ({ pane: id, terminal: `t-${id}`, tab, cwd: `/w/${id}`, name: null, program: { shell: true }, ...extra });
+const tabOf = (id, extra = {}) => ({ id, name: id, named: false, ...extra });
+const spaceOf = (id, tabs, extra = {}) => ({ id, name: id, named: false, folder: `/w/${id}`, machine: null, tabs, ...extra });
+const ready = [{ name: null, layout: "ready" }];
+const world = (spaces, panes, terms = []) => snapshot(spaces, panes, terms, ready);
+const before = world([spaceOf("s1", [tabOf("a"), tabOf("b")]), spaceOf("s2", [tabOf("c")])], [pane("p1", "a"), pane("p2", "a"), pane("p3", "b"), pane("p4", "c")]);
+const tabGone = world([spaceOf("s1", [tabOf("a")]), spaceOf("s2", [tabOf("c")])], [pane("p1", "a"), pane("p2", "a"), pane("p4", "c")]);
+const closedTab = diffClosed(before, tabGone);
+eq("closing a tab records one tab entry", closedTab.map((e) => [e.kind, e.space, e.panes.length]), [["tab", "s1", 1]]);
+const paneGone = world([spaceOf("s1", [tabOf("a"), tabOf("b")]), spaceOf("s2", [tabOf("c")])], [pane("p1", "a"), pane("p3", "b"), pane("p4", "c")]);
+eq("closing a pane records one pane entry", diffClosed(before, paneGone).map((e) => [e.kind, e.tab, e.panes[0].cwd]), [["pane", "a", "/w/p2"]]);
+const spaceGone = world([spaceOf("s1", [tabOf("a"), tabOf("b")])], [pane("p1", "a"), pane("p2", "a"), pane("p3", "b")]);
+const closedSpace = diffClosed(before, spaceGone);
+eq("closing a session records the session, not its tabs", closedSpace.map((e) => [e.kind, e.tabs.length]), [["space", 1]]);
+const moved = world([spaceOf("s1", [tabOf("a"), tabOf("b")]), spaceOf("s2", [tabOf("c")])], [pane("p1", "a"), pane("p3", "b"), pane("p2", "b"), pane("p4", "c")]);
+eq("a pane dragged to another tab is not a close", diffClosed(before, moved), []);
+eq("no spaces at all is not a close", diffClosed(before, world([], [])), []);
+const offline = snapshot([spaceOf("s1", [tabOf("a")])], [pane("p1", "a")], [], [{ name: "m", layout: "unavailable" }]);
+eq("an unavailable machine records nothing", diffClosed(before, offline), []);
+eq("first snapshot records nothing", diffClosed(null, before), []);
+const mods = world([spaceOf("s1", [tabOf("a")])], [{ pane: "m1", terminal: null, mod: "files", tab: "a" }]);
+eq("a mod pane is not recorded", diffClosed(mods, world([spaceOf("s1", [])], [])), []);
+eq("history keeps the last 20", remember(Array.from({ length: 19 }, (_, i) => ({ i })), [{ i: 19 }, { i: 20 }], 5).length, MAX_UNDO);
+const cur = (spaces, tabs, live = []) => ({ spaces: new Set(spaces), tabs: new Set(tabs), live: new Set(live) });
+eq("reopen a tab in its session", reopenSteps(closedTab[0], cur(["s1"], ["a", "c"])), [["tab.new", { space: "s1", folder: "/w/p3" }]]);
+eq("reopen a tab whose session is gone", reopenSteps(closedTab[0], cur([], [])), [["tab.new", { folder: "/w/p3" }]]);
+eq("reopen a tab from a live terminal", reopenSteps(closedTab[0], cur(["s1"], [], ["t-p3"])), [["terminal.keep", { terminal: "t-p3", place: "tab" }]]);
+eq("reopen a pane beside its tab", reopenSteps(diffClosed(before, paneGone)[0], cur(["s1"], ["a"])), [["tab.select", { id: "a" }], ["terminal.open", { folder: "/w/p2", place: "right" }]]);
+eq("reopen a pane whose tab is gone as a tab", reopenSteps(diffClosed(before, paneGone)[0], cur(["s1"], [])), [["tab.new", { space: "s1", folder: "/w/p2" }]]);
+const agent = world([spaceOf("s1", [tabOf("a", { name: "work", named: true })])], [pane("p1", "a", { program: { shell: false } }), pane("p2", "a")], [{ address: "t-p1", argv: ["claude"] }]);
+const agentGone = diffClosed(agent, world([spaceOf("s1", [])], []));
+eq("a tab reopens with its name, agent and extra panes", reopenSteps(agentGone[0], cur(["s1"], [])), [["tab.new", { space: "s1", name: "work", folder: "/w/p1", argv: ["claude"] }], ["terminal.open", { folder: "/w/p2", place: "right" }]]);
+eq("reopen a session with two tabs", reopenSteps({ kind: "space", name: "x", folder: "/w", machine: "m", tabs: [{ name: null, panes: [{ cwd: "/w/a", shell: true }] }, { name: "t", panes: [{ cwd: "/w/b", shell: true }] }] }, cur([], [])),
+  [["space.new", { name: "x", folder: "/w", machine: "m", folder: "/w/a" }], ["tab.new", { name: "t", folder: "/w/b" }]]);
+eq("nothing to undo", reopenSteps(null, cur([], [])), []);
+eq("entry is described by its folder", describe(closedTab[0]), "p3");
+
+// mark as unread
+let flags = toggle({}, "a");
+eq("mark sets a flag", Object.keys(flags), ["a"]);
+eq("mark again clears it", toggle(flags, "a"), {});
+const view = (activeSpace, activeTab) => [{ id: "s1", active: activeSpace, tabs: [{ id: "a", active: activeTab === "a" }, { id: "b", active: activeTab === "b" }] }];
+eq("a flag on the shown tab stays until it was left", settle(flags, view(true, "a")) === flags, true);
+flags = settle(flags, view(true, "b"));
+eq("leaving the tab arms the flag", flags, { a: { armed: true } });
+eq("an unchanged map is returned as it was", settle(flags, view(true, "b")) === flags, true);
+eq("showing the tab clears the flag", settle(flags, view(true, "a")), {});
+eq("another session being shown does not clear it", settle(flags, view(false, "a")), flags);
+eq("a closed tab drops its flag", settle(flags, []), {});
+eq("unread shows as finished on an idle tab", markState("idle", true), "done");
+eq("unread shows as finished on a tab with no status", markState(null, true), "done");
+eq("working stays working", markState("working", true), "working");
+eq("blocked stays blocked", markState("blocked", true), "blocked");
+eq("no flag changes nothing", markState("idle", false), "idle");
+
+// full screen and update
+eq("probe parse", parseProbe("niri=1 hypr= sway= wmctrl=/usr/bin/wmctrl"), { niri: true, hypr: false, sway: false, wmctrl: true });
+eq("niri first", fullscreenPlan({ niri: true, hypr: true, wmctrl: true }), { cmd: "niri", args: ["msg", "action", "fullscreen-window"] });
+eq("hyprland", fullscreenPlan({ hypr: true, wmctrl: true }), { cmd: "hyprctl", args: ["dispatch", "fullscreen"] });
+eq("sway", fullscreenPlan({ sway: true }), { cmd: "swaymsg", args: ["fullscreen", "toggle"] });
+eq("wmctrl as the fallback", fullscreenPlan({ wmctrl: true }), { cmd: "wmctrl", args: ["-r", ":ACTIVE:", "-b", "toggle,fullscreen"] });
+eq("nothing available", fullscreenPlan({}), null);
+eq("garbled probe finds nothing", fullscreenPlan(parseProbe("")), null);
+eq("idle when nothing works", readyToUpdate([{ status: "idle" }, { status: "done" }, { status: "blocked" }]), true);
+eq("not idle while one works", readyToUpdate([{ status: "idle" }, { status: "working" }]), false);
+
+// floating panes
+let fl = add([], "t7");
+eq("float adds an entry", fl, [{ terminal: "t7", key: "float-t7", minimized: false, overlay: null }]);
+eq("float twice keeps one", add(fl, "t7").length, 1);
+eq("minimize the focused float", onePlan(fl, "t7"), { minimize: ["t7"], restore: [] });
+fl = patch(fl, "t7", { minimized: true });
+eq("with none focused the hidden one returns", onePlan(fl, null), { minimize: [], restore: ["t7"] });
+fl = add(fl, "t9");
+eq("one shown float: minimize all hides it", allPlan(fl), { minimize: ["t9"], restore: [] });
+eq("all hidden: minimize all restores", allPlan(fl.map((f) => ({ ...f, minimized: true }))), { minimize: [], restore: ["t7", "t9"] });
+eq("dock removes the entry", drop(fl, "t7").map((f) => f.terminal), ["t9"]);
+eq("window layout is a title bar over the terminal", layoutFor("t7").children.map((c) => c.content), [{ mod: "dactyl-float", props: { terminal: "t7" } }, { terminal: "t7" }]);
+eq("window key", floatKey("t7"), "float-t7");
+
+// key sequences and modes
+eq("rex chord", normalizeChord("ctrl+b"), "ctrl-b");
+eq("keys.json chord", normalizeChord("ctrl-b"), "ctrl-b");
+eq("modifier order", normalizeChord("shift+ctrl+alt+x"), "ctrl-alt-shift-x");
+eq("plain key", normalizeChord("c"), "c");
+eq("shifted letter", normalizeChord("shift+c"), "C");
+eq("shifted digit", normalizeChord("shift+1"), "!");
+eq("space", normalizeChord("space"), " ");
+eq("esc alias", normalizeChord("esc"), "escape");
+eq("cmd alias", normalizeChord("cmd+k"), "super-k");
+eq("bad chord", normalizeChord("hyper+k"), null);
+eq("event: control chord", eventToken({ key: "b", modifiers: { control: true } }), "ctrl-b");
+eq("event: plain character", eventToken({ key: "c", key_char: "c", modifiers: {} }), "c");
+eq("event: shifted letter", eventToken({ key: "c", key_char: "C", modifiers: { shift: true } }), "C");
+eq("event: quote", eventToken({ key: "'", key_char: '"', modifiers: { shift: true } }), '"');
+const file = {
+  sequences: { "ctrl+b>c": "tab.new", "ctrl+b>%": "pane.split:right", "ctrl+b>shift+5": "pane.split:right", "ctrl+b>r": "mode:resize", "ctrl+b>g>g": { command: "terminal.scroll", args: { to: "top" } } },
+  modes: { resize: { h: "pane.resize:left", l: "pane.resize:right" } },
+};
+const parsed = parse(file);
+eq("file parses without errors", parsed.errors, []);
+let lead = new Leader(parsed, "ctrl-b");
+eq("after the prefix the options show", lead.options().sort(), ["%", "c", "g", "r"]);
+eq("one more key runs the command", lead.feed("c"), { done: true, run: "tab.new" });
+lead = new Leader(parsed, "ctrl-b");
+eq("a longer sequence waits", lead.feed("g"), { done: false });
+eq("and then runs", lead.feed("g"), { done: true, run: { command: "terminal.scroll", args: { to: "top" } } });
+lead = new Leader(parsed, "ctrl-b");
+eq("an unmapped key cancels", lead.feed("z"), { done: true });
+lead = new Leader(parsed, "ctrl-b");
+eq("escape cancels", lead.feed("escape"), { done: true });
+eq("an unknown prefix cancels at once", new Leader(parsed, "ctrl-x").feed("c"), { done: true });
+lead = new Leader(parsed, "ctrl-b");
+eq("a mode action enters the mode", lead.feed("r"), { done: false });
+eq("a mode key runs and stays", lead.feed("h"), { done: false, run: "pane.resize:left" });
+eq("a stray key in a mode stays", lead.feed("z"), { done: false });
+eq("escape leaves the mode", lead.feed("escape"), { done: true });
+const bare = new Leader(parse({ sequences: { "ctrl+b>c": "tab.new" } }));
+eq("with no prefix the whole sequence is typed", [bare.feed("ctrl-b"), bare.feed("c")], [{ done: false }, { done: true, run: "tab.new" }]);
+eq("empty file has no sequences", parse(null).tree.next, undefined);
+eq("a sequence that is a prefix of another is reported", parse({ sequences: { "ctrl+b>c": "a", "ctrl+b>c>d": "b" } }).errors.length, 1);
+eq("a missing mode is reported", parse({ sequences: { "ctrl+b>m": "mode:none" } }).errors, ["no mode named none"]);
+eq("a bad chord is reported", parse({ sequences: { "hyper+b>c": "a" } }).errors, ["bad sequence: hyper+b>c"]);
+const cmds = [{ name: "pane.split", args: [{ name: "direction" }] }, { name: "tab.select", args: [{ name: "index" }] }];
+eq("name:value fills the first argument", toRun("pane.split:right", cmds), ["pane.split", { direction: "right" }]);
+eq("numbers are numbers", toRun("tab.select:3", cmds), ["tab.select", { index: 3 }]);
+eq("a bare command", toRun("tab.new", cmds), ["tab.new", {}]);
+eq("an object action", toRun({ command: "layout.resize", args: { px: 240 } }, cmds), ["layout.resize", { px: 240 }]);
+eq("a mod command", toRun("dactyl-topbar.go", cmds), ["dactyl-topbar.go", {}]);
+eq("garbage action", toRun(5, cmds), null);
+
+// quick look
+const cell = (text) => ({ text, wide: false });
+const row = (s, wrapped = false) => ({ cells: [...s].map((c) => cell(c === " " ? "" : c)), wrapped });
+eq("row text", rowText(row("ab c  ")), "ab c");
+eq("wrapped rows join", screenText([row("see /home/u/very/lo", true), row("ng/path.txt"), row("next")]), ["see /home/u/very/long/path.txt", "next"]);
+const found = candidates(["error in src/main.rs:12:3, see https://example.com/docs.", "open ~/notes.md and ./run.sh (README.md)", "https://example.com/docs"]);
+eq("finds links and paths", found.map((c) => c.value), ["https://example.com/docs", "src/main.rs", "~/notes.md", "./run.sh", "README.md"]);
+eq("a link is not also a path", found.filter((c) => c.kind === "path").some((c) => c.value.includes("example")), false);
+eq("relative path", resolve("src/main.rs", "/w/app/", "/home/u"), "/w/app/src/main.rs");
+eq("dot path", resolve("./run.sh", "/w/app", "/home/u"), "/w/app/run.sh");
+eq("home path", resolve("~/a", "/w", "/home/u"), "/home/u/a");
+eq("absolute path", resolve("/etc/hosts", "/w", "/home/u"), "/etc/hosts");
+const rows = new Map([[3, row("see notes.md now")]]);
+eq("selection to text", selectedText(rows, { start: { row: 3, col: 4 }, end: { row: 3, col: 11 } }), "notes.md");
+eq("selection backwards", selectedText(rows, { start: { row: 3, col: 11 }, end: { row: 3, col: 4 } }), "notes.md");
+eq("no selection", selectedText(rows, null), "");
+eq("binary detection", [isBinary("abc\u0000d"), isBinary("plain text")], [true, false]);
+
+// diagnostics
+eq("ansi stripped", strip("\u001b[2m2026\u001b[0m WARN"), "2026 WARN");
+eq("tail keeps the last lines", tail("a\n\nb\nc\n", 2), ["b", "c"]);
+eq("errors from status", errorsOf('{"errors": ["x", {"y": 1}]}'), ["x", '{"y":1}']);
+eq("status that is not json has no errors", errorsOf("boom"), []);
+eq("sections are in order", sections({ status: '{"errors":[]}', versions: ["v"], core: ["c"], log: ["l"] }).map((s) => s.title), ["Errors", "Versions", "Core", "Window", "Log"]);
+
+// files
+const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const keys = JSON.parse(text("keys.json")).global;
+const bound = Object.values(keys).filter((a) => typeof a === "string" && a.startsWith("dactyl-topbar.")).map((a) => a.split(".")[1]);
+const extra = text("shared/dactyl-extra.js");
+const wanted = ["undo_close", "unread", "fullscreen", "close_window", "install_update", "relaunch_idle", "float", "float_min", "float_min_all", "diagnostics", "quick_look", "leader"];
+eq("the new keys are bound", wanted.filter((c) => !bound.includes(c)), []);
+eq("each new key is handled", wanted.filter((c) => !new RegExp(`"${c}"`).test(extra)), []);
+eq("the confirm dialog goes first for close and update", [/closeWindow\(\) \{\n    confirm/.test(extra), /confirm\(\{ title: "Install update"/.test(extra), /confirm\(\{ title: "Relaunch when idle"/.test(extra)], [true, true, true]);
+eq("sequences default file has none bound", JSON.parse(text("assets/sequences.json")), { sequences: {}, modes: {} });
+eq("no key is taken from a plain ctrl letter", Object.keys(keys).filter((k) => /^ctrl-[a-z]$/.test(k)), []);
+
+process.exit(failed ? 1 : 0);

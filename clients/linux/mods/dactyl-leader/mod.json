@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Dactyl Leader",
+  "focusable": false,
+  "overlay": { "kind": "popup", "at": "top", "offset": 64, "width": 320 },
+  "palette": [
+    { "title": "Key sequences", "command": "mod.open", "args": { "name": "dactyl-leader" }, "group": "Dactyl", "words": "leader prefix chord modes tmux" }
+  ]
+}

@@ -2,10 +2,12 @@
 
 _rex's default shortcuts, and the dactyl linux binding for each one that herdr-app can run_
 
-written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bound in `clients/linux/keys.json` plus herdr-app's own defaults: 41 do the same thing, 19 do something close. 2 more have a command and are left unbound on purpose, 18 need something herdr-app does not have.
+written 2026-12-18, updated 2026-12-20. 71 of rex's 80 default shortcuts are bound in `clients/linux/keys.json` plus herdr-app's own defaults: 47 do the same thing, 24 do something close. the other 9 need something herdr-app does not have.
 
 - before 2026-12-20: 35 bound (22 same, 13 close). the earlier text said 34 because "toggle toolbar layout" had a second row marked none
 - 2026-12-20 added 25: the 24 that needed a dactyl mod command, and dismiss notice
+- 2026-12-20 added 11, built as dactyl mods and app home files: full screen, diagnostics, close window, install update, relaunch when idle, undo close, mark as unread, float pane, minimize floating, minimize all floating, quick look. close window, install update and relaunch when idle open a confirm dialog first
+- key sequences and key modes: `dactyl-leader` reads `dactyl/sequences.json` from the app home with rex's `ctrl+b>c` notation. no sequence is bound by default
 
 ## sources and limits
 
@@ -39,7 +41,7 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 - no `super` or `cmd` bindings: niri owns them
 - `ctrl-shift-c` and `ctrl-shift-v` stay copy and paste
 - a rex action with two shortcuts gets one binding. the second mac shortcut is dropped unless herdr-app already had a key for it
-- `ctrl-alt` chords are used for 19 bindings. emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` in terminals inside dactyl
+- `ctrl-alt` chords are used for 29 bindings. emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` in terminals inside dactyl
 - `ctrl-shift-left` and `ctrl-shift-right` are taken from terminal programs for split left and right. programs that select by word with those keys lose them inside dactyl
 
 ## status words
@@ -57,15 +59,15 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 
 | action | rex (mac) | rex-rune (linux) | dactyl (linux) | herdr-app command | status |
 |---|---|---|---|---|---|
-| new window | `shift+cmd+n` | not found | - | - | none. needs a `window.new` command; herdr-app has one window per app home |
-| close window | `shift+cmd+w` | not found | - | `window.close` | unbound. on linux it quits, and niri has its own close key |
-| toggle full screen | `ctrl+cmd+f` | none on linux | - | - | none. needs a `window.fullscreen` command. `window()` reports `fullscreen`, and `window.maximize` is not full screen |
+| new window | `shift+cmd+n` | not found | - | - | none. herdr-app refuses a second window on the same app home ("another Herdr is serving"), so a mod cannot start one. needs a `window.new` command |
+| close window | `shift+cmd+w` | not found | `ctrl-alt-shift-w` | `dactyl-topbar.close_window` | same. opens a confirm dialog (`dactyl-confirm`), then runs `window.close`, which quits on linux. terminals keep running |
+| toggle full screen | `ctrl+cmd+f` | none on linux | `ctrl-alt-shift-f` | `dactyl-topbar.fullscreen` | close. herdr-app has no command, so the mod asks the window manager: `niri msg action fullscreen-window` with niri, `hyprctl dispatch fullscreen` with Hyprland, `swaymsg fullscreen toggle` with sway, else `wmctrl -r :ACTIVE: -b toggle,fullscreen` |
 | close (pane, else tab, else window) | `cmd+w` | `ctrl+shift+w` | `ctrl-shift-w` (default) | `tab.close` | close. closes the whole tab; `ctrl-shift-x` closes one pane |
 | command palette | `shift+cmd+p` | `ctrl+shift+p` | `ctrl-shift-p` | `mod.open dactyl-palette` | same |
 | settings | `cmd+,` | `ctrl+,` | `ctrl-,` (default) | `app.settings` | same |
-| rex diagnostics | `shift+cmd+,` | not found | - | - | none. needs a diagnostics view; `herdr-app status` is the closest and has no command |
-| install update | `shift+cmd+u` | not found | - | `app.update` | unbound. one keypress would restart the window |
-| relaunch when idle | `alt+shift+cmd+u` | not found | - | - | none. needs `app.update` to take a wait-until-idle argument. a mod could wait for `agents()` and then run `app.update`; not built while install update stays unbound |
+| rex diagnostics | `shift+cmd+,` | not found | `ctrl-shift-,` | `dactyl-topbar.diagnostics` | close. a dialog (`dactyl-diagnostics`) with errors, `herdr-app status`, versions, dactyl-core machines and the last 30 log lines. rex's page does not say what its view holds |
+| install update | `shift+cmd+u` | not found | `ctrl-alt-shift-u` | `dactyl-topbar.install_update` | same. confirm dialog, then `app.update`. with an update available but not downloaded it runs `app.download_update` instead |
+| relaunch when idle | `alt+shift+cmd+u` | not found | `ctrl-alt-shift-r` | `dactyl-topbar.relaunch_idle` | close. confirm dialog, then the top bar waits until no agent has been working for two checks 2 seconds apart and runs `app.update`. rex waits until its windows are out of sight. a second press cancels |
 | dismiss notice | `shift+cmd+.` | not found | `ctrl-alt-.` | `dactyl-toast.dismiss` | same. closes the notifications on screen. `ctrl-shift-.` is toggle activity |
 
 ### session (herdr: space)
@@ -75,8 +77,8 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 | new session | `cmd+n` | `ctrl+shift+n` | `ctrl-shift-n` (default) | `space.new` | same |
 | new session on host | `alt+cmd+n` | not found | `ctrl-alt-n` | `dactyl-topbar.host` | same. opens a host list (`dactyl-go`), enter runs `space.new {machine}` |
 | change session | `cmd+k` | `ctrl+k` | `ctrl-shift-k` | `mod.open dactyl-device-switcher` | same |
-| undo close | `shift+cmd+t` | not found | - | - | none. needs an undo for `tab.close`, `pane.close` and `space.close`; closing ends the terminals (see 07) |
-| refresh sessions | `cmd+r` | no default key | - | - | none. needs a `space.refresh` command; herdr-app reads its cores live |
+| undo close | `shift+cmd+t` | not found | `ctrl-alt-shift-t` | `dactyl-topbar.undo_close` | close. the top bar compares each render with the one before and records tabs, panes and sessions that vanished (folder, command, name, up to 20) in shared state. this catches every way of closing and also panes whose program exited. reopening starts a new terminal in the folder, or attaches the old terminal when the core still has it. pane layout inside a reopened tab is not restored |
+| refresh sessions | `cmd+r` | no default key | - | - | none. herdr-app reads its cores live and has no command that re-reads one or reconnects a machine |
 
 ### tab
 
@@ -89,7 +91,7 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 | go to tab 1 to 9 | `cmd+1` to `cmd+9` | no default key | `ctrl-1` to `ctrl-9` (default) | `tab.select` | same |
 | move tab backward | `ctrl+shift+up` | `ctrl+shift+pageup` | `ctrl-shift-up` | `tab.move {by: -1}` | close. wraps at the ends |
 | move tab forward | `ctrl+shift+down` | `ctrl+shift+pagedown` | `ctrl-shift-down` | `tab.move {by: 1}` | close. wraps at the ends |
-| mark as unread | `alt+cmd+u` | not found | - | - | none. needs a command that sets a tab's status back to done. `tab.settle` hides a tab and is not this |
+| mark as unread | `alt+cmd+u` | not found | `ctrl-alt-u` | `dactyl-topbar.unread` | close. a per-tab flag in shared state that toggles, drawn as the finished dot by the top bar tabs and the session list's tab rows, and cleared when the tab is shown again after being left. tabs only, not panes |
 
 ### pane
 
@@ -104,9 +106,9 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 | focus next, previous pane | `cmd+]`, `cmd+[` | no default key | `ctrl-shift-]`, `ctrl-shift-[` (also spelled `ctrl-}`, `ctrl-{`) | `dactyl-topbar.pane_next`, `dactyl-topbar.pane_prev` | same. walks the tab's panes in `panes()` order and wraps |
 | navigate back, forward | `alt+cmd+[`, `alt+cmd+]` | mouse back, forward | `ctrl-alt-[`, `ctrl-alt-]` | `dactyl-topbar.back`, `dactyl-topbar.forward` | close. the top bar records each pane that gets focus, up to 50, in any tab or session. the list starts empty when the window opens or the top bar reloads, and closed panes are skipped |
 | move pane left, right, up, down | `alt+shift+cmd+arrows` | not found | `ctrl-alt-shift-arrows` | `pane.swap` | close. swaps with the neighbour |
-| float pane | `alt+cmd+enter` | not found | - | - | none. needs a `pane.float` command. `openOverlay {kind: window, layout}` can show a terminal in a window, but its pane stays in the tab |
-| minimize floating window | `alt+cmd+m` | not found | - | - | none. needs floating panes first |
-| minimize all floating windows | `alt+shift+cmd+enter` | not found | - | - | none. needs floating panes first |
+| float pane | `alt+cmd+enter` | not found | `ctrl-alt-shift-enter` | `dactyl-topbar.float` | close. `terminal.park` takes the pane away, then `openOverlay {kind: window, layout}` shows the terminal under a title bar mod (`dactyl-float`) with minimize and dock buttons. docking runs `terminal.keep` to the right of the focused pane. the window is kept across restarts |
+| minimize floating window | `alt+cmd+m` | not found | `ctrl-alt-m` | `dactyl-topbar.float_min` | close. closes the focused floating window and keeps its terminal parked; with none focused it reopens the last hidden one |
+| minimize all floating windows | `alt+shift+cmd+enter` | not found | `ctrl-alt-shift-m` | `dactyl-topbar.float_min_all` | close. hides every floating window, or reopens all when all are hidden |
 | zoom pane | `shift+cmd+enter` | `ctrl+shift+enter` | `ctrl-shift-enter` | `pane.zoom` | same |
 | close pane | `cmd+w` | no default key | `ctrl-shift-x` (default) | `pane.close` | close. rex has it on the same key as close |
 | go to directory | `shift+cmd+g` | not found | `ctrl-shift-g` | `dactyl-topbar.go_dir` | close. lists the folders of open panes and sessions, the folders under the pane's folder and `zoxide query -l` when zoxide is installed; a query starting with `/`, `~`, `./` or `../` lists that folder. enter types `cd` into a pane that runs a shell (`hc send`), and opens a new tab in the folder otherwise. what rex does on enter is not in its docs |
@@ -116,19 +118,19 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 | copy mode keys (10 of 11 actions: exit, move, swap ends, yank, yank to line end, search, repeat search, find character, repeat find, count) | vim-style single keys | vim-style | rex's keys, handled by `dactyl-copy-mode` while it is open | `terminal.select`, `terminal.copy`, `terminal.scroll` | same. the `cmd` arrow motions are left out |
 | copy mode select | `v`, `shift+v`, `ctrl+v` | vim-style | `v`, `shift-v` | `terminal.select {mode}` | close. no block selection: `terminal.select` has cell, word and line modes only |
 | send key | `cmd+backspace`, `cmd+left`, `cmd+right`, `alt+left`, `alt+right` | not found | - | `terminal.send_key` | none. the command exists; rex's docs do not say which key each shortcut sends. herdr-app's own `ctrl-left`, `ctrl-right` and `ctrl-backspace` already send word motions |
-| jump to previous, next prompt | `cmd+up`, `cmd+down` | `ctrl+shift+up`, `ctrl+shift+down` | - | - | none. needs `terminal.scroll {to: prompt}`; mods cannot read prompt marks |
+| jump to previous, next prompt | `cmd+up`, `cmd+down` | `ctrl+shift+up`, `ctrl+shift+down` | - | - | none. needs `terminal.scroll {to: prompt}` or prompt marks in `terminalRows`; `terminal.scroll` takes lines, pages, top and bottom only, and guessing prompts from screen text fails with custom prompts |
 | scroll page up | `cmd+pageup` | `shift+pageup` | `shift-pageup` (terminal) | `terminal.scroll {pages: -1}` | same |
 | scroll page down | `cmd+pagedown` | `shift+pagedown` | `shift-pagedown` (terminal) | `terminal.scroll {pages: 1}` | same |
 | scroll to top | `cmd+home` | not found | `ctrl-shift-home` (terminal) | `terminal.scroll {to: top}` | same |
 | scroll to bottom | `cmd+end` | not found | `ctrl-shift-end` (terminal) | `terminal.scroll {to: bottom}` | same |
-| quick look | `cmd+y` | not found | - | - | none. needs a preview command for the path under the selection |
+| quick look | `cmd+y` | not found | `ctrl-shift-y` | `dactyl-topbar.quick_look` | close. a dialog (`dactyl-quicklook`) lists the existing files, folders and links in the selection and on screen, previews the first 40 lines of a file or a folder's entries, and `enter` runs `xdg-open`. rex previews through macOS Quick Look |
 
 ### find and view
 
 | action | rex (mac) | rex-rune (linux) | dactyl (linux) | herdr-app command | status |
 |---|---|---|---|---|---|
 | find | `cmd+f` | `ctrl+shift+f` | `ctrl-shift-f` (default, terminal) | `terminal.search` | same |
-| find next, find previous | `cmd+g`, `shift+cmd+g` | no default key | - | - | none. needs `terminal.search_next` and `terminal.search_prev`. enter and shift-enter inside the find bar do it (mod guide) |
+| find next, find previous | `cmd+g`, `shift+cmd+g` | no default key | - | - | none. needs `terminal.search_next` and `terminal.search_prev`. the query lives in the find bar and no mod can read it. enter and shift-enter inside the find bar do it (mod guide) |
 | increase, decrease, reset font size | `cmd+=`, `cmd+-`, `cmd+0` | `ctrl +`, `ctrl -`, `ctrl 0` as interface zoom | `ctrl-=`, `ctrl--`, `ctrl-0` (default) | `app.zoom_in`, `app.zoom_out`, `app.zoom_reset` | close. zooms the whole interface, as rex-rune does |
 | toggle sidebar | `cmd+/` | `ctrl+shift+b` | `ctrl-shift-b` (default) | `layout.toggle:sidebar` | same. hiding the sidebar moves the tabs into the top bar |
 | toggle toolbar layout | `shift+cmd+s` | not found | `ctrl-shift-s` | `layout.toggle:sidebar` | close. rex has above, left and right; dactyl has above and left |
@@ -156,21 +158,14 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 
 ## what is not possible today, and what it needs
 
-- 18 rex shortcuts need herdr-app itself. checked again on 2026-12-20 against `herdr-app commands` (81 commands) and `herdr.d.ts`: none of them gained a command
-  - new window: `window.new`
-  - full screen: `window.fullscreen`
-  - diagnostics: a diagnostics view
-  - relaunch when idle: `app.update` with a wait
-  - undo close: an undo for closes
-  - refresh sessions: `space.refresh`
-  - mark as unread: a tab status command
-  - float pane, minimize floating window, minimize all (3): `pane.float`
+- 9 rex shortcuts still need herdr-app itself. checked 2026-12-20 against `herdr-app commands` (81 commands) and `herdr.d.ts`
+  - new window: `window.new`. the app binary refuses a second instance on one app home ("another Herdr is serving"), so launching `herdr-app` again cannot work. a second window would need its own app home and its own state
+  - refresh sessions: `space.refresh`. nothing in the api re-reads a core or reconnects a machine
+  - prompt jumps (2): `terminal.scroll {to: prompt}`, or prompt marks in `terminalRows`
+  - find next, find previous (2): `terminal.search_next`, `terminal.search_prev`, or the find bar's query readable by mods
   - send key: the command exists, rex's key list is not documented
-  - prompt jumps (2): `terminal.scroll {to: prompt}`
-  - quick look: a preview command
-  - find next, find previous (2): `terminal.search_next`, `terminal.search_prev`
   - reveal toolbar, reveal pane header (2): no meaning in the dactyl layout as drawn
-- 2 are left unbound on purpose: close window (`window.close` quits on linux) and install update (`app.update` restarts the window)
+- the other 11 are built as dactyl mods (see "where the new commands live"). a mod cannot bind a key by itself, so each one needs its key in `keys.json`
 - copy mode block selection: `terminal.select` has no block mode
 
 ## key sequences and key modes
@@ -178,9 +173,13 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 - rex: a binding can be a sequence (`ctrl+b>c`) or live in a mode (`resize/left`, entered with `client.mode.enter`). its docs list no default sequence and no default mode, so the 80 defaults need neither
 - herdr-app: the keys section of the mod guide documents single chords in `global`, `layout:<name>`, `terminal` and `mod:<name>` sections. it documents no sequence syntax and no mode, so none is bound
 - `gpui-kit.d.ts` has `cx.bind_keys` with sequences (`"ctrl-k ctrl-s"`) for a focused mod. it does not reach keys pressed in a terminal
-- a mode can be a mod: an overlay that holds the keyboard and maps single keys to commands. `dactyl-copy-mode` works this way. the mod guide names the same pattern for a resize mode over `pane.resize`. not built: rex ships no default mode
+- a mode can be a mod: an overlay that holds the keyboard and maps single keys to commands. `dactyl-copy-mode` works this way
+- built 2026-12-20: `dactyl-leader`. a key bound to `dactyl-topbar.leader` (`ctrl-alt-space`) or `dactyl-topbar.leader_<chord>` opens a small bar that captures the next keys. `dactyl/sequences.json` in the app home maps sequences (`ctrl+b>c`) and modes to keys.json actions. the shipped file binds nothing. `mod.open` takes no props, so the top bar writes the start chord to `shared("dactyl.leader.start")` first
+- limit: a sequence's first chord must reach the app as a `keys.json` binding, so the user binds it to `dactyl-topbar.leader_<chord>`; that takes the chord from terminal programs
 
 ## where the new commands live
+
+- 2026-12-20 additions: `shared/dactyl-extra.js` holds the top bar commands for undo close, unread, full screen, close window, install update, relaunch when idle, floating panes, diagnostics, quick look and the leader. the pure parts are `dactyl-undo.js`, `dactyl-unread.js`, `dactyl-system.js` and `dactyl-float.js`, tested by `tools/test-extras.mjs`. new mods: `dactyl-confirm`, `dactyl-diagnostics`, `dactyl-quicklook`, `dactyl-leader`, `dactyl-float`
 
 - `clients/linux/shared/dactyl-keys.js` and `dactyl-nav.js`: split left, up and best fit, focus next and previous, back and forward. `dactyl-topbar` runs them from `nextCommand()` because it is the one mod every layout always shows, and its `render` records focus for back and forward
 - `clients/linux/mods/dactyl-go`: one overlay with three lists (hosts, directories, paths). `mod.open` takes no props, so the top bar writes the wanted list to `shared("dactyl.go.mode")` and then opens it
@@ -201,13 +200,13 @@ written 2026-12-18, updated 2026-12-20. 60 of rex's 80 default shortcuts are bou
 - settled 2026-12-18: the rail is gone. `ctrl-shift-b`, `ctrl-shift-s` and the top bar button all hide or show the sidebar
 - should `ctrl-shift-w` become pane-first like rex? first find out what `pane.close` does on the last pane of a tab
 - herdr-app's own defaults take `alt-h/j/k/l`, `alt-1` to `alt-9`, `alt-[`, `alt-]`, `alt-up` and `alt-down` from terminal programs. rex takes none of these. remove them in dactyl, or keep them?
-- bind `app.update` and `window.close`, or leave them to the palette?
+- settled 2026-12-20: `app.update` and `window.close` are bound behind a confirm dialog
 - settled 2026-12-20: key sequences and key modes are not in herdr-app's `keys.json` (see above)
 - settled 2026-12-20: the palette reads `keys()` (`boundKeys` in `dactyl-palette/main.js`), so a binding in `keys.json` shows as the hint of the entry with the same command
-- `ctrl-alt-enter` is best fit. if herdr-app gains floating panes, rex's `alt+cmd+enter` (float pane) maps to the same key
+- float pane is `ctrl-alt-shift-enter`, next to best fit on `ctrl-alt-enter`
 - `ctrl-shift-left` and `ctrl-shift-right` for splits: keep, or give them back to terminal programs?
 - insert path replaces the clipboard. a herdr-app command that pastes given text would remove that
-- the 2026-12-20 shortcuts have not been pressed in a window
+- the 2026-12-20 shortcuts have not been pressed in a window. floating panes in particular rely on `terminal.park` working for a plain shell and on a terminal showing in a window while parked
 
 ## toolbar layout, added 2026-12-18
 

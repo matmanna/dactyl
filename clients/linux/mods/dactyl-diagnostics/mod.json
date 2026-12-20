@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Dactyl Diagnostics",
+  "focusable": false,
+  "overlay": { "kind": "dialog", "width": 640, "height": 480 }
+}

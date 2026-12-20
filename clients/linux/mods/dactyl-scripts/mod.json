@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Scripts",
+  "overlay": { "kind": "dialog", "width": 520 },
+  "palette": [
+    { "title": "Run script action", "command": "mod.open", "args": { "name": "dactyl-scripts" }, "words": "lua rex script action custom" }
+  ]
+}

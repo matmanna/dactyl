@@ -66,7 +66,19 @@
       }
     },
     "ctrl-alt-f": "dactyl-topbar.filter",
-    "ctrl-alt-.": "dactyl-toast.dismiss"
+    "ctrl-alt-.": "dactyl-toast.dismiss",
+    "ctrl-shift-,": "dactyl-topbar.diagnostics",
+    "ctrl-alt-shift-t": "dactyl-topbar.undo_close",
+    "ctrl-alt-u": "dactyl-topbar.unread",
+    "ctrl-alt-shift-f": "dactyl-topbar.fullscreen",
+    "ctrl-alt-shift-w": "dactyl-topbar.close_window",
+    "ctrl-alt-shift-u": "dactyl-topbar.install_update",
+    "ctrl-alt-shift-r": "dactyl-topbar.relaunch_idle",
+    "ctrl-alt-shift-enter": "dactyl-topbar.float",
+    "ctrl-alt-m": "dactyl-topbar.float_min",
+    "ctrl-alt-shift-m": "dactyl-topbar.float_min_all",
+    "ctrl-shift-y": "dactyl-topbar.quick_look",
+    "ctrl-alt-space": "dactyl-topbar.leader"
   },
   "terminal": {
     "shift-pageup": {

@@ -1,0 +1,192 @@
+import { run, exec, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking } from "herdr";
+import { snapshot, diffClosed, remember, reopenSteps, describe } from "./dactyl-undo.js";
+import { toggle, settle } from "./dactyl-unread.js";
+import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
+import { FLOATS, add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "./dactyl-float.js";
+
+export const UNDO = "dactyl.undo";
+export const UNREAD = "dactyl.unread";
+const CONFIRM = "dactyl.confirm";
+
+const say = (title, body, level = "info") => notify({ title, body, level, timeout: 4000 });
+
+function confirm(spec) {
+  setShared(CONFIRM, { ...spec, at: Date.now() });
+  run("mod.open", { name: "dactyl-confirm" });
+}
+
+export class ExtraCommands {
+  constructor() {
+    this.last = null;
+    this.waiting = false;
+  }
+
+  observe() {
+    if (checking()) return;
+    const list = spaces();
+    const snap = snapshot(list, panes(), terminals(), machines());
+    const gone = diffClosed(this.last, snap);
+    this.last = snap;
+    if (gone.length) setShared(UNDO, remember(shared(UNDO), gone));
+    const flags = shared(UNREAD) ?? {};
+    const next = settle(flags, list);
+    if (next !== flags) setShared(UNREAD, next);
+    const floats = shared(FLOATS) ?? [];
+    if (floats.length && snap.ready) {
+      const live = new Set(terminals().map((t) => t.address));
+      const kept = floats.filter((f) => live.has(f.terminal));
+      if (kept.length !== floats.length) setShared(FLOATS, kept);
+    }
+  }
+
+  undoClose() {
+    const list = shared(UNDO) ?? [];
+    const entry = list[list.length - 1];
+    if (!entry) return say("Undo close", "Nothing closed to reopen");
+    setShared(UNDO, list.slice(0, -1));
+    const snap = snapshot(spaces(), panes(), terminals(), machines());
+    const current = { spaces: new Set(snap.spaces.keys()), tabs: new Set(snap.tabs.keys()), live: new Set(terminals().map((t) => t.address)) };
+    try {
+      for (const [name, args] of reopenSteps(entry, current)) run(name, args);
+      say("Reopened", describe(entry));
+    } catch (e) {
+      setShared(UNDO, list);
+      say("Undo close failed", String(e?.message ?? e), "error");
+    }
+  }
+
+  markUnread() {
+    const id = focused()?.tab;
+    if (id) setShared(UNREAD, toggle(shared(UNREAD), id));
+  }
+
+  async fullscreen() {
+    let have = {};
+    try { have = parseProbe((await exec("sh", ["-c", PROBE])).stdout); } catch {}
+    const plan = fullscreenPlan(have);
+    if (!plan) return say("Full screen", "No supported window manager found: niri, Hyprland, sway or wmctrl", "warning");
+    try {
+      const r = await exec(plan.cmd, plan.args);
+      if (r.code !== 0) say("Full screen failed", (r.stderr || r.stdout).trim().split("\n")[0], "error");
+    } catch (e) {
+      say("Full screen failed", String(e?.message ?? e), "error");
+    }
+  }
+
+  closeWindow() {
+    confirm({ title: "Close window", body: "Closing the window quits Dactyl. Terminals keep running.", label: "Close window", command: "window.close" });
+  }
+
+  installUpdate() {
+    const app = updates()?.app;
+    if (app?.ready) return confirm({ title: "Install update", body: `Dactyl restarts into ${app.ready}. Terminals keep running.`, label: "Restart", command: "app.update" });
+    if (app?.available) {
+      run("app.download_update");
+      return say("Update", `Downloading ${app.available}`);
+    }
+    say("Update", "No update is available");
+  }
+
+  relaunchWhenIdle() {
+    if (this.waiting) {
+      this.waiting = false;
+      return say("Relaunch", "Cancelled");
+    }
+    const app = updates()?.app;
+    if (!app?.ready) return say("Relaunch", "No downloaded update is waiting");
+    confirm({ title: "Relaunch when idle", body: `Dactyl restarts into ${app.ready} once no agent is working.`, label: "Wait and restart", command: "dactyl-topbar.relaunch_go" });
+  }
+
+  relaunchGo(cx) {
+    this.waiting = true;
+    cx.spawn(async (cx) => {
+      let quiet = 0;
+      while (this.waiting) {
+        await cx.sleep(2000);
+        quiet = readyToUpdate(agents()) ? quiet + 1 : 0;
+        if (quiet >= 2 && this.waiting) {
+          this.waiting = false;
+          run("app.update");
+        }
+      }
+    });
+    say("Relaunch", "Waiting for agents to finish");
+  }
+
+  openFloat(terminal) {
+    const id = openOverlay({ kind: "window", key: floatKey(terminal), keep: true, width: 680, height: 440, layout: layoutFor(terminal) });
+    setShared(FLOATS, patch(shared(FLOATS), terminal, { overlay: id, minimized: false }));
+  }
+
+  float() {
+    const f = focused();
+    const list = shared(FLOATS) ?? [];
+    if (f?.terminal && !f.pane && list.some((x) => x.terminal === f.terminal)) return this.dock(f.terminal);
+    if (!f?.pane || !f.terminal) return say("Float pane", "Focus a terminal pane first", "warning");
+    const terminal = f.terminal;
+    run("terminal.park", { terminal });
+    setShared(FLOATS, add(list, terminal));
+    try {
+      this.openFloat(terminal);
+    } catch (e) {
+      run("terminal.keep", { terminal, place: "right" });
+      setShared(FLOATS, drop(shared(FLOATS), terminal));
+      say("Float pane failed", String(e?.message ?? e), "error");
+    }
+  }
+
+  dock(terminal) {
+    const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
+    if (f?.overlay) closeOverlay(f.overlay);
+    run("terminal.keep", { terminal, place: "right" });
+    setShared(FLOATS, drop(shared(FLOATS), terminal));
+  }
+
+  hide(terminal) {
+    const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
+    if (f?.overlay) closeOverlay(f.overlay);
+    setShared(FLOATS, patch(shared(FLOATS), terminal, { minimized: true, overlay: null }));
+  }
+
+  apply(plan) {
+    plan.minimize.forEach((t) => this.hide(t));
+    plan.restore.forEach((t) => this.openFloat(t));
+  }
+
+  minimizeFloat() {
+    const list = shared(FLOATS) ?? [];
+    if (!list.length) return say("Floating windows", "No floating pane");
+    this.apply(onePlan(list, focused()?.terminal));
+  }
+
+  minimizeAll() {
+    const list = shared(FLOATS) ?? [];
+    if (!list.length) return say("Floating windows", "No floating pane");
+    this.apply(allPlan(list));
+  }
+
+  leader(command) {
+    const chord = command.slice("leader".length).replace(/^_/, "");
+    setShared("dactyl.leader.start", { prefix: chord ? chord.replace(/-/g, "+") : "", at: Date.now() });
+    run("mod.open", { name: "dactyl-leader" });
+  }
+
+  run(command, cx) {
+    const guard = (p) => Promise.resolve(p).catch((e) => say("Dactyl", String(e?.message ?? e), "error"));
+    if (command === "undo_close") this.undoClose();
+    else if (command === "unread") this.markUnread();
+    else if (command === "fullscreen") guard(this.fullscreen());
+    else if (command === "close_window") this.closeWindow();
+    else if (command === "install_update") this.installUpdate();
+    else if (command === "relaunch_idle") this.relaunchWhenIdle();
+    else if (command === "relaunch_go") this.relaunchGo(cx);
+    else if (command === "float") this.float();
+    else if (command === "float_min") this.minimizeFloat();
+    else if (command === "float_min_all") this.minimizeAll();
+    else if (command === "diagnostics") run("mod.open", { name: "dactyl-diagnostics" });
+    else if (command === "quick_look") run("mod.open", { name: "dactyl-quicklook" });
+    else if (command === "leader" || command.startsWith("leader_")) this.leader(command);
+    else return false;
+    return true;
+  }
+}
