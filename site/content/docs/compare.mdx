@@ -32,7 +32,7 @@ description: Herdr, Rex and Dactyl feature by feature, and where each Rex featur
 | Rex-compatible cli | <S v="yes" /> | <S v="no" /> | <S v="planned" /> |
 | Rex's keyboard shortcuts | <S v="yes" /> | <S v="no" /> | <S v="partial" href="/keys#different-from-rex" /> |
 | per-client permissions | not stated | <S v="no" /> | <S v="planned" /> |
-| telemetry off by default | not stated | <S v="no" /> | <S v="yes" /> |
+| telemetry off by default | <S v="yes" /> | <S v="no" /> | <S v="yes" /> |
 | open source | <S v="no" /> | <S v="yes" /> | <S v="yes" /> |
 
 notes on the cells:
@@ -48,6 +48,7 @@ notes on the cells:
 - port forwarding: Dactyl has a ports button in the top bar that lists a session's listening ports and forwards one from an ssh machine with `ssh -L`. `dcore forward <machine> <port>` covers Herdr Network machines. herdr-core 0.1.23 has no forward command; its newer source does
 - Dactyl shortcuts: 34 of Rex's 80 defaults are bound, listed in [keyboard shortcuts](/keys)
 - Dactyl cli: `dcore` has its own command names today; a `rex` alias and matching commands are on the [roadmap](/roadmap)
+- Rex telemetry: its privacy page says no usage analytics and no crash reporting of its own; update checks and the relay list fetch still connect out
 - licences: Herdr and dactyl-core are apache 2.0; the rest of the Dactyl repo is MIT (`LICENSE`); Rex's licence is not stated
 
 ## where Dactyl is ahead of Rex, and where it is not

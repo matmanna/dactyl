@@ -347,13 +347,30 @@ function lookEntries(list) {
   for (const x of themes()) {
     if (!fits(x.name)) continue;
     list.push({
-      id: `theme:${x.name}`, scope: "look", group: "Look", title: `Theme: ${label(x.name)}`, where: "look / theme",
+      id: `theme:${x.name}`, scope: "look", group: "Look", title: look ? `Theme: Glass ${x.light ? "light" : "dark"}` : `Theme: ${label(x.name)}`, where: "look / theme",
       topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: isNow(x.colors) ? "current" : "",
       fn: async () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
     });
   }
   const shownLayout = shared("layout");
+  const have = new Set(layouts());
+  const OURS = ["dactyl", "dactyl-glass", "dactyl-frost"];
+  if (OURS.every((n) => have.has(n))) {
+    const glassOn = shownLayout === "dactyl-glass" || shownLayout === "dactyl-frost";
+    const blurOn = glassOn ? shownLayout === "dactyl-glass" : shared("dactyl.glass.blur") !== false;
+    list.push({
+      id: "look:glass", scope: "look", group: "Look", title: "Toggle glass", where: "look / window", topics: ["layout", "theme"],
+      words: ["glass", "translucent", "transparent", "see through", "frost"], value: glassOn ? "on" : "off",
+      steps: [["layout.switch", { name: glassOn ? "dactyl" : blurOn ? "dactyl-glass" : "dactyl-frost" }]],
+    });
+    if (glassOn) list.push({
+      id: "look:blur", scope: "look", group: "Look", title: "Toggle blur", where: "look / window", topics: ["layout", "theme"],
+      words: ["blur", "glass", "frost", "background"], value: blurOn ? "on" : "off",
+      fn: async () => { setShared("dactyl.glass.blur", !blurOn); run("layout.switch", { name: blurOn ? "dactyl-frost" : "dactyl-glass" }); },
+    });
+  }
   for (const name of layouts()) {
+    if (OURS.includes(name) && OURS.every((n) => have.has(n))) continue;
     list.push({
       id: `layout:${name}`, scope: "look", group: "Look", title: `Layout: ${cache.layoutTitles[name] ?? titleCase(name)}`, where: "look / layout",
       topics: ["layout"], words: [name], value: name === shownLayout ? "current" : "", steps: [["layout.switch", { name }]],

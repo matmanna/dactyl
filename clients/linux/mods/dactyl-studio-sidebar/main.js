@@ -366,12 +366,12 @@ export default class DactylStudioSidebar extends View {
       h_flex().id("studio-footer").w_full().h(32).px(4).gap(4).items_center().flex_none().mt(6)
         .child(footBtn("f-theme", "theme", () => this.menu("theme", {}), false))
         .child(div().flex_1())
-        .child(footBtn("f-search", "search", () => this.openPalette(), false))
+        .child(footBtn("f-search", window()?.platform === "macos" ? "command" : "search", () => this.openPalette(), false))
         .child(footBtn("f-activity", "eye", () => setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"), blocked > 0, activity))
     );
     this.recency.schedule(cx);
     // the layout pads the sidebar by 10, so a 32 px header centres on the 52 px top bar
-    return v_flex().id("dactyl-studio").size_full().bg(t.chrome).pt(0).px(2).pb(2).gap(0)
+    return v_flex().id("dactyl-studio").size_full().bg(t.chrome).pt(10).px(12).pb(12).gap(0)
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
       
       .child(div().flex_1().min_h(0).relative()

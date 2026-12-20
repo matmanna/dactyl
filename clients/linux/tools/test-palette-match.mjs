@@ -31,7 +31,7 @@ add({ id: "set:resume-rules", scope: "setting", title: "Resume rules: open confi
 for (const [name, light] of [["Dactyl", false], ["Dactyl Light", true], ["Dactyl Night", false], ["Dactyl Black", false], ["Dactyl Catppuccin Mocha", false]]) {
   add({ id: `theme:${name}`, scope: "look", title: `Theme: ${name}`, where: "look / theme", topics: ["theme"], words: [light ? "light" : "dark"] });
 }
-add({ id: "layout:dactyl-glass", scope: "look", title: "Layout: Dactyl Glass", where: "look / layout", topics: ["layout"], words: ["dactyl-glass"] });
+add({ id: "look:glass", scope: "look", title: "Toggle glass", where: "look / window", topics: ["layout", "theme"], words: ["glass", "translucent"] });
 
 // [query, title expected first, or a list where any may be first, then titles that must be in the top 6]
 const cases = [
@@ -64,7 +64,7 @@ const cases = [
   [">close", "Close tab", ["Close pane", "Close session", "Close window"]],
   ["#font", "Font ligatures", ["Terminal font", "Interface font", "Terminal font size"]],
   [":night", "Theme: Dactyl Night"],
-  [":glass", "Layout: Dactyl Glass"],
+  [":glass", "Toggle glass"],
   ["port", "Forward a port"],
   ["tunnel", "Forward a port"],
   ["buildbox", "New session on buildbox"],

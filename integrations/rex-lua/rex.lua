@@ -1,0 +1,970 @@
+local unpack = unpack or table.unpack
+local loadstring = loadstring or load
+
+local IN = assert(io.open(os.getenv("DACTYL_LUA_IN"), "r"))
+local OUT = assert(io.open(os.getenv("DACTYL_LUA_OUT"), "w"))
+
+local HANDLE = {}
+local TERMINAL = "com.superlogical.terminal"
+
+local json = {}
+
+local escapes = { ['"'] = '\\"', ["\\"] = "\\\\", ["\b"] = "\\b", ["\f"] = "\\f", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+
+local function quote(s)
+  return '"' .. s:gsub('[%c"\\]', function(c)
+    return escapes[c] or string.format("\\u%04x", c:byte())
+  end) .. '"'
+end
+
+local function is_array(t)
+  local n = 0
+  for k in pairs(t) do
+    if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then return false end
+    n = n + 1
+  end
+  return n > 0 and n == #t
+end
+
+local function encode_value(v, indent, depth, seen)
+  local kind = type(v)
+  if v == nil then return "null" end
+  if kind == "boolean" then return v and "true" or "false" end
+  if kind == "number" then
+    if v ~= v or v == math.huge or v == -math.huge then error("cannot encode a number that is not finite", 0) end
+    if v % 1 == 0 and v > -1e15 and v < 1e15 then return string.format("%d", v) end
+    return string.format("%.14g", v)
+  end
+  if kind == "string" then return quote(v) end
+  if kind ~= "table" then error("cannot encode a " .. kind, 0) end
+  if getmetatable(v) == HANDLE then return quote(rawget(v, "id")) end
+  if seen[v] then error("cannot encode a table that contains itself", 0) end
+  seen[v] = true
+  local pad, inner, sep, colon = "", "", ",", ":"
+  if indent then
+    pad = "\n" .. string.rep("  ", depth)
+    inner = "\n" .. string.rep("  ", depth + 1)
+    sep = "," .. inner
+    colon = ": "
+  end
+  local parts = {}
+  local out
+  if is_array(v) then
+    for i = 1, #v do parts[i] = encode_value(v[i], indent, depth + 1, seen) end
+    out = "[" .. inner .. table.concat(parts, sep) .. pad .. "]"
+  else
+    local keys = {}
+    for k in pairs(v) do
+      if type(k) ~= "string" and type(k) ~= "number" then error("cannot encode a table key of type " .. type(k), 0) end
+      keys[#keys + 1] = k
+    end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    for i, k in ipairs(keys) do
+      parts[i] = quote(tostring(k)) .. colon .. encode_value(v[k], indent, depth + 1, seen)
+    end
+    if #parts == 0 then out = "{}" else out = "{" .. inner .. table.concat(parts, sep) .. pad .. "}" end
+  end
+  seen[v] = nil
+  return out
+end
+
+function json.encode(value, opts)
+  local ok, out = pcall(encode_value, value, opts and opts.indent, 0, {})
+  if ok then return out end
+  return nil, out
+end
+
+local function utf8(n)
+  if n < 0x80 then return string.char(n) end
+  if n < 0x800 then return string.char(0xC0 + math.floor(n / 0x40), 0x80 + n % 0x40) end
+  if n < 0x10000 then
+    return string.char(0xE0 + math.floor(n / 0x1000), 0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
+  end
+  return string.char(0xF0 + math.floor(n / 0x40000), 0x80 + math.floor(n / 0x1000) % 0x40,
+    0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
+end
+
+local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+
+local function decode_at(s, i)
+  i = s:find("%S", i)
+  if not i then error("unexpected end of JSON", 0) end
+  local c = s:sub(i, i)
+  if c == "{" then
+    local t = {}
+    i = s:find("%S", i + 1)
+    if s:sub(i, i) == "}" then return t, i + 1 end
+    while true do
+      local k
+      k, i = decode_at(s, i)
+      if type(k) ~= "string" then error("expected a string key at " .. i, 0) end
+      i = s:find("%S", i)
+      if s:sub(i, i) ~= ":" then error("expected ':' at " .. i, 0) end
+      t[k], i = decode_at(s, i + 1)
+      i = s:find("%S", i)
+      local d = s:sub(i, i)
+      if d == "}" then return t, i + 1 end
+      if d ~= "," then error("expected ',' or '}' at " .. i, 0) end
+      i = i + 1
+    end
+  elseif c == "[" then
+    local t = {}
+    i = s:find("%S", i + 1)
+    if s:sub(i, i) == "]" then return t, i + 1 end
+    while true do
+      local v
+      v, i = decode_at(s, i)
+      if v ~= nil then t[#t + 1] = v end
+      i = s:find("%S", i)
+      local d = s:sub(i, i)
+      if d == "]" then return t, i + 1 end
+      if d ~= "," then error("expected ',' or ']' at " .. i, 0) end
+      i = i + 1
+    end
+  elseif c == '"' then
+    local parts = {}
+    local j = i + 1
+    while true do
+      local k = s:find('["\\]', j)
+      if not k then error("unterminated string", 0) end
+      parts[#parts + 1] = s:sub(j, k - 1)
+      if s:sub(k, k) == '"' then return table.concat(parts), k + 1 end
+      local e = s:sub(k + 1, k + 1)
+      if e == "u" then
+        local n = tonumber(s:sub(k + 2, k + 5), 16)
+        if not n then error("bad \\u escape at " .. k, 0) end
+        j = k + 6
+        if n >= 0xD800 and n < 0xDC00 and s:sub(j, j + 1) == "\\u" then
+          local low = tonumber(s:sub(j + 2, j + 5), 16)
+          if low and low >= 0xDC00 and low < 0xE000 then
+            n = 0x10000 + (n - 0xD800) * 0x400 + (low - 0xDC00)
+            j = j + 6
+          end
+        end
+        parts[#parts + 1] = utf8(n)
+      else
+        parts[#parts + 1] = unescapes[e] or e
+        j = k + 2
+      end
+    end
+  elseif s:sub(i, i + 3) == "true" then
+    return true, i + 4
+  elseif s:sub(i, i + 4) == "false" then
+    return false, i + 5
+  elseif s:sub(i, i + 3) == "null" then
+    return nil, i + 4
+  end
+  local num = s:match("^-?%d+%.?%d*[eE]?[+-]?%d*", i)
+  if not num or num == "" then error("unexpected character at " .. i, 0) end
+  return tonumber(num), i + #num
+end
+
+function json.decode(text)
+  if type(text) ~= "string" then return nil, "expected a string, got " .. type(text) end
+  local ok, value, at = pcall(decode_at, text, 1)
+  if not ok then return nil, value end
+  if text:find("%S", at) then return nil, "trailing characters at " .. at end
+  return value
+end
+
+local callbacks = {}
+local next_callback = 0
+
+local function send(msg)
+  OUT:write(assert(json.encode(msg)), "\n")
+  OUT:flush()
+end
+
+local function request(op, msg)
+  msg = msg or {}
+  msg.op = op
+  send(msg)
+  while true do
+    local line = IN:read("*l")
+    if not line then os.exit(130) end
+    local reply = assert(json.decode(line))
+    if reply.cb then
+      local fn = callbacks[reply.cb]
+      if fn then
+        local ok, err = pcall(fn, reply.data)
+        if not ok then io.stderr:write("Error: " .. tostring(err) .. "\n") end
+      end
+      send({ op = "cb_done" })
+    else
+      return reply
+    end
+  end
+end
+
+local function answer(reply)
+  if reply.ok then
+    if reply.v == nil then return {} end
+    return reply.v
+  end
+  if reply.raise then error(reply.err, 0) end
+  return nil, reply.err
+end
+
+local boot = request("init").v
+local MODE = boot.mode
+local loading = true
+local issues = {}
+
+local current = { session_id = boot.session_id, block_id = boot.block_id, client_id = boot.client_id }
+local base = current
+
+local SELF = debug.getinfo(1, "S").source
+
+local function where()
+  for level = 2, 40 do
+    local info = debug.getinfo(level, "Sl")
+    if not info then break end
+    if info.source ~= SELF and info.what ~= "C" and (info.currentline or 0) > 0 then
+      return (info.short_src:match("([^/]+)$") or info.short_src) .. ":" .. info.currentline
+    end
+  end
+  return "?"
+end
+
+local function issue(level, text, at)
+  issues[#issues + 1] = { level = level, text = text, at = at or where() }
+  if MODE == "script" then io.stderr:write(level .. " " .. (at or where()) .. ": " .. text .. "\n") end
+end
+
+local function plain(value, seen)
+  if type(value) ~= "table" then return value end
+  if getmetatable(value) == HANDLE then return rawget(value, "id") end
+  seen = seen or {}
+  if seen[value] then return nil end
+  seen[value] = true
+  local out = {}
+  for k, v in pairs(value) do
+    if type(v) ~= "function" then out[k] = plain(v, seen) end
+  end
+  seen[value] = nil
+  return out
+end
+
+local function filled(args)
+  if args ~= nil and type(args) ~= "table" then error("expected a table of arguments, got " .. type(args), 3) end
+  local out = plain(args or {})
+  if out.session_id == nil then
+    local b = args and args.block_id
+    if type(b) == "table" and getmetatable(b) == HANDLE then
+      out.session_id = rawget(b, "session_id")
+    else
+      out.session_id = current.session_id
+    end
+  end
+  return out
+end
+
+local function load_time_failure(name)
+  if MODE == "config" and loading then
+    local text = name .. " has no client while the file loads"
+    issue("warning", text)
+    return text
+  end
+end
+
+local function call(method, args)
+  local failed = load_time_failure(method)
+  if failed then return nil, failed end
+  return answer(request("call", { method = method, args = args }))
+end
+
+rex = {}
+rex.json = json
+
+rex.session = setmetatable({}, {
+  __index = function(_, name)
+    return function(args)
+      return call("session." .. name, filled(args))
+    end
+  end,
+})
+
+function rex.call(method, args)
+  if type(method) ~= "string" then error("rex.call: expected a method name, got " .. type(method), 2) end
+  return call(method, plain(args or {}))
+end
+
+local function block_call(creator, method, args, block_id, session_id)
+  local a = plain(args or {})
+  return call("block.method", {
+    session_id = session_id or current.session_id,
+    block_id = block_id or a.block_id or current.block_id,
+    creator = creator,
+    method = method,
+    args = a,
+  })
+end
+
+local handle_methods = {}
+
+function handle_methods.close(self, args)
+  local a = plain(args or {})
+  a.session_id = rawget(self, "session_id")
+  a.block_id = rawget(self, "id")
+  return call("block.close", a)
+end
+
+function handle_methods.event(self, ev)
+  local e = plain(ev or {})
+  if e.payload == nil then
+    local payload = {}
+    for k, v in pairs(e) do
+      if k ~= "type" then payload[k] = v end
+    end
+    e = { type = e.type, payload = payload }
+  end
+  local r, err = call("block.event", { session_id = rawget(self, "session_id"), block_id = rawget(self, "id"), event = e })
+  if r == nil then return nil, err end
+  return true
+end
+
+function handle_methods.call(self, name, args)
+  return block_call(rawget(self, "creator"), name, args, rawget(self, "id"), rawget(self, "session_id"))
+end
+
+HANDLE.__index = function(h, name)
+  local own = handle_methods[name]
+  local fn = function(self, args)
+    if self ~= h then error("call block methods with a colon, as in b:" .. tostring(name) .. "{}", 2) end
+    if own then return own(self, args) end
+    return handle_methods.call(self, name, args)
+  end
+  if name == "call" then
+    fn = function(self, method, args)
+      if self ~= h then error("call block methods with a colon, as in b:call(name)", 2) end
+      return handle_methods.call(self, method, args)
+    end
+  end
+  return fn
+end
+HANDLE.__tostring = function(h) return rawget(h, "id") end
+
+local function make_handle(id, session_id, creator)
+  return setmetatable({ id = id, session_id = session_id, creator = creator }, HANDLE)
+end
+
+rex.block = setmetatable({ call = function(creator, method, args) return block_call(creator, method, args) end }, {
+  __call = function(_, target, creator)
+    if type(target) == "table" and getmetatable(target) == HANDLE then target = rawget(target, "id") end
+    if target == nil then
+      if not current.block_id then error("rex.block: there is no current block", 2) end
+      return make_handle(current.block_id, current.session_id, creator)
+    end
+    local r, err = call("target.resolve", { session_id = current.session_id, block = tostring(target) })
+    if r == nil then return nil, err end
+    return make_handle(r.block_id, r.session_id, creator)
+  end,
+})
+
+rex.layout = {}
+
+function rex.layout.block(t)
+  t = t or {}
+  return { block = { flavor = t.flavor, options = t.options, label = t.label } }
+end
+
+local function split(direction)
+  return function(ratio, a, b)
+    return { split = { direction = direction, ratio = ratio, before = a, after = b } }
+  end
+end
+
+rex.layout.horizontal = split("horizontal")
+rex.layout.vertical = split("vertical")
+
+local actions = {}
+local action_order = {}
+local bindings = {}
+local removals = 0
+local modes = {}
+local settings = {}
+local hosts = {}
+local depth = 0
+
+local ARG_TYPES = { string = true, number = true, integer = true, boolean = true, object = true, array = true, any = true }
+
+function rex.action(def)
+  if not loading then error("rex.action only works while the file loads", 2) end
+  local at = where()
+  if type(def) ~= "table" then return issue("error", "rex.action: expected a table, got " .. type(def), at) end
+  if type(def.name) ~= "string" or not def.name:match("^[a-z0-9_]+$") then
+    return issue("error", "rex.action: name must be lowercase letters, digits and underscores", at)
+  end
+  if type(def.title) ~= "string" then return issue("error", "rex.action: title is required", at) end
+  if type(def.run) ~= "function" then return issue("error", "rex.action: run must be a function", at) end
+  if type(def.args) == "table" and def.args.type == nil then
+    for k, v in pairs(def.args) do
+      if type(v) ~= "string" or not ARG_TYPES[(v:gsub("%?$", ""))] then
+        return issue("error", "rex.action: unknown type for argument " .. tostring(k), at)
+      end
+    end
+  end
+  if actions[def.name] then
+    issue("warning", "rex.action: " .. def.name .. " is defined twice, the later one wins", at)
+  else
+    action_order[#action_order + 1] = def.name
+  end
+  actions[def.name] = {
+    name = def.name, title = def.title, run = def.run, description = def.description,
+    category = def.category or "Actions", keywords = def.keywords, args = def.args,
+    repeats = def.repeats and true or nil, source = at,
+  }
+end
+
+local function type_ok(value, want)
+  if want == "any" then return true end
+  if want == "string" then return type(value) == "string" end
+  if want == "number" then return type(value) == "number" end
+  if want == "integer" then return type(value) == "number" and value % 1 == 0 end
+  if want == "boolean" then return type(value) == "boolean" end
+  if want == "array" then return type(value) == "table" and (next(value) == nil or is_array(value)) end
+  if want == "object" then return type(value) == "table" end
+  return true
+end
+
+local function check_args(action, args)
+  local spec = action.args
+  if type(spec) ~= "table" or spec.type ~= nil then return end
+  local names = {}
+  for k, v in pairs(spec) do names[#names + 1] = k .. (v:match("%?$") and "?" or "") end
+  table.sort(names)
+  for k, v in pairs(args) do
+    local want = spec[k]
+    if not want then
+      return string.format('no argument named "%s"; the action takes %s', tostring(k), table.concat(names, ", "))
+    end
+    if not type_ok(v, (want:gsub("%?$", ""))) then
+      return string.format('argument "%s" must be a %s', k, (want:gsub("%?$", "")))
+    end
+  end
+  for k, v in pairs(spec) do
+    if not v:match("%?$") and args[k] == nil then return string.format('argument "%s" is required', k) end
+  end
+end
+
+local load_config
+
+local function run_action(action, args, origin)
+  if depth >= 16 then return nil, "rex.invoke: calls can nest at most 16 deep" end
+  args = args or {}
+  local bad = check_args(action, args)
+  if bad then return nil, bad end
+  local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = origin }
+  depth = depth + 1
+  local ok, result = pcall(action.run, ctx, args)
+  depth = depth - 1
+  if not ok then return nil, tostring(result) end
+  if result == true then result = nil end
+  return result
+end
+
+function rex.invoke(name, args)
+  if MODE == "config" and loading then
+    issue("warning", "rex.invoke does nothing while the file loads")
+    return nil, "rex.invoke does nothing while the file loads"
+  end
+  local action = actions[name]
+  if not action and MODE == "script" and load_config then
+    load_config()
+    action = actions[name]
+  end
+  if not action then return nil, "no action named " .. tostring(name) end
+  return run_action(action, args, "script")
+end
+
+local function norm_key(key)
+  local mode, rest = key:match("^([%w_%-]+)/(.+)$")
+  local steps = {}
+  for step in (rest or key):gmatch("[^>]+") do
+    local parts = {}
+    for p in step:lower():gmatch("[^+]+") do parts[#parts + 1] = p end
+    local last = table.remove(parts)
+    for i, p in ipairs(parts) do
+      if p == "command" or p == "super" or p == "meta" or p == "win" then parts[i] = "cmd" end
+      if p == "control" then parts[i] = "ctrl" end
+      if p == "option" or p == "opt" then parts[i] = "alt" end
+    end
+    table.sort(parts)
+    parts[#parts + 1] = last
+    steps[#steps + 1] = table.concat(parts, "+")
+  end
+  return table.concat(steps, ">"), mode
+end
+
+function rex.bind(key, target, args)
+  local at = where()
+  if type(key) ~= "string" then return issue("error", "rex.bind: expected a string, got " .. type(key), at) end
+  if type(target) ~= "string" and type(target) ~= "function" then
+    return issue("error", "rex.bind: expected an action name or a function, got " .. type(target), at)
+  end
+  if not loading and type(target) ~= "function" then error("rex.bind: only functions can be bound later", 2) end
+  local k, mode = norm_key(key)
+  if mode and type(target) == "function" then return issue("error", "rex.bind: a function cannot be bound in a mode", at) end
+  if mode and not modes[mode] then modes[mode] = { name = mode, exclusive = false, source = at } end
+  for i = #bindings, 1, -1 do
+    if bindings[i].key == k and bindings[i].mode == mode then table.remove(bindings, i) end
+  end
+  bindings[#bindings + 1] = {
+    key = k, mode = mode, source = at, args = args,
+    action = type(target) == "string" and target or nil,
+    fn = type(target) == "function" and target or nil,
+  }
+end
+
+function rex.unbind(key, target)
+  local removed = 0
+  local function drop(test)
+    for i = #bindings, 1, -1 do
+      if test(bindings[i]) then
+        table.remove(bindings, i)
+        removed = removed + 1
+      end
+    end
+  end
+  if type(key) == "table" and key.mode and key.key == nil then
+    drop(function(b) return b.mode == key.mode end)
+    modes[key.mode] = nil
+  elseif type(key) == "table" then
+    drop(function(b) return b == key end)
+    return 1
+  elseif type(key) == "string" then
+    local k, mode = norm_key(key)
+    drop(function(b)
+      return b.key == k and b.mode == mode and (target == nil or b.action == target or b.fn == target)
+    end)
+  else
+    return issue("error", "rex.unbind: expected a key, got " .. type(key), where())
+  end
+  removals = removals + 1
+  return removed
+end
+
+function rex.mode(name, options)
+  if not loading then error("rex.mode only works while the file loads", 2) end
+  if type(name) ~= "string" then return issue("error", "rex.mode: expected a name, got " .. type(name), where()) end
+  modes[name] = { name = name, exclusive = options and options.exclusive and true or false, source = where() }
+end
+
+function rex.bindings(filter)
+  if not loading then error("rex.bindings only works while the file loads", 2) end
+  local out = {}
+  for _, b in ipairs(bindings) do
+    if not filter or ((filter.key == nil or norm_key(filter.key) == b.key) and (filter.mode == nil or filter.mode == b.mode)
+        and (filter.action == nil or filter.action == b.action)) then
+      out[#out + 1] = b
+    end
+  end
+  return out
+end
+
+function rex.modes()
+  if not loading then error("rex.modes only works while the file loads", 2) end
+  local out = {}
+  for _, m in pairs(modes) do out[#out + 1] = m end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
+
+function rex.host(def)
+  if not loading then error("rex.host only works while the file loads", 2) end
+  if type(def) ~= "table" or type(def.label) ~= "string" or not (def.endpoints or def.endpoint) then
+    return issue("error", "rex.host: label and endpoints are required", where())
+  end
+  hosts[#hosts + 1] = { label = def.label, endpoints = def.endpoints or { def.endpoint }, id = def.id, icon = def.icon }
+end
+
+function rex.set(key, value)
+  if not loading then error("rex.set only works while the file loads", 2) end
+  local kind = type(value)
+  if type(key) ~= "string" then return issue("error", "rex.set: expected a setting name, got " .. type(key), where()) end
+  if kind ~= "boolean" and kind ~= "number" and kind ~= "string" and kind ~= "table" then
+    return issue("error", "rex.set: " .. key .. " cannot hold a " .. kind, where())
+  end
+  settings[#settings + 1] = { key = key, value = plain(value), source = where() }
+end
+
+local function matcher(kind)
+  return setmetatable({ matcher = kind }, {
+    __call = function(_, options)
+      return { matcher = kind, prefix = options and options.prefix }
+    end,
+  })
+end
+
+rex.match = {
+  uuid = matcher("uuid"),
+  id = matcher("id"),
+  name = matcher("name"),
+  any = matcher("any"),
+  under = function(dir) return { matcher = "under", dir = dir } end,
+}
+
+rex.client = setmetatable({
+  queue = function(name, args)
+    if MODE == "config" and loading then error("rex.client.queue: there is no client while the file loads", 2) end
+    local reply = request("call", { method = "client.perform", args = {
+      client_id = current.client_id, action = name, args = plain(args or {}), queued = true } })
+    if not reply.ok then error(reply.err, 2) end
+    return reply.v or {}
+  end,
+}, {
+  __index = function(_, name)
+    return function(args)
+      local a = plain(args or {})
+      if a.client_id == nil then a.client_id = current.client_id end
+      return call("client." .. name, a)
+    end
+  end,
+})
+
+rex.ui = {}
+
+local function no_prompt()
+  if MODE == "config" and loading then return nil, "failed", "a prompt only works inside an action" end
+  return nil, "unsupported"
+end
+
+rex.ui.input = no_prompt
+rex.ui.pick = no_prompt
+
+local procs = {}
+
+local function exec_opts(opts, streaming)
+  local o = {}
+  for k, v in pairs(opts or {}) do
+    if type(v) == "function" and streaming and (k == "stdout" or k == "stderr") then
+      next_callback = next_callback + 1
+      callbacks[next_callback] = v
+      o[k] = { callback = next_callback }
+    elseif type(v) ~= "function" then
+      o[k] = plain(v)
+    end
+  end
+  return o
+end
+
+local proc_methods = {}
+local PROC = {
+  __index = function(h, k)
+    if k == "pid" then return rawget(h, "_pid") end
+    return proc_methods[k]
+  end,
+}
+
+function proc_methods.wait(h, seconds) return answer(request("proc_wait", { id = h._id, seconds = seconds })) end
+function proc_methods.write(h, data)
+  local r, err = answer(request("proc_write", { id = h._id, data = data }))
+  if r == nil then return nil, err end
+  return true
+end
+function proc_methods.close_stdin(h) request("proc_close_stdin", { id = h._id }) end
+function proc_methods.kill(h, signal) request("proc_kill", { id = h._id, signal = signal }) end
+function proc_methods.running(h) return request("proc_running", { id = h._id }).v == true end
+
+rex.exec = setmetatable({
+  start = function(argv, opts)
+    local r, err = answer(request("exec_start", { argv = argv, opts = exec_opts(opts, true) }))
+    if r == nil then return nil, err end
+    return setmetatable({ _id = r.id, _pid = r.pid }, PROC)
+  end,
+  session = function(argv, opts)
+    local failed = load_time_failure("rex.exec.session")
+    if failed then return nil, failed end
+    local o = exec_opts(opts)
+    if o.session_id == nil then o.session_id = current.session_id end
+    return answer(request("exec_session", { argv = argv, opts = o }))
+  end,
+}, {
+  __call = function(_, argv, opts)
+    return answer(request("exec", { argv = argv, opts = exec_opts(opts) }))
+  end,
+})
+
+function rex.log(level, message)
+  if MODE == "config" then return end
+  if message == nil then level, message = "info", level end
+  io.stderr:write("[" .. tostring(level) .. "] " .. tostring(message) .. "\n")
+end
+
+function rex.servers()
+  local r = answer(request("servers"))
+  return r and r.labels or {}
+end
+
+function rex.server(label)
+  local found = false
+  for _, name in ipairs(rex.servers()) do
+    if name == label then found = true end
+  end
+  if not found then error("rex.server: no server labeled " .. tostring(label), 2) end
+  local function refuse() return nil, "calls to another server are not supported yet" end
+  local fns = setmetatable({}, { __index = function() return refuse end })
+  return { session = fns, call = refuse, block = setmetatable({ call = refuse }, { __call = refuse }) }
+end
+
+local handlers = {}
+local handler_count = 0
+local timers = {}
+local next_timer = 0
+local fail_fast = boot.fail_fast
+
+local function report(err)
+  io.stdout:flush()
+  if tostring(err):find("interrupted!", 1, true) then os.exit(130) end
+  io.stderr:write("Error: " .. tostring(err) .. "\n")
+  if fail_fast then
+    request("stop", { code = 1 })
+    os.exit(1)
+  end
+end
+
+if MODE == "script" then
+  rex.args = boot.args or {}
+  rex.session_id = boot.session_id
+  rex.block_id = boot.block_id
+  rex.client_id = boot.client_id
+
+  function rex.on(event, fn)
+    if MODE == "config" then return issue("warning", "rex.on is never called from the configuration file") end
+    if not loading then error("rex.on only works while the script first runs", 2) end
+    if type(event) ~= "string" or type(fn) ~= "function" then error("rex.on: expected an event name and a function", 2) end
+    handlers[event] = handlers[event] or {}
+    table.insert(handlers[event], fn)
+    handler_count = handler_count + 1
+    request("on", { event = event })
+  end
+
+  function rex.sleep(seconds)
+    request("sleep", { seconds = tonumber(seconds) or 0 })
+  end
+
+  function rex.wait(event, filter, timeout)
+    if type(filter) == "number" and timeout == nil then filter, timeout = nil, filter end
+    local fields = type(filter) == "table" and plain(filter) or nil
+    local test = type(filter) == "function" and filter or nil
+    local after = 0
+    local left = timeout
+    while true do
+      local reply = request("wait", { event = event, fields = fields, timeout = left, after = after, peek = test ~= nil })
+      local got = reply.v
+      if not got then return nil, "timeout" end
+      if not test or test(got.ev, got.ctx) == true then
+        if test then request("consume", { seq = got.seq }) end
+        return got.ev, got.ctx
+      end
+      after = got.seq
+      if timeout then left = got.left end
+    end
+  end
+
+  function rex.stop(code)
+    io.stdout:flush()
+    request("stop", { code = code or 0 })
+    os.exit(code or 0)
+  end
+
+  local TIMER = {
+    __index = {
+      cancel = function(t)
+        if t._active then
+          t._active = false
+          timers[t._id] = nil
+          request("cancel", { id = t._id })
+        end
+      end,
+      active = function(t) return t._active end,
+    },
+  }
+
+  local function timer(seconds, fn, every)
+    if type(seconds) ~= "number" or type(fn) ~= "function" then error("expected seconds and a function", 3) end
+    if every and seconds <= 0 then error("rex.every: seconds must be more than zero", 3) end
+    next_timer = next_timer + 1
+    local t = setmetatable({ _id = next_timer, _fn = fn, _every = every, _active = true }, TIMER)
+    timers[t._id] = t
+    request("timer", { id = t._id, seconds = seconds, every = every })
+    return t
+  end
+
+  function rex.after(seconds, fn) return timer(seconds, fn, false) end
+  function rex.every(seconds, fn) return timer(seconds, fn, true) end
+else
+  function rex.on()
+    issue("warning", "rex.on is never called from the configuration file")
+  end
+end
+
+local function refuse(name)
+  return function() error(name .. " is not available; use rex.exec", 2) end
+end
+io.popen = refuse("io.popen")
+os.execute = refuse("os.execute")
+
+local function add_path(dir)
+  package.path = dir .. "/?.lua;" .. dir .. "/?/init.lua;" .. package.path
+end
+
+local function load_chunk(source)
+  if source.code then return loadstring(source.code, "=" .. (source.name or "script")) end
+  local f, err = io.open(source.file, "r")
+  if not f then return nil, err end
+  local text = f:read("*a")
+  f:close()
+  text = text:gsub("^#![^\n]*", "")
+  return loadstring(text, "@" .. (source.file:match("([^/]+)$") or source.file))
+end
+
+local config_loaded = false
+
+load_config = function()
+  if config_loaded or not boot.config then return end
+  config_loaded = true
+  local chunk, err = load_chunk({ file = boot.config })
+  if not chunk then return issue("error", tostring(err), "init.lua") end
+  local was_mode, was_loading = MODE, loading
+  MODE, loading = "config", true
+  add_path(boot.config:match("^(.*)/[^/]*$") or ".")
+  local ok, failure = pcall(chunk)
+  MODE, loading = was_mode, was_loading
+  if not ok then issue("error", tostring(failure), "init.lua") end
+end
+
+local function summary()
+  local acts, binds, ms = {}, {}, {}
+  for _, name in ipairs(action_order) do
+    local a = actions[name]
+    acts[#acts + 1] = { name = a.name, title = a.title, description = a.description, category = a.category,
+      keywords = a.keywords, args = a.args, repeats = a.repeats, source = a.source }
+  end
+  for _, b in ipairs(bindings) do
+    binds[#binds + 1] = { key = b.key, mode = b.mode, action = b.action, fn = b.fn and true or nil, args = b.args, source = b.source }
+  end
+  for _, m in pairs(modes) do ms[#ms + 1] = m end
+  return { actions = acts, bindings = binds, modes = ms, settings = settings, hosts = hosts, issues = issues, removals = removals }
+end
+
+local function show(value)
+  if value == nil then return end
+  local text, err = json.encode(plain(value), { indent = boot.pretty })
+  if not text then error(err, 0) end
+  io.stdout:write(text, "\n")
+end
+
+local function finish(code)
+  io.stdout:flush()
+  request("done", { code = code or 0 })
+  os.exit(code or 0)
+end
+
+local function fail(err)
+  io.stdout:flush()
+  if tostring(err):find("interrupted!", 1, true) then os.exit(130) end
+  io.stderr:write("Error: " .. tostring(err) .. "\n")
+  finish(1)
+end
+
+local function event_loop()
+  local announced = false
+  while true do
+    local reply = request("next", { announce = not announced })
+    announced = true
+    local m = reply.v or {}
+    if m.kind == "timer" then
+      local t = timers[m.id]
+      if t and t._active then
+        if not t._every then
+          t._active = false
+          timers[t._id] = nil
+        end
+        current = base
+        local ok, err = pcall(t._fn, { session_id = base.session_id, block_id = base.block_id, client_id = base.client_id, origin = "timer" })
+        if not ok then report(err) end
+      end
+    elseif m.kind == "event" then
+      current = { session_id = m.ctx.session_id, block_id = m.ctx.block_id, client_id = m.ctx.client_id }
+      for _, name in ipairs(m.names) do
+        for _, fn in ipairs(handlers[name] or {}) do
+          local ok, err = pcall(fn, m.ctx, m.ev)
+          if not ok then report(err) end
+        end
+      end
+      current = base
+    else
+      return m.code or 0
+    end
+    request("scope_end")
+  end
+end
+
+local function main()
+  if boot.kind == "script" then
+    local chunk, err = load_chunk(boot.source)
+    if not chunk then fail(err) end
+    if boot.source.file then add_path(boot.source.file:match("^(.*)/[^/]*$") or ".") end
+    local results = { pcall(chunk) }
+    loading = false
+    if not results[1] then fail(results[2]) end
+    request("scope_end")
+    if boot.action then
+      local action = actions[boot.action]
+      if not action then fail("the file defines no action named " .. boot.action) end
+      local result, failure = run_action(action, boot.args, boot.origin)
+      if failure then fail(failure) end
+      local ok, problem = pcall(show, result)
+      if not ok then fail(problem) end
+      finish(0)
+    end
+    local ok, problem = pcall(show, results[2])
+    if not ok then fail(problem) end
+    io.stdout:flush()
+    finish(event_loop())
+  elseif boot.kind == "action" then
+    load_config()
+    loading = false
+    if boot.binding then
+      local found
+      for _, b in ipairs(bindings) do
+        local id = "key-" .. ((b.mode and (b.mode .. "/") or "") .. b.key):gsub("[^%w]", "-")
+        if id == boot.binding then found = b end
+      end
+      if not found then fail("no binding with the id " .. boot.binding) end
+      if found.fn then
+        local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = "key" }
+        local ok, problem = pcall(found.fn, ctx, { keybinding = found.key })
+        if not ok then fail(problem) end
+        finish(0)
+      end
+      boot.action = found.action
+      boot.args = found.args or {}
+    end
+    local action = actions[boot.action]
+    if not action and not tostring(boot.action):find(".", 1, true) then fail("no action named " .. tostring(boot.action)) end
+    if not action then
+      local reply = request("call", { method = "client.perform", args = { action = boot.action, args = boot.args, client_id = boot.client_id } })
+      if not reply.ok then fail(reply.err) end
+      finish(0)
+    end
+    local result, failure = run_action(action, boot.args, boot.origin)
+    if failure then fail(failure) end
+    local ok, problem = pcall(show, result)
+    if not ok then fail(problem) end
+    finish(0)
+  elseif boot.kind == "report" then
+    load_config()
+    loading = false
+    request("report", { summary = summary() })
+    finish(0)
+  end
+end
+
+local ok, crash = xpcall(main, function(e) return e end)
+if not ok then
+  if tostring(crash):find("interrupted!", 1, true) then os.exit(130) end
+  io.stderr:write("Error: " .. tostring(crash) .. "\n")
+  os.exit(1)
+end

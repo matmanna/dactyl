@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+lua="$here/../dactyl-lua"
+dir=$(mktemp -d)
+mkdir -p "$dir/config" "$dir/state" "$dir/run"
+chmod 700 "$dir/run" "$dir/state"
+export XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$dir/run" DC_SESSION=rexlua
+unset DC_TERMINAL_ID DC_TERMINAL_SOCKET DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
+
+status=$(dcore server status --json) || { rm -rf "$dir"; exit 1; }
+pid=$(printf '%s' "$status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["pid"])')
+stop() {
+  if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$dir/run"; then kill "$pid"; fi
+  rm -rf "$dir"
+}
+trap stop EXIT
+if [ "$(dcore ls --all --json)" != '{"hidden_finished":0,"terminals":[]}' ]; then
+  echo "the test server is not empty, stopping" >&2
+  exit 1
+fi
+
+cd "$dir"
+"$lua" do "$here/api.lua" n=2 name=x > api.out 2> api.err
+cat api.out
+"$lua" do "$here/events.lua" 2> events.err
+"$lua" do "$here/more.lua" > more.out 2> more.err
+cat more.out
+"$lua" run "$here/../examples/checks.lua"
+if grep -q '^FAIL' api.out more.out; then exit 1; fi
+echo "passed: $(cat api.out more.out | grep -c '^ok') checks"

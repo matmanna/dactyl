@@ -263,7 +263,7 @@
           ]
         }
       ],
-      "padding": 10,
+      "padding": 0,
       "background": "surface"
     },
     {

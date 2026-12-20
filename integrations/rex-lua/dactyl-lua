@@ -1,0 +1,1534 @@
+#!/usr/bin/env python3
+import base64
+import difflib
+import json
+import os
+import re
+import selectors
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TERMINAL = "com.superlogical.terminal"
+SHELL = TERMINAL + ".shell"
+DOC = "rex-lua"
+MAX_TIMERS = 1024
+
+SESSION_METHODS = [
+    "view", "list_blocks", "list_clients", "describe_block", "new_window", "new_split", "new_block",
+    "new_layer", "close_window", "close_layer", "move_block", "swap_blocks", "detach_block", "float_block",
+    "zoom_block", "resize_pane", "resize_layer", "set_layer_state", "raise_layer", "lower_layer",
+    "move_window", "focus_block", "focus_window", "focus_direction", "focus_next_pane",
+    "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label", "set_window_label",
+    "set_block_label", "own_block", "disown_block", "attach", "detach", "help", "list",
+    "create", "destroy", "move", "transfer_window", "attach_all", "bootstrap",
+]
+
+TERMINAL_METHODS = [
+    "format", "process", "pwd", "title", "size", "write", "input", "reset", "clear", "resize", "set_theme",
+    "program_status", "program_resume_records", "list_dir", "ports", "modes", "input_mode",
+    "clipboard_read", "blob_read", "upload_begin", "download_begin",
+]
+
+WINDOW_ONLY = {
+    "focus_block", "zoom_block", "focus_direction", "focus_next_window", "focus_previous_window",
+    "focus_window", "resize_pane",
+}
+
+NOT_YET = {
+    "new_layer": "floating layers", "close_layer": "floating layers", "float_block": "floating layers",
+    "resize_layer": "floating layers", "set_layer_state": "floating layers", "raise_layer": "floating layers",
+    "lower_layer": "floating layers", "swap_blocks": "layout of its own",
+    "move_window": "window order of its own", "focus_next_pane": "pane order of its own",
+    "focus_previous_pane": "pane order of its own", "own_block": "block owners",
+    "disown_block": "block owners", "create": "second session", "destroy": "second session",
+    "move": "second session", "transfer_window": "second session", "attach_all": "second session",
+    "bootstrap": "second session",
+}
+
+CLIENT_ACTIONS = {
+    "client.tab.new": ("tab.new", {}),
+    "client.tab.close": ("tab.close", {}),
+    "client.tab.rename": ("tab.rename", {"name": "name"}),
+    "client.tab.next": ("tab.next", {}),
+    "client.tab.previous": ("tab.prev", {}),
+    "client.tab.goto": ("tab.select", {"index": "index"}),
+    "client.tab.move.backward": ("tab.move", {"=by": -1}),
+    "client.tab.move.forward": ("tab.move", {"=by": 1}),
+    "pane.split": ("pane.split", {"direction": "direction"}),
+    "pane.split.right": ("pane.split", {"=direction": "right"}),
+    "pane.split.down": ("pane.split", {"=direction": "down"}),
+    "pane.focus": ("pane.go", {"direction": "direction"}),
+    "pane.focus.left": ("pane.go", {"=direction": "left"}),
+    "pane.focus.right": ("pane.go", {"=direction": "right"}),
+    "pane.focus.up": ("pane.go", {"=direction": "up"}),
+    "pane.focus.down": ("pane.go", {"=direction": "down"}),
+    "pane.move": ("pane.swap", {"direction": "direction"}),
+    "pane.move.left": ("pane.swap", {"=direction": "left"}),
+    "pane.move.right": ("pane.swap", {"=direction": "right"}),
+    "pane.move.up": ("pane.swap", {"=direction": "up"}),
+    "pane.move.down": ("pane.swap", {"=direction": "down"}),
+    "pane.zoom": ("pane.zoom", {}),
+    "pane.close": ("pane.close", {}),
+    "pane.resize": ("pane.resize", {"direction": "direction", "amount": "px"}),
+    "pane.rename": ("pane.rename", {"name": "name"}),
+    "pane.paste": ("terminal.paste", {}),
+    "pane.copy": ("terminal.copy", {}),
+    "pane.select_all": ("terminal.select_all", {}),
+    "pane.send_key": ("terminal.send_key", {"key": "keys"}),
+    "client.scroll.lines": ("terminal.scroll", {"count": "lines"}),
+    "client.scroll.pages": ("terminal.scroll", {"count": "pages"}),
+    "client.scroll.page_up": ("terminal.scroll", {"=pages": -1}),
+    "client.scroll.page_down": ("terminal.scroll", {"=pages": 1}),
+    "client.scroll.top": ("terminal.scroll", {"=to": "top"}),
+    "client.scroll.bottom": ("terminal.scroll", {"=to": "bottom"}),
+    "client.find.open": ("terminal.search", {}),
+    "client.font.increase": ("app.zoom_in", {}),
+    "client.font.decrease": ("app.zoom_out", {}),
+    "client.font.reset": ("app.zoom_reset", {}),
+    "client.palette.toggle": ("app.palette", {}),
+    "client.settings": ("app.settings", {"section": "section"}),
+    "client.theme.change": ("app.theme", {"name": "name"}),
+    "client.update.check": ("app.check_updates", {}),
+    "client.window.close": ("window.close", {}),
+    "session.new": ("space.new", {"name": "name"}),
+    "session.next": ("space.next", {}),
+    "session.previous": ("space.prev", {}),
+    "session.select": ("space.select", {"index": "index"}),
+    "session.rename": ("space.rename", {"name": "name"}),
+    "session.close": ("space.close", {}),
+}
+
+CONTROL_KEYS = {"\r": "enter", "\n": "enter", "\t": "tab", "\x1b": "esc", "\x7f": "backspace", " ": "space"}
+
+
+def die(text, code=1):
+    sys.stderr.write("Error: " + text + "\n")
+    sys.exit(code)
+
+
+def config_home():
+    return os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+
+def scripts_dir():
+    return os.environ.get("DACTYL_LUA_SCRIPTS") or os.path.join(config_home(), "dactyl", "scripts")
+
+
+def config_file():
+    for name in ("DACTYL_LUA_CONFIG", "REX_CONFIG"):
+        if os.environ.get(name):
+            return os.environ[name]
+    for folder in ("dactyl", "rex"):
+        path = os.path.join(config_home(), folder, "init.lua")
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def find_lua():
+    chosen = os.environ.get("DACTYL_LUA_BIN")
+    if chosen:
+        return chosen
+    for name in ("luajit", "lua5.1", "lua51"):
+        path = shutil.which(name)
+        if path:
+            return path
+    path = shutil.which("lua")
+    if path:
+        sys.stderr.write("dactyl-lua: no luajit or lua5.1 found, using " + path + " (rex scripts are written for lua 5.1)\n")
+        return path
+    die("dactyl-lua needs luajit or lua 5.1 on PATH (or DACTYL_LUA_BIN)", 127)
+
+
+def find_dcore():
+    chosen = os.environ.get("DACTYL_LUA_DCORE")
+    if chosen:
+        return chosen
+    return shutil.which("dcore") or os.path.expanduser("~/.local/bin/dcore")
+
+
+def typed(text):
+    if text == "true":
+        return True
+    if text == "false":
+        return False
+    if re.fullmatch(r"-?\d+", text):
+        return int(text)
+    if re.fullmatch(r"-?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?", text):
+        return float(text)
+    return text
+
+
+def duration(text):
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)(ms|s|m|h)?", text)
+    if not m:
+        die("--for takes a duration such as 30s, 10m or 1h")
+    return float(m.group(1)) * {"ms": 0.001, "s": 1, "m": 60, "h": 3600, None: 1}[m.group(2)]
+
+
+class Failure(Exception):
+    def __init__(self, text, raise_in_lua=False):
+        super().__init__(text)
+        self.raise_in_lua = raise_in_lua
+
+
+class Conn:
+    def __init__(self, dcore):
+        try:
+            self.proc = subprocess.Popen([dcore, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        except OSError as e:
+            die("cannot start " + dcore + ": " + str(e))
+        self.next_id = 0
+
+    def send(self, method, params):
+        self.next_id += 1
+        line = json.dumps({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params})
+        self.proc.stdin.write(line.encode() + b"\n")
+        self.proc.stdin.flush()
+        return self.next_id
+
+    def call(self, method, params=None):
+        try:
+            want = self.send(method, params or {})
+            while True:
+                line = self.proc.stdout.readline()
+                if not line:
+                    raise Failure("dactyl-core closed the connection")
+                msg = json.loads(line)
+                if msg.get("id") == want:
+                    break
+        except BrokenPipeError:
+            raise Failure("dactyl-core closed the connection")
+        if "error" in msg:
+            raise Failure(msg["error"].get("message", "the call failed"))
+        return msg.get("result")
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+            self.proc.terminate()
+        except OSError:
+            pass
+
+
+class Proc:
+    def __init__(self, popen, opts):
+        self.popen = popen
+        self.out = []
+        self.err = []
+        self.cb = {"stdout": None, "stderr": None}
+        self.detach = bool(opts.get("detach"))
+        self.deadline = None
+        self.kill_at = None
+        self.timed_out = False
+        self.open = 0
+
+    def result(self):
+        code = self.popen.returncode
+        sig = None
+        if code is not None and code < 0:
+            try:
+                sig = signal.Signals(-code).name
+            except ValueError:
+                sig = str(-code)
+            code = -1
+        return {
+            "code": code, "signal": sig, "stdout": "".join(self.out), "stderr": "".join(self.err),
+            "timed_out": self.timed_out, "ok": code == 0 and not self.timed_out,
+        }
+
+
+class Host:
+    def __init__(self, opts):
+        self.opts = opts
+        self.dcore = find_dcore()
+        self.core = Conn(self.dcore)
+        self.sel = selectors.DefaultSelector()
+        self.session_name = os.environ.get("DC_SESSION") or "default"
+        self.session_id = "session:" + self.session_name
+        self.events = []
+        self.seq = 0
+        self.handlers = set()
+        self.timers = {}
+        self.procs = {}
+        self.next_proc = 0
+        self.cbq = []
+        self.terms = {}
+        self.revision = 0
+        self.events_conn = None
+        self.events_buf = b""
+        self.core_gone = False
+        self.lua = None
+        self.lua_buf = b""
+        self.lua_w = None
+        self.deadline = time.monotonic() + opts["for"] if opts.get("for") else None
+        self.window = bool(opts.get("window"))
+        self.herdr_app = os.environ.get("DACTYL_LUA_HERDR_APP") or "herdr-app"
+
+    def subscribe(self):
+        if self.events_conn:
+            return
+        self.events_conn = Conn(self.dcore)
+        self.events_conn.send("events.subscribe", {})
+        fd = self.events_conn.proc.stdout.fileno()
+        os.set_blocking(fd, False)
+        self.sel.register(fd, selectors.EVENT_READ, self.on_core_bytes)
+        end = time.monotonic() + 5
+        while not self.terms.get("\0ready") and time.monotonic() < end and not self.core_gone:
+            self.pump(0.2)
+
+    def on_core_bytes(self):
+        fd = self.events_conn.proc.stdout.fileno()
+        try:
+            data = os.read(fd, 65536)
+        except BlockingIOError:
+            return
+        if not data:
+            self.sel.unregister(fd)
+            self.core_gone = True
+            return
+        self.events_buf += data
+        while b"\n" in self.events_buf:
+            line, self.events_buf = self.events_buf.split(b"\n", 1)
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if "result" in msg and isinstance(msg["result"], dict) and "terminals" in msg["result"]:
+                for t in msg["result"]["terminals"]:
+                    self.terms[t["address"]] = t
+                self.terms["\0ready"] = True
+            elif msg.get("method") == "event":
+                self.on_core_event(msg["params"])
+
+    def emit(self, name, payload, block_id=None):
+        self.seq += 1
+        ev = dict(payload)
+        ev["session_id"] = self.session_id
+        ev["payload"] = payload
+        ctx = {"session_id": self.session_id, "origin": "event"}
+        if block_id is None:
+            ev["type"] = name
+            names = [name]
+        else:
+            ev.update({"type": "block_event", "block_id": block_id, "creator_name": TERMINAL, "name": name})
+            ctx["block_id"] = block_id
+            names = ["terminal." + name, TERMINAL + "." + name, "block_event"]
+        self.events.append({"seq": self.seq, "names": names, "ev": ev, "ctx": ctx})
+        if len(self.events) > 4096:
+            del self.events[:1024]
+
+    def window_members(self, wid):
+        return [a for a, t in self.terms.items() if isinstance(t, dict) and (t.get("labels") or {}).get("rex.window") == wid]
+
+    def view_changed(self):
+        self.revision += 1
+        self.emit("session_view_changed", {"revision": self.revision})
+
+    def on_core_event(self, p):
+        kind, addr, data = p.get("type"), p.get("terminal"), p.get("data") or {}
+        raw = dict(data) if isinstance(data, dict) else {"data": data}
+        if addr:
+            raw["terminal"] = addr
+        self.seq += 1
+        ctx = {"session_id": self.session_id, "origin": "event"}
+        if addr:
+            ctx["block_id"] = addr
+        self.events.append({"seq": self.seq, "names": ["dactyl." + str(kind)], "ev": raw, "ctx": ctx})
+        if not addr:
+            return
+        known = self.terms.get(addr)
+        if kind == "created":
+            self.terms[addr] = data
+            labels = data.get("labels") or {}
+            self.emit("block_created", self.block_fields(data))
+            wid = labels.get("rex.window")
+            if wid and len(self.window_members(wid)) == 1:
+                self.emit("window_created", {"window_id": wid, "label": labels.get("rex.window.label") or wid})
+            self.view_changed()
+            return
+        if known is None:
+            known = self.terms[addr] = {"address": addr, "labels": {}}
+        if kind == "finished":
+            known.update(data)
+            known["state"] = "finished"
+            code = data.get("exit_code")
+            payload = {"exit_code": -1 if code is None else code}
+            if payload["exit_code"] != 0:
+                payload["error"] = "signal " + str(data.get("signal")) if data.get("signal") else "exit status " + str(code)
+            self.emit("child_exited", payload, addr)
+        elif kind == "removed":
+            fields = self.block_fields(known)
+            fields["reason"] = "exit" if known.get("rm") and known.get("reason") != "killed" else "request"
+            wid = (known.get("labels") or {}).get("rex.window")
+            del self.terms[addr]
+            self.emit("block_closed", fields)
+            if wid and not self.window_members(wid):
+                self.emit("window_closed", {"window_id": wid})
+            self.view_changed()
+        elif kind == "title":
+            known["title"] = data.get("title")
+            self.emit("title_changed", {"title": data.get("title")}, addr)
+        elif kind == "foreground":
+            before = (known.get("foreground") or {}).get("cwd") or known.get("cwd")
+            known["foreground"] = data
+            self.emit("process_changed", {"foreground": data, "ancestors": []}, addr)
+            if data.get("cwd") and data["cwd"] != before:
+                self.emit("pwd_changed", {"pwd": "file://" + socket.gethostname() + data["cwd"]}, addr)
+        elif kind == "size":
+            known.update(data)
+            self.emit("size_changed", {"columns": data.get("cols"), "rows": data.get("rows")}, addr)
+        elif kind == "status":
+            known.update(data)
+            self.emit("program_status_changed", {"id": addr, "record": data, "reason": "report"}, addr)
+        elif kind == "labels":
+            old = known.get("labels") or {}
+            new = data.get("labels") or {}
+            known["labels"] = new
+            wid = new.get("rex.window")
+            if wid and old.get("rex.window") == wid and old.get("rex.window.label") != new.get("rex.window.label"):
+                first = min(self.window_members(wid))
+                if first == addr:
+                    self.emit("window_label_changed", {"window_id": wid, "label": new.get("rex.window.label") or wid})
+            if old.get("rex.window") != wid:
+                if wid and len(self.window_members(wid)) == 1:
+                    self.emit("window_created", {"window_id": wid, "label": new.get("rex.window.label") or wid})
+                gone = old.get("rex.window")
+                if gone and not self.window_members(gone):
+                    self.emit("window_closed", {"window_id": gone})
+            self.view_changed()
+
+    def block_fields(self, t):
+        labels = t.get("labels") or {}
+        return {
+            "block_id": t.get("address"), "creator_name": TERMINAL, "flavor": SHELL,
+            "label": labels.get("rex.label") or t.get("name") or "shell",
+        }
+
+    def pump(self, timeout):
+        now = time.monotonic()
+        for p in self.procs.values():
+            for at in (p.deadline, p.kill_at):
+                if at is not None and p.popen.returncode is None:
+                    left = max(0.0, at - now)
+                    timeout = left if timeout is None else min(timeout, left)
+        for key, _ in self.sel.select(timeout):
+            key.data()
+        now = time.monotonic()
+        for p in self.procs.values():
+            if p.popen.poll() is not None:
+                continue
+            if p.deadline is not None and now >= p.deadline:
+                p.deadline = None
+                p.timed_out = True
+                p.kill_at = now + 2
+                self.signal_proc(p, signal.SIGTERM)
+            elif p.kill_at is not None and now >= p.kill_at:
+                p.kill_at = None
+                self.signal_proc(p, signal.SIGKILL)
+
+    def signal_proc(self, p, sig):
+        try:
+            p.popen.send_signal(sig)
+        except OSError:
+            pass
+
+    def on_lua_bytes(self):
+        data = os.read(self.lua_r, 65536)
+        if not data:
+            self.shutdown(self.lua.wait() if self.lua else 1)
+        self.lua_buf += data
+
+    def read_request(self):
+        while b"\n" not in self.lua_buf:
+            self.pump(None)
+        line, self.lua_buf = self.lua_buf.split(b"\n", 1)
+        return json.loads(line)
+
+    def write_lua(self, msg):
+        try:
+            os.write(self.lua_w, json.dumps(msg).encode() + b"\n")
+        except OSError:
+            self.shutdown(1)
+
+    def flush_cbs(self):
+        while self.cbq:
+            cb, data = self.cbq.pop(0)
+            self.write_lua({"cb": cb, "data": data})
+            self.serve(until="cb_done")
+
+    def serve(self, until=None):
+        while True:
+            req = self.read_request()
+            op = req.get("op")
+            if op == until:
+                return
+            try:
+                value = getattr(self, "op_" + op)(req)
+                self.flush_cbs()
+                self.write_lua({"ok": True, "v": value})
+            except Failure as e:
+                self.write_lua({"ok": False, "err": str(e), "raise": e.raise_in_lua})
+
+    def shutdown(self, code):
+        for p in self.procs.values():
+            if not p.detach and p.popen.poll() is None:
+                self.signal_proc(p, signal.SIGTERM)
+        if self.lua and self.lua.poll() is None:
+            try:
+                os.close(self.lua_w)
+            except OSError:
+                pass
+            try:
+                self.lua.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self.lua.terminate()
+        self.core.close()
+        if self.events_conn:
+            self.events_conn.close()
+        sys.stdout.flush()
+        os._exit(code)
+
+    def run(self, boot):
+        self.boot = boot
+        to_lua_r, self.lua_w = os.pipe()
+        self.lua_r, from_lua_w = os.pipe()
+        env = dict(os.environ)
+        env["DACTYL_LUA_IN"] = "/dev/fd/%d" % to_lua_r
+        env["DACTYL_LUA_OUT"] = "/dev/fd/%d" % from_lua_w
+        self.lua = subprocess.Popen([find_lua(), os.path.join(HERE, "rex.lua")], env=env, pass_fds=(to_lua_r, from_lua_w))
+        os.close(to_lua_r)
+        os.close(from_lua_w)
+        self.sel.register(self.lua_r, selectors.EVENT_READ, self.on_lua_bytes)
+        try:
+            if boot.get("kind") != "report":
+                self.subscribe()
+            self.serve()
+        except KeyboardInterrupt:
+            self.shutdown(130)
+
+    def op_init(self, req):
+        return self.boot
+
+    def op_done(self, req):
+        self.shutdown(int(req.get("code") or 0))
+
+    def op_stop(self, req):
+        self.shutdown(int(req.get("code") or 0))
+
+    def op_scope_end(self, req):
+        for p in self.procs.values():
+            if not p.detach and p.popen.poll() is None:
+                self.signal_proc(p, signal.SIGTERM)
+
+    def op_report(self, req):
+        self.report = req.get("summary") or {}
+        self.opts["on_report"](self.report)
+
+    def op_on(self, req):
+        self.subscribe()
+        self.handlers.add(req["event"])
+
+    def op_sleep(self, req):
+        end = time.monotonic() + float(req.get("seconds") or 0)
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            self.pump(left)
+            self.flush_cbs()
+
+    def match(self, e, name, fields):
+        if name not in e["names"]:
+            return False
+        for k, v in (fields or {}).items():
+            if e["ev"].get(k) != v:
+                return False
+        return True
+
+    def op_wait(self, req):
+        self.subscribe()
+        timeout = req.get("timeout")
+        end = time.monotonic() + float(timeout) if timeout is not None else None
+        after = req.get("after") or 0
+        while True:
+            for e in self.events:
+                if e["seq"] > after and not e.get("consumed") and self.match(e, req["event"], req.get("fields")):
+                    if not req.get("peek"):
+                        e["consumed"] = True
+                    left = max(0.0, end - time.monotonic()) if end is not None else None
+                    return {"ev": e["ev"], "ctx": e["ctx"], "seq": e["seq"], "left": left}
+            if self.core_gone:
+                raise Failure("dactyl-core went away", True)
+            left = None
+            if end is not None:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return None
+            self.pump(left if left is not None else 1.0)
+            self.flush_cbs()
+
+    def op_consume(self, req):
+        for e in self.events:
+            if e["seq"] == req.get("seq"):
+                e["consumed"] = True
+
+    def op_timer(self, req):
+        active = sum(1 for t in self.timers.values() if t["active"])
+        if active >= MAX_TIMERS:
+            sys.stderr.write("Error: a script can have at most %d timers at once\n" % MAX_TIMERS)
+            self.shutdown(1)
+        seconds = float(req["seconds"])
+        self.timers[req["id"]] = {
+            "due": time.monotonic() + seconds, "interval": seconds if req.get("every") else None, "active": True,
+        }
+
+    def op_cancel(self, req):
+        t = self.timers.get(req["id"])
+        if t:
+            t["active"] = False
+
+    def op_next(self, req):
+        if req.get("announce"):
+            timers = sum(1 for t in self.timers.values() if t["active"])
+            if self.handlers or timers:
+                parts = []
+                if self.handlers:
+                    parts.append("%d event name%s" % (len(self.handlers), "" if len(self.handlers) == 1 else "s"))
+                if timers:
+                    parts.append("%d timer%s" % (timers, "" if timers == 1 else "s"))
+                sys.stderr.write("running: " + ", ".join(parts) + "; ctrl-c stops it\n")
+        while True:
+            now = time.monotonic()
+            if self.deadline is not None and now >= self.deadline:
+                return {"kind": "end", "code": 0}
+            if self.core_gone:
+                sys.stderr.write("Error: dactyl-core went away\n")
+                return {"kind": "end", "code": 1}
+            active = [(t["due"], i) for i, t in self.timers.items() if t["active"]]
+            for due, i in sorted(active):
+                if due <= now:
+                    t = self.timers[i]
+                    if t["interval"]:
+                        t["due"] = now + t["interval"]
+                    else:
+                        t["active"] = False
+                    return {"kind": "timer", "id": i}
+            for e in self.events:
+                if e.get("consumed"):
+                    continue
+                names = [n for n in e["names"] if n in self.handlers]
+                e["consumed"] = True
+                if names:
+                    return {"kind": "event", "names": names, "ev": e["ev"], "ctx": e["ctx"]}
+            self.events = [e for e in self.events if not e.get("consumed")]
+            if not self.handlers and not active:
+                return {"kind": "end", "code": 0}
+            wait = 1.0
+            if active:
+                wait = min(wait, max(0.0, min(d for d, _ in active) - now))
+            if self.deadline is not None:
+                wait = min(wait, max(0.0, self.deadline - now))
+            self.pump(wait)
+            self.flush_cbs()
+
+    def op_servers(self, req):
+        machines = (self.core.call("machine.list") or {}).get("machines") or []
+        return {"labels": [m.get("name") for m in machines if isinstance(m, dict) and m.get("name")]}
+
+    def start_proc(self, argv, opts, streaming):
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+            raise Failure("expected a list with the program and its arguments")
+        known = {"cwd", "env", "clear_env", "stdin", "timeout", "stdout", "stderr", "text", "detach"}
+        for k in opts:
+            if k not in known:
+                sys.stderr.write("warning: rex.exec ignores the option " + str(k) + "\n")
+        env = {} if opts.get("clear_env") else dict(os.environ)
+        for name in ("DACTYL_LUA_IN", "DACTYL_LUA_OUT"):
+            env.pop(name, None)
+        for k, v in (opts.get("env") or {}).items():
+            if v is False:
+                env.pop(k, None)
+            else:
+                env[k] = str(v)
+        stdin = opts.get("stdin")
+        want_in = isinstance(stdin, str) or stdin is True
+
+        def stream(name):
+            return subprocess.DEVNULL if opts.get(name) is False else subprocess.PIPE
+
+        try:
+            popen = subprocess.Popen(
+                argv, cwd=opts.get("cwd") or None, env=env, stdin=subprocess.PIPE if want_in else subprocess.DEVNULL,
+                stdout=stream("stdout"), stderr=stream("stderr"), start_new_session=bool(opts.get("detach")),
+            )
+        except OSError as e:
+            raise Failure(argv[0] + ": " + (e.strerror or str(e)))
+        p = Proc(popen, opts)
+        if opts.get("timeout") is not None:
+            p.deadline = time.monotonic() + float(opts["timeout"])
+        for name, pipe, sink in (("stdout", popen.stdout, p.out), ("stderr", popen.stderr, p.err)):
+            if pipe is None:
+                continue
+            cb = opts.get(name)
+            if streaming and isinstance(cb, dict):
+                p.cb[name] = cb.get("callback")
+            os.set_blocking(pipe.fileno(), False)
+            p.open += 1
+            self.sel.register(pipe.fileno(), selectors.EVENT_READ, self.reader(p, name, pipe, sink))
+        if isinstance(stdin, str):
+            try:
+                popen.stdin.write(stdin.encode())
+                popen.stdin.close()
+            except OSError:
+                pass
+        self.next_proc += 1
+        self.procs[self.next_proc] = p
+        return self.next_proc, p
+
+    def reader(self, p, name, pipe, sink):
+        def read():
+            try:
+                data = os.read(pipe.fileno(), 65536)
+            except BlockingIOError:
+                return
+            if not data:
+                self.sel.unregister(pipe.fileno())
+                p.open -= 1
+                return
+            text = data.decode("utf-8", "replace")
+            if p.cb[name] is not None:
+                self.cbq.append((p.cb[name], text))
+            else:
+                sink.append(text)
+        return read
+
+    def wait_proc(self, p, seconds=None):
+        end = time.monotonic() + float(seconds) if seconds is not None else None
+        while p.popen.poll() is None or p.open > 0:
+            left = 0.2
+            if end is not None:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return None
+                left = min(left, 0.2)
+            self.pump(left)
+            self.flush_cbs()
+        self.flush_cbs()
+        return p.result()
+
+    def op_exec(self, req):
+        _, p = self.start_proc(req.get("argv"), req.get("opts") or {}, False)
+        return self.wait_proc(p)
+
+    def op_exec_start(self, req):
+        i, p = self.start_proc(req.get("argv"), req.get("opts") or {}, True)
+        return {"id": i, "pid": p.popen.pid}
+
+    def op_proc_wait(self, req):
+        result = self.wait_proc(self.procs[req["id"]], req.get("seconds"))
+        if result is None:
+            raise Failure("timeout")
+        return result
+
+    def op_proc_write(self, req):
+        p = self.procs[req["id"]]
+        try:
+            p.popen.stdin.write(str(req.get("data") or "").encode())
+            p.popen.stdin.flush()
+        except (OSError, ValueError, AttributeError):
+            raise Failure("standard input is closed")
+        return True
+
+    def op_proc_close_stdin(self, req):
+        p = self.procs[req["id"]]
+        try:
+            p.popen.stdin.close()
+        except (OSError, AttributeError):
+            pass
+
+    def op_proc_kill(self, req):
+        p = self.procs[req["id"]]
+        sig = req.get("signal") or "SIGTERM"
+        try:
+            number = int(sig) if not isinstance(sig, str) else getattr(signal, sig if sig.startswith("SIG") else "SIG" + sig)
+        except (AttributeError, ValueError):
+            raise Failure("unknown signal " + str(sig))
+        if p.popen.poll() is None:
+            self.signal_proc(p, number)
+
+    def op_proc_running(self, req):
+        return self.procs[req["id"]].popen.poll() is None
+
+    def op_exec_session(self, req):
+        opts = req.get("opts") or {}
+        argv = req.get("argv")
+        if not isinstance(argv, list) or not argv:
+            raise Failure("expected a list with the program and its arguments")
+        cwd = opts.get("cwd")
+        if not cwd and opts.get("block"):
+            t = self.core.call("terminal.get", {"terminal": self.resolve(opts["block"])})
+            cwd = (t.get("foreground") or {}).get("cwd") or t.get("cwd")
+        env = {"PAGER": "cat", "GIT_PAGER": "cat"}
+        env.update({k: str(v) for k, v in (opts.get("env") or {}).items() if v is not False})
+        params = {"argv": argv, "cwd": cwd or os.path.expanduser("~"), "env": env, "timeout": float(opts.get("timeout") or 10)}
+        r = self.core.call("machine.exec", params)
+        out = base64.b64decode(r.get("stdout") or "") + base64.b64decode(r.get("stderr") or "")
+        truncated = bool(r.get("truncated"))
+        if opts.get("max_bytes") and len(out) > int(opts["max_bytes"]):
+            out = out[: int(opts["max_bytes"])]
+            truncated = True
+        code = r.get("code")
+        if code is None or r.get("timed_out"):
+            code = -1
+        return {
+            "code": code, "output": out.decode("utf-8", "replace"), "timed_out": bool(r.get("timed_out")),
+            "truncated": truncated, "ok": code == 0 and not r.get("timed_out"),
+        }
+
+    def op_call(self, req):
+        method = req.get("method") or ""
+        args = req.get("args") or {}
+        group, _, name = method.partition(".")
+        if group == "session":
+            sid = args.get("session_id")
+            if sid not in (None, self.session_id, self.session_name):
+                raise Failure("session_not_found: dactyl-core has one session, " + self.session_id)
+            if name not in SESSION_METHODS:
+                near = difflib.get_close_matches(name, SESSION_METHODS, 1)
+                hint = " Did you mean " + near[0] + "?" if near else ""
+                raise Failure(method + ": no such method." + hint, True)
+            if name in NOT_YET:
+                raise Failure(method + " is not possible yet: dactyl-core has no " + NOT_YET[name])
+            if name in WINDOW_ONLY:
+                return self.window_call(name, args)
+            return getattr(self, "session_" + name)(args)
+        if method == "block.method":
+            return self.block_method(args)
+        if method == "block.close":
+            return self.close_block(self.resolve(args.get("block_id")))
+        if method == "block.event":
+            return self.block_event(args)
+        if method == "target.resolve":
+            return {"block_id": self.resolve(args.get("block")), "session_id": self.session_id}
+        if method == "client.perform" or method == "client.action":
+            return self.client_perform(args)
+        if group == "client":
+            raise Failure(method + " is not possible yet: the window has no such call")
+        if method == "server.status":
+            return self.core.call("server.status")
+        if group in ("terminal", "machine", "doc", "file", "templates", "network", "rpc"):
+            return self.core.call(method, args)
+        if "." in method and method.startswith(TERMINAL + "."):
+            return self.block_method({"block_id": args.get("block_id"), "method": method[len(TERMINAL) + 1:], "args": args.get("args")})
+        raise Failure(method + ": no such method", True)
+
+    def terminals(self, everything=False):
+        return (self.core.call("terminal.list", {"all": everything}) or {}).get("terminals") or []
+
+    def resolve(self, target):
+        if not target:
+            raise Failure("bad_request: a block is required")
+        target = str(target)
+        found = self.terminals(True)
+        for test in (
+            lambda t: t.get("address") == target,
+            lambda t: t.get("name") == target,
+            lambda t: (t.get("labels") or {}).get("rex.label") == target,
+        ):
+            hits = [t["address"] for t in found if test(t)]
+            if len(hits) == 1:
+                return hits[0]
+            if len(hits) > 1:
+                raise Failure("more than one block matches " + target + ": " + ", ".join(hits))
+        raise Failure("not_found: no block matches " + target)
+
+    def doc(self):
+        got = self.core.call("doc.get", {"name": DOC}) or {}
+        value = got.get("value")
+        return (value if isinstance(value, dict) else {}), got.get("version") or 0
+
+    def session_label(self):
+        return self.doc()[0].get("label") or self.session_name
+
+    def block_info(self, t):
+        labels = t.get("labels") or {}
+        info = self.block_fields(t)
+        wid = labels.get("rex.window")
+        info["placement"] = "placed" if wid else "detached"
+        info["state"] = t.get("state")
+        if wid:
+            info["window_id"] = wid
+        if labels.get("rex.split"):
+            try:
+                info["split"] = json.loads(labels["rex.split"])
+            except ValueError:
+                pass
+        return info
+
+    def windows(self):
+        out = {}
+        for t in sorted(self.terminals(True), key=lambda t: t.get("created_ms") or 0):
+            labels = t.get("labels") or {}
+            wid = labels.get("rex.window")
+            if not wid:
+                continue
+            w = out.setdefault(wid, {"window_id": wid, "label": labels.get("rex.window.label") or wid, "blocks": []})
+            w["blocks"].append(self.block_info(t))
+        for w in out.values():
+            w["block_ids"] = [b["block_id"] for b in w["blocks"]]
+            w["focused_block_id"] = w["block_ids"][0]
+        return list(out.values())
+
+    def session_list(self, args):
+        return {"sessions": [{"session_id": self.session_id, "label": self.session_label()}]}
+
+    def session_view(self, args):
+        windows = self.windows()
+        view = {"session_id": self.session_id, "label": self.session_label(), "revision": self.revision, "windows": windows}
+        if windows:
+            view["active_window_id"] = windows[-1]["window_id"]
+        return view
+
+    def session_list_blocks(self, args):
+        return {"blocks": sorted((self.block_info(t) for t in self.terminals(True)), key=lambda b: b["block_id"])}
+
+    def session_list_clients(self, args):
+        return {"clients": []}
+
+    def session_describe_block(self, args):
+        t = self.core.call("terminal.get", {"terminal": self.resolve(args.get("block_id"))})
+        info = self.block_info(t)
+        info["api"] = {"creator_name": TERMINAL, "methods": TERMINAL_METHODS}
+        return info
+
+    def session_help(self, args):
+        return {"methods": ["session." + m for m in SESSION_METHODS]}
+
+    def session_attach(self, args):
+        return {"session_id": self.session_id}
+
+    session_detach = session_attach
+
+    def start_block(self, block, labels):
+        flavor = block.get("flavor")
+        if not isinstance(flavor, str) or not flavor:
+            raise Failure("bad_request: a block needs a flavor")
+        if flavor not in (SHELL, TERMINAL, "shell"):
+            raise Failure("not_found: no creator provides the flavor " + flavor)
+        options = block.get("options") or {}
+        labels = dict(labels)
+        if block.get("label"):
+            labels["rex.label"] = str(block["label"])
+        keep_open = isinstance(options.get("exit"), dict) and options["exit"].get("on_completion") is False
+        params = {
+            "argv": options.get("command") or [], "cwd": os.path.expanduser(options.get("cwd") or os.getcwd()),
+            "labels": labels, "no_parent": True, "rm": not keep_open,
+        }
+        if isinstance(options.get("env"), dict):
+            params["env"] = {k: str(v) for k, v in options["env"].items()}
+        t = self.core.call("terminal.run", params)
+        if options.get("initial_input"):
+            self.type_text(t["address"], str(options["initial_input"]))
+        return t["address"]
+
+    def build(self, node, labels, split, made):
+        if not isinstance(node, dict) or ("block" in node) == ("split" in node):
+            raise Failure("bad_request: each layout node holds a block or a split")
+        if "block" in node:
+            own = dict(labels)
+            if split:
+                own["rex.split"] = json.dumps(split, separators=(",", ":"))
+            made.append(self.start_block(node["block"], own))
+            return made[-1]
+        s = node["split"]
+        if s.get("direction") not in ("horizontal", "vertical"):
+            raise Failure("bad_request: a split's direction is horizontal or vertical")
+        ratio = 0.5 if s.get("ratio") is None else s["ratio"]
+        if not isinstance(ratio, (int, float)) or not 0 < ratio < 1:
+            raise Failure("bad_request: a split's ratio is between 0 and 1")
+        first = self.build(s.get("before"), labels, split, made)
+        self.build(s.get("after"), labels, {"direction": s["direction"], "side": "after", "ratio": ratio, "anchor_id": first}, made)
+        return first
+
+    def create(self, layout, labels, split):
+        made = []
+        try:
+            self.build(layout, labels, split, made)
+        except Failure:
+            for addr in made:
+                try:
+                    self.close_block(addr)
+                except Failure:
+                    pass
+            raise
+        return made
+
+    def session_new_window(self, args):
+        if not args.get("layout"):
+            raise Failure("bad_request: a layout is required")
+        wid = "window:" + uuid.uuid4().hex[:12]
+        labels = {"rex.window": wid}
+        if args.get("window_label"):
+            labels["rex.window.label"] = str(args["window_label"])
+        made = self.create(args["layout"], labels, None)
+        self.place(made, "tab")
+        return {"window_id": wid, "block_ids": made}
+
+    def window_of(self, addr):
+        t = self.core.call("terminal.get", {"terminal": addr})
+        labels = t.get("labels") or {}
+        if not labels.get("rex.window"):
+            raise Failure("not_found: " + addr + " is not in a window")
+        return {k: v for k, v in labels.items() if k in ("rex.window", "rex.window.label")}
+
+    def session_new_split(self, args):
+        direction, side = args.get("direction"), args.get("side")
+        if direction not in ("horizontal", "vertical") or side not in ("before", "after"):
+            raise Failure("bad_request: direction is horizontal or vertical, side is before or after")
+        if args.get("anchor_id") and args.get("window_id"):
+            raise Failure("bad_request: send anchor_id or window_id, not both")
+        ratio = 0.5 if args.get("ratio") is None else args["ratio"]
+        if args.get("anchor_id"):
+            anchor = self.resolve(args["anchor_id"])
+        else:
+            windows = self.windows()
+            if args.get("window_id"):
+                windows = [w for w in windows if w["window_id"] == args["window_id"]]
+                if not windows:
+                    raise Failure("not_found: no window " + str(args["window_id"]))
+            anchor = self.boot.get("block_id") if not args.get("window_id") else None
+            if not anchor:
+                if not windows:
+                    raise Failure("conflict: the session has no windows")
+                anchor = windows[-1]["focused_block_id"]
+        labels = self.window_of(anchor)
+        split = {"direction": direction, "side": side, "ratio": ratio, "anchor_id": anchor}
+        made = self.create(args.get("layout"), labels, split)
+        self.place(made, "right" if direction == "horizontal" else "down")
+        return {"block_ids": made}
+
+    def session_new_block(self, args):
+        addr = self.start_block({"flavor": args.get("flavor"), "options": args.get("options"), "label": args.get("label")}, {})
+        return {"block_id": addr}
+
+    def close_block(self, addr):
+        try:
+            self.core.call("terminal.kill", {"terminal": addr})
+        except Failure:
+            pass
+        try:
+            self.core.call("terminal.rm", {"terminal": addr})
+        except Failure:
+            pass
+        return {}
+
+    def session_close_window(self, args):
+        windows = self.windows()
+        if not windows:
+            raise Failure("conflict: the session has no windows")
+        wid = args.get("window_id") or windows[-1]["window_id"]
+        hits = [w for w in windows if w["window_id"] == wid]
+        if not hits:
+            raise Failure("not_found: no window " + str(wid))
+        for addr in hits[0]["block_ids"]:
+            self.close_block(addr)
+        return {}
+
+    def session_set_label(self, args):
+        value, version = self.doc()
+        label = str(args.get("label") or "").strip()
+        if len(label) > 128:
+            raise Failure("bad_request: a label has at most 128 characters")
+        value["label"] = label or None
+        self.core.call("doc.set", {"name": DOC, "value": value, "version": version})
+        return {}
+
+    def session_set_window_label(self, args):
+        wid = args.get("window_id")
+        hits = [w for w in self.windows() if w["window_id"] == wid]
+        if not hits:
+            raise Failure("not_found: no window " + str(wid))
+        label = str(args.get("label") or "").strip()
+        for addr in hits[0]["block_ids"]:
+            self.core.call("terminal.label", {"terminal": addr, "labels": {"rex.window.label": label}})
+        return {}
+
+    def session_set_block_label(self, args):
+        if not args.get("block_id"):
+            raise Failure("bad_request: block_id is required")
+        label = str(args.get("label") or "").strip()
+        if len(label) > 128:
+            raise Failure("bad_request: a label has at most 128 characters")
+        self.core.call("terminal.label", {"terminal": self.resolve(args["block_id"]), "labels": {"rex.label": label}})
+        return {}
+
+    def session_move_block(self, args):
+        addr = self.resolve(args.get("block_id"))
+        anchor = self.resolve(args.get("anchor_id") or args.get("target_block_id"))
+        labels = self.window_of(anchor)
+        labels["rex.split"] = json.dumps({
+            "direction": args.get("direction") or "horizontal", "side": args.get("side") or "after",
+            "ratio": args.get("ratio") or 0.5, "anchor_id": anchor,
+        }, separators=(",", ":"))
+        self.core.call("terminal.label", {"terminal": addr, "labels": labels})
+        return {}
+
+    def session_detach_block(self, args):
+        addr = self.resolve(args.get("block_id"))
+        self.core.call("terminal.label", {"terminal": addr, "labels": {"rex.window": "", "rex.window.label": "", "rex.split": ""}})
+        return {}
+
+    def type_text(self, addr, data):
+        body = data[:-1] if data[-1:] in ("\r", "\n") else None
+        if body and not re.search(r"[\x00-\x08\x0b-\x1f\x7f]", body):
+            self.core.call("terminal.send", {"terminal": addr, "text": body, "force": True})
+            return
+        keys = []
+        for ch in data:
+            if ch in CONTROL_KEYS:
+                keys.append(CONTROL_KEYS[ch])
+            elif ord(ch) < 32:
+                keys.append("ctrl+" + chr(ord(ch) + 96))
+            elif re.fullmatch(r"[A-Za-z0-9]", ch):
+                keys.append(ch)
+            else:
+                raise Failure("dactyl-core types text only as a paste followed by enter, and cannot press " + repr(ch))
+        if keys:
+            self.core.call("terminal.keys", {"terminal": addr, "keys": keys})
+
+    def block_method(self, args):
+        addr = self.resolve(args.get("block_id"))
+        creator = args.get("creator")
+        if creator not in (None, TERMINAL):
+            raise Failure("not_found: " + addr + " is a " + TERMINAL + " block, not " + str(creator))
+        name = str(args.get("method") or "")
+        if name.startswith(TERMINAL + "."):
+            name = name[len(TERMINAL) + 1:]
+        a = args.get("args") or {}
+        if name not in TERMINAL_METHODS:
+            raise Failure("not_found: a terminal has no method named " + name)
+        if name == "format":
+            screen_only = isinstance(a.get("area"), dict)
+            r = self.core.call("terminal.read", {"terminal": addr, "lines": 0 if screen_only else int(a.get("lines") or 2000)})
+            return {"text": r.get("text") or "", "format": "text"}
+        if name in ("write", "input"):
+            if name == "write":
+                if not isinstance(a.get("data"), str):
+                    raise Failure("bad_request: write takes data")
+                self.type_text(addr, a["data"])
+                return {}
+            parts = a.get("parts") or []
+            i = 0
+            while i < len(parts):
+                part = parts[i]
+                following = parts[i + 1] if i + 1 < len(parts) else {}
+                text = part.get("paste") if part.get("paste") is not None else part.get("text")
+                if text is not None and following.get("key") == "enter":
+                    self.type_text(addr, str(text) + "\r")
+                    i += 2
+                    continue
+                if text is not None:
+                    self.type_text(addr, str(text))
+                elif part.get("key"):
+                    self.core.call("terminal.keys", {"terminal": addr, "keys": [str(part["key"])]})
+                i += 1
+            return {}
+        t = self.core.call("terminal.get", {"terminal": addr})
+        fg = t.get("foreground") or {}
+        if name == "process":
+            return {"child": {"pid": t.get("pid"), "argv": t.get("argv")}, "foreground": fg or None}
+        if name == "pwd":
+            return {"pwd": fg.get("cwd") or t.get("cwd")}
+        if name == "title":
+            return {"title": t.get("title") or ""}
+        if name == "size":
+            return {"columns": t.get("cols"), "rows": t.get("rows")}
+        if name == "program_status":
+            records = []
+            if t.get("status"):
+                records.append({"id": addr, "status": t.get("status"), "reported_at_ms": t.get("status_ms"), "program": t.get("agent") or fg.get("name")})
+            return {"records": records}
+        raise Failure("terminal." + name + " is not possible yet: dactyl-core has no such call")
+
+    def block_event(self, args):
+        addr = self.resolve(args.get("block_id"))
+        ev = args.get("event") or {}
+        payload = ev.get("payload") or {}
+        if ev.get("type") == "paste":
+            self.type_text(addr, str(payload.get("text") or ""))
+            return {}
+        if ev.get("type") == "key":
+            key = payload.get("key") or payload.get("keybinding")
+            if not key:
+                raise Failure("bad_request: a key event needs a key")
+            self.core.call("terminal.keys", {"terminal": addr, "keys": [str(key)]})
+            return {}
+        raise Failure("bad_request: dactyl-core takes paste and key events only")
+
+    def herdr(self, argv):
+        env = dict(os.environ)
+        env.setdefault("HERDR_APP_HOME", os.path.expanduser("~/.herdr-app-dactyl"))
+        try:
+            r = subprocess.run([self.herdr_app] + argv, env=env, capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Failure("the window did not answer: " + str(e))
+        if r.returncode != 0:
+            raise Failure((r.stderr or r.stdout).strip() or "the window refused " + " ".join(argv))
+        return r.stdout
+
+    def need_window(self, what):
+        if not self.window:
+            raise Failure(what + " needs the window: pass --window or set DACTYL_LUA_WINDOW=1")
+
+    def place(self, made, where):
+        if not self.window:
+            return
+        for i, addr in enumerate(made):
+            try:
+                self.herdr(["do", "terminal.keep", json.dumps({"terminal": addr, "place": where if i == 0 else "right"})])
+            except Failure as e:
+                sys.stderr.write("warning: the window did not place " + addr + ": " + str(e) + "\n")
+
+    def pane_of(self, addr):
+        try:
+            listing = json.loads(self.herdr(["ls"]))
+        except ValueError:
+            raise Failure("the window's listing could not be read")
+        for space in listing.get("spaces") or []:
+            for tab in space.get("tabs") or []:
+                for term in tab.get("terminals") or []:
+                    if term.get("terminal") == addr:
+                        return term.get("pane"), tab.get("id")
+        raise Failure("not_found: the window shows no pane for " + addr)
+
+    def window_call(self, name, args):
+        self.need_window("session." + name)
+        if name == "focus_block":
+            self.herdr(["do", "pane.focus", json.dumps({"terminal": self.resolve(args.get("block_id"))})])
+        elif name == "zoom_block":
+            params = {}
+            if args.get("block_id"):
+                params["pane"] = self.pane_of(self.resolve(args["block_id"]))[0]
+            self.herdr(["do", "pane.zoom", json.dumps(params)])
+        elif name == "focus_direction":
+            self.herdr(["do", "pane.go", json.dumps({"direction": args.get("direction")})])
+        elif name == "resize_pane":
+            params = {"direction": args.get("direction")}
+            if args.get("block_id"):
+                params["pane"] = self.pane_of(self.resolve(args["block_id"]))[0]
+            self.herdr(["do", "pane.resize", json.dumps(params)])
+        elif name == "focus_window":
+            members = [w for w in self.windows() if w["window_id"] == args.get("window_id")]
+            if not members:
+                raise Failure("not_found: no window " + str(args.get("window_id")))
+            self.herdr(["do", "pane.focus", json.dumps({"terminal": members[0]["focused_block_id"]})])
+        else:
+            self.herdr(["do", "tab.next" if name == "focus_next_window" else "tab.prev", "{}"])
+        return {}
+
+    def client_perform(self, args):
+        action = args.get("action")
+        if not self.window:
+            raise Failure("no client: " + str(action) + " needs the window, pass --window or set DACTYL_LUA_WINDOW=1", bool(args.get("queued")))
+        mapped = CLIENT_ACTIONS.get(action)
+        if not mapped:
+            raise Failure("the window has no action for " + str(action))
+        command, spec = mapped
+        given = args.get("args") or {}
+        params = {}
+        for src, dst in spec.items():
+            if src.startswith("="):
+                params[src[1:]] = dst
+            elif given.get(src) is not None:
+                params[dst] = given[src]
+        if command == "terminal.send_key" and "keys" in params:
+            params["keys"] = herdr_key(str(params["keys"]))
+        self.herdr(["do", command, json.dumps(params)])
+        return {}
+
+
+def herdr_key(key):
+    steps = []
+    for step in key.split(">"):
+        parts = step.split("+")
+        steps.append("-".join("super" if p == "cmd" else p for p in parts))
+    return " ".join(steps)
+
+
+def binding_id(binding):
+    text = (binding.get("mode") + "/" if binding.get("mode") else "") + binding["key"]
+    return "key-" + re.sub(r"[^A-Za-z0-9]", "-", text)
+
+
+def current_block():
+    addr = os.environ.get("DC_TERMINAL_ID")
+    sock = os.environ.get("DC_TERMINAL_SOCKET")
+    if not addr or not sock:
+        return None
+    ours = os.environ.get("DC_SOCKET")
+    if not ours:
+        runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+        ours = os.path.join(runtime, "dactyl-core", (os.environ.get("DC_SESSION") or "default") + ".sock")
+    return addr if os.path.realpath(sock) == os.path.realpath(ours) else None
+
+
+USAGE = """dactyl-lua - run lua scripts written for rex against dactyl-core
+
+usage:
+  dactyl-lua do (ACTION | SCRIPT | -e CODE | -) [KEY=VALUE...]
+  dactyl-lua run NAME [KEY=VALUE...]     a script from the scripts folder, or a path
+  dactyl-lua scripts                     list the scripts folder
+  dactyl-lua actions [--json]            actions the configuration file defines
+  dactyl-lua keymap [--json|--keys-json] key bindings the configuration file makes
+  dactyl-lua config check [PATH]         load a configuration file and report on it
+  dactyl-lua palette [--out FILE]        write the action list the dactyl-scripts mod reads
+
+options for do and run:
+  --args JSON|@FILE|-   arguments as one json object
+  -s, --session NAME    must name the one session dactyl-core has
+  -b, --block BLOCK     the block the script acts on (default: the terminal it runs in)
+  -a, --action NAME     run the action NAME that the file defines
+  --key ID              run the binding with this id from the configuration file
+  --origin ORIGIN       reported as ctx.origin (default cli)
+  --all                 accepted; dactyl-core has one session
+  --for DURATION        stop listening after 30s, 10m, 1h
+  --fail-fast           exit at the first handler or timer that fails
+  --json                indent the printed result
+  --window              also send focus, zoom and client actions to the window
+
+folders:
+  scripts   $DACTYL_LUA_SCRIPTS, else ~/.config/dactyl/scripts
+  config    $DACTYL_LUA_CONFIG, $REX_CONFIG, ~/.config/dactyl/init.lua, ~/.config/rex/init.lua
+"""
+
+
+def parse_do(argv):
+    o = {"args": {}, "pairs": [], "target": None, "code": None, "action": None, "origin": "cli", "block": None,
+         "session": None, "for": None, "fail_fast": False, "pretty": False, "key": None,
+         "window": os.environ.get("DACTYL_LUA_WINDOW") == "1"}
+    i = 0
+
+    def value():
+        nonlocal i
+        i += 1
+        if i >= len(argv):
+            die(argv[i - 1] + " needs a value")
+        return argv[i]
+
+    while i < len(argv):
+        a = argv[i]
+        if a == "--args":
+            v = value()
+            text = sys.stdin.read() if v == "-" else open(v[1:]).read() if v.startswith("@") else v
+            try:
+                o["args"] = json.loads(text)
+            except ValueError as e:
+                die("--args is not valid json: " + str(e))
+            if not isinstance(o["args"], dict):
+                die("--args takes a json object")
+        elif a in ("-s", "--session"):
+            o["session"] = value()
+        elif a in ("-b", "--block"):
+            o["block"] = value()
+        elif a in ("-e", "--eval"):
+            o["code"] = value()
+        elif a in ("-a", "--action"):
+            o["action"] = value()
+        elif a == "--key":
+            o["key"] = value()
+        elif a == "--origin":
+            o["origin"] = value()
+        elif a == "--for":
+            o["for"] = duration(value())
+        elif a == "--all":
+            pass
+        elif a == "--fail-fast":
+            o["fail_fast"] = True
+        elif a == "--json":
+            o["pretty"] = True
+        elif a == "--window":
+            o["window"] = True
+        elif a == "-" and o["target"] is None and o["code"] is None:
+            o["code"] = sys.stdin.read()
+        elif a.startswith("-") and a != "-":
+            die("unknown option " + a)
+        elif o["target"] is None and o["code"] is None and o["key"] is None and "=" not in a.split("/")[-1]:
+            o["target"] = a
+        elif "=" in a:
+            k, v = a.split("=", 1)
+            o["pairs"].append((k, typed(v)))
+        else:
+            die("unexpected argument " + a)
+        i += 1
+    for k, v in o["pairs"]:
+        o["args"][k] = v
+    return o
+
+
+def run_do(argv, by_name=False):
+    o = parse_do(argv)
+    host = Host(o)
+    session = o["session"]
+    if session and session not in (host.session_id, host.session_name):
+        die("dactyl-core has one session, " + host.session_name)
+    boot = {
+        "mode": "script", "kind": "script", "args": o["args"], "session_id": host.session_id,
+        "fail_fast": o["fail_fast"], "pretty": o["pretty"], "origin": o["origin"], "config": config_file(),
+        "client_id": os.environ.get("DACTYL_LUA_CLIENT") or ("window" if o["window"] else None),
+    }
+    target = o["target"]
+    if by_name and target and not os.path.isfile(target):
+        found = os.path.join(scripts_dir(), target if target.endswith(".lua") else target + ".lua")
+        if not os.path.isfile(found):
+            die("no script named " + target + " in " + scripts_dir())
+        target = found
+    if o["code"] is not None:
+        boot["source"] = {"code": o["code"], "name": "script"}
+    elif o["key"]:
+        boot.update({"mode": "config", "kind": "action", "binding": o["key"], "origin": "key"})
+    elif target is None:
+        sys.stderr.write(USAGE)
+        sys.exit(2)
+    elif by_name or target.endswith(".lua") or "/" in target:
+        if not os.path.isfile(target):
+            die("no such file: " + target)
+        boot["source"] = {"file": os.path.abspath(target)}
+    else:
+        boot.update({"mode": "config", "kind": "action", "action": target})
+    if o["action"]:
+        boot["action"] = o["action"]
+        boot["mode"] = "config"
+    if boot["kind"] == "action" and not boot["config"] and "." not in (boot.get("action") or ""):
+        die("no configuration file found, so there is no action named " + str(boot.get("action") or o["key"]))
+    try:
+        block = host.resolve(o["block"]) if o["block"] else current_block()
+    except Failure as e:
+        die(str(e))
+    boot["block_id"] = block
+    host.run(boot)
+
+
+def run_report(path, show):
+    def on_report(summary):
+        show(summary)
+
+    host = Host({"on_report": on_report})
+    host.run({"mode": "config", "kind": "report", "config": path, "session_id": host.session_id})
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        sys.stdout.write(USAGE)
+        return
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "do":
+        return run_do(rest)
+    if cmd == "run":
+        return run_do(rest, by_name=True)
+    if cmd == "scripts":
+        folder = scripts_dir()
+        names = sorted(n[:-4] for n in os.listdir(folder) if n.endswith(".lua")) if os.path.isdir(folder) else []
+        if "--json" in rest:
+            print(json.dumps({"folder": folder, "scripts": names}))
+        else:
+            print("\n".join(names) if names else "no scripts in " + folder)
+        return
+    path = config_file()
+    if cmd == "config" and rest[:1] == ["check"]:
+        if len(rest) > 1:
+            path = rest[1]
+
+        def show(s):
+            print("path: " + str(path))
+            print("exists: " + ("yes" if path and os.path.isfile(path) else "no"))
+            print("bindings: %d" % len(s.get("bindings") or []))
+            print("removals: %d" % (s.get("removals") or 0))
+            print("modes: %d" % len(s.get("modes") or []))
+            print("actions: %d" % len(s.get("actions") or []))
+            print("settings: %d" % len(s.get("settings") or []))
+            print("hosts: %d" % len(s.get("hosts") or []))
+            errors = 0
+            for issue in s.get("issues") or []:
+                print("%s %s: %s" % (issue["level"], issue["at"], issue["text"]))
+                errors += issue["level"] == "error"
+            if errors:
+                sys.stderr.write("Error: the configuration has errors\n")
+                sys.stdout.flush()
+                os._exit(1)
+
+        if not path or not os.path.isfile(path):
+            print("path: " + str(path))
+            print("exists: no")
+            return
+        return run_report(path, show)
+    if cmd in ("actions", "keymap", "palette"):
+        if not path:
+            if "--json" in rest or cmd == "palette":
+                path = None
+            else:
+                print("no configuration file found")
+                return
+
+        def show(s):
+            actions = s.get("actions") or []
+            names = {a["name"] for a in actions}
+            if cmd == "actions":
+                if "--json" in rest:
+                    print(json.dumps(actions, indent=2))
+                    return
+                for a in actions:
+                    spec = a.get("args") if isinstance(a.get("args"), dict) and "type" not in a["args"] else {}
+                    print("%-24s %-32s %s" % (a["name"], a["title"], ", ".join(sorted(k + ("?" if v.endswith("?") else "") for k, v in spec.items()))))
+                return
+            entries = []
+            for b in s.get("bindings") or []:
+                e = dict(b)
+                e["id"] = binding_id(b)
+                e["keys"] = herdr_key(b["key"])
+                if b.get("mode"):
+                    e["command"] = None
+                elif b.get("fn") or b.get("action") in names:
+                    e["command"] = "dactyl-scripts:" + e["id"]
+                elif b.get("action") in CLIENT_ACTIONS:
+                    command, spec = CLIENT_ACTIONS[b["action"]]
+                    values = [v for k, v in spec.items() if k.startswith("=")] + [
+                        (b.get("args") or {}).get(k) for k in spec if not k.startswith("=") and (b.get("args") or {}).get(k) is not None]
+                    e["command"] = command + "".join(":" + str(v) for v in values[:1])
+                else:
+                    e["command"] = None
+                entries.append(e)
+            if cmd == "keymap":
+                if "--keys-json" in rest:
+                    print(json.dumps({"global": {e["keys"]: e["command"] for e in entries if e["command"]}}, indent=2))
+                elif "--json" in rest:
+                    print(json.dumps(entries, indent=2))
+                else:
+                    for e in entries:
+                        print("%-20s %-28s %s" % ((e["mode"] + "/" if e.get("mode") else "") + e["key"], e.get("action") or "(function)", e["command"] or "not bound in dactyl"))
+                return
+            out = {"actions": actions, "bindings": [e for e in entries if e["command"] and e["command"].startswith("dactyl-scripts:")]}
+            text = json.dumps(out, indent=2) + "\n"
+            if "--out" in rest:
+                target = rest[rest.index("--out") + 1]
+                os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+                with open(target, "w") as f:
+                    f.write(text)
+            else:
+                sys.stdout.write(text)
+
+        if path is None:
+            return show({})
+        return run_report(path, show)
+    die("unknown command " + cmd + "; see dactyl-lua --help", 2)
+
+
+if __name__ == "__main__":
+    main()

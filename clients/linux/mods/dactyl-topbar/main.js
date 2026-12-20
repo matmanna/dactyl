@@ -4,7 +4,7 @@
 // "Desktop workspace" nav bar: 52px tall, 12px inline, 8px gap.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, closeOverlay, window, layout, setShared, shared, props, nextCommand } from "herdr";
+import { spaces, panes, agents, theme, run, openOverlay, closeOverlay, window, layout, setShared, shared, props, nextCommand, checking } from "herdr";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, below } from "./dactyl-status.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
@@ -26,6 +26,12 @@ function find(node, id) {
 function sidebarShown() {
   const side = find(layout(), "sidebar");
   return Boolean(side) && !side.hidden && (side.size?.px ?? 272) >= 160;
+}
+
+// each layout keeps its own sidebar state, so the last one seen is carried across a layout switch
+function sideState() {
+  const side = find(layout(), "sidebar");
+  return side ? { hidden: Boolean(side.hidden), px: side.size?.px ?? 272 } : null;
 }
 
 function toggleSidebar() {
@@ -50,8 +56,10 @@ let activityAt = null;
 
 const switcherOpen = () => Date.now() - (Number(shared("dactyl.switcher.alive")) || 0) < 1000;
 
-// raised pill like paper's glass controls
-const pill = (el, t) => el.bg(t.raised).border(1).border_color(t.border).rounded_full();
+const glass = () => /^dactyl-(glass|frost)/.test(layout()?.theme?.dark ?? "");
+// glass layouts: a raised pill. plain layouts: a bare glyph on a soft square, filled only on hover
+const pill = (el, t) => glass() ? el.bg(t.raised).border(1).border_color(t.border).rounded_full() : el.rounded(7);
+const soft = (el) => glass() ? el.rounded_full() : el.rounded(8);
 
 function winButton(t, id, label, action, danger = false) {
   return pill(div()
@@ -78,6 +86,13 @@ export default class DactylTopbar extends View {
         if (open !== this.switcherWas) { this.switcherWas = open; cx.notify(); }
       }
     });
+    const want = shared("dactyl.sidebar.state");
+    const have = sideState();
+    if (want && have && !checking()) {
+      if (Boolean(want.hidden) !== have.hidden) run("layout.toggle", { id: "sidebar" });
+      else if (!have.hidden && Number(want.px) && want.px !== have.px) run("layout.resize", { id: "sidebar", px: want.px });
+      this.adoptUntil = Date.now() + 1500;
+    }
     this.widths = new Map();
     this.recency = new Recency();
     this.hoverTab = null;
@@ -106,6 +121,16 @@ export default class DactylTopbar extends View {
     const project = active?.name ?? (active?.folder ? active.folder.split("/").pop() : "session");
     const inBar = !sidebarShown() || (shared("dactyl.sidebar.mode") ?? "studio") === "activity";
 
+    if (Date.now() > (this.adoptUntil ?? 0)) {
+      const now = sideState();
+      const key = JSON.stringify(now);
+      if (now && key !== this.sideKey) { this.sideKey = key; setShared("dactyl.sidebar.state", now); }
+    }
+
+    // remembered so turning glass back on returns to the same blur
+    const shown = shared("layout");
+    if ((shown === "dactyl-glass" || shown === "dactyl-frost") && shared("dactyl.glass.blur") !== (shown === "dactyl-glass")) setShared("dactyl.glass.blur", shown === "dactyl-glass");
+
     const parts = [];
     // Sidebar toggle
     parts.push(
@@ -117,9 +142,9 @@ export default class DactylTopbar extends View {
     );
     // Device switcher pill
     parts.push(
-      h_flex().id("tb-device").h(36).px(10).gap(9).items_center().rounded_full().border(1).border_color("#00000000")
-        .when(switcherOpen(), (e) => e.bg(t.raised).border_color(t.border))
-        .hover((s) => s.bg(t.raised).border_color(t.border)).active((s) => s.opacity(0.8)).cursor_pointer()
+      soft(h_flex().id("tb-device").h(36).px(10).gap(9).items_center()).border(1).border_color("#00000000")
+        .when(switcherOpen(), (e) => glass() ? e.bg(t.raised).border_color(t.border) : e.bg(t.hover))
+        .hover((s) => glass() ? s.bg(t.raised).border_color(t.border) : s.bg(t.hover)).active((s) => s.opacity(0.8)).cursor_pointer()
         .on_mouse_down("left", (e) => { this.deviceAt = e.bounds; })
         .on_click(() => {
           const side = find(layout(), "sidebar");
@@ -151,8 +176,8 @@ export default class DactylTopbar extends View {
         .child(div().absolute().left(0).top(0).when(state === "blocked" || state === "failed" || state === "done", (e) => e.loop("top", { from: 1, to: -3, period: 640, easing: "ease-out" }))
           .child(deck(progs, DECK_H, { id: `tb-deck-${tab.id}`, ring, ...deckMark(state, t) })));
       const showX = tab.active || this.hoverTab === tab.id;
-      const el = h_flex().id(`tb-tab-${tab.id}`).h(TAB_H).pl(10).pr(8).gap(8).items_center().flex_none().rounded_full()
-        .border(1).border_color(tab.active ? t.border : "#00000000")
+      const el = soft(h_flex().id(`tb-tab-${tab.id}`).h(TAB_H).pl(10).pr(8).gap(8).items_center().flex_none())
+        .border(1).border_color(tab.active && glass() ? t.border : "#00000000")
         .when(tab.active, (e) => e.bg(t.raised))
         .hover((s) => s.bg(tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer()
         .on_hover((h, cx) => { this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
@@ -161,7 +186,7 @@ export default class DactylTopbar extends View {
         .child(div().text_size(13).when(tab.active, (e) => e.font_medium()).text_color(tab.active ? t.foreground : t.muted).truncate().max_w(160).child(label))
         .when(Boolean(mark), (e) => e.child(mark))
         .child(
-          div().id(`tb-tab-x-${tab.id}`).size(20).flex_none().flex().items_center().justify_center().rounded_full().text_color(t.dim)
+          soft(div().id(`tb-tab-x-${tab.id}`).size(20).flex_none().flex().items_center().justify_center()).text_color(t.dim)
             .when(!showX, (e) => e.invisible())
             .hover((h) => h.bg(t.hover).text_color(t.foreground))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -201,7 +226,7 @@ export default class DactylTopbar extends View {
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.opacity(0.8)).cursor_pointer()
           .tooltip("Command palette")
           .on_click(() => run("mod.open", { name: "dactyl-palette" }))
-          .child(svg("mods/dactyl-topbar/command.svg").size(16))
+          .child(svg(`mods/dactyl-topbar/${window()?.platform === "macos" ? "command" : "search"}.svg`).size(16))
       );
     }
     parts.push(
