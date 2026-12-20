@@ -6,3 +6,4 @@ dist/
 *.log
 clients/linux/mods/*/gpui-kit.d.ts
 clients/linux/mods/*/jsconfig.json
+__pycache__/
