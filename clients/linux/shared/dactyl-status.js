@@ -1,6 +1,6 @@
-import { div } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { terminals, exec, checking } from "herdr";
+import { div, image } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { terminals, exec, checking, settings } from "herdr";
 
 let cache = { at: 0, map: new Map() };
 
@@ -57,13 +57,22 @@ export function workingDots(t, gap = 3) {
   return h_flex().flex_none().gap(gap).items_center().children([dot(0.3, 1), dot(1, 0.3), dot(0.3, 1)]);
 }
 
-// the mark at the end of a row: dots while working, a dot for blocked, failed, or finished and unseen
-export function indicator(state, t, size = 7) {
+// the mark at the end of a row: dots while working; other states show as a dot in the deck's cutout
+export function indicator(state, t) {
+  return state === "working" ? workingDots(t) : null;
+}
+
+// rows without a deck (group headers, the session switcher) carry the state as a dot
+export function rowMark(state, t, size = 6) {
   if (state === "working") return workingDots(t);
-  const color = state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : state === "done" ? t.done : null;
-  if (!color) return null;
-  const dot = div().size(size).rounded(size / 2).flex_none().bg(color);
-  return dot;
+  const { attentionColor: color } = deckMark(state, t);
+  return color ? div().size(size).rounded(size / 2).flex_none().bg(color) : null;
+}
+
+// the dot in a deck's cutout: accent when finished and unseen, the needs colour when waiting, red when failed
+export function deckMark(state, t) {
+  const color = state === "done" ? (t.select ?? t.accent) : state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : null;
+  return { attention: Boolean(color), attentionColor: color ?? undefined };
 }
 
 // agents of one tab or session, each as { state, report, agent }
@@ -90,4 +99,25 @@ export function thisComputer(cx) {
     });
   }
   return host ?? { name: null, laptop: false };
+}
+
+// an empty list: the mascot asleep, z's drifting up, the label under it
+export function asleep(t, label) {
+  const z = (size, left, top, from, to) => div().absolute().left(left).top(top).text_size(size).font_semibold().text_color(t.muted)
+    .loop("opacity", { from, to, period: 1600, easing: "ease-in-out" }).child("z");
+  return v_flex().w_full().items_center().gap(10).py(20)
+    .child(div().relative().w(72).h(56).flex_none()
+      .child(image("dactyl/icons/sleep.svg").absolute().left(8).top(12).w(44).h(44))
+      .child(div().absolute().left(46).top(0).w(26).h(24)
+        .loop("top", { from: 2, to: -2, period: 3200, easing: "ease-in-out" })
+        .child(z(9, 0, 13, 0.9, 0.25)).child(z(11, 8, 6, 0.25, 0.9)).child(z(14, 16, -3, 0.9, 0.25))))
+    .child(div().w_full().px(12).text_center().text_size(12).text_color(t.dim).child(label));
+}
+
+// where a popup goes under the control at bounds b: `at` is in px before zoom, bounds come after it
+export function below(b, width, align = "left", gap = 6) {
+  if (!b) return "pointer";
+  const z = Number(settings()?.zoom) || 1;
+  const x = align === "right" ? (b.x + b.width) / z - width : b.x / z;
+  return { x: Math.max(8, x), y: (b.y + b.height) / z + gap };
 }

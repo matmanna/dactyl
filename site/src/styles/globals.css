@@ -132,6 +132,14 @@ html > body[data-scroll-locked] {
   font-weight: 550;
   white-space: nowrap;
 }
+a.dx-state {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+a.dx-state:hover {
+  text-decoration-color: currentColor;
+}
 .dx-state[data-s='yes'],
 .dx-state[data-s='works'],
 .dx-state[data-s='done'] {
@@ -368,21 +376,21 @@ button[data-theme-toggle] {
 }
 
 /* home table: the dactyl column */
-.dx-setups th:nth-child(6),
-.dx-setups td:nth-child(6) {
+.dx-setups th:nth-child(5),
+.dx-setups td:nth-child(5) {
   background: color-mix(in srgb, var(--color-fd-primary) 9%, transparent);
   border-left: 1.6px solid var(--color-fd-primary);
   border-right: 1.6px solid var(--color-fd-primary);
 }
-.dx-setups th:nth-child(6) {
+.dx-setups th:nth-child(5) {
   color: var(--color-fd-primary);
   border-top: 1.6px solid var(--color-fd-primary);
   white-space: nowrap;
 }
-.dx-setups tr:last-child td:nth-child(6) {
+.dx-setups tr:last-child td:nth-child(5) {
   border-bottom: 1.6px solid var(--color-fd-primary);
 }
-.dx-setups th:nth-child(6)::before {
+.dx-setups th:nth-child(5)::before {
   content: "";
   display: inline-block;
   width: 0.85em;

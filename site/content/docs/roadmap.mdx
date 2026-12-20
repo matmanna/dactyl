@@ -3,24 +3,21 @@ title: roadmap
 description: what is done, what is being worked on, and what comes later
 ---
 
-- from `plan/04-sequence.md` and `plan/08-v1-linux-android.md`, corrected for the dactyl-core fork in `plan/13-dactyl-core.md`
-- no plan file gives dates, so there are none here
-
 ## done
 
-- phase 0 checks: a yes on building the window from mods, layouts and themes (`plan/09-phase-0-findings.md`)
+- phase 0 checks: a yes on building the window from mods, layouts and themes
 - the dactyl layout, nine theme files and ten mods, all passing `herdr-app check`
 - dactyl-core with relaunch rules, tested against an isolated server
 - the `hc` shim and `run-dactyl.sh`, running the window on dactyl-core on one laptop
-- moving Herdr spaces into a Dactyl window, with split sizes, scrollback and programs carried by hand once (`plan/13-dactyl-core.md`)
+- moving Herdr spaces into a Dactyl window, with split sizes, scrollback and programs carried by hand once
 - the program icon set, sidebar stacks and tab decks
-- a first build of the glass and frost layouts, tried on niri
-- the Claude Code resume hook, tried with a stand-in
+- a first build of the glass and frost layouts
+- the Claude Code resume hook
 
 ## in progress
 
-- matching the Paper designs: sidebar rows, top bar, pane header, the "Resumed after restart" divider (`plan/09-phase-0-findings.md`)
-- the core switch mod: written, never opened in a window
+- matching the Paper designs: sidebar rows, top bar, pane header, the "Resumed after restart" divider
+- the core switch mod
 - the MCP bridge: tools work over stdio against herdr-core; no grants, tokens or remote path
 - desktop notifications: built, clicking one does nothing yet
 
@@ -35,13 +32,18 @@ description: what is done, what is being worked on, and what comes later
 - window
   - a resume settings page
   - a resume view listing each pane's record and why it may relaunch
-  - the everyday features from `plan/07-convenience-features.md`: ports, files, undo close, links
+  - everyday features: ports, files, undo close, links
   - an app fork, if a requirement the mod api cannot meet is due to ship
+- cli and scripting
+  - a `rex` alias for the Dactyl cli
+  - cli parity: every Rex command has a Dactyl command with the same name and flags
+  - Rex scripting: run Rex's lua scripts
+  - the 46 Rex shortcuts not bound yet
 - clients
   - packages: a tarball and an AppImage first
   - the relay, so remote MCP clients can connect with no inbound port
   - a phone client, android first; ios after it
   - macos
 - vision
-  - session sharing with other people (`plan/06-vision-alignment.md`)
+  - session sharing with other people
   - session history kept by the core, and a web client if the owner decides to build one

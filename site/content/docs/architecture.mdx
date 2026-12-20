@@ -7,7 +7,7 @@ description: the pieces of the recommended setup, and what survives closing the 
 <Key />
 
 - the window and the server are separate programs. closing the window ends only the window
-- the server keeps each terminal in a holder process, so a server restart or update does not end programs (`plan/01-gap-analysis.md`)
+- the server keeps each terminal in a holder process, so a server restart or update does not end programs
 - programs talk back with two escape sequences: `OSC 7501` for status (working, blocked, done) and `OSC 7577` for how to resume
 - a phone client and dactyl-core on remote machines are planned. neither exists today
 
@@ -15,7 +15,7 @@ description: the pieces of the recommended setup, and what survives closing the 
 
 <SurvivalDiagram />
 
-- "kept terminals" are the ones started with keep on (`dcore run --keep`). resume applies only to them (`plan/02-herdr-core.md`). the relaunch rules are what dactyl-core adds. without a rule, a program that never reported gets a shell after a reboot, as in herdr-core
+- "kept terminals" are the ones started with keep on (`dcore run --keep`). resume applies only to them. the relaunch rules are what dactyl-core adds. without a rule, a program that never reported gets a shell after a reboot, as in herdr-core
 - the old screen after a reboot needs `restore_screen = true` in `~/.config/dactyl-core/config.toml`. nothing in the repo writes that key for dactyl-core yet
 
 ## how the window finds the server

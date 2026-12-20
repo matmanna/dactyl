@@ -1,138 +1,612 @@
-// Dactyl command palette — Paper-style top/center panel with group headers and
-// a blue selected-row box. Opened as a window overlay (`frame: "none"`), 620px wide.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { theme, run, closeOverlay, openOverlay, props, commands, keys, spaces, agents, machines, panes } from "herdr";
+import {
+  theme, themes, run, closeOverlay, openOverlay, props, commands, keys, spaces, machines, panes, layout, layouts,
+  layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
+  notify, checking,
+} from "herdr";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
+import { rank, parseQuery } from "./match.js";
+import { COMMANDS, HIDDEN, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 
-const GROUPS = ["Sessions", "Machines", "Extensions", "App"];
+const WIDTH = 620;
+const SHOWN = 10;
+const ROW_H = 32;
+const HEAD_H = 26;
+const LIST_H = SHOWN * ROW_H;
+const GROUPS = ["Recent", "Sessions", "Machines", "Commands", "Look", "Settings", "Mods"];
+const KEY_NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc" };
+const SCOPE_HINT = "> commands    @ sessions and tabs    # settings    : themes";
+const RECENT_MAX = 12;
 
-function shortcutFor(keysList, command) {
-  const k = keysList.find((x) => x.action === command || x.action?.startsWith(command + ":") || x.action?.split(" ")[0] === command);
-  if (!k?.keys) return "";
-  return k.keys.split(" ")[0].split("-").map((w) => (w.length === 1 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join("+");
-}
+const recentFile = () => `${appHome()}/dactyl/palette-recent.json`;
+const settingsFile = () => `${appHome()}/settings.json`;
+const resumeConfig = () => `${home()}/.config/dactyl-core/config.toml`;
+
+// what one open read from disk, kept so the next open draws at once
+const cache = { mods: null, modNames: null, person: null, recent: [], recentRaw: null, layoutTitles: {}, hasResume: false };
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const sorted = (value) => JSON.stringify(value, (_k, v) => (isObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
+const actionId = (name, args) => `cmd:${name}:${sorted(args ?? {})}`;
+const titleCase = (s) => s.replace(/[-_]+/g, " ").replace(/(^|\s)([a-z])/g, (_m, a, b) => a + b.toUpperCase());
+const baseName = (path) => String(path ?? "").split("/").filter(Boolean).pop() ?? "";
 
 export function openDactylPalette() {
   closeOverlay("dactyl-device-switcher");
   closeOverlay("dactyl-pane-menu");
   const w = globalThis.window?.viewport_size?.() ?? { width: 1440, height: 900 };
-  const pw = 620, ph = 520;
-  openOverlay({ mod: "dactyl-palette", kind: "popup", frame: "none", width: pw,
-    at: { x: Math.max(12, Math.round((w.width - pw) / 2)), y: Math.max(24, Math.round((w.height - ph) / 2)) } });
+  const ph = 520;
+  openOverlay({ mod: "dactyl-palette", kind: "popup", frame: "none", width: WIDTH,
+    at: { x: Math.max(12, Math.round((w.width - WIDTH) / 2)), y: Math.max(24, Math.round((w.height - ph) / 2)) } });
+}
+
+async function loadDisk() {
+  const root = appHome();
+  try {
+    cache.recentRaw = await readTextFile(recentFile());
+    const list = JSON.parse(cache.recentRaw ?? "{}").recent;
+    cache.recent = Array.isArray(list) ? list.filter((x) => typeof x === "string").slice(0, RECENT_MAX) : [];
+  } catch {
+    cache.recent = [];
+  }
+  try {
+    const person = JSON.parse((await readTextFile(settingsFile())) ?? "{}");
+    cache.person = isObject(person) ? person : null;
+  } catch {
+    cache.person = null;
+  }
+  let names = [];
+  try {
+    names = (await exec("ls", ["-1", `${root}/mods`], { timeout: 5000 })).stdout.split("\n").filter((n) => n && !n.startsWith("."));
+  } catch {}
+  if (!names.length) {
+    try { names = JSON.parse((await readTextFile(`${root}/seen.json`)) ?? "[]"); } catch {}
+  }
+  const found = [];
+  const present = new Set();
+  const titles = {};
+  for (const mod of names) {
+    let text = null;
+    try { text = await readTextFile(`${root}/mods/${mod}/mod.json`); } catch {}
+    if (text === null) continue;
+    present.add(mod);
+    try {
+      const json = JSON.parse(text);
+      if (typeof json.title === "string" && json.title.trim()) titles[mod] = json.title.trim();
+      for (const p of Array.isArray(json.palette) ? json.palette : []) if (isObject(p)) found.push({ ...p, mod });
+    } catch {}
+  }
+  cache.modNames = present;
+  cache.modTitles = titles;
+  cache.mods = found;
+  const layoutTitles = {};
+  for (const name of layouts()) {
+    try {
+      const title = JSON.parse((await readTextFile(`${root}/layouts/${name}.json`)) ?? "{}").title;
+      if (typeof title === "string" && title.trim()) layoutTitles[name] = title.trim();
+    } catch {}
+  }
+  cache.layoutTitles = layoutTitles;
+  try { cache.hasResume = (await readTextFile(resumeConfig())) !== null; } catch { cache.hasResume = false; }
+}
+
+async function saveSettings(edit) {
+  let error;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let raw, person;
+    try {
+      raw = await readTextFile(settingsFile());
+      person = raw ? JSON.parse(raw) : {};
+    } catch {
+      return "settings.json has errors, so nothing was saved";
+    }
+    if (!isObject(person)) return "settings.json has errors, so nothing was saved";
+    try {
+      edit(person);
+      await writeTextFile(settingsFile(), JSON.stringify(person, null, 2) + "\n", raw);
+      cache.person = person;
+      return null;
+    } catch (e) {
+      error = e;
+    }
+  }
+  return `Not saved: ${error?.message ?? error}`;
+}
+
+async function remember(id) {
+  cache.recent = [id, ...cache.recent.filter((r) => r !== id)].slice(0, RECENT_MAX);
+  if (checking()) return;
+  try {
+    const text = JSON.stringify({ recent: cache.recent }, null, 2) + "\n";
+    await writeTextFile(recentFile(), text, cache.recentRaw);
+    cache.recentRaw = text;
+  } catch {
+    try { cache.recentRaw = await readTextFile(recentFile()); } catch {}
+  }
+}
+
+function boundKeys() {
+  const out = new Map();
+  for (const { section, keys: chord, action } of keys()) {
+    if (section !== "global" || typeof action !== "string") continue;
+    let id = action;
+    if (action.startsWith("{")) {
+      try {
+        const { command, args = {} } = JSON.parse(action);
+        id = actionId(command, args);
+      } catch {}
+    }
+    if (!out.has(id)) out.set(id, chord);
+  }
+  return out;
+}
+
+function keyFor(bound, name, args) {
+  const names = Object.keys(args ?? {});
+  const plain = names.length === 0 ? name : names.length === 1 && ["string", "number"].includes(typeof args[names[0]]) ? `${name}:${args[names[0]]}` : null;
+  return (plain && bound.get(plain)) ?? bound.get(actionId(name, args)) ?? "";
+}
+
+function formatKey(chord) {
+  const first = String(chord ?? "").split(" ")[0];
+  if (!first) return "";
+  const parts = first.endsWith("-") ? [...first.slice(0, -1).split("-").filter(Boolean), "-"] : first.split("-");
+  return parts.map((w) => KEY_NAMES[w] ?? (w.length === 1 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join("+");
+}
+
+function layoutNodeIds(node, out = new Set()) {
+  if (Array.isArray(node)) node.forEach((n) => layoutNodeIds(n, out));
+  else if (isObject(node)) {
+    if (typeof node.id === "string") out.add(node.id);
+    Object.values(node).forEach((n) => layoutNodeIds(n, out));
+  }
+  return out;
+}
+
+// app.theme stores the theme for its half; appearance decides which half shows
+function setAppearance(value) {
+  return saveSettings((p) => {
+    if (value) p.appearance = value;
+    else delete p.appearance;
+  });
+}
+
+function placeEntries(list) {
+  const all = panes();
+  for (const s of spaces()) {
+    const tabs = s.tabs ?? [];
+    const words = [s.branch, baseName(s.folder), s.machine];
+    const shown = tabs.find((t) => t.active) ?? tabs[0];
+    const lead = (tab) => {
+      const mine = all.filter((p) => p.tab === tab?.id && !p.mod);
+      return { mine, pane: mine.find((p) => p.focused) ?? mine[0] };
+    };
+    const describe = (mine) => mine.flatMap((p) => [p.name, p.title, p.program?.name, baseName(p.cwd), p.branch]);
+    const first = lead(shown);
+    list.push({
+      id: `space:${s.id}`, scope: "place", group: "Sessions", title: s.name || "session",
+      where: s.machine ? `sessions / ${s.machine}` : "sessions", topics: ["session"],
+      words: [...words, ...(tabs.length === 1 ? describe(first.mine) : [])],
+      program: first.pane ? paneProgram(first.pane) : null, icon: true,
+      steps: [["space.select", { id: s.id }]],
+    });
+    for (const t of tabs) {
+      const { mine, pane } = lead(t);
+      const go = [["space.select", { id: s.id }], ["tab.select", { id: t.id }]];
+      if (tabs.length > 1) {
+        list.push({
+          id: `tab:${t.id}`, scope: "place", group: "Sessions", title: `${s.name || "session"} / ${t.name || "tab"}`,
+          where: "sessions / tab", topics: [], words: describe(mine),
+          program: pane ? paneProgram(pane) : null, icon: true, steps: go,
+        });
+      }
+      if (mine.length < 2) continue;
+      for (const p of mine) {
+        list.push({
+          id: `pane:${p.pane}`, scope: "place", group: "Sessions", title: p.name || p.title || p.program?.name || "pane",
+          where: `${s.name || "session"} / ${t.name || "tab"} / pane`, topics: [], words: [p.program?.name, baseName(p.cwd), p.branch],
+          program: paneProgram(p), icon: true, steps: [...go, ["pane.focus", { pane: p.pane }]],
+        });
+      }
+    }
+  }
+  for (const m of machines()) {
+    if (!m.name || m.layout === "unavailable") continue;
+    list.push({
+      id: `machine:${m.name}`, scope: "place", group: "Machines", title: `New session on ${m.name}`,
+      where: "machines", topics: ["machine", "session"], words: [], steps: [["space.new", { machine: m.name }]],
+    });
+  }
+}
+
+function commandEntries(list, bound) {
+  const known = new Map(commands().map((c) => [c.name, c]));
+  const named = new Set();
+  for (const [name, args, title, where, topics, words, boost = 0] of COMMANDS) {
+    named.add(name);
+    if (!known.has(name)) continue;
+    if (name === "mod.open" && cache.modNames && !cache.modNames.has(args.name)) continue;
+    list.push({
+      id: actionId(name, args), scope: "command", group: name === "mod.open" && where === "machines" ? "Machines" : "Commands",
+      title, where: `commands / ${where}`, topics, words: words.split(","), boost, key: keyFor(bound, name, args), steps: [[name, args]],
+    });
+  }
+  const nodes = layoutNodeIds(layout());
+  for (const [id, title, words] of [["sidebar", "Toggle sidebar", "hide,show"], ["panel", "Toggle files and changes panel", "git,diff,hide,show"]]) {
+    if (!known.has("layout.toggle") || !nodes.has(id)) continue;
+    const args = { id };
+    list.push({
+      id: actionId("layout.toggle", args), scope: "command", group: "Commands", title, where: "commands / layout",
+      topics: id === "sidebar" ? ["sidebar"] : [], words: words.split(","), key: keyFor(bound, "layout.toggle", args), steps: [["layout.toggle", args]],
+    });
+  }
+  for (const c of known.values()) {
+    if (named.has(c.name) || HIDDEN.has(c.name) || c.args.some((a) => a.required)) continue;
+    const [noun, verb = ""] = c.name.split(".");
+    const title = `${verb.replace(/_/g, " ")} ${noun}`.trim().replace(/^./, (ch) => ch.toUpperCase());
+    list.push({
+      id: actionId(c.name, {}), scope: "command", group: "Commands", title, where: `commands / ${noun}`,
+      topics: topicsIn(title), words: [c.about], key: keyFor(bound, c.name, {}), steps: [[c.name, {}]],
+    });
+  }
+  return known;
+}
+
+function modEntries(list, bound, known) {
+  const have = new Set(list.map((e) => e.id));
+  const claimed = new Set(["dactyl-topbar.activity"]);
+  const add = (mod, name, args, title, words, group) => {
+    const id = actionId(name, args);
+    if (have.has(id)) return;
+    have.add(id);
+    const text = `${title} ${words}`;
+    list.push({
+      id, scope: "command", group: "Mods", title, where: `mods / ${group || cache.modTitles?.[mod] || mod}`,
+      topics: topicsIn(text), words: [...String(words).split(/[\s,]+/), mod], key: keyFor(bound, name, args), steps: [[name, args]],
+    });
+  };
+  for (const p of cache.mods ?? []) {
+    if (typeof p.title !== "string" || !p.title.trim() || typeof p.command !== "string") continue;
+    const args = p.args ?? {};
+    if (!isObject(args)) continue;
+    const c = known.get(p.command);
+    if (c) {
+      if (c.args.some((a) => a.required && args[a.name] == null)) continue;
+      if (p.command === "mod.open" && !cache.modNames?.has(args.name)) continue;
+    } else if (p.command.split(".")[0] !== p.mod || Object.keys(args).length) {
+      continue;
+    }
+    claimed.add(p.command);
+    add(p.mod, p.command, args, p.title.trim(), typeof p.words === "string" ? p.words : "", typeof p.group === "string" && p.group !== "Recent" ? p.group.trim() : "");
+  }
+  for (const action of bound.keys()) {
+    const at = action.indexOf(".");
+    if (at < 1 || action.includes(":") || known.has(action) || claimed.has(action)) continue;
+    const mod = action.slice(0, at);
+    if (!cache.modNames?.has(mod)) continue;
+    add(mod, action, {}, `${cache.modTitles?.[mod] ?? titleCase(mod)}: ${action.slice(at + 1).replace(/[-_]+/g, " ")}`, "", "");
+  }
+}
+
+function settingEntries(list, bound) {
+  const person = cache.person ?? {};
+  const live = settings() ?? {};
+  for (const spec of SETTINGS) {
+    let now = readSetting(person, spec.key);
+    if (now === undefined) now = spec.def;
+    if (spec.key === "telemetry") now = telemetry()?.setting ?? now;
+    if (spec.key === "zoom" && typeof live.zoom === "number") now = live.zoom;
+    list.push({
+      id: `set:${spec.key}`, scope: "setting", scopes: spec.where === "look" ? ["setting", "look"] : ["setting"], group: "Settings",
+      title: spec.title, where: `settings / ${spec.where}`, topics: spec.topics ?? [], words: (spec.words ?? "").split(","),
+      value: valueLabel(spec, now), spec, now,
+    });
+  }
+  const shown = layout();
+  const name = shared("layout");
+  const active = layoutOptions() ?? {};
+  for (const [key, option] of Object.entries(isObject(shown?.options) ? shown.options : {})) {
+    if (!isObject(option) || !name) continue;
+    const label = typeof option.label === "string" && option.label.trim() ? option.label.trim() : titleCase(key);
+    const where = `settings / ${cache.layoutTitles[name] ?? titleCase(name)} layout`;
+    const base = {
+      id: `opt:${name}:${key}`, scope: "setting", group: "Settings", title: label, where,
+      topics: topicsIn(`${label} ${option.description ?? ""}`), words: [option.description ?? "", key.replace(/_/g, " ")],
+    };
+    if (option.kind === "switch") {
+      list.push({ ...base, value: active[key] ? "on" : "off", option: { layout: name, key, values: [{ value: !active[key] }] } });
+    } else if (option.kind === "choice" && Array.isArray(option.choices)) {
+      const values = option.choices.filter(isObject).map((c) => ({ value: c.value, label: String(c.label ?? c.value) }));
+      const current = values.find((c) => c.value === active[key]);
+      list.push({ ...base, value: current?.label ?? "", option: { layout: name, key, values, current: active[key] } });
+    }
+  }
+  const activity = (shared("dactyl.sidebar.mode") ?? "studio") === "activity";
+  list.push({
+    id: "set:dactyl.sidebar.mode", scope: "setting", group: "Settings", title: "Sidebar activity view", where: "settings / sidebar",
+    topics: ["sidebar"], words: ["agents", "status", "studio"], value: activity ? "on" : "off", key: bound.get("dactyl-topbar.activity") ?? "",
+    fn: () => { setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"); },
+  });
+  if (cache.hasResume) {
+    list.push({
+      id: "set:resume-rules", scope: "setting", group: "Settings", title: "Resume rules: open config file", where: "settings / dactyl-core",
+      topics: ["resume", "settings", "core"], words: ["config.toml", "restore screen"],
+      steps: [["terminal.open", { name: "resume rules", argv: ["sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$1"', "sh", resumeConfig()] }]],
+    });
+  }
+}
+
+function lookEntries(list) {
+  const now = theme();
+  const isNow = (c) => c.chrome === now.chrome && c.background === now.background && c.foreground === now.foreground && c.accent === now.accent;
+  const label = (n) => n.replace(/^dactyl-?/, "Dactyl ").trim().replace(/(^|[ -])([a-z])/g, (_m, a, b) => (a === "-" ? " " : a) + b.toUpperCase());
+  // a glass layout only works with its own translucent themes, and they only work with it
+  const look = /^dactyl-(glass|frost)/.exec(layout()?.theme?.dark ?? "")?.[0] ?? null;
+  const fits = (n) => (look ? n.startsWith(look) : n.startsWith("dactyl") && !/^dactyl-(glass|frost)/.test(n));
+  for (const x of themes()) {
+    if (!fits(x.name)) continue;
+    list.push({
+      id: `theme:${x.name}`, scope: "look", group: "Look", title: `Theme: ${label(x.name)}`, where: "look / theme",
+      topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: isNow(x.colors) ? "current" : "",
+      fn: async () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
+    });
+  }
+  const shownLayout = shared("layout");
+  for (const name of layouts()) {
+    list.push({
+      id: `layout:${name}`, scope: "look", group: "Look", title: `Layout: ${cache.layoutTitles[name] ?? titleCase(name)}`, where: "look / layout",
+      topics: ["layout"], words: [name], value: name === shownLayout ? "current" : "", steps: [["layout.switch", { name }]],
+    });
+  }
+}
+
+function buildIndex() {
+  const bound = boundKeys();
+  const list = [];
+  placeEntries(list);
+  const known = commandEntries(list, bound);
+  modEntries(list, bound, known);
+  settingEntries(list, bound);
+  lookEntries(list);
+  for (const e of list) {
+    e.aliases = aliasesFor(e.topics, e.words);
+    e.keyLabel = formatKey(e.key);
+  }
+  return list;
+}
+
+function choicesOf(entry) {
+  if (entry.option) {
+    const { layout: name, key, values, current } = entry.option;
+    return values.map((c, i) => ({
+      id: `c${i}`, title: c.label ?? "", value: c.value === current ? "current" : "",
+      edit: (p) => {
+        const all = isObject(p.layouts) ? p.layouts : {};
+        p.layouts = { ...all, [name]: { ...(isObject(all[name]) ? all[name] : {}), [key]: c.value } };
+      },
+    }));
+  }
+  const spec = entry.spec;
+  if (spec.kind === "font") {
+    const pick = (title, value, i) => ({
+      id: `c${i}`, title, value: same(entry.now, value ?? spec.def) && (value !== null || readSetting(cache.person ?? {}, spec.key) === undefined) ? "current" : "",
+      edit: (p) => {
+        if (value === null) delete p[spec.key];
+        else p[spec.key] = value;
+      },
+    });
+    return [pick(`Default (${spec.def})`, null, 0), ...fonts().map((f, i) => pick(f, f, i + 1))];
+  }
+  return spec.values.map((v, i) => ({
+    id: `c${i}`, title: valueLabel(spec, v), value: same(entry.now, v) ? "current" : "", edit: (p) => writeSetting(p, spec, v),
+  }));
 }
 
 export default class DactylPalette extends View {
   init(_props, cx) {
     this.query = "";
     this.sel = 0;
-    this.input = InputState.new({ placeholder: "Type a command" });
-    this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; cx.notify(); });
-    this.input.on("submit", () => this.runAt(this.sel));
+    this.scroll = 0;
+    this.maxScroll = 0;
+    this.pick = null;
+    this.rowsFor = null;
+    this.index = buildIndex();
+    this.input = InputState.new({ placeholder: "Search commands, sessions and settings" });
+    this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
+    this.input.on("submit", (_e, cx) => this.runAt(this.sel, cx));
     this.input.focus();
     this.handle = cx.focus_handle();
     cx.timer.after(300, () => this.input.focus());
     watchUserPrograms(cx);
+    cx.spawn(async (cx) => {
+      await loadDisk();
+      this.index = buildIndex();
+      this.rowsFor = null;
+      cx.notify();
+    });
   }
 
-  runAt(i) {
-    const all = this.filtered();
-    const e = all[i];
-    if (!e) return;
+  close() {
     closeOverlay(props()?.overlay);
-    run(e.cmd, e.args ?? {});
   }
 
-  filtered() {
-    const q = (this.query ?? "").toLowerCase().trim();
-    return this.entries().filter((e) => !q || e.title.toLowerCase().includes(q) || (e.words ?? "").includes(q));
-  }
-
-  entries() {
-    const list = spaces();
-    const active = list.find((s) => s.active);
-    const tabItems = [];
-    const allPanes = panes();
-    for (const s of list.slice(0, 6)) {
-      for (const t of s.tabs ?? []) {
-        const mine = allPanes.filter((p) => p.tab === t.id && !p.mod);
-        const leadPane = mine.find((p) => p.focused) ?? mine[0];
-        const program = leadPane ? paneProgram(leadPane) : null;
-        if (tabItems.length < 4) tabItems.push({ group: "Sessions", title: `${s.name ?? "session"} · ${t.name ?? "tab"}`, cmd: "space.select", args: { id: s.id }, words: "session tab switch", program, icon: true });
+  rows() {
+    const key = `${this.pick?.entry.id ?? ""}\n${this.query}`;
+    if (this.rowsFor === key) return this.cached;
+    let out;
+    if (this.pick) {
+      out = rank(this.query.replace(/^\s*[>@#:]/, ""), this.pick.options).map((r) => ({ ...r, head: null }));
+    } else {
+      const { scope, q } = parseQuery(this.query);
+      if (q) {
+        out = rank(this.query, this.index, cache.recent).map((r) => ({ ...r, head: null }));
+      } else {
+        const pool = rank(this.query, this.index).map((r) => r.e);
+        const recent = scope ? [] : cache.recent.map((id) => pool.find((e) => e.id === id)).filter(Boolean).slice(0, 5);
+        const rest = GROUPS.slice(1).flatMap((g) => pool.filter((e) => e.group === g && !recent.includes(e)));
+        out = [...recent.map((e) => ({ e, hits: [], head: "Recent" })), ...rest.map((e) => ({ e, hits: [], head: e.group }))];
       }
     }
-    const machinesList = machines();
-    const remote = machinesList.filter((m) => m.name);
-    const k = keys();
-    const built = [
-      { group: "Sessions", title: "New tab", cmd: "tab.new", args: {}, key: shortcutFor(k, "tab.new") },
-      { group: "Sessions", title: "New session", cmd: "space.new", args: {}, key: shortcutFor(k, "space.new") },
-      { group: "Sessions", title: "Split pane right", cmd: "pane.split", args: { direction: "right" }, key: shortcutFor(k, "pane.split:right") },
-      { group: "Sessions", title: "Split pane down", cmd: "pane.split", args: { direction: "down" }, key: shortcutFor(k, "pane.split:down") },
-      { group: "Machines", title: "Add remote host", cmd: "mod.open", args: { name: "machine-add" } },
-      { group: "Extensions", title: "Git changes: open panel", cmd: "mod.open", args: { name: "changes" } },
-      { group: "App", title: "Restart Dactyl", cmd: "app.restart", args: {}, key: shortcutFor(k, "app.restart"), words: "reload relaunch" },
-      { group: "App", title: "Open settings", cmd: "app.settings", args: {}, key: shortcutFor(k, "app.settings"), words: "preferences" },
-      { group: "App", title: "Switch core", cmd: "mod.open", args: { name: "dactyl-core-switch" }, words: "herdr-core dactyl-core hc backend server" },
-      { group: "App", title: "All commands", cmd: "app.palette", args: {}, key: shortcutFor(k, "app.palette"), words: "command palette everything" },
-    ];
-    return [...tabItems, ...built];
+    this.rowsFor = key;
+    this.cached = out;
+    return out;
   }
 
-  render(cx) {
+  runAt(i, cx) {
+    const e = this.rows()[i]?.e;
+    if (!e) return;
+    if (this.pick) {
+      const entry = this.pick.entry;
+      cx.spawn(async () => {
+        await remember(entry.id);
+        const failed = await saveSettings(e.edit);
+        if (failed) notify({ title: failed, level: "error" });
+        this.close();
+      });
+      return;
+    }
+    const choose = e.option ? e.option.values.length > 1 : e.spec && e.spec.kind !== "toggle";
+    if (choose) {
+      this.pick = { entry: e, options: choicesOf(e) };
+      this.query = "";
+      this.sel = Math.max(0, this.pick.options.findIndex((o) => o.value === "current"));
+      this.scroll = 0;
+      this.rowsFor = null;
+      this.input.set_value("");
+      this.input.focus();
+      cx.notify();
+      return;
+    }
+    cx.spawn(async () => {
+      await remember(e.id);
+      let failed = null;
+      if (e.option) failed = await saveSettings(choicesOf(e)[0].edit);
+      else if (e.spec) failed = await saveSettings((p) => writeSetting(p, e.spec, !e.now));
+      else if (e.fn) failed = (await e.fn()) ?? null;
+      if (failed) notify({ title: failed, level: "error" });
+      this.close();
+      for (const [name, args] of e.steps ?? []) run(name, args);
+    });
+  }
+
+  title(t, text, hits, selected) {
+    const base = selected ? (t.accent_foreground ?? "#FFFFFF") : t.foreground;
+    if (!hits?.length) return div().text_color(base).child(text);
+    const lit = new Set(hits);
+    const parts = [];
+    let cur = "";
+    let on = false;
+    [...text].forEach((ch, i) => {
+      const h = lit.has(i);
+      if (h !== on && cur) { parts.push([cur, on]); cur = ""; }
+      on = h;
+      cur += ch;
+    });
+    if (cur) parts.push([cur, on]);
+    return h_flex().children(parts.map(([s, h]) =>
+      div().text_color(h && !selected ? t.accent : base).when(h, (d) => d.font_semibold()).child(s.replace(/ /g, "\u00a0"))));
+  }
+
+  render() {
     const t = theme();
-    const q = (this.query ?? "").toLowerCase().trim();
-    const all = this.filtered();
-    const rows = [];
-    // search header
-    rows.push(
-      h_flex().id("dp-head").h(48).px(16).gap(10).items_center().flex_none()
-        .child(svg("mods/dactyl-palette/search.svg").size(16).text_color(t.dim))
-        .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
-        .child(div().text_size(11).text_color(t.dim).child("Esc"))
-    );
-    let idx = 0;
-    for (const g of GROUPS) {
-      const items = all.filter((e) => e.group === g);
-      if (!items.length) continue;
-      rows.push(
-        h_flex().id(`dp-g-${g}`).h(26).px(16).items_center().flex_none()
-          .child(div().text_size(12).text_color(t.dim).child(g))
-      );
-      for (const e of items) {
-        const i = idx++;
-        const selected = i === this.sel;
-        rows.push(
-          h_flex().id(`dp-row-${i}`).h(32).mx(8).px(10).gap(8).items_center().rounded(8)
-            .when(selected, (x) => x.bg((t.select ?? t.accent)))
-            .hover((h) => h.bg(selected ? (t.select ?? t.accent) : t.hover)).cursor_pointer()
-            .on_click(() => this.runAt(i))
-            .when(Boolean(e.icon), (x) => x.child(tile(e.program, 22)))
-            .child(div().flex_1().text_size(13).text_color(selected ? (t.accent_foreground ?? "#FFFFFF") : t.foreground).child(e.title))
-            .when(Boolean(e.key), (x) => x.child(div().text_size(12).text_color(selected ? (t.accent_foreground ?? "#FFFFFF") : t.dim).child(e.key)))
-        );
-      }
+    const rows = this.rows();
+    this.sel = Math.min(this.sel, Math.max(0, rows.length - 1));
+    const tops = [];
+    let y = 0;
+    rows.forEach((r, i) => {
+      const head = Boolean(r.head) && (i === 0 || r.head !== rows[i - 1].head);
+      tops.push({ head, title: y, row: y + (head ? HEAD_H : 0) });
+      y += (head ? HEAD_H : 0) + ROW_H;
+    });
+    const total = y;
+    const fixed = total > LIST_H;
+    this.maxScroll = Math.max(0, total - LIST_H);
+    const at = tops[this.sel];
+    if (at) {
+      const from = at.head ? at.title : at.row;
+      if (from < this.scroll) this.scroll = from;
+      if (at.row + ROW_H > this.scroll + LIST_H) this.scroll = at.row + ROW_H - LIST_H;
     }
-    if (!all.length) rows.push(div().p(16).text_size(13).text_color(t.dim).child("No matching commands"));
-    return v_flex().id("dactyl-palette").w(620).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    this.scroll = Math.max(0, Math.min(this.scroll, this.maxScroll));
+    // rows are placed at their edges: stacked rounded heights drift from the model when zoomed
+    const place = (el, start, end) =>
+      fixed ? el.absolute().left(0).right(0).top(start - this.scroll).bottom(LIST_H - (end - this.scroll)) : el.flex_none().h(end - start);
+    const visible = (start, end) => !fixed || (end > this.scroll && start < this.scroll + LIST_H);
+    const selectedBg = t.select ?? t.accent;
+    const onSelected = t.accent_foreground ?? "#FFFFFF";
+    const list = [];
+    rows.forEach((r, i) => {
+      const { head, title, row } = tops[i];
+      if (head && visible(title, row)) {
+        list.push(place(h_flex(), title, row).px(16).items_center().child(div().text_size(12).text_color(t.dim).child(r.head)));
+      }
+      if (!visible(row, row + ROW_H)) return;
+      const e = r.e;
+      const selected = i === this.sel;
+      const quiet = selected ? onSelected : t.dim;
+      list.push(
+        place(h_flex(), row, row + ROW_H).id(`dp-row-${i}`).mx(8).px(10).gap(8).items_center().rounded(8)
+          .when(selected, (x) => x.bg(selectedBg))
+          .hover((h) => h.bg(selected ? selectedBg : t.hover)).cursor_pointer()
+          .on_click((_e, cx) => this.runAt(i, cx))
+          .when(Boolean(e.icon), (x) => x.child(tile(e.program, 22)))
+          .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_hidden().whitespace_nowrap().text_size(13)
+            .child(this.title(t, e.title, r.hits, selected))
+            .when(Boolean(e.value), (x) => x.child(div().text_size(12).text_color(quiet).child(e.value))))
+          .when(Boolean(e.where), (x) => x.child(div().flex_none().text_size(12).text_color(quiet).child(e.where)))
+          .when(Boolean(e.keyLabel), (x) => x.child(div().flex_none().text_size(12).text_color(quiet).child(e.keyLabel)))
+      );
+    });
+    const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;
+    return v_flex().id("dactyl-palette").w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
         if (k === "escape") {
           cx.stop_propagation();
-          closeOverlay(props()?.overlay);
+          if (!this.pick) return this.close();
+          this.pick = null;
+          this.query = "";
+          this.sel = 0;
+          this.scroll = 0;
+          this.rowsFor = null;
+          this.input.set_value("");
+          cx.notify();
           return;
         }
-        const n = all.length;
+        const n = rows.length;
         if (!n) return;
         if (k === "down") this.sel = Math.min(this.sel + 1, n - 1);
         else if (k === "up") this.sel = Math.max(this.sel - 1, 0);
-        else if (k === "pagedown") this.sel = Math.min(this.sel + 10, n - 1);
-        else if (k === "pageup") this.sel = Math.max(this.sel - 10, 0);
+        else if (k === "pagedown") this.sel = Math.min(this.sel + SHOWN, n - 1);
+        else if (k === "pageup") this.sel = Math.max(this.sel - SHOWN, 0);
         else return;
         cx.stop_propagation();
         cx.notify();
       })
-      .children(rows);
+      .child(
+        h_flex().id("dp-head").h(48).px(16).gap(10).items_center().flex_none()
+          .child(svg("mods/dactyl-palette/search.svg").size(16).text_color(t.dim))
+          .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
+          .child(div().text_size(11).text_color(t.dim).child("Esc"))
+      )
+      .when(Boolean(under), (x) => x.child(
+        h_flex().id("dp-under").h(22).px(16).items_center().flex_none()
+          .child(div().text_size(12).text_color(this.pick ? t.muted : t.dim).child(under.replace(/ /g, "\u00a0")))
+      ))
+      .child(
+        rows.length
+          ? div().id("dp-rows").relative()
+              .when(fixed, (el) => el.h(LIST_H).overflow_hidden())
+              .on_scroll_wheel((e, cx) => {
+                this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, this.maxScroll));
+                while (this.sel < rows.length - 1 && (tops[this.sel].head ? tops[this.sel].title : tops[this.sel].row) < this.scroll) this.sel++;
+                while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + LIST_H) this.sel--;
+                cx.notify();
+              })
+              .children(fixed ? list : [v_flex().children(list)])
+          : div().px(16).py(12).text_size(13).text_color(t.dim).child("No matches")
+      );
   }
 }

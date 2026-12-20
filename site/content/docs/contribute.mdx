@@ -57,8 +57,8 @@ cd core
 cargo test --locked --no-fail-fast
 ```
 
-- try changes against a throwaway server with its own config, state and socket folders, as shown in `plan/13-dactyl-core.md`. never point a test at a running core you use
-- to offer a change upstream, reverse the rename in the patch (`dactyl-core` -> `herdr-core`, `dcore` -> `hc`, `DC_` -> `HC_`), and read `CONTRIBUTING.md` in the upstream repos before opening an issue (`plan/04-sequence.md`)
+- try changes against a throwaway server with its own config, state and socket folders. never point a test at a running core you use
+- to offer a change upstream, reverse the rename in the patch (`dactyl-core` -> `herdr-core`, `dcore` -> `hc`, `DC_` -> `HC_`), and read `CONTRIBUTING.md` in the upstream repos before opening an issue
 
 ## these docs
 
@@ -69,8 +69,3 @@ pnpm dev
 ```
 
 - pages are mdx in `site/content/docs/`; the order is in `meta.json`
-
-## open questions
-
-- `research/08-open-questions.md`: decisions waiting on the owner, spikes, claims not verified
-- the "unfinished" and "not checked" sections of each plan file, starting with `plan/13-dactyl-core.md`, and the open v1 decisions in `plan/08-v1-linux-android.md`

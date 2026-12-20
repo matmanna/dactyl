@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, run } from "herdr";
 import { tile, paneProgram } from "./dactyl-icons.js";
-import { agentStates, lineOf, workingDots } from "./dactyl-status.js";
+import { agentStates, lineOf, workingDots, asleep } from "./dactyl-status.js";
 
 const GROUPS = [["blocked", "Needs you"], ["failed", "Failed"], ["working", "Working"], ["done", "Done"]];
 
@@ -54,6 +54,6 @@ export function activityCards(t, picked = () => {}) {
       );
     }
   }
-  if (!rows.length) rows.push(div().px(8).pt(10).text_size(12).text_color(t.dim).child("Nothing needs you. Idle agents are not listed."));
+  if (!rows.length) rows.push(asleep(t, "Nothing needs you. Idle agents are not listed."));
   return rows;
 }

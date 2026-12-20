@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Reports a resume command for coding agents that do not report one themselves.
 
-Every few seconds: find codex, opencode and crush running in a terminal that speaks OSC 7577,
-work out the command that reopens the same session, and write the report to that terminal.
+Every few seconds: find codex, opencode, crush and the agents in RESUME running in a terminal
+that speaks OSC 7577, work out the command that reopens the same session, and write the report
+to that terminal.
 claude code reports through its own hook (integrations/claude-code).
 """
 import base64
@@ -47,12 +48,47 @@ def processes():
             continue
 
 
+RESUME = {
+    "gemini": ("gemini --resume", {"--resume": "gemini --resume {}", "-r": "gemini --resume {}",
+                                   "--session-id": "gemini --resume {}"}),
+    "amp": ("amp", {"continue": "amp threads continue {}"}),
+    "pi": ("pi --continue", {"--session": "pi --session {}", "--session-id": "pi --session-id {}"}),
+    "aider": ("aider --restore-chat-history", {}),
+    "droid": ("droid --resume", {"--resume": "droid --resume {}"}),
+    "goose": ("goose session --resume", {"--session-id": "goose session --resume --session-id {}",
+                                         "--name": "goose session --resume --name {}",
+                                         "-n": "goose session --resume --name {}"}),
+    "qwen": ("qwen --continue", {"--resume": "qwen --resume {}"}),
+    "copilot": ("copilot --continue", {"--resume": "copilot --resume={}", "-r": "copilot --resume={}",
+                                       "--session-id": "copilot --session-id {}"}),
+    "kimi": ("kimi --continue", {"--session": "kimi --session {}", "-S": "kimi --session {}",
+                                 "--resume": "kimi --session {}", "-r": "kimi --session {}"}),
+}
+RUNTIMES = ("node", "bun", "deno", "python")
+
+
 def agent(argv):
     names = [Path(a).name for a in argv[:3]]
     for name in ("codex", "opencode", "crush"):
         if name in names:
             return name, argv[names.index(name) + 1:]
+    at = 1 if names[0].startswith(RUNTIMES) and len(names) > 1 else 0
+    if names[at] in RESUME:
+        return names[at], argv[at + 1:]
     return None, []
+
+
+def resume(name, rest):
+    fallback, flags = RESUME[name]
+    for i, word in enumerate(rest):
+        flag, eq, value = word.partition("=")
+        if flag not in flags:
+            continue
+        if not eq:
+            value = rest[i + 1] if i + 1 < len(rest) else ""
+        if value and not value.startswith("-") and value != "latest" and not value.isdigit():
+            return [w.replace("{}", value) for w in flags[flag].split()]
+    return fallback.split()
 
 
 def codex(p, rest):
@@ -121,7 +157,7 @@ def main():
                 continue
             key = (p["pid"], p["started"])
             seen.add(key)
-            argv = FIND[name](p, rest)
+            argv = FIND[name](p, rest) if name in FIND else resume(name, rest)
             if said.get(key) != argv:
                 try:
                     report(p, argv)

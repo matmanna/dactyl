@@ -1,1 +1,1 @@
-{ "place": "none", "title": "Dactyl Activity", "focusable": false }
+{ "place": "none", "title": "Dactyl Activity", "focusable": false, "overlay": { "kind": "popup", "width": 320 } }

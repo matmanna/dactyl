@@ -1,6 +1,6 @@
 # agent resume reporter
 
-_tells the terminal how to reopen codex, opencode and crush sessions_
+_tells the terminal how to reopen coding agent sessions_
 
 a small background program. every 5 seconds it looks for these agents in terminals that speak `OSC 7577` (dactyl-core, herdr-core), works out the command that reopens the same session, and reports it. after the program is lost, for example after a reboot, a kept terminal starts that command again.
 
@@ -11,8 +11,18 @@ a small background program. every 5 seconds it looks for these agents in termina
 | codex | `codex resume <id>` | the id on its command line, else the first rollout file under `~/.codex/sessions` made in the same folder after it started |
 | opencode | `opencode -s <id>` | the id on its command line, else the newest session from `opencode session list` for the same folder, updated after it started |
 | crush | `crush --session <id>`, else `crush --continue` | the id on its command line |
+| gemini | `gemini --resume <id>`, else `gemini --resume` | the id after `--resume` or `--session-id` on its command line, else the newest session for the folder |
+| amp | `amp threads continue <id>`, else `amp` | the thread id on its command line |
+| pi | `pi --session <id>`, else `pi --continue` | the id on its command line, else the newest session for the folder |
+| aider | `aider --restore-chat-history` | the chat history file in the folder |
+| droid | `droid --resume <id>`, else `droid --resume` | the id on its command line, else the last modified session |
+| goose | `goose session --resume --session-id <id>` or `--name <name>`, else `goose session --resume` | the id or name on its command line, else the most recently used session in any folder |
+| qwen | `qwen --resume <id>`, else `qwen --continue` | the id on its command line, else the newest session for the project |
+| copilot | `copilot --resume=<id>`, else `copilot --continue` | the id on its command line, else the newest session for the repository and branch |
+| kimi | `kimi --session <id>`, else `kimi --continue` | the id on its command line, else the newest session for the folder |
 
-- an agent with no session yet is reported as the bare command, so the app still comes back
+- codex, opencode and amp with no session id found are reported as the bare command, so the app still comes back
+- the agents from gemini down are matched by program name only, as the command itself or as the script a `node`, `bun`, `deno` or `python` runs
 - claude code is not covered here. it reports through its own hook: [../claude-code/](../claude-code/README.md)
 
 ## set it up

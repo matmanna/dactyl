@@ -193,6 +193,13 @@ export function describe(programs, attention) {
   return attention ? s + ", needs your input" : s;
 }
 
+// the state dot in a ring-coloured cutout, centred on (x, y); it stops shrinking below 8 px so small decks keep it readable
+function cutout(x, y, k, ring, color) {
+  const d = Math.max(14 * k, 8), o = d + 2 * Math.max(4 * k, 2);
+  return div().absolute().left(x - o / 2).top(y - o / 2).size(o).rounded(o / 2).bg(ring).flex().items_center().justify_center()
+    .child(div().size(d).rounded(d / 2).flex_none().bg(color));
+}
+
 function rect(x, y, w, h, r, color) {
   return div().absolute().left(x).top(y).w(w).h(h).rounded(r).bg(color);
 }
@@ -222,10 +229,7 @@ export function stack(programs, h, opts = {}) {
   }
   layers.push(rect(1.5 * k, 13.5 * k, (fw + 5) * k, 69 * k, (wide ? 20.5 : 17.5) * k, ring));
   layers.push(div().absolute().left(4 * k).top(16 * k).child(tile(list[0] ?? null, h, { wide })));
-  if (opts.attention) {
-    layers.push(rect((fw - 9) * k, (18 - 9) * k, 18 * k, 18 * k, 9 * k, ring));
-    layers.push(rect((fw - 6) * k, (18 - 6) * k, 12 * k, 12 * k, 6 * k, opts.attentionColor ?? ATTENTION));
-  }
+  if (opts.attention) layers.push(cutout((fw - 2) * k, 13 * k, k, ring, opts.attentionColor ?? ATTENTION));
   const size = stackSize(h, wide);
   let el = div().id(opts.id ?? "dactyl-stack").relative().w(size.w).h(size.h).flex_none().children(layers)
     .accessibility_label(describe(list, opts.attention));
@@ -233,6 +237,9 @@ export function stack(programs, h, opts = {}) {
   if (opts.dim) el = el.opacity(0.45);
   return el;
 }
+
+// a pane in one of these states brings its program to the front, where the dot sits
+const URGENT = { blocked: 0, failed: 1, done: 2 };
 
 // deck of wide tiles fanned to the right; rotation comes from pre-rotated files (the toolkit has no rotate)
 const DECK = [[0, 0, -5, 1.0], [52, 3, 3, 0.94], [94, 5, 8, 0.89], [130, 7, 12, 0.85]];
@@ -252,7 +259,7 @@ function deckLayout(n) {
       minX = Math.min(minX, cx + rx); maxX = Math.max(maxX, cx + rx);
       minY = Math.min(minY, cy + ry); maxY = Math.max(maxY, cy + ry);
     }
-    const [dx, dy] = rot(35 * s, -26 * s);
+    const [dx, dy] = rot(37 * s, -28 * s);
     layers.push({ cx, cy, s, dot: [cx + dx, cy + dy] });
   }
   return { layers, minX, minY, w: maxX - minX, h: maxY - minY };
@@ -274,10 +281,7 @@ export function deck(programs, h, opts = {}) {
       rect(0, 0, 89 * k, 71 * k, 21.5 * k, ring),
       div().absolute().left(3.5 * k).top(3.5 * k).child(tile(list[0] ?? null, h, { wide: true })),
     ];
-    if (opts.attention) {
-      flat.push(rect(69.5 * k, 0, 18 * k, 18 * k, 9 * k, ring));
-      flat.push(rect(72.5 * k, 3 * k, 12 * k, 12 * k, 6 * k, opts.attentionColor ?? ATTENTION));
-    }
+    if (opts.attention) flat.push(cutout(80 * k, 8 * k, k, ring, opts.attentionColor ?? ATTENTION));
     let one = div().id(opts.id ?? "dactyl-deck").relative().w(89 * k).h(71 * k).flex_none().children(flat)
       .accessibility_label(describe(list, opts.attention));
     if (opts.tooltip !== false) one = one.tooltip(describe(programs, opts.attention));
@@ -302,8 +306,7 @@ export function deck(programs, h, opts = {}) {
   }
   if (opts.attention) {
     const [dx, dy] = L.layers[0].dot;
-    out.push(div().absolute().left((dx - 9 - L.minX) * k).top((dy - 9 - L.minY) * k).size(18 * k).rounded(9 * k).bg(ring)
-      .flex().items_center().justify_center().child(div().size(12 * k).rounded(6 * k).bg(opts.attentionColor ?? ATTENTION)));
+    out.push(cutout((dx - L.minX) * k, (dy - L.minY) * k, k, ring, opts.attentionColor ?? ATTENTION));
   }
   let el = div().id(opts.id ?? "dactyl-deck").relative().w(L.w * k).h(L.h * k).flex_none().children(out)
     .accessibility_label(describe(list, opts.attention));
@@ -324,13 +327,15 @@ export class Recency {
     const byId = new Map();
     let focusedId = null;
     let blockedId = null;
+    let urgency = 9;
     for (const p of panesOfSession) {
       if (p.mod) continue;
       const program = paneProgram(p);
       const key = identity(program);
       if (!byId.has(key)) byId.set(key, program);
       if (p.focused) focusedId = key;
-      if (p.status === "blocked" && !blockedId) blockedId = key;
+      const u = URGENT[p.status] ?? 9;
+      if (u < urgency) { urgency = u; blockedId = key; }
     }
     const keys = [...byId.keys()];
     let list = (this.lists.get(id) ?? []).filter((x) => byId.has(x));
@@ -346,7 +351,7 @@ export class Recency {
     for (const x of keys) if (!list.includes(x)) list.push(x);
     this.lists.set(id, list);
     const shown = blockedId ? [blockedId, ...list.filter((x) => x !== blockedId)] : list;
-    return { programs: shown.map((x) => byId.get(x)), attention: Boolean(blockedId) };
+    return { programs: shown.map((x) => byId.get(x)), attention: urgency === 0 };
   }
 
   waiting() {

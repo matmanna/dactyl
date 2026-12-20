@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, closeOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
-import { agentStates, mostUrgent, lineOf, describeState, indicator, workingDots, thisComputer } from "./dactyl-status.js";
+import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
 const ROW_H = 36;
@@ -80,14 +80,18 @@ export default class DactylStudioSidebar extends View {
   }
 
   rowStack(space, allPanes, t) {
-    const { programs, attention } = this.recency.order(space.id, this.sessionPanes(space.id, allPanes));
+    const { programs } = this.recency.order(space.id, this.sessionPanes(space.id, allPanes));
     const ring = this.hover === space.id ? t.hover : space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space)) ? t.raised : t.chrome;
     const dim = Boolean(space.machine) && machines().find((m) => m.name === space.machine)?.layout === "unavailable";
-    const el = stack(programs.length ? programs : [null], ROW_TILE, { id: `stack-${space.id}`, ring, attention, attentionColor: t.select ?? t.accent, dim });
+    const el = stack(programs.length ? programs : [null], ROW_TILE, { id: `stack-${space.id}`, ring, ...deckMark(this.was?.get(space.id), t), dim });
     const size = stackSize(ROW_TILE);
     const lift = this.bump.has(space.id) ? 4 : 0;
+    const now = this.was?.get(space.id);
+    const bounce = now === "blocked" || now === "failed" || now === "done";
     return div().relative().w(size.w).h(ROW_H).flex_none()
-      .child(div().absolute().left(0).top(ROW_H / 2 - size.frontCenter - lift).transition("top", { duration: MOTION, easing: "ease-out" }).child(el));
+      .child(div().absolute().left(0).top(ROW_H / 2 - size.frontCenter - lift)
+        .when(!bounce, (e) => e.transition("top", { duration: MOTION, easing: "ease-out" }))
+        .when(bounce, (e) => e.loop("top", { from: ROW_H / 2 - size.frontCenter + 1, to: ROW_H / 2 - size.frontCenter - 3, period: 640, easing: "ease-out" })).child(el));
   }
 
   renderRow(space, status, program, allPanes, t, section = "") {
@@ -220,7 +224,7 @@ export default class DactylStudioSidebar extends View {
       const ring = hovered ? t.hover : shown ? t.raised : t.chrome;
       const size = stackSize(TAB_TILE);
       const icon = div().relative().w(size.w).h(TAB_H).flex_none().child(div().absolute().left(0).top(TAB_H / 2 - size.frontCenter)
-        .child(stack(order.programs.length ? order.programs : [null], TAB_TILE, { id: `tabstack-${tab.id}`, ring, attention: order.attention, attentionColor: t.select ?? t.accent })));
+        .child(stack(order.programs.length ? order.programs : [null], TAB_TILE, { id: `tabstack-${tab.id}`, ring, ...deckMark(state, t) })));
       return this.reorder(h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).cursor_pointer()
         .when(shown, (el) => el.bg(t.raised))
         .hover((s) => s.bg(t.hover))
@@ -323,7 +327,7 @@ export default class DactylStudioSidebar extends View {
         const folded = Boolean(gid) && Boolean(this.groups.list.find((x) => x.id === gid)?.folded);
         if (name) {
           const roll = folded ? mostUrgent(sp.map((s) => summaries.get(s.id)).filter(Boolean)) : null;
-          const mark = roll ? indicator(roll.state, t, 6) : null;
+          const mark = roll ? rowMark(roll.state, t) : null;
           rows.push(
             h_flex().id(`${mkey}-${k}`).w_full().h(30).px(8).pt(8).gap(6).items_center().flex_none().cursor_pointer()
               .text_color(t.dim).hover((s) => s.text_color(t.foreground))
@@ -348,7 +352,7 @@ export default class DactylStudioSidebar extends View {
           .h(folded ? 0 : full).transition("height", { duration: MOTION, easing: "ease-out" }).children(inner));
       }
     }
-    if (!list.length) rows.push(div().p(8).text_size(12).text_color(t.dim).child("No sessions yet"));
+    if (!list.length) rows.push(asleep(t, "No sessions yet"));
     // activity replaces the list with one card per reporting agent, grouped by state
     if (activity) rows.splice(0, rows.length, ...activityCards(t));
     // Footer: theme, spacer, search, activity

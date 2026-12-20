@@ -5,7 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, theme, run, closeOverlay, props, setShared, agents } from "herdr";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
-import { agentStates, mostUrgent, lineOf, indicator } from "./dactyl-status.js";
+import { agentStates, mostUrgent, lineOf, rowMark } from "./dactyl-status.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -19,6 +19,13 @@ export default class DactylDeviceSwitcher extends View {
   init(_props, cx) {
     this.query = "";
     watchUserPrograms(cx);
+    // the top bar keeps its pill raised while this stamp is fresh
+    cx.spawn(async (cx) => {
+      for (;;) {
+        setShared("dactyl.switcher.alive", Date.now());
+        await cx.sleep(400);
+      }
+    });
   }
 
   render(cx) {
@@ -60,7 +67,7 @@ export default class DactylDeviceSwitcher extends View {
         const lead = leadOf(s, allPanes);
         const sum = mostUrgent(agentStates(bySpace.get(s.id) ?? []));
         const line = sum ? lineOf(sum.state, sum.report) : "";
-        const mark = sum ? indicator(sum.state, t, 6) : null;
+        const mark = sum ? rowMark(sum.state, t) : null;
         listRows.push(
           h_flex().id(`ds-row-${s.id}`).w_full().h(32).px(10).gap(8).items_center().flex_none().rounded(8)
             .when(active, (e) => e.bg((t.select ?? t.accent)))

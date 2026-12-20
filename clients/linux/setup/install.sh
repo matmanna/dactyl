@@ -57,10 +57,12 @@ for dir in "$HERE"/mods/*/; do
   cp "$HERE"/shared/*.js "$APP_HOME/mods/$mod/"
 done
 install -m 755 "$HERE/../../integrations/herdr-app/hc" "$APP_HOME/mods/dactyl-core-switch/hc"
+python3 "$HERE/setup/rebrand.py" "$APP_HOME"
 rm -rf "$APP_HOME/dactyl/icons"
 mkdir -p "$APP_HOME/dactyl"
 cp -R "$HERE/icons" "$APP_HOME/dactyl/icons"
 cp "$HERE/assets/dactyl.png" "$APP_HOME/dactyl/icons/app.png"
+cp "$HERE/assets/sleep.svg" "$APP_HOME/dactyl/icons/sleep.svg"
 python3 -I "$HERE/setup/merge.py" "$HERE" "$APP_HOME"
 
 # Only the real home touches herdr-core config (restore_screen = true, D10).

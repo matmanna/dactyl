@@ -2,7 +2,14 @@ import type { ReactNode } from 'react';
 import { Callout } from 'fumadocs-ui/components/callout';
 import { Mascot } from './mascot';
 
-export function S({ v }: { v: string }) {
+export function S({ v, href }: { v: string; href?: string }) {
+  if (href) {
+    return (
+      <a className="dx-state" data-s={v} href={href}>
+        {v}
+      </a>
+    );
+  }
   return (
     <span className="dx-state" data-s={v}>
       {v}

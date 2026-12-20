@@ -3,11 +3,7 @@ title: decisions
 description: the main technical choices, what each costs, and what was turned down
 ---
 
-each entry names its sources. newer plan files win over older research notes where they disagree.
-
 ## build on Herdr, not from scratch
-
-source: `research/03-rex-vs-herdr.md`, `plan/01-gap-analysis.md`.
 
 | pros | cons |
 | --- | --- |
@@ -16,11 +12,9 @@ source: `research/03-rex-vs-herdr.md`, `plan/01-gap-analysis.md`.
 | a documented api agents can drive today | herdr-app draws its own controls, so nothing looks native |
 | herdr-app already runs on linux | herdr-app needs a vulkan driver on linux |
 
-rejected: Dactyl's own server (`dactyld`, `research/04-architecture.md`). it assumed Herdr had no server that holds terminals; Herdr's docs showed it has one.
+rejected: Dactyl's own server (`dactyld`). it assumed Herdr had no server that holds terminals; Herdr's docs showed it has one.
 
 ## fork the server as dactyl-core
-
-source: `plan/13-dactyl-core.md`. this replaces "upstream first, unmodified herdr-core" in `plan/04-sequence.md`.
 
 | pros | cons |
 | --- | --- |
@@ -33,8 +27,6 @@ rejected: an unmodified herdr-core. offering changes upstream is still the plan.
 
 ## keep a separate app home
 
-source: `clients/linux/setup/run-dactyl.sh`, `clients/linux/README.md`.
-
 | pros | cons |
 | --- | --- |
 | the real `~/.config/herdr-app` is never written | two windows while you keep Herdr |
@@ -46,8 +38,6 @@ rejected as the default: installing into the real app home. it stays available a
 
 ## mods and a layout before an app fork
 
-source: `plan/09-phase-0-findings.md`, `plan/03-herdr-app.md`.
-
 | pros | cons |
 | --- | --- |
 | no app fork to maintain | no rotation in the toolkit; tilted decks are pre-rotated images |
@@ -55,11 +45,9 @@ source: `plan/09-phase-0-findings.md`, `plan/03-herdr-app.md`.
 | runs on stock herdr-app | mods cannot import across folders; shared code is copied into each |
 | the files live in this repo and need no upstream review | mods run unsandboxed |
 
-rejected: native shells per platform (swiftui on apple, gtk4 with libadwaita on linux) from `research/05-platforms.md`. two ui codebases, and herdr-app already gives the window for free.
+rejected: native shells per platform (swiftui on apple, gtk4 with libadwaita on linux). two ui codebases, and herdr-app already gives the window for free.
 
 ## glass as extra layouts and themes
-
-source: `plan/05-glass.md`, `plan/08-v1-linux-android.md`.
 
 | pros | cons |
 | --- | --- |
@@ -68,11 +56,9 @@ source: `plan/05-glass.md`, `plan/08-v1-linux-android.md`.
 | the plain opaque layout stays the default | glass cannot be a switch, since `window_blur` is set at the layout's root |
 | `build-glass.py` generates it from the plain files, so they do not drift | catppuccin, black and night have no glass variants |
 
-rejected for now: a glass shader in an app fork. still planned in `plan/05-glass.md`. `plan/08-v1-linux-android.md` defers glass past v1; the layouts are opt-in.
+rejected for now: a glass shader in an app fork. still planned. glass is deferred past v1; the layouts are opt-in.
 
 ## program icons from herdr-app's detection
-
-source: `plan/11-program-icons.md`, `plan/10-icon-stacks.md`.
 
 | pros | cons |
 | --- | --- |

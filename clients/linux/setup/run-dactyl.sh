@@ -40,6 +40,7 @@ install_assets() {
   mkdir -p "$DEMO_HOME/dactyl"
   cp -R "$HERE/icons" "$DEMO_HOME/dactyl/icons"
   cp "$HERE/assets/dactyl.png" "$DEMO_HOME/dactyl/icons/app.png"
+  cp "$HERE/assets/sleep.svg" "$DEMO_HOME/dactyl/icons/sleep.svg"
   python3 -I "$HERE/setup/merge.py" "$HERE" "$DEMO_HOME"
   python3 -I "$HERE/setup/import-herdr-folders.py" "$DEMO_HOME"
 }
@@ -86,6 +87,7 @@ echo "Starting Dactyl window from $DEMO_HOME on $CORE_KIND-core"
 start_window
 sleep 3
 # keep a dactyl layout the person chose (glass or plain); only switch from another one
+python3 "$HERE/setup/rebrand.py" "$DEMO_HOME" >/dev/null 2>&1 || true
 HERDR_APP_HOME="$DEMO_HOME" herdr-app status | grep -q '"layout": *"dactyl' \
   || HERDR_APP_HOME="$DEMO_HOME" herdr-app do layout.switch --name dactyl >/dev/null 2>&1 || true
 HERDR_APP_HOME="$DEMO_HOME" herdr-app status | head -12

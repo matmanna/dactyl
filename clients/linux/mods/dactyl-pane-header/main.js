@@ -4,6 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, openOverlay, closeOverlay } from "herdr";
+import { below } from "./dactyl-status.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
 function icon(p, size, color) {
@@ -46,7 +47,7 @@ export default class DactylPaneHeader extends View {
       closeOverlay("dactyl-palette");
       closeOverlay("dactyl-device-switcher");
       const b = this.menuAt;
-      const at = b ? { x: Math.max(8, b.x + b.width - 220), y: b.y + b.height + 4 } : "pointer";
+      const at = below(b, 220, "right", 4);
       openOverlay({ mod: "dactyl-pane-menu", kind: "popup", frame: "none", width: 220, at, props: { pane, terminal: p.terminal } });
     };
 
