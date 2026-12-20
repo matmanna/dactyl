@@ -1,0 +1,86 @@
+# written by clients/linux/setup/resume.py when no config exists
+restore_screen = true
+
+[[resume.rule]]
+match = ["npm", "run", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["pnpm", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["yarn", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["bun", "run", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["bun", "dev"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["deno", "task", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["vite", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["next", "dev", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["bundle", "exec", "jekyll", "serve", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["jekyll", "serve", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["cargo", "watch", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["cargo", "run", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["python", "-m", "http.server", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["python3", "-m", "http.server", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["docker", "compose", "up", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["tail", "-f", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["htop"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["btop"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["ssh", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["nvim", "*"]
+action = "relaunch"
+
+[[resume.rule]]
+match = ["vim", "*"]
+action = "relaunch"

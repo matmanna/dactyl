@@ -81,5 +81,7 @@ if [ "$NO_SWITCH" -eq 0 ] && HERDR_APP_HOME="$APP_HOME" herdr-app status >/dev/n
     || echo "Could not switch layout (run: HERDR_APP_HOME=$APP_HOME herdr-app do layout.switch --name dactyl)"
 fi
 
+python3 "$(dirname "$0")/resume.py"
+
 echo "Dactyl setup complete. Home: $APP_HOME"
 echo "Launch a separate window: clients/linux/setup/run-dactyl.sh"
