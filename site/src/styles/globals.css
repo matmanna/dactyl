@@ -1,0 +1,394 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
+/* tokens from DESIGN.md (dark) and clients/linux/theme/dactyl-light.json (light). one accent: select blue */
+@theme {
+  --font-sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+  --color-fd-background: #ffffff;
+  --color-fd-foreground: #1b1c20;
+  --color-fd-muted: #f3f3f5;
+  --color-fd-muted-foreground: #5c5f68;
+  --color-fd-popover: #ffffff;
+  --color-fd-popover-foreground: #1b1c20;
+  --color-fd-card: #f3f3f5;
+  --color-fd-card-foreground: #1b1c20;
+  --color-fd-border: #d9dadf;
+  --color-fd-primary: #2563d9;
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-secondary: #ececef;
+  --color-fd-secondary-foreground: #1b1c20;
+  --color-fd-accent: #e8e8ec;
+  --color-fd-accent-foreground: #1b1c20;
+  --color-fd-ring: #2563d9;
+}
+
+.dark {
+  --color-fd-background: #1e1f23;
+  --color-fd-foreground: #ecedef;
+  --color-fd-muted: #2a2c31;
+  --color-fd-muted-foreground: #a4a7ae;
+  --color-fd-popover: #2a2c31;
+  --color-fd-popover-foreground: #ecedef;
+  --color-fd-card: #17181b;
+  --color-fd-card-foreground: #ecedef;
+  --color-fd-border: #34363c;
+  --color-fd-primary: #6c93ff;
+  --color-fd-primary-foreground: #10164f;
+  --color-fd-secondary: #2a2c31;
+  --color-fd-secondary-foreground: #ecedef;
+  --color-fd-accent: #2a2c31;
+  --color-fd-accent-foreground: #ecedef;
+  --color-fd-ring: #6c93ff;
+}
+
+.dark #nd-sidebar {
+  --color-fd-muted: #2a2c31;
+  --color-fd-secondary: #2a2c31;
+  --color-fd-muted-foreground: #a4a7ae;
+}
+
+:root {
+  --dx-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dx-yes: #1a7f4b;
+  --dx-partial: #9a6700;
+  --dx-no: #c62f2a;
+  --dx-later: #5c5f68;
+}
+.dark {
+  --dx-yes: #6fcf97;
+  --dx-partial: #ffd98a;
+  --dx-no: #f2615a;
+  --dx-later: #8a8e96;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+.dx-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.dx-brand img {
+  border-radius: 6px;
+}
+
+/* home */
+.dx-hero {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 8px 0 28px;
+}
+.dx-hero h1 {
+  font-size: 1.9rem;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin: 0 0 10px;
+}
+.dx-hero p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .dx-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.dx-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground) !important;
+  font-weight: 550;
+  text-decoration: none !important;
+  transition: transform 220ms var(--dx-spring);
+}
+.dx-start:hover {
+  transform: translateY(-1px);
+}
+.dx-start:active {
+  transform: scale(0.96);
+}
+
+/* states in tables */
+.dx-state {
+  font-weight: 550;
+  white-space: nowrap;
+}
+.dx-state[data-s='yes'],
+.dx-state[data-s='works'],
+.dx-state[data-s='done'] {
+  color: var(--dx-yes);
+}
+.dx-state[data-s='partial'],
+.dx-state[data-s='in progress'] {
+  color: var(--dx-partial);
+}
+.dx-state[data-s='no'] {
+  color: var(--dx-no);
+}
+.dx-state[data-s='planned'],
+.dx-state[data-s='later'] {
+  color: var(--dx-later);
+}
+
+/* diagrams */
+.dx-figure {
+  margin: 20px 0;
+}
+.dx-figure {
+  overflow-x: auto;
+}
+.dx-figure svg {
+  width: 100%;
+  min-width: 600px;
+  height: auto;
+  display: block;
+}
+.dx-figure details {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  color: var(--color-fd-muted-foreground);
+}
+.dx-figure summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.dx-node rect {
+  fill: var(--color-fd-card);
+  stroke: var(--color-fd-border);
+}
+.dx-node.dx-ours rect {
+  stroke: var(--color-fd-primary);
+}
+.dx-node.dx-later rect {
+  stroke-dasharray: 4 3;
+}
+.dx-node text,
+.dx-label {
+  fill: var(--color-fd-foreground);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.dx-node .dx-sub,
+.dx-label.dx-sub {
+  fill: var(--color-fd-muted-foreground);
+  font-size: 11.5px;
+}
+.dx-edge {
+  stroke: var(--color-fd-muted-foreground);
+  fill: none;
+  stroke-width: 1.4;
+}
+.dx-edge.dx-dash {
+  stroke-dasharray: 4 3;
+}
+.dx-arrow {
+  fill: var(--color-fd-muted-foreground);
+}
+.dx-group {
+  fill: none;
+  stroke: var(--color-fd-border);
+  stroke-dasharray: 2 4;
+}
+
+/* mascot */
+.dx-mascot {
+  flex: none;
+  overflow: visible;
+}
+.dx-eye {
+  transition: transform 160ms ease-out;
+}
+.dx-eye ellipse {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 70ms ease-in;
+}
+.dx-eye ellipse.dx-blink {
+  transform: scaleY(0.12);
+}
+.dx-wing {
+  transform-box: view-box;
+  transform-origin: 40px 63px;
+}
+.dx-wave {
+  animation: dx-wave 1100ms ease-in-out 400ms 1 both;
+}
+@keyframes dx-wave {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-9deg);
+  }
+  55% {
+    transform: rotate(6deg);
+  }
+  80% {
+    transform: rotate(-3deg);
+  }
+}
+.dx-hop {
+  animation: dx-hop 520ms var(--dx-spring) 1;
+}
+@keyframes dx-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(2px) scale(1.05, 0.94);
+  }
+  45% {
+    transform: translateY(-14px) scale(0.97, 1.04);
+  }
+  75% {
+    transform: translateY(0) scale(1.03, 0.97);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+/* small springy feedback on things the reader touches */
+#nd-sidebar a,
+#nd-sidebar button,
+button[aria-live='polite'],
+[role='tab'] {
+  transition:
+    transform 240ms var(--dx-spring),
+    background-color 120ms,
+    color 120ms;
+}
+#nd-sidebar a:active,
+#nd-sidebar button:active,
+button[aria-live='polite']:active,
+[role='tab']:active {
+  transform: scale(0.96);
+}
+button[aria-live='polite'][data-checked] {
+  animation: dx-pop 320ms var(--dx-spring);
+}
+@keyframes dx-pop {
+  0% {
+    transform: scale(0.8);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.dx-404 {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 64px 16px;
+  text-align: center;
+}
+.dx-404 h1 {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.dx-404 a {
+  color: var(--color-fd-primary);
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.dx-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.8125rem;
+  color: var(--color-fd-muted-foreground);
+  margin: 6px 0 0;
+}
+.dx-k {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-card);
+}
+.dx-k-ours {
+  border: 1.6px solid var(--color-fd-primary);
+}
+.dx-k-later {
+  border-style: dashed;
+}
+
+/* inter turns -> into an arrow glyph; keep what was typed */
+body {
+  font-feature-settings: 'calt' 0;
+}
+
+/* the sidebar column runs to the window edge on wide screens; matching the page ground keeps that gutter from reading as a slab */
+#nd-sidebar {
+  background: var(--color-fd-background);
+}
+
+/* with no footer links, the theme pill should only be as wide as its two buttons */
+div:has(> button[data-theme-toggle]) {
+  align-self: flex-start;
+  width: fit-content;
+}
+button[data-theme-toggle] {
+  border-inline-start-width: 0;
+}
+
+/* home table: the recommended column */
+.dx-setups th:nth-child(3),
+.dx-setups td:nth-child(3) {
+  background: color-mix(in srgb, var(--color-fd-primary) 9%, transparent);
+  border-left: 1.6px solid var(--color-fd-primary);
+  border-right: 1.6px solid var(--color-fd-primary);
+}
+.dx-setups th:nth-child(3) {
+  color: var(--color-fd-primary);
+  border-top: 1.6px solid var(--color-fd-primary);
+  white-space: nowrap;
+}
+.dx-setups tr:last-child td:nth-child(3) {
+  border-bottom: 1.6px solid var(--color-fd-primary);
+}
+.dx-setups th:nth-child(3)::before {
+  content: "";
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.4em;
+  vertical-align: -0.06em;
+  background: currentColor;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+}

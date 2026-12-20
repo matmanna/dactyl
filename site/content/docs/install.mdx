@@ -1,0 +1,80 @@
+---
+title: install
+description: the recommended setup, a separate Dactyl window on dactyl-core
+---
+
+- linux only today. nothing has been built or tried on macos or windows
+- there are no releases and no packages yet. you build dactyl-core from the repo
+- the recommended setup runs beside an existing Herdr window and never writes to `~/.config/herdr-app`
+- the window is herdr-app; Dactyl adds a layout, themes and mods to it and points it at dactyl-core
+
+## what you need
+
+| need | why | checked here |
+| --- | --- | --- |
+| `herdr-app` on `PATH` | Dactyl's window is herdr-app with its own app home | `herdr-app 0.1.21` |
+| `python3` | the setup scripts merge settings and keys | yes |
+| `dactyl-core` on `PATH`, or `DACTYL_CORE=/path/to/dactyl-core` | the server | `dcore 0.1.23` |
+| rust, zig 0.16 and curl | only to build dactyl-core | no |
+| a vulkan driver | herdr-app needs one on linux (`plan/01-gap-analysis.md`) | no |
+
+## 1. build dactyl-core
+
+<Unverified>these commands come from `plan/13-dactyl-core.md`. they were not run for these docs.</Unverified>
+
+```sh
+cd core
+sh scripts/fetch-ghostty.sh
+cargo build --locked --release -p dactyl-core
+```
+
+- `fetch-ghostty.sh` downloads ghostty's source at the commit upstream pins, about 110 MB
+- to install: `sh scripts/install-local.sh` copies the build to `~/.local/bin/dactyl-core`, links `dcore` beside it and restarts a running dactyl-core. it does not touch `herdr-core` or `hc`
+
+## 2. check the binaries
+
+run during the writing of these docs:
+
+```sh
+herdr-app --version   # herdr-app 0.1.21
+dactyl-core --version # dcore 0.1.23
+```
+
+## 3. start the Dactyl window
+
+<Unverified>`run-dactyl.sh` was not run for these docs, since it starts a window. `plan/13-dactyl-core.md` records it working on 2026-12-18.</Unverified>
+
+```sh
+clients/linux/setup/run-dactyl.sh
+```
+
+what it does, read from the script:
+
+- copies the layouts, themes, mods, shared mod code, icons, `keys.json` and `programs.json` into `~/.herdr-app-dactyl` (or `$DACTYL_APP_HOME`)
+- sets `telemetry` to false in that home's `settings.json`
+- starts herdr-app there, pointed at dactyl-core through the shim in `integrations/herdr-app/`, with app updates off
+- switches the window to the `dactyl` layout unless a dactyl layout is already chosen
+- if the window is already running, prints its status and starts nothing
+
+## install the files without starting anything
+
+run during the writing of these docs, into a scratch folder:
+
+```sh
+clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
+```
+
+- with no flags it installs into `~/.herdr-app-dactyl`
+- `--apply` installs into your real `~/.config/herdr-app` instead. that is the [dactyl layout on Herdr](/setups#dactyl-layout-on-herdr) setup
+
+## after the first start
+
+<Unverified />
+
+- go back to Herdr's terminals in the same window: close it, then `DACTYL_CORE_KIND=herdr clients/linux/setup/run-dactyl.sh`
+- dactyl-core keeps running after you switch. `dcore server stop` parks its terminals
+- bring your Herdr spaces over as empty shells with the same names, folders, tabs and splits: `python3 clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md`
+  - programs do not move between servers. `--notes` writes what ran in each original pane, leaving out command lines that look like they hold a secret
+  - `--scrollback` also prints each original terminal's history into its new pane
+- launcher entry: `clients/linux/setup/dactyl.desktop`. its `Exec` and `Icon` lines are absolute paths to one checkout; edit them before copying it to `~/.local/share/applications/`
+- let Claude Code report how to resume itself: [the hook](/components#claude-code-hook)

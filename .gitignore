@@ -1,0 +1,8 @@
+node_modules/
+target/
+build/
+dist/
+.DS_Store
+*.log
+clients/linux/mods/*/gpui-kit.d.ts
+clients/linux/mods/*/jsconfig.json

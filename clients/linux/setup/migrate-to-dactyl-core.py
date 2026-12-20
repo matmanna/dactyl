@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Recreate herdr-core's local spaces in a Dactyl window that runs on dactyl-core.
+
+Terminals cannot move between cores, so each space is made again through the
+window: same name, folder, tabs, tab names, splits and sidebar group. Every pane
+starts as a plain shell in the folder the original was in. Nothing is started in
+them, and herdr-core is only read (its saved layout file and `hc get`).
+
+Safe to run again: spaces made by an earlier run are skipped while they exist.
+What was running in each original pane goes to --notes, for restarting by hand.
+
+--scrollback also copies each original terminal's history and screen into its
+new pane: saved under <app home>/dactyl/scrollback/ and printed by the pane's
+shell. Panes that are not an idle shell, or already hold a copy, are skipped.
+"""
+import argparse
+import json
+import os
+import re
+import select
+import shlex
+import subprocess
+import sys
+import time
+
+SECRET_NAME = re.compile(
+    r"token|secret|passw|passphrase|credential|api[-_]?key|auth|bearer|private|access[-_]key", re.I
+)
+SECRET_START = ("sk-", "ghp_", "github_pat_", "glpat-", "xoxb-", "eyJ", "AKIA", "-----BEGIN")
+UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.I)
+SHELLS = {"zsh", "bash", "sh", "fish", "nu", "dash"}
+
+
+def looks_secret(words):
+    for w in words:
+        for part in w.split():
+            name, eq, value = part.partition("=")
+            if eq and value and SECRET_NAME.search(name):
+                return True
+            if part.startswith("-") and SECRET_NAME.search(part) and len(words) > 1:
+                return True
+            if "://" in part and re.search(r"://[^/@:]+:[^/@]+@", part):
+                return True
+            if part.startswith(SECRET_START):
+                return True
+            if (
+                len(part) >= 32
+                and not UUID.match(part)
+                and re.fullmatch(r"[A-Za-z0-9_+=-]+", part)
+                and re.search(r"[A-Za-z]", part)
+                and re.search(r"[0-9]", part)
+            ):
+                return True
+    return False
+
+
+def state_home():
+    return os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+
+
+def load_json(path, default=None):
+    if not os.path.exists(path):
+        return default
+    with open(path) as f:
+        return json.load(f)
+
+
+def save_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+class Window:
+    def __init__(self, home):
+        self.env = dict(os.environ, HERDR_APP_HOME=home)
+
+    def call(self, *args):
+        out = subprocess.run(["herdr-app", *args], env=self.env, capture_output=True, text=True)
+        if out.returncode != 0:
+            raise RuntimeError(f"herdr-app {' '.join(args[:2])} failed: {out.stdout.strip()} {out.stderr.strip()}")
+        return json.loads(out.stdout) if out.stdout.strip() else {}
+
+    def do(self, command, **args):
+        return self.call("do", command, json.dumps(args))
+
+    def spaces(self):
+        return self.call("ls")["spaces"]
+
+    def panes_of(self, tab_id):
+        for _ in range(20):
+            for space in self.spaces():
+                for tab in space["tabs"]:
+                    if tab["id"] == tab_id:
+                        return [t["pane"] for t in tab["terminals"]]
+            time.sleep(0.25)
+        raise RuntimeError(f"tab {tab_id} did not appear")
+
+
+def original_terminals(path):
+    """address -> record, from a saved file of `hc get --json` lines or from hc itself"""
+    if path:
+        with open(path) as f:
+            return {t["address"]: t for t in (json.loads(line) for line in f if line.strip())}
+    return None
+
+
+def terminal_record(address, saved):
+    if saved is not None:
+        return saved.get(address)
+    out = subprocess.run(["hc", "get", address, "--json"], capture_output=True, text=True)
+    return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else None
+
+
+def leaves(node):
+    if node.get("type") == "block":
+        return [node]
+    return [leaf for child in node.get("children", []) for leaf in leaves(child)]
+
+
+def pane_folder(leaf, saved, fallback):
+    address = (leaf.get("content") or {}).get("terminal")
+    rec = terminal_record(address, saved) if address else None
+    if not rec:
+        return fallback, None
+    folder = (rec.get("foreground") or {}).get("cwd") or rec.get("cwd") or fallback
+    if not os.path.isdir(folder):
+        folder = fallback
+    return folder, rec
+
+
+def build_splits(win, node, pane):
+    """Split `pane` into the shape of `node`. Returns [(original leaf, new pane id)]."""
+    if node.get("type") == "block":
+        return [(node, pane)]
+    direction = "down" if node["type"] == "column" else "right"
+    firsts = [pane]
+    for _ in node["children"][1:]:
+        firsts.append(win.do("pane.split", direction=direction, pane=firsts[-1])["pane"])
+    made = []
+    for child, first in zip(node["children"], firsts):
+        made += build_splits(win, child, first)
+    return made
+
+
+CLEAR = re.compile(rb"\x1b\[H\x1b\[2J|\x1b\[\?1049h")
+CONTROL = re.compile(
+    rb"\x1b\[[0-9;:<=>?!]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]"
+    rb"|\x1b[^\[\]()]|[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]"
+)
+COLOR = re.compile(rb"\x1b\[[0-9;:]*m")
+
+
+def bare(row):
+    return COLOR.sub(b"", row)
+
+
+def painted_rows(raw):
+    rows = []
+    for part in CLEAR.split(raw):
+        kept = CONTROL.sub(lambda m: m.group(0) if COLOR.fullmatch(m.group(0)) else b"", part)
+        lines = [line.rstrip(b"\r") for line in kept.split(b"\n")]
+        while lines and not bare(lines[-1]).strip():
+            lines.pop()
+        while lines and not bare(lines[0]).strip():
+            lines.pop(0)
+        if lines:
+            rows += lines + [b"\x1b[0m"]
+    return rows
+
+
+def join_wrapped(rows, plain):
+    plain = [line.rstrip() for line in plain if line.strip() and not line.startswith(b"[hc] ")]
+    out, i, j = [], 0, 0
+    while i < len(rows):
+        text = bare(rows[i])
+        ahead = range(j, min(j + 4, len(plain)))
+        k = next((k for k in ahead if text.strip() and plain[k].startswith(text.rstrip())), None)
+        if k is None:
+            out.append(rows[i])
+            i += 1
+            continue
+        joined, n = text, i + 1
+        while joined.rstrip() != plain[k] and n < len(rows) and plain[k].startswith(joined):
+            joined += bare(rows[n])
+            n += 1
+        if joined.rstrip() == plain[k]:
+            out.append(b"".join(rows[i:n]))
+            i, j = n, k + 1
+        else:
+            out.append(rows[i])
+            i += 1
+    return out
+
+
+def capture(address):
+    """One original terminal as replayable bytes, read without typing into it."""
+    # the observer does not end on its own when its input is a closed pipe: stop it once it goes quiet
+    watch = subprocess.Popen(
+        ["hc", "attach", address, "--observe", "--history", "200000"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+    raw = b""
+    while select.select([watch.stdout], [], [], 2)[0]:
+        chunk = os.read(watch.stdout.fileno(), 65536)
+        if not chunk:
+            break
+        raw += chunk
+    watch.terminate()
+    watch.wait()
+    full_screen = b"\x1b[?1049h" in raw
+    # hc read with --lines scrolls a full-screen program to read it, so only its screen is read
+    lines = [] if full_screen or not raw else ["--lines", "200000"]
+    plain = subprocess.run(["hc", "read", address, *lines], capture_output=True).stdout.split(b"\n")
+    if raw:
+        rows = painted_rows(raw)
+        if not full_screen:
+            rows = join_wrapped(rows, plain)
+    else:
+        rows = [line for line in plain if not line.startswith(b"[hc] ")]
+        while rows and not rows[-1].strip():
+            rows.pop()
+    return rows
+
+
+def carry_scrollback(win, spaces, mapping, dactyl_dir, core):
+    keep = os.path.join(dactyl_dir, "scrollback")
+    os.makedirs(keep, exist_ok=True)
+    shown = {
+        t["pane"]: t["terminal"] for s in win.spaces() for tab in s["tabs"] for t in tab["terminals"]
+    }
+    for space in spaces:
+        for tab in space["tabs"]:
+            for leaf in leaves(tab["root"]):
+                old = (leaf.get("content") or {}).get("terminal")
+                new = shown.get(mapping["panes"].get(leaf["id"]))
+                if not old or not new:
+                    continue
+                mark = f"(above: carried over from herdr-core {old}, "
+                got = subprocess.run([core, "get", new, "--json"], capture_output=True, text=True)
+                rec = json.loads(got.stdout) if got.returncode == 0 and got.stdout.strip() else {}
+                front = rec.get("foreground") or {}
+                if front.get("pid") != rec.get("pid") or front.get("name") not in SHELLS:
+                    print(f"skip   {old} -> {new}: the new pane is not an idle shell")
+                    continue
+                had = subprocess.run([core, "read", new, "--lines", "200000"], capture_output=True, text=True).stdout
+                if mark in had:
+                    print(f"skip   {old} -> {new}: already carried")
+                    continue
+                rows = capture(old)
+                path = os.path.join(keep, f"{old}.txt")
+                with open(path, "wb") as f:
+                    f.write(b"\n".join(rows) + b"\x1b[0m\n")
+                    f.write(f"\x1b[2m{mark}{time.strftime('%Y-%m-%d')})\x1b[0m\n".encode())
+                subprocess.run([core, "send", new, f" cat {shlex.quote(path)}"], capture_output=True)
+                print(f"carried {old} -> {new}: {len(rows)} lines")
+
+
+def describe(rec):
+    if not rec:
+        return "original terminal not found"
+    fg = rec.get("foreground") or {}
+    words = fg.get("argv") or []
+    name = fg.get("name") or ""
+    if not words or (name in SHELLS and len(words) == 1):
+        return "a shell, nothing running"
+    if looks_secret(words):
+        return f"`{name}` (arguments left out: they look like they carry a secret)"
+    return f"`{shlex.join(words)}`"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--home", default=os.environ.get("DACTYL_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl"))
+    ap.add_argument("--layout", help="herdr-core docs.json to read (default: the live one)")
+    ap.add_argument("--terminals", help="file of `hc get --json` lines to read instead of asking hc")
+    ap.add_argument("--notes", help="write what was running in each original pane to this markdown file")
+    ap.add_argument("--scrollback", action="store_true", help="copy each original's history and screen into its new pane")
+    ap.add_argument("--core", default="dcore", help="the dactyl-core command (default: dcore)")
+    args = ap.parse_args()
+
+    layout_path = args.layout or os.path.join(
+        state_home(), "herdr-core", os.environ.get("HC_SESSION") or "default", "docs.json"
+    )
+    source = load_json(layout_path)
+    if not source or "herdr-app" not in source:
+        sys.exit(f"no herdr-app layout in {layout_path}")
+    spaces = source["herdr-app"]["value"]["spaces"]
+    saved = original_terminals(args.terminals)
+
+    win = Window(args.home)
+    shown = win.spaces()
+    source_ids = {s["id"] for s in spaces}
+    if any(s["id"] in source_ids for s in shown):
+        sys.exit("this window already shows herdr-core's spaces, so it runs on herdr-core. nothing done.")
+
+    dactyl_dir = os.path.join(args.home, "dactyl")
+    os.makedirs(dactyl_dir, exist_ok=True)
+    map_path = os.path.join(dactyl_dir, "migrated-from-herdr-core.json")
+    mapping = load_json(map_path, {"spaces": {}, "tabs": {}, "panes": {}})
+    live = {s["id"] for s in shown}
+
+    notes = []
+    for space in spaces:
+        old = space["id"]
+        title = space.get("name") or "(unnamed)"
+        if mapping["spaces"].get(old) in live:
+            print(f"skip   {title}: already recreated")
+            continue
+        folder = space.get("folder") or os.path.expanduser("~")
+        tabs = space["tabs"]
+        first_folder, _ = pane_folder(leaves(tabs[0]["root"])[0], saved, folder)
+        extra_first = first_folder != folder
+
+        new_args = {"folder": folder, "focus": False}
+        if space.get("name"):
+            new_args["name"] = space["name"]
+        if not extra_first and tabs[0].get("name"):
+            new_args["tab"] = tabs[0]["name"]
+        made = win.do("space.new", **new_args)
+        new_space, starter_tab = made["space"], made["tab"]
+        mapping["spaces"][old] = new_space
+        save_json(map_path, mapping)
+
+        notes.append(f"\n## {title}\n")
+        for i, tab in enumerate(tabs):
+            tab_leaves = leaves(tab["root"])
+            tab_folder, _ = pane_folder(tab_leaves[0], saved, folder)
+            if i == 0 and not extra_first:
+                new_tab = starter_tab
+            else:
+                tab_args = {"space": new_space, "folder": tab_folder, "focus": False}
+                if tab.get("name"):
+                    tab_args["name"] = tab["name"]
+                new_tab = win.do("tab.new", **tab_args)["tab"]
+            mapping["tabs"][tab["id"]] = new_tab
+            first_pane = win.panes_of(new_tab)[0]
+            pairs = build_splits(win, tab["root"], first_pane)
+            label = tab.get("name") or str(i + 1)
+            for n, (leaf, pane) in enumerate(pairs, 1):
+                mapping["panes"][leaf["id"]] = pane
+                leaf_folder, rec = pane_folder(leaf, saved, folder)
+                where = f"tab `{label}`" + (f", pane {n} of {len(pairs)}" if len(pairs) > 1 else "")
+                line = f"- {where}, in `{leaf_folder}`: {describe(rec)}"
+                if leaf_folder != tab_folder:
+                    line += f" (the new pane opened in `{tab_folder}`: a split cannot be given its own folder)"
+                if (leaf.get("content") or {}).get("mod"):
+                    line += " (the original was a mod pane; a shell was made in its place)"
+                notes.append(line)
+        if extra_first:
+            win.do("tab.close", id=starter_tab, confirmed=True)
+        save_json(map_path, mapping)
+        print(f"made   {title}: {len(tabs)} tabs -> {new_space}")
+
+    order = [mapping["spaces"][s["id"]] for s in spaces if mapping["spaces"].get(s["id"])]
+    for index, space_id in enumerate(order, 1):
+        now = [s["id"] for s in win.spaces() if not s.get("machine")]
+        if space_id in now and now.index(space_id) != index - 1:
+            win.do("space.move", id=space_id, index=index)
+
+    groups_path = os.path.join(dactyl_dir, "groups.json")
+    groups = load_json(groups_path)
+    if groups:
+        keep = os.path.join(dactyl_dir, "groups.herdr-core.json")
+        if not os.path.exists(keep):
+            save_json(keep, groups)
+        herdr_of = load_json(keep, groups).get("of", {})
+        of = {k: v for k, v in groups.get("of", {}).items() if k not in source_ids}
+        for old, new in mapping["spaces"].items():
+            if old in herdr_of:
+                of[new] = herdr_of[old]
+        groups["of"] = of
+        groups["at"] = int(time.time() * 1000)
+        save_json(groups_path, groups)
+        for mod in ("dactyl-studio-sidebar", "dactyl-menu"):
+            main_js = os.path.join(args.home, "mods", mod, "main.js")
+            if os.path.exists(main_js):
+                os.utime(main_js)
+        print(f"groups {len(of)} spaces mapped in {groups_path}")
+
+    if args.scrollback:
+        carry_scrollback(win, spaces, mapping, dactyl_dir, args.core)
+
+    if args.notes and notes:
+        head = [
+            "# what was running in the original panes",
+            "",
+            "_read from herdr-core when the spaces were recreated in dactyl-core_",
+            "",
+            "- nothing below was started again. the originals still run in herdr-core",
+            "- close an original before starting the same agent conversation here: one conversation resumed in two places can be corrupted",
+            "- each new pane is a shell in the folder listed",
+        ]
+        mode = "a" if os.path.exists(args.notes) else "w"
+        with open(args.notes, mode) as f:
+            f.write("\n".join((head if mode == "w" else []) + notes) + "\n")
+        print(f"notes  {args.notes}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,231 @@
+---
+name: Dactyl
+description: An open source terminal that keeps your agents and programs running, on every machine you own.
+colors:
+  window: "#1E1F23"
+  well: "#17181B"
+  menu: "#2A2C31"
+  hairline: "#34363C"
+  ink: "#ECEDEF"
+  ink-2: "#A4A7AE"
+  ink-3: "#8A8E96"
+  select: "#2F6FD6"
+  needs: "#FF7A59"
+  done: "#6FCF97"
+  failed: "#F2615A"
+typography:
+  title:
+    fontFamily: "Inter, system-ui, sans-serif"
+    fontSize: "17px"
+    fontWeight: 600
+  lead:
+    fontFamily: "Inter, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 500
+  body:
+    fontFamily: "Inter, system-ui, sans-serif"
+    fontSize: "13px"
+    fontWeight: 500
+  small:
+    fontFamily: "Inter, system-ui, sans-serif"
+    fontSize: "12px"
+    fontWeight: 400
+  terminal:
+    fontFamily: "'JetBrains Mono', monospace"
+    fontSize: "13px"
+    lineHeight: "21px"
+    fontWeight: 400
+rounded:
+  control: "8px"
+  menu: "12px"
+  pill: "9999px"
+spacing:
+  "1": "4px"
+  "2": "8px"
+  "3": "12px"
+  "4": "16px"
+  "6": "24px"
+components:
+  window:
+    backgroundColor: "{colors.window}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.menu}"
+  sidebar:
+    backgroundColor: "{colors.well}"
+    width: "272px"
+    padding: "14px 10px 12px"
+  nav-bar:
+    height: "52px"
+    padding: "0 12px"
+  selected-row:
+    backgroundColor: "{colors.menu}"
+    rounded: "{rounded.control}"
+  pane:
+    backgroundColor: "{colors.well}"
+    rounded: "{rounded.menu}"
+  permission-card:
+    backgroundColor: "{colors.window}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.menu}"
+    padding: "14px"
+  button-yes:
+    backgroundColor: "{colors.needs}"
+    textColor: "{colors.window}"
+    rounded: "{rounded.control}"
+    height: "44px"
+  button-no:
+    backgroundColor: "{colors.menu}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    height: "44px"
+  phone-key:
+    backgroundColor: "{colors.menu}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    height: "44px"
+    size: "44px"
+  phone-input:
+    backgroundColor: "{colors.menu}"
+    textColor: "{colors.ink-3}"
+    typography: "{typography.body}"
+    rounded: "{rounded.pill}"
+    height: "44px"
+---
+
+# Design System: Dactyl
+
+## Overview
+
+**Creative North Star: "The Quiet Terminal"**
+Dactyl is an operate-mode product: the person opens the window to continue work, not to admire a dashboard. The terminals are the screen. Everything else is a standard native control that stays out of the way until asked. Craft reference is Rex, Ghostty and Things 3 for structure and restraint, never for copying a look.
+
+The world is a neutral dark window with one accent for selection and status color only on the thing that needs a person. Chrome is small: a 272px Studio sidebar, a 52px top bar, tabs, and near-opaque dark panes. Nothing animates unless work is in flight. There are no decorative badges, glows, gradients in the UI, or nested cards. The logo's gradient lives in the app icon only.
+
+**Sources of truth (owner decision, 2026-12-18):** the **Paper live tokens** are canonical — `window #1E1F23`, `well #17181B`, `menu #2A2C31`, `hairline #34363C`, `ink #ECEDEF`, `ink-2 #A4A7AE`, `ink-3 #8A8E96`, `select #2F6FD6`, `needs #FF7A59`, `done #6FCF97`; Inter + JetBrains Mono; text 12/13/15/17; spacing 4/8/12/16/24; radii control 8 / menu 12. The Style guide artboard's older values (`#17181C` window, `#1B1C21` sidebar, `#0F1013` terminal, `#2B2D33` selected, `#26282D` hairline, 28/20px type) are visual reference only and should not be used as tokens. `failed #F2615A` is from `research/05-platforms.md` and is pending its own Paper live token.
+
+**Key Characteristics:**
+- Dark neutral ground (`window #1E1F23`), recessed `well #17181B` for terminal panes/sidebar, raised `menu #2A2C31` for menus and selected rows, `hairline #34363C` for 1px separators.
+- One blue accent (`select #2F6FD6`) used for selection only; status color reserved for meaning (`needs`, `done`, and pending `failed`).
+- Inter for UI text, JetBrains Mono for terminal text only.
+- Flat tonal layering, 1px hairlines, rounded native controls and pills; no shadows in the v1 dark UI.
+- One vocabulary across desktop and phone: Studio, Activity, Machines, Blocked, Working, Done, Failed, Resuming, Offline.
+
+## Colors
+
+**Palette character:** mineral-dark neutrals from a late-night desk, one selection blue, warm orange for the one thing that needs a person, soft green for done.
+
+### Live tokens
+- **Window** (`--color-window`, `#1E1F23`): app window ground and settings window.
+- **Well** (`--color-well`, `#17181B`): recessed surfaces — terminal panes and sidebar/settings rail.
+- **Menu** (`--color-menu`, `#2A2C31`): popovers, menus, raised surfaces and selected rows.
+- **Hairline** (`--color-hairline`, `#34363C`): 1px pane borders, dividers and separators.
+- **Ink** (`--color-ink`, `#ECEDEF`): primary text.
+- **Ink 2** (`--color-ink-2`, `#A4A7AE`): paths, secondary metadata, row subtitles.
+- **Ink 3** (`--color-ink-3`, `#8A8E96`): tertiary detail, status detail, muted placeholders.
+
+### Primary
+- **Select** (`--color-select`, `#2F6FD6`): selected rows, active tab pills, primary action fills, focus accents. Never decorative; selection is the only place the accent appears on chrome.
+
+### Tertiary / Status
+- **Needs** (`--color-needs`, `#FF7A59`): blocked agent, permission prompts, orange outline on the permission card and "Blocked" labels.
+- **Done** (`--color-done`, `#6FCF97`): finished, not yet seen; success states.
+- **Failed** (`#F2615A`, not yet a Paper live token): exited with an error; error labels. Pending addition to the live token list.
+- Status colors are fixed across platforms and themes; they carry meaning and are never remapped to a system accent.
+- Working is three neutral/ink dots with brightness steps; Resuming is a teal spinner/ring; Offline is a gray dot.
+
+### Named Rules
+**The One Accent Rule.** Blue is for selection and primary actions only. If it is not clickable or selected, it is neutral.
+
+**The Status Earns Its Color Rule.** Orange, green and red appear only on the specific agent, row or label that carries that state. No colored dots on rows that are fine.
+
+## Typography
+
+**UI / Terminal Fonts:** Inter (`--font-ui`) for all interface text; JetBrains Mono (`--font-term`) for terminal text only.
+
+### Hierarchy
+- **Title** (Inter, 600, 17px — `--text-title`): screen and panel titles.
+- **Lead** (Inter, 500, 15px — `--text-lead`): emphasized rows and secondary headings.
+- **Body** (Inter, 500, 13px — `--text-body`): sidebar, tabs, buttons, form labels, phone input.
+- **Small** (Inter, 400, 12px — `--text-small`): paths and status detail, row subtitles, timestamps, phone nav labels.
+- **Terminal** (JetBrains Mono, 400, 13px / 21px line height): terminal output; pane headers may use mono for program names and paths.
+- Weights are not tokenized; keep heavy/semibold display against medium/regular labels for hierarchy. Never ship UI text below 12px except phone bottom-nav labels at 11–12px.
+
+## Layout
+
+**Desktop reference: 1440×900 artboard, 1400×860 window inset in mockups.**
+- Sidebar: 272px wide, padding 14px top / 10px inline / 12px bottom; groups 252px wide; rows 32px tall.
+- Top bar: 52px tall, 12px inline padding, 8px gap; sidebar toggle, device switcher pill ("api / This laptop"), tabs, activity control, "+" button; window controls at the right on Linux.
+- Pane area fills the rest; panes are rounded dark cards divided by a hairline; pane headers show program icon, name, path and a "..." menu.
+- Settings window: 920×640 in mockups; navigation rail 208px with 14px/10px padding and 2px gap; content area 28px vertical / 36px horizontal padding.
+- Activity sidebar: same 272px width, grouped Blocked / Working / Done; rows about 90–134px tall with a detail line; ages at the right edge.
+
+**Phone reference: 390×844 artboard (deferred until the Android phase).**
+- Status bar area 62px (use Android edge-to-edge insets instead of drawing a fake status bar).
+- Nav 54px; bottom tab bar 83px with 8px top padding, 24px inline padding, 3px gap between icon and label; each tab 114px flexible with a 26px icon.
+- Terminal screen fills the middle; key row 60px tall with 8px vertical / 16px inline padding and 8px gap; keys 44px minimum, radius control 8px (mockup measures 10px), background `menu`.
+- Input bar: 16px inline padding, 4px top / 34px bottom, 10px gap; 44px pill with 13px body placeholder; 44px round send button in `select`.
+- Permission card inside the terminal: 14px padding, menu radius 12px, 12px gap, 1px `needs` border; Yes button fills `needs` with `window` text, No button fills `menu` with `ink` text; both 44px tall.
+- Phone lists: group headers ("Blocked", "Working", "Done") at 12px `ink-3`; rows in one rounded container with hairline separators; each row has a 44px icon tile, title, 12px status/detail line and chevron.
+
+**Spacing rhythm:** 4 / 8 / 12 / 16 / 24 (`--spacing-1..6`). Tighter inside rows, generous around titles and terminal content.
+
+**Density:** desktop dense but calm; mobile touch-first with 44px minimum targets and a key row for terminal modifiers.
+
+## Elevation & Depth
+
+Flat, tonal layering. Depth comes from ground (`window` / `well` / `menu`), 1px `hairline` borders and rounded containers, not shadows. Popovers, menus (device switcher, command palette, settings) use `menu` with a 1px `hairline` border and `radius-menu` 12px; the command palette is centered over the terminals.
+
+Glass is a post-v1 direction in `plan/05-glass.md`: chrome can become translucent/blurred on supported compositors, terminals stay opaque, and text on glass must keep 4.5:1 contrast. Do not draw glass or translucency in v1 unless the owner reverses the decision.
+
+**Shadow Vocabulary:** none in v1 product chrome. (If glass lands later, shadows are part of the shared glass shader only.)
+
+## Shapes
+
+- **Controls**: 8px radius (`--radius-control`); phone keys measure 10px in the mockup; use the 8px token unless a touch-specific rule is confirmed.
+- **Menus / popovers / permission cards / windows / panes**: 12px radius (`--radius-menu`); the mockups show larger radii (14px window, 18px glass panes) but these are not live tokens.
+- **Pills**: fully rounded (9999px) for the device switcher pill, active tab pill, selected sidebar rows and input fields.
+- **Borders**: 1px `hairline` only; never double borders or nested cards.
+- **Selection**: a soft filled pill (`menu` fill), not a bordered box.
+
+## Components
+
+**Window** — `window` ground, 1px `hairline` edge, `radius-menu` corners; window controls are plain small glyph buttons at the top right on Linux (min/max/close). The left sidebar and top bar are the only permanent chrome.
+
+**Studio sidebar** — `well` ground, machines as bold headers, lowercase project groups under them, session rows with a 24–28px rounded app icon tile, name, dim `ink-2` path, and a right-aligned status label (Blocked `needs`, Done `done`, Working dots, Failed `failed`). Deploys is an ordinary project group. Footer holds small icon buttons (theme, search, activity/eye).
+
+**Activity sidebar** — same width and styling, grouped Blocked / Working / Done. Rows show app icon tile, title (`lead` 15px), status/detail line (`small` `ink-3`), age at right, and small status pills ("Waiting for permission", "Editing Pricing.svelte", "Running 14 tests", "Generating routes"). Collapsing headers and a quiet empty state.
+
+**Device switcher** — a 300px `menu` popover from the top-bar pill: filter/create field at top, machine headers ("This laptop", "Build box", "Cloud VM"), session rows with checkmark for current and shortcuts (Alt+1..6) right-aligned, divider, then "New session" (Ctrl+Shift+N) and "Add remote host".
+
+**Command palette** — 620px `menu` floating panel centered near the top: search field with magnifier, grouped results (Sessions, Resume, Machines, Extensions), selected row filled `select` with white text, shortcut hints right-aligned. Power features live here, not on the main screen.
+
+**Settings window** — 920×640 in mockups with a 208px `well` navigation rail (General, Appearance, Resume, Agents, Machines, Phone, Extensions, Keyboard) and `window` content column. Toggles use `select`; rows have a title, `small` `ink-3` description and a control on the right (toggle, value field, chevron). Resume page groups: Restore sessions after a restart, Relaunch programs, Ask before relaunching on a remote machine, Scrollback kept per pane (10,000 lines), Rules list with Add rule and per-row action menu.
+
+**Pane header** — small icon + program name + dim `ink-2` path, overflow "..." button; active/inactive states quiet; a divider line marks "Resumed after restart, 9:12 AM".
+
+**Permission prompt (terminal)** — terminal-inline card with `needs` border, exact command in mono, numbered "1. Yes" / "2. No" affordances; on phone the same card becomes two large buttons. Yes fills `needs`, No fills `menu`. Never auto-approve.
+
+**Phone bottom navigation** — three tabs: Studio, Activity, Machines; 26px icons with 11–12px labels; active tab uses `select`, inactive `ink-3`.
+
+**Phone terminal** — nav with back button, title and machine/session subtitle, overflow menu; JetBrains Mono terminal content; permission card; key row (esc, tab, ctrl, spacer, up, down); input bar with "Message or command" and round `select` send button.
+
+**Status indicators** — six fixed forms: Working (three dots with brightness steps), Blocked (`needs` dot), Done (`done` check), Failed (`failed` x), Resuming (teal spinner/ring), Offline (gray dot). Each has a short muted description in the style guide.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** use the Paper live tokens: `window #1E1F23`, `well #17181B`, `menu #2A2C31`, `hairline #34363C`, `ink #ECEDEF`, `ink-2 #A4A7AE`, `ink-3 #8A8E96`, `select #2F6FD6`, `needs #FF7A59`, `done #6FCF97`. These are the dark theme. Light and the other themes live in `clients/linux/theme/` (added 2026-12-18 at the owner's request; not yet drawn in Paper).
+- **Do** keep status colors fixed across desktop and phone and use them only on the element in that state.
+- **Do** use Inter for UI and JetBrains Mono for terminal text only; sizes 12/13/15/17.
+- **Do** use 1px `hairline` borders, `radius-control` 8px / `radius-menu` 12px, rounded pills and flat tonal layering.
+- **Do** keep the terminal surface opaque and the primary action typing.
+- **Do** use 44px minimum touch targets on Android and the same vocabulary as desktop.
+
+### Don't:
+- **Don't** use the older Style guide artboard values (`#17181C`, `#1B1C21`, `#0F1013`, `#2B2D33`, `#26282D`) or its 28/20px type sizes as tokens; they are reference only.
+- **Don't** add eyebrows, decorative badges, glows, gradient blobs or nested cards to UI chrome.
+- **Don't** use the selection blue as decoration or re-theme status colors to a system accent.
+- **Don't** put brand rows or logos inside the working window.
+- **Don't** add a persistent second sidebar or move power features (extensions, resume rules) onto the main screen.
+- **Don't** use shadows or glass in v1 chrome; glass is a later, opt-in direction.
+- **Don't** ship placeholder service icons as official logos; swap them for licensed assets before release.

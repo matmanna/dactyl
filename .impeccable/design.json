@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T22:14:41Z",
+  "title": "Design System: Dactyl",
+  "extensions": {
+    "colorMeta": {
+      "window": {
+        "role": "neutral",
+        "displayName": "Window",
+        "canonical": "#1E1F23",
+        "note": "Paper live token --color-window. App window and settings window ground.",
+        "tonalRamp": [
+          "#18181B",
+          "#2F3137",
+          "#474952",
+          "#5F626D",
+          "#7C808D",
+          "#A2A5AE",
+          "#C8CAD0",
+          "#ECECEE"
+        ]
+      },
+      "well": {
+        "role": "neutral",
+        "displayName": "Well",
+        "canonical": "#17181B",
+        "note": "Paper live token --color-well. Recessed surfaces: terminal panes, sidebar and settings rail.",
+        "tonalRamp": [
+          "#18191B",
+          "#2F3137",
+          "#474A52",
+          "#5F626D",
+          "#7C808D",
+          "#A2A5AF",
+          "#C8CAD0",
+          "#ECEDEE"
+        ]
+      },
+      "menu": {
+        "role": "neutral",
+        "displayName": "Menu",
+        "canonical": "#2A2C31",
+        "note": "Paper live token --color-menu. Popovers, menus, raised surfaces and selected rows.",
+        "tonalRamp": [
+          "#18191B",
+          "#2F3137",
+          "#474A52",
+          "#5F636D",
+          "#7C818D",
+          "#A2A6AE",
+          "#C8CAD0",
+          "#ECEDEE"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#34363C",
+        "note": "Paper live token --color-hairline. 1px pane borders, dividers, separators.",
+        "tonalRamp": [
+          "#18191B",
+          "#303136",
+          "#484A51",
+          "#5F636D",
+          "#7D818C",
+          "#A3A6AE",
+          "#C9CACF",
+          "#ECEDEE"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#ECEDEF",
+        "note": "Paper live token --color-ink. Primary text.",
+        "tonalRamp": [
+          "#18191B",
+          "#2F3237",
+          "#474B52",
+          "#5E636E",
+          "#7B818E",
+          "#A2A6AF",
+          "#C8CBD0",
+          "#ECEDEF"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2",
+        "canonical": "#A4A7AE",
+        "note": "Paper live token --color-ink-2. Paths, secondary metadata, row subtitles.",
+        "tonalRamp": [
+          "#18191B",
+          "#303236",
+          "#484B51",
+          "#61646B",
+          "#7E828B",
+          "#A4A6AD",
+          "#C9CBCF",
+          "#ECEDEE"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Ink 3",
+        "canonical": "#8A8E96",
+        "note": "Paper live token --color-ink-3. Tertiary detail, status detail, muted placeholders.",
+        "tonalRamp": [
+          "#18191B",
+          "#303236",
+          "#494B50",
+          "#61646B",
+          "#7E838B",
+          "#A4A7AD",
+          "#C9CBCF",
+          "#ECEDEE"
+        ]
+      },
+      "select": {
+        "role": "primary",
+        "displayName": "Select",
+        "canonical": "#2F6FD6",
+        "note": "Paper live token --color-select. Selection, active tab pills, primary actions; never decorative.",
+        "tonalRamp": [
+          "#0A1629",
+          "#142C52",
+          "#1E427B",
+          "#2858A4",
+          "#3B73CE",
+          "#749CDD",
+          "#ADC5EB",
+          "#E2EBF8"
+        ]
+      },
+      "needs": {
+        "role": "tertiary",
+        "displayName": "Needs",
+        "canonical": "#FF7A59",
+        "note": "Paper live token --color-needs. Blocked agents, permission prompts; fixed across platforms.",
+        "tonalRamp": [
+          "#300C03",
+          "#611705",
+          "#912308",
+          "#C22F0A",
+          "#F34216",
+          "#F6795A",
+          "#FAB09E",
+          "#FDE3DD"
+        ]
+      },
+      "done": {
+        "role": "tertiary",
+        "displayName": "Done",
+        "canonical": "#6FCF97",
+        "note": "Paper live token --color-done. Finished, not yet seen; fixed across platforms.",
+        "tonalRamp": [
+          "#0E2518",
+          "#1C4A2F",
+          "#2A6F47",
+          "#38945E",
+          "#4EBC7B",
+          "#81CFA2",
+          "#B5E3C8",
+          "#E5F5EC"
+        ]
+      },
+      "failed": {
+        "role": "tertiary",
+        "displayName": "Failed",
+        "canonical": "#F2615A",
+        "note": "Not yet a Paper live token; from research/05-platforms.md. Pending addition to the token list.",
+        "tonalRamp": [
+          "#2D0806",
+          "#5A0F0C",
+          "#871712",
+          "#B41F18",
+          "#E32F27",
+          "#EB6C66",
+          "#F3A8A5",
+          "#FBE1DF"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Screen and panel titles (Inter 17px semibold, --text-title)."
+      },
+      "lead": {
+        "displayName": "Lead",
+        "purpose": "Emphasized rows and secondary headings (Inter 15px, --text-lead)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Sidebar, tabs, buttons, form labels, phone input (Inter 13px, --text-body)."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Paths, status detail, subtitles, timestamps (Inter 12px, --text-small)."
+      },
+      "terminal": {
+        "displayName": "Terminal",
+        "purpose": "Terminal output only (JetBrains Mono 13/21)."
+      }
+    },
+    "shadows": {
+      "vocabulary": {},
+      "note": "Flat tonal layering in v1; no shadows in product chrome. Glass shader (post-v1) carries its own shadow."
+    },
+    "motion": {
+      "note": "Nothing animates unless work is in flight. Working = three dots with brightness steps; Resuming = teal spinner/ring; transitions only on real state change."
+    },
+    "breakpoints": {
+      "desktopReference": "1440x900",
+      "windowMock": "1400x860",
+      "phoneReference": "390x844"
+    },
+    "measurements": {
+      "sidebarWidth": "272px",
+      "sidebarPadding": "14px 10px 12px",
+      "navBarHeight": "52px",
+      "navBarPadding": "0 12px",
+      "navBarGap": "8px",
+      "settingsWindow": "920x640",
+      "settingsNavWidth": "208px",
+      "settingsContentPadding": "28px 36px",
+      "phoneTabBarHeight": "83px",
+      "phoneNavHeight": "54px",
+      "phoneKeysHeight": "60px",
+      "phoneInputHeight": "82px",
+      "phoneKeyMin": "44px",
+      "phoneKeyRadius": "10px (mockup) / 8px token",
+      "permissionCardPadding": "14px",
+      "permissionCardRadius": "12px"
+    },
+    "icon": {
+      "chosenV1": "Both wings, simple gradient",
+      "asset": "assets/app-icon.svg",
+      "sourceNode": "a2VS"
+    },
+    "sources": [
+      "Paper file 01MA2YBP7AAYSGJ4DGASZQHSNN (Dactyl, Pa1) live tokens",
+      "research/05-platforms.md",
+      "research/06-design.md"
+    ],
+    "openDecisions": [
+      "Light theme is post-v1 (dark-only v1).",
+      "Failed color #F2615A is not yet in Paper live tokens; pending addition.",
+      "Glass deferred (opaque dark v1).",
+      "Service icons are placeholders pending licensed assets.",
+      "V1 app icon chosen: Both wings, simple gradient (assets/app-icon.svg)."
+    ]
+  }
+}

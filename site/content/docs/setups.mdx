@@ -1,0 +1,102 @@
+---
+title: the setups
+description: five ways to run Dactyl's parts, what each gives and costs, and how to move between them
+---
+
+<SetupsDiagram />
+<Key />
+
+- each setup pairs one app with one server. the app draws the window; the server owns the terminals
+- herdr-core and dactyl-core keep separate sessions. a program running in one is not visible from the other, and nothing moves between them
+
+## Herdr
+
+stock herdr-app on stock herdr-core. the base Dactyl builds on.
+
+| you get | you give up |
+| --- | --- |
+| upstream releases and updates | the Dactyl window |
+| desktop builds beyond linux (`plan/06-vision-alignment.md`) | relaunch rules for programs that do not report how to resume |
+| no extra moving parts | telemetry off by default; Herdr releases send usage telemetry (`plan/01-gap-analysis.md`) |
+| Herdr's own layouts (herdr, terminals, herdr 98) | Dactyl's program icon set |
+
+how to get here: install Herdr from its own site. to leave a Dactyl setup, see the "back" line under each setup below.
+
+## dactyl layout on Herdr
+
+your normal herdr-app with the dactyl layout, themes and mods installed into it. the server stays herdr-core.
+
+| you get | you give up |
+| --- | --- |
+| the Studio sidebar, Activity, top bar, pane headers, palette and program icons | relaunch rules (they live in dactyl-core) |
+| the same terminals and spaces you had | a clean upstream app home: Dactyl files sit beside Herdr's |
+| one window | |
+| no new server to run | |
+
+<Unverified>`--apply` writes to your real app home, so it was not run for these docs.</Unverified>
+
+```sh
+clients/linux/setup/install.sh --apply
+```
+
+- `--apply` installs into `~/.config/herdr-app` (or `$HERDR_APP_HOME`)
+- it also appends `restore_screen = true` to `~/.config/herdr-core/config.toml` when that key is missing, and reloads herdr-core's config
+- it merges Dactyl's `keys.json` and `programs.json` into the app's own, and sets `telemetry` to false if unset
+- back: pick another layout in herdr-app's settings. the installed files stay in the app home
+
+## dactyl-core as a drop-in
+
+your normal herdr-app, with one mod that switches its server between herdr-core and dactyl-core.
+
+| you get | you give up |
+| --- | --- |
+| dactyl-core's relaunch rules inside your usual window and layout | your herdr-core sessions while dactyl-core is chosen |
+| a "Switch core" dialog in the palette | app updates: they call `hc update`, which dactyl-core refuses |
+
+<Unverified>from `plan/13-dactyl-core.md`. the mod passes `herdr-app check`, but its dialog has never been opened in a window and a switch has never been run.</Unverified>
+
+```sh
+cp -R clients/linux/mods/dactyl-core-switch ~/.config/herdr-app/mods/
+install -m 755 integrations/herdr-app/hc ~/.config/herdr-app/mods/dactyl-core-switch/hc
+```
+
+- then open the palette, run "Switch core", pick dactyl-core and press Restart. the mod never restarts the app by itself
+- choosing writes only the `core` key of the app's `settings.json`
+- set `"updates": "off"` in settings, or start the app with `HERDR_APP_NO_UPDATE=1`
+- back: the same dialog, pick herdr-core
+
+## Dactyl, recommended
+
+a separate app home with the layout, themes and mods, on dactyl-core. this is what [install](/install) sets up.
+
+| you get | you give up |
+| --- | --- |
+| a Dactyl window that runs beside your Herdr window and never touches its home | one window: you have two while you keep Herdr |
+| dactyl-core's relaunch rules | prebuilt binaries: dactyl-core has no releases yet |
+| telemetry off in that home | app updates, which are turned off for this window |
+| a one-variable switch back to herdr-core's terminals | your Herdr spaces: they are made again as shells by a script, not moved |
+
+```sh
+clients/linux/setup/run-dactyl.sh                        # on dactyl-core
+DACTYL_CORE_KIND=herdr clients/linux/setup/run-dactyl.sh # on herdr-core
+```
+
+<Unverified>neither line was run for these docs. `plan/13-dactyl-core.md` records both working on 2026-12-18.</Unverified>
+
+- sidebar groups are kept per server, in `dactyl/groups.herdr-core.json` and `dactyl/groups.dactyl-core.json` inside the app home
+
+## full forks
+
+a forked herdr-app and a forked herdr-core, so no shim, mod or separate home is needed.
+
+| part | today |
+| --- | --- |
+| server fork (dactyl-core) | <S v="works" /> runs beside herdr-core; see [components](/components#dactyl-core) |
+| app fork | <S v="planned" /> not started |
+
+- the smallest app change is known: accept `dcore ` as well as `hc ` in herdr-app's version check, and look for `dactyl-core` by name (`integrations/herdr-app/README.md`)
+- the app is forked only when the mod api blocks something Dactyl needs to ship. the known limits are in [decisions](/decisions#mods-and-a-layout-before-an-app-fork). nothing to install yet
+
+## Rex
+
+Rex is a separate product with its own clients and server. no Dactyl part runs with it. see [compare](/compare).

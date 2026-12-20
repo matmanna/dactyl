@@ -1,0 +1,47 @@
+---
+title: home
+---
+
+<Hero />
+
+Dactyl is an open source, extensible terminal multiplexer and desktop terminal for people who run several coding agents across a laptop and remote machines. Terminals keep running when the window closes and come back after restarts, every pane, tab and space shows which agent is working, blocked or done, and a phone companion attaches to the same sessions. It builds on Herdr's server and aims for Rex-level simplicity and polish.
+
+<a className="dx-start" href="/install">start here: install the recommended setup -></a>
+
+## the setups at a glance
+
+Dactyl can be used whole or in pieces on top of Herdr. Rex is in the table because it is the bar Dactyl measures itself against.
+
+<div className="dx-setups">
+
+|  | Rex | Dactyl, recommended | dactyl-core drop-in | dactyl layout on Herdr | Herdr |
+| --- | --- | --- | --- | --- | --- |
+| app | Rex clients | separate Dactyl app home | herdr-app + core switch mod | herdr-app + dactyl layout, themes, mods | herdr-app |
+| server | Rex server | dactyl-core | dactyl-core | herdr-core | herdr-core |
+| for | the reference | most readers | server changes in your usual window | the look, nothing else changed | the base |
+| Studio sidebar, Activity, top bar | <S v="yes" /> | <S v="yes" /> | <S v="partial" /> | <S v="yes" /> | <S v="partial" /> |
+| program icon stacks and decks | <S v="yes" /> | <S v="yes" /> | <S v="no" /> | <S v="yes" /> | <S v="no" /> |
+| terminals keep running when the window closes | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| programs keep running through a server restart | not stated | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| relaunch programs that never report | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> | <S v="no" /> | <S v="no" /> |
+| user rules for what may relaunch | <S v="yes" /> | <S v="partial" /> | <S v="partial" /> | <S v="no" /> | <S v="no" /> |
+| runs beside your Herdr window | n/a | <S v="yes" /> | <S v="no" /> | <S v="no" /> | n/a |
+| one window for everything | <S v="yes" /> | <S v="no" /> | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| prebuilt releases and app updates | <S v="yes" /> | <S v="no" /> | <S v="no" /> | <S v="yes" /> | <S v="yes" /> |
+| telemetry off by default | not stated | <S v="yes" /> | <S v="no" /> | <S v="yes" /> | <S v="no" /> |
+| linux desktop | <S v="no" /> | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| phone client | <S v="yes" /> | <S v="planned" /> | <S v="planned" /> | <S v="planned" /> | not stated |
+| open source | <S v="no" /> | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+
+</div>
+
+- Herdr's sidebar: herdr-app has spaces and an agents sidebar, laid out differently. the drop-in keeps whatever layout you already use
+- Rex: from Rex's docs as read for `research/01-rex.md`. closed source comes from an earlier pass that was not re-verified
+- nothing here has a release yet. how far each part has been tried is in [components](/components)
+
+## the premise
+
+- Rex shows how a terminal for agents can feel: one sidebar of machines and sessions, status at a glance, programs that come back after a restart
+- Dactyl aims for that, open source, on linux first, on top of Herdr's open server
+- where Rex is ahead, the gap is tracked in [compare](/compare)
+- where Herdr already does the job, Dactyl uses it as is, and each choice is argued in [decisions](/decisions)

@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""writes the glass layouts and themes from the plain dactyl ones, so they cannot drift"""
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# alpha per token. chrome is drawn twice (layout node and mod root): 0x9C twice is about 85 percent,
+# which keeps dim text readable over a white window. the terminal sits on one chrome layer and two
+# well layers: about 80 percent
+LOOKS = {
+    "glass": {"chrome": 0x9C, "well": 0x48, "popover": 0xE6},
+    "frost": {"chrome": 0xB8, "well": 0xEB, "popover": 0xF5},
+}
+CLEAR = "#00000000"
+
+
+def alpha(color, a):
+    return f"{color[:7]}{a:02X}"
+
+
+def theme(base, look, light):
+    a = LOOKS[look]
+    out = json.loads(json.dumps(base))
+    c = out["colors"]
+    ink = "#000000" if light else "#FFFFFF"
+    # the window base: any alpha left here tints every region again
+    c["background"] = CLEAR
+    c["well"] = alpha(c["well"], a["well"])
+    c["chrome"] = alpha(c["chrome"], a["chrome"])
+    c["canvas"] = CLEAR
+    c["surface"] = CLEAR
+    c["popover"] = alpha(c["popover"], a["popover"])
+    c["raised"] = alpha("#FFFFFF", 0xA6 if light else 0x1A)
+    c["hover"] = alpha(ink, 0x0F if light else 0x14)
+    c["selected"] = alpha(ink, 0x17 if light else 0x21)
+    # quiet text one step stronger, since the backdrop is no longer fixed
+    c["dim"] = "#4E515A" if light else "#B4B7BD"
+    c["muted"] = "#3C3F47" if light else "#CDCFD4"
+    for k in ("idle", "unknown", "working"):
+        c[k] = c["dim"]
+    for k in ("border", "input", "hairline", "ring", "split", "grip"):
+        c[k] = alpha(ink, 0x1F if light else 0x24)
+    return out
+
+
+def layout(base, look):
+    out = json.loads(json.dumps(base))
+    out["title"] = "Dactyl Glass" if look == "glass" else "Dactyl Glass (no blur)"
+    out["window_blur"] = look == "glass"
+    # the terminal paints its own fill; this lets the tinted pane behind it show
+    out["terminal_opacity"] = 0
+    sheet = find(out, "sheet")
+    if sheet:
+        sheet["background"] = "canvas"
+    out["theme"] = {"light": f"dactyl-{look}-light", "dark": f"dactyl-{look}"}
+    return out
+
+
+def find(node, node_id):
+    if node.get("id") == node_id:
+        return node
+    for child in node.get("children", []):
+        hit = find(child, node_id)
+        if hit:
+            return hit
+    return None
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, indent=2) + "\n")
+    print(path.relative_to(ROOT))
+
+
+def main():
+    dark = json.loads((ROOT / "theme/dactyl.json").read_text())
+    light = json.loads((ROOT / "theme/dactyl-light.json").read_text())
+    plain = json.loads((ROOT / "layout/dactyl.json").read_text())
+    for look in LOOKS:
+        write(ROOT / f"theme/dactyl-{look}.json", theme(dark, look, False))
+        write(ROOT / f"theme/dactyl-{look}-light.json", theme(light, look, True))
+        write(ROOT / f"layout/dactyl-{look}.json", layout(plain, look))
+
+
+if __name__ == "__main__":
+    main()

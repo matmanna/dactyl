@@ -1,0 +1,75 @@
+{
+  "global": {
+    "ctrl-shift-p": {
+      "command": "mod.open",
+      "args": {
+        "name": "dactyl-palette"
+      }
+    },
+    "ctrl-shift-k": {
+      "command": "mod.open",
+      "args": {
+        "name": "dactyl-device-switcher"
+      }
+    },
+    "ctrl-shift-space": {
+      "command": "mod.open",
+      "args": {
+        "name": "dactyl-pane-menu"
+      }
+    },
+    "ctrl-shift-d": "pane.split:right",
+    "ctrl-alt-d": "pane.split:down",
+    "ctrl-shift-enter": "pane.zoom",
+    "ctrl-alt-left": "pane.go:left",
+    "ctrl-alt-right": "pane.go:right",
+    "ctrl-alt-up": "pane.go:up",
+    "ctrl-alt-down": "pane.go:down",
+    "ctrl-alt-shift-left": "pane.swap:left",
+    "ctrl-alt-shift-right": "pane.swap:right",
+    "ctrl-alt-shift-up": "pane.swap:up",
+    "ctrl-alt-shift-down": "pane.swap:down",
+    "ctrl-shift-up": {
+      "command": "tab.move",
+      "args": {
+        "by": -1
+      }
+    },
+    "ctrl-shift-down": {
+      "command": "tab.move",
+      "args": {
+        "by": 1
+      }
+    },
+    "ctrl-alt-w": "tab.close",
+    "ctrl-shift-.": "dactyl-topbar.activity",
+    "ctrl->": "dactyl-topbar.activity",
+    "ctrl-shift-s": "layout.toggle:sidebar"
+  },
+  "terminal": {
+    "shift-pageup": {
+      "command": "terminal.scroll",
+      "args": {
+        "pages": -1
+      }
+    },
+    "shift-pagedown": {
+      "command": "terminal.scroll",
+      "args": {
+        "pages": 1
+      }
+    },
+    "ctrl-shift-home": {
+      "command": "terminal.scroll",
+      "args": {
+        "to": "top"
+      }
+    },
+    "ctrl-shift-end": {
+      "command": "terminal.scroll",
+      "args": {
+        "to": "bottom"
+      }
+    }
+  }
+}

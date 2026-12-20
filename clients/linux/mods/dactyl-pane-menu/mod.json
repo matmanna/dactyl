@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Dactyl Pane Menu",
+  "overlay": { "kind": "popup", "width": 220 }
+}

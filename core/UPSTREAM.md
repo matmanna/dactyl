@@ -1,0 +1,102 @@
+# upstream
+
+_dactyl-core is a fork of herdr-core, renamed so both run on one machine_
+
+- upstream: https://github.com/herdrdev/herdr-core (Apache-2.0)
+- forked at: commit `87897769d249586853732804463d7932d8b5fcde` (`v0.1.23-43-g8789776`), committed 2026-12-18
+- ghostty: upstream pins commit `1e5cdb865807abc990181efb8ebfa9122955cce2` of https://github.com/ghostty-org/ghostty as a submodule. this tree fetches the same commit as a tarball with `scripts/fetch-ghostty.sh` into `vendor/ghostty` (not kept in the tree)
+- license: `LICENSE` is upstream's Apache-2.0 text, unchanged. `crates/dactyl-core/THIRD-PARTY-NOTICES` and `distribution/notices/` are unchanged. upstream ships no `NOTICE` file
+- apache-2.0 section 4(b): the files dactyl changed are every file touched by `scripts/dactyl-rename.sh` (the rename, listed under "renamed") plus the files under "changed by hand". this file is the notice of those changes
+- `CHANGELOG.md` is upstream's history up to the fork and is not edited
+
+## how the fork is built from upstream
+
+1. take a herdr-core checkout at the commit above
+2. `sh scripts/dactyl-rename.sh <checkout>` (the mechanical rename)
+3. `cargo fmt --all` (longer names move line breaks)
+4. apply the hand changes listed below
+5. run one cargo command without `--locked` (for example `cargo metadata`), so `Cargo.lock` re-sorts the renamed package
+
+checked on 2026-12-18: steps 1 to 3 on a fresh copy give this tree except for the files under "changed by hand" and "added".
+
+## how to diff against upstream later
+
+```sh
+git clone https://github.com/herdrdev/herdr-core /tmp/hc-new
+cp -a /tmp/hc-new /tmp/hc-renamed && rm -rf /tmp/hc-renamed/.git
+sh scripts/dactyl-rename.sh /tmp/hc-renamed
+(cd /tmp/hc-renamed && cargo fmt --all)
+diff -ru /tmp/hc-renamed . -x target -x vendor -x Cargo.lock -x .git
+```
+
+- the output is dactyl's hand changes plus whatever upstream changed since the fork
+- to offer a hand change upstream, reverse the rename in the patch: `dactyl-core` -> `herdr-core`, `dactyl_core` -> `herdr_core`, `dcore` -> `hc`, `DC_` -> `HC_`
+
+## renamed (mechanical, by `scripts/dactyl-rename.sh`)
+
+| what | herdr-core | dactyl-core |
+| --- | --- | --- |
+| binary, package, crate folder | `herdr-core`, `crates/herdr-core` | `dactyl-core`, `crates/dactyl-core` |
+| library crate | `herdr_core` | `dactyl_core` |
+| short command | `hc` | `dcore` (`dc` is the unix calculator). `--version` prints `dcore 0.1.23` |
+| config folder | `~/.config/herdr-core/` | `~/.config/dactyl-core/` |
+| state folder (lock files, logs, `terminals.json`, launch files) | `~/.local/state/herdr-core/<session>/` | `~/.local/state/dactyl-core/<session>/` |
+| socket folder | `$XDG_RUNTIME_DIR/herdr-core/` | `$XDG_RUNTIME_DIR/dactyl-core/` |
+| socket file names | `<session>.sock`, `<session>.holder.<id>.sock` | unchanged: the folder separates them |
+| windows named pipe | `herdr-core-<user>-<session>` | `dactyl-core-<user>-<session>` |
+| windows install folder | `%LOCALAPPDATA%\Programs\herdr-core` | `...\Programs\dactyl-core` |
+| systemd user units | `hc-serve-*`, `hc-hold-*`, `hc-shutdown-*.service` | `dcore-serve-*`, `dcore-hold-*`, `dcore-shutdown-*.service` |
+| launchd labels, bundle id | `dev.herdr.core.*`, `dev.herdr.core` | `dev.dactyl.core.*`, `dev.dactyl.core` |
+| macos bundle | `Herdr Core.app` | `Dactyl Core.app` |
+| install paths, also on machines added over ssh | `~/.local/bin/herdr-core`, `hc` | `~/.local/bin/dactyl-core`, `dcore` |
+| settings read from the environment | `HC_SESSION`, `HC_SOCKET`, `HC_INSTALL_DIR`, every other `HC_*` | `DC_SESSION`, `DC_SOCKET`, `DC_INSTALL_DIR`, `DC_*` |
+| marks set for programs in a terminal | `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET`, `HC_SCOPE`, `HC_RUNTIME` | `DC_TERMINAL_ID`, `DC_TERMINAL_SOCKET`, `DC_SCOPE`, `DC_RUNTIME` (plus two `HC_` copies, see below) |
+| release service variable | `HERDR_RELEASES_URL` | `DACTYL_RELEASES_URL` |
+| http user agent | `herdr-core/<version>` | `dactyl-core/<version>` |
+| scratch names in `/tmp` and tests | `hc-*` | `dcore-*` |
+| skill folder | `skills/herdr-core` | `skills/dactyl-core` |
+
+## kept as upstream has it, on purpose
+
+- the wire protocol: json-rpc methods, framing, `schema/hc.openrpc.json` (file name and content apart from the word `dcore` in descriptions), protocol generation 1, version `0.1.23`
+- `OSC 7501` and `OSC 7577` formats, and the `OSC7577_TOKEN` variable
+- `<hc>` and `[hc]` tags in text typed to agents, and the `hc-tcp1` endpoint line: clients and agents may read them
+- the peer protocol name `herdr-core/1` (ALPN) in `network/net.rs`
+- hidden flags `--hc-install-bundle` and `--hc-dump-login-env`: only the binary calls them on itself
+- links to `github.com/herdrdev/herdr-core`
+- temp file prefixes `.hc-put-`, `.hc-link-`, `.hc-backup-` and `.hc-ep.`: they live inside the state folder, the socket folder or beside the install target, which are already separate, and carry a random or pid suffix
+- network defaults `cloud.herdr.dev` and `relay-*.herdr.dev`: unchanged and untested here. `dcore network` would use herdr's hosted service. this needs an owner decision before anyone uses it
+- macos release verification still expects herdr's developer id. nothing reaches it while there are no releases. macos and windows builds of the fork were not built or tested
+- `.github/workflows/release.yml`: renamed only. it cannot publish without herdr's secrets. replace it before tagging anything (a macos test reads it, so it was not deleted)
+
+## changed by hand
+
+independence from herdr-core:
+
+- `crates/dactyl-core/src/releases.rs`: no default release service. without `DACTYL_RELEASES_URL`, `dcore update` and release downloads for `dcore machine add` are refused with "dactyl-core has no releases to download yet". `dcore update --from <binary>` still works and only accepts a binary whose `--version` starts with `dcore `
+- `distribution/install.sh`, `distribution/install.ps1`, `scripts/manifest`: same, no default url
+- `crates/dactyl-core/src/sweep.rs`, `client.rs`, `api/run.rs`, `exec.rs`: a core started inside a herdr-core terminal drops herdr's `HC_SCOPE`, `HC_RUNTIME`, `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` from itself and from programs it starts
+- `crates/dactyl-core/src/api/run.rs`: programs in a terminal also get `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` (this core's socket), for tools written for herdr-core. herdr's own `hc` ignores the id because the socket is not its core's (upstream `client.rs`, `terminal_id`)
+
+resume rules (plan/02 sections 1 and 2):
+
+- `crates/dactyl-core/src/resume/rules.rs` (new): `[[resume.rule]]` settings, the matcher, the secret test, the kept foreground command
+- `crates/dactyl-core/src/resume.rs`: the kept command in the private resume state, exit grace and rapid-loss guard shared with reports, rules checked in `prepare`
+- `crates/dactyl-core/src/foreground.rs`: the watcher hands each kept terminal's foreground command to the rules
+- `crates/dactyl-core/src/kept.rs`, `config.rs`: rules loaded at recovery, `resume` config section
+- `crates/dactyl-core/tests/resume.rs`: two end-to-end tests
+- docs: `README.md` (fork note, install, "Resume rules"), `schema/README.md`, `docs/security.md`, `crates/dactyl-core/src/SKILL.md`, `crates/dactyl-core/src/help.txt`, `docs/commands.md` (generated from the help), `AGENTS.md`
+
+## added
+
+- `UPSTREAM.md`, `scripts/dactyl-rename.sh`, `scripts/fetch-ghostty.sh`
+- `/vendor/ghostty` in `.gitignore`
+
+## checks, 2026-12-18, linux x86_64, rust 1.99.0, zig 0.16.0
+
+- `cargo build --locked -p dactyl-core` and `cargo build --locked --release -p dactyl-core`: ok
+- `cargo test --locked --no-fail-fast`: 746 passed, 1 failed, 5 ignored
+  - the failure is `the_install_script_installs_when_the_temp_dir_cannot_execute`: the test mounts a 256 MB tmpfs and this toolchain's debug binary is 370 MB (`tar: Wrote only 6656 of 10240 bytes`). i'm guessing it fails the same way on unrenamed upstream with this toolchain; that was not run
+- `cargo fmt --all -- --check`: ok
+- `cargo clippy --locked --all-targets -- -D warnings`: 3 errors, all in upstream code this fork did not touch (`network/chain.rs:852`, `network/proxy.rs:109`, `platform/unix_tcp.rs:85`). upstream's ci pins rust 1.95.0; these lints are newer
+- not run: `cargo deny check` (not installed), clippy for the windows target (target not installed), `just` (not installed; the commands above are what its recipes run)

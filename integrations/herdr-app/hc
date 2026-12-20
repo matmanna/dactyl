@@ -1,0 +1,21 @@
+#!/bin/sh
+# Lets an unmodified herdr-app drive dactyl-core. herdr-app only accepts a core
+# whose `--version` starts with "hc ", and it passes HC_SESSION through; this
+# answers the first and maps the second, then runs dactyl-core.
+#
+# Put this file's folder in HERDR_CORE_DIRS (see README.md). DACTYL_CORE names
+# the binary when it is not on PATH or in ~/.local/bin.
+set -eu
+core=${DACTYL_CORE:-dactyl-core}
+if ! command -v "$core" >/dev/null 2>&1 && [ -x "$HOME/.local/bin/dactyl-core" ]; then
+    core=$HOME/.local/bin/dactyl-core
+fi
+if [ "${1:-}" = --version ]; then
+    version=$("$core" --version)
+    printf 'hc %s\n' "${version#dcore }"
+    exit 0
+fi
+if [ -n "${HC_SESSION:-}" ] && [ -z "${DC_SESSION:-}" ]; then
+    export DC_SESSION="$HC_SESSION"
+fi
+exec "$core" "$@"

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Package a built Unix binary with its redistribution notices.
+set -eu
+export COPYFILE_DISABLE=1
+if [ "$#" -ne 2 ]; then
+    echo "usage: scripts/package <dactyl-core binary> <output.tar.gz>" >&2
+    exit 2
+fi
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/dcore-package.XXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+if [ -d "$1/Contents/MacOS" ]; then
+    cp -R "$1" "$work/Dactyl Core.app"
+    # Old updaters install only this standalone signature. The bundle executable
+    # is resource-sealed and cannot be copied out without invalidating it.
+    cp "$(dirname "$1")/dactyl-core" "$work/dactyl-core"
+else
+    cp "$1" "$work/dactyl-core"
+fi
+cp "$root/LICENSE" "$work/LICENSE"
+cp "$root/crates/dactyl-core/THIRD-PARTY-NOTICES" "$work/THIRD-PARTY-NOTICES"
+if [ -d "$work/Dactyl Core.app" ]; then
+    tar -czf "$2" -C "$work" dactyl-core 'Dactyl Core.app' LICENSE THIRD-PARTY-NOTICES
+else
+    tar -czf "$2" -C "$work" dactyl-core LICENSE THIRD-PARTY-NOTICES
+fi

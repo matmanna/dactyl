@@ -1,0 +1,327 @@
+{
+  "programs": {
+    "droid": {
+      "name": "Droid",
+      "icon": "dactyl/icons/marks/droid.svg",
+      "tint": true,
+      "tile": "#E8E2D6",
+      "color": "#111111"
+    },
+    "devin": {
+      "name": "Devin",
+      "icon": "dactyl/icons/marks/devin.svg",
+      "tint": true,
+      "tile": "#2B5CE6",
+      "color": "#FFFFFF"
+    },
+    "junie": {
+      "name": "Junie",
+      "icon": "dactyl/icons/marks/junie.svg",
+      "tint": true,
+      "tile": "#48E054",
+      "color": "#111111"
+    },
+    "micro": {
+      "name": "micro",
+      "icon": "dactyl/icons/marks/micro.svg",
+      "tint": true,
+      "tile": "#2E3192",
+      "color": "#FFFFFF"
+    },
+    "kak": {
+      "name": "Kakoune",
+      "icon": "dactyl/icons/marks/kakoune.svg",
+      "tint": true,
+      "tile": "#D75F5F",
+      "color": "#FFFFFF"
+    },
+    "btop": {
+      "name": "btop",
+      "icon": "dactyl/icons/marks/btop.svg",
+      "tint": true,
+      "tile": "#C2185B",
+      "color": "#FFFFFF"
+    },
+    "k9s": {
+      "name": "k9s",
+      "icon": "dactyl/icons/marks/k9s.svg",
+      "tint": true,
+      "tile": "#F5A623",
+      "color": "#111111"
+    },
+    "yazi": {
+      "name": "Yazi",
+      "icon": "dactyl/icons/marks/yazi.svg",
+      "tint": true,
+      "tile": "#1F2430",
+      "color": "#FFFFFF"
+    },
+    "ranger": {
+      "name": "ranger",
+      "icon": "dactyl/icons/marks/folder.svg",
+      "tint": true,
+      "tile": "#4C8DF6",
+      "color": "#FFFFFF"
+    },
+    "lf": {
+      "name": "lf",
+      "icon": "dactyl/icons/marks/folder.svg",
+      "tint": true,
+      "tile": "#4C8DF6",
+      "color": "#FFFFFF"
+    },
+    "nnn": {
+      "name": "nnn",
+      "icon": "dactyl/icons/marks/folder.svg",
+      "tint": true,
+      "tile": "#4C8DF6",
+      "color": "#FFFFFF"
+    },
+    "bat": {
+      "name": "bat",
+      "icon": "dactyl/icons/marks/bat.svg",
+      "tint": true,
+      "tile": "#3A3F4B",
+      "color": "#FFFFFF"
+    },
+    "more": {
+      "name": "more",
+      "icon": "dactyl/icons/marks/file.svg",
+      "tint": true,
+      "tile": "#5B6170",
+      "color": "#FFFFFF"
+    },
+    "delta": {
+      "name": "delta",
+      "icon": "dactyl/icons/marks/delta.svg",
+      "tint": true,
+      "tile": "#2D333B",
+      "color": "#7EE08A"
+    },
+    "rclone": {
+      "name": "rclone",
+      "icon": "dactyl/icons/marks/rclone.svg",
+      "tint": true,
+      "tile": "#3F79AD",
+      "color": "#FFFFFF"
+    },
+    "clang": {
+      "name": "Clang",
+      "icon": "dactyl/icons/marks/clang.svg",
+      "tint": true,
+      "tile": "#5C6BC0",
+      "color": "#FFFFFF",
+      "match": [
+        "gcc",
+        "cc",
+        "clang++",
+        "g++"
+      ]
+    },
+    "jj": {
+      "name": "Jujutsu",
+      "icon": "dactyl/icons/marks/jj.svg",
+      "tint": true,
+      "tile": "#E8EEF7",
+      "color": "#042652"
+    },
+    "pixi": {
+      "name": "Pixi",
+      "icon": "dactyl/icons/marks/pixi.svg",
+      "tint": true,
+      "tile": "#FFD43B",
+      "color": "#111111"
+    },
+    "mise": {
+      "name": "mise",
+      "icon": "dactyl/icons/marks/mise.svg",
+      "tint": true,
+      "tile": "#2A2D3A",
+      "color": "#00E0B8"
+    },
+    "bazel": {
+      "name": "Bazel",
+      "icon": "dactyl/icons/marks/bazel.svg",
+      "tint": true,
+      "tile": "#43A047",
+      "color": "#FFFFFF",
+      "match": [
+        "bazelisk"
+      ]
+    },
+    "task": {
+      "name": "Task",
+      "icon": "dactyl/icons/marks/task.svg",
+      "tint": true,
+      "tile": "#29BEB0",
+      "color": "#FFFFFF"
+    },
+    "moon": {
+      "name": "moon",
+      "icon": "dactyl/icons/marks/moon.svg",
+      "tint": true,
+      "tile": "#6F53F3",
+      "color": "#FFFFFF"
+    },
+    "stripe": {
+      "name": "Stripe",
+      "icon": "dactyl/icons/marks/stripe.svg",
+      "tint": true,
+      "tile": "#635BFF",
+      "color": "#FFFFFF"
+    },
+    "shopify": {
+      "name": "Shopify",
+      "icon": "dactyl/icons/marks/shopify.svg",
+      "tint": true,
+      "tile": "#95BF47",
+      "color": "#FFFFFF"
+    },
+    "duckdb": {
+      "name": "DuckDB",
+      "icon": "dactyl/icons/marks/duckdb.svg",
+      "tint": true,
+      "tile": "#FFF000",
+      "color": "#111111"
+    },
+    "snowsql": {
+      "name": "Snowflake",
+      "icon": "dactyl/icons/marks/snowflake.svg",
+      "tint": true,
+      "tile": "#29B5E8",
+      "color": "#FFFFFF"
+    },
+    "jq": {
+      "name": "jq",
+      "icon": "dactyl/icons/marks/json.svg",
+      "tint": true,
+      "tile": "#F2B01E",
+      "color": "#111111",
+      "match": [
+        "jless"
+      ]
+    },
+    "fx": {
+      "name": "fx",
+      "icon": "dactyl/icons/marks/fx.svg",
+      "tint": true,
+      "tile": "#111111",
+      "color": "#FFFFFF"
+    },
+    "glow": {
+      "name": "Glow",
+      "icon": "dactyl/icons/marks/markdown.svg",
+      "tint": true,
+      "tile": "#2F3542",
+      "color": "#FFFFFF",
+      "match": [
+        "mdcat"
+      ]
+    },
+    "orb": {
+      "name": "OrbStack",
+      "icon": "dactyl/icons/marks/orbstack.svg",
+      "tint": true,
+      "tile": "#5E5CE6",
+      "color": "#FFFFFF"
+    },
+    "tilt": {
+      "name": "Tilt",
+      "icon": "dactyl/icons/marks/tilt.svg",
+      "tint": true,
+      "tile": "#20BA31",
+      "color": "#FFFFFF"
+    },
+    "tofu": {
+      "name": "OpenTofu",
+      "icon": "dactyl/icons/marks/terraform.svg",
+      "tint": true,
+      "tile": "#7B42BC",
+      "color": "#FFFFFF"
+    },
+    "packer": {
+      "name": "Packer",
+      "icon": "dactyl/icons/marks/packer.svg",
+      "tint": true,
+      "tile": "#02A8EF",
+      "color": "#FFFFFF"
+    },
+    "vagrant": {
+      "name": "Vagrant",
+      "icon": "dactyl/icons/marks/vagrant.svg",
+      "tint": true,
+      "tile": "#1868F2",
+      "color": "#FFFFFF"
+    },
+    "vault": {
+      "name": "Vault",
+      "icon": "dactyl/icons/marks/vault.svg",
+      "tint": true,
+      "tile": "#FFEC6E",
+      "color": "#111111"
+    },
+    "consul": {
+      "name": "Consul",
+      "icon": "dactyl/icons/marks/consul.svg",
+      "tint": true,
+      "tile": "#E03875",
+      "color": "#FFFFFF"
+    },
+    "nomad": {
+      "name": "Nomad",
+      "icon": "dactyl/icons/marks/nomad.svg",
+      "tint": true,
+      "tile": "#06D092",
+      "color": "#111111"
+    },
+    "waypoint": {
+      "name": "Waypoint",
+      "icon": "dactyl/icons/marks/waypoint.svg",
+      "tint": true,
+      "tile": "#14C6CB",
+      "color": "#111111"
+    },
+    "railway": {
+      "name": "Railway",
+      "icon": "dactyl/icons/marks/railway.svg",
+      "tint": true,
+      "tile": "#2B1B4D",
+      "color": "#FFFFFF"
+    },
+    "render": {
+      "name": "Render",
+      "icon": "dactyl/icons/marks/render.svg",
+      "tint": true,
+      "tile": "#4351E8",
+      "color": "#FFFFFF"
+    },
+    "heroku": {
+      "name": "Heroku",
+      "icon": "dactyl/icons/marks/heroku.svg",
+      "tint": true,
+      "tile": "#430098",
+      "color": "#FFFFFF"
+    },
+    "modal": {
+      "name": "Modal",
+      "icon": "dactyl/icons/marks/modal.svg",
+      "tint": true,
+      "tile": "#7FEE64",
+      "color": "#111111"
+    },
+    "tailscale": {
+      "name": "Tailscale",
+      "icon": "dactyl/icons/marks/tailscale.svg",
+      "tint": true,
+      "tile": "#242424",
+      "color": "#FFFFFF"
+    },
+    "az": {
+      "name": "Azure CLI",
+      "icon": "dactyl/icons/marks/azure.svg",
+      "tint": true,
+      "tile": "#0078D4",
+      "color": "#FFFFFF"
+    }
+  }
+}

@@ -1,0 +1,83 @@
+---
+title: compare
+description: Herdr, Rex and Dactyl feature by feature, and where each Rex feature stands in Dactyl
+---
+
+- Rex cells come from Rex's docs as read on 2026-12-17 and 2026-12-18 (`research/01-rex.md`, `plan/12-keybinds.md`). Rex is closed, so anything about its internals is an inference. "not stated" means the pages read did not say
+- Herdr cells are herdr-core and herdr-app, from their source and docs (`plan/01-gap-analysis.md`). Dactyl cells are the [recommended setup](/setups#dactyl-recommended) today
+
+## feature by feature
+
+| feature | Rex | Herdr | Dactyl |
+| --- | --- | --- | --- |
+| terminals keep running when the window closes | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| programs keep running through a server restart or update | not stated | <S v="yes" /> | <S v="yes" /> |
+| layout comes back after a reboot | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| programs report how to resume (`OSC 7577`) | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| relaunch programs that never report | <S v="yes" /> | <S v="no" /> | <S v="yes" /> |
+| user rules for what may relaunch | <S v="yes" /> | <S v="no" /> | <S v="partial" /> |
+| resume rules for agents out of the box | <S v="yes" /> | <S v="no" /> | <S v="partial" /> |
+| old screen shown after a restart | not stated | <S v="partial" /> | <S v="partial" /> |
+| program status (`OSC 7501`) | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| one sidebar of machines, projects and sessions | <S v="yes" /> | <S v="partial" /> | <S v="yes" /> |
+| activity grouped blocked, working, done | <S v="yes" /> | <S v="partial" /> | <S v="yes" /> |
+| session switcher from the top bar | <S v="yes" /> | <S v="no" /> | <S v="yes" /> |
+| remote machines | <S v="yes" /> | <S v="yes" /> | <S v="partial" /> |
+| linux desktop client | <S v="no" /> | <S v="yes" /> | <S v="yes" /> |
+| macos and windows desktop clients | <S v="yes" /> | <S v="yes" /> | <S v="no" /> |
+| phone client | <S v="yes" /> | not stated | <S v="planned" /> |
+| scripting and an api for agents | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
+| per-client permissions | not stated | <S v="no" /> | <S v="planned" /> |
+| telemetry off by default | not stated | <S v="no" /> | <S v="yes" /> |
+| open source | <S v="no" /> | <S v="yes" /> | <S v="yes" /> |
+
+notes on the cells:
+
+- Rex resume rules: 7 built in, and only Claude Code and pi report today (`research/01-rex.md`)
+- Rex status (`OSC 7501`) and closed source come from an earlier pass that was not re-verified
+- Rex clients: mac, windows in alpha, and ios; no linux client in the pages read
+- Rex scripting is lua, from the earlier pass; Herdr's is the `hc` command, an openrpc schema and javascript mods
+- Herdr old screen: `restore_screen` exists and is off by default. Dactyl has the same default today, since nothing writes the key for dactyl-core
+- Herdr sidebar and activity: herdr-app has spaces and an agents sidebar with working, blocked, done and idle, laid out differently
+- Dactyl user rules: `allow`, `never` and `relaunch` work; "ask on a remote machine" is not built
+- Dactyl agent rules: only the Claude Code hook exists
+- Dactyl remote machines: dactyl-core has no releases, so `dcore machine add` needs a local build; not tried
+- licences: Herdr and dactyl-core are apache 2.0; the rest of the Dactyl repo is MIT (`LICENSE`); Rex's licence is not stated
+
+## where Dactyl is ahead of Rex, and where it is not
+
+| ahead | behind |
+| --- | --- |
+| open source | no phone client |
+| a linux desktop client | no macos, windows or ios client |
+| agents can drive it through a documented api today (`research/09-superlogical-vision.md`) | less polish: the Paper designs are not fully matched (`plan/09-phase-0-findings.md`) |
+| the window is restylable through layouts and mods | most everyday features below are not built |
+
+## parity with Rex
+
+each Rex feature, its state in Dactyl, and the plan file that tracks it.
+
+| Rex feature | Dactyl | tracked in |
+| --- | --- | --- |
+| relaunch programs that never report | <S v="yes" /> | `plan/13-dactyl-core.md` |
+| trust rules before relaunching | <S v="partial" /> | `plan/13-dactyl-core.md` |
+| ask before relaunching on a remote machine | <S v="planned" /> | `plan/13-dactyl-core.md` |
+| saved screens on by default | <S v="partial" /> | `plan/02-herdr-core.md` section 4 |
+| the Rex-like window | <S v="partial" /> | `plan/09-phase-0-findings.md` |
+| a settings page for resume | <S v="planned" /> | `plan/03-herdr-app.md` section 3 |
+| program icons | <S v="yes" /> | `plan/11-program-icons.md` |
+| keyboard shortcuts | <S v="partial" /> | `plan/12-keybinds.md`: 34 of Rex's 80 defaults bound |
+| desktop notifications | <S v="partial" /> | `plan/10-icon-stacks.md` |
+| phone client | <S v="planned" /> | `plan/08-v1-linux-android.md` |
+| ports and forwarding | <S v="planned" /> | `plan/07-convenience-features.md` section 1 |
+| file upload, download and path picker | <S v="planned" /> | `plan/07-convenience-features.md` section 2 |
+| undo close | <S v="planned" /> | `plan/07-convenience-features.md` section 4 |
+| link handling | <S v="planned" /> | `plan/07-convenience-features.md` section 3 |
+| signed updates | <S v="planned" /> | `plan/02-herdr-core.md` section 6 |
+| live session sharing | <S v="planned" /> | `plan/06-vision-alignment.md` |
+| web client | <S v="planned" /> | `plan/06-vision-alignment.md` |
+| session history | <S v="planned" /> | `plan/02-herdr-core.md` section 7 |
+| audit log | <S v="partial" /> | `plan/02-herdr-core.md` section 8; the bridge keeps its own call log |
+
+- the everyday features come from rex-rune, an unofficial linux client for Rex, not from an official Rex client (`plan/07-convenience-features.md`)
+- most of them have not been checked against herdr-app yet, so some may already exist there

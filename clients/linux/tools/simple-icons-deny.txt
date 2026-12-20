@@ -1,0 +1,16 @@
+# command names that must never match a simple icons slug by name alone
+# known wrong hits
+make less target x apple
+# posix utilities
+admin alias ar asa at awk basename batch bc bg c99 cal cat cd cflow chgrp chmod chown cksum cmp comm command compress cp crontab csplit ctags cut cxref date dd delta df diff dirname du echo ed env ex expand expr false fc fg file find fold fort77 fuser gencat get getconf getopts grep hash head iconv id ipcrm ipcs jobs join kill lex link ln locale localedef logger logname lp ls m4 mailx man mesg mkdir mkfifo more mv newgrp nice nl nm nohup od paste patch pathchk pax pr printf prs ps pwd qalter qdel qhold qmove qmsg qrerun qrls qselect qsig qstat qsub read renice rm rmdel rmdir sact sccs sed sh sleep sort split strings strip stty tabs tail talk tee test time touch tput tr true tsort tty type ulimit umask unalias uname uncompress unexpand unget uniq unlink uucp uudecode uuencode uustat uux val vi wait wc what who write xargs yacc zcat
+# coreutils and util-linux
+arch b2sum base32 base64 basenc chcon chroot cksum dir dircolors factor fmt groups hostid install link md5sum mknod mktemp numfmt nproc pinky printenv ptx readlink realpath runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf stat stdbuf sum sync tac timeout truncate users vdir whoami yes
+mount umount lsblk fdisk mkfs dmesg kill more column rev script login su sudo doas watch top free uptime w last hostname
+# shell builtins
+bind break builtin caller case compgen complete continue declare dirs disown enable eval exec exit export history let local logout mapfile popd pushd readarray readonly return select set shift shopt source suspend times trap typeset unset
+# generic words that are brand slugs
+docker go node bun deno git
+home code chrome firefox mail notes music photos maps camera clock calendar contacts files terminal settings console shell editor screen display monitor sound audio video player server client proxy agent daemon service
+open start stop run build serve deploy debug test check lint format update upgrade init new list show view edit search help info status sync backup restore
+# reviewed 2026-12-18: slug is a different product than the command
+gcore ibeacon scalar puma nano

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dactyl
+GenericName=Terminal for coding agents
+Comment=Open a separate Dactyl window (isolated from Herdr)
+Exec=/home/matmanna/projects/dactyl/clients/linux/setup/run-dactyl.sh
+Icon=/home/matmanna/projects/dactyl/clients/linux/assets/dactyl.png
+Terminal=false
+Categories=Development;System;TerminalEmulator;
+StartupWMClass=Dactyl

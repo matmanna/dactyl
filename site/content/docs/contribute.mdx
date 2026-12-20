@@ -1,0 +1,79 @@
+---
+title: contribute
+description: the repo map, how to write and check a mod, how generated files are made, where open questions live
+---
+
+## repo map
+
+| path | what |
+| --- | --- |
+| `core/` | dactyl-core, the herdr-core fork. `core/UPSTREAM.md` lists every change |
+| `clients/linux/layout/`, `theme/` | the layouts and themes |
+| `clients/linux/mods/` | one folder per mod |
+| `clients/linux/shared/` | code every mod uses; install copies it into each mod |
+| `clients/linux/icons/`, `programs.json` | icon tiles and program entries the window loads |
+| `clients/linux/tools/` | scripts that build the icon files |
+| `clients/linux/setup/` | install, start, glass and migration scripts |
+| `clients/linux/keys.json` | key bindings merged into the app home |
+| `integrations/` | the `hc` shim for herdr-app, the Claude Code hook |
+| `services/` | the MCP bridge and the relay placeholder |
+| `design/` | icon sources and their build script, wallpapers |
+| `assets/` | the app icon, logo candidates, reference exports of the Paper designs |
+| `research/`, `plan/` | the notes behind every decision on this site |
+| `site/` | these docs |
+
+## write and check a mod
+
+- a mod is a folder with `mod.json` and `main.js`. herdr-app's mod guide is `AGENTS.md` in any app home, and the api types are in `herdr.d.ts` there
+- most Dactyl mods import files from `clients/linux/shared/`, which only exist inside an installed copy. check the installed copy, not the source folder:
+
+```sh
+clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
+herdr-app check /tmp/dactyl-try/mods/dactyl-toast
+```
+
+- both lines were run for these docs: all ten mods passed this way. checking `clients/linux/mods/dactyl-toast` directly fails, because its shared imports are missing there
+- a mod cannot import from another mod's folder; `check` rejects it. put shared code in `clients/linux/shared/`
+- add a new mod's folder under `clients/linux/mods/`; `install.sh` and `run-dactyl.sh` install every folder there
+- a mod that reads a theme key only Dactyl's themes have (`select`, `hairline`) should fall back (`t.select ?? t.accent`), or it fails under other themes
+
+## generated files
+
+| output | made by | run for these docs |
+| --- | --- | --- |
+| glass and frost layouts and themes | `python3 clients/linux/setup/build-glass.py` | yes; output matched the files in the repo |
+| tiles in `design/icons/` | `design/tools/build_icons.py` | no |
+| `clients/linux/icons/`, `programs.json` | `clients/linux/tools/build_icons.py` | no |
+| Simple Icons tiles | `clients/linux/tools/build_simple_icons.py`, from a pinned simple-icons package in `clients/linux/.cache/` | no |
+| pre-rotated deck tiles | `clients/linux/tools/build_decks.py` | no |
+
+- run `build-glass.py` after changing `layout/dactyl.json`, `theme/dactyl.json` or `theme/dactyl-light.json`. it takes no arguments
+- icon assets are not hot reloaded: restart the window to see a changed tile
+
+## dactyl-core
+
+<Unverified>from `plan/13-dactyl-core.md` and `core/UPSTREAM.md`; not run for these docs.</Unverified>
+
+```sh
+cd core
+cargo test --locked --no-fail-fast
+```
+
+- try changes against a throwaway server with its own config, state and socket folders, as shown in `plan/13-dactyl-core.md`. never point a test at a running core you use
+- to offer a change upstream, reverse the rename in the patch (`dactyl-core` -> `herdr-core`, `dcore` -> `hc`, `DC_` -> `HC_`), and read `CONTRIBUTING.md` in the upstream repos before opening an issue (`plan/04-sequence.md`)
+
+## these docs
+
+```sh
+cd site
+pnpm install
+pnpm dev
+```
+
+- pages are mdx in `site/content/docs/`; the order is in `meta.json`
+- every command on a page was run while writing it, or sits under a "not verified" note
+
+## open questions
+
+- `research/08-open-questions.md`: decisions waiting on the owner, spikes, claims not verified
+- the "unfinished" and "not checked" sections of each plan file, starting with `plan/13-dactyl-core.md`, and the open v1 decisions in `plan/08-v1-linux-android.md`

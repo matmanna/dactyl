@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Dactyl Device Switcher",
+  "overlay": { "kind": "popup", "width": 300 }
+}
