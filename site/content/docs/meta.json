@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "showcase",
+    "benchmarks",
     "install",
     "keys",
     "setups",

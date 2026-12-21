@@ -1,4 +1,4 @@
-import { div, image } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { terminals, exec, checking, settings } from "herdr";
 
@@ -102,15 +102,44 @@ export function thisComputer(cx) {
 }
 
 // an empty list: the mascot asleep, z's drifting up, the label under it
+const SLEEPER = [
+  ".....#####",
+  "...#########......##",
+  "..###########......##",
+  ".#############......###",
+  ".######.....###....####",
+  "##########...##...#####",
+  "###############.#########",
+  "###############.##...####",
+  "###############.############",
+  ".########################",
+  ".#",
+  ".#######",
+];
+const ZED = ["####", "..#.", ".#..", "#...", "####"];
+
+function pixels(rows, p, color) {
+  let el = div().relative().flex_none().w(Math.max(...rows.map((r) => r.length)) * p).h(rows.length * p);
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] !== "#") continue;
+      const start = x;
+      while (row[x + 1] === "#") x++;
+      el = el.child(div().absolute().left(start * p).top(y * p).w((x - start + 1) * p).h(p).bg(color));
+    }
+  });
+  return el;
+}
+
 export function asleep(t, label) {
-  const z = (size, left, top, from, to) => div().absolute().left(left).top(top).text_size(size).font_semibold().text_color(t.muted)
-    .loop("opacity", { from, to, period: 1600, easing: "ease-in-out" }).child("z");
+  const z = (p, left, top, from, to) => div().absolute().left(left).top(top)
+    .loop("opacity", { from, to, period: 1600, easing: "ease-in-out" }).child(pixels(ZED, p, t.dim));
   return v_flex().w_full().items_center().gap(10).py(20)
-    .child(div().relative().w(72).h(56).flex_none()
-      .child(image("dactyl/icons/sleep.svg").absolute().left(8).top(12).w(44).h(44))
-      .child(div().absolute().left(46).top(0).w(26).h(24)
+    .child(div().relative().w(112).h(62).flex_none()
+      .child(div().absolute().left(0).top(25).child(pixels(SLEEPER, 3, t.dim)))
+      .child(div().absolute().left(78).top(0).w(30).h(26)
         .loop("top", { from: 2, to: -2, period: 3200, easing: "ease-in-out" })
-        .child(z(9, 0, 13, 0.9, 0.25)).child(z(11, 8, 6, 0.25, 0.9)).child(z(14, 16, -3, 0.9, 0.25))))
+        .child(z(2, 0, 14, 0.9, 0.2)).child(z(3, 12, 0, 0.2, 0.9))))
     .child(div().w_full().px(12).text_center().text_size(12).text_color(t.dim).child(label));
 }
 

@@ -1,0 +1,157 @@
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: quick (3 runs, small output test) or full (5 runs, 100 MB output test)
+        type: choice
+        options: [full, quick]
+        default: full
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - bench/**
+      - core/**
+      - .github/workflows/bench.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  RUST_TOOLCHAIN: 1.95.0
+  ZIG_VERSION: 0.16.0
+  HERDR_URL: https://releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz
+  HERDR_SHA256: c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
+  REX_URL: https://blob.superlogical.com/download/rex/stable/fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0/rex-linux-amd64.tar.gz
+  REX_SHA256: 5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          case "$EVENT" in
+            push) mode=quick ;;
+            workflow_dispatch) mode=${INPUT_MODE:-full} ;;
+            *) mode=full ;;
+          esac
+          [ "$mode" = quick ] && flag=--quick || flag=
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "flag=$flag" >> "$GITHUB_OUTPUT"
+
+      # the built binary is cached on the content of core/, so a bench-only change skips the build
+      - name: Cache dactyl-core binary
+        id: dcore-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/release/dactyl-core
+          key: dcore-bin-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/**') }}
+
+      - if: steps.dcore-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - if: steps.dcore-cache.outputs.cache-hit != 'true'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - if: steps.dcore-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+          key: bench-release
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build dactyl-core
+        if: steps.dcore-cache.outputs.cache-hit != 'true'
+        working-directory: core
+        run: |
+          sh scripts/fetch-ghostty.sh
+          cargo build --locked --release -p dactyl-core
+
+      - name: Fetch herdr-core and rex
+        run: |
+          bin="$RUNNER_TEMP/bench-bin"
+          mkdir -p "$bin" "$RUNNER_TEMP/dl/herdr" "$RUNNER_TEMP/dl/rex"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/dl/herdr.tar.gz" "$HERDR_URL"
+          echo "$HERDR_SHA256  $RUNNER_TEMP/dl/herdr.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/dl/herdr.tar.gz" -C "$RUNNER_TEMP/dl/herdr"
+          install -m 755 "$RUNNER_TEMP/dl/herdr/herdr-core" "$bin/herdr-core"
+          ln -s herdr-core "$bin/hc"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/dl/rex.tar.gz" "$REX_URL"
+          echo "$REX_SHA256  $RUNNER_TEMP/dl/rex.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/dl/rex.tar.gz" -C "$RUNNER_TEMP/dl/rex"
+          install -m 755 "$RUNNER_TEMP/dl/rex/rex" "$bin/rex"
+          install -m 755 core/target/release/dactyl-core "$bin/dactyl-core"
+          ln -s dactyl-core "$bin/dcore"
+          rm -rf "$RUNNER_TEMP/dl"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Versions
+        run: |
+          {
+            echo "dcore: $(dcore --version)"
+            echo "hc: $(hc --version)"
+            echo "rex: $(rex version | head -n 2 | tr '\n' ' ')"
+          } | tee "$RUNNER_TEMP/versions.txt"
+
+      - name: Run benchmarks
+        env:
+          FLAG: ${{ steps.mode.outputs.flag }}
+        run: |
+          mkdir -p bench/results
+          # shellcheck disable=SC2086
+          bench/run.sh $FLAG --rex-bin "$RUNNER_TEMP/bench-bin/rex" --out bench/results/latest.json | tee bench/results/latest.md
+
+      - name: Summary
+        if: always()
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          {
+            echo "## dactyl benchmarks ($MODE)"
+            echo
+            echo "commit ${GITHUB_SHA}, run ${GITHUB_RUN_ID}, ${GITHUB_EVENT_NAME}"
+            echo
+            echo "- runner: ubuntu-latest, image ${ImageOS:-unknown} ${ImageVersion:-}"
+            echo "- cpu: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p' | head -n 1), $(nproc) vcpus, $(free -m | awk '/^Mem:/ {print $2}') MB ram"
+            echo "- kernel: $(uname -r)"
+            sed 's/^/- /' "$RUNNER_TEMP/versions.txt" 2>/dev/null || true
+            echo "- results depend on this hardware; compare only against runs on the same runner type"
+            echo
+            if [ -f bench/results/latest.md ]; then cat bench/results/latest.md; else echo "no results were written"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-results
+          path: |
+            bench/results/latest.json
+            bench/results/latest.md
+          if-no-files-found: warn
+          retention-days: 90

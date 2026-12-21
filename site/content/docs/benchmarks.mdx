@@ -1,0 +1,54 @@
+---
+title: benchmarks
+description: Dactyl, Herdr and Rex servers measured on the same machine with the same workload
+---
+
+## results
+
+medians of 3 runs on an AMD Ryzen 7 7840HS laptop (16 threads, linux 7.2.9-arch1-1), quick mode. lower is better except output rate.
+
+| | Dactyl | Herdr | Rex |
+| --- | --- | --- | --- |
+| server cold start | 17 ms | 15 ms | 92 ms |
+| one cli call, idle server | 1.8 ms | 1.3 ms | 20.2 ms |
+| create 1 terminal | 17 ms | 15 ms | 52 ms |
+| create 10 terminals | 53 ms | 50 ms | 307 ms |
+| create 50 terminals | 224 ms | 212 ms | 1344 ms |
+| output rate, 20 MB | 51 MB/s | 44 MB/s | 51 MB/s |
+| capture the screen | 7 ms | 7 ms | 58 ms |
+| capture 100,000 lines of history | 9 ms | 9 ms | 57 ms |
+| attach until the screen shows | 1.8 ms | 22.7 ms | n/a |
+| memory, idle | 10 MB | 7 MB | 59 MB |
+| memory, 50 terminals | 23 MB | 16 MB | 83 MB |
+| memory, after the output test | 24 MB | 16 MB | 140 MB |
+| cpu, idle with 50 terminals | 0.7% | 0.7% | 1.3% |
+| restart until it answers | 56 ms | 70 ms | 237 ms |
+| programs keep running through a restart | yes | yes | no |
+| terminals come back after a restart | yes | yes | yes |
+
+- versions: dactyl-core from this repo, herdr-core 0.1.23, Rex 1.0.1
+- every number includes starting the cli once. the second row is that cost on its own, so subtract it to compare the servers
+- memory is the server's own processes: Rex runs as one, Dactyl and Herdr as a core plus a holder. shells are not counted
+- Rex has no attach command and no restart command. its restart row is stop then start: Rex brings the terminals back and starts each program again, while Dactyl and Herdr keep the programs running in the holder
+- captures return different amounts: Rex returns all history (656 KB in this test), Dactyl and Herdr cap it at 207 KB
+- binaries: dcore 24.5 MB dynamic, hc 8.6 MB static, rex 52.6 MB dynamic with Tailscale built in
+- the machine was running a normal desktop. runs on the same machine moved by up to 2x between days, so read gaps under 20 percent as noise
+
+## what is measured
+
+- cold start: launch the server until the first list call answers
+- create: start 1, 10 or 50 terminals and wait until each one is ready
+- output rate: one terminal prints 20 MB, timed until the server reports it finished
+- capture: read the screen, and read a terminal holding 100,000 lines of history
+- attach: open a terminal over a pty and wait until its screen is drawn
+- memory and cpu: resident memory of the server processes, and cpu use over a fixed window with 50 idle terminals
+- restart: restart the server, time until it answers, then check the terminals and their programs
+
+input round trip is measured too but left out above: `send` in Dactyl and Herdr waits for the terminal to go quiet on purpose, and Rex's `send` returns at once, so the numbers do not compare.
+
+## run them yourself
+
+- `bench/run.sh --quick` runs all three in about two minutes; drop `--quick` for 5 runs and 100 MB of output
+- `bench/run.sh --only dactyl` runs one tool; `--out results.json` saves the numbers
+- point the Rex adapter at a binary with `--rex-bin PATH` or `REX_BIN`
+- each server runs in its own temp folder and is stopped when the run ends, so servers you already have running are left alone
