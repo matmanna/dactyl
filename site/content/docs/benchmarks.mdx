@@ -52,3 +52,4 @@ input round trip is measured too but left out above: `send` in Dactyl and Herdr 
 - `bench/run.sh --only dactyl` runs one tool; `--out results.json` saves the numbers
 - point the Rex adapter at a binary with `--rex-bin PATH` or `REX_BIN`
 - each server runs in its own temp folder and is stopped when the run ends, so servers you already have running are left alone
+- CI runs the suite on a GitHub-hosted linux runner every Monday, on demand, and on pushes to main that change `bench/` or `core/`. the table lands in the run's summary and the json in its `bench-results` artifact
