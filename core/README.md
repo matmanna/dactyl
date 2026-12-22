@@ -10,7 +10,7 @@ Core draws nothing. Use it from your shell, an agent, or your own app.
 
 ## Install
 
-There are no releases to download yet, and `dcore` never downloads herdr-core. Build it from source (Rust, Zig 0.16 and curl):
+Releases come from `https://get.dactyl.fly/releases` (`DACTYL_RELEASES_URL` picks another host), and `dcore` never downloads herdr-core. To build it from source instead (Rust, Zig 0.16 and curl):
 
 ```sh
 sh scripts/fetch-ghostty.sh
@@ -19,7 +19,7 @@ cargo build --locked --release -p dactyl-core
 
 The binary is `target/release/dactyl-core`. `scripts/install-local.sh` builds it, copies it to `~/.local/bin/dactyl-core`, adds a `dcore` link beside it and restarts a running dactyl-core.
 
-`dcore update --from <binary>` swaps in a build you made; running terminals keep running. Plain `dcore update` is refused until `DACTYL_RELEASES_URL` names a release service.
+`dcore update --from <binary>` swaps in a build you made; running terminals keep running. Plain `dcore update` installs the latest release from the release host.
 When a command or app starts a stopped core, Linux and macOS load exports from
 your non-interactive login shell, including macOS `.zprofile` settings. Login
 PATH takes precedence. Directories available only in the calling shell are

@@ -7,7 +7,7 @@
 <p align="center"><em>open source terminal multiplexer for coding agents following herdr's base, rex's standards, and your flow</em></p>
 
 <p align="center">
-  <a href="https://dactyl.matmanna.dev">docs</a> |
+  <a href="https://dactyl.fly">docs</a> |
   <a href="plan/README.md">plan</a> |
   <a href="research/README.md">research</a> |
   <a href="DESIGN.md">design</a>
@@ -31,8 +31,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - separate app home and separate server, so a herdr install is left alone
 - not built yet
   - phone client
-  - macos and windows
-  - packaged releases
+  - the window app on macos and windows (dactyl-core builds for both)
 
 ## screens
 
@@ -60,7 +59,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
 | docs site | waku and fumadocs | `site/` |
 
 - the window is the stock `herdr-app` binary with its own app home; there is no app fork yet
-- why it is built this way: [decisions](https://dactyl.matmanna.dev/decisions)
+- why it is built this way: [decisions](https://dactyl.fly/decisions)
 
 ## setup
 

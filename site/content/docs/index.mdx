@@ -12,9 +12,22 @@ Dactyl is an open source, extensible terminal for people running several coding 
   <a className="dx-start" href="/install">start here: install the recommended setup -></a>
 </div>
 
-```sh title="install the beta: linux x86_64"
+<Tabs items={['linux', 'windows']} groupId="os" persist>
+<Tab value="linux">
+
+```sh title="install the beta: linux x86_64 and aarch64"
 curl -fsSL https://get.dactyl.fly | sh
 ```
+
+</Tab>
+<Tab value="windows">
+
+```powershell title="install dactyl-core: windows x86_64"
+powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"
+```
+
+</Tab>
+</Tabs>
 
 ## the setups at a glance
 

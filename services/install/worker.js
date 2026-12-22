@@ -5,11 +5,17 @@ const day = () => new Date().toISOString().slice(0, 10);
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+    const agent = request.headers.get("user-agent") || "";
     if (pathname === "/install.sh" || pathname === "/install" || pathname === "/") {
       // curl and wget only: a browser opening the link is not an install
-      if (/^(curl|wget)\//i.test(request.headers.get("user-agent") || "")) ctx.waitUntil(count(env));
+      if (/^(curl|wget)\//i.test(agent)) ctx.waitUntil(count(env));
       return new Response(script, { headers: { "content-type": "text/x-shellscript; charset=utf-8", "cache-control": "no-store" } });
     }
+    if (pathname === "/install.ps1") {
+      if (/powershell/i.test(agent)) ctx.waitUntil(count(env));
+      return asset(request, env, "/releases/core/install.ps1");
+    }
+    if (pathname === "/uninstall" || pathname === "/uninstall.sh") return asset(request, env, "/releases/uninstall.sh");
     if (pathname === "/count") {
       const [total, today] = await Promise.all([env.INSTALLS.get("total"), env.INSTALLS.get(`day:${day()}`)]);
       return Response.json({ total: Number(total || 0), today: Number(today || 0) });
@@ -17,6 +23,11 @@ export default {
     return new Response("not found\n", { status: 404 });
   },
 };
+
+async function asset(request, env, path) {
+  const found = await env.ASSETS.fetch(new Request(new URL(path, request.url)));
+  return new Response(found.body, { status: found.status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+}
 
 // KV has no atomic increment: two fetches in the same instant can count as one
 async function count(env) {

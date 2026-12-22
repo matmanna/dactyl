@@ -14,49 +14,61 @@ curl -fsSL https://get.dactyl.fly | sh
   - counted only when the user agent starts with `curl/` or `wget/`
   - two numbers are kept in workers kv: `total` and `day:<yyyy-mm-dd>`
   - nothing about the caller is stored: no address, no user agent
+- `GET /install.ps1`: the windows installer for dactyl-core, counted when the user agent says powershell
+- `GET /uninstall`: the uninstall script
 - `GET /count`: `{"total": n, "today": n}`
 - `GET /releases/...`: the files in `dist/releases/`, served as static assets
 
 ## what install.sh does
 
-1. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`
-2. reads `/releases/app/beta.json` (`{version, url, sha256}`), downloads the window app, checks the sha256, unpacks it to `~/.local/share/dactyl/app`
+1. downloads `/releases/SHA256SUMS` and `SHA256SUMS.sig` and checks the signature against the key written into the script (`release-key.pub`, checked with `ssh-keygen -Y verify`)
+   - `DACTYL_UNSIGNED=1` skips this, for a release host of your own
+   - without `ssh-keygen` it says so and carries on with the checksums only
+2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for linux x86_64 or aarch64
+3. reads `/releases/app/beta.json`, downloads the window app for this machine, checks the sha256, unpacks it to `~/.local/share/dactyl/app`
    - the window app is herdr-app (Apache-2.0), shipped with its `LICENSE` and `THIRD-PARTY-NOTICES`
    - it is used from that folder only: a herdr-app already on the machine is not replaced
-3. does the same for `/releases/client/beta.json`, into `~/.local/share/dactyl/client`
-4. runs `clients/linux/setup/install.sh --no-switch` from there, which fills `~/.herdr-app-dactyl`
-5. writes `~/.local/bin/dactyl-app`, which starts the window, and `dactyl.desktop` when there is none
+4. does the same for `/releases/client/beta.json`, into `~/.local/share/dactyl/client`
+5. runs `clients/linux/setup/install.sh --no-switch` from there, which fills `~/.herdr-app-dactyl`
+6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none
+7. warns when no vulkan driver is installed
 
 - `DACTYL_RELEASES_URL` picks another release host
 - `DACTYL_CHANNEL=stable` reads `client/stable.json`
+- `uninstall.sh` removes the window app, Dactyl's files, the launcher and its links; `--all` also removes dactyl-core and `~/.herdr-app-dactyl`, and stops the server first; it asks before doing that, and `--yes` answers for you
 
 ## publish a release
 
 - `VERSION` at the repo root holds the dactyl version; `core/crates/dactyl-core/Cargo.toml` holds dactyl-core's
-- `app.lock` pins the window app: version, url and sha256
+- `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
-  - `.github/workflows/release.yml` builds dactyl-core as a static musl binary, runs `build-dist.sh`, deploys this worker and creates a GitHub release
+  - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), runs `build-dist.sh`, deploys this worker and creates a GitHub release
   - a tag with a `-` in it becomes a prerelease
-  - it needs the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable
+  - it needs the `RELEASE_SIGNING_KEY` secret (the private half of `release-key.pub`, an ssh ed25519 key), the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable
+  - without the Cloudflare pair it warns and skips the deploy; the files stay in the run's `releases` artifact
   - a manual run of the workflow builds the files and publishes nothing
 - by hand
   - `sh core/scripts/package <dactyl-core binary> built/dactyl-core-linux-x86_64.tar.gz`
-  - `sh services/install/build-dist.sh built` fills `dist/releases/` (`dist/` is not in git)
+  - `sh services/install/build-dist.sh built` fills `dist/releases/` (`dist/` is not in git); with `RELEASE_SIGNING_KEY_FILE=<private key>` it also signs `SHA256SUMS`
   - `wrangler deploy` from this folder
 - a deploy replaces every file under `/releases/`: versions that are not rebuilt are gone
 
 ## limits
 
-- linux x86_64 only, and the 0.1.23 binary needs glibc 2.39 or newer (it was built on one arch machine, not in ci)
-- nothing is signed: the script checks sha256 values that come from the same host
+- the window app exists for linux (x86_64, aarch64) only; windows gets dactyl-core alone, and macos is not installed by this script
+- macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
+- the windows installer checks the manifest's sha256 and does not check the signature list
+- the signature key sits in the script, which comes from the same host: it protects the files and the checksum list from a swapped download, not from a host takeover
+- the linux binary is static musl; the 0.1.23 binary currently on the host was built on one arch machine and needs glibc 2.39
 - the counter can miss a fetch when two arrive in the same instant (kv has no atomic add)
-- worker assets cap a file at 25 MiB, and the window app archive is 23.6 MiB
+- worker assets cap a file at 25 MiB; `build-dist.sh` fails above that (the window app is 22.5 to 24.3 MiB)
 - the window app still shows Herdr's name in places Dactyl's files do not cover
 
 ## what was checked
 
-- `sh -n install.sh`, `node --check worker.js`
-- `build-dist.sh` run on this machine with the 0.1.23 archive: it wrote the same file set and manifests as the hand-built release
-- the release workflow has not run yet
-- the live command, run with `HOME` set to an empty folder: dactyl-core 0.1.23 and herdr-app 0.1.21 installed, `~/.herdr-app-dactyl` filled, `dactyl-app` and `dactyl.desktop` written, `/count` went up by one
-- not checked: starting the window from `dactyl-app`, a machine other than the one that built the binary
+- `sh -n` on the scripts, `node --check worker.js`
+- `build-dist.sh` with the 0.1.23 archive and the signing key: builds the file set, signs it, verifies the signature
+- install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
+- a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
+- `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
+- not checked: the release workflow (no run yet), the aarch64, macos and windows builds, `install.ps1` on windows, the window starting from `dactyl-app`, the vulkan warning, a machine other than this one

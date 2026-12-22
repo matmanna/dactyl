@@ -1,4 +1,4 @@
-//! Released builds on `DACTYL_RELEASES_URL` (no default: see `base`): the list (`core/latest.json`, or
+//! Released builds on `DACTYL_RELEASES_URL` (default: `DEFAULT_RELEASES_URL`): the list (`core/latest.json`, or
 //! `core/<version>/manifest.json` for one version) and its checked
 //! downloads. curl, sha256sum/shasum (Windows: its own crypto) and tar do
 //! the work: no HTTP or crypto code in dcore for something run this rarely.
@@ -22,16 +22,13 @@ pub struct Target {
     pub sha256: String,
 }
 
-/// Dactyl has no release service yet, and herdr-core's must never be installed
-/// over this fork: without `DACTYL_RELEASES_URL` nothing is downloaded.
+/// Dactyl's own release host. herdr-core's must never be installed over this fork.
+const DEFAULT_RELEASES_URL: &str = "https://get.dactyl.fly/releases";
+
 fn base() -> Result<String, RpcError> {
     match std::env::var("DACTYL_RELEASES_URL") {
         Ok(url) if !url.trim().is_empty() => Ok(url.trim().trim_end_matches('/').into()),
-        _ => Err(RpcError::new(
-            "refused",
-            "dactyl-core has no releases to download yet",
-            "build it from source, then dcore update --from <binary>",
-        )),
+        _ => Ok(DEFAULT_RELEASES_URL.into()),
     }
 }
 

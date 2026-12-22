@@ -10,9 +10,9 @@
 # DACTYL_RELEASES_URL points elsewhere (tests).
 set -eu
 
-# No default: Dactyl has no release service yet, and this must never fetch herdr-core.
-[ -n "${DACTYL_RELEASES_URL:-}" ] || { printf '%s\n' "dcore: dactyl-core has no releases to download yet; build it from source (see UPSTREAM.md)" >&2; exit 1; }
-releases=$DACTYL_RELEASES_URL
+# Dactyl's own release host: this must never fetch herdr-core.
+releases=${DACTYL_RELEASES_URL:-https://get.dactyl.fly/releases}
+releases=${releases%/}
 bin=${DC_INSTALL_DIR:-$HOME/.local/bin}
 
 say() { printf '%s\n' "$*"; }

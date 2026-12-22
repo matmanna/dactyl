@@ -3,15 +3,31 @@ title: install
 description: the recommended setup, a separate Dactyl window on dactyl-core
 ---
 
-```sh title="install the beta: linux x86_64"
+<Tabs items={['linux', 'windows']} groupId="os" persist>
+<Tab value="linux">
+
+```sh title="install the beta: linux x86_64 and aarch64"
 curl -fsSL https://get.dactyl.fly | sh
 ```
+
+</Tab>
+<Tab value="windows">
+
+```powershell title="install dactyl-core: windows x86_64"
+powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"
+```
+
+</Tab>
+</Tabs>
 
 - installs dactyl-core 0.1.23 into `~/.local/bin`
 - installs the window app (herdr-app 0.1.21) into `~/.local/share/dactyl/app`; a herdr-app you already have is left alone
 - fills `~/.herdr-app-dactyl` with Dactyl's layout, themes and mods
 - adds a `dactyl-app` command and a Dactyl entry in the app menu
-- linux x86_64 with glibc 2.39 or newer and a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
+- checks every download against a signed checksum list before it installs anything
+- linux x86_64 or aarch64 and a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
+- `sh ~/.local/share/dactyl/uninstall.sh` removes it (`--all` also removes dactyl-core and the window's settings, and asks first because it stops the server and ends its terminals)
+- the windows tab installs dactyl-core only (into `%LOCALAPPDATA%\Programs\dactyl-core`); there is no window app for windows yet
 - the steps below build the same thing from the repo
 
 - linux only today

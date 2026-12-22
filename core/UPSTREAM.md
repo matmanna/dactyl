@@ -67,14 +67,14 @@ diff -ru /tmp/hc-renamed . -x target -x vendor -x Cargo.lock -x .git
 - temp file prefixes `.hc-put-`, `.hc-link-`, `.hc-backup-` and `.hc-ep.`: they live inside the state folder, the socket folder or beside the install target, which are already separate, and carry a random or pid suffix
 - network defaults `cloud.herdr.dev` and `relay-*.herdr.dev`: unchanged and untested here. `dcore network` would use herdr's hosted service. this needs an owner decision before anyone uses it
 - macos release verification still expects herdr's developer id. nothing reaches it while there are no releases. macos and windows builds of the fork were not built or tested
-- `.github/workflows/release.yml`: renamed only. it cannot publish without herdr's secrets. replace it before tagging anything (a macos test reads it, so it was not deleted)
+- `.github/workflows/release.yml`: renamed only and not run (github reads workflows from the repo root, where Dactyl's own `.github/workflows/release.yml` builds and publishes). a macos test reads this copy, so it was not deleted
 
 ## changed by hand
 
 independence from herdr-core:
 
-- `crates/dactyl-core/src/releases.rs`: no default release service. without `DACTYL_RELEASES_URL`, `dcore update` and release downloads for `dcore machine add` are refused with "dactyl-core has no releases to download yet". `dcore update --from <binary>` still works and only accepts a binary whose `--version` starts with `dcore `
-- `distribution/install.sh`, `distribution/install.ps1`, `scripts/manifest`: same, no default url
+- `crates/dactyl-core/src/releases.rs`: the default release host is `https://get.dactyl.fly/releases`, never herdr's. `DACTYL_RELEASES_URL` overrides it. `dcore update --from <binary>` still works and only accepts a binary whose `--version` starts with `dcore `
+- `distribution/install.sh`, `distribution/install.ps1`: same default host. `scripts/manifest` still needs `RELEASES_URL`
 - `crates/dactyl-core/src/sweep.rs`, `client.rs`, `api/run.rs`, `exec.rs`: a core started inside a herdr-core terminal drops herdr's `HC_SCOPE`, `HC_RUNTIME`, `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` from itself and from programs it starts
 - `crates/dactyl-core/src/api/run.rs`: programs in a terminal also get `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` (this core's socket), for tools written for herdr-core. herdr's own `hc` ignores the id because the socket is not its core's (upstream `client.rs`, `terminal_id`)
 

@@ -10,6 +10,7 @@ fallthrough = false
 # release files, served as they are: dist/releases/core/latest.json -> /releases/core/latest.json
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 
 [[kv_namespaces]]
 binding = "INSTALLS"

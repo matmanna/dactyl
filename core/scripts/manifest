@@ -7,7 +7,7 @@ tests building a fake release):
 {version, generation, notes, targets: {"<os>-<arch>": {url, sha256}}}.
 Version from crates/dactyl-core/Cargo.toml, generation from api.rs; the
 notes line from $NOTES, else "dactyl-core <version>". URLs under
-$RELEASES_URL/core/<version>/ (no default: dactyl has no release service yet).
+$RELEASES_URL/core/<version>/ (set it: the default host lives in dactyl-core and the installers).
 """
 import hashlib, json, os, pathlib, re, sys
 

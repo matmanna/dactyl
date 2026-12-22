@@ -1,6 +1,6 @@
 # Installs dactyl-core (dcore) on Windows, or updates it:
 #
-#   powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
+#   powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"
 #
 # Into %LOCALAPPDATA%\Programs\dactyl-core (dactyl-core.exe, Microsoft's
 # ConPTY beside it), added to your PATH, with dcore.exe linked to it only if no
@@ -23,9 +23,8 @@ $ProgressPreference = "SilentlyContinue"
 # throw, not exit: under `irm | iex`, exit would close the person's window.
 function Fail($why) { throw "dcore: $why" }
 
-# No default: Dactyl has no release service yet, and this must never fetch herdr-core.
-if (-not $env:DACTYL_RELEASES_URL) { throw "dcore: dactyl-core has no releases to download yet; build it from source (see UPSTREAM.md)" }
-$releases = $env:DACTYL_RELEASES_URL.TrimEnd("/")
+# Dactyl's own release host: this must never fetch herdr-core.
+$releases = if ($env:DACTYL_RELEASES_URL) { $env:DACTYL_RELEASES_URL.TrimEnd("/") } else { "https://get.dactyl.fly/releases" }
 $dir = if ($env:DC_INSTALL_DIR) { $env:DC_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\dactyl-core" }
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -ne "AMD64") { Fail "no build for $arch Windows yet (x64 only)" }

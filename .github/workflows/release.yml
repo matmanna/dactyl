@@ -20,11 +20,20 @@ env:
 
 jobs:
   core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
+          - { name: linux-aarch64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
+          - { name: macos-aarch64, target: aarch64-apple-darwin, runner: macos-15 }
+          - { name: windows-x86_64, target: x86_64-pc-windows-msvc, runner: windows-2022 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
+        working-directory: core
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,14 +41,15 @@ jobs:
 
       - name: Tag matches VERSION
         if: github.ref_type == 'tag'
+        working-directory: .
         run: |
-          want="v$(tr -d ' \n' < VERSION)"
+          want="v$(tr -d ' \r\n' < VERSION)"
           [ "$want" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but VERSION says $want"; exit 1; }
 
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: x86_64-unknown-linux-musl
+          targets: ${{ matrix.target }}
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
@@ -48,37 +58,65 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
-          key: release-musl
+          key: release-${{ matrix.target }}
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # static musl, so the binary does not depend on the runner's glibc
+      # linux is static musl, so the binary does not depend on the runner's glibc
       - name: Build dactyl-core
-        working-directory: core
         env:
           CC_x86_64_unknown_linux_musl: ${{ github.workspace }}/core/scripts/zig-cc-cross.sh
+          CC_aarch64_unknown_linux_musl: ${{ github.workspace }}/core/scripts/zig-cc-cross.sh
         run: |
           sh scripts/fetch-ghostty.sh
-          cargo build --locked --release --target x86_64-unknown-linux-musl -p dactyl-core
+          cargo build --locked --release --target ${{ matrix.target }} -p dactyl-core
+
+      # ad hoc signed: there is no Developer ID yet, so macOS asks before the first run
+      - name: Bundle and sign (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sh scripts/mac-bundle target/${{ matrix.target }}/release/dactyl-core 'target/${{ matrix.target }}/release/Dactyl Core.app'
+          scripts/mac-sign 'target/${{ matrix.target }}/release/Dactyl Core.app'
+          scripts/mac-sign 'target/${{ matrix.target }}/release/dactyl-core'
 
       - name: Pack
-        working-directory: core
+        if: runner.os != 'Windows'
         run: |
-          bin=target/x86_64-unknown-linux-musl/release/dactyl-core
+          bin=target/${{ matrix.target }}/release/dactyl-core
           "$bin" --version
-          file "$bin" | grep -q static || { file "$bin"; echo "not static"; exit 1; }
+          if [ "${{ runner.os }}" = Linux ]; then file "$bin" | grep -q static || { file "$bin"; echo "not static"; exit 1; }; fi
           mkdir -p "$RUNNER_TEMP/built"
-          sh scripts/package "$bin" "$RUNNER_TEMP/built/dactyl-core-linux-x86_64.tar.gz"
+          if [ "${{ runner.os }}" = macOS ]; then bin="$(dirname "$bin")/Dactyl Core.app"; fi
+          sh scripts/package "$bin" "$RUNNER_TEMP/built/dactyl-core-${{ matrix.name }}.tar.gz"
+
+      # a zip of the exe, Microsoft's ConPTY and its notices, made by Windows' tar, which also unpacks it. not signed
+      - name: Pack (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = "target/${{ matrix.target }}/release/dactyl-core.exe"
+          & $bin --version
+          if ($LASTEXITCODE) { throw "it does not run" }
+          New-Item -ItemType Directory -Force stage/THIRD-PARTY-NOTICES, "$env:RUNNER_TEMP/built" | Out-Null
+          Copy-Item $bin stage/
+          Copy-Item LICENSE stage/
+          Copy-Item crates/dactyl-core/THIRD-PARTY-NOTICES stage/THIRD-PARTY-NOTICES/dactyl-core.txt
+          scripts/fetch-conpty.ps1 -Dest stage
+          Copy-Item distribution/windows/* stage/THIRD-PARTY-NOTICES/
+          tar -a -cf "$env:RUNNER_TEMP/built/dactyl-core-${{ matrix.name }}.zip" -C stage dactyl-core.exe conpty LICENSE THIRD-PARTY-NOTICES
+          if ($LASTEXITCODE) { throw "zip failed" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dactyl-core-linux-x86_64
-          path: ${{ runner.temp }}/built/dactyl-core-linux-x86_64.tar.gz
+          name: dactyl-core-${{ matrix.name }}
+          path: ${{ runner.temp }}/built/dactyl-core-${{ matrix.name }}.*
           if-no-files-found: error
           retention-days: 7
 
   dist:
     needs: core
+    # linux x86_64 is required. another platform that failed is left out of the release
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -93,15 +131,34 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dactyl-core-linux-x86_64
           path: built
+          merge-multiple: true
 
       - name: Assemble release files
+        env:
+          RELEASE_SIGNING_KEY: ${{ github.ref_type == 'tag' && secrets.RELEASE_SIGNING_KEY || '' }}
         run: |
-          sh -n services/install/install.sh
+          ls -l built
+          test -f built/dactyl-core-linux-x86_64.tar.gz
+          for f in services/install/install.sh services/install/uninstall.sh core/distribution/install.sh; do sh -n "$f"; done
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            : "${RELEASE_SIGNING_KEY:?set the RELEASE_SIGNING_KEY secret}"
+            umask 077
+            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release_key"
+            export RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release_key"
+          fi
           sh services/install/build-dist.sh built
-          find services/install/dist -type f | sort
+          rm -f "$RUNNER_TEMP/release_key"
+          (cd services/install/dist/releases && find . -type f | sort && cat core/latest.json)
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: releases
+          path: services/install/dist/releases
+          if-no-files-found: error
+          retention-days: 7
+
+      # without the token the files are deployed by hand: see services/install/README.md
       - name: Deploy get.dactyl.fly
         if: github.event_name == 'push' && github.ref_type == 'tag'
         working-directory: services/install
@@ -109,8 +166,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          : "${CLOUDFLARE_API_TOKEN:?set the CLOUDFLARE_API_TOKEN secret}"
-          : "${CLOUDFLARE_ACCOUNT_ID:?set the CLOUDFLARE_ACCOUNT_ID variable}"
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: get.dactyl.fly was not deployed"
+            exit 0
+          fi
           npx --yes wrangler@4 deploy
 
       - name: GitHub release
@@ -120,8 +179,7 @@ jobs:
         run: |
           pre=
           case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
-          cp services/install/install.sh install.sh
+          r=services/install/dist/releases
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre --title "Dactyl ${GITHUB_REF_NAME#v}" \
-            install.sh built/dactyl-core-linux-x86_64.tar.gz \
-            services/install/dist/releases/client/dactyl-client-*.tar.gz \
-            services/install/dist/releases/app/*/herdr-app-linux-x86_64.tar.xz
+            "$r"/install.sh "$r"/uninstall.sh "$r"/SHA256SUMS "$r"/SHA256SUMS.sig \
+            "$r"/core/*/dactyl-core-* "$r"/client/dactyl-client-*.tar.gz "$r"/app/*/herdr-app-*

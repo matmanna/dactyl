@@ -1,50 +1,96 @@
 #!/bin/sh
 # Assembles dist/releases from built dactyl-core archives and the repo at HEAD.
-#   services/install/build-dist.sh <folder holding dactyl-core-<os>-<arch>.tar.gz>
+#   services/install/build-dist.sh <folder holding dactyl-core-<os>-<arch>.tar.gz and .zip>
+# RELEASE_SIGNING_KEY_FILE: an ssh private key. With it, SHA256SUMS is signed.
+# DACTYL_APP_CACHE: a folder of already downloaded window app archives.
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: build-dist.sh <folder with dactyl-core-*.tar.gz>" >&2; exit 2; }
+[ "$#" -eq 1 ] || { echo "usage: build-dist.sh <folder with dactyl-core archives>" >&2; exit 2; }
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-root=$(CDPATH= cd -- "$here/.." && cd .. && pwd)
+root=$(CDPATH= cd -- "$here/../.." && pwd)
 built=$(CDPATH= cd -- "$1" && pwd)
 base=${RELEASES_URL:-https://get.dactyl.fly/releases}
 channel=${DACTYL_CHANNEL:-beta}
 version=$(tr -d ' \n' < "$root/VERSION")
 core=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/core/crates/dactyl-core/Cargo.toml" | head -1)
 out=$here/dist/releases
+# worker assets refuse a larger file
+cap=26214400
 
+fail() { echo "build-dist: $*" >&2; exit 1; }
 sum() { sha256sum "$1" | cut -d' ' -f1; }
-pointer() { printf '{"version": "%s", "url": "%s", "sha256": "%s"}\n' "$1" "$2" "$3"; }
+lock() { sed -n "s/^$1=//p" "$here/app.lock"; }
 
-ls "$built"/dactyl-core-*.tar.gz >/dev/null 2>&1 || { echo "build-dist: no dactyl-core-*.tar.gz in $built" >&2; exit 1; }
+ls "$built"/dactyl-core-*.tar.gz >/dev/null 2>&1 || fail "no dactyl-core-*.tar.gz in $built"
 
-# the window app is fetched before dist is cleared: its pinned url may be this folder's own published copy
-app_version=$(sed -n 's/^version=//p' "$here/app.lock")
-app_url=$(sed -n 's/^url=//p' "$here/app.lock")
-app_sha=$(sed -n 's/^sha256=//p' "$here/app.lock")
-app_name=$(basename "$app_url")
-keep=$(mktemp -d "${TMPDIR:-/var/tmp}/dactyl-dist.XXXXXX")
-trap 'rm -rf "$keep"' EXIT HUP INT TERM
-have=$out/app/$app_version/$app_name
-if [ -f "$have" ] && [ "$(sum "$have")" = "$app_sha" ]; then
-    cp "$have" "$keep/$app_name"
-else
-    curl -fsSL --retry 3 -o "$keep/$app_name" "$app_url"
-fi
-[ "$(sum "$keep/$app_name")" = "$app_sha" ] || { echo "build-dist: $app_name does not match the sha256 in app.lock" >&2; exit 1; }
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/dactyl-dist.XXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
 
 rm -rf "$out"
-mkdir -p "$out/core/$core" "$out/client" "$out/app/$app_version"
+mkdir -p "$out/core/$core" "$out/client"
 
 cp "$built"/dactyl-core-*.tar.gz "$out/core/$core/"
+for zip in "$built"/dactyl-core-*.zip; do [ -f "$zip" ] && cp "$zip" "$out/core/$core/"; done
 NOTES="dactyl-core $core, dactyl $version" RELEASES_URL=$base python3 "$root/core/scripts/manifest" "$out/core/$core" > "$out/core/$core/manifest.json"
 cp "$out/core/$core/manifest.json" "$out/core/latest.json"
-cp "$root/core/distribution/install.sh" "$out/core/install.sh"
+cp "$root/core/distribution/install.sh" "$root/core/distribution/install.ps1" "$out/core/"
 
 client=dactyl-client-$version.tar.gz
 git -C "$root" archive --format=tar.gz -o "$out/client/$client" HEAD clients/linux integrations LICENSE
-pointer "$version" "$base/client/$client" "$(sum "$out/client/$client")" > "$out/client/$channel.json"
+printf '{"version": "%s", "url": "%s", "sha256": "%s"}\n' "$version" "$base/client/$client" "$(sum "$out/client/$client")" > "$out/client/$channel.json"
 
-cp "$keep/$app_name" "$out/app/$app_version/$app_name"
-pointer "$app_version" "$base/app/$app_version/$app_name" "$app_sha" > "$out/app/$channel.json"
+# the window app comes from herdr's release host, checked against app.lock. linux archives are
+# repacked as xz with no top folder: herdr's gzip ones are over the asset size cap
+app=$(lock version)
+source=$(lock source)
+mkdir -p "$out/app/$app"
+targets=
+for target in linux-x86_64 linux-aarch64 windows-x86_64; do
+    want=$(lock "$target")
+    [ -n "$want" ] || continue
+    name=herdr-app-$target.tar.gz
+    got=$work/$name
+    if [ -n "${DACTYL_APP_CACHE:-}" ] && [ -f "$DACTYL_APP_CACHE/$name" ]; then
+        cp "$DACTYL_APP_CACHE/$name" "$got"
+    else
+        curl -fsSL --retry 3 -o "$got" "$source/$app/$name" || fail "cannot download $source/$app/$name"
+    fi
+    [ "$(sum "$got")" = "$want" ] || fail "$name does not match the sha256 in app.lock"
+    case $target in
+        linux-*)
+            file=herdr-app-$target.tar.xz
+            mkdir "$work/$target"
+            tar -xzf "$got" -C "$work/$target"
+            tar -C "$work/$target/herdr-app" -cf - herdr-app herdr-app.svg LICENSE THIRD-PARTY-NOTICES | xz -6 > "$out/app/$app/$file" ;;
+        *)
+            file=$name
+            cp "$got" "$out/app/$app/$file" ;;
+    esac
+    targets="$targets $target=$file"
+done
+python3 - "$app" "$base/app/$app" "$out/app/$app" $targets > "$out/app/$channel.json" <<'PY'
+import hashlib, json, pathlib, sys
+version, base, folder = sys.argv[1:4]
+targets = {}
+for pair in sys.argv[4:]:
+    target, name = pair.split("=", 1)
+    targets[target] = {"url": f"{base}/{name}", "sha256": hashlib.sha256((pathlib.Path(folder) / name).read_bytes()).hexdigest()}
+print(json.dumps({"version": version, "targets": targets}, indent=2))
+PY
 
-echo "dactyl $version, dactyl-core $core, window app $app_version -> $out"
+cp "$here/install.sh" "$here/uninstall.sh" "$out/"
+
+for f in $(find "$out" -type f); do
+    [ "$(wc -c < "$f")" -le "$cap" ] || fail "$f is over the 25 MiB asset cap"
+done
+
+(cd "$out" && find . -type f ! -name 'SHA256SUMS*' | sed 's#^\./##' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
+if [ -n "${RELEASE_SIGNING_KEY_FILE:-}" ]; then
+    ssh-keygen -Y sign -q -f "$RELEASE_SIGNING_KEY_FILE" -n dactyl-release "$out/SHA256SUMS"
+    ssh-keygen -Y verify -q -f "$here/release-key.pub" -I dactyl-release -n dactyl-release -s "$out/SHA256SUMS.sig" < "$out/SHA256SUMS" \
+        || fail "the signature does not verify against release-key.pub"
+    signed=signed
+else
+    signed="not signed"
+fi
+
+echo "dactyl $version, dactyl-core $core, window app $app, $signed -> $out"
