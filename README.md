@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/00-banner.webp" alt="a pixel pterodactyl in flight over a terminal prompt, drawn in glowing screen cells" width="100%">
+  <img src="site/img/00-banner.webp" alt="a pixel pterodactyl in flight over a terminal prompt, drawn in glowing screen cells" width="100%">
 </p>
 
 <h1 align="center">dactyl</h1>
@@ -8,8 +8,6 @@
 
 <p align="center">
   <a href="https://dactyl.fly">docs</a> |
-  <a href="plan/README.md">plan</a> |
-  <a href="research/README.md">research</a> |
   <a href="DESIGN.md">design</a>
 </p>
 
@@ -37,13 +35,13 @@ a desktop terminal for people who run several coding agents across a laptop and 
 
 <table width="100%">
 <colgroup><col width="50%"><col width="50%"></colgroup>
-<tr><td valign="top"><img src="docs/img/01-workspace.webp" width="100%"></td><td valign="top"><img src="docs/img/02-command-palette.webp" width="100%"></td></tr>
+<tr><td valign="top"><img src="site/img/01-workspace.webp" width="100%"></td><td valign="top"><img src="site/img/02-command-palette.webp" width="100%"></td></tr>
 <tr><td valign="top"><b>workspace.</b> tabs with a deck of their running programs, over split panes.</td><td valign="top"><b>command palette.</b> every command and its shortcut from one field.</td></tr>
-<tr><td valign="top"><img src="docs/img/03-activity.webp" width="100%"></td><td valign="top"><img src="docs/img/04-glass.webp" width="100%"></td></tr>
+<tr><td valign="top"><img src="site/img/03-activity.webp" width="100%"></td><td valign="top"><img src="site/img/04-glass.webp" width="100%"></td></tr>
 <tr><td valign="top"><b>activity.</b> the sidebar lists agents that need you, are working or just finished.</td><td valign="top"><b>glass.</b> translucent layout; the desktop shows through.</td></tr>
-<tr><td valign="top"><img src="docs/img/05-ports.webp" width="100%"></td><td valign="top"><img src="docs/img/06-session-switcher.webp" width="100%"></td></tr>
+<tr><td valign="top"><img src="site/img/05-ports.webp" width="100%"></td><td valign="top"><img src="site/img/06-session-switcher.webp" width="100%"></td></tr>
 <tr><td valign="top"><b>ports.</b> the ports a session listens on, each forwarded to this machine with a switch.</td><td valign="top"><b>session switcher.</b> every session by machine, with its state and shortcut.</td></tr>
-<tr><td valign="top"><img src="docs/img/07-notification.webp" width="100%"></td><td valign="top"><img src="docs/img/08-settings.webp" width="100%"></td></tr>
+<tr><td valign="top"><img src="site/img/07-notification.webp" width="100%"></td><td valign="top"><img src="site/img/08-settings.webp" width="100%"></td></tr>
 <tr><td valign="top"><b>notification and pane menu.</b> a blocked agent asks from the corner; panes split, zoom and rename from their menu.</td><td valign="top"><b>settings.</b> layout, theme, colors, pane gaps and zoom.</td></tr>
 </table>
 
@@ -69,7 +67,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - `herdr-app` on `PATH` (tried with 0.1.21)
   - `python3`
   - rust, zig 0.16 and curl to build the server
-- build the server: see `plan/13-dactyl-core.md`
+- build the server: see `core/README.md`
 - install files into a separate app home without starting anything
   - `clients/linux/setup/install.sh --no-switch`
   - default home is `~/.herdr-app-dactyl`; `--home PATH` picks another
@@ -92,9 +90,8 @@ a desktop terminal for people who run several coding agents across a laptop and 
 - `integrations/`: herdr-app shim, claude code hooks
 - `services/`: bridge and relay
 - `design/`: icon sources and wallpapers
-- `assets/`: logo and reference exports
-- `plan/`, `research/`: what was decided and what it was based on
-- `site/`: docs site
+- `assets/`: app icon and reference exports
+- `site/`: docs site and the readme screenshots in `site/img/`
 
 ## license
 

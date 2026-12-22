@@ -191,7 +191,7 @@ eq("a word is not a path", splitTyped("main", "/home/u", "/w"), null);
 eq("home is unknown", splitTyped("~/x", "", "/w"), null);
 eq("ls output", parseLs("src/\nREADME.md\n./\n"), [{ name: "src", dir: true }, { name: "README.md", dir: false }]);
 eq("home shown as a tilde", tilde("/home/u/projects", "/home/u"), "~/projects");
-const files = ["clients/linux/keys.json", "site/content/docs/keys.mdx", "plan/12-keybinds.md", "@types/node/index.d.ts"].map((p) => ({ id: p, title: p }));
+const files = ["clients/linux/keys.json", "site/content/docs/keys.mdx", "docs/keybinds.md", "@types/node/index.d.ts"].map((p) => ({ id: p, title: p }));
 eq("fuzzy match on a file name", order("keys.json", files, scoreEntry)[0].e.title, "clients/linux/keys.json");
 eq("a query starting with @ is not a scope", order("@types", files, scoreEntry)[0]?.e.title, "@types/node/index.d.ts");
 eq("empty query keeps the order", order("", files, scoreEntry).map((r) => r.e.title), files.map((f) => f.title));

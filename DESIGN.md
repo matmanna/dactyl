@@ -101,7 +101,7 @@ Dactyl is an operate-mode product: the person opens the window to continue work,
 
 The world is a neutral dark window with one accent for selection and status color only on the thing that needs a person. Chrome is small: a 272px Studio sidebar, a 52px top bar, tabs, and near-opaque dark panes. Nothing animates unless work is in flight. There are no decorative badges, glows, gradients in the UI, or nested cards. The logo's gradient lives in the app icon only.
 
-**Sources of truth (owner decision, 2026-12-18):** the **Paper live tokens** are canonical — `window #1E1F23`, `well #17181B`, `menu #2A2C31`, `hairline #34363C`, `ink #ECEDEF`, `ink-2 #A4A7AE`, `ink-3 #8A8E96`, `select #2F6FD6`, `needs #FF7A59`, `done #6FCF97`; Inter + JetBrains Mono; text 12/13/15/17; spacing 4/8/12/16/24; radii control 8 / menu 12. The Style guide artboard's older values (`#17181C` window, `#1B1C21` sidebar, `#0F1013` terminal, `#2B2D33` selected, `#26282D` hairline, 28/20px type) are visual reference only and should not be used as tokens. `failed #F2615A` is from `research/05-platforms.md` and is pending its own Paper live token.
+**Sources of truth (owner decision, 2026-12-18):** the **Paper live tokens** are canonical — `window #1E1F23`, `well #17181B`, `menu #2A2C31`, `hairline #34363C`, `ink #ECEDEF`, `ink-2 #A4A7AE`, `ink-3 #8A8E96`, `select #2F6FD6`, `needs #FF7A59`, `done #6FCF97`; Inter + JetBrains Mono; text 12/13/15/17; spacing 4/8/12/16/24; radii control 8 / menu 12. The Style guide artboard's older values (`#17181C` window, `#1B1C21` sidebar, `#0F1013` terminal, `#2B2D33` selected, `#26282D` hairline, 28/20px type) are visual reference only and should not be used as tokens. `failed #F2615A` is pending its own Paper live token.
 
 **Key Characteristics:**
 - Dark neutral ground (`window #1E1F23`), recessed `well #17181B` for terminal panes/sidebar, raised `menu #2A2C31` for menus and selected rows, `hairline #34363C` for 1px separators.
@@ -175,7 +175,7 @@ The world is a neutral dark window with one accent for selection and status colo
 
 Flat, tonal layering. Depth comes from ground (`window` / `well` / `menu`), 1px `hairline` borders and rounded containers, not shadows. Popovers, menus (device switcher, command palette, settings) use `menu` with a 1px `hairline` border and `radius-menu` 12px; the command palette is centered over the terminals.
 
-Glass is a post-v1 direction in `plan/05-glass.md`: chrome can become translucent/blurred on supported compositors, terminals stay opaque, and text on glass must keep 4.5:1 contrast. Do not draw glass or translucency in v1 unless the owner reverses the decision.
+Glass is a post-v1 direction: chrome can become translucent/blurred on supported compositors, terminals stay opaque, and text on glass must keep 4.5:1 contrast. Do not draw glass or translucency in v1 unless the owner reverses the decision.
 
 **Shadow Vocabulary:** none in v1 product chrome. (If glass lands later, shadows are part of the shared glass shader only.)
 

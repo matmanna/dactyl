@@ -31,7 +31,7 @@ HERDR_CORE_DIRS=/path/to/dactyl/integrations/herdr-app HERDR_APP_NO_UPDATE=1 her
 
 - `HERDR_APP_NO_UPDATE=1` stops the app from running `hc update` after an app update. without it the call reaches dactyl-core, which refuses it ("no releases to download yet")
 - do not use the `core` key in the app's `settings.json` alone: if that binary fails the version check the app falls back to its normal search and finds the real `hc`
-  - the core switch mod (`clients/linux/mods/dactyl-core-switch`, see [plan/13](../../plan/13-dactyl-core.md)) does set `core`, and only after this shim answered `--version`
+  - the core switch mod (`clients/linux/mods/dactyl-core-switch`) does set `core`, and only after this shim answered `--version`
 - the app's agent guide tells agents to run `hc` with `$HC_TERMINAL_ID`. inside a dactyl-core terminal that variable is set to the dactyl terminal's address, and the app puts this folder on its `PATH`, so `hc` there is the shim. i'm guessing terminals started by the app inherit that `PATH`; not checked
 
 ## what was checked

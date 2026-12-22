@@ -50,7 +50,7 @@ export const KEY_TO_TILE = {
   wrangler: "cloudflare", railway: "railway", render: "render", heroku: "heroku", modal: "modal",
   tailscale: "tailscale", caddy: "caddy", az: "azure", gcloud: "google-cloud",
 };
-// vercel's fx; unconfirmed command name, and `fx` is also a json viewer (see plan/11 "name clashes")
+// vercel's fx; unconfirmed command name, and `fx` is also a json viewer
 KEY_TO_TILE.fx = "fx";
 
 const SLUG_BG = {};

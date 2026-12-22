@@ -78,7 +78,7 @@ independence from herdr-core:
 - `crates/dactyl-core/src/sweep.rs`, `client.rs`, `api/run.rs`, `exec.rs`: a core started inside a herdr-core terminal drops herdr's `HC_SCOPE`, `HC_RUNTIME`, `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` from itself and from programs it starts
 - `crates/dactyl-core/src/api/run.rs`: programs in a terminal also get `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` (this core's socket), for tools written for herdr-core. herdr's own `hc` ignores the id because the socket is not its core's (upstream `client.rs`, `terminal_id`)
 
-resume rules (plan/02 sections 1 and 2):
+resume rules:
 
 - `crates/dactyl-core/src/resume/rules.rs` (new): `[[resume.rule]]` settings, the matcher, the secret test, the kept foreground command
 - `crates/dactyl-core/src/resume.rs`: the kept command in the private resume state, exit grace and rapid-loss guard shared with reports, rules checked in `prepare`
