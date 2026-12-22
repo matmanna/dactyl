@@ -38,9 +38,13 @@ a desktop terminal for people who run several coding agents across a laptop and 
 
 | <img src="docs/img/01-workspace.webp" width="400"> | <img src="docs/img/02-command-palette.webp" width="400"> |
 | --- | --- |
-| **workspace.** tabs in the top bar, each with a deck of the programs running in it, and split panes. | **command palette.** every command and its shortcut from one field. |
+| **workspace.** tabs with a deck of their running programs, over split panes. | **command palette.** every command and its shortcut from one field. |
 | <img src="docs/img/03-activity.webp" width="400"> | <img src="docs/img/04-glass.webp" width="400"> |
-| **activity.** the sidebar lists agents that need you, are working or just finished. | **glass.** translucent layout with the session switcher open; the desktop shows through. |
+| **activity.** the sidebar lists agents that need you, are working or just finished. | **glass.** translucent layout; the desktop shows through. |
+| <img src="docs/img/05-ports.webp" width="400"> | <img src="docs/img/06-session-switcher.webp" width="400"> |
+| **ports.** the ports a session listens on, each forwarded to this machine with a switch. | **session switcher.** every session by machine, with its state and shortcut. |
+| <img src="docs/img/07-notification.webp" width="400"> | <img src="docs/img/08-settings.webp" width="400"> |
+| **notification and pane menu.** a blocked agent asks from the corner; panes split, zoom and rename from their menu. | **settings.** layout, theme, colors, pane gaps and zoom. |
 
 ## how it is put together
 
@@ -51,6 +55,8 @@ a desktop terminal for people who run several coding agents across a laptop and 
 | core shim | lets herdr-app accept dactyl-core as its server | `integrations/herdr-app/` |
 | claude code integration | status reports from claude code | `integrations/claude-code/` |
 | bridge, relay | control from outside tools; early | `services/` |
+| rex bridge | shows terminals from a Rex server in Dactyl panes | `integrations/rex-bridge/` |
+| installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |
 
 - the window is the stock `herdr-app` binary with its own app home; there is no app fork yet

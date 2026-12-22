@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""Shows terminals that live on a Rex server inside Dactyl panes.
+
+  dactyl-rex ls [-S SERVER]                 sessions, windows and terminals on a Rex server
+  dactyl-rex attach [-S SERVER] BLOCK       put this terminal on one Rex terminal
+  dactyl-rex open [-S SERVER] [SESSION]     one Dactyl terminal per Rex terminal, each running attach
+
+SERVER is unix:///path/to/server.sock, ssh://[user@]host[:port], or a bare ssh host name.
+With no -S: $DACTYL_REX_SERVER, then $REX_SERVER, then the local server's socket.
+"""
+import argparse, base64, codecs, fcntl, json, os, re, select, shlex, signal, socket, struct, subprocess, sys, termios, tty
+
+VERSION = "0.1.0"
+REVISION = 31  # the Rex API revision this was written and run against
+CONTROL = "rex.control.v1"
+TERMINAL = "rex.data.terminal.v1"
+TERMINAL_CREATOR = "com.superlogical.terminal"
+
+
+class Fail(Exception):
+    pass
+
+
+# ---- a byte pipe to the server: its unix socket, or ssh running rex's stdio relay there
+
+class Pipe:
+    def __init__(self, server, rex="rex"):
+        self.proc = self.sock = None
+        if server.startswith("unix://"):
+            self.sock = socket.socket(socket.AF_UNIX)
+            try:
+                self.sock.connect(server[len("unix://"):])
+            except OSError as e:
+                raise Fail("cannot reach the Rex server at %s: %s" % (server, e))
+            self.rfd = self.wfd = self.sock.fileno()
+            return
+        m = re.fullmatch(r"(?:ssh://)?((?:[^@/:]+@)?[^@/:]+)(?::(\d+))?", server)
+        if not m:
+            raise Fail("server must be unix:///path, ssh://[user@]host[:port] or an ssh host name, got: " + server)
+        argv = ["ssh", "-T", "-o", "BatchMode=yes"] + (["-p", m.group(2)] if m.group(2) else [])
+        argv += [m.group(1), shlex.quote(rex) + " __internal dial-stdio"]
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        self.rfd, self.wfd = self.proc.stdout.fileno(), self.proc.stdin.fileno()
+
+    def read(self):
+        try:
+            return os.read(self.rfd, 65536)
+        except OSError:
+            return b""
+
+    def write(self, data):
+        while data:
+            data = data[os.write(self.wfd, data):]
+
+    def close(self):
+        try:
+            if self.sock:
+                self.sock.close()
+            if self.proc:
+                self.proc.stdin.close()
+                self.proc.terminate()
+        except OSError:
+            pass
+
+
+# ---- websocket client (RFC 6455), no extensions, over a Pipe
+
+class WS:
+    def __init__(self, pipe, path, protocol):
+        self.pipe, self.buf, self.parts, self.closed = pipe, b"", [], None
+        key = base64.b64encode(os.urandom(16)).decode()
+        pipe.write(("GET %s HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n\r\n"
+                    % (path, key, protocol)).encode())
+        while b"\r\n\r\n" not in self.buf:
+            chunk = pipe.read()
+            if not chunk:
+                raise Fail("the Rex server closed the connection before answering (is rex on the remote PATH?)")
+            self.buf += chunk
+        head, self.buf = self.buf.split(b"\r\n\r\n", 1)
+        status = head.split(b"\r\n", 1)[0].decode("latin1")
+        if " 101 " not in status + " ":
+            raise Fail("the Rex server refused the connection: " + status)
+
+    def fileno(self):
+        return self.pipe.rfd
+
+    def send(self, opcode, payload=b""):
+        mask = os.urandom(4)
+        n = len(payload)
+        head = bytes([0x80 | opcode]) + (bytes([0x80 | n]) if n < 126 else
+                                         bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else
+                                         bytes([0x80 | 127]) + struct.pack(">Q", n))
+        body = bytes(b ^ mask[i & 3] for i, b in enumerate(payload)) if n < 4096 else _mask(payload, mask)
+        self.pipe.write(head + mask + body)
+
+    def close(self, code=1000):
+        try:
+            self.send(8, struct.pack(">H", code))
+        except OSError:
+            pass
+        self.pipe.close()
+
+    def pump(self):
+        """Read once from the pipe. Returns whole messages as (opcode, bytes); [] when none is complete."""
+        chunk = self.pipe.read()
+        if not chunk:
+            self.closed = self.closed or (1006, "connection dropped")
+            return []
+        self.buf += chunk
+        return self.frames()
+
+    def frames(self):
+        out = []
+        while len(self.buf) >= 2:
+            b0, b1 = self.buf[0], self.buf[1]
+            n, at = b1 & 0x7F, 2
+            if n == 126:
+                if len(self.buf) < 4:
+                    break
+                n, at = struct.unpack(">H", self.buf[2:4])[0], 4
+            elif n == 127:
+                if len(self.buf) < 10:
+                    break
+                n, at = struct.unpack(">Q", self.buf[2:10])[0], 10
+            if len(self.buf) < at + n:
+                break
+            payload, self.buf = self.buf[at:at + n], self.buf[at + n:]
+            op = b0 & 0x0F
+            if op == 9:
+                self.send(10, payload)
+            elif op == 8:
+                code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else 1005
+                self.closed = (code, payload[2:].decode("utf-8", "replace"))
+            elif op in (0, 1, 2):
+                self.parts.append((op, payload))
+                if b0 & 0x80:
+                    out.append((self.parts[0][0], b"".join(p for _, p in self.parts)))
+                    self.parts = []
+        return out
+
+    def next(self):
+        """Block until one whole message arrives."""
+        ready = self.frames()
+        while not ready:
+            if self.closed:
+                raise Fail("the Rex server closed the connection: %s %s" % self.closed)
+            ready = self.pump()
+        self.held = getattr(self, "held", []) + ready[1:]
+        return ready[0]
+
+
+def _mask(payload, mask):
+    n = len(payload)
+    key = int.from_bytes((mask * (n // 4 + 1))[:n], "big")
+    return (int.from_bytes(payload, "big") ^ key).to_bytes(n, "big")
+
+
+# ---- the control connection: one hello, then requests and events
+
+class Control:
+    def __init__(self, server, rex):
+        self.ws = WS(Pipe(server, rex), "/api/control", CONTROL)
+        self.n, self.events = 0, []
+        self.send({"type": "hello", "api_revision": REVISION, "api_min_revision": 0,
+                   "client": {"kind": "cli", "name": "dactyl-rex", "version": VERSION}})
+        op, raw = self.ws.next()
+        self.welcome = json.loads(raw)
+        if self.welcome.get("type") != "welcome" or self.welcome.get("protocol") != CONTROL:
+            raise Fail("unexpected first message from the Rex server: " + raw.decode("utf-8", "replace")[:200])
+
+    def send(self, msg):
+        self.ws.send(1, json.dumps(msg).encode())
+
+    def request(self, method, payload=None):
+        self.n += 1
+        rid = str(self.n)
+        self.send({"type": "request", "id": rid, "method": method, "payload": payload or {}})
+        return rid
+
+    def take(self, raw):
+        """One message off the wire. Returns a response; events are queued."""
+        msg = json.loads(raw)
+        if msg.get("type") == "event":
+            self.events.append(msg.get("payload") or {})
+        return msg if msg.get("type") == "response" else None
+
+    def call(self, method, payload=None):
+        rid = self.request(method, payload)
+        while True:
+            held = getattr(self.ws, "held", [])
+            op, raw = held.pop(0) if held else self.ws.next()
+            msg = self.take(raw)
+            if msg and msg.get("id") == rid:
+                if "error" in msg:
+                    e = msg["error"]
+                    raise Fail("%s: %s (%s)" % (method, e.get("message"), e.get("code")))
+                return msg.get("payload") or {}
+
+    def block(self, method, session, block, args=None):
+        return self.call(TERMINAL_CREATOR + "." + method, {"session_id": session, "block_id": block, "args": args or {}})
+
+
+def blocks_of(view):
+    for w in view.get("windows") or []:
+        for layer in w.get("layers") or []:
+            for b in layer.get("blocks") or []:
+                yield w, layer, b
+
+
+def survey(ctl):
+    """Every session's view. Attaches to each session on the way, which later calls need."""
+    out = []
+    for s in ctl.call("session.list").get("sessions") or []:
+        out.append(ctl.call("session.attach", {"session_id": s["session_id"]}).get("view") or
+                   ctl.call("session.view", {"session_id": s["session_id"]}))
+    return out
+
+
+def short(ident):
+    return ident.split(":", 1)[-1][:8]
+
+
+def find_block(views, want):
+    hits = []
+    for v in views:
+        for w, layer, b in blocks_of(v):
+            bid = b["block_id"]
+            if want in (bid, bid.split(":", 1)[-1], b.get("label")) or bid.split(":", 1)[-1].startswith(want):
+                hits.append((v, w, b))
+    if not hits:
+        raise Fail("no block matches %r; see: dactyl-rex ls" % want)
+    if len(hits) > 1:
+        raise Fail("%r matches %d blocks; give more of the id" % (want, len(hits)))
+    return hits[0]
+
+
+# ---- attach: the terminal's data stream out, typed bytes in
+
+def tty_size(fd):
+    rows, cols, xp, yp = struct.unpack("HHHH", fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\0" * 8))
+    return max(cols, 1), max(rows, 1), (xp // cols if cols and xp else 0), (yp // rows if rows and yp else 0)
+
+
+class Stream:
+    """Splits Rex's own messages (ESC _ rex1;<nonce>;<json> ESC \\) out of the terminal's bytes."""
+
+    def __init__(self, nonce):
+        self.mark = b"\x1b_rex1;%d;" % nonce
+        self.hold = b""
+        self.snapshot = True
+
+    def feed(self, data):
+        data, out, notes = self.hold + data, [], []
+        self.hold = b""
+        if self.snapshot:
+            # the stream opens with a snapshot in Ghostty's binary format, which only a Ghostty-based
+            # screen can load. it ends where Rex's first message (the size) starts
+            i = data.find(self.mark)
+            if i < 0:
+                self.hold = data[-len(self.mark):]
+                return b"", notes
+            data, self.snapshot = data[i:], False
+        while True:
+            i = data.find(b"\x1b_")
+            if i < 0:
+                # keep a trailing ESC: the next chunk may start with "_"
+                if data.endswith(b"\x1b"):
+                    self.hold, data = b"\x1b", data[:-1]
+                out.append(data)
+                break
+            out.append(data[:i])
+            rest = data[i:]
+            if len(rest) < len(self.mark) and self.mark.startswith(rest):
+                self.hold = rest
+                break
+            if not rest.startswith(self.mark):
+                out.append(rest[:2])
+                data = rest[2:]
+                continue
+            end = rest.find(b"\x1b\\")
+            if end < 0:
+                self.hold = rest
+                break
+            try:
+                notes.append(json.loads(rest[len(self.mark):end]))
+            except ValueError:
+                pass
+            data = rest[end + 2:]
+        return b"".join(out), notes
+
+
+def open_stream(ctl, server, rex, session, block):
+    ticket = ctl.call("data.connect", {"session_id": session, "block_id": block,
+                                       "data_ref_id": "terminal", "subprotocol": TERMINAL})["ticket"]
+    data = WS(Pipe(server, rex), "/api/data", TERMINAL)
+    data.send(2, b"\x01" + base64.urlsafe_b64decode(ticket + "=" * (-len(ticket) % 4)))
+    op, raw = data.next()
+    if raw[:1] != b"\x81" or len(raw) < 32:
+        raise Fail("the Rex server refused the terminal stream (reason 0x%02x)" % (raw[1] if len(raw) > 1 else 0))
+    return data, struct.unpack("<Q", raw[24:32])[0]
+
+
+def screen(ctl, session, block):
+    """The terminal's screen and scrollback as escape sequences, in place of the snapshot."""
+    want = {"format": "vt", "max_bytes": 900000}
+    for extra in ("cursor", "style", "modes", "scrolling_region", "charsets", "tabstops", "keyboard", "kitty_keyboard", "hyperlink"):
+        want["extra_" + extra] = True
+    got = ctl.block("format", session, block, want)
+    text = got.get("content") or ""
+    while got.get("id") is not None:
+        more = ctl.block("blob_read", session, block, {"id": got["id"], "offset": len(text.encode()), "max_bytes": 900000})
+        if not more.get("content"):
+            break
+        text += more["content"]
+        if more.get("eof"):
+            break
+    return b"\x1b[H\x1b[2J\x1b[3J" + text.encode()
+
+
+def attach(args):
+    ctl = Control(args.server, args.rex)
+    view, window, blk = find_block(survey(ctl), args.block)
+    if blk.get("creator_name") != TERMINAL_CREATOR:
+        raise Fail("%s is a %s block; only terminals can be shown" % (short(blk["block_id"]), blk.get("creator_name")))
+    session, block = view["session_id"], blk["block_id"]
+    fd_in, fd_out = sys.stdin.fileno(), sys.stdout.fileno()
+    interactive = os.isatty(fd_in)
+
+    def resize(*_):
+        if not os.isatty(fd_out):
+            return
+        cols, rows, cw, ch = tty_size(fd_out)
+        size = {"columns": cols, "rows": rows}
+        if cw and ch:
+            size.update(cell_width_px=cw, cell_height_px=ch)
+        ctl.request(TERMINAL_CREATOR + ".resize", {"session_id": session, "block_id": block, "args": size})
+
+    if not args.watch:
+        # the owner's size is the terminal's size: without the claim, this pane would letterbox
+        ctl.call("session.own_block", {"session_id": session, "block_ids": [block], "mode": "take"})
+        resize()
+    data, nonce = open_stream(ctl, args.server, args.rex, session, block)
+    stream, decode = Stream(nonce), codecs.getincrementaldecoder("utf-8")("replace")
+    saved = termios.tcgetattr(fd_in) if interactive else None
+    wake_r, wake_w = os.pipe()
+    signal.signal(signal.SIGWINCH, lambda *_: os.write(wake_w, b"w"))
+    signal.signal(signal.SIGTERM, lambda *_: os.write(wake_w, b"q"))
+    signal.signal(signal.SIGHUP, lambda *_: os.write(wake_w, b"q"))
+    code = 0
+    try:
+        if interactive:
+            tty.setraw(fd_in)
+        # output between the snapshot and this call is drawn twice: once here, once from the stream
+        os.write(fd_out, screen(ctl, session, block))
+        watch = [data, ctl.ws, wake_r] + ([] if args.watch else [fd_in])
+        while True:
+            try:
+                ready, _, _ = select.select(watch, [], [])
+            except InterruptedError:
+                continue
+            if wake_r in ready:
+                if b"q" in os.read(wake_r, 64):
+                    break
+                if not args.watch:
+                    resize()
+            if data in ready:
+                for op, raw in data.pump():
+                    out, notes = stream.feed(raw)
+                    if out:
+                        os.write(fd_out, out)
+                    for n in notes:
+                        if n.get("type") == "child_exited":
+                            code = int(n.get("exit_code") or 0)
+                if data.closed:
+                    # 1000: the stream ended. anything else is reported
+                    if data.closed[0] != 1000:
+                        sys.stderr.write("\r\ndactyl-rex: stream closed: %s %s\r\n" % data.closed)
+                        code = code or 1
+                    break
+            if ctl.ws in ready:
+                for op, raw in ctl.ws.pump():
+                    ctl.take(raw)
+                ctl.events.clear()
+                if ctl.ws.closed:
+                    sys.stderr.write("\r\ndactyl-rex: lost the Rex server: %s %s\r\n" % ctl.ws.closed)
+                    code = 1
+                    break
+            if fd_in in ready:
+                typed = os.read(fd_in, 65536)
+                if not typed:
+                    watch.remove(fd_in)
+                    continue
+                text = decode.decode(typed)
+                if text:
+                    ctl.request(TERMINAL_CREATOR + ".write", {"session_id": session, "block_id": block, "args": {"data": text}})
+    finally:
+        if saved:
+            termios.tcsetattr(fd_in, termios.TCSADRAIN, saved)
+        try:
+            if not args.watch:
+                ctl.request("session.disown_block", {"session_id": session, "block_ids": [block]})
+            data.close()
+            ctl.ws.close()
+        except (OSError, Fail):
+            pass
+    return code
+
+
+# ---- ls and open
+
+def listing(args):
+    ctl = Control(args.server, args.rex)
+    views = survey(ctl)
+    ctl.ws.close()
+    if args.json:
+        print(json.dumps(views, indent=2))
+        return 0
+    if not views:
+        print("no sessions on this Rex server")
+    for v in views:
+        print("%s  %s" % (short(v["session_id"]), v.get("label") or "(no label)"))
+        for w in v.get("windows") or []:
+            print("  window %s  %s" % (short(w["window_id"]), w.get("label") or ""))
+            for layer in w.get("layers") or []:
+                for b in layer.get("blocks") or []:
+                    kind = "terminal" if b.get("creator_name") == TERMINAL_CREATOR else b.get("creator_name")
+                    print("    %s  %-9s %s%s" % (short(b["block_id"]), kind, b.get("label") or "",
+                                               "  (floating)" if layer.get("kind") != "tiled" else ""))
+    return 0
+
+
+def slug(text, fallback):
+    s = re.sub(r"[^a-z0-9_-]+", "-", (text or "").lower()).strip("-")
+    return s or fallback
+
+
+def opening(args):
+    ctl = Control(args.server, args.rex)
+    views = survey(ctl)
+    ctl.ws.close()
+    if args.session:
+        views = [v for v in views if args.session in (v["session_id"], v.get("label")) or short(v["session_id"]).startswith(args.session)]
+        if not views:
+            raise Fail("no session matches %r" % args.session)
+    me = os.path.realpath(__file__)
+    host = slug(re.sub(r"^(ssh|unix)://", "", args.server).split("@")[-1].split("/")[-1], "rex")
+    made = 0
+    for v in views:
+        sess = slug(v.get("label"), short(v["session_id"]))
+        for w, layer, b in blocks_of(v):
+            if b.get("creator_name") != TERMINAL_CREATOR:
+                continue
+            name = ("rex-%s-%s" % (sess, short(b["block_id"])))[:32]
+            argv = [args.dcore, "run", "--bg", "--no-parent", "--name", name,
+                    "--label", "rex.server=" + host, "--label", "rex.session=" + (v.get("label") or short(v["session_id"])),
+                    "--label", "rex.window=" + (w.get("label") or short(w["window_id"])),
+                    "--label", "rex.block=" + b["block_id"],
+                    "--", me, "attach", "-S", args.server, "--rex", args.rex, b["block_id"]]
+            if args.dry_run:
+                print(" ".join(shlex.quote(a) for a in argv))
+                continue
+            p = subprocess.run(argv, capture_output=True, text=True)
+            if p.returncode:
+                sys.stderr.write("dactyl-rex: %s: %s\n" % (name, (p.stderr or p.stdout).strip()))
+            else:
+                made += 1
+                print("opened " + name)
+    if not args.dry_run:
+        print("%d terminal%s opened" % (made, "" if made == 1 else "s"))
+    return 0
+
+
+def default_server():
+    for name in ("DACTYL_REX_SERVER", "REX_SERVER"):
+        if os.environ.get(name):
+            return os.environ[name]
+    run = os.environ.get("REX_RUNTIME_DIR") or os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "rex")
+    return "unix://" + os.path.join(run, "server.sock")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="dactyl-rex", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version="dactyl-rex " + VERSION)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p):
+        p.add_argument("-S", "--server", default=None)
+        p.add_argument("--rex", default=os.environ.get("DACTYL_REX_BIN", "rex"), help="path of rex on an ssh server (default: rex)")
+        return p
+
+    p = common(sub.add_parser("ls"))
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(run=listing)
+    p = common(sub.add_parser("attach"))
+    p.add_argument("block", help="a block id, the start of one, or a block label")
+    p.add_argument("--watch", action="store_true", help="show it without typing into it or setting its size")
+    p.set_defaults(run=attach)
+    p = common(sub.add_parser("open"))
+    p.add_argument("session", nargs="?")
+    p.add_argument("--dcore", default=os.environ.get("DACTYL_CORE", "dcore"))
+    p.add_argument("--dry-run", action="store_true", help="print the dcore commands and run none")
+    p.set_defaults(run=opening)
+    args = ap.parse_args()
+    args.server = args.server or default_server()
+    try:
+        return args.run(args)
+    except Fail as e:
+        sys.stderr.write("dactyl-rex: %s\n" % e)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,50 +1,74 @@
 ---
 title: roadmap
-description: what is done, what is being worked on, and what comes later
+description: what is done and what is left, as a checklist
 ---
 
-## done
+a checked box is in the repo and was run. an open box is not finished; its line says what is missing.
 
-- phase 0 checks: a yes on building the window from mods, layouts and themes
-- the dactyl layout, nine theme files and ten mods, all passing `herdr-app check`
-- dactyl-core with relaunch rules, tested against an isolated server
-- the `hc` shim and `run-dactyl.sh`, running the window on dactyl-core on one laptop
-- moving Herdr spaces into a Dactyl window, with split sizes, scrollback and programs carried by hand once
-- the program icon set, sidebar stacks and tab decks
-- a first build of the glass and frost layouts
-- the Claude Code resume hook
+## server (dactyl-core)
 
-## in progress
+- [x] fork of herdr-core, renamed so both run on one machine
+- [x] relaunch rules: a kept terminal starts its command again after a restart
+- [x] screen restore after a restart
+- [x] benchmarks against herdr-core and Rex, run in CI
+- [ ] ask before relaunching on a remote machine
+- [ ] stop storing command lines with secrets in `terminals.json`
+- [ ] scoped tokens for clients and the bridge, then an audit log
+- [ ] the Rex cli rows that need core changes: moving a pane beside another, server flags, ssh agent forwarding
 
-- matching the Paper designs: sidebar rows, top bar, pane header, the "Resumed after restart" divider
-- the core switch mod
-- the MCP bridge: tools work over stdio against herdr-core; no grants, tokens or remote path
-- desktop notifications: built, clicking one does nothing yet
-- the `rex` command: Rex's cli on dactyl-core, 91 of 200 rows working
-- lua scripting: Rex-style scripts and `init.lua` actions, 95 of 187 api rows working
+## window
+
+- [x] the dactyl layout, themes and mods on herdr-app, started with one script beside a Herdr window
+- [x] program icons: 125 tiles, stacks in the sidebar, decks in tabs, a dot on the icon of a blocked or finished program
+- [x] glass and frost layouts, with palette commands to toggle glass and blur
+- [x] command palette with sessions, commands, settings and lua scripts
+- [x] forwarded ports list
+- [x] keyboard shortcuts: 71 of Rex's 80 defaults, plus leader sequences
+- [x] the core switch mod: the same window on dactyl-core or herdr-core
+- [x] moving Herdr spaces into a Dactyl window
+- [ ] desktop notifications: shown, clicking one does nothing yet
+- [ ] floating panes, confirm dialogs and the scripts dialog: built, not yet checked in a running window
+- [ ] matching the designs: sidebar rows, top bar, pane header, the "Resumed after restart" divider
+- [ ] the 9 Rex shortcuts not bound yet
+- [ ] a resume settings page, and a view of each pane's resume record
+- [ ] files and links
+- [ ] an app fork, only if a requirement the mod api cannot meet is due to ship
+
+## agents
+
+- [x] resume after a restart: Claude Code through a hook; codex, opencode, crush, gemini, amp, pi, aider, droid, goose, qwen, copilot, kimi and bob through a background reporter
+- [x] IBM Bob Shell: icon, and a status hook for working, blocked and done (run against a stand-in, not a real Bob)
+- [ ] status hooks for agents that do not report `OSC 7501` themselves
+- [ ] Bob's follow-up question form, which has no hook
+
+## cli and scripting
+
+- [x] the `dactyl` command: Rex's cli on dactyl-core, 91 of 200 rows working, 82 partial
+- [x] lua scripting: Rex-style scripts and `init.lua` actions, 95 of 187 api rows working, 56 partial
+- [ ] the 36 lua api rows that need core events and calls dactyl-core lacks
+
+## install and releases
+
+- [x] docs site at dactyl.fly
+- [x] one-line installer and its fetch counter at get.dactyl.fly (`services/install/`)
+- [x] first beta files for linux x86_64, built on one machine and uploaded by hand
+- [x] the installer brings its own copy of the window app, a launcher and an app menu entry
+- [ ] release builds of dactyl-core for linux x86_64 and aarch64 on a tag, with a manifest `dcore update` reads
+- [ ] a default for `DACTYL_RELEASES_URL` in dactyl-core, so `dcore update` works with no setting
+- [ ] a tarball of the window files per release
+- [ ] package registries: AUR first, then Homebrew
+- [ ] a nix flake
+- [ ] AppImage
+
+## other clients
+
+- [ ] MCP bridge: tools work over stdio against herdr-core; no grants, tokens or remote path
+- [ ] the relay, so remote clients connect with no inbound port
+- [ ] a phone client
+- [ ] macos
 
 ## later
 
-- server
-  - ask before relaunching on a remote machine
-  - stop storing command lines with secrets in `terminals.json`
-  - resume rules for more agents
-  - scoped tokens for clients and the bridge, then an audit log
-  - releases and signed update manifests for dactyl-core
-- window
-  - a resume settings page
-  - a resume view listing each pane's record and why it may relaunch
-  - everyday features: ports, files, links
-  - an app fork, if a requirement the mod api cannot meet is due to ship
-- cli and scripting
-  - cli parity: the 27 Rex commands and flags that need dactyl-core changes (moving panes, server flags, ssh agent forwarding)
-  - Rex scripting: the 36 api rows that need core events and calls dactyl-core lacks, and a layout the core holds
-  - the 9 Rex shortcuts not bound yet
-- clients
-  - packages: a tarball and an AppImage first
-  - the relay, so remote MCP clients can connect with no inbound port
-  - a phone client, android first; ios after it
-  - macos
-- vision
-  - session sharing with other people
-  - session history kept by the core, and a web client if the owner decides to build one
+- session sharing with other people
+- session history kept by the core
+- a web client

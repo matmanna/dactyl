@@ -1,0 +1,20 @@
+name = "dactyl-install"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[rules]]
+type = "Text"
+globs = ["**/*.sh"]
+fallthrough = false
+
+# release files, served as they are: dist/releases/core/latest.json -> /releases/core/latest.json
+[assets]
+directory = "./dist"
+
+[[kv_namespaces]]
+binding = "INSTALLS"
+id = "cae60e1be3be4910a0a6c73b9a630c45"
+
+[[routes]]
+pattern = "get.dactyl.fly"
+custom_domain = true
