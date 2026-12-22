@@ -4,7 +4,7 @@
 Every few seconds: find codex, opencode, crush and the agents in RESUME running in a terminal
 that speaks OSC 7577, work out the command that reopens the same session, and write the report
 to that terminal.
-claude code reports through its own hook (integrations/claude-code).
+claude code reports through its own hook (agents/claude-code).
 """
 import base64
 import hashlib

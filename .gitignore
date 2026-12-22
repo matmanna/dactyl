@@ -12,5 +12,7 @@ __pycache__/
 # local notes and explorations, kept off the repo
 /plan/
 /research/
-/design/mockups/
-/assets/logo-candidates/
+/brand/mockups/
+/brand/logo-candidates/
+/brand/reference/
+/.impeccable/

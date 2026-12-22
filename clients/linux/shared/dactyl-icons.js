@@ -204,7 +204,7 @@ function rect(x, y, w, h, r, color) {
   return div().absolute().left(x).top(y).w(w).h(h).rounded(r).bg(color);
 }
 
-// geometry of design/tools/build_icons.py (wide-stack branch), in units of a 64 unit tall front tile:
+// geometry of brand/tools/build_icons.py (wide-stack branch), in units of a 64 unit tall front tile:
 // box (fw + 12) x 84, front tile at (4, 16), sliver d at (4 + 5d, 16 - 8d), (fw - 10d) x 30, radius 10
 export function stackSize(h, wide = true) {
   const k = h / 64;

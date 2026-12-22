@@ -30,7 +30,7 @@ one python file, `rex`, that takes `rex` commands and flags and turns each into 
   - `rex split` puts the block in the anchor's window; the window decides where it sits
   - focus, zoom and swap need the dactyl window open
   - `rex api` and `rex do` reach dactyl-core's methods and the window's commands, under dactyl's names
-  - lua scripts and custom actions are handed to `integrations/rex-lua/dactyl-lua`
+  - lua scripts and custom actions are handed to `compat/rex-lua/dactyl-lua`
 
 ## examples
 
@@ -49,7 +49,7 @@ rex ls --json
 - `clients/linux/setup/install.sh` links the program into `~/.local/bin`
   - as `dactyl`, always
   - as `rex`, only when no other `rex` is on `PATH`, so a real rex install is left alone
-- without installing: `integrations/rex-cli/rex help`
+- without installing: `compat/rex-cli/rex help`
 
 ## needs
 
@@ -70,10 +70,10 @@ rex ls --json
 
 ## tests
 
-- `integrations/rex-cli/test.sh`
+- `compat/rex-cli/test.sh`
   - starts a throwaway dactyl-core with its own config, state and socket folders under a temp dir, and checks it is empty before any command that changes something
   - stops that server by its pid at the end
-- `REX_TEST_DIR=/some/dir integrations/rex-cli/test.sh` puts the folders there
+- `REX_TEST_DIR=/some/dir compat/rex-cli/test.sh` puts the folders there
   - keep the path short: a unix socket path is limited to 107 bytes
 - the dactyl window is replaced by a stand-in that records the commands it is sent
 - another machine is a second throwaway core reached through a stand-in `ssh`

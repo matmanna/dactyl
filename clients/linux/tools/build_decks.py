@@ -3,7 +3,7 @@
 
 usage: build_decks.py   (run after build_icons.py and build_simple_icons.py)
 
-geometry follows design/tools/build_icons.py: deck positions 0..3 rotate the
+geometry follows brand/tools/build_icons.py: deck positions 0..3 rotate the
 82x64 wide tile by -5, 3, 8, 12 degrees about its centre. each output sits
 centred on a 104x92 canvas so every angle shares one size. the ring (the
 3.5 unit rounded rect behind each tile) is written once per angle as a

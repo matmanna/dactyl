@@ -25,12 +25,12 @@ else:
     print(f"wrote {config}")
 
 share.mkdir(parents=True, exist_ok=True)
-shutil.copyfile(repo / "integrations" / "claude-code" / "osc7577-hook.sh", hook)
+shutil.copyfile(repo / "agents" / "claude-code" / "osc7577-hook.sh", hook)
 hook.chmod(0o755)
 print(f"wrote {hook}")
 
 reporter = share / "dactyl-agent-resume.py"
-shutil.copyfile(repo / "integrations" / "agents" / "dactyl-agent-resume.py", reporter)
+shutil.copyfile(repo / "agents" / "resume" / "dactyl-agent-resume.py", reporter)
 reporter.chmod(0o755)
 unit = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "systemd" / "user" / "dactyl-agent-resume.service"
 if shutil.which("systemctl"):
@@ -48,7 +48,7 @@ else:
     print("systemctl not found, agent reporter not started")
 
 bob_hook = share / "dactyl-bob-hook.sh"
-shutil.copyfile(repo / "integrations" / "bob" / "dactyl-bob-hook.sh", bob_hook)
+shutil.copyfile(repo / "agents" / "bob" / "dactyl-bob-hook.sh", bob_hook)
 bob_hook.chmod(0o755)
 print(f"wrote {bob_hook}")
 

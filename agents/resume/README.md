@@ -30,7 +30,7 @@ a small background program. every 5 seconds it looks for these agents in termina
 ## set it up
 
 - `clients/linux/setup/install.sh` runs `clients/linux/setup/resume.py`, which copies the script to `~/.local/share/dactyl/` and starts the user service `dactyl-agent-resume.service`
-- run it once by hand: `python3 integrations/agents/dactyl-agent-resume.py --once`
+- run it once by hand: `python3 agents/resume/dactyl-agent-resume.py --once`
 
 ## needs
 

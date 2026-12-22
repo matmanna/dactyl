@@ -26,7 +26,7 @@ read in herdr-app source at commit `11ca88ff` (2026-12-16):
 2. start herdr-app with this folder as the only place it looks:
 
 ```sh
-HERDR_CORE_DIRS=/path/to/dactyl/integrations/herdr-app HERDR_APP_NO_UPDATE=1 herdr-app
+HERDR_CORE_DIRS=/path/to/dactyl/compat/herdr-app HERDR_APP_NO_UPDATE=1 herdr-app
 ```
 
 - `HERDR_APP_NO_UPDATE=1` stops the app from running `hc update` after an app update. without it the call reaches dactyl-core, which refuses it ("no releases to download yet")

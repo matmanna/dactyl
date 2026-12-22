@@ -56,7 +56,7 @@ for dir in "$HERE"/mods/*/; do
   cp -R "$dir." "$APP_HOME/mods/$mod/"
   cp "$HERE"/shared/*.js "$APP_HOME/mods/$mod/"
 done
-install -m 755 "$HERE/../../integrations/herdr-app/hc" "$APP_HOME/mods/dactyl-core-switch/hc"
+install -m 755 "$HERE/../../compat/herdr-app/hc" "$APP_HOME/mods/dactyl-core-switch/hc"
 python3 "$HERE/setup/rebrand.py" "$APP_HOME"
 rm -rf "$APP_HOME/dactyl/icons"
 mkdir -p "$APP_HOME/dactyl"
@@ -64,7 +64,7 @@ cp -R "$HERE/icons" "$APP_HOME/dactyl/icons"
 cp "$HERE/assets/dactyl.png" "$APP_HOME/dactyl/icons/app.png"
 cp "$HERE/assets/sleep.svg" "$APP_HOME/dactyl/icons/sleep.svg"
 mkdir -p "$APP_HOME/dactyl/lua"
-cp "$HERE/../../integrations/rex-lua/dactyl-lua" "$HERE/../../integrations/rex-lua/rex.lua" "$APP_HOME/dactyl/lua/"
+cp "$HERE/../../compat/rex-lua/dactyl-lua" "$HERE/../../compat/rex-lua/rex.lua" "$APP_HOME/dactyl/lua/"
 chmod +x "$APP_HOME/dactyl/lua/dactyl-lua"
 [ -e "$APP_HOME/dactyl/sequences.json" ] || cp "$HERE/assets/sequences.json" "$APP_HOME/dactyl/sequences.json"
 python3 -I "$HERE/setup/merge.py" "$HERE" "$APP_HOME"
@@ -90,7 +90,7 @@ fi
 python3 "$(dirname "$0")/resume.py"
 
 # rex-compatible command line: `dactyl` always, `rex` only when no other rex is on PATH
-REX_CLI="$(cd "$HERE/../../integrations/rex-cli" 2>/dev/null && pwd)/rex"
+REX_CLI="$(cd "$HERE/../../compat/rex-cli" 2>/dev/null && pwd)/rex"
 if [ -x "$REX_CLI" ]; then
   mkdir -p "$HOME/.local/bin"
   for name in dactyl rex; do

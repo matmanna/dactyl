@@ -13,7 +13,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEMO_HOME="${DACTYL_APP_HOME:-$HOME/.herdr-app-dactyl}"
 CORE_KIND="${DACTYL_CORE_KIND:-dactyl}"
-SHIM_DIR="$(cd "$HERE/../../integrations/herdr-app" && pwd)"
+SHIM_DIR="$(cd "$HERE/../../compat/herdr-app" && pwd)"
 
 case "$CORE_KIND" in
   dactyl|herdr) ;;
@@ -35,7 +35,7 @@ install_assets() {
     cp -R "$dir." "$DEMO_HOME/mods/$mod/"
     cp "$HERE"/shared/*.js "$DEMO_HOME/mods/$mod/"
   done
-  install -m 755 "$HERE/../../integrations/herdr-app/hc" "$DEMO_HOME/mods/dactyl-core-switch/hc"
+  install -m 755 "$HERE/../../compat/herdr-app/hc" "$DEMO_HOME/mods/dactyl-core-switch/hc"
   rm -rf "$DEMO_HOME/dactyl/icons"
   mkdir -p "$DEMO_HOME/dactyl"
   cp -R "$HERE/icons" "$DEMO_HOME/dactyl/icons"

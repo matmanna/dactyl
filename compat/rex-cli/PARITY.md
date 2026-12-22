@@ -1,6 +1,6 @@
 # rex cli parity
 
-_every `rex` command and flag in rex's cli reference, and what `integrations/rex-cli/rex` does with it_
+_every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/rex` does with it_
 
 - source: the cli reference, the cli page and the shell scripting page under https://www.superlogical.com/rex/docs, read 2026-12-20
 - states
@@ -11,7 +11,7 @@ _every `rex` command and flag in rex's cli reference, and what `integrations/rex
 - "the window" is the dactyl window (herdr-app)
   - commands that go to it were checked against a stand-in that records what it is sent, never against a real window
   - those rows say `stand-in`
-- "the lua runner" is `integrations/rex-lua/dactyl-lua`, which is separate work; only the handoff to it was run here
+- "the lua runner" is `compat/rex-lua/dactyl-lua`, which is separate work; only the handoff to it was run here
 
 ## how rex's nouns map
 

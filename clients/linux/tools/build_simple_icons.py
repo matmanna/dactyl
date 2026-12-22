@@ -60,7 +60,7 @@ def colours(hexval):
     return bg, ink
 
 
-# same template as design/tools/build_icons.py body()
+# same template as brand/tools/build_icons.py body()
 def tile(path_d, bg, ink, w):
     h = 64
     r = 15 if w == 64 else 18

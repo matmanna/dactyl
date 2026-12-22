@@ -10,15 +10,15 @@ state words: <S v="works" /> ran and did its job, <S v="partial" /> built with k
 | component | what it does | where | state |
 | --- | --- | --- | --- |
 | dactyl-core | the server: holds terminals, adds relaunch rules | `core/` | <S v="works" /> |
-| hc shim | lets an unmodified herdr-app run on dactyl-core | `integrations/herdr-app/hc` | <S v="works" /> |
+| hc shim | lets an unmodified herdr-app run on dactyl-core | `compat/herdr-app/hc` | <S v="works" /> |
 | dactyl layout | arranges the window: sidebar, top bar, panes | `clients/linux/layout/dactyl.json` | <S v="works" /> |
 | glass layouts | translucent versions of the layout | `clients/linux/layout/dactyl-glass.json`, `dactyl-frost.json` | <S v="partial" /> |
 | themes | colours for the window and terminal | `clients/linux/theme/` | <S v="works" /> |
 | mods | the Dactyl parts of the window, in javascript | `clients/linux/mods/` | see below |
-| program icons | a tile per program, stacks in the sidebar, decks in tabs | `design/icons/`, `clients/linux/icons/`, `clients/linux/shared/` | <S v="works" /> |
+| program icons | a tile per program, stacks in the sidebar, decks in tabs | `brand/icons/`, `clients/linux/icons/`, `clients/linux/shared/` | <S v="works" /> |
 | keybindings | Rex-like shortcuts on linux | `clients/linux/keys.json` | <S v="partial" /> |
-| Claude Code hook | reports how to resume a Claude Code session | `integrations/claude-code/` | <S v="partial" /> |
-| Bob hook | reports what IBM Bob Shell is doing: working, blocked, done | `integrations/bob/` | <S v="partial" /> |
+| Claude Code hook | reports how to resume a Claude Code session | `agents/claude-code/` | <S v="partial" /> |
+| Bob hook | reports what IBM Bob Shell is doing: working, blocked, done | `agents/bob/` | <S v="partial" /> |
 | bridge (`dactyl-mcp`) | lets an MCP client read and drive terminals | `services/bridge/` | <S v="partial" /> |
 | relay | remote path for the bridge | `services/relay/` | <S v="planned" /> |
 | setup scripts | install, start, migrate | `clients/linux/setup/` | <S v="works" /> |
@@ -134,20 +134,20 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 
 ## program icons
 
-- 125 programs, each with a square and a wide tile, in `design/icons/`
+- 125 programs, each with a square and a wide tile, in `brand/icons/`
 - herdr-app already detects the program in each pane; Dactyl maps herdr-app's program keys to its tiles and adds programs through `programs.json`
 - programs with no Dactyl tile fall back to a [Simple Icons](https://simpleicons.org) mark on a tile, filtered to permissive licences
 - a session's icons form a stack in the sidebar and a deck in its tab; a blocked program moves to the front with a blue dot
 
 ## Claude Code hook
 
-`integrations/claude-code/osc7577-hook.sh` reports `claude --resume <session id>` over `OSC 7577` when a session starts, and clears it when the session ends.
+`agents/claude-code/osc7577-hook.sh` reports `claude --resume <session id>` over `OSC 7577` when a session starts, and clears it when the session ends.
 
 - `clients/linux/setup/install.sh` adds it to `~/.claude/settings.json`; the terminal must be a kept one
 
 ## Bob hook
 
-`integrations/bob/dactyl-bob-hook.sh` reports IBM Bob Shell's state over `OSC 7501` from Bob's lifecycle hooks.
+`agents/bob/dactyl-bob-hook.sh` reports IBM Bob Shell's state over `OSC 7501` from Bob's lifecycle hooks.
 
 - idle when a session starts, working on a prompt or a tool call, done when the turn ends
 - blocked when Bob's approval prompt is on screen. Bob has no hook for that prompt, so the hook reads the pane with `dcore read` until the tool has run

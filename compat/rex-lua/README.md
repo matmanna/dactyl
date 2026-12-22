@@ -43,7 +43,7 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
 
 ## set it up
 
-1. link the runner somewhere on `PATH`: `ln -s /path/to/dactyl/integrations/rex-lua/dactyl-lua ~/.local/bin/dactyl-lua`
+1. link the runner somewhere on `PATH`: `ln -s /path/to/dactyl/compat/rex-lua/dactyl-lua ~/.local/bin/dactyl-lua`
 2. put scripts in `~/.config/dactyl/scripts/`
 3. put actions and key bindings in `~/.config/dactyl/init.lua`
    - when that file is absent, `~/.config/rex/init.lua` is read, so one file can serve both

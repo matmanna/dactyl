@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useId, useRef, useState } from 'react';
 
-// redrawn from assets/app-icon.svg (64 unit viewBox): tile, head, far wing with three fingers, mouth, eye
+// redrawn from brand/app-icon.svg (64 unit viewBox): tile, head, far wing with three fingers, mouth, eye
 const BODY =
   'M11 8C19 6 29 8 36 13C44 16 50 22 53 28C56.5 29 60 30.5 61 33.5C62 36.5 59.5 38.5 56.5 38.5C53 38.5 49.5 39 47.5 39.6C46 40.1 46 40.9 47.5 41.2C49.5 41.6 51.5 41.6 53.5 41.8C56 42.2 56.3 45.3 54 46C51 47 48.5 48 46.5 49.5C44 52 42 55 41 58L41.6 64L15 64A15 15 0 0 1 0 49L0 40.8C3 40.9 5 43.4 6.5 46C8 48.5 9.5 50 11 50.3C12.3 50.5 12.8 49.8 12.4 49C11.6 45.5 11 42 11 39C11 34 12.5 29.5 15 26.5C16 25.2 15.8 24.2 14.6 23.3C11.5 21 9 18 7 15C4.5 11.5 7 8.5 11 8Z';
 const TILE = 'M15 0H49A15 15 0 0 1 64 15V49A15 15 0 0 1 49 64H15A15 15 0 0 1 0 49V15A15 15 0 0 1 15 0Z';

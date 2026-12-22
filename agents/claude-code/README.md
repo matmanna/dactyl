@@ -26,10 +26,10 @@ not installed by anything in this repository. to try it in one project, add this
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "/path/to/dactyl/integrations/claude-code/osc7577-hook.sh start" }] }
+      { "hooks": [{ "type": "command", "command": "/path/to/dactyl/agents/claude-code/osc7577-hook.sh start" }] }
     ],
     "SessionEnd": [
-      { "hooks": [{ "type": "command", "command": "/path/to/dactyl/integrations/claude-code/osc7577-hook.sh end" }] }
+      { "hooks": [{ "type": "command", "command": "/path/to/dactyl/agents/claude-code/osc7577-hook.sh end" }] }
     ]
   }
 }

@@ -21,7 +21,7 @@ description: the pieces of the recommended setup, and what survives closing the 
 ## how the window finds the server
 
 - herdr-app does not open a socket itself. it finds a core binary, checks `--version`, and talks to `<binary> connect` over stdin and stdout. it only accepts a binary whose version starts with `hc `. dactyl-core prints `dcore 0.1.23` on purpose, so herdr-core's updater never mistakes it for herdr-core
-- so the window is pointed at `integrations/herdr-app/hc`, a short shell script that answers `--version` as `hc 0.1.23` and runs dactyl-core for everything else
+- so the window is pointed at `compat/herdr-app/hc`, a short shell script that answers `--version` as `hc 0.1.23` and runs dactyl-core for everything else
 
 ## where things live
 

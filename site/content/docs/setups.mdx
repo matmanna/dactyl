@@ -53,7 +53,7 @@ your normal herdr-app, with one mod that switches its server between herdr-core 
 
 ```sh
 cp -R clients/linux/mods/dactyl-core-switch ~/.config/herdr-app/mods/
-install -m 755 integrations/herdr-app/hc ~/.config/herdr-app/mods/dactyl-core-switch/hc
+install -m 755 compat/herdr-app/hc ~/.config/herdr-app/mods/dactyl-core-switch/hc
 ```
 
 - then open the palette, run "Switch core", pick dactyl-core and press Restart. the mod never restarts the app by itself
@@ -88,7 +88,7 @@ a forked herdr-app and a forked herdr-core, so no shim, mod or separate home is 
 | server fork (dactyl-core) | <S v="works" /> runs beside herdr-core; see [components](/components#dactyl-core) |
 | app fork | <S v="planned" /> not started |
 
-- the smallest app change is known: accept `dcore ` as well as `hc ` in herdr-app's version check, and look for `dactyl-core` by name (`integrations/herdr-app/README.md`)
+- the smallest app change is known: accept `dcore ` as well as `hc ` in herdr-app's version check, and look for `dactyl-core` by name (`compat/herdr-app/README.md`)
 - the app is forked only when the mod api blocks something Dactyl needs to ship. the known limits are in [decisions](/decisions#mods-and-a-layout-before-an-app-fork). nothing to install yet
 
 ## Rex

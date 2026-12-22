@@ -3,7 +3,7 @@
 
 usage: build_icons.py [design_icons_dir]
 
-reads design/icons/<name>.svg and <name>-wide.svg (sample stack-, wide-stack- and
+reads brand/icons/<name>.svg and <name>-wide.svg (sample stack-, wide-stack- and
 deck- files are skipped) and writes:
   clients/linux/icons/tiles/<name>.svg, <name>-wide.svg   finished tiles for image()
   clients/linux/icons/marks/<name>.svg                     one-colour marks for svg()

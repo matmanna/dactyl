@@ -51,10 +51,10 @@ a desktop terminal for people who run several coding agents across a laptop and 
 | --- | --- | --- |
 | dactyl-core | fork of herdr-core: the server that owns terminals | `core/` |
 | layout, themes, mods | the dactyl look and behaviour, loaded by herdr-app | `clients/linux/` |
-| core shim | lets herdr-app accept dactyl-core as its server | `integrations/herdr-app/` |
-| claude code integration | status reports from claude code | `integrations/claude-code/` |
+| core shim | lets herdr-app accept dactyl-core as its server | `compat/herdr-app/` |
+| claude code integration | status reports from claude code | `agents/claude-code/` |
 | bridge, relay | control from outside tools; early | `services/` |
-| rex bridge | shows terminals from a Rex server in Dactyl panes | `integrations/rex-bridge/` |
+| rex bridge | shows terminals from a Rex server in Dactyl panes | `compat/rex-bridge/` |
 | installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |
 
@@ -87,10 +87,10 @@ a desktop terminal for people who run several coding agents across a laptop and 
 
 - `core/`: dactyl-core, the server fork. upstream notes in `core/UPSTREAM.md`
 - `clients/linux/`: layout, themes, mods, icons, setup scripts
-- `integrations/`: herdr-app shim, claude code hooks
+- `agents/`: claude code and bob hooks, the resume reporter
+- `compat/`: rex cli, rex lua and rex bridge, the herdr-app shim
 - `services/`: bridge and relay
-- `design/`: icon sources and wallpapers
-- `assets/`: app icon and reference exports
+- `brand/`: app icon, program icon sources and their build script, wallpapers
 - `site/`: docs site and the readme screenshots in `site/img/`
 
 ## license
