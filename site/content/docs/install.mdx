@@ -3,22 +3,7 @@ title: install
 description: the recommended setup, a separate Dactyl window on dactyl-core
 ---
 
-<Tabs items={['linux', 'windows']} groupId="os" persist>
-<Tab value="linux">
-
-```sh title="install the beta: linux x86_64 and aarch64"
-curl -fsSL https://get.dactyl.fly | sh
-```
-
-</Tab>
-<Tab value="windows">
-
-```powershell title="install dactyl-core: windows x86_64"
-powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"
-```
-
-</Tab>
-</Tabs>
+<InstallBlock />
 
 - installs dactyl-core 0.1.23 into `~/.local/bin`
 - installs the window app (herdr-app 0.1.21) into `~/.local/share/dactyl/app`; a herdr-app you already have is left alone

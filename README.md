@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/app-icon.svg" width="128" alt="dactyl mascot: a small white pterodactyl on a blue to peach gradient tile">
+  <img src="docs/img/00-banner.webp" alt="a pixel pterodactyl in flight over a terminal prompt, drawn in glowing screen cells" width="100%">
 </p>
 
 <h1 align="center">dactyl</h1>
 
-<p align="center"><em>open source terminal multiplexer for coding agents following herdr's base, rex's standards, and your flow</em></p>
+<p align="center"><em>open source terminal multiplexer for coding agents following herdr's base, rex's standards, and your flow in mind</em></p>
 
 <p align="center">
   <a href="https://dactyl.fly">docs</a> |
@@ -35,15 +35,17 @@ a desktop terminal for people who run several coding agents across a laptop and 
 
 ## screens
 
-| <img src="docs/img/01-workspace.webp" width="400"> | <img src="docs/img/02-command-palette.webp" width="400"> |
-| --- | --- |
-| **workspace.** tabs with a deck of their running programs, over split panes. | **command palette.** every command and its shortcut from one field. |
-| <img src="docs/img/03-activity.webp" width="400"> | <img src="docs/img/04-glass.webp" width="400"> |
-| **activity.** the sidebar lists agents that need you, are working or just finished. | **glass.** translucent layout; the desktop shows through. |
-| <img src="docs/img/05-ports.webp" width="400"> | <img src="docs/img/06-session-switcher.webp" width="400"> |
-| **ports.** the ports a session listens on, each forwarded to this machine with a switch. | **session switcher.** every session by machine, with its state and shortcut. |
-| <img src="docs/img/07-notification.webp" width="400"> | <img src="docs/img/08-settings.webp" width="400"> |
-| **notification and pane menu.** a blocked agent asks from the corner; panes split, zoom and rename from their menu. | **settings.** layout, theme, colors, pane gaps and zoom. |
+<table width="100%">
+<colgroup><col width="50%"><col width="50%"></colgroup>
+<tr><td valign="top"><img src="docs/img/01-workspace.webp" width="100%"></td><td valign="top"><img src="docs/img/02-command-palette.webp" width="100%"></td></tr>
+<tr><td valign="top"><b>workspace.</b> tabs with a deck of their running programs, over split panes.</td><td valign="top"><b>command palette.</b> every command and its shortcut from one field.</td></tr>
+<tr><td valign="top"><img src="docs/img/03-activity.webp" width="100%"></td><td valign="top"><img src="docs/img/04-glass.webp" width="100%"></td></tr>
+<tr><td valign="top"><b>activity.</b> the sidebar lists agents that need you, are working or just finished.</td><td valign="top"><b>glass.</b> translucent layout; the desktop shows through.</td></tr>
+<tr><td valign="top"><img src="docs/img/05-ports.webp" width="100%"></td><td valign="top"><img src="docs/img/06-session-switcher.webp" width="100%"></td></tr>
+<tr><td valign="top"><b>ports.</b> the ports a session listens on, each forwarded to this machine with a switch.</td><td valign="top"><b>session switcher.</b> every session by machine, with its state and shortcut.</td></tr>
+<tr><td valign="top"><img src="docs/img/07-notification.webp" width="100%"></td><td valign="top"><img src="docs/img/08-settings.webp" width="100%"></td></tr>
+<tr><td valign="top"><b>notification and pane menu.</b> a blocked agent asks from the corner; panes split, zoom and rename from their menu.</td><td valign="top"><b>settings.</b> layout, theme, colors, pane gaps and zoom.</td></tr>
+</table>
 
 ## how it is put together
 

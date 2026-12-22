@@ -1,8 +1,8 @@
 import defaultMdxComponents from 'fumadocs-ui/mdx';
-import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import type { MDXComponents } from 'mdx/types';
 import { ArchitectureDiagram, Key, ResumeDiagram, SetupsDiagram, SurvivalDiagram } from './diagrams';
 import { Hero, S, Unverified } from './bits';
+import { InstallBlock } from './install-block';
 
 export function getMDXComponents(components?: MDXComponents) {
   return {
@@ -15,8 +15,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Hero,
     S,
     Unverified,
-    Tab,
-    Tabs,
+    InstallBlock,
     ...components,
   } satisfies MDXComponents;
 }
