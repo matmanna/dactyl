@@ -21,6 +21,13 @@
       "tile": "#48E054",
       "color": "#111111"
     },
+    "bob": {
+      "name": "Bob",
+      "icon": "dactyl/icons/marks/bob.svg",
+      "tint": true,
+      "tile": "#0F62FE",
+      "color": "#FFFFFF"
+    },
     "micro": {
       "name": "micro",
       "icon": "dactyl/icons/marks/micro.svg",

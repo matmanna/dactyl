@@ -4,6 +4,7 @@ export const TILES = {
   "azure": ["#0078D4", "#FFFFFF"],
   "bat": ["#3A3F4B", "#FFFFFF"],
   "bazel": ["#43A047", "#FFFFFF"],
+  "bob": ["#0F62FE", "#FFFFFF"],
   "browser": ["#2F6BFF", "#FFFFFF"],
   "btop": ["#C2185B", "#FFFFFF"],
   "buildkite": ["#14CC80", "#111111"],

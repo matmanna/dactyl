@@ -63,6 +63,7 @@ RESUME = {
                                        "--session-id": "copilot --session-id {}"}),
     "kimi": ("kimi --continue", {"--session": "kimi --session {}", "-S": "kimi --session {}",
                                  "--resume": "kimi --session {}", "-r": "kimi --session {}"}),
+    "bob": ("bob chat --resume latest", {"--resume": "bob chat --resume {}"}),
 }
 RUNTIMES = ("node", "bun", "deno", "python")
 

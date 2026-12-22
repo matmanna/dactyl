@@ -23,7 +23,7 @@ export const KEY_TO_TILE = {
   claude: "claude-code", codex: "codex", opencode: "opencode", pi: "pi", crush: "crush",
   gemini: "gemini", cursor: "cursor", agent: "cursor", "cursor-agent": "cursor", amp: "amp",
   copilot: "copilot", goose: "goose", kiro: "kiro", grok: "grok", ollama: "ollama",
-  droid: "droid", devin: "devin", junie: "junie",
+  droid: "droid", devin: "devin", junie: "junie", bob: "bob",
 
   shell: "shell", nvim: "neovim", vim: "vim", vi: "vim", hx: "helix", emacs: "emacs",
   emacsclient: "emacs", micro: "micro", kak: "kakoune", htop: "htop", btop: "btop", k9s: "k9s",

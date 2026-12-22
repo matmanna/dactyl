@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Turn on screen restore and program relaunch for dactyl-core, and install the agent resume reporters.
 
-Leaves an existing dactyl-core config alone. Adds the hook to claude code's settings once.
+Leaves an existing dactyl-core config alone. Adds the hooks to claude code's and bob's settings once.
 """
 import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -48,22 +47,35 @@ if shutil.which("systemctl"):
 else:
     print("systemctl not found, agent reporter not started")
 
-if not settings.parent.exists():
-    print("claude code not found, hook not added")
-    sys.exit(0)
-data = json.loads(settings.read_text()) if settings.exists() else {}
-hooks = data.setdefault("hooks", {})
-changed = False
-for event, arg in (("SessionStart", "start"), ("SessionEnd", "end")):
-    command = f"{hook} {arg}"
-    entries = hooks.setdefault(event, [])
-    if not any(h.get("command") == command for e in entries for h in e.get("hooks", [])):
-        entries.append({"hooks": [{"type": "command", "command": command}]})
-        changed = True
-if changed:
-    if settings.exists():
-        shutil.copyfile(settings, settings.with_suffix(".json.bak-dactyl"))
-    settings.write_text(json.dumps(data, indent=2) + "\n")
-    print(f"added hooks to {settings}")
-else:
-    print(f"hooks already in {settings}")
+bob_hook = share / "dactyl-bob-hook.sh"
+shutil.copyfile(repo / "integrations" / "bob" / "dactyl-bob-hook.sh", bob_hook)
+bob_hook.chmod(0o755)
+print(f"wrote {bob_hook}")
+
+
+def add_hooks(name, settings, script, events):
+    if not settings.parent.exists():
+        print(f"{name} not found, hook not added")
+        return
+    data = json.loads(settings.read_text()) if settings.exists() else {}
+    hooks = data.setdefault("hooks", {})
+    changed = False
+    for event, arg in events:
+        command = f"{script} {arg}"
+        entries = hooks.setdefault(event, [])
+        if not any(h.get("command") == command for e in entries for h in e.get("hooks", [])):
+            entries.append({"hooks": [{"type": "command", "command": command}]})
+            changed = True
+    if changed:
+        if settings.exists():
+            shutil.copyfile(settings, settings.with_suffix(".json.bak-dactyl"))
+        settings.write_text(json.dumps(data, indent=2) + "\n")
+        print(f"added hooks to {settings}")
+    else:
+        print(f"hooks already in {settings}")
+
+
+add_hooks("claude code", settings, hook, (("SessionStart", "start"), ("SessionEnd", "end")))
+add_hooks("bob", home / ".bob" / "settings" / "settings.json", bob_hook, (
+    ("SessionStart", "start"), ("UserPromptSubmit", "prompt"), ("PreToolUse", "pre"),
+    ("PostToolUse", "post"), ("Stop", "stop"), ("SessionEnd", "end")))

@@ -26,6 +26,7 @@ ADDED = {
     "droid": ("Droid", "droid", []),
     "devin": ("Devin", "devin", []),
     "junie": ("Junie", "junie", []),
+    "bob": ("Bob", "bob", []),
     "micro": ("micro", "micro", []),
     "kak": ("Kakoune", "kakoune", []),
     "btop": ("btop", "btop", []),

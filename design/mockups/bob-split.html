@@ -1,0 +1,78 @@
+<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;background:#17181b;color:#eff1f5;font:13px Inter,"Inter Variable",system-ui,sans-serif;overflow:hidden}
+.mono,pre{font-family:"JetBrains Mono","JetBrainsMono Nerd Font","DejaVu Sans Mono",monospace}
+.bar{height:53px;background:#1e1f23;border-bottom:1px solid #2a2b30;display:flex;align-items:center;padding:0 12px;gap:8px}
+.btn{width:31px;height:31px;border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.05));box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.04),inset 0 0 0 1px rgba(255,255,255,.07),0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:#b9bcc4}
+.sess{height:35px;border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.05));box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.04),inset 0 0 0 1px rgba(255,255,255,.07),0 2px 6px rgba(0,0,0,.35);padding:0 14px;display:flex;align-items:center;gap:10px}
+.sess small{display:block;color:#9fa1a5;font-size:11px}
+.tab{height:31px;border-radius:16px;padding:0 12px 0 8px;display:flex;align-items:center;gap:8px;color:#9fa1a5;margin-left:6px}
+.tab.on{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.05));box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.04),inset 0 0 0 1px rgba(255,255,255,.07),0 2px 6px rgba(0,0,0,.35);color:#eff1f5;font-weight:500}
+.deck{position:relative;height:27px;display:inline-block}
+.deck img{position:absolute;top:-3px;height:33px;filter:drop-shadow(0 0 1.5px #17181c)}
+.deck b{position:absolute;left:27px;top:-4px;width:8px;height:8px;border-radius:50%;background:#ff8f73;box-shadow:0 0 0 2px #1e1f23;z-index:20}
+.grid{position:absolute;left:0;top:53px;right:0;bottom:0;display:grid;grid-template-columns:870px 1fr;grid-template-rows:430px 1fr}
+.pane{position:relative;border-right:1px solid #2a2b30;border-bottom:1px solid #2a2b30;overflow:hidden}
+.head{height:32px;padding:0 16px;display:flex;align-items:center;gap:8px;font-size:12.5px}
+.head span{color:#7d8088}
+pre{font-size:13px;line-height:20px;padding:6px 16px}
+.bob{grid-row:1/3;background:#0f1220}
+.banner{position:absolute;left:246px;top:52px;width:378px}
+.rule{display:flex;align-items:center;gap:8px;color:#8a80f0;font-size:13px}
+.rule:before,.rule:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#2a3cc0,#7a4ae0)}
+.bars{position:relative;height:112px;margin:16px 0 18px}
+.bars i{position:absolute;height:7px}
+.shell{height:42px;margin-bottom:16px;background:linear-gradient(90deg,#0a1aa8,#101cb0 60%,#4a1ad0);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:26px;letter-spacing:22px;padding-left:22px;color:#5a70ff}
+.tips{position:absolute;left:0;right:0;top:318px;text-align:center;color:#8d909a;font-size:13px;line-height:20px}
+.tips b{color:#a5a8b2}
+.work{position:absolute;left:16px;right:16px;top:420px;font-size:13px;line-height:20px;color:#c9ccd6;white-space:pre}
+.ask{position:absolute;left:16px;right:16px;top:540px;border:1px solid #3b6bf5;border-radius:4px;padding:10px 14px;font-size:13px;line-height:20px;white-space:pre;color:#c9ccd6}
+.ask em{font-style:normal;color:#eff1f5;background:#1c2a66;display:block;margin:0 -8px;padding:0 8px;border-radius:3px}
+.in{position:absolute;left:8px;right:8px;bottom:44px;border-top:1px solid #2d5fc4;border-bottom:1px solid #2d5fc4;height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;color:#8d909a;font-size:13px}
+.in u{text-decoration:none;color:#4a8cf0}.in s{width:7px;height:15px;background:#d0d3dc}
+.foot{position:absolute;left:16px;right:16px;bottom:16px;font-size:13px;color:#8d909a;display:flex;gap:22px}
+.foot u{text-decoration:none;color:#4a8cf0}
+.g{color:#7ee08a}.r{color:#ff8f73}.d{color:#7d8088}.l{color:#b7a8ff}.y{color:#ffd479}
+</style>
+<div class="bar"><div class="btn"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></svg></div><div class="sess"><div><b style="font-weight:500">ledger</b><small>This laptop</small></div><span style="color:#9fa1a5;display:flex"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span></div>
+<div class="tab on"><span class="deck" style="width:68px"><img src="../../clients/linux/icons/deck/tiles/git.2.svg" style="left:30px;z-index:7"><img src="../../clients/linux/icons/deck/tiles/shell.1.svg" style="left:15px;z-index:8"><img src="../../clients/linux/icons/deck/tiles/bob.0.svg" style="left:0px;z-index:9"><b></b></span>Move nightly billing to Java 21<span style="color:#9fa1a5;margin-left:8px;display:flex"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span></div>
+<div class="tab"><span class="deck" style="width:53px"><img src="../../clients/linux/icons/deck/tiles/node.1.svg" style="left:15px;z-index:8"><img src="../../clients/linux/icons/deck/tiles/shell.0.svg" style="left:0px;z-index:9"></span>dev server</div><div class="tab"><span class="deck" style="width:38px"><img src="../../clients/linux/icons/deck/tiles/postgres.0.svg" style="left:0px;z-index:9"></span>psql</div>
+<div class="btn" style="margin-left:8px"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.5v9M3.5 8h9"/></svg></div><span style="flex:1"></span><div class="btn" style="margin-right:8px"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h9M9 3l2.5 2.5L9 8M13.5 10.5h-9M7 8l-2.5 2.5L7 13"/></svg></div><div class="btn"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h8"/></svg></div><div class="btn"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="8" height="8" rx="1.6"/></svg></div><div class="btn"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></div></div>
+<div class="grid">
+<div class="pane bob mono"><div class="head" style="font-family:Inter,system-ui,sans-serif"><img src="../../clients/linux/icons/marks/bob.svg" width="15" height="15"><b style="font-weight:500">Bob</b><span>~/code/ledger &middot; java-21</span><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" style="margin-left:auto;color:#7d8088"><circle cx="3.5" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12.5" cy="8" r="1.15"/></svg></div>
+<div class="banner"><div class="rule">Welcome to</div><div class="bars"><i style="left:0.0px;top:0px;width:98.0px;background:#3B6BF5"></i><i style="left:0.0px;top:14px;width:112.0px;background:#4A6CF5"></i><i style="left:14.0px;top:28px;width:28.0px;background:#5A6EF4"></i><i style="left:77.0px;top:28px;width:35.0px;background:#5A6EF4"></i><i style="left:14.0px;top:42px;width:87.5px;background:#6A6FF3"></i><i style="left:14.0px;top:56px;width:87.5px;background:#7A70F2"></i><i style="left:14.0px;top:70px;width:28.0px;background:#8A70F1"></i><i style="left:77.0px;top:70px;width:35.0px;background:#8A70F1"></i><i style="left:0.0px;top:84px;width:112.0px;background:#9A70F0"></i><i style="left:0.0px;top:98px;width:105.0px;background:#A570EE"></i><i style="left:147.0px;top:0px;width:84.0px;background:#3B6BF5"></i><i style="left:140.0px;top:14px;width:98.0px;background:#4A6CF5"></i><i style="left:133.0px;top:28px;width:28.0px;background:#5A6EF4"></i><i style="left:217.0px;top:28px;width:28.0px;background:#5A6EF4"></i><i style="left:133.0px;top:42px;width:28.0px;background:#6A6FF3"></i><i style="left:217.0px;top:42px;width:28.0px;background:#6A6FF3"></i><i style="left:133.0px;top:56px;width:28.0px;background:#7A70F2"></i><i style="left:217.0px;top:56px;width:28.0px;background:#7A70F2"></i><i style="left:133.0px;top:70px;width:28.0px;background:#8A70F1"></i><i style="left:217.0px;top:70px;width:28.0px;background:#8A70F1"></i><i style="left:140.0px;top:84px;width:98.0px;background:#9A70F0"></i><i style="left:147.0px;top:98px;width:84.0px;background:#A570EE"></i><i style="left:266.0px;top:0px;width:98.0px;background:#3B6BF5"></i><i style="left:266.0px;top:14px;width:112.0px;background:#4A6CF5"></i><i style="left:280.0px;top:28px;width:28.0px;background:#5A6EF4"></i><i style="left:343.0px;top:28px;width:35.0px;background:#5A6EF4"></i><i style="left:280.0px;top:42px;width:87.5px;background:#6A6FF3"></i><i style="left:280.0px;top:56px;width:87.5px;background:#7A70F2"></i><i style="left:280.0px;top:70px;width:28.0px;background:#8A70F1"></i><i style="left:343.0px;top:70px;width:35.0px;background:#8A70F1"></i><i style="left:266.0px;top:84px;width:112.0px;background:#9A70F0"></i><i style="left:266.0px;top:98px;width:105.0px;background:#A570EE"></i></div><div class="shell">SHELL</div><div class="rule">Version 2.0.9</div></div>
+<div class="tips"><b>Did you know?</b><br><br>Use Shift+Tab to cycle through modes<br>You can use `bob -r` to resume a previous session</div>
+<div class="work">&gt; move the nightly billing job to Java 21 and fix what breaks
+
+<span class="d">  Read 6 files, searched for "javax."</span>
+&#9679; BillingJob and two helpers still import javax.annotation. Java 21 needs jakarta.
+<span class="d">  Edited 3 files  <span class="g">+41</span> <span class="r">-38</span></span></div>
+<div class="ask"><span class="l">mvn -q verify</span>
+Run the build to check the change?
+
+<em>&#10095; Approve Once</em>  Always Allow Command for task
+  Reject</div>
+<div class="in"><u>&#10095;</u><s></s>Build Anything, @ for context, / for commands, $ for skills</div>
+<div class="foot"><span><u>Agent</u> Mode</span><span>Context 18.4k / 200k (9%)</span></div></div>
+<div class="pane"><div class="head"><img src="../../clients/linux/icons/marks/git.svg" width="15" height="15"><b style="font-weight:500">git</b><span>~/code/ledger</span><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" style="margin-left:auto;color:#7d8088"><circle cx="3.5" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12.5" cy="8" r="1.15"/></svg></div><pre><span class="d">diff --git a/src/main/java/ledger/BillingJob.java</span>
+<span class="l">@@ -3,7 +3,7 @@</span> package ledger;
+ import java.time.LocalDate;
+<span class="r">-import javax.annotation.PostConstruct;</span>
+<span class="g">+import jakarta.annotation.PostConstruct;</span>
+ import org.slf4j.Logger;
+
+<span class="l">@@ -41,9 +41,8 @@</span> public class BillingJob {
+<span class="r">-    for (Invoice i : open) {</span>
+<span class="r">-      if (i.due().isBefore(today)) late.add(i);</span>
+<span class="r">-    }</span>
+<span class="g">+    var late = open.stream()</span>
+<span class="g">+        .filter(i -&gt; i.due().isBefore(today)).toList();</span>
+     return late;</pre></div>
+<div class="pane"><div class="head"><img src="../../clients/linux/icons/marks/shell.svg" width="15" height="15"><b style="font-weight:500">zsh</b><span>~/code/ledger</span><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" style="margin-left:auto;color:#7d8088"><circle cx="3.5" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12.5" cy="8" r="1.15"/></svg></div><pre><span class="l">~/code/ledger</span> <span class="d">java-21</span>
+<span class="g">&#10095;</span> git status --short
+ <span class="y">M</span> pom.xml
+ <span class="y">M</span> src/main/java/ledger/BillingJob.java
+ <span class="y">M</span> src/main/java/ledger/InvoiceMailer.java
+<span class="l">~/code/ledger</span> <span class="d">java-21</span>
+<span class="g">&#10095;</span> </pre></div>
+</div>

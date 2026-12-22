@@ -20,9 +20,11 @@ a small background program. every 5 seconds it looks for these agents in termina
 | qwen | `qwen --resume <id>`, else `qwen --continue` | the id on its command line, else the newest session for the project |
 | copilot | `copilot --resume=<id>`, else `copilot --continue` | the id on its command line, else the newest session for the repository and branch |
 | kimi | `kimi --session <id>`, else `kimi --continue` | the id on its command line, else the newest session for the folder |
+| bob | `bob chat --resume <id>`, else `bob chat --resume latest` | the task id on its command line, else bob's most recent task |
 
 - codex, opencode and amp with no session id found are reported as the bare command, so the app still comes back
 - the agents from gemini down are matched by program name only, as the command itself or as the script a `node`, `bun`, `deno` or `python` runs
+- bob's status (working, blocked, done) comes from its own hook: [../bob/](../bob/README.md)
 - claude code is not covered here. it reports through its own hook: [../claude-code/](../claude-code/README.md)
 
 ## set it up
