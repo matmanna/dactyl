@@ -29,7 +29,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - separate app home and separate server, so a herdr install is left alone
 - not built yet
   - phone client
-  - the window app on macos and windows (dactyl-core builds for both)
+  - the window app on macos (dactyl-core builds for it); the windows installer is written but has not been run on windows
 
 ## screens
 

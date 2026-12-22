@@ -67,17 +67,33 @@ for target in linux-x86_64 linux-aarch64 windows-x86_64; do
     esac
     targets="$targets $target=$file"
 done
-python3 - "$app" "$base/app/$app" "$out/app/$app" $targets > "$out/app/$channel.json" <<'PY'
-import hashlib, json, pathlib, sys
+# herdr-app on windows runs hc.exe, so dactyl-core gets one beside it: a small shim built from
+# compat/herdr-app/hc.c with zig
+shims=
+case $targets in
+    *windows-x86_64*)
+        if command -v zig >/dev/null 2>&1; then zigcc="zig cc"; elif python3 -c 'import ziglang' 2>/dev/null; then zigcc="python3 -m ziglang cc"; else fail "building the windows hc shim needs zig (pip install ziglang)"; fi
+        $zigcc -target x86_64-windows-gnu -O2 -municode -o "$out/app/$app/hc-windows-x86_64.exe" "$root/compat/herdr-app/hc.c" || fail "cannot build hc.exe"
+        rm -f "$out/app/$app"/*.pdb
+        shims=windows-x86_64=hc-windows-x86_64.exe ;;
+esac
+SHIMS=$shims python3 - "$app" "$base/app/$app" "$out/app/$app" $targets > "$out/app/$channel.json" <<'PY'
+import hashlib, json, os, pathlib, sys
 version, base, folder = sys.argv[1:4]
+def entry(name):
+    return {"url": f"{base}/{name}", "sha256": hashlib.sha256((pathlib.Path(folder) / name).read_bytes()).hexdigest()}
 targets = {}
 for pair in sys.argv[4:]:
     target, name = pair.split("=", 1)
-    targets[target] = {"url": f"{base}/{name}", "sha256": hashlib.sha256((pathlib.Path(folder) / name).read_bytes()).hexdigest()}
-print(json.dumps({"version": version, "targets": targets}, indent=2))
+    targets[target] = entry(name)
+shims = {}
+for pair in os.environ.get("SHIMS", "").split():
+    target, name = pair.split("=", 1)
+    shims[target] = entry(name)
+print(json.dumps({"version": version, "targets": targets, "shims": shims}, indent=2))
 PY
 
-cp "$here/install.sh" "$here/uninstall.sh" "$out/"
+cp "$here/install.sh" "$here/uninstall.sh" "$here/install.ps1" "$here/uninstall.ps1" "$out/"
 
 for f in $(find "$out" -type f); do
     [ "$(wc -c < "$f")" -le "$cap" ] || fail "$f is over the 25 MiB asset cap"

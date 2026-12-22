@@ -14,7 +14,8 @@ curl -fsSL https://get.dactyl.fly | sh
   - counted only when the user agent starts with `curl/` or `wget/`
   - two numbers are kept in workers kv: `total` and `day:<yyyy-mm-dd>`
   - nothing about the caller is stored: no address, no user agent
-- `GET /install.ps1`: the windows installer for dactyl-core, counted when the user agent says powershell
+- `GET /install.ps1`: the windows installer (dactyl-core, window app, Dactyl's files), counted when the user agent says powershell
+- `GET /uninstall.ps1`: the windows uninstaller
 - `GET /uninstall`: the uninstall script
 - `GET /count`: `{"total": n, "today": n}`
 - `GET /releases/...`: the files in `dist/releases/`, served as static assets
@@ -55,9 +56,10 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## limits
 
-- the window app exists for linux (x86_64, aarch64) only; windows gets dactyl-core alone, and macos is not installed by this script
+- the window app is installed on linux (x86_64, aarch64) and windows (x86_64); macos is not installed by this script
+- on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
-- the windows installer checks the manifest's sha256 and does not check the signature list
+- the windows installer checks the signature when ssh-keygen.exe (Windows OpenSSH client) is present, and says so when it is not
 - the signature key sits in the script, which comes from the same host: it protects the files and the checksum list from a swapped download, not from a host takeover
 - the linux binary is static musl; the 0.1.23 binary currently on the host was built on one arch machine and needs glibc 2.39
 - the counter can miss a fetch when two arrive in the same instant (kv has no atomic add)
@@ -71,4 +73,4 @@ curl -fsSL https://get.dactyl.fly | sh
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
 - `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
-- not checked: the release workflow (no run yet), the aarch64, macos and windows builds, `install.ps1` on windows, the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
+- not checked: the release workflow (no run yet), the aarch64, macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one

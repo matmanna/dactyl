@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 const SYSTEMS = {
   linux: { command: 'curl -fsSL https://get.dactyl.fly | sh', note: 'x86_64, aarch64' },
-  windows: { command: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"', note: 'x86_64, dactyl-core only' },
+  windows: { command: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"', note: 'x86_64' },
 } as const;
 
 type System = keyof typeof SYSTEMS;
@@ -21,6 +21,7 @@ export function InstallBlock() {
 
   async function copy() {
     await navigator.clipboard.writeText(command);
+    document.dispatchEvent(new Event('copy'));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }

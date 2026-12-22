@@ -12,7 +12,9 @@ description: the recommended setup, a separate Dactyl window on dactyl-core
 - checks every download against a signed checksum list before it installs anything
 - linux x86_64 or aarch64 and a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
 - `sh ~/.local/share/dactyl/uninstall.sh` removes it (`--all` also removes dactyl-core and the window's settings, and asks first because it stops the server and ends its terminals)
-- the windows tab installs dactyl-core only (into `%LOCALAPPDATA%\Programs\dactyl-core`); there is no window app for windows yet
+- the windows tab installs dactyl-core (`%LOCALAPPDATA%\Programs\dactyl-core`), the window app and Dactyl's files (`%LOCALAPPDATA%\Programs\dactyl`), a settings folder of its own (`%USERPROFILE%\.herdr-app-dactyl`) and a Dactyl entry in the Start menu; a herdr-app or herdr-core you already have is not touched
+- on windows the window reaches dactyl-core through an `hc.exe` shim built from `compat/herdr-app/hc.c`; the claude code and bob hooks, the `rex` command and the rebranded built-in menus are linux only for now
+- `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\dactyl\uninstall.ps1"` removes it (`-All` also removes dactyl-core and its settings, and asks first)
 - the steps below build the same thing from the repo
 
 - linux only today

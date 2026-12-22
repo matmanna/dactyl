@@ -134,6 +134,9 @@ jobs:
           path: built
           merge-multiple: true
 
+      - name: Install zig, which builds the windows hc shim
+        run: python3 -m pip install --user ziglang
+
       - name: Assemble release files
         env:
           RELEASE_SIGNING_KEY: ${{ github.ref_type == 'tag' && secrets.RELEASE_SIGNING_KEY || '' }}
