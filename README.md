@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/img/00-banner.webp" alt="a pixel pterodactyl in flight over a terminal prompt, drawn in glowing screen cells" width="100%">
+  <img src="brand/app-icon.svg" width="128" alt="dactyl mascot: a small white pterodactyl on a blue to peach gradient tile">
 </p>
 
 <h1 align="center">dactyl</h1>
