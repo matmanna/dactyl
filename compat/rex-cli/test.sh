@@ -661,6 +661,32 @@ p.send_signal(signal.SIGINT)
 print(p.wait(10))
 PYEOF
 )" "130"
+# with the window open a new block is focused unless told not to; the stand-in lists a pane for any address
+ls_all() { python3 -c 'import itertools,json; c="0123456789abcdefghijklmnopqrstuvwxyz"; a=["t"+"".join(p) for n in (1,2,3) for p in itertools.product(c,repeat=n)]; print(json.dumps({"spaces":[{"id":"x","tabs":[{"id":"x","terminals":[{"terminal":t,"pane":"q"+t} for t in a]}]}]}))' >"$D/app/ls.json"; }
+cp "$D/app/ls.json" "$D/app/ls.saved"
+ls_all
+FN="$(RA split -b "$LA" --json -- sleep 600 | J "d['block_ids'][0]")"
+eq "split focuses the new block" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
+FN="$(RA window new -s lay focused --json -- sleep 600 | J "d['block_ids'][0]")"
+eq "window new focuses" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
+FN="$(RA split -b "$LA" --focus=false --json -- sleep 600 | J "d['block_ids'][0]")"
+lacks "--focus=false" "$(last)" "\"${FN#block:}\""
+RA window move -s lay focused --index 1 --focus
+has "window move --focus" "$(last)" "do tab.select"
+cp "$D/app/ls.saved" "$D/app/ls.json"
+R window move -s lay focused --before one
+eq "window move --before" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']][:2]")" "['focused', 'one']"
+FN="$(R block new -b "$LA" --split=above --ratio 20 --json com.superlogical.terminal.shell '{"argv":["sleep","600"]}' | J "d['block_ids'][0]")"
+has "block new --split --ratio" "$(tree "$LA")" "${FN#block:}@"
+"${NOAPP[@]}" "$REX" events -s lay --json >"$D/events-label.log" 2>&1 &
+EV=$!
+BG+=($EV)
+sleep 0.6
+R session rename lay relay
+sleep 0.8
+has "event session label" "$(cat "$D/events-label.log")" '"type":"session_label_changed","payload":{"label":"relay"}'
+kill "$EV"
+R session rename relay lay
 R kill lay
 
 # closing and stopping

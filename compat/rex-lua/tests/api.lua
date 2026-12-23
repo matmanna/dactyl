@@ -87,6 +87,10 @@ check("list_blocks has the detached one", listed and listed.placement == "detach
 local sp, se = rex.session.new_split{ anchor_id = a, direction = "horizontal", side = "after", ratio = 0.4,
   layout = rex.layout.block{ flavor = S, options = { command = { "sh", "-c", "sleep 1; exit 7" } } } }
 check("new_split", sp and #sp.block_ids == 1 and sp.anchor_block_id == a and sp.split_ids[1]:match("^split:") ~= nil and type(sp.revision) == "number", se or j(sp))
+local by_split = rex.session.new_split{ anchor_id = sp.split_ids[1], direction = "vertical", side = "before",
+  layout = rex.layout.block{ flavor = S, options = { command = { "sleep", "600" } } } }
+check("new_split beside a split", by_split and #by_split.block_ids == 1, by_split and j(by_split))
+if by_split then rex.block(by_split.block_ids[1]):close() end
 local ev, ctx = rex.wait("terminal.child_exited", { block_id = sp.block_ids[1] }, 20)
 check("wait child_exited table filter", ev and ev.exit_code == 7 and ev.type == "block_event" and ev.name == "child_exited"
   and ev.payload.exit_code == 7 and ctx.block_id == sp.block_ids[1] and ctx.origin == "event", j(ev))

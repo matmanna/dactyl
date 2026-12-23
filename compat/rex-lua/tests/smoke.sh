@@ -34,6 +34,25 @@ cat api.out
 "$lua" do "$here/events.lua" 2> events.err
 "$lua" do "$here/more.lua" > more.out 2> more.err
 cat more.out
+# -s picks the session calls default to, and --all hears the others
+dcore server status >/dev/null
+"$lua" do -e 'rex.session.new_window{ window_label = "m", layout = rex.layout.block{ flavor = "shell", options = { command = { "sleep", "600" } } } } rex.session.set_label{ label = "mine" }' > s.out 2> s.err
+"$lua" do -s mine -e 'print(rex.session.view{}.label, rex.session.view{}.windows[#rex.session.view{}.windows].label)' > s.out 2>> s.err
+grep -q "^mine" s.out || { echo "FAIL -s by label" >> more.out; }
+if "$lua" do -s no-such-session -e 'return 1' >/dev/null 2>&1; then echo "FAIL -s unknown session" >> more.out; fi
+for all in "" --all; do
+  "$lua" do -s mine $all -e 'rex.on("session_created", function() end) rex.on("block_created", function(c) print("heard") end) rex.after(2, function() rex.stop(0) end)' > "all$all.out" 2>> s.err &
+  listener=$!
+  sleep 0.7
+  "$lua" do -e 'rex.call("terminal.run", { argv = { "sleep", "1" }, labels = { ["herdr.space"] = "spother", ["herdr.tab"] = "tbother" }, rm = true, no_parent = true })'
+  wait "$listener"
+done
+if grep -q heard all.out; then echo "FAIL events from another session without --all" >> more.out; else echo "ok   another session is not heard" >> more.out; fi
+if grep -q heard all--all.out; then echo "ok   --all hears every session" >> more.out; else echo "FAIL --all" >> more.out; fi
+for t in $("$lua" do -e 'for _, t in ipairs(rex.call("terminal.list", {}).terminals) do if (t.labels or {})["herdr.space"] then print(t.address) end end'); do
+  "$lua" do -e 'rex.call("block.close", { block_id = rex.args.id })' id="$t" >/dev/null
+done
+
 mkdir -p "$dir/app"
 DC_SESSION=rexlua DACTYL_LUA_HERDR_APP="$here/herdr-stub.py" DACTYL_LUA_WINDOW=1 \
   "$lua" do "$here/window.lua" log="$dir/app/calls.log" focus="$dir/app/focus" > window.out 2> window.err
