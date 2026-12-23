@@ -11,6 +11,10 @@ unset DC_TERMINAL_ID DC_TERMINAL_SOCKET DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINA
 status=$(dcore server status --json) || { rm -rf "$dir"; exit 1; }
 pid=$(printf '%s' "$status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["pid"])')
 stop() {
+  # a live terminal's holder outlives the server
+  for t in $(dcore ls --json | python3 -c 'import json,sys; print(*[t["address"] for t in json.load(sys.stdin)["terminals"]])'); do
+    dcore kill "$t" >/dev/null 2>&1 || true
+  done
   if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$dir/run"; then kill "$pid"; fi
   rm -rf "$dir"
 }
@@ -27,5 +31,6 @@ cat api.out
 "$lua" do "$here/more.lua" > more.out 2> more.err
 cat more.out
 "$lua" run "$here/../examples/checks.lua"
+python3 -B "$here/blocks.py"
 if grep -q '^FAIL' api.out more.out; then exit 1; fi
 echo "passed: $(cat api.out more.out | grep -c '^ok') checks"

@@ -248,7 +248,7 @@ class Host:
     def __init__(self, opts):
         self.opts = opts
         self.dcore = find_dcore()
-        self.core = Conn(self.dcore)
+        self.core_conn = None
         self.sel = selectors.DefaultSelector()
         self.session_name = os.environ.get("DC_SESSION") or "default"
         self.session_id = "session:" + self.session_name
@@ -270,6 +270,12 @@ class Host:
         self.deadline = time.monotonic() + opts["for"] if opts.get("for") else None
         self.window = bool(opts.get("window"))
         self.herdr_app = os.environ.get("DACTYL_LUA_HERDR_APP") or "herdr-app"
+
+    @property
+    def core(self):
+        if not self.core_conn:
+            self.core_conn = Conn(self.dcore)
+        return self.core_conn
 
     def subscribe(self):
         if self.events_conn:
@@ -449,7 +455,7 @@ class Host:
         while b"\n" not in self.lua_buf:
             self.pump(None)
         line, self.lua_buf = self.lua_buf.split(b"\n", 1)
-        return json.loads(line)
+        return json.loads(line.decode("utf-8", "replace"))
 
     def write_lua(self, msg):
         try:
@@ -489,7 +495,8 @@ class Host:
                 self.lua.wait(timeout=1)
             except subprocess.TimeoutExpired:
                 self.lua.terminate()
-        self.core.close()
+        if self.core_conn:
+            self.core_conn.close()
         if self.events_conn:
             self.events_conn.close()
         sys.stdout.flush()
@@ -507,7 +514,7 @@ class Host:
         os.close(from_lua_w)
         self.sel.register(self.lua_r, selectors.EVENT_READ, self.on_lua_bytes)
         try:
-            if boot.get("kind") != "report":
+            if boot.get("kind") not in ("report", "block"):
                 self.subscribe()
             self.serve()
         except KeyboardInterrupt:
@@ -792,6 +799,46 @@ class Host:
             "truncated": truncated, "ok": code == 0 and not r.get("timed_out"),
         }
 
+    def fs_call(self, work):
+        try:
+            return work()
+        except (OSError, TypeError, ValueError) as e:
+            raise Failure(str(e))
+
+    def op_fs_list(self, req):
+        def work():
+            out = []
+            with os.scandir(os.path.expanduser(req["path"])) as found:
+                for e in found:
+                    kind = "symlink" if e.is_symlink() else "dir" if e.is_dir() else "file"
+                    out.append({"name": e.name.encode("utf-8", "replace").decode(), "type": kind, "is_dir": e.is_dir()})
+            return sorted(out, key=lambda e: e["name"])
+        return self.fs_call(work)
+
+    def op_fs_stat(self, req):
+        def work():
+            path = os.path.expanduser(req["path"])
+            st = os.stat(path) if req.get("follow") else os.lstat(path)
+            kinds = {0o040000: "dir", 0o120000: "symlink", 0o100000: "file"}
+            return {"type": kinds.get(st.st_mode & 0o170000, "other"), "size": st.st_size, "mtime": int(st.st_mtime)}
+        return self.fs_call(work)
+
+    def op_fs_read(self, req):
+        def work():
+            with open(os.path.expanduser(req["path"]), "rb") as f:
+                data = f.read(1048577)
+            if len(data) > 1048576:
+                raise ValueError("file is larger than 1 MiB")
+            return data.decode("utf-8", "replace")
+        return self.fs_call(work)
+
+    def op_fs_write(self, req):
+        def work():
+            with open(os.path.expanduser(req["path"]), "w") as f:
+                f.write(req["data"])
+            return True
+        return self.fs_call(work)
+
     def op_call(self, req):
         method = req.get("method") or ""
         args = req.get("args") or {}
@@ -920,9 +967,14 @@ class Host:
         flavor = block.get("flavor")
         if not isinstance(flavor, str) or not flavor:
             raise Failure("bad_request: a block needs a flavor")
-        if flavor not in (SHELL, TERMINAL, "shell"):
-            raise Failure("not_found: no creator provides the flavor " + flavor)
         options = block.get("options") or {}
+        if flavor not in (SHELL, TERMINAL, "shell"):
+            path = self.boot.get("config")
+            if flavor not in [t["flavor"] for t in block_types(path)]:
+                raise Failure("not_found: no creator provides the flavor " + flavor)
+            argv = [os.path.join(HERE, "dactyl-block"), "run", flavor, "--config", os.path.abspath(path),
+                    "--id", flavor + "-" + uuid.uuid4().hex[:8], "--options", json.dumps(options)]
+            options = {"command": argv, "cwd": options.get("cwd"), "env": options.get("env"), "exit": options.get("exit")}
         labels = dict(labels)
         if block.get("label"):
             labels["rex.label"] = str(block["label"])
@@ -1260,6 +1312,18 @@ def herdr_key(key):
         parts = step.split("+")
         steps.append("-".join("super" if p == "cmd" else p for p in parts))
     return " ".join(steps)
+
+
+def block_types(path):
+    """The block types a configuration file declares."""
+    if not path or not os.path.isfile(path):
+        return []
+    r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "dactyl-block"), "types", "--json", "--config", path],
+                       capture_output=True, text=True, timeout=30)
+    try:
+        return json.loads(r.stdout)["block_types"]
+    except (ValueError, KeyError):
+        raise Failure("could not read block types: " + r.stderr.strip())
 
 
 def binding_id(binding):

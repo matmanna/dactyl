@@ -19,6 +19,8 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
   - `not possible yet`: the row says what dactyl lacks
 - "window" in the mapping column means dactyl's desktop window (herdr-app). calls that go to it need `--window`. they were run against a stand-in program that records its arguments, never against an open window
 
+  - https://www.superlogical.com/rex/changelog (read 2026-12-22, for custom blocks)
+
 ## how the models line up
 
 | rex | dactyl | note |
@@ -100,7 +102,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `rex.layout.block{ flavor, options }` | builds the table | works |
 | `rex.layout.horizontal`, `rex.layout.vertical` | build the table | works |
 | flavor `com.superlogical.terminal.shell` | a dactyl-core terminal | works |
-| any other flavor | refused with `not_found` | works |
+| any other flavor | a block type the configuration file declares opens in a terminal running `dactyl-block`, others are refused with `not_found` | partial: see custom blocks. `initial_input` is not sent to one |
 | option `command` | the terminal's argv | partial: started directly, never through the login shell |
 | option `shell` | ignored | not possible yet: dactyl-core picks the shell from its config |
 | option `cwd` | same. default is where `dactyl-lua` runs | works |
@@ -198,6 +200,43 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `rex.ui.input` in a script | nil and `unsupported` | works |
 | `rex.ui.pick` in a script | nil and `unsupported` | works |
 | `rex.ui.input`, `rex.ui.pick` in an action | nil and `unsupported` | not possible yet: nothing connects a running action to a prompt in the window |
+
+## custom blocks
+
+rex calls this experimental and has not documented it. its changelog for server 1.1.0-preview.2 and preview.3 gives names and a few behaviours, and no signatures. `dactyl-block` runs a block as a program in a dactyl terminal.
+
+states in this section:
+
+- `supported`: what the changelog says about it is done here, and it ran
+- `partial`: ran, with the difference named in the row
+- `signature not confirmed`: the name is rex's, the arguments and results are dactyl's own. expect to change a block written for rex
+- `missing`: not there
+
+| rex | dactyl | state |
+| --- | --- | --- |
+| `rex.block_type` | `rex.block_type{ name, title, description, init, draw, on_key, keys, methods, events }` | signature not confirmed |
+| `rex.tui` lists | `rex.tui.list{ items, selected }`, items are strings or `{ text, style }` | signature not confirmed |
+| `rex.tui` text fields | `rex.tui.input{ label, value }`, shows a value, editing is the block's `on_key` | signature not confirmed |
+| `rex.tui` wrapped text | `rex.tui.text(value, { wrap, style })` | signature not confirmed |
+| `rex.tui` key hints | `rex.tui.hints{ { key, label }, ... }` | signature not confirmed |
+| `rex.tui` images | none | missing |
+| `self.state` | a table saved as json about two seconds after it changes, and on exit | supported |
+| `self` methods | `self:close()`, `self:emit(event, payload)`, `self.id`, `self.options`, `self.width`, `self.height` | signature not confirmed |
+| block methods | `methods = { name = function(self, args) end }`, returns a result, or nil and a message. called with `dactyl-block call` | signature not confirmed |
+| block events | `events = { name = function(self, ev) end }`, from `dactyl-block send` or the script events below | signature not confirmed |
+| block keybinds | `keys = { ["ctrl+r"] = "method" or function }`, key names as `rex send-key` writes them | signature not confirmed |
+| `rex block call -b BLOCK METHOD` | `dactyl-block call --id ID METHOD` | partial: a separate command. `rex block call` does not reach a block's methods |
+| `rex block types` | lists the types in the configuration file | supported |
+| `rex block new FLAVOR` | dactyl's `rex` opens one of them, with `OPTIONS` as `self.options` | supported |
+| `rex.after`, `rex.every` in a block | same as in scripts | supported |
+| `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` gives `{ name, type, is_dir }`, `stat` takes `{ follow }`, `read` stops at 1 MiB | signature not confirmed |
+| `rex.fs` is not usable in `draw` | same | supported |
+| the 250 ms limit on `rex.fs` | none | missing |
+| `rex.fs.mkdir`, `remove`, `symlink` | none | missing |
+| `rex.plugin` (a block in any language) | none | missing |
+| `rex config reload` keeps a plugin's blocks | none: end the block and run it again, state is kept by id | missing |
+| `rex.text`, `rex.time`, `rex.lock`, `rex.profile`, `rex.json.array`, `rex.json.null` | none | missing |
+| mouse, pictures, drag and drop | none | missing |
 
 ## events
 
