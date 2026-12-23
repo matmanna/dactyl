@@ -33,14 +33,15 @@ NEAR = 0.015
 
 # ---- what is remembered: hosts and ids, never a password or a key
 
-def state_dir(args):
+def state_dir(args, make=True):
     """one folder per dactyl-core session: two windows on one core must share one bridge"""
     path = args.state
     if not path:
         base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
         session = re.sub(r"[^A-Za-z0-9_-]", "_", os.environ.get("DC_SESSION") or "")
         path = os.path.join(base, "dactyl", "rex", *(["session-" + session] if session else []))
-    os.makedirs(path, mode=0o700, exist_ok=True)
+    if make:
+        os.makedirs(path, mode=0o700, exist_ok=True)
     return os.path.abspath(path)
 
 
@@ -976,10 +977,10 @@ def main(rx, args):
         hosts = ssh_hosts()
         print(json.dumps(hosts) if args.json else "\n".join(hosts))
         return 0
-    state = state_dir(args)
     if args.cmd == "state-dir":
-        print(state)
+        print(state_dir(args, make=False))
         return 0
+    state = state_dir(args)
     registry = Registry(state)
     if args.cmd == "serve":
         return Link(rx, state, args.target).serve()
