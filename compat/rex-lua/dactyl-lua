@@ -51,6 +51,25 @@ EXTRA_EVENTS = {
     "resume": ("program_resume_changed", ("records", "reason")),
 }
 
+EXTRA_BY_NAME = {name: kind for kind, (name, _) in EXTRA_EVENTS.items()}
+EXTRA_BY_NAME.update(pwd_changed="pwd", client_connected="client", client_disconnected="client",
+                     client_joined="client", client_left="client")
+
+
+def extra_kinds(names):
+    """the extra notifications these event names need. clipboard only when a handler names it"""
+    kinds = set()
+    for name in names:
+        if name == "block_event":
+            kinds.update(set(EXTRA_EVENTS) - {"clipboard"} | {"pwd"})
+        elif name.startswith("dactyl."):
+            kinds.update({name[7:]} & (set(EXTRA_EVENTS) | {"pwd", "client"}))
+        else:
+            short = name.removeprefix("terminal.").removeprefix(TERMINAL + ".")
+            kinds.update({EXTRA_BY_NAME[short]} if short in EXTRA_BY_NAME else ())
+    return kinds
+
+
 WINDOW_ONLY = {
     "focus_block", "zoom_block", "focus_direction", "focus_next_window", "focus_previous_window",
     "focus_window", "focus_next_pane", "focus_previous_pane",
@@ -278,6 +297,8 @@ class Host:
         self.terms = {}
         self.revision = 0
         self.events_conn = None
+        self.extra_conns = []
+        self.extra_kinds = set()
         self.events_buf = b""
         self.core_gone = False
         self.lua = None
@@ -303,14 +324,50 @@ class Host:
         if feature not in self.features:
             raise Failure(what + " needs a newer dactyl-core than the one running")
 
-    def subscribe(self):
+    def subscribe(self, names=()):
+        self.subscribe_core()
+        kinds = extra_kinds(names) - self.extra_kinds
+        if not kinds or "extra_events" not in self.features:
+            return
+        self.extra_kinds |= kinds
+        conn = Conn(self.dcore)
+        conn.buf, conn.ready = b"", False
+        conn.send("events.subscribe", {"extras": sorted(kinds)})
+        fd = conn.proc.stdout.fileno()
+        os.set_blocking(fd, False)
+        self.extra_conns.append(conn)
+        self.sel.register(fd, selectors.EVENT_READ, lambda: self.on_extra_bytes(conn))
+        end = time.monotonic() + 5
+        while not conn.ready and time.monotonic() < end and not self.core_gone:
+            self.pump(0.2)
+
+    def on_extra_bytes(self, conn):
+        fd = conn.proc.stdout.fileno()
+        try:
+            data = os.read(fd, 65536)
+        except BlockingIOError:
+            return
+        if not data:
+            self.sel.unregister(fd)
+            self.core_gone = True
+            return
+        conn.buf += data
+        while b"\n" in conn.buf:
+            line, conn.buf = conn.buf.split(b"\n", 1)
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if "result" in msg:
+                conn.ready = True
+            elif msg.get("method") == "extra":
+                self.on_core_extra(msg["params"])
+
+    def subscribe_core(self):
         if self.events_conn:
             return
         self.events_conn = Conn(self.dcore)
-        wanted = {}
-        if "extra_events" in self.features:
-            wanted = {"extras": list(EXTRA_EVENTS) + ["pwd", "client"]}
-        self.events_conn.send("events.subscribe", wanted)
+        self.events_conn.send("events.subscribe", {})
         fd = self.events_conn.proc.stdout.fileno()
         os.set_blocking(fd, False)
         self.sel.register(fd, selectors.EVENT_READ, self.on_core_bytes)
@@ -341,8 +398,6 @@ class Host:
                 self.terms["\0ready"] = True
             elif msg.get("method") == "event":
                 self.on_core_event(msg["params"])
-            elif msg.get("method") == "extra":
-                self.on_core_extra(msg["params"])
 
     def emit(self, name, payload, block_id=None, space=None, server=False):
         # a script hears its own session unless --all, and terminals that belong to none
@@ -468,6 +523,12 @@ class Host:
     def on_core_extra(self, p):
         kind, addr, data = p.get("type"), p.get("terminal"), p.get("data") or {}
         known = self.terms.get(addr) if addr else None
+        if addr and known is None:
+            # this connection can run ahead of the one that announces new terminals
+            try:
+                known = self.core.call("terminal.get", {"terminal": addr})
+            except Failure:
+                pass
         space = self.space_of(known or {})
         self.seq += 1
         session = "session:" + (space or self.home_session())
@@ -582,6 +643,8 @@ class Host:
             self.core_conn.close()
         if self.events_conn:
             self.events_conn.close()
+        for conn in self.extra_conns:
+            conn.close()
         sys.stdout.flush()
         os._exit(code)
 
@@ -630,7 +693,7 @@ class Host:
         self.opts["on_report"](self.report)
 
     def op_on(self, req):
-        self.subscribe()
+        self.subscribe([req["event"]])
         self.handlers.add(req["event"])
 
     def op_sleep(self, req):
@@ -651,7 +714,7 @@ class Host:
         return True
 
     def op_wait(self, req):
-        self.subscribe()
+        self.subscribe([req["event"]])
         timeout = req.get("timeout")
         end = time.monotonic() + float(timeout) if timeout is not None else None
         after = req.get("after") or 0

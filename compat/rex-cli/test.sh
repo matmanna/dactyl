@@ -344,6 +344,9 @@ lacks "session scope leaves other sessions out" "$(cat "$D/events-work.log")" "e
 "${NOAPP[@]}" "$REX" events --all --json >"$D/events-extra.log" 2>&1 &
 EX=$!
 BG+=($EX)
+"${NOAPP[@]}" "$REX" events --all --json --clipboard-text >"$D/events-clip.log" 2>&1 &
+EC=$!
+BG+=($EC)
 sleep 0.6
 BX="$(R new extras --json -- sh -c 'sleep 0.5; printf "\a\033]9;done\007\033]9;4;1;40\007\033]52;c;aGVsbG8=\007"; sleep 60' | J "d['block_ids'][0]")"
 sleep 1.2
@@ -363,14 +366,16 @@ extra="$(cat "$D/events-extra.log")"
 has "event bell" "$extra" '"name":"bell"'
 has "event notification" "$extra" '"name":"desktop_notification","payload":{"title":"","body":"done"}'
 has "event progress" "$extra" '"name":"progress_report","payload":{"state":"set","progress":40}'
-has "event clipboard" "$extra" '"name":"clipboard_written","payload":{"text":"hello"}'
+has "event clipboard has no contents" "$extra" '"name":"clipboard_written","payload":{}'
+lacks "no clipboard contents by default" "$extra" 'hello'
+has "events --clipboard-text" "$(cat "$D/events-clip.log")" '"name":"clipboard_written","payload":{"text":"hello"}'
 if command -v script >/dev/null; then
   has "event client joined" "$extra" '{"type":"client_joined"'
   has "event client connected" "$extra" '"type":"client_connected"'
   has "event client disconnected" "$extra" '"type":"client_disconnected"'
   has "event client left" "$extra" '{"type":"client_left"'
 fi
-kill "$EX" "$AT" 2>/dev/null
+kill "$EX" "$EC" "$AT" 2>/dev/null
 R kill extras >/dev/null
 
 # the window, through a stand-in that records what it is asked

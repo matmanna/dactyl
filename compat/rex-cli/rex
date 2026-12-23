@@ -1713,6 +1713,8 @@ def cmd_events(ctx, opts, pos, command):
                 term(addr, "pwd_changed", {"pwd": data.get("pwd")}, space)
         elif kind in EXTRA_EVENTS:
             name, fields = EXTRA_EVENTS[kind]
+            if kind == "clipboard" and not opts.get("clipboard_text"):
+                fields = ()
             term(addr, name, {k: data[k] for k in fields if data.get(k) is not None}, space)
 
     try:
@@ -2570,7 +2572,7 @@ COMMANDS = {
     ("focus",): (cmd_focus, spec(SW, "--wrap!"), "TARGET|DIRECTION", "focus a block, a window or a neighbor"),
     ("client", "ls"): (cmd_client_ls, spec("-s|--session= --all!", LIST), "", "list connected windows, and attached clients with --all"),
     ("client", "inspect"): (cmd_client_inspect, spec("--json!"), "[CLIENT]", "show the dactyl window and its commands"),
-    ("events",): (cmd_events, spec("-s|--session= --all! --json!"), "", "print events as they happen"),
+    ("events",): (cmd_events, spec("-s|--session= --all! --json! --clipboard-text!"), "", "print events as they happen"),
     ("wait",): (cmd_wait, spec(SW, "--for= --json!"), "TARGET", "wait for a block, window or session to end"),
     ("api", "call"): (cmd_api_call, spec("-s|--session="), "METHOD [ARGS]", "call a dactyl-core api method"),
     ("api", "list"): (cmd_api_list, spec("-q|--quiet! --json!"), "", "list dactyl-core api methods"),

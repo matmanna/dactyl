@@ -250,6 +250,8 @@ states in this section:
 
 `rex.on` and `rex.wait` hear dactyl-core's `events.subscribe` stream, translated.
 
+- bell, notification, progress, clipboard, resume, client and OSC 7 events are asked for only once a `rex.on` or `rex.wait` names them, and are heard from then on
+
 | rex | dactyl | state |
 | --- | --- | --- |
 | `rex.on(event, fn)` with `ctx` and `ev` | same | works |
@@ -280,7 +282,7 @@ states in this section:
 | `terminal.program_status_changed` | core `status` | partial: translated, never seen in a test. `record` holds dactyl-core's fields |
 | `terminal.bell` | core `bell` | works |
 | `terminal.ports_changed` | none | not possible yet: no port events in dactyl-core |
-| `terminal.selection_copied`, `terminal.url_clicked`, `terminal.clipboard_written` | `clipboard_written` is the program's OSC 52 write, as `text` | partial: selection and url clicks happen in the window, which sends no events |
+| `terminal.selection_copied`, `terminal.url_clicked`, `terminal.clipboard_written` | `clipboard_written` is the program's OSC 52 write, as `text` | partial: selection and url clicks happen in the window, which sends no events. clipboard text is reported only to a script whose `rex.on` or `rex.wait` names this event; `block_event` alone does not get it |
 | `terminal.desktop_notification`, `terminal.progress_report` | core `notification` and `progress` | works |
 | `terminal.program_status_removed`, `terminal.program_resume_changed` | core `status_removed` and `resume` | partial: translated, never seen in a lua test |
 | `session_created`, `session_destroyed` | the first and last terminal of a space | works |

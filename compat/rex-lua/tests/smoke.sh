@@ -33,6 +33,8 @@ cd "$dir"
 cat api.out
 "$lua" do "$here/events.lua" 2> events.err
 "$lua" do "$here/more.lua" > more.out 2> more.err
+"$lua" do "$here/clipboard.lua" >> more.out 2>> more.err
+"$lua" do "$here/clipboard.lua" ask=yes >> more.out 2>> more.err
 cat more.out
 # -s picks the session calls default to, and --all hears the others
 dcore server status >/dev/null

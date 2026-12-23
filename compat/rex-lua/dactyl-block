@@ -401,7 +401,7 @@ class Block(lua.Host):
             raise lua.Failure("dactyl-block run needs a terminal", True)
         self.listen()
         if req.get("events"):
-            self.subscribe()
+            self.subscribe(req["events"])
             self.handlers.update(req["events"])
         self.wake, write = os.pipe()
         os.set_blocking(write, False)
