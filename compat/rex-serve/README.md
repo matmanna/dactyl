@@ -24,7 +24,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 - closing is immediate: there is no undo, and it kills the program
 - focus and active window are kept by the bridge, separate from the Dactyl window's
 - only terminal blocks: no files, tunnels, plugins, floating panes, zoom, detach, move or transfer
-- `format` gives `text` and `vt`, not `html`
+- `format` gives `text` and `vt`; `html` needs a newer dactyl-core
 - unknown methods answer `method_not_found`
 - Rex's command line 1.0.1 has no `attach` command; `dactyl-rex attach` from `../rex-bridge` works against this bridge
 
@@ -36,7 +36,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
   - `--dcore PATH` when `dcore` is not on `PATH`, `-v` to log method names
 - for a client that connects over ssh
   - link the stand-in, only on a machine without Rex: `ln -s "$PWD/rex" ~/.local/bin/rex`
-  - it answers `server status --json`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
+  - it answers `[-S SOCKET] server status --json`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
   - it starts the bridge when none runs, unless `REX_AUTOSTART=0`; the log is `~/.local/state/dactyl-rexd/log`
 - socket override: `--socket PATH` (repeatable), or `DACTYL_REXD_SOCKET`
   - the folder must be yours with mode 0700; the socket is 0600 and only your uid is served
@@ -48,7 +48,8 @@ nothing here has been tried on a phone.
 - [Heeler](https://docs.heelerapp.com/rex) (iOS, third party) is the likelier one
   - it looks for a socket in fixed places and forwards it over ssh; it does not run `rex`
   - start the bridge with `./dactyl-rexd --socket ~/.local/state/rex/run/server.sock`, on a machine without Rex
-  - needs an ssh server that allows unix socket forwarding (`AllowStreamLocalForwarding`, the default in OpenSSH)
+  - the ssh server must allow forwarding to a unix socket: `AllowStreamLocalForwarding` and `AllowTcpForwarding` not `no`
+  - it runs `awk`, `ls`, `id`, `uname` and `grep` on the machine
   - its pane resizing has no effect, see above
 - Rex's own iPhone app
   - its docs say it connects over ssh, Tailscale or pairing; the bridge does nothing for Tailscale or pairing
@@ -56,6 +57,24 @@ nothing here has been tried on a phone.
   - which commands the app runs is a guess, based on what Rex's command line does
   - it probably loads the snapshot; whether it accepts the empty one is untested
 - both: the machine must be reachable over ssh, and dactyl-core has to keep running after logout (`loginctl enable-linger`)
+
+## in the phone test sandbox
+
+- `./phone-slot.sh OUTDIR`, then `tools/phone-test/phone-test up KEY --bridge OUTDIR` (that kit is on the `phone-test` branch)
+- it starts the bridge on the stand-in's socket and on the path Heeler looks in
+- works with the kit as it is: Rex's command line over ssh
+- Heeler also needs forwarding, which the kit turns off. three changes in `phone-test`:
+  - `DisableForwarding no`
+  - `AllowStreamLocalForwarding local` and `AllowTcpForwarding local`
+  - `restrict,pty,port-forwarding` in `authorized_keys`
+
+## newer dactyl-core
+
+used when `hello.features` lists them; an older core works without:
+
+- `terminal_modes`: modes without a repaint
+- `read_formats`: `html`, and `unwrap` for `text`
+- `extra_events`: `status_removed` and `pwd` changes; clipboard reporting is never asked for
 
 ## tests
 
@@ -70,6 +89,7 @@ nothing here has been tried on a phone.
 - `dactyl-rexd`: the server
 - `rex`: the stand-in for ssh clients
 - `snapshot.py`: the empty snapshot, made by `make-snapshot.py`
+- `phone-slot.sh`: the folder for the phone test sandbox
 - `../rex-lua/rexlayout.py`: reading and editing the layout document
 
 ## breaking with Rex updates
