@@ -119,14 +119,51 @@ function subsequence(q, t, startSet, preferStarts) {
   return { hits, quality: sum / q.length };
 }
 
+const prepared = new Map();
+
+function maskOf(s) {
+  let m = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c !== 32) m |= 1 << (c & 31);
+  }
+  return m;
+}
+
+function prepare(text) {
+  let p = prepared.get(text);
+  if (p) return p;
+  const t = text.toLowerCase();
+  const starts = wordStarts(t);
+  p = { t, starts, startSet: new Set(starts), mask: maskOf(t) };
+  if (prepared.size >= 8000) prepared.clear();
+  prepared.set(text, p);
+  return p;
+}
+
+let asked = { q: null, mask: 0, typos: 0 };
+
+// every way of matching needs each letter of the query, apart from the typos a word may have
+function cannotMatch(q, mask) {
+  if (asked.q !== q) {
+    const typos = q.split(" ").reduce((n, tok) => n + (tok.length >= 8 ? 2 : tok.length >= 4 ? 1 : 0), 0);
+    asked = { q, mask: maskOf(q), typos };
+  }
+  let missing = asked.mask & ~mask;
+  for (let n = 0; missing; n++, missing &= missing - 1) {
+    if (n >= asked.typos) return true;
+  }
+  return false;
+}
+
 // one query against one text: { score, hits } or null
 export function scoreText(q, text, opts = {}) {
-  const t = text.toLowerCase();
   if (!q) return { score: 0, hits: [] };
+  const { t, starts, startSet, mask } = prepare(text);
+  if (cannotMatch(q, mask)) return null;
   const all = range(0, q.length);
   if (t === q) return { score: 1000, hits: all };
   if (t.startsWith(q)) return { score: 900 - penalty(t), hits: all };
-  const starts = wordStarts(t);
   const at = starts.findIndex((s) => t.startsWith(q, s));
   if (at >= 0) return { score: 800 - at * 2 - penalty(t), hits: range(starts[at], q.length) };
   const tokens = q.split(" ");
@@ -146,7 +183,6 @@ export function scoreText(q, text, opts = {}) {
   const inside = t.indexOf(q);
   if (inside >= 0 && (!opts.wordsOnly || q.length >= 3)) return { score: 600 - penalty(t), hits: range(inside, q.length) };
   if (!opts.wordsOnly && tight.length >= 2) {
-    const startSet = new Set(starts);
     const a = subsequence(tight, t, startSet, false);
     const b = a && subsequence(tight, t, startSet, true);
     const best = a && b && b.quality > a.quality ? b : a;
@@ -163,9 +199,21 @@ export function scoreText(q, text, opts = {}) {
   return null;
 }
 
+const masks = new WeakMap();
+
+function entryMask(entry) {
+  let m = masks.get(entry);
+  if (m === undefined) {
+    m = [entry.title, ...(entry.aliases ?? []), entry.where ?? ""].reduce((all, text) => all | prepare(text).mask, 0);
+    masks.set(entry, m);
+  }
+  return m;
+}
+
 // an entry is { title, aliases?: string[], where?: string, boost?: number }
 export function scoreEntry(q, entry) {
   if (!q) return { score: 0, hits: [] };
+  if (cannotMatch(q, entryMask(entry))) return null;
   let best = scoreText(q, entry.title);
   for (const alias of entry.aliases ?? []) {
     const s = scoreText(q, alias, { wordsOnly: true });

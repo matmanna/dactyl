@@ -2,8 +2,19 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props } from "herdr";
+import { popupOpened, popupClosed } from "./dactyl-popup.js";
 
 export default class DactylPaneMenu extends View {
+  init() {
+    this.overlay = props()?.overlay;
+    this.pane = props()?.pane;
+    popupOpened("dactyl-pane-menu", this.overlay, this.pane);
+  }
+
+  close() {
+    popupClosed("dactyl-pane-menu", this.overlay, this.pane);
+  }
+
   item(t, id, label, action, keys) {
     return h_flex().id(id).h(32).px(10).gap(8).items_center().rounded(8).cursor_pointer()
       .hover((s) => s.bg(t.hover))
