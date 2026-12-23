@@ -386,7 +386,10 @@ try:
     check("window close", [t["id"] for t in tabs()] == ["t1", "t2"], tabs())
     ctl.call("session.set_label", {"session_id": sid, "label": "job"})
     check("session rename", rpc("doc.get", {"name": "herdr-app"})["value"]["spaces"][0]["name"] == "job")
-    made = ctl.call("session.create", {"label": "fresh", "initial_windows": [{"layout": shell}]})
+    sized = {"block": dict(shell["block"], options={"size": {"columns": 50, "rows": 20}})}
+    made = ctl.call("session.create", {"label": "fresh", "initial_windows": [{"layout": sized}]})
+    newest = max(int(x["address"][1:]) for x in rpc("terminal.list", {"all": True})["terminals"])
+    check("a new terminal takes the size the client asked for", size_of("t%d" % newest) == (50, 20))
     spaces = rpc("doc.get", {"name": "herdr-app"})["value"]["spaces"]
     check("session create", [s["name"] for s in spaces] == ["job", "fresh"], spaces)
     ctl.call("session.attach", {"session_id": made["session_id"]})

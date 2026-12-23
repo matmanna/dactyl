@@ -6,6 +6,11 @@ cd "$HOME"
 printf '%s\n' "PS1='sandbox:\\w\$ '" 'export PATH=/usr/local/bin:/usr/bin' > .bashrc
 printf '. ~/.bashrc\n' > .bash_profile
 
+if [ -f /opt/bridge/core.toml ]; then
+    mkdir -p .config/dactyl-core
+    cp /opt/bridge/core.toml .config/dactyl-core/config.toml
+fi
+
 spaces=
 add() {
     local project=$1 name=$2 script=$3 out address

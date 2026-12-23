@@ -12,6 +12,8 @@ cp "$here/dactyl-rexd" "$here/rex" "$here/snapshot.py" "$here/../rex-lua/rexlayo
 for name in rex dactyl-rexd; do
     printf '#!/bin/sh\nexec /usr/bin/python3 -B /opt/bridge/app/%s "$@"\n' "$name" > "$out/bin/$name"
 done
+# no desktop window sizes these terminals, and core's default of 200x120 is unreadable on a phone
+echo 'headless = "60x36"' > "$out/core.toml"
 # heeler's checks on the host run awk
 echo 'python3 /usr/bin/awk' > "$out/needs"
 cat > "$out/start" <<'END'

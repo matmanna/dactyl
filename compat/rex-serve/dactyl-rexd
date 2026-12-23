@@ -902,10 +902,14 @@ class Api:
         command = options.get("command")
         if command is not None and not (isinstance(command, list) and all(isinstance(c, str) for c in command)):
             raise Refused("bad_request", "command must be a list of strings")
-        return spec.get("label"), command, options.get("cwd")
+        size = options.get("size") or {}
+        cells = (size.get("columns"), size.get("rows"))
+        if not all(isinstance(n, int) and 0 < n <= 1000 for n in cells):
+            cells = None
+        return spec.get("label"), command, options.get("cwd"), cells
 
     def spawn(self, spec, space, tab, names, cwd=None):
-        label, command, wanted = spec
+        label, command, wanted, cells = spec
         labels = dict(names, **{rexlayout.SPACE: space, rexlayout.TAB: tab})
         if label:
             labels[rexlayout.L_BLOCK] = str(label)[:128]
@@ -913,6 +917,8 @@ class Api:
         params = {"labels": labels, "keep": False, "no_parent": True, "cwd": folder}
         if command:
             params["argv"] = command
+        if cells:
+            params["size"] = {"cols": cells[0], "rows": cells[1]}
         return self.core.call("terminal.run", params)["address"]
 
     def adopt(self, space, change=None):
