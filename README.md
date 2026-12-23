@@ -17,7 +17,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   <a href="site/img/film/dactyl-film.mp4"><img src="site/img/film/dactyl-film-poster.webp" width="100%" alt="the dactyl window: a sidebar of agents that need you, beside a coding agent asking permission to run a migration"></a>
 </p>
 
-<p align="center"><a href="site/img/film/dactyl-film.mp4">watch the 60 second film</a></p>
+<p align="center"><a href="site/img/film/dactyl-film.mp4">watch the 60 second film</a>. the phone app in it is planned, not out yet.</p>
 
 ## what we're after
 
