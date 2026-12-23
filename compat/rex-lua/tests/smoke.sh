@@ -15,7 +15,10 @@ stop() {
   for t in $(dcore ls --json | python3 -c 'import json,sys; print(*[t["address"] for t in json.load(sys.stdin)["terminals"]])'); do
     dcore kill "$t" >/dev/null 2>&1 || true
   done
-  if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$dir/run"; then kill "$pid"; fi
+  if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$dir/run"; then
+    kill "$pid"
+    for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  fi
   rm -rf "$dir"
 }
 trap stop EXIT
