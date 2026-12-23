@@ -124,7 +124,7 @@ def scrub(root):
             path.write_bytes(new)
 
 
-def build(root, core, key, bridge):
+def build(root, core, key, bridge, rex=False, forwarding=False):
     for d in ("usr/bin", "usr/lib", "usr/local/bin", "etc/ssh", "proc", "dev", "tmp", "run",
               "home/guest", "opt/kit", "var"):
         (root / d).mkdir(parents=True, exist_ok=True)
@@ -158,8 +158,13 @@ def build(root, core, key, bridge):
     (root / "etc/group").write_text("root:x:0:\nguest:x:1000:\n")
     (root / "etc/nsswitch.conf").write_text("passwd: files\ngroup: files\nhosts: files\n")
     (root / "etc/hosts").write_text("127.0.0.1 localhost sandbox\n")
-    (root / "etc/ssh/sshd_config").write_text(SSHD_CONFIG)
-    (root / "etc/ssh/authorized_keys").write_text(f"restrict,pty {key}\n")
+    config, options = SSHD_CONFIG, "restrict,pty"
+    if rex:
+        config += "ForceCommand /opt/kit/log-command\n"
+    if forwarding:
+        config, options = forward_sockets(config, options)
+    (root / "etc/ssh/sshd_config").write_text(config)
+    (root / "etc/ssh/authorized_keys").write_text(f"{options} {key}\n")
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "sandbox",
                     "-f", str(root / "etc/ssh/host_key")], check=True)
     scrub(root)
@@ -169,6 +174,17 @@ def build(root, core, key, bridge):
             path.chmod(0o755 if path.is_dir() or os.access(path, os.X_OK) else 0o644)
     # sshd runs as the guest user, so it has to read its own host key
     (root / "etc/ssh/host_key").chmod(0o444)
+
+
+def forward_sockets(config, options):
+    """heeler reaches the bridge through a forwarded unix socket. sshd refuses that while tcp forwarding
+    is off, so both are on for the direction towards the sandbox, which has no network to reach"""
+    for old, new in (("DisableForwarding yes", "DisableForwarding no"),
+                     ("AllowTcpForwarding no", "AllowTcpForwarding local"),
+                     ("AllowStreamLocalForwarding no", "AllowStreamLocalForwarding local")):
+        assert f"\n{old}\n" in config
+        config = config.replace(f"\n{old}\n", f"\n{new}\n")
+    return config, options + ",port-forwarding"
 
 
 def add_bridge(root, bridge):
@@ -214,6 +230,10 @@ def up(args):
         die("no dactyl-core found (use --core)")
     key = public_key(args.key)
     bridge = Path(args.bridge).resolve() if args.bridge else None
+    if args.heeler and not args.rex:
+        die("--heeler goes with --rex")
+    if args.rex and bridge:
+        die("--rex builds its own bridge; leave --bridge out")
     if bridge and not bridge.is_dir():
         die("--bridge takes a folder")
 
@@ -223,11 +243,14 @@ def up(args):
     RUN.mkdir(mode=0o700)
     try:
         (BASE / "last.log").unlink(missing_ok=True)
-        build(RUN / "rootfs", core, key, bridge)
+        if args.rex:
+            bridge = RUN / "slot"
+            subprocess.run([str(KIT.parents[1] / "compat/rex-serve/phone-slot.sh"), str(bridge)], check=True)
+        build(RUN / "rootfs", core, key, bridge, args.rex, args.heeler)
         shutil.copyfile(__file__, RUN / "serve.py")
         shutil.copyfile(KIT / "setup.sh", RUN / "setup.sh")
         info = {"listen": str(address), "port": args.port, "expires": time.time() + args.minutes * 60,
-                "fingerprint": fingerprint(RUN / "rootfs")}
+                "fingerprint": fingerprint(RUN / "rootfs"), "rex": args.rex, "heeler": args.heeler}
         (RUN / "info.json").write_text(json.dumps(info))
         me = [sys.executable, "-I", str(RUN / "serve.py")]
         started = subprocess.run(
@@ -269,6 +292,10 @@ def status(args):
     loop = ipaddress.ip_address(info["listen"]).is_loopback
     print("  reachable    " + ("this computer only" if loop else
                                f"from anything that can reach {info['listen']}:{info['port']}"))
+    if info.get("rex"):
+        print(f"  rex address  ssh://guest@{info['listen']}:{info['port']}")
+        print("  forwarding   " + ("unix sockets and tcp inside the sandbox, for heeler" if info.get("heeler")
+                                 else "refused"))
     open_file = RUN / "connections"
     print(f"  connections  {open_file.read_text() if open_file.exists() else 0}")
     print(f"  log          {RUN / 'sandbox.log'}")
@@ -398,6 +425,8 @@ def main():
     start.add_argument("--minutes", type=int, default=120, help="expires after this long")
     start.add_argument("--core", help="dactyl-core to copy (default: the one on PATH)")
     start.add_argument("--bridge", metavar="FOLDER", help="see bridge/README.md")
+    start.add_argument("--rex", action="store_true", help="start the rex bridge, and log what clients ask for")
+    start.add_argument("--heeler", action="store_true", help="with --rex: allow the socket forwarding heeler needs")
     start.set_defaults(run=up)
     for name, run in (("status", status), ("down", down), ("_serve", serve), ("_cleanup", cleanup)):
         sub.add_parser(name).set_defaults(run=run)
