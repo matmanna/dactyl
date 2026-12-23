@@ -114,8 +114,13 @@ class Fake:
         name = p.get("method") if method == "block.method" else method.rsplit(".", 1)[-1]
         if method.startswith(TERMINAL + ".") and block["creator_name"] != TERMINAL:
             return reply(error={"code": "conflict", "message": "made by another creator"})
-        if name == "format":
-            return reply({"content": "earlier screen of " + block["label"]})
+        # a screen too big for one reply: the rest comes from blob_read, in `data`
+        if name in ("format", "blob_read"):
+            screen = "earlier screen of " + block["label"]
+            if name == "format":
+                return reply({"content": screen[:8], "id": 1, "total": len(screen), "eof": False})
+            rest = screen[p["args"]["offset"]:]
+            return reply({"id": 1, "data": rest, "total": len(screen), "eof": True})
         if name == "write":
             self.data(2, b"wrote:" + p["args"]["data"].encode() + b"\r\n")
             if "Z" in p["args"]["data"]:

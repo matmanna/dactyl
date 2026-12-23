@@ -336,9 +336,9 @@ def screen(ctl, session, block, plugin=False):
     text = got.get("content") or ""
     while got.get("id") is not None:
         more = ctl.block("blob_read", session, block, {"id": got["id"], "offset": len(text.encode()), "max_bytes": 900000}, plugin)
-        if not more.get("content"):
+        if not more.get("data"):
             break
-        text += more["content"]
+        text += more["data"]
         if more.get("eof"):
             break
     return b"\x1b[H\x1b[2J\x1b[3J" + text.encode()
