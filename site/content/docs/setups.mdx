@@ -126,4 +126,14 @@ a forked herdr-app and a forked herdr-core, so no shim, mod or separate home is 
 
 ## Rex
 
-Rex is a separate product with its own clients and server. no Dactyl part runs with it. see [compare](/compare).
+Rex is a separate product with its own clients and server. see [compare](/compare).
+
+the Dactyl window can connect to a Rex server over ssh: run "Connect to a Rex server" from the palette.
+
+| you get | you give up |
+| --- | --- |
+| the server's sessions, windows and splits in the Dactyl window, followed both ways | zoom, pane moves between tabs and reopening a closed pane |
+| agent status, folder, title and ports on each pane | program arguments, which Rex does not report |
+| nothing to install on the server, which is never started for you | a window on herdr-core: dactyl-core is needed |
+
+- details and limits: `compat/rex-bridge/README.md`
