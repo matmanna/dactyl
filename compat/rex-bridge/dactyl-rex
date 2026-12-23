@@ -8,7 +8,7 @@
 SERVER is unix:///path/to/server.sock, ssh://[user@]host[:port], or a bare ssh host name.
 With no -S: $DACTYL_REX_SERVER, then $REX_SERVER, then the local server's socket.
 """
-import argparse, base64, codecs, fcntl, json, os, re, select, shlex, signal, socket, struct, subprocess, sys, termios, tty
+import argparse, base64, codecs, fcntl, json, os, re, select, shlex, signal, socket, struct, subprocess, sys, termios, time, tty
 
 VERSION = "0.1.0"
 REVISION = 57  # the newest asked for. the server answers with its own when that is older
@@ -244,7 +244,12 @@ def survey(ctl):
 
 
 def short(ident):
-    return ident.split(":", 1)[-1][:8]
+    return ident.split(":", 1)[-1][-8:]
+
+
+def matches(ident, want):
+    bare = ident.split(":", 1)[-1]
+    return want in (ident, bare) or bare.startswith(want) or bare.endswith(want)
 
 
 def find_block(views, want):
@@ -252,7 +257,7 @@ def find_block(views, want):
     for v in views:
         for w, layer, b in blocks_of(v):
             bid = b["block_id"]
-            if want in (bid, bid.split(":", 1)[-1], b.get("label")) or bid.split(":", 1)[-1].startswith(want):
+            if want == b.get("label") or matches(bid, want):
                 hits.append((v, w, b))
     if not hits:
         raise Fail("no block matches %r; see: dactyl-rex ls" % want)
@@ -524,25 +529,43 @@ def slug(text, fallback):
     return s or fallback
 
 
+def show(app, address):
+    env = dict(os.environ)
+    env["HERDR_APP_HOME"] = env.get("HERDR_APP_HOME") or env.get("DACTYL_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
+    # the window takes a moment to hear of a new terminal
+    for _ in range(15):
+        try:
+            p = subprocess.run([app, "do", "terminal.keep", "--terminal", address], env=env,
+                               capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if p.returncode == 0:
+            return True
+        if "no Herdr window" in p.stderr:
+            return False
+        time.sleep(0.2)
+    return False
+
+
 def opening(args):
     ctl = Control(args.server, args.rex)
     views = survey(ctl)
     kinds = {b["block_id"]: ctl.kind(b) for v in views for _, _, b in blocks_of(v)}
     ctl.ws.close()
     if args.session:
-        views = [v for v in views if args.session in (v["session_id"], v.get("label")) or short(v["session_id"]).startswith(args.session)]
+        views = [v for v in views if args.session == v.get("label") or matches(v["session_id"], args.session)]
         if not views:
             raise Fail("no session matches %r" % args.session)
     me = os.path.realpath(__file__)
     host = slug(re.sub(r"^(ssh|unix)://", "", args.server).split("@")[-1].split("/")[-1], "rex")
-    made = 0
+    made = hidden = 0
     for v in views:
         sess = slug(v.get("label"), short(v["session_id"]))
         for w, layer, b in blocks_of(v):
             if not kinds[b["block_id"]]:
                 sys.stderr.write("skipped %s: a %s block has no terminal\n" % (clean(short(b["block_id"])), name_of(b)))
                 continue
-            name = ("rex-%s-%s" % (sess, short(b["block_id"])))[:32]
+            name = "rex-%s-%s" % (sess[:19].rstrip("-"), short(b["block_id"]))
             argv = [args.dcore, "run", "--bg", "--no-parent", "--name", name,
                     "--label", "rex.server=" + host, "--label", "rex.session=" + (v.get("label") or short(v["session_id"])),
                     "--label", "rex.window=" + (w.get("label") or short(w["window_id"])),
@@ -557,8 +580,12 @@ def opening(args):
             else:
                 made += 1
                 print("opened " + name)
+                if not show(args.app, json.loads(p.stdout)["address"]):
+                    hidden += 1
     if not args.dry_run:
         print("%d terminal%s opened" % (made, "" if made == 1 else "s"))
+        if hidden:
+            sys.stderr.write("dactyl-rex: %d not shown: no dactyl window took them. they keep running\n" % hidden)
     return 0
 
 
@@ -590,6 +617,7 @@ def main():
     p = common(sub.add_parser("open"))
     p.add_argument("session", nargs="?")
     p.add_argument("--dcore", default=os.environ.get("DACTYL_CORE", "dcore"))
+    p.add_argument("--app", default=os.environ.get("REX_HERDR_APP", "herdr-app"), help="the program that talks to the window")
     p.add_argument("--dry-run", action="store_true", help="print the dcore commands and run none")
     p.set_defaults(run=opening)
     args = ap.parse_args()

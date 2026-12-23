@@ -152,6 +152,16 @@ def read_until(fd, want, seen=b""):
     return seen
 
 
+NAMES = """
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("bridge", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
+loader.exec_module(m)
+a, b = "block:01a2a4fe-cec7-7a8b-a7fd-e5f7f0ea0ee9", "block:01a2a4fe-fa07-7529-8040-b9cd854094e3"
+print(m.short(a), m.short(b), m.matches(a, m.short(a)), m.matches(b, "01a2a4fe-fa07"))
+"""
+
+
 def attach(env, server, block, typed, want):
     pid, fd = pty.fork()
     if pid == 0:
@@ -186,6 +196,8 @@ def main():
         listed = any(m == "block_creator.list" for m, _ in fake.calls)
         check(tag + "creator list only from 57", listed == (revision == 57), fake.calls)
 
+        names = subprocess.run([sys.executable, "-B", "-c", NAMES, BRIDGE], capture_output=True, text=True)
+        check(tag + "ids made together stay apart", names.stdout.strip() == "f0ea0ee9 854094e3 True True", names.stdout + names.stderr)
         code, out, err = run(env, "open", "-S", server, "--dry-run")
         check(tag + "open includes the shell", "block:aaaa1111" in out, out + err)
         check(tag + "open skips with a reason", "skipped bbbb2222: a com.superlogical.onboarding block has no terminal" in err, err)

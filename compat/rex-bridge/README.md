@@ -11,7 +11,7 @@ _terminals from a Rex server, shown in Dactyl panes_
   - draws the screen and scrollback, then follows the live output
   - sends what you type, and this terminal's size
   - `--watch` shows it without typing or resizing
-- `dactyl-rex open -S SERVER [SESSION]`: starts one Dactyl terminal per Rex terminal, each running `attach`
+- `dactyl-rex open -S SERVER [SESSION]`: starts one Dactyl terminal per Rex terminal, each running `attach`, and gives each a tab in the open Dactyl window
   - names them `rex-<session>-<block>` and labels them `rex.server`, `rex.session`, `rex.window`, `rex.block`
   - `--dry-run` prints the `dcore run` commands and runs none
 
@@ -59,7 +59,9 @@ revision 57:
 - sources: rex server 1.0.1's `rex api describe block.method`, and https://github.com/devlead/Devlead.Rex.Client/pull/22
 - never run against a 1.1 server. not confirmed: `data.connect` on a plugin block's `terminal`, `resize` on a plugin block, and blocks on another host
 
-not checked: a real ssh host, a mac, a real Rex server above revision 31, `open` creating terminals in a running dactyl-core, a full-screen program such as vim, a long scrollback.
+`ls`, `open` and typing were run over openssh against a 1.0.1 server in a separate sandbox, from a Dactyl window on a hidden display.
+
+not checked: a second physical machine, a mac, a real Rex server above revision 31, a full-screen program such as vim, a long scrollback.
 
 ## where the protocol comes from
 
