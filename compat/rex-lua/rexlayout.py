@@ -1,0 +1,412 @@
+"""sessions, windows and pane trees, shared by the rex command line and dactyl-lua
+
+a session is a herdr space, a window is a tab, a block is a terminal. the layout is the
+window app's `herdr-app` document, kept in dactyl-core; terminal labels stand in for
+terminals the document does not list yet
+"""
+
+import copy
+import json
+import os
+import re
+import subprocess
+import uuid
+
+DOC = "herdr-app"
+SPACE, TAB = "herdr.space", "herdr.tab"
+L_BLOCK, L_SESSION, L_WINDOW, L_KEEP = "rex.label", "rex.session", "rex.window", "rex.keep_open"
+L_WINDOW_LABEL = "rex.window.label"
+L_DETACHED = "rex.detached"
+AXIS = {"right": ("row", False), "left": ("row", True), "below": ("column", False), "above": ("column", True)}
+
+
+class LayoutError(Exception):
+    pass
+
+
+def new_id(prefix):
+    return prefix + uuid.uuid4().hex
+
+
+def terminal_of(node):
+    return (node.get("content") or {}).get("terminal") if isinstance(node, dict) else None
+
+
+def leaves(node, out=None):
+    out = [] if out is None else out
+    if isinstance(node, dict):
+        if terminal_of(node):
+            out.append(terminal_of(node))
+        for child in node.get("children") or []:
+            leaves(child, out)
+    return out
+
+
+class World:
+    def __init__(self, call, machine=None):
+        params = {"all": True}
+        if machine:
+            params["on"] = machine
+        listing = call("terminal.list", params)
+        try:
+            got = call("doc.get", {"name": DOC, **({"on": machine} if machine else {})}) or {}
+        except Exception:
+            got = {}
+        doc = got.get("value") if isinstance(got.get("value"), dict) else {}
+        self.doc, self.version = doc, got.get("version") or 0
+        self.doc_spaces = {s.get("id"): s for s in doc.get("spaces") or [] if isinstance(s, dict)}
+        self.doc_tabs, placed = {}, {}
+        for sid, s in self.doc_spaces.items():
+            for t in s.get("tabs") or []:
+                self.doc_tabs[t.get("id")] = t
+                for i, term in enumerate(leaves(t.get("root"))):
+                    placed[f"{machine}/{term}" if machine and "/" not in term else term] = (sid, t.get("id"), i)
+        space_rank = {sid: i for i, sid in enumerate(self.doc_spaces)}
+        tab_rank = {tid: i for i, tid in enumerate(self.doc_tabs)}
+
+        self.records = {t["address"]: t for t in listing.get("terminals", [])}
+        self.blocks = []
+        for rec in sorted(self.records.values(), key=lambda r: r.get("created_ms") or 0):
+            labels = rec.get("labels") or {}
+            live = rec.get("state") == "live"
+            where = placed.get(rec["address"])
+            self.blocks.append({
+                "id": "block:" + rec["address"], "addr": rec["address"],
+                "label": labels.get(L_BLOCK) or rec.get("name") or "",
+                "space": where[0] if where else labels.get(SPACE),
+                "tab": where[1] if where else labels.get(TAB),
+                "order": where[2] if where else 1 << 30, "live": live, "rec": rec,
+                "visible": live or labels.get(L_KEEP) == "1", "session": None, "window": None,
+            })
+
+        sessions = {}
+        for b in self.blocks:
+            if not b["visible"] or not b["space"]:
+                continue
+            s = sessions.setdefault(b["space"], {"id": "session:" + b["space"], "raw": b["space"],
+                                                 "windows": {}, "blocks": [], "created": b["rec"].get("created_ms") or 0})
+            s["blocks"].append(b)
+            tab = b["tab"] or b["space"]
+            w = s["windows"].setdefault(tab, {"id": "window:" + tab, "raw": tab, "blocks": [],
+                                              "session": s, "created": b["rec"].get("created_ms") or 0})
+            w["blocks"].append(b)
+            b["session"], b["window"] = s, w
+        for s in sessions.values():
+            named = (self.doc_spaces.get(s["raw"]) or {}).get("name")
+            first = s["blocks"][0]
+            s["managed"] = s["raw"] in self.doc_spaces
+            s["label"] = (named or _label(s["blocks"], L_SESSION)
+                          or os.path.basename((first["rec"].get("cwd") or "").rstrip("/")) or "~")
+            windows = sorted(s["windows"].values(), key=lambda w: (tab_rank.get(w["raw"], 1 << 30), w["created"]))
+            for w in windows:
+                named = (self.doc_tabs.get(w["raw"]) or {}).get("name")
+                w["managed"] = w["raw"] in self.doc_tabs
+                w["label"] = named or _label(w["blocks"], L_WINDOW_LABEL) or _label(w["blocks"], L_WINDOW) or ""
+                w["blocks"].sort(key=lambda b: (b["order"], b["rec"].get("created_ms") or 0))
+            s["windows"] = windows
+        self.sessions = sorted(sessions.values(), key=lambda s: (space_rank.get(s["raw"], 1 << 30), s["created"]))
+
+    def windows(self):
+        return [w for s in self.sessions for w in s["windows"]]
+
+    def visible_blocks(self):
+        return [b for b in self.blocks if b["visible"]]
+
+
+def _label(blocks, key):
+    return next((b["rec"]["labels"][key] for b in blocks if (b["rec"].get("labels") or {}).get(key)), None)
+
+
+def edit(call, change):
+    """apply change(document) and write it back, again if someone else wrote first"""
+    for attempt in range(6):
+        got = call("doc.get", {"name": DOC}) or {}
+        value = got.get("value") if isinstance(got.get("value"), dict) else {}
+        before = json.dumps(value, sort_keys=True)
+        value = copy.deepcopy(value)
+        value.setdefault("spaces", [])
+        result = change(value)
+        if json.dumps(value, sort_keys=True) == before:
+            return result, got.get("version") or 0
+        try:
+            done = call("doc.set", {"name": DOC, "value": value, "version": got.get("version") or 0})
+        except Exception:
+            if attempt == 5:
+                raise
+            continue
+        return result, (done or {}).get("version") or (got.get("version") or 0) + 1
+
+
+def find_space(doc, sid):
+    return next((s for s in doc["spaces"] if s.get("id") == sid), None)
+
+
+def find_tab(doc, tid):
+    for s in doc["spaces"]:
+        for t in s.get("tabs") or []:
+            if t.get("id") == tid:
+                return s, t
+    return None, None
+
+
+def materialize(doc, session):
+    """add to the document whatever it does not yet list of a session"""
+    space = find_space(doc, session["raw"])
+    if space is None:
+        folder = session["blocks"][0]["rec"].get("cwd") or os.path.expanduser("~")
+        space = {"id": session["raw"], "name": session["label"], "folder": folder, "machine": None, "tabs": []}
+        doc["spaces"].append(space)
+    listed = {term for s in doc["spaces"] for t in s.get("tabs") or [] for term in leaves(t.get("root"))}
+    for w in session["windows"]:
+        _, tab = find_tab(doc, w["raw"])
+        missing = [b["addr"] for b in w["blocks"] if b["addr"] not in listed and "/" not in b["addr"]]
+        if tab is None:
+            if not missing:
+                continue
+            tab = {"id": w["raw"], "name": w["label"], "root": {"id": w["raw"], "type": "row", "children": []}}
+            space.setdefault("tabs", []).append(tab)
+        for addr in missing:
+            tab["root"].setdefault("children", []).append(_leaf(addr))
+
+
+def _leaf(addr):
+    return {"id": "adopt:p:" + addr, "type": "block", "content": {"terminal": addr}}
+
+
+def _find(node, addr, parent=None):
+    if terminal_of(node) == addr or addr.startswith("split:") and node.get("id") == addr[6:]:
+        return node, parent
+    for child in node.get("children") or []:
+        got = _find(child, addr, node)
+        if got:
+            return got
+    return None
+
+
+def locate(doc, addr):
+    for s in doc["spaces"]:
+        for t in s.get("tabs") or []:
+            got = _find(t.get("root") or {}, addr)
+            if got:
+                return s, t, got[0], got[1]
+    return None
+
+
+def _weight(node):
+    return (node.get("size") or {}).get("weight", 1)
+
+
+def _collapse(node, root=False):
+    """a row or column left with one child becomes that child, in its place"""
+    if "children" not in node:
+        return
+    for child in node["children"]:
+        _collapse(child)
+    node["children"] = [c for c in node["children"] if c.get("children", True) != []]
+    if len(node["children"]) != 1:
+        return
+    only = node["children"][0]
+    if not root:
+        size = node.get("size")
+        node.clear()
+        node.update(only)
+        node.pop("size", None)
+        if size:
+            node["size"] = size
+    elif "children" in only:
+        node["type"], node["children"] = only.get("type"), only["children"]
+
+
+def remove(doc, addr, keep_tab=None):
+    """take a terminal's pane out of the document; an emptied tab and session go with it"""
+    got = locate(doc, addr)
+    if not got:
+        return None
+    space, tab, node, parent = got
+    root = tab["root"]
+    taken = dict(node)
+    if parent is None:
+        root.pop("content", None)
+        root.update({"type": "row", "children": []})
+        taken["id"] = "adopt:p:" + addr
+    else:
+        parent["children"].remove(node)
+    _collapse(root, root=True)
+    if not root.get("children") and tab.get("id") != keep_tab:
+        space["tabs"].remove(tab)
+        if not space["tabs"]:
+            doc["spaces"].remove(space)
+    return taken
+
+
+def insert(doc, anchor, addr, direction, share=0.5):
+    """put addr beside anchor, giving it `share` of the anchor's room; returns the split's id"""
+    if addr == anchor:
+        raise LayoutError("a block cannot be placed beside itself")
+    kind, before = AXIS[direction]
+    held = locate(doc, anchor)
+    if not held:
+        raise LayoutError("the anchor has no place in the layout")
+    node = remove(doc, addr, keep_tab=held[1].get("id")) or _leaf(addr)
+    _, tab, target, parent = locate(doc, anchor)
+    new = dict(node)
+    if parent is not None and parent.get("type") == kind:
+        siblings = parent["children"]
+        total = sum(_weight(c) for c in siblings)
+        for c in siblings:
+            c["size"] = {"weight": _weight(c) / total}
+        room = target["size"]["weight"]
+        new["size"], target["size"] = {"weight": room * share}, {"weight": room * (1 - share)}
+        siblings.insert(siblings.index(target) + (0 if before else 1), new)
+        return parent.get("id")
+    inner = dict(target)
+    if parent is None and "children" in inner:
+        inner["id"] = new_id("s")
+    inner["size"], new["size"] = {"weight": 1 - share}, {"weight": share}
+    pair = [new, inner] if before else [inner, new]
+    if parent is tab["root"] and len(parent["children"]) == 1:
+        parent["type"], parent["children"] = kind, pair
+        return parent.get("id")
+    size = target.get("size")
+    split_id = tab.get("id") if parent is None else new_id("s")
+    target.clear()
+    target.update({"id": split_id, "type": kind, "children": pair})
+    if size:
+        target["size"] = size
+    return split_id
+
+
+def swap(doc, a, b):
+    first, second = locate(doc, a), locate(doc, b)
+    if not first or not second:
+        raise LayoutError("the block has no place in the layout")
+    x, y = first[2], second[2]
+    keep_x, keep_y = x.get("size"), y.get("size")
+    x_copy, y_copy = dict(x), dict(y)
+    for node, source, size in ((x, y_copy, keep_x), (y, x_copy, keep_y)):
+        node.clear()
+        node.update(source)
+        node.pop("size", None)
+        if size:
+            node["size"] = size
+
+
+def set_ratio(doc, before, after, axis, ratio):
+    """move the border between two blocks so `before`'s side has `ratio` of the pair"""
+    one, two = locate(doc, before), locate(doc, after)
+    if not one or not two or one[1] is not two[1]:
+        raise LayoutError("the two blocks are not in one window")
+
+    def path(node, addr):
+        if terminal_of(node) == addr:
+            return [node]
+        for child in node.get("children") or []:
+            got = path(child, addr)
+            if got:
+                return [node] + got
+        return None
+
+    left, right = path(one[1]["root"], before), path(one[1]["root"], after)
+    depth = next(i for i, (x, y) in enumerate(zip(left, right)) if x is not y)
+    parent = left[depth - 1]
+    if parent.get("type") != ("row" if axis == "horizontal" else "column"):
+        raise LayoutError("there is no " + axis + " border between the two blocks")
+    x, y = left[depth], right[depth]
+    children = parent["children"]
+    if children.index(y) - children.index(x) != 1:
+        raise LayoutError("the two blocks do not share a border")
+    total = _weight(x) + _weight(y)
+    for c in children:
+        c["size"] = {"weight": _weight(c)}
+    x["size"], y["size"] = {"weight": total * ratio}, {"weight": total * (1 - ratio)}
+
+
+def move_tab(doc, tid, sid, index=None):
+    """move a tab to a position (0 based, None: the end) in a space"""
+    space, tab = find_tab(doc, tid)
+    target = find_space(doc, sid)
+    if tab is None or target is None:
+        raise LayoutError("the window or the session has no place in the layout")
+    space["tabs"].remove(tab)
+    target["tabs"].insert(len(target["tabs"]) if index is None else index, tab)
+    if not space["tabs"]:
+        doc["spaces"].remove(space)
+
+
+def rects(node, x=0.0, y=0.0, w=1.0, h=1.0, out=None):
+    out = {} if out is None else out
+    if terminal_of(node):
+        out[terminal_of(node)] = (x, y, w, h)
+        return out
+    children = node.get("children") or []
+    total = sum(_weight(c) for c in children) or 1
+    offset = 0.0
+    for c in children:
+        part = _weight(c) / total
+        if node.get("type") == "column":
+            rects(c, x, y + offset * h, w, h * part, out)
+        else:
+            rects(c, x + offset * w, y, w * part, h, out)
+        offset += part
+    return out
+
+
+def neighbor(root, addr, direction, wrap=False):
+    """the block in a direction (left, right, above, below), or None at the edge"""
+    found = rects(root)
+    if addr not in found:
+        return None
+    x, y, w, h = found[addr]
+    axis = 0 if direction in ("left", "right") else 1
+    sign = -1 if direction in ("left", "above") else 1
+
+    def span(r, a):
+        return r[a], r[a] + r[a + 2]
+
+    start, end = span(found[addr], axis)
+    low, high = span(found[addr], 1 - axis)
+    lined = []
+    for other, r in found.items():
+        if other == addr:
+            continue
+        o_low, o_high = span(r, 1 - axis)
+        if min(high, o_high) - max(low, o_low) > 1e-9:
+            lined.append((other, span(r, axis), o_low))
+    ahead = [(o, s, c) for o, s, c in lined if (s[0] >= end - 1e-9 if sign > 0 else s[1] <= start + 1e-9)]
+    if ahead:
+        return min(ahead, key=lambda e: (e[1][0] if sign > 0 else -e[1][1], abs(e[2] - low)))[0]
+    if wrap and lined:
+        return min(lined, key=lambda e: (e[1][0] if sign > 0 else -e[1][1], abs(e[2] - low)))[0]
+    return None
+
+
+def listening_ports(pid):
+    family = {pid}
+    grew = True
+    children = {}
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                with open(f"/proc/{entry}/stat") as f:
+                    parent = int(f.read().rsplit(")", 1)[1].split()[1])
+                children.setdefault(parent, []).append(int(entry))
+            except (OSError, ValueError, IndexError):
+                pass
+    while grew:
+        grew = False
+        for p in list(family):
+            for c in children.get(p, []):
+                if c not in family:
+                    family.add(c)
+                    grew = True
+    try:
+        out = subprocess.run(["ss", "-Hltnp"], capture_output=True, text=True).stdout
+    except OSError:
+        raise LayoutError("finding ports needs the ss program")
+    ports = []
+    for line in out.splitlines():
+        pids = {int(p) for p in re.findall(r"pid=(\d+)", line)}
+        fields = line.split()
+        if pids & family and len(fields) > 3 and fields[3].rsplit(":", 1)[-1].isdigit():
+            ports.append(int(fields[3].rsplit(":", 1)[-1]))
+    return sorted(set(ports))

@@ -15,6 +15,11 @@ import time
 import uuid
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.dont_write_bytecode = True
+sys.path.insert(0, HERE)
+
+import rexlayout
+
 TERMINAL = "com.superlogical.terminal"
 SHELL = TERMINAL + ".shell"
 DOC = "rex-lua"
@@ -38,18 +43,16 @@ TERMINAL_METHODS = [
 
 WINDOW_ONLY = {
     "focus_block", "zoom_block", "focus_direction", "focus_next_window", "focus_previous_window",
-    "focus_window", "resize_pane",
+    "focus_window", "focus_next_pane", "focus_previous_pane",
 }
 
 NOT_YET = {
     "new_layer": "floating layers", "close_layer": "floating layers", "float_block": "floating layers",
     "resize_layer": "floating layers", "set_layer_state": "floating layers", "raise_layer": "floating layers",
-    "lower_layer": "floating layers", "swap_blocks": "layout of its own",
-    "move_window": "window order of its own", "focus_next_pane": "pane order of its own",
-    "focus_previous_pane": "pane order of its own", "own_block": "block owners",
-    "disown_block": "block owners", "create": "second session", "destroy": "second session",
-    "move": "second session", "transfer_window": "second session", "attach_all": "second session",
-    "bootstrap": "second session",
+    "lower_layer": "floating layers", "own_block": "block owners", "disown_block": "block owners",
+    "create": "session without a window", "move": "way to reorder sessions here (use rex session move)",
+    "transfer_window": "call for this yet (use rex window move --to)", "attach_all": "attached clients",
+    "bootstrap": "attached clients",
 }
 
 CLIENT_ACTIONS = {
@@ -251,8 +254,9 @@ class Host:
         self.dcore = find_dcore()
         self.core_conn = None
         self.sel = selectors.DefaultSelector()
-        self.session_name = os.environ.get("DC_SESSION") or "default"
-        self.session_id = "session:" + self.session_name
+        self._sid = None
+        self.pending = False
+        self.new_label = None
         self.events = []
         self.seq = 0
         self.handlers = set()
@@ -314,16 +318,21 @@ class Host:
             elif msg.get("method") == "event":
                 self.on_core_event(msg["params"])
 
-    def emit(self, name, payload, block_id=None):
+    def emit(self, name, payload, block_id=None, space=None, server=False):
+        # a script hears its own session unless --all, and terminals that belong to none
+        if space and not server and not self.opts.get("all") and not self.pending and space != self.home_session():
+            return
         self.seq += 1
         ev = dict(payload)
-        ev["session_id"] = self.session_id
+        sid = "session:" + (space or self.home_session())
+        ev["session_id"] = sid
         ev["payload"] = payload
-        ctx = {"session_id": self.session_id, "origin": "event"}
+        ctx = {"session_id": sid, "origin": "event"}
         if block_id is None:
             ev["type"] = name
             names = [name]
         else:
+            block_id = "block:" + block_id
             ev.update({"type": "block_event", "block_id": block_id, "creator_name": TERMINAL, "name": name})
             ctx["block_id"] = block_id
             names = ["terminal." + name, TERMINAL + "." + name, "block_event"]
@@ -331,34 +340,55 @@ class Host:
         if len(self.events) > 4096:
             del self.events[:1024]
 
-    def window_members(self, wid):
-        return [a for a, t in self.terms.items() if isinstance(t, dict) and (t.get("labels") or {}).get("rex.window") == wid]
+    def members(self, key, value):
+        return [a for a, t in self.terms.items() if isinstance(t, dict) and (t.get("labels") or {}).get(key) == value]
 
-    def view_changed(self):
-        self.revision += 1
-        self.emit("session_view_changed", {"revision": self.revision})
+    def view_changed(self, space):
+        if space:
+            self.revision += 1
+            self.emit("session_view_changed", {"revision": self.revision}, space=space)
+
+    def space_of(self, t):
+        labels = t.get("labels") or {}
+        return labels.get("herdr.space") or labels.get(rexlayout.L_DETACHED)
+
+    def placed_in(self, labels):
+        """announce the session and window a block's new labels put it in"""
+        space, tab = labels.get("herdr.space"), labels.get("herdr.tab")
+        if space and len(self.members("herdr.space", space)) == 1:
+            self.emit("session_created", {"session": {"session_id": "session:" + space,
+                                                      "label": labels.get("rex.session") or ""}},
+                      space=space, server=True)
+        if tab and len(self.members("herdr.tab", tab)) == 1:
+            self.emit("window_created", {"window_id": "window:" + tab, "label": window_label(labels)}, space=space)
+
+    def left(self, labels):
+        space, tab = labels.get("herdr.space"), labels.get("herdr.tab")
+        if tab and not self.members("herdr.tab", tab):
+            self.emit("window_closed", {"window_id": "window:" + tab}, space=space)
+        if space and not self.members("herdr.space", space):
+            self.emit("session_destroyed", {"session_id": "session:" + space}, space=space, server=True)
 
     def on_core_event(self, p):
         kind, addr, data = p.get("type"), p.get("terminal"), p.get("data") or {}
+        known = self.terms.get(addr) if addr else None
+        space = self.space_of(data if kind == "created" else known or {})
         raw = dict(data) if isinstance(data, dict) else {"data": data}
         if addr:
             raw["terminal"] = addr
         self.seq += 1
-        ctx = {"session_id": self.session_id, "origin": "event"}
+        ctx = {"session_id": "session:" + (space or self.home_session()), "origin": "event"}
         if addr:
-            ctx["block_id"] = addr
+            ctx["block_id"] = "block:" + addr
         self.events.append({"seq": self.seq, "names": ["dactyl." + str(kind)], "ev": raw, "ctx": ctx})
         if not addr:
             return
-        known = self.terms.get(addr)
         if kind == "created":
             self.terms[addr] = data
             labels = data.get("labels") or {}
-            self.emit("block_created", self.block_fields(data))
-            wid = labels.get("rex.window")
-            if wid and len(self.window_members(wid)) == 1:
-                self.emit("window_created", {"window_id": wid, "label": labels.get("rex.window.label") or wid})
-            self.view_changed()
+            self.placed_in(labels)
+            self.emit("block_created", self.block_fields(data), space=space)
+            self.view_changed(space)
             return
         if known is None:
             known = self.terms[addr] = {"address": addr, "labels": {}}
@@ -369,52 +399,50 @@ class Host:
             payload = {"exit_code": -1 if code is None else code}
             if payload["exit_code"] != 0:
                 payload["error"] = "signal " + str(data.get("signal")) if data.get("signal") else "exit status " + str(code)
-            self.emit("child_exited", payload, addr)
+            self.emit("child_exited", payload, addr, space)
         elif kind == "removed":
             fields = self.block_fields(known)
             fields["reason"] = "exit" if known.get("rm") and known.get("reason") != "killed" else "request"
-            wid = (known.get("labels") or {}).get("rex.window")
             del self.terms[addr]
-            self.emit("block_closed", fields)
-            if wid and not self.window_members(wid):
-                self.emit("window_closed", {"window_id": wid})
-            self.view_changed()
+            self.emit("block_closed", fields, space=space)
+            self.left(known.get("labels") or {})
+            self.view_changed(space)
         elif kind == "title":
             known["title"] = data.get("title")
-            self.emit("title_changed", {"title": data.get("title")}, addr)
+            self.emit("title_changed", {"title": data.get("title")}, addr, space)
         elif kind == "foreground":
             before = (known.get("foreground") or {}).get("cwd") or known.get("cwd")
             known["foreground"] = data
-            self.emit("process_changed", {"foreground": data, "ancestors": []}, addr)
+            self.emit("process_changed", {"foreground": data, "ancestors": []}, addr, space)
             if data.get("cwd") and data["cwd"] != before:
-                self.emit("pwd_changed", {"pwd": "file://" + socket.gethostname() + data["cwd"]}, addr)
+                self.emit("pwd_changed", {"pwd": "file://" + socket.gethostname() + data["cwd"]}, addr, space)
         elif kind == "size":
             known.update(data)
-            self.emit("size_changed", {"columns": data.get("cols"), "rows": data.get("rows")}, addr)
+            self.emit("size_changed", {"columns": data.get("cols"), "rows": data.get("rows")}, addr, space)
         elif kind == "status":
             known.update(data)
-            self.emit("program_status_changed", {"id": addr, "record": data, "reason": "report"}, addr)
+            self.emit("program_status_changed", {"id": addr, "record": data, "reason": "report"}, addr, space)
         elif kind == "labels":
             old = known.get("labels") or {}
             new = data.get("labels") or {}
             known["labels"] = new
-            wid = new.get("rex.window")
-            if wid and old.get("rex.window") == wid and old.get("rex.window.label") != new.get("rex.window.label"):
-                first = min(self.window_members(wid))
-                if first == addr:
-                    self.emit("window_label_changed", {"window_id": wid, "label": new.get("rex.window.label") or wid})
-            if old.get("rex.window") != wid:
-                if wid and len(self.window_members(wid)) == 1:
-                    self.emit("window_created", {"window_id": wid, "label": new.get("rex.window.label") or wid})
-                gone = old.get("rex.window")
-                if gone and not self.window_members(gone):
-                    self.emit("window_closed", {"window_id": gone})
-            self.view_changed()
+            space = self.space_of(known)
+            sid, tab = new.get("herdr.space"), new.get("herdr.tab")
+            if old.get("herdr.tab") != tab or old.get("herdr.space") != sid:
+                self.placed_in({k: v for k, v in new.items()
+                                if k != "herdr.space" or old.get(k) != v} if sid == old.get("herdr.space") else new)
+                self.left({k: v for k, v in old.items() if k in ("herdr.tab", "herdr.space")})
+            elif tab and window_label(old) != window_label(new) and addr == min(self.members("herdr.tab", tab)):
+                self.emit("window_label_changed", {"window_id": "window:" + tab, "label": window_label(new)}, space=space)
+            if sid and old.get("rex.session") != new.get("rex.session") and old.get("herdr.space") == sid \
+                    and addr == min(self.members("herdr.space", sid)):
+                self.emit("session_label_changed", {"label": new.get("rex.session") or ""}, space=space)
+            self.view_changed(space)
 
     def block_fields(self, t):
         labels = t.get("labels") or {}
         return {
-            "block_id": t.get("address"), "creator_name": TERMINAL, "flavor": SHELL,
+            "block_id": "block:" + str(t.get("address")), "creator_name": TERMINAL, "flavor": SHELL,
             "label": labels.get("rex.label") or t.get("name") or "shell",
         }
 
@@ -875,26 +903,27 @@ class Host:
         args = req.get("args") or {}
         group, _, name = method.partition(".")
         if group == "session":
-            sid = args.get("session_id")
-            if sid not in (None, self.session_id, self.session_name):
-                raise Failure("session_not_found: dactyl-core has one session, " + self.session_id)
             if name not in SESSION_METHODS:
                 near = difflib.get_close_matches(name, SESSION_METHODS, 1)
                 hint = " Did you mean " + near[0] + "?" if near else ""
                 raise Failure(method + ": no such method." + hint, True)
             if name in NOT_YET:
-                raise Failure(method + " is not possible yet: dactyl-core has no " + NOT_YET[name])
+                raise Failure(method + " is not possible yet: dactyl has no " + NOT_YET[name])
             if name in WINDOW_ONLY:
                 return self.window_call(name, args)
             return getattr(self, "session_" + name)(args)
         if method == "block.method":
             return self.block_method(args)
         if method == "block.close":
+            if args.get("window_id") and not args.get("block_id"):
+                return self.session_close_window(args)
             return self.close_block(self.resolve(args.get("block_id")))
         if method == "block.event":
             return self.block_event(args)
         if method == "target.resolve":
-            return {"block_id": self.resolve(args.get("block")), "session_id": self.session_id}
+            addr = self.resolve(args.get("block"))
+            home = self.space_of(self.core.call("terminal.get", {"terminal": addr}))
+            return {"block_id": "block:" + addr, "session_id": "session:" + home if home else self.session_id}
         if method == "client.perform" or method == "client.action":
             return self.client_perform(args)
         if group == "client":
@@ -902,10 +931,79 @@ class Host:
         if method == "server.status":
             return self.core.call("server.status")
         if group in ("terminal", "machine", "doc", "file", "templates", "network", "rpc"):
+            if str(args.get("terminal") or "").startswith("block:"):
+                args = dict(args, terminal=args["terminal"][6:])
             return self.core.call(method, args)
         if "." in method and method.startswith(TERMINAL + "."):
             return self.block_method({"block_id": args.get("block_id"), "method": method[len(TERMINAL) + 1:], "args": args.get("args")})
         raise Failure(method + ": no such method", True)
+
+    # the session a script runs in
+
+    def world(self):
+        return rexlayout.World(self.core.call)
+
+    def home_session(self):
+        """the raw id of the session calls default to; made up until a first block needs it"""
+        if self._sid is None:
+            world = self.world()
+            wanted = self.opts.get("session")
+            found = None
+            if wanted:
+                found = self.match_session(world, wanted)
+                if not found:
+                    raise Failure("session_not_found: no session " + str(wanted))
+            here = self.opts.get("block") or current_block()
+            if not found and here:
+                addr = here.split(":", 1)[-1]
+                block = next((b for b in world.blocks if b["addr"] == addr), None)
+                if block:
+                    found = self.match_session(world, block["space"] or (block["rec"].get("labels") or {}).get(rexlayout.L_DETACHED))
+            if not found and os.environ.get("REX_SESSION"):
+                found = self.match_session(world, os.environ["REX_SESSION"])
+            if not found and self.window:
+                try:
+                    found = self.match_session(world, json.loads(self.herdr(["status"])).get("space"))
+                except (Failure, ValueError):
+                    pass
+            if not found and world.sessions:
+                found = world.sessions[0]
+            self.pending = not found
+            self._sid = found["raw"] if found else rexlayout.new_id("sp")
+        return self._sid
+
+    def match_session(self, world, text):
+        if not text:
+            return None
+        raw = str(text).split(":", 1)[1] if str(text).startswith("session:") else str(text)
+        for test in (lambda s: s["raw"] == raw, lambda s: s["label"].lower() == raw.lower(),
+                     lambda s: len(raw) >= 4 and s["raw"].endswith(raw)):
+            hits = [s for s in world.sessions if test(s)]
+            if len(hits) == 1:
+                return hits[0]
+            if hits:
+                raise Failure("more than one session matches " + str(text))
+        return None
+
+    @property
+    def session_id(self):
+        return "session:" + self.home_session()
+
+    def target(self, args):
+        """the world, the raw session id a call is about, and that session if it has blocks"""
+        world = self.world()
+        sid = args.get("session_id")
+        if sid is None:
+            raw = self.home_session()
+        else:
+            raw = str(sid).split(":", 1)[-1]
+        found = next((s for s in world.sessions if s["raw"] == raw), None)
+        if not found and raw != self.home_session():
+            found = self.match_session(world, sid)
+            if not found:
+                raise Failure("session_not_found: no session " + str(sid))
+            raw = found["raw"]
+        return world, raw, found
 
     def terminals(self, everything=False):
         return (self.core.call("terminal.list", {"all": everything}) or {}).get("terminals") or []
@@ -914,9 +1012,10 @@ class Host:
         if not target:
             raise Failure("bad_request: a block is required")
         target = str(target)
+        plain = target[6:] if target.startswith("block:") else target
         found = self.terminals(True)
         for test in (
-            lambda t: t.get("address") == target,
+            lambda t: t.get("address") == plain,
             lambda t: t.get("name") == target,
             lambda t: (t.get("labels") or {}).get("rex.label") == target,
         ):
@@ -927,62 +1026,79 @@ class Host:
                 raise Failure("more than one block matches " + target + ": " + ", ".join(hits))
         raise Failure("not_found: no block matches " + target)
 
-    def doc(self):
-        got = self.core.call("doc.get", {"name": DOC}) or {}
-        value = got.get("value")
-        return (value if isinstance(value, dict) else {}), got.get("version") or 0
+    def label(self, addr, labels):
+        self.core.call("terminal.label", {"terminal": addr, "labels": labels})
 
-    def session_label(self):
-        return self.doc()[0].get("label") or self.session_name
+    def edit(self, change):
+        try:
+            return rexlayout.edit(self.core.call, change)
+        except rexlayout.LayoutError as e:
+            raise Failure("conflict: " + str(e))
 
     def block_info(self, t):
         labels = t.get("labels") or {}
         info = self.block_fields(t)
-        wid = labels.get("rex.window")
+        wid = labels.get("herdr.tab") or labels.get("herdr.space")
         info["placement"] = "placed" if wid else "detached"
         info["state"] = t.get("state")
         if wid:
-            info["window_id"] = wid
-        if labels.get("rex.split"):
-            try:
-                info["split"] = json.loads(labels["rex.split"])
-            except ValueError:
-                pass
+            info["window_id"] = "window:" + wid
         return info
 
-    def windows(self):
-        out = {}
-        for t in sorted(self.terminals(True), key=lambda t: t.get("created_ms") or 0):
-            labels = t.get("labels") or {}
-            wid = labels.get("rex.window")
-            if not wid:
-                continue
-            w = out.setdefault(wid, {"window_id": wid, "label": labels.get("rex.window.label") or wid, "blocks": []})
-            w["blocks"].append(self.block_info(t))
-        for w in out.values():
-            w["block_ids"] = [b["block_id"] for b in w["blocks"]]
-            w["focused_block_id"] = w["block_ids"][0]
-        return list(out.values())
+    def placed_info(self, b):
+        info = self.block_info(b["rec"])
+        if b["window"]:
+            info["placement"], info["window_id"] = "placed", b["window"]["id"]
+        return info
+
+    def window_view(self, world, w):
+        blocks = [self.placed_info(b) for b in w["blocks"]]
+        ids = [b["block_id"] for b in blocks]
+        return {"window_id": w["id"], "label": w["label"], "blocks": blocks, "block_ids": ids, "focused_block_id": ids[0]}
+
+    def shown(self):
+        """what the window shows now, when this run may drive it"""
+        if not self.window:
+            return {}
+        try:
+            return json.loads(self.herdr(["status"]))
+        except (Failure, ValueError):
+            return {}
 
     def session_list(self, args):
-        return {"sessions": [{"session_id": self.session_id, "label": self.session_label()}]}
+        return {"sessions": [{"session_id": s["id"], "label": s["label"]} for s in self.world().sessions]}
 
     def session_view(self, args):
-        windows = self.windows()
-        view = {"session_id": self.session_id, "label": self.session_label(), "revision": self.revision, "windows": windows}
+        world, raw, session = self.target(args)
+        windows = [self.window_view(world, w) for w in session["windows"]] if session else []
+        view = {"session_id": "session:" + raw, "label": session["label"] if session else self.new_label or "",
+                "revision": self.revision, "windows": windows}
         if windows:
-            view["active_window_id"] = windows[-1]["window_id"]
+            tab = self.shown().get("tab")
+            active = "window:" + tab if tab else None
+            view["active_window_id"] = active if any(w["window_id"] == active for w in windows) else windows[-1]["window_id"]
         return view
 
     def session_list_blocks(self, args):
-        return {"blocks": sorted((self.block_info(t) for t in self.terminals(True)), key=lambda b: b["block_id"])}
+        world, raw, _ = self.target(args)
+        out = []
+        for b in world.blocks:
+            home = b["space"] or (b["rec"].get("labels") or {}).get(rexlayout.L_DETACHED)
+            if home == raw or (home is None and raw == self.home_session()):
+                out.append(self.placed_info(b))
+        return {"blocks": sorted(out, key=lambda b: b["block_id"])}
 
     def session_list_clients(self, args):
-        return {"clients": []}
+        status = self.shown()
+        if not status:
+            return {"clients": []}
+        return {"clients": [{"client_id": "client:dactyl-window",
+                             "info": {"kind": "app", "name": "dactyl window", "platform": sys.platform}}]}
 
     def session_describe_block(self, args):
-        t = self.core.call("terminal.get", {"terminal": self.resolve(args.get("block_id"))})
-        info = self.block_info(t)
+        addr = self.resolve(args.get("block_id"))
+        block = next((b for b in self.world().blocks if b["addr"] == addr), None)
+        info = self.placed_info(block) if block else self.block_info(self.core.call("terminal.get", {"terminal": addr}))
         info["api"] = {"creator_name": TERMINAL, "methods": TERMINAL_METHODS}
         return info
 
@@ -990,7 +1106,8 @@ class Host:
         return {"methods": ["session." + m for m in SESSION_METHODS]}
 
     def session_attach(self, args):
-        return {"session_id": self.session_id}
+        _, raw, _ = self.target(args)
+        return {"session_id": "session:" + raw}
 
     session_detach = session_attach
 
@@ -999,7 +1116,7 @@ class Host:
         if not isinstance(flavor, str) or not flavor:
             raise Failure("bad_request: a block needs a flavor")
         options = block.get("options") or {}
-        if flavor not in (SHELL, TERMINAL, "shell"):
+        if flavor not in (SHELL, TERMINAL, "shell", "dev.dactyl.terminal.shell"):
             path = self.boot.get("config")
             if flavor not in [t["flavor"] for t in block_types(path)]:
                 raise Failure("not_found: no creator provides the flavor " + flavor)
@@ -1010,6 +1127,8 @@ class Host:
         if block.get("label"):
             labels["rex.label"] = str(block["label"])
         keep_open = isinstance(options.get("exit"), dict) and options["exit"].get("on_completion") is False
+        if keep_open:
+            labels["rex.keep_open"] = "1"
         params = {
             "argv": options.get("command") or [], "cwd": os.path.expanduser(options.get("cwd") or os.getcwd()),
             "labels": labels, "no_parent": True, "rm": not keep_open,
@@ -1021,29 +1140,33 @@ class Host:
             self.type_text(t["address"], str(options["initial_input"]))
         return t["address"]
 
-    def build(self, node, labels, split, made):
+    def build(self, node, labels, made):
+        """start a layout's blocks and return its pane tree"""
         if not isinstance(node, dict) or ("block" in node) == ("split" in node):
             raise Failure("bad_request: each layout node holds a block or a split")
         if "block" in node:
-            own = dict(labels)
-            if split:
-                own["rex.split"] = json.dumps(split, separators=(",", ":"))
-            made.append(self.start_block(node["block"], own))
-            return made[-1]
+            made.append(self.start_block(node["block"], labels))
+            return {"id": "adopt:p:" + made[-1], "type": "block", "content": {"terminal": made[-1]}}
         s = node["split"]
         if s.get("direction") not in ("horizontal", "vertical"):
             raise Failure("bad_request: a split's direction is horizontal or vertical")
-        ratio = 0.5 if s.get("ratio") is None else s["ratio"]
-        if not isinstance(ratio, (int, float)) or not 0 < ratio < 1:
-            raise Failure("bad_request: a split's ratio is between 0 and 1")
-        first = self.build(s.get("before"), labels, split, made)
-        self.build(s.get("after"), labels, {"direction": s["direction"], "side": "after", "ratio": ratio, "anchor_id": first}, made)
-        return first
+        ratio = self.ratio(s.get("ratio"))
+        before = self.build(s.get("before"), labels, made)
+        after = self.build(s.get("after"), labels, made)
+        before["size"], after["size"] = {"weight": ratio}, {"weight": 1 - ratio}
+        return {"id": rexlayout.new_id("s"), "type": "row" if s["direction"] == "horizontal" else "column",
+                "children": [before, after]}
 
-    def create(self, layout, labels, split):
+    def ratio(self, value):
+        value = 0.5 if value is None else value
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < 1:
+            raise Failure("bad_request: a split's ratio is between 0 and 1")
+        return value
+
+    def create(self, layout, labels):
         made = []
         try:
-            self.build(layout, labels, split, made)
+            return self.build(layout, labels, made), made
         except Failure:
             for addr in made:
                 try:
@@ -1051,25 +1174,54 @@ class Host:
                 except Failure:
                     pass
             raise
-        return made
+
+    def session_labels(self, raw, session):
+        labels = {"herdr.space": raw}
+        if not session and self.new_label:
+            labels["rex.session"] = self.new_label
+        return labels
+
+    def focus_made(self, addr):
+        for _ in range(20):
+            try:
+                self.pane_of(addr)
+            except Failure:
+                time.sleep(0.1)
+                continue
+            self.herdr(["do", "pane.focus", json.dumps({"terminal": addr})])
+            return
 
     def session_new_window(self, args):
         if not args.get("layout"):
             raise Failure("bad_request: a layout is required")
-        wid = "window:" + uuid.uuid4().hex[:12]
-        labels = {"rex.window": wid}
-        if args.get("window_label"):
-            labels["rex.window.label"] = str(args["window_label"])
-        made = self.create(args["layout"], labels, None)
-        self.place(made, "tab")
-        return {"window_id": wid, "block_ids": made}
+        _, raw, session = self.target(args)
+        tab = rexlayout.new_id("tb")
+        labels = dict(self.session_labels(raw, session), **{"herdr.tab": tab})
+        name = str(args.get("window_label") or "")
+        if name:
+            labels["rex.window.label"] = name
+        tree, made = self.create(args["layout"], labels)
+        root = tree if "children" in tree else {"type": "row", "children": [tree]}
+        root["id"] = tab
+        root.pop("size", None)
+        folder = os.getcwd()
 
-    def window_of(self, addr):
-        t = self.core.call("terminal.get", {"terminal": addr})
-        labels = t.get("labels") or {}
-        if not labels.get("rex.window"):
-            raise Failure("not_found: " + addr + " is not in a window")
-        return {k: v for k, v in labels.items() if k in ("rex.window", "rex.window.label")}
+        def change(doc):
+            if session:
+                rexlayout.materialize(doc, session)
+            for addr in made:
+                rexlayout.remove(doc, addr)
+            space = rexlayout.find_space(doc, raw)
+            if space is None:
+                space = {"id": raw, "name": session["label"] if session else self.new_label or "",
+                         "folder": folder, "machine": None, "tabs": []}
+                doc["spaces"].append(space)
+            space["tabs"].append({"id": tab, "name": name, "root": root})
+
+        self.edit(change)
+        if args.get("focus") is not False and self.window:
+            self.focus_made(made[0])
+        return {"window_id": "window:" + tab, "block_ids": ["block:" + a for a in made]}
 
     def session_new_split(self, args):
         direction, side = args.get("direction"), args.get("side")
@@ -1077,29 +1229,75 @@ class Host:
             raise Failure("bad_request: direction is horizontal or vertical, side is before or after")
         if args.get("anchor_id") and args.get("window_id"):
             raise Failure("bad_request: send anchor_id or window_id, not both")
-        ratio = 0.5 if args.get("ratio") is None else args["ratio"]
-        if args.get("anchor_id"):
-            anchor = self.resolve(args["anchor_id"])
-        else:
-            windows = self.windows()
-            if args.get("window_id"):
-                windows = [w for w in windows if w["window_id"] == args["window_id"]]
-                if not windows:
-                    raise Failure("not_found: no window " + str(args["window_id"]))
-            anchor = self.boot.get("block_id") if not args.get("window_id") else None
+        ratio = self.ratio(args.get("ratio"))
+        if not args.get("layout"):
+            raise Failure("bad_request: a layout is required")
+        anchor_id = str(args.get("anchor_id") or "")
+        world, raw, session = self.target(args)
+        anchor, split_anchor = None, None
+        if anchor_id.startswith("split:"):
+            split_anchor = anchor_id
+            for w in session["windows"] if session else []:
+                tab = world.doc_tabs.get(w["raw"])
+                if tab and rexlayout._find(tab.get("root") or {}, anchor_id):
+                    anchor = w["blocks"][0]
             if not anchor:
+                raise Failure("not_found: no split " + anchor_id)
+        else:
+            addr = self.resolve(anchor_id) if anchor_id else None
+            if not anchor_id and not args.get("window_id"):
+                here = self.boot.get("block_id")
+                addr = here.split(":", 1)[-1] if here else None
+            if addr:
+                anchor = next((b for b in world.blocks if b["addr"] == addr), None)
+            else:
+                windows = session["windows"] if session else []
+                if args.get("window_id"):
+                    windows = [w for w in windows if w["id"] == args["window_id"]]
+                    if not windows:
+                        raise Failure("not_found: no window " + str(args["window_id"]))
                 if not windows:
                     raise Failure("conflict: the session has no windows")
-                anchor = windows[-1]["focused_block_id"]
-        labels = self.window_of(anchor)
-        split = {"direction": direction, "side": side, "ratio": ratio, "anchor_id": anchor}
-        made = self.create(args.get("layout"), labels, split)
-        self.place(made, "right" if direction == "horizontal" else "down")
-        return {"block_ids": made}
+                anchor = windows[-1]["blocks"][0]
+        if not anchor or not anchor["window"]:
+            raise Failure("conflict: the anchor is not in a window")
+        session, window = anchor["session"], anchor["window"]
+        tree, made = self.create(args.get("layout"), {"herdr.space": session["raw"], "herdr.tab": window["raw"]})
+        where = {("horizontal", "after"): "right", ("horizontal", "before"): "left",
+                 ("vertical", "after"): "below", ("vertical", "before"): "above"}[(direction, side)]
+        fresh = next(s for s in self.world().sessions if s["raw"] == session["raw"])
+
+        def change(doc):
+            rexlayout.materialize(doc, fresh)
+            for addr in made:
+                rexlayout.remove(doc, addr, keep_tab=window["raw"])
+            split = rexlayout.insert(doc, split_anchor or anchor["addr"], made[0], where,
+                                     ratio if side == "before" else 1 - ratio)
+            if "children" in tree:
+                node = rexlayout.locate(doc, made[0])[2]
+                size = node.get("size")
+                node.clear()
+                node.update(tree)
+                if size:
+                    node["size"] = size
+            return split
+
+        try:
+            split, version = self.edit(change)
+        except Failure:
+            for addr in made:
+                self.close_block(addr)
+            raise
+        if args.get("focus") is True and self.window:
+            self.focus_made(made[0])
+        return {"anchor_block_id": "block:" + anchor["addr"], "block_ids": ["block:" + a for a in made],
+                "split_ids": ["split:" + split], "revision": version}
 
     def session_new_block(self, args):
-        addr = self.start_block({"flavor": args.get("flavor"), "options": args.get("options"), "label": args.get("label")}, {})
-        return {"block_id": addr}
+        _, raw, _ = self.target(args)
+        addr = self.start_block({"flavor": args.get("flavor"), "options": args.get("options"), "label": args.get("label")},
+                                {rexlayout.L_DETACHED: raw})
+        return {"block_id": "block:" + addr}
 
     def close_block(self, addr):
         try:
@@ -1112,35 +1310,75 @@ class Host:
             pass
         return {}
 
-    def session_close_window(self, args):
-        windows = self.windows()
+    def window_in(self, args):
+        """the window a call names, or the session's active one"""
+        world, raw, session = self.target(args)
+        windows = session["windows"] if session else []
         if not windows:
             raise Failure("conflict: the session has no windows")
-        wid = args.get("window_id") or windows[-1]["window_id"]
-        hits = [w for w in windows if w["window_id"] == wid]
-        if not hits:
+        wid = args.get("window_id")
+        if not wid:
+            tab = self.shown().get("tab")
+            wid = "window:" + tab if tab else None
+            if not any(w["id"] == wid for w in windows):
+                wid = windows[-1]["id"]
+        hit = next((w for w in windows if w["id"] == wid), None)
+        if not hit:
             raise Failure("not_found: no window " + str(wid))
-        for addr in hits[0]["block_ids"]:
-            self.close_block(addr)
+        return world, session, hit
+
+    def session_close_window(self, args):
+        _, _, window = self.window_in(args)
+        for b in window["blocks"]:
+            self.close_block(b["addr"])
         return {}
 
+    def session_destroy(self, args):
+        _, _, session = self.target(args)
+        for b in session["blocks"] if session else []:
+            self.close_block(b["addr"])
+        return {}
+
+    def rename_window_app(self, command, ident, name):
+        if self.window:
+            try:
+                self.herdr(["do", command, json.dumps({"id": ident, "name": name})])
+                return True
+            except Failure:
+                return False
+        return False
+
     def session_set_label(self, args):
-        value, version = self.doc()
         label = str(args.get("label") or "").strip()
         if len(label) > 128:
             raise Failure("bad_request: a label has at most 128 characters")
-        value["label"] = label or None
-        self.core.call("doc.set", {"name": DOC, "value": value, "version": version})
+        _, raw, session = self.target(args)
+        if not session:
+            self.new_label = label or None
+            return {}
+        for b in session["blocks"]:
+            self.label(b["addr"], {"rex.session": label})
+        if not self.rename_window_app("space.rename", raw, label) and session["managed"]:
+            def change(doc):
+                space = rexlayout.find_space(doc, raw)
+                if space:
+                    space["name"] = label
+            self.edit(change)
         return {}
 
     def session_set_window_label(self, args):
-        wid = args.get("window_id")
-        hits = [w for w in self.windows() if w["window_id"] == wid]
-        if not hits:
-            raise Failure("not_found: no window " + str(wid))
+        if not args.get("window_id"):
+            raise Failure("bad_request: window_id is required")
+        _, _, window = self.window_in(args)
         label = str(args.get("label") or "").strip()
-        for addr in hits[0]["block_ids"]:
-            self.core.call("terminal.label", {"terminal": addr, "labels": {"rex.window.label": label}})
+        for b in window["blocks"]:
+            self.label(b["addr"], {"rex.window.label": label, "rex.window": ""})
+        if not self.rename_window_app("tab.rename", window["raw"], label) and window["managed"]:
+            def change(doc):
+                _, tab = rexlayout.find_tab(doc, window["raw"])
+                if tab:
+                    tab["name"] = label
+            self.edit(change)
         return {}
 
     def session_set_block_label(self, args):
@@ -1149,24 +1387,107 @@ class Host:
         label = str(args.get("label") or "").strip()
         if len(label) > 128:
             raise Failure("bad_request: a label has at most 128 characters")
-        self.core.call("terminal.label", {"terminal": self.resolve(args["block_id"]), "labels": {"rex.label": label}})
-        return {}
+        self.label(self.resolve(args["block_id"]), {"rex.label": label})
+        self.revision += 1
+        return {"revision": self.revision}
+
+    def two_blocks(self, args, first, second):
+        a, b = self.resolve(args.get(first)), self.resolve(args.get(second))
+        world = self.world()
+        blocks = {x["addr"]: x for x in world.blocks}
+        return blocks[a], blocks[b]
 
     def session_move_block(self, args):
-        addr = self.resolve(args.get("block_id"))
-        anchor = self.resolve(args.get("anchor_id") or args.get("target_block_id"))
-        labels = self.window_of(anchor)
-        labels["rex.split"] = json.dumps({
-            "direction": args.get("direction") or "horizontal", "side": args.get("side") or "after",
-            "ratio": args.get("ratio") or 0.5, "anchor_id": anchor,
-        }, separators=(",", ":"))
-        self.core.call("terminal.label", {"terminal": addr, "labels": labels})
-        return {}
+        if not args.get("anchor_block_id"):
+            args = dict(args, anchor_block_id=args.get("anchor_id"))
+        block, anchor = self.two_blocks(args, "block_id", "anchor_block_id")
+        direction, side = args.get("direction") or "horizontal", args.get("side") or "after"
+        if direction not in ("horizontal", "vertical") or side not in ("before", "after"):
+            raise Failure("bad_request: direction is horizontal or vertical, side is before or after")
+        if block["addr"] == anchor["addr"]:
+            raise Failure("bad_request: a block cannot be moved next to itself")
+        if not anchor["window"]:
+            raise Failure("conflict: the anchor is not in a window")
+        ratio = self.ratio(args.get("ratio"))
+        where = {("horizontal", "after"): "right", ("horizontal", "before"): "left",
+                 ("vertical", "after"): "below", ("vertical", "before"): "above"}[(direction, side)]
+        session, window = anchor["session"], anchor["window"]
+
+        def change(doc):
+            rexlayout.materialize(doc, session)
+            return rexlayout.insert(doc, anchor["addr"], block["addr"], where, ratio if side == "before" else 1 - ratio)
+
+        _, version = self.edit(change)
+        self.label(block["addr"], {"herdr.space": session["raw"], "herdr.tab": window["raw"], rexlayout.L_DETACHED: ""})
+        return {"revision": version}
+
+    def session_swap_blocks(self, args):
+        a, b = self.two_blocks(args, "block_id", "other_block_id")
+        if not a["window"] or not b["window"] or a["session"]["raw"] != b["session"]["raw"]:
+            raise Failure("conflict: both blocks must be placed in one session")
+
+        def change(doc):
+            rexlayout.materialize(doc, a["session"])
+            rexlayout.swap(doc, a["addr"], b["addr"])
+
+        _, version = self.edit(change)
+        self.label(a["addr"], {"herdr.tab": b["window"]["raw"]})
+        self.label(b["addr"], {"herdr.tab": a["window"]["raw"]})
+        return {"revision": version}
 
     def session_detach_block(self, args):
         addr = self.resolve(args.get("block_id"))
-        self.core.call("terminal.label", {"terminal": addr, "labels": {"rex.window": "", "rex.window.label": "", "rex.split": ""}})
-        return {}
+        block = next(b for b in self.world().blocks if b["addr"] == addr)
+        if not block["window"]:
+            return {}
+        raw = block["session"]["raw"]
+
+        def change(doc):
+            rexlayout.materialize(doc, block["session"])
+            rexlayout.remove(doc, addr)
+
+        self.label(addr, {"herdr.space": "", "herdr.tab": "", rexlayout.L_DETACHED: raw})
+        _, version = self.edit(change)
+        return {"revision": version}
+
+    def session_move_window(self, args):
+        if not args.get("window_id"):
+            raise Failure("bad_request: window_id is required")
+        _, session, window = self.window_in(args)
+        before = args.get("before_window_id")
+        others = [w for w in session["windows"] if w is not window]
+        if before and not any(w["id"] == before for w in others):
+            raise Failure("not_found: no window " + str(before))
+
+        def change(doc):
+            rexlayout.materialize(doc, session)
+            _, tab = rexlayout.find_tab(doc, window["raw"])
+            space = rexlayout.find_space(doc, session["raw"])
+            space["tabs"].remove(tab)
+            at = next((i for i, t in enumerate(space["tabs"]) if "window:" + t["id"] == before), len(space["tabs"]))
+            space["tabs"].insert(at, tab)
+
+        _, version = self.edit(change)
+        return {"revision": version}
+
+    def session_resize_pane(self, args):
+        axis = args.get("direction")
+        if axis not in ("horizontal", "vertical"):
+            raise Failure("bad_request: direction is horizontal or vertical")
+        if args.get("ratio") is None:
+            raise Failure("bad_request: a ratio is required")
+        ratio = self.ratio(args["ratio"])
+        a, b = self.two_blocks(args, "before_block_id", "after_block_id")
+        if not a["session"]:
+            raise Failure("conflict: the block is not in a window")
+
+        def change(doc):
+            rexlayout.materialize(doc, a["session"])
+            rexlayout.set_ratio(doc, a["addr"], b["addr"], axis, ratio)
+
+        _, version = self.edit(change)
+        self.revision += 1
+        return {"revision": version}
 
     def type_text(self, addr, data):
         body = data[:-1] if data[-1:] in ("\r", "\n") else None
@@ -1198,9 +1519,14 @@ class Host:
         if name not in TERMINAL_METHODS:
             raise Failure("not_found: a terminal has no method named " + name)
         if name == "format":
+            if a.get("format", "text") != "text":
+                raise Failure("format " + str(a["format"]) + " is not possible yet: dactyl-core reads screens as text")
             screen_only = isinstance(a.get("area"), dict)
             r = self.core.call("terminal.read", {"terminal": addr, "lines": 0 if screen_only else int(a.get("lines") or 2000)})
-            return {"text": r.get("text") or "", "format": "text"}
+            text = r.get("text") or ""
+            if a.get("trim"):
+                text = text.rstrip("\n ")
+            return {"content": text, "format": "text"}
         if name in ("write", "input"):
             if name == "write":
                 if not isinstance(a.get("data"), str):
@@ -1225,6 +1551,13 @@ class Host:
             return {}
         t = self.core.call("terminal.get", {"terminal": addr})
         fg = t.get("foreground") or {}
+        if name == "ports":
+            if "/" in addr or not t.get("pid"):
+                raise Failure("terminal.ports is not possible for a terminal on another machine")
+            try:
+                return {"ports": rexlayout.listening_ports(t["pid"])}
+            except rexlayout.LayoutError as e:
+                raise Failure(str(e))
         if name == "process":
             return {"child": {"pid": t.get("pid"), "argv": t.get("argv")}, "foreground": fg or None}
         if name == "pwd":
@@ -1270,15 +1603,6 @@ class Host:
         if not self.window:
             raise Failure(what + " needs the window: pass --window or set DACTYL_LUA_WINDOW=1")
 
-    def place(self, made, where):
-        if not self.window:
-            return
-        for i, addr in enumerate(made):
-            try:
-                self.herdr(["do", "terminal.keep", json.dumps({"terminal": addr, "place": where if i == 0 else "right"})])
-            except Failure as e:
-                sys.stderr.write("warning: the window did not place " + addr + ": " + str(e) + "\n")
-
     def pane_of(self, addr):
         try:
             listing = json.loads(self.herdr(["ls"]))
@@ -1293,28 +1617,70 @@ class Host:
 
     def window_call(self, name, args):
         self.need_window("session." + name)
+        wrap = bool(args.get("wrap"))
         if name == "focus_block":
             self.herdr(["do", "pane.focus", json.dumps({"terminal": self.resolve(args.get("block_id"))})])
         elif name == "zoom_block":
-            params = {}
+            if args.get("block_id") and args.get("window_id"):
+                raise Failure("bad_request: send block_id or window_id, not both")
             if args.get("block_id"):
-                params["pane"] = self.pane_of(self.resolve(args["block_id"]))[0]
-            self.herdr(["do", "pane.zoom", json.dumps(params)])
+                addr = self.resolve(args["block_id"])
+            else:
+                _, _, window = self.window_in(args)
+                addr = self.current_in(window)
+            pane, tab = self.pane_of(addr)
+            if args.get("zoom") is not None and (self.zoomed(tab) == pane) == bool(args["zoom"]):
+                return {}
+            self.herdr(["do", "pane.zoom", json.dumps({"pane": pane})])
         elif name == "focus_direction":
-            self.herdr(["do", "pane.go", json.dumps({"direction": args.get("direction")})])
-        elif name == "resize_pane":
-            params = {"direction": args.get("direction")}
-            if args.get("block_id"):
-                params["pane"] = self.pane_of(self.resolve(args["block_id"]))[0]
-            self.herdr(["do", "pane.resize", json.dumps(params)])
+            direction = {"above": "up", "below": "down"}.get(args.get("direction"), args.get("direction"))
+            if direction not in ("left", "right", "up", "down"):
+                raise Failure("bad_request: direction is left, right, above or below")
+            if not wrap:
+                self.herdr(["do", "pane.go", json.dumps({"direction": direction})])
+                return {}
+            world, _, window = self.window_in(args)
+            root = (world.doc_tabs.get(window["raw"]) or {}).get("root") or {}
+            there = rexlayout.neighbor(root, self.current_in(window),
+                                       {"up": "above", "down": "below"}.get(direction, direction), wrap=True)
+            if there:
+                self.herdr(["do", "pane.focus", json.dumps({"terminal": there})])
+        elif name in ("focus_next_pane", "focus_previous_pane"):
+            _, _, window = self.window_in(args)
+            order = [b["addr"] for b in window["blocks"]]
+            there = order.index(self.current_in(window)) + (1 if name == "focus_next_pane" else -1)
+            if 0 <= there < len(order) or wrap:
+                self.herdr(["do", "pane.focus", json.dumps({"terminal": order[there % len(order)]})])
         elif name == "focus_window":
-            members = [w for w in self.windows() if w["window_id"] == args.get("window_id")]
-            if not members:
-                raise Failure("not_found: no window " + str(args.get("window_id")))
-            self.herdr(["do", "pane.focus", json.dumps({"terminal": members[0]["focused_block_id"]})])
+            if not args.get("window_id"):
+                raise Failure("bad_request: window_id is required")
+            _, _, window = self.window_in(args)
+            self.herdr(["do", "tab.select", json.dumps({"id": window["raw"]})])
         else:
-            self.herdr(["do", "tab.next" if name == "focus_next_window" else "tab.prev", "{}"])
+            _, session, window = self.window_in({k: v for k, v in args.items() if k != "window_id"})
+            windows = session["windows"]
+            there = windows.index(window) + (1 if name == "focus_next_window" else -1)
+            if 0 <= there < len(windows) or wrap:
+                self.herdr(["do", "tab.select", json.dumps({"id": windows[there % len(windows)]["raw"]})])
         return {}
+
+    def current_in(self, window):
+        pane = self.shown().get("focused_pane")
+        for b in window["blocks"]:
+            try:
+                if pane and self.pane_of(b["addr"])[0] == pane:
+                    return b["addr"]
+            except Failure:
+                pass
+        return window["blocks"][0]["addr"]
+
+    def zoomed(self, tab):
+        home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
+        try:
+            with open(os.path.join(home, "view.json")) as f:
+                return ((json.load(f).get("tabs") or {}).get(tab) or {}).get("zoomed")
+        except (OSError, ValueError):
+            return None
 
     def client_perform(self, args):
         action = args.get("action")
@@ -1345,6 +1711,10 @@ def herdr_key(key):
     return " ".join(steps)
 
 
+def window_label(labels):
+    return labels.get("rex.window.label") or labels.get("rex.window") or ""
+
+
 def block_types(path):
     """The block types a configuration file declares."""
     if not path or not os.path.isfile(path):
@@ -1371,7 +1741,7 @@ def current_block():
     if not ours:
         runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
         ours = os.path.join(runtime, "dactyl-core", (os.environ.get("DC_SESSION") or "default") + ".sock")
-    return addr if os.path.realpath(sock) == os.path.realpath(ours) else None
+    return "block:" + addr if os.path.realpath(sock) == os.path.realpath(ours) else None
 
 
 USAGE = """dactyl-lua - run lua scripts written for rex against dactyl-core
@@ -1382,17 +1752,17 @@ usage:
   dactyl-lua scripts                     list the scripts folder
   dactyl-lua actions [--json]            actions the configuration file defines
   dactyl-lua keymap [--json|--keys-json] key bindings the configuration file makes
-  dactyl-lua config check [PATH]         load a configuration file and report on it
+  dactyl-lua config check [PATH] [--json] load a configuration file and report on it
   dactyl-lua palette [--out FILE]        write the action list the dactyl-scripts mod reads
 
 options for do and run:
   --args JSON|@FILE|-   arguments as one json object
-  -s, --session NAME    must name the one session dactyl-core has
+  -s, --session NAME    the session calls default to: its label or id
   -b, --block BLOCK     the block the script acts on (default: the terminal it runs in)
   -a, --action NAME     run the action NAME that the file defines
   --key ID              run the binding with this id from the configuration file
   --origin ORIGIN       reported as ctx.origin (default cli)
-  --all                 accepted; dactyl-core has one session
+  --all                 hear events from every session
   --for DURATION        stop listening after 30s, 10m, 1h
   --fail-fast           exit at the first handler or timer that fails
   --json                indent the printed result
@@ -1406,7 +1776,7 @@ folders:
 
 def parse_do(argv):
     o = {"args": {}, "pairs": [], "target": None, "code": None, "action": None, "origin": "cli", "block": None,
-         "session": None, "for": None, "fail_fast": False, "pretty": False, "key": None,
+         "session": None, "all": False, "for": None, "fail_fast": False, "pretty": False, "key": None,
          "window": os.environ.get("DACTYL_LUA_WINDOW") == "1"}
     i = 0
 
@@ -1443,7 +1813,7 @@ def parse_do(argv):
         elif a == "--for":
             o["for"] = duration(value())
         elif a == "--all":
-            pass
+            o["all"] = True
         elif a == "--fail-fast":
             o["fail_fast"] = True
         elif a == "--json":
@@ -1470,11 +1840,14 @@ def parse_do(argv):
 def run_do(argv, by_name=False):
     o = parse_do(argv)
     host = Host(o)
-    session = o["session"]
-    if session and session not in (host.session_id, host.session_name):
-        die("dactyl-core has one session, " + host.session_name)
+    try:
+        if o["block"]:
+            o["block"] = "block:" + host.resolve(o["block"])
+        session_id = host.session_id
+    except Failure as e:
+        die(str(e))
     boot = {
-        "mode": "script", "kind": "script", "args": o["args"], "session_id": host.session_id,
+        "mode": "script", "kind": "script", "args": o["args"], "session_id": session_id,
         "fail_fast": o["fail_fast"], "pretty": o["pretty"], "origin": o["origin"], "config": config_file(),
         "client_id": os.environ.get("DACTYL_LUA_CLIENT") or ("window" if o["window"] else None),
     }
@@ -1502,11 +1875,7 @@ def run_do(argv, by_name=False):
         boot["mode"] = "config"
     if boot["kind"] == "action" and not boot["config"] and "." not in (boot.get("action") or ""):
         die("no configuration file found, so there is no action named " + str(boot.get("action") or o["key"]))
-    try:
-        block = host.resolve(o["block"]) if o["block"] else current_block()
-    except Failure as e:
-        die(str(e))
-    boot["block_id"] = block
+    boot["block_id"] = o["block"] or current_block()
     host.run(boot)
 
 
@@ -1515,7 +1884,7 @@ def run_report(path, show):
         show(summary)
 
     host = Host({"on_report": on_report})
-    host.run({"mode": "config", "kind": "report", "config": path, "session_id": host.session_id})
+    host.run({"mode": "config", "kind": "report", "config": path, "session_id": None})
 
 
 def main():
@@ -1538,10 +1907,20 @@ def main():
         return
     path = config_file()
     if cmd == "config" and rest[:1] == ["check"]:
-        if len(rest) > 1:
-            path = rest[1]
+        as_json = "--json" in rest
+        named = [a for a in rest[1:] if a != "--json"]
+        if named:
+            path = named[0]
 
         def show(s):
+            if as_json:
+                issues = s.get("issues") or []
+                print(json.dumps({"path": path, "exists": True, "bindings": len(s.get("bindings") or []),
+                                  "removals": s.get("removals") or 0, "modes": len(s.get("modes") or []),
+                                  "actions": len(s.get("actions") or []), "settings": len(s.get("settings") or []),
+                                  "hosts": len(s.get("hosts") or []), "issues": issues}))
+                sys.stdout.flush()
+                os._exit(1 if any(i["level"] == "error" for i in issues) else 0)
             print("path: " + str(path))
             print("exists: " + ("yes" if path and os.path.isfile(path) else "no"))
             print("bindings: %d" % len(s.get("bindings") or []))
@@ -1560,7 +1939,11 @@ def main():
                 os._exit(1)
 
         if not path or not os.path.isfile(path):
-            print("path: " + str(path))
+            shown = path or os.path.join(config_home(), "dactyl", "init.lua")
+            if as_json:
+                print(json.dumps({"path": shown, "exists": False, "issues": []}))
+                return
+            print("path: " + shown)
             print("exists: no")
             return
         return run_report(path, show)

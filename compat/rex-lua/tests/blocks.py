@@ -375,7 +375,7 @@ check("rex block types", code == 0 and "dactyl.files" in out and ".terminal.shel
 code, out, err = run(LUA, "do", "files", "dir=" + root)
 check("an action opens a block", code == 0, out + err)
 if code == 0:
-    addr = json.loads(out)
+    addr = json.loads(out).split(":", 1)[1]
     screen = until(lambda: (lambda s: s if "alpha/" in s else "")(run("dcore", "read", addr)[1]), 15)
     check("the block draws in a dactyl terminal", "> alpha/" in screen, run("dcore", "read", addr))
     run("dcore", "kill", addr)

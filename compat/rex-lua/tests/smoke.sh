@@ -5,6 +5,7 @@ lua="$here/../dactyl-lua"
 dir=$(mktemp -d)
 mkdir -p "$dir/config" "$dir/state" "$dir/run"
 chmod 700 "$dir/run" "$dir/state"
+export DACTYL_LUA_HERDR_APP=false HERDR_APP_HOME="$dir/app"
 export XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$dir/run" DC_SESSION=rexlua
 unset DC_TERMINAL_ID DC_TERMINAL_SOCKET DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
 
