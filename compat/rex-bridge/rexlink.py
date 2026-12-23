@@ -34,13 +34,12 @@ NEAR = 0.015
 # ---- what is remembered: hosts and ids, never a password or a key
 
 def state_dir(args):
-    if args.state:
-        path = args.state
-    elif os.path.basename(HERE) == "rex" and os.path.basename(os.path.dirname(HERE)) == "dactyl":
-        path = os.path.join(HERE, "state")
-    else:
-        home = os.environ.get("HERDR_APP_HOME") or os.environ.get("DACTYL_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
-        path = os.path.join(home, "dactyl", "rex", "state")
+    """one folder per dactyl-core session: two windows on one core must share one bridge"""
+    path = args.state
+    if not path:
+        base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+        session = re.sub(r"[^A-Za-z0-9_-]", "_", os.environ.get("DC_SESSION") or "")
+        path = os.path.join(base, "dactyl", "rex", *(["session-" + session] if session else []))
     os.makedirs(path, mode=0o700, exist_ok=True)
     return os.path.abspath(path)
 
@@ -436,12 +435,12 @@ class Link:
 
     def app(self, *args):
         program = self.entry.get("app") or shutil.which("herdr-app")
-        if not program:
+        if not program or not os.access(program, os.X_OK):
             return False
         try:
             env = dict(os.environ)
-            if self.state.endswith(os.path.join("dactyl", "rex", "state")):
-                env["HERDR_APP_HOME"] = os.path.dirname(os.path.dirname(os.path.dirname(self.state)))
+            if self.entry.get("home"):
+                env["HERDR_APP_HOME"] = self.entry["home"]
             return subprocess.run([program, "do", *args], capture_output=True, timeout=10, env=env).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             return False
@@ -454,17 +453,26 @@ class Link:
 
     def push_closes(self, remote, records):
         where = {b: (sid, w["id"]) for sid, s in remote.items() for w in s["windows"] for b in leaves(w["tree"])}
-        dropped, sent = set(self.known.get("dropped") or []), False
+        dropped, sent, emptied = set(self.known.get("dropped") or []), False, set()
         for address, t in self.mine(records).items():
             if t.get("state") != "finished":
                 continue
             block = t["labels"].get(L_BLOCK)
             if t.get("reason") == "killed" and address not in dropped and block in where:
-                sent |= self.rex("block.close", {"session_id": where[block][0], "block_id": block}) is not None
+                if self.rex("block.close", {"session_id": where[block][0], "block_id": block}) is not None:
+                    sent = True
+                    emptied.add(where[block][0])
             try:
                 self.core.call("terminal.rm", {"terminal": address})
             except rexlayout.LayoutError:
                 pass
+        # a space closed here took every terminal with it: the empty session goes too
+        spaces = {s.get("id") for s in self.document().get("spaces") or []} if emptied else set()
+        for sid in emptied:
+            if self.space_id(sid) not in spaces:
+                view = self.ctl.call("session.view", {"session_id": sid})
+                if not view.get("windows"):
+                    self.rex("session.destroy", {"session_id": sid})
         return sent
 
     def push_edits(self, remote, doc, panes):
@@ -969,6 +977,9 @@ def main(rx, args):
         print(json.dumps(hosts) if args.json else "\n".join(hosts))
         return 0
     state = state_dir(args)
+    if args.cmd == "state-dir":
+        print(state)
+        return 0
     registry = Registry(state)
     if args.cmd == "serve":
         return Link(rx, state, args.target).serve()
@@ -988,8 +999,10 @@ def main(rx, args):
                     name = target
                 entry = {"id": ident, "target": target, "name": name}
                 servers.append(entry)
+            installed = os.path.expanduser("~/.local/share/dactyl/app/herdr-app")
             entry.update(want=True, show=True, rex=args.rex, core=core_binary(args.core),
-                         app=args.app or shutil.which("herdr-app") or "")
+                         app=args.app or shutil.which("herdr-app") or installed,
+                         home=os.environ.get("HERDR_APP_HOME") or "")
 
         registry.change(add)
         if not running(state, ident):
@@ -1032,10 +1045,16 @@ def main(rx, args):
                 start(rx, state, entry["id"])
         return 0
     if args.cmd == "stop-all":
-        for entry in registry.all():
-            pid = running(state, entry["id"])
-            if pid:
-                os.kill(pid, signal.SIGTERM)
+        # every core session's bridges, for uninstall
+        folders = [state]
+        if not args.state:
+            base = state.split(os.sep + "session-")[0]
+            folders = [base] + [os.path.join(base, n) for n in os.listdir(base) if n.startswith("session-")]
+        for folder in folders:
+            for entry in Registry(folder).all():
+                pid = running(folder, entry["id"])
+                if pid:
+                    os.kill(pid, signal.SIGTERM)
         return 0
     out = []
     for entry in registry.all():

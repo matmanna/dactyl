@@ -43,7 +43,7 @@ if [ -x "$share/app/herdr-app" ] && HERDR_APP_HOME="$home" "$share/app/herdr-app
 fi
 
 # processes keeping Rex servers in the window; nothing on those servers ends
-if [ -f "$home/dactyl/rex/state/servers.json" ]; then
+if [ -d "${XDG_STATE_HOME:-$HOME/.local/state}/dactyl/rex" ] && [ -f "$home/dactyl/rex/dactyl-rex" ]; then
   python3 -B "$home/dactyl/rex/dactyl-rex" stop-all >/dev/null 2>&1 || true
 fi
 

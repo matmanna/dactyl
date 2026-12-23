@@ -427,6 +427,7 @@ class Pane:
         try:
             if saved:
                 tty.setraw(self.fd_in)
+            self.identity.set("sh")
             if self.args.state:
                 self.out(resume_report([sys.executable, "-B", os.path.realpath(sys.argv[0])] + sys.argv[1:]))
             while self.code is None:

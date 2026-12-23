@@ -54,8 +54,9 @@ def explain(status, said, host):
         return "rex was not found on %s." % host
     if any(w in low for w in ("connection refused", "timed out", "no route to host", "network is unreachable", "connection closed")):
         return "Cannot reach %s." % host
+    # anything else, a crash dump say, is for the log and not for a person
     last = clean(said.strip().split("\n")[-1])[:160]
-    return "%s closed the connection%s" % (host, ": " + last if last else ".")
+    return "%s closed the connection%s" % (host, ": " + last if last.startswith(("Error:", "ssh:")) else ".")
 
 
 class Pipe:
@@ -712,7 +713,8 @@ def main():
                        ("new-session", "make a session on a connected server"),
                        ("status", "the remembered servers"), ("resume", "start what should be running"),
                        ("stop-all", "stop the background processes, keeping what to resume"),
-                       ("hosts", "host names from ~/.ssh/config"), ("serve", argparse.SUPPRESS)):
+                       ("hosts", "host names from ~/.ssh/config"), ("state-dir", "where the servers are remembered"),
+                       ("serve", argparse.SUPPRESS)):
         p = sub.add_parser(name, help=what)
         if name in ("connect", "disconnect", "reconnect", "forget", "new-session", "serve"):
             p.add_argument("target", help="an ssh host, or the id that status prints")

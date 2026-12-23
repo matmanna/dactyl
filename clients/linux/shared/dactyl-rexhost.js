@@ -1,7 +1,6 @@
 // Rex servers the window is connected to, as compat/rex-bridge keeps them in dactyl/rex/state
 import { exec, appHome, readTextFile, checking } from "herdr";
 
-export const rexState = () => `${appHome()}/dactyl/rex/state`;
 export const rex = (...args) => exec("python3", ["-B", `${appHome()}/dactyl/rex/dactyl-rex`, ...args], { timeout: 30000 });
 export const serverIdOf = (space) => /^rx([0-9a-f]{8})-/.exec(space?.id ?? "")?.[1] ?? null;
 
@@ -26,8 +25,12 @@ const json = async (path) => {
   try { return JSON.parse((await readTextFile(path)) ?? "null"); } catch { return null; }
 };
 
+let dir = null;
+
 export async function loadServers() {
-  const dir = rexState();
+  // asked once, and only of a window that has the bridge installed
+  dir ??= (await rex("state-dir")).stdout.trim() || null;
+  if (!dir) return false;
   const found = (await json(`${dir}/servers.json`))?.servers ?? [];
   const out = await Promise.all(found.map(async (s) => {
     const status = (await json(`${dir}/${s.id}.status.json`)) ?? {};
