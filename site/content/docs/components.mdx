@@ -80,6 +80,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-menu` | right-click menus for sessions, tabs and groups; theme and appearance | <S v="works" /> |
 | `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back | <S v="partial" /> |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
+| `dactyl-welcome` | the first start of a new install: pick a look, arrange the sidebar, tab bar and panes, open a terminal | <S v="works" /> |
 | `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes | <S v="partial" /> |
 | `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
 | `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
@@ -104,7 +105,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 
 this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and stays off (`telemetry` is false in the home's `settings.json`).
 
-- off unless you say yes. the first start with no stored answer shows one dialog, "Help improve Dactyl?", with `Share anonymous telemetry` and `No thanks`
+- off unless you say yes. a new install asks at its second start, so the first one is only the welcome. a window with no stored answer shows one dialog, "Help improve Dactyl?", with `Share anonymous telemetry` and `No thanks`
 - closing the dialog without answering counts as do not share, and it is not shown again
 - the answer is stored in `dactyl/telemetry.json` inside the app home (`~/.herdr-app-dactyl/dactyl/telemetry.json` by default)
 - to change it: open the command palette and run `Telemetry: turn on or off`
@@ -136,6 +137,7 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - 125 programs, each with a square and a wide tile, in `brand/icons/`
 - herdr-app already detects the program in each pane; Dactyl maps herdr-app's program keys to its tiles and adds programs through `programs.json`
 - programs with no Dactyl tile fall back to a [Simple Icons](https://simpleicons.org) mark on a tile, filtered to permissive licences
+- the window on the home page uses Simple Icons too. the [Git logo](https://git-scm.com/community/logos) is by Jason Long, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), redrawn in one color; the [Bash logo](https://github.com/odb/official-bash-logo) is MIT
 - a session's icons form a stack in the sidebar and a deck in its tab; a blocked program moves to the front with a blue dot
 
 ## Claude Code hook

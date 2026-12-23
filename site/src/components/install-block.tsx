@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { track } from '@/lib/analytics';
 
 const SYSTEMS = {
   linux: { command: 'curl -fsSL https://get.dactyl.fly | sh', note: 'x86_64, aarch64' },
@@ -22,6 +23,7 @@ export function InstallBlock() {
   async function copy() {
     await navigator.clipboard.writeText(command);
     document.dispatchEvent(new Event('copy'));
+    track('install command copied', { system });
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }

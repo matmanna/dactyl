@@ -2,11 +2,63 @@
   "id": "dactyl",
   "type": "row",
   "options": {
+    "sidebar": {
+      "kind": "choice",
+      "label": "Sidebar",
+      "description": "Where your sessions are listed.",
+      "default": "hidden",
+      "choices": [
+        {
+          "value": "hidden",
+          "label": "Hidden"
+        },
+        {
+          "value": "left",
+          "label": "Left"
+        },
+        {
+          "value": "right",
+          "label": "Right"
+        }
+      ]
+    },
+    "bar": {
+      "kind": "choice",
+      "label": "Tab bar",
+      "description": "Where the bar with tabs and the session switcher sits.",
+      "default": "top",
+      "choices": [
+        {
+          "value": "top",
+          "label": "Top"
+        },
+        {
+          "value": "bottom",
+          "label": "Bottom"
+        }
+      ]
+    },
+    "bar_tabs": {
+      "kind": "choice",
+      "label": "Tabs in the bar",
+      "description": "The sidebar lists tabs too, so the bar can leave them out while it is open.",
+      "default": "auto",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "When the sidebar is hidden"
+        },
+        {
+          "value": "always",
+          "label": "Always"
+        }
+      ]
+    },
     "pane_gaps": {
       "kind": "choice",
       "label": "Pane gaps",
       "description": "Space between split panes.",
-      "default": "off",
+      "default": "8",
       "choices": [
         {
           "value": "off",
@@ -26,6 +78,19 @@
         }
       ],
       "set": {
+        "off": {
+          "main": {
+            "background": "border",
+            "content": {
+              "pane": {
+                "gap": 1,
+                "border": null,
+                "focus": null,
+                "corners": null
+              }
+            }
+          }
+        },
         "4": {
           "sheet": {
             "background": "chrome",
@@ -264,7 +329,8 @@
         }
       ],
       "padding": 0,
-      "background": "surface"
+      "background": "surface",
+      "hidden": true
     },
     {
       "id": "work",
@@ -404,7 +470,8 @@
               "size": {
                 "px": 8
               },
-              "children": []
+              "children": [],
+              "hidden": false
             }
           ]
         },

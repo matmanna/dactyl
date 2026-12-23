@@ -53,6 +53,8 @@ def layout(base, look):
     sheet = find(out, "sheet")
     if sheet:
         sheet["background"] = "canvas"
+    # a translucent line color behind the panes would tint them, so here the panes draw their own
+    out["options"]["pane_gaps"]["set"]["off"] = {"main": {"content": {"pane": {"gap": 0, "corners": None}}}}
     out["theme"] = {"light": f"dactyl-{look}-light", "dark": f"dactyl-{look}"}
     return out
 

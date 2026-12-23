@@ -67,7 +67,9 @@ mkdir -p "$APP_HOME/dactyl/lua"
 cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,rex.lua} "$APP_HOME/dactyl/lua/"
 chmod +x "$APP_HOME"/dactyl/lua/{dactyl-lua,dactyl-block}
 [ -e "$APP_HOME/dactyl/sequences.json" ] || cp "$HERE/assets/sequences.json" "$APP_HOME/dactyl/sequences.json"
-python3 -I "$HERE/setup/merge.py" "$HERE" "$APP_HOME"
+OWN=--own-home
+[ "$APPLY" -eq 0 ] || OWN=
+python3 -I "$HERE/setup/merge.py" "$HERE" "$APP_HOME" $OWN
 
 # Only the real home touches herdr-core config (restore_screen = true, D10).
 if [ "$APPLY" -eq 1 ] && command -v hc >/dev/null 2>&1; then

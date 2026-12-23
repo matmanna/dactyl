@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { terminals, exec, checking, settings } from "herdr";
+import { terminals, exec, checking, settings, layoutOptions } from "herdr";
 
 let cache = { at: 0, map: new Map() };
 
@@ -73,6 +73,14 @@ export function rowMark(state, t, size = 6) {
 export function deckMark(state, t) {
   const color = state === "done" ? (t.select ?? t.accent) : state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : null;
   return { attention: Boolean(color), attentionColor: color ?? undefined };
+}
+
+// an icon with a state dot in a cutout at its top right corner
+export function badged(icon, color, ring) {
+  return div().relative().size(16).flex_none().child(icon)
+    .when(Boolean(color), (e) => e.child(
+      div().absolute().left(8).top(-3).size(11).rounded(6).bg(ring).flex().items_center().justify_center()
+        .child(div().size(7).rounded(4).flex_none().bg(color))));
 }
 
 // agents of one tab or session, each as { state, report, agent }
@@ -150,3 +158,6 @@ export function below(b, width, align = "left", gap = 6) {
   const x = align === "right" ? (b.x + b.width) / z - width : b.x / z;
   return { x: Math.max(8, x), y: (b.y + b.height) / z + gap };
 }
+
+// the app keeps a popup inside the window, so with the bar at the bottom this room holds it above the bar
+export const aboveBar = (popup) => div().pb(layoutOptions().bar === "bottom" ? 52 : 0).child(popup);

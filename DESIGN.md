@@ -99,13 +99,13 @@ components:
 **Creative North Star: "The Quiet Terminal"**
 Dactyl is an operate-mode product: the person opens the window to continue work, not to admire a dashboard. The terminals are the screen. Everything else is a standard native control that stays out of the way until asked. Craft reference is Rex, Ghostty and Things 3 for structure and restraint, never for copying a look.
 
-The world is a neutral dark window with one accent for selection and status color only on the thing that needs a person. Chrome is small: a 272px Studio sidebar, a 52px top bar, tabs, and near-opaque dark panes. Nothing animates unless work is in flight. There are no decorative badges, glows, gradients in the UI, or nested cards. The logo's gradient lives in the app icon only.
+The world is a neutral dark window with one accent for selection and status color only on the thing that needs a person. Chrome is small: a 272px Studio sidebar, a 52px top bar, tabs, and near-opaque dark panes. Ambient motion means work is in flight; other motion only answers something the person did. There are no decorative badges, glows, gradients in the UI, or nested cards. The logo's gradient lives in the app icon only.
 
 **Sources of truth (owner decision, 2026-12-18):** the **Paper live tokens** are canonical — `window #1E1F23`, `well #17181B`, `menu #2A2C31`, `hairline #34363C`, `ink #ECEDEF`, `ink-2 #A4A7AE`, `ink-3 #8A8E96`, `select #2F6FD6`, `needs #FF7A59`, `done #6FCF97`; Inter + JetBrains Mono; text 12/13/15/17; spacing 4/8/12/16/24; radii control 8 / menu 12. The Style guide artboard's older values (`#17181C` window, `#1B1C21` sidebar, `#0F1013` terminal, `#2B2D33` selected, `#26282D` hairline, 28/20px type) are visual reference only and should not be used as tokens. `failed #F2615A` is pending its own Paper live token.
 
 **Key Characteristics:**
 - Dark neutral ground (`window #1E1F23`), recessed `well #17181B` for terminal panes/sidebar, raised `menu #2A2C31` for menus and selected rows, `hairline #34363C` for 1px separators.
-- One blue accent (`select #2F6FD6`) used for selection only; status color reserved for meaning (`needs`, `done`, and pending `failed`).
+- One accent per look, used for selection and primary actions only: blue in Dark and Light (`select #2F6FD6`), cyan in Night (`#58BBD8`), lavender in Mocha (`#B4BEFE`); status color reserved for meaning (`needs`, `done`, and pending `failed`).
 - Inter for UI text, JetBrains Mono for terminal text only.
 - Flat tonal layering, 1px hairlines, rounded native controls and pills; no shadows in the v1 dark UI.
 - One vocabulary across desktop and phone: Studio, Activity, Machines, Blocked, Working, Done, Failed, Resuming, Offline.
@@ -134,7 +134,7 @@ The world is a neutral dark window with one accent for selection and status colo
 - Working is three neutral/ink dots with brightness steps; Resuming is a teal spinner/ring; Offline is a gray dot.
 
 ### Named Rules
-**The One Accent Rule.** Blue is for selection and primary actions only. If it is not clickable or selected, it is neutral.
+**The One Accent Rule.** Each look has one accent, for selection and primary actions only. Blue is Dactyl's own; a named palette brings its own. If it is not clickable or selected, it is neutral.
 
 **The Status Earns Its Color Rule.** Orange, green and red appear only on the specific agent, row or label that carries that state. No colored dots on rows that are fine.
 
@@ -209,6 +209,8 @@ Glass is a post-v1 direction: chrome can become translucent/blurred on supported
 
 **Phone terminal** — nav with back button, title and machine/session subtitle, overflow menu; JetBrains Mono terminal content; permission card; key row (esc, tab, ctrl, spacer, up, down); input bar with "Message or command" and round `select` send button.
 
+**Welcome** (`dactyl-welcome`): the first start of a new install, once. App icon, one line of greeting, then five looks and the window's layout (sidebar, tab bar, glass, pane gaps). Every pick changes the real window behind the card at once: the old colors fade out over the new ones, and the mascot hops with its eyes shut. It wakes, bounces and waves once when the card opens. The sidebar starts hidden. One button opens a terminal. The layout choices are the same options Settings lists. Nothing else asks for attention during that start: the telemetry question waits for the second one. This and the empty sidebar are the only places the mascot appears in the window.
+
 **Status indicators** — six fixed forms: Working (three dots with brightness steps), Blocked (`needs` dot), Done (`done` check), Failed (`failed` x), Resuming (teal spinner/ring), Offline (gray dot). Each has a short muted description in the style guide.
 
 ## Do's and Don'ts
@@ -225,7 +227,7 @@ Glass is a post-v1 direction: chrome can become translucent/blurred on supported
 - **Don't** use the older Style guide artboard values (`#17181C`, `#1B1C21`, `#0F1013`, `#2B2D33`, `#26282D`) or its 28/20px type sizes as tokens; they are reference only.
 - **Don't** add eyebrows, decorative badges, glows, gradient blobs or nested cards to UI chrome.
 - **Don't** use the selection blue as decoration or re-theme status colors to a system accent.
-- **Don't** put brand rows or logos inside the working window.
+- **Don't** put brand rows or logos inside the working window. The welcome and the empty sidebar are the two exceptions.
 - **Don't** add a persistent second sidebar or move power features (extensions, resume rules) onto the main screen.
 - **Don't** use shadows or glass in v1 chrome; glass is a later, opt-in direction.
 - **Don't** ship placeholder service icons as official logos; swap them for licensed assets before release.

@@ -32,8 +32,8 @@ export function baseOptions(): BaseLayoutProps {
     },
     links: [
       { type: 'icon', label: 'GitHub', text: 'GitHub', url: 'https://github.com/matmanna/dactyl', icon: github, external: true },
-      { type: 'icon', label: 'X', text: 'X', url: 'https://x.com/matmanna', icon: x, external: true },
-      { type: 'icon', label: 'Bluesky', text: 'Bluesky', url: 'https://bsky.app/profile/matmanna.app', icon: bluesky, external: true },
+      { type: 'icon', label: 'X', text: 'X', url: 'https://x.com/matmanna_', icon: x, external: true },
+      { type: 'icon', label: 'Bluesky', text: 'Bluesky', url: 'https://bsky.app/profile/matmanna.dev', icon: bluesky, external: true },
     ],
   };
 }

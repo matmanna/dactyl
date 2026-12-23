@@ -3,6 +3,8 @@ import type { MDXComponents } from 'mdx/types';
 import { ArchitectureDiagram, Key, ResumeDiagram, SetupsDiagram, SurvivalDiagram } from './diagrams';
 import { Hero, S, Unverified } from './bits';
 import { InstallBlock } from './install-block';
+import { Keys } from './keys';
+import { Looks } from './looks';
 
 export function getMDXComponents(components?: MDXComponents) {
   return {
@@ -12,10 +14,12 @@ export function getMDXComponents(components?: MDXComponents) {
     SetupsDiagram,
     ResumeDiagram,
     Key,
+    Keys,
     Hero,
     S,
     Unverified,
     InstallBlock,
+    Looks,
     ...components,
   } satisfies MDXComponents;
 }

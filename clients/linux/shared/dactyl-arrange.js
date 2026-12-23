@@ -1,0 +1,62 @@
+import { layout, layoutOptions, shared, setShared, run, appHome, readTextFile, writeTextFile } from "herdr";
+
+export const LAYOUTS = ["dactyl", "dactyl-glass", "dactyl-frost"];
+
+function move(list, id, last) {
+  const node = list.find((n) => n.id === id);
+  if (!node) return list;
+  const rest = list.filter((n) => n !== node);
+  return last ? [...rest, node] : [node, ...rest];
+}
+
+const hide = (list, id, hidden) => list.map((n) => (n.id === id ? { ...n, hidden } : n));
+
+// the layout tree with the sidebar and the bar on the sides asked for, or null when they already are
+export function arranged(tree, { side, bar }) {
+  const right = side === "right";
+  const bottom = bar === "bottom";
+  const work = tree?.children?.find((n) => n.id === "work");
+  if (!work || !tree.children.some((n) => n.id === "sidebar")) return null;
+  let inner = move(work.children, "tabs", bottom);
+  inner = hide(move(inner, "work-bottom", !bottom), "work-bottom", !bottom);
+  inner = inner.map((n) => (n.id !== "work-body" ? n : {
+    ...n, children: hide(hide(n.children, "sheet-left-margin", !right), "sheet-right-margin", right),
+  }));
+  const children = move(tree.children.map((n) => (n === work ? { ...work, children: inner } : n)), "sidebar", right);
+  const next = { ...tree, children };
+  const order = (n) => JSON.stringify(n, (k, v) => (k === "options" ? undefined : v));
+  return order(next) === order(tree) ? null : next;
+}
+
+// follows the sidebar and bar options; a sidebar opened or closed by hand stays as it is until the option changes
+export function followOptions() {
+  const shown = layout();
+  if (!LAYOUTS.includes(shared("layout") ?? "") || !shown?.options?.sidebar) return;
+  const { sidebar, bar } = layoutOptions();
+  const next = arranged(shown, { side: sidebar === "right" ? "right" : "left", bar });
+  if (next) run("layout.set", { layout: next });
+  const was = shared("dactyl.sidebar.option") ?? "hidden";
+  if (was === sidebar) return;
+  setShared("dactyl.sidebar.option", sidebar);
+  if (sidebar === "hidden") run("layout.hide", { id: "sidebar" });
+  else if (was === "hidden") run("layout.show", { id: "sidebar" });
+}
+
+export async function changeSettings(change) {
+  const path = `${appHome()}/settings.json`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = await readTextFile(path);
+    let s = {};
+    try { s = JSON.parse(before ?? "{}") ?? {}; } catch { return; }
+    try {
+      return await writeTextFile(path, JSON.stringify(change(s), null, 2) + "\n", before);
+    } catch {}
+  }
+}
+
+// every Dactyl layout gets the choice, so turning glass on or off keeps it
+export const setOption = (key, value) => changeSettings((s) => {
+  const all = { ...(s.layouts ?? {}) };
+  for (const name of LAYOUTS) all[name] = { ...(all[name] ?? {}), [key]: value };
+  return { ...s, layouts: all };
+});

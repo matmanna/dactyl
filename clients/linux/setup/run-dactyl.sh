@@ -42,7 +42,7 @@ install_assets() {
   cp "$HERE/assets/dactyl.png" "$DEMO_HOME/dactyl/icons/app.png"
   cp "$HERE/assets/sleep.svg" "$DEMO_HOME/dactyl/icons/sleep.svg"
   printf '%s\n' "$HERE/setup/update.py" >"$DEMO_HOME/dactyl/updater"
-  python3 -I "$HERE/setup/merge.py" "$HERE" "$DEMO_HOME"
+  python3 -I "$HERE/setup/merge.py" "$HERE" "$DEMO_HOME" --own-home
   python3 -I "$HERE/setup/import-herdr-folders.py" "$DEMO_HOME"
 }
 

@@ -2,6 +2,7 @@
 """Merge Dactyl's keys, programs and first-run settings into an app home."""
 import json
 import os
+import subprocess
 import sys
 
 DEFAULTS = {"telemetry": False}
@@ -22,7 +23,22 @@ def save(path, data):
     os.replace(tmp, path)
 
 
-def main(src, home):
+def first_run(home):
+    """A new home opens in Dactyl's layout with its own welcome, not herdr-app's."""
+    if any(os.path.exists(os.path.join(home, f)) for f in ("shared.json", "view.json")):
+        return
+    save(os.path.join(home, "shared.json"), {"layout": "dactyl", "frame.welcomed": "dactyl", "dactyl.first_run": True})
+    try:
+        version = subprocess.run(["herdr-app", "--version"], capture_output=True, text=True, timeout=10).stdout.split()[-1]
+    except (OSError, IndexError, subprocess.SubprocessError):
+        return
+    # without this, herdr-app takes the new home for one that was just updated and says so
+    save(os.path.join(home, "update-notes.json"), {"last_run": version, "presented": []})
+
+
+def main(src, home, own):
+    if own:
+        first_run(home)
     keys = load(os.path.join(home, "keys.json"))
     for scope, binds in load(os.path.join(src, "keys.json")).items():
         keys.setdefault(scope, {}).update(binds)
@@ -42,4 +58,4 @@ def main(src, home):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], "--own-home" in sys.argv[3:])

@@ -93,7 +93,7 @@ export const COMMANDS = [
   ["app.update", {}, "Restart to update", "app", ["update", "resume"], ""],
   ["app.update_core", {}, "Update core", "app", ["update", "core"], ""],
   ["app.whats_new", {}, "What's new", "app", ["update"], "release notes, changes"],
-  ["app.welcome", {}, "Welcome", "app", [], "intro, onboarding"],
+  ["mod.open", { name: "dactyl-welcome" }, "Welcome: look and layout", "app", [], "intro, onboarding, customize, sidebar, tab bar"],
   ["app.feedback", {}, "Send feedback to Herdr", "app", [], "report, bug"],
   ["app.reset", {}, "Reset to the default screen", "app", [], "escape hatch, broken"],
   ["mod.open", { name: "dactyl-device-switcher" }, "Switch session or machine", "machines", ["machine", "session"], ""],
@@ -108,7 +108,7 @@ export const HIDDEN = new Set([
   "terminal.adjust_selection", "terminal.send_key", "terminal.right_click", "terminal.paste_image",
   "agent.focus", "agent.select", "layout.set", "layout.toggle", "layout.show", "layout.hide", "layout.resize",
   "layout.select", "mod.open", "mod.clone", "overlay.close", "app.palette", "app.theme",
-  "app.quit", "app.hide", "app.hide_others", "app.show_all",
+  "app.welcome", "app.quit", "app.hide", "app.hide_others", "app.show_all",
 ]);
 
 const steps = (from, to, by) => {
