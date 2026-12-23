@@ -4,17 +4,17 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 
 - source: the cli reference, the cli page and the shell scripting page under https://www.superlogical.com/rex/docs, read 2026-12-20
 - states
-  - `works`: ran in `test.sh` against a throwaway dactyl-core and behaves as rex's docs describe
+  - `works`: ran in `test.sh` or `window-test.py` against a throwaway dactyl-core and behaves as rex's docs describe
   - `partial`: ran, and differs in the way the note says
   - `not possible yet`: not built; the note says what is missing
 - a command with no flag rows has no flags in rex's reference beyond the global ones
 - "the window" is the dactyl window (herdr-app)
-  - commands that go to it were checked against a stand-in that records what it is sent, never against a real window
-  - those rows say `stand-in`
+  - `window-test.py` runs layout, focus, zoom and rename against a real window on a hidden display; those rows say `window`
+  - rows that say `stand-in` were checked only against a program that records what it is sent
 - "the lua runner" is `compat/rex-lua/dactyl-lua`, covered by [its own table](../rex-lua/API.md)
 - "the window's document" is the dactyl-core document `herdr-app`, which holds the window's spaces, tabs and pane sizes
   - layout commands edit it, with or without an open window
-  - an open window applies the edits; that was tried by hand once and is not part of `test.sh`
+  - an open window applies the edits as they arrive
 
 ## how rex's nouns map
 
@@ -95,7 +95,7 @@ flags
 | `run -s`, `-w` | works | |
 | `run -H`, `-c`, `--keep-open`, `--shell`, `--interactive`, `--env` | works | as for `new` |
 | `run --label` | works | |
-| `run --focus` | works | the new block is focused when the window is open, unless `--focus=false` (stand-in) |
+| `run --focus` | works | window. the new block is focused when the window is open, unless `--focus=false` |
 | `run --json` | works | `block_ids`, `window_id`, `session_id` |
 | `run --wait` | works | prints the result, then exits with the program's status |
 | `split` flags | works | same flags and states as `run` |
@@ -129,20 +129,20 @@ flags
 
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
-| `rex focus TARGET\|DIRECTION` | `pane.go`, `pane.focus`, `tab.select` | partial | stand-in. left, right, up, down, `next`, `prev`, a block or a window, with `--wrap` |
-| `rex zoom [BLOCK]` | `pane.zoom` | partial | stand-in. `--on` and `--off` read the zoom state from the window's `view.json` |
+| `rex focus TARGET\|DIRECTION` | `pane.go`, `pane.focus`, `tab.select` | works | window. left, right, up, down, `next`, `prev`, a block or a window, with `--wrap` |
+| `rex zoom [BLOCK]` | `pane.zoom` | works | window. `--on` and `--off` read the zoom state from the window's `view.json`. a window with one block does not zoom |
 | `rex move [BLOCK] DIRECTION ANCHOR` | an edit of the window's document | works | all four directions, `--ratio`, within one session. an open window applies the change |
-| `rex swap BLOCK OTHER` | `pane.swap`, or an edit of the window's document | works | within or across windows of one session. with both in one open window it is `pane.swap` (stand-in) |
+| `rex swap BLOCK OTHER` | `pane.swap`, or an edit of the window's document | works | window. within or across windows of one session |
 | `rex resize [BLOCK]` | none | not possible yet | rex's reference lists no arguments to map. the window has `pane.resize` with a direction and pixels |
 
 flags
 
 | rex | state | notes |
 | --- | --- | --- |
-| `focus -s`, `-w` | partial | `-s` ran (stand-in); `-w` is accepted |
-| `focus --wrap` | partial | stand-in |
-| `zoom -b`, `-s`, `-w`, `--on`, `--off` | partial | stand-in |
-| `swap -s`, `-w` | partial | accepted |
+| `focus -s`, `-w` | works | window |
+| `focus --wrap` | works | window |
+| `zoom -b`, `-s`, `-w`, `--on`, `--off` | works | window |
+| `swap -s`, `-w` | works | window |
 
 ## resources
 
@@ -152,27 +152,27 @@ flags
 | `rex session new [LABEL] [-- COMMAND...]` | same as `rex new` | works | |
 | `rex session ls` | same as `rex ls` | works | |
 | `rex session inspect [SESSION]` | `terminal.list` | works | `--json` has the session, its windows and the clients; rex's reference gives no shape to match |
-| `rex session rename [SESSION] LABEL` | `terminal.label`, and `space.rename` when the window shows the session | works | the label path ran; the window path is stand-in |
-| `rex session move [SESSION] (--before S \| --after S \| --index N)` | `space.move`, or an edit of the window's document | works | `space.move` for a session an open window shows (stand-in), else the order in the window's document |
+| `rex session rename [SESSION] LABEL` | `terminal.label`, and `space.rename` when the window shows the session | works | window |
+| `rex session move [SESSION] (--before S \| --after S \| --index N)` | `space.move`, or an edit of the window's document | works | window. `space.move` for a session an open window shows, else the order in the window's document |
 | `rex session kill SESSION...` | same as `rex kill` | works | |
 | `rex window` | none | works | prints the group's commands |
 | `rex window new [-s SESSION] [LABEL] [-- COMMAND...]` | `terminal.run` with a new tab id | works | prints the window id |
 | `rex window ls` | `terminal.list` and the window's document | works | |
 | `rex window inspect [WINDOW]` | same | works | |
-| `rex window focus [WINDOW\|next\|prev]` | `tab.select` | partial | stand-in. `next` and `prev` follow the session's order and stop at the end without `--wrap` |
-| `rex window move [WINDOW] (--before W \| --after W \| --index N \| --to SESSION)` | `tab.move`, or an edit of the window's document | works | positions use `tab.move` for a window an open window shows (stand-in). `--to` and unshown windows are edits of the document |
-| `rex window rename [WINDOW] LABEL` | `terminal.label`, and `tab.rename` when the window shows it | works | the label path ran; `tab.rename` is stand-in |
+| `rex window focus [WINDOW\|next\|prev]` | `tab.select` | works | window. `next` and `prev` follow the session's order and stop at the end without `--wrap` |
+| `rex window move [WINDOW] (--before W \| --after W \| --index N \| --to SESSION)` | `tab.move`, or an edit of the window's document | works | window. positions use `tab.move` for a window an open window shows. `--to` and unshown windows are edits of the document |
+| `rex window rename [WINDOW] LABEL` | `terminal.label`, and `tab.rename` when the window shows it | works | window |
 | `rex window close WINDOW...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex block` | none | works | prints the group's commands |
 | `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | `com.superlogical.terminal.shell` with options `argv`, `cwd`, `env`, and the lua block types of the configuration file. placed like `rex split` |
 | `rex block ls` | `terminal.list` | works | |
 | `rex block inspect [BLOCK]` | `terminal.list` | works | lists the methods `block call` takes |
-| `rex block focus [BLOCK]` | `pane.focus` | partial | stand-in |
+| `rex block focus [BLOCK]` | `pane.focus` | works | window |
 | `rex block types` | fixed list, plus `dactyl-block types` | partial | the terminal and the lua block types of the configuration file |
 | `rex block send [TEXT]` | same as `rex send` | works | |
 | `rex block send-key KEY...` | same as `rex send-key` | partial | |
 | `rex block capture` | same as `rex capture` | partial | |
-| `rex block zoom [BLOCK]` | same as `rex zoom` | partial | stand-in |
+| `rex block zoom [BLOCK]` | same as `rex zoom` | works | as `rex zoom` |
 | `rex block move [BLOCK] DIRECTION ANCHOR` | same as `rex move` | works | as `rex move` |
 | `rex block swap BLOCK OTHER` | same as `rex swap` | works | as `rex swap` |
 | `rex block stream BLOCK [DATA_REF]` | none | not possible yet | rex's reference does not describe it; dactyl-core has attach streams only |
@@ -194,21 +194,21 @@ flags
 | `session move --before`, `--after` | works |  |
 | `window new -s`, `--json` | works | |
 | `window new -H`, `-c`, `--keep-open`, `--shell`, `--interactive`, `--env` | partial | same code as `new`; not run through `window new` |
-| `window new --focus` | works | stand-in |
+| `window new --focus` | works | window |
 | `window ls -s`, `-A`, `--json`, `-q`, `--short` | works | |
 | `window inspect -s`, `--json` | works | |
-| `window focus -s` | partial | stand-in |
-| `window focus --wrap` | partial | stand-in |
+| `window focus -s` | works | window |
+| `window focus --wrap` | works | window |
 | `window move --index`, `--after`, `-s` | works |  |
 | `window move --before` | works |  |
-| `window move --to`, `--focus` | works | `--focus` selects the tab (stand-in) |
+| `window move --to`, `--focus` | works | window |
 | `window rename -s`, `window close -s` | works | |
 | `block new --label`, `--json`, `-b` | works | |
 | `block new --split`, `--ratio`, `--focus` | works | as `run` |
 | `block new -s`, `-w`, `-H` | partial | same code as `split`; not run through `block new` |
 | `block ls -s`, `-w`, `-A`, `-H`, `--local`, `--json`, `-q`, `--short` | works | |
 | `block inspect -s`, `-w`, `--json` | works | |
-| `block focus -s`, `-w` | partial | stand-in |
+| `block focus -s`, `-w` | works | window |
 | `block send`, `block send-key`, `block capture`, `block zoom`, `block swap` flags | partial | the same flags and states as the short forms |
 | `block call -b` | works | `-s` and `-w` are accepted |
 | `block rename -s`, `-w`, `block close -s`, `-w` | works | |
@@ -287,10 +287,12 @@ flags
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
 | `rex completion bash`, `zsh`, `fish` | generated script | partial | completes command and subcommand names, not flags or targets. each script was parsed by its shell, not tried at a prompt |
-| `rex completion powershell`, `nu` | none | not possible yet | not written |
+| `rex completion powershell`, `nu` | generated script | partial | completes command and subcommand names. neither shell was installed, so neither script is syntax checked |
 | `rex terminfo status`, `setup`, `remove`, `show`, `host install`, `host forget`, `host ls` | none | not possible yet | dactyl-core ships no terminfo entry of its own to install or guard |
 | `rex skill show` | this program's own guide | works | prints the guide in `SKILL.md` |
-| `rex skill status`, `setup`, `remove` | none | not possible yet | no installer that puts a skill or hook into each agent. flags `--agent`, `--project`, `--dry-run`, `--force`, `--session-naming`, `--json` |
+| `rex skill status` | this program's skill and hooks | works | the states rex's help lists. `--project`, `--json`. agents are claude, codex, opencode and pi |
+| `rex skill setup` | writes `skills/rex/SKILL.md` and a session start hook | partial | hooks for claude and codex only. `--agent`, `--project`, `--dry-run`, `--force`, `--session-naming`, `--json`. a file without this program's mark is left alone |
+| `rex skill remove` | removes what setup wrote | works | only marked files and hooks. `--agent`, `--project`, `--dry-run`, `--json` |
 | `rex microphone status`, `send FILE`, `install`, `access` | none | not possible yet | dactyl-core has no audio |
 | `rex speaker status`, `record FILE` | none | not possible yet | dactyl-core has no audio |
 | `rex version` | this program's version and `dcore --version` | works | `--json` has `version`, `major`, `minor`, `patch`, `dcore_version` |

@@ -349,6 +349,9 @@ try:
     check("lua zoom_block by window off", wait(lambda: zoomed() is None), zoomed())
     check("lua list_clients", "client:dactyl-window" in lua("return rex.session.list_clients{}"))
 
+    rex("do", "-e", "rex.session.focus_block{ block_id = 'block:%s' }" % other)
+    check("rex do reaches the window without a flag", focused(other), status())
+
     # two edits at once
     rex("focus", "block:" + A)
     with concurrent.futures.ThreadPoolExecutor(2) as pool:

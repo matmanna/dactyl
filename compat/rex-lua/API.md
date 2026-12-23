@@ -17,8 +17,9 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
   - `works`: ran against a throwaway dactyl-core and behaved as rex's docs describe
   - `partial`: ran, with the difference named in the row
   - `not possible yet`: the row says what dactyl lacks
-- "window" in the mapping column means dactyl's desktop window (herdr-app). calls that go to it need `--window`. they were run against a stand-in program, never against an open window
-- layouts are written to the dactyl-core document `herdr-app`, with or without a window. an open window applying them was tried by hand once and is not part of the tests
+- "window" in the mapping column means dactyl's desktop window (herdr-app). calls that go to it need `--window`. focus and zoom ran against a real window in `compat/rex-cli/window-test.py`, other window calls only against a stand-in
+- `rex do` adds `--window` by itself when a window answers
+- layouts are written to the dactyl-core document `herdr-app`, with or without a window. an open window applies them as they arrive
 
   - https://www.superlogical.com/rex/changelog (read 2026-12-22, for custom blocks)
 
@@ -117,7 +118,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | --- | --- | --- |
 | `view` | session id, label, revision, windows with their blocks | partial: each window has `block_ids` and `blocks`, no layout tree. revision counts only what this run saw |
 | `list_blocks` | every terminal, `placed` or `detached` | works |
-| `list_clients` | the window, with `--window` | partial: nothing is listed without `--window` |
+| `list_clients` | the window, with `--window` | partial: one client, the window, and its fields are dactyl's own |
 | `describe_block` | label, placement, window, method names | partial: `api` holds method names only |
 | `new_window` | starts the layout's terminals and draws them as a new tab | works |
 | `new_split` | starts terminals beside a block or a split and draws them | works |
@@ -127,14 +128,14 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `move_block` | moves the block in the window's document | works |
 | `swap_blocks` | swaps the two in the window's document | works |
 | `detach_block` | removes the block from the layout and keeps it running | works |
-| `zoom_block` | window `pane.zoom`, by block or window, with `zoom` | partial: needs `--window` |
+| `zoom_block` | window `pane.zoom`, by block or window, with `zoom` | works |
 | `resize_pane` | sets the two blocks' shares in the window's document | works |
 | `move_window` | reorders the tab in the window's document | works |
-| `focus_block` | window `pane.focus` | partial: needs `--window` |
-| `focus_window` | window `tab.select` | partial: needs `--window` |
-| `focus_direction` | window `pane.go`, or the neighbor in the layout with `wrap` | partial: needs `--window` |
-| `focus_next_pane`, `focus_previous_pane` | window `pane.focus` in layout order, with `wrap` | partial: needs `--window` |
-| `focus_next_window`, `focus_previous_window` | window `tab.select` in the session's order, with `wrap` | partial: needs `--window` |
+| `focus_block` | window `pane.focus` | works |
+| `focus_window` | window `tab.select` | works |
+| `focus_direction` | window `pane.go`, or the neighbor in the layout with `wrap` | works |
+| `focus_next_pane`, `focus_previous_pane` | window `pane.focus` in layout order, with `wrap` | works |
+| `focus_next_window`, `focus_previous_window` | window `tab.select` in the session's order, with `wrap` | works |
 | `set_label` | the label `rex.session` and the space's name | works |
 | `set_window_label` | the label `rex.window.label` and the tab's name | works |
 | `set_block_label` | the label `rex.label`, returns `revision` | works |
