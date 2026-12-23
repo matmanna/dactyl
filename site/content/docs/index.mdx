@@ -61,6 +61,7 @@ yes. it is a terminal with splits, tabs and sessions that stay alive. the agent 
 
 </Accordions>
 
+{/*
 ### will it run on my thing
 
 <Accordions>
@@ -90,61 +91,7 @@ no. there is no flake or package yet, and the one-line installer has not been tr
 </Accordion>
 
 </Accordions>
-
-### herdr people
-
-<Accordions>
-
-<Accordion id="herdr-beside" title="will it fight with my herdr install?">
-
-no. dactyl has its own window folder (`~/.herdr-app-dactyl`), its own server, sockets and settings. your herdr-app and herdr-core are left as they were.
-
-the installer does add resume hooks to claude code's and bob's settings (when those exist) and starts a user service that helps agents come back.
-
-</Accordion>
-
-<Accordion id="drop-in" title="can dactyl be a rex-like server behind my own herdr window?">
-
-yes. your window stays herdr's, and dactyl-core runs the terminals, with relaunch rules, the `rex` command and lua. after [installing](/#install):
-
-1. copy the switch mod into your herdr window: `mkdir -p ~/.config/herdr-app/mods && cp -R ~/.herdr-app-dactyl/mods/dactyl-core-switch ~/.config/herdr-app/mods/`
-2. set `"updates": "off"` in `~/.config/herdr-app/settings.json`. an app update calls `hc update`, which dactyl-core refuses
-3. open the command palette, run "Switch core", pick dactyl-core and press Restart
-
-- your herdr-core terminals keep running, but the window does not show them while dactyl-core is chosen. the same dialog switches back
-- the `rex` command reads dactyl's window by default. set `HERDR_APP_HOME=~/.config/herdr-app` to point it at yours
-
-</Accordion>
-
-<Accordion id="herdr-mods" title="do herdr themes, layouts and mods work?">
-
-yes, it is the same window app. put them in the `themes`, `layouts` or `mods` folder under `~/.herdr-app-dactyl`.
-
-a herdr layout replaces dactyl's sidebar and bars with its own. mods are code with your permissions, so read one before you install it.
-
-</Accordion>
-
-<Accordion id="herdr-sessions" title="can my herdr spaces come with me?">
-
-partly. a script makes them again as empty shells with the same names, folders, tabs and splits. running programs stay where they are.
-
-```sh
-python3 ~/.local/share/dactyl/client/clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md
-```
-
-`notes.md` records what ran in each pane, leaving out command lines that look like they hold a secret.
-
-</Accordion>
-
-<Accordion id="herdr-changes" title="what if herdr changes something?">
-
-partly your problem, mostly ours. dactyl ships its own copy of the window app with updates off, and its server is a fork at a fixed commit, so a herdr release changes nothing until a dactyl release picks it up.
-
-if you run your own herdr window on dactyl-core, a herdr update can change what it expects from a server.
-
-</Accordion>
-
-</Accordions>
+*/}
 
 ### rex people
 
@@ -273,6 +220,61 @@ partly. 71 of rex's 80 default shortcuts are bound; [keyboard shortcuts](/keys) 
 partly. on [our benchmark laptop](/benchmarks) the server started in 17 ms (rex 92), had 50 terminals ready in 224 ms (rex 1344) and used 23 MB with them open (rex 83).
 
 it is not faster at everything: raw output was level there and behind on a github runner (19 MB/s, rex 22), and sending a line from the command line is slower, partly because `send` waits on purpose.
+
+</Accordion>
+
+</Accordions>
+
+### herdr sheeple
+
+<Accordions>
+
+<Accordion id="herdr-beside" title="will it fight with my herdr install?">
+
+no. dactyl has its own window folder (`~/.herdr-app-dactyl`), its own server, sockets and settings. your herdr-app and herdr-core are left as they were.
+
+the installer does add resume hooks to claude code's and bob's settings (when those exist) and starts a user service that helps agents come back.
+
+</Accordion>
+
+<Accordion id="drop-in" title="can dactyl be a rex-like server behind my own herdr window?">
+
+yes. your window stays herdr's, and dactyl-core runs the terminals, with relaunch rules, the `rex` command and lua. after [installing](/#install):
+
+1. copy the switch mod into your herdr window: `mkdir -p ~/.config/herdr-app/mods && cp -R ~/.herdr-app-dactyl/mods/dactyl-core-switch ~/.config/herdr-app/mods/`
+2. set `"updates": "off"` in `~/.config/herdr-app/settings.json`. an app update calls `hc update`, which dactyl-core refuses
+3. open the command palette, run "Switch core", pick dactyl-core and press Restart
+
+- your herdr-core terminals keep running, but the window does not show them while dactyl-core is chosen. the same dialog switches back
+- the `rex` command reads dactyl's window by default. set `HERDR_APP_HOME=~/.config/herdr-app` to point it at yours
+
+</Accordion>
+
+<Accordion id="herdr-mods" title="do herdr themes, layouts and mods work?">
+
+yes, it is the same window app. put them in the `themes`, `layouts` or `mods` folder under `~/.herdr-app-dactyl`.
+
+a herdr layout replaces dactyl's sidebar and bars with its own. mods are code with your permissions, so read one before you install it.
+
+</Accordion>
+
+<Accordion id="herdr-sessions" title="can my herdr spaces come with me?">
+
+partly. a script makes them again as empty shells with the same names, folders, tabs and splits. running programs stay where they are.
+
+```sh
+python3 ~/.local/share/dactyl/client/clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md
+```
+
+`notes.md` records what ran in each pane, leaving out command lines that look like they hold a secret.
+
+</Accordion>
+
+<Accordion id="herdr-changes" title="what if herdr changes something?">
+
+partly your problem, mostly ours. dactyl ships its own copy of the window app with updates off, and its server is a fork at a fixed commit, so a herdr release changes nothing until a dactyl release picks it up.
+
+if you run your own herdr window on dactyl-core, a herdr update can change what it expects from a server.
 
 </Accordion>
 
