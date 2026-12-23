@@ -52,6 +52,7 @@ package() {
   mkdir -p core "$share/client"
   bsdtar -xf "dactyl-core-$pkgver-$CARCH.tar.gz" -C core
   bsdtar -xf "dactyl-client-$pkgver.tar.gz" -C "$share/client" --no-same-owner
+  chmod -R go-w "$share/client"
   printf '%s %s-%s\n' "$pkgname" "$pkgver" "$pkgrel" >"$share/package"
 
   install -Dm755 core/dactyl-core "$pkgdir/usr/bin/dactyl-core"
