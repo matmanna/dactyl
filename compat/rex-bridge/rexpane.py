@@ -22,7 +22,7 @@ BACKOFF = (1, 2, 4, 8, 15, 30)
 POLL = 1.5
 STATES = ("idle", "working", "done", "blocked", "error")
 KINDS = ("permission", "question", "auth")
-INTERPRETERS = ("node", "bun", "deno", "python", "python3", "ruby", "perl", "sh", "bash")
+APPS = {"claude-code": "claude", "gemini-cli": "gemini"}
 
 # questions a program asks its terminal. the Rex server has already answered them,
 # and a second answer from this pane would arrive at the program as typing
@@ -138,6 +138,7 @@ class Pane:
         self.ctl = self.data = None
         self.session = self.block = None
         self.kind = "shell"
+        self.program = self.agent = ""
         self.identity = Identity()
         self.wake_r, self.wake_w = os.pipe()
         self.code = None
@@ -230,11 +231,8 @@ class Pane:
             return
         got = self.call("process")
         front = got.get("foreground") or got.get("child") or {}
-        name = word(front.get("name") or front.get("argv0"))
-        script = ""
-        if name in INTERPRETERS and front.get("script"):
-            script = word(front.get("script"), 40)
-        self.identity.set(name, script)
+        self.program = word(front.get("name") or front.get("argv0"))
+        self.pose()
         cwd = str(front.get("cwd") or "")
         if cwd.startswith("/") and cwd != self.cwd:
             self.cwd = cwd
@@ -259,11 +257,20 @@ class Pane:
         except OSError:
             pass
 
+    def pose(self):
+        """dactyl-core drops reports while a shell is in front, and a script shows up as its
+        shell here, so a pane with a report poses as the program that made it"""
+        self.identity.set(self.agent or self.program)
+
     def records(self):
         if self.kind == "plugin":
             return
         now = {}
-        for r in self.call("program_status").get("records") or []:
+        found = self.call("program_status").get("records") or []
+        app = next((word(r.get("app") or r.get("effective_app")) for r in found if r.get("app") or r.get("effective_app")), "")
+        self.agent = APPS.get(app, app) or ("agent" if found else "")
+        self.pose()
+        for r in found:
             key = str(r.get("id") or "")
             now[key] = status_report(r.get("state"), key, r.get("kind"), r.get("progress"),
                                      r.get("app") or r.get("effective_app"), r.get("title"), r.get("msg"))
@@ -289,6 +296,9 @@ class Pane:
                 raise Closed()
             if what == "block_owner_changed":
                 self.owner = body.get("owner")
+                # whoever had the size is gone: this pane's size applies now
+                if not self.owner:
+                    self.take()
             if what == "block_event":
                 name = str(body.get("name"))
                 if name.startswith("program_status"):
