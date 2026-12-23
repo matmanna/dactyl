@@ -183,11 +183,18 @@ description: every shortcut in the recommended setup, and how to change them
 | action | keys | note |
 | --- | --- | --- |
 | find | <Keys>ctrl-shift-f</Keys> |  |
-| increase, decrease, reset font size | <Keys>ctrl-=</Keys>, <Keys>ctrl--</Keys>, <Keys>ctrl-0</Keys> | zooms the whole interface, as rex-rune does |
+| increase, decrease, reset font size | <Keys>ctrl-=</Keys>, <Keys>ctrl--</Keys>, <Keys>ctrl-0</Keys> | zooms the whole interface, terminal text included, as rex-rune does |
 | toggle sidebar | <Keys>ctrl-shift-b</Keys> | hiding the sidebar moves the tabs into the top bar |
 | toggle toolbar layout | <Keys>ctrl-shift-s</Keys> | Rex has above, left and right; dactyl has above and left |
 | toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | sidebar shown: the sidebar switches to activity. sidebar hidden: activity opens as a popup |
 | focus tab filter | <Keys>ctrl-alt-f</Keys> | shows the sidebar and a filter field over the session list. <Keys>enter</Keys> shows the first match, <Keys>esc</Keys> clears it |
+
+## zoom
+
+- <Keys>ctrl-=</Keys> or <Keys>ctrl-+</Keys> zooms in, <Keys>ctrl--</Keys> zooms out, <Keys>ctrl-0</Keys> goes back to 100%. the numpad keys work too
+- steps of 10%, from 50% to 300%. the top bar shows the percentage for a moment, and the zoom is kept after a restart
+- to change only the terminal text, set terminal font size in the palette
+- if the keys do nothing, run `clients/linux/setup/install.sh` again: it adds the missing ones
 
 ## how keys were chosen
 
