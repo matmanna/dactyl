@@ -1,30 +1,27 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, theme, themes, layout, spaces, appHome, readTextFile, writeTextFile, setShared } from "herdr";
+import { run, props, closeOverlay, theme, themes, layout, spaces, appHome, readTextFile, setShared, notify } from "herdr";
+import { editJson } from "./dactyl-save.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
 async function editGroups(change) {
-  const before = await readTextFile(FILE());
-  let g = { list: [], of: {} };
-  try {
-    const parsed = JSON.parse(before ?? "null");
-    if (parsed && Array.isArray(parsed.list)) g = { ...parsed, of: parsed.of ?? {} };
-  } catch {}
-  change(g);
-  await writeTextFile(FILE(), JSON.stringify(g, null, 2) + "\n", before);
+  await editJson(FILE(), (data) => {
+    const g = Array.isArray(data?.list) ? { ...data, of: data.of ?? {} } : { list: [], of: {} };
+    change(g);
+    return g;
+  });
   setShared("dactyl.groups.rev", Date.now());
 }
 
 // app.theme stores the theme for its half; appearance decides which half shows
-async function setAppearance(value) {
-  const path = `${appHome()}/settings.json`;
-  const before = await readTextFile(path);
-  let s = {};
-  try { s = JSON.parse(before ?? "{}") ?? {}; } catch { return; }
-  if (value) s.appearance = value;
-  else delete s.appearance;
-  await writeTextFile(path, JSON.stringify(s, null, 2) + "\n", before);
+function setAppearance(value) {
+  return editJson(`${appHome()}/settings.json`, (data) => {
+    const s = data ?? {};
+    if (value) s.appearance = value;
+    else delete s.appearance;
+    return s;
+  });
 }
 
 const newId = () => "g" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
@@ -57,15 +54,29 @@ export default class DactylMenu extends View {
     this.input = InputState.new({ value });
     if (value) this.input.set_selected_range({ start: 0, end: value.length });
     this.input.on("change", () => { this.text = this.input.value(); });
-    this.input.on("submit", () => this.finish());
+    this.input.on("submit", (_e, cx) => this.finish(cx));
     this.input.focus();
   }
 
-  finish() {
+  // closing the popup drops whatever it was still waiting on, so close after the write
+  save(cx, work) {
+    if (this.saving) return;
+    this.saving = true;
+    cx.spawn(async () => {
+      try {
+        await work();
+      } catch (e) {
+        notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
+      }
+      this.close();
+    });
+  }
+
+  finish(cx) {
     const name = (this.text ?? "").trim();
     const done = this.done;
-    this.close();
-    if (name) editGroups((g) => done(g, name));
+    if (!name) return this.close();
+    this.save(cx, () => editGroups((g) => done(g, name)));
   }
 
   items() {
@@ -87,8 +98,8 @@ export default class DactylMenu extends View {
       const fits = (n) => look ? n.startsWith(look) : n.startsWith("dactyl") && !/^dactyl-(glass|frost)/.test(n);
       return themes().filter((x) => fits(x.name)).map((x) => ({
         label: label(x.name), note: x.light ? "Light" : "Dark", on: same(x.colors),
-        go: () => { run("app.theme", { name: x.name }); setAppearance(x.light ? "light" : "dark"); },
-      })).concat([{ label: "Match system", sep: true, go: () => setAppearance(null) }]);
+        work: () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
+      })).concat([{ label: "Match system", sep: true, work: () => setAppearance(null) }]);
     }
     if (p.kind === "group") {
       const group = this.groups.find((g) => g.id === id);
@@ -97,7 +108,7 @@ export default class DactylMenu extends View {
           const it = g.list.find((x) => x.id === id);
           if (it) it.name = name;
         }) },
-        { label: "Delete group", sep: true, keep: true, go: () => { this.mode = "delete"; } },
+        { label: "Delete group", sep: true, keep: true, go: () => { this.mode = "delete"; this.handle.focus(); } },
       ];
     }
     const space = spaces().find((s) => s.id === id);
@@ -109,14 +120,14 @@ export default class DactylMenu extends View {
     ];
     if (local) {
       this.groups.filter((g) => g.id !== current).forEach((g, i) => out.push({
-        label: `Move to ${g.name}`, sep: i === 0, go: () => editGroups((d) => { d.of[id] = g.id; }),
+        label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => { d.of[id] = g.id; }),
       }));
       out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: () => this.ask("name", "", (g, name) => {
         const gid = newId();
         g.list.push({ id: gid, name, color: null, folded: false });
         g.of[id] = gid;
       }) });
-      if (current) out.push({ label: "Remove from group", go: () => editGroups((d) => { delete d.of[id]; }) });
+      if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
     }
     out.push({ label: "Close session", sep: true, go: () => run("space.close", { id }) });
     return out;
@@ -124,7 +135,8 @@ export default class DactylMenu extends View {
 
   choose(i, cx) {
     const it = this.items()[i];
-    if (!it) return;
+    if (!it || this.saving) return;
+    if (it.work) return this.save(cx, it.work);
     if (!it.keep) this.close();
     it.go();
     cx.notify();
@@ -144,25 +156,25 @@ export default class DactylMenu extends View {
         .child(Input.new(this.input))
         .child(h_flex().gap(6).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
-          .child(button("dm-save", "Save", () => this.finish(), true)));
+          .child(button("dm-save", "Save", (_e, cx) => this.finish(cx), true)));
     }
     if (this.mode === "delete") {
       const id = props()?.target?.id;
       const group = this.groups.find((g) => g.id === id);
-      const remove = () => {
-        this.close();
-        editGroups((g) => {
+      const remove = (cx) => {
+        this.save(cx, () => editGroups((g) => {
           g.list = g.list.filter((x) => x.id !== id);
           for (const k of Object.keys(g.of)) if (g.of[k] === id) delete g.of[k];
-        });
+        }));
       };
       return box.p(10).gap(8)
-        .on_key_down((e) => { if (e.key === "escape") this.close(); else if (e.key === "enter") remove(); })
+        .track_focus(this.handle)
+        .on_key_down((e, cx) => { if (e.key === "escape") this.close(); else if (e.key === "enter") remove(cx); })
         .child(div().text_color(t.foreground).child(`Delete ${group?.name ?? "group"}?`))
         .child(div().text_size(12).text_color(t.muted).child("Its sessions stay open and move out of the group."))
         .child(h_flex().gap(6).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
-          .child(button("dm-delete", "Delete", remove, true)));
+          .child(button("dm-delete", "Delete", (_e, cx) => remove(cx), true)));
     }
     const list = this.items();
     return box
