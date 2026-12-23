@@ -54,7 +54,9 @@ jobs:
         run: python3 bench/test_compare.py
 
       - name: Install and update
-        run: bash services/install/test-update.sh
+        run: |
+          bash services/install/test-update.sh
+          bash services/install/test-uninstall.sh
 
       - name: Docs site types
         working-directory: site

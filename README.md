@@ -63,6 +63,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 - linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
 - installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
+- no build yet for linux arm (aarch64), windows or macos
 - remove it: `sh ~/.local/share/dactyl/uninstall.sh`
 - the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
 - docs: [dactyl.fly](https://dactyl.fly)

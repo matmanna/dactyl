@@ -29,14 +29,14 @@ read in herdr-app source at commit `11ca88ff` (2026-12-16):
 HERDR_CORE_DIRS=/path/to/dactyl/compat/herdr-app HERDR_APP_NO_UPDATE=1 herdr-app
 ```
 
-- `HERDR_APP_NO_UPDATE=1` stops the app from running `hc update` after an app update. without it the call reaches dactyl-core, which refuses it ("no releases to download yet")
+- `HERDR_APP_NO_UPDATE=1` stops the app from running `hc update` after an app update. without it the call reaches dactyl-core, which looks for a dactyl-core release with herdr-app's version number
 - do not use the `core` key in the app's `settings.json` alone: if that binary fails the version check the app falls back to its normal search and finds the real `hc`
   - the core switch mod (`clients/linux/mods/dactyl-core-switch`) does set `core`, and only after this shim answered `--version`
 - the app's agent guide tells agents to run `hc` with `$HC_TERMINAL_ID`. inside a dactyl-core terminal that variable is set to the dactyl terminal's address, and the app puts this folder on its `PATH`, so `hc` there is the shim. i'm guessing terminals started by the app inherit that `PATH`; not checked
 
 ## what was checked
 
-- 2026-12-18, against an isolated dactyl-core: `hc --version` prints `hc 0.1.23`; `HC_SESSION=e2e hc ls` and `hc server status` reach the `e2e` session; `hc update --json --version 0.1.24` is refused with exit 1
+- 2026-12-18, against an isolated dactyl-core: `hc --version` prints `hc 0.1.23`; `HC_SESSION=e2e hc ls` and `hc server status` reach the `e2e` session; `hc update --json --version 0.1.24` is refused with exit 1 (a build from before dactyl-core had a release host)
 - 2026-12-18, herdr-app 0.1.21 started by `clients/linux/setup/run-dactyl.sh` with this folder in `HERDR_CORE_DIRS`: its core child was `dactyl-core connect`, `herdr-app status` had no errors, and spaces, tabs and splits could be made
 - not checked: `hc` run inside a dactyl-core terminal, and an app update with the shim in place
 
