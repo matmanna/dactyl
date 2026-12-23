@@ -1,0 +1,1670 @@
+#!/usr/bin/env python3
+"""answers rex's server api for the terminals in dactyl-core
+
+  dactyl-rexd [--socket PATH]... [--dcore PATH] [--history LINES] [-v]
+
+listens on unix sockets only. default socket: $XDG_RUNTIME_DIR/dactyl-rexd/server.sock
+"""
+import argparse, base64, hashlib, json, os, platform, pwd, queue, re, secrets, socket, stat, struct, subprocess, sys
+import threading, time, uuid
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(HERE, "..", "rex-lua"))
+sys.path.insert(0, HERE)
+import rexlayout  # noqa: E402
+import snapshot  # noqa: E402
+
+VERSION = "0.1.0"
+REVISION = 31
+REX_VERSION = "1.0.1+dactyl-rexd"
+CONTROL, DATA_PROTOCOL = "rex.control.v1", "rex.data.terminal.v1"
+CREATOR = "com.superlogical.terminal"
+FLAVOR = CREATOR + ".shell"
+NAMESPACE = uuid.UUID("7d3f1c0a-5b2e-4f6e-9a57-2d5a1b9e0c41")
+MAX_MESSAGE, MAX_CONNECTIONS, MAX_TICKETS, MAX_BACKLOG = 1 << 20, 64, 256, 8 << 20
+MAX_BLOBS, MAX_PAGE = 16, 983040
+UNPLACED = "dactyl-unplaced"
+
+# dactyl-core frame kinds
+DATA, CREDIT, CLOSE, RESIZE, FACTS = 0, 1, 2, 3, 5
+
+
+class Refused(Exception):
+    def __init__(self, code, message, status=None):
+        super().__init__(message)
+        self.code, self.message = code, message
+        self.status = status or {"bad_request": 400, "not_found": 404, "method_not_found": 404, "session_not_found": 404,
+                                 "conflict": 409, "not_supported": 400, "too_large": 413}.get(code, 500)
+
+
+class Gone(Exception):
+    pass
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def stamp(ms):
+    return datetime.fromtimestamp((ms or 0) / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+# ---- dactyl-core, always through `dcore connect` so it applies its own access rules
+
+class Line:
+    """one `dcore connect` process: json lines at first, frames after framed()"""
+
+    def __init__(self, dcore):
+        self.proc = subprocess.Popen([dcore, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, bufsize=0)
+        self.buf, self.lock, self.n = bytearray(), threading.Lock(), 0
+
+    def _fill(self):
+        chunk = self.proc.stdout.read(65536)
+        if not chunk:
+            raise Gone("dactyl-core closed the connection")
+        self.buf += chunk
+
+    def readline(self):
+        while (at := self.buf.find(b"\n")) < 0:
+            if len(self.buf) > 64 << 20:
+                raise Gone("a line from dactyl-core is too long")
+            self._fill()
+        line = bytes(self.buf[:at])
+        del self.buf[:at + 1]
+        return json.loads(line)
+
+    def read(self, n):
+        while len(self.buf) < n:
+            self._fill()
+        out = bytes(self.buf[:n])
+        del self.buf[:n]
+        return out
+
+    def write(self, data):
+        with self.lock:
+            try:
+                self.proc.stdin.write(data)
+            except (OSError, ValueError) as e:
+                raise Gone(str(e))
+
+    def request(self, method, params):
+        self.n += 1
+        return {"jsonrpc": "2.0", "id": self.n, "method": method, "params": params}
+
+    def call(self, method, params=None):
+        msg = self.request(method, params or {})
+        self.write(json.dumps(msg).encode() + b"\n")
+        while True:
+            got = self.readline()
+            if got.get("id") == msg["id"]:
+                return result_of(got)
+
+    def framed(self):
+        self.call("hello", {"framed": True})
+
+    def frame(self):
+        channel, kind, n = struct.unpack("<IBI", self.read(9))
+        if n > 16 << 20:
+            raise Gone("a frame from dactyl-core is too long")
+        return channel, kind, self.read(n)
+
+    def send_frame(self, channel, kind, payload=b""):
+        self.write(struct.pack("<IBI", channel, kind, len(payload)) + payload)
+
+    def close(self):
+        for f in (self.proc.stdin, self.proc.stdout):
+            try:
+                f.close()
+            except OSError:
+                pass
+        self.proc.kill()
+        self.proc.wait()
+
+
+def result_of(got):
+    if "error" in got:
+        e = got["error"]
+        kind = (e.get("data") or {}).get("kind")
+        raise Refused("not_found" if kind == "not_found" else "conflict", "dactyl-core: %s" % e.get("message"))
+    return got.get("result") or {}
+
+
+class Core:
+    def __init__(self, dcore):
+        self.dcore, self.line, self.lock = dcore, None, threading.Lock()
+
+    def call(self, method, params=None):
+        with self.lock:
+            for attempt in (1, 2):
+                try:
+                    if not self.line:
+                        self.line = Line(self.dcore)
+                    return self.line.call(method, params)
+                except (Gone, ValueError) as e:
+                    if self.line:
+                        self.line.close()
+                    self.line = None
+                    # a write may have happened, so only reads are sent again
+                    if attempt == 2 or method not in ("terminal.list", "terminal.get", "terminal.read", "doc.get", "server.status"):
+                        raise Refused("internal", "dactyl-core is not reachable: %s" % e)
+
+
+class Attach:
+    """one attach stream to one terminal, on its own connection"""
+
+    def __init__(self, dcore, addr, cols, rows, observe, history=0):
+        self.line = Line(dcore)
+        try:
+            self.line.framed()
+            params = {"terminal": addr, "cols": cols, "rows": rows, "history": history}
+            params.update({"observe": True, "resize_notifications": True} if observe else {"resumed": True})
+            msg = self.line.request("terminal.attach", params)
+            self.line.send_frame(0, DATA, json.dumps(msg).encode())
+            self.early = []
+            while True:
+                channel, kind, payload = self.line.frame()
+                if channel == 0 and kind == DATA:
+                    got = json.loads(payload)
+                    if got.get("id") == msg["id"]:
+                        break
+                elif channel:
+                    self.early.append((channel, kind, payload))
+            self.channel = result_of(got)["channel"]
+        except BaseException:
+            self.line.close()
+            raise
+
+    def frames(self):
+        """yields (kind, payload) for this stream; rpc replies come as ("reply", message)"""
+        while True:
+            channel, kind, payload = self.early.pop(0) if self.early else self.line.frame()
+            if channel == self.channel:
+                yield kind, payload
+                if kind == CLOSE:
+                    return
+            elif channel == 0 and kind == DATA:
+                yield "reply", json.loads(payload)
+
+    def consumed(self, n):
+        self.line.send_frame(self.channel, CREDIT, struct.pack("<I", n))
+
+    def close(self):
+        self.line.close()
+
+
+def paint(dcore, addr, cols, rows, history):
+    """the screen and history as escape sequences: an observer's first paint"""
+    stream = Attach(dcore, addr, cols, rows, True, history)
+    out, done = bytearray(), threading.Event()
+
+    def read():
+        try:
+            for kind, payload in stream.frames():
+                if kind == DATA:
+                    out.extend(payload)
+                    stream.consumed(len(payload))
+                    done.set()
+        except (Gone, ValueError, OSError):
+            pass
+
+    threading.Thread(target=read, daemon=True).start()
+    done.wait(5)
+    size = -1
+    for _ in range(40):
+        if size == len(out):
+            break
+        size = len(out)
+        time.sleep(0.05)
+    stream.close()
+    return bytes(out)
+
+
+class Keyboard:
+    """a viewer used only to type. it joins with the terminal's own size, so typing resizes nothing"""
+
+    MODES = re.compile(rb"\x1b\[\?([0-9;]+)([hl])")
+
+    def __init__(self, dcore, addr, cols, rows):
+        self.addr, self.size, self.used, self.dead = addr, (cols, rows), time.monotonic(), False
+        self.bracketed, self.tail, self.replies = False, b"", {}
+        self.stream = Attach(dcore, addr, cols, rows, False)
+        threading.Thread(target=self.drain, daemon=True).start()
+
+    def drain(self):
+        try:
+            for kind, payload in self.stream.frames():
+                if kind == DATA:
+                    text = self.tail + payload
+                    for m in self.MODES.finditer(text):
+                        if b"2004" in m.group(1).split(b";"):
+                            self.bracketed = m.group(2) == b"h"
+                    self.tail = text[-32:]
+                    self.stream.consumed(len(payload))
+                elif kind == "reply":
+                    waiting = self.replies.pop(payload.get("id"), None)
+                    if waiting:
+                        waiting.put(payload)
+        except (Gone, ValueError, OSError):
+            pass
+        self.dead = True
+
+    def resize_to(self, cols, rows):
+        if (cols, rows) != self.size:
+            self.size = (cols, rows)
+            self.stream.line.send_frame(self.stream.channel, FACTS, json.dumps({"size": {"cols": cols, "rows": rows}}).encode())
+
+    def type(self, data):
+        self.used = time.monotonic()
+        for i in range(0, len(data), 65536):
+            self.stream.line.send_frame(self.stream.channel, DATA, data[i:i + 65536])
+
+    def keys(self, names):
+        self.used = time.monotonic()
+        msg = self.stream.line.request("terminal.keys", {"terminal": self.addr, "keys": names})
+        box = self.replies[msg["id"]] = queue.Queue()
+        self.stream.line.send_frame(0, DATA, json.dumps(msg).encode())
+        try:
+            result_of(box.get(timeout=10))
+        except queue.Empty:
+            raise Refused("internal", "dactyl-core did not answer")
+
+
+# ---- sessions, windows and blocks, rebuilt from the layout document and the terminal list
+
+def tree(node, rect, blocks, uid):
+    """dactyl's rows and columns of any width, as rex's two-way splits"""
+    term = rexlayout.terminal_of(node)
+    if term:
+        return {"rect": rect, "block_id": blocks[term]} if term in blocks else None
+    kids = [c for c in node.get("children") or [] if any(t in blocks for t in rexlayout.leaves(c))]
+    if not kids:
+        return None
+    if len(kids) == 1:
+        return tree(kids[0], rect, blocks, uid)
+    weights = [(c.get("size") or {}).get("weight", 1) for c in kids]
+    ratio = weights[0] / (sum(weights) or 1)
+    across = node.get("type") != "column"
+    x, y, w, h = rect
+    first = [x, y, w * ratio, h] if across else [x, y, w, h * ratio]
+    second = [x + w * ratio, y, w * (1 - ratio), h] if across else [x, y + h * ratio, w, h * (1 - ratio)]
+    rest = {"id": node.get("id"), "type": node.get("type"), "children": kids[1:]}
+    return {"rect": rect, "split": {
+        "split_id": uid("split", "%s/%d" % (node.get("id"), len(kids))),
+        "direction": "horizontal" if across else "vertical", "ratio": round(ratio, 6),
+        "before": tree(kids[0], first, blocks, uid), "after": tree(rest, second, blocks, uid)}}
+
+
+def order_of(layout, out):
+    if layout.get("block_id"):
+        out.append(layout["block_id"])
+    else:
+        order_of(layout["split"]["before"], out)
+        order_of(layout["split"]["after"], out)
+    return out
+
+
+class Model:
+    def __init__(self, server):
+        self.server, self.core = server, server.core
+        self.lock = threading.RLock()
+        self.sessions, self.blocks, self.views, self.revisions = [], {}, {}, {}
+        self.focus, self.active = {}, {}
+        self.base = int(time.time())
+        status = self.core.call("server.status")
+        self.identity = (status.get("core") or {}).get("id") or "local"
+        self.dirty = threading.Event()
+
+    def uid(self, kind, raw):
+        return "%s:%s" % (kind, uuid.uuid5(NAMESPACE, "%s/%s/%s" % (self.identity, kind, raw)))
+
+    def start(self):
+        self.refresh()
+        threading.Thread(target=self.follow, daemon=True).start()
+        threading.Thread(target=self.rebuild, daemon=True).start()
+
+    def follow(self):
+        while True:
+            line = None
+            try:
+                line = Line(self.server.dcore)
+                line.call("events.subscribe", {})
+                self.dirty.set()
+                while True:
+                    if line.readline().get("method") != "heartbeat":
+                        self.dirty.set()
+            except (Gone, Refused, ValueError, OSError):
+                if line:
+                    line.close()
+                time.sleep(1)
+
+    def rebuild(self):
+        while True:
+            self.dirty.wait()
+            time.sleep(0.05)
+            self.dirty.clear()
+            try:
+                self.refresh()
+            except Refused as e:
+                self.server.log("refresh failed: %s" % e.message)
+
+    def refresh(self):
+        with self.lock:
+            world = rexlayout.World(self.core.call)
+            sessions = [self.session(s, world) for s in world.sessions]
+            loose = [b for b in world.blocks if b["visible"] and not b["space"]]
+            if loose:
+                sid = self.uid("session", UNPLACED)
+                sessions.append({"id": sid, "raw": UNPLACED, "label": "terminals",
+                                 "windows": [self.window(sid, b["addr"], b["label"] or b["addr"], None, [b]) for b in loose]})
+            before = (self.sessions, self.blocks, self.views)
+            self.sessions = [s for s in sessions if s["windows"]]
+            self.blocks = {b["id"]: b for s in self.sessions for w in s["windows"] for b in w["blocks"]}
+            self.views = {}
+            for s in self.sessions:
+                view = self.view_of(s)
+                old = before[2].get(s["id"])
+                revision = self.revisions.get(s["id"], self.base)
+                if old and {k: v for k, v in old.items() if k != "revision"} != view:
+                    revision += 1
+                self.revisions[s["id"]] = revision
+                self.views[s["id"]] = dict(view, revision=revision)
+            self.world = world
+            self.server.changes(before, (self.sessions, self.blocks, self.views))
+
+    def session(self, s, world):
+        sid = self.uid("session", s["raw"])
+        windows = []
+        for w in s["windows"]:
+            doc = world.doc_tabs.get(w["raw"]) or {}
+            visible = [b for b in w["blocks"] if b["visible"]]
+            windows.append(self.window(sid, w["raw"], w["label"], doc.get("root"), visible))
+        return {"id": sid, "raw": s["raw"], "label": s["label"], "windows": [w for w in windows if w["blocks"]]}
+
+    def window(self, sid, raw, label, root, found):
+        wid = self.uid("window", raw)
+        blocks = [{"id": self.uid("block", b["addr"]), "addr": b["addr"], "label": b["label"] or "shell",
+                   "rec": b["rec"], "session": sid, "window": wid} for b in found]
+        ids = {b["addr"]: b["id"] for b in blocks}
+        listed = set(rexlayout.leaves(root)) if root else set()
+        extra = [{"type": "block", "content": {"terminal": b["addr"]}} for b in blocks if b["addr"] not in listed]
+        if extra:
+            root = {"id": raw, "type": "row", "children": ([root] if root else []) + extra}
+        layout = tree(root, [0, 0, 1, 1], ids, self.uid) if blocks else None
+        if layout:
+            rank = {bid: i for i, bid in enumerate(order_of(layout, []))}
+            blocks.sort(key=lambda b: rank.get(b["id"], len(rank)))
+        wid_label = label or "Window " + wid[-8:]
+        return {"id": wid, "raw": raw, "label": wid_label, "layout": layout, "blocks": blocks}
+
+    def public(self, b):
+        return {"block_id": b["id"], "label": b["label"], "creator_name": CREATOR, "flavor": FLAVOR,
+                "host_id": self.server.host_id, "owner": self.server.desktop["client_id"]}
+
+    def view_of(self, s):
+        windows = []
+        for w in s["windows"]:
+            ids = [b["id"] for b in w["blocks"]]
+            focused = self.focus.get(w["id"])
+            windows.append({"window_id": w["id"], "label": w["label"],
+                            "focused_block_id": focused if focused in ids else ids[0],
+                            "layers": [{"layer_id": self.uid("layer", w["raw"]), "kind": "tiled", "bounds": [0, 0, 1, 1],
+                                        "layout": w["layout"], "blocks": [self.public(b) for b in w["blocks"]]}]})
+        active = self.active.get(s["id"])
+        ids = [w["window_id"] for w in windows]
+        return {"session_id": s["id"], "label": s["label"], "windows": windows,
+                "active_window_id": active if active in ids else ids[0]}
+
+    def find_session(self, sid):
+        with self.lock:
+            for s in self.sessions:
+                if s["id"] == sid:
+                    return s
+        raise Refused("session_not_found", "session not found")
+
+    def find_block(self, sid, bid):
+        self.find_session(sid)
+        with self.lock:
+            b = self.blocks.get(bid)
+        if not b or b["session"] != sid:
+            raise Refused("not_found", "block not found")
+        return b
+
+    def find_window(self, sid, wid):
+        s = self.find_session(sid)
+        for w in s["windows"]:
+            if w["id"] == wid:
+                return w
+        raise Refused("not_found", "window not found")
+
+
+# ---- what a terminal reports, in rex's shapes
+
+INTERPRETERS = ("node", "bun", "deno", "python", "python3", "ruby", "perl", "sh", "bash")
+
+
+def process_of(rec, pid=None, argv=None, name=None, cwd=None):
+    argv = argv or rec.get("argv") or []
+    name = name or os.path.basename(argv[0] if argv else "sh")
+    out = {"pid": pid or rec.get("pid") or 0, "user_id": os.getuid(), "user": pwd.getpwuid(os.getuid()).pw_name,
+           "name": name, "argv0": (argv[0] if argv else name)[:256], "cwd": cwd or rec.get("cwd") or ""}
+    if os.path.basename(out["argv0"]) in INTERPRETERS and len(argv) > 1 and argv[1].startswith("/"):
+        out["script"] = argv[1]
+    return out
+
+
+def foreground_of(rec):
+    f = rec.get("foreground")
+    return process_of(rec, f.get("pid"), f.get("argv"), f.get("name"), f.get("cwd")) if f else None
+
+
+def status_records(rec):
+    fg = foreground_of(rec)
+    out = []
+    for key, status in [("", rec.get("status"))] + sorted((rec.get("records") or {}).items()):
+        if not status:
+            continue
+        item = {k: status[k] for k in ("state", "kind", "progress", "app", "title", "msg") if status.get(k) is not None}
+        item.setdefault("state", "idle")
+        if key:
+            item["id"] = key
+        app = status.get("app") or (rec.get("status") or {}).get("app")
+        if app:
+            item["effective_app"] = app
+        item["updated_at"] = stamp(rec.get("status_ms"))
+        if fg:
+            item["owner"] = {"pid": fg["pid"], "name": fg["name"]}
+        out.append(item)
+    return out
+
+
+# ---- rex's methods
+
+TERMINAL_METHODS = {
+    "blob_read": "Read the rest of a large result.",
+    "format": "Get the screen and scrollback as text or escape sequences.",
+    "modes": "List terminal modes.",
+    "process": "Get the processes running in the terminal.",
+    "program_status": "List the status that programs have reported.",
+    "pwd": "Get the working directory.",
+    "resize": "Request a size. The size stays the Dactyl window's.",
+    "size": "Get the terminal's size.",
+    "title": "Get the terminal's title.",
+    "write": "Type text into the terminal.",
+}
+
+KEY_NAMES = {"enter": "enter", "numpad_enter": "enter", "tab": "tab", "backspace": "backspace", "escape": "esc",
+             "arrow_up": "up", "arrow_down": "down", "arrow_left": "left", "arrow_right": "right", "home": "home",
+             "end": "end", "page_up": "pageup", "page_down": "pagedown", "delete": "delete", "insert": "insert",
+             "space": "space"}
+KEY_NAMES.update({"f%d" % i: "f%d" % i for i in range(1, 13)})
+
+
+def key_input(key):
+    """a rex key event as ("text", str), ("keys", [name]) or None"""
+    if not isinstance(key, dict) or key.get("action") == "release":
+        return None
+    mods = [m for m in str(key.get("mods") or "").split("+") if m in ("ctrl", "alt", "shift")]
+    text = key.get("text") or ""
+    name = KEY_NAMES.get(key.get("key"))
+    if text and "ctrl" not in mods and "alt" not in mods and not (name and name != "space"):
+        return "text", text
+    if not name:
+        point = key.get("unshifted_codepoint") or 0
+        if not 32 < point < 127:
+            return ("text", text) if text else None
+        name = chr(point)
+    return "keys", ["+".join(mods + [name])]
+
+
+class Api:
+    """the methods of one control connection"""
+
+    def __init__(self, server, conn):
+        self.server, self.conn, self.model, self.core = server, conn, server.model, server.core
+
+    def call(self, method, p):
+        if not isinstance(p, dict):
+            raise Refused("bad_request", "payload must be an object")
+        if method == "block.method":
+            return self.terminal(str(p.get("method")), p)
+        if method.startswith(CREATOR + "."):
+            return self.terminal(method[len(CREATOR) + 1:], p)
+        handler = getattr(self, "m_" + method.replace(".", "_"), None)
+        if not handler:
+            raise Refused("method_not_found", "method not found: %s" % method[:128])
+        return handler(p)
+
+    def need(self, p, name, kind=str):
+        value = p.get(name)
+        if not isinstance(value, kind):
+            raise Refused("bad_request", "%s is missing or has the wrong type" % name)
+        return value
+
+    def joined(self, p, only_attach=False):
+        sid = self.need(p, "session_id")
+        self.model.find_session(sid)
+        if sid not in self.conn.attached and (only_attach or not self.conn.scope):
+            raise Refused("conflict", "the connection is not attached to the session")
+        return sid
+
+    def block_of(self, p, only_attach=False):
+        sid = self.joined(p, only_attach)
+        return self.model.find_block(sid, self.need(p, "block_id"))
+
+    # server and clients
+
+    def m_server_status(self, p):
+        return self.server.status()
+
+    def m_server_version(self, p):
+        return {"rex_version": REX_VERSION, "platform": "%s_%s" % (sys.platform, {"x86_64": "amd64", "aarch64": "arm64"}.get(
+            platform.machine(), platform.machine())), "dirty": False, "api_revision": REVISION, "api_min_revision": 0}
+
+    def m_server_whoami(self, p):
+        return {"principal": self.conn.principal, "account": pwd.getpwuid(os.getuid()).pw_name}
+
+    def m_hosts_list(self, p):
+        return {"hosts": []}
+
+    def m_client_list(self, p):
+        return {"clients": self.server.clients()}
+
+    def m_client_set_label(self, p):
+        self.conn.info["label"] = str(p.get("label") or "")[:128]
+        return {}
+
+    def m_block_creator_list(self, p):
+        methods = {n: {"description": d, "input_schema": {"type": "object"}, "output_schema": {"type": "object"}}
+                   for n, d in TERMINAL_METHODS.items()}
+        return {"creators": [{"name": CREATOR, "title": "Terminal", "description": "A terminal in dactyl-core.",
+                              "host_id": self.server.host_id,
+                              "flavors": [{"name": "shell", "flavor": FLAVOR, "title": "Shell", "description": "A shell.",
+                                           "options_schema": {"type": "object"}}],
+                              "api": {"methods": methods, "events": {}}}]}
+
+    # sessions
+
+    def m_session_list(self, p):
+        with self.model.lock:
+            return {"sessions": [{"session_id": s["id"], "label": s["label"]} for s in self.model.sessions]}
+
+    def m_session_view(self, p):
+        sid = self.joined(p)
+        with self.model.lock:
+            return self.model.views[sid]
+
+    def m_session_attach(self, p):
+        sid = self.need(p, "session_id")
+        self.model.find_session(sid)
+        self.conn.attached.add(sid)
+        with self.model.lock:
+            return {"client_id": self.conn.client_id, "view": self.model.views[sid]}
+
+    def m_session_attach_all(self, p):
+        scope = p.get("event_scope")
+        if scope not in ("session", "all"):
+            raise Refused("bad_request", "event_scope must be session or all")
+        self.conn.scope = scope
+        return self.m_session_list(p)
+
+    def m_session_detach(self, p):
+        self.conn.attached.discard(self.need(p, "session_id"))
+        return {}
+
+    def m_session_bootstrap(self, p):
+        listing = self.m_session_attach_all(p)
+        out = {"client_id": self.conn.client_id, "server_status": self.server.status(), "attach_all": listing,
+               "selected_session": None}
+        known = {s["session_id"]: s for s in listing["sessions"]}
+        wanted = p.get("attach_session_ids")
+
+        def join(sid):
+            return {"session": known[sid], "view": self.m_session_attach({"session_id": sid})["view"]}
+
+        if wanted is None:
+            preferred = p.get("preferred_session_id")
+            pick = preferred if preferred in known else next(iter(known), None)
+            if pick:
+                out["selected_session"] = join(pick)
+        else:
+            out["attached_sessions"] = [join(s) for s in dict.fromkeys(wanted) if s in known]
+        views = [out["selected_session"]] if out["selected_session"] else out.get("attached_sessions") or []
+        out["data_tickets"] = []
+        for spec in (p.get("data_tickets") or [])[:8]:
+            if not isinstance(spec, dict) or spec.get("creator_name") != CREATOR:
+                continue
+            for entry in views:
+                sid = entry["session"]["session_id"]
+                for w in entry["view"]["windows"]:
+                    for b in w["layers"][0]["blocks"]:
+                        got = self.m_data_connect({"session_id": sid, "block_id": b["block_id"],
+                                                   "data_ref_id": spec.get("data_ref_id"),
+                                                   "subprotocol": spec.get("subprotocol")})
+                        out["data_tickets"].append(dict(got, session_id=sid, block_id=b["block_id"],
+                                                        data_ref_id=spec.get("data_ref_id"),
+                                                        subprotocol=spec.get("subprotocol")))
+        return out
+
+    def m_session_list_blocks(self, p):
+        sid = self.joined(p)
+        s = self.model.find_session(sid)
+        blocks = []
+        for w in s["windows"]:
+            blocks += [dict(self.model.public(b), placement="placed", window_id=w["id"]) for b in w["blocks"]]
+        return {"blocks": sorted(blocks, key=lambda b: b["block_id"])}
+
+    def m_session_list_clients(self, p):
+        sid = self.joined(p)
+        return {"clients": [c for c in self.server.clients() if sid in c.get("session_ids", [])]}
+
+    def m_session_describe_block(self, p):
+        b = self.block_of(p)
+        methods = self.m_block_creator_list(p)["creators"][0]["api"]["methods"]
+        return {"block": dict(self.model.public(b), placement="placed", window_id=b["window"]),
+                "api": {"methods": methods, "events": {}}}
+
+    def m_target_resolve(self, p):
+        kinds, queries = self.need(p, "kinds", list), self.need(p, "queries", list)
+        if not kinds or not queries or len(queries) > 64 or not set(kinds) <= {"session", "window", "block", "client"}:
+            raise Refused("bad_request", "kinds and queries are required")
+        items = []
+        with self.model.lock:
+            for s in self.model.sessions:
+                items.append(({"kind": "session", "session_id": s["id"], "label": s["label"]}, s["id"], None))
+                for i, w in enumerate(s["windows"], 1):
+                    items.append(({"kind": "window", "session_id": s["id"], "window_id": w["id"], "label": w["label"],
+                                   "ordinal": i, "where": "window %d" % i}, w["id"], i))
+                    for b in w["blocks"]:
+                        items.append(({"kind": "block", "session_id": s["id"], "window_id": w["id"], "block_id": b["id"],
+                                       "label": b["label"], "where": "window %d" % i}, b["id"], None))
+            views = dict(self.model.views)
+        for c in self.server.clients():
+            items.append(({"kind": "client", "client_id": c["client_id"], "label": c["info"].get("label", ""),
+                           "where": c["info"].get("name", "")}, c["client_id"], None))
+        items = [i for i in items if i[0]["kind"] in kinds]
+
+        def match(q):
+            q = str(q)
+            if not q:
+                return self.default_target(items, views)
+            suffix = q.lower() if re.fullmatch(r"[0-9a-fA-F]{4,32}", q) else None
+            for test in (lambda t, i, n: i == q, lambda t, i, n: t["label"].lower() == q.lower(),
+                         lambda t, i, n: q.isdigit() and n == int(q),
+                         lambda t, i, n: suffix and i.split(":", 1)[1].replace("-", "").endswith(suffix)):
+                hits = [t for t, i, n in items if test(t, i, n)]
+                if hits:
+                    return hits
+            return []
+
+        results = []
+        for q in queries:
+            hits = match(q)
+            if len(hits) == 1:
+                results.append({"query": q, "status": "resolved", "target": hits[0]})
+            else:
+                results.append(dict({"query": q, "status": "ambiguous" if hits else "not_found"},
+                                    **({"candidates": hits} if hits else {})))
+        return {"results": results}
+
+    def default_target(self, items, views):
+        for view in views.values():
+            window = next((w for w in view["windows"] if w["window_id"] == view["active_window_id"]), None)
+            for t, ident, _ in items:
+                if (t["kind"] == "session" and ident == view["session_id"]
+                        or window and t["kind"] == "window" and ident == window["window_id"]
+                        or window and t["kind"] == "block" and ident == window["focused_block_id"]):
+                    return [t]
+        return []
+
+    # owners and sizes: the dactyl window keeps every terminal, so a phone cannot shrink a desktop pane
+
+    def claim(self, p):
+        sid = self.joined(p, True)
+        wanted = p.get("block_ids") or [b for b, v in self.model.blocks.items() if v["session"] == sid]
+        for bid in wanted:
+            self.model.find_block(sid, bid)
+        return {"blocks": [{"block_id": bid, "owner": self.server.desktop["client_id"]} for bid in dict.fromkeys(wanted)]}
+
+    m_session_own_block = claim
+    m_session_disown_block = claim
+
+    # input
+
+    def m_client_key(self, p):
+        sid = self.joined(p)
+        bid = p.get("block_id")
+        if not bid:
+            view = self.model.views[sid]
+            bid = next(w["focused_block_id"] for w in view["windows"] if w["window_id"] == view["active_window_id"])
+        b = self.model.find_block(sid, bid)
+        got = key_input(p.get("key"))
+        if got:
+            self.server.type(b, got[0], got[1])
+        return {"handled": False}
+
+    def m_block_event(self, p):
+        b = self.block_of(p)
+        event = self.need(p, "event", dict)
+        kind, payload = event.get("type"), event.get("payload") or {}
+        if kind == "paste":
+            self.server.type(b, "paste", self.need(payload, "text"))
+        elif kind == "key":
+            got = key_input(payload)
+            if got:
+                self.server.type(b, got[0], got[1])
+        elif kind not in ("focus", "mouse", "wheel"):
+            raise Refused("bad_request", "unknown event type")
+        return {}
+
+    # data
+
+    def m_data_connect(self, p):
+        b = self.block_of(p, True)
+        if p.get("data_ref_id") != "terminal":
+            raise Refused("not_found", "the block has no such data")
+        ticket = self.server.ticket(b, p.get("subprotocol"), self.conn)
+        return {"ticket": base64.urlsafe_b64encode(ticket).decode().rstrip("="), "expires_in_ms": 60000}
+
+    # block methods
+
+    def terminal(self, name, p):
+        b = self.block_of(p)
+        args = p.get("args") or {}
+        if name not in TERMINAL_METHODS or not isinstance(args, dict):
+            raise Refused("method_not_found", "method not found: %s" % name[:128])
+        rec = b["rec"]
+        if name == "write":
+            data = self.need(args, "data")
+            self.server.type(b, "text", data)
+            return {"bytes_written": len(data.encode("utf-8", "replace"))}
+        if name == "title":
+            fg = foreground_of(rec)
+            out = {"title": rec.get("title") or ""}
+            if out["title"] and fg:
+                out["owner"] = {"pid": fg["pid"], "name": fg["name"]}
+            return out
+        if name == "process":
+            fg = foreground_of(rec)
+            out = {"last_exit": None if rec.get("state") == "live" else {"exit_code": rec.get("exit_code") or 0},
+                   "child": process_of(rec), "foreground": fg, "home": os.path.expanduser("~")}
+            return out
+        if name == "program_status":
+            return {"records": status_records(rec)}
+        if name == "pwd":
+            fg = foreground_of(rec)
+            cwd = (fg or {}).get("cwd") or rec.get("cwd")
+            return {"pwd": cwd} if cwd else {}
+        if name == "size":
+            return {"columns": rec["cols"], "rows": rec["rows"], "cell_width_px": 8, "cell_height_px": 16,
+                    "owner": self.server.desktop["client_id"], "desired": []}
+        if name == "resize":
+            for k in ("columns", "rows"):
+                if not (isinstance(args.get(k), int) and 0 < args[k] < 65536):
+                    raise Refused("bad_request", "%s must be from 1 to 65535" % k)
+            return {}
+        if name == "modes":
+            got = paint(self.server.dcore, b["addr"], rec["cols"], rec["rows"], 0)
+            last = dict((m.group(1), m.group(2)) for m in re.finditer(rb"\x1b\[\?(\d+)([hl])", got))
+            alternate = any(last.get(n) == b"h" for n in (b"47", b"1047", b"1049"))
+            modes = [("wraparound", 7, last.get(b"7") != b"l", True), ("bracketed_paste", 2004, last.get(b"2004") == b"h", False)]
+            return {"screen": "alternate" if alternate else "primary",
+                    "modes": [dict({"name": n, "number": i, "set": on}, **({"default": True} if d else {}))
+                              for n, i, on, d in modes]}
+        if name == "format":
+            return self.format(b, args)
+        return self.blob_read(args)
+
+    def format(self, b, args):
+        kind = args.get("format") or "text"
+        rec = b["rec"]
+        if kind == "text":
+            got = self.core.call("terminal.read", {"terminal": b["addr"], "lines": self.server.history})
+            content = got.get("text") or ""
+            if args.get("trim"):
+                content = "\n".join(line.rstrip() for line in content.split("\n"))
+        elif kind == "vt":
+            content = paint(self.server.dcore, b["addr"], rec["cols"], rec["rows"], self.server.history).decode("utf-8", "replace")
+        else:
+            raise Refused("not_supported", "only text and vt are supported")
+        limit = args.get("max_bytes") or 0
+        if not isinstance(limit, int) or limit < 0:
+            raise Refused("bad_request", "max_bytes must not be negative")
+        total = len(content.encode())
+        first, size = page(content.encode(), 0, min(limit, MAX_PAGE) if limit else MAX_PAGE)
+        if size == total:
+            return dict({"content": first}, **({"total": total, "eof": True} if limit else {}))
+        if not limit:
+            raise Refused("too_large", "the output does not fit in one reply")
+        return {"content": first, "id": self.conn.keep(content.encode()), "total": total, "eof": False}
+
+    def blob_read(self, args):
+        ident = args.get("id") or max(self.conn.blobs, default=0)
+        offset = args.get("offset") or 0
+        data = self.conn.blobs.get(ident)
+        if data is None:
+            raise Refused("not_found", "no such result")
+        if not isinstance(offset, int) or offset < 0:
+            raise Refused("bad_request", "offset must not be negative")
+        limit = args.get("max_bytes") or 49152
+        text, used = page(data, offset, min(limit, MAX_PAGE))
+        return {"id": ident, "data": text, "total": len(data), "eof": offset + used >= len(data)}
+
+    # focus: kept here, the window app has its own
+
+    def m_session_focus_block(self, p):
+        sid = self.joined(p)
+        b = self.model.find_block(sid, self.need(p, "block_id"))
+        self.model.focus[b["window"]], self.model.active[sid] = b["id"], b["window"]
+        self.model.refresh()
+        return {"revision": self.model.revisions[sid]}
+
+    def m_session_focus_window(self, p):
+        sid = self.joined(p)
+        self.model.find_window(sid, self.need(p, "window_id"))
+        self.model.active[sid] = p["window_id"]
+        self.model.refresh()
+        return {"revision": self.model.revisions[sid]}
+
+    # changes, written to the layout document so the dactyl window follows
+
+    def block_spec(self, layout):
+        if not isinstance(layout, dict) or not isinstance(layout.get("block"), dict):
+            raise Refused("not_supported", "one block at a time")
+        spec = layout["block"]
+        if spec.get("flavor") != FLAVOR:
+            raise Refused("not_supported", "only terminals can be created")
+        options = spec.get("options") or {}
+        command = options.get("command")
+        if command is not None and not (isinstance(command, list) and all(isinstance(c, str) for c in command)):
+            raise Refused("bad_request", "command must be a list of strings")
+        return spec.get("label"), command, options.get("cwd")
+
+    def spawn(self, spec, space, tab, names, cwd=None):
+        label, command, wanted = spec
+        labels = dict(names, **{rexlayout.SPACE: space, rexlayout.TAB: tab})
+        if label:
+            labels[rexlayout.L_BLOCK] = str(label)[:128]
+        folder = wanted if wanted and os.path.isdir(wanted) else cwd if cwd and os.path.isdir(cwd) else os.path.expanduser("~")
+        params = {"labels": labels, "keep": False, "no_parent": True, "cwd": folder}
+        if command:
+            params["argv"] = command
+        return self.core.call("terminal.run", params)["address"]
+
+    def adopt(self, space, change=None):
+        """write what the labels say into the layout document, then apply change"""
+        self.model.refresh()
+
+        def edit(doc):
+            session = next((s for s in self.model.world.sessions if s["raw"] == space), None)
+            if session:
+                # materialize appends to a tab's root, which must not be a lone terminal
+                listed = {t for _, tab in self.model.world.doc_tabs.items() for t in rexlayout.leaves(tab.get("root"))}
+                for w in session["windows"]:
+                    _, tab = rexlayout.find_tab(doc, w["raw"])
+                    if tab and rexlayout.terminal_of(tab["root"]) and any(b["addr"] not in listed for b in w["blocks"]):
+                        tab["root"] = {"id": w["raw"], "type": "row", "children": [tab["root"]]}
+                rexlayout.materialize(doc, session)
+            if change:
+                change(doc)
+
+        try:
+            rexlayout.edit(self.core.call, edit)
+        except rexlayout.LayoutError as e:
+            raise Refused("conflict", str(e))
+        self.model.refresh()
+
+    def placed(self, sid):
+        s = self.model.find_session(sid)
+        if s["raw"] == UNPLACED:
+            raise Refused("not_supported", "these terminals are not in the dactyl window")
+        return s
+
+    def m_session_create(self, p):
+        windows = p.get("initial_windows") or []
+        specs = [self.block_spec((w or {}).get("layout")) for w in windows]
+        if not specs:
+            raise Refused("not_supported", "a session needs a first window")
+        space, label = rexlayout.new_id("s"), str(p.get("label") or "")[:128]
+        made = []
+        for w, spec in zip(windows, specs):
+            tab, name = rexlayout.new_id("t"), str(w.get("window_label") or "")[:128]
+            names = dict({rexlayout.L_SESSION: label} if label else {}, **({rexlayout.L_WINDOW: name} if name else {}))
+            made.append((tab, self.spawn(spec, space, tab, names)))
+        self.adopt(space)
+        sid = self.model.uid("session", space)
+        return {"session_id": sid, "initial_windows": [
+            {"window_id": self.model.uid("window", tab), "block_ids": [self.model.uid("block", addr)],
+             "revision": self.model.revisions.get(sid, 0)} for tab, addr in made]}
+
+    def m_session_new_window(self, p):
+        sid = self.joined(p)
+        s = self.placed(sid)
+        spec = self.block_spec(p.get("layout"))
+        tab, name = rexlayout.new_id("t"), str(p.get("window_label") or "")[:128]
+        cwd = s["windows"][0]["blocks"][0]["rec"].get("cwd")
+        addr = self.spawn(spec, s["raw"], tab, {rexlayout.L_WINDOW: name} if name else {}, cwd)
+        if p.get("focus") is not False:
+            self.model.active[sid] = self.model.uid("window", tab)
+        self.adopt(s["raw"])
+        return {"window_id": self.model.uid("window", tab), "block_ids": [self.model.uid("block", addr)],
+                "revision": self.model.revisions[sid]}
+
+    def m_session_new_split(self, p):
+        sid = self.joined(p)
+        s = self.placed(sid)
+        view = self.model.views[sid]
+        anchor = p.get("anchor_id")
+        if not anchor:
+            wid = p.get("window_id") or view["active_window_id"]
+            anchor = next((w["focused_block_id"] for w in view["windows"] if w["window_id"] == wid), None)
+        if str(anchor).startswith("split:"):
+            raise Refused("not_supported", "splitting beside a whole split")
+        b = self.model.find_block(sid, anchor)
+        direction, side = p.get("direction"), p.get("side")
+        places = {("horizontal", "after"): "right", ("horizontal", "before"): "left",
+                  ("vertical", "after"): "below", ("vertical", "before"): "above"}
+        if (direction, side) not in places:
+            raise Refused("bad_request", "direction or side is wrong")
+        ratio = p.get("ratio") or 0.5
+        if not isinstance(ratio, (int, float)) or not 0 < ratio < 1:
+            raise Refused("bad_request", "ratio must be between 0 and 1")
+        spec = self.block_spec(p.get("layout"))
+        window = self.model.find_window(sid, b["window"])
+        addr = self.spawn(spec, s["raw"], window["raw"], {}, b["rec"].get("cwd"))
+        ids = []
+
+        def change(doc):
+            share = 1 - ratio if side == "after" else ratio
+            ids.append(rexlayout.insert(doc, b["addr"], addr, places[(direction, side)], share))
+
+        self.adopt(s["raw"], change)
+        new = self.model.uid("block", addr)
+        if p.get("focus"):
+            self.model.focus[window["id"]] = new
+            self.model.refresh()
+        return {"anchor_id": anchor, "block_ids": [new], "split_ids": [self.model.uid("split", "%s/2" % ids[-1])],
+                "revision": self.model.revisions[sid]}
+
+    def close(self, blocks):
+        for b in blocks:
+            for method in ("terminal.kill", "terminal.rm"):
+                try:
+                    self.core.call(method, {"terminal": b["addr"]})
+                except Refused:
+                    pass
+
+        def edit(doc):
+            for b in blocks:
+                rexlayout.remove(doc, b["addr"])
+
+        if blocks:
+            rexlayout.edit(self.core.call, edit)
+        self.model.refresh()
+
+    def m_block_close(self, p):
+        sid = self.joined(p)
+        if p.get("block_id"):
+            b = self.model.find_block(sid, p["block_id"])
+        else:
+            wid = self.need(p, "window_id")
+            self.model.find_window(sid, wid)
+            view = next(w for w in self.model.views[sid]["windows"] if w["window_id"] == wid)
+            b = self.model.find_block(sid, view["focused_block_id"])
+        if p.get("keep_last") and len(self.model.find_window(sid, b["window"])["blocks"]) == 1:
+            raise Refused("conflict", "it is the only block in the window")
+        self.close([b])
+        return {"block_id": b["id"], "revision": self.model.revisions.get(sid, 0)}
+
+    def m_session_close_window(self, p):
+        sid = self.joined(p)
+        self.close(self.model.find_window(sid, p.get("window_id") or self.model.views[sid]["active_window_id"])["blocks"])
+        return {"revision": self.model.revisions.get(sid, 0)}
+
+    def m_session_destroy(self, p):
+        s = self.model.find_session(self.need(p, "session_id"))
+        self.close([b for w in s["windows"] for b in w["blocks"]])
+        return {}
+
+    def m_session_set_label(self, p):
+        sid = self.joined(p)
+        s = self.placed(sid)
+        label = str(p.get("label") or "")[:128]
+
+        def change(doc):
+            space = rexlayout.find_space(doc, s["raw"])
+            if space and label:
+                space["name"] = label
+
+        self.adopt(s["raw"], change)
+        return {"revision": self.model.revisions[sid]}
+
+    def m_session_set_window_label(self, p):
+        sid = self.joined(p)
+        s = self.placed(sid)
+        w = self.model.find_window(sid, self.need(p, "window_id"))
+        label = str(p.get("label") or "")[:128]
+
+        def change(doc):
+            _, tab = rexlayout.find_tab(doc, w["raw"])
+            if tab and label:
+                tab["name"] = label
+
+        self.adopt(s["raw"], change)
+        return {"revision": self.model.revisions[sid]}
+
+    def m_session_set_block_label(self, p):
+        sid = self.joined(p)
+        b = self.model.find_block(sid, self.need(p, "block_id"))
+        self.core.call("terminal.label", {"terminal": b["addr"], "labels": {rexlayout.L_BLOCK: str(p.get("label") or "")[:128]}})
+        self.model.refresh()
+        return {"revision": self.model.revisions[sid]}
+
+
+def page(data, offset, limit):
+    """text from offset that fits `limit` bytes once encoded as a json string; returns (text, bytes used)"""
+    end = min(len(data), offset + limit)
+    while True:
+        while offset < end < len(data) and data[end] & 0xC0 == 0x80:
+            end -= 1
+        text = data[offset:end].decode("utf-8", "replace")
+        size = len(json.dumps(text, ensure_ascii=False).encode())
+        if size <= limit + 2 or end - offset <= 4:
+            return text, end - offset
+        end = offset + max(4, (end - offset) * limit // size)
+
+
+# ---- websockets
+
+class Socket:
+    """one accepted connection: the http upgrade, then rfc 6455 frames without extensions"""
+
+    def __init__(self, sock):
+        self.sock, self.buf, self.lock, self.closed = sock, bytearray(), threading.Lock(), False
+
+    def read(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise Gone("closed")
+            self.buf += chunk
+        out = bytes(self.buf[:n])
+        del self.buf[:n]
+        return out
+
+    def request(self):
+        while b"\r\n\r\n" not in self.buf:
+            if len(self.buf) > 16384:
+                raise Gone("request headers too long")
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise Gone("closed")
+            self.buf += chunk
+        head, rest = bytes(self.buf).split(b"\r\n\r\n", 1)
+        self.buf = bytearray(rest)
+        lines = head.decode("latin1").split("\r\n")
+        method, path = lines[0].split(" ")[:2]
+        headers = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:])}
+        return method, path, headers
+
+    def respond(self, status, body, kind="application/json"):
+        self.sock.sendall(("HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
+                           % (status, kind, len(body))).encode() + body)
+
+    def upgrade(self, headers, protocol):
+        key = headers.get("sec-websocket-key")
+        offered = [p.strip() for p in headers.get("sec-websocket-protocol", "").split(",")]
+        if not key or headers.get("upgrade", "").lower() != "websocket":
+            self.respond("400 Bad Request", b'{"error": "expected a websocket"}')
+            raise Gone("not a websocket")
+        accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        reply = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n" % accept
+        if protocol in offered:
+            reply += "Sec-WebSocket-Protocol: %s\r\n" % protocol
+        self.sock.sendall((reply + "\r\n").encode())
+        return protocol in offered
+
+    def send(self, opcode, payload=b""):
+        n = len(payload)
+        head = bytes([0x80 | opcode]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack(">H", n) if n < 65536
+                                         else bytes([127]) + struct.pack(">Q", n))
+        with self.lock:
+            if self.closed:
+                raise Gone("closed")
+            self.sock.sendall(head + payload)
+
+    def close(self, code=1000, reason=""):
+        # a sender stuck on a client that stopped reading holds the lock, and only shutdown frees it
+        if self.lock.acquire(timeout=0.2):
+            try:
+                if not self.closed:
+                    body = struct.pack(">H", code) + reason.encode()[:123]
+                    self.sock.settimeout(1)
+                    self.sock.sendall(bytes([0x88, len(body)]) + body)
+            except OSError:
+                pass
+            finally:
+                self.lock.release()
+        self.closed = True
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def message(self):
+        """the next text (1) or binary (2) message; answers pings; raises Gone on close"""
+        parts, first, total = [], None, 0
+        while True:
+            b0, b1 = self.read(2)
+            n, op = b1 & 0x7F, b0 & 0x0F
+            if n == 126:
+                n = struct.unpack(">H", self.read(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self.read(8))[0]
+            total += n
+            if total > MAX_MESSAGE:
+                self.close(1009, "read limited at %d bytes" % MAX_MESSAGE)
+                raise Gone("too large")
+            mask = self.read(4) if b1 & 0x80 else None
+            payload = self.read(n)
+            if mask and n:
+                key = int.from_bytes((mask * (n // 4 + 1))[:n], "big")
+                payload = (int.from_bytes(payload, "big") ^ key).to_bytes(n, "big")
+            if op == 8:
+                self.close()
+                raise Gone("closed by the client")
+            if op == 9:
+                self.send(10, payload)
+            elif op in (0, 1, 2):
+                parts.append(payload)
+                first = first or op
+                if b0 & 0x80:
+                    return first, b"".join(parts)
+
+
+class Connection:
+    """a control connection: requests are answered in order, events are queued by the model"""
+
+    def __init__(self, server, ws, peer):
+        self.server, self.ws = server, ws
+        self.client_id = "client:%s" % uuid.uuid4()
+        self.attached, self.scope, self.info, self.blobs, self.blob_id = set(), None, {}, {}, 0
+        self.seq, self.out, self.queued, self.guard = 0, queue.Queue(), 0, threading.Lock()
+        self.connected_at = now()
+        self.principal = {"kind": "peer", "transport": "unix", "display": "uid %d" % peer[1], "uid": peer[1],
+                          "gid": peer[2], "pid": peer[0]}
+
+    def keep(self, data):
+        self.blob_id += 1
+        self.blobs[self.blob_id] = data
+        while len(self.blobs) > MAX_BLOBS or sum(map(len, self.blobs.values())) > 64 << 20:
+            del self.blobs[min(self.blobs)]
+        return self.blob_id
+
+    def enqueue(self, text):
+        self.queued += len(text)
+        if self.queued > MAX_BACKLOG:
+            self.ws.close(1008, "event backlog exceeded")
+        self.out.put(text)
+
+    def writer(self):
+        try:
+            while True:
+                text = self.out.get()
+                if text is None:
+                    return
+                self.ws.send(1, text)
+                self.queued -= len(text)
+        except (Gone, OSError):
+            self.ws.close()
+
+    def event(self, payload):
+        with self.guard:
+            self.seq += 1
+            self.enqueue(json.dumps({"type": "event", "seq": self.seq, "payload": payload}).encode())
+
+    def run(self):
+        self.ws.sock.settimeout(5)
+        op, raw = self.ws.message()
+        hello = json.loads(raw)
+        if op != 1 or hello.get("type") != "hello":
+            return self.ws.close(1002, "protocol error")
+        self.ws.sock.settimeout(None)
+        newest, oldest = hello.get("api_revision") or 0, hello.get("api_min_revision") or 0
+        revision = min(int(newest), REVISION)
+        if revision < int(oldest):
+            return self.ws.close(1008, "no common API revision: update dactyl-rexd")
+        client = hello.get("client") or {}
+        self.info = {k: str(client[k])[:256] for k in ("kind", "platform", "name", "version", "label") if client.get(k)}
+        threading.Thread(target=self.writer, daemon=True).start()
+        self.enqueue(json.dumps({
+            "type": "welcome", "protocol": CONTROL, "limits": {"max_message_bytes": MAX_MESSAGE},
+            "client": {"id": self.client_id, "reconnect_token": secrets.token_urlsafe(32), "resumed": False},
+            "api_revision": revision, "api_server_revision": REVISION}).encode())
+        api = Api(self.server, self)
+        self.server.joined(self)
+        try:
+            while True:
+                op, raw = self.ws.message()
+                if op != 1:
+                    return self.ws.close(1003, "protocol error")
+                msg = json.loads(raw)
+                if not isinstance(msg, dict) or not isinstance(msg.get("type"), str):
+                    return self.ws.close(1002, "protocol error")
+                if msg["type"] != "request":
+                    continue
+                rid, method = msg.get("id"), msg.get("method")
+                if not isinstance(rid, str) or not rid or not isinstance(method, str):
+                    return self.ws.close(1002, "protocol error")
+                self.answer(api, rid, method, msg.get("payload") or {})
+        finally:
+            self.server.left(self)
+            self.out.put(None)
+
+    def answer(self, api, rid, method, payload):
+        reply = {"type": "response", "id": rid, "seq": self.seq}
+        try:
+            reply["payload"] = api.call(method, payload)
+        except Refused as e:
+            reply["error"] = {"code": e.code, "message": e.message, "status": e.status}
+        except Exception as e:  # a bad request must not end the connection
+            self.server.log("%s failed: %s" % (method[:64], type(e).__name__))
+            reply["error"] = {"code": "internal", "message": "the request failed", "status": 500}
+        self.server.log("%s %s" % (method[:64], reply.get("error", {}).get("code", "ok")), verbose=True)
+        text = json.dumps(reply).encode()
+        if len(text) > MAX_MESSAGE:
+            del reply["payload"]
+            reply["error"] = {"code": "too_large", "message": "the result is too large", "status": 413}
+            text = json.dumps(reply).encode()
+        with self.guard:
+            self.enqueue(text)
+
+
+class Stream:
+    """a data connection: an empty snapshot, then dactyl-core's paint and live output"""
+
+    def __init__(self, server, ws):
+        self.server, self.ws, self.attach, self.block, self.done = server, ws, None, None, threading.Event()
+
+    def reject(self, reason):
+        self.ws.send(2, bytes([0x82, reason]))
+        self.ws.close(1008, "data handshake rejected")
+
+    def run(self):
+        self.ws.sock.settimeout(5)
+        op, hello = self.ws.message()
+        if op != 2 or len(hello) < 17 or hello[0] not in (1, 2):
+            return self.reject(5)
+        if hello[0] == 2:
+            return self.reject(1)
+        ticket = self.server.redeem(hello[1:17])
+        if not ticket:
+            return self.reject(1)
+        block, protocol = ticket
+        if protocol and protocol != DATA_PROTOCOL:
+            return self.reject(7)
+        self.ws.sock.settimeout(None)
+        self.block = self.server.model.blocks.get(block["id"])
+        if not self.block:
+            return self.reject(3)
+        rec = self.block["rec"]
+        try:
+            self.attach = Attach(self.server.dcore, self.block["addr"], rec["cols"], rec["rows"], True, self.server.history)
+        except (Gone, Refused, OSError):
+            return self.reject(3)
+        nonce = secrets.randbits(63) | 1
+        self.ws.send(2, struct.pack("<B16s3xIQ", 0x81, secrets.token_bytes(16), 0, nonce))
+        with self.server.guard:
+            self.server.streams.add(self)
+        threading.Thread(target=self.listen, daemon=True).start()
+        try:
+            self.pump(nonce, rec)
+        except (Gone, OSError, ValueError):
+            pass
+        finally:
+            with self.server.guard:
+                self.server.streams.discard(self)
+            self.attach.close()
+            self.ws.close()
+
+    def listen(self):
+        try:
+            while True:
+                self.ws.message()
+        except (Gone, OSError):
+            pass
+        self.ws.closed = True
+        self.done.set()
+        self.attach.close()
+
+    def output(self, data):
+        for i in range(0, len(data), 65536):
+            self.ws.send(2, data[i:i + 65536])
+
+    def note(self, nonce, message):
+        self.output(b"\x1b_rex1;%d;%s\x1b\\" % (nonce, json.dumps(message, separators=(",", ":")).encode()))
+
+    def resize(self, nonce, cols, rows):
+        self.note(nonce, {"type": "resize", "cols": cols, "rows": rows, "cell_width_px": 0, "cell_height_px": 0,
+                          "owner": self.server.desktop["client_id"]})
+
+    def pump(self, nonce, rec):
+        size = (rec["cols"], rec["rows"])
+        self.output(snapshot.EMPTY)
+        self.resize(nonce, *size)
+        for kind, payload in self.attach.frames():
+            if kind == DATA:
+                self.output(payload)
+                self.attach.consumed(len(payload))
+            elif kind == RESIZE:
+                got = struct.unpack("<HH", payload[:4])
+                if got != size:
+                    size = got
+                    self.resize(nonce, *size)
+            elif kind == CLOSE:
+                reason = json.loads(payload or b"{}")
+                if reason.get("reason") in ("exited", "killed", "signaled"):
+                    self.note(nonce, {"type": "child_exited", "exit_code": reason.get("exit_code") or 0})
+        # rex keeps the stream open after the program ends, until the block closes
+        self.done.wait()
+
+
+# ---- the server
+
+class Server:
+    def __init__(self, dcore, history, verbose):
+        self.dcore, self.history, self.verbose = dcore, history, verbose
+        self.core = Core(dcore)
+        self.instance_id, self.started_at = str(uuid.uuid4()), now()
+        self.host_id = str(uuid.uuid5(NAMESPACE, "%s/%d" % (socket.gethostname(), os.getuid())))
+        self.desktop = {"client_id": "client:%s" % uuid.uuid5(NAMESPACE, "dactyl-window"),
+                        "info": {"kind": "app", "platform": "linux", "name": "Dactyl", "version": VERSION},
+                        "principal": {"kind": "peer", "transport": "unix", "display": "uid %d" % os.getuid(),
+                                      "uid": os.getuid(), "gid": os.getgid()},
+                        "connected_at": now(), "connection_state": "connected"}
+        self.guard = threading.Lock()
+        self.connections, self.streams, self.tickets, self.keyboards = set(), set(), {}, {}
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.paths = []
+        self.typing = threading.Lock()
+        self.model = Model(self)
+
+    def log(self, text, verbose=False):
+        if self.verbose or not verbose:
+            sys.stderr.write("dactyl-rexd: %s\n" % "".join(c if c.isprintable() else "?" for c in text))
+
+    def status(self):
+        path = self.paths[0]
+        return {"pid": os.getpid(), "instance_id": self.instance_id, "host_id": self.host_id, "started_at": self.started_at,
+                "exit_empty": False, "session_count": len(self.model.sessions), "api_revision": REVISION,
+                "config": {"generation": 1, "hash": ""},
+                "listeners": [{"endpoint": "unix://" + p, "addresses": [p], "transport": "unix",
+                               "admission": "peer_credentials", **({"primary": True} if p == path else {})} for p in self.paths]}
+
+    def clients(self):
+        with self.guard:
+            conns = list(self.connections)
+        out = [dict(self.desktop, session_ids=sorted(s["id"] for s in self.model.sessions))]
+        for c in conns:
+            out.append({"client_id": c.client_id, "info": c.info, "principal": c.principal, "connected_at": c.connected_at,
+                        "connection_state": "connected", **({"session_ids": sorted(c.attached)} if c.attached else {})})
+        return out
+
+    def joined(self, conn):
+        with self.guard:
+            self.connections.add(conn)
+
+    def left(self, conn):
+        with self.guard:
+            self.connections.discard(conn)
+            self.tickets = {t: v for t, v in self.tickets.items() if v[2] is not conn}
+
+    def ticket(self, block, protocol, conn):
+        with self.guard:
+            self.tickets = {t: v for t, v in self.tickets.items() if v[3] > time.monotonic()}
+            while len(self.tickets) >= MAX_TICKETS:
+                del self.tickets[next(iter(self.tickets))]
+            ticket = secrets.token_bytes(16)
+            self.tickets[ticket] = (block, protocol, conn, time.monotonic() + 60)
+        return ticket
+
+    def redeem(self, ticket):
+        with self.guard:
+            got = self.tickets.pop(ticket, None)
+        return got[:2] if got and got[3] > time.monotonic() else None
+
+    def reap(self):
+        while True:
+            time.sleep(1)
+            with self.typing:
+                for a in [a for a, k in self.keyboards.items() if k.dead or time.monotonic() - k.used > 5]:
+                    self.keyboards.pop(a).stream.close()
+
+    def keyboard(self, block):
+        addr = block["addr"]
+        found = self.keyboards.get(addr)
+        if found and found.dead:
+            self.keyboards.pop(addr).stream.close()
+            found = None
+        fresh = self.core.call("terminal.get", {"terminal": addr})
+        if fresh.get("state") != "live":
+            raise Refused("conflict", "the program has ended")
+        if found:
+            found.resize_to(fresh["cols"], fresh["rows"])
+            return found
+        found = self.keyboards[addr] = Keyboard(self.dcore, addr, fresh["cols"], fresh["rows"])
+        # the first paint sets the bracketed paste flag
+        time.sleep(0.05)
+        return found
+
+    def type(self, block, kind, value):
+        with self.typing:
+            try:
+                keys = self.keyboard(block)
+                if kind == "keys":
+                    keys.keys(value)
+                    return
+                data = value.encode("utf-8", "replace")
+                if kind == "paste":
+                    data = data.replace(b"\x1b", b"").replace(b"\r\n", b"\r").replace(b"\n", b"\r")
+                    if keys.bracketed:
+                        data = b"\x1b[200~" + data + b"\x1b[201~"
+                keys.type(data)
+            except (Gone, OSError) as e:
+                raise Refused("internal", "cannot type into the terminal: %s" % e)
+
+    # events
+
+    def changes(self, before, after):
+        old_sessions, old_blocks, old_views = before
+        sessions, blocks, views = after
+        with self.guard:
+            conns, streams = list(self.connections), list(self.streams)
+        for stream in streams:
+            now_is = blocks.get(stream.block["id"])
+            if not now_is:
+                stream.ws.close(4000, "block closed")
+                stream.done.set()
+                stream.attach.close()
+        if not conns:
+            return
+
+        def server_event(kind, payload, sid=None):
+            for c in conns:
+                if c.scope or (sid and sid in c.attached):
+                    c.event({"type": kind, "payload": payload})
+
+        def session_event(sid, kind, payload, block=False):
+            body = {"type": "session_event", "payload": {"session_id": sid, "event": {"type": kind, "payload": payload}}}
+            for c in conns:
+                if sid in c.attached or (c.scope == "all" if block else c.scope):
+                    c.event(body)
+
+        def block_event(b, name, payload):
+            session_event(b["session"], "block_event",
+                          {"block_id": b["id"], "creator_name": CREATOR, "name": name, "payload": payload}, True)
+
+        had = {s["id"]: s for s in old_sessions}
+        for s in sessions:
+            if s["id"] not in had:
+                server_event("session_created", {"session": {"session_id": s["id"], "label": s["label"]}})
+        for sid in had:
+            if sid not in views:
+                server_event("session_destroyed", {"session_id": sid}, sid)
+        for bid, b in blocks.items():
+            if bid not in old_blocks:
+                session_event(b["session"], "block_created", {"block_id": bid})
+        for bid, b in old_blocks.items():
+            if bid not in blocks:
+                session_event(b["session"], "block_closed", {"block_id": bid})
+        for sid, view in views.items():
+            old = old_views.get(sid)
+            if not old or old["revision"] == view["revision"]:
+                continue
+            if old["label"] != view["label"]:
+                session_event(sid, "session_label_changed", {"label": view["label"]})
+            before_w = {w["window_id"]: w for w in old["windows"]}
+            after_w = {w["window_id"]: w for w in view["windows"]}
+            for wid, w in after_w.items():
+                if wid not in before_w:
+                    session_event(sid, "window_created", {"window_id": wid, "label": w["label"]})
+                elif before_w[wid]["label"] != w["label"]:
+                    session_event(sid, "window_label_changed", {"window_id": wid, "label": w["label"]})
+            for wid in before_w:
+                if wid not in after_w:
+                    session_event(sid, "window_closed", {"window_id": wid})
+            if old["active_window_id"] != view["active_window_id"]:
+                session_event(sid, "active_window_changed", {"window_id": view["active_window_id"]})
+            session_event(sid, "session_view_changed", {"revision": view["revision"]})
+        for bid, b in blocks.items():
+            old = old_blocks.get(bid)
+            if not old:
+                continue
+            a, z = old["rec"], b["rec"]
+            if (a.get("title") or "") != (z.get("title") or ""):
+                block_event(b, "title_changed", {"title": z.get("title") or ""})
+            fa, fz = a.get("foreground") or {}, z.get("foreground") or {}
+            if fa.get("pid") != fz.get("pid"):
+                block_event(b, "process_changed", {"generation": int(time.time()), "foreground": foreground_of(z)})
+            if (a.get("status"), a.get("records"), a.get("status_ms")) != (z.get("status"), z.get("records"), z.get("status_ms")):
+                for record in status_records(z) or [{"state": "idle", "updated_at": now()}]:
+                    block_event(b, "program_status_changed", {"id": record.get("id", ""), "record": record, "reason": "report"})
+
+    # connections
+
+    def serve(self, sock):
+        try:
+            peer = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            if peer[1] != os.getuid():
+                return self.log("refused a connection from uid %d" % peer[1])
+            ws = Socket(sock)
+            sock.settimeout(5)
+            method, path, headers = ws.request()
+            if method != "GET":
+                return ws.respond("405 Method Not Allowed", b"{}")
+            if path == "/api/control":
+                if not ws.upgrade(headers, CONTROL):
+                    return ws.close(1002, "protocol error")
+                Connection(self, ws, peer).run()
+            elif path == "/api/data":
+                if not ws.upgrade(headers, DATA_PROTOCOL):
+                    return ws.close(1002, "protocol error")
+                Stream(self, ws).run()
+            elif path == "/dactyl/status":
+                ws.respond("200 OK", json.dumps(dict(self.status(), endpoint="unix://" + self.paths[0],
+                                                     rex_version=REX_VERSION)).encode())
+            else:
+                ws.respond("404 Not Found", b'{"error": "not found"}')
+        except (Gone, OSError, ValueError):
+            pass
+        except Exception as e:
+            self.log("a connection failed: %s" % type(e).__name__)
+        finally:
+            sock.close()
+            self.slots.release()
+
+    def accept(self, listener):
+        while True:
+            conn, _ = listener.accept()
+            if not self.slots.acquire(blocking=False):
+                conn.close()
+                continue
+            threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+
+
+def listen(path):
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    info = os.stat(folder)
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        sys.exit("dactyl-rexd: %s must be yours and closed to others (chmod 700)" % folder)
+    try:
+        there = os.lstat(path)
+    except FileNotFoundError:
+        there = None
+    if there:
+        if not stat.S_ISSOCK(there.st_mode):
+            sys.exit("dactyl-rexd: %s exists and is not a socket" % path)
+        probe = socket.socket(socket.AF_UNIX)
+        try:
+            probe.connect(path)
+            sys.exit("dactyl-rexd: something is already listening on %s" % path)
+        except ConnectionRefusedError:
+            os.unlink(path)
+        finally:
+            probe.close()
+    sock = socket.socket(socket.AF_UNIX)
+    old = os.umask(0o177)
+    try:
+        sock.bind(path)
+    finally:
+        os.umask(old)
+    os.chmod(path, 0o600)
+    sock.listen(16)
+    return sock
+
+
+def default_socket():
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    base = os.path.join(runtime, "dactyl-rexd") if runtime else os.path.expanduser("~/.cache/dactyl-rexd")
+    return os.path.join(base, "server.sock")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="dactyl-rexd", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version="dactyl-rexd " + VERSION)
+    ap.add_argument("--socket", action="append", help="listen here (repeatable)")
+    ap.add_argument("--dcore", default=os.environ.get("DACTYL_CORE", "dcore"))
+    ap.add_argument("--history", type=int, default=2000, help="scrollback lines a client is sent (default 2000)")
+    ap.add_argument("-v", "--verbose", action="store_true", help="log each method and its outcome")
+    args = ap.parse_args()
+    paths = args.socket or [os.environ.get("DACTYL_REXD_SOCKET") or default_socket()]
+    try:
+        server = Server(args.dcore, max(0, min(args.history, 100000)), args.verbose)
+    except (Refused, OSError) as e:
+        sys.exit("dactyl-rexd: %s" % e)
+    server.paths = [os.path.abspath(os.path.expanduser(p)) for p in paths]
+    listeners = [listen(p) for p in server.paths]
+    server.model.start()
+    threading.Thread(target=server.reap, daemon=True).start()
+    for listener in listeners:
+        threading.Thread(target=server.accept, args=(listener,), daemon=True).start()
+    server.log("listening on %s" % ", ".join(server.paths))
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for p in server.paths:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    main()
