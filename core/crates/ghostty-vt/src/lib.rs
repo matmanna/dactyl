@@ -3,6 +3,9 @@
 use std::ffi::c_void;
 use std::ptr;
 
+mod extra;
+pub use extra::{Export, MAX_CLIPBOARD_TEXT, Signal};
+
 /// The version from the vendored Ghostty manifest.
 pub const VERSION: &str = env!("GHOSTTY_VERSION");
 
@@ -307,6 +310,7 @@ struct Hooks {
     responses: Vec<u8>,
     statuses: Vec<StatusReport>,
     title_changed: bool,
+    signals: Vec<Signal>,
     xtversion: String,
     cell: (u32, u32),
     dark: bool,
@@ -405,6 +409,7 @@ impl Terminal {
             responses: Vec::new(),
             statuses: Vec::new(),
             title_changed: false,
+            signals: Vec::new(),
             xtversion: String::new(),
             cell: DEFAULT_CELL,
             dark: true,
@@ -429,6 +434,7 @@ impl Terminal {
             set(ffi::OPT_TITLE_CHANGED, on_title_changed as *const c_void);
         }
         let mut term = term;
+        term.set_signal_hooks();
         term.set_display(Some(DEFAULT_FG), Some(DEFAULT_BG), Some(DEFAULT_FG), None);
         term
     }
@@ -483,6 +489,11 @@ impl Terminal {
     /// keys, kitty keyboard, modifyOtherKeys). `key` is a `GhosttyKey` value;
     /// `mods` uses GHOSTTY_MODS bits (shift 1, ctrl 2, alt 4, super 8).
     pub fn encode_key(&self, key: i32, mods: u16, text: &str, unshifted: u32) -> Vec<u8> {
+        self.encode_key_action(1, key, mods, text, unshifted)
+    }
+
+    /// `action` is a `GhosttyKeyAction`: release 0, press 1, repeat 2.
+    pub fn encode_key_action(&self, action: i32, key: i32, mods: u16, text: &str, unshifted: u32) -> Vec<u8> {
         let (mut enc, mut ev) = (ptr::null_mut(), ptr::null_mut());
         unsafe {
             if ffi::ghostty_key_encoder_new(ptr::null(), &mut enc) != ffi::SUCCESS {
@@ -496,7 +507,7 @@ impl Terminal {
             // These are named keys, not a Mac keyboard: alt always means alt.
             let option_as_alt: i32 = 1;
             ffi::ghostty_key_encoder_setopt(enc, 6, (&raw const option_as_alt).cast());
-            ffi::ghostty_key_event_set_action(ev, 1);
+            ffi::ghostty_key_event_set_action(ev, action);
             ffi::ghostty_key_event_set_key(ev, key);
             ffi::ghostty_key_event_set_mods(ev, mods);
             ffi::ghostty_key_event_set_utf8(ev, text.as_ptr(), text.len());
