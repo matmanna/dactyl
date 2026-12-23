@@ -23,6 +23,13 @@ pub const FEATURES: &[&str] = &[
     "resize_notifications",
     "automatic_input",
     "size_control",
+    "extra_events",
+    "terminal_write",
+    "terminal_modes",
+    "screen_control",
+    "read_formats",
+    "resume_records",
+    "viewer_list",
     "restart_environment",
     "put_chunks",
     crate::network::FEATURE,
@@ -34,11 +41,14 @@ pub const FINISHED_LINES: usize = 1000;
 pub const IDENTITY_VARS: &[&str] = &["TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM"];
 
 mod doc;
+mod extras;
 mod network;
 mod put;
 mod run;
 mod types;
 use doc::*;
+use extras::*;
+pub use extras::{ReadFormat, ResumeRecord};
 use network::*;
 use put::*;
 pub use put::{begin_read, forget_puts};
@@ -224,6 +234,30 @@ methods! { Ctx<'_>;
     "rpc.discover" => rpc_discover, Empty => serde_json::Value,
         "The whole API as an OpenRPC document: every method with its params, result and errors in JSON Schema.",
         errors [];
+    "terminal.write" => terminal_write, WriteParams => KeysResult,
+        "Type exact text, paste and press keys (with release and repeat), in order. Text waits for a person's draft and refuses a blocked program unless `force`, as terminal.send does; keys alone behave as terminal.keys.",
+        errors ["not_found", "machine_unknown", "finished", "unavailable", "blocked", "invalid_params", "cancelled", "denied"];
+    "terminal.modes" => terminal_modes, TerminalParams => ModesResult,
+        "The terminal modes a live program turned on, its size in cells and cell size in pixels, and the folder it reported.",
+        errors ["not_found", "machine_unknown", "finished", "unavailable", "denied"];
+    "terminal.reset" => terminal_reset, ClearParams => ScreenResult,
+        "Reset the terminal (RIS), here and in every viewer. Types nothing. Refuses a blocked program unless `force`.",
+        errors ["not_found", "machine_unknown", "finished", "unavailable", "blocked", "conflict", "denied"];
+    "terminal.clear" => terminal_clear, ClearParams => ScreenResult,
+        "Clear the screen and scrollback, keeping the cursor's line. Types nothing. Refuses a blocked or full-screen program.",
+        errors ["not_found", "machine_unknown", "finished", "unavailable", "blocked", "conflict", "denied"];
+    "terminal.resize" => terminal_resize, ResizeParams => ScreenResult,
+        "Set the grid of a terminal no viewer is sizing. Refused (`conflict`) while one leads.",
+        errors ["not_found", "machine_unknown", "finished", "unavailable", "invalid_params", "conflict", "denied"];
+    "terminal.set_theme" => terminal_set_theme, ThemeParams => ScreenResult,
+        "Set the terminal's foreground, background and cursor colors, as OSC 10, 11 and 12 from the program would.",
+        errors ["not_found", "machine_unknown", "finished", "unavailable", "invalid_params", "conflict", "denied"];
+    "terminal.resume_records" => resume_records, TerminalParams => ResumeRecordsResult,
+        "The resume commands a terminal's programs reported (OSC 7577), without any that look like they hold a secret. Local only.",
+        errors ["not_found", "denied"];
+    "viewer.list" => viewer_list, Empty => ViewerListResult,
+        "Connections attached to a terminal here, and which terminals. Local only.",
+        errors ["denied"];
 }
 
 fn version() -> String {
@@ -459,6 +493,11 @@ async fn terminal_label(core: Ctx<'_>, p: LabelParams) -> Result<Public, RpcErro
 }
 
 async fn terminal_read(core: Ctx<'_>, p: ReadParams) -> Result<ReadResult, RpcError> {
+    if p.format.is_some() || p.unwrap.is_some() {
+        let result = read_formatted(core, p)?;
+        core.flush_observed().await?;
+        return Ok(result);
+    }
     let id = resolve(core, &p.terminal)?;
     core.saw(p.caller.as_deref(), id);
     // A full-screen app keeps its history to itself: scroll it to read it.
@@ -467,7 +506,7 @@ async fn terminal_read(core: Ctx<'_>, p: ReadParams) -> Result<ReadResult, RpcEr
         let lines = p.lines.min(FINISHED_LINES);
         let result = match core.stitch(id, lines).await {
             Some((text, complete, why)) => {
-                ReadResult { text, complete, how: "stitched".into(), why: why.map(Into::into) }
+                ReadResult { text, complete, how: "stitched".into(), why: why.map(Into::into), format: None }
             }
             None => {
                 let st = core.lock();
@@ -479,7 +518,7 @@ async fn terminal_read(core: Ctx<'_>, p: ReadParams) -> Result<ReadResult, RpcEr
                     .and_then(crate::status::state)
                     .filter(|w| matches!(*w, "working" | "blocked" | "error"))
                     .map(String::from);
-                ReadResult { text, complete: false, how: "screen".into(), why }
+                ReadResult { text, complete: false, how: "screen".into(), why, format: None }
             }
         };
         core.flush_observed().await?;
@@ -509,6 +548,7 @@ async fn terminal_read(core: Ctx<'_>, p: ReadParams) -> Result<ReadResult, RpcEr
             complete,
             how: if p.lines == 0 { "screen" } else { "history" }.into(),
             why: None,
+            format: None,
         }
     };
     core.flush_observed().await?;
@@ -668,7 +708,9 @@ async fn events_subscribe(core: Ctx<'_>, p: SubscribeParams) -> Result<Subscribe
     };
     let terminal = p.terminal.as_deref().map(address).transpose()?;
     let children_of = p.children_of.as_deref().map(address).transpose()?;
-    let filter = Filter { terminal, children_of, labels: labels(&p.labels), docs: p.docs, here_only: from_afar(core) };
+    let here_only = from_afar(core);
+    let extras = if here_only { Vec::new() } else { p.extras };
+    let filter = Filter { terminal, children_of, labels: labels(&p.labels), docs: p.docs, extras, here_only };
     let (sink, channel) = match (core.conn, core.plain) {
         (Some(conn), _) => {
             let channel = conn.new_channel();

@@ -924,6 +924,14 @@ pub const API_ONLY: &[&str] = &[
     "terminal.put_chunk",
     "terminal.put_finish",
     "terminal.put_abort",
+    "terminal.write",
+    "terminal.modes",
+    "terminal.reset",
+    "terminal.clear",
+    "terminal.resize",
+    "terminal.set_theme",
+    "terminal.resume_records",
+    "viewer.list",
 ];
 
 #[cfg(test)]

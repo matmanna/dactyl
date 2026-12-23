@@ -533,3 +533,28 @@ fn a_never_rule_stops_a_reported_resume() {
     let log = fs::read_to_string(f.state().join("core.log")).unwrap();
     assert_eq!(log.matches("a resume rule says never").count(), 1, "{log}");
 }
+
+#[test]
+fn reported_commands_read_back_without_secrets_and_announce_changes() {
+    if !can_resume() {
+        return;
+    }
+    let f = Fixture::new(bash());
+    let s = &f.session;
+    s.json(&["server", "start"]);
+    let mut conn = s.connect();
+    conn.call(1, "events.subscribe", serde_json::json!({"extras": ["resume"]}));
+    let plain = f.start("normal", true);
+    let secret = f.start("secret", true);
+    let said = next_event(&mut conn, |m| m["method"] == "extra");
+    assert_eq!(said["params"]["data"], serde_json::json!({"records": 1, "reason": "report"}));
+    let read = |t: &str| {
+        let reply = s.connect().call(2, "terminal.resume_records", serde_json::json!({"terminal": t}));
+        reply["result"]["records"][0].clone()
+    };
+    assert_eq!(read(&plain)["command"][0], "fixture-resume");
+    assert_eq!(read(&plain)["command"][2], "two words");
+    let kept = read(&secret);
+    assert_eq!((kept["command"].is_null(), kept["withheld"].as_bool()), (true, Some(true)));
+    assert!(!kept.to_string().contains("madeup-report"));
+}
