@@ -46,6 +46,12 @@ jobs:
           want="v$(tr -d ' \r\n' < VERSION)"
           [ "$want" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but VERSION says $want"; exit 1; }
 
+      # some builds read the tag from git, so a manual run gets it too. it is not pushed
+      - name: Tag a manual run
+        if: github.ref_type != 'tag'
+        working-directory: .
+        run: git tag "v$(tr -d ' \r\n' < VERSION)"
+
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
