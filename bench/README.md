@@ -19,19 +19,44 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 
 - `bench/run.sh --quick`: 3 runs per tool, 20 mb output test, 3 s cpu window. about 55 s per tool
 - `bench/run.sh`: 5 runs per tool, 100 mb output test, 8 s cpu window
-- `--only dactyl|herdr|rex`: one tool (`rex-rune` is accepted as an alias for `rex`)
+- `--only dactyl|herdr|rex`: one tool, repeat for more
+- `--main-dcore PATH`: a second dcore, measured as `dactyl-main`
 - `--rex-bin PATH`: rex binary. otherwise `$REX_BIN`, then `~/.local/opt/rex/1.0.1/rex` if it exists, then `rex` on `PATH`
 - `--out FILE`: json path (default `bench/results/<time>.json`, git-ignored)
 - `--runs N`: override the run count
 - needs `dcore` and `hc` on `PATH`. rex does not have to be on `PATH`: `REX_BIN=/path/to/rex bench/run.sh --quick`
 - temp dirs live under `/tmp/dbench-<uid>/` and are removed at the end
 
+## windows
+
+- `bench/windows.py --out FILE` starts each desktop window on a virtual display (Xvfb) and measures it
+  - time from start until 10% of the display shows the color its terminal prints, checked about every 20 ms
+  - memory: proportional set size of the window's processes, without its server, 3 s later
+  - cpu of the same processes over 3 s with one idle terminal
+- each window is opened once untimed, then once per round with the others
+- dactyl and herdr run the same herdr-app; dactyl adds this repo's layout, theme and mods
+- rexia and rex-rune are both windows for the rex server, so they appear here and not in the server table
+- dactyl's telemetry is off, and herdr-app's telemetry and updates are off
+- needs `Xvfb`, `xwd` and a vulkan driver that draws to a plain X server; `VK_DRIVER_FILES` picks one. `--shots DIR` saves a screenshot of each window and needs `import`
+
+## pull requests
+
+- a pull request that changes the server, the linux client, `compat/`, `app.lock` or the suite gets one comment, updated on every push
+- it shows this change against main, both measured on the same runner in the same job
+- herdr, rex, rexia and rex-rune are not measured on pull requests. their columns come from the last successful weekly or manual run on main, with its date
+  - run the workflow by hand after changing one of their pinned versions
+  - that run is on another runner and is full by default, so read those columns as context
+- a change is marked better or worse when the median moved over 20% and the runs do not overlap. nothing blocks a merge
+- `bench.yml` runs the pull request's code with a read-only token. `bench-comment.yml` runs main's `bench/compare.py` on the resulting numbers and posts the comment
+- `python3 bench/test_compare.py` tests the comparison
+
 ## ci
 
 - `.github/workflows/bench.yml` runs the suite on a github-hosted `ubuntu-latest` runner
-- triggers: manual (`mode` input, quick or full, default full), weekly on monday 05:17 utc (full), and a push to main that changes `bench/**`, `core/**` or the workflow (quick)
+- triggers: manual (`mode` input, quick or full, default full), weekly on monday 05:17 utc (full), a push to main that changes `bench/**`, `core/**` or the workflow (quick, dactyl only), and pull requests (quick, dactyl only, 5 runs when the server changed)
 - binaries
-  - dcore: built from `core/` with `cargo build --locked --release -p dactyl-core` (rust 1.95.0, zig 0.16.0), cached by the content of `core/`
+  - dcore: built from `core/` with `cargo build --locked --release -p dactyl-core` (rust 1.95.0, zig 0.16.0), cached by the git tree of `core/`
+  - herdr-app: the version in `services/install/app.lock`; rexia 0.12.0 and rex-rune 0.23.1 from their github releases, sha256 checked
   - hc: herdr-core 0.1.23 from `releases.herdr.dev`, sha256 checked
   - rex: 1.0.1 from `blob.superlogical.com`, sha256 checked, passed with `--rex-bin`
 - the run summary lists the runner image, cpu, kernel and each binary's version above the table

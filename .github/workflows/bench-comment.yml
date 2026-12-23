@@ -1,0 +1,63 @@
+name: bench comment
+
+# runs from main with write access to pull requests, and never runs code from the pull request
+on:
+  workflow_run:
+    workflows: [bench]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: bench-comment-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: bench
+
+      - name: Write the comment
+        run: |
+          pr=$(gh api --method GET "repos/$REPO/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
+            | jq -r --arg sha "$HEAD_SHA" 'map(select(.head.sha == $sha))[0].number // empty')
+          if [ -z "$pr" ]; then echo "no open pull request at $HEAD_SHA"; exit 0; fi
+
+          in="$RUNNER_TEMP/results"
+          mkdir -p "$in"
+          gh run download "$RUN_ID" --repo "$REPO" --name bench-results --dir "$in" || echo "no results in that run"
+
+          ref="$RUNNER_TEMP/reference"
+          mkdir -p "$ref"
+          read -r ref_id ref_date < <(gh api "repos/$REPO/actions/workflows/bench.yml/runs?branch=main&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")][0] // empty | "\(.id) \(.created_at[:10])"') || true
+          if [ -n "$ref_id" ]; then
+            gh run download "$ref_id" --repo "$REPO" --name bench-results --dir "$ref" || echo "no results in the reference run"
+          fi
+          python3 bench/compare.py --server "$in/latest.json" --window "$in/windows.json" \
+            --ref-server "$ref/latest.json" --ref-window "$ref/windows.json" --ref-date "$ref_date" \
+            --commit "$HEAD_SHA" --run-url "$RUN_URL" > "$RUNNER_TEMP/comment.md"
+
+          old=$(gh api --paginate "repos/$REPO/issues/$pr/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- dactyl-bench -->"))) | .id' | head -n 1)
+          if [ -n "$old" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$old" -F body=@"$RUNNER_TEMP/comment.md" --silent
+          else
+            gh api --method POST "repos/$REPO/issues/$pr/comments" -F body=@"$RUNNER_TEMP/comment.md" --silent
+          fi

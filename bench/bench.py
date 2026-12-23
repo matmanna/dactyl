@@ -301,6 +301,15 @@ class Dactyl(HerdrLike):
         return {"DC_SESSION": "bench"}
 
 
+class DactylMain(Dactyl):
+    name = "dactyl-main"
+    path = None
+
+    def __init__(self, base, cfg):
+        super().__init__(base, cfg)
+        self.binary = self.path
+
+
 class Herdr(HerdrLike):
     name = "herdr"
     pfx = "HC"
@@ -400,8 +409,7 @@ class Rex(Server):
         raise Skip("rex 1.0.1 has no cli attach command")
 
 
-TOOLS = {"dactyl": Dactyl, "herdr": Herdr, "rex": Rex}
-ALIASES = {"rex-rune": "rex"}
+TOOLS = {"dactyl-main": DactylMain, "dactyl": Dactyl, "herdr": Herdr, "rex": Rex}
 
 METRICS = [
     ("cold_start_ms", "server cold start", "ms"),
@@ -665,6 +673,12 @@ def native_floor(nbytes):
     return now() - t0
 
 
+def cleanup_except(keep):
+    for s in list(ACTIVE):
+        if s not in keep:
+            s.cleanup()
+
+
 def cleanup_all(*_):
     for s in list(ACTIVE):
         try:
@@ -681,15 +695,15 @@ def on_signal(signum, _frame):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
-    ap.add_argument("--only", choices=list(TOOLS) + list(ALIASES))
+    ap.add_argument("--only", action="append", choices=list(TOOLS), help="repeat for more than one tool")
     ap.add_argument("--rex-bin", help="path to the rex binary (default: $REX_BIN, then the bundled path, then PATH)")
+    ap.add_argument("--main-dcore", help="a second dcore to compare against, shown as dactyl-main")
     ap.add_argument("--out")
     ap.add_argument("--runs", type=int)
     ap.add_argument("--base", default=f"/tmp/dbench-{os.getuid()}")
     a = ap.parse_args()
     REX_BIN["path"] = a.rex_bin
-    if a.only:
-        a.only = ALIASES.get(a.only, a.only)
+    DactylMain.path = os.path.abspath(a.main_dcore) if a.main_dcore else None
 
     cfg = (
         {"runs": 3, "bytes": 20_000_000, "cpu_window": 3.0, "rt_samples": 10, "cap_samples": 5}
@@ -721,25 +735,28 @@ def main():
     except Exception:
         pass
 
-    names = [a.only] if a.only else list(TOOLS)
+    names = [n for n in TOOLS if n in (a.only or TOOLS) and (n != "dactyl-main" or a.main_dcore)]
     for name in names:
-        cls = TOOLS[name]
-        entry = {"status": "ok", "runs": [], "errors": []}
-        report["tools"][name] = entry
-        log(f"[{name}]")
-        try:
-            for i in range(cfg["runs"]):
-                log(f"  run {i + 1}/{cfg['runs']}")
-                r, errs = one_run(cls, a.base, cfg, log)
+        report["tools"][name] = {"status": "ok", "runs": [], "errors": []}
+    # one run of each tool per round, so a slow minute on the machine hits all of them
+    for i in range(cfg["runs"]):
+        for name in names:
+            entry = report["tools"][name]
+            if entry["status"] != "ok":
+                continue
+            log(f"[{name}] run {i + 1}/{cfg['runs']}")
+            try:
+                r, errs = one_run(TOOLS[name], a.base, cfg, log)
                 entry["runs"].append(r)
                 entry["errors"].append(errs)
-        except Skip as e:
-            entry["status"] = f"not run: {e}"
-            log(f"  {entry['status']}")
-        except Unsafe as e:
-            entry["status"] = f"aborted: {e}"
-            log(f"  {entry['status']}")
-            cleanup_all()
+            except Skip as e:
+                entry["status"] = f"not run: {e}"
+                log(f"  {entry['status']}")
+            except Unsafe as e:
+                entry["status"] = f"aborted: {e}"
+                log(f"  {entry['status']}")
+                cleanup_all()
+    for entry in report["tools"].values():
         entry["summary"] = {
             key: summarize([r.get(key) for r in entry["runs"]]) for key, _, _ in METRICS
         }

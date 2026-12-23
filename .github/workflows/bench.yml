@@ -17,12 +17,21 @@ on:
       - core/**
       - .github/workflows/bench.yml
 
+  pull_request:
+    paths:
+      - bench/**
+      - core/**
+      - clients/linux/**
+      - compat/**
+      - services/install/app.lock
+      - .github/workflows/bench.yml
+
 permissions:
   contents: read
 
 concurrency:
   group: bench-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 env:
   RUST_TOOLCHAIN: 1.95.0
@@ -31,11 +40,15 @@ env:
   HERDR_SHA256: c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
   REX_URL: https://blob.superlogical.com/download/rex/stable/fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0/rex-linux-amd64.tar.gz
   REX_SHA256: 5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac
+  REXIA_URL: https://github.com/hackrdotsh/rexia/releases/download/v0.12.0/rexia_0.12.0-1_amd64.deb
+  REXIA_SHA256: a17667cca1823314c430fa347f2f5a65036b06ee488e8a5a38ba14ff36134448
+  RUNE_URL: https://github.com/shuv1337/rex-rune/releases/download/v0.23.1/rex-rune_0.23.1_amd64.deb
+  RUNE_SHA256: 73761a18c5e05d263175b612825692985a7d7da3846613489c71dbf649b09a3d
 
 jobs:
   bench:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -43,6 +56,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Mode
         id: mode
@@ -51,33 +65,81 @@ jobs:
           INPUT_MODE: ${{ inputs.mode }}
         run: |
           case "$EVENT" in
-            push) mode=quick ;;
+            push | pull_request) mode=quick ;;
             workflow_dispatch) mode=${INPUT_MODE:-full} ;;
             *) mode=full ;;
           esac
           [ "$mode" = quick ] && flag=--quick || flag=
+          # the other tools only change with their pinned versions, so weekly and manual runs measure them
+          case "$EVENT" in
+            push | pull_request) only="--only dactyl-main --only dactyl" ;;
+            *) only= ;;
+          esac
+          echo "only=$only" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "flag=$flag" >> "$GITHUB_OUTPUT"
 
-      # the built binary is cached on the content of core/, so a bench-only change skips the build
-      - name: Cache dactyl-core binary
-        id: dcore-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # a pull request is checked out merged into main, so its first parent is the main it is compared with
+      - name: Sources
+        id: src
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bench-bin" "$RUNNER_TEMP/main-bin"
+          core=$(git rev-parse HEAD:core)
+          main_core=
+          windows=
+          if [ "$EVENT" = pull_request ]; then
+            git worktree add --detach "$RUNNER_TEMP/main" HEAD^1
+            old=$(git rev-parse HEAD^1:core)
+            [ "$old" = "$core" ] || main_core=$old
+            git diff --quiet HEAD^1 HEAD -- core clients/linux compat services/install/app.lock || windows=1
+          fi
+          {
+            echo "core=$core"
+            echo "main_core=$main_core"
+            echo "windows=$windows"
+          } >> "$GITHUB_OUTPUT"
+
+      # each built binary is cached on the git tree of core/, and a pull request can read main's
+      - name: Cached dactyl-core from main
+        id: main-cache
+        if: steps.src.outputs.main_core != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: core/target/release/dactyl-core
-          key: dcore-bin-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/**') }}
+          key: dcore-tree-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.main_core }}
 
-      - if: steps.dcore-cache.outputs.cache-hit != 'true'
+      - if: steps.main-cache.outputs.cache-hit == 'true'
+        run: mv core/target/release/dactyl-core "$RUNNER_TEMP/main-bin/dcore"
+
+      - name: Cached dactyl-core
+        id: core-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/release/dactyl-core
+          key: dcore-tree-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - if: steps.core-cache.outputs.cache-hit == 'true'
+        run: mv core/target/release/dactyl-core "$RUNNER_TEMP/bench-bin/dactyl-core"
+
+      - name: What to build
+        id: need
+        run: |
+          [ -x "$RUNNER_TEMP/bench-bin/dactyl-core" ] || echo "core=1" >> "$GITHUB_OUTPUT"
+          [ -z "${{ steps.src.outputs.main_core }}" ] || [ -x "$RUNNER_TEMP/main-bin/dcore" ] || echo "main=1" >> "$GITHUB_OUTPUT"
+
+      - if: steps.need.outputs.core || steps.need.outputs.main
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
-      - if: steps.dcore-cache.outputs.cache-hit != 'true'
+      - if: steps.need.outputs.core || steps.need.outputs.main
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
 
-      - if: steps.dcore-cache.outputs.cache-hit != 'true'
+      - if: steps.need.outputs.core || steps.need.outputs.main
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
@@ -85,12 +147,30 @@ jobs:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Build main's dactyl-core
+        if: steps.need.outputs.main
+        run: |
+          cd "$RUNNER_TEMP/main/core"
+          sh scripts/fetch-ghostty.sh
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/core/target" cargo build --locked --release -p dactyl-core
+          mv "$GITHUB_WORKSPACE/core/target/release/dactyl-core" "$RUNNER_TEMP/main-bin/dcore"
+
       - name: Build dactyl-core
-        if: steps.dcore-cache.outputs.cache-hit != 'true'
+        if: steps.need.outputs.core
         working-directory: core
         run: |
           sh scripts/fetch-ghostty.sh
           cargo build --locked --release -p dactyl-core
+
+      - name: Cache dactyl-core
+        if: steps.need.outputs.core
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/release/dactyl-core
+          key: dcore-tree-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - if: steps.need.outputs.core
+        run: mv core/target/release/dactyl-core "$RUNNER_TEMP/bench-bin/dactyl-core"
 
       - name: Fetch herdr-core and rex
         run: |
@@ -105,10 +185,39 @@ jobs:
           echo "$REX_SHA256  $RUNNER_TEMP/dl/rex.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/dl/rex.tar.gz" -C "$RUNNER_TEMP/dl/rex"
           install -m 755 "$RUNNER_TEMP/dl/rex/rex" "$bin/rex"
-          install -m 755 core/target/release/dactyl-core "$bin/dactyl-core"
           ln -s dactyl-core "$bin/dcore"
           rm -rf "$RUNNER_TEMP/dl"
           echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Fetch the windows
+        id: apps
+        continue-on-error: true
+        env:
+          ONLY: ${{ steps.mode.outputs.only }}
+        run: |
+          dl="$RUNNER_TEMP/apps"
+          mkdir -p "$dl/herdr"
+          version=$(sed -n 's/^version=//p' services/install/app.lock)
+          source=$(sed -n 's/^source=//p' services/install/app.lock)
+          want=$(sed -n 's/^linux-x86_64=//p' services/install/app.lock)
+          curl -fsSL --retry 3 -o "$dl/herdr.tar.gz" "$source/$version/herdr-app-linux-x86_64.tar.gz"
+          echo "$want  $dl/herdr.tar.gz" | sha256sum -c -
+          debs=()
+          if [ -z "$ONLY" ]; then
+            curl -fsSL --retry 3 -o "$dl/rexia.deb" "$REXIA_URL"
+            curl -fsSL --retry 3 -o "$dl/rex-rune.deb" "$RUNE_URL"
+            echo "$REXIA_SHA256  $dl/rexia.deb" | sha256sum -c -
+            echo "$RUNE_SHA256  $dl/rex-rune.deb" | sha256sum -c -
+            debs=("$dl/rexia.deb" "$dl/rex-rune.deb")
+          fi
+          tar -xzf "$dl/herdr.tar.gz" -C "$dl/herdr"
+          ln -s "$dl/herdr/herdr-app/herdr-app" "$RUNNER_TEMP/bench-bin/herdr-app"
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xvfb x11-apps imagemagick \
+            mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libxcb-cursor0 fontconfig fonts-dejavu-core \
+            "${debs[@]}"
+          ls /usr/share/vulkan/icd.d
+          [ -n "$ONLY" ] || dpkg -L rexia rex-rune | grep '/bin/' || true
 
       - name: Versions
         run: |
@@ -121,10 +230,25 @@ jobs:
       - name: Run benchmarks
         env:
           FLAG: ${{ steps.mode.outputs.flag }}
+          ONLY: ${{ steps.mode.outputs.only }}
+          MAIN: ${{ steps.src.outputs.main_core && format('--runs 5 --main-dcore {0}/main-bin/dcore', runner.temp) }}
         run: |
           mkdir -p bench/results
           # shellcheck disable=SC2086
-          bench/run.sh $FLAG --rex-bin "$RUNNER_TEMP/bench-bin/rex" --out bench/results/latest.json | tee bench/results/latest.md
+          bench/run.sh $FLAG $ONLY $MAIN --rex-bin "$RUNNER_TEMP/bench-bin/rex" --out bench/results/latest.json | tee bench/results/latest.md
+
+      - name: Run window benchmarks
+        if: steps.apps.outcome == 'success'
+        continue-on-error: true
+        env:
+          MAIN: ${{ steps.src.outputs.windows && format('--main-source {0}/main', runner.temp) }}
+          MAIN_CORE: ${{ steps.src.outputs.main_core }}
+          ONLY: ${{ steps.mode.outputs.only }}
+        run: |
+          export VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
+          [ -z "$MAIN" ] || [ -z "$MAIN_CORE" ] || MAIN="$MAIN --main-dcore $RUNNER_TEMP/main-bin/dcore"
+          # shellcheck disable=SC2086
+          python3 bench/windows.py $ONLY $MAIN --rex-bin "$RUNNER_TEMP/bench-bin/rex" --shots bench/results/windows --out bench/results/windows.json
 
       - name: Summary
         if: always()
@@ -143,6 +267,8 @@ jobs:
             echo "- results depend on this hardware; compare only against runs on the same runner type"
             echo
             if [ -f bench/results/latest.md ]; then cat bench/results/latest.md; else echo "no results were written"; fi
+            echo
+            python3 bench/compare.py --server bench/results/latest.json --window bench/results/windows.json
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload results
@@ -153,5 +279,7 @@ jobs:
           path: |
             bench/results/latest.json
             bench/results/latest.md
+            bench/results/windows.json
+            bench/results/windows/*.png
           if-no-files-found: warn
           retention-days: 90
