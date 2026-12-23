@@ -165,6 +165,8 @@ def materialize(doc, session):
                 continue
             tab = {"id": w["raw"], "name": w["label"], "root": {"id": w["raw"], "type": "row", "children": []}}
             space.setdefault("tabs", []).append(tab)
+        if missing and terminal_of(tab["root"]):
+            tab["root"] = {"id": w["raw"], "type": "row", "children": [tab["root"]]}
         for addr in missing:
             tab["root"].setdefault("children", []).append(_leaf(addr))
 

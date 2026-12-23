@@ -158,6 +158,7 @@ a block is a program with your full permissions: it can read and write your file
 ## tests
 
 - `sh tests/smoke.sh`
+  - checks `rexlayout.py` on documents alone (`tests/layout.py`)
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
 - last run: 146 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
