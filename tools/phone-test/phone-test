@@ -1,0 +1,409 @@
+#!/usr/bin/env -S python3 -I
+import argparse
+import datetime
+import ipaddress
+import json
+import os
+import pwd
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parent
+BASE = Path.home() / ".cache/phone-test"
+RUN = BASE / "run"
+UNIT = "phone-test"
+MAX_CONNECTIONS = 16
+LOG_CAP = 2_000_000
+PROGRAMS = """bash cat ls echo sleep clear base64 date mkdir rm cp mv head tail grep sed
+seq stty env id whoami uname wc touch less find sort tr cut basename dirname readlink realpath stat
+mount umount rmdir""".split()
+SSHD = ["/usr/sbin/sshd", "/usr/lib/ssh/sshd-session", "/usr/lib/ssh/sshd-auth"]
+DATA = ["/usr/share/terminfo/x", "/usr/share/terminfo/l", "/usr/share/terminfo/d",
+        "/usr/lib/locale/C.utf8"]
+
+SSHD_CONFIG = """HostKey /etc/ssh/host_key
+AuthorizedKeysFile /etc/ssh/authorized_keys
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AllowUsers guest
+UsePAM no
+StrictModes no
+DisableForwarding yes
+AllowAgentForwarding no
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTunnel no
+PermitUserEnvironment no
+MaxAuthTries 3
+LoginGraceTime 30
+ClientAliveInterval 30
+ClientAliveCountMax 6
+PrintMotd no
+LogLevel VERBOSE
+"""
+
+
+def die(text):
+    sys.exit(f"phone-test: {text}")
+
+
+def systemctl(*args):
+    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
+
+
+def active():
+    return systemctl("is-active", UNIT).stdout.strip() in ("active", "activating", "deactivating")
+
+
+def public_key(given):
+    path = Path(given).expanduser()
+    text = given if given.startswith(("ssh-", "ecdsa-")) else path.read_text()
+    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.startswith("#")]
+    if len(lines) != 1:
+        die("give exactly one public key")
+    parts = lines[0].split()
+    if len(parts) < 2 or not parts[0].startswith(("ssh-", "ecdsa-")):
+        die("not an ssh public key (options before the key type are not accepted)")
+    if not re.fullmatch(r"[A-Za-z0-9+/=]+", parts[1]):
+        die("not an ssh public key")
+    check = subprocess.run(["ssh-keygen", "-l", "-f", "-"], input=f"{parts[0]} {parts[1]}\n",
+                           capture_output=True, text=True)
+    if check.returncode:
+        die("ssh-keygen does not accept that key")
+    return f"{parts[0]} {parts[1]}"
+
+
+def libraries(path):
+    out = subprocess.run(["ldd", str(path)], capture_output=True, text=True).stdout
+    return re.findall(r"(/[^\s()]+) \(0x", out)
+
+
+def put(root, source, target=None, elf=True):
+    source = Path(source)
+    dest = root / str(target or source).lstrip("/")
+    if dest.exists():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if source.is_dir():
+        shutil.copytree(source, dest, ignore=shutil.ignore_patterns(
+            "__pycache__", "site-packages", "test", "tests"))
+        for module in dest.rglob("*.so"):
+            for lib in libraries(module):
+                put(root, lib, elf=False)
+        return
+    shutil.copyfile(source, dest)
+    dest.chmod(0o755 if os.access(source, os.X_OK) else 0o644)
+    if elf:
+        for lib in libraries(source):
+            put(root, lib, elf=False)
+
+
+def scrub(root):
+    """same-length replacement of this computer's user and host names in the copies"""
+    words = {pwd.getpwuid(os.getuid()).pw_name, socket.gethostname().split(".")[0]}
+    words = [w.encode() for w in words if len(w) >= 4]
+    for path in root.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        data = path.read_bytes()
+        new = data
+        for word in words:
+            new = new.replace(word, (b"sandbox0" * len(word))[:len(word)])
+        if new != data:
+            path.write_bytes(new)
+
+
+def build(root, core, key, bridge):
+    for d in ("usr/bin", "usr/lib", "usr/local/bin", "etc/ssh", "proc", "dev", "tmp", "run",
+              "home/guest", "opt/kit", "var"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    for link, to in (("bin", "usr/bin"), ("sbin", "usr/bin"), ("lib", "usr/lib"),
+                     ("lib64", "usr/lib"), ("usr/lib64", "lib"), ("usr/sbin", "bin")):
+        (root / link).symlink_to(to)
+    for name in PROGRAMS:
+        put(root, f"/usr/bin/{name}")
+    (root / "usr/bin/sh").symlink_to("bash")
+    for path in SSHD:
+        put(root, path, path.replace("/usr/sbin/", "/usr/bin/"))
+    for path in DATA:
+        if Path(path).exists():
+            put(root, path, elf=False)
+    put(root, core, "/usr/bin/dactyl-core")
+    wrapper = KIT.parents[1] / "compat/herdr-app/hc"
+    for name in ("herdr-core", "hc"):
+        put(root, wrapper, f"/usr/local/bin/{name}", elf=False)
+
+    shutil.copytree(KIT / "guest", root / "opt/kit", dirs_exist_ok=True)
+    if bridge:
+        add_bridge(root, bridge)
+
+    gate = root / "usr/bin/gate"
+    subprocess.run(["gcc", "-O2", "-Wall", "-o", str(gate), str(KIT / "gate.c")], check=True)
+    for lib in libraries(gate):
+        put(root, lib, elf=False)
+
+    (root / "etc/passwd").write_text(
+        "root:x:0:0::/:/usr/bin/false\nguest:x:1000:1000::/home/guest:/bin/bash\n")
+    (root / "etc/group").write_text("root:x:0:\nguest:x:1000:\n")
+    (root / "etc/nsswitch.conf").write_text("passwd: files\ngroup: files\nhosts: files\n")
+    (root / "etc/hosts").write_text("127.0.0.1 localhost sandbox\n")
+    (root / "etc/ssh/sshd_config").write_text(SSHD_CONFIG)
+    (root / "etc/ssh/authorized_keys").write_text(f"restrict,pty {key}\n")
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "sandbox",
+                    "-f", str(root / "etc/ssh/host_key")], check=True)
+    scrub(root)
+    # every guest file belongs to the namespace's root, so the guest user can only read it
+    for path in root.rglob("*"):
+        if not path.is_symlink():
+            path.chmod(0o755 if path.is_dir() or os.access(path, os.X_OK) else 0o644)
+    # sshd runs as the guest user, so it has to read its own host key
+    (root / "etc/ssh/host_key").chmod(0o444)
+
+
+def add_bridge(root, bridge):
+    dest = root / "opt/bridge"
+    shutil.copytree(bridge, dest, ignore=shutil.ignore_patterns("README.md", "__pycache__"))
+    for tool in sorted((dest / "bin").glob("*")) if (dest / "bin").is_dir() else []:
+        (root / "usr/local/bin" / tool.name).symlink_to(f"/opt/bridge/bin/{tool.name}")
+        for lib in libraries(tool):
+            put(root, lib, elf=False)
+    needs = bridge / "needs"
+    for line in needs.read_text().split() if needs.exists() else []:
+        if line == "python3":
+            python = Path(shutil.which("python3", path="/usr/bin")).resolve()
+            put(root, python)
+            (root / "usr/bin/python3").exists() or (root / "usr/bin/python3").symlink_to(python.name)
+            version = subprocess.run(
+                [str(python), "-I", "-c", "import sysconfig;print(sysconfig.get_path('stdlib'))"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            put(root, version)
+        else:
+            put(root, line)
+
+
+def fingerprint(root):
+    out = subprocess.run(["ssh-keygen", "-l", "-f", str(root / "etc/ssh/host_key.pub")],
+                         capture_output=True, text=True, check=True).stdout
+    return out.split()[1]
+
+
+def up(args):
+    if active():
+        die("already up (run: phone-test down)")
+    try:
+        address = ipaddress.ip_address(args.listen)
+    except ValueError:
+        die("--listen takes one ip address")
+    if address.is_unspecified:
+        die("name one address, not all of them")
+    if not 1 <= args.minutes <= 720:
+        die("--minutes must be 1 to 720")
+    core = args.core or shutil.which("dactyl-core")
+    if not core or not Path(core).is_file():
+        die("no dactyl-core found (use --core)")
+    key = public_key(args.key)
+    bridge = Path(args.bridge).resolve() if args.bridge else None
+    if bridge and not bridge.is_dir():
+        die("--bridge takes a folder")
+
+    BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    BASE.chmod(0o700)
+    shutil.rmtree(RUN, ignore_errors=True)
+    RUN.mkdir(mode=0o700)
+    try:
+        (BASE / "last.log").unlink(missing_ok=True)
+        build(RUN / "rootfs", core, key, bridge)
+        shutil.copyfile(__file__, RUN / "serve.py")
+        shutil.copyfile(KIT / "setup.sh", RUN / "setup.sh")
+        info = {"listen": str(address), "port": args.port, "expires": time.time() + args.minutes * 60,
+                "fingerprint": fingerprint(RUN / "rootfs")}
+        (RUN / "info.json").write_text(json.dumps(info))
+        me = [sys.executable, "-I", str(RUN / "serve.py")]
+        started = subprocess.run(
+            ["systemd-run", "--user", "--quiet", "--collect", f"--unit={UNIT}",
+             "-p", "MemoryMax=1G", "-p", "MemorySwapMax=0", "-p", "TasksMax=300",
+             "-p", "CPUQuota=150%", "-p", "Nice=10", "-p", f"RuntimeMaxSec={args.minutes * 60}",
+             "-p", "TimeoutStopSec=10", "-p", f"ExecStopPost={' '.join(me)} _cleanup",
+             *me, "_serve"], capture_output=True, text=True)
+        if started.returncode:
+            die(started.stderr.strip())
+        for _ in range(200):
+            if (RUN / "ready").exists():
+                break
+            if not active():
+                die(f"did not start; see {BASE / 'last.log'}")
+            time.sleep(0.1)
+        else:
+            die("timed out waiting for the sandbox")
+    except BaseException:
+        systemctl("stop", UNIT)
+        shutil.rmtree(RUN, ignore_errors=True)
+        raise
+    status(args)
+
+
+def status(args):
+    if not active():
+        print("down")
+        return
+    info = json.loads((RUN / "info.json").read_text())
+    until = datetime.datetime.fromtimestamp(info["expires"]).strftime("%H:%M")
+    left = max(0, int(info["expires"] - time.time()) // 60)
+    print("up")
+    print(f"  host         {info['listen']}")
+    print(f"  port         {info['port']}")
+    print("  user         guest")
+    print(f"  host key     {info['fingerprint']}  (ed25519, compare on the phone)")
+    print(f"  expires      {until} ({left} min left)")
+    loop = ipaddress.ip_address(info["listen"]).is_loopback
+    print("  reachable    " + ("this computer only" if loop else
+                               f"from anything that can reach {info['listen']}:{info['port']}"))
+    open_file = RUN / "connections"
+    print(f"  connections  {open_file.read_text() if open_file.exists() else 0}")
+    print(f"  log          {RUN / 'sandbox.log'}")
+
+
+def down(args):
+    was = active()
+    systemctl("stop", UNIT)
+    systemctl("reset-failed", UNIT)
+    if active():
+        die("the unit is still running")
+    shutil.rmtree(RUN, ignore_errors=True)
+    if RUN.exists():
+        die(f"could not delete {RUN}")
+    print("down: connections closed, key and data deleted" if was else "down: nothing was running")
+
+
+def serve(args):
+    info = json.loads((RUN / "info.json").read_text())
+    ours, theirs = socket.socketpair()
+    listener = socket.create_server((info["listen"], info["port"]),
+                                    family=socket.AF_INET6 if ":" in info["listen"] else socket.AF_INET)
+    sandbox = subprocess.Popen(
+        ["unshare", "--user", "--map-users=0:%d:1" % os.getuid(), "--map-users=1000:%d:1" % subid("/etc/subuid"),
+         "--map-groups=0:%d:1" % os.getgid(), "--map-groups=1000:%d:1" % subid("/etc/subgid"),
+         "--mount", "--pid", "--net", "--ipc", "--uts", "--cgroup", "--fork", "--kill-child",
+         "/usr/bin/bash", str(RUN / "setup.sh"), str(RUN / "rootfs"), str(theirs.fileno())],
+        pass_fds=[theirs.fileno()], env={"PATH": "/usr/bin"}, cwd="/",
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    theirs.close()
+    count = [0]
+    lock = threading.Lock()
+
+    def log():
+        written = 0
+        with open(RUN / "sandbox.log", "ab", buffering=0) as out:
+            while chunk := sandbox.stdout.read1(65536):
+                if written < LOG_CAP:
+                    out.write(chunk)
+                    written += len(chunk)
+
+    def note(change):
+        with lock:
+            count[0] += change
+            (RUN / "connections").write_text(str(count[0]))
+
+    def pump(source, sink):
+        try:
+            while data := source.recv(65536):
+                sink.sendall(data)
+        except OSError:
+            pass
+        finally:
+            for s in (source, sink):
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def handle(client):
+        inner, outer = socket.socketpair()
+        with client, inner:
+            with outer:
+                socket.send_fds(ours, [b"c"], [outer.fileno()])
+            back = threading.Thread(target=pump, args=(inner, client), daemon=True)
+            back.start()
+            pump(client, inner)
+            back.join()
+        note(-1)
+
+    logger = threading.Thread(target=log, daemon=True)
+    logger.start()
+    if ours.recv(1) != b"r":
+        logger.join(5)
+        sys.exit("sandbox did not start")
+    (RUN / "ready").touch()
+
+    def watch():
+        sandbox.wait()
+        os._exit(1)
+
+    threading.Thread(target=watch, daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    note(0)
+    try:
+        while True:
+            listener.settimeout(max(0.1, info["expires"] - time.time()))
+            try:
+                client, peer = listener.accept()
+            except TimeoutError:
+                break
+            if count[0] >= MAX_CONNECTIONS:
+                client.close()
+                continue
+            client.settimeout(None)
+            print(f"connection from {peer[0]}", flush=True)
+            note(1)
+            threading.Thread(target=handle, args=(client,), daemon=True).start()
+    finally:
+        sandbox.kill()
+        sandbox.wait()
+
+
+def subid(path):
+    names = (pwd.getpwuid(os.getuid()).pw_name, str(os.getuid()))
+    for line in Path(path).read_text().split():
+        name, start, count = line.split(":")
+        if name in names and int(count) > 0:
+            return int(start) + min(int(count) - 1, 1000)
+    die(f"no range for this user in {path}")
+
+
+def cleanup(args):
+    if (RUN / "sandbox.log").exists():
+        shutil.copyfile(RUN / "sandbox.log", BASE / "last.log")
+    shutil.rmtree(RUN, ignore_errors=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="phone-test")
+    sub = parser.add_subparsers(dest="command", required=True)
+    start = sub.add_parser("up", help="build the sandbox and start it")
+    start.add_argument("key", help="public key: a .pub file or the key itself")
+    start.add_argument("--listen", default="127.0.0.1", metavar="ADDRESS",
+                       help="one ip address to accept on (default: this computer only)")
+    start.add_argument("--port", type=int, default=22870)
+    start.add_argument("--minutes", type=int, default=120, help="expires after this long")
+    start.add_argument("--core", help="dactyl-core to copy (default: the one on PATH)")
+    start.add_argument("--bridge", metavar="FOLDER", help="see bridge/README.md")
+    start.set_defaults(run=up)
+    for name, run in (("status", status), ("down", down), ("_serve", serve), ("_cleanup", cleanup)):
+        sub.add_parser(name).set_defaults(run=run)
+    args = parser.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()
