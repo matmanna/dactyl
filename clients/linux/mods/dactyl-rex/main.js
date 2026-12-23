@@ -126,7 +126,7 @@ export default class DactylRex extends View {
       .child(h_flex().id("rx-head").w_full().h(30).px(10).items_center().flex_none()
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Connect to a Rex server")))
       .child(h_flex().id("rx-add").w_full().gap(6).pb(6).items_center().flex_none()
-        .child(h_flex().flex_1().min_w(0).h(34).px(10).items_center().rounded(8).bg(t.background)
+        .child(h_flex().flex_1().min_w(0).h(34).px(10).items_center().rounded(8).bg(t.background).border(1).border_color(t.border)
           .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
         .child(this.button(t, "rx-go", "Connect", (cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
