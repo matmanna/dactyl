@@ -1,5 +1,5 @@
 // run: node clients/linux/tools/test-window.mjs
-import { tabsInBar, unlistedSession } from "../shared/dactyl-bar.js";
+import { tabsInBar, unlistedSession, dismissedByThisPress, paneLabel } from "../shared/dactyl-bar.js";
 import { noticeOf } from "../shared/dactyl-notice.js";
 
 let failed = 0;
@@ -20,6 +20,16 @@ eq("folded with two tabs is unlisted", unlistedSession(two, true, false), "s");
 eq("unfolded is listed", unlistedSession(two, false, false), null);
 eq("folded with one tab is listed: the row is the tab", unlistedSession({ id: "s", tabs: [{}] }, true, false), null);
 eq("a folded group unlists its session", unlistedSession({ id: "s", tabs: [{}] }, false, true), "s");
+
+eq("the press that dismissed a popup does not reopen it", dismissedByThisPress({ at: 1000 }, undefined, 1000), true);
+eq("shared state turns a missing owner into null", dismissedByThisPress({ at: 1000, of: null }, undefined, 1000), true);
+eq("a later press opens it again", dismissedByThisPress({ at: 1000 }, undefined, 1400), false);
+eq("another pane's menu button still opens", dismissedByThisPress({ at: 1000, of: 1 }, 2, 1000), false);
+eq("an open popup is not a dismissed one", dismissedByThisPress({ id: "o1" }, undefined, 1000), false);
+
+eq("a pane with no name is its program, not its terminal id", paneLabel({ title: "t5", terminal: "t5", program: { name: "Git" } }), "Git");
+eq("a pane with neither is a terminal", paneLabel({ title: "t6", terminal: "t9" }), "terminal");
+eq("a pane's own name wins", paneLabel({ name: "logs", program: { name: "Node" } }), "logs");
 
 eq("an agent toast is titled by where it is",
   noticeOf({ title: "Claude Code needs you", body: "web / 1" }, { where: "web", state: "blocked", line: "Needs permission: cargo test" }),
