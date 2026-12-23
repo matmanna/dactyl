@@ -139,6 +139,7 @@ class Pane:
         self.session = self.block = None
         self.kind = "shell"
         self.program = self.agent = ""
+        self.sized = False
         self.identity = Identity()
         self.wake_r, self.wake_w = os.pipe()
         self.code = None
@@ -170,9 +171,7 @@ class Pane:
         size = self.call("size")
         self.owner = size.get("owner")
         self.me = (self.ctl.welcome.get("client") or {}).get("id")
-        self.resize()
-        if not self.owner:
-            self.take()
+        self.claim()
         self.data, nonce = rx.open_stream(self.ctl, args.server, args.rex, self.session, self.block)
         self.stream, self.filter = rx.Stream(nonce), Output()
         self.paint()
@@ -214,14 +213,20 @@ class Pane:
         self.owner = self.me
 
     def resize(self):
-        """asked for always, applied by the server only while no other client owns the terminal"""
-        if self.args.watch or not os.isatty(self.fd_out):
+        """asked for once a window has sized this pane, applied by the server only while no other
+        client owns the terminal. a pane nobody has shown yet keeps the terminal as it is"""
+        if self.args.watch or not self.sized or not os.isatty(self.fd_out):
             return
         cols, rows, cw, ch = self.rx.tty_size(self.fd_out)
         size = {"columns": cols, "rows": rows}
         if cw and ch:
             size.update(cell_width_px=cw, cell_height_px=ch)
         self.send("resize", size)
+
+    def claim(self):
+        self.resize()
+        if self.sized and not self.owner:
+            self.take()
 
     # ---- what runs there
 
@@ -298,7 +303,7 @@ class Pane:
                 self.owner = body.get("owner")
                 # whoever had the size is gone: this pane's size applies now
                 if not self.owner:
-                    self.take()
+                    self.claim()
             if what == "block_event":
                 name = str(body.get("name"))
                 if name.startswith("program_status"):
@@ -347,7 +352,8 @@ class Pane:
                 if b"q" in os.read(self.wake_r, 64):
                     self.code = 0
                     return
-                self.resize()
+                self.sized = True
+                self.claim()
             if self.data in ready:
                 for op, raw in self.data.pump():
                     out, notes = self.stream.feed(raw)
@@ -397,6 +403,7 @@ class Pane:
             ready, _, _ = select.select([self.fd_in, self.wake_r], [], [], max(0, end - time.monotonic()))
             if self.wake_r in ready:
                 got = os.read(self.wake_r, 64)
+                self.sized = self.sized or b"w" in got
                 if b"q" in got:
                     return False
                 if b"r" in got:
