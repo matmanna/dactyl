@@ -140,5 +140,14 @@ has "a pacman install is not uninstalled" "$(run env HOME="$D/empty" DACTYL_SYST
 printf '#!/bin/sh\nexit 1\n' >"$SHARE/app/herdr-app"
 has "a curl install beside the package still uninstalls" "$(run env DACTYL_SYSTEM_SHARE="$D/sys/share/dactyl" sh "$HERE/uninstall.sh")" "removed $SHARE"
 
+printf '#!/bin/sh\necho 32\n' >"$H/bin/getconf"
+chmod +x "$H/bin/getconf"
+has "a 32-bit system is refused" "$(run sh "$SITE/install.sh" || true)" "32-bit system on a 64-bit kernel"
+rm "$H/bin/getconf"
+printf '#!/bin/sh\ncase "$1" in -s) echo Linux ;; *) echo armv7l ;; esac\n' >"$H/bin/uname"
+chmod +x "$H/bin/uname"
+has "32-bit arm is refused" "$(run sh "$SITE/install.sh" || true)" "no build for 32-bit arm (armv7l)"
+rm "$H/bin/uname"
+
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]
