@@ -17,6 +17,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
   - `works`: ran against a throwaway dactyl-core and behaved as rex's docs describe
   - `partial`: ran, with the difference named in the row
   - `not possible yet`: the row says what dactyl lacks
+- rows that use `terminal.write`, screen control, read formats, resume records, viewers or `extra` events need a dactyl-core that lists them in `hello.features`; on an older core or herdr-core the call says so or keeps its old limits
 - "window" in the mapping column means dactyl's desktop window (herdr-app). calls that go to it need `--window`. focus and zoom ran against a real window in `compat/rex-cli/window-test.py`, other window calls only against a stand-in
 - `rex do` adds `--window` by itself when a window answers
 - layouts are written to the dactyl-core document `herdr-app`, with or without a window. an open window applies them as they arrive
@@ -89,7 +90,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `rex.call(method, args)` | rex names below, plus every dactyl-core method (`terminal.list`, `doc.get`, `server.status`, ...) | partial: rex methods outside this page (`hosts.*`, `server.*`, `client.*` but `perform`) raise as unknown |
 | `rex.call("session.list")` | every space with terminals | works |
 | `rex.call("block.close", ...)` | `terminal.kill` then `terminal.rm` | works |
-| `rex.call("block.event", ...)` | `paste` and `key` events | partial: a paste must end in a newline or hold only letters, digits, spaces and control keys. no `mouse`, `wheel`, `focus` |
+| `rex.call("block.event", ...)` | `paste` and `key` events | partial: no `mouse`, `wheel`, `focus` |
 | `rex.call("block.method", ...)` | the terminal methods below | works |
 | `rex.block.call(creator, method, args)` | same | works |
 | `rex.block()` | the current block, raises when there is none | works |
@@ -108,7 +109,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | option `command` | the terminal's argv | partial: started directly, never through the login shell |
 | option `shell` | ignored | not possible yet: dactyl-core picks the shell from its config |
 | option `cwd` | same. default is where `dactyl-lua` runs | works |
-| option `initial_input` | sent once the terminal starts | partial: same limits as `write` |
+| option `initial_input` | typed once the terminal starts; a line ending in return is pasted and submitted | works |
 | option `exit = { on_completion = false }` | the finished terminal stays (`rm` off) | works |
 | option `env` | passed to the terminal | works: a dactyl addition |
 
@@ -118,7 +119,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | --- | --- | --- |
 | `view` | session id, label, revision, windows with their blocks | partial: each window has `block_ids` and `blocks`, no layout tree. revision counts only what this run saw |
 | `list_blocks` | every terminal, `placed` or `detached` | works |
-| `list_clients` | the window, with `--window` | partial: one client, the window, and its fields are dactyl's own |
+| `list_clients` | the window, with `--window`, and the connections attached to terminals | partial: ids and fields are dactyl's own, no label or program name |
 | `describe_block` | label, placement, window, method names | partial: `api` holds method names only |
 | `new_window` | starts the layout's terminals and draws them as a new tab | works |
 | `new_split` | starts terminals beside a block or a split and draws them | works |
@@ -147,17 +148,17 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `format` | `terminal.read`, as `{ content, format = "text" }`, with `trim` | partial: text only. with `area` the screen, without it the screen and 2000 lines of history |
+| `format` | `terminal.read`, as `{ content, format }`, with `format` (`text`, `html`, `vt`), `trim` and `unwrap` | partial: `area` is not read as a range. with `area` the screen, without it the screen and 2000 lines of history |
 | `process` | `{ child = { pid, argv }, foreground = { name, cwd, pid, argv } }` | partial: field names are dactyl-core's |
 | `pwd` | the foreground program's folder | partial: a plain path |
 | `title` | same | works |
 | `size` | `columns` and `rows` | partial: no pixel sizes |
-| `write` | a line ending in return is pasted and submitted (`terminal.send`). other text is pressed as keys | partial: without a final return only letters, digits, spaces and control keys can be typed |
-| `input` | a text or paste followed by `enter` is one send. keys are pressed by name | partial: same limits as `write` |
+| `write` | `terminal.write`: the bytes as given. a line ending in return is pasted and submitted (`terminal.send`) | works |
+| `input` | `terminal.write`: text, paste and key parts, keys with `action` | works |
 | `program_status` | the terminal's reported status as one record | partial: field names are dactyl-core's |
-| `program_resume_records` | none | not possible yet: dactyl-core does not return the reported resume command |
-| `reset`, `clear`, `resize`, `set_theme` | none | not possible yet: dactyl-core has no such calls |
-| `list_dir`, `modes`, `input_mode` | none | not possible yet: dactyl-core has no such calls |
+| `program_resume_records` | `terminal.resume_records`, as `{ records }` | partial: field names are dactyl-core's (`command`, `cwd`, `withheld`). a command that looks like it holds a secret is withheld |
+| `reset`, `clear`, `resize`, `set_theme` | `terminal.reset`, `terminal.clear`, `terminal.resize`, `terminal.set_theme` | partial: `resize` is refused while a viewer sets the size. `set_theme` sets foreground, background and cursor only |
+| `list_dir`, `modes`, `input_mode` | `modes` is `terminal.modes`; the others have none | partial: `modes` returns `alt_screen` and the set DEC modes. `list_dir` and `input_mode` are not possible yet |
 | `ports` | `ss` on this machine, as `{ ports }` | partial: the result shape was not on the pages read. refused for another machine |
 | `clipboard_read`, `blob_read` | none | not possible yet: dactyl-core keeps no clipboard or blobs |
 | `upload_begin`, `download_begin` | none | not possible yet: dactyl-core has `terminal.put` and `file.read` with another shape. both are reachable through `rex.call` |
@@ -269,21 +270,21 @@ states in this section:
 | `block_owner_changed` | none | not possible yet: no block owners |
 | `session_label_changed` | a change of `rex.session` | works |
 | `session_view_changed` | after created, removed and label changes | partial: `revision` counts from the script's start |
-| `client_connected`, `client_disconnected`, `client_connection_changed` | none | not possible yet: dactyl-core does not report viewers |
+| `client_connected`, `client_disconnected`, `client_connection_changed` | a viewer attaching to or detaching from a terminal | partial: `client_id` only, no principal. no `client_connection_changed` |
 | `creator_changed` | none | not possible yet: one kind of block |
 | `terminal.child_exited` | core `finished`, with `exit_code` and `error` | works |
-| `terminal.pwd_changed` | when the foreground program's folder differs from the last one seen | partial: fires on a program change, not on each `cd` in a shell. `pwd` is a `file://` url, no `owner` |
+| `terminal.pwd_changed` | the foreground program's folder, and core `pwd` (OSC 7) | partial: fires on a program change, and on each OSC 7 report a shell sends. `pwd` is a `file://` url, no `owner` |
 | `terminal.title_changed` | core `title` | partial: no `owner` |
 | `terminal.process_changed` | core `foreground` | partial: `foreground` has name, cwd, pid, argv. no `generation`, empty `ancestors` |
 | `terminal.size_changed` | core `size`, as `columns` and `rows` | partial: translated, never seen in a test. no pixel sizes or `owner` |
 | `terminal.program_status_changed` | core `status` | partial: translated, never seen in a test. `record` holds dactyl-core's fields |
-| `terminal.bell` | none | not possible yet: dactyl-core has no bell event |
+| `terminal.bell` | core `bell` | works |
 | `terminal.ports_changed` | none | not possible yet: no port events in dactyl-core |
-| `terminal.selection_copied`, `terminal.url_clicked`, `terminal.clipboard_written` | none | not possible yet: these happen in the window, which sends no events |
-| `terminal.desktop_notification`, `terminal.progress_report` | none | not possible yet: dactyl-core does not report them |
-| `terminal.program_status_removed`, `terminal.program_resume_changed` | none | not possible yet: dactyl-core does not report them |
+| `terminal.selection_copied`, `terminal.url_clicked`, `terminal.clipboard_written` | `clipboard_written` is the program's OSC 52 write, as `text` | partial: selection and url clicks happen in the window, which sends no events |
+| `terminal.desktop_notification`, `terminal.progress_report` | core `notification` and `progress` | works |
+| `terminal.program_status_removed`, `terminal.program_resume_changed` | core `status_removed` and `resume` | partial: translated, never seen in a lua test |
 | `session_created`, `session_destroyed` | the first and last terminal of a space | works |
-| `client_joined`, `client_left`, `client_changed` | none | not possible yet: dactyl-core does not report viewers |
+| `client_joined`, `client_left`, `client_changed` | a connection's first attach and last detach | partial: `info` has no program name. no `client_changed` |
 | `keymap_changed`, `hosts_changed`, `tailscale_status_changed` | none | not possible yet: nothing stays loaded, and dactyl has no tailscale status |
 | stop when the session is destroyed | stops with status 1 when dactyl-core goes away | partial: prints an error and exits 1. the pages read do not give rex's exit status for this case |
 | any core event by its own name | `dactyl.created`, `dactyl.finished`, `dactyl.lost`, ... with the core's fields | works: a dactyl addition, `dactyl.finished` ran |

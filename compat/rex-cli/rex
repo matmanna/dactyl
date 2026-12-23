@@ -315,6 +315,7 @@ class Ctx:
             else:
                 self.machine = s
         self._core = None
+        self._features = None
         self._world = None
         self._app_ls = None
         self._app_status = None
@@ -348,6 +349,16 @@ class Ctx:
                 raise Fail(UNREACHABLE, "rex: no dactyl-core is running and --autostart=false was given")
             self._core = Core(self)
         return self._core
+
+    @property
+    def features(self):
+        if self._features is None:
+            self._features = self.core.call("hello").get("features", [])
+        return self._features
+
+    def need_feature(self, feature, what):
+        if feature not in self.features:
+            raise Fail(FAILED, f"rex: {what} needs a newer dactyl-core than the one running")
 
     @property
     def world(self):
@@ -1164,11 +1175,19 @@ def physical(key):
 def cmd_send_key(ctx, opts, pos, command):
     if not pos:
         raise Fail(USAGE, "rex: send-key needs at least one KEY")
-    if opts.get("action") not in (None, "press"):
-        raise unsupported(f"send-key --action {opts['action']}")
+    action = opts.get("action")
+    if action not in (None, "press", "release", "repeat"):
+        raise Fail(USAGE, "rex: --action is press, release or repeat")
     keys = [physical(key).lower() for key in pos]
     b = pick_block(ctx, opts)
-    ctx.core.call("terminal.keys", {"terminal": b["addr"], "keys": keys})
+    if "terminal_write" not in ctx.features:
+        if action not in (None, "press"):
+            ctx.need_feature("terminal_write", f"send-key --action {action}")
+        ctx.core.call("terminal.keys", {"terminal": b["addr"], "keys": keys})
+        return
+    # without --action rex sends a press and a release; only a program that asked hears the release
+    parts = [{"key": key, "action": a} for key in keys for a in ([action] if action else ["press", "release"])]
+    ctx.core.call("terminal.write", {"terminal": b["addr"], "parts": parts})
 
 
 def capture_vt(ctx, addr):
@@ -1206,13 +1225,26 @@ def read_text(ctx, addr, trim):
 
 def cmd_capture(ctx, opts, pos, command):
     fmt = opts.get("format", "text")
+    if fmt not in ("text", "vt", "html"):
+        raise Fail(USAGE, "rex: --format is text, html or vt")
     b = pick_block(ctx, opts)
+    if "read_formats" in ctx.features:
+        reply = ctx.core.call("terminal.read", {"terminal": b["addr"], "lines": 1000000, "format": fmt,
+                                                "unwrap": bool(opts.get("unwrap"))})
+        # a machine with an older core ignores the format and answers with plain text
+        if reply.get("format") != fmt:
+            raise Fail(FAILED, "rex: that machine's dactyl-core is too old for capture formats")
+        text = reply.get("text", "")
+        if opts.get("trim"):
+            text = text.rstrip("\n ")
+        sys.stdout.buffer.write(text.encode() + (b"" if text.endswith("\n") else b"\n"))
+        return sys.stdout.buffer.flush()
     if fmt == "vt":
         data = capture_vt(ctx, b["addr"])
         sys.stdout.buffer.write(data + (b"" if data.endswith(b"\n") else b"\n"))
         return sys.stdout.buffer.flush()
-    if fmt != "text":
-        raise unsupported(f"capture --format {fmt}")
+    if fmt == "html":
+        ctx.need_feature("read_formats", "capture --format html")
     emit(read_text(ctx, b["addr"], opts.get("trim")))
 
 
@@ -1379,11 +1411,30 @@ def clients(ctx):
              "session_id": "session:" + status["space"] if status.get("space") else None}]
 
 
+def attached_clients(ctx):
+    """connections attached to a terminal: dcore attach, rex send and the window's panes"""
+    if "viewer_list" not in ctx.features:
+        ctx.note("this dactyl-core cannot list attached clients")
+        return []
+    records = {r["address"]: r for r in ctx.core.call("terminal.list", {}).get("terminals", [])}
+    found = []
+    for c in ctx.core.call("viewer.list").get("clients", []):
+        spaces = [(records.get(t["terminal"], {}).get("labels") or {}).get(SPACE) for t in c["terminals"]]
+        sessions = sorted({"session:" + s for s in spaces if s})
+        found.append({"client_id": "client:" + c["client"], "label": "",
+                      "info": {"kind": "cli", "name": "attached", "platform": sys.platform},
+                      "connected_at": c["since_ms"], "session_id": sessions[0] if sessions else None,
+                      "session_ids": sessions})
+    return found
+
+
 def cmd_client_ls(ctx, opts, pos, command):
     found = clients(ctx)
+    if opts.get("all"):
+        found += attached_clients(ctx)
     if opts.get("session") is not None:
         s = pick_session(ctx, opts)
-        found = [c for c in found if c["session_id"] == s["id"]]
+        found = [c for c in found if s["id"] in c.get("session_ids", [c["session_id"]])]
     if opts.get("json"):
         return emit_json({"clients": found})
     if opts.get("quiet"):
@@ -1581,11 +1632,29 @@ def cmd_wait(ctx, opts, pos, command):
         time.sleep(0.5)
 
 
+# dactyl-core's extra notifications, as rex's terminal events and their fields
+EXTRA_EVENTS = {
+    "bell": ("bell", ()),
+    "notification": ("desktop_notification", ("title", "body")),
+    "progress": ("progress_report", ("state", "progress")),
+    "clipboard": ("clipboard_written", ("text",)),
+    "status_removed": ("program_status_removed", ("ids", "reason")),
+    "resume": ("program_resume_changed", ("records", "reason")),
+}
+
+
 def cmd_events(ctx, opts, pos, command):
     scope = pick_session(ctx, opts)["raw"] if opts.get("session") is not None else None
     everything = bool(opts.get("all"))
     stream = Core(ctx)
-    snap = stream.call("events.subscribe", {})
+    wanted = {}
+    if "extra_events" in ctx.features:
+        wanted = {"extras": list(EXTRA_EVENTS) + ["pwd", "client"]}
+    else:
+        sys.stderr.write("rex: this dactyl-core is too old for bell, notification, progress, clipboard, "
+                         "resume and client events\n")
+    snap = stream.call("events.subscribe", wanted)
+    pwds, joined = {}, set()
     known = {}
     for rec in snap.get("terminals", []):
         if rec.get("state") == "live":
@@ -1615,8 +1684,41 @@ def cmd_events(ctx, opts, pos, command):
         return {"block_id": "block:" + addr, "creator_name": CREATOR, "flavor": FLAVOR,
                 "label": (rec.get("labels") or {}).get(L_BLOCK, "")}
 
+    def client_event(data, space):
+        ident = "client:" + data["client"]
+        if data["change"] == "attached":
+            if data.get("new"):
+                joined.add(ident)
+                out("client_joined", {"client": {"client_id": ident, "info": {"kind": "cli", "name": "attached"}}},
+                    ident=ident)
+            if space:
+                out("client_connected", {"client_id": ident}, space, ident)
+            return
+        if space:
+            out("client_disconnected", {"client_id": ident}, space, ident)
+        if data.get("gone") and ident in joined:
+            joined.discard(ident)
+            out("client_left", {"client_id": ident}, ident=ident)
+
+    def extra(p):
+        addr, kind, data = p.get("terminal"), p.get("type"), p.get("data") or {}
+        space = ((known.get(addr) or {}).get("labels") or {}).get(SPACE)
+        if kind == "client":
+            client_event(data, space)
+        elif not space:
+            return
+        elif kind == "pwd":
+            if pwds.get(addr) != data.get("pwd"):
+                pwds[addr] = data.get("pwd")
+                term(addr, "pwd_changed", {"pwd": data.get("pwd")}, space)
+        elif kind in EXTRA_EVENTS:
+            name, fields = EXTRA_EVENTS[kind]
+            term(addr, name, {k: data[k] for k in fields if data.get(k) is not None}, space)
+
     try:
         for message in stream.notifications():
+            if message["method"] == "extra":
+                extra(message["params"])
             if message["method"] != "event":
                 continue
             p = message["params"]
@@ -2466,7 +2568,7 @@ COMMANDS = {
     ("block", "rename"): (cmd_block_rename, spec(SW), "[BLOCK] LABEL", "give a block a new label"),
     ("block", "close"): (cmd_block_close, spec(SW), "BLOCK...", "close blocks and end their programs"),
     ("focus",): (cmd_focus, spec(SW, "--wrap!"), "TARGET|DIRECTION", "focus a block, a window or a neighbor"),
-    ("client", "ls"): (cmd_client_ls, spec("-s|--session= --all!", LIST), "", "list connected windows"),
+    ("client", "ls"): (cmd_client_ls, spec("-s|--session= --all!", LIST), "", "list connected windows, and attached clients with --all"),
     ("client", "inspect"): (cmd_client_inspect, spec("--json!"), "[CLIENT]", "show the dactyl window and its commands"),
     ("events",): (cmd_events, spec("-s|--session= --all! --json!"), "", "print events as they happen"),
     ("wait",): (cmd_wait, spec(SW, "--for= --json!"), "TARGET", "wait for a block, window or session to end"),
