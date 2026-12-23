@@ -232,8 +232,8 @@ eq("a home holding only dactyl's keys is repaired", defaults.filter((k) => !repa
 const edited = installed({ global: { "ctrl-shift-t": "tab.new", "ctrl-alt-9": "space.new" } });
 eq("a home with its own shortcuts is left alone", [edited.global["ctrl-shift-w"], edited.global["ctrl-1"]], [undefined, undefined]);
 const withTopbar = readdirSync(new URL("layout", here)).filter((f) => text(`layout/${f}`).includes("dactyl-topbar")).map((f) => f.replace(".json", ""));
-const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "dactyl-topbar.close_tab" };
-eq("close keys spare the pane under a float in dactyl layouts", withTopbar.filter((n) => JSON.stringify(keys[`layout:${n}`]) !== JSON.stringify(closers)), []);
+const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "dactyl-topbar.close_tab", "ctrl-alt-w": "dactyl-topbar.close_tab", "shift-f10": "dactyl-topbar.session_menu", menu: "dactyl-topbar.session_menu" };
+eq("close keys ask first and spare the pane under a float in dactyl layouts", withTopbar.filter((n) => JSON.stringify(keys[`layout:${n}`]) !== JSON.stringify(closers)), []);
 eq("and stay herdr-app's own elsewhere", [fresh.global["ctrl-shift-x"], fresh.global["ctrl-shift-w"]], ["pane.close", "tab.close"]);
 
 process.exit(failed ? 1 : 0);

@@ -1,7 +1,10 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, theme, themes, layout, spaces, appHome, readTextFile, setShared, notify } from "herdr";
+import { run, props, closeOverlay, theme, themes, layout, spaces, panes, terminals, appHome, readTextFile, setShared, notify } from "herdr";
 import { editJson } from "./dactyl-save.js";
+import { askClose } from "./dactyl-close.js";
+import { shortcut } from "./dactyl-shortcut.js";
+import { tabLabel } from "./dactyl-icons.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -79,15 +82,52 @@ export default class DactylMenu extends View {
     this.save(cx, () => editGroups((g) => done(g, name)));
   }
 
+  paneItems(target) {
+    const all = terminals();
+    const term = all.find((x) => x.address === target.terminal);
+    const parent = term?.parent && all.find((x) => x.address === term.parent);
+    const toProgram = term?.labels?.["herdr.right-click"] === "program";
+    // a terminal outside a tab (a floating window) has no pane to split or close
+    const inTab = panes().some((x) => x.pane === target.pane);
+    const pane = target.pane;
+    const item = (label, command, args) => ({ label, key: shortcut(command, args), go: () => run(command, args) });
+    return [
+      ...(inTab ? [
+        item("Rename pane", "pane.rename", { pane }),
+        item("Split right", "pane.split", { direction: "right", pane }),
+        item("Split down", "pane.split", { direction: "down", pane }),
+        item("Zoom pane", "pane.zoom", { pane }),
+      ] : []),
+      ...(term ? [toProgram
+        ? item("Use this right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
+        : item("Send right-clicks to program", "terminal.right_click", { terminal: term.address, to: "program" })] : []),
+      ...(parent ? [item(`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
+      ...(inTab ? [{ label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) }] : []),
+    ];
+  }
+
   items() {
     const p = props() ?? {};
     const id = p.target?.id;
+    // the app opens this as the terminal's right-click menu too, with { tab: "pane", target }
+    if (p.tab === "pane") return this.paneItems(p.target ?? {});
     if (p.kind === "tab") {
+      const tab = spaces().find((s) => s.id === p.target.space)?.tabs?.find((x) => x.id === id);
       return [
-        { label: "Rename tab", go: () => run("tab.rename", { id }) },
-        { label: "New tab", go: () => run("tab.new", { space: p.target.space }) },
-        { label: "Close tab", sep: true, go: () => run("tab.close", { id }) },
+        { label: "Rename tab", key: shortcut("tab.rename"), go: () => run("tab.rename", { id }) },
+        { label: "New tab", key: shortcut("tab.new"), go: () => run("tab.new", { space: p.target.space }) },
+        tab?.settled
+          ? { label: "Bring tab back", go: () => run("tab.unsettle", { id }) }
+          : { label: "Put tab away", go: () => run("tab.settle", { id }) },
+        { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },
       ];
+    }
+    if (p.kind === "away") {
+      const tabs = spaces().find((s) => s.id === id)?.tabs ?? [];
+      return tabs.filter((x) => x.settled).map((x) => ({
+        label: `Bring back ${tabLabel(x, panes().find((pn) => pn.tab === x.id))}`,
+        go: () => { run("tab.unsettle", { id: x.id }); run("tab.select", { id: x.id }); },
+      }));
     }
     if (p.kind === "theme") {
       const now = theme();
@@ -115,8 +155,8 @@ export default class DactylMenu extends View {
     const local = space && !space.machine;
     const current = this.of[id];
     const out = [
-      { label: "Rename session", go: () => run("space.rename", { id }) },
-      { label: "New tab", go: () => run("tab.new", { space: id }) },
+      { label: "Rename session", key: shortcut("space.rename"), go: () => run("space.rename", { id }) },
+      { label: "New tab", key: shortcut("tab.new"), go: () => run("tab.new", { space: id }) },
     ];
     if (local) {
       this.groups.filter((g) => g.id !== current).forEach((g, i) => out.push({
@@ -129,7 +169,7 @@ export default class DactylMenu extends View {
       }) });
       if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
     }
-    out.push({ label: "Close session", sep: true, go: () => run("space.close", { id }) });
+    out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
     return out;
   }
 
@@ -177,6 +217,7 @@ export default class DactylMenu extends View {
           .child(button("dm-delete", "Delete", (_e, cx) => remove(cx), true)));
     }
     const list = this.items();
+    const on = t.accent_foreground ?? "#FFFFFF";
     return box
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
@@ -189,12 +230,13 @@ export default class DactylMenu extends View {
       .children(list.map((it, i) =>
         v_flex()
           .when(Boolean(it.sep) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-          .child(h_flex().id(`dm-${i}`).h(31).px(10).rounded(7).items_center().text_color(t.foreground).cursor_pointer()
-            .when(i === this.at, (el) => el.bg(t.selected))
-            .hover((s) => s.bg(t.hover))
+          .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground).cursor_pointer()
+            .when(i === this.at, (el) => el.bg(t.select ?? t.accent))
+            .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
             .on_click((_e, cx) => this.choose(i, cx))
             .child(div().flex_1().min_w(0).truncate().when(Boolean(it.on), (e) => e.font_medium()).child(it.label))
-            .when(Boolean(it.note), (el) => el.child(div().flex_none().text_size(11).text_color(it.on ? t.foreground : t.dim).child(it.on ? `${it.note}, current` : it.note))))
+            .when(Boolean(it.note), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : it.on ? t.foreground : t.dim).child(it.on ? `${it.note}, current` : it.note)))
+            .when(Boolean(it.key), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : t.dim).child(it.key))))
       ));
   }
 }

@@ -6,6 +6,7 @@ import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, openOverlay } from "herdr";
 import { below } from "./dactyl-status.js";
 import { paneLabel } from "./dactyl-bar.js";
+import { askClose } from "./dactyl-close.js";
 import { wasDismissed } from "./dactyl-popup.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
@@ -31,7 +32,7 @@ export default class DactylPaneHeader extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); run(command, args); })
+      .on_click((_e, cx) => { cx.stop_propagation(); if (command === "pane.close") askClose(command, args); else run(command, args); })
       .child(svg(`mods/dactyl-pane-header/${glyph}.svg`).size(14));
   }
 

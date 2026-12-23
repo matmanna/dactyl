@@ -1,8 +1,9 @@
-import { run, exec, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking } from "herdr";
+import { run, exec, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking, appHome, readTextFile } from "herdr";
 import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
+import { askClose } from "./dactyl-close.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
@@ -165,9 +166,9 @@ export class ExtraCommands {
   }
 
   kill(terminal) {
+    if (askClose("terminal.kill", { terminal })) return;
     const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
     if (f?.overlay) closeOverlay(f.overlay);
-    run("terminal.kill", { terminal });
     setShared(FLOATS, drop(shared(FLOATS), terminal));
   }
 
@@ -175,7 +176,24 @@ export class ExtraCommands {
   close(command) {
     const f = focused();
     if (f?.terminal && !f.pane && (shared(FLOATS) ?? []).some((x) => x.terminal === f.terminal)) return this.kill(f.terminal);
-    run(command);
+    askClose(command);
+  }
+
+  // the sidebar's menus, for the keyboard and the palette
+  menu(kind) {
+    const space = spaces().find((s) => s.active);
+    if (!space) return say("Menu", "No session is open", "warning");
+    let target = { id: space.id };
+    if (kind === "tab") target = { id: space.tabs.find((t) => t.active)?.id, space: space.id };
+    if (kind === "group") return this.groupMenu(space);
+    openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind, target } });
+  }
+
+  async groupMenu(space) {
+    let id = null;
+    try { id = JSON.parse((await readTextFile(`${appHome()}/dactyl/groups.json`)) ?? "{}").of?.[space.id] ?? null; } catch {}
+    if (!id) return say("Group menu", "This session is in no group");
+    openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind: "group", target: { id } } });
   }
 
   apply(plan) {
@@ -216,6 +234,9 @@ export class ExtraCommands {
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimizeFloat();
     else if (command === "float_min_all") this.minimizeAll();
+    else if (command === "session_menu") this.menu("space");
+    else if (command === "tab_menu") this.menu("tab");
+    else if (command === "group_menu") this.menu("group");
     else if (command === "diagnostics") run("mod.open", { name: "dactyl-diagnostics" });
     else if (command === "quick_look") run("mod.open", { name: "dactyl-quicklook" });
     else if (command === "leader" || command.startsWith("leader_")) this.leader(command);

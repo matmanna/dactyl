@@ -446,6 +446,7 @@
     "color": "border"
   },
   "toast": "dactyl-toast",
+  "terminal_menu": "dactyl-menu",
   "window_blur": true,
   "terminal_opacity": 0
 }
