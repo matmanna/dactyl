@@ -51,6 +51,6 @@ INIT
 chmod +x "$R/init"
 (cd "$R" && find . | cpio -o -H newc --quiet | gzip -1) >"$D/initrd"
 
-timeout 600 qemu-system-aarch64 -M virt -cpu cortex-a72 -smp 2 -m 2048 -display none -serial stdio -monitor none \
+timeout 600 qemu-system-aarch64 -M virt -cpu cortex-a72 -smp 2 -m 2048 -display none -serial stdio -monitor none -nic none \
   -no-reboot -kernel "$1" -initrd "$D/initrd" -append "console=ttyAMA0 quiet panic=-1" </dev/null | tee "$D/log"
 grep -q PAGES-OK "$D/log" || { echo "FAIL: the checks did not finish on 64K pages" >&2; exit 1; }
