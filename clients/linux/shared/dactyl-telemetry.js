@@ -1,12 +1,14 @@
 // Dactyl's own usage data: the stored choice, the daily report and its sender.
 // Nothing is sent unless the person chose to share and endpoint.json names an https URL.
 import { appHome, readTextFile, writeTextFile, checking, openOverlay, exec, spaces, panes, agents, machines, shared, updates } from "herdr";
-import { randomUUID } from "crypto";
 import process from "process";
+import { buildReport } from "./dactyl-usage.js";
+import { installedVersion } from "./dactyl-update.js";
 
-export const WHAT_IS_SHARED = "Once a day: app version, OS, how many sessions, tabs, panes, agents, machines and groups you have, and which Dactyl features are on.";
+export const DETAILS_URL = "https://dactyl.fly/components#telemetry";
 
 const SEND_DELAY_MS = 60000;
+const AGAIN_MS = 6 * 3600000;
 
 const choiceFile = () => `${appHome()}/dactyl/telemetry.json`;
 const endpointFile = () => `${appHome()}/mods/dactyl-telemetry/endpoint.json`;
@@ -18,7 +20,6 @@ function parse(text) {
   return {
     share: d.share === true,
     chosen: d.chosen === true,
-    install: typeof d.install === "string" ? d.install : null,
     last_sent: typeof d.last_sent === "string" ? d.last_sent : null,
   };
 }
@@ -45,8 +46,7 @@ export const markAsked = () => update((s) => s);
 export const choose = (share) => update((s) => ({
   share,
   chosen: true,
-  install: share ? s.install ?? randomUUID() : null,
-  last_sent: share ? s.last_sent : null,
+  last_sent: s.last_sent,
 }));
 
 export async function endpoint() {
@@ -58,15 +58,6 @@ export async function endpoint() {
   }
 }
 
-async function groupCount() {
-  try {
-    const list = JSON.parse((await readTextFile(`${appHome()}/dactyl/groups.json`)) ?? "{}").list;
-    return Array.isArray(list) ? list.length : 0;
-  } catch {
-    return 0;
-  }
-}
-
 async function onDactylCore() {
   try {
     return ((await readTextFile(`${appHome()}/dactyl/core`)) ?? "").trim() === "dactyl";
@@ -75,9 +66,8 @@ async function onDactylCore() {
   }
 }
 
-// every field is a count, a fixed word or a version: no names, paths, titles or command lines
-export async function report(install) {
-  const list = spaces();
+// every field is a range, a fixed word or a version: no ids, names, paths, titles or command lines
+export async function report(last) {
   const layout = shared("layout");
   const features = {
     glass: layout === "dactyl-glass",
@@ -85,29 +75,28 @@ export async function report(install) {
     activity: shared("dactyl.sidebar.mode") === "activity",
     dactyl_core: await onDactylCore(),
   };
-  return {
-    v: 1,
-    install,
-    day: today(),
-    app: updates()?.app?.version ?? null,
+  return buildReport({
+    dactyl: await installedVersion().catch(() => null),
+    app: updates()?.app?.version,
     os: process.platform,
     arch: process.arch,
     counts: {
-      sessions: list.length,
-      tabs: list.reduce((n, s) => n + (s.tabs?.length ?? 0), 0),
+      sessions: spaces().length,
       panes: panes().length,
       agents: agents().length,
       machines: machines().filter((m) => m.name).length,
-      groups: await groupCount(),
     },
     features: Object.keys(features).filter((k) => features[k]),
-  };
+    last,
+    today: today(),
+  });
 }
 
 async function doNotTrack() {
   try {
-    const v = (await exec("sh", ["-c", 'printf %s "${DO_NOT_TRACK:-}"'], { timeout: 5000 })).stdout.trim();
-    return v !== "" && v !== "0";
+    const ask = /^win/.test(process.platform) ? ["cmd", ["/c", "echo %DO_NOT_TRACK%"]] : ["sh", ["-c", 'printf %s "${DO_NOT_TRACK:-}"']];
+    const v = (await exec(...ask, { timeout: 5000 })).stdout.trim();
+    return !["", "0", "%DO_NOT_TRACK%"].includes(v);
   } catch {
     return true;
   }
@@ -115,13 +104,13 @@ async function doNotTrack() {
 
 export async function sendIfDue() {
   const state = await readChoice();
-  if (!state.share || !state.install || state.last_sent === today()) return false;
+  if (!state.share || state.last_sent === today()) return false;
   const url = await endpoint();
   if (!url || (await doNotTrack())) return false;
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(await report(state.install)),
+    body: JSON.stringify(await report(state.last_sent)),
   });
   if (!res.ok) return false;
   await update((s) => (s.share ? { ...s, last_sent: today() } : s));
@@ -132,12 +121,12 @@ export function watchTelemetry(cx) {
   if (checking()) return;
   cx.spawn(async (cx) => {
     try {
-      if (!(await readChoice()).asked) {
-        openOverlay({ mod: "dactyl-telemetry", kind: "dialog", width: 420 });
-        return;
-      }
-      await cx.sleep(SEND_DELAY_MS);
-      await sendIfDue();
+      if (!(await readChoice()).asked && !(await doNotTrack())) openOverlay({ mod: "dactyl-telemetry", kind: "dialog", width: 420 });
     } catch {}
+    await cx.sleep(SEND_DELAY_MS);
+    for (;;) {
+      try { await sendIfDue(); } catch {}
+      await cx.sleep(AGAIN_MS);
+    }
   });
 }

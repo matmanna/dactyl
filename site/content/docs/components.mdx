@@ -80,7 +80,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-menu` | right-click menus for sessions, tabs and groups; theme and appearance | <S v="works" /> |
 | `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back | <S v="partial" /> |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
-| `dactyl-telemetry` | asks once whether to share usage data with the Dactyl project, and stores the answer | <S v="partial" /> |
+| `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes | <S v="partial" /> |
 | `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
 | `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
@@ -94,7 +94,6 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 - shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
   - test: `node clients/linux/tools/test-keys.mjs`
 - toast: clicking a desktop notification does nothing yet
-- telemetry: no server exists, so nothing is sent whatever the answer
 - ports: opened from the plug button in the top bar; the mod also registers a "Ports" palette entry in its `mod.json`
   - found with `ss -ltnp` on the session's machine, matched to a terminal through the process tree, the focused pane's first
   - a remote port forwards to `127.0.0.1` here: `ssh -N -L` for an ssh machine, `dcore forward` for a network machine
@@ -105,19 +104,19 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 
 this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and stays off (`telemetry` is false in the home's `settings.json`).
 
-- off unless you say yes. the first start with no stored answer shows one dialog: "Share usage data with the Dactyl project?", with `Share` and `Do not share`
+- off unless you say yes. the first start with no stored answer shows one dialog, "Help improve Dactyl?", with `Share anonymous telemetry` and `No thanks`
 - closing the dialog without answering counts as do not share, and it is not shown again
 - the answer is stored in `dactyl/telemetry.json` inside the app home (`~/.herdr-app-dactyl/dactyl/telemetry.json` by default)
 - to change it: open the command palette and run `Telemetry: turn on or off`
-- the report is built at most once a day, a minute after the app starts, and holds only:
-  - herdr-app version, OS and CPU architecture
-  - counts of sessions, tabs, panes, agents, remote machines and groups
+- a report goes to `telemetry.dactyl.fly` at most once a day, starting a minute after the app starts. it holds only:
+  - Dactyl and herdr-app versions, OS and CPU architecture
+  - how many sessions, panes, agents and remote machines, as a range: 0, 1, 2-5, 6-20 or 21+
   - which of these are on: the glass or frost layout, the Activity sidebar mode, dactyl-core
-  - the day, and a random install id
-- the install id is created when you say yes and deleted when you turn sharing off
+  - whether it is the first report ever, this month or this week
+- there is no install id, and the server keeps daily totals only: no reports, addresses or logs (`services/telemetry/`)
 - not in the report: terminal content, command lines, paths, names of folders, sessions, tabs or groups, hostnames, usernames
-- it is sent only when the answer is yes and `clients/linux/mods/dactyl-telemetry/endpoint.json` names an `https` address. that address is empty, so nothing is sent
-- a `DO_NOT_TRACK` value other than `0` in the app's environment also stops sending
+- to send it elsewhere, or nowhere, change the address in `clients/linux/mods/dactyl-telemetry/endpoint.json`
+- a `DO_NOT_TRACK` value other than `0` in the app's environment stops the dialog and the sending
 
 ## layouts and themes
 

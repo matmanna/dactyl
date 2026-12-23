@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO } from "../shared/dactyl-undo.js";
 import { toggle, settle, markState } from "../shared/dactyl-unread.js";
-import { parseProbe, fullscreenPlan, readyToUpdate } from "../shared/dactyl-system.js";
+import { parseProbe, fullscreenPlan, readyToUpdate, parseInfo, startedWith } from "../shared/dactyl-system.js";
 import { add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "../shared/dactyl-float.js";
 import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
 import { rowText, screenText, candidates, resolve, selectedText, isBinary } from "../mods/dactyl-quicklook/scan.js";
@@ -81,6 +81,13 @@ eq("nothing available", fullscreenPlan({}), null);
 eq("garbled probe finds nothing", fullscreenPlan(parseProbe("")), null);
 eq("idle when nothing works", readyToUpdate([{ status: "idle" }, { status: "done" }, { status: "blocked" }]), true);
 eq("not idle while one works", readyToUpdate([{ status: "idle" }, { status: "working" }]), false);
+
+eq("a source checkout has no release info", parseInfo('{"kind":"source","available":false}'), null);
+eq("updater output that is not json is ignored", parseInfo("dactyl: boom"), null);
+eq("release info is read", parseInfo('{"kind":"release","installed":"0.1.0"}').installed, "0.1.0");
+eq("a new window records the version it started with", startedWith({ pid: 1, started: "0.1.0", told: "0.2.0" }, 2, "0.2.0"), { state: { pid: 2, started: "0.2.0", told: "0.2.0" }, changed: false });
+eq("the same window sees a version installed under it", startedWith({ pid: 1, started: "0.1.0" }, 1, "0.2.0").changed, true);
+eq("and says so once", startedWith({ pid: 1, started: "0.1.0", finished: "0.2.0" }, 1, "0.2.0").changed, false);
 
 // floating panes
 let fl = add([], "t7");

@@ -34,9 +34,21 @@ curl -fsSL https://get.dactyl.fly | sh
 6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none
 7. warns when no vulkan driver is installed
 
+- all downloads are checked before anything installed is replaced
+- a window app or dactyl-core that did not change is left alone, so an unchanged dactyl-core is not restarted
+- the installed version is written to `~/.local/share/dactyl/release.json`, last
 - `DACTYL_RELEASES_URL` picks another release host
 - `DACTYL_CHANNEL=stable` reads `client/stable.json`
 - `uninstall.sh` removes the window app, Dactyl's files, the launcher and its links; `--all` also removes dactyl-core and `~/.herdr-app-dactyl`, and stops the server first; it asks before doing that, and `--yes` answers for you
+
+## update
+
+- `dactyl update` updates dactyl-core, the window app and Dactyl's files together; `dactyl update --check` only looks
+- it compares `release.json` with `/releases/client/<channel>.json`, checks the signature, then runs the new release's `install.sh`
+- it never moves to an older version
+- the window looks once a day and shows a notice; a click asks, then updates. `"updates": "off"` in the window's settings stops the daily look
+- a source checkout or a nix store copy is refused, with what to do instead
+- windows has no update command yet: run the install command again
 
 ## publish a release
 
@@ -68,6 +80,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## what was checked
 
+- `test-update.sh`: install, check, update, tampered files and refusals against a local server, with stand-ins for dactyl-core and the window app
 - `sh -n` on the scripts, `node --check worker.js`
 - `build-dist.sh` with the 0.1.23 archive and the signing key: builds the file set, signs it, verifies the signature
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written

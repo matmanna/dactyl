@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# installs and updates Dactyl in a scratch HOME from a local server, with stand-ins for dactyl-core and the window app
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+D="$(mktemp -d)"
+SITE="$D/site/releases"
+H="$D/home"
+SHARE="$H/.local/share/dactyl"
+case "$(uname -m)" in aarch64 | arm64) TARGET=linux-aarch64 ;; *) TARGET=linux-x86_64 ;; esac
+PASS=0
+FAIL=0
+SERVER=""
+finish() {
+  [ -z "$SERVER" ] || kill "$SERVER" 2>/dev/null || true
+  rm -rf "$D"
+}
+trap finish EXIT
+
+eq() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $1: got '$2', want '$3'"; fi; }
+has() { case "$2" in *"$3"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: $1: '$3' not in '$2'" ;; esac; }
+
+mkdir -p "$SITE" "$H/bin" "$D/run"
+printf '#!/bin/sh\nexit 0\n' >"$H/bin/systemctl"
+chmod +x "$H/bin/systemctl"
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$D/key"
+KEY="$(cut -d' ' -f2 "$D/key.pub")"
+REAL="$(cut -d' ' -f3 "$HERE/release-key.pub")"
+eq "install.sh has the release key" "$(grep -c "$REAL" "$HERE/install.sh")" 1
+eq "update.py has the release key" "$(grep -c "$REAL" "$REPO/clients/linux/setup/update.py")" 1
+
+PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+URL="http://127.0.0.1:$PORT/releases"
+
+sign() {
+  (cd "$SITE" && rm -f SHA256SUMS SHA256SUMS.sig && find . -type f | sed 's#^\./##' | LC_ALL=C sort | xargs sha256sum >"$D/sums" \
+    && mv "$D/sums" SHA256SUMS && ssh-keygen -Y sign -q -f "$D/key" -n dactyl-release SHA256SUMS)
+}
+
+# release <dactyl version> <core version> <app version>
+release() {
+  local w="$D/work"
+  rm -rf "$w" "$SITE"
+  mkdir -p "$w/core" "$w/app" "$w/client" "$SITE"/{core,app,client}
+  cat >"$w/core/dactyl-core" <<EOF
+#!/bin/sh
+case "\$1" in
+  --version) echo "dcore $2" ;;
+  update) echo "\$0" >>"$D/core-updates"; cp "\$3" "\$0.new" && mv "\$0.new" "\$0" ;;
+esac
+EOF
+  printf '#!/bin/sh\necho "herdr-app %s"\n' "$3" >"$w/app/herdr-app"
+  chmod +x "$w/core/dactyl-core" "$w/app/herdr-app"
+  (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat LICENSE | tar -cf - -T -) | tar -xf - -C "$w/client"
+  sed -i "s#$REAL#$KEY#" "$w/client/clients/linux/setup/update.py"
+  tar -C "$w/core" -czf "$SITE/core/core.tar.gz" dactyl-core
+  tar -C "$w/app" -cJf "$SITE/app/app.tar.xz" herdr-app
+  tar -C "$w/client" -czf "$SITE/client/client.tar.gz" .
+  sum() { sha256sum "$1" | cut -d' ' -f1; }
+  printf '{"version": "%s", "targets": {"%s": {"url": "%s", "sha256": "%s"}}}' "$2" "$TARGET" "$URL/core/core.tar.gz" "$(sum "$SITE/core/core.tar.gz")" >"$SITE/core/latest.json"
+  printf '{"version": "%s", "targets": {"%s": {"url": "%s", "sha256": "%s"}}}' "$3" "$TARGET" "$URL/app/app.tar.xz" "$(sum "$SITE/app/app.tar.xz")" >"$SITE/app/beta.json"
+  printf '{"version": "%s", "url": "%s", "sha256": "%s"}' "$1" "$URL/client/client.tar.gz" "$(sum "$SITE/client/client.tar.gz")" >"$SITE/client/beta.json"
+  cp "$REPO/core/distribution/install.sh" "$SITE/core/install.sh"
+  cp "$HERE/uninstall.sh" "$SITE/"
+  sed "s#$REAL#$KEY#" "$HERE/install.sh" >"$SITE/install.sh"
+  sign
+}
+
+run() {
+  env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" TMPDIR="${TMPDIR:-/tmp}" DC_SESSION=update-test \
+    XDG_RUNTIME_DIR="$D/run" XDG_STATE_HOME="$H/state" DACTYL_RELEASES_URL="$URL" "$@" 2>&1
+}
+dactyl() { run "$H/.local/bin/dactyl" "$@"; }
+version() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$SHARE/release.json"; }
+updates() { if [ -f "$D/core-updates" ]; then wc -l <"$D/core-updates" | tr -d ' '; else echo 0; fi; }
+
+release 0.1.0-beta.1 0.1.23 0.1.21
+(cd "$D/site" && exec python3 -m http.server "$PORT" --bind 127.0.0.1) >/dev/null 2>&1 &
+SERVER=$!
+for _ in $(seq 50); do curl -fs "$URL/install.sh" -o /dev/null && break; sleep 0.1; done
+
+out="$(run sh "$SITE/install.sh")" || { echo "$out"; exit 1; }
+has "install says how to update" "$out" "dactyl update"
+eq "installed version is recorded" "$(version)" 0.1.0-beta.1
+eq "--installed" "$(dactyl update --installed)" 0.1.0-beta.1
+has "nothing newer" "$(dactyl update)" "is the latest"
+
+release 0.1.0-beta.2 0.1.23 0.1.21
+has "--check finds it" "$(dactyl update --check)" "0.1.0-beta.2 is available"
+has "--check --json" "$(dactyl update --check --json)" '"available": true'
+eq "--check changes nothing" "$(version)" 0.1.0-beta.1
+
+echo x >>"$SITE/SHA256SUMS"
+has "a bad signature is refused" "$(dactyl update || true)" "signature does not verify"
+sign
+echo x >>"$SITE/install.sh"
+has "a changed installer is refused" "$(dactyl update || true)" "does not match"
+release 0.1.0-beta.2 0.1.24 0.1.22
+echo x >>"$SITE/client/client.tar.gz"
+has "changed files are refused" "$(dactyl update || true)" "did not finish"
+eq "a refused update keeps the old core" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.23"
+eq "a refused update keeps the old app" "$("$SHARE/app/herdr-app")" "herdr-app 0.1.21"
+eq "a refused update keeps the old version" "$(version)" 0.1.0-beta.1
+
+release 0.1.0-beta.2 0.1.23 0.1.21
+before="$(updates)"
+python3 - "$SHARE/release.json" "$SITE" "$TARGET" <<'EOF'
+import json, sys
+path, site, target = sys.argv[1:]
+d = json.load(open(path))
+d["core_sha256"] = json.load(open(site + "/core/latest.json"))["targets"][target]["sha256"]
+d["app_sha256"] = json.load(open(site + "/app/beta.json"))["targets"][target]["sha256"]
+json.dump(d, open(path, "w"))
+EOF
+out="$(dactyl update)"
+has "update finishes" "$out" "updated from 0.1.0-beta.1"
+eq "the new version is recorded" "$(version)" 0.1.0-beta.2
+eq "an unchanged core is not restarted" "$(updates)" "$before"
+case "$out" in *"downloading the window app"*) app=yes ;; *) app=no ;; esac
+eq "an unchanged window app is not downloaded" "$app" no
+
+release 0.1.0 0.1.24 0.1.22
+has "a final release follows a beta" "$(dactyl update)" "updated from 0.1.0-beta.2"
+eq "a changed core is updated" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
+eq "through its own updater, once" "$(updates)" "$((before + 1))"
+eq "a changed window app is replaced" "$("$SHARE/app/herdr-app")" "herdr-app 0.1.22"
+
+release 0.1.0-beta.9 0.1.23 0.1.21
+has "never to an older version" "$(dactyl update)" "0.1.0 is the latest"
+has "a source checkout is refused" "$(run "$REPO/compat/rex-cli/rex" update || true)" "runs from source"
+
+echo "passed $PASS, failed $FAIL"
+[ "$FAIL" -eq 0 ]

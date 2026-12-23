@@ -1,11 +1,11 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, checking } from "herdr";
-import { WHAT_IS_SHARED, readChoice, markAsked, choose, endpoint } from "./dactyl-telemetry.js";
+import { DETAILS_URL, readChoice, markAsked, choose, endpoint } from "./dactyl-telemetry.js";
 
 const BUTTONS = [
-  { id: "share", label: "Share", share: true },
-  { id: "keep", label: "Do not share", share: false },
+  { id: "share", label: "Share anonymous telemetry", share: true },
+  { id: "keep", label: "No thanks", share: false },
 ];
 
 export default class DactylTelemetry extends View {
@@ -43,12 +43,14 @@ export default class DactylTelemetry extends View {
     const t = theme();
     const ring = t.select ?? t.accent;
     const notes = [];
-    if (this.state?.chosen) notes.push(this.state.share ? "Current choice: share." : "Current choice: do not share.");
+    if (this.state?.chosen) notes.push(this.state.share ? "Sharing is on." : "Sharing is off.");
     if (this.state && !this.url) notes.push("This build has no server to send to, so nothing is sent yet.");
     if (this.error) notes.push(this.error);
-    const button = (b, i) => h_flex().id(`tel-${b.id}`).flex_1().h(32).items_center().justify_center().rounded(8)
-      .border_1().border_color(i === this.at ? ring : t.border).text_color(t.foreground).cursor_pointer()
-      .hover((s) => s.border_color(ring))
+    const look = (el, b) => b.share
+      ? el.px(14).bg(t.solid).text_color(t.solid_foreground).font_medium().hover((s) => s.opacity(0.9))
+      : el.px(14).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground));
+    const button = (b, i) => look(h_flex().id(`tel-${b.id}`).flex_none().h(32).items_center().justify_center().rounded(8), b)
+      .border_1().border_color(i !== this.at ? "#00000000" : b.share ? t.foreground : ring).cursor_pointer()
       .on_click((_e, cx) => this.pick(b.share, cx))
       .child(b.label);
     return v_flex().id("dactyl-telemetry").track_focus(this.handle).w_full().p(18).gap(12).rounded(8).bg(t.popover).text_size(13)
@@ -60,9 +62,11 @@ export default class DactylTelemetry extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Share usage data with the Dactyl project?"))
-      .child(div().text_color(t.muted).child(WHAT_IS_SHARED))
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Help improve Dactyl?"))
+      .child(div().text_color(t.muted).child("Share anonymous usage stats and telemetry to improve the project."))
+      .child(h_flex().child(div().id("tel-details").text_size(12).text_color(t.muted).underline().cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => cx.open_url(DETAILS_URL)).child("What is shared")))
       .children(notes.map((n) => div().text_size(12).text_color(t.muted).child(n)))
-      .child(h_flex().pt(4).gap(8).children(BUTTONS.map(button)));
+      .child(h_flex().pt(4).gap(8).justify_end().children([button(BUTTONS[1], 1), button(BUTTONS[0], 0)]));
   }
 }

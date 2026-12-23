@@ -16,3 +16,18 @@ export function fullscreenPlan(have) {
 export function readyToUpdate(agentList) {
   return !(agentList ?? []).some((a) => a.status === "working");
 }
+
+export function parseInfo(text) {
+  try {
+    const d = JSON.parse(text);
+    return d && typeof d === "object" && d.kind === "release" ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+// what this window should say, given what is stored and which version is on disk
+export function startedWith(stored, pid, installed) {
+  if (stored?.pid !== pid) return { state: { pid, started: installed, told: stored?.told ?? null }, changed: false };
+  return { state: stored, changed: stored.started !== installed && stored.finished !== installed };
+}

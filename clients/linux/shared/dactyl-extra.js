@@ -2,6 +2,7 @@ import { run, exec, notify, spaces, panes, terminals, focused, machines, agents,
 import { snapshot, diffClosed, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
+import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
@@ -77,7 +78,10 @@ export class ExtraCommands {
     confirm({ title: "Close window", body: "Closing the window quits Dactyl. Terminals keep running.", label: "Close window", command: "window.close" });
   }
 
-  installUpdate() {
+  async installUpdate() {
+    const own = await checkUpdate();
+    if (own?.available) return confirm({ title: "Install update", body: `Updates Dactyl ${own.installed} to ${own.latest}. Terminals keep running.`, label: "Update", command: "dactyl-topbar.update_go" });
+    if (own) return say("Update", `Dactyl ${own.installed} is the latest`);
     const app = updates()?.app;
     if (app?.ready) return confirm({ title: "Install update", body: `Dactyl restarts into ${app.ready}. Terminals keep running.`, label: "Restart", command: "app.update" });
     if (app?.available) {
@@ -85,6 +89,17 @@ export class ExtraCommands {
       return say("Update", `Downloading ${app.available}`);
     }
     say("Update", "No update is available");
+  }
+
+  async updateGo() {
+    if (this.updating) return say("Update", "Already updating");
+    this.updating = true;
+    say("Updating Dactyl", "Downloading the new version");
+    try {
+      await installUpdate();
+    } finally {
+      this.updating = false;
+    }
   }
 
   relaunchWhenIdle() {
@@ -177,7 +192,8 @@ export class ExtraCommands {
     else if (command === "unread") this.markUnread();
     else if (command === "fullscreen") guard(this.fullscreen());
     else if (command === "close_window") this.closeWindow();
-    else if (command === "install_update") this.installUpdate();
+    else if (command === "install_update") guard(this.installUpdate());
+    else if (command === "update_go") guard(this.updateGo());
     else if (command === "relaunch_idle") this.relaunchWhenIdle();
     else if (command === "relaunch_go") this.relaunchGo(cx);
     else if (command === "float") this.float();

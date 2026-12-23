@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS totals (
+  day TEXT NOT NULL,
+  name TEXT NOT NULL,
+  value TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (day, name, value)
+) WITHOUT ROWID;

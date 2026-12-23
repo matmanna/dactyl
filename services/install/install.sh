@@ -64,33 +64,53 @@ get() {
   want=$(awk -v p="$1" '$2 == p { print $1 }' "$tmp/SHA256SUMS")
   [ -n "$want" ] && [ "$(sha256 "$tmp/$2")" = "$want" ] || fail "$1 does not match the signed checksum list"
 }
-# unpack <archive name> <folder>: replaces the folder only once the archive has unpacked
-unpack() {
+# stage <archive name> <folder>: unpacks beside the folder
+stage() {
   rm -rf "$2.new"
   mkdir -p "$2.new"
   tar -xf "$tmp/$1" -C "$2.new"
-  rm -rf "$2"
-  mv "$2.new" "$2"
 }
+swap() {
+  rm -rf "$1"
+  mv "$1.new" "$1"
+}
+# recorded <key>: what the last install wrote down, or nothing
+recorded() { field "$share/release.json" "$1" 2>/dev/null || true; }
+had=$(recorded version)
 
+# everything is downloaded and checked before anything installed is replaced
 get core/latest.json core.json
 field "$tmp/core.json" targets "$target" url >/dev/null 2>&1 || fail "no dactyl-core build for $target in this release"
 get core/install.sh core-install.sh
-DACTYL_RELEASES_URL=$releases sh "$tmp/core-install.sh"
 
 get "app/$channel.json" app.json
 field "$tmp/app.json" targets "$target" url >/dev/null 2>&1 || fail "no window app for $target in this release"
-say "downloading the window app (24 MB)"
-curl -fsSL "$(field "$tmp/app.json" targets "$target" url)" -o "$tmp/app.tar.xz" || fail "cannot download the window app"
-[ "$(sha256 "$tmp/app.tar.xz")" = "$(field "$tmp/app.json" targets "$target" sha256)" ] || fail "the window app download does not match its checksum"
-unpack app.tar.xz "$share/app"
-"$share/app/herdr-app" --version >/dev/null 2>&1 || fail "the window app does not run on this machine"
+app_sum=$(field "$tmp/app.json" targets "$target" sha256)
+new_app=1
+if [ "$(recorded app_sha256)" = "$app_sum" ] && "$share/app/herdr-app" --version >/dev/null 2>&1; then new_app=; fi
+if [ -n "$new_app" ]; then
+  say "downloading the window app (24 MB)"
+  curl -fsSL "$(field "$tmp/app.json" targets "$target" url)" -o "$tmp/app.tar.xz" || fail "cannot download the window app"
+  [ "$(sha256 "$tmp/app.tar.xz")" = "$app_sum" ] || fail "the window app download does not match its checksum"
+  stage app.tar.xz "$share/app"
+  "$share/app.new/herdr-app" --version >/dev/null 2>&1 || fail "the window app does not run on this machine"
+fi
 
 get "client/$channel.json" client.json
 curl -fsSL "$(field "$tmp/client.json" url)" -o "$tmp/client.tar.gz" || fail "cannot download Dactyl's files"
 [ "$(sha256 "$tmp/client.tar.gz")" = "$(field "$tmp/client.json" sha256)" ] || fail "the download of Dactyl's files does not match its checksum"
-unpack client.tar.gz "$share/client"
-say "dactyl $(field "$tmp/client.json" version), window app $(field "$tmp/app.json" version)"
+stage client.tar.gz "$share/client"
+
+# the core installer restarts a running core, so an unchanged core is left alone
+core_sum=$(field "$tmp/core.json" targets "$target" sha256)
+core_have=$("${DC_INSTALL_DIR:-$bin}/dactyl-core" --version 2>/dev/null || true)
+if [ "$(recorded core_sha256)" != "$core_sum" ] || [ "$core_have" != "dcore $(field "$tmp/core.json" version)" ]; then
+  DACTYL_RELEASES_URL=$releases sh "$tmp/core-install.sh"
+fi
+[ -z "$new_app" ] || swap "$share/app"
+swap "$share/client"
+version=$(field "$tmp/client.json" version)
+say "dactyl $version, window app $(field "$tmp/app.json" version)"
 
 # the window app is used from its own folder: a herdr-app already on this machine is left alone
 PATH="$share/app:$bin:$PATH" bash "$share/client/clients/linux/setup/install.sh" --no-switch
@@ -126,5 +146,19 @@ found=
 for icd in /usr/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json; do [ -e "$icd" ] && found=1; done
 [ -n "$found" ] || say "no vulkan driver found on this machine: the window may not start until one is installed (mesa's vulkan drivers, or your gpu vendor's)"
 
-say "installed. open Dactyl from the app menu, or run: $bin/dactyl-app"
-say "to remove it: sh $share/uninstall.sh"
+# written last: an install that stopped halfway still counts as the old version
+python3 - "$share/release.json" "$version" "$channel" "$releases" "$core_sum" "$app_sum" <<'EOF'
+import json, os, sys
+path, *values = sys.argv[1:]
+with open(path + ".new", "w") as f:
+    json.dump(dict(zip(("version", "channel", "releases", "core_sha256", "app_sha256"), values)), f, indent=2)
+os.replace(path + ".new", path)
+EOF
+
+if [ -n "$had" ]; then
+  say "updated from $had. close the Dactyl window and open it again to use the new one: terminals keep running"
+else
+  say "installed. open Dactyl from the app menu, or run: $bin/dactyl-app"
+  say "to update it: $bin/dactyl update"
+  say "to remove it: sh $share/uninstall.sh"
+fi

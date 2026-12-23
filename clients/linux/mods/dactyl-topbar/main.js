@@ -8,6 +8,7 @@ import { spaces, panes, agents, theme, run, openOverlay, closeOverlay, window, l
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, below } from "./dactyl-status.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
+import { watchUpdates } from "./dactyl-update.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
 
@@ -107,6 +108,7 @@ export default class DactylTopbar extends View {
     this.hoverTab = null;
     watchUserPrograms(cx);
     watchTelemetry(cx);
+    watchUpdates(cx);
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
