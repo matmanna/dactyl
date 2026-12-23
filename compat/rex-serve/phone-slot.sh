@@ -18,13 +18,16 @@ cat > "$out/start" <<'END'
 #!/usr/bin/bash
 set -eu
 mkdir -p -m 700 "$HOME/.cache/dactyl-rexd" "$HOME/.local/state/rex/run"
-/usr/local/bin/dactyl-rexd --socket "$HOME/.cache/dactyl-rexd/server.sock" \
-    --socket "$HOME/.local/state/rex/run/server.sock" </dev/null >"$HOME/.cache/dactyl-rexd/log" 2>&1 &
+# what clients ask for goes to stderr, which the sandbox keeps in its log
+: >/tmp/commands.log
+tail -n +1 -q -F /tmp/commands.log >&2 2>/dev/null &
+/usr/local/bin/dactyl-rexd -v --socket "$HOME/.cache/dactyl-rexd/server.sock" \
+    --socket "$HOME/.local/state/rex/run/server.sock" </dev/null >&2 &
 for _ in {1..100}; do
     [ -S "$HOME/.local/state/rex/run/server.sock" ] && exit 0
     sleep 0.1
 done
-cat "$HOME/.cache/dactyl-rexd/log" >&2
+echo "dactyl-rexd did not start" >&2
 exit 1
 END
 chmod +x "$out/start" "$out/bin/rex" "$out/bin/dactyl-rexd"

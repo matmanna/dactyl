@@ -175,9 +175,9 @@ def tty_until(fd, got, needle, seconds=8):
     return needle in got
 
 
-def bridge():
+def bridge(*extra):
     log = open(ROOT + "/rexd.log", "ab")
-    proc = subprocess.Popen([sys.executable, "-B", HERE + "/dactyl-rexd", "-v"], env=ENV, stderr=log, stdout=log)
+    proc = subprocess.Popen([sys.executable, "-B", HERE + "/dactyl-rexd", "-v", *extra], env=ENV, stderr=log, stdout=log)
     wait(lambda: os.path.exists(SOCK))
     return proc
 
@@ -390,8 +390,27 @@ try:
     spaces = rpc("doc.get", {"name": "herdr-app"})["value"]["spaces"]
     check("session create", [s["name"] for s in spaces] == ["job", "fresh"], spaces)
     ctl.call("session.attach", {"session_id": made["session_id"]})
+    fresh = made["session_id"]
+    labels = lambda: [s["label"] for s in ctl.call("session.list")["sessions"]]
+    check("destroying a session is refused", "(refused)" in ctl.fails("session.destroy", {"session_id": fresh}))
+    check("and its program keeps running", "fresh" in labels())
+    ctl.call("session.new_split", {"session_id": fresh, "direction": "vertical", "side": "after", "layout": shell})
+    window = ctl.call("session.view", {"session_id": fresh})["windows"][0]
+    check("closing a session's only window with two terminals too",
+          "(refused)" in ctl.fails("session.close_window", {"session_id": fresh, "window_id": window["window_id"]}))
+    pair = [b["block_id"] for b in window["layers"][0]["blocks"]]
+    ctl.call("block.close", {"session_id": fresh, "block_id": pair[1]})
+    check("one terminal still closes",
+          len(ctl.call("session.view", {"session_id": fresh})["windows"][0]["layers"][0]["blocks"]) == 1)
+    ctl.call("block.close", {"session_id": fresh, "block_id": pair[0]})
+    check("closing the last one ends the session", "fresh" not in labels())
+    stop(proc)
+    proc = bridge("--allow-destroy")
+    ctl = Control()
+    ctl.call("session.attach_all", {"event_scope": "all"})
+    made = ctl.call("session.create", {"label": "doomed", "initial_windows": [{"layout": shell}]})
     ctl.call("session.destroy", {"session_id": made["session_id"]})
-    check("session destroy", "fresh" not in [s["label"] for s in ctl.call("session.list")["sessions"]])
+    check("--allow-destroy destroys", "doomed" not in labels())
 
     print("# ids and the end of a program")
     stop(proc)
@@ -481,6 +500,8 @@ try:
         ok("rex ls over ssh with socket forwarding", rex("ls", server="ssh://here"), "job")
         ok("rex capture over ssh", rex("capture", "-b", "one", server="ssh://here"), "cli-64")
     log = open(ROOT + "/rexd.log").read()
+    check("the log says what was used and what was refused", "session.teleport refused method_not_found" in log
+          and "session.destroy refused refused" in log and " connected: cli" in log, log[-800:])
     check("no traceback in the log", "Traceback" not in log, log[-800:])
     check("no typed text in the log", "written-" not in log and "pasted-" not in log)
 finally:

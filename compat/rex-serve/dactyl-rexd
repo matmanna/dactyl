@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """answers rex's server api for the terminals in dactyl-core
 
-  dactyl-rexd [--socket PATH]... [--dcore PATH] [--history LINES] [-v]
+  dactyl-rexd [--socket PATH]... [--dcore PATH] [--history LINES] [--allow-destroy] [-v]
 
 listens on unix sockets only. default socket: $XDG_RUNTIME_DIR/dactyl-rexd/server.sock
 """
-import argparse, base64, hashlib, json, os, platform, pwd, queue, re, secrets, shutil, socket, stat, struct, subprocess, sys
+import argparse, base64, hashlib, itertools, json, os, platform, pwd, queue, re, secrets, shutil, socket, stat, struct, subprocess, sys
 import threading, time, uuid
 from datetime import datetime, timezone
 
@@ -922,12 +922,6 @@ class Api:
         def edit(doc):
             session = next((s for s in self.model.world.sessions if s["raw"] == space), None)
             if session:
-                # materialize appends to a tab's root, which must not be a lone terminal
-                listed = {t for _, tab in self.model.world.doc_tabs.items() for t in rexlayout.leaves(tab.get("root"))}
-                for w in session["windows"]:
-                    _, tab = rexlayout.find_tab(doc, w["raw"])
-                    if tab and rexlayout.terminal_of(tab["root"]) and any(b["addr"] not in listed for b in w["blocks"]):
-                        tab["root"] = {"id": w["raw"], "type": "row", "children": [tab["root"]]}
                 rexlayout.materialize(doc, session)
             if change:
                 change(doc)
@@ -1040,13 +1034,23 @@ class Api:
         self.close([b])
         return {"block_id": b["id"], "revision": self.model.revisions.get(sid, 0)}
 
+    def whole_session(self):
+        """ending a session kills every program in it, and there is no undo to offer"""
+        if not self.server.allow_destroy:
+            raise Refused("refused", "ending a whole session is off: close terminals one at a time, "
+                                     "or start dactyl-rexd with --allow-destroy", 403)
+
     def m_session_close_window(self, p):
         sid = self.joined(p)
-        self.close(self.model.find_window(sid, p.get("window_id") or self.model.views[sid]["active_window_id"])["blocks"])
+        window = self.model.find_window(sid, p.get("window_id") or self.model.views[sid]["active_window_id"])
+        if len(self.model.find_session(sid)["windows"]) == 1 and len(window["blocks"]) > 1:
+            self.whole_session()
+        self.close(window["blocks"])
         return {"revision": self.model.revisions.get(sid, 0)}
 
     def m_session_destroy(self, p):
-        s = self.model.find_session(self.need(p, "session_id"))
+        s = self.model.find_session(self.joined(p))
+        self.whole_session()
         self.close([b for w in s["windows"] for b in w["blocks"]])
         return {}
 
@@ -1215,6 +1219,7 @@ class Connection:
         self.attached, self.scope, self.info, self.blobs, self.blob_id = set(), None, {}, {}, 0
         self.seq, self.out, self.queued, self.guard = 0, queue.Queue(), 0, threading.Lock()
         self.connected_at = now()
+        self.name, self.used = "c%d" % next(server.numbers), {}
         self.principal = {"kind": "peer", "transport": "unix", "display": "uid %d" % peer[1], "uid": peer[1],
                           "gid": peer[2], "pid": peer[0]}
 
@@ -1256,9 +1261,13 @@ class Connection:
         self.ws.sock.settimeout(None)
         newest, oldest = hello.get("api_revision") or 0, hello.get("api_min_revision") or 0
         revision = min(int(newest), REVISION)
-        if revision < int(oldest):
-            return self.ws.close(1008, "no common API revision: update dactyl-rexd")
         client = hello.get("client") or {}
+        # not the label, which is often the device's own name
+        self.server.note("%s connected: %s revision %s..%s" % (self.name, " ".join(
+            str(client.get(k) or "?")[:32] for k in ("kind", "platform", "name", "version")), int(oldest), int(newest)))
+        if revision < int(oldest):
+            self.server.note("%s refused: no common API revision" % self.name)
+            return self.ws.close(1008, "no common API revision: update dactyl-rexd")
         self.info = {k: str(client[k])[:256] for k in ("kind", "platform", "name", "version", "label") if client.get(k)}
         threading.Thread(target=self.writer, daemon=True).start()
         self.enqueue(json.dumps({
@@ -1282,6 +1291,8 @@ class Connection:
                     return self.ws.close(1002, "protocol error")
                 self.answer(api, rid, method, msg.get("payload") or {})
         finally:
+            self.server.note("%s closed: %s" % (self.name, ", ".join(
+                "%s x%d" % item for item in self.used.items()) or "no requests"))
             self.server.left(self)
             self.out.put(None)
 
@@ -1294,7 +1305,7 @@ class Connection:
         except Exception as e:  # a bad request must not end the connection
             self.server.log("%s failed: %s" % (method[:64], type(e).__name__))
             reply["error"] = {"code": "internal", "message": "the request failed", "status": 500}
-        self.server.log("%s %s" % (method[:64], reply.get("error", {}).get("code", "ok")), verbose=True)
+        self.record(method, payload, reply.get("error"))
         text = json.dumps(reply).encode()
         if len(text) > MAX_MESSAGE:
             del reply["payload"]
@@ -1302,6 +1313,24 @@ class Connection:
             text = json.dumps(reply).encode()
         with self.guard:
             self.enqueue(text)
+
+    def record(self, method, payload, error):
+        """names and outcomes only, never a value a client sent. the first of each kind, then a count"""
+        what = method[:64]
+        if isinstance(payload, dict):
+            if method == "block.method":
+                what += ":%s" % str(payload.get("method"))[:64]
+            args = payload.get("args")
+            if isinstance(args, dict) and args.get("format") in ("text", "vt", "html"):
+                what += ":" + args["format"]
+        outcome = "refused %s" % error["code"] if error else "ok"
+        key = "%s %s" % (what, outcome)
+        self.used[key] = self.used.get(key, 0) + 1
+        if self.used[key] == 1:
+            why = ""
+            if error and isinstance(payload, dict):
+                why = " (%s; sent %s)" % (error["message"], ",".join(str(k)[:24] for k in list(payload)[:8]) or "nothing")
+            self.server.note("%s %s%s" % (self.name, key, why))
 
 
 class Stream:
@@ -1311,6 +1340,7 @@ class Stream:
         self.server, self.ws, self.attach, self.block, self.done = server, ws, None, None, threading.Event()
 
     def reject(self, reason):
+        self.server.note("data stream refused: reason %d" % reason)
         self.ws.send(2, bytes([0x82, reason]))
         self.ws.close(1008, "data handshake rejected")
 
@@ -1340,6 +1370,7 @@ class Stream:
         self.ws.send(2, struct.pack("<B16s3xIQ", 0x81, secrets.token_bytes(16), 0, nonce))
         with self.server.guard:
             self.server.streams.add(self)
+        self.server.note("data stream opened")
         threading.Thread(target=self.listen, daemon=True).start()
         try:
             self.pump(nonce, rec)
@@ -1409,6 +1440,8 @@ class Server:
         self.guard = threading.Lock()
         self.connections, self.streams, self.tickets, self.keyboards = set(), set(), {}, {}
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.numbers = itertools.count(1)
+        self.allow_destroy = False
         self.paths = []
         self.typing = threading.Lock()
         self.model = Model(self)
@@ -1416,6 +1449,9 @@ class Server:
     def log(self, text, verbose=False):
         if self.verbose or not verbose:
             sys.stderr.write("dactyl-rexd: %s\n" % "".join(c if c.isprintable() else "?" for c in text))
+
+    def note(self, text):
+        self.log(text, verbose=True)
 
     def status(self):
         path = self.paths[0]
@@ -1598,6 +1634,7 @@ class Server:
                 ws.respond("200 OK", json.dumps(dict(self.status(), endpoint="unix://" + self.paths[0],
                                                      rex_version=REX_VERSION)).encode())
             else:
+                self.note("refused: GET %s" % path[:64])
                 ws.respond("404 Not Found", b'{"error": "not found"}')
         except (Gone, OSError, ValueError):
             pass
@@ -1667,13 +1704,16 @@ def main():
     ap.add_argument("--socket", action="append", help="listen here (repeatable)")
     ap.add_argument("--dcore", default=os.environ.get("DACTYL_CORE") or find_core())
     ap.add_argument("--history", type=int, default=2000, help="scrollback lines a client is sent (default 2000)")
-    ap.add_argument("-v", "--verbose", action="store_true", help="log each method and its outcome")
+    ap.add_argument("--allow-destroy", action="store_true",
+                    help="let a client end a whole session, killing every program in it, with no undo")
+    ap.add_argument("-v", "--verbose", action="store_true", help="log which methods clients use and which are refused")
     args = ap.parse_args()
     paths = args.socket or [os.environ.get("DACTYL_REXD_SOCKET") or default_socket()]
     try:
         server = Server(args.dcore, max(0, min(args.history, 100000)), args.verbose)
     except (Refused, OSError) as e:
         sys.exit("dactyl-rexd: %s" % e)
+    server.allow_destroy = args.allow_destroy
     server.paths = [os.path.abspath(os.path.expanduser(p)) for p in paths]
     listeners = [listen(p) for p in server.paths]
     server.model.start()

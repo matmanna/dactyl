@@ -22,6 +22,11 @@ _Rex's clients, showing the terminals that dactyl-core runs_
   - scrollback is the last 2000 lines (`--history`)
   - colors the desktop theme sets are not sent
 - closing is immediate: there is no undo, and it kills the program
+  - a client that offers an undo after closing a terminal cannot deliver it
+- ending a whole session is refused (`refused`, status 403), since it kills every program in it
+  - also refused: closing a session's only window when it has two or more terminals
+  - closing one terminal works, as does closing one window of several
+  - `--allow-destroy` turns destroying on
 - focus and active window are kept by the bridge, separate from the Dactyl window's
 - only terminal blocks: no files, tunnels, plugins, floating panes, zoom, detach, move or transfer
 - `format` gives `text` and `vt`; `html` needs a newer dactyl-core
@@ -33,7 +38,8 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 - on this machine
   - `./dactyl-rexd` listens on `$XDG_RUNTIME_DIR/dactyl-rexd/server.sock`
   - `rex -S unix://$XDG_RUNTIME_DIR/dactyl-rexd/server.sock ls`
-  - `--dcore PATH` when `dcore` is not on `PATH`, `-v` to log method names
+  - `--dcore PATH` when `dcore` is not on `PATH`
+  - `-v` logs each client's name, version and revision, the methods it uses and which were refused; never what was typed or shown
 - for a client that connects over ssh
   - link the stand-in, only on a machine without Rex: `ln -s "$PWD/rex" ~/.local/bin/rex`
   - it answers `[-S SOCKET] server status --json`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
