@@ -13,6 +13,7 @@ import { followOptions } from "./dactyl-arrange.js";
 import { watchUpdates } from "./dactyl-update.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
+import { tabsInBar } from "./dactyl-bar.js";
 
 const DECK_H = 20;
 
@@ -27,7 +28,6 @@ function find(node, id) {
   return null;
 }
 
-// the sidebar lists sessions with their tabs; when it is hidden or showing activity the tabs move into this bar
 function sidebarShown() {
   const side = find(layout(), "sidebar");
   return Boolean(side) && !side.hidden && (side.size?.px ?? 272) >= 160;
@@ -38,6 +38,10 @@ function sideState() {
   const side = find(layout(), "sidebar");
   return side ? { hidden: Boolean(side.hidden), px: side.size?.px ?? 272 } : null;
 }
+
+// popups opened under a control here; openOverlay's own id is what closes one
+let hung = [];
+const hang = (options) => hung.push(openOverlay(options));
 
 function toggleSidebar() {
   const side = find(layout(), "sidebar");
@@ -54,7 +58,7 @@ function toggleActivity() {
   closeOverlay("dactyl-device-switcher");
   closeOverlay("dactyl-pane-menu");
   const b = activityAt;
-  openOverlay({ mod: "dactyl-activity", kind: "popup", frame: "none", width: 320, at: below(b, 320, "right") });
+  hang({ mod: "dactyl-activity", kind: "popup", frame: "none", width: 320, at: below(b, 320, "right") });
 }
 
 function focusFilter() {
@@ -140,7 +144,20 @@ export default class DactylTopbar extends View {
     const here = thisComputer(cx);
     const machineName = (m) => (m ? m : here.laptop ? "This laptop" : "This computer");
     const project = active?.name ?? (active?.folder ? active.folder.split("/").pop() : "session");
-    const inBar = layoutOptions().bar_tabs === "always" || !sidebarShown() || (shared("dactyl.sidebar.mode") ?? "studio") === "activity";
+    const inBar = tabsInBar({
+      always: layoutOptions().bar_tabs === "always",
+      shown: sidebarShown(),
+      activity: (shared("dactyl.sidebar.mode") ?? "studio") === "activity",
+      session: active?.id,
+      unlisted: shared("dactyl.sidebar.unlisted"),
+    });
+    // popups hang from controls that move when the sidebar does
+    const right = layoutOptions().sidebar === "right";
+    const stance = `${sidebarShown()} ${right}`;
+    if (this.stance !== undefined && stance !== this.stance) {
+      for (const id of [...hung.splice(0), "dactyl-device-switcher"]) closeOverlay(id);
+    }
+    this.stance = stance;
 
     if (Date.now() > (this.adoptUntil ?? 0)) {
       const now = sideState();
@@ -156,14 +173,14 @@ export default class DactylTopbar extends View {
     const elsewhere = deckMark(mostUrgent(agentStates(agents().filter((a) => a.space && a.space !== active?.id)))?.state, t);
 
     const parts = [];
-    // Sidebar toggle
-    parts.push(
-      pill(div().id("tb-sidebar").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .active((s) => s.opacity(0.8))
-        .on_click(toggleSidebar)
-        .child(svg("mods/dactyl-topbar/sidebar.svg").size(16))
-    );
+    // Sidebar toggle, at the end of the bar the sidebar is on
+    const toggle = pill(div().id("tb-sidebar").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .active((s) => s.opacity(0.8))
+      .tooltip("Sidebar")
+      .on_click(toggleSidebar)
+      .child(svg(`mods/dactyl-topbar/${right ? "sidebar-right" : "sidebar"}.svg`).size(16));
+    if (!right) parts.push(toggle);
     // Device switcher pill
     parts.push(
       soft(h_flex().id("tb-device").h(36).px(10).gap(9).items_center()).border(1).border_color("#00000000")
@@ -175,7 +192,7 @@ export default class DactylTopbar extends View {
           const sw = side && !side.hidden ? (side.size?.px ?? 272) : 0;
           closeOverlay("dactyl-palette");
           closeOverlay("dactyl-pane-menu");
-          openOverlay({ mod: "dactyl-device-switcher", kind: "popup", frame: "none", width: 300, at: this.deviceAt ? below(this.deviceAt, 300) : { x: sw + 60, y: 58 } });
+          hang({ mod: "dactyl-device-switcher", kind: "popup", frame: "none", width: 300, at: this.deviceAt ? below(this.deviceAt, 300) : { x: sw + 60, y: 58 } });
         })
         .child(div().relative().size(16).flex_none()
           .child(svg(`mods/dactyl-topbar/${active?.machine ? "server" : here.laptop ? "laptop" : "desktop"}.svg`).size(16).text_color(t.muted))
@@ -265,10 +282,11 @@ export default class DactylTopbar extends View {
           closeOverlay("dactyl-device-switcher");
           closeOverlay("dactyl-pane-menu");
           const b = this.portsAt;
-          openOverlay({ mod: "dactyl-ports", kind: "popup", frame: "none", width: 380, at: below(b, 380, "right") });
+          hang({ mod: "dactyl-ports", kind: "popup", frame: "none", width: 380, at: below(b, 380, "right") });
         })
         .child(svg("mods/dactyl-ports/plug.svg").size(16))
     );
+    if (right) parts.push(toggle);
     // Window controls (Linux draws none; draw our own)
     if (window()?.buttons && window()?.platform !== "macos") {
       parts.push(h_flex().id("tb-win").gap(4).items_center().ml(4).children([
