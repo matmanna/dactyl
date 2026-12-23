@@ -47,6 +47,7 @@ jobs:
           node clients/linux/tools/test-keys.mjs
           node clients/linux/tools/test-palette-match.mjs
           node clients/linux/tools/test-window.mjs
+          python3 clients/linux/tools/test-import-theme.py
           node --check services/install/worker.js
           node services/telemetry/test.mjs
 
