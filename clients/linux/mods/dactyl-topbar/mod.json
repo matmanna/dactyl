@@ -11,6 +11,7 @@
     { "title": "Navigate back", "command": "dactyl-topbar.back", "group": "Panes", "words": "history last pane" },
     { "title": "Navigate forward", "command": "dactyl-topbar.forward", "group": "Panes", "words": "history" },
     { "title": "New session on host", "command": "dactyl-topbar.host", "group": "Sessions", "words": "remote server machine ssh" },
+    { "title": "Worktrees", "command": "dactyl-topbar.worktrees", "group": "Sessions", "words": "git branch new checkout remove" },
     { "title": "Go to anything", "command": "dactyl-topbar.go", "group": "Sessions", "words": "pane tab session agent jump find" },
     { "title": "Go to directory", "command": "dactyl-topbar.go_dir", "group": "Panes", "words": "folder path cd open" },
     { "title": "Insert path", "command": "dactyl-topbar.insert_path", "group": "Panes", "words": "file folder cursor paste" },

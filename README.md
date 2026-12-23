@@ -31,6 +31,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - sessions grouped by machine and by folder group
   - program icons per tab, stacked when a tab has several panes
   - forwarded ports for a session, each with a switch
+  - git worktrees: a session per branch, made and removed from one list
 - works with what you use in rex ([full list](https://dactyl.fly/compare))
   - keyboard shortcuts: 71 of rex's 80 defaults
   - command line: `dactyl` takes rex's commands; 91 of 200 work fully, 82 partly

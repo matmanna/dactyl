@@ -59,6 +59,7 @@
     "ctrl-alt-p": "dactyl-topbar.go",
     "ctrl-shift-g": "dactyl-topbar.go_dir",
     "ctrl-shift-i": "dactyl-topbar.insert_path",
+    "ctrl-alt-g": "dactyl-topbar.worktrees",
     "ctrl-alt-c": {
       "command": "mod.open",
       "args": {

@@ -44,6 +44,7 @@ description: every shortcut in the recommended setup, and how to change them
 | new session | <Keys>ctrl-shift-n</Keys> |  |
 | new session on host | <Keys>ctrl-alt-n</Keys> | pick this computer or a remote machine |
 | change session | <Keys>ctrl-shift-k</Keys> |  |
+| worktrees | <Keys>ctrl-alt-g</Keys> | the git worktrees of the folder you are in: open, create, remove |
 | undo close | <Keys>ctrl-alt-shift-t</Keys> | reopens the last closed tab, pane or session, up to 20 back |
 | go to anything | <Keys>ctrl-alt-p</Keys> | the command palette with <Keys>@</Keys> typed: sessions, tabs, panes and machines |
 
@@ -93,6 +94,17 @@ description: every shortcut in the recommended setup, and how to change them
 - each pane reopens in the folder it was in, and agents start again from their command. a terminal that is still running in the core is attached again instead
 - the layout of a tab with several panes is not restored
 - a flagged tab shows the finished dot on its top bar tab and its row in the session list. the session list shows tab rows for sessions with two or more tabs
+
+## worktrees
+
+- lists the repository's worktrees with their uncommitted changes. <Keys>enter</Keys> goes to the worktree's session, or starts one named after the branch
+- type a branch to find it. a branch without a worktree gets one, and a name that does not exist yet becomes a new branch from the commit you are on. spaces turn into dashes
+- new worktrees go beside the repository: `~/code/shop` gets `~/code/shop.worktrees/feat-cart` for `feat/cart`
+  - `git config --global dactyl.worktrees ~/worktrees` puts them in `~/worktrees/shop/feat-cart` instead
+- files git ignores (`.env`, `node_modules`) are not copied. git runs the repository's `post-checkout` hook in a new worktree, which can do that
+- the remove button deletes the worktree's folder and closes its sessions, after a question. the branch stays. a worktree with changes, a locked one, the main one and the one you are in are refused
+- on a remote machine it uses that machine's git
+- from a terminal: `dactyl worktree ls`, `dactyl worktree new feat/cart -- claude`, `dactyl worktree rm feat/cart`
 
 ## floating panes
 
