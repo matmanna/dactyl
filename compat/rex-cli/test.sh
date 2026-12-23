@@ -498,7 +498,77 @@ R completion bash >"$D/c.bash"; bash -n "$D/c.bash" && ok || bad "bash completio
 has "bash completion words" "$(cat "$D/c.bash")" "forward"
 if command -v zsh >/dev/null; then R completion zsh >"$D/_rex"; zsh -n "$D/_rex" && ok || bad "zsh completion does not parse"; fi
 if command -v fish >/dev/null; then R completion fish >"$D/rex.fish"; "${BASE[@]}" fish -n "$D/rex.fish" && ok || bad "fish completion does not parse"; fi
-code "completion nu" 1 R completion nu
+has "completion nu" "$(R completion nu)" 'export extern "rex session" [command?: string@"nu-complete rex session"'
+has "completion powershell" "$(R completion powershell)" "Register-ArgumentCompleter -Native -CommandName rex"
+command -v nu >/dev/null || echo "note: nu not found, its completion script is not syntax checked"
+command -v pwsh >/dev/null || echo "note: pwsh not found, its completion script is not syntax checked"
+
+# the agent skill, in this run's own home only
+H="$D/home"
+case "$H" in "$ROOT"/*) ok ;; *) bad "scratch home is not under the test folder"; exit 1 ;; esac
+[ "$("${BASE[@]}" sh -c 'echo "$HOME|${CLAUDE_CONFIG_DIR:-}|${CODEX_HOME:-}"')" = "$H||" ] && ok || { bad "skill tests would leave the scratch home"; exit 1; }
+SK="$H/.claude/skills/rex/SKILL.md"
+state() { R skill status --json | J "[i['state'] for i in d['items'] if i['agent']=='$1' and i['item']=='$2'][0]"; }
+eq "skill status before" "$(state claude skill) $(state claude hook) $(state pi hook)" "missing missing unsupported"
+R skill setup --agent claude --dry-run >/dev/null
+[ -e "$H/.claude" ] && bad "--dry-run wrote files" || ok
+mkdir -p "$H/.claude"
+echo '{"model":"x","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}' >"$H/.claude/settings.json"
+code "skill setup" 0 R skill setup --agent claude
+has "skill installed under rex" "$(cat "$SK")" "name: rex"
+settings() { python3 -c "import json,sys; d=json.load(open('$H/.claude/settings.json')); print($1)"; }
+eq "setup keeps other settings and hooks" "$(settings "d['model'], d['hooks']['SessionStart'][0]['hooks'][0]['command'], len(d['hooks']['SessionStart'])")" "x mine.sh 2"
+eq "skill status after" "$(state claude skill) $(state claude hook)" "current current"
+eq "setup twice changes nothing" "$(R skill setup --agent claude --json | J "sorted({i['action'] for i in d['items']})")" "['unchanged']"
+has "the hook runs whoami in a dactyl terminal" "$(settings "d['hooks']['SessionStart'][1]['hooks'][0]['command']")" "dactyl whoami"
+code "the hook does nothing outside a dactyl terminal" 0 "${BASE[@]}" sh -c "$(settings "d['hooks']['SessionStart'][1]['hooks'][0]['command']")"
+R skill setup --agent claude --session-naming >/dev/null
+has "session naming on" "$(cat "$SK")" "session rename"
+R skill setup --agent claude >/dev/null
+has "a second setup keeps the choice" "$(cat "$SK")" "session rename"
+R skill setup --agent claude --session-naming=false >/dev/null
+lacks "session naming off" "$(cat "$SK")" "session rename"
+echo edited >>"$SK"
+eq "an edited skill is outdated" "$(state claude skill)" "outdated"
+R skill setup --agent claude >/dev/null
+eq "setup updates it" "$(state claude skill)" "current"
+echo keep >"$H/.claude/skills/rex/notes.txt"
+R skill remove >/dev/null
+eq "remove takes our skill and hook" "$([ -e "$SK" ] && echo there) $(settings "d['model'], [h['command'] for g in d['hooks']['SessionStart'] for h in g['hooks']]")" " x ['mine.sh']"
+eq "remove leaves other files" "$(cat "$H/.claude/skills/rex/notes.txt")" "keep"
+echo "someone else's skill" >"$SK"
+eq "a foreign skill" "$(state claude skill)" "foreign"
+code "setup reports the conflict" 1 R skill setup --agent claude
+R skill remove >/dev/null
+eq "foreign file is untouched by setup and remove" "$(cat "$SK")" "someone else's skill"
+R skill setup --agent claude --force >/dev/null
+eq "--force replaces it" "$(state claude skill)" "current"
+R skill remove >/dev/null
+echo "target" >"$D/work/target.md"
+mkdir -p "$H/.claude/skills/rex"; ln -s "$D/work/target.md" "$SK"
+R skill setup --agent claude >/dev/null 2>&1; R skill remove >/dev/null
+eq "a link is not written through or removed" "$(cat "$D/work/target.md") $(readlink "$SK")" "target $D/work/target.md"
+R skill setup --agent claude --force >/dev/null
+eq "--force replaces the link itself" "$(cat "$D/work/target.md") $([ -L "$SK" ] && echo link || echo file)" "target file"
+R skill remove >/dev/null
+echo 'not json' >"$H/.claude/settings.json"
+R skill setup --agent claude >/dev/null 2>&1
+eq "unreadable settings are left alone" "$(cat "$H/.claude/settings.json") $(state claude hook)" "not json unreadable"
+R skill remove >/dev/null
+rm "$H/.claude/settings.json"
+R skill setup --agent codex --agent opencode --agent pi >/dev/null
+eq "other agents" "$(cd "$H" && ls .agents/skills/rex/SKILL.md .codex/hooks.json ../config/opencode/skills/rex/SKILL.md .pi/agent/skills/rex/SKILL.md 2>/dev/null | wc -l)" "4"
+R skill remove >/dev/null
+eq "remove all" "$(cd "$H" && ls .agents/skills/rex/SKILL.md ../config/opencode/skills/rex/SKILL.md .pi/agent/skills/rex/SKILL.md 2>/dev/null | wc -l)" "0"
+mkdir -p "$D/work/repo/.git" "$D/work/outside"
+"${NOAPP[@]}" env -C "$D/work/repo" "$REX" skill setup --project --agent claude >/dev/null
+[ -f "$D/work/repo/.claude/skills/rex/SKILL.md" ] && ok || bad "--project did not write into the repository"
+"${NOAPP[@]}" env -C "$D/work/repo" "$REX" skill remove --project >/dev/null
+rm -rf "$D/work/repo/.claude"; ln -s "$D/work/outside" "$D/work/repo/.claude"
+"${NOAPP[@]}" env -C "$D/work/repo" "$REX" skill setup --project --agent claude --force >/dev/null 2>&1
+eq "--project never writes through a link out of the repository" "$(ls -A "$D/work/outside" | wc -l)" "0"
+code "--project outside a repository" 1 R skill setup --project --agent claude
+code "bad agent" 2 R skill setup --agent emacs
 
 # another machine: the stand-in ssh runs a second throwaway core in the same folders
 R hosts add box ssh://me@box.example:2222; eq "hosts add" "$?" "0"

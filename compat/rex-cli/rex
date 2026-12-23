@@ -26,6 +26,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, LUA_HOME)
 
 import rexlayout
+
+sys.path.insert(1, HERE)
+import rexskill
 from rexlayout import L_BLOCK, L_KEEP, L_SESSION, L_WINDOW, SPACE, TAB, LayoutError, new_id
 
 VERSION = "0.1.0"
@@ -1943,12 +1946,51 @@ def cmd_update(ctx, opts, pos, command):
         sys.exit(done.returncode)
 
 
-def cmd_skill_show(ctx, opts, pos, command):
+def guide():
     try:
         with open(os.path.join(HERE, "SKILL.md")) as f:
-            sys.stdout.write(f.read())
+            return f.read()
     except OSError as e:
         raise Fail(FAILED, f"rex: cannot read the guide: {e.strerror}")
+
+
+def cmd_skill_show(ctx, opts, pos, command):
+    sys.stdout.write(guide())
+
+
+def cmd_skill(verb):
+    def run(ctx, opts, pos, command):
+        if pos:
+            raise Fail(USAGE, f"rex: skill {verb} takes no arguments")
+        agents = opts.get("agent") or []
+        for a in agents:
+            if a not in rexskill.AGENTS:
+                raise Fail(USAGE, f"rex: --agent is claude, codex, opencode or pi, not {a}")
+        project, dry_run = opts.get("project"), bool(opts.get("dry_run"))
+        try:
+            if verb == "status":
+                items = rexskill.status(guide(), agents, project)
+            elif verb == "setup":
+                items = rexskill.setup(guide(), agents, project, dry_run, opts.get("force"), opts.get("session_naming"))
+            else:
+                items = rexskill.remove(guide(), agents, project, dry_run)
+        except rexskill.SkillError as e:
+            raise Fail(FAILED, f"rex: {e}")
+        except OSError as e:
+            raise Fail(FAILED, f"rex: {e.filename}: {e.strerror}")
+        if opts.get("json"):
+            emit_json({"items": items, "dry_run": dry_run})
+        elif not items:
+            emit("nothing to remove")
+        else:
+            column = "state" if verb == "status" else "action"
+            table(["AGENT", "ITEM", column.upper(), "PATH"],
+                  [[i["agent"], i["item"], i[column], i["path"] or "-"] for i in items])
+            if any(i["agent"] == "codex" and i["item"] == "hook" and i.get("action") == "installed" for i in items):
+                emit("codex runs a new hook only after you approve it with /hooks")
+        if any(i.get("action") == "conflict" for i in items):
+            sys.exit(FAILED)
+    return run
 
 
 # ---- files and urls
@@ -2327,6 +2369,26 @@ def cmd_completion(shell):
             emit("  esac")
             emit("}")
             emit('if [ "$funcstack[1]" = "_rex" ]; then _rex "$@"; else compdef _rex rex; fi')
+        elif shell == "nu":
+            for name, words in [("rex", top)] + [(f"rex {k}", v) for k, v in subs.items()]:
+                complete = f"nu-complete {name}"
+                emit(f'def "{complete}" [] {{ [{" ".join(words)}] }}')
+                emit(f'export extern "{name}" [command?: string@"{complete}", ...rest: string]')
+        elif shell == "powershell":
+            emit("Register-ArgumentCompleter -Native -CommandName rex -ScriptBlock {")
+            emit("  param($wordToComplete, $commandAst, $cursorPosition)")
+            emit("  $top = " + ", ".join(f"'{w}'" for w in top))
+            emit("  $subs = @{")
+            for k, v in subs.items():
+                emit(f"    '{k}' = " + ", ".join(f"'{w}'" for w in v))
+            emit("  }")
+            emit("  $words = @($commandAst.CommandElements | ForEach-Object { $_.ToString() })")
+            emit("  $done = if ($wordToComplete) { $words.Count - 1 } else { $words.Count }")
+            emit("  $list = if ($done -eq 1) { $top } elseif ($done -eq 2) { $subs[$words[1]] } else { @() }")
+            emit('  $list | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {')
+            emit("    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)")
+            emit("  }")
+            emit("}")
         else:
             emit("complete -c rex -f")
             emit(f"complete -c rex -n __fish_use_subcommand -a '{' '.join(top)}'")
@@ -2430,9 +2492,14 @@ COMMANDS = {
     ("hosts", "remove"): (cmd_hosts_remove, {}, "LABEL", "forget a machine"),
     ("whoami",): (cmd_whoami, spec("--json!"), "", "show your user, the server and where this terminal is"),
     ("skill", "show"): (cmd_skill_show, {}, "", "print the guide for agents"),
+    ("skill", "status"): (cmd_skill("status"), spec("--project! --json!"), "", "report where the agent skill and hooks are"),
+    ("skill", "setup"): (cmd_skill("setup"), spec("--agent=* --project! --dry-run! --force! --session-naming! --json!"), "", "install the agent skill and hooks"),
+    ("skill", "remove"): (cmd_skill("remove"), spec("--agent=* --project! --dry-run! --json!"), "", "remove what skill setup installed"),
     ("completion", "bash"): (cmd_completion("bash"), {}, "", "print a bash completion script"),
     ("completion", "zsh"): (cmd_completion("zsh"), {}, "", "print a zsh completion script"),
     ("completion", "fish"): (cmd_completion("fish"), {}, "", "print a fish completion script"),
+    ("completion", "nu"): (cmd_completion("nu"), {}, "", "print a nushell completion script"),
+    ("completion", "powershell"): (cmd_completion("powershell"), {}, "", "print a powershell completion script"),
     ("version",): (cmd_version, spec("--json!"), "", "print version information"),
     ("update",): (cmd_update, spec("--check! --installed! --json!"), "", "update dactyl-core, the window app and dactyl's files"),
     ("help",): (cmd_help, {}, "[COMMAND]", "list commands, or describe one"),
