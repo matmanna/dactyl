@@ -19,6 +19,7 @@ Based on Herdr (herdr-core server, herdr-app client). Design deliverable is Pape
 - Dactyl is an open source, extensible terminal multiplexer and desktop terminal for coding agents.
 - Terminals keep running when the window closes and come back after restarts.
 - Success: a person opens it and sees their terminals, not a dashboard, and always knows which agent needs them.
+- Design goals are in `site/content/docs/feel.mdx`; new design work is judged against them.
 
 ## Positioning
 - Rex-level simplicity and polish, with Herdr-level extensibility, and open source.
@@ -53,3 +54,4 @@ Based on Herdr (herdr-core server, herdr-app client). Design deliverable is Pape
 - Restoring work is shown only when it matters.
 - Power lives behind the command palette, not on the main screen.
 - One vocabulary across desktop and phone.
+- Personality belongs in the first start and empty states, never on top of someone's work.

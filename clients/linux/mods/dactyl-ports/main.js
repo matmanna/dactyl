@@ -1,7 +1,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, terminals, focused, theme, exec, hc, appHome, home, checking, readTextFile, closeOverlay, props, shared, setShared } from "herdr";
-import { workingDots } from "./dactyl-status.js";
+import { workingDots, aboveBar } from "./dactyl-status.js";
 import { LIST, START, STATUS, STOP, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
 
 const KEY = "dactyl.ports.forwards";
@@ -216,6 +216,10 @@ export default class DactylPorts extends View {
   }
 
   render() {
+    return aboveBar(this.panel());
+  }
+
+  panel() {
     const t = theme();
     const { space, machine, front } = session();
     const fwd = forwards();

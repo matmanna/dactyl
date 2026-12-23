@@ -189,6 +189,11 @@ try {
         $settings["telemetry"] = $false
         Write-Json "$appHome\settings.json" $settings
     }
+    # a new home opens in Dactyl's layout with its own welcome, not herdr-app's
+    if (-not (Test-Path "$appHome\shared.json") -and -not (Test-Path "$appHome\view.json")) {
+        Write-Json "$appHome\shared.json" ([ordered]@{ "layout" = "dactyl"; "frame.welcomed" = "dactyl"; "dactyl.first_run" = $true })
+        Write-Json "$appHome\update-notes.json" ([ordered]@{ "last_run" = "$($app.version)"; "presented" = @() })
+    }
 
     # the launcher: the window gets its own home, and reaches dactyl-core through the hc shim
     $launcher = @"

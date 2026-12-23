@@ -93,7 +93,7 @@ export const COMMANDS = [
   ["app.update", {}, "Restart to update", "app", ["update", "resume"], ""],
   ["app.update_core", {}, "Update core", "app", ["update", "core"], ""],
   ["app.whats_new", {}, "What's new", "app", ["update"], "release notes, changes"],
-  ["app.welcome", {}, "Welcome", "app", [], "intro, onboarding"],
+  ["mod.open", { name: "dactyl-welcome" }, "Welcome: look and layout", "app", [], "intro, onboarding, customize, sidebar, tab bar"],
   ["app.feedback", {}, "Send feedback to Herdr", "app", [], "report, bug"],
   ["app.reset", {}, "Reset to the default screen", "app", [], "escape hatch, broken"],
   ["mod.open", { name: "dactyl-device-switcher" }, "Switch session or machine", "machines", ["machine", "session"], ""],

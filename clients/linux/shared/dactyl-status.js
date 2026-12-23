@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { terminals, exec, checking, settings } from "herdr";
+import { terminals, exec, checking, settings, layoutOptions } from "herdr";
 
 let cache = { at: 0, map: new Map() };
 
@@ -150,3 +150,6 @@ export function below(b, width, align = "left", gap = 6) {
   const x = align === "right" ? (b.x + b.width) / z - width : b.x / z;
   return { x: Math.max(8, x), y: (b.y + b.height) / z + gap };
 }
+
+// the app keeps a popup inside the window, so with the bar at the bottom this room holds it above the bar
+export const aboveBar = (popup) => div().pb(layoutOptions().bar === "bottom" ? 52 : 0).child(popup);

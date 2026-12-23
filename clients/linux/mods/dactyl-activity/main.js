@@ -2,6 +2,7 @@
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { agents, theme, setAgentOrder, closeOverlay } from "herdr";
+import { aboveBar } from "./dactyl-status.js";
 import { watchUserPrograms } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 
@@ -11,6 +12,10 @@ export default class DactylActivity extends View {
   }
 
   render(cx) {
+    return aboveBar(this.panel(cx));
+  }
+
+  panel(cx) {
     const t = theme();
     const order = { blocked: 0, working: 1, done: 2, idle: 3 };
     setAgentOrder([...agents()].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).map((a) => a.address));

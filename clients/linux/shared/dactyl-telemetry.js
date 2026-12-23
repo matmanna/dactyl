@@ -117,11 +117,11 @@ export async function sendIfDue() {
   return true;
 }
 
-export function watchTelemetry(cx) {
+export function watchTelemetry(cx, { ask = true } = {}) {
   if (checking()) return;
   cx.spawn(async (cx) => {
     try {
-      if (!(await readChoice()).asked && !(await doNotTrack())) openOverlay({ mod: "dactyl-telemetry", kind: "dialog", width: 420 });
+      if (ask && !(await readChoice()).asked && !(await doNotTrack())) openOverlay({ mod: "dactyl-telemetry", kind: "dialog", width: 420 });
     } catch {}
     await cx.sleep(SEND_DELAY_MS);
     for (;;) {

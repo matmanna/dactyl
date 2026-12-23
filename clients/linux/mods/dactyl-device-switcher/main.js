@@ -5,7 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, theme, run, closeOverlay, props, setShared, agents } from "herdr";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
-import { agentStates, mostUrgent, lineOf, rowMark } from "./dactyl-status.js";
+import { agentStates, mostUrgent, lineOf, rowMark, aboveBar } from "./dactyl-status.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -29,6 +29,10 @@ export default class DactylDeviceSwitcher extends View {
   }
 
   render(cx) {
+    return aboveBar(this.panel(cx));
+  }
+
+  panel(cx) {
     const t = theme();
     const list = spaces();
     const allPanes = panes();

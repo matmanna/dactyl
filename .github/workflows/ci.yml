@@ -41,6 +41,7 @@ jobs:
 
       - name: Window mod tests
         run: |
+          node clients/linux/tools/test-arrange.mjs
           node clients/linux/tools/test-extras.mjs
           node clients/linux/tools/test-keys.mjs
           node clients/linux/tools/test-palette-match.mjs

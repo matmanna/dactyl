@@ -13,13 +13,41 @@
 
 a desktop terminal for people who run several coding agents across a laptop and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source.
 
-## status
+## what we're after
 
-- beta, 0.1.0-beta.1
-- the published release has dactyl-core for linux x86_64 only
-- the window app on macos is not built
-- the windows and linux aarch64 installs are written but have no published dactyl-core yet
-- the phone client is not built
+- a terminal you can leave open all day: quiet while agents work, clear when one needs you, and easy to change
+- it is a beta. what works that way and what is missing: [design goals](https://dactyl.fly/feel)
+
+## key features
+
+- keeps terminals running
+  - close the window and every program carries on; open it again and it is where you left it
+  - after a server restart, coding agents resume and other programs relaunch, by rule
+- shows what each agent is doing
+  - working, blocked, failed or done on every pane, tab and session
+  - blocked rows say why: permission, question or sign-in
+  - notifications for an agent that needs you, and an activity view of only those agents
+- one sidebar for every machine
+  - sessions grouped by machine and by folder group
+  - program icons per tab, stacked when a tab has several panes
+  - forwarded ports for a session, each with a switch
+- works with what you use in rex ([full list](https://dactyl.fly/compare))
+  - keyboard shortcuts: 71 of rex's 80 defaults
+  - command line: `dactyl` takes rex's commands; 91 of 200 work fully, 82 partly
+  - lua scripts: 95 of 187 api entries work fully, 56 partly
+  - terminals from a rex server open in dactyl panes
+- mod the window ui
+  - herdr's layouts, themes and mods work here too
+  - dark, night, mocha, light and glass looks
+  - sidebar on the left, right or hidden, tab bar at the top or bottom
+- runs beside herdr, with its own app home and server, so a herdr install is left alone
+- open source, with telemetry off unless you turn it on
+- measured against the others in ci ([method](bench/README.md))
+  - against the rex 1.0.1 server, which rex-rune attaches to: starts in 20 ms (rex 147), has 50 terminals ready in 0.33 s (rex 2.3 s) and uses 34 MB with them open (rex 78 MB)
+  - programs keep running through a server restart; rex starts them again
+  - against herdr-core 0.1.23: attaches in 2 ms (herdr 31), otherwise about the same speed, with more memory (34 MB, herdr 18 MB)
+  - rex is faster at raw output (22 MB/s, dactyl 19) and at typing from its command line (92 ms, dactyl 386)
+  - medians of 3 runs on a github runner, 2026-12-23, driven through each command line
 
 ## install
 
@@ -32,21 +60,6 @@ curl -fsSL https://get.dactyl.fly | sh
 - remove it: `sh ~/.local/share/dactyl/uninstall.sh`
 - the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
 - docs: [dactyl.fly](https://dactyl.fly)
-
-## what it does
-
-- terminals keep running when the window closes
-  - programs live in the server, not the window
-  - `dactyl-core` relaunches programs after a restart, by rule
-- shows what each agent is doing
-  - working, blocked, failed or done on every pane, tab and session
-  - blocked rows say why: permission, question or sign-in
-  - activity view lists only the agents that need you
-- one sidebar for every machine
-  - sessions grouped by machine and by folder group
-  - program icons per tab, stacked when a tab has several panes
-- runs beside herdr
-  - separate app home and separate server, so a herdr install is left alone
 
 ## screens
 
