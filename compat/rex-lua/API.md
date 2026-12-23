@@ -233,10 +233,15 @@ states in this section:
 | `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` gives `{ name, type, is_dir }`, `stat` takes `{ follow }`, `read` stops at 1 MiB | signature not confirmed |
 | `rex.fs` is not usable in `draw` | same | supported |
 | the 250 ms limit on `rex.fs` | none | missing |
-| `rex.fs.mkdir`, `remove`, `symlink` | none | missing |
-| `rex.plugin` (a block in any language) | none | missing |
+| `rex.fs.mkdir(path, { exclusive })` | creates parents. `exclusive` refuses an existing folder | signature not confirmed |
+| `rex.fs.remove(path, { recursive })` | a link is removed, never followed. a folder with contents needs `recursive` | signature not confirmed |
+| `rex.fs.symlink(target, path)` | the order `ln -s` takes. never replaces | signature not confirmed |
+| `rex.plugin` (a block in any language) | accepted so a shared `init.lua` loads, with a warning. nothing is run | not possible yet: dactyl has no block plugins, and rex has not documented their protocol |
 | `rex config reload` keeps a plugin's blocks | none: end the block and run it again, state is kept by id | missing |
-| `rex.text`, `rex.time`, `rex.lock`, `rex.profile`, `rex.json.array`, `rex.json.null` | none | missing |
+| `rex.profile.start`, `rex.profile.stop` | samples the lua lines on cpu time, returns the documented table | works |
+| `rex.json.array` | marks a table so that an empty one encodes as `[]` | signature not confirmed |
+| `rex.json.null`, `rex.json.decode(text, { keep_null })` | as named in rex's changelog | signature not confirmed |
+| `rex.text`, `rex.time`, `rex.lock` | none | missing: rex has not published their function names |
 | mouse, pictures, drag and drop | none | missing |
 
 ## events

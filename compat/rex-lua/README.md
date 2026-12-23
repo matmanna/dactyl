@@ -19,6 +19,8 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
   - `rex.on`, `rex.wait`, `rex.sleep`, `rex.after`, `rex.every`
   - from the script's own session; `--all` hears every one
   - terminal exits, titles, foreground programs, blocks and windows opening and closing
+- files and data: `rex.fs` (read, write, list, stat, mkdir, remove, symlink), `rex.json`, `rex.profile`
+  - `rex.fs.remove` takes a link itself and never follows one; a folder with contents needs `{ recursive = true }`
 - runs commands
   - `rex.exec`, `rex.exec.start` with streamed output, `rex.exec.session`
 - sends focus, zoom and client actions to the dactyl window with `--window`
@@ -54,7 +56,8 @@ a block is a program with your full permissions: it can read and write your file
 
 - a session is a space and a window is a tab, the same ones `compat/rex-cli/rex` and the dactyl window show
   - layouts are written to the window's document `herdr-app`; an open window draws them
-- there are no floating layers, block owners or client events
+- there are no floating layers, block owners, block plugins or client events
+- `rex.text`, `rex.time` and `rex.lock` are missing: rex has not published their function names
 - text is typed as a paste followed by enter. without a final return, only letters, digits, spaces and control keys can be pressed
 - the configuration file is loaded on each call, never by the server
 - prompts (`rex.ui.input`, `rex.ui.pick`) always answer `unsupported`
@@ -148,7 +151,7 @@ a block is a program with your full permissions: it can read and write your file
 - `sh tests/smoke.sh`
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
-- last run: 124 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
+- last run: 143 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
 
 ## code map
 

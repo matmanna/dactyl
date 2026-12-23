@@ -685,6 +685,8 @@ if command -v luajit >/dev/null; then
   eq "config check --json" "$(R config check --json | J "(d['exists'], d['bindings'], d['actions'])")" "(True, 1, 1)"
   echo 'this is not lua' >"$D/work/bad.lua"
   code "config check fails on an error" 1 R config check "$D/work/bad.lua"
+  echo 'rex.plugin{ name = "x" }' >"$D/work/plugin.lua"
+  has "a plugin loads and is reported as not run" "$(R config check "$D/work/plugin.lua")" "rex.plugin is not run"
 fi
 rm "$D/config/dactyl/init.lua"
 

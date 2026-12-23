@@ -8,6 +8,9 @@ local HANDLE = {}
 local TERMINAL = "com.superlogical.terminal"
 
 local json = {}
+-- an empty table marked as a list, and the value that stands for json null
+local ARRAY = {}
+local NULL = setmetatable({}, { __tostring = function() return "null" end })
 
 local escapes = { ['"'] = '\\"', ["\\"] = "\\\\", ["\b"] = "\\b", ["\f"] = "\\f", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
@@ -23,12 +26,12 @@ local function is_array(t)
     if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then return false end
     n = n + 1
   end
-  return n > 0 and n == #t
+  return (n > 0 or getmetatable(t) == ARRAY) and n == #t
 end
 
 local function encode_value(v, indent, depth, seen)
   local kind = type(v)
-  if v == nil then return "null" end
+  if v == nil or v == NULL then return "null" end
   if kind == "boolean" then return v and "true" or "false" end
   if kind == "number" then
     if v ~= v or v == math.huge or v == -math.huge then error("cannot encode a number that is not finite", 0) end
@@ -86,7 +89,7 @@ end
 
 local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
 
-local function decode_at(s, i)
+local function decode_at(s, i, keep)
   i = s:find("%S", i)
   if not i then error("unexpected end of JSON", 0) end
   local c = s:sub(i, i)
@@ -96,11 +99,11 @@ local function decode_at(s, i)
     if s:sub(i, i) == "}" then return t, i + 1 end
     while true do
       local k
-      k, i = decode_at(s, i)
+      k, i = decode_at(s, i, keep)
       if type(k) ~= "string" then error("expected a string key at " .. i, 0) end
       i = s:find("%S", i)
       if s:sub(i, i) ~= ":" then error("expected ':' at " .. i, 0) end
-      t[k], i = decode_at(s, i + 1)
+      t[k], i = decode_at(s, i + 1, keep)
       i = s:find("%S", i)
       local d = s:sub(i, i)
       if d == "}" then return t, i + 1 end
@@ -113,7 +116,7 @@ local function decode_at(s, i)
     if s:sub(i, i) == "]" then return t, i + 1 end
     while true do
       local v
-      v, i = decode_at(s, i)
+      v, i = decode_at(s, i, keep)
       if v ~= nil then t[#t + 1] = v end
       i = s:find("%S", i)
       local d = s:sub(i, i)
@@ -152,6 +155,7 @@ local function decode_at(s, i)
   elseif s:sub(i, i + 4) == "false" then
     return false, i + 5
   elseif s:sub(i, i + 3) == "null" then
+    if keep then return NULL, i + 4 end
     return nil, i + 4
   end
   local num = s:match("^-?%d+%.?%d*[eE]?[+-]?%d*", i)
@@ -159,9 +163,16 @@ local function decode_at(s, i)
   return tonumber(num), i + #num
 end
 
-function json.decode(text)
+function json.array(t)
+  if t ~= nil and type(t) ~= "table" then error("rex.json.array: expected a table, got " .. type(t), 2) end
+  return setmetatable(t or {}, ARRAY)
+end
+
+json.null = NULL
+
+function json.decode(text, opts)
   if type(text) ~= "string" then return nil, "expected a string, got " .. type(text) end
-  local ok, value, at = pcall(decode_at, text, 1)
+  local ok, value, at = pcall(decode_at, text, 1, opts and opts.keep_null)
   if not ok then return nil, value end
   if text:find("%S", at) then return nil, "trailing characters at " .. at end
   return value
@@ -234,7 +245,7 @@ local function issue(level, text, at)
 end
 
 local function plain(value, seen)
-  if type(value) ~= "table" then return value end
+  if type(value) ~= "table" or value == NULL then return value end
   if getmetatable(value) == HANDLE then return rawget(value, "id") end
   seen = seen or {}
   if seen[value] then return nil end
@@ -244,6 +255,7 @@ local function plain(value, seen)
     if type(v) ~= "function" then out[k] = plain(v, seen) end
   end
   seen[value] = nil
+  if getmetatable(value) == ARRAY then setmetatable(out, ARRAY) end
   return out
 end
 
@@ -440,7 +452,87 @@ rex.fs = {
   stat = function(path, opts) return fs("stat", { path = path, follow = opts and opts.follow }) end,
   read = function(path) return fs("read", { path = path }) end,
   write = function(path, data) return fs("write", { path = path, data = data }) end,
+  mkdir = function(path, opts) return fs("mkdir", { path = path, exclusive = opts and opts.exclusive }) end,
+  remove = function(path, opts) return fs("remove", { path = path, recursive = opts and opts.recursive }) end,
+  symlink = function(target, path) return fs("symlink", { target = target, path = path }) end,
 }
+
+local profile
+
+local function sample()
+  local p = profile
+  if not p then return end
+  local count = math.floor((os.clock() - p.clock) / p.interval)
+  if count < 1 then return end
+  p.clock = p.clock + count * p.interval
+  local top, seen = nil, {}
+  for level = 2, 60 do
+    local info = debug.getinfo(level, "nSl")
+    if not info then break end
+    if info.source ~= SELF and info.what ~= "C" then
+      local key = info.short_src .. ":" .. (info.linedefined or 0)
+      local f = p.functions[key]
+      if not f then
+        f = { name = info.name or (info.what == "main" and "main" or "?"), source = info.short_src, line = info.linedefined,
+          self = 0, total = 0 }
+        p.functions[key] = f
+      end
+      if not top then
+        top = info
+        f.self = f.self + count
+      end
+      if not seen[key] then
+        seen[key] = true
+        f.total = f.total + count
+      end
+    end
+  end
+  if not top then return end
+  p.samples = p.samples + count
+  local key = top.short_src .. ":" .. top.currentline
+  local line = p.lines[key] or { source = top.short_src, line = top.currentline, samples = 0 }
+  line.samples = line.samples + count
+  p.lines[key] = line
+end
+
+local function sorted(found, field)
+  local out = {}
+  for _, v in pairs(found) do out[#out + 1] = v end
+  table.sort(out, function(a, b) return a[field] > b[field] end)
+  return out
+end
+
+rex.profile = {}
+
+function rex.profile.start(opts)
+  if profile then error("rex.profile.start: a profile is already running", 2) end
+  local interval = opts and opts.interval or 0.001
+  if type(interval) ~= "number" then error("rex.profile.start: interval is a number of seconds", 2) end
+  local started = request("now").v
+  -- compiled traces never call the hook
+  if jit then
+    jit.off()
+    jit.flush()
+  end
+  profile = { interval = math.max(interval, 0.0001), samples = 0, lines = {}, functions = {}, started = started,
+    clock = os.clock() }
+  debug.sethook(sample, "", 100)
+end
+
+function rex.profile.stop()
+  local p = profile
+  if not p then return nil end
+  debug.sethook()
+  profile = nil
+  if jit then jit.on() end
+  return { duration = request("now").v - p.started, interval = p.interval, samples = p.samples, dropped = 0,
+    lines = sorted(p.lines, "samples"), functions = sorted(p.functions, "self") }
+end
+
+function rex.plugin()
+  if not loading then error("rex.plugin only works while the file loads", 2) end
+  issue("warning", "rex.plugin is not run: dactyl has no block plugins", where())
+end
 
 function rex.action(def)
   if not loading then error("rex.action only works while the file loads", 2) end
@@ -742,6 +834,7 @@ rex.exec = setmetatable({
 function rex.log(level, message)
   if MODE == "config" then return end
   if message == nil then level, message = "info", level end
+  if type(message) == "table" then message = json.encode(message) or message end
   if MODE == "block" then return request("block_log", { text = "[" .. tostring(level) .. "] " .. tostring(message) }) end
   io.stderr:write("[" .. tostring(level) .. "] " .. tostring(message) .. "\n")
 end

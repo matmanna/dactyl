@@ -861,6 +861,47 @@ class Host:
         except (OSError, TypeError, ValueError) as e:
             raise Failure(str(e))
 
+    def op_now(self, req):
+        return time.monotonic()
+
+    def fs_entry(self, req):
+        """a path naming one entry, so that a link is acted on and not what it points to"""
+        path = self.fs_path(req).rstrip("/")
+        if os.path.basename(path) in ("", ".", ".."):
+            raise Failure("cannot remove " + req["path"])
+        return path
+
+    def op_fs_mkdir(self, req):
+        def work():
+            path = self.fs_path(req)
+            if not req.get("exclusive"):
+                os.makedirs(path, exist_ok=True)
+                return True
+            os.makedirs(os.path.dirname(path.rstrip("/")) or ".", exist_ok=True)
+            os.mkdir(path)
+            return True
+        return self.fs_call(work)
+
+    def op_fs_remove(self, req):
+        def work():
+            path = self.fs_entry(req)
+            if not stat.S_ISDIR(os.lstat(path).st_mode):
+                os.unlink(path)
+            elif req.get("recursive") is True:
+                shutil.rmtree(path)
+            else:
+                os.rmdir(path)
+            return True
+        return self.fs_call(work)
+
+    def op_fs_symlink(self, req):
+        def work():
+            if not isinstance(req.get("target"), str) or not req["target"]:
+                raise ValueError("symlink takes a target and a path")
+            os.symlink(os.path.expanduser(req["target"]), self.fs_path(req))
+            return True
+        return self.fs_call(work)
+
     def op_fs_list(self, req):
         def work():
             out = []
