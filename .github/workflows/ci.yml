@@ -49,6 +49,7 @@ jobs:
           node --check services/install/worker.js
           node services/telemetry/test.mjs
           python3 clients/linux/tools/test_migrate.py
+          python3 clients/linux/tools/test_remote_input.py
 
       - name: Benchmark comparison
         run: python3 bench/test_compare.py
