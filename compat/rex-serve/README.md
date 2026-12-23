@@ -66,13 +66,8 @@ nothing here has been tried on a phone.
 
 ## in the phone test sandbox
 
-- `./phone-slot.sh OUTDIR`, then `tools/phone-test/phone-test up KEY --bridge OUTDIR` (that kit is on the `phone-test` branch)
-- it starts the bridge on the stand-in's socket and on the path Heeler looks in
-- works with the kit as it is: Rex's command line over ssh
-- Heeler also needs forwarding, which the kit turns off. three changes in `phone-test`:
-  - `DisableForwarding no`
-  - `AllowStreamLocalForwarding local` and `AllowTcpForwarding local`
-  - `restrict,pty,port-forwarding` in `authorized_keys`
+- `tools/phone-test/phone-test up KEY --rex`, plus `--heeler` for Heeler: see [the kit](../../tools/phone-test/README.md)
+- `phone-slot.sh OUTDIR` writes the folder the kit takes; `--rex` runs it for you
 
 ## newer dactyl-core
 

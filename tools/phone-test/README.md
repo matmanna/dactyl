@@ -17,15 +17,44 @@ whoever pairs a phone gets a shell, so the shell is inside a sandbox built from 
 5. `tools/phone-test/phone-test status`
 6. `tools/phone-test/phone-test down`: cuts open connections and deletes the sandbox and its keys
 
-- options for `up`: `--port` (22870), `--minutes` (120, then it stops by itself), `--core`, `--bridge`
+- options for `up`: `--port` (22870), `--minutes` (120, then it stops by itself), `--core`, `--bridge`, `--rex`, `--heeler`
 - one tester key at a time: `down`, then `up` with the next one
 - logs: `~/.cache/phone-test/run/sandbox.log` while up, `~/.cache/phone-test/last.log` after
+
+## a rex client
+
+- the tester follows [TESTER-REX.md](TESTER-REX.md)
+- official rex app: `tools/phone-test/phone-test up <key> --rex --listen <address>`
+- heeler: `tools/phone-test/phone-test up <key> --rex --heeler --listen <address>`
+- `--rex` starts [the bridge](../../compat/rex-serve/README.md) over the same made-up agents, with terminals 60 columns by 36 rows
+- no rex app has been seen connecting. which of the two options the official app needs is unknown: try `--rex` first
+
+### when a try fails
+
+`~/.cache/phone-test/last.log` after `down` (or `run/sandbox.log` while up) has:
+
+- `client ran: ...`: each command asked for over ssh. only known words are kept, the rest become `?`
+- `c1 connected: ...`: the client's name, version and api revisions
+- `c1 session.list ok`, `c1 session.destroy refused refused (...)`: each method once, and a count when the connection closes
+- no keystrokes and no screen contents
+- `but the request was denied`: the client wanted forwarding. run again with `--heeler`
+
+### forwarding
+
+- off unless `--heeler` is given; plain `up` and `--rex` are unchanged
+- `--heeler` turns on forwarding towards the sandbox only, for unix sockets and tcp. sshd refuses unix sockets while tcp is off
+- checked by `check-rex.py`:
+  - the sandbox has a loopback interface that is down, and no routes
+  - tcp fails to loopback, this computer, its router, lan and internet addresses (`Network is unreachable` or `Cannot assign requested address`)
+  - remote forwarding is refused
+  - sockets of this computer do not exist inside, and a socket the guest may not open stays shut
 
 ## check it without a phone
 
 - make a key: `ssh-keygen -t ed25519 -N '' -f ~/.cache/phone-test/scratch/phone`
 - `tools/phone-test/phone-test up ~/.cache/phone-test/scratch/phone.pub`
 - `tools/phone-test/check.py ~/.cache/phone-test/scratch/phone`
+- `tools/phone-test/check-rex.py`: brings the kit up and down itself, on 127.0.0.1 port 22873
 
 ## what you need
 
@@ -43,7 +72,7 @@ whoever pairs a phone gets a shell, so the shell is inside a sandbox built from 
 - network: none. ssh bytes are passed in over a unix socket pair by a small relay outside
 - no capabilities, `no_new_privs`, a seccomp deny list, no new user namespaces
 - limits: 1 GB memory, no swap, 300 tasks, 1.5 cpus
-- ssh: the one key, user `guest`, no passwords, root, forwarding or sftp
+- ssh: the one key, user `guest`, no passwords, root or sftp; no forwarding without `--heeler`
 - the copies have your user name and host name overwritten
 
 ## what is inside

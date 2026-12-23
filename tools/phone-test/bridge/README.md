@@ -1,7 +1,7 @@
 # bridge slot
 
 - a folder given as `phone-test up --bridge <folder>` is copied to `/opt/bridge` inside the sandbox
-- nothing is here yet
+- `phone-test up --rex` builds one for rex clients with `compat/rex-serve/phone-slot.sh`
 
 ## what the folder may hold
 
