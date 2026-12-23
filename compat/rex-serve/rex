@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """stands in for `rex` on a machine that clients reach over ssh, and points them at dactyl-rexd
 
-  rex server status [--json] | server start | __internal dial-stdio | __internal autostart-status | version [--json]
+  rex [-S SOCKET] server status [--json] | server start | __internal dial-stdio | __internal autostart-status | version [--json]
 """
 import json, os, select, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+named = None
 
 
 def path():
-    given = os.environ.get("DACTYL_REXD_SOCKET")
+    given = named or os.environ.get("DACTYL_REXD_SOCKET")
     if given:
         return given
     runtime = os.environ.get("XDG_RUNTIME_DIR")
@@ -36,10 +37,7 @@ def start():
     state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
     os.makedirs(os.path.join(state, "dactyl-rexd"), mode=0o700, exist_ok=True)
     log = os.open(os.path.join(state, "dactyl-rexd", "log"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    env = dict(os.environ)
-    if "DACTYL_CORE" not in env and os.path.isfile(os.path.expanduser("~/.local/bin/dcore")):
-        env["DACTYL_CORE"] = os.path.expanduser("~/.local/bin/dcore")
-    subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "dactyl-rexd"), "--socket", path()], env=env,
+    subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "dactyl-rexd"), "--socket", path()],
                      stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     os.close(log)
     for _ in range(100):
@@ -79,6 +77,17 @@ def relay(s):
 
 
 def main(argv):
+    global named
+    # over ssh rex's command line names the socket it got from `server status`
+    argv = list(argv)
+    for i, a in enumerate(argv):
+        if a in ("-S", "--server") and i + 1 < len(argv):
+            named = argv[i + 1].removeprefix("unix://")
+            del argv[i:i + 2]
+            break
+        if a.startswith("--server="):
+            named = argv.pop(i).partition("=")[2].removeprefix("unix://")
+            break
     autostart = os.environ.get("REX_AUTOSTART") != "0"
     words = [a for a in argv if not a.startswith("-")]
     as_json = "--json" in argv
