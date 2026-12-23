@@ -627,6 +627,7 @@ button[data-theme-toggle] {
   --cyan: #0e7c86;
 }
 .pg {
+  container: pg / inline-size;
   position: relative;
   display: flex;
   height: 384px;
@@ -1030,6 +1031,28 @@ button[data-theme-toggle] {
   flex: 1;
   min-height: 0;
   margin: 0 4px 4px;
+}
+.pg :is(.pg-slot, .pg-divider) {
+  left: var(--l);
+  top: var(--t);
+  width: var(--w);
+  height: var(--h);
+}
+@container pg (width < 560px) {
+  .pg :is(.pg-slot, .pg-divider) {
+    left: var(--nl);
+    top: var(--nt);
+    width: var(--nw);
+    height: var(--nh);
+  }
+}
+.pg-away {
+  display: contents;
+}
+@media (width > 640px) {
+  .pg-away[data-auto='true'] {
+    display: none;
+  }
 }
 .pg-slot {
   position: absolute;
