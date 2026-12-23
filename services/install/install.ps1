@@ -105,7 +105,9 @@ try {
     }
 
     Get-Release "core/install.ps1" "core-install.ps1"
+    Get-Release "core/latest.json" "core.json"
     $env:DACTYL_RELEASES_URL = $releases
+    $env:DC_MANIFEST = "$tmp\core.json"
     powershell -NoProfile -ExecutionPolicy Bypass -File "$tmp\core-install.ps1"
     if ($LASTEXITCODE) { Fail "installing dactyl-core failed (see above)" }
     $coreExe = Join-Path $coreDir "dactyl-core.exe"

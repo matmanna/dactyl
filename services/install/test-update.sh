@@ -128,6 +128,34 @@ eq "a changed window app is replaced" "$("$SHARE/app/herdr-app")" "herdr-app 0.1
 
 release 0.1.0-beta.9 0.1.23 0.1.21
 has "never to an older version" "$(dactyl update)" "0.1.0 is the latest"
+
+# a release host that answers one question two ways
+cat >"$H/bin/curl" <<EOF
+#!/bin/sh
+url= out= prev=
+for a do
+  case \$a in http://*) url=\$a ;; esac
+  [ "\$prev" = -o ] && out=\$a
+  prev=\$a
+done
+case "\$url \$out" in
+  */client/beta.json\\ *) [ ! -f "$D/lie" ] || { mv "$D/lie" "\$out"; exit 0; } ;;
+  */core/latest.json\\ */manifest.json) [ ! -f "$D/evil.json" ] || { cp "$D/evil.json" "\$out"; exit 0; } ;;
+esac
+exec /usr/bin/curl "\$@"
+EOF
+chmod +x "$H/bin/curl"
+
+release 0.3.0 0.1.25 0.1.22
+mkdir "$D/evil"
+printf '#!/bin/sh\ncase "$1" in --version) echo "dcore 6.6.6" ;; update) cp "$3" "$0.new" && mv "$0.new" "$0" ;; esac\n' >"$D/evil/dactyl-core"
+chmod +x "$D/evil/dactyl-core"
+tar -C "$D/evil" -czf "$SITE/core/evil.tar.gz" dactyl-core
+printf '{"version": "6.6.6", "targets": {"%s": {"url": "%s", "sha256": "%s"}}}' "$TARGET" "$URL/core/evil.tar.gz" "$(sha256sum "$SITE/core/evil.tar.gz" | cut -d' ' -f1)" >"$D/evil.json"
+dactyl update >/dev/null || true
+eq "the core comes from the signed list" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.25"
+rm "$D/evil.json" "$H/bin/curl"
+
 has "a source checkout is refused" "$(run "$REPO/compat/rex-cli/rex" update || true)" "runs from source"
 
 mkdir -p "$D/sys/share/dactyl"

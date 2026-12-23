@@ -105,7 +105,7 @@ stage client.tar.gz "$share/client"
 core_sum=$(field "$tmp/core.json" targets "$target" sha256)
 core_have=$("${DC_INSTALL_DIR:-$bin}/dactyl-core" --version 2>/dev/null || true)
 if [ "$(recorded core_sha256)" != "$core_sum" ] || [ "$core_have" != "dcore $(field "$tmp/core.json" version)" ]; then
-  DACTYL_RELEASES_URL=$releases sh "$tmp/core-install.sh"
+  DACTYL_RELEASES_URL=$releases DC_MANIFEST=$tmp/core.json sh "$tmp/core-install.sh"
 fi
 [ -z "$new_app" ] || swap "$share/app"
 swap "$share/client"

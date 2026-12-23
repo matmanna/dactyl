@@ -25,6 +25,7 @@ curl -fsSL https://get.dactyl.fly | sh
 1. downloads `/releases/SHA256SUMS` and `SHA256SUMS.sig` and checks the signature against the key written into the script (`release-key.pub`, checked with `ssh-keygen -Y verify`)
    - `DACTYL_UNSIGNED=1` skips this, for a release host of your own
    - without `ssh-keygen` it says so and carries on with the checksums only
+   - dactyl-core's own installer is given the checked `core/latest.json`, so it installs the build that list names
 2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for linux x86_64 or aarch64
 3. reads `/releases/app/beta.json`, downloads the window app for this machine, checks the sha256, unpacks it to `~/.local/share/dactyl/app`
    - the window app is herdr-app (Apache-2.0), shipped with its `LICENSE` and `THIRD-PARTY-NOTICES`
