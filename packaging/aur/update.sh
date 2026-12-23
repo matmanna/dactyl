@@ -2,7 +2,7 @@
 # Points the PKGBUILD at a published release, then rewrites .SRCINFO.
 #   gh release download v<version> -p 'SHA256SUMS*' -D <folder>
 #   sh update.sh v<version> <folder>
-# DACTYL_RELEASE_KEY_FILE: another public key, for test builds.
+# DACTYL_RELEASE_KEY_FILE and DACTYL_REF: another public key and git ref, for test builds.
 set -eu
 [ "$#" -eq 2 ] || { echo "usage: update.sh <tag> <folder with SHA256SUMS and SHA256SUMS.sig>" >&2; exit 2; }
 tag=$1
@@ -22,7 +22,7 @@ sum() {
   printf '%s' "$found"
 }
 # app.lock as the release had it, since it picks the herdr-app that release was tested with
-lock=$(git -C "$repo" show "$tag:services/install/app.lock") || fail "no tag $tag in this checkout"
+lock=$(git -C "$repo" show "${DACTYL_REF:-$tag}:services/install/app.lock") || fail "no tag $tag in this checkout"
 locked() { printf '%s\n' "$lock" | sed -n "s/^$1=//p"; }
 
 version=${tag#v}
