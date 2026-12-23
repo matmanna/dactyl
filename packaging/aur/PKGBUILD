@@ -1,0 +1,73 @@
+# Maintainer: Mat M
+
+pkgname=dactyl-bin
+pkgver=0.1.0beta1
+pkgrel=1
+_tag=v0.1.0-beta.1
+_appver=0.1.21
+pkgdesc="Desktop terminal for coding agents, with its own server and the herdr-app window"
+arch=('x86_64' 'aarch64')
+url="https://github.com/matmanna/dactyl"
+license=('MIT' 'Apache-2.0')
+depends=('glibc>=2.35' 'gcc-libs' 'bash' 'python' 'hicolor-icon-theme'
+         'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'wayland'
+         'vulkan-icd-loader' 'vulkan-driver')
+optdepends=('git: git status and worktrees'
+            'openssh: sessions on other machines'
+            'xdg-utils: opening links and files'
+            'libnotify: desktop notifications'
+            'luajit: rex lua scripts')
+provides=("dactyl=$pkgver" 'dactyl-core')
+conflicts=('dactyl' 'dactyl-core')
+# the binaries ship as their publishers built them
+options=('!strip' '!debug')
+install=$pkgname.install
+
+_release=$url/releases/download/$_tag
+source=("dactyl-client-$pkgver.tar.gz::$_release/dactyl-client-${_tag#v}.tar.gz"
+        'dactyl-app'
+        'dactyl'
+        'dactyl.desktop')
+source_x86_64=("dactyl-core-$pkgver-x86_64.tar.gz::$_release/dactyl-core-linux-x86_64.tar.gz"
+               "herdr-app-$_appver-x86_64.tar.gz::https://releases.herdr.dev/app/$_appver/herdr-app-linux-x86_64.tar.gz")
+source_aarch64=("dactyl-core-$pkgver-aarch64.tar.gz::$_release/dactyl-core-linux-aarch64.tar.gz"
+                "herdr-app-$_appver-aarch64.tar.gz::https://releases.herdr.dev/app/$_appver/herdr-app-linux-aarch64.tar.gz")
+# the client and core archives share file names, so they are unpacked apart
+noextract=("dactyl-client-$pkgver.tar.gz"
+           "dactyl-core-$pkgver-x86_64.tar.gz"
+           "dactyl-core-$pkgver-aarch64.tar.gz")
+sha256sums=('FILL_FROM_SHA256SUMS'
+            'd8a6a7e629cf7f20b16d98b3c02e6af9723695cdac65089439b4c0c15d973247'
+            '1011738d1da80fcf5c10d926ce91b0d99eb31ba4c5389474460c5b93d9b46b8a'
+            '6fa58df1be8eefecfe2ea131a69d9e7f6e1541cea2e2fea199c71006b1c43181')
+sha256sums_x86_64=('FILL_FROM_SHA256SUMS'
+                   'bcd5055b2309268cdd9e7fa4b6ddfa3e3abc5c6ffb133dcbe61cea44a4a51d35')
+sha256sums_aarch64=('FILL_FROM_SHA256SUMS'
+                    'cf5f607729cbd2a67142ceeadfb0806cef07c7367e4e87dc3800e53efb8bbfa2')
+
+package() {
+  local share=$pkgdir/usr/share/dactyl licenses=$pkgdir/usr/share/licenses/$pkgname
+
+  rm -rf core
+  mkdir -p core "$share/client"
+  bsdtar -xf "dactyl-core-$pkgver-$CARCH.tar.gz" -C core
+  bsdtar -xf "dactyl-client-$pkgver.tar.gz" -C "$share/client" --no-same-owner
+  printf '%s %s-%s\n' "$pkgname" "$pkgver" "$pkgrel" >"$share/package"
+
+  install -Dm755 core/dactyl-core "$pkgdir/usr/bin/dactyl-core"
+  install -Dm755 herdr-app/herdr-app "$pkgdir/usr/lib/dactyl/herdr-app"
+  ln -s ../../bin/dactyl-core "$pkgdir/usr/lib/dactyl/dcore"
+  install -Dm755 dactyl-app "$pkgdir/usr/bin/dactyl-app"
+  install -Dm755 dactyl "$pkgdir/usr/bin/dactyl"
+
+  install -Dm644 dactyl.desktop "$pkgdir/usr/share/applications/dactyl.desktop"
+  local assets=$share/client/clients/linux/assets
+  install -Dm644 "$assets/dactyl.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/dactyl.png"
+  install -Dm644 "$assets/dactyl.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/dactyl.svg"
+
+  install -Dm644 "$share/client/LICENSE" "$licenses/LICENSE"
+  install -Dm644 core/LICENSE "$licenses/dactyl-core/LICENSE"
+  install -Dm644 core/THIRD-PARTY-NOTICES "$licenses/dactyl-core/THIRD-PARTY-NOTICES"
+  install -Dm644 herdr-app/LICENSE "$licenses/herdr-app/LICENSE"
+  install -Dm644 herdr-app/THIRD-PARTY-NOTICES "$licenses/herdr-app/THIRD-PARTY-NOTICES"
+}

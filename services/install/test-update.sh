@@ -130,5 +130,15 @@ release 0.1.0-beta.9 0.1.23 0.1.21
 has "never to an older version" "$(dactyl update)" "0.1.0 is the latest"
 has "a source checkout is refused" "$(run "$REPO/compat/rex-cli/rex" update || true)" "runs from source"
 
+mkdir -p "$D/sys/share/dactyl"
+cp -R "$D/work/client" "$D/sys/share/dactyl/client"
+echo "dactyl-bin 0" >"$D/sys/share/dactyl/package"
+has "a pacman copy is not updated" "$(run "$D/sys/share/dactyl/client/compat/rex-cli/rex" update || true)" "pacman owns"
+has "a pacman copy says its kind" "$(run "$D/sys/share/dactyl/client/compat/rex-cli/rex" update --installed --json)" '"kind": "package"'
+has "a pacman install is not uninstalled" "$(run env HOME="$D/empty" DACTYL_SYSTEM_SHARE="$D/sys/share/dactyl" sh "$HERE/uninstall.sh" || true)" "pacman owns"
+# the stand-in app answers status, which reads as an open window
+printf '#!/bin/sh\nexit 1\n' >"$SHARE/app/herdr-app"
+has "a curl install beside the package still uninstalls" "$(run env DACTYL_SYSTEM_SHARE="$D/sys/share/dactyl" sh "$HERE/uninstall.sh")" "removed $SHARE"
+
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]
