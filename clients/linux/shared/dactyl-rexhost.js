@@ -11,7 +11,6 @@ export const STATE_WORDS = {
 
 let list = [];
 let seen = "[]";
-let watching = false;
 let resumed = false;
 
 export const servers = () => list;
@@ -45,11 +44,16 @@ export async function loadServers() {
 
 // keeps servers() current for as long as the mod lives, and restarts the bridges a new window expects
 export function watchServers(cx, every = 2000) {
-  if (watching || checking()) return;
-  watching = true;
+  if (checking()) return;
   cx.spawn(async (cx) => {
+    let shown = "[]";
     for (;;) {
-      if (await loadServers()) cx.notify();
+      try { await loadServers(); } catch {}
+      // a popup may have loaded the change already, so each view compares what it drew
+      if (JSON.stringify(list) !== shown) {
+        shown = JSON.stringify(list);
+        cx.notify();
+      }
       if (!resumed && list.some((s) => s.want)) {
         resumed = true;
         rex("resume").catch(() => {});
