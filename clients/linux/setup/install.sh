@@ -66,6 +66,9 @@ cp "$HERE/assets/sleep.svg" "$APP_HOME/dactyl/icons/sleep.svg"
 mkdir -p "$APP_HOME/dactyl/lua"
 cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,rex.lua,rexlayout.py} "$APP_HOME/dactyl/lua/"
 chmod +x "$APP_HOME"/dactyl/lua/{dactyl-lua,dactyl-block}
+mkdir -p "$APP_HOME/dactyl/rex"
+cp "$HERE"/../../compat/rex-bridge/{dactyl-rex,rexlink.py,rexpane.py} "$APP_HOME/dactyl/rex/"
+chmod +x "$APP_HOME/dactyl/rex/dactyl-rex"
 [ -e "$APP_HOME/dactyl/sequences.json" ] || cp "$HERE/assets/sequences.json" "$APP_HOME/dactyl/sequences.json"
 OWN=--own-home
 [ "$APPLY" -eq 0 ] || OWN=

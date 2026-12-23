@@ -6,6 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, theme, run, closeOverlay, props, setShared, agents } from "herdr";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
 import { agentStates, mostUrgent, lineOf, rowMark, aboveBar } from "./dactyl-status.js";
+import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -19,6 +20,7 @@ export default class DactylDeviceSwitcher extends View {
   init(_props, cx) {
     this.query = "";
     watchUserPrograms(cx);
+    cx.spawn(async (cx) => { if (await loadServers()) cx.notify(); });
     // the top bar keeps its pill raised while this stamp is fresh
     cx.spawn(async (cx) => {
       for (;;) {
@@ -45,7 +47,7 @@ export default class DactylDeviceSwitcher extends View {
     // Group by machine: null first (This laptop), then remotename.
     const byMachine = new Map();
     for (const s of list) {
-      const k = s.machine ?? "";
+      const k = serverIdOf(s) ? `rex:${serverIdOf(s)}` : s.machine ?? "";
       byMachine.set(k, [...(byMachine.get(k) ?? []), s]);
     }
     // Shortcut numbers: flat order across machines, Alt+1..9.
@@ -61,7 +63,7 @@ export default class DactylDeviceSwitcher extends View {
       listRows.push(
         h_flex().id(`ds-machine-${mkey || "here"}`).w_full().pt(12).pb(4).px(10).gap(8).items_center().flex_none()
           .child(svg(mkey ? "mods/dactyl-device-switcher/server.svg" : "mods/dactyl-device-switcher/laptop.svg").size(14).text_color(t.muted))
-          .child(div().text_size(13).font_semibold().text_color(t.foreground).child(mkey || "This laptop"))
+          .child(div().text_size(13).font_semibold().text_color(t.foreground).child(mkey.startsWith("rex:") ? serverName(mkey.slice(4)) : mkey || "This laptop"))
       );
       for (const s of arr) {
         if (!match(s)) continue;
@@ -108,6 +110,13 @@ export default class DactylDeviceSwitcher extends View {
         .on_click(() => { closeOverlay(props()?.overlay); run("mod.open", { name: "machine-add" }); })
         .child(div().size(14).flex().items_center().justify_center().child(svg("mods/dactyl-device-switcher/server.svg").size(14).text_color(t.muted)))
         .child(div().flex_1().text_size(13).text_color(t.foreground).child("Add remote host"))
+    );
+    rows.push(
+      h_flex().id("ds-rex").w_full().h(32).px(10).gap(8).items_center().flex_none().rounded(8).cursor_pointer()
+        .hover((h) => h.bg(t.hover))
+        .on_click(() => { closeOverlay(props()?.overlay); run("mod.open", { name: "dactyl-rex" }); })
+        .child(div().size(14).flex().items_center().justify_center().child(svg("mods/dactyl-device-switcher/server.svg").size(14).text_color(t.muted)))
+        .child(div().flex_1().text_size(13).text_color(t.foreground).child("Connect to a Rex server"))
     );
 
     return v_flex().id("dactyl-device-switcher").w(300).p(8).rounded(12).bg(t.popover)

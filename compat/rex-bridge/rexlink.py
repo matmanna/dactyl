@@ -21,6 +21,10 @@ for folder in ("rex-lua", "lua"):
     sys.path.insert(0, os.path.join(HERE, "..", folder))
 import rexlayout  # noqa: E402
 
+# the window names its core session HC_SESSION; compat/herdr-app/hc renames it the same way
+if os.environ.get("HC_SESSION") and not os.environ.get("DC_SESSION"):
+    os.environ["DC_SESSION"] = os.environ["HC_SESSION"]
+
 BACKOFF = (1, 2, 4, 8, 15, 30)
 SHELLS = ("sh", "bash", "zsh", "fish", "dash", "ksh", "nu", "tcsh")
 L_SERVER, L_SESSION, L_WINDOW, L_BLOCK = "rex.server", "rex.session", "rex.window", "rex.block"
@@ -177,7 +181,13 @@ class Core:
 
 
 def core_binary(given):
-    return given or os.environ.get("DACTYL_CORE") or shutil.which("dcore") or os.path.expanduser("~/.local/bin/dcore")
+    if given or os.environ.get("DACTYL_CORE"):
+        return given or os.environ["DACTYL_CORE"]
+    for name in ("dcore", "dactyl-core"):
+        found = shutil.which(name) or os.path.expanduser("~/.local/bin/" + name)
+        if os.access(found, os.X_OK):
+            return found
+    return ""
 
 
 # ---- trees: {"b": block, "w": weight} or {"t": "row"|"column", "c": [...], "w": weight}
@@ -429,7 +439,10 @@ class Link:
         if not program:
             return False
         try:
-            return subprocess.run([program, "do", *args], capture_output=True, timeout=10).returncode == 0
+            env = dict(os.environ)
+            if self.state.endswith(os.path.join("dactyl", "rex", "state")):
+                env["HERDR_APP_HOME"] = os.path.dirname(os.path.dirname(os.path.dirname(self.state)))
+            return subprocess.run([program, "do", *args], capture_output=True, timeout=10, env=env).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             return False
 
@@ -954,6 +967,8 @@ def main(rx, args):
     if args.cmd == "serve":
         return Link(rx, state, args.target).serve()
     if args.cmd == "connect":
+        if not shutil.which(core_binary(args.core)):
+            raise rx.Fail("dactyl-core is not installed on this computer")
         target = args.target.strip()
         if not (target.startswith("unix:///") or rx.SERVER.fullmatch(target)):
             raise rx.Fail("not an ssh host: " + target)
