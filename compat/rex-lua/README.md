@@ -61,7 +61,15 @@ a block is a program with your full permissions: it can read and write your file
 - text is typed as a paste followed by enter. without a final return, only letters, digits, spaces and control keys can be pressed
 - the configuration file is loaded on each call, never by the server
 - prompts (`rex.ui.input`, `rex.ui.pick`) always answer `unsupported`
-- `--window` calls were run against a stand-in for the window, never against an open one
+- focus and zoom ran against a real window (`compat/rex-cli/window-test.py`); client actions only against a stand-in
+
+## changed from earlier versions
+
+- a session is a space, not the whole dactyl-core. its id is `session:<space id>`, and calls and events stay in the script's own session
+- block ids are `block:t7`, as in the command line. a bare `t7` is still accepted
+- windows made with the earlier `rex.window` label are not listed; windows are the window's tabs
+- `format` returns `{ content, format }`, where it returned `text`
+- the creator name is `com.superlogical.terminal`
 
 ## what you need
 
@@ -91,7 +99,7 @@ a block is a program with your full permissions: it can read and write your file
 - an action from another file: `dactyl-lua do ./init.lua --action greet name=rex`
 - arguments as json: `dactyl-lua do greet --args '{"name": "true"}'`
 - a session to act on: `dactyl-lua do -s api -e 'return rex.session.view{}'`
-- a block to act on: `dactyl-lua do -b t7 -e 'return rex.block():title{}'`
+- a block to act on: `dactyl-lua do -b block:t7 -e 'return rex.block():title{}'`
 - listen for a while: `dactyl-lua run exits --for 10m`
 - list things: `dactyl-lua scripts`, `dactyl-lua actions`, `dactyl-lua keymap`, `dactyl-lua palette`
 - `dactyl-lua --help` prints every option
@@ -102,11 +110,12 @@ a block is a program with your full permissions: it can read and write your file
 
   ```
   $ dactyl-lua run examples/checks.lua --args '{"cmds": ["true", "false"], "keep": false}'
-  {"checks":[{"cmd":"true","exit_code":0},{"cmd":"false","exit_code":1,"output":""}],"failed":1,"window_id":"window:515940ef348d"}
+  {"checks":[{"cmd":"true","exit_code":0},{"cmd":"false","exit_code":1,"output":""}],"failed":1,"window_id":"window:tb515940ef348d"}
   ```
 
   - `cmds`: one line or a list. `timeout`: seconds per line. `keep=false`: close the window even when a line failed
 - [examples/exits.lua](examples/exits.lua): appends a line to a log each time a terminal's program exits, and a count on a timer
+  - it hears its own session; add `--all` to watch every one
 
   ```
   $ dactyl-lua run examples/exits.lua count=2 every=0.4 log=exits.log
@@ -114,9 +123,9 @@ a block is a program with your full permissions: it can read and write your file
   $ cat exits.log
   13:13:52 watching, 0 exits so far, 0 failed
   13:13:53 watching, 0 exits so far, 0 failed
-  13:13:53 job-a (t2t) exited with 0
+  13:13:53 job-a (block:t2t) exited with 0
   13:13:53 watching, 1 exits so far, 0 failed
-  13:13:53 job-b (t2v) exited with 5
+  13:13:53 job-b (block:t2v) exited with 5
   ```
 
   - `count`: stop after this many exits, with status 1 when any failed. `notify=true`: also call `notify-send` for a failure
@@ -151,7 +160,7 @@ a block is a program with your full permissions: it can read and write your file
 - `sh tests/smoke.sh`
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
-- last run: 143 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
+- last run: 146 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
 
 ## code map
 

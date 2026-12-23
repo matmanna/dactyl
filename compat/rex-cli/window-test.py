@@ -394,6 +394,8 @@ try:
             return set(got) <= set(order) and order.index(got[-1]) == order.index(A) - 1
         check("rex's last move survives, round %d" % (round_ + 1), wait(kept), (got, A, document_layout()))
         check("no session lost, round %d" % (round_ + 1), spaces <= set(layout()), (spaces, layout()))
+    installed = run(os.path.join(s.app_home, "dactyl", "lua", "dactyl-lua"), "do", "-e", "return rex.session.list{}")
+    check("the installed lua runner works", installed.returncode == 0 and "alpha" in installed.stdout, installed.stderr)
     errors = status().get("errors")
     check("the window reports no errors", not errors, errors)
 finally:

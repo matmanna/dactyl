@@ -29,9 +29,18 @@ one python file, `rex`, that takes `rex` commands and flags and turns each into 
 - [PARITY.md](PARITY.md) lists every command and flag from rex's reference with its state: `works`, `partial` or `not possible yet`
 - the main differences
   - focus and zoom need the dactyl window open
+  - `rex skill setup` installs hooks for claude and codex only
   - `rex do` takes rex's client action names that have a window command, and dactyl's own window commands
   - `rex api list` and `describe` show dactyl-core's methods, not rex's
   - lua scripts, custom actions and rex's api methods are run by `compat/rex-lua/dactyl-lua`
+
+## changed from earlier versions
+
+- `block inspect`, `block types` and `actions` name the terminal `com.superlogical.terminal`. `dev.dactyl.terminal` is still accepted as input
+- `block call process` returns `{child, foreground}`, where it returned the foreground program alone
+- `block call format` returns `content`, where it returned `text`
+- `split` draws the direction and ratio, and a new block takes the focus when the window is open
+- `skill show` prints this program's guide, where it printed dactyl-core's
 
 ## examples
 
@@ -56,7 +65,7 @@ rex ls --json
 
 - python 3 and `dcore` on `PATH`
 - `compat/rex-lua` beside this folder, for the layout code and the lua runner
-- optional: `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open`
+- optional: `git` repository for `rex skill --project`, `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open`
 
 ## settings
 
@@ -71,6 +80,10 @@ rex ls --json
 | `REX_APP` | the launcher `rex app` starts (default `clients/linux/setup/run-dactyl.sh`) |
 
 ## tests
+
+- `compat/rex-cli/window-test.py` runs layout, focus and zoom against a real window on a hidden display, with a temporary home
+  - needs `Xvfb`, `xwd`, `herdr-app` and `dcore`; exits 77 when one is missing
+  - set `TMPDIR` to a short path
 
 - `compat/rex-cli/test.sh`
   - starts a throwaway dactyl-core with its own config, state and socket folders under a temp dir, and checks it is empty before any command that changes something

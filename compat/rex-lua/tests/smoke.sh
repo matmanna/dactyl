@@ -58,6 +58,23 @@ DC_SESSION=rexlua DACTYL_LUA_HERDR_APP="$here/herdr-stub.py" DACTYL_LUA_WINDOW=1
   "$lua" do "$here/window.lua" log="$dir/app/calls.log" focus="$dir/app/focus" > window.out 2> window.err
 cat window.out
 "$lua" run "$here/../examples/checks.lua"
+# the example that watches exits, hearing every session
+"$lua" run "$here/../examples/exits.lua" count=1 every=30 log="$dir/exits.log" --all 2> exits.err &
+watcher=$!
+sleep 0.8
+dcore run --bg --no-parent --cwd "$dir" -- sh -c 'exit 5' >/dev/null
+for _ in $(seq 100); do kill -0 "$watcher" 2>/dev/null || break; sleep 0.1; done
+kill "$watcher" 2>/dev/null && echo "FAIL exits.lua did not stop" >> more.out
+wait "$watcher" || true
+grep -q "(block:t[0-9a-z]*) exited with 5" "$dir/exits.log" && echo "ok   exits.lua" >> more.out || echo "FAIL exits.lua: $(cat "$dir/exits.log")" >> more.out
+
+# the two ways the dactyl-scripts mod calls the runner
+mkdir -p "$dir/config/dactyl"
+echo 'rex.action{ name = "hello", title = "Hello", run = function() return "hi" end }' > "$dir/config/dactyl/init.lua"
+"$lua" actions --json | grep -q '"name": *"hello"' && echo "ok   actions --json for the mod" >> more.out || echo "FAIL actions --json" >> more.out
+[ "$("$lua" do hello --origin palette --window)" = '"hi"' ] && echo "ok   do NAME --origin palette --window" >> more.out || echo "FAIL do from the palette" >> more.out
+rm "$dir/config/dactyl/init.lua"
+
 python3 -B "$here/blocks.py"
-if grep -q '^FAIL' api.out more.out window.out; then exit 1; fi
+if grep -h '^FAIL' api.out more.out window.out; then exit 1; fi
 echo "passed: $(cat api.out more.out window.out | grep -c '^ok') checks"
