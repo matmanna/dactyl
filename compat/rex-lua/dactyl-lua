@@ -1223,14 +1223,11 @@ class Host:
         return labels
 
     def focus_made(self, addr):
-        for _ in range(20):
-            try:
-                self.pane_of(addr)
-            except Failure:
-                time.sleep(0.1)
-                continue
-            self.herdr(["do", "pane.focus", json.dumps({"terminal": addr})])
+        try:
+            self.pane_of(addr)
+        except Failure:
             return
+        self.herdr(["do", "pane.focus", json.dumps({"terminal": addr})])
 
     def session_new_window(self, args):
         if not args.get("layout"):
@@ -1644,17 +1641,22 @@ class Host:
         if not self.window:
             raise Failure(what + " needs the window: pass --window or set DACTYL_LUA_WINDOW=1")
 
-    def pane_of(self, addr):
-        try:
-            listing = json.loads(self.herdr(["ls"]))
-        except ValueError:
-            raise Failure("the window's listing could not be read")
-        for space in listing.get("spaces") or []:
-            for tab in space.get("tabs") or []:
-                for term in tab.get("terminals") or []:
-                    if term.get("terminal") == addr:
-                        return term.get("pane"), tab.get("id")
-        raise Failure("not_found: the window shows no pane for " + addr)
+    def pane_of(self, addr, wait=3):
+        # a window takes a moment to show a terminal that just started
+        end = time.monotonic() + wait
+        while True:
+            try:
+                listing = json.loads(self.herdr(["ls"]))
+            except ValueError:
+                raise Failure("the window's listing could not be read")
+            for space in listing.get("spaces") or []:
+                for tab in space.get("tabs") or []:
+                    for term in tab.get("terminals") or []:
+                        if term.get("terminal") == addr:
+                            return term.get("pane"), tab.get("id")
+            if time.monotonic() > end:
+                raise Failure("not_found: the window shows no pane for " + addr)
+            time.sleep(0.1)
 
     def window_call(self, name, args):
         self.need_window("session." + name)
@@ -1709,7 +1711,7 @@ class Host:
         pane = self.shown().get("focused_pane")
         for b in window["blocks"]:
             try:
-                if pane and self.pane_of(b["addr"])[0] == pane:
+                if pane and self.pane_of(b["addr"], 0)[0] == pane:
                     return b["addr"]
             except Failure:
                 pass

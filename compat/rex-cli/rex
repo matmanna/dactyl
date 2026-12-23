@@ -410,12 +410,18 @@ class Ctx:
         return self.app_run(["do", command, json.dumps(args)], check=True)
 
     def app_pane(self, block):
-        for space in (self.app_ls() or {}).get("spaces", []):
-            for tab in space.get("tabs", []):
-                for t in tab.get("terminals", []):
-                    if t.get("terminal") == block["addr"]:
-                        return t.get("pane")
-        raise Fail(NOT_FOUND, f"Error: block {block['id']} has no pane in the dactyl window")
+        # a window takes a moment to show a terminal that just started
+        end = time.monotonic() + 3
+        while True:
+            for space in (self.app_ls() or {}).get("spaces", []):
+                for tab in space.get("tabs", []):
+                    for t in tab.get("terminals", []):
+                        if t.get("terminal") == block["addr"]:
+                            return t.get("pane")
+            if time.monotonic() > end:
+                raise Fail(NOT_FOUND, f"Error: block {block['id']} has no pane in the dactyl window")
+            time.sleep(0.1)
+            self._app_ls = None
 
     def check_client(self):
         want = self.opts.get("client") or os.environ.get("REX_CLIENT")
@@ -627,16 +633,13 @@ def focus_new(ctx, opts, addr):
     except Fail as e:
         sys.stderr.write(e.message + "\n")
         return
-    for _ in range(20):
-        ctx._app_ls = None
-        try:
-            ctx.app_pane({"addr": addr, "id": "block:" + addr})
-        except Fail:
-            time.sleep(0.1)
-            continue
-        ctx.app_do("pane.focus", {"terminal": addr})
+    ctx._app_ls = None
+    try:
+        ctx.app_pane({"addr": addr, "id": "block:" + addr})
+    except Fail:
+        ctx.note(f"the window did not show block:{addr} in time, so it was not focused")
         return
-    ctx.note(f"the window did not show block:{addr} in time, so it was not focused")
+    ctx.app_do("pane.focus", {"terminal": addr})
 
 
 def exit_status(record):
