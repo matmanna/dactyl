@@ -145,7 +145,7 @@ has "ls full ids" "$(R ls --short=false)" "$SID"
 lacks "ls short ids" "$(R ls)" "$SID"
 eq "window label" "$(R window ls -s work --json | J "d['windows'][0]['label']")" "main"
 
-out="$(R split -s work --label logs --json -- sh -c 'echo from-logs; sleep 600')"
+out="$(R split -s work --label logs --json -- sh -c 'echo from-logs; exec sleep 600')"
 B2="$(echo "$out" | J "d['block_ids'][0]")"
 eq "split anchor" "$(echo "$out" | J "d['anchor_block_id']")" "$B1"
 eq "split same window" "$(echo "$out" | J "d['window_id']")" "$WID"
@@ -538,3 +538,4 @@ R kill "$(R ls -q)"
 R server stop --if-idle; eq "server stop --if-idle" "$?" "0"
 sleep 1
 kill -0 "$SERVER_PID" 2>/dev/null && bad "server still runs after stop" || ok
+[ "$FAIL" = 0 ]
