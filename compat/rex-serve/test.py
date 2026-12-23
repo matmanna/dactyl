@@ -323,6 +323,18 @@ try:
     got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "text", "max_bytes": 64}))
     rest = ctl.call("com.superlogical.terminal.blob_read", at("one", args={"id": got["id"], "offset": len(got["content"].encode())}))
     check("large results are paged", not got["eof"] and rest["data"] and rest["total"] == got["total"], (got, rest))
+    newer = "read_formats" in (rpc("hello", {}).get("features") or [])
+    if newer:
+        got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "html"}))
+        check("format html", "<" in got["content"] and "written-42" in got["content"], got["content"][:200])
+    else:
+        check("html needs a newer core", "not_supported" in ctl.fails("com.superlogical.terminal.format",
+                                                                     at("one", args={"format": "html"})))
+    dcore("send", one, "printf '\\033[?2004h'; sleep 3")
+    check("bracketed paste mode is reported", wait(lambda: any(
+        m["name"] == "bracketed_paste" and m["set"]
+        for m in ctl.call("com.superlogical.terminal.modes", at("one"))["modes"]), 3))
+    ctl.call("client.key", at("one", key={"key": "c", "mods": "ctrl", "action": "press", "unshifted_codepoint": 99}))
     check("size", ctl.call("com.superlogical.terminal.size", at("one"))["columns"] == before[0])
     got = ctl.call("com.superlogical.terminal.process", at("one"))
     check("process", got["child"]["pid"] > 0, got)
@@ -400,6 +412,9 @@ try:
     os.chmod(BIN + "/ssh", 0o755)
     got = run(HOME + "/.local/bin/rex", "server", "status", "--json")
     check("wrapper status", got.returncode == 0 and json.loads(got.stdout)["endpoint"] == "unix://" + SOCK, got)
+    got = run(HOME + "/.local/bin/rex", "-S", SOCK, "__internal", "dial-stdio", "--autostart=false",
+              input="GET /dactyl/status HTTP/1.1\r\n\r\n")
+    check("dial-stdio with a named socket, as rex over openssh asks", '"rex_version"' in got.stdout, got)
     got = run(sys.executable, "-B", CLIENT, "ls", "--server", "ssh://someone@here")
     check("list over ssh and dial-stdio", got.returncode == 0 and "job" in got.stdout, got)
     pid, fd = tty([sys.executable, CLIENT, "attach", blocks["one"].split(":")[1][:13], "--server", "ssh://here"])
@@ -425,6 +440,12 @@ try:
         os.kill(started["pid"], signal.SIGTERM)
         wait(lambda: not os.path.exists(SOCK))
 
+    out = ROOT + "/slot"
+    got = run(HERE + "/phone-slot.sh", out)
+    check("phone slot is written", got.returncode == 0 and os.access(out + "/start", os.X_OK)
+          and sorted(os.listdir(out + "/app")) == ["dactyl-rexd", "rex", "rexlayout.py", "snapshot.py"], got)
+    got = run(sys.executable, "-B", out + "/app/dactyl-rexd", "--version")
+    check("its copy of the bridge runs on its own", got.returncode == 0, got)
     print("# the rex command line")
     if not os.access(REX, os.X_OK):
         print("skip: no rex at %s" % REX)
