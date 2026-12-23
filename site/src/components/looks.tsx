@@ -298,11 +298,14 @@ function Palette({ commands, close }: { commands: [string, () => void][]; close:
   );
 }
 
+// on a phone the open sidebar covers the panes
+const wide = () => !matchMedia('(max-width: 640px)').matches;
+
 export function Looks() {
   const [look, setLook] = useState('dark');
   const [glass, setGlass] = useState(false);
   const [state, setState] = useState(START);
-  const [side, setSide] = useState(false);
+  const [side, setSide] = useState<boolean | null>(null);
   const [menu, setMenu] = useState<{ pane?: string; x: number; y: number } | null>(null);
   const [popup, setPopup] = useState<'palette' | 'activity' | 'ports' | null>(null);
   const [forwards, setForwards] = useState<string[]>([]);
@@ -322,6 +325,7 @@ export function Looks() {
 
   useEffect(() => {
     if (!document.documentElement.classList.contains('dark')) setLook('light');
+    setSide(wide());
     const watch = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 999) < 560));
     if (root.current) watch.observe(root.current);
     return () => {
@@ -350,7 +354,7 @@ export function Looks() {
   }, [menu]);
 
   const session = state.tabs.find((s) => s.id === state.active);
-  const sidebar = side;
+  const sidebar = side ?? true;
   const zoomed = session?.zoom ? session.focus : null;
   const groups = state.tabs
     .filter((s, i, all) => all.findIndex((o) => o.session === s.session) === i)
@@ -575,7 +579,7 @@ export function Looks() {
 
   const under = drag?.target ? rects[drag.target] : undefined;
   const drop = under && drag?.zone ? zoneRect(under, drag.zone) : null;
-  const changed = state !== START || side || activity;
+  const changed = state !== START || (side !== null && side !== wide()) || activity;
 
   const flip = () => pickLook(look === 'light' ? 'dark' : 'light');
   const focused = session?.focus ?? '';
@@ -704,7 +708,7 @@ export function Looks() {
     <figure className="dx-looks not-prose">
       <div ref={root} className="pg" data-look={look} data-glass={glass} data-dragging={Boolean(drag)} data-live={resizing} role="group" aria-label="A Dactyl window you can try">
         {sidebar && (
-          <nav className="pg-side" aria-label="Sessions">
+          <nav className="pg-side" data-auto={side === null} aria-label="Sessions">
             <div className="pg-side-head">
               <Icon name="laptop" />
               <span>studio</span>
@@ -994,7 +998,7 @@ export function Looks() {
               clearTimeout(timer.current);
               setState(START);
               setForwards([]);
-              setSide(false);
+              setSide(wide());
               setActivity(false);
               setPopup(null);
               setMenu(null);
