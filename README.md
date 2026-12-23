@@ -13,6 +13,12 @@
 
 a desktop terminal for people who run several coding agents across a laptop and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source.
 
+<p align="center">
+  <a href="site/img/film/dactyl-film.mp4"><img src="site/img/film/dactyl-film-poster.webp" width="100%" alt="the dactyl window: a sidebar of agents that need you, beside a coding agent asking permission to run a migration"></a>
+</p>
+
+<p align="center"><a href="site/img/film/dactyl-film.mp4">watch the 60 second film</a></p>
+
 ## what we're after
 
 - a terminal you can leave open all day: quiet while agents work, clear when one needs you, and easy to change
