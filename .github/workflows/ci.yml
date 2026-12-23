@@ -48,6 +48,7 @@ jobs:
           node clients/linux/tools/test-palette-match.mjs
           node --check services/install/worker.js
           node services/telemetry/test.mjs
+          python3 clients/linux/tools/test_migrate.py
 
       - name: Benchmark comparison
         run: python3 bench/test_compare.py
