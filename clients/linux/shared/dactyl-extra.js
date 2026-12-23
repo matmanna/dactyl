@@ -164,6 +164,20 @@ export class ExtraCommands {
     setShared(FLOATS, patch(shared(FLOATS), terminal, { minimized: true, overlay: null }));
   }
 
+  kill(terminal) {
+    const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
+    if (f?.overlay) closeOverlay(f.overlay);
+    run("terminal.kill", { terminal });
+    setShared(FLOATS, drop(shared(FLOATS), terminal));
+  }
+
+  // herdr-app aims pane and tab commands at what is under a floating window, so a focused one closes itself instead
+  close(command) {
+    const f = focused();
+    if (f?.terminal && !f.pane && (shared(FLOATS) ?? []).some((x) => x.terminal === f.terminal)) return this.kill(f.terminal);
+    run(command);
+  }
+
   apply(plan) {
     plan.minimize.forEach((t) => this.hide(t));
     plan.restore.forEach((t) => this.openFloat(t));
@@ -197,6 +211,8 @@ export class ExtraCommands {
     else if (command === "update_go") guard(this.updateGo());
     else if (command === "relaunch_idle") this.relaunchWhenIdle();
     else if (command === "relaunch_go") this.relaunchGo(cx);
+    else if (command === "close_pane") this.close("pane.close");
+    else if (command === "close_tab") this.close("tab.close");
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimizeFloat();
     else if (command === "float_min_all") this.minimizeAll();
