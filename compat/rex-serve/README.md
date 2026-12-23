@@ -1,0 +1,90 @@
+# rex serve
+
+_Rex's clients, showing the terminals that dactyl-core runs_
+
+`dactyl-rexd` is a bridge that answers Rex's server api on a unix socket. Rex's command line, and possibly its phone clients, then see and type into the same live terminals as the Dactyl window. this is an experiment, unaffiliated with and not endorsed by Superlogical. python 3 standard library and a running dactyl-core.
+
+## what it does
+
+- sessions, windows and splits from the window's layout document
+  - terminals that are in no space are listed in a session called `terminals`
+- live terminal output, and input as text, pastes and keys
+- events for new, closed and renamed things, titles, foreground programs and agent status
+- create, split, close and rename, written back so the Dactyl window follows
+- a `rex` stand-in for clients that arrive over ssh
+
+## what differs from a Rex server
+
+- the Dactyl window owns every terminal's size
+  - a client's resize and take-control requests are accepted and change nothing
+  - a phone shows the desktop's columns and rows
+- the stream opens with an empty snapshot, then dactyl-core's repaint as escape sequences
+  - scrollback is the last 2000 lines (`--history`)
+  - colors the desktop theme sets are not sent
+- closing is immediate: there is no undo, and it kills the program
+- focus and active window are kept by the bridge, separate from the Dactyl window's
+- only terminal blocks: no files, tunnels, plugins, floating panes, zoom, detach, move or transfer
+- `format` gives `text` and `vt`, not `html`
+- unknown methods answer `method_not_found`
+- Rex's command line 1.0.1 has no `attach` command; `dactyl-rex attach` from `../rex-bridge` works against this bridge
+
+## run it
+
+- on this machine
+  - `./dactyl-rexd` listens on `$XDG_RUNTIME_DIR/dactyl-rexd/server.sock`
+  - `rex -S unix://$XDG_RUNTIME_DIR/dactyl-rexd/server.sock ls`
+  - `--dcore PATH` when `dcore` is not on `PATH`, `-v` to log method names
+- for a client that connects over ssh
+  - link the stand-in, only on a machine without Rex: `ln -s "$PWD/rex" ~/.local/bin/rex`
+  - it answers `server status --json`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
+  - it starts the bridge when none runs, unless `REX_AUTOSTART=0`; the log is `~/.local/state/dactyl-rexd/log`
+- socket override: `--socket PATH` (repeatable), or `DACTYL_REXD_SOCKET`
+  - the folder must be yours with mode 0700; the socket is 0600 and only your uid is served
+
+## phones
+
+nothing here has been tried on a phone.
+
+- [Heeler](https://docs.heelerapp.com/rex) (iOS, third party) is the likelier one
+  - it looks for a socket in fixed places and forwards it over ssh; it does not run `rex`
+  - start the bridge with `./dactyl-rexd --socket ~/.local/state/rex/run/server.sock`, on a machine without Rex
+  - needs an ssh server that allows unix socket forwarding (`AllowStreamLocalForwarding`, the default in OpenSSH)
+  - its pane resizing has no effect, see above
+- Rex's own iPhone app
+  - its docs say it connects over ssh, Tailscale or pairing; the bridge does nothing for Tailscale or pairing
+  - over ssh it needs `rex` on the non-interactive `PATH` or in `~/.local/bin`; the stand-in is for that
+  - which commands the app runs is a guess, based on what Rex's command line does
+  - it probably loads the snapshot; whether it accepts the empty one is untested
+- both: the machine must be reachable over ssh, and dactyl-core has to keep running after logout (`loginctl enable-linger`)
+
+## tests
+
+- `./test.sh`: a throwaway dactyl-core in its own temp home, then the bridge
+  - `DCORE=path` and `REX=path` choose the binaries
+  - the `rex` command line checks are skipped when there is no binary at `~/.local/opt/rex/1.0.1/rex`
+  - a stand-in `ssh` covers the remote paths
+  - `KEEP=1` keeps the temp folder and its log
+
+## code map
+
+- `dactyl-rexd`: the server
+- `rex`: the stand-in for ssh clients
+- `snapshot.py`: the empty snapshot, made by `make-snapshot.py`
+- `../rex-lua/rexlayout.py`: reading and editing the layout document
+
+## breaking with Rex updates
+
+- built against Rex 1.0.1, api revision 31; older clients are answered at their revision
+- Rex makes no compatibility promise for Ghostty's snapshot format
+  - a client built on a newer ghostty may refuse `snapshot.py`; rebuild it with `make-snapshot.py` from a matching commit
+- a later api revision may add calls that a client requires on connect
+
+## sources
+
+nothing was decompiled or read out of the Rex binary, and no Rex code, artwork or text is included.
+
+- the api description that a throwaway Rex 1.0.1 server serves (`/llms.txt`, `/api/help`)
+- messages between Rex's command line and that server, recorded through a local logging proxy
+- Superlogical's public docs at <https://www.superlogical.com/rex/docs>
+- [Heeler](https://github.com/ZingerLittleBee/Heeler) and [chompy](https://github.com/jeffarese/chompy) (both Apache-2.0), read for how clients use the api; no code copied
+- `snapshot.py` is output of [ghostty](https://github.com/ghostty-org/ghostty)'s encoder (MIT, copyright Mitchell Hashimoto and Ghostty contributors), at the commit `core/scripts/fetch-ghostty.sh` pins
