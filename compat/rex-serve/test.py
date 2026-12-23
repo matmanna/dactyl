@@ -353,7 +353,7 @@ try:
     check("agent status event", record and record["state"] == "blocked", record)
     got = ctl.call("com.superlogical.terminal.program_status", at("one"))["records"]
     check("agent status listed", got and got[0]["state"] == "blocked", got)
-    dcore("send", one, "printf '\\033]2;new title\\007'; sleep 2")
+    dcore("send", "--force", one, "printf '\\033]2;new title\\007'; sleep 2")
     got = ctl.until(lambda e: inner(e).get("type") == "block_event" and inner(e)["payload"]["name"] == "title_changed"
                     and inner(e)["payload"]["payload"]["title"] == "new title")
     check("title event", got)

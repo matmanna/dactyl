@@ -3,8 +3,10 @@
 // and a "…" menu; replaces the stock `sheet-pane` header in the dactyl layout.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, openOverlay, closeOverlay } from "herdr";
+import { panes, props, run, theme, home, openOverlay } from "herdr";
 import { below } from "./dactyl-status.js";
+import { paneLabel } from "./dactyl-bar.js";
+import { wasDismissed } from "./dactyl-popup.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
 function icon(p, size, color) {
@@ -38,14 +40,11 @@ export default class DactylPaneHeader extends View {
     const p = panes().find((x) => x.pane === pane);
     if (!p) return div();
     const t = theme();
-    const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
-    const name = p.name || (p.program?.name) || title || "terminal";
+    const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const st = p.status;
     const loc = folder(p.cwd);
     const menu = () => {
-      closeOverlay("dactyl-palette");
-      closeOverlay("dactyl-device-switcher");
       const b = this.menuAt;
       const at = below(b, 220, "right", 4);
       openOverlay({ mod: "dactyl-pane-menu", kind: "popup", frame: "none", width: 220, at, props: { pane, terminal: p.terminal } });
@@ -77,8 +76,8 @@ export default class DactylPaneHeader extends View {
       .child(
         div().id(`dh-m-${pane}`).size(28).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_mouse_down("left", (e, cx) => { this.menuAt = e.bounds; cx.stop_propagation(); })
-          .on_click((_e, cx) => { cx.stop_propagation(); menu(); })
+          .on_mouse_down("left", (e, cx) => { this.menuAt = e.bounds; this.menuWasOpen = wasDismissed("dactyl-pane-menu", pane); cx.stop_propagation(); })
+          .on_click((_e, cx) => { cx.stop_propagation(); if (!this.menuWasOpen) menu(); })
           .child(svg("mods/dactyl-pane-header/dots.svg").size(14))
       );
   }

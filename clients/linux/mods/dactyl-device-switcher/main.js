@@ -5,6 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, theme, run, closeOverlay, props, setShared, agents } from "herdr";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
+import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { agentStates, mostUrgent, lineOf, rowMark, aboveBar } from "./dactyl-status.js";
 import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
 
@@ -19,6 +20,8 @@ function leadOf(space, allPanes) {
 export default class DactylDeviceSwitcher extends View {
   init(_props, cx) {
     this.query = "";
+    this.overlay = props()?.overlay;
+    popupOpened("dactyl-device-switcher", this.overlay);
     watchUserPrograms(cx);
     cx.spawn(async (cx) => { if (await loadServers()) cx.notify(); });
     // the top bar keeps its pill raised while this stamp is fresh
@@ -28,6 +31,10 @@ export default class DactylDeviceSwitcher extends View {
         await cx.sleep(400);
       }
     });
+  }
+
+  close() {
+    popupClosed("dactyl-device-switcher", this.overlay);
   }
 
   render(cx) {

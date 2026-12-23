@@ -3,7 +3,7 @@
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { spaces, agents, panes, theme, run, openOverlay, closeOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
+import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { markState } from "./dactyl-unread.js";
@@ -199,7 +199,6 @@ export default class DactylStudioSidebar extends View {
   }
 
   menu(kind, target) {
-    closeOverlay("dactyl-palette");
     openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, props: { kind, target } });
   }
 
@@ -289,8 +288,6 @@ export default class DactylStudioSidebar extends View {
   }
 
   openPalette() {
-    closeOverlay("dactyl-device-switcher");
-    closeOverlay("dactyl-pane-menu");
     run("mod.open", { name: "dactyl-palette" });
   }
 
@@ -350,7 +347,7 @@ export default class DactylStudioSidebar extends View {
         h_flex().id(`machine-${mkey || "local"}`).w_full().h(32).px(4).gap(4).items_center().flex_none().when(!first, (e) => e.mt(14))
           .child(div().size(32).flex_none().flex().items_center().justify_center()
             .child(svg(`mods/dactyl-studio-sidebar/${mkey ? "server" : here.laptop ? "laptop" : "studio"}.svg`).size(16).text_color(t.muted)))
-          .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(rexId ? serverName(rexId) : mkey || here.name || "This computer"))
+          .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(rexId ? serverName(rexId) : mkey || (here.pending ? "" : here.name || "This computer")))
           .when(Boolean(rexState) && rexState !== "connected", (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child(STATE_WORDS[rexState] ?? rexState)))
           .child(
             h_flex().id(`new-${mkey || "local"}`).size(32).flex_none().items_center().justify_center().rounded(8).text_color(t.muted)

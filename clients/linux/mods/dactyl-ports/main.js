@@ -3,6 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, terminals, focused, theme, exec, hc, appHome, home, checking, readTextFile, closeOverlay, props, shared, setShared } from "herdr";
 import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, loadServers, rexPorts } from "./dactyl-rexhost.js";
+import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { LIST, START, STATUS, STOP, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
 
 const KEY = "dactyl.ports.forwards";
@@ -62,6 +63,8 @@ export default class DactylPorts extends View {
     this.busy = new Set();
     this.failed = new Map();
     this.copied = null;
+    this.overlay = props()?.overlay;
+    popupOpened("dactyl-ports", this.overlay);
     if (checking()) return;
     cx.spawn(async (cx) => {
       for (;;) {
@@ -70,6 +73,10 @@ export default class DactylPorts extends View {
         await cx.sleep(forwards().some((f) => f.state === "starting") ? 600 : 3000);
       }
     });
+  }
+
+  close() {
+    popupClosed("dactyl-ports", this.overlay);
   }
 
   async load() {
@@ -149,7 +156,7 @@ export default class DactylPorts extends View {
     const url = `http://${address}`;
     if (typeof cx.open_url === "function") cx.open_url(url);
     else exec("xdg-open", [url]).catch(() => {});
-    closeOverlay(props()?.overlay ?? "dactyl-ports");
+    closeOverlay(this.overlay);
   }
 
   copy(address, cx) {
