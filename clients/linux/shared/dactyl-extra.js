@@ -1,9 +1,9 @@
 import { run, exec, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking } from "herdr";
-import { snapshot, diffClosed, remember, reopenSteps, describe } from "./dactyl-undo.js";
+import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
-import { FLOATS, add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "./dactyl-float.js";
+import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
 export const UNREAD = "dactyl.unread";
@@ -26,7 +26,8 @@ export class ExtraCommands {
     if (checking()) return;
     const list = spaces();
     const snap = snapshot(list, panes(), terminals(), machines());
-    const gone = diffClosed(this.last, snap);
+    const parked = new Set((shared(FLOATS) ?? []).map((f) => f.terminal));
+    const gone = withoutTerminals(diffClosed(this.last, snap), parked);
     this.last = snap;
     if (gone.length) setShared(UNDO, remember(shared(UNDO), gone));
     const flags = shared(UNREAD) ?? {};
@@ -153,7 +154,7 @@ export class ExtraCommands {
   dock(terminal) {
     const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
     if (f?.overlay) closeOverlay(f.overlay);
-    run("terminal.keep", { terminal, place: "right" });
+    for (const [name, args] of keepSteps(terminal, spaces().length)) run(name, args);
     setShared(FLOATS, drop(shared(FLOATS), terminal));
   }
 

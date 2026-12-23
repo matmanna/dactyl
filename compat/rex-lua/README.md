@@ -98,7 +98,8 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
   - a binding to a mapped client action becomes that window command
   - bindings in a mode are left out
 - checked: the mod passes `herdr-app check` and `node --check`
-- not done: the mod has not been opened in a window, and the fragment has not been loaded by the app
+- run in a window: listing, filtering, running and failing actions from a test `init.lua`
+- not done: the fragment has not been loaded by the app
 
 ## config reference
 
