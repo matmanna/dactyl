@@ -87,6 +87,14 @@ resume rules:
 - `crates/dactyl-core/tests/resume.rs`: two end-to-end tests
 - docs: `README.md` (fork note, install, "Resume rules"), `schema/README.md`, `docs/security.md`, `crates/dactyl-core/src/SKILL.md`, `crates/dactyl-core/src/help.txt`, `docs/commands.md` (generated from the help), `AGENTS.md`
 
+secrets kept out of saved state:
+
+- `crates/dactyl-core/src/secrets.rs` (new): the guess at which command lines and variables hold a secret (moved from `resume/rules.rs`)
+- `crates/dactyl-core/src/runtime.rs`: the copy of the registry that goes to disk loses them; an older file is rewritten at start
+- `crates/dactyl-core/src/terminals.rs` (`withheld_env`), `resume.rs`, `resume/rules.rs`, `kept.rs`, `input.rs`: nothing withheld is started again, and the new shell says so
+- `crates/dactyl-core/tests/persistence.rs`, `tests/resume.rs`: end-to-end tests
+- docs: `README.md`, `docs/security.md`
+
 reporting:
 
 - `SECURITY.md`: vulnerability reports go to dactyl's repository, not herdr's

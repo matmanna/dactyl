@@ -93,7 +93,7 @@ python3 "$(dirname "$0")/resume.py"
 
 # rex-compatible command line: `dactyl` always, `rex` only when no other rex is on PATH
 REX_CLI="$(cd "$HERE/../../compat/rex-cli" 2>/dev/null && pwd)/rex"
-if [ -x "$REX_CLI" ]; then
+if [ -x "$REX_CLI" ] && [ -z "${DACTYL_NO_LINKS:-}" ]; then
   mkdir -p "$HOME/.local/bin"
   for name in dactyl rex; do
     link="$HOME/.local/bin/$name"

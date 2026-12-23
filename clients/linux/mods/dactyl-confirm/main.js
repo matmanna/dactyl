@@ -38,7 +38,7 @@ export default class DactylConfirm extends View {
       .on_key_down((e, cx) => {
         cx.stop_propagation();
         if (e.key === "escape" || e.key === "n") this.close();
-        else if (e.key === "y") this.accept();
+        else if (e.key === "y" || e.key === "enter") this.accept();
       })
       .child(v_flex().gap(6)
         .child(div().text_size(14).font_semibold().text_color(t.foreground).child(a.title ?? ""))

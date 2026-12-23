@@ -3,6 +3,7 @@
 
 use super::{Identity, Record, Resume};
 use crate::foreground::Foreground;
+use crate::secrets::secret;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Default)]
@@ -69,78 +70,6 @@ fn command(argv: &[String]) -> Vec<String> {
     }
 }
 
-/// In an option or variable name: its value is a secret.
-const NAMES: &[&str] = &[
-    "token",
-    "secret",
-    "passw",
-    "passphrase",
-    "credential",
-    "apikey",
-    "api-key",
-    "api_key",
-    "auth",
-    "bearer",
-    "private",
-    "access-key",
-    "access_key",
-];
-
-/// How well-known keys start.
-const PREFIXES: &[&str] = &[
-    "sk-",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "glpat-",
-    "xoxb-",
-    "xoxp-",
-    "xoxa-",
-    "xoxs-",
-    "eyJ",
-];
-
-/// A command line that looks like it carries a secret is never written down.
-/// The test errs toward yes: a wrong yes costs one relaunch, a wrong no leaves a key on disk.
-pub(super) fn secret(argv: &[String]) -> bool {
-    argv.iter().enumerate().any(|(i, word)| {
-        let (name, value) = word.split_once('=').map_or((word.as_str(), None), |(name, value)| (name, Some(value)));
-        let name = name.to_ascii_lowercase();
-        // --token=x and TOKEN=x, or --token x
-        let valued = value.map_or(word.starts_with('-') && argv.len() > i + 1, |value| !value.is_empty());
-        (valued && NAMES.iter().any(|part| name.contains(part))) || key(word) || value.is_some_and(key)
-    })
-}
-
-fn key(word: &str) -> bool {
-    let word = word.trim_matches(['"', '\'']);
-    let plain = |extra: &[u8]| word.bytes().all(|b| b.is_ascii_alphanumeric() || extra.contains(&b));
-    let known = PREFIXES.iter().any(|prefix| word.starts_with(prefix) && word.len() >= prefix.len() + 16);
-    let aws =
-        word.len() == 20 && word.starts_with("AKIA") && !word.bytes().any(|b| b.is_ascii_lowercase()) && plain(b"");
-    // scheme://user:password@host
-    let login = word
-        .split_once("://")
-        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next()?.rsplit_once('@'))
-        .is_some_and(|(user, _)| user.contains(':'));
-    // A UUID names something; it opens nothing.
-    let uuid = word.len() == 36
-        && word
-            .bytes()
-            .enumerate()
-            .all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() });
-    // A key or a hash, not a word or a path.
-    let opaque = word.len() >= 32
-        && plain(b"_+=-")
-        && word.bytes().any(|b| b.is_ascii_digit())
-        && word.bytes().any(|b| b.is_ascii_alphabetic())
-        && !uuid;
-    known || aws || login || opaque || word.starts_with("-----BEGIN")
-}
-
 /// The foreground command a `relaunch` rule fitted, kept for the next loss.
 #[derive(Clone, Deserialize, PartialEq, Serialize)]
 pub(super) struct Seen {
@@ -154,6 +83,7 @@ pub(super) struct Seen {
 /// Why a lost program gets a shell instead, when that is worth a line in the log.
 pub(super) const NEVER: &str = "a resume rule says never";
 pub(super) const WITHHELD: &str = "its command line looked like it carried a secret, so it was not kept";
+pub(super) const ENV_WITHHELD: &str = "a variable it was given looked like a secret, so it was not kept";
 
 impl Resume {
     /// Follows a kept terminal's foreground program: one a `relaunch` rule
@@ -172,6 +102,9 @@ impl Resume {
     /// foreground command while a `relaunch` rule still fits it.
     pub(super) fn chosen(&self, rules: &[Rule]) -> Result<Record, Option<&'static str>> {
         if let Some(record) = self.choice() {
+            if record.argv.is_empty() || secret(&record.argv) {
+                return Err(Some(WITHHELD));
+            }
             let never = action(rules, &record.argv) == Some(Action::Never);
             return if never { Err(Some(NEVER)) } else { Ok(record.clone()) };
         }
@@ -244,34 +177,5 @@ mod tests {
         assert_eq!(command(&["npm run dev".into()]), words("npm run dev"));
         assert_eq!(command(&["/opt/my app/run".into()]), ["/opt/my app/run"]);
         assert_eq!(command(&["tool".into(), "two words".into()]), ["tool", "two words"]);
-    }
-
-    #[test]
-    fn command_lines_that_look_like_they_carry_a_secret() {
-        for line in [
-            "curl --token=abc https://example.com",
-            "curl --api-key abc",
-            "env GITHUB_TOKEN=abc gh run watch",
-            "mysql --password=hunter2",
-            "psql postgres://me:hunter2@db/prod",
-            "tool ghp_0123456789abcdefghijABCDEFGHIJ012345",
-            "tool --id=AKIAIOSFODNN7EXAMPLE",
-            "tool 0123456789abcdef0123456789abcdef",
-            "tool eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln",
-        ] {
-            assert!(secret(&words(line)), "{line}");
-        }
-        for line in [
-            "npm run dev",
-            "ssh -p 2222 me@box",
-            "git clone https://example.com/a/b.git",
-            "curl https://me@example.com/",
-            "tool --no-auth",
-            "tail -f /var/log/0123456789abcdef0123456789abcdef.log",
-            "claude --resume 0f8fad5b-d9cb-469f-a165-70867728950e",
-            "sleep 600",
-        ] {
-            assert!(!secret(&words(line)), "{line}");
-        }
     }
 }

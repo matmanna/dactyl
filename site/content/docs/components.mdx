@@ -54,13 +54,13 @@ action = "never"
 | `never` or `deny` | do not start it again, reported or not |
 
 - `*` is one word; as the last word it is any words or none. rules are checked in order, and the first that fits decides
-- a command line that looks like it holds a secret is never stored. the terminal gets a shell and `core.log` says why, without the command
-  - the test errs toward yes (`--author x` counts, because of `auth`) and misses some cases, such as `mysql -phunter2`
+- a command line that looks like it holds a secret is not written to disk. the terminal gets a shell that says it was not started again
+  - the check is a guess: it errs toward yes (`--author x` counts, because of `auth`) and misses cases, such as `tool -k hunter2`
+  - [what it catches, what it misses and which files it does not cover](https://github.com/matmanna/dactyl/blob/main/core/docs/security.md#saved-command-lines)
 
 ### not finished
 
 - ask before relaunching on a remote machine: no "waiting for the user" state exists in the core yet
-- the terminal record still stores start and foreground command lines in `terminals.json`, secrets included, as upstream does
 - macos and windows: renamed, never built
 - `dcore network` still points at Herdr's hosted service; whether Dactyl should use it is undecided
 
@@ -85,6 +85,9 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
 | `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
+| `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
+| `dactyl-confirm` | asks before closing the window, updating or relaunching; <Keys>enter</Keys> confirms, <Keys>esc</Keys> cancels | <S v="partial" /> |
+| `dactyl-scripts` | lists and runs the actions of a lua `init.lua`; keys, filter and clicks, no wheel scrolling | <S v="works" /> |
 
 - palette: one list of app commands, `palette` entries from every mod's `mod.json`, sessions, tabs, panes, machines, themes, layouts and settings
   - ranking: exact, then prefix, word start, initials (`nt` finds new tab), letters in order, one typo; recently used entries rank higher

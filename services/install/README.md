@@ -47,7 +47,8 @@ curl -fsSL https://get.dactyl.fly | sh
 - it compares `release.json` with `/releases/client/<channel>.json`, checks the signature, then runs the new release's `install.sh`
 - it never moves to an older version
 - the window looks once a day and shows a notice; a click asks, then updates. `"updates": "off"` in the window's settings stops the daily look
-- a source checkout or a nix store copy is refused, with what to do instead
+- a source checkout, a nix store copy or a pacman package is refused, with what to do instead
+- `uninstall.sh` refuses when only the pacman package is installed
 - windows has no update command yet: run the install command again
 
 ## publish a release

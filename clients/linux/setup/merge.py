@@ -36,10 +36,20 @@ def first_run(home):
     save(os.path.join(home, "update-notes.json"), {"last_run": version, "presented": []})
 
 
+def seed_defaults(keys):
+    """herdr-app writes its own shortcuts only when a home has no keys.json, and ours is made first."""
+    if {"tab.new", "space.new"} & {v for v in keys.get("global", {}).values() if isinstance(v, str)}:
+        return
+    for scope, binds in load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "herdr-keys.json")).items():
+        for key, command in binds.items():
+            keys.setdefault(scope, {}).setdefault(key, command)
+
+
 def main(src, home, own):
     if own:
         first_run(home)
     keys = load(os.path.join(home, "keys.json"))
+    seed_defaults(keys)
     for scope, binds in load(os.path.join(src, "keys.json")).items():
         keys.setdefault(scope, {}).update(binds)
     save(os.path.join(home, "keys.json"), keys)

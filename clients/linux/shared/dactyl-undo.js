@@ -47,6 +47,14 @@ export function diffClosed(prev, next) {
   return out;
 }
 
+// floating takes a pane away without closing it, so it is not something to reopen
+export function withoutTerminals(entries, parked) {
+  const keep = (t) => ({ ...t, panes: t.panes.filter((p) => !parked.has(p.terminal)) });
+  return (entries ?? [])
+    .map((e) => (e.kind === "space" ? { ...e, tabs: e.tabs.map(keep).filter((t) => t.panes.length) } : keep(e)))
+    .filter((e) => (e.kind === "space" ? e.tabs.length : e.panes.length));
+}
+
 export function remember(list, entries, now = Date.now()) {
   const stamped = entries.map((e) => ({ ...e, at: now }));
   return [...(list ?? []), ...stamped].slice(-MAX_UNDO);

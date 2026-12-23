@@ -30,6 +30,11 @@ apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 bin=$HOME/.local/bin
 home=${DACTYL_APP_HOME:-$HOME/.herdr-app-dactyl}
 say() { printf '%s\n' "$*"; }
+system=${DACTYL_SYSTEM_SHARE:-/usr/share/dactyl}
+if [ -f "$system/package" ] && [ ! -d "$share/client" ]; then
+  say "dactyl: pacman owns this install: remove it with sudo pacman -R dactyl-bin. nothing removed" >&2
+  exit 1
+fi
 gone() { if [ -e "$1" ] || [ -L "$1" ]; then rm -rf "$1"; say "removed $1"; fi; }
 
 if [ -x "$share/app/herdr-app" ] && HERDR_APP_HOME="$home" "$share/app/herdr-app" status >/dev/null 2>&1; then

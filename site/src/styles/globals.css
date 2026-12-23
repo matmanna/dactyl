@@ -1398,6 +1398,9 @@ button[data-theme-toggle] {
     border: 0;
     background: var(--popover) !important;
   }
+  .pg-side[data-auto='true'] {
+    display: none;
+  }
   .pg-row[aria-current='true'] {
     background: color-mix(in srgb, var(--foreground) 12%, transparent);
   }
