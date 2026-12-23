@@ -46,7 +46,7 @@ export function activityCards(t, picked = () => {}, ring = t.chrome) {
               .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(a.space_name || "session"))
               .child(div().flex_none().text_size(12).text_color(t.dim).child(age(a.since))))
             .when(Boolean(said), (x) => x.child(
-              h_flex().mt(5).self_start().max_w_full().px(10).py(3).rounded(10).bg(t.popover ?? t.raised)
+              h_flex().mt(5).self_start().max_w_full().px(10).py(3).rounded(10).bg(ring === t.chrome ? t.popover ?? t.raised : t.chrome)
                 .child(div().truncate().text_size(12).text_color(chip).child(said)))))
       );
     }
