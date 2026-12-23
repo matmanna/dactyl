@@ -42,6 +42,21 @@ export async function loadServers() {
   return true;
 }
 
+// the ports each pane's bridge wrote down, shaped like the ports popup's own rows
+export async function rexPorts(terminals) {
+  const rows = [];
+  for (const t of terminals) {
+    const server = t.labels?.["rex.server"];
+    const block = String(t.labels?.["rex.block"] ?? "").split(":").pop().replace(/[^A-Za-z0-9._+-]/g, "");
+    if (!dir || !server || !block) continue;
+    for (const p of (await json(`${dir}/ports-${server}-${block}.json`))?.ports ?? []) {
+      const reach = ["0.0.0.0", "::", "*"].includes(p.address) ? "any" : p.address === "::1" || p.address.startsWith("127.") ? "loopback" : p.address;
+      rows.push({ port: p.port, name: "", terminal: t.address, reach });
+    }
+  }
+  return rows;
+}
+
 // keeps servers() current for as long as the mod lives, and restarts the bridges a new window expects
 export function watchServers(cx, every = 2000) {
   if (checking()) return;

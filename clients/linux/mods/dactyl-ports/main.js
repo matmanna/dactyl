@@ -2,6 +2,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, terminals, focused, theme, exec, hc, appHome, home, checking, readTextFile, closeOverlay, props, shared, setShared } from "herdr";
 import { workingDots, aboveBar } from "./dactyl-status.js";
+import { serverOf, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { LIST, START, STATUS, STOP, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
 
 const KEY = "dactyl.ports.forwards";
@@ -31,7 +32,7 @@ function session() {
       grew = true;
     }
   }
-  return { space, machine: space?.machine ?? null, list, front };
+  return { space, machine: space?.machine ?? serverOf(space)?.name ?? null, list, front };
 }
 
 const pids = new Map();
@@ -72,8 +73,15 @@ export default class DactylPorts extends View {
   }
 
   async load() {
-    const { machine, list } = session();
+    try { await loadServers(); } catch {}
+    const { space, machine, list } = session();
     try {
+      // a Rex server says itself what listens in each of its terminals
+      if (serverOf(space)) {
+        this.rows = await rexPorts(list.map((address) => terminals().find((t) => t.address === address)).filter(Boolean));
+        this.error = null;
+        return;
+      }
       const mine = (await Promise.all(list.map(async (address) => ({ address, pid: await pidOf(address) })))).filter((t) => t.pid);
       const r = await script(LIST, mine.map((t) => t.pid), { on: machine, timeout: 10000 });
       if (r.code !== 0) throw new Error(lastLine(r.stderr) || "the list command failed");
@@ -101,13 +109,14 @@ export default class DactylPorts extends View {
   }
 
   async forward(machine, row, cx) {
+    const server = serverOf(session().space);
     const key = `${machine}:${row.port}`;
     if (this.busy.has(key)) return;
     this.busy.add(key);
     this.failed.delete(key);
     cx.notify();
     try {
-      const listed = JSON.parse((await hc(["machine", "ls", "--json"])).stdout).machines ?? [];
+      const listed = server ? [{ name: server.name, target: server.target }] : JSON.parse((await hc(["machine", "ls", "--json"])).stdout).machines ?? [];
       const taken = takenPorts((await exec("ss", ["-ltnH"], { timeout: 5000 })).stdout);
       for (const f of forwards()) if (f.state !== "ended") taken.add(f.local);
       const local = pickLocalPort(row.port, taken);
