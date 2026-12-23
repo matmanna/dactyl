@@ -1,0 +1,433 @@
+"""one Dactyl pane on one Rex terminal, kept there through dropped connections
+
+what the pane's program, folder, status and title are comes from the server, so
+everything from it is reduced to plain names and printable text before it is used
+"""
+import base64
+import codecs
+import ctypes
+import hashlib
+import json
+import os
+import re
+import select
+import signal
+import sys
+import termios
+import time
+import tty
+from urllib.parse import quote
+
+BACKOFF = (1, 2, 4, 8, 15, 30)
+POLL = 1.5
+STATES = ("idle", "working", "done", "blocked", "error")
+KINDS = ("permission", "question", "auth")
+INTERPRETERS = ("node", "bun", "deno", "python", "python3", "ruby", "perl", "sh", "bash")
+
+# questions a program asks its terminal. the Rex server has already answered them,
+# and a second answer from this pane would arrive at the program as typing
+QUERIES = re.compile(
+    rb"\x1b\[[>=]?0?c|\x1b\[\??[56]n|\x1b\[\??[0-9;]*\$p|\x1b\[>0?q|\x1b\[\?u|\x1b\[1[468]t"
+    rb"|\x1b\](?:1[0-9]|4;[0-9]+);\?(?:\x07|\x1b\\)|\x1bP[$+]q[^\x1b]*\x1b\\|\x1b\[\?996n")
+FOCUS_MODE = re.compile(rb"\x1b\[\?1004([hl])")
+PARTIAL = re.compile(rb"\x1b(?:\[[?>=]?[0-9;]*\$?|\](?:[0-9]{0,2};?[0-9]{0,3};?\??\x1b?)|P[$+]?q?[^\x1b]{0,64}\x1b?)?\Z")
+
+
+def printable(text, limit=200):
+    return "".join(ch for ch in str(text or "") if ch.isprintable())[:limit]
+
+
+def word(text, limit=15):
+    """a program name that is safe as a process name"""
+    return re.sub(r"[^A-Za-z0-9._+-]", "", os.path.basename(str(text or "")))[:limit].lstrip("-.")
+
+
+class Output:
+    """the terminal's bytes on their way to this pane"""
+
+    def __init__(self):
+        self.hold = b""
+        self.wants_focus = False
+
+    def feed(self, data):
+        data = self.hold + data
+        self.hold = b""
+        m = PARTIAL.search(data, max(0, len(data) - 96))
+        if m and m.group():
+            data, self.hold = data[:m.start()], data[m.start():]
+        for mode in FOCUS_MODE.finditer(data):
+            self.wants_focus = mode.group(1) == b"h"
+        if FOCUS_MODE.search(data):
+            # the pane keeps focus reports on: typing and focus are when it takes the size
+            data = FOCUS_MODE.sub(b"", data) + b"\x1b[?1004h"
+        return QUERIES.sub(b"", data)
+
+
+def status_report(state=None, key="", kind=None, progress=None, app="", title="", msg=""):
+    """one OSC 7501 report built only from checked values"""
+    fields = ["state=" + (state if state in STATES + ("clear",) else "idle")]
+    key = re.sub(r"[^A-Za-z0-9._/-]", "", str(key or ""))[:128]
+    if key:
+        fields.append("id=" + key)
+    if kind in KINDS:
+        fields.append("kind=" + kind)
+    if isinstance(progress, int) and 0 <= progress <= 100:
+        fields.append("progress=%d" % progress)
+    app = word(app, 32)
+    if app:
+        fields.append("app=" + app)
+    for name, value in (("title", title), ("msg", msg)):
+        value = printable(value)
+        if value:
+            fields.append(name + "=" + base64.b64encode(value.encode()).decode())
+    return ("\x1b]7501;%s\x1b\\" % ":".join(fields)).encode()
+
+
+class Identity:
+    """makes this process look like the program that runs on the server, to whoever reads /proc"""
+
+    def __init__(self):
+        self.now, self.area = None, None
+        try:
+            self.libc = ctypes.CDLL(None, use_errno=True)
+            with open("/proc/self/stat") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            start, end = int(fields[45]), int(fields[46])
+            if 0 < start < end:
+                self.area = (start, end - start)
+            # unreadable /proc/<pid>/cwd makes dactyl-core use the folder reported with OSC 7
+            self.libc.prctl(4, 0, 0, 0, 0)
+        except (OSError, ValueError, IndexError):
+            self.libc = None
+
+    def set(self, name, script=""):
+        if not self.libc or not name or (name, script) == self.now:
+            return
+        self.now = (name, script)
+        self.libc.prctl(15, name.encode(), 0, 0, 0)
+        if self.area:
+            start, size = self.area
+            line = "\0".join([name] + ([script] if script else [])).encode()[:size - 1]
+            ctypes.memmove(start, line + b"\0" * (size - len(line)), size)
+
+
+def resume_report(argv):
+    """OSC 7577: after dactyl-core loses the program, it starts this pane again instead of a shell"""
+    token = os.environ.get("OSC7577_TOKEN")
+    if not token:
+        return b""
+    words = ",".join(base64.b64encode(a.encode()).decode() for a in argv)
+    body = "pid=%d:time=%d:argv=%s" % (os.getpid(), time.time(), words)
+    mac = hashlib.sha256(("%s:%s" % (body, token)).encode()).hexdigest()
+    return ("\x1b]7577;%s:mac=%s\x1b\\" % (body, mac)).encode()
+
+
+class Lost(Exception):
+    pass
+
+
+class Closed(Exception):
+    """the terminal is gone from the server"""
+
+
+class Pane:
+    def __init__(self, rx, args):
+        self.rx, self.args = rx, args
+        self.want = args.block
+        self.fd_in, self.fd_out = sys.stdin.fileno(), sys.stdout.fileno()
+        self.ctl = self.data = None
+        self.session = self.block = None
+        self.kind = "shell"
+        self.identity = Identity()
+        self.wake_r, self.wake_w = os.pipe()
+        self.code = None
+
+    def out(self, data):
+        while data:
+            data = data[os.write(self.fd_out, data):]
+
+    def call(self, name, args=None):
+        return self.ctl.block(name, self.session, self.block, args, self.kind == "plugin")
+
+    def send(self, name, args):
+        self.ctl.request(*self.ctl.method(name, self.session, self.block, args, self.kind == "plugin"))
+
+    # ---- one connection, from hello until it drops
+
+    def connect(self):
+        rx, args = self.rx, self.args
+        self.ctl = rx.Control(args.server, args.rex)
+        views = rx.survey(self.ctl)
+        hits = [(v, b) for v in views for _, _, b in rx.blocks_of(v) if b["block_id"] == self.want]
+        if not hits:
+            raise Closed()
+        view, blk = hits[0]
+        self.kind = self.ctl.kind(blk)
+        self.session, self.block = view["session_id"], blk["block_id"]
+        self.ctl.events.clear()
+        self.owner = None
+        size = self.call("size")
+        self.owner = size.get("owner")
+        self.me = (self.ctl.welcome.get("client") or {}).get("id")
+        self.resize()
+        if not self.owner:
+            self.take()
+        self.data, nonce = rx.open_stream(self.ctl, args.server, args.rex, self.session, self.block)
+        self.stream, self.filter = rx.Stream(nonce), Output()
+        self.paint()
+
+    def paint(self):
+        """the whole screen and scrollback, once. output that arrived while it was
+        being read is in it already, so the read is repeated until the terminal held still"""
+        early = list(getattr(self.data, "held", []))
+        for attempt in range(5):
+            screen = self.rx.screen(self.ctl, self.session, self.block, self.kind == "plugin")
+            moved = bool(early)
+            for op, raw in early:
+                self.stream.feed(raw)
+            early = []
+            while select.select([self.data], [], [], 0.03)[0]:
+                moved = True
+                for op, raw in self.data.pump():
+                    self.stream.feed(raw)
+                if self.data.closed:
+                    raise Lost()
+            if not moved:
+                break
+            time.sleep(0.05 * attempt)
+        self.stream.snapshot = False
+        self.out(self.filter.feed(screen) + b"\x1b[?1004h")
+        self.shown = {}
+        self.out(status_report("clear"))
+        self.records()
+        title = printable(self.call("title").get("title"))
+        if title:
+            self.out(("\x1b]2;%s\x1b\\" % title).encode())
+        self.cwd = None
+        self.look()
+
+    def take(self):
+        if self.args.watch or not self.me or self.owner == self.me:
+            return
+        self.ctl.request("session.own_block", {"session_id": self.session, "block_ids": [self.block], "mode": "take"})
+        self.owner = self.me
+
+    def resize(self):
+        """asked for always, applied by the server only while no other client owns the terminal"""
+        if self.args.watch or not os.isatty(self.fd_out):
+            return
+        cols, rows, cw, ch = self.rx.tty_size(self.fd_out)
+        size = {"columns": cols, "rows": rows}
+        if cw and ch:
+            size.update(cell_width_px=cw, cell_height_px=ch)
+        self.send("resize", size)
+
+    # ---- what runs there
+
+    def look(self):
+        """program, folder and ports"""
+        if self.kind == "plugin":
+            return
+        got = self.call("process")
+        front = got.get("foreground") or got.get("child") or {}
+        name = word(front.get("name") or front.get("argv0"))
+        script = ""
+        if name in INTERPRETERS and front.get("script"):
+            script = word(front.get("script"), 40)
+        self.identity.set(name, script)
+        cwd = str(front.get("cwd") or "")
+        if cwd.startswith("/") and cwd != self.cwd:
+            self.cwd = cwd
+            self.out(("\x1b]7;file://localhost%s\x1b\\" % quote(printable(cwd, 1024))).encode())
+        self.ports()
+
+    def ports(self):
+        if not self.args.state:
+            return
+        got = self.call("ports")
+        found = [{"port": p["port"], "address": re.sub(r"[^0-9a-fA-F:.%]", "", str(p.get("address")))}
+                 for p in got.get("ports") or []
+                 if p.get("protocol") == "tcp" and isinstance(p.get("port"), int) and 0 < p["port"] < 65536]
+        if found == getattr(self, "found", None):
+            return
+        self.found = found
+        path = os.path.join(self.args.state, "ports-%s-%s.json" % (self.args.server_id, word(self.block.split(":")[-1], 64)))
+        try:
+            with open(path + ".new", "w") as f:
+                json.dump({"block": self.block, "ports": found}, f)
+            os.replace(path + ".new", path)
+        except OSError:
+            pass
+
+    def records(self):
+        if self.kind == "plugin":
+            return
+        now = {}
+        for r in self.call("program_status").get("records") or []:
+            key = str(r.get("id") or "")
+            now[key] = status_report(r.get("state"), key, r.get("kind"), r.get("progress"),
+                                     r.get("app") or r.get("effective_app"), r.get("title"), r.get("msg"))
+        for key in [k for k in self.shown if k not in now]:
+            self.out(status_report("clear", key))
+        for key, report in now.items():
+            if self.shown.get(key) != report:
+                self.out(report)
+        self.shown = now
+
+    def events(self):
+        for event in self.ctl.events:
+            kind, payload = event.get("type"), event.get("payload") or {}
+            if kind == "session_destroyed" and payload.get("session_id") == self.session:
+                raise Closed()
+            if kind != "session_event" or payload.get("session_id") != self.session:
+                continue
+            inner = payload.get("event") or {}
+            what, body = inner.get("type"), inner.get("payload") or {}
+            if body.get("block_id") != self.block:
+                continue
+            if what == "block_closed":
+                raise Closed()
+            if what == "block_owner_changed":
+                self.owner = body.get("owner")
+            if what == "block_event":
+                name = str(body.get("name"))
+                if name.startswith("program_status"):
+                    self.dirty_records = True
+                elif name in ("process_changed", "ports_changed"):
+                    self.dirty_look = True
+        self.ctl.events.clear()
+
+    # ---- the pane
+
+    def typed(self, data):
+        focus = re.findall(rb"\x1b\[[IO]", data)
+        rest = re.sub(rb"\x1b\[[IO]", b"", data)
+        if rest or b"\x1b[I" in focus:
+            self.take()
+        if focus and self.filter.wants_focus:
+            rest = data
+        if rest and not self.args.watch:
+            text = self.decode.decode(rest)
+            if not text:
+                return
+            if self.kind == "plugin":
+                self.send("input", {"parts": self.rx.input_parts(text)})
+            else:
+                self.send("write", {"data": text})
+
+    def run_connected(self):
+        self.decode = codecs.getincrementaldecoder("utf-8")("replace")
+        self.dirty_records = self.dirty_look = False
+        next_look = time.monotonic() + POLL
+        while True:
+            for op, raw in getattr(self.ctl.ws, "held", []):
+                self.ctl.take(raw)
+            self.ctl.ws.held = []
+            self.events()
+            if self.dirty_records:
+                self.dirty_records = False
+                self.records()
+                continue
+            if self.dirty_look or time.monotonic() >= next_look:
+                self.dirty_look, next_look = False, time.monotonic() + POLL
+                self.look()
+                continue
+            ready, _, _ = select.select([self.data, self.ctl.ws, self.fd_in, self.wake_r], [], [], 0.3)
+            if self.wake_r in ready:
+                if b"q" in os.read(self.wake_r, 64):
+                    self.code = 0
+                    return
+                self.resize()
+            if self.data in ready:
+                for op, raw in self.data.pump():
+                    out, notes = self.stream.feed(raw)
+                    if out:
+                        self.out(self.filter.feed(out))
+                    for n in notes:
+                        if n.get("type") == "child_exited":
+                            self.code = int(n.get("exit_code") or 0)
+                            return
+                if self.data.closed:
+                    if self.data.closed[0] == 4000:
+                        raise Closed()
+                    raise Lost()
+            if self.ctl.ws in ready:
+                for op, raw in self.ctl.ws.pump():
+                    msg = self.ctl.take(raw)
+                    error = (msg or {}).get("error") or {}
+                    if error.get("code") == "session_not_found":
+                        raise Closed()
+                if self.ctl.ws.closed:
+                    raise Lost()
+            if self.fd_in in ready:
+                data = os.read(self.fd_in, 65536)
+                if not data:
+                    self.code = 0
+                    return
+                self.typed(data)
+
+    def drop(self):
+        for ws in (self.data, self.ctl and self.ctl.ws):
+            if ws:
+                try:
+                    ws.pipe.close()
+                except OSError:
+                    pass
+        self.data = self.ctl = None
+
+    def banner(self, text):
+        """on the last row, over the kept screen. the next full paint removes it"""
+        rows = self.rx.tty_size(self.fd_out)[1] if os.isatty(self.fd_out) else 24
+        self.out(("\x1b7\x1b[%d;1H\x1b[0;7m\x1b[2K %s \x1b[0m\x1b8" % (rows, printable(text))).encode())
+
+    def wait(self, seconds):
+        """False when the pane is closing. Enter or a signal ends the wait early"""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            ready, _, _ = select.select([self.fd_in, self.wake_r], [], [], max(0, end - time.monotonic()))
+            if self.wake_r in ready:
+                got = os.read(self.wake_r, 64)
+                if b"q" in got:
+                    return False
+                if b"r" in got:
+                    return True
+            if self.fd_in in ready:
+                got = os.read(self.fd_in, 4096)
+                if not got:
+                    return False
+                if b"\r" in got or b"\n" in got:
+                    return True
+        return True
+
+    def run(self):
+        saved = termios.tcgetattr(self.fd_in) if os.isatty(self.fd_in) else None
+        for number, byte in ((signal.SIGWINCH, b"w"), (signal.SIGTERM, b"q"), (signal.SIGHUP, b"q"), (signal.SIGUSR1, b"r")):
+            signal.signal(number, lambda *_, b=byte: os.write(self.wake_w, b))
+        failures = 0
+        try:
+            if saved:
+                tty.setraw(self.fd_in)
+            if self.args.state:
+                self.out(resume_report([sys.executable, "-B", os.path.realpath(sys.argv[0])] + sys.argv[1:]))
+            while self.code is None:
+                began = time.monotonic()
+                try:
+                    self.connect()
+                    self.run_connected()
+                except Closed:
+                    self.code = 0
+                except (Lost, self.rx.Fail, OSError) as e:
+                    reason = str(e) if isinstance(e, self.rx.Fail) else "Lost the connection to %s." % self.rx.host_of(self.args.server)
+                    self.drop()
+                    failures = 0 if time.monotonic() - began > 30 else failures
+                    delay = BACKOFF[min(failures, len(BACKOFF) - 1)]
+                    failures += 1
+                    again = "Reconnecting..." if delay < 8 else "Trying again in %d s, or press Enter." % delay
+                    self.banner("%s %s" % (reason, again))
+                    if not self.wait(delay):
+                        self.code = 0
+        finally:
+            if saved:
+                termios.tcsetattr(self.fd_in, termios.TCSADRAIN, saved)
+            self.drop()
+        return self.code or 0
