@@ -106,7 +106,7 @@ export default class DactylStudioSidebar extends View {
       .sort((a, b) => (a.tab === activeTab ? 0 : 1) - (b.tab === activeTab ? 0 : 1));
   }
 
-  rowStack(space, allPanes, t) {
+  rowStack(space, allPanes, t, hidden) {
     const { programs } = this.recency.order(space.id, this.sessionPanes(space.id, allPanes));
     const ring = this.hover === space.id ? t.hover : space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space)) ? t.raised : t.chrome;
     const dim = Boolean(space.machine) && machines().find((m) => m.name === space.machine)?.layout === "unavailable";
@@ -114,14 +114,14 @@ export default class DactylStudioSidebar extends View {
     const size = stackSize(ROW_TILE);
     const lift = this.bump.has(space.id) ? 4 : 0;
     const now = this.was?.get(space.id);
-    const bounce = now === "blocked" || now === "failed" || now === "done";
+    const bounce = !hidden && (now === "blocked" || now === "failed" || now === "done");
     return div().relative().w(size.w).h(ROW_H).flex_none()
       .child(div().absolute().left(0).top(ROW_H / 2 - size.frontCenter - lift)
         .when(!bounce, (e) => e.transition("top", { duration: MOTION, easing: "ease-out" }))
         .when(bounce, (e) => e.loop("top", { from: ROW_H / 2 - size.frontCenter + 1, to: ROW_H / 2 - size.frontCenter - 3, period: 640, easing: "ease-out" })).child(el));
   }
 
-  renderRow(space, status, program, allPanes, t, section = "") {
+  renderRow(space, status, program, allPanes, t, section = "", hidden = false) {
     // with its tabs listed below, the shown tab carries the selection
     const active = space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space));
     const name = space.name ?? pathLabel(space) ?? "session";
@@ -129,7 +129,8 @@ export default class DactylStudioSidebar extends View {
     const state = status?.state ?? null;
     const line = lineOf(state, status?.report);
     const urgent = state === "blocked" || state === "failed";
-    const mark = indicator(state, t);
+    // a loop in a zero-height row still repaints the window every frame
+    const mark = hidden ? null : indicator(state, t);
     return this.reorder(h_flex()
       .id(`space-${space.id}`)
       .w_full()
@@ -143,7 +144,7 @@ export default class DactylStudioSidebar extends View {
       .hover((s) => s.bg(t.hover))
       .active((s) => s.bg(t.selected).opacity(0.9))
       .on_hover((h, cx) => { this.hover = h ? space.id : this.hover === space.id ? null : this.hover; cx.notify(); })
-      .child(this.rowStack(space, allPanes, t))
+      .child(this.rowStack(space, allPanes, t, hidden))
       .when((space.tabs ?? []).length > 1, (el) => el.child(
         div().id(`fold-${space.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -234,7 +235,7 @@ export default class DactylStudioSidebar extends View {
   }
 
   // a session's tabs, nested under its row, as rex's vertical tabs do
-  tabRows(space, allPanes, t) {
+  tabRows(space, allPanes, t, hidden = false) {
     const tabs = space.tabs ?? [];
     if (tabs.length < 2) return [];
     const mine = this.byTab ?? new Map();
@@ -243,7 +244,7 @@ export default class DactylStudioSidebar extends View {
       const summary = mostUrgent(agentStates(mine.get(tab.id) ?? []));
       const state = markState(summary?.state ?? (tab.status ?? null), Boolean(shared("dactyl.unread")?.[tab.id]));
       const line = lineOf(state, summary?.report);
-      const mark = indicator(state, t, 6);
+      const mark = hidden || this.isFolded(space) ? null : indicator(state, t, 6);
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);
       const order = this.recency.order(tab.id, tabPanes);
       const shown = space.active && tab.active;
@@ -378,8 +379,8 @@ export default class DactylStudioSidebar extends View {
         }
         const inner = [];
         for (const s of sp) {
-          inner.push(this.renderRow(s, summaries.get(s.id), leadProgram(s, allPanes), allPanes, t, k));
-          inner.push(...this.tabRows(s, allPanes, t));
+          inner.push(this.renderRow(s, summaries.get(s.id), leadProgram(s, allPanes), allPanes, t, k, folded));
+          inner.push(...this.tabRows(s, allPanes, t, folded));
         }
         const full = sp.reduce((n, s) => n + this.blockHeight(s), 0);
         rows.push(div().id(`${mkey}-${k}-body`).w_full().flex_none().overflow_hidden()
