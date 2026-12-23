@@ -171,7 +171,9 @@ local callbacks = {}
 local next_callback = 0
 
 local function send(msg)
-  OUT:write(assert(json.encode(msg)), "\n")
+  local text, err = json.encode(msg)
+  if not text then error(err, 0) end
+  OUT:write(text, "\n")
   OUT:flush()
 end
 
@@ -1004,7 +1006,11 @@ local function run_block()
     local ok, tree = pcall(def.draw, self)
     drawing = false
     if not ok then tree = rex.tui.text("draw failed: " .. tostring(tree), { wrap = true }) end
-    request("block_draw", { tree = plain(tree), problem = problem, state = plain(self.state) })
+    local sent, why = pcall(request, "block_draw", { tree = plain(tree), problem = problem, state = plain(self.state) })
+    if not sent then
+      local shown = rex.tui.text("cannot draw or save: " .. tostring(why), { wrap = true })
+      request("block_draw", { tree = shown, problem = problem })
+    end
   end
 
   local function press(key)
@@ -1034,7 +1040,10 @@ local function run_block()
       local ok, result, failure = false, "the block has no method named " .. tostring(m.method), nil
       if type(fn) == "function" then ok, result, failure = pcall(fn, self, m.args or {}) end
       if ok and failure then ok, result = false, failure end
-      request("block_reply", { conn = m.conn, ok = ok, result = ok and plain(result) or nil, error = not ok and tostring(result) or nil })
+      local reply = { conn = m.conn, ok = ok, error = not ok and tostring(result) or nil }
+      if ok then reply.result = plain(result) end
+      local sent, why = pcall(request, "block_reply", reply)
+      if not sent then request("block_reply", { conn = m.conn, ok = false, error = "the result: " .. tostring(why) }) end
     elseif m.kind == "event" then
       for _, event in ipairs(m.names) do
         local fn = def.events and def.events[event]
@@ -1055,7 +1064,7 @@ local function run_block()
       break
     end
   end
-  request("block_draw", { state = plain(self.state) })
+  pcall(request, "block_draw", { state = plain(self.state) })
   finish(0)
 end
 

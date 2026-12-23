@@ -25,6 +25,7 @@ import struct
 import sys
 import termios
 import time
+import traceback
 import tty
 import unicodedata
 
@@ -87,6 +88,20 @@ def cells(ch):
     return 2 if unicodedata.east_asian_width(ch) in "WF" else 1
 
 
+def clean(text):
+    return "".join("?" if unicodedata.category(ch)[0] == "C" and ch not in "\n\t" else ch for ch in str(text))
+
+
+def strict_json(text):
+    def refuse(name):
+        raise ValueError(name + " is not json")
+
+    try:
+        return json.loads(text, parse_constant=refuse)
+    except RecursionError:
+        raise ValueError("nested too deeply")
+
+
 def fit(text, width):
     """The start of text that fits in width cells, with anything that could drive the terminal replaced."""
     out, used = [], 0
@@ -102,7 +117,7 @@ def fit(text, width):
 
 def wrapped(text, width):
     out = []
-    for line in str(text).split("\n"):
+    for line in str(text).replace("\t", "  ").split("\n"):
         while True:
             head = fit(line, width)
             if len(head) >= len(line) or not head:
@@ -116,7 +131,7 @@ def wrapped(text, width):
 
 
 def paint(text, style):
-    return "\x1b[%sm%s\x1b[0m" % (STYLES[style], text) if style in STYLES else text
+    return "\x1b[%sm%s\x1b[0m" % (STYLES[style], text) if isinstance(style, str) and style in STYLES else text
 
 
 def render(tree, width, height, offsets):
@@ -134,7 +149,9 @@ def render(tree, width, height, offsets):
         if kind == "input":
             lines = [fit("%s%s_" % (node.get("label") or "", node.get("value") or ""), width)]
         elif kind == "hints":
-            text = "  ".join("%s %s" % (h.get("key"), h.get("label")) for h in node.get("hints") or [])
+            hints = node.get("hints")
+            hints = hints if isinstance(hints, list) else []
+            text = "  ".join("%s %s" % (h.get("key"), h.get("label")) for h in hints if isinstance(h, dict))
             lines = [paint(line, "dim") for line in wrapped(text, width)]
         else:
             text = node.get("text", "")
@@ -151,7 +168,8 @@ def render(tree, width, height, offsets):
         lists, room = lists - 1, room - rows
         items = part.get("items") or []
         items = items if isinstance(items, list) else []
-        chosen = int(part.get("selected") or 0) - 1
+        chosen = part.get("selected")
+        chosen = int(chosen) - 1 if isinstance(chosen, (int, float)) else -1
         top = offsets.get(i, 0)
         if chosen >= 0:
             top = min(top, chosen)
@@ -237,7 +255,7 @@ class Block(lua.Host):
     def load_state(self):
         try:
             with open(self.state_path) as f:
-                state = json.load(f)
+                state = strict_json(f.read())
         except (OSError, ValueError):
             return {}
         if not isinstance(state, dict):
@@ -249,9 +267,12 @@ class Block(lua.Host):
         if self.dirty is None:
             return
         tmp = "%s.%d" % (self.state_path, os.getpid())
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            f.write(self.dirty)
-        os.replace(tmp, self.state_path)
+        try:
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                f.write(self.dirty)
+            os.replace(tmp, self.state_path)
+        except OSError as e:
+            self.op_block_log({"text": "state not saved: " + str(e)})
         self.saved, self.dirty, self.save_at = self.dirty, None, None
 
     def size(self):
@@ -268,14 +289,15 @@ class Block(lua.Host):
             lua.die("a block with the id %s is already running; pass --id" % self.ident)
         if os.path.exists(self.sock_path):
             os.unlink(self.sock_path)
-        self.server = socket.socket(socket.AF_UNIX)
+        server = socket.socket(socket.AF_UNIX)
         old = os.umask(0o177)
         try:
-            self.server.bind(self.sock_path)
+            server.bind(self.sock_path)
         except OSError as e:
             lua.die("cannot listen on %s: %s" % (self.sock_path, e))
         finally:
             os.umask(old)
+        self.server = server
         self.server.listen(16)
         self.server.setblocking(False)
         self.sel.register(self.server, selectors.EVENT_READ, self.on_accept)
@@ -320,7 +342,7 @@ class Block(lua.Host):
         while b"\n" in entry[1]:
             line, entry[1] = entry[1].split(b"\n", 1)
             try:
-                msg = json.loads(line)
+                msg = strict_json(line)
                 args = msg.get("args") or msg.get("payload") or {}
                 if msg.get("subscribe"):
                     self.subscribers.add(number)
@@ -337,7 +359,10 @@ class Block(lua.Host):
                 return
 
     def on_keys(self):
-        data = os.read(0, 4096)
+        try:
+            data = os.read(0, 4096)
+        except OSError:
+            data = b""
         if not data:
             self.sel.unregister(0)
             self.incoming.append({"kind": "end"})
@@ -375,6 +400,9 @@ class Block(lua.Host):
         if not os.isatty(0) or not os.isatty(1):
             raise lua.Failure("dactyl-block run needs a terminal", True)
         self.listen()
+        if req.get("events"):
+            self.subscribe()
+            self.handlers.update(req["events"])
         self.wake, write = os.pipe()
         os.set_blocking(write, False)
         signal.set_wakeup_fd(write)
@@ -386,16 +414,14 @@ class Block(lua.Host):
         self.sel.register(0, selectors.EVENT_READ, self.on_keys)
         os.write(1, (ENTER + "\x1b]2;%s\x07" % fit(req.get("title") or req["flavor"], 80)).encode())
         self.screen = True
-        if req.get("events"):
-            self.subscribe()
-            self.handlers.update(req["events"])
 
     def op_block_draw(self, req):
-        state = req.get("state")
-        text = json.dumps(state if isinstance(state, dict) else {}, sort_keys=True)
-        if text != (self.dirty or self.saved or "{}"):
-            self.dirty = text
-            self.save_at = self.save_at or time.monotonic() + SAVE_AFTER
+        if "state" in req:
+            state = req["state"]
+            text = json.dumps(state if isinstance(state, dict) else {}, sort_keys=True)
+            if text != (self.dirty or self.saved or "{}"):
+                self.dirty = text
+                self.save_at = self.save_at or time.monotonic() + SAVE_AFTER
         if "tree" not in req:
             return
         width, height = self.size()
@@ -413,6 +439,7 @@ class Block(lua.Host):
     def op_block_next(self, req):
         self.give_up_at = None
         while True:
+            self.pump(0)
             now = time.monotonic()
             if self.save_at and now >= self.save_at:
                 self.save()
@@ -446,15 +473,28 @@ class Block(lua.Host):
 
     def op_block_log(self, req):
         with os.fdopen(os.open(self.log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
-            f.write(time.strftime("%H:%M:%S ") + str(req.get("text")) + "\n")
+            f.write(time.strftime("%H:%M:%S ") + clean(req.get("text")) + "\n")
 
     def restore(self):
-        if self.screen:
-            self.screen = False
-            os.write(1, LEAVE.encode())
-        if self.old_tty:
-            termios.tcsetattr(0, termios.TCSADRAIN, self.old_tty)
-            self.old_tty = None
+        try:
+            if self.screen:
+                self.screen = False
+                os.write(1, LEAVE.encode())
+            if self.old_tty:
+                termios.tcsetattr(0, termios.TCSADRAIN, self.old_tty)
+                self.old_tty = None
+        except (OSError, termios.error):
+            pass
+
+    def run(self, boot):
+        try:
+            super().run(boot)
+        except Exception:
+            self.restore()
+            traceback.print_exc()
+            self.shutdown(1)
+        except SystemExit as e:
+            self.shutdown(e.code if isinstance(e.code, int) else 1)
 
     def shutdown(self, code):
         try:
@@ -480,7 +520,7 @@ def option(argv, name, default=None):
 
 def json_arg(text, what):
     try:
-        value = json.loads(text) if text else {}
+        value = strict_json(text) if text else {}
     except ValueError as e:
         lua.die(what + " is not valid json: " + str(e))
     if not isinstance(value, dict):
@@ -498,7 +538,8 @@ def run(argv):
     target = argv[0]
     if "://" in target or "://" in (config or ""):
         lua.die("a block is only loaded from a local file")
-    if os.path.isfile(target):
+    # a bare name is a type, so a file of that name in the current folder is never run in its place
+    if not config and (os.sep in target or target.endswith(".lua")):
         config = target
     else:
         flavor, config = target, config or lua.config_file()
@@ -526,7 +567,7 @@ def types(argv):
             print(json.dumps({"block_types": found}))
         else:
             for t in found:
-                print("%-28s %s" % (t["flavor"], t["title"]))
+                print("%-28s %s" % (t["flavor"], clean(t["title"])))
 
     if not config or not os.path.isfile(config):
         return show([])
@@ -536,6 +577,8 @@ def types(argv):
         for issue in summary.get("issues") or []:
             sys.stderr.write("%s %s: %s\n" % (issue["level"], issue["at"], issue["text"]))
 
+    signal.signal(signal.SIGALRM, lambda *_: lua.die(config + " did not finish loading"))
+    signal.alarm(int(os.environ.get("DACTYL_BLOCK_LOAD_LIMIT") or 20))
     lua.run_report(config, report)
 
 
@@ -561,7 +604,7 @@ def client(cmd, argv):
     try:
         reply = json.loads(stream.readline())
         if not reply.get("ok"):
-            lua.die(reply.get("error") or "the call failed")
+            lua.die(clean(reply.get("error") or "the call failed"))
         if cmd == "call" and reply.get("result") is not None:
             print(json.dumps(reply["result"]))
         if cmd == "events":

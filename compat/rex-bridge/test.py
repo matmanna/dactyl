@@ -25,7 +25,7 @@ def check(name, ok, detail=""):
 
 class Fake:
     def __init__(self, path, revision):
-        self.revision, self.calls, self.data = revision, [], None
+        self.revision, self.calls, self.data, self.evil = revision, [], None, False
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.bind(path)
         self.sock.listen(8)
@@ -99,6 +99,8 @@ class Fake:
         blocks = [SHELL, FILES] + ([NOTES] if self.revision >= 57 else [])
         view = {"session_id": "session:s1", "label": "work", "windows": [
             {"window_id": "window:w1", "label": "one", "layers": [{"kind": "tiled", "blocks": blocks}]}]}
+        if method == "session.attach" and self.evil:
+            view["windows"][0]["layers"][0]["blocks"] = [dict(blocks[0], label="shell\x1b[2J")] + blocks[1:]
         if method == "session.list":
             return reply({"sessions": [{"session_id": "session:s1"}]})
         if method == "session.attach":
@@ -169,10 +171,13 @@ def main():
         path = os.path.join(root, "%d.sock" % revision)
         fake, server, tag = Fake(path, revision), "unix://" + path, "r%d " % revision
 
+        fake.evil = True
         code, out, err = run(env, "ls", "-S", server)
+        fake.evil = False
         check(tag + "ls", code == 0 and "terminal  shell" in out, out + err)
         check(tag + "asks for 57", fake.asked == 57)
         check(tag + "ls marks a block with no terminal", "(no terminal)" in out, out)
+        check(tag + "ls cleans server text", "\x1b" not in out and "shell?[2J" in out, repr(out))
         listed = any(m == "block_creator.list" for m, _ in fake.calls)
         check(tag + "creator list only from 57", listed == (revision == 57), fake.calls)
 

@@ -27,15 +27,24 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
 
 a block is a program with your full permissions: it can read and write your files and run commands. only run files you have read. blocks are loaded from local files only.
 
-- try the file browser: `dactyl-block run examples/files.lua`
+- try the file browser, from this folder: `./dactyl-block run examples/files.lua`
   - arrows or `j` `k`, `enter` opens a folder, `h` goes up, `/` filters, `.` shows dot files, `q` quits
   - it reopens in the folder it was left in
+  - a file is named by a path with a `/` or a name ending in `.lua`. any other word is a block type from your configuration
+  - to type `dactyl-block` anywhere: `ln -s /path/to/dactyl/compat/rex-lua/dactyl-block ~/.local/bin/dactyl-block`
+  - the installer puts a copy in `<app home>/dactyl/lua/`
 - open one from your configuration: `dofile("/path/to/files.lua")` in `init.lua`, then
   - `rex.session.new_window{ layout = rex.layout.block{ flavor = "dactyl.files" } }`
   - or `rex block new dactyl.files`
 - drive a running block: `dactyl-block list`, `call`, `send`, `events`
   - over `$XDG_RUNTIME_DIR/dactyl-block/<id>.sock`, readable by you only, one json line per message
 - a block that stops answering is ended a second after `ctrl+c` or after its terminal closes
+- what does not work yet
+  - a block's `on_key` can take `ctrl+c` for itself, then close its terminal instead
+  - `rex.on` inside a block file never fires, use the block's `events`
+  - commands started with `rex.exec.start` get `SIGTERM` when the block closes. one that ignores it, or its own children, can stay
+  - a block is not opened on another machine
+- `DACTYL_BLOCK_LOAD_LIMIT` is the number of seconds `dactyl-block types` waits for a file to load, 20 by default
 - saved state: `$XDG_STATE_HOME/dactyl/blocks/<id>.json`, with errors and `rex.log` lines in `<id>.log` beside it
   - `--id` picks the state. the default is the type's name
 
@@ -135,7 +144,7 @@ a block is a program with your full permissions: it can read and write your file
 - `sh tests/smoke.sh`
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
-- last run: 86 script checks and 44 block checks passed, on luajit 2.1. before the 6 checks for stuck blocks were added, both sets also passed on lua 5.1 and lua 5.4
+- last run: 86 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
 
 ## code map
 

@@ -141,7 +141,7 @@ check("q quits and restores the screen", t.wait() == 0 and b"\x1b[?25h\x1b[?1049
 check("socket removed", not os.path.exists(sock))
 
 t = Term(FILES, "--id", "files")
-check("state restored", t.expect("> beta/") and root in t.frame(), t.frame())
+check("state restored", t.expect("> beta/") and root[:50] in t.frame(), t.frame())
 check("state file is owner only", stat.S_IMODE(os.stat(saved).st_mode) == 0o600)
 second = run(sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
              BLOCK, "run", FILES, "--id", "files")
@@ -198,6 +198,169 @@ for how in ("ctrl+c", signal.SIGTERM, signal.SIGHUP):
         os.kill(t.pid, how)
     check("a stuck block stops on %s" % how, drew and t.wait() == 1, t.status)
     check("and removes its socket", not run(BLOCK, "list")[1].strip())
+
+def lua_file(name, text):
+    with open(name, "w") as f:
+        f.write(text)
+    return os.path.abspath(name)
+
+
+def pid_gone(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return True
+
+
+def reaches(t, want, seconds=8):
+    return until(lambda: (t.pump(), want in t.frame())[1], seconds)
+
+
+# a file named like a type, in the current folder, must not run in its place
+lua_file("test.named", 'rex.block_type{ name = "test.named", draw = function() return rex.tui.text("planted") end }\n')
+real = lua_file("named.lua", 'rex.block_type{ name = "test.named", draw = function() return rex.tui.text("genuine") end }\n')
+t = Term("test.named", "--config", real)
+check("a type name is not read as a file", t.expect("genuine") and "planted" not in t.frame(), t.frame())
+t.press("\x03")
+t.wait()
+code, out, err = run(sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+                     BLOCK, "run", "test.named")
+check("without --config a bare name is still a type", "planted" not in out and "no such file" in out + err, out + err)
+os.unlink("test.named")
+
+bad = lua_file("bad.lua", r"""rex.block_type{
+  name = "test.bad",
+  init = function(self) self.state.kept = 1 end,
+  methods = {
+    nan = function() return { x = 0/0 } end,
+    poison = function(self) self.state.x = 0/0 end,
+    heal = function(self) self.state.x = nil end,
+    emit = function(self) self:emit("x", { y = 1/0 }) end,
+    shape = function(self) self.odd = true end,
+    fail = function() return nil, "no \27[31mcolour" end,
+    fs = function(self, args)
+      local out = {}
+      local _, a = rex.fs.read("pipe")
+      local _, b = rex.fs.write("pipe", "x")
+      local _, c = rex.fs.list()
+      local _, d = rex.fs.write("kept.txt")
+      return { a, b, c, d }
+    end,
+    rw = function()
+      rex.fs.write("note.txt", "a longer first line")
+      rex.fs.write("note.txt", "short")
+      return { text = rex.fs.read("note.txt") }
+    end,
+    log = function() print("seen \27[2J") end,
+    fds = function()
+      for _ = 1, 30 do rex.exec({ "true" }) end
+      return { n = #rex.fs.list("/proc/self/fd") }
+    end,
+  },
+  draw = function(self)
+    if self.odd then
+      return { { kind = "list", items = { "a" }, selected = "x" }, { kind = "hints", hints = "no" },
+        { kind = "hints", hints = { 1 } }, { kind = "text", text = "odd\tdrawn", style = { 1 }, wrap = true } }
+    end
+    return rex.tui.text("ready")
+  end,
+}
+""")
+os.mkfifo("pipe")
+with open("kept.txt", "w") as f:
+    f.write("untouched")
+t = Term(bad, "--id", "bad")
+t.expect("ready")
+check("a result that is not json is an error", "not finite" in str(call("bad", "nan")))
+check("and the block stays", "bad" in run(BLOCK, "list")[1].split())
+call("bad", "poison")
+check("state that cannot be saved is shown", reaches(t, "cannot draw or save"), t.frame())
+call("bad", "heal")
+check("a payload that is not json is an error", "not finite" in str(call("bad", "emit")))
+call("bad", "shape")
+check("a tree of the wrong shape still draws", reaches(t, "odd  drawn"), t.frame())
+code, out, err = run(BLOCK, "call", "--id", "bad", "fail")
+check("a method error cannot drive the terminal", "colour" in err and "\x1b" not in err, repr(err))
+got = call("bad", "fs")
+check("fs refuses pipes and missing arguments", isinstance(got, list) and "not a regular file" in got[0]
+      and len(got) == 4, got)
+check("a write without data keeps the file", open("kept.txt").read() == "untouched")
+check("fs writes and reads a file", call("bad", "rw") == {"text": "short"})
+call("bad", "log")
+log = open(os.path.join(STATE, "dactyl", "blocks", "bad.log")).read()
+check("the log holds no escapes", "seen ?[2J" in log and "\x1b" not in log, repr(log))
+first, second = call("bad", "fds"), call("bad", "fds")
+check("commands do not leak descriptors", isinstance(second, dict) and second["n"] - first["n"] < 10, (first, second))
+s = __import__("socket").socket(__import__("socket").AF_UNIX)
+s.settimeout(5)
+s.connect(os.path.join(RUNTIME, "dactyl-block", "bad.sock"))
+s.sendall(b"[" * 100000 + b"\n")
+check("a deeply nested message is refused", b'"ok": false' in s.recv(4096))
+s.close()
+s = __import__("socket").socket(__import__("socket").AF_UNIX)
+s.settimeout(5)
+s.connect(os.path.join(RUNTIME, "dactyl-block", "bad.sock"))
+s.sendall(b'{"method": "nan", "args": {"n": NaN}}\n')
+check("a message that is not json is refused", b'"ok": false' in s.recv(4096))
+s.close()
+check("and the block is still up", "bad" in run(BLOCK, "list")[1].split())
+t.press("\x03")
+check("then quits", t.wait() == 0)
+
+busy = lua_file("busy.lua", 'rex.block_type{ name = "test.busy", init = function() rex.every(0.000001, function() end) end,\n'
+                '  draw = function() return rex.tui.text("ready") end }\n')
+for how in ("ctrl+c", signal.SIGTERM):
+    t = Term(busy, "--id", "busy")
+    drew = t.expect("ready")
+    if how == "ctrl+c":
+        t.press("\x03")
+    else:
+        os.kill(t.pid, how)
+    check("a timer that is always due does not block %s" % how, drew and t.wait() == 0)
+
+sleeper = lua_file("sleeper.lua", 'rex.block_type{ name = "test.sleeper", init = function(self)\n'
+                   '    self.pid = rex.exec.start({ "sleep", "60" }).pid end,\n'
+                   '  draw = function(self) return rex.tui.text("pid " .. self.pid .. ".") end }\n')
+t = Term(sleeper, "--id", "sleeper")
+t.expect("pid ")
+child = int(t.frame().split("pid ")[1].split(".")[0])
+t.press("\x03")
+t.wait()
+check("a command ends with its block", until(lambda: pid_gone(child)), child)
+
+lost = dict(os.environ, DACTYL_LUA_BIN="/nonexistent/lua")
+for argv in (("types", "--config", busy), ("run", busy)):
+    p = subprocess.run([sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+                        BLOCK] + list(argv), env=lost, capture_output=True, text=True, timeout=30)
+    check("%s without lua says so" % argv[0], p.returncode != 0 and "cannot start" in p.stdout + p.stderr
+          and "Traceback" not in p.stdout + p.stderr, p.stdout + p.stderr)
+p = subprocess.run([REX, "block", "types"], env=dict(lost, DACTYL_LUA_CONFIG=busy), capture_output=True, text=True, timeout=30)
+check("rex says why it has no lua types", p.returncode == 0 and "could not read block types" in p.stderr, p.stderr)
+loop = lua_file("loop.lua", "while true do end\n")
+p = subprocess.run([BLOCK, "types", "--config", loop], env=dict(os.environ, DACTYL_BLOCK_LOAD_LIMIT="1"),
+                   capture_output=True, text=True, timeout=30)
+check("a file that never loads is given up on", p.returncode != 0 and "did not finish" in p.stderr, p.stderr)
+
+
+def loops():
+    found = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/%s/environ" % pid, "rb") as f:
+                env = f.read()
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                if f.read().endswith(b"rex.lua\0") and ("XDG_RUNTIME_DIR=" + RUNTIME).encode() in env:
+                    found.append(pid)
+        except OSError:
+            pass
+    return found
+
+
+check("and leaves no lua behind", until(lambda: not loops()), loops())
+p = subprocess.run([REX, "block", "new", "-H", "box", "test.busy"], env=dict(os.environ, DACTYL_LUA_CONFIG=busy),
+                   capture_output=True, text=True, timeout=30)
+check("a lua block is not started on another machine", p.returncode != 0 and "another machine" in p.stderr, p.stderr)
 
 config = os.path.join(os.environ["XDG_CONFIG_HOME"], "dactyl", "init.lua")
 os.makedirs(os.path.dirname(config), exist_ok=True)

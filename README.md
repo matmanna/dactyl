@@ -85,7 +85,7 @@ curl -fsSL https://get.dactyl.fly | sh
 | agent hooks | resume and status reports from coding agents | `agents/` |
 | bridge | mcp access for outside tools; early, talks to herdr-core | `services/bridge/` |
 | relay | not implemented | `services/relay/` |
-| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core | `compat/rex-cli/`, `compat/rex-lua/` |
+| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core. custom blocks in lua are experimental | `compat/rex-cli/`, `compat/rex-lua/` |
 | rex bridge | shows terminals from a Rex server in Dactyl panes | `compat/rex-bridge/` |
 | installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |

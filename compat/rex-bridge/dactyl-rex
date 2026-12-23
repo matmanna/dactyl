@@ -393,7 +393,7 @@ def attach(args):
         if msg and msg.get("id") == waiting:
             waiting = None
             if "error" in msg:
-                sys.stderr.write("\r\ndactyl-rex: input refused: %s\r\n" % msg["error"].get("message"))
+                sys.stderr.write("\r\ndactyl-rex: input refused: %s\r\n" % clean(msg["error"].get("message")))
             send_typed()
 
     def show(messages):
@@ -429,7 +429,7 @@ def attach(args):
                 if data.closed:
                     # 1000: the stream ended. anything else is reported
                     if data.closed[0] != 1000:
-                        sys.stderr.write("\r\ndactyl-rex: stream closed: %s %s\r\n" % data.closed)
+                        sys.stderr.write("\r\ndactyl-rex: stream closed: %s %s\r\n" % (data.closed[0], clean(data.closed[1])))
                         code = code or 1
                     break
             if ctl.ws in ready:
@@ -437,7 +437,7 @@ def attach(args):
                     answered(ctl.take(raw))
                 ctl.events.clear()
                 if ctl.ws.closed:
-                    sys.stderr.write("\r\ndactyl-rex: lost the Rex server: %s %s\r\n" % ctl.ws.closed)
+                    sys.stderr.write("\r\ndactyl-rex: lost the Rex server: %s %s\r\n" % (ctl.ws.closed[0], clean(ctl.ws.closed[1])))
                     code = 1
                     break
             if fd_in in ready:
@@ -485,8 +485,13 @@ def input_parts(text):
 
 # ---- ls and open
 
+def clean(text):
+    """text from the server with anything that could drive this terminal replaced"""
+    return "".join(ch if ch.isprintable() else "?" for ch in str(text))
+
+
 def name_of(blk):
-    return blk.get("creator_name") or blk.get("flavor") or "unknown"
+    return clean(blk.get("creator_name") or blk.get("flavor") or "unknown")
 
 
 def listing(args):
@@ -500,16 +505,16 @@ def listing(args):
     if not views:
         print("no sessions on this Rex server")
     for v in views:
-        print("%s  %s" % (short(v["session_id"]), v.get("label") or "(no label)"))
+        print("%s  %s" % (clean(short(v["session_id"])), clean(v.get("label") or "(no label)")))
         for w in v.get("windows") or []:
-            print("  window %s  %s" % (short(w["window_id"]), w.get("label") or ""))
+            print("  window %s  %s" % (clean(short(w["window_id"])), clean(w.get("label") or "")))
             for layer in w.get("layers") or []:
                 for b in layer.get("blocks") or []:
                     kind = "terminal" if kinds[b["block_id"]] else name_of(b)
-                    notes = [b.get("flavor") or name_of(b)] if kinds[b["block_id"]] == "plugin" else []
+                    notes = [clean(b.get("flavor") or name_of(b))] if kinds[b["block_id"]] == "plugin" else []
                     notes += ["floating"] if layer.get("kind") != "tiled" else []
                     notes += [] if kinds[b["block_id"]] else ["no terminal"]
-                    print("    %s  %-9s %s%s" % (short(b["block_id"]), kind, b.get("label") or "",
+                    print("    %s  %-9s %s%s" % (clean(short(b["block_id"])), kind, clean(b.get("label") or ""),
                                                "  (%s)" % ", ".join(notes) if notes else ""))
     return 0
 
@@ -535,7 +540,7 @@ def opening(args):
         sess = slug(v.get("label"), short(v["session_id"]))
         for w, layer, b in blocks_of(v):
             if not kinds[b["block_id"]]:
-                sys.stderr.write("skipped %s: a %s block has no terminal\n" % (short(b["block_id"]), name_of(b)))
+                sys.stderr.write("skipped %s: a %s block has no terminal\n" % (clean(short(b["block_id"])), name_of(b)))
                 continue
             name = ("rex-%s-%s" % (sess, short(b["block_id"])))[:32]
             argv = [args.dcore, "run", "--bg", "--no-parent", "--name", name,
@@ -592,7 +597,7 @@ def main():
     try:
         return args.run(args)
     except Fail as e:
-        sys.stderr.write("dactyl-rex: %s\n" % e)
+        sys.stderr.write("dactyl-rex: %s\n" % clean(e))
         return 1
 
 

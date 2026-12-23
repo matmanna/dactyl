@@ -223,7 +223,7 @@ states in this section:
 | `self.state` | a table saved as json about two seconds after it changes, and on exit | supported |
 | `self` methods | `self:close()`, `self:emit(event, payload)`, `self.id`, `self.options`, `self.width`, `self.height` | signature not confirmed |
 | block methods | `methods = { name = function(self, args) end }`, returns a result, or nil and a message. called with `dactyl-block call` | signature not confirmed |
-| block events | `events = { name = function(self, ev) end }`, from `dactyl-block send` or the script events below | signature not confirmed |
+| block events | `events = { name = function(self, ev) end }`, from `dactyl-block send` or the script events below (of those, only `block_created` was run in a block) | signature not confirmed |
 | block keybinds | `keys = { ["ctrl+r"] = "method" or function }`, key names as `rex send-key` writes them | signature not confirmed |
 | `rex block call -b BLOCK METHOD` | `dactyl-block call --id ID METHOD` | partial: a separate command. `rex block call` does not reach a block's methods |
 | `rex block types` | lists the types in the configuration file | supported |
