@@ -1,25 +1,28 @@
 # dactyl linux client
 
-Linux desktop deliverable as a fork-ready distribution of `herdr-app`:
+_dactyl's layout, themes and mods for herdr-app_
 
-- `layout/` — `layouts/dactyl.json`, the Dactyl window layout
-- `theme/` — `themes/dactyl.json` from the Paper live tokens (`DESIGN.md`)
-- `mods/` — `dactyl-studio-sidebar`, `dactyl-activity`, `dactyl-device-switcher`, `dactyl-status`
-- `setup/` — first-run setup script: installs layout/theme/mods into `~/.config/herdr-app`, writes defaults (`restore_screen = true`, telemetry off), enables the core user service, installs the `dactyl` launcher and desktop entry
-- `assets/` — icons for the client
+## folders
 
-Build/run notes live here once phase 0 completes.
+- `layout/`: window layouts (plain, glass, frost)
+- `theme/`: themes
+- `mods/`: one folder per mod
+- `shared/`: code every mod uses; setup copies it into each mod
+- `icons/`, `programs.json`: program tiles and entries
+- `keys.json`: key bindings merged into the app home
+- `setup/`: install, start, glass and migration scripts
+- `tools/`: icon build scripts and node tests
+- `assets/`: app icon and other files setup copies
 
-## Run Dactyl separately (never touches your real Herdr)
+## install
 
-```sh
-clients/linux/setup/run-dactyl.sh      # starts an isolated window in ~/.herdr-app-dactyl
-```
+- `clients/linux/setup/install.sh` installs into `~/.herdr-app-dactyl`
+  - `--home PATH` picks another folder, `--no-switch` leaves the layout as it is
+  - `--apply` installs into your real `~/.config/herdr-app`
+  - it also runs `setup/resume.py` and links the `dactyl` command into `~/.local/bin`
 
-The desktop entry `clients/linux/setup/dactyl.desktop` (installed to
-`~/.local/share/applications/dactyl.desktop`) launches that same command, so
-Dactyl appears in your app launcher. It is a separate herdr-app home/socket and
-runs alongside the real Herdr window; both still share herdr-core terminals.
+## run
 
-`clients/linux/setup/install.sh` is safe by default (isolated home). Pass
-`--apply` only if you really want to install into `~/.config/herdr-app`.
+- `clients/linux/setup/run-dactyl.sh` starts a separate window on dactyl-core
+- `DACTYL_CORE_KIND=herdr clients/linux/setup/run-dactyl.sh` starts it on herdr-core, sharing terminals with a herdr window
+- `setup/dactyl.desktop` is a launcher entry: replace `/path/to/dactyl` before copying it to `~/.local/share/applications/`

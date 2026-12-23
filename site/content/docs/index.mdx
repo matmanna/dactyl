@@ -7,12 +7,19 @@ title: home
 Dactyl is an open source, extensible terminal for people running several coding agents across a laptop and remote machines. Terminals outlive the window and restarts, and every pane shows which agent is working, blocked or done.
 
 <div className="dx-actions">
-  <a className="dx-start dx-quiet" href="/showcase">see a showcase</a>
   <a className="dx-start dx-quiet" href="/benchmarks">see benchmarks</a>
-  <a className="dx-start" href="/install">start here: install the recommended setup -></a>
+  <a className="dx-start dx-quiet" href="/build">build from source</a>
 </div>
 
+## install
+
 <InstallBlock />
+
+- installs dactyl-core, the window app and a Dactyl entry in the app menu
+- runs beside Herdr: a herdr-app, herdr-core or Herdr settings you already have are left alone
+- linux needs a vulkan driver, `curl`, `tar`, `xz`, `python3` and `bash`
+- the windows installer has not been run on a windows machine yet
+- to remove it on linux: `sh ~/.local/share/dactyl/uninstall.sh`. `--all` also removes dactyl-core and the window's settings, which ends its terminals, and asks first
 
 ## the setups at a glance
 
@@ -37,7 +44,7 @@ Dactyl can be used whole or in pieces on top of Herdr. Rex is in the table becau
 | port forwarding | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | Rex-compatible cli | <S v="no" /> | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | runs Rex's lua scripts | <S v="no" /> | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| linux desktop | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="yes" href="/setups#dactyl-core-as-a-drop-in" /> | <S v="yes" href="/install#what-you-need" /> | <S v="no" /> |
+| linux desktop | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="yes" href="/setups#dactyl-core-as-a-drop-in" /> | <S v="yes" href="/build#what-you-need" /> | <S v="no" /> |
 | phone client | not stated | <S v="planned" /> | <S v="planned" /> | <S v="planned" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | open source | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="yes" href="/contribute#dactyl-core" /> | <S v="yes" href="/contribute#repo-map" /> | <S v="no" /> |
 

@@ -1,0 +1,26 @@
+name: bug
+description: something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: what happened
+      description: what you did, what you expected, what you got
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: versions
+      description: dcore --version, herdr-app --version
+  - type: input
+    id: os
+    attributes:
+      label: os and desktop
+  - type: textarea
+    id: logs
+    attributes:
+      label: logs
+      description: remove session names, paths, hosts and secrets first
+      render: text

@@ -20,7 +20,7 @@ a claude code hook that sends `OSC 7577` with `claude --resume <session id>`. da
 
 ## set it up
 
-not installed by anything in this repository. to try it in one project, add this to that project's `.claude/settings.local.json`, with the real path:
+`clients/linux/setup/install.sh` (also run by the one-line installer) adds it to `~/.claude/settings.json` when `~/.claude` exists. to try it by hand in one project, add this to that project's `.claude/settings.local.json`, with the real path:
 
 ```json
 {

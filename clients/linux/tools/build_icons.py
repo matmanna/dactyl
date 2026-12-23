@@ -17,7 +17,7 @@ import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SRC = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parents[1] / "design" / "icons"
+SRC = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parents[1] / "brand" / "icons"
 SAMPLE = re.compile(r"^(stack|wide-stack|deck)-")
 MARK = re.compile(r'<g filter="url\(#ash\)" transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)">(.*)</g></svg>\s*$', re.S)
 BG = re.compile(r'</defs><path d="[^"]*" fill="(#[0-9A-Fa-f]{6})"')

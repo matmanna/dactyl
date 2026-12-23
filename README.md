@@ -13,6 +13,26 @@
 
 a desktop terminal for people who run several coding agents across a laptop and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source.
 
+## status
+
+- beta, 0.1.0-beta.1
+- the published release has dactyl-core for linux x86_64 only
+- the window app on macos is not built
+- the windows and linux aarch64 installs are written but have no published dactyl-core yet
+- the phone client is not built
+
+## install
+
+```sh
+curl -fsSL https://get.dactyl.fly | sh
+```
+
+- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
+- installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
+- remove it: `sh ~/.local/share/dactyl/uninstall.sh`
+- the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
+- docs: [dactyl.fly](https://dactyl.fly)
+
 ## what it does
 
 - terminals keep running when the window closes
@@ -27,9 +47,6 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - program icons per tab, stacked when a tab has several panes
 - runs beside herdr
   - separate app home and separate server, so a herdr install is left alone
-- not built yet
-  - phone client
-  - the window app on macos (dactyl-core builds for it); the windows installer is written but has not been run on windows
 
 ## screens
 
@@ -52,8 +69,10 @@ a desktop terminal for people who run several coding agents across a laptop and 
 | dactyl-core | fork of herdr-core: the server that owns terminals | `core/` |
 | layout, themes, mods | the dactyl look and behaviour, loaded by herdr-app | `clients/linux/` |
 | core shim | lets herdr-app accept dactyl-core as its server | `compat/herdr-app/` |
-| claude code integration | status reports from claude code | `agents/claude-code/` |
-| bridge, relay | control from outside tools; early | `services/` |
+| agent hooks | resume and status reports from coding agents | `agents/` |
+| bridge | mcp access for outside tools; early, talks to herdr-core | `services/bridge/` |
+| relay | not implemented | `services/relay/` |
+| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core | `compat/rex-cli/`, `compat/rex-lua/` |
 | rex bridge | shows terminals from a Rex server in Dactyl panes | `compat/rex-bridge/` |
 | installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |
@@ -61,17 +80,20 @@ a desktop terminal for people who run several coding agents across a laptop and 
 - the window is the stock `herdr-app` binary with its own app home; there is no app fork yet
 - why it is built this way: [decisions](https://dactyl.fly/decisions)
 
-## setup
+## build from source
 
 - needs
   - `herdr-app` on `PATH` (tried with 0.1.21)
   - `python3`
   - rust, zig 0.16 and curl to build the server
-- build the server: see `core/README.md`
-- install files into a separate app home without starting anything
+- build the server
+  - `cd core && sh scripts/fetch-ghostty.sh && cargo build --locked --release -p dactyl-core`
+  - `sh scripts/install-local.sh` in `core/` puts it in `~/.local/bin` and restarts a running dactyl-core
+- install files into a separate app home without switching the window's layout
   - `clients/linux/setup/install.sh --no-switch`
   - default home is `~/.herdr-app-dactyl`; `--home PATH` picks another
   - it does not write to `~/.config/herdr-app` unless `--apply` is passed
+  - it also adds agent hooks, a resume service and the `dactyl` command in your home folder
 - start the window
   - `clients/linux/setup/run-dactyl.sh`
   - `DACTYL_CORE_KIND=herdr` starts it on herdr-core instead
@@ -89,11 +111,20 @@ a desktop terminal for people who run several coding agents across a laptop and 
 - `clients/linux/`: layout, themes, mods, icons, setup scripts
 - `agents/`: claude code and bob hooks, the resume reporter
 - `compat/`: rex cli, rex lua and rex bridge, the herdr-app shim
-- `services/`: bridge and relay
+- `services/`: installer, bridge, relay placeholder
+- `bench/`: benchmarks against herdr-core and Rex
 - `brand/`: app icon, program icon sources and their build script, wallpapers
 - `site/`: docs site and the readme screenshots in `site/img/`
+
+## contribute
+
+- see [CONTRIBUTING.md](CONTRIBUTING.md)
+- security reports: [SECURITY.md](SECURITY.md)
 
 ## license
 
 - MIT, see `LICENSE`
-- `core/` keeps upstream's license and notices, see `core/LICENSE`
+- `core/` is a fork of herdr-core under Apache-2.0, see `core/LICENSE` and `core/UPSTREAM.md`
+- the installer ships herdr-app, Apache-2.0, with its license and third-party notices
+- program logos in `brand/icons/` and `clients/linux/icons/` are third-party marks, not covered by the MIT license
+- dactyl is not affiliated with herdr, Superlogical (Rex) or the makers of the programs it shows

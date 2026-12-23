@@ -87,6 +87,10 @@ resume rules:
 - `crates/dactyl-core/tests/resume.rs`: two end-to-end tests
 - docs: `README.md` (fork note, install, "Resume rules"), `schema/README.md`, `docs/security.md`, `crates/dactyl-core/src/SKILL.md`, `crates/dactyl-core/src/help.txt`, `docs/commands.md` (generated from the help), `AGENTS.md`
 
+reporting:
+
+- `SECURITY.md`: vulnerability reports go to dactyl's repository, not herdr's
+
 ## added
 
 - `UPSTREAM.md`, `scripts/dactyl-rename.sh`, `scripts/fetch-ghostty.sh`

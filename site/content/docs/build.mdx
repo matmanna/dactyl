@@ -1,25 +1,13 @@
 ---
-title: install
-description: the recommended setup, a separate Dactyl window on dactyl-core
+title: build from source
+description: build dactyl-core and run the Dactyl window from a checkout, for development
 ---
 
-<InstallBlock />
-
-- installs dactyl-core 0.1.23 into `~/.local/bin`
-- installs the window app (herdr-app 0.1.21) into `~/.local/share/dactyl/app`; a herdr-app you already have is left alone
-- fills `~/.herdr-app-dactyl` with Dactyl's layout, themes and mods
-- adds a `dactyl-app` command and a Dactyl entry in the app menu
-- checks every download against a signed checksum list before it installs anything
-- linux x86_64 or aarch64 and a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
-- `sh ~/.local/share/dactyl/uninstall.sh` removes it (`--all` also removes dactyl-core and the window's settings, and asks first because it stops the server and ends its terminals)
-- the windows tab installs dactyl-core (`%LOCALAPPDATA%\Programs\dactyl-core`), the window app and Dactyl's files (`%LOCALAPPDATA%\Programs\dactyl`), a settings folder of its own (`%USERPROFILE%\.herdr-app-dactyl`) and a Dactyl entry in the Start menu; a herdr-app or herdr-core you already have is not touched
-- on windows the window reaches dactyl-core through an `hc.exe` shim built from `compat/herdr-app/hc.c`; the claude code and bob hooks, the `rex` command and the rebranded built-in menus are linux only for now
-- `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\dactyl\uninstall.ps1"` removes it (`-All` also removes dactyl-core and its settings, and asks first)
-- the steps below build the same thing from the repo
-
-- linux only today
-- the recommended setup runs beside an existing Herdr window and never writes to `~/.config/herdr-app`
+- to use Dactyl without building it, run the [one-line installer](/#install)
+- these steps are for linux
+- the window runs beside an existing Herdr window and never writes to `~/.config/herdr-app`
 - the window is herdr-app; Dactyl adds a layout, themes and mods to it and points it at dactyl-core
+- repo map, checks and how to change a mod: [contribute](/contribute)
 
 ## what you need
 
@@ -28,7 +16,7 @@ description: the recommended setup, a separate Dactyl window on dactyl-core
 | `herdr-app` on `PATH` | Dactyl's window is herdr-app with its own app home | `herdr-app 0.1.21` |
 | `python3` | the setup scripts merge settings and keys | yes |
 | `dactyl-core` on `PATH`, or `DACTYL_CORE=/path/to/dactyl-core` | the server | `dcore 0.1.23` |
-| rust, zig 0.16 and curl | only to build dactyl-core | no |
+| rust, zig 0.16 and curl | to build dactyl-core | no |
 | a vulkan driver | herdr-app needs one on linux | no |
 
 ## 1. build dactyl-core
@@ -63,7 +51,9 @@ what it does, read from the script:
 - switches the window to the `dactyl` layout unless a dactyl layout is already chosen
 - if the window is already running, prints its status and starts nothing
 
-## install the files without starting anything
+## install the files without switching the window
+
+besides the app home, this adds the resume hooks to claude code's and bob's settings (when those exist), starts a user service and links the `dactyl` command.
 
 run during the writing of these docs, into a scratch folder:
 
@@ -81,5 +71,5 @@ clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
 - bring your Herdr spaces over as empty shells with the same names, folders, tabs and splits: `python3 clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md`
   - programs do not move between servers. `--notes` writes what ran in each original pane, leaving out command lines that look like they hold a secret
   - `--scrollback` also prints each original terminal's history into its new pane
-- launcher entry: `clients/linux/setup/dactyl.desktop`. its `Exec` and `Icon` lines are absolute paths to one checkout; edit them before copying it to `~/.local/share/applications/`
+- launcher entry: `clients/linux/setup/dactyl.desktop`. replace `/path/to/dactyl` in its `Exec` and `Icon` lines before copying it to `~/.local/share/applications/`
 - let Claude Code report how to resume itself: [the hook](/components#claude-code-hook)

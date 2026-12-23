@@ -1,0 +1,15 @@
+name: feature
+description: something dactyl should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: the problem
+      description: what you are trying to do and what gets in the way
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: what you would change

@@ -37,14 +37,15 @@ Based on Herdr (herdr-core server, herdr-app client). Design deliverable is Pape
 - Multiple machines in one window.
 - Command palette as the entry to everything else.
 - Extensibility (mods, layouts, resume rules, keybindings) must be reachable but not on the main screen.
-- Undecided: license, pairing mechanism for the phone, final client toolkit.
+- License: MIT; `core/` is Apache-2.0.
+- Undecided: pairing mechanism for the phone, final client toolkit.
 
 ## Brand Commitments
 - Name: Dactyl.
 - Reference for craft level only: Rex by Superlogical. Not a look to copy.
 
 ## Evidence on Hand
-- No Dactyl code or assets exist yet. All screen content in mockups is synthetic.
+- A beta of the server and the Linux window files is published. All screen content in mockups is synthetic.
 
 ## Product Principles
 - Terminals are the surface. Chrome earns its place or goes.
