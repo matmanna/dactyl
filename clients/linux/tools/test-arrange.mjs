@@ -17,6 +17,13 @@ const node = (t, id) => (t.id === id ? t : (t.children ?? []).map((c) => node(c,
 for (const name of LAYOUTS) {
   const tree = JSON.parse(readFileSync(`${here}layout/${name}.json`, "utf8"));
   check(`${name}: shipped as left and top`, arranged(tree, { side: "left", bar: "top" }) === null);
+  check(`${name}: sidebar starts hidden, and is the first choice`, tree.options.sidebar.default === "hidden" && tree.options.sidebar.choices[0].value === "hidden" && node(tree, "sidebar").hidden === true);
+  const gaps = tree.options.pane_gaps;
+  const shipped = node(tree, "main").content.pane.gap;
+  check(`${name}: every gap choice sets its own gap`, gaps.choices.every(({ value }) => {
+    const gap = gaps.set[value]?.main?.content?.pane?.gap;
+    return value === "off" ? gap <= 1 : gap === Number(value);
+  }) && gaps.default === String(shipped));
   const moved = arranged(tree, { side: "right", bar: "bottom" });
   check(`${name}: sidebar goes last`, ids(moved) === "work sidebar");
   check(`${name}: bar goes last`, ids(node(moved, "work")) === "work-bottom work-body tabs");

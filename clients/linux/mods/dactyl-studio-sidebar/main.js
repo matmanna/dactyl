@@ -7,7 +7,7 @@ import { spaces, agents, panes, theme, run, openOverlay, closeOverlay, shared, s
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { markState } from "./dactyl-unread.js";
-import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, thisComputer, asleep } from "./dactyl-status.js";
+import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
 const ROW_H = 36;
@@ -394,8 +394,7 @@ export default class DactylStudioSidebar extends View {
     const footBtn = (id, icon, action, badge, on) =>
       h_flex().id(id).size(32).items_center().justify_center().rounded(8).text_color(on ? t.foreground : t.muted).when(Boolean(on), (e) => e.bg(t.raised))
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-        .when(Boolean(badge), (e) => e.child(div().absolute().top(5).right(6).size(6).rounded(3).bg(t.blocked)))
-        .on_click(action).child(svg(`mods/dactyl-studio-sidebar/${icon}.svg`).size(16));
+        .on_click(action).child(badged(svg(`mods/dactyl-studio-sidebar/${icon}.svg`).size(16), badge ? (t.needs ?? t.blocked) : null, on ? t.raised : t.chrome));
     const footer = (
       h_flex().id("studio-footer").w_full().h(32).px(4).gap(4).items_center().flex_none().mt(6)
         .child(footBtn("f-theme", "theme", () => this.menu("theme", {}), false))

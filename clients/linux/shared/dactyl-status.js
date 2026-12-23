@@ -75,6 +75,14 @@ export function deckMark(state, t) {
   return { attention: Boolean(color), attentionColor: color ?? undefined };
 }
 
+// an icon with a state dot in a cutout at its top right corner
+export function badged(icon, color, ring) {
+  return div().relative().size(16).flex_none().child(icon)
+    .when(Boolean(color), (e) => e.child(
+      div().absolute().left(8).top(-3).size(11).rounded(6).bg(ring).flex().items_center().justify_center()
+        .child(div().size(7).rounded(4).flex_none().bg(color))));
+}
+
 // agents of one tab or session, each as { state, report, agent }
 export function agentStates(agentList) {
   return agentList.map((a) => {

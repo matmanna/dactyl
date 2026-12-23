@@ -10,7 +10,7 @@ const LOOKS = [
   { id: "mocha", label: "Mocha", theme: "dactyl-catppuccin-mocha", appearance: "dark" },
   { id: "light", label: "Light", theme: "dactyl-light", glass: "dactyl-glass-light", appearance: "light" },
 ];
-const SIDEBAR = [["left", "Left"], ["right", "Right"], ["hidden", "Hidden"]];
+const SIDEBAR = [["hidden", "Hidden"], ["left", "Left"], ["right", "Right"]];
 const BAR = [["top", "Top"], ["bottom", "Bottom"]];
 const WINDOW = [["solid", "Solid"], ["glass", "Glass"]];
 const GAPS = [["off", "Together"], ["8", "Spaced"]];
@@ -32,6 +32,12 @@ const WAKE = [
   [120, REST],
 ];
 
+// wing-N.png is the wing at 3 degree steps; 6 is at rest
+const WINGS = 11;
+const WING_REST = 6;
+const WAVE = [5, 3, 1, 0, 1, 3, 5, 7, 9, 10, 9, 7, 5, 3, 1, 0, 1, 3, 5, 7, 9, 8, 7, 5, 4, 5, 6];
+const WAVE_STEP = 36;
+
 const glassOn = () => /^dactyl-(glass|frost)$/.test(shared("layout") ?? "");
 
 export default class DactylWelcome extends View {
@@ -40,6 +46,7 @@ export default class DactylWelcome extends View {
     this.eye = "asleep";
     this.pose = REST;
     this.kicked = -1;
+    this.wing = WING_REST;
     cx.spawn(async (cx) => {
       await cx.sleep(20);
       this.shown = true;
@@ -55,7 +62,12 @@ export default class DactylWelcome extends View {
         cx.notify();
         await cx.sleep(95);
       }
-      await cx.sleep(420);
+      for (const wing of WAVE) {
+        this.wing = wing;
+        cx.notify();
+        await cx.sleep(WAVE_STEP);
+      }
+      await cx.sleep(200);
       this.eye = "shut";
       cx.notify();
       await cx.sleep(110);
@@ -118,10 +130,14 @@ export default class DactylWelcome extends View {
     const eyeW = 9;
     const eyeH = this.eye === "open" ? 11 : 1.5;
     const blink = { response: 150, damping: 0.55 };
+    const layer = (name) => image(`mods/dactyl-welcome/${name}.png`).absolute()
+      .top(top).left(left).w(size).h(size)
+      .spring("top", bounce).spring("left", bounce).spring("width", bounce).spring("height", bounce);
+    // every angle stays mounted, so none has to load mid-wave
+    const wings = Array.from({ length: WINGS }, (_, i) => layer(`wing-${i}`).opacity(i === this.wing ? 1 : 0));
     return div().relative().size(STAGE).flex_none()
-      .child(image("mods/dactyl-welcome/face.png").absolute()
-        .top(top).left(left).w(size).h(size)
-        .spring("top", bounce).spring("left", bounce).spring("width", bounce).spring("height", bounce))
+      .child(layer("face"))
+      .children(wings)
       .child(div().absolute().size(24).top(top + size * EYE - 12).left(left + size * EYE - 12)
         .spring("top", bounce).spring("left", bounce)
         .child(div().absolute().left((24 - eyeW) / 2).w(eyeW).rounded_full().bg("#28349A")
@@ -170,7 +186,7 @@ export default class DactylWelcome extends View {
   view() {
     const all = themes();
     const opts = layoutOptions();
-    return { all, at: this.current(all), glass: glassOn(), side: opts.sidebar ?? "left", bar: opts.bar ?? "top", gaps: opts.pane_gaps ?? "off" };
+    return { all, at: this.current(all), glass: glassOn(), side: opts.sidebar ?? "hidden", bar: opts.bar ?? "top", gaps: opts.pane_gaps ?? "8" };
   }
 
   tile(t, id, label, on, picture, choose, i) {

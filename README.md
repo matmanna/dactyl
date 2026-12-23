@@ -39,7 +39,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
 - mod the window ui
   - herdr's layouts, themes and mods work here too
   - dark, night, mocha, light and glass looks
-  - sidebar on the left, right or hidden, tab bar at the top or bottom
+  - sidebar hidden, on the left or on the right, tab bar at the top or bottom
 - runs beside herdr, with its own app home and server, so a herdr install is left alone
 - open source, with telemetry off unless you turn it on
 - measured against the others in ci ([method](bench/README.md))

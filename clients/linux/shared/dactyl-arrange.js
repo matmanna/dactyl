@@ -35,7 +35,7 @@ export function followOptions() {
   const { sidebar, bar } = layoutOptions();
   const next = arranged(shown, { side: sidebar === "right" ? "right" : "left", bar });
   if (next) run("layout.set", { layout: next });
-  const was = shared("dactyl.sidebar.option") ?? "left";
+  const was = shared("dactyl.sidebar.option") ?? "hidden";
   if (was === sidebar) return;
   setShared("dactyl.sidebar.option", sidebar);
   if (sidebar === "hidden") run("layout.hide", { id: "sidebar" });

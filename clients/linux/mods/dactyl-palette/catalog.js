@@ -108,7 +108,7 @@ export const HIDDEN = new Set([
   "terminal.adjust_selection", "terminal.send_key", "terminal.right_click", "terminal.paste_image",
   "agent.focus", "agent.select", "layout.set", "layout.toggle", "layout.show", "layout.hide", "layout.resize",
   "layout.select", "mod.open", "mod.clone", "overlay.close", "app.palette", "app.theme",
-  "app.quit", "app.hide", "app.hide_others", "app.show_all",
+  "app.welcome", "app.quit", "app.hide", "app.hide_others", "app.show_all",
 ]);
 
 const steps = (from, to, by) => {

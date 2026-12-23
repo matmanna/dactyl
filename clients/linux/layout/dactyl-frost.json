@@ -6,8 +6,12 @@
       "kind": "choice",
       "label": "Sidebar",
       "description": "Where your sessions are listed.",
-      "default": "left",
+      "default": "hidden",
       "choices": [
+        {
+          "value": "hidden",
+          "label": "Hidden"
+        },
         {
           "value": "left",
           "label": "Left"
@@ -15,10 +19,6 @@
         {
           "value": "right",
           "label": "Right"
-        },
-        {
-          "value": "hidden",
-          "label": "Hidden"
         }
       ]
     },
@@ -58,7 +58,7 @@
       "kind": "choice",
       "label": "Pane gaps",
       "description": "Space between split panes.",
-      "default": "off",
+      "default": "8",
       "choices": [
         {
           "value": "off",
@@ -78,6 +78,16 @@
         }
       ],
       "set": {
+        "off": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 0,
+                "corners": null
+              }
+            }
+          }
+        },
         "4": {
           "sheet": {
             "background": "chrome",
@@ -316,7 +326,8 @@
         }
       ],
       "padding": 0,
-      "background": "surface"
+      "background": "surface",
+      "hidden": true
     },
     {
       "id": "work",

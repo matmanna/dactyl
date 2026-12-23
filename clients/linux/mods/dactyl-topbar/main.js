@@ -6,7 +6,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, agents, theme, run, openOverlay, closeOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions } from "herdr";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
-import { thisComputer, agentStates, mostUrgent, indicator, deckMark, below } from "./dactyl-status.js";
+import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
 import { welcomeOnce } from "./dactyl-welcome.js";
 import { followOptions } from "./dactyl-arrange.js";
@@ -238,16 +238,13 @@ export default class DactylTopbar extends View {
       const working = states.includes("working");
       const unseen = states.includes("done");
       parts.push(
-        pill(h_flex().id("tb-activity").h(32).px(needs ? 10 : 8).gap(6).flex_none().items_center().justify_center(), t).text_color(t.muted)
+        pill(h_flex().id("tb-activity").h(32).px(8).gap(6).flex_none().items_center().justify_center(), t).text_color(t.muted)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.opacity(0.8)).cursor_pointer()
           .tooltip(needs ? `${needs} waiting on you` : working ? "Agents working" : "Activity")
           .on_mouse_down("left", (e) => { activityAt = e.bounds; })
           .on_click(toggleActivity)
-          .child(svg("mods/dactyl-topbar/eye.svg").size(16))
-          .when(needs > 0, (e) => e.child(div().size(7).rounded(4).flex_none().bg(t.needs ?? t.blocked))
-            .child(div().text_size(12).font_medium().text_color(t.foreground).child(String(needs))))
+          .child(badged(svg("mods/dactyl-topbar/eye.svg").size(16), needs ? (t.needs ?? t.blocked) : !working && unseen ? t.done : null, t.chrome))
           .when(!needs && working, (e) => e.child(indicator("working", t)))
-          .when(!needs && !working && unseen, (e) => e.child(div().size(7).rounded(4).flex_none().bg(t.done)))
       );
       parts.push(
         pill(div().id("tb-palette").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
