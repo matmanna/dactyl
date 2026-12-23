@@ -33,6 +33,7 @@ export default class DactylToast extends View {
       "--app-name=Dactyl",
       `--icon=${appHome()}/dactyl/icons/app.png`,
       `--urgency=${URGENCY[p.level] ?? "normal"}`,
+      "--",
       p.title ?? "Dactyl",
       body,
     ]).catch(() => {});
