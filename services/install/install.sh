@@ -47,15 +47,12 @@ trap 'rm -rf "$tmp"' EXIT
 if [ "${DACTYL_UNSIGNED:-}" = 1 ]; then
   say "signature check skipped (DACTYL_UNSIGNED=1)"
 else
+  command -v ssh-keygen >/dev/null 2>&1 || fail "needs ssh-keygen (openssh) to check the release signature. DACTYL_UNSIGNED=1 installs without the check"
   curl -fsSL "$releases/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "cannot download the checksum list from $releases"
   curl -fsSL "$releases/SHA256SUMS.sig" -o "$tmp/SHA256SUMS.sig" || fail "this release is not signed"
-  if command -v ssh-keygen >/dev/null 2>&1; then
-    say "$signer" > "$tmp/signers"
-    ssh-keygen -Y verify -q -f "$tmp/signers" -I dactyl-release -n dactyl-release -s "$tmp/SHA256SUMS.sig" < "$tmp/SHA256SUMS" \
-      || fail "the release signature does not verify"
-  else
-    say "ssh-keygen not found: the release signature was not checked"
-  fi
+  say "$signer" > "$tmp/signers"
+  ssh-keygen -Y verify -q -f "$tmp/signers" -I dactyl-release -n dactyl-release -s "$tmp/SHA256SUMS.sig" < "$tmp/SHA256SUMS" \
+    || fail "the release signature does not verify"
 fi
 # get <path> <file name>: downloads releases/<path>, and checks it when a checksum list is in use
 get() {

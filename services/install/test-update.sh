@@ -156,6 +156,17 @@ dactyl update >/dev/null || true
 eq "the core comes from the signed list" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.25"
 rm "$D/evil.json" "$H/bin/curl"
 
+mkdir "$D/nokeygen"
+for tool in /usr/bin/*; do
+  [ "${tool##*/}" = ssh-keygen ] || ln -s "$tool" "$D/nokeygen/"
+done
+release 0.4.0 0.1.25 0.1.22
+without() { run env PATH="$H/bin:$D/nokeygen" "$@"; }
+has "no update without ssh-keygen" "$(without "$H/.local/bin/dactyl" update || true)" "needs ssh-keygen"
+has "no install without ssh-keygen" "$(without sh "$SITE/install.sh" || true)" "needs ssh-keygen"
+eq "nothing changed without ssh-keygen" "$(version)" 0.3.0
+has "unless the check is turned off" "$(without env DACTYL_UNSIGNED=1 "$H/.local/bin/dactyl" update || true)" "updated from 0.3.0"
+
 has "a source checkout is refused" "$(run "$REPO/compat/rex-cli/rex" update || true)" "runs from source"
 
 mkdir -p "$D/sys/share/dactyl"

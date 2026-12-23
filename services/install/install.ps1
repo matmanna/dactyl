@@ -50,23 +50,20 @@ try {
         curl.exe -fsSL "$releases/SHA256SUMS.sig" -o "$tmp\SHA256SUMS.sig"
         if ($LASTEXITCODE) { Fail "this release is not signed" }
         $keygen = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue
-        if ($keygen) {
-            [IO.File]::WriteAllText("$tmp\signers", "$signer`n")
-            $psi = New-Object Diagnostics.ProcessStartInfo
-            $psi.FileName = $keygen.Source
-            $psi.Arguments = "-Y verify -q -f `"$tmp\signers`" -I dactyl-release -n dactyl-release -s `"$tmp\SHA256SUMS.sig`""
-            $psi.RedirectStandardInput = $true
-            $psi.UseShellExecute = $false
-            $psi.CreateNoWindow = $true
-            $p = [Diagnostics.Process]::Start($psi)
-            $bytes = [IO.File]::ReadAllBytes("$tmp\SHA256SUMS")
-            $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-            $p.StandardInput.Close()
-            $p.WaitForExit()
-            if ($p.ExitCode) { Fail "the release signature does not verify" }
-        } else {
-            Write-Host "ssh-keygen not found: the release signature was not checked"
-        }
+        if (-not $keygen) { Fail "needs ssh-keygen (Windows OpenSSH client) to check the release signature. DACTYL_UNSIGNED=1 installs without the check" }
+        [IO.File]::WriteAllText("$tmp\signers", "$signer`n")
+        $psi = New-Object Diagnostics.ProcessStartInfo
+        $psi.FileName = $keygen.Source
+        $psi.Arguments = "-Y verify -q -f `"$tmp\signers`" -I dactyl-release -n dactyl-release -s `"$tmp\SHA256SUMS.sig`""
+        $psi.RedirectStandardInput = $true
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $p = [Diagnostics.Process]::Start($psi)
+        $bytes = [IO.File]::ReadAllBytes("$tmp\SHA256SUMS")
+        $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $p.StandardInput.Close()
+        $p.WaitForExit()
+        if ($p.ExitCode) { Fail "the release signature does not verify" }
     }
 
     # Get-Release <path> <file name>: downloads releases/<path>, and checks it when a checksum list is in use

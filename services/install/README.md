@@ -24,7 +24,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 1. downloads `/releases/SHA256SUMS` and `SHA256SUMS.sig` and checks the signature against the key written into the script (`release-key.pub`, checked with `ssh-keygen -Y verify`)
    - `DACTYL_UNSIGNED=1` skips this, for a release host of your own
-   - without `ssh-keygen` it says so and carries on with the checksums only
+   - without `ssh-keygen` it stops
    - dactyl-core's own installer is given the checked `core/latest.json`, so it installs the build that list names
 2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for linux x86_64 or aarch64
 3. reads `/releases/app/beta.json`, downloads the window app for this machine, checks the sha256, unpacks it to `~/.local/share/dactyl/app`
@@ -73,7 +73,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - the window app is installed on linux (x86_64, aarch64) and windows (x86_64); macos is not installed by this script
 - on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
-- the windows installer checks the signature when ssh-keygen.exe (Windows OpenSSH client) is present, and says so when it is not
+- the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature
 - the signature key sits in the script, which comes from the same host: it protects the files and the checksum list from a swapped download, not from a host takeover
 - the linux binary is static musl; the 0.1.23 binary currently on the host was built on one arch machine and needs glibc 2.39
 - the counter can miss a fetch when two arrive in the same instant (kv has no atomic add)

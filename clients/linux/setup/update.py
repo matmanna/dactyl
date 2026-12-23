@@ -78,17 +78,18 @@ def verified_installer(releases, tmp):
     fetch(f"{releases}/install.sh", script)
     if os.environ.get("DACTYL_UNSIGNED") == "1":
         return script
+    if not shutil.which("ssh-keygen"):
+        raise Stop("needs ssh-keygen (openssh) to check the release signature. nothing was changed")
     sums, sig, signers = (os.path.join(tmp, n) for n in ("SHA256SUMS", "SHA256SUMS.sig", "signers"))
     fetch(f"{releases}/SHA256SUMS", sums)
     fetch(f"{releases}/SHA256SUMS.sig", sig)
-    if shutil.which("ssh-keygen"):
-        with open(signers, "w") as f:
-            f.write(SIGNER + "\n")
-        with open(sums, "rb") as f:
-            check = subprocess.run(["ssh-keygen", "-Y", "verify", "-q", "-f", signers, "-I", "dactyl-release",
-                                    "-n", "dactyl-release", "-s", sig], stdin=f, capture_output=True)
-        if check.returncode != 0:
-            raise Stop("the release signature does not verify. nothing was changed")
+    with open(signers, "w") as f:
+        f.write(SIGNER + "\n")
+    with open(sums, "rb") as f:
+        check = subprocess.run(["ssh-keygen", "-Y", "verify", "-q", "-f", signers, "-I", "dactyl-release",
+                                "-n", "dactyl-release", "-s", sig], stdin=f, capture_output=True)
+    if check.returncode != 0:
+        raise Stop("the release signature does not verify. nothing was changed")
     with open(sums) as f:
         want = dict(reversed(line.split(None, 1)) for line in f.read().splitlines() if line.strip())
     with open(script, "rb") as f:
