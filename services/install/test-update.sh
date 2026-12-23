@@ -146,6 +146,11 @@ exec /usr/bin/curl "\$@"
 EOF
 chmod +x "$H/bin/curl"
 
+printf '{"version": "9.9.9", "url": "x", "sha256": "x"}' >"$D/lie"
+has "a replayed older release is refused" "$(dactyl update || true)" "older"
+eq "and the installed version stays" "$(version)" 0.1.0
+eq "and so does the core" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
+
 release 0.3.0 0.1.25 0.1.22
 mkdir "$D/evil"
 printf '#!/bin/sh\ncase "$1" in --version) echo "dcore 6.6.6" ;; update) cp "$3" "$0.new" && mv "$0.new" "$0" ;; esac\n' >"$D/evil/dactyl-core"

@@ -46,7 +46,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 - `dactyl update` updates dactyl-core, the window app and Dactyl's files together; `dactyl update --check` only looks
 - it compares `release.json` with `/releases/client/<channel>.json`, checks the signature, then runs the new release's `install.sh`
-- it never moves to an older version
+- it never moves to an older version: the version in the signed `client/<channel>.json` has to be newer than the installed one
 - the window looks once a day and shows a notice; a click asks, then updates. `"updates": "off"` in the window's settings stops the daily look
 - a source checkout, a nix store copy or a pacman package is refused, with what to do instead
 - `uninstall.sh` refuses when only the pacman package is installed
