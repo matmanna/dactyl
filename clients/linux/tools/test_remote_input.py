@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # run: python3 clients/linux/tools/test_remote_input.py
-# what a remote server or another program can put into dactyl-rex
+# what a remote server or another program can put into dactyl-rex and the bridge
 import contextlib
 import importlib.machinery
 import importlib.util
 import io
+import json
+import os
+import stat
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -49,6 +53,29 @@ class Rex(unittest.TestCase):
                 mock.patch.object(sys, "argv", ["dactyl-rex", "ls", "-S", "host"]):
             self.assertEqual(rex.main(), 1)
         self.assertFalse([c for c in err.getvalue() if c != "\n" and not c.isprintable()])
+
+
+class Bridge(unittest.TestCase):
+    def test_the_audit_log_is_private(self):
+        old = os.umask(0o022)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                log = Path(tmp) / "state" / "bridge-audit.jsonl"
+                with mock.patch.dict(os.environ, {"DACTYL_STATE": str(log.parent)}):
+                    bridge = load("dactyl_mcp", "services/bridge/dactyl-mcp.py")
+                def private():
+                    bridge.audit("dactyl_write_file", {"content": "secret"}, "ok")
+                    self.assertEqual(stat.S_IMODE(log.parent.stat().st_mode), 0o700)
+                    self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
+
+                private()
+                # an older version left them open
+                os.chmod(log.parent, 0o755)
+                os.chmod(log, 0o644)
+                private()
+                self.assertEqual(json.loads(log.read_text().splitlines()[0])["tool"], "dactyl_write_file")
+        finally:
+            os.umask(old)
 
 
 if __name__ == "__main__":
