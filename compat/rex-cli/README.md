@@ -2,13 +2,14 @@
 
 _rex's command line, carried out on dactyl-core_
 
-one python file, `rex`, that takes `rex` commands and flags and turns each into calls on dactyl-core (through `dcore connect`) and, for layout commands, on the dactyl window (through `herdr-app do`). it is for scripts and habits written against rex's cli. the command names, flags, json shapes and exit statuses follow rex's public cli reference; the code and help text are dactyl's own.
+one python file, `rex`, that takes `rex` commands and flags and turns each into calls on dactyl-core (through `dcore connect`), edits of the window's layout document and, for focus and zoom, commands to the dactyl window (through `herdr-app do`). it is for scripts and habits written against rex's cli. the command names, flags, json shapes and exit statuses follow rex's public cli reference; the code and help text are dactyl's own.
 
 ## what it does
 
 - sessions, windows and blocks on top of dactyl-core terminals
   - a session is a space, a window is a tab, a block is a terminal
   - the same spaces and tabs the dactyl window shows, with the same names and order
+- arrange them: `rex split --split --ratio`, `rex move`, `rex swap`, `rex window move`, `rex session move`
 - start things
   - `rex new`, `rex run`, `rex split`, `rex window new`, with `--cwd`, `--env`, `--shell`, `--label`, `--keep-open`, `--host`
   - `--wait` exits with the program's status
@@ -27,10 +28,10 @@ one python file, `rex`, that takes `rex` commands and flags and turns each into 
 
 - [PARITY.md](PARITY.md) lists every command and flag from rex's reference with its state: `works`, `partial` or `not possible yet`
 - the main differences
-  - `rex split` puts the block in the anchor's window; the window decides where it sits
-  - focus, zoom and swap need the dactyl window open
-  - `rex api` and `rex do` reach dactyl-core's methods and the window's commands, under dactyl's names
-  - lua scripts and custom actions are handed to `compat/rex-lua/dactyl-lua`
+  - focus and zoom need the dactyl window open
+  - `rex do` takes rex's client action names that have a window command, and dactyl's own window commands
+  - `rex api list` and `describe` show dactyl-core's methods, not rex's
+  - lua scripts, custom actions and rex's api methods are run by `compat/rex-lua/dactyl-lua`
 
 ## examples
 
@@ -54,6 +55,7 @@ rex ls --json
 ## needs
 
 - python 3 and `dcore` on `PATH`
+- `compat/rex-lua` beside this folder, for the layout code and the lua runner
 - optional: `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open`
 
 ## settings

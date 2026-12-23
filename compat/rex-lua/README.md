@@ -13,9 +13,11 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
   - `rex.bind`, `rex.unbind`, `rex.mode` are read and listed
 - creates and drives terminals
   - `rex.session.new_window`, `new_split`, `new_block`, `close_window`, labels, `view`
+  - `move_block`, `swap_blocks`, `resize_pane`, `move_window`
   - `rex.block(...)` handles: `write`, `input`, `format`, `title`, `pwd`, `close`
 - reacts to events
   - `rex.on`, `rex.wait`, `rex.sleep`, `rex.after`, `rex.every`
+  - from the script's own session; `--all` hears every one
   - terminal exits, titles, foreground programs, blocks and windows opening and closing
 - runs commands
   - `rex.exec`, `rex.exec.start` with streamed output, `rex.exec.session`
@@ -50,9 +52,9 @@ a block is a program with your full permissions: it can read and write your file
 
 ## how it differs from rex
 
-- dactyl-core has one session and no windows or layouts of its own
-  - a rex window is a group of terminals with the same `rex.window` label
-  - splits are recorded on each terminal as a `rex.split` label and are not drawn
+- a session is a space and a window is a tab, the same ones `compat/rex-cli/rex` and the dactyl window show
+  - layouts are written to the window's document `herdr-app`; an open window draws them
+- there are no floating layers, block owners or client events
 - text is typed as a paste followed by enter. without a final return, only letters, digits, spaces and control keys can be pressed
 - the configuration file is loaded on each call, never by the server
 - prompts (`rex.ui.input`, `rex.ui.pick`) always answer `unsupported`
@@ -85,6 +87,7 @@ a block is a program with your full permissions: it can read and write your file
 - an action from the configuration file: `dactyl-lua do greet name=rex`
 - an action from another file: `dactyl-lua do ./init.lua --action greet name=rex`
 - arguments as json: `dactyl-lua do greet --args '{"name": "true"}'`
+- a session to act on: `dactyl-lua do -s api -e 'return rex.session.view{}'`
 - a block to act on: `dactyl-lua do -b t7 -e 'return rex.block():title{}'`
 - listen for a while: `dactyl-lua run exits --for 10m`
 - list things: `dactyl-lua scripts`, `dactyl-lua actions`, `dactyl-lua keymap`, `dactyl-lua palette`
@@ -143,13 +146,14 @@ a block is a program with your full permissions: it can read and write your file
 ## tests
 
 - `sh tests/smoke.sh`
-  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
+  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
-- last run: 86 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
+- last run: 124 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
 
 ## code map
 
 - `dactyl-lua`: the host, python. arguments, the dactyl-core connection, events, timers, child processes, the rex-to-dactyl mapping
+- `rexlayout.py`: sessions, windows and layouts, shared with `compat/rex-cli/rex`
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
 - `dactyl-block`: the block host, python. the terminal, drawing, keys, saved state and the socket, on top of `dactyl-lua`'s host

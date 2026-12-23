@@ -33,8 +33,8 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - forwarded ports for a session, each with a switch
 - works with what you use in rex ([full list](https://dactyl.fly/compare))
   - keyboard shortcuts: 71 of rex's 80 defaults
-  - command line: `dactyl` takes rex's commands; 91 of 200 work fully, 82 partly
-  - lua scripts: 95 of 187 api entries work fully, 56 partly
+  - command line: `dactyl` takes rex's commands; 116 of 204 work fully, 68 partly
+  - lua scripts: 109 of 210 api entries work fully, 54 partly
   - terminals from a rex server open in dactyl panes
 - mod the window ui
   - herdr's layouts, themes and mods work here too
