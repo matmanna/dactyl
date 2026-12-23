@@ -4,6 +4,8 @@ description: every shortcut in the recommended setup, and how to change them
 ---
 
 - linux bindings. the list is `clients/linux/keys.json` plus herdr-app's own defaults
+  - `install.sh` writes both into `keys.json`. the defaults are copied from herdr-app 0.1.21 into `clients/linux/setup/herdr-keys.json`
+  - run `install.sh` again if new tab, new session and close do nothing
 - copy and paste stay <Keys>ctrl-shift-c</Keys> and <Keys>ctrl-shift-v</Keys>
 
 ## window and app
@@ -97,6 +99,9 @@ description: every shortcut in the recommended setup, and how to change them
 - a floating pane is a window over the layout with a title bar: minimize and dock buttons, and drag to move
 - its terminal keeps running while floating or hidden. docking puts it back to the right of the focused pane
 - floating windows are remembered when the window restarts
+- the title bar's close button ends the terminal. so do <Keys>ctrl-shift-x</Keys> and <Keys>ctrl-shift-w</Keys> while the floating pane has the keyboard
+- click a floating pane to type in it, also after floating or restoring it from the keyboard
+- floating panes cannot be resized
 
 ## quick look
 
@@ -225,16 +230,16 @@ description: every shortcut in the recommended setup, and how to change them
 | relaunch when idle | waits until windows are out of sight | waits until no agent is working |
 
 - 71 of Rex's 80 default shortcuts are bound
-- 9 need something herdr-app does not have yet
+- 9 are not, checked against the commands of herdr-app 0.1.21
 
-| Rex shortcut | missing in herdr-app |
+| Rex shortcut | why it is not bound |
 | --- | --- |
 | new window | a second window on the same app home. herdr-app refuses to start another one there |
-| refresh sessions | a command that re-reads a core. the window reads its cores live |
-| jump to previous, next prompt | prompt marks in scrollback. `terminal.scroll` only goes by lines, pages, top and bottom |
-| find next, find previous | search commands outside the find bar; <Keys>enter</Keys> and <Keys>shift-enter</Keys> work inside it |
-| send key (5 keys) | Rex's docs do not say what each key sends |
-| reveal toolbar, reveal pane header | the top bar and pane headers are always shown |
+| refresh sessions | there is no command to re-read a core. the window reads its cores live |
+| jump to previous, next prompt | there are no prompt marks in scrollback. `terminal.scroll` only goes by lines, pages, top and bottom |
+| find next, find previous | `terminal.search` only opens the find bar. <Keys>enter</Keys> and <Keys>shift-enter</Keys> move through matches inside it |
+| send key (5 keys) | `terminal.send_key` can send them, but Rex's docs do not say what each key sends |
+| reveal toolbar, reveal pane header | nothing to reveal: the top bar and pane headers are always shown |
 
 - Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on <Keys>ctrl-alt-space</Keys>; `keys.json` itself takes single chords only
 

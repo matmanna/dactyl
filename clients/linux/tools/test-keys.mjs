@@ -1,5 +1,9 @@
 // run: node clients/linux/tools/test-keys.mjs
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "../shared/dactyl-nav.js";
 import { Grid, CopyMode, keyToken, move, search, findChar } from "../mods/dactyl-copy-mode/motions.js";
 import { scoreEntry } from "../shared/dactyl-match.js";
@@ -205,5 +209,31 @@ eq("every top bar key has a palette entry", bound.filter((a) => !["dactyl-topbar
 const handled = text("shared/dactyl-keys.js") + text("shared/dactyl-extra.js") + text("mods/dactyl-topbar/main.js");
 eq("every top bar command is handled", [...new Set([...bound, ...palette])].filter((a) => !new RegExp(`["' ]${a.split(".")[1]}["':]`).test(handled)), []);
 eq("no key is bound twice across spellings", Object.keys(keys.global).length, new Set(Object.keys(keys.global).map((k) => k.toLowerCase())).size);
+
+// the keys.json an install leaves in an app home
+const source = fileURLToPath(here);
+const installed = (before) => {
+  const home = mkdtempSync(join(tmpdir(), "dactyl-keys-"));
+  try {
+    if (before) writeFileSync(join(home, "keys.json"), JSON.stringify(before));
+    execFileSync("python3", ["-I", join(source, "setup/merge.py"), source, home], { stdio: "ignore" });
+    return JSON.parse(readFileSync(join(home, "keys.json"), "utf8"));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+};
+const defaults = ["ctrl-shift-n", "ctrl-shift-t", "ctrl-shift-w", "ctrl-shift-x", "ctrl-tab", "ctrl-shift-tab", "ctrl-pagedown", "ctrl-pageup", "ctrl-1", "ctrl-9", "ctrl-,", "ctrl-=", "ctrl--", "ctrl-0", "ctrl-shift-b", "ctrl-shift-o", "ctrl-shift-e", "ctrl-shift-z", "alt-h", "alt-left"];
+const fresh = installed();
+eq("a new home gets herdr-app's shortcuts", defaults.filter((k) => !fresh.global[k]), []);
+eq("and its copy, paste and find", ["ctrl-shift-c", "ctrl-shift-v", "ctrl-shift-f"].filter((k) => !fresh.terminal[k]), []);
+eq("dactyl's keys win over herdr-app's", [fresh.global["ctrl-shift-p"], fresh.global["ctrl-shift-k"]], [keys.global["ctrl-shift-p"], keys.global["ctrl-shift-k"]]);
+const repaired = installed(keys);
+eq("a home holding only dactyl's keys is repaired", defaults.filter((k) => !repaired.global[k]), []);
+const edited = installed({ global: { "ctrl-shift-t": "tab.new", "ctrl-alt-9": "space.new" } });
+eq("a home with its own shortcuts is left alone", [edited.global["ctrl-shift-w"], edited.global["ctrl-1"]], [undefined, undefined]);
+const withTopbar = readdirSync(new URL("layout", here)).filter((f) => text(`layout/${f}`).includes("dactyl-topbar")).map((f) => f.replace(".json", ""));
+const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "dactyl-topbar.close_tab" };
+eq("close keys spare the pane under a float in dactyl layouts", withTopbar.filter((n) => JSON.stringify(keys[`layout:${n}`]) !== JSON.stringify(closers)), []);
+eq("and stay herdr-app's own elsewhere", [fresh.global["ctrl-shift-x"], fresh.global["ctrl-shift-w"]], ["pane.close", "tab.close"]);
 
 process.exit(failed ? 1 : 0);

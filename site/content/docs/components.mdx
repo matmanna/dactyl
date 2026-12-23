@@ -85,6 +85,9 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
 | `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
+| `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
+| `dactyl-confirm` | asks before closing the window, updating or relaunching; <Keys>enter</Keys> confirms, <Keys>esc</Keys> cancels | <S v="partial" /> |
+| `dactyl-scripts` | lists and runs the actions of a lua `init.lua`; keys, filter and clicks, no wheel scrolling | <S v="works" /> |
 
 - palette: one list of app commands, `palette` entries from every mod's `mod.json`, sessions, tabs, panes, machines, themes, layouts and settings
   - ranking: exact, then prefix, word start, initials (`nt` finds new tab), letters in order, one typo; recently used entries rank higher

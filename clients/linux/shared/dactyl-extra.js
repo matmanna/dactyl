@@ -1,9 +1,9 @@
 import { run, exec, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking } from "herdr";
-import { snapshot, diffClosed, remember, reopenSteps, describe } from "./dactyl-undo.js";
+import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
-import { FLOATS, add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "./dactyl-float.js";
+import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
 export const UNREAD = "dactyl.unread";
@@ -26,7 +26,8 @@ export class ExtraCommands {
     if (checking()) return;
     const list = spaces();
     const snap = snapshot(list, panes(), terminals(), machines());
-    const gone = diffClosed(this.last, snap);
+    const parked = new Set((shared(FLOATS) ?? []).map((f) => f.terminal));
+    const gone = withoutTerminals(diffClosed(this.last, snap), parked);
     this.last = snap;
     if (gone.length) setShared(UNDO, remember(shared(UNDO), gone));
     const flags = shared(UNREAD) ?? {};
@@ -153,7 +154,7 @@ export class ExtraCommands {
   dock(terminal) {
     const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
     if (f?.overlay) closeOverlay(f.overlay);
-    run("terminal.keep", { terminal, place: "right" });
+    for (const [name, args] of keepSteps(terminal, spaces().length)) run(name, args);
     setShared(FLOATS, drop(shared(FLOATS), terminal));
   }
 
@@ -161,6 +162,20 @@ export class ExtraCommands {
     const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
     if (f?.overlay) closeOverlay(f.overlay);
     setShared(FLOATS, patch(shared(FLOATS), terminal, { minimized: true, overlay: null }));
+  }
+
+  kill(terminal) {
+    const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
+    if (f?.overlay) closeOverlay(f.overlay);
+    run("terminal.kill", { terminal });
+    setShared(FLOATS, drop(shared(FLOATS), terminal));
+  }
+
+  // herdr-app aims pane and tab commands at what is under a floating window, so a focused one closes itself instead
+  close(command) {
+    const f = focused();
+    if (f?.terminal && !f.pane && (shared(FLOATS) ?? []).some((x) => x.terminal === f.terminal)) return this.kill(f.terminal);
+    run(command);
   }
 
   apply(plan) {
@@ -196,6 +211,8 @@ export class ExtraCommands {
     else if (command === "update_go") guard(this.updateGo());
     else if (command === "relaunch_idle") this.relaunchWhenIdle();
     else if (command === "relaunch_go") this.relaunchGo(cx);
+    else if (command === "close_pane") this.close("pane.close");
+    else if (command === "close_tab") this.close("tab.close");
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimizeFloat();
     else if (command === "float_min_all") this.minimizeAll();

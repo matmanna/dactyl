@@ -1,9 +1,9 @@
 // run: node clients/linux/tools/test-extras.mjs
 import { readFileSync } from "node:fs";
-import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO } from "../shared/dactyl-undo.js";
+import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO, withoutTerminals } from "../shared/dactyl-undo.js";
 import { toggle, settle, markState } from "../shared/dactyl-unread.js";
 import { parseProbe, fullscreenPlan, readyToUpdate, parseInfo, startedWith } from "../shared/dactyl-system.js";
-import { add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "../shared/dactyl-float.js";
+import { add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "../shared/dactyl-float.js";
 import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
 import { rowText, screenText, candidates, resolve, selectedText, isBinary } from "../mods/dactyl-quicklook/scan.js";
 import { strip, tail, errorsOf, sections } from "../mods/dactyl-diagnostics/report.js";
@@ -102,6 +102,12 @@ eq("all hidden: minimize all restores", allPlan(fl.map((f) => ({ ...f, minimized
 eq("dock removes the entry", drop(fl, "t7").map((f) => f.terminal), ["t9"]);
 eq("window layout is a title bar over the terminal", layoutFor("t7").children.map((c) => c.content), [{ mod: "dactyl-float", props: { terminal: "t7" } }, { terminal: "t7" }]);
 eq("window key", floatKey("t7"), "float-t7");
+eq("dock goes beside the focused pane", keepSteps("t7", 1), [["terminal.keep", { terminal: "t7", place: "right" }]]);
+eq("dock with no session left makes one", keepSteps("t7", 0), [["space.new", {}], ["terminal.keep", { terminal: "t7", place: "tab" }]]);
+const closed = (...terminals) => terminals.map((terminal) => ({ terminal }));
+eq("a floated pane is not a close", withoutTerminals([{ kind: "pane", panes: closed("t7") }], new Set(["t7"])), []);
+eq("the rest of a closed tab stays", withoutTerminals([{ kind: "tab", panes: closed("t7", "t8") }], new Set(["t7"]))[0].panes, closed("t8"));
+eq("a session emptied by floating is not a close", withoutTerminals([{ kind: "space", tabs: [{ panes: closed("t7") }] }], new Set(["t7"])), []);
 
 // key sequences and modes
 eq("rex chord", normalizeChord("ctrl+b"), "ctrl-b");
