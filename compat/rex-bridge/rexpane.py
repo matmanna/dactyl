@@ -177,9 +177,21 @@ class Pane:
         self.paint()
 
     def paint(self):
+        self.redraw()
+        self.shown = {}
+        self.out(status_report("clear"))
+        self.records()
+        title = printable(self.call("title").get("title"))
+        if title:
+            self.out(("\x1b]2;%s\x1b\\" % title).encode())
+        self.cwd = None
+        self.look()
+
+    def redraw(self):
         """the whole screen and scrollback, once. output that arrived while it was
         being read is in it already, so the read is repeated until the terminal held still"""
         early = list(getattr(self.data, "held", []))
+        self.data.held = []
         for attempt in range(5):
             screen = self.rx.screen(self.ctl, self.session, self.block, self.kind == "plugin")
             moved = bool(early)
@@ -196,14 +208,6 @@ class Pane:
                 break
             time.sleep(0.05 * attempt)
         self.out(self.filter.feed(screen) + b"\x1b[?1004h")
-        self.shown = {}
-        self.out(status_report("clear"))
-        self.records()
-        title = printable(self.call("title").get("title"))
-        if title:
-            self.out(("\x1b]2;%s\x1b\\" % title).encode())
-        self.cwd = None
-        self.look()
 
     def take(self):
         if self.args.watch or not self.me or self.owner == self.me:
@@ -351,8 +355,12 @@ class Pane:
                 if b"q" in os.read(self.wake_r, 64):
                     self.code = 0
                     return
-                self.sized = True
+                first, self.sized = not self.sized, True
                 self.claim()
+                # the first paint was made for a size nobody was looking at
+                if first:
+                    time.sleep(0.2)
+                    self.redraw()
             if self.data in ready:
                 for op, raw in self.data.pump():
                     out, notes = self.stream.feed(raw)
