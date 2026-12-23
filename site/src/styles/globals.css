@@ -84,6 +84,27 @@ html > body[data-scroll-locked] {
   border-radius: 6px;
 }
 
+/* faq: rows and dividers, no box around them, so code blocks are not a card in a card */
+.dx-faq {
+  border-width: 1px 0;
+  border-radius: 0;
+  background: none;
+}
+.dx-faq [role='tablist'] {
+  padding: 0;
+}
+.dx-faq [role='tablist'] ~ [role='tabpanel'] {
+  padding: 12px 0 0;
+  border-radius: 0;
+  background: none;
+}
+.dx-faq div:has(> [role='tablist']) {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
 /* home */
 .dx-hero {
   display: flex;
