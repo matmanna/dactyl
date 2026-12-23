@@ -108,3 +108,63 @@ fn server_stop_replies_when_its_registry_flush_times_out() {
     let stop: serde_json::Value = serde_json::from_slice(&stop.stdout).unwrap();
     assert_eq!(stop["stopped"], true);
 }
+
+/// Every file under the state dir but the saved screens, which hold program output.
+fn state_bytes(dir: &std::path::Path) -> String {
+    let mut all = String::new();
+    for entry in fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            all.push_str(&String::from_utf8_lossy(&fs::read(path).unwrap()));
+        } else if path.is_dir() && !path.ends_with("screens") {
+            all.push_str(&state_bytes(&path));
+        }
+    }
+    all
+}
+
+#[test]
+fn command_lines_with_secrets_never_reach_the_state_files() {
+    let mut s = Session::new();
+    s.env.push(("DC_FOREGROUND_MS".into(), "30".into()));
+    let state = s.root.join("state/dactyl-core/test");
+    s.json(&["server", "start"]);
+    // the title is what zsh and friends set to the running command line
+    let script = "printf '\\033]2;mysql -pmadeup-title-2\\007'; sleep 600; :";
+    let params = serde_json::json!({
+        "argv": ["sh", "-c", script, "sh", "--token", "madeup-argv-3"],
+        "env": {"API_KEY": "madeup-env-1", "PLAIN_VAR": "kept-value"},
+    });
+    let secret = s.connect().call(1, "terminal.run", params)["result"]["address"].as_str().unwrap().to_string();
+    let plain = run(&s, &["sleep", "600"]);
+    let line = run(&s, &["--", "sh", "-c", "PGPASSWORD=madeup-line-4 sleep 600; :"]);
+    let registry = state.join("terminals.json");
+    let saved = || serde_json::from_slice::<serde_json::Value>(&fs::read(&registry).unwrap()).unwrap();
+    let record = |t: &str| saved()["terminals"][dactyl_core::terminals::parse_id(t).unwrap().to_string()].clone();
+    wait_until("foreground commands saved", || {
+        [&secret, &plain, &line].iter().all(|t| record(t)["foreground"].is_object())
+    });
+    let all = state_bytes(&state);
+    assert!(!all.contains("madeup"), "{all}");
+    assert_eq!(record(&secret)["argv"], serde_json::json!([]));
+    assert_eq!(record(&secret)["restart_env"], serde_json::json!({"PLAIN_VAR": "kept-value"}));
+    assert_eq!(record(&line)["argv"], serde_json::json!([]));
+    assert_eq!(record(&plain)["argv"], serde_json::json!(["sleep", "600"]));
+    assert_eq!(get(&s, &secret)["argv"][5], "madeup-argv-3", "a running core still knows it");
+}
+
+#[test]
+fn an_older_registry_holding_a_secret_is_rewritten_at_start() {
+    let s = Session::new();
+    let state = s.root.join("state/dactyl-core/test");
+    let t = run(&s, &["sleep", "600"]);
+    s.json(&["server", "stop"]);
+    let registry = state.join("terminals.json");
+    let old = fs::read_to_string(&registry).unwrap().replace(r#"["sleep","600"]"#, r#"["tool","--token=madeup-old"]"#);
+    assert!(old.contains("madeup-old"));
+    fs::write(&registry, &old).unwrap();
+    fs::write(state.join("terminals.tmp"), &old).unwrap();
+    s.json(&["server", "start"]);
+    wait_until("the old file is rewritten", || !state_bytes(&state).contains("madeup"));
+    assert_eq!(get(&s, &t)["argv"], serde_json::json!([]));
+}

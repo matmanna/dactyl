@@ -54,13 +54,13 @@ action = "never"
 | `never` or `deny` | do not start it again, reported or not |
 
 - `*` is one word; as the last word it is any words or none. rules are checked in order, and the first that fits decides
-- a command line that looks like it holds a secret is never stored. the terminal gets a shell and `core.log` says why, without the command
-  - the test errs toward yes (`--author x` counts, because of `auth`) and misses some cases, such as `mysql -phunter2`
+- a command line that looks like it holds a secret is not written to disk. the terminal gets a shell that says it was not started again
+  - the check is a guess: it errs toward yes (`--author x` counts, because of `auth`) and misses cases, such as `tool -k hunter2`
+  - [what it catches, what it misses and which files it does not cover](https://github.com/matmanna/dactyl/blob/main/core/docs/security.md#saved-command-lines)
 
 ### not finished
 
 - ask before relaunching on a remote machine: no "waiting for the user" state exists in the core yet
-- the terminal record still stores start and foreground command lines in `terminals.json`, secrets included, as upstream does
 - macos and windows: renamed, never built
 - `dcore network` still points at Herdr's hosted service; whether Dactyl should use it is undecided
 
