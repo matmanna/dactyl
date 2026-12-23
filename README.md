@@ -19,6 +19,12 @@ a desktop terminal for people who run several coding agents across a laptop and 
 
 <p align="center"><a href="site/img/film/dactyl-film.mp4">watch the 60 second film</a></p>
 
+## install
+
+```sh
+curl -fsSL https://get.dactyl.fly | sh
+```
+
 ## what it does
 
 <table width="100%">
@@ -38,17 +44,6 @@ a desktop terminal for people who run several coding agents across a laptop and 
 - runs beside herdr and leaves your herdr install alone
 - telemetry is off unless you turn it on
 - 50 terminals are ready in 0.33 s (rex 2.3 s) and use 34 MB (rex 78, herdr 18). rex is faster at raw output and at typing from its command line ([method](bench/README.md))
-
-## install
-
-```sh
-curl -fsSL https://get.dactyl.fly | sh
-```
-
-- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
-- installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
-- remove it: `sh ~/.local/share/dactyl/uninstall.sh`
-- the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
 
 ## how it is put together
 
