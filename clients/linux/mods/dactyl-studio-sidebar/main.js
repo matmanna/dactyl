@@ -7,6 +7,7 @@ import { spaces, agents, panes, theme, run, openOverlay, closeOverlay, shared, s
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { markState } from "./dactyl-unread.js";
+import { unlistedSession } from "./dactyl-bar.js";
 import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
@@ -277,6 +278,14 @@ export default class DactylStudioSidebar extends View {
       .h(this.isFolded(space) ? 0 : shownTabs.length * TAB_H).transition("height", { duration: MOTION, easing: "ease-out" }).children(rows)];
   }
 
+  // the bar takes the shown session's tabs back while they are folded away here
+  tellBar() {
+    const active = spaces().find((s) => s.active);
+    const group = active && !active.machine ? this.groups.list.find((g) => g.id === this.groups.of[active.id]) : null;
+    const id = unlistedSession(active, Boolean(active) && this.isFolded(active), Boolean(group?.folded));
+    if (!checking() && (shared("dactyl.sidebar.unlisted") ?? null) !== id) setShared("dactyl.sidebar.unlisted", id);
+  }
+
   openPalette() {
     closeOverlay("dactyl-device-switcher");
     closeOverlay("dactyl-pane-menu");
@@ -295,6 +304,7 @@ export default class DactylStudioSidebar extends View {
       this.filtering = true;
       cx.timer.after(30, () => this.filter.focus());
     }
+    this.tellBar();
     const needle = this.needle();
     const list = spaces().filter((s) => matchesFilter(s, needle));
     const allPanes = panes();
