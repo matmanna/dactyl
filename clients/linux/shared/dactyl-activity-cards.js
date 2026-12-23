@@ -14,8 +14,9 @@ function age(since) {
   return m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
 }
 
-// one card per agent that reports something, grouped by state; picked(agent) runs after a card is chosen
-export function activityCards(t, picked = () => {}, ring = t.chrome) {
+// one card per agent that reports something, grouped by state; picked(agent) runs after a card is chosen.
+// view keeps the hovered card, so the ring around its dot can match it
+export function activityCards(t, view, picked = () => {}, ring = t.chrome) {
   const allPanes = panes();
   const items = agentStates(agents());
   const rows = [];
@@ -36,8 +37,9 @@ export function activityCards(t, picked = () => {}, ring = t.chrome) {
           .when(Boolean(pane?.focused), (e) => e.bg(t.raised))
           .when(key === "done", (e) => e.opacity(0.7))
           .hover((s) => s.bg(t.hover))
+          .on_hover((h, cx) => { view.hover = h ? `agent-${a.address}` : view.hover === `agent-${a.address}` ? null : view.hover; cx.notify(); })
           .on_click(() => { run("agent.focus", { terminal: a.address }); picked(a); })
-          .child(div().pt(2).flex_none().child(deck([pane ? paneProgram(pane) : null], 24, { id: `act-deck-${a.address}`, ring: pane?.focused ? t.raised : ring, ...deckMark(key, t) })))
+          .child(div().pt(2).flex_none().child(deck([pane ? paneProgram(pane) : null], 24, { id: `act-deck-${a.address}`, ring: view.hover === `agent-${a.address}` ? t.hover : pane?.focused ? t.raised : ring, ...deckMark(key, t) })))
           .child(v_flex().flex_1().min_w(0).gap(1)
             .child(h_flex().gap(8).items_center()
               .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(t.foreground).child(title2))

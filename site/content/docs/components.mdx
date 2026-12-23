@@ -128,6 +128,18 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - to send it elsewhere, or nowhere, change the address in `clients/linux/mods/dactyl-telemetry/endpoint.json`
 - a `DO_NOT_TRACK` value other than `0` in the app's environment stops the dialog and the sending
 
+## motion
+
+- what moves, each for 160 ms:
+  - a tab in the top bar or a row in the sidebar opening, closing or changing place
+  - sidebar folds
+- an icon hops three times, about a second in all, when its session or tab starts to need you, fails or finishes
+- working dots and the pane header spinner move while work is in flight
+- `reduce motion` (settings, look; or the palette) is `follow system`, `off` or `on`
+  - when it applies, tabs and rows just appear and go, icons do not hop, the dots and spinner hold still, and the welcome shows its card and mascot without movement or blinking. color and the state dot still say what happened
+  - `follow system` asks the desktop portal for its reduced motion setting, or gnome's animation switch without a portal, and looks again every 15 seconds
+  - the choice is saved per layout in `settings.json`, and copied to the plain, glass and frost layouts
+
 ## layouts and themes
 
 | file | what |

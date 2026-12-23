@@ -15,6 +15,7 @@ import { watchUpdates } from "./dactyl-update.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
 import { tabsInBar } from "./dactyl-bar.js";
+import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion } from "./dactyl-motion.js";
 
 const DECK_H = 20;
 
@@ -105,7 +106,9 @@ export default class DactylTopbar extends View {
       this.adoptUntil = Date.now() + 1500;
     }
     this.keys = new KeyCommands();
-    this.widths = new Map();
+    this.slots = new Slots();
+    this.hops = new Hops();
+    watchSystemMotion(cx);
     this.recency = new Recency();
     this.hoverTab = null;
     watchUserPrograms(cx);
@@ -203,37 +206,49 @@ export default class DactylTopbar extends View {
     // Tabs
     const tabEls = [];
     const agentList = inBar ? agents() : [];
-    for (const tab of inBar ? tabs : []) {
+    const still = reduced() || hidden();
+    const shownTabs = (inBar ? tabs : []).map((tab) => {
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);
       const p = tabPanes[0];
       const label = tabLabel(tab, p);
       const order = this.recency.order(tab.id, tabPanes);
-      const ring = this.hoverTab === tab.id ? t.hover : tab.active ? t.raised : t.chrome;
+      const ring = tab.active ? t.raised : this.hoverTab === tab.id ? t.hover : t.chrome;
       const progs = order.programs.length ? order.programs : [null];
       const state = markState(mostUrgent(agentStates(agentList.filter((a) => a.tab === tab.id)))?.state ?? tab.status ?? null, Boolean(shared("dactyl.unread")?.[tab.id]));
+      this.hops.see(tab.id, state, cx, still);
+      return { id: tab.id, data: { tab, label, progs, ring, state } };
+    });
+    for (const entry of this.slots.update(active?.id, shownTabs, cx, still)) {
+      const { tab, label, progs, ring, state } = entry.data;
+      const leaving = gone(entry);
       const mark = state && state !== "idle" ? indicator(state, t, 6) : null;
       const icon = div().relative().w(deckWidth(progs.length, DECK_H)).h(DECK_H).flex_none()
-        .child(div().absolute().left(0).top(0).when(state === "blocked" || state === "failed" || state === "done", (e) => e.loop("top", { from: 1, to: -3, period: 640, easing: "ease-out" }))
+        .child(this.hops.place(div().absolute().left(0), tab.id, 0, still)
           .child(deck(progs, DECK_H, { id: `tb-deck-${tab.id}`, ring, ...deckMark(state, t) })));
       const showX = tab.active || this.hoverTab === tab.id;
-      const el = soft(h_flex().id(`tb-tab-${tab.id}`).h(TAB_H).pl(10).pr(8).gap(8).items_center().flex_none())
+      let el = soft(h_flex().id(`tb-tab-${tab.id}`).h(TAB_H).pl(10).pr(8).gap(8).items_center().flex_none())
         .border(1).border_color(tab.active && glass() ? t.border : "#00000000")
         .when(tab.active, (e) => e.bg(t.raised))
-        .hover((s) => s.bg(tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer()
-        .on_hover((h, cx) => { this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
-        .on_click(() => run("tab.select", { id: tab.id }))
         .child(icon)
         .child(div().text_size(13).when(tab.active, (e) => e.font_medium()).text_color(tab.active ? t.foreground : t.muted).truncate().max_w(160).child(label))
-        .when(Boolean(mark), (e) => e.child(mark))
-        .child(
-          soft(div().id(`tb-tab-x-${tab.id}`).size(20).flex_none().flex().items_center().justify_center()).text_color(t.dim)
-            .when(!showX, (e) => e.invisible())
-            .hover((h) => h.bg(t.hover).text_color(t.foreground))
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: tab.id }); })
-            .child(svg("mods/dactyl-topbar/x.svg").size(12))
-        );
-      tabEls.push(el);
+        .when(Boolean(mark), (e) => e.child(mark));
+      // a closing tab is only a picture of itself, so it takes no hover or clicks
+      const close = soft(div().id(`tb-tab-x-${tab.id}`).size(20).flex_none().flex().items_center().justify_center()).text_color(t.dim)
+        .when(!showX, (e) => e.invisible())
+        .child(svg("mods/dactyl-topbar/x.svg").size(12));
+      if (!leaving) {
+        close.hover((h) => h.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: tab.id }); });
+        el = el.hover((s) => s.bg(tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer()
+          .on_hover((h, cx) => { this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
+          .on_click(() => run("tab.select", { id: tab.id }));
+      }
+      // the space between tabs belongs to the slot, so a closed one leaves nothing behind
+      tabEls.push(slot(h_flex().id(`tb-slot-${tab.id}`).flex_none(), this.slots, entry, "w")
+        .child(div().id(`tb-size-${tab.id}`).flex().flex_none().pr(4)
+          .on_size_change((size, cx) => this.slots.measured(tab.id, size.width, cx))
+          .child(el.child(close))));
     }
     tabEls.push(
       pill(div().id("tb-new").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
@@ -242,7 +257,7 @@ export default class DactylTopbar extends View {
         .on_click(() => run("tab.new"))
         .child(svg("mods/dactyl-topbar/plus.svg").size(16))
     );
-    parts.push(h_flex().id("tb-tabs").flex_1().min_w(0).ml(4).gap(4).items_center().overflow_x_scroll().children(tabEls));
+    parts.push(h_flex().id("tb-tabs").flex_1().min_w(0).ml(4).items_center().overflow_x_scroll().children(tabEls));
     // Activity and the palette sit at the right end while the sidebar is closed
     if (!sidebarShown()) {
       const states = agentStates(agents()).map((x) => x.state);

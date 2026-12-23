@@ -12,6 +12,7 @@ _dactyl's layout, themes and mods for herdr-app_
 - `keys.json`: key bindings merged into the app home
 - `setup/`: install, start, glass and migration scripts
 - `tools/`: icon build scripts and node tests
+- motion lives in `shared/dactyl-motion.js`; every animation a mod adds must stop under reduce motion
 - `assets/`: app icon and other files setup copies
 
 ## install
