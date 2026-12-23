@@ -5,7 +5,7 @@
 
 listens on unix sockets only. default socket: $XDG_RUNTIME_DIR/dactyl-rexd/server.sock
 """
-import argparse, base64, hashlib, json, os, platform, pwd, queue, re, secrets, socket, stat, struct, subprocess, sys
+import argparse, base64, hashlib, json, os, platform, pwd, queue, re, secrets, shutil, socket, stat, struct, subprocess, sys
 import threading, time, uuid
 from datetime import datetime, timezone
 
@@ -134,7 +134,13 @@ def result_of(got):
 
 class Core:
     def __init__(self, dcore):
-        self.dcore, self.line, self.lock = dcore, None, threading.Lock()
+        self.dcore, self.line, self.lock, self.features = dcore, None, threading.Lock(), None
+
+    def has(self, feature):
+        """what a newer core offers; an older one gets the longer way round"""
+        if self.features is None:
+            self.features = set(self.call("hello", {}).get("features") or [])
+        return feature in self.features
 
     def call(self, method, params=None):
         with self.lock:
@@ -146,9 +152,10 @@ class Core:
                 except (Gone, ValueError) as e:
                     if self.line:
                         self.line.close()
-                    self.line = None
+                    self.line = self.features = None
                     # a write may have happened, so only reads are sent again
-                    if attempt == 2 or method not in ("terminal.list", "terminal.get", "terminal.read", "doc.get", "server.status"):
+                    if attempt == 2 or method not in ("terminal.list", "terminal.get", "terminal.read", "doc.get", "server.status", "hello",
+                                                    "terminal.modes"):
                         raise Refused("internal", "dactyl-core is not reachable: %s" % e)
 
 
@@ -330,7 +337,9 @@ class Model:
             line = None
             try:
                 line = Line(self.server.dcore)
-                line.call("events.subscribe", {})
+                # never clipboard: it would put copied text on this connection
+                extras = {"extras": ["status_removed", "pwd"]} if self.core.has("extra_events") else {}
+                line.call("events.subscribe", extras)
                 self.dirty.set()
                 while True:
                     if line.readline().get("method") != "heartbeat":
@@ -806,29 +815,42 @@ class Api:
                     raise Refused("bad_request", "%s must be from 1 to 65535" % k)
             return {}
         if name == "modes":
-            got = paint(self.server.dcore, b["addr"], rec["cols"], rec["rows"], 0)
-            last = dict((m.group(1), m.group(2)) for m in re.finditer(rb"\x1b\[\?(\d+)([hl])", got))
-            alternate = any(last.get(n) == b"h" for n in (b"47", b"1047", b"1049"))
-            modes = [("wraparound", 7, last.get(b"7") != b"l", True), ("bracketed_paste", 2004, last.get(b"2004") == b"h", False)]
-            return {"screen": "alternate" if alternate else "primary",
-                    "modes": [dict({"name": n, "number": i, "set": on}, **({"default": True} if d else {}))
-                              for n, i, on, d in modes]}
+            return self.modes(b)
         if name == "format":
             return self.format(b, args)
         return self.blob_read(args)
 
+    def modes(self, b):
+        if self.core.has("terminal_modes"):
+            got = self.core.call("terminal.modes", {"terminal": b["addr"]})
+            on = {m["mode"] for m in got["modes"] if m["on"]}
+            alternate, wrap = got["alt_screen"], 7 in on
+        else:
+            rec = b["rec"]
+            painted = paint(self.server.dcore, b["addr"], rec["cols"], rec["rows"], 0)
+            last = {int(m.group(1)): m.group(2) for m in re.finditer(rb"\x1b\[\?(\d{1,5})([hl])", painted)}
+            on = {n for n, v in last.items() if v == b"h"}
+            alternate, wrap = bool(on & {47, 1047, 1049}), last.get(7) != b"l"
+        modes = [("wraparound", 7, wrap, True), ("bracketed_paste", 2004, 2004 in on, False)]
+        return {"screen": "alternate" if alternate else "primary",
+                "modes": [dict({"name": n, "number": i, "set": value}, **({"default": True} if d else {}))
+                          for n, i, value, d in modes]}
+
     def format(self, b, args):
         kind = args.get("format") or "text"
         rec = b["rec"]
-        if kind == "text":
-            got = self.core.call("terminal.read", {"terminal": b["addr"], "lines": self.server.history})
-            content = got.get("text") or ""
+        formats = self.core.has("read_formats")
+        if kind == "text" or (kind == "html" and formats):
+            params = {"terminal": b["addr"], "lines": self.server.history}
+            if formats:
+                params.update(format=kind, unwrap=bool(args.get("unwrap")))
+            content = self.core.call("terminal.read", params).get("text") or ""
             if args.get("trim"):
                 content = "\n".join(line.rstrip() for line in content.split("\n"))
         elif kind == "vt":
             content = paint(self.server.dcore, b["addr"], rec["cols"], rec["rows"], self.server.history).decode("utf-8", "replace")
         else:
-            raise Refused("not_supported", "only text and vt are supported")
+            raise Refused("not_supported", "that format needs a newer dactyl-core")
         limit = args.get("max_bytes") or 0
         if not isinstance(limit, int) or limit < 0:
             raise Refused("bad_request", "max_bytes must not be negative")
@@ -1626,6 +1648,13 @@ def listen(path):
     return sock
 
 
+def find_core():
+    for name in ("dcore", "dactyl-core", os.path.expanduser("~/.local/bin/dcore")):
+        if shutil.which(name):
+            return shutil.which(name)
+    return "dcore"
+
+
 def default_socket():
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     base = os.path.join(runtime, "dactyl-rexd") if runtime else os.path.expanduser("~/.cache/dactyl-rexd")
@@ -1636,7 +1665,7 @@ def main():
     ap = argparse.ArgumentParser(prog="dactyl-rexd", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version="dactyl-rexd " + VERSION)
     ap.add_argument("--socket", action="append", help="listen here (repeatable)")
-    ap.add_argument("--dcore", default=os.environ.get("DACTYL_CORE", "dcore"))
+    ap.add_argument("--dcore", default=os.environ.get("DACTYL_CORE") or find_core())
     ap.add_argument("--history", type=int, default=2000, help="scrollback lines a client is sent (default 2000)")
     ap.add_argument("-v", "--verbose", action="store_true", help="log each method and its outcome")
     args = ap.parse_args()
