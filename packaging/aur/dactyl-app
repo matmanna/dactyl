@@ -1,0 +1,19 @@
+#!/bin/sh
+# Opens Dactyl from a system package, setting up this user's app home first.
+#   dactyl-app           open the window
+#   dactyl-app --setup   only set up
+set -eu
+prefix=$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")
+client=$prefix/share/dactyl/client
+export PATH="$prefix/lib/dactyl:$PATH"
+export DACTYL_CORE="${DACTYL_CORE:-$prefix/bin/dactyl-core}"
+home=${DACTYL_APP_HOME:-$HOME/.herdr-app-dactyl}
+installed=$(cat "$prefix/share/dactyl/package")
+stamp=$home/dactyl/package
+
+if [ "${1:-}" = --setup ] || [ "$(cat "$stamp" 2>/dev/null || true)" != "$installed" ]; then
+  DACTYL_NO_LINKS=1 bash "$client/clients/linux/setup/install.sh" --no-switch
+  printf '%s\n' "$installed" >"$stamp"
+fi
+[ "${1:-}" != --setup ] || exit 0
+exec "$client/clients/linux/setup/run-dactyl.sh" "$@"

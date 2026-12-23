@@ -1,0 +1,7 @@
+#!/bin/sh
+# The dactyl command from a system package: the window app and dcore are not on PATH.
+prefix=$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")
+export PATH="$prefix/lib/dactyl:$PATH"
+export REX_APP="${REX_APP:-$prefix/bin/dactyl-app}"
+export DACTYL_CORE="${DACTYL_CORE:-$prefix/bin/dactyl-core}"
+exec "$prefix/share/dactyl/client/compat/rex-cli/rex" "$@"

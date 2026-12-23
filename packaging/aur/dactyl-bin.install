@@ -1,0 +1,14 @@
+post_install() {
+  echo "open Dactyl from the app menu, or run dactyl-app. the first start sets up your user:"
+  echo "  ~/.herdr-app-dactyl, a user service, and hooks in claude code's and bob's settings when present"
+}
+
+post_upgrade() {
+  echo "close and reopen the Dactyl window. a running dactyl-core keeps the old version until:"
+  echo "  dactyl-core server restart"
+}
+
+post_remove() {
+  echo "left in your home: ~/.herdr-app-dactyl, ~/.local/share/dactyl, ~/.config/dactyl-core,"
+  echo "  the hooks in claude code's and bob's settings, and the dactyl-agent-resume user service"
+}
