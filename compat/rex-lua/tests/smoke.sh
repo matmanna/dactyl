@@ -34,7 +34,11 @@ cat api.out
 "$lua" do "$here/events.lua" 2> events.err
 "$lua" do "$here/more.lua" > more.out 2> more.err
 cat more.out
+mkdir -p "$dir/app"
+DC_SESSION=rexlua DACTYL_LUA_HERDR_APP="$here/herdr-stub.py" DACTYL_LUA_WINDOW=1 \
+  "$lua" do "$here/window.lua" log="$dir/app/calls.log" focus="$dir/app/focus" > window.out 2> window.err
+cat window.out
 "$lua" run "$here/../examples/checks.lua"
 python3 -B "$here/blocks.py"
-if grep -q '^FAIL' api.out more.out; then exit 1; fi
-echo "passed: $(cat api.out more.out | grep -c '^ok') checks"
+if grep -q '^FAIL' api.out more.out window.out; then exit 1; fi
+echo "passed: $(cat api.out more.out window.out | grep -c '^ok') checks"
