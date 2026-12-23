@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""runs dactyl-rexd against a throwaway dactyl-core: its own home, runtime folder and session name
+
+  DCORE=path REX=path python3 -B test.py
+"""
+import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, select, shutil, signal, socket, stat
+import struct, subprocess, sys, tempfile, termios, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+DCORE = os.environ.get("DCORE") or shutil.which("dcore") or os.path.expanduser("~/.local/bin/dcore")
+REX = os.environ.get("REX") or os.path.expanduser("~/.local/opt/rex/1.0.1/rex")
+CLIENT = os.path.join(HERE, "..", "rex-bridge", "dactyl-rex")
+
+passed, failed = 0, []
+
+
+def check(name, ok, detail=""):
+    global passed
+    if ok:
+        passed += 1
+    else:
+        failed.append(name)
+    print("%s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok or not detail else ": %s" % str(detail)[:400]))
+
+
+def load(path, name):
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def wait(test, seconds=5):
+    end = time.monotonic() + seconds
+    while True:
+        got = test()
+        if got or time.monotonic() > end:
+            return got
+        time.sleep(0.05)
+
+
+if not os.path.exists(DCORE):
+    print("skip: no dcore at %s" % DCORE)
+    sys.exit(0)
+
+os.makedirs(os.path.expanduser("~/.cache"), exist_ok=True)
+ROOT = tempfile.mkdtemp(prefix="rxd", dir=os.path.expanduser("~/.cache"))
+BIN, HOME, RUN = ROOT + "/bin", ROOT + "/h", ROOT + "/x"
+for folder in (BIN, HOME, RUN):
+    os.makedirs(folder, mode=0o700)
+# nothing is inherited, so a dactyl or rex terminal running this cannot point the test at itself
+ENV = {"HOME": HOME, "XDG_RUNTIME_DIR": RUN, "XDG_STATE_HOME": HOME + "/state", "XDG_CONFIG_HOME": HOME + "/config",
+       "XDG_DATA_HOME": HOME + "/data", "XDG_CACHE_HOME": HOME + "/cache", "DC_SESSION": "rexdtest", "SHELL": "/bin/sh",
+       "PATH": BIN + ":/usr/bin:/bin", "LANG": "C.UTF-8", "REX_AUTOSTART": "0", "REX_RUNTIME_DIR": RUN + "/rex",
+       "DACTYL_CORE": DCORE, "PYTHONDONTWRITEBYTECODE": "1"}
+SOCK = RUN + "/dactyl-rexd/server.sock"
+client = load(CLIENT, "dactyl_rex")
+
+
+def run(*argv, **kw):
+    return subprocess.run(argv, env=ENV, capture_output=True, text=True, timeout=30, **kw)
+
+
+def dcore(*argv):
+    got = run(DCORE, *argv)
+    return got.stdout
+
+
+def rpc(method, params):
+    p = subprocess.run([DCORE, "connect"], env=ENV, text=True, capture_output=True, timeout=10,
+                       input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n")
+    return json.loads(p.stdout.splitlines()[0])["result"]
+
+
+def term(name, labels):
+    params = {"name": name, "argv": ["/bin/sh"], "cwd": HOME, "keep": True, "no_parent": True, "labels": labels}
+    return rpc("terminal.run", params)["address"]
+
+
+def size_of(addr):
+    got = rpc("terminal.get", {"terminal": addr})
+    return got["cols"], got["rows"]
+
+
+def screen_has(addr, text):
+    return wait(lambda: text in (rpc("terminal.read", {"terminal": addr, "lines": 200}).get("text") or ""))
+
+
+class Control(client.Control):
+    def __init__(self):
+        super().__init__("unix://" + SOCK, "rex")
+
+    def fails(self, method, payload=None):
+        try:
+            self.call(method, payload)
+        except client.Fail as e:
+            return str(e)
+        return ""
+
+    def until(self, test, seconds=5):
+        """reads events until one matches"""
+        end = time.monotonic() + seconds
+        while True:
+            for e in self.events:
+                if test(e):
+                    self.events.remove(e)
+                    return e
+            if time.monotonic() > end:
+                return None
+            if getattr(self.ws, "held", []) or select.select([self.ws.fileno()], [], [], 0.1)[0]:
+                self.take(take(self.ws)[1])
+
+
+def take(ws):
+    """the next message; the client parks the rest of a read in `held`"""
+    if not getattr(ws, "held", []):
+        ws.held = ws.frames()
+    return ws.held.pop(0) if ws.held else ws.next()
+
+
+def inner(e):
+    return (e.get("payload") or {}).get("event") or {} if e.get("type") == "session_event" else {}
+
+
+def raw_hello(extra, then=None):
+    ws = client.WS(client.Pipe("unix://" + SOCK), "/api/control", client.CONTROL)
+    ws.send(1, json.dumps(dict({"type": "hello", "client": {"kind": "cli"}}, **extra)).encode())
+    try:
+        op, raw = ws.next()
+        if then is not None:
+            ws.send(1, then)
+            op, raw = ws.next()
+        return json.loads(raw)
+    except (client.Fail, OSError) as e:
+        return {"closed": getattr(ws, "closed", None) or str(e)}
+
+
+def stream_of(ctl, sid, bid):
+    data, nonce = client.open_stream(ctl, "unix://" + SOCK, "rex", sid, bid)
+    mark = b"\x1b_rex1;%d;" % nonce
+    return data, mark, bytearray()
+
+
+def read_until(data, got, needle, seconds=5):
+    end = time.monotonic() + seconds
+    while needle not in got and time.monotonic() < end:
+        if getattr(data, "held", []) or select.select([data.fileno()], [], [], 0.1)[0]:
+            try:
+                got.extend(take(data)[1])
+            except client.Fail:
+                break
+    return needle in got
+
+
+def tty(argv, env=ENV):
+    """a command on its own terminal, 90 by 30"""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve(argv[0], argv, env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 90, 0, 0))
+    return pid, fd
+
+
+def tty_until(fd, got, needle, seconds=8):
+    end = time.monotonic() + seconds
+    while needle not in got and time.monotonic() < end:
+        if select.select([fd], [], [], 0.1)[0]:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            got.extend(chunk)
+    return needle in got
+
+
+def bridge():
+    log = open(ROOT + "/rexd.log", "ab")
+    proc = subprocess.Popen([sys.executable, "-B", HERE + "/dactyl-rexd", "-v"], env=ENV, stderr=log, stdout=log)
+    wait(lambda: os.path.exists(SOCK))
+    return proc
+
+
+def stop(proc):
+    proc.terminate()
+    proc.wait(5)
+
+
+FAKE_SSH = r'''#!/usr/bin/env python3
+# stands in for ssh: runs the remote command here, or forwards a unix socket as -L does
+import os, socket, sys, threading, time
+args, forward, rest, i = sys.argv[1:], None, [], 0
+while i < len(args):
+    a = args[i]
+    if rest:
+        rest.append(a)
+        i += 1
+        continue
+    if a == "-L":
+        forward = args[i + 1]
+    if a in ("-L", "-o", "-p", "-i", "-l", "-F", "-J"):
+        i += 2
+        continue
+    if a == "--" or a.startswith("-"):
+        i += 1
+        continue
+    rest.append(a)
+    i += 1
+if not forward:
+    os.environ["PATH"] = os.environ["HOME"] + "/.local/bin:" + os.environ["PATH"]
+    os.execv("/bin/sh", ["sh", "-c", " ".join(a for a in rest[1:] if a != "--")])
+local, remote = forward.split(":", 1)
+server = socket.socket(socket.AF_UNIX)
+server.bind(local)
+server.listen(8)
+
+
+def pipe(a, b):
+    try:
+        while data := a.recv(65536):
+            b.sendall(data)
+        b.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+
+
+def watch():
+    parent = os.getppid()
+    while os.getppid() == parent:
+        time.sleep(0.2)
+    os._exit(0)
+
+
+threading.Thread(target=watch, daemon=True).start()
+while True:
+    near, _ = server.accept()
+    far = socket.socket(socket.AF_UNIX)
+    far.connect(remote)
+    threading.Thread(target=pipe, args=(near, far), daemon=True).start()
+    threading.Thread(target=pipe, args=(far, near), daemon=True).start()
+'''
+
+proc = None
+try:
+    run(DCORE, "server", "start")
+    one = term("one", {"herdr.space": "s1", "herdr.tab": "t1"})
+    two = term("two", {"herdr.space": "s1", "herdr.tab": "t1"})
+    three = term("three", {"herdr.space": "s1", "herdr.tab": "t2"})
+    loose = term("loose", {})
+    leaf = lambda i, a, w: {"id": i, "type": "block", "content": {"terminal": a}, "size": {"weight": w}}
+    doc = {"spaces": [{"id": "s1", "name": "work", "folder": HOME, "machine": "local", "tabs": [
+        {"id": "t1", "name": "code", "root": {"id": "r1", "type": "row", "size": {"weight": 1},
+                                              "children": [leaf("b1", one, 3), leaf("b2", two, 1)]}},
+        {"id": "t2", "name": "logs", "root": leaf("b3", three, 1)}]}]}
+    version = rpc("doc.get", {"name": "herdr-app"}).get("version", 0)
+    rpc("doc.set", {"name": "herdr-app", "value": doc, "version": version})
+    proc = bridge()
+
+    print("# socket and handshake")
+    check("socket is 0600", stat.S_IMODE(os.stat(SOCK).st_mode) == 0o600, oct(os.stat(SOCK).st_mode))
+    check("folder is 0700", stat.S_IMODE(os.stat(os.path.dirname(SOCK)).st_mode) == 0o700)
+    ctl = Control()
+    check("welcome", ctl.welcome["protocol"] == "rex.control.v1" and ctl.welcome["api_revision"] == 31, ctl.welcome)
+    check("an older client's revision is used", raw_hello({"api_revision": 24, "api_min_revision": 12}).get("api_revision") == 24)
+    check("a newer client gets 31", raw_hello({"api_revision": 90}).get("api_revision") == 31)
+    check("no common revision closes", "closed" in raw_hello({"api_revision": 90, "api_min_revision": 80}))
+    check("unknown method", "method_not_found" in ctl.fails("session.teleport"))
+    check("unknown block method", "method_not_found" in ctl.fails("block.method", {"method": "launch"}) or "bad_request" in ctl.fails("block.method", {"method": "launch"}))
+    check("wrong payload type", "bad_request" in ctl.fails("session.view", {"session_id": 5}))
+    check("not json closes", "closed" in raw_hello({"api_revision": 31}, b"{nope"))
+    check("an oversized message closes", "closed" in raw_hello({"api_revision": 31}, b" " * (1 << 20 | 1)))
+    check("a hello that is not an object closes", "closed" in raw_hello({"api_revision": "x"}))
+    check("still serving", ctl.call("server.status")["api_revision"] == 31)
+
+    print("# sessions, windows, splits")
+    listed = ctl.call("session.list")["sessions"]
+    by_label = {s["label"]: s["session_id"] for s in listed}
+    check("sessions from the document and the loose terminals", sorted(by_label) == ["terminals", "work"], listed)
+    sid = by_label["work"]
+    check("a method needs an attach", "conflict" in ctl.fails("session.view", {"session_id": sid}))
+    view = ctl.call("session.attach", {"session_id": sid})["view"]
+    windows = view["windows"]
+    check("windows are tabs", [w["label"] for w in windows] == ["code", "logs"], windows)
+    split = windows[0]["layers"][0]["layout"].get("split") or {}
+    check("split direction and ratio", split.get("direction") == "horizontal" and split.get("ratio") == 0.75, split)
+    blocks = {b["label"]: b["block_id"] for w in windows for b in w["layers"][0]["blocks"]}
+    check("blocks are terminals", sorted(blocks) == ["one", "three", "two"], blocks)
+    clients = ctl.call("client.list")["clients"]
+    desktop = [c for c in clients if c["info"].get("name") == "Dactyl"]
+    owner = windows[0]["layers"][0]["blocks"][0]["owner"]
+    check("the dactyl window owns every block", desktop and owner == desktop[0]["client_id"], clients)
+    at = lambda name, **kw: dict({"session_id": sid, "block_id": blocks[name]}, **kw)
+    check("describe block", ctl.call("session.describe_block", at("one"))["block"]["window_id"] == windows[0]["window_id"])
+    got = ctl.call("target.resolve", {"kinds": ["block"], "queries": ["two", "nothing", blocks["one"][-6:]]})["results"]
+    check("target.resolve", [r["status"] for r in got] == ["resolved", "not_found", "resolved"], got)
+
+    print("# terminal")
+    ctl.call("session.attach_all", {"event_scope": "all"})
+    before = size_of(one)
+    data, mark, seen = stream_of(ctl, sid, blocks["one"])
+    check("stream opens with a snapshot and a size", read_until(data, seen, mark) and seen.startswith(b"GHOSTSNP"), bytes(seen[:40]))
+    check("the size is the dactyl terminal's",
+          read_until(data, seen, b'"cols":%d,"rows":%d' % before), bytes(seen[-200:]))
+    ctl.call("com.superlogical.terminal.write", at("one", args={"data": "echo written-$((40+2))"}))
+    ctl.call("client.key", at("one", key={"key": "enter", "mods": "", "action": "press"}))
+    check("input reaches the terminal", screen_has(one, "written-42"))
+    check("output streams live", read_until(data, seen, b"written-42"))
+    dcore("send", one, "echo from-$((1+1))-dcore")
+    check("dcore input shows on the rex stream", read_until(data, seen, b"from-2-dcore"))
+    ctl.call("block.event", at("one", event={"type": "paste", "payload": {"text": "echo pasted-$((2+3))"}}))
+    ctl.call("client.key", at("one", key={"key": "enter", "mods": "", "action": "press"}))
+    check("paste", screen_has(one, "pasted-5"))
+    ctl.call("client.key", at("one", key={"key": "c", "mods": "ctrl", "action": "press", "unshifted_codepoint": 99}))
+    ctl.call("com.superlogical.terminal.resize", at("one", args={"columns": 40, "rows": 12}))
+    ctl.call("session.own_block", {"session_id": sid, "block_ids": [blocks["one"]], "mode": "take"})
+    time.sleep(0.3)
+    check("a client cannot resize the pane", size_of(one) == before, size_of(one))
+    got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "text"}))
+    check("format text", "written-42" in got["content"], got)
+    got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "vt"}))
+    check("format vt", "pasted-5" in got["content"], got["content"][-200:])
+    got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "text", "max_bytes": 64}))
+    rest = ctl.call("com.superlogical.terminal.blob_read", at("one", args={"id": got["id"], "offset": len(got["content"].encode())}))
+    check("large results are paged", not got["eof"] and rest["data"] and rest["total"] == got["total"], (got, rest))
+    check("size", ctl.call("com.superlogical.terminal.size", at("one"))["columns"] == before[0])
+    got = ctl.call("com.superlogical.terminal.process", at("one"))
+    check("process", got["child"]["pid"] > 0, got)
+    check("modes", ctl.call("com.superlogical.terminal.modes", at("one"))["screen"] == "primary")
+
+    stuck = Control()
+    stuck.call("session.attach", {"session_id": sid})
+    for _ in range(200):
+        stuck.request("com.superlogical.terminal.format", at("one", args={"format": "text"}))
+    check("a client that stops reading does not stall the others", ctl.call("session.list")["sessions"])
+    print("# events and agent status")
+    ctl.events.clear()
+    dcore("send", one, "printf '\\033]7501;state=blocked:kind=permission:app=testagent:msg=%s\\033\\\\' $(printf 'may I' | base64)")
+    got = ctl.until(lambda e: inner(e).get("type") == "block_event" and inner(e)["payload"]["name"] == "program_status_changed")
+    record = got and inner(got)["payload"]["payload"]["record"]
+    check("agent status event", record and record["state"] == "blocked", record)
+    got = ctl.call("com.superlogical.terminal.program_status", at("one"))["records"]
+    check("agent status listed", got and got[0]["state"] == "blocked", got)
+    dcore("send", one, "printf '\\033]2;new title\\007'; sleep 2")
+    got = ctl.until(lambda e: inner(e).get("type") == "block_event" and inner(e)["payload"]["name"] == "title_changed"
+                    and inner(e)["payload"]["payload"]["title"] == "new title")
+    check("title event", got)
+    four = term("four", {"herdr.space": "s1", "herdr.tab": "t3"})
+    check("a new terminal is announced", ctl.until(lambda e: inner(e).get("type") == "window_created"))
+    dcore("kill", four)
+    dcore("rm", four)
+    check("a removed one too", ctl.until(lambda e: inner(e).get("type") == "window_closed"))
+
+    print("# changes, written back")
+    shell = {"block": {"flavor": "com.superlogical.terminal.shell", "options": {}}}
+    tabs = lambda: rpc("doc.get", {"name": "herdr-app"})["value"]["spaces"][0]["tabs"]
+    made = ctl.call("session.new_split", {"session_id": sid, "anchor_id": blocks["three"], "direction": "vertical",
+                                          "side": "after", "ratio": 0.5, "layout": shell, "focus": True})
+    root = next(t for t in tabs() if t["id"] == "t2")["root"]
+    check("split is in the document", root.get("type") == "column" and len(root["children"]) == 2, root)
+    view = ctl.call("session.view", {"session_id": sid})
+    check("split is in the view", "split" in view["windows"][1]["layers"][0]["layout"], view["windows"][1])
+    ctl.call("block.close", {"session_id": sid, "block_id": made["block_ids"][0]})
+    root = next(t for t in tabs() if t["id"] == "t2")["root"]
+    check("close removes it from the document", [c["content"]["terminal"] for c in root.get("children", [root])] == [three], root)
+    made = ctl.call("session.new_window", {"session_id": sid, "window_label": "extra", "layout": shell})
+    check("new window is a new tab", [t["name"] for t in tabs()][-1] == "extra", tabs())
+    ctl.call("session.set_window_label", {"session_id": sid, "window_id": made["window_id"], "label": "renamed"})
+    check("window rename", [t["name"] for t in tabs()][-1] == "renamed", tabs())
+    ctl.call("session.set_block_label", {"session_id": sid, "block_id": made["block_ids"][0], "label": "mine"})
+    view = ctl.call("session.view", {"session_id": sid})
+    check("block rename", view["windows"][-1]["layers"][0]["blocks"][0]["label"] == "mine", view["windows"][-1])
+    ctl.call("session.close_window", {"session_id": sid, "window_id": made["window_id"]})
+    check("window close", [t["id"] for t in tabs()] == ["t1", "t2"], tabs())
+    ctl.call("session.set_label", {"session_id": sid, "label": "job"})
+    check("session rename", rpc("doc.get", {"name": "herdr-app"})["value"]["spaces"][0]["name"] == "job")
+    made = ctl.call("session.create", {"label": "fresh", "initial_windows": [{"layout": shell}]})
+    spaces = rpc("doc.get", {"name": "herdr-app"})["value"]["spaces"]
+    check("session create", [s["name"] for s in spaces] == ["job", "fresh"], spaces)
+    ctl.call("session.attach", {"session_id": made["session_id"]})
+    ctl.call("session.destroy", {"session_id": made["session_id"]})
+    check("session destroy", "fresh" not in [s["label"] for s in ctl.call("session.list")["sessions"]])
+
+    print("# ids and the end of a program")
+    stop(proc)
+    proc = bridge()
+    again = Control()
+    view = again.call("session.attach", {"session_id": sid})["view"]
+    check("ids survive a restart", view["windows"][0]["layers"][0]["blocks"][0]["block_id"] == blocks["one"])
+    data, mark, seen = stream_of(again, sid, blocks["two"])
+    read_until(data, seen, mark)
+    again.call("com.superlogical.terminal.write", {"session_id": sid, "block_id": blocks["two"], "args": {"data": "exit 3\r"}})
+    check("child_exited", read_until(data, seen, b'"type":"child_exited","exit_code":3'), bytes(seen[-300:]))
+
+    print("# as a remote client arrives: rex wrapper, stand-in ssh")
+    os.makedirs(HOME + "/.local/bin")
+    os.symlink(HERE + "/rex", HOME + "/.local/bin/rex")
+    with open(BIN + "/ssh", "w") as f:
+        f.write(FAKE_SSH)
+    os.chmod(BIN + "/ssh", 0o755)
+    got = run(HOME + "/.local/bin/rex", "server", "status", "--json")
+    check("wrapper status", got.returncode == 0 and json.loads(got.stdout)["endpoint"] == "unix://" + SOCK, got)
+    got = run(sys.executable, "-B", CLIENT, "ls", "--server", "ssh://someone@here")
+    check("list over ssh and dial-stdio", got.returncode == 0 and "job" in got.stdout, got)
+    pid, fd = tty([sys.executable, CLIENT, "attach", blocks["one"].split(":")[1][:13], "--server", "ssh://here"])
+    shown = bytearray()
+    check("attach over dial-stdio shows the screen", tty_until(fd, shown, b"written-42"), bytes(shown[-300:]))
+    time.sleep(0.5)
+    os.write(fd, b"clear; echo typed-$((6*7))\r")
+    check("typing in the attached client reaches dactyl", screen_has(one, "typed-42"))
+    check("and comes back to it", tty_until(fd, shown, b"typed-42"), bytes(shown[-300:]))
+    check("attaching did not resize the pane", size_of(one) == before, size_of(one))
+    os.kill(pid, signal.SIGKILL)
+    os.waitpid(pid, 0)
+    stop(proc)
+    proc = None
+    got = run(HOME + "/.local/bin/rex", "server", "status", "--json")
+    check("wrapper says when nothing runs", got.returncode == 1 and "not running" in got.stderr, got)
+    auto = dict(ENV, REX_AUTOSTART="1")
+    got = subprocess.run([HOME + "/.local/bin/rex", "__internal", "autostart-status"], env=auto, capture_output=True,
+                         text=True, timeout=20)
+    started = json.loads(got.stdout or "{}")
+    check("wrapper starts the bridge", started.get("pid"), got)
+    if started.get("pid"):
+        os.kill(started["pid"], signal.SIGTERM)
+        wait(lambda: not os.path.exists(SOCK))
+
+    print("# the rex command line")
+    if not os.access(REX, os.X_OK):
+        print("skip: no rex at %s" % REX)
+    else:
+        proc = bridge()
+
+        def rex(*argv, server="unix://" + SOCK):
+            return run(REX, "-S", server, *argv)
+
+        def ok(name, got, text=""):
+            check(name, got.returncode == 0 and text in got.stdout, (got.returncode, got.stdout[-300:], got.stderr[-300:]))
+
+        ok("rex ls", rex("ls"), "job")
+        ok("rex capture", rex("capture", "-b", "one"), "typed-42")
+        ok("rex send", rex("send", "-b", "one", "echo cli-$((8*8))"))
+        ok("rex send-key", rex("send-key", "-b", "one", "enter"))
+        check("dcore sees what rex typed", screen_has(one, "cli-64"))
+        ok("rex window ls", rex("window", "ls", "-s", "job"), "logs")
+        ok("rex block ls", rex("block", "ls", "-s", "job"), "three")
+        ok("rex split", rex("split", "-b", "three"))
+        ok("rex window new", rex("window", "new", "-s", "job"))
+        ok("rex new", rex("new", "spare", "--", "sh"))
+        ok("rex client ls", rex("client", "ls"), "Dactyl")
+        ok("rex server status", rex("server", "status"), "unix://" + SOCK)
+        watch = subprocess.Popen([REX, "-S", "unix://" + SOCK, "events", "--all", "--json"], env=ENV,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        time.sleep(0.5)
+        term("five", {"herdr.space": "s1", "herdr.tab": "t5"})
+        seen = bytearray()
+        check("rex events", tty_until(watch.stdout.fileno(), seen, b"window_created"), bytes(seen[-300:]))
+        watch.kill()
+        watch.wait()
+        ok("rex ls over ssh with socket forwarding", rex("ls", server="ssh://here"), "job")
+        ok("rex capture over ssh", rex("capture", "-b", "one", server="ssh://here"), "cli-64")
+    log = open(ROOT + "/rexd.log").read()
+    check("no traceback in the log", "Traceback" not in log, log[-800:])
+    check("no typed text in the log", "written-" not in log and "pasted-" not in log)
+finally:
+    if proc:
+        stop(proc)
+    run(DCORE, "server", "stop")
+    if failed or os.environ.get("KEEP"):
+        print("kept: %s" % ROOT)
+    else:
+        shutil.rmtree(ROOT, ignore_errors=True)
+
+print("%d passed, %d failed" % (passed, len(failed)))
+sys.exit(1 if failed else 0)
