@@ -195,7 +195,6 @@ class Pane:
             if not moved:
                 break
             time.sleep(0.05 * attempt)
-        self.stream.snapshot = False
         self.out(self.filter.feed(screen) + b"\x1b[?1004h")
         self.shown = {}
         self.out(status_report("clear"))
@@ -393,8 +392,12 @@ class Pane:
 
     def banner(self, text):
         """on the last row, over the kept screen. the next full paint removes it"""
-        rows = self.rx.tty_size(self.fd_out)[1] if os.isatty(self.fd_out) else 24
-        self.out(("\x1b7\x1b[%d;1H\x1b[0;7m\x1b[2K %s \x1b[0m\x1b8" % (rows, printable(text))).encode())
+        cols, rows = self.rx.tty_size(self.fd_out)[:2] if os.isatty(self.fd_out) else (80, 24)
+        line = printable(text)
+        if len(line) > cols - 2:
+            line = line[:max(0, cols - 5)] + "..."
+        # autowrap off: a line that does not fit must not scroll the kept screen
+        self.out(("\x1b7\x1b[?7l\x1b[%d;1H\x1b[0;7m\x1b[2K %s \x1b[0m\x1b[?7h\x1b8" % (rows, line)).encode())
 
     def wait(self, seconds):
         """False when the pane is closing. Enter or a signal ends the wait early"""

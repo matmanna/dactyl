@@ -621,9 +621,15 @@ class Link:
                 node["id"] = "adopt:p:" + new
 
         rexlayout.edit(self.core.call, swap)
+        # ending the old terminal before the window has seen the change closes the pane, and
+        # with it the tab the person is looking at
+        time.sleep(0.6)
         self.end(address)
         panes[new] = block
-        self.app("pane.focus", "--terminal", new)
+        for _ in range(5):
+            if self.app("pane.focus", "--terminal", new):
+                break
+            time.sleep(0.2)
         return True
 
     def anchor(self, node, address, panes):
