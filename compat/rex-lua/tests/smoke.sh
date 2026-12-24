@@ -101,6 +101,13 @@ for interpreter in luajit lua5.1 lua; do
     echo "ok   json under $interpreter" >> more.out || echo "FAIL json under $interpreter" >> more.out
 done
 
+# and the lines between it and the host carry awkward values both ways
+for interpreter in luajit lua5.1 lua; do
+  command -v "$interpreter" >/dev/null || continue
+  got=$(DACTYL_LUA_BIN=$interpreter python3 -B "$here/wire.py" 2>&1) &&
+    echo "ok   values cross the host under $interpreter" >> more.out || echo "FAIL host values under $interpreter: $got" >> more.out
+done
+
 cp "$here/limits.lua" "$dir/config/dactyl/init.lua"
 # name, exit status, part of the output, command
 limited() {
