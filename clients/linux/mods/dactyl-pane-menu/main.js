@@ -1,11 +1,13 @@
 // Dactyl pane menu — the "…" menu from the pane header (popup).
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, closeOverlay, props } from "herdr";
+import { theme, run, closeOverlay, props, shared, setShared } from "herdr";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { askClose } from "./dactyl-close.js";
 import { Appear, MENU } from "./dactyl-motion.js";
+import { blocks, loadBlocks, openBlock } from "./dactyl-blockopen.js";
+import { blockRows } from "./dactyl-blocks.js";
 
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
@@ -16,6 +18,9 @@ export default class DactylPaneMenu extends View {
     this.overlay = props()?.overlay;
     this.pane = props()?.pane;
     popupOpened("dactyl-pane-menu", this.overlay, this.pane);
+    cx.spawn(async (cx) => {
+      if (await loadBlocks()) cx.notify();
+    });
   }
 
   close() {
@@ -30,13 +35,31 @@ export default class DactylPaneMenu extends View {
       item("pm-split-d", "Split down", "pane.split", { direction: "down", pane }),
       item("pm-zoom", "Zoom pane", "pane.zoom", { pane }),
       item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
+      ...blockRows(blocks()).map((r, i) => ({
+        id: `pm-block-${i}`, label: r.label, head: r.head, note: r.note,
+        go: r.block ? (cx) => this.open(r.block, pane, cx) : () => {
+          setShared("dactyl.palette.start", { query: ">", group: "Blocks", at: Date.now() });
+          run("mod.open", { name: "dactyl-palette" });
+        },
+        keep: Boolean(r.block),
+      })),
       { id: "pm-close", label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) },
     ];
   }
 
-  choose(it) {
-    closeOverlay(props()?.overlay);
-    it.go();
+  // closing the popup drops whatever it was still waiting on, so close after the block opens
+  open(block, pane, cx) {
+    if (this.opening) return;
+    this.opening = true;
+    cx.spawn(async () => {
+      await openBlock(block, pane);
+      closeOverlay(props()?.overlay);
+    });
+  }
+
+  choose(it, cx) {
+    if (!it.keep) closeOverlay(props()?.overlay);
+    it.go(cx);
   }
 
   render() {
@@ -47,7 +70,7 @@ export default class DactylPaneMenu extends View {
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
-        else if (e.key === "enter") this.choose(list[this.at]);
+        else if (e.key === "enter") this.choose(list[this.at], cx);
         else if (e.key === "escape") closeOverlay(props()?.overlay);
         else return;
         cx.stop_propagation();
@@ -55,11 +78,13 @@ export default class DactylPaneMenu extends View {
       })
       .children(list.map((it, i) => v_flex()
         .when(Boolean(it.sep), (e) => e.child(div().h(1).mb(4).mt(2).bg(t.border)))
+        .when(Boolean(it.head), (e) => e.child(div().h(1).mb(4).mt(2).bg(t.border)).child(div().px(10).py(2).text_size(11).text_color(t.dim).child(it.head)))
         .child(h_flex().id(it.id).h(32).px(10).gap(8).items_center().rounded(8).cursor_pointer()
           .when(i === this.at, (e) => e.bg(t.select ?? t.accent))
           .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
-          .on_click(() => this.choose(it))
-          .child(div().flex_1().text_size(13).text_color(i === this.at ? on : t.foreground).child(it.label))
+          .on_click((_e, cx) => this.choose(it, cx))
+          .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(i === this.at ? on : t.foreground).child(it.label))
+          .when(Boolean(it.note), (e) => e.child(div().flex_none().text_size(11).text_color(i === this.at ? on : t.dim).child(it.note)))
           .when(Boolean(it.key), (e) => e.child(div().text_size(12).text_color(i === this.at ? on : t.dim).child(it.key))))));
   }
 }
