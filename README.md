@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="brand/app-icon.svg" width="128" alt="dactyl mascot: a small white pterodactyl on a blue to peach gradient tile">
+  <img src="brand/app-icon-wave.svg" width="128" alt="dactyl mascot: a small white pterodactyl on a blue to peach gradient tile">
 </p>
 
 <h1 align="center">dactyl</h1>
