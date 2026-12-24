@@ -132,7 +132,8 @@ filled() {
 }
 run timeout 90 "$H/.local/bin/dactyl-app"
 for _ in $(seq 120); do app status >/dev/null 2>&1 && break; sleep 0.5; done
-app status | sed -n 1,12p
+app status >"$D/status"
+sed -n 1,12p "$D/status"
 app do space.new >/dev/null
 percent=0
 for _ in $(seq 120); do

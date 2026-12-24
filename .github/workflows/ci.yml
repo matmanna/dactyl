@@ -112,6 +112,9 @@ jobs:
       - name: Rex bridge tests
         run: python3 -B compat/rex-bridge/test.py
 
+      - name: MCP bridge tests
+        run: python3 -B services/bridge/test.py
+
       - name: Rex cli tests
         run: bash compat/rex-cli/test.sh
 
