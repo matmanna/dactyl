@@ -8,11 +8,14 @@ auth path (phase 0/M2b) and the bridge layer, not here.
 
 Safety:
   - kill switch: ~/.config/dactyl/bridge.OFF stops new work
-  - audit log: ~/.local/state/dactyl/bridge-audit.jsonl (each call + args + result status)
+  - audit log: ~/.local/state/dactyl/bridge-audit.jsonl (each call + args + result status,
+    and the message of an error). Results, file contents, sent text and pressed keys are left
+    out; command lines are kept. At 5 MB it moves to bridge-audit.jsonl.1, replacing the last one
   - approval prompts: `dactyl_prompt` shows a pending prompt; approval requires a
     human/bound reply (stub in v1; never auto-approves)
 """
 import base64
+import fcntl
 import json
 import os
 import shutil
@@ -27,21 +30,34 @@ PROTOCOL = "2025-06-18"
 
 STATE = Path(os.environ.get("DACTYL_STATE", Path.home() / ".local/state/dactyl"))
 AUDIT = STATE / "bridge-audit.jsonl"
+AUDIT_OLD = STATE / "bridge-audit.jsonl.1"
+AUDIT_MAX = 5_000_000
+LEFT_OUT = ("content", "text", "keys")
 KILL = Path(os.environ.get("DACTYL_BRIDGE_OFF", Path.home() / ".config/dactyl/bridge.OFF"))
 
 
-def audit(tool, args, status, detail=None):
+def audit(tool, args, status, error=None):
+    if isinstance(args, dict):
+        args = {k: "(left out)" if k in LEFT_OUT else v for k, v in args.items()}
     try:
-        # calls and results hold file contents and terminal output: this account only
+        # command lines can hold secrets: this account only
         STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(STATE, 0o700)
-        fd = os.open(AUDIT, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "a") as f:
-            f.write(json.dumps({
-                "ts": time.time(), "tool": tool, "args": args,
-                "status": status, "detail": detail,
-            }, default=str) + "\n")
+        lock = os.open(STATE, os.O_RDONLY)
+        try:
+            # another server may be moving the file
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if AUDIT.exists() and AUDIT.stat().st_size >= AUDIT_MAX:
+                os.replace(AUDIT, AUDIT_OLD)
+            fd = os.open(AUDIT, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "a") as f:
+                f.write(json.dumps({
+                    "ts": time.time(), "tool": tool, "args": args,
+                    "status": status, "error": error and str(error)[:300],
+                }, default=str) + "\n")
+        finally:
+            os.close(lock)
     except OSError:
         pass
 
@@ -291,9 +307,7 @@ def call_tool(name, args):
         return core_json("file", "write", *options(args, "on"), "--", args["path"], input_text=args["content"])
 
     if name == "dactyl_read_audit":
-        if not AUDIT.exists():
-            return {"entries": []}
-        lines = AUDIT.read_text().splitlines()
+        lines = [x for log in (AUDIT_OLD, AUDIT) if log.exists() for x in log.read_text().splitlines()]
         lim = int(args.get("limit", 50))
         return {"entries": [json.loads(x) for x in lines[-lim:]]}
 
@@ -332,8 +346,8 @@ def handle(msg):
         args = params.get("arguments") or {}
         try:
             result = call_tool(name, args)
-            audit(name, args, "ok" if not (isinstance(result, dict) and "error" in result) else "error", result)
             is_err = isinstance(result, dict) and "error" in result
+            audit(name, args, "error" if is_err else "ok", result["error"] if is_err else None)
             return send({"jsonrpc": "2.0", "id": rid, "result": {
                 "content": text(result), "isError": is_err,
             }})
