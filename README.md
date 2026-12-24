@@ -89,20 +89,28 @@ the servers on one laptop, same workload. lower is better, except output rate.
 
 ## how it is put together
 
-| part | what it is | where |
-| --- | --- | --- |
-| dactyl-core | fork of herdr-core: the server that owns terminals | `core/` |
-| layout, themes, mods | the dactyl look and behaviour, loaded by herdr-app | `clients/linux/` |
-| core shim | lets herdr-app accept dactyl-core as its server | `compat/herdr-app/` |
-| agent hooks | resume and status reports from coding agents | `agents/` |
-| bridge | mcp access for outside tools; early, talks to dactyl-core | `services/bridge/` |
-| relay | not implemented | `services/relay/` |
-| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core. custom blocks in lua are experimental | `compat/rex-cli/`, `compat/rex-lua/` |
-| rex bridge | shows a Rex server's sessions in the Dactyl window | `compat/rex-bridge/` |
-| installer | the one-line install and its release files | `services/install/` |
-| docs site | waku and fumadocs | `site/` |
-| benchmarks | dactyl-core against herdr-core and Rex | `bench/` |
-| brand | app icon, program icon sources, wallpapers | `brand/` |
+```text
+dactyl/
+|-- core/               dactyl-core, the server that owns terminals. a fork of herdr-core
+|-- clients/linux/      the window's layout, themes and mods, loaded by herdr-app
+|-- agents/             how coding agents report their status and get reopened
+|-- compat/
+|   |-- herdr-app/      lets herdr-app accept dactyl-core as its server
+|   |-- rex-cli/        rex's command line, carried out on dactyl-core
+|   |-- rex-lua/        rex's lua scripts. custom blocks are experimental
+|   |-- rex-bridge/     shows a rex server's sessions in the dactyl window
+|   `-- rex-serve/      lets rex's own clients connect to dactyl-core
+|-- services/
+|   |-- install/        the one-line install and get.dactyl.fly
+|   |-- bridge/         mcp access for outside tools. early
+|   |-- telemetry/      receives anonymous telemetry, when someone turns it on
+|   `-- relay/          not built yet
+|-- packaging/          deb, rpm, nix and aur
+|-- site/               the docs at dactyl.fly
+|-- bench/              dactyl-core against herdr-core and rex
+|-- brand/              app icon, program icons, wallpapers
+`-- tools/              the check script and the phone test setup
+```
 
 - the window is the stock `herdr-app` binary with its own app home; there is no app fork yet
 - why it is built this way: [decisions](https://dactyl.fly/decisions)
