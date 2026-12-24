@@ -96,7 +96,7 @@ flags
 | `run -s`, `-w` | works | |
 | `run -H`, `-c`, `--keep-open`, `--shell`, `--interactive`, `--env` | works | as for `new` |
 | `run --label` | works | |
-| `run --focus` | works | window. the new block is focused when the window is open, unless `--focus=false` |
+| `run --focus` | works | window. the new block is focused when it is in the session the window shows, unless `--focus=false`. in another session only an explicit `--focus` switches to it. rex's docs do not cover that case |
 | `run --json` | works | `block_ids`, `window_id`, `session_id` |
 | `run --wait` | works | prints the result, then exits with the program's status |
 | `split` flags | works | same flags and states as `run` |
