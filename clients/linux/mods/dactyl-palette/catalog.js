@@ -8,6 +8,7 @@ export const SYNONYMS = {
   privacy: ["telemetry", "privacy", "usage data", "analytics", "tracking"],
   resume: ["resume", "restart", "relaunch", "restore", "reload"],
   alerts: ["notifications", "notification", "toast", "alerts", "sound", "bell"],
+  motion: ["reduce motion", "motion", "animation", "animations", "bounce", "blink"],
   session: ["session", "space", "workspace", "project"],
   machine: ["machine", "host", "remote", "ssh", "device", "computer"],
   settings: ["settings", "preferences", "options", "config"],

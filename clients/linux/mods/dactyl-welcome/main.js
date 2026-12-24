@@ -2,6 +2,11 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions, notify } from "herdr";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
+import { reduced } from "./dactyl-motion.js";
+
+// with reduce motion the card and the mascot are simply where they end up
+const ease = (el, prop, duration) => (reduced() ? el : el.transition(prop, { duration, easing: "ease-in-out" }));
+const give = (el, prop, policy) => (reduced() ? el : el.spring(prop, policy));
 
 const LOOKS = [
   { id: "auto", label: "Auto", theme: "dactyl", other: "dactyl-light" },
@@ -48,7 +53,10 @@ export default class DactylWelcome extends View {
     this.pose = REST;
     this.kicked = -1;
     this.wing = WING_REST;
-    cx.spawn(async (cx) => {
+    if (reduced()) {
+      this.shown = true;
+      this.eye = "open";
+    } else cx.spawn(async (cx) => {
       await cx.sleep(20);
       this.shown = true;
       cx.notify();
@@ -105,6 +113,7 @@ export default class DactylWelcome extends View {
 
   // eyes shut on the way up, open on landing
   hop(cx) {
+    if (reduced()) return;
     const turn = (this.turn = (this.turn ?? 0) + 1);
     this.eye = "shut";
     this.pose = { size: 75, lift: 12, response: 220, damping: 0.7 };
@@ -119,6 +128,7 @@ export default class DactylWelcome extends View {
 
   // colors cannot be eased, so the card in its old colors is drawn on top and fades away
   dissolve(cx, change) {
+    if (reduced()) return cx.spawn(change);
     const turn = (this.fade = (this.fade ?? 0) + 1);
     this.old = { t: theme(), view: this.view(), gone: false };
     this.veil = true;
@@ -151,19 +161,16 @@ export default class DactylWelcome extends View {
     const eyeW = 9;
     const eyeH = this.eye === "open" ? 11 : 1.5;
     const blink = { response: 150, damping: 0.55 };
-    const layer = (name) => image(`mods/dactyl-welcome/${name}.png`).absolute()
-      .top(top).left(left).w(size).h(size)
-      .spring("top", bounce).spring("left", bounce).spring("width", bounce).spring("height", bounce);
+    const layer = (name) => ["top", "left", "width", "height"].reduce((el, prop) => give(el, prop, bounce),
+      image(`mods/dactyl-welcome/${name}.png`).absolute().top(top).left(left).w(size).h(size));
     // every angle stays mounted, so none has to load mid-wave
     const wings = Array.from({ length: WINGS }, (_, i) => layer(`wing-${i}`).opacity(i === this.wing ? 1 : 0));
     return div().relative().size(STAGE).flex_none()
       .child(layer("face"))
       .children(wings)
-      .child(div().absolute().size(24).top(top + size * EYE - 12).left(left + size * EYE - 12)
-        .spring("top", bounce).spring("left", bounce)
-        .child(div().absolute().left((24 - eyeW) / 2).w(eyeW).rounded_full().bg("#28349A")
-          .top((24 - eyeH) / 2).h(eyeH).opacity(this.eye === "asleep" ? 0 : 1)
-          .spring("top", blink).spring("height", blink))
+      .child(give(give(div().absolute().size(24).top(top + size * EYE - 12).left(left + size * EYE - 12), "top", bounce), "left", bounce)
+        .child(give(give(div().absolute().left((24 - eyeW) / 2).w(eyeW).rounded_full().bg("#28349A")
+          .top((24 - eyeH) / 2).h(eyeH).opacity(this.eye === "asleep" ? 0 : 1), "top", blink), "height", blink))
         .child(svg("mods/dactyl-welcome/lid.svg").absolute().top(6).left(6).size(12).text_color("#1A2478")
           .opacity(this.eye === "asleep" ? 1 : 0)));
   }
@@ -212,8 +219,8 @@ export default class DactylWelcome extends View {
   }
 
   tile(t, id, label, on, picture, choose, i) {
-    return v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().cursor_pointer().on_click((_e, cx) => choose(cx))
-      .relative().top(this.kicked === i ? -8 : 0).spring("top", { response: 300, damping: 0.45 })
+    return give(v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().cursor_pointer().on_click((_e, cx) => choose(cx))
+      .relative().top(this.kicked === i ? -8 : 0), "top", { response: 300, damping: 0.45 })
       .child(div().w_full().h(56).rounded(8).border(2).border_color(on ? t.accent : t.border).overflow_hidden().child(picture))
       .child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(label));
   }
@@ -268,17 +275,16 @@ export default class DactylWelcome extends View {
     const v = this.view();
     const at = v.at;
     const chrome = this.old?.t.chrome ?? "#000000";
-    const old = div().id("welcome-old").absolute().inset_0().opacity(this.old && !this.old.gone ? 1 : 0)
-      .transition("opacity", { duration: this.old?.gone ? DISSOLVE : 1, easing: "ease-in-out" })
+    const old = ease(div().id("welcome-old").absolute().inset_0().opacity(this.old && !this.old.gone ? 1 : 0), "opacity", this.old?.gone ? DISSOLVE : 1)
       .children(this.old ? [this.sheet(this.old.t, this.old.view)] : []);
-    const card = v_flex().id("dactyl-welcome").w(640).max_w_full().max_h_full().rounded(12).shadow_xl()
-      .relative().top(this.shown ? 0 : 28).spring("top", { response: 420, damping: 0.6 })
-      .opacity(this.shown ? 1 : 0).transition("opacity", { duration: 180, easing: "ease-out" })
+    const card = ease(give(v_flex().id("dactyl-welcome").w(640).max_w_full().max_h_full().rounded(12).shadow_xl()
+      .relative().top(this.shown ? 0 : 28), "top", { response: 420, damping: 0.6 })
+      .opacity(this.shown ? 1 : 0), "opacity", 180)
       .child(this.sheet(theme(), v))
       .child(old)
       .child(h_flex().id("welcome-mascot").absolute().top(9).left(0).right(0).justify_center().child(this.mascot()));
-    const veil = div().id("welcome-veil").absolute().inset_0().bg(chrome.length > 7 ? "#00000000" : chrome)
-      .opacity(this.veil ? 1 : 0).transition("opacity", { duration: this.veil ? DIP : DISSOLVE, easing: "ease-in-out" })
+    const veil = ease(div().id("welcome-veil").absolute().inset_0().bg(chrome.length > 7 ? "#00000000" : chrome)
+      .opacity(this.veil ? 1 : 0), "opacity", this.veil ? DIP : DISSOLVE)
       .child(div().absolute().inset_0().bg("#000000").opacity(chrome.length > 7 ? 0 : SCRIM));
     return div().id("welcome-window").relative().size_full().track_focus(this.handle)
       .on_key_down((e, cx) => {
