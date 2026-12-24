@@ -117,6 +117,7 @@ export default class DactylPorts extends View {
     if (JSON.stringify(next) !== JSON.stringify(before)) setShared(KEY, next);
   }
 
+  // forward and drop wait on commands, so they take a cx from spawn: a click's own is gone by then
   async forward(machine, row, cx) {
     const server = serverOf(session().space);
     const key = `${machine}:${row.port}`;
@@ -208,7 +209,7 @@ export default class DactylPorts extends View {
     const out = [];
     if (mine?.state === "active") out.push(el.child(div().flex_none().px(8).text_size(12).text_color(t.dim).child(`localhost:${mine.local}`)));
     else if (mine || this.busy.has(key)) out.push(el.child(div().px(8).flex_none().child(workingDots(t))));
-    else if (row.reach === "any" || row.reach === "loopback") out.push(el.child(this.button(t, `${id}-fwd`, "Forward", (cx) => this.forward(machine, row, cx))));
+    else if (row.reach === "any" || row.reach === "loopback") out.push(el.child(this.button(t, `${id}-fwd`, "Forward", (cx) => cx.spawn((cx) => this.forward(machine, row, cx)))));
     else out.push(el);
     if (this.failed.has(key)) out.push(this.note(t, `${id}-err`, this.failed.get(key)));
     return out;
@@ -226,9 +227,9 @@ export default class DactylPorts extends View {
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().flex_none().text_size(13).text_color(f.state === "ended" ? t.muted : t.foreground).child(address))
         .child(div().truncate().text_size(12.5).text_color(t.muted).child(`-> ${f.machine}:${f.remote}`)));
-    if (f.state === "starting") return [el.child(div().px(8).flex_none().child(workingDots(t))).child(this.button(t, `${id}-stop`, "Stop", (cx) => this.drop(f, cx)))];
-    if (f.state === "active") return [el.children([...this.openCopy(t, id, address), this.button(t, `${id}-stop`, "Stop", (cx) => this.drop(f, cx))])];
-    const out = [el.child(div().flex_none().px(4).text_size(12).text_color(t.dim).child("Ended")).child(this.button(t, `${id}-rm`, "Dismiss", (cx) => this.drop(f, cx)))];
+    if (f.state === "starting") return [el.child(div().px(8).flex_none().child(workingDots(t))).child(this.button(t, `${id}-stop`, "Stop", (cx) => cx.spawn((cx) => this.drop(f, cx))))];
+    if (f.state === "active") return [el.children([...this.openCopy(t, id, address), this.button(t, `${id}-stop`, "Stop", (cx) => cx.spawn((cx) => this.drop(f, cx)))])];
+    const out = [el.child(div().flex_none().px(4).text_size(12).text_color(t.dim).child("Ended")).child(this.button(t, `${id}-rm`, "Dismiss", (cx) => cx.spawn((cx) => this.drop(f, cx))))];
     if (f.error) out.push(this.note(t, `${id}-err`, f.error));
     return out;
   }
