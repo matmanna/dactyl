@@ -10,6 +10,7 @@ import { switchControl } from "./dactyl-switch.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { onPopover, seeThrough } from "./dactyl-look.js";
+import { retryRender } from "./dactyl-retry.js";
 import { wear, storedThemes } from "./dactyl-wear.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { KeysPanel } from "./keys-panel.js";
@@ -65,6 +66,7 @@ export default class DactylSettings extends View {
     this.field().focus();
     cx.timer.after(300, () => { if (this.sel < 0 && this.keys.sel < 0) this.field().focus(); });
     if (checking()) return;
+    retryRender(this, cx, () => { if (this.sel < 0 && this.keys.sel < 0) this.field().focus(); });
     setShared("dactyl.settings.open", this.overlay);
     cx.spawn(async (cx) => {
       await this.load();
@@ -523,9 +525,12 @@ export default class DactylSettings extends View {
   }
 
   render(cx) {
+    if (this.cut) this.lost = true;
+    this.cut = true;
     const t = onPopover(theme());
-    const rows = this.shown();
-    this.sel = Math.min(this.sel, rows.length - 1);
+    // the keyboard list is long, so the other sections' rows are not built with it
+    const rows = this.keyboard() ? [] : this.shown();
+    if (!this.keyboard()) this.sel = Math.min(this.sel, rows.length - 1);
     const searching = Boolean(this.query.trim()) && !this.pick;
     const heading = this.pick ? this.pick.row.title : searching ? "Results" : SECTIONS.find(([id]) => id === this.section)[1];
     // a wash of the text color, so the tile reads on every theme, see-through ones too
@@ -577,6 +582,7 @@ export default class DactylSettings extends View {
       })
       .child(side)
       .child(body);
+    this.cut = false;
     return this.keys.capture(div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle), cx)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(card);

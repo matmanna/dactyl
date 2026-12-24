@@ -63,13 +63,18 @@ copyFileSync(new URL("../mods/dactyl-toast/notify.sh", import.meta.url), script)
 const stubbed = (name, body) => { writeFileSync(join(home, name), `#!/bin/sh\n${body}\n`); chmodSync(join(home, name), 0o755); };
 stubbed("notify-send", `[ "$1" != --help ] || { echo --action; exit; }\necho 7\n[ "$CLICK" != yes ] || echo default`);
 stubbed("herdr-app", `echo "$@" >>"${home}/ran"`);
-const wait = (click) => {
+for (const name of ["swaymsg", "hyprctl"]) stubbed(name, `echo ${name} "$@" >>"${home}/ran"`);
+stubbed("niri", `[ "$2" = --json ] && { echo '[{"id":4,"pid":1},{"id":9,"pid":42}]'; exit; }\necho niri "$@" >>"${home}/ran"`);
+const wait = (click, env = {}) => {
   writeFileSync(join(home, "ran"), "");
   execFileSync("sh", [script, "--wait", join(home, "herdr-app"), "t1", "agent.focus", '{"terminal":"t1"}', "--", "title"],
-    { env: { PATH: `${home}:${process.env.PATH}`, CLICK: click } });
+    { env: { PATH: `${home}:${process.env.PATH}`, CLICK: click, ...env } });
   return readFileSync(join(home, "ran"), "utf8");
 };
 check("a click raises the window and opens the agent", wait("yes") === 'do mod.open --name dactyl-raise\ndo agent.focus {"terminal":"t1"}\n');
 check("a closed or expired notice opens nothing", wait("no") === "");
+const asked = (env) => wait("yes", { DACTYL_WINDOW_PID: "42", ...env }).split("\n")[1];
+check("sway, hyprland and niri are asked to focus the window", asked({ SWAYSOCK: "s" }) === "swaymsg [pid=42] focus"
+  && asked({ HYPRLAND_INSTANCE_SIGNATURE: "h" }) === "hyprctl dispatch focuswindow pid:42" && asked({ NIRI_SOCKET: "n" }) === "niri msg action focus-window --id 9");
 rmSync(home, { recursive: true, force: true });
 process.exit(bad ? 1 : 0);

@@ -5,8 +5,8 @@
 home=${0%/mods/dactyl-toast/notify.sh}
 if [ "$1" != --wait ]; then
   app=$(readlink "/proc/$PPID/exe" 2>/dev/null)
-  [ -x "$app" ] && [ "${app##*/}" = herdr-app ] || app=herdr-app
-  setsid -f sh "$0" --wait "$app" "$@" </dev/null >/dev/null 2>&1
+  if [ -x "$app" ] && [ "${app##*/}" = herdr-app ]; then window=$PPID; else app=herdr-app window=; fi
+  DACTYL_WINDOW_PID=$window setsid -f sh "$0" --wait "$app" "$@" </dev/null >/dev/null 2>&1
   exit
 fi
 app=$2 f=$home/dactyl/notify/$3 name=$4 args=$5
@@ -32,4 +32,16 @@ rm -f "$f.$$"
 export HERDR_APP_HOME="$home"
 # the window first, so opening the overlay does not take the keyboard from the pane
 "$app" do mod.open --name dactyl-raise
+# wayland compositors can refuse the window's own request, these three take one from outside
+pid=$DACTYL_WINDOW_PID
+if [ -n "$pid" ]; then
+  if [ -n "$SWAYSOCK" ]; then
+    swaymsg "[pid=$pid] focus"
+  elif [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ]; then
+    hyprctl dispatch focuswindow "pid:$pid"
+  elif [ -n "$NIRI_SOCKET" ]; then
+    id=$(niri msg --json windows | python3 -I -c 'import json, sys; print(next((w["id"] for w in json.load(sys.stdin) if w["pid"] == int(sys.argv[1])), ""))' "$pid")
+    [ -z "$id" ] || niri msg action focus-window --id "$id"
+  fi >/dev/null 2>&1
+fi
 "$app" do "$name" "$args"
