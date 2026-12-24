@@ -88,4 +88,15 @@ curl -fsSL https://get.dactyl.fly | sh
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
 - `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
-- not checked: the release workflow (no run yet), the aarch64, macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
+- not checked: the release workflow (no run yet), the macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
+
+## linux arm (aarch64)
+
+- needs
+  - a 64-bit system: the installer refuses 32-bit arm, and a 32-bit system on a 64-bit kernel
+  - for the window app: glibc 2.35 or newer, `libxcb`, `libxkbcommon` and a vulkan driver
+  - for dactyl-core: no glibc (static musl)
+- `.github/workflows/arm.yml` checks it on pull requests, on github's `ubuntu-24.04-arm` virtual machine
+  - `test-machine.sh`: install into a scratch `HOME`, start, run, attach, restart, stop, draw a terminal on Xvfb with mesa's software vulkan, uninstall
+  - `test-pages.sh`: ubuntu's 64K page kernel on an emulated cortex-a72 in qemu; runs the server, and only `--version` of the window app
+- not run on a raspberry pi, on asahi linux, on a 16K page kernel, with a gpu, or under wayland

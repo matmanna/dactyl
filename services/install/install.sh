@@ -27,8 +27,11 @@ need bash
 case "$(uname -m)" in
   x86_64 | amd64) target=linux-x86_64 ;;
   aarch64 | arm64) target=linux-aarch64 ;;
+  arm*) fail "no build for 32-bit arm ($(uname -m)): dactyl needs 64-bit arm (aarch64)" ;;
   *) fail "no build for $(uname -m) yet" ;;
 esac
+# a 32-bit system on a 64-bit kernel reports the kernel's machine
+[ "$(getconf LONG_BIT 2>/dev/null)" != 32 ] || fail "this is a 32-bit system on a 64-bit kernel: dactyl needs a 64-bit system"
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
