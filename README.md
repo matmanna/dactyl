@@ -37,6 +37,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - sessions grouped by machine and by folder group
   - program icons per tab, stacked when a tab has several panes
   - forwarded ports for a session, each with a switch
+  - git worktrees: a session per branch, made and removed from one list
 - works with what you use in rex ([full list](https://dactyl.fly/compare))
   - keyboard shortcuts: 71 of rex's 80 defaults
   - command line: `dactyl` takes rex's commands; 91 of 200 work fully, 82 partly
@@ -44,7 +45,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - terminals from a rex server open in dactyl panes
 - mod the window ui
   - herdr's layouts, themes and mods work here too
-  - dark, night, mocha, light and glass looks
+  - dark, charcoal, night, mocha, light and glass looks
   - sidebar hidden, on the left or on the right, tab bar at the top or bottom
 - runs beside herdr, with its own app home and server, so a herdr install is left alone
 - open source, with telemetry off unless you turn it on
@@ -61,8 +62,9 @@ a desktop terminal for people who run several coding agents across a laptop and 
 curl -fsSL https://get.dactyl.fly | sh
 ```
 
-- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
+- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3`, `bash` and `ssh-keygen`
 - installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
+- no build yet for linux arm (aarch64), windows or macos
 - remove it: `sh ~/.local/share/dactyl/uninstall.sh`
 - the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
 - docs: [dactyl.fly](https://dactyl.fly)
@@ -93,7 +95,7 @@ curl -fsSL https://get.dactyl.fly | sh
 | agent hooks | resume and status reports from coding agents | `agents/` |
 | bridge | mcp access for outside tools; early, talks to herdr-core | `services/bridge/` |
 | relay | not implemented | `services/relay/` |
-| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core | `compat/rex-cli/`, `compat/rex-lua/` |
+| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core. custom blocks in lua are experimental | `compat/rex-cli/`, `compat/rex-lua/` |
 | rex bridge | shows terminals from a Rex server in Dactyl panes | `compat/rex-bridge/` |
 | installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |

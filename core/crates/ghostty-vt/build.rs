@@ -44,6 +44,8 @@ fn main() {
     // Baseline CPU, never this machine's: dcore is copied to other machines
     // (releases, `dcore machine add`), whose CPUs may lack this one's features.
     build.current_dir(&src).args(["build", "-Demit-lib-vt", "-Doptimize=ReleaseFast", "-Dcpu=baseline"]);
+    // without it Ghostty reads this repo's git tag and refuses a Dactyl release tag
+    build.arg(format!("-Dversion-string={version}"));
     if let Some(path) = clean_path {
         build.env("PATH", path);
     }

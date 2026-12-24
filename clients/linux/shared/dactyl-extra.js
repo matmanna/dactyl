@@ -4,6 +4,7 @@ import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
+import { REMOVE, parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
@@ -213,6 +214,23 @@ export class ExtraCommands {
     this.apply(allPlan(list));
   }
 
+  worktreeRemove() {
+    const w = shared(REMOVE);
+    if (!w) return;
+    confirm({ title: `Remove ${w.title}`, body: `Deletes the worktree's folder, with any files git ignores${w.open ? ", and closes its session" : ""}. The branch stays.`, label: "Remove", command: "dactyl-topbar.worktree_remove_go" });
+  }
+
+  async worktreeRemoveGo() {
+    const w = shared(REMOVE);
+    if (!w || Date.now() - w.at > 60000) return;
+    setShared(REMOVE, null);
+    const git = (args) => exec("git", args, { cwd: w.main, on: w.machine, timeout: 120000 });
+    const all = parseWorktrees((await git(["worktree", "list", "--porcelain"])).stdout);
+    const done = await git(["worktree", "remove", "--", w.path]);
+    if (done.code !== 0) return say("Worktree not removed", gitError(done), "error");
+    for (const s of sessionsIn(all, w.path, spaces(), w.machine)) run("space.close", { id: s.id, confirmed: true });
+  }
+
   leader(command) {
     const chord = command.slice("leader".length).replace(/^_/, "");
     setShared("dactyl.leader.start", { prefix: chord ? chord.replace(/-/g, "+") : "", at: Date.now() });
@@ -231,6 +249,9 @@ export class ExtraCommands {
     else if (command === "relaunch_go") this.relaunchGo(cx);
     else if (command === "close_pane") this.close("pane.close");
     else if (command === "close_tab") this.close("tab.close");
+    else if (command === "worktrees") run("mod.open", { name: "dactyl-worktrees" });
+    else if (command === "worktree_remove") this.worktreeRemove();
+    else if (command === "worktree_remove_go") guard(this.worktreeRemoveGo());
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimizeFloat();
     else if (command === "float_min_all") this.minimizeAll();
