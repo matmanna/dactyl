@@ -60,7 +60,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `--json` | same | works |
 | a returned value is printed as json | same | works |
 | an error prints `Error: ...` and exits 1 | same | works |
-| lua 5.1 with the standard library | `luajit`, else `lua5.1`, else `lua` | works: the test script passed on luajit 2.1, lua 5.1 and lua 5.4 |
+| lua 5.1 with the standard library | `luajit`, else `lua5.1`, else `lua` | works, apart from [safety](#safety): the test script passed on luajit 2.1, lua 5.1 and lua 5.4 |
 | `io.popen` and `os.execute` raise | same | works |
 | `require` loads files beside the script or config | same | works |
 | config at `~/.config/rex/init.lua` | read when `~/.config/dactyl/init.lua` is absent | works |
@@ -70,6 +70,16 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `rex actions` | `dactyl-lua actions [--json]` | works |
 | `rex keymap` | `dactyl-lua keymap [--json]` | partial: lists the file's bindings and the dactyl command each maps to. it does not ask the window |
 | a script folder | `~/.config/dactyl/scripts`, run with `dactyl-lua run NAME` | works: a dactyl addition, rex takes paths only |
+
+## safety
+
+lua runs in its own process with limits. they catch accidents and careless scripts, not a hostile one. a script can still do whatever this api permits.
+
+- unchanged: `io`, `os` (apart from `os.execute`), `require` of lua files, `debug` (apart from `debug.getregistry`)
+- off: `package.loadlib`, c modules, `ffi`, `string.buffer`, `jit.util`, precompiled bytecode
+- with `clean_env = on`, `os.getenv` does not see variables that look like secrets. `rex.exec` commands do
+- a script that loops, floods calls or opens terminals without end is ended
+- defaults, the full list and how to turn each off: [README](README.md#safety)
 
 ## script values
 
