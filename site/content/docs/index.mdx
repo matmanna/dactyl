@@ -11,6 +11,7 @@ title: home
 <InstallBlock />
 
 - then [getting started](/start)
+- the one-line install is for one user and updates with `dactyl update`. packages are updated by apt, dnf or nix
 - have Herdr installed already? Dactyl runs beside it and leaves your herdr-app, herdr-core and settings alone
 
 ## what we are after
@@ -86,7 +87,12 @@ partly. the window draws with vulkan and nothing else. a software driver (mesa's
 
 <Accordion id="nixos" title="i use nixos, btw">
 
-no. there is no flake or package yet, and the one-line installer has not been tried on nixos. it is on the [roadmap](/roadmap).
+yes, but nobody has tried it on a real nixos machine yet. there is a flake, for x86_64 and aarch64:
+
+- to try it: `nix run github:matmanna/dactyl`
+- to install: `nix profile install github:matmanna/dactyl`
+- in a configuration: the input `dactyl.url = "github:matmanna/dactyl"`, then `dactyl.packages.${system}.default`
+- with nix on another linux the window does not find your graphics driver. use that system's own package or the one-line install
 
 </Accordion>
 

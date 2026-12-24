@@ -1,0 +1,60 @@
+name: nix
+
+# checks and builds the flake for the newest release, and sets it up
+on:
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - packaging/nix/**
+      - .github/workflows/nix.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      # as a release does it
+      - name: Point the flake at the newest release
+        run: |
+          TAG=v$(curl -fsSL --retry 3 https://get.dactyl.fly/releases/client/beta.json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["version"])')
+          printf '%s' "$TAG" | grep -Eqx 'v[0-9A-Za-z.-]+' || { echo "not a release tag: $TAG"; exit 1; }
+          sh packaging/nix/update.sh "$TAG"
+
+      - name: Check and build
+        run: |
+          nix flake check -L
+          nix build -L -o "$RUNNER_TEMP/result"
+
+      - name: Versions and a user's setup
+        run: |
+          out=$RUNNER_TEMP/result
+          scratch=$RUNNER_TEMP/scratch
+          mkdir -p "$scratch/home" "$scratch/run" "$scratch/stub"
+          chmod 700 "$scratch/run"
+          printf '#!/bin/sh\nexit 0\n' > "$scratch/stub/systemctl"
+          chmod +x "$scratch/stub/systemctl"
+          export HOME=$scratch/home XDG_RUNTIME_DIR=$scratch/run PATH="$scratch/stub:$PATH"
+          "$out/bin/dactyl-core" --version
+          "$out/lib/dactyl/herdr-app" --version
+          "$out/bin/dactyl-app" --setup
+          test -f "$HOME/.herdr-app-dactyl/mods/dactyl-topbar/main.js"

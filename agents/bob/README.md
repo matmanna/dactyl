@@ -27,7 +27,7 @@ a hook for [bob shell](https://bob.ibm.com/docs/shell) that sends `OSC 7501` sta
 
 ## resume
 
-- the background reporter in [../agents/](../agents/README.md) reports `bob chat --resume <task id>` when the id is on bob's command line, else `bob chat --resume latest`
+- the background reporter in [../resume/](../resume/README.md) reports `bob chat --resume <task id>` when the id is on bob's command line, else `bob chat --resume latest`
 - with two bob panes that both started without an id, `latest` reopens the same task in both
 
 ## set it up

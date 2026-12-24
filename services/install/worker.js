@@ -15,6 +15,8 @@ export default {
       if (/powershell/i.test(agent)) ctx.waitUntil(count(env));
       return asset(request, env, "/releases/install.ps1");
     }
+    if (pathname === "/dactyl.sources") return asset(request, env, "/releases/apt/dactyl.sources");
+    if (pathname === "/dactyl.repo") return asset(request, env, "/releases/rpm/dactyl.repo");
     if (pathname === "/uninstall.ps1") return asset(request, env, "/releases/uninstall.ps1");
     if (pathname === "/uninstall" || pathname === "/uninstall.sh") return asset(request, env, "/releases/uninstall.sh");
     if (pathname === "/count") {

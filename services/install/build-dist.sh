@@ -2,6 +2,7 @@
 # Assembles dist/releases from built dactyl-core archives and the repo at HEAD.
 #   services/install/build-dist.sh <folder holding dactyl-core-<os>-<arch>.tar.gz and .zip>
 # RELEASE_SIGNING_KEY_FILE: an ssh private key. With it, SHA256SUMS is signed.
+# RELEASE_GPG_KEY_FILE: an armored gpg private key. With it, the apt and dnf repositories are made.
 # DACTYL_APP_CACHE: a folder of already downloaded window app archives.
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: build-dist.sh <folder with dactyl-core archives>" >&2; exit 2; }
@@ -96,6 +97,13 @@ print(json.dumps({"version": version, "targets": targets, "shims": shims}, inden
 PY
 
 cp "$here/install.sh" "$here/uninstall.sh" "$here/install.ps1" "$here/uninstall.ps1" "$out/"
+
+# deb and rpm packages. the apt and dnf repositories need RELEASE_GPG_KEY_FILE
+if command -v dpkg-deb >/dev/null 2>&1 && command -v rpmbuild >/dev/null 2>&1; then
+    RELEASES_URL=$base sh "$root/packaging/linux/build.sh" "$out"
+else
+    echo "build-dist: no dpkg-deb or rpmbuild, so no deb and rpm packages" >&2
+fi
 
 for f in $(find "$out" -type f); do
     [ "$(wc -c < "$f")" -le "$cap" ] || fail "$f is over the 25 MiB asset cap"

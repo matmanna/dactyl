@@ -52,8 +52,8 @@ curl -fsSL https://get.dactyl.fly | sh
 - it compares `release.json` with `/releases/client/<channel>.json`, checks the signature, then runs the new release's `install.sh`
 - it never moves to an older version: the version in the signed `client/<channel>.json` has to be newer than the installed one
 - the window looks once a day and shows a notice; a click asks, then updates. `"updates": "off"` in the window's settings stops the daily look
-- a source checkout, a nix store copy or a pacman package is refused, with what to do instead
-- `uninstall.sh` refuses when only the pacman package is installed
+- a source checkout, a nix store copy or a pacman, apt or dnf package is refused, with what to do instead
+- `uninstall.sh` refuses when only a pacman, apt or dnf package is installed
 - windows has no update command yet: run the install command again
 
 ## publish a release
@@ -63,7 +63,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), runs `build-dist.sh`, deploys this worker and creates a GitHub release
   - a tag with a `-` in it becomes a prerelease
-  - it needs the `RELEASE_SIGNING_KEY` secret (the private half of `release-key.pub`, an ssh ed25519 key), the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable
+  - it needs the `RELEASE_SIGNING_KEY` secret (the private half of `release-key.pub`, an ssh ed25519 key), the `RELEASE_GPG_KEY` secret (see [packaging](../../packaging/README.md)), the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable
   - without the Cloudflare pair it warns and skips the deploy; the files stay in the run's `releases` artifact
   - a manual run of the workflow builds the files and publishes nothing
 - by hand

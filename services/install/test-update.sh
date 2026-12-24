@@ -180,6 +180,11 @@ echo "dactyl-bin 0" >"$D/sys/share/dactyl/package"
 has "a pacman copy is not updated" "$(run "$D/sys/share/dactyl/client/compat/rex-cli/rex" update || true)" "pacman owns"
 has "a pacman copy says its kind" "$(run "$D/sys/share/dactyl/client/compat/rex-cli/rex" update --installed --json)" '"kind": "package"'
 has "a pacman install is not uninstalled" "$(run env HOME="$D/empty" DACTYL_SYSTEM_SHARE="$D/sys/share/dactyl" sh "$HERE/uninstall.sh" || true)" "pacman owns"
+for owner in apt dnf; do
+  echo "$owner 0" >"$D/sys/share/dactyl/package"
+  has "a $owner copy is not updated" "$(run "$D/sys/share/dactyl/client/compat/rex-cli/rex" update || true)" "$owner owns"
+  has "a $owner install is not uninstalled" "$(run env HOME="$D/empty" DACTYL_SYSTEM_SHARE="$D/sys/share/dactyl" sh "$HERE/uninstall.sh" || true)" "sudo $owner remove"
+done
 # the stand-in app answers status, which reads as an open window
 printf '#!/bin/sh\nexit 1\n' >"$SHARE/app/herdr-app"
 has "a curl install beside the package still uninstalls" "$(run env DACTYL_SYSTEM_SHARE="$D/sys/share/dactyl" sh "$HERE/uninstall.sh")" "removed $SHARE"

@@ -1,0 +1,159 @@
+{
+  lib,
+  stdenv,
+  fetchurl,
+  autoPatchelfHook,
+  copyDesktopItems,
+  makeDesktopItem,
+  bash,
+  coreutils,
+  gitMinimal,
+  gnugrep,
+  gnused,
+  libglvnd,
+  libxcb,
+  libxkbcommon,
+  procps,
+  python3,
+  util-linux,
+  vulkan-loader,
+  wayland,
+}:
+let
+  release = lib.importJSON ./release.json;
+  system = stdenv.hostPlatform.system;
+  files = release.systems.${system} or (throw "dactyl has no build for ${system}");
+
+  client = fetchurl release.client;
+  core = fetchurl files.core;
+  app = fetchurl files.herdr-app;
+
+  # appended to PATH, so a person's own tools come first in the window's terminals
+  tools = lib.makeBinPath [
+    bash
+    coreutils
+    gitMinimal
+    gnugrep
+    gnused
+    procps
+    python3
+    util-linux
+  ];
+in
+stdenv.mkDerivation (finalAttrs: {
+  pname = "dactyl";
+  inherit (release) version;
+
+  dontUnpack = true;
+  # the binaries ship as their publishers built them, and patchelf must not touch the static dactyl-core
+  dontStrip = true;
+  dontPatchELF = true;
+  dontAutoPatchelf = true;
+  # setup copies scripts into the home folder, where a store shebang would break after garbage collection
+  dontPatchShebangs = true;
+
+  nativeBuildInputs = [
+    autoPatchelfHook
+    copyDesktopItems
+  ];
+  buildInputs = [
+    stdenv.cc.cc.lib
+    libxcb
+    libxkbcommon
+  ];
+  # herdr-app loads these with dlopen
+  runtimeDependencies = [
+    libglvnd
+    libxkbcommon
+    vulkan-loader
+    wayland
+  ];
+
+  desktopItems = [
+    (makeDesktopItem {
+      name = "dactyl";
+      desktopName = "Dactyl";
+      genericName = "Terminal for coding agents";
+      exec = "dactyl-app";
+      icon = "dactyl";
+      categories = [
+        "Development"
+        "System"
+        "TerminalEmulator"
+      ];
+      startupWMClass = "Dactyl";
+    })
+  ];
+
+  installPhase = ''
+    runHook preInstall
+
+    share=$out/share/dactyl
+    licenses=$out/share/licenses/dactyl
+    mkdir -p core app "$share/client" "$out/lib/dactyl" "$out/bin"
+    tar -xzf ${core} -C core
+    tar -xzf ${app} -C app
+    tar -xzf ${client} -C "$share/client" --no-same-owner
+    chmod -R go-w "$share/client"
+    printf 'dactyl-nix %s %s\n' "$version" "$out" >"$share/package"
+
+    install -m755 core/dactyl-core "$out/bin/dactyl-core"
+    install -m755 app/herdr-app/herdr-app "$out/lib/dactyl/herdr-app"
+    ln -s ../../bin/dactyl-core "$out/lib/dactyl/dcore"
+    for name in dactyl dactyl-app; do
+      substitute ${./.}/$name.sh "$out/bin/$name" \
+        --subst-var out \
+        --subst-var-by tools ${tools} \
+        --subst-var-by python ${python3}
+      chmod 755 "$out/bin/$name"
+    done
+
+    # files in the store are read-only, and a plain cp hands that on to the copies in the home folder
+    for script in "$share"/client/clients/linux/setup/{install.sh,run-dactyl.sh}; do
+      sed -i '/^set -euo pipefail$/a cp() { command cp --no-preserve=mode "$@"; }' "$script"
+      grep -q '^cp() ' "$script"
+    done
+    # the reporter's service gets the python that dactyl-app keeps from garbage collection
+    substituteInPlace "$share/client/clients/linux/setup/resume.py" \
+      --replace-fail 'ExecStart=/usr/bin/env python3 {reporter}' \
+      "ExecStart={os.environ.get('DACTYL_PYTHON') or '/usr/bin/env python3'} {reporter}"
+
+    assets=$share/client/clients/linux/assets
+    install -Dm644 "$assets/dactyl.png" "$out/share/icons/hicolor/256x256/apps/dactyl.png"
+    install -Dm644 "$assets/dactyl.svg" "$out/share/icons/hicolor/scalable/apps/dactyl.svg"
+
+    install -Dm644 "$share/client/LICENSE" "$licenses/LICENSE"
+    install -Dm644 core/LICENSE "$licenses/dactyl-core/LICENSE"
+    install -Dm644 core/THIRD-PARTY-NOTICES "$licenses/dactyl-core/THIRD-PARTY-NOTICES"
+    install -Dm644 app/herdr-app/LICENSE "$licenses/herdr-app/LICENSE"
+    install -Dm644 app/herdr-app/THIRD-PARTY-NOTICES "$licenses/herdr-app/THIRD-PARTY-NOTICES"
+
+    runHook postInstall
+  '';
+
+  postFixup = ''
+    autoPatchelf "$out/lib/dactyl"
+    # a desktop session need not have the profile on its PATH
+    substituteInPlace "$out/share/applications/dactyl.desktop" --replace-fail "Exec=dactyl-app" "Exec=$out/bin/dactyl-app"
+  '';
+
+  doInstallCheck = true;
+  installCheckPhase = ''
+    runHook preInstallCheck
+    HOME=$TMPDIR "$out/bin/dactyl-core" --version
+    HOME=$TMPDIR "$out/lib/dactyl/herdr-app" --version
+    runHook postInstallCheck
+  '';
+
+  meta = {
+    description = "Desktop terminal for coding agents, with its own server and the herdr-app window";
+    homepage = "https://dactyl.fly";
+    license = with lib.licenses; [
+      mit
+      asl20
+    ];
+    sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+    platforms = builtins.attrNames release.systems;
+    mainProgram = "dactyl-app";
+  };
+})

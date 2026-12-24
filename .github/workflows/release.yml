@@ -124,7 +124,7 @@ jobs:
     # linux x86_64 is required. another platform that failed is left out of the release
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: write
     defaults:
@@ -148,6 +148,7 @@ jobs:
       - name: Assemble release files
         env:
           RELEASE_SIGNING_KEY: ${{ github.ref_type == 'tag' && secrets.RELEASE_SIGNING_KEY || '' }}
+          RELEASE_GPG_KEY: ${{ github.ref_type == 'tag' && secrets.RELEASE_GPG_KEY || '' }}
         run: |
           ls -l built
           test -f built/dactyl-core-linux-x86_64.tar.gz
@@ -159,8 +160,18 @@ jobs:
             unset RELEASE_SIGNING_KEY
             export RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release_key"
           fi
+          if [ -n "$RELEASE_GPG_KEY" ]; then
+            (umask 077; printf '%s\n' "$RELEASE_GPG_KEY" > "$RUNNER_TEMP/release_gpg")
+            export RELEASE_GPG_KEY_FILE="$RUNNER_TEMP/release_gpg"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::set the RELEASE_GPG_KEY secret: see packaging/README.md"
+            exit 1
+          fi
+          unset RELEASE_GPG_KEY
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm createrepo-c apt-utils
           sh services/install/build-dist.sh built
-          rm -f "$RUNNER_TEMP/release_key"
+          rm -f "$RUNNER_TEMP/release_key" "$RUNNER_TEMP/release_gpg"
           (cd services/install/dist/releases && find . -type f | sort && cat core/latest.json)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -195,6 +206,31 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre --title "Dactyl ${GITHUB_REF_NAME#v}" \
             "$r"/install.sh "$r"/uninstall.sh "$r"/SHA256SUMS "$r"/SHA256SUMS.sig \
             "$r"/core/*/dactyl-core-* "$r"/client/dactyl-client-*.tar.gz "$r"/app/*/herdr-app-*
+
+  # points the flake at this release: its checksums exist only now
+  nix:
+    needs: dist
+    if: ${{ !cancelled() && needs.dist.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Update, build and commit
+        run: |
+          sh packaging/nix/update.sh "$GITHUB_REF_NAME"
+          nix flake check -L
+          if git diff --quiet; then echo "already at $GITHUB_REF_NAME"; exit 0; fi
+          git -c user.name="Dactyl release" -c user.email="release@dactyl.fly" commit -m "nix: $GITHUB_REF_NAME" packaging/nix/release.json
+          git pull --rebase origin main
+          git push origin HEAD:main
 
   # the package downloads from get.dactyl.fly, so it follows the deploy. without AUR_SSH_KEY it is only built
   aur:
