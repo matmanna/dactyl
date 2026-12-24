@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import importlib.util, json, subprocess, sys, tempfile
+import importlib.util, json, os, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,25 +21,84 @@ def sample(bg, fg, extra=""):
     return "\n".join([f"palette = {i}={c}" for i, c in enumerate(ansi)] + [f"background = {bg}", f"foreground = {fg}", extra])
 
 
-for name, bg, fg in (("dark", "#101418", "#e0e4e8"), ("light", "#fafafa", "#202428"), ("mid", "#404448", "#d8dce0")):
+def window_reads(theme, grounds):
+    c, r = theme["colors"], tool.ratio
+    return (all(r(c[k], g) >= 4.5 for k in tool.TEXT for g in grounds)
+            and all(r(c[k], g) >= 3 for k in tool.MARKS for g in grounds)
+            and r(c["accent"], c["accent_foreground"]) >= 4.5 and r(c["foreground"], c["selection"]) >= 4.5)
+
+
+KEYS = set(json.loads((ROOT / "theme/dactyl.json").read_text())["colors"])
+SAMPLES = (("dark", "#101418", "#e0e4e8"), ("light", "#fafafa", "#202428"), ("mid", "#404448", "#d8dce0"),
+           ("grey", "#777777", "#808080"), ("same", "#ffffff", "#ffffff"), ("loud", "#ff00ff", "#00ff00"))
+for name, bg, fg in SAMPLES:
     theme = tool.convert(sample(bg, fg, f"selection-background = {fg}"))
     c = theme["colors"]
-    grounds = [c[k] for k in ("background", "chrome", "popover", "hover", "selected")]
-    check(f"{name}: window text reads", all(tool.ratio(c[k], g) >= 4.5 for k in ("foreground", "muted", "dim", "blocked", "done", "failed") for g in grounds))
-    check(f"{name}: accent shows", all(tool.ratio(c["accent"], g) >= 3 for g in grounds) and tool.ratio(c["accent"], c["accent_foreground"]) >= 4.5)
-    check(f"{name}: selected text reads", tool.ratio(theme["foreground"], theme["selection"]) >= 4.5)
-    check(f"{name}: terminal colors are kept", theme["ansi"][1] == "#A02020" and theme["background"] == bg.upper())
-    check(f"{name}: same keys as dactyl.json", set(c) == set(json.loads((ROOT / "theme/dactyl.json").read_text())["colors"]))
+    check(f"{name}: window colors read", window_reads(theme, [c[k] for k in ("background", "chrome", "popover", "hover", "selected")]))
+    check(f"{name}: cursor shows", tool.ratio(c["cursor"], c["well"]) >= 3)
+    check(f"{name}: terminal colors are kept", theme["ansi"][1] == "#A02020" and theme["background"] == bg.upper() and theme["foreground"] == fg.upper())
+    check(f"{name}: same keys as dactyl.json", set(c) == KEYS)
+    for look in ("glass", "frost"):
+        see = tool.glass(theme, look)
+        grounds = [g for b in ("#000000", "#FFFFFF") for g in tool.glass_grounds(see["colors"], b).values()]
+        check(f"{name}: {look} reads over black and white", window_reads(see, grounds) and set(see["colors"]) == KEYS)
+
+check("light and dark are told apart", tool.is_light("#FAFAFA") and not tool.is_light("#101418") and tool.is_light("#808080") and not tool.is_light("#606060"))
+for given, want in (("Good One", "good-one"), ("Caf\u00e9 Night.ghostty", "cafe-night"), ("../../etc", "etc"), ("a" * 90, "a" * 60)):
+    check(f"name {given[:20]!r}", tool.slug(given) == want)
 
 with tempfile.TemporaryDirectory() as d:
     d = Path(d)
-    (d / "Good One").write_text(sample("#101418", "#e0e4e8"))
-    (d / "Bad").write_text("background = #000000\n")
-    run = lambda *f: subprocess.run([sys.executable, TOOL, *f, "--out", d / "out"], capture_output=True, text=True)
-    check("a theme file is written", run(d / "Good One").returncode == 0 and (d / "out/dactyl-good-one.json").exists())
-    bad = run(d / "Bad")
-    check("an incomplete file is refused", bad.returncode == 1 and "missing foreground" in bad.stderr and not (d / "out/dactyl-bad.json").exists())
-    (d / "out/dactyl-good-one.json").write_text("{}\n")
-    check("a changed theme is not overwritten", run(d / "Good One").returncode == 1 and (d / "out/dactyl-good-one.json").read_text() == "{}\n")
+    out = d / "home/themes"
+    env = {k: v for k, v in os.environ.items() if k not in ("DACTYL_APP_HOME", "HERDR_APP_HOME")} | {"HOME": str(d / "user")}
+
+    def run(*args, **extra):
+        return subprocess.run([sys.executable, TOOL, *args], capture_output=True, text=True, env=env | extra, timeout=60)
+
+    def put(name, data):
+        (d / name).write_bytes(data if isinstance(data, bytes) else data.encode())
+        return d / name
+
+    good = put("Good One", sample("#101418", "#e0e4e8"))
+    names = [f"dactyl{x}-my-good-one.json" for x in ("", "-glass", "-frost")]
+    done = run(good, "--out", out)
+    check("a theme file is written three ways", done.returncode == 0 and sorted(p.name for p in out.iterdir()) == sorted(names))
+    check("importing it again is fine", run(good, "--out", out).returncode == 0)
+    put("Good One", sample("#202428", "#e0e4e8"))
+    again = run(good, "--out", out)
+    check("a theme of the same name is kept", again.returncode == 1 and "already there" in again.stderr and "101418" in (out / names[0]).read_text())
+    check("--replace writes over it", run(good, "--replace", "--out", out).returncode == 0 and "202428" in (out / names[0]).read_text())
+    check("--name renames", run(good, "--name", "../../Other", "--out", out).returncode == 0 and (out / "dactyl-my-other.json").exists())
+    check("nothing lands outside the folder", sorted(p.name for p in d.iterdir()) == ["Good One", "home"] and list((d / "home").iterdir()) == [out])
+
+    crlf = put("Crlf", "\ufeff" + sample("#101418", "#e0e4e8").replace("\n", "\r\n"))
+    check("CRLF and a byte order mark", run(crlf, "--out", out).returncode == 0)
+
+    for name, data, message in (
+        ("half", "background = #000000\n", "missing foreground, palette 0"),
+        ("empty", "", "missing background"),
+        ("named", sample("black", "#ffffff"), "line 17: not a color: black"),
+        ("short", sample("#000000", "#ffffff", "palette = 3=#fff"), "not a color: #fff"),
+        ("binary", b"\x89PNG\0\0", "not a text file"),
+        ("latin", b"\xff\xfe\xfa", "not a text file"),
+        ("huge", "#" * 70000, "too large"),
+        ("\u2603", sample("#000000", "#ffffff"), "no letters or digits"),
+    ):
+        bad = run(put(name, data), "--out", out)
+        check(f"{ascii(name)} is refused with a reason", bad.returncode == 1 and message in bad.stderr and "Traceback" not in bad.stderr
+              and not list(out.glob(f"*-my-{name}.json")))
+    check("a missing file", "no such file" in run(d / "nope", "--out", out).stderr)
+    check("a folder", "not a file" in run(d / "home", "--out", out).stderr)
+    victim = put("victim", "keep")
+    (out / "dactyl-my-linked.json").symlink_to(victim)
+    linked = run(good, "--name", "linked", "--replace", "--out", out)
+    check("a link in the themes folder is not followed", linked.returncode == 1 and victim.read_text() == "keep")
+    check("a themes folder that is a file", "cannot use" in run(good, "--out", victim).stderr)
+    check("--name with two files", run(good, crlf, "--name", "x").returncode == 2)
+    check("--help", "--replace" in run("--help").stdout)
+    run(good, HERDR_APP_HOME=str(d / "h"))
+    run(good, HERDR_APP_HOME=str(d / "h"), DACTYL_APP_HOME=str(d / "dh"))
+    run(good)
+    check("the themes folder follows the app home", all((d / p / "themes" / names[0]).exists() for p in ("h", "dh", "user/.herdr-app-dactyl")))
 
 sys.exit(1 if failed else 0)
