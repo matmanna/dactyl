@@ -325,6 +325,12 @@ const ON_A_TERMINAL: &[&str] = &[
     "terminal.interrupt",
     "terminal.wait",
     "terminal.put",
+    "terminal.write",
+    "terminal.modes",
+    "terminal.reset",
+    "terminal.clear",
+    "terminal.resize",
+    "terminal.set_theme",
 ];
 
 /// Where a call goes when it isn't here.

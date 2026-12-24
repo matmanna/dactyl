@@ -37,15 +37,17 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - sessions grouped by machine and by folder group
   - program icons per tab, stacked when a tab has several panes
   - forwarded ports for a session, each with a switch
+  - git worktrees: a session per branch, made and removed from one list
 - works with what you use in rex ([full list](https://dactyl.fly/compare))
   - keyboard shortcuts: 71 of rex's 80 defaults
-  - command line: `dactyl` takes rex's commands; 130 of 206 work fully, 58 partly
-  - lua scripts: 116 of 215 api entries work fully, 48 partly
+  - command line: `dactyl` takes rex's commands; 136 of 206 work fully, 54 partly
+  - lua scripts: 121 of 215 api entries work fully, 52 partly
   - connect the window to a rex server over ssh: its sessions, tabs and splits
 - mod the window ui
   - herdr's layouts, themes and mods work here too
-  - dark, night, mocha, light and glass looks
+  - dark, charcoal, night, mocha, light and glass looks
   - sidebar hidden, on the left or on the right, tab bar at the top or bottom
+  - short tab and row motion, with a reduce motion setting that can follow your desktop
 - runs beside herdr, with its own app home and server, so a herdr install is left alone
 - open source, with telemetry off unless you turn it on
 - measured against the others in ci ([method](bench/README.md))
@@ -61,8 +63,9 @@ a desktop terminal for people who run several coding agents across a laptop and 
 curl -fsSL https://get.dactyl.fly | sh
 ```
 
-- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
+- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3`, `bash` and `ssh-keygen`
 - installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
+- no build yet for linux arm (aarch64), windows or macos
 - remove it: `sh ~/.local/share/dactyl/uninstall.sh`
 - the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
 - docs: [dactyl.fly](https://dactyl.fly)

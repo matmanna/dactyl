@@ -23,35 +23,102 @@ import subprocess
 import sys
 import time
 
-SECRET_NAME = re.compile(
-    r"token|secret|passw|passphrase|credential|api[-_]?key|auth|bearer|private|access[-_]key", re.I
-)
-SECRET_START = ("sk-", "ghp_", "github_pat_", "glpat-", "xoxb-", "eyJ", "AKIA", "-----BEGIN")
-UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.I)
+# the guess in core/crates/dactyl-core/src/secrets.rs: keep the two and their test cases alike
+NAMES = ("token", "secret", "passw", "passphrase", "credential", "apikey", "api-key", "api_key", "auth",
+         "bearer", "private", "access-key", "access_key", "sshpass", "_pwd")
+POINTERS = ("sock", "file", "path", "dir")
+HEADERS = ("authorization", "proxy-authorization", "x-api-key", "x-auth-token", "api-key", "cookie")
+PREFIXES = ("sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-",
+            "xoxb-", "xoxp-", "xoxa-", "xoxs-", "eyJ")
+UUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\Z")
+REFERENCE = re.compile(r"\$(\(|\{*[A-Za-z0-9_]+\}*[\"';]*\Z)")
 SHELLS = {"zsh", "bash", "sh", "fish", "nu", "dash"}
 
 
-def looks_secret(words):
-    for w in words:
-        for part in w.split():
-            name, eq, value = part.partition("=")
-            if eq and value and SECRET_NAME.search(name):
-                return True
-            if part.startswith("-") and SECRET_NAME.search(part) and len(words) > 1:
-                return True
-            if "://" in part and re.search(r"://[^/@:]+:[^/@]+@", part):
-                return True
-            if part.startswith(SECRET_START):
-                return True
-            if (
-                len(part) >= 32
-                and not UUID.match(part)
-                and re.fullmatch(r"[A-Za-z0-9_+=-]+", part)
-                and re.search(r"[A-Za-z]", part)
-                and re.search(r"[0-9]", part)
-            ):
-                return True
+def literal(value, shell):
+    return bool(value) and not (shell and REFERENCE.match(value.lstrip("\"'")))
+
+
+def secret_name(name):
+    name = name.lower()
+    return not name.endswith(POINTERS) and (any(n in name for n in NAMES) or name in ("--pass", "--pwd"))
+
+
+def key(word):
+    word = word.strip("\"'")
+    known = any(word.startswith(p) and len(word) >= len(p) + 16 for p in PREFIXES)
+    aws = re.fullmatch(r"AKIA[A-Z0-9]{16}", word)
+    opaque = (len(word) >= 32 and re.fullmatch(r"[A-Za-z0-9_+=-]+", word) and re.search(r"[A-Za-z]", word)
+              and re.search(r"[0-9]", word) and not UUID.match(word[-36:]))
+    return bool(known or aws or opaque or word.startswith("-----BEGIN"))
+
+
+def header(words):
+    name, colon, rest = words[0][0].partition(":")
+    if not colon or name.lower() not in HEADERS:
+        return False
+    for word, shell in [(rest, words[0][1]), *words[1:]]:
+        if word and word.lower() not in ("bearer", "basic", "token"):
+            return literal(word, shell)
     return False
+
+
+def option(program, word, following):
+    def value(flag):
+        if not word.startswith(flag):
+            return None
+        return word[len(flag):] or following
+
+    if program in ("mysql", "mysqladmin", "mysqldump", "mysqlimport", "mariadb", "mariadb-dump"):
+        return len(word) > 2 and word.startswith("-p")
+    if program in ("sshpass", "login"):
+        return value("-p") is not None
+    if program == "redis-cli":
+        return value("-a") is not None
+    if program == "curl":
+        login = value("-u")
+        return ":" in ((value("--user") if login is None else login) or "")
+    return False
+
+
+def url(word):
+    _, sep, rest = word.partition("://")
+    if not sep:
+        return False
+    user, at, _ = re.split(r"[/?#]", rest, maxsplit=1)[0].rpartition("@")
+    if at and (user.partition(":")[2] or key(user)):
+        return True
+    for pair in re.split(r"[?#&]", rest)[1:]:
+        name, eq, value = pair.partition("=")
+        if eq and value and (secret_name(name) or name in ("key", "sig", "signature") or key(value)):
+            return True
+    return False
+
+
+def looks_secret(argv):
+    words = []
+    for arg in argv:
+        shell = any(c.isspace() for c in arg)
+        words += [(w, shell) for w in (p.strip("\"';") if shell else p for p in arg.split()) if w]
+    programs = []
+    for i, (word, shell) in enumerate(words):
+        following, following_shell = words[i + 1] if i + 1 < len(words) else (None, False)
+        name, eq, value = word.partition("=")
+        valued = literal(value, shell) if eq else word.startswith("-") and literal(following, following_shell)
+        bare = not eq or not value.strip("=")
+        if (("://" not in word and valued and secret_name(name)) or url(word) or key(word if bare else value)
+                or header(words[i:]) or any(option(p, word, following) for p in programs)):
+            return True
+        programs.append(re.split(r"[/\\]", word)[-1])
+    return False
+
+
+def write_private(path, mode, text):
+    """what terminals printed or ran stays readable to this account only"""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | (os.O_APPEND if mode[0] == "a" else os.O_TRUNC), 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, mode) as f:
+        f.write(text)
 
 
 def state_home():
@@ -228,6 +295,7 @@ def capture(address):
 def carry_scrollback(win, spaces, mapping, dactyl_dir, core):
     keep = os.path.join(dactyl_dir, "scrollback")
     os.makedirs(keep, exist_ok=True)
+    os.chmod(keep, 0o700)
     shown = {
         t["pane"]: t["terminal"] for s in win.spaces() for tab in s["tabs"] for t in tab["terminals"]
     }
@@ -251,9 +319,8 @@ def carry_scrollback(win, spaces, mapping, dactyl_dir, core):
                     continue
                 rows = capture(old)
                 path = os.path.join(keep, f"{old}.txt")
-                with open(path, "wb") as f:
-                    f.write(b"\n".join(rows) + b"\x1b[0m\n")
-                    f.write(f"\x1b[2m{mark}{time.strftime('%Y-%m-%d')})\x1b[0m\n".encode())
+                footer = f"\x1b[2m{mark}{time.strftime('%Y-%m-%d')})\x1b[0m\n".encode()
+                write_private(path, "wb", b"\n".join(rows) + b"\x1b[0m\n" + footer)
                 subprocess.run([core, "send", new, f" cat {shlex.quote(path)}"], capture_output=True)
                 print(f"carried {old} -> {new}: {len(rows)} lines")
 
@@ -394,8 +461,7 @@ def main():
             "- each new pane is a shell in the folder listed",
         ]
         mode = "a" if os.path.exists(args.notes) else "w"
-        with open(args.notes, mode) as f:
-            f.write("\n".join((head if mode == "w" else []) + notes) + "\n")
+        write_private(args.notes, mode, "\n".join((head if mode == "w" else []) + notes) + "\n")
         print(f"notes  {args.notes}")
 
 

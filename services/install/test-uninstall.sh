@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# adds the hooks and the resume service in a scratch HOME, uninstalls, and compares with what was there before
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+D="$(mktemp -d)"
+trap 'rm -rf "$D"' EXIT
+PASS=0
+FAIL=0
+
+eq() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $1: got '$2', want '$3'"; fi; }
+has() { case "$2" in *"$3"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: $1: '$3' not in '$2'" ;; esac; }
+
+mkdir -p "$D/stubs" "$D/run"
+printf '#!/bin/sh\necho "$*" >>"%s/systemctl.log"\n' "$D" >"$D/stubs/systemctl"
+chmod +x "$D/stubs/systemctl"
+
+fresh() {
+  H="$D/$1"
+  SHARE="$H/.local/share/dactyl"
+  CLAUDE="$H/.claude/settings.json"
+  BOB="$H/.bob/settings/settings.json"
+  UNIT="$H/.config/systemd/user/dactyl-agent-resume.service"
+  mkdir -p "$H/.claude" "$H/.bob/settings"
+  : >"$D/systemctl.log"
+}
+run() {
+  env -i HOME="$H" PATH="$D/stubs:/usr/bin:/bin" TMPDIR="${TMPDIR:-/tmp}" DC_SESSION=uninstall-test \
+    XDG_RUNTIME_DIR="$D/run" XDG_STATE_HOME="$H/state" "$@" 2>&1
+}
+add() { run python3 "$REPO/clients/linux/setup/resume.py" >/dev/null; }
+remove() { run sh "$HERE/uninstall.sh"; }
+mode() { stat -c %a "$1"; }
+there() { if [ -e "$1" ] || [ -L "$1" ]; then echo yes; else echo no; fi; }
+edit() { python3 -c 'import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+exec(sys.argv[2])
+open(p, "w").write(json.dumps(d, indent=2) + "\n")' "$@"; }
+
+fresh kept
+cat >"$CLAUDE" <<'JSON'
+{
+  "model": "opus",
+  "note": "café",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "my-own-hook start"
+          }
+        ]
+      }
+    ],
+    "Stop": []
+  }
+}
+JSON
+printf '{\n    "theme": "dark",\n    "hooks": {\n        "PreToolUse": [\n            {\n                "matcher": "Bash",\n                "hooks": [\n                    {\n                        "type": "command",\n                        "command": "check-bash"\n                    }\n                ]\n            }\n        ]\n    }\n}\n' >"$BOB"
+chmod 600 "$CLAUDE"
+chmod 640 "$BOB"
+cp "$CLAUDE" "$D/claude.before"
+cp "$BOB" "$D/bob.before"
+add
+eq "the install adds hooks" "$(grep -c claude-resume-hook "$CLAUDE")" 2
+eq "and the service" "$(there "$UNIT")" yes
+: >"$D/systemctl.log"
+out="$(remove)"
+eq "claude settings are as before" "$(diff "$D/claude.before" "$CLAUDE" || true)" ""
+eq "bob settings are as before" "$(diff "$D/bob.before" "$BOB" || true)" ""
+eq "claude settings keep their mode" "$(mode "$CLAUDE")" 600
+eq "bob settings keep their mode" "$(mode "$BOB")" 640
+eq "the service file is gone" "$(there "$UNIT")" no
+has "the service is stopped" "$(cat "$D/systemctl.log")" "disable --now dactyl-agent-resume.service"
+eq "nothing else is stopped" "$(grep -c -v -e dactyl-agent-resume -e daemon-reload "$D/systemctl.log" || true)" 0
+eq "a spare backup is removed" "$(there "$H/.claude/settings.json.bak-dactyl")" no
+eq "no temporary file is left" "$(find "$H" -name '.dactyl-*' | wc -l | tr -d ' ')" 0
+
+fresh later
+printf '{\n    "model": "opus"\n}\n' >"$CLAUDE"
+add
+edit "$CLAUDE" 'd["added"] = True'
+remove >/dev/null
+eq "a setting made after the install stays" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])))' "$CLAUDE")" "{'model': 'opus', 'added': True}"
+eq "and so does the differing backup" "$(there "$H/.claude/settings.json.bak-dactyl")" yes
+
+fresh changed
+echo '{}' >"$CLAUDE"
+echo '{}' >"$BOB"
+add
+edit "$CLAUDE" 'd["hooks"]["SessionStart"][0]["hooks"][0]["timeout"] = 5
+d["hooks"]["SessionEnd"][0]["hooks"].append({"type": "command", "command": "mine"})'
+edit "$BOB" 'd["hooks"]["Stop"][0]["matcher"] = "x"'
+echo "# mine" >>"$UNIT"
+out="$(remove)"
+eq "a changed hook stays" "$(grep -c 'claude-resume-hook.sh start' "$CLAUDE")" 1
+eq "a hook beside ours stays" "$(grep -c '"mine"' "$CLAUDE")" 1
+eq "ours beside it is removed" "$(grep -c 'claude-resume-hook.sh end' "$CLAUDE" || true)" 0
+eq "a hook given a matcher stays" "$(grep -c 'dactyl-bob-hook.sh stop' "$BOB")" 1
+eq "the other bob hooks are removed" "$(grep -c dactyl-bob-hook "$BOB")" 1
+has "and it says so" "$out" "left a changed hook"
+eq "a changed service file stays" "$(there "$UNIT")" yes
+has "but is stopped" "$(cat "$D/systemctl.log")" "disable --now"
+
+fresh broken
+echo '{}' >"$CLAUDE"
+echo '{}' >"$BOB"
+add
+printf '// a comment\n{"hooks": {}}\n' >"$CLAUDE"
+cp "$CLAUDE" "$D/claude.before"
+out="$(remove)"
+eq "a file that does not parse is not touched" "$(diff "$D/claude.before" "$CLAUDE" || true)" ""
+has "and it says so" "$out" "cannot be read as json"
+eq "the other file is still cleaned" "$(grep -c dactyl-bob-hook "$BOB" || true)" 0
+
+fresh linked
+echo '{"a": 1}' >"$D/dotfiles.json"
+ln -s "$D/dotfiles.json" "$CLAUDE"
+add
+remove >/dev/null
+eq "a linked settings file stays a link" "$([ -L "$CLAUDE" ] && echo yes || echo no)" yes
+eq "and is cleaned" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])))' "$D/dotfiles.json")" "{'a': 1}"
+
+fresh none
+rmdir "$H/.claude" "$H/.bob/settings" "$H/.bob"
+mkdir -p "$SHARE"
+out="$(remove)"
+eq "no settings are made" "$(there "$H/.claude")$(there "$H/.bob")" nono
+eq "no service is touched without one" "$(cat "$D/systemctl.log")" ""
+
+echo "passed $PASS, failed $FAIL"
+[ "$FAIL" -eq 0 ]

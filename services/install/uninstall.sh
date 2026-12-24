@@ -1,7 +1,8 @@
 #!/bin/sh
 # Removes what the Dactyl installer put on this machine.
 #
-#   sh ~/.local/share/dactyl/uninstall.sh          the window app, Dactyl's files, the launcher
+#   sh ~/.local/share/dactyl/uninstall.sh          the window app, Dactyl's files, the launcher,
+#                                                  the resume service and the agent hooks
 #   sh ~/.local/share/dactyl/uninstall.sh --all    also dactyl-core and the window's settings
 #
 # --all stops the dactyl-core server, which ends every terminal running in it, and asks first
@@ -56,6 +57,125 @@ for name in dactyl rex; do
 done
 gone "$bin/dactyl-app"
 if [ -f "$apps/dactyl.desktop" ] && grep -q "^Exec=$bin/dactyl-app" "$apps/dactyl.desktop"; then gone "$apps/dactyl.desktop"; fi
+
+# the resume reporter and the agent hooks, as clients/linux/setup/resume.py adds them
+unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/dactyl-agent-resume.service
+run="ExecStart=/usr/bin/env python3 $share/dactyl-agent-resume.py"
+if [ -f "$unit" ] && grep -qxF "$run" "$unit"; then
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user disable --now dactyl-agent-resume.service >/dev/null 2>&1 || say "could not stop dactyl-agent-resume.service"
+  fi
+  written=$(printf '%s\n' "[Unit]" "Description=Dactyl: report resume commands for coding agents" "" \
+    "[Service]" "$run" "Restart=on-failure" "RestartSec=10" "" "[Install]" "WantedBy=default.target")
+  if [ "$(cat "$unit")" = "$written" ]; then
+    wanted=${unit%/*}/default.target.wants/dactyl-agent-resume.service
+    if [ -L "$wanted" ]; then gone "$wanted"; fi
+    gone "$unit"
+    if command -v systemctl >/dev/null 2>&1; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
+  else
+    say "stopped dactyl-agent-resume.service and left $unit: it was changed after the install"
+  fi
+fi
+
+if command -v python3 >/dev/null 2>&1; then
+  python3 -I - "$share" <<'EOF' || say "could not edit the agent settings: remove the hooks that run scripts in $share by hand"
+import json, os, re, sys, tempfile
+from pathlib import Path
+
+share, home = sys.argv[1], Path.home()
+agents = (
+    (home / ".claude" / "settings.json", "claude-resume-hook.sh",
+     (("SessionStart", "start"), ("SessionEnd", "end"))),
+    (home / ".bob" / "settings" / "settings.json", "dactyl-bob-hook.sh",
+     (("SessionStart", "start"), ("UserPromptSubmit", "prompt"), ("PreToolUse", "pre"),
+      ("PostToolUse", "post"), ("Stop", "stop"), ("SessionEnd", "end"))),
+)
+
+
+def strip(data, script, events):
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        return 0
+    removed = 0
+    for event, arg in events:
+        ours = {"type": "command", "command": f"{share}/{script} {arg}"}
+        entries = hooks.get(event)
+        if not isinstance(entries, list):
+            continue
+        kept, before = [], removed
+        for entry in entries:
+            # an entry or hook with anything added to it was changed by hand, and stays
+            if isinstance(entry, dict) and set(entry) == {"hooks"} and isinstance(entry["hooks"], list) and ours in entry["hooks"]:
+                rest = [h for h in entry["hooks"] if h != ours]
+                removed += len(entry["hooks"]) - len(rest)
+                if rest:
+                    kept.append({"hooks": rest})
+            else:
+                kept.append(entry)
+        if removed > before:
+            if kept:
+                hooks[event] = kept
+            else:
+                del hooks[event]
+    if removed and not hooks:
+        del data["hooks"]
+    return removed
+
+
+def write(path, text):
+    real = Path(os.path.realpath(path))
+    fd, new = tempfile.mkstemp(dir=real.parent, prefix=".dactyl-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.chmod(new, real.stat().st_mode & 0o7777)
+        os.replace(new, real)
+    finally:
+        if os.path.exists(new):
+            os.unlink(new)
+
+
+for path, script, events in agents:
+    if not path.is_file():
+        continue
+    try:
+        text = path.read_bytes().decode("utf-8")
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError
+    except (OSError, ValueError):
+        print(f"left {path} alone: it cannot be read as json. remove any hook that runs {share}/{script} by hand")
+        continue
+    # resume.py copies the file here before adding its hooks
+    backup = path.with_suffix(".json.bak-dactyl")
+    try:
+        before = backup.read_bytes().decode("utf-8")
+        was = json.loads(before)
+    except (OSError, ValueError):
+        before = None
+    removed = strip(data, script, events)
+    same = before is not None and json.dumps(was, sort_keys=True) == json.dumps(data, sort_keys=True)
+    if removed:
+        if same:
+            out = before
+        else:
+            indent = re.search(r'\n([ \t]+)"', text)
+            out = json.dumps(data, indent=indent[1] if indent else 2, ensure_ascii=False)
+            out += "\n" if text.endswith("\n") else ""
+        write(path, out)
+        print(f"removed Dactyl's hooks from {path}")
+    if f"{share}/{script}" in json.dumps(data, ensure_ascii=False):
+        print(f"left a changed hook in {path}: it runs {share}/{script}, which is being removed")
+    if same:
+        backup.unlink()
+        print(f"removed {backup}")
+    elif before is not None:
+        print(f"left {backup}: a copy from before the install that differs from your settings now")
+EOF
+else
+  say "python3 not found: remove the hooks that run scripts in $share from your agent settings by hand"
+fi
+
 
 if [ "$all" -eq 1 ]; then
   if [ -x "$bin/dactyl-core" ]; then
