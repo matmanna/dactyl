@@ -3,7 +3,7 @@ import {
   run, exec, hc, home, appHome, shared, spaces, terminals, machines, updates, notify, pickFolder, knownAgents,
   readTextFile, writeTextFile, checking,
 } from "herdr";
-import { count, uptime, stopText, versionText, debugText, resetSettings, hookText } from "./system.js";
+import { count, uptime, versionText, debugText, resetSettings, hookText } from "./system.js";
 
 const REPO = "https://github.com/matmanna/dactyl";
 // the agents the background reporter covers, by the program it runs
@@ -108,19 +108,6 @@ function serverRows(view, add) {
     : "Not running";
   add("server", "server", running?.name ?? "Terminal server", { type: "button", label: "Change", press: (cx) => view.command(cx, "mod.open", { name: "dactyl-core-switch" }) },
     { note, words: "core dactyl-core herdr-core backend version uptime" });
-  if (!running) return;
-  add("server", "stop_server", "Stop server", {
-    type: "button", label: "Stop",
-    press: (cx) => cx.spawn(async (cx) => {
-      const now = await server();
-      if (!now) return;
-      confirm(view, cx, "Stop server?", stopText(localSessions(), now.programs), "Stop server", async (cx) => {
-        // hc is the window's own server: no machine or session is named
-        await attempt("Not stopped", () => hc(["server", "stop"]));
-        await loadSystem(view, cx);
-      });
-    }),
-  }, { words: "quit kill shut down core" });
 }
 
 function machineRows(view, rows) {

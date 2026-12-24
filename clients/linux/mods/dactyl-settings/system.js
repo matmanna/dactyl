@@ -11,10 +11,6 @@ export function uptime(ms) {
   return `${count(Math.floor(h / 24), "day")} ${count(h % 24, "hour")}`;
 }
 
-export function stopText(sessions, programs) {
-  return `This ends ${count(programs, "running program")} in ${count(sessions, "session")} on this computer. This window then starts the server again: sessions stay, with a new shell where each program was. Programs set to be kept are started again.`;
-}
-
 const word = (s) => (/^[\w:.+-]{1,40}$/.test(s ?? "") ? s : "unknown");
 const LAYOUTS = ["dactyl", "dactyl-glass", "dactyl-frost"];
 
