@@ -64,6 +64,8 @@ class Term:
                 self.seen += os.read(self.fd, 65536)
             except OSError:
                 time.sleep(seconds)
+                return False
+        return True
 
     def has(self, want, seconds=10):
         end = time.monotonic() + seconds
@@ -75,8 +77,8 @@ class Term:
         os.write(self.fd, text.encode())
 
     def clear(self):
-        while select.select([self.fd], [], [], 0)[0]:
-            self.pump(0)
+        while select.select([self.fd], [], [], 0)[0] and self.pump(0):
+            pass
         self.seen = b""
 
     def wait(self, seconds=10):
