@@ -34,6 +34,26 @@
         ],
         "type": "object"
       },
+      "AttachedTerminal": {
+        "properties": {
+          "leads": {
+            "description": "It sets the terminal's size.",
+            "type": "boolean"
+          },
+          "observe": {
+            "type": "boolean"
+          },
+          "terminal": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "terminal",
+          "observe",
+          "leads"
+        ],
+        "type": "object"
+      },
       "Children": {
         "enum": [
           "any",
@@ -458,6 +478,14 @@
         ],
         "type": "object"
       },
+      "KeyAction": {
+        "enum": [
+          "press",
+          "release",
+          "repeat"
+        ],
+        "type": "string"
+      },
       "KeysResult": {
         "properties": {
           "status": {
@@ -744,6 +772,80 @@
           "host",
           "version",
           "state"
+        ],
+        "type": "object"
+      },
+      "Mode": {
+        "properties": {
+          "mode": {
+            "description": "The DEC private mode number.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "name",
+          "on"
+        ],
+        "type": "object"
+      },
+      "ModesResult": {
+        "properties": {
+          "alt_screen": {
+            "type": "boolean"
+          },
+          "cell_height_px": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cell_width_px": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/Mode"
+            },
+            "type": "array"
+          },
+          "pwd": {
+            "description": "The folder the program last reported (OSC 7), as it wrote it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cols",
+          "rows",
+          "cell_width_px",
+          "cell_height_px",
+          "alt_screen",
+          "modes"
         ],
         "type": "object"
       },
@@ -1259,11 +1361,30 @@
         ],
         "type": "object"
       },
+      "ReadFormat": {
+        "enum": [
+          "text",
+          "vt",
+          "html"
+        ],
+        "type": "string"
+      },
       "ReadResult": {
         "properties": {
           "complete": {
             "description": "False when part of what was asked for may be missing.",
             "type": "boolean"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadFormat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The format given, when `format` or `unwrap` was asked for: absent from a core that ignored them."
           },
           "how": {
             "description": "\"screen\", \"history\", or \"stitched\" (a full-screen app, read by scrolling it).",
@@ -1321,6 +1442,47 @@
         },
         "required": [
           "removed"
+        ],
+        "type": "object"
+      },
+      "ResumeRecord": {
+        "properties": {
+          "command": {
+            "description": "The command the program reported; null when it looked like it held a secret.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cwd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "withheld": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "withheld"
+        ],
+        "type": "object"
+      },
+      "ResumeRecordsResult": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/ResumeRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "records"
         ],
         "type": "object"
       },
@@ -1568,6 +1730,27 @@
           "state",
           "created_ms",
           "screen",
+          "cols",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "ScreenResult": {
+        "properties": {
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
           "cols",
           "rows"
         ],
@@ -2060,6 +2243,45 @@
         ],
         "type": "object"
       },
+      "ViewerClient": {
+        "properties": {
+          "client": {
+            "description": "`c3`: one connection, for as long as it stays attached to something.",
+            "type": "string"
+          },
+          "since_ms": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "terminals": {
+            "items": {
+              "$ref": "#/components/schemas/AttachedTerminal"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "client",
+          "since_ms",
+          "terminals"
+        ],
+        "type": "object"
+      },
+      "ViewerListResult": {
+        "properties": {
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/ViewerClient"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "clients"
+        ],
+        "type": "object"
+      },
       "WaitResult": {
         "properties": {
           "children": {
@@ -2121,6 +2343,44 @@
           "turn",
           "children"
         ],
+        "type": "object"
+      },
+      "WritePart": {
+        "description": "One of `text`, `paste` or `key`.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyAction"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `key`: press (default), release or repeat."
+          },
+          "key": {
+            "description": "A key name, as for terminal.keys.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paste": {
+            "description": "Pasted: bracketed when the program asked for that.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "Sent exactly as it is, as if typed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       }
     }
@@ -3507,6 +3767,22 @@
           }
         },
         {
+          "description": "text (default), vt or html: the rows as they are, styled for vt and html.",
+          "name": "format",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadFormat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "text (default), vt or html: the rows as they are, styled for vt and html."
+          }
+        },
+        {
           "description": "Lines of history above the screen.",
           "name": "lines",
           "required": false,
@@ -3525,6 +3801,18 @@
           "schema": {
             "description": "The terminal: `t7`, a name, or `machine/t7`.",
             "type": "string"
+          }
+        },
+        {
+          "description": "Join soft-wrapped lines (the default).",
+          "name": "unwrap",
+          "required": false,
+          "schema": {
+            "description": "Join soft-wrapped lines (the default).",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       ],
@@ -5401,6 +5689,19 @@
           }
         },
         {
+          "description": "Also send `extra` notifications of these kinds: bell, notification,\nprogress, clipboard, pwd, status_removed, resume, client.",
+          "name": "extras",
+          "required": false,
+          "schema": {
+            "default": [],
+            "description": "Also send `extra` notifications of these kinds: bell, notification,\nprogress, clipboard, pwd, status_removed, resume, client.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
           "description": "Only terminals carrying all of these labels (repeatable).",
           "name": "labels",
           "required": false,
@@ -5919,6 +6220,632 @@
         "name": "result",
         "schema": {
           "$ref": "https://meta.open-rpc.org/"
+        }
+      }
+    },
+    {
+      "description": "Type exact text, paste and press keys (with release and repeat), in order. Text waits for a person's draft and refuses a blocked program unless `force`, as terminal.send does; keys alone behave as terminal.keys.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "finished"
+          },
+          "message": "finished"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "blocked"
+          },
+          "message": "blocked"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "cancelled"
+          },
+          "message": "cancelled"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.write",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "caller",
+          "required": false,
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "Type text even if the program is blocked (it may answer its dialog).",
+          "name": "force",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "Type text even if the program is blocked (it may answer its dialog).",
+            "type": "boolean"
+          }
+        },
+        {
+          "description": "Delivered in order, at most 1024 parts and 1 MiB of text.",
+          "name": "parts",
+          "required": true,
+          "schema": {
+            "description": "Delivered in order, at most 1024 parts and 1 MiB of text.",
+            "items": {
+              "$ref": "#/components/schemas/WritePart"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "description": "The terminal: `t7`, a name, or `machine/t7`.",
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "description": "The terminal: `t7`, a name, or `machine/t7`.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/KeysResult"
+        }
+      }
+    },
+    {
+      "description": "The terminal modes a live program turned on, its size in cells and cell size in pixels, and the folder it reported.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "finished"
+          },
+          "message": "finished"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.modes",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "Who is calling; a parent looking at its child has seen its news.",
+          "name": "caller",
+          "required": false,
+          "schema": {
+            "description": "Who is calling; a parent looking at its child has seen its news.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "The terminal: `t7`, a name, or `machine/t7`.",
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "description": "The terminal: `t7`, a name, or `machine/t7`.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ModesResult"
+        }
+      }
+    },
+    {
+      "description": "Reset the terminal (RIS), here and in every viewer. Types nothing. Refuses a blocked program unless `force`.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "finished"
+          },
+          "message": "finished"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "blocked"
+          },
+          "message": "blocked"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "conflict"
+          },
+          "message": "conflict"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.reset",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "Even if the program is blocked (it hides its dialog).",
+          "name": "force",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "Even if the program is blocked (it hides its dialog).",
+            "type": "boolean"
+          }
+        },
+        {
+          "description": "The terminal: `t7`, a name, or `machine/t7`.",
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "description": "The terminal: `t7`, a name, or `machine/t7`.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScreenResult"
+        }
+      }
+    },
+    {
+      "description": "Clear the screen and scrollback, keeping the cursor's line. Types nothing. Refuses a blocked or full-screen program.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "finished"
+          },
+          "message": "finished"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "blocked"
+          },
+          "message": "blocked"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "conflict"
+          },
+          "message": "conflict"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.clear",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "Even if the program is blocked (it hides its dialog).",
+          "name": "force",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "Even if the program is blocked (it hides its dialog).",
+            "type": "boolean"
+          }
+        },
+        {
+          "description": "The terminal: `t7`, a name, or `machine/t7`.",
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "description": "The terminal: `t7`, a name, or `machine/t7`.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScreenResult"
+        }
+      }
+    },
+    {
+      "description": "Set the grid of a terminal no viewer is sizing. Refused (`conflict`) while one leads.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "finished"
+          },
+          "message": "finished"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "conflict"
+          },
+          "message": "conflict"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.resize",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "1 to 1000.",
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "description": "1 to 1000.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "description": "1 to 1000.",
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "description": "1 to 1000.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "description": "The terminal: `t7`, a name, or `machine/t7`.",
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "description": "The terminal: `t7`, a name, or `machine/t7`.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScreenResult"
+        }
+      }
+    },
+    {
+      "description": "Set the terminal's foreground, background and cursor colors, as OSC 10, 11 and 12 from the program would.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "finished"
+          },
+          "message": "finished"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "conflict"
+          },
+          "message": "conflict"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.set_theme",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "`#rrggbb`.",
+          "name": "background",
+          "required": false,
+          "schema": {
+            "description": "`#rrggbb`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "`#rrggbb`.",
+          "name": "cursor",
+          "required": false,
+          "schema": {
+            "description": "`#rrggbb`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "`#rrggbb`.",
+          "name": "foreground",
+          "required": false,
+          "schema": {
+            "description": "`#rrggbb`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "The terminal: `t7`, a name, or `machine/t7`.",
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "description": "The terminal: `t7`, a name, or `machine/t7`.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScreenResult"
+        }
+      }
+    },
+    {
+      "description": "The resume commands a terminal's programs reported (OSC 7577), without any that look like they hold a secret. Local only.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.resume_records",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "Who is calling; a parent looking at its child has seen its news.",
+          "name": "caller",
+          "required": false,
+          "schema": {
+            "description": "Who is calling; a parent looking at its child has seen its news.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "The terminal: `t7`, a name, or `machine/t7`.",
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "description": "The terminal: `t7`, a name, or `machine/t7`.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ResumeRecordsResult"
+        }
+      }
+    },
+    {
+      "description": "Connections attached to a terminal here, and which terminals. Local only.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "viewer.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ViewerListResult"
         }
       }
     }

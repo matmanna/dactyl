@@ -1,0 +1,167 @@
+// run: node clients/linux/tools/test-menus.mjs
+// loads the menu mods against a stand-in app that, like herdr-app, never settles
+// anything a closed popup was still waiting on, so a write left behind shows up here
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+let failed = 0;
+const eq = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${name.padEnd(62)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
+};
+
+const app = {};
+const reset = (more = {}) => Object.assign(app, { closed: false, files: {}, ran: [], notices: [], shared: {}, props: {}, spaces: [], panes: [], terminals: [], refuse: false, ...more });
+const later = (value) => new Promise((done, fail) => setImmediate(() => { if (app.closed) return; try { done(value()); } catch (e) { fail(e); } }));
+const chain = () => new Proxy(function () {}, { get: (_t, k) => (k === "then" ? undefined : chain()), apply: () => chain() });
+
+const herdr = {
+  run: (name, args) => app.ran.push([name, args]),
+  notify: (n) => app.notices.push(n),
+  props: () => app.props,
+  closeOverlay: () => { app.closed = true; },
+  openOverlay: () => "o1",
+  shared: (k) => app.shared[k],
+  setShared: (k, v) => { app.shared[k] = v; },
+  appHome: () => "/app",
+  home: () => "/home/x",
+  spaces: () => app.spaces,
+  panes: () => app.panes,
+  terminals: () => app.terminals,
+  focused: () => null,
+  agents: () => [],
+  theme: () => ({}),
+  themes: () => [{ name: "dactyl-light", light: true, colors: {} }],
+  layout: () => null,
+  keys: () => [],
+  settings: () => ({}),
+  checking: () => false,
+  readTextFile: (p) => later(() => app.files[p] ?? null),
+  writeTextFile: (p, text, expected) => later(() => {
+    if (app.refuse || (app.files[p] ?? null) !== expected) throw new Error("the disk said no");
+    app.files[p] = text;
+    return null;
+  }),
+  exec: () => later(() => ({ code: 0, stdout: "", stderr: "" })),
+};
+globalThis.herdr = herdr;
+globalThis.stub = chain();
+
+const dir = mkdtempSync(join(tmpdir(), "menus-"));
+const loaded = new Map();
+function load(path) {
+  if (loaded.has(path)) return loaded.get(path);
+  const file = join(dir, `${loaded.size}.mjs`);
+  loaded.set(path, file);
+  const source = readFileSync(join(root, path), "utf8").replace(/^import \{([^}]*)\} from "([^"]+)";$/gm, (_m, names, from) => {
+    if (from.startsWith("./")) return `import {${names}} from ${JSON.stringify(load(`shared/${from.slice(2)}`))};`;
+    const list = names.split(",").map((n) => n.trim()).filter(Boolean).map((n) => n.replace(/ as /, ": "));
+    const used = from === "herdr" ? "globalThis.herdr" : `new Proxy({}, { get: () => globalThis.stub })`;
+    return `const { ${list.join(", ")} } = ${used};`;
+  });
+  writeFileSync(file, `const View = class {};\n${source.replace(/^const \{ View, /m, "const { ")}`);
+  return file;
+}
+
+const cx = { spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
+const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((done) => setImmediate(done)); };
+const json = (p) => JSON.parse(app.files[p] ?? "null");
+const GROUPS = "/app/dactyl/groups.json";
+const SETTINGS = "/app/settings.json";
+const session = [{ id: "s1", name: "web", machine: null, tabs: [{ id: "tb1", active: true }] }];
+
+const { default: Menu } = await import(load("mods/dactyl-menu/main.js"));
+const menu = (props, files = {}, more = {}) => {
+  reset({ props, files, spaces: session, ...more });
+  const view = new Menu();
+  Object.assign(view, { at: 0, mode: "menu", groups: JSON.parse(files[GROUPS] ?? "{}").list ?? [], of: JSON.parse(files[GROUPS] ?? "{}").of ?? {}, handle: chain() });
+  return view;
+};
+const pick = async (view, label) => {
+  view.choose(view.items().findIndex((i) => i.label === label), cx);
+  await settle();
+};
+const grouped = () => ({ [GROUPS]: JSON.stringify({ list: [{ id: "g1", name: "work" }, { id: "g2", name: "play" }], of: { s1: "g1" } }) });
+const space = { kind: "space", target: { id: "s1" } };
+
+await pick(menu(space, grouped()), "Move to play");
+eq("moving to a group is saved", json(GROUPS)?.of, { s1: "g2" });
+eq("and the menu closes afterwards", app.closed, true);
+await pick(menu(space, grouped()), "Remove from group");
+eq("removing from a group is saved", json(GROUPS)?.of, {});
+
+let view = menu(space);
+view.ask = function (_mode, _value, done) { this.done = done; this.text = "client work"; };
+await pick(view, "Move to new group");
+view.finish(cx);
+await settle();
+eq("a new group is saved", json(GROUPS)?.list.map((g) => g.name), ["client work"]);
+
+view = menu({ kind: "group", target: { id: "g1" } }, grouped());
+view.ask = function (_mode, _value, done) { this.done = done; this.text = "office"; };
+await pick(view, "Rename group");
+view.finish(cx);
+await settle();
+eq("renaming a group is saved", json(GROUPS)?.list[0].name, "office");
+
+view = menu({ kind: "group", target: { id: "g1" } }, grouped());
+view.save(cx, async () => {
+  const { editJson } = await import(load("shared/dactyl-save.js"));
+  await editJson(GROUPS, (g) => ({ ...g, list: g.list.filter((x) => x.id !== "g1") }));
+});
+await settle();
+eq("deleting a group is saved", json(GROUPS)?.list.map((g) => g.id), ["g2"]);
+
+await pick(menu({ kind: "theme", target: {} }), "Dactyl Light");
+eq("picking a theme saves its appearance", json(SETTINGS)?.appearance, "light");
+await pick(menu({ kind: "theme", target: {} }, { [SETTINGS]: '{"appearance":"light","zoom":1}' }), "Match system");
+eq("match system is saved", json(SETTINGS), { zoom: 1 });
+
+await pick(menu(space, grouped(), { refuse: true }), "Move to play");
+eq("a failed write says so", app.notices.map((n) => n.title), ["Not saved"]);
+
+const { default: Welcome } = await import(load("mods/dactyl-welcome/main.js"));
+reset();
+const welcome = new Welcome();
+welcome.pick = Welcome.prototype.pick;
+welcome.hop = () => {};
+welcome.pick("sidebar", "left", cx);
+welcome.start(cx);
+await settle();
+eq("a welcome choice made just before closing is saved", json(SETTINGS)?.layouts?.dactyl, { sidebar: "left" });
+
+const { closePlan, runningName } = await import(load("shared/dactyl-close.js"));
+const term = (address, argv, extra = {}) => ({ address, state: "live", program: { key: "program", name: argv[0] }, foreground: { name: argv[0].split("/").pop(), argv }, ...extra });
+const shell = { key: "shell", name: "bash", shell: true };
+eq("a shell at its prompt is idle", runningName(term("t1", ["/bin/bash"], { program: shell })), null);
+eq("a login shell is idle", runningName(term("t1", ["-zsh"], { program: shell })), null);
+eq("a shell with a start file is idle", runningName(term("t1", ["bash", "--rcfile", "/x", "-i"], { program: shell })), null);
+eq("a shell running a script is not", runningName(term("t1", ["bash", "build.sh"], { program: shell })), "bash build.sh");
+eq("nor one running a command string", runningName(term("t1", ["sh", "-lc", "make"], { program: shell })), "sh -lc make");
+eq("a command is named with its arguments", runningName(term("t1", ["sleep", "600"])), "sleep 600");
+eq("an agent is named", runningName(term("t1", ["node", "cli.js"], { program: { key: "claude", name: "Claude Code", agent: true } })), "Claude Code");
+eq("a finished terminal is idle", runningName(term("t1", ["sleep", "1"], { state: "finished" })), null);
+
+const model = (terms, tabs = [["p1"]]) => ({
+  spaces: [{ id: "s1", active: true, tabs: tabs.map((_p, i) => ({ id: `tb${i + 1}`, active: i === 0 })) }],
+  panes: tabs.flatMap((ids, i) => ids.map((pane) => ({ pane, tab: `tb${i + 1}`, terminal: pane.replace("p", "t") }))),
+  terminals: terms,
+  focused: null,
+});
+const busy = term("t1", ["sleep", "600"]);
+let plan = closePlan("pane.close", { pane: "p1" }, model([busy]));
+eq("a session's last pane closes as the session, confirmed", [plan.command, plan.args], ["space.close", { id: "s1", confirmed: true }]);
+eq("and names what runs", plan.names, ["sleep 600"]);
+plan = closePlan("pane.close", { pane: "p1" }, model([busy], [["p1", "p2"]]));
+eq("one of two panes closes alone", [plan.command, plan.args], ["pane.close", { pane: "p1" }]);
+plan = closePlan("tab.close", { id: "tb2" }, model([busy, term("t2", ["vim"])], [["p1"], ["p2"]]));
+eq("a tab names only its own programs", [plan.command, plan.names], ["tab.close", ["vim"]]);
+plan = closePlan("space.close", {}, model([busy, term("t9", ["cargo", "test"], { parent: "t1" })]));
+eq("hidden children end too, so they are named", plan.names, ["sleep 600", "cargo test"]);
+
+rmSync(dir, { recursive: true, force: true });
+process.exit(failed ? 1 : 0);

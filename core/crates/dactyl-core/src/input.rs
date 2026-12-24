@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 /// Pause between the paste and Enter, so the program sees them apart.
 pub const PASTE_GAP: Duration = Duration::from_millis(200);
 /// Pause between keys, so ESC then x isn't read as alt+x.
-const KEY_GAP: Duration = Duration::from_millis(30);
+pub(crate) const KEY_GAP: Duration = Duration::from_millis(30);
 /// A program whose output stopped this long ago has finished drawing (`ready: quiet`).
 pub const OUTPUT_SETTLE: Duration = Duration::from_millis(800);
 /// How long after start an agent may still be setting itself up.
@@ -107,6 +107,13 @@ impl Gate {
         }
         let hold = if submits && self.draft > 0 { quiet.max(draft) } else { quiet };
         hold.saturating_sub(at.elapsed())
+    }
+
+    /// Whether these key bytes send or drop what a person had typed.
+    pub(crate) fn ends_draft(bytes: &[u8]) -> bool {
+        let mut key = Gate::default();
+        key.track(bytes, None);
+        key.draft_ended
     }
 
     fn key(&mut self, code: u32, modifiers: u32) {
@@ -578,7 +585,7 @@ impl Core {
     /// A starting agent can report before it is ready for a paste (Pi swaps its
     /// input box right after its first report and drops a paste in flight):
     /// in its first seconds, wait until its screen has been still a moment.
-    async fn settle(&self, id: u32) -> Result<(), RpcError> {
+    pub(crate) async fn settle(&self, id: u32) -> Result<(), RpcError> {
         let deadline = Instant::now() + SETTLE_MAX;
         loop {
             let ready = {
@@ -614,9 +621,7 @@ impl Core {
             let mut steps = Vec::new();
             for name in names {
                 let bytes = crate::keys::encode(screen, name)?;
-                let mut key = Gate::default();
-                key.track(&bytes, None);
-                steps.push(if key.draft_ended { Step::EndDraft(bytes) } else { Step::Write(bytes) });
+                steps.push(if Gate::ends_draft(&bytes) { Step::EndDraft(bytes) } else { Step::Write(bytes) });
                 steps.push(Step::Pause(KEY_GAP));
             }
             Ok(((state_word(t), t.turn), steps))

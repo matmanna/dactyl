@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""stands in for `rex` on a machine that clients reach over ssh, and points them at dactyl-rexd
+
+  rex [-S SOCKET] server status [--json] | server start | __internal dial-stdio | __internal autostart-status | version [--json]
+"""
+import json, os, select, socket, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+named = None
+
+
+def path():
+    given = named or os.environ.get("DACTYL_REXD_SOCKET")
+    if given:
+        return given
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    base = os.path.join(runtime, "dactyl-rexd") if runtime else os.path.expanduser("~/.cache/dactyl-rexd")
+    return os.path.join(base, "server.sock")
+
+
+def connect():
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(5)
+    try:
+        s.connect(path())
+    except OSError:
+        s.close()
+        return None
+    return s
+
+
+def start():
+    """the bridge, detached, so it outlives the ssh command that asked"""
+    s = connect()
+    if s:
+        return s
+    state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    os.makedirs(os.path.join(state, "dactyl-rexd"), mode=0o700, exist_ok=True)
+    log = os.open(os.path.join(state, "dactyl-rexd", "log"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "dactyl-rexd"), "--socket", path()],
+                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    os.close(log)
+    for _ in range(100):
+        time.sleep(0.05)
+        s = connect()
+        if s:
+            return s
+    sys.exit("Error: dactyl-rexd did not start; see its log in %s/dactyl-rexd" % state)
+
+
+def status(s):
+    s.sendall(b"GET /dactyl/status HTTP/1.1\r\nHost: rex\r\n\r\n")
+    got = b""
+    while chunk := s.recv(65536):
+        got += chunk
+    return json.loads(got.split(b"\r\n\r\n", 1)[1])
+
+
+def relay(s):
+    s.settimeout(None)
+    fds = [0, s.fileno()]
+    while True:
+        ready, _, _ = select.select(fds, [], [])
+        if 0 in ready:
+            data = os.read(0, 65536)
+            if data:
+                s.sendall(data)
+            else:
+                fds.remove(0)
+                s.shutdown(socket.SHUT_WR)
+        if s.fileno() in ready:
+            data = s.recv(65536)
+            if not data:
+                return 0
+            while data:
+                data = data[os.write(1, data):]
+
+
+def main(argv):
+    global named
+    # over ssh rex's command line names the socket it got from `server status`
+    argv = list(argv)
+    for i, a in enumerate(argv):
+        if a in ("-S", "--server") and i + 1 < len(argv):
+            named = argv[i + 1].removeprefix("unix://")
+            del argv[i:i + 2]
+            break
+        if a.startswith("--server="):
+            named = argv.pop(i).partition("=")[2].removeprefix("unix://")
+            break
+    autostart = os.environ.get("REX_AUTOSTART") != "0"
+    words = [a for a in argv if not a.startswith("-")]
+    as_json = "--json" in argv
+    if words[:2] == ["__internal", "dial-stdio"]:
+        s = start() if autostart and "--autostart=false" not in argv else connect()
+        if not s:
+            sys.exit("Error: rex server is not running")
+        return relay(s)
+    if words[:2] in (["server", "status"], ["__internal", "autostart-status"], ["server", "start"]):
+        wants = words[:2] == ["server", "start"] or words[0] == "__internal" and autostart
+        s = start() if wants else connect()
+        if not s:
+            sys.exit("Error: rex server is not running")
+        got = status(s)
+        if as_json or words[0] == "__internal":
+            print(json.dumps(got, indent=2))
+        else:
+            print("endpoint: %s\npid: %s\nversion: %s\nsessions: %s"
+                  % (got["endpoint"], got["pid"], got["rex_version"], got["session_count"]))
+        return 0
+    if words[:1] == ["version"]:
+        if as_json:
+            print(json.dumps({"rex_version": "1.0.1+dactyl-rexd", "api_revision": 31}))
+        else:
+            print("rex 1.0.1+dactyl-rexd\napi: revision 31 (supports 0 to 31)")
+        return 0
+    sys.exit("rex: this is the dactyl-rexd stand-in; it only answers server status, server start, dial-stdio and version")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

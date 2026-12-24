@@ -29,8 +29,12 @@ KILL = Path(os.environ.get("DACTYL_BRIDGE_OFF", Path.home() / ".config/dactyl/br
 
 def audit(tool, args, status, detail=None):
     try:
-        STATE.mkdir(parents=True, exist_ok=True)
-        with AUDIT.open("a") as f:
+        # calls and results hold file contents and terminal output: this account only
+        STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(STATE, 0o700)
+        fd = os.open(AUDIT, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "a") as f:
             f.write(json.dumps({
                 "ts": time.time(), "tool": tool, "args": args,
                 "status": status, "detail": detail,

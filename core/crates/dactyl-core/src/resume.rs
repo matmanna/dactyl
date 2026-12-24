@@ -197,6 +197,21 @@ impl Resume {
         }
     }
 
+    /// What programs reported, for a client to read: never a command that looks like a secret.
+    pub(crate) fn reported(&self) -> Vec<crate::api::ResumeRecord> {
+        let records = self.words.values().filter_map(|word| word.record.as_ref());
+        records
+            .map(|r| {
+                let withheld = r.argv.is_empty() || crate::secrets::secret(&r.argv);
+                crate::api::ResumeRecord {
+                    command: (!withheld).then(|| r.argv.clone()),
+                    cwd: r.reported_cwd.clone().or_else(|| r.owner_cwd.clone()),
+                    withheld,
+                }
+            })
+            .collect()
+    }
+
     fn choice(&self) -> Option<&Record> {
         let records = || self.words.values().filter_map(|w| Some((w.offset, w.record.as_ref()?)));
         records()
@@ -296,6 +311,7 @@ impl Core {
         }
         if changed {
             self.save(st);
+            crate::extras::resume_changed(self, st, id, "report");
         }
     }
 
@@ -340,6 +356,7 @@ impl Core {
         }
         if changed {
             self.save(&st);
+            crate::extras::resume_changed(self, &mut st, id, "owner_exited");
         }
     }
 }

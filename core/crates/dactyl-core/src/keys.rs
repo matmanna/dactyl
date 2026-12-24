@@ -46,6 +46,11 @@ fn key_code(name: &str) -> Option<(i32, char)> {
 
 /// Encodes one key name like `ctrl+shift+tab` for this screen.
 pub fn encode(screen: &Screen, spec: &str) -> Result<Vec<u8>, RpcError> {
+    encode_action(screen, spec, 1)
+}
+
+/// `action`: release 0, press 1, repeat 2. A release is empty unless the program asked to hear them.
+pub fn encode_action(screen: &Screen, spec: &str, action: i32) -> Result<Vec<u8>, RpcError> {
     let bad = || RpcError::invalid_params(format!("unknown key {spec:?} (try enter, esc, up, ctrl+c, alt+x, f5, a)"));
     let lower = spec.to_ascii_lowercase();
     let mut parts: Vec<&str> = lower.split('+').collect();
@@ -67,8 +72,9 @@ pub fn encode(screen: &Screen, spec: &str) -> Result<Vec<u8>, RpcError> {
         c if mods & 1 != 0 => c.to_ascii_uppercase().to_string(),
         c => c.to_string(),
     };
-    let bytes = screen.encode_key(code, mods, if mods & 6 != 0 { "" } else { &text }, ch as u32);
-    if bytes.is_empty() { Err(bad()) } else { Ok(bytes) }
+    let text = if mods & 6 != 0 { "" } else { &text };
+    let bytes = screen.encode_key_action(action, code, mods, text, ch as u32);
+    if bytes.is_empty() && action == 1 { Err(bad()) } else { Ok(bytes) }
 }
 
 #[cfg(test)]

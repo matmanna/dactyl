@@ -42,8 +42,14 @@ try {
     Copy-Item $zip "$tmp\dcore.zip"
   } else {
     $manifest = if ($env:DC_VERSION) { "$releases/core/$($env:DC_VERSION)/manifest.json" } else { "$releases/core/latest.json" }
-    curl.exe -fsSL $manifest -o "$tmp\manifest.json"
-    if ($LASTEXITCODE) { Fail "cannot reach $manifest" }
+    # Dactyl's installer hands over the list it checked against the release signature
+    if ($env:DC_MANIFEST) {
+        Copy-Item $env:DC_MANIFEST "$tmp\manifest.json"
+        $env:DC_MANIFEST = $null
+    } else {
+        curl.exe -fsSL $manifest -o "$tmp\manifest.json"
+        if ($LASTEXITCODE) { Fail "cannot reach $manifest" }
+    }
     $m = Get-Content -Raw "$tmp\manifest.json" | ConvertFrom-Json
     $t = $m.targets.$target
     if (-not $t.url -or -not $t.sha256) { Fail "no build for $target in $manifest" }

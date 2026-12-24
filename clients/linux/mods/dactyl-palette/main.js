@@ -9,6 +9,7 @@ import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./match.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
+import { askClose, isClose } from "./dactyl-close.js";
 import { COMMANDS, HIDDEN, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 
 const WIDTH = 620;
@@ -340,7 +341,7 @@ function lookEntries(list) {
   for (const x of themes()) {
     if (!fits(x.name)) continue;
     list.push({
-      id: `theme:${x.name}`, scope: "look", group: "Look", title: look ? `Theme: Glass ${x.light ? "light" : "dark"}` : `Theme: ${label(x.name)}`, where: "look / theme",
+      id: `theme:${x.name}`, scope: "look", group: "Look", title: look ? `Theme: Glass ${x.name.includes("charcoal") ? "charcoal " : ""}${x.light ? "light" : "dark"}` : `Theme: ${label(x.name)}`, where: "look / theme",
       topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: isNow(x.colors) ? "current" : "",
       fn: async () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
     });
@@ -504,7 +505,10 @@ export default class DactylPalette extends View {
       else if (e.fn) failed = (await e.fn()) ?? null;
       if (failed) notify({ title: failed, level: "error" });
       this.dismiss();
-      for (const [name, args] of e.steps ?? []) run(name, args);
+      for (const [name, args] of e.steps ?? []) {
+        if (isClose(name)) askClose(name, args);
+        else run(name, args);
+      }
     });
   }
 

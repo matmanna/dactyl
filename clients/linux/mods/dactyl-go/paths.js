@@ -6,6 +6,11 @@ export function shellQuote(path) {
   return `'${text.replace(/'/g, "'\\''")}'`;
 }
 
+// a terminal acts on control characters even inside quotes, and a file name may hold them
+export function typable(path) {
+  return !/[\x00-\x1f\x7f-\x9f]/.test(path);
+}
+
 export function tilde(path, home) {
   if (!home || !path) return path ?? "";
   if (path === home) return "~";

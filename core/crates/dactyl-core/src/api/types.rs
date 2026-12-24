@@ -458,6 +458,14 @@ pub struct ReadParams {
     #[arg(long, default_value_t = 0)]
     #[serde(default)]
     pub lines: usize,
+    /// text (default), vt or html: the rows as they are, styled for vt and html.
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<super::ReadFormat>,
+    /// Join soft-wrapped lines (the default).
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwrap: Option<bool>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -474,6 +482,9 @@ pub struct ReadResult {
     /// lost its place; what it read before that is there).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// The format given, when `format` or `unwrap` was asked for: absent from a core that ignored them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<super::ReadFormat>,
 }
 
 #[derive(clap::Args, Serialize, Deserialize, JsonSchema)]
@@ -549,6 +560,11 @@ pub struct SubscribeParams {
     #[arg(long = "doc", value_name = "NAME")]
     #[serde(default)]
     pub docs: Vec<String>,
+    /// Also send `extra` notifications of these kinds: bell, notification,
+    /// progress, clipboard, pwd, status_removed, resume, client.
+    #[arg(skip)]
+    #[serde(default)]
+    pub extras: Vec<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
