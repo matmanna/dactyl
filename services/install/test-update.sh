@@ -30,6 +30,11 @@ REAL="$(cut -d' ' -f3 "$HERE/release-key.pub")"
 eq "install.sh has the release key" "$(grep -c "$REAL" "$HERE/install.sh")" 1
 eq "update.py has the release key" "$(grep -c "$REAL" "$REPO/clients/linux/setup/update.py")" 1
 
+launcher="$(sed -n '/\$launcher = @"/,/^"@/p' "$HERE/install.ps1")"
+has "the windows launcher finds the window app through the profile" "$launcher" '"%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe"'
+case "$launcher" in *'$share'* | *'$appHome'* | *'$coreExe'*) paths=yes ;; *) paths=no ;; esac
+eq "the windows launcher has no profile path written into it" "$paths" no
+
 PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 URL="http://127.0.0.1:$PORT/releases"
 
@@ -80,7 +85,11 @@ release 0.1.0-beta.1 0.1.23 0.1.21
 SERVER=$!
 for _ in $(seq 50); do curl -fs "$URL/install.sh" -o /dev/null && break; sleep 0.1; done
 
-out="$(run sh "$SITE/install.sh")" || { echo "$out"; exit 1; }
+# files with the names of python modules in the folder it is run from
+mkdir "$D/elsewhere"
+for module in json os; do echo "open('$D/loaded', 'w')" >"$D/elsewhere/$module.py"; done
+out="$(cd "$D/elsewhere" && run sh "$SITE/install.sh")" || { echo "$out"; exit 1; }
+eq "python files in the current folder are not loaded" "$([ -e "$D/loaded" ] && echo loaded)" ""
 has "install says how to update" "$out" "dactyl update"
 eq "installed version is recorded" "$(version)" 0.1.0-beta.1
 eq "--installed" "$(dactyl update --installed)" 0.1.0-beta.1
