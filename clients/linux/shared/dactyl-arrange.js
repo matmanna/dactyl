@@ -28,8 +28,18 @@ export function arranged(tree, { side, bar }) {
   return order(next) === order(tree) ? null : next;
 }
 
+let motion = null;
+
+// Settings and the palette write one layout; reduce motion is meant for all of them
+export function motionChange(before, name, value) {
+  return LAYOUTS.includes(name) && Boolean(value) && before?.name === name && before.value !== value;
+}
+
 // follows the sidebar and bar options; a sidebar opened or closed by hand stays as it is until the option changes
 export function followOptions() {
+  const chosen = { name: shared("layout"), value: layoutOptions().reduce_motion };
+  if (motionChange(motion, chosen.name, chosen.value)) setOption("reduce_motion", chosen.value);
+  motion = chosen;
   const shown = layout();
   if (!LAYOUTS.includes(shared("layout") ?? "") || !shown?.options?.sidebar) return;
   const { sidebar, bar } = layoutOptions();

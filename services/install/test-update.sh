@@ -128,6 +128,50 @@ eq "a changed window app is replaced" "$("$SHARE/app/herdr-app")" "herdr-app 0.1
 
 release 0.1.0-beta.9 0.1.23 0.1.21
 has "never to an older version" "$(dactyl update)" "0.1.0 is the latest"
+
+# a release host that answers one question two ways
+cat >"$H/bin/curl" <<EOF
+#!/bin/sh
+url= out= prev=
+for a do
+  case \$a in http://*) url=\$a ;; esac
+  [ "\$prev" = -o ] && out=\$a
+  prev=\$a
+done
+case "\$url \$out" in
+  */client/beta.json\\ *) [ ! -f "$D/lie" ] || { mv "$D/lie" "\$out"; exit 0; } ;;
+  */core/latest.json\\ */manifest.json) [ ! -f "$D/evil.json" ] || { cp "$D/evil.json" "\$out"; exit 0; } ;;
+esac
+exec /usr/bin/curl "\$@"
+EOF
+chmod +x "$H/bin/curl"
+
+printf '{"version": "9.9.9", "url": "x", "sha256": "x"}' >"$D/lie"
+has "a replayed older release is refused" "$(dactyl update || true)" "older"
+eq "and the installed version stays" "$(version)" 0.1.0
+eq "and so does the core" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
+
+release 0.3.0 0.1.25 0.1.22
+mkdir "$D/evil"
+printf '#!/bin/sh\ncase "$1" in --version) echo "dcore 6.6.6" ;; update) cp "$3" "$0.new" && mv "$0.new" "$0" ;; esac\n' >"$D/evil/dactyl-core"
+chmod +x "$D/evil/dactyl-core"
+tar -C "$D/evil" -czf "$SITE/core/evil.tar.gz" dactyl-core
+printf '{"version": "6.6.6", "targets": {"%s": {"url": "%s", "sha256": "%s"}}}' "$TARGET" "$URL/core/evil.tar.gz" "$(sha256sum "$SITE/core/evil.tar.gz" | cut -d' ' -f1)" >"$D/evil.json"
+dactyl update >/dev/null || true
+eq "the core comes from the signed list" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.25"
+rm "$D/evil.json" "$H/bin/curl"
+
+mkdir "$D/nokeygen"
+for tool in /usr/bin/*; do
+  [ "${tool##*/}" = ssh-keygen ] || ln -s "$tool" "$D/nokeygen/"
+done
+release 0.4.0 0.1.25 0.1.22
+without() { run env PATH="$H/bin:$D/nokeygen" "$@"; }
+has "no update without ssh-keygen" "$(without "$H/.local/bin/dactyl" update || true)" "needs ssh-keygen"
+has "no install without ssh-keygen" "$(without sh "$SITE/install.sh" || true)" "needs ssh-keygen"
+eq "nothing changed without ssh-keygen" "$(version)" 0.3.0
+has "unless the check is turned off" "$(without env DACTYL_UNSIGNED=1 "$H/.local/bin/dactyl" update || true)" "updated from 0.3.0"
+
 has "a source checkout is refused" "$(run "$REPO/compat/rex-cli/rex" update || true)" "runs from source"
 
 mkdir -p "$D/sys/share/dactyl"
@@ -139,6 +183,15 @@ has "a pacman install is not uninstalled" "$(run env HOME="$D/empty" DACTYL_SYST
 # the stand-in app answers status, which reads as an open window
 printf '#!/bin/sh\nexit 1\n' >"$SHARE/app/herdr-app"
 has "a curl install beside the package still uninstalls" "$(run env DACTYL_SYSTEM_SHARE="$D/sys/share/dactyl" sh "$HERE/uninstall.sh")" "removed $SHARE"
+
+printf '#!/bin/sh\necho 32\n' >"$H/bin/getconf"
+chmod +x "$H/bin/getconf"
+has "a 32-bit system is refused" "$(run sh "$SITE/install.sh" || true)" "32-bit system on a 64-bit kernel"
+rm "$H/bin/getconf"
+printf '#!/bin/sh\ncase "$1" in -s) echo Linux ;; *) echo armv7l ;; esac\n' >"$H/bin/uname"
+chmod +x "$H/bin/uname"
+has "32-bit arm is refused" "$(run sh "$SITE/install.sh" || true)" "no build for 32-bit arm (armv7l)"
+rm "$H/bin/uname"
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

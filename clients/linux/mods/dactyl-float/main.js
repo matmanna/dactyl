@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, shared, setShared, spaces, terminals, checking } from "herdr";
 import { FLOATS, add, drop, patch, keepSteps } from "./dactyl-float.js";
+import { askClose } from "./dactyl-close.js";
 
 function control(t, id, glyph, action) {
   return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
@@ -36,9 +37,10 @@ export default class DactylFloat extends View {
       closeOverlay(props()?.overlay);
       setShared(FLOATS, patch(shared(FLOATS), terminal, { minimized: true, overlay: null }));
     };
+    // a window whose terminal ends closes itself, and the top bar drops it from the list
     const close = () => {
+      if (askClose("terminal.kill", { terminal })) return;
       closeOverlay(props()?.overlay);
-      run("terminal.kill", { terminal });
       setShared(FLOATS, drop(shared(FLOATS), terminal));
     };
     return h_flex().id("dactyl-float").size_full().px(10).gap(6).items_center().bg(t.chrome)
