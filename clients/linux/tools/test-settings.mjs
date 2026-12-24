@@ -11,6 +11,7 @@ writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
 for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js"]) copy(`${here}shared/${f}`, f);
 copy(`${here}mods/dactyl-settings/model.js`, "model.js");
+copy(`${here}mods/dactyl-settings/rows-behavior.js`, "rows-behavior.js");
 
 let bad = 0;
 const check = (name, got, want) => {
@@ -70,5 +71,19 @@ check("the key and the palette open it the same way", window(opened[0]), window(
 
 const binds = [{ section: "global", keys: "ctrl-,", action: JSON.stringify({ command: "mod.open", args: { name: "dactyl-settings" } }) }];
 check("menus can say which key opens it", s.boundChord(binds, "dactyl", "mod.open", { name: "dactyl-settings" }), "ctrl-,");
+
+const { behaviorRows } = await import(join(out, "rows-behavior.js"));
+const specs = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8")).options;
+const made = [];
+const sets = [];
+const active = Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, v.default]));
+behaviorRows((section, id, title, control, more) => made.push({ section, id, title, ...control, ...more }), specs, active, (_cx, id, v) => sets.push([id, v]));
+check("every behavior row has a layout option and a section", made.filter((r) => !r.title || !o.SECTIONS.some(([s]) => s === r.section)).map((r) => r.id), []);
+check("the rows", made.map((r) => r.id), ["pane_headers", "tab_numbers", "tab_icons", "tabs_fill", "pane_fade", "pane_outline", "ask_close", "ask_window"]);
+check("defaults are what the window did before", made.map((r) => r.value), ["always", false, true, false, "light", false, "running", "shortcut"]);
+made[1].set({}, true);
+check("a row writes its option", sets, [["tab_numbers", true]]);
+const main = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
+check("fade's default is the layout's own veil", main.children[1].children[1].children[1].children[0].content.pane.veil, 0.15);
 
 if (bad) process.exit(1);

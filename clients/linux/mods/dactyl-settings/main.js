@@ -12,6 +12,7 @@ import { Elastic } from "./dactyl-scroll.js";
 import { onPopover } from "./dactyl-look.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
+import { behaviorRows } from "./rows-behavior.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeChoices, themeLabel, withPath } from "./model.js";
 
 const NARROW = 600;
@@ -183,6 +184,7 @@ export default class DactylSettings extends View {
     option("layout", "sidebar", "side panel position hide");
     option("layout", "bar", "tabs top bottom");
     option("layout", "bar_tabs", "tabs sidebar");
+    behaviorRows(add, options, active, (cx, id, v) => this.setOption(cx, id, v));
 
     add("terminal", "line_height", "Line height", step(Number(this.live("terminal_line_height", 1)), range(0.8, 2, 0.1), (cx, v) => this.save(cx, "terminal_line_height", v), percent), { words: "spacing row" });
     add("terminal", "cell_width", "Letter spacing", step(Number(this.live("terminal_cell_width", 1)), range(0.8, 2, 0.05), (cx, v) => this.save(cx, "terminal_cell_width", v), percent), { words: "cell width column" });
