@@ -2,6 +2,8 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme, exec, hc, home, appHome, checking, readTextFile, writeTextFile } from "herdr";
 import { SHIM, chosen, withCore, serverName, tilde } from "./core-setting.js";
+import { Appear } from "./dactyl-motion.js";
+import { onPopover } from "./dactyl-look.js";
 
 const NAMES = { herdr: "herdr-core", dactyl: "dactyl-core" };
 const ORDER = ["herdr", "dactyl"];
@@ -18,6 +20,7 @@ async function version(command) {
 
 export default class DactylCoreSwitch extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     this.at = 0;
     this.choice = null;
     this.opened = null;
@@ -154,7 +157,7 @@ export default class DactylCoreSwitch extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const foot = this.footer();
     const row = (id, i) => {
       const on = this.choice?.id === id;
@@ -170,7 +173,7 @@ export default class DactylCoreSwitch extends View {
           .when(Boolean(this.note(id)), (e) => e.child(div().text_size(12).text_color(t.dim).child(this.note(id)))))
         .when(Boolean(state), (e) => e.child(div().flex_none().text_size(12).text_color(t.muted).child(state)));
     };
-    return v_flex().id("dactyl-core-switch").track_focus(this.handle).w_full().min_h(0).p(18).gap(12).rounded(8).bg(t.popover).text_size(13)
+    return this.appear.on(v_flex().id("dactyl-core-switch")).track_focus(this.handle).w_full().min_h(0).p(18).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % ORDER.length;
         else if (e.key === "up") this.at = (this.at + ORDER.length - 1) % ORDER.length;

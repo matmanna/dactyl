@@ -7,6 +7,9 @@ import {
 import { editJson } from "./dactyl-save.js";
 import { LAYOUTS } from "./dactyl-arrange.js";
 import { switchControl } from "./dactyl-switch.js";
+import { Appear } from "./dactyl-motion.js";
+import { Elastic } from "./dactyl-scroll.js";
+import { onPopover } from "./dactyl-look.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeChoices, themeLabel, withPath } from "./model.js";
@@ -17,11 +20,9 @@ const settingsFile = () => `${appHome()}/settings.json`;
 const coreConfig = () => `${home()}/.config/dactyl-core/config.toml`;
 const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
 
-// Dactyl's dark theme gives hover and selected the card's own color, which shows nothing on it
-const lifted = (t, color) => (color === t.popover ? t.border : color);
-
 export default class DactylSettings extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     this.overlay = props()?.overlay;
     this.section = sectionId(props()?.section);
     this.query = "";
@@ -37,6 +38,7 @@ export default class DactylSettings extends View {
     this.hasCoreConfig = false;
     this.writing = Promise.resolve();
     this.scroller = ScrollHandle.new();
+    this.elastic = new Elastic(this.scroller);
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Search settings" });
     this.input.on("change", (_e, cx) => this.typed(cx));
@@ -403,15 +405,15 @@ export default class DactylSettings extends View {
       return h_flex().flex_none().flex_wrap().justify_end().gap(2).children(row.options.map((o, i) => {
         const on = same(o.value, row.value);
         return div().id(`${id}-${i}`).h(28).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(13)
-          .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(lifted(t, t.selected)).font_medium())
-          .hover((s) => s.bg(on ? lifted(t, t.selected) : lifted(t, t.hover)).text_color(t.foreground))
+          .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
+          .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { if (!on) row.set(cx, o.value); })
           .child(o.label);
       }));
     }
     const small = (bid, text, press) => div().id(bid).h(28).min_w(28).px(10).flex().flex_none().items_center().justify_center().rounded(7)
       .cursor_pointer().text_size(13).text_color(t.foreground).border(1).border_color(t.border)
-      .hover((s) => s.bg(lifted(t, t.hover))).active((s) => s.opacity(0.8)).on_click(press).child(text);
+      .hover((s) => s.bg(t.hover)).active((s) => s.opacity(0.8)).on_click(press).child(text);
     if (row.type === "step") {
       return h_flex().flex_none().gap(4).items_center()
         .child(small(`${id}-less`, "-", (_e, cx) => this.nudge(cx, row, -1)))
@@ -421,7 +423,7 @@ export default class DactylSettings extends View {
     if (row.type === "button") return small(id, row.label, (_e, cx) => row.press(cx));
     if (row.type === "pick") {
       return div().id(id).h(28).max_w(220).px(10).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(13)
-        .text_color(t.foreground).border(1).border_color(t.border).hover((s) => s.bg(lifted(t, t.hover)))
+        .text_color(t.foreground).border(1).border_color(t.border).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.openPick(cx, row)).child(div().truncate().child(String(row.shown ?? "")));
     }
     if (row.type === "choice") return div().flex_none().text_size(12).text_color(t.muted).child(row.current ? "Current" : "");
@@ -434,8 +436,8 @@ export default class DactylSettings extends View {
     // the rule is inside the row, so each setting is one child for scroll_to_item
     return v_flex().id(`row-${row.id}`).flex_none().w_full().px(12)
       .child(h_flex().id(`hit-${row.id}`).w_full().min_h(choice ? 34 : 52).py(choice ? 4 : 10).px(12).gap(16).items_center().flex_wrap().rounded(8)
-        .when(chosen, (e) => e.bg(lifted(t, t.hover)))
-        .when(choice, (e) => e.cursor_pointer().hover((s) => s.bg(lifted(t, t.hover))).on_click((_e, cx) => this.act(cx, row)))
+        .when(chosen, (e) => e.bg(t.hover))
+        .when(choice, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.act(cx, row)))
         .child(v_flex().flex_1().min_w(150).gap(2)
           .child(div().text_size(14).text_color(t.foreground).child(row.title))
           .when(Boolean(row.note), (e) => e.child(div().text_size(12).text_color(t.muted).child(row.note))))
@@ -444,7 +446,7 @@ export default class DactylSettings extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const rows = this.shown();
     this.sel = Math.min(this.sel, rows.length - 1);
     const searching = Boolean(this.query.trim()) && !this.pick;
@@ -452,8 +454,8 @@ export default class DactylSettings extends View {
     const nav = SECTIONS.map(([id, label]) => {
       const on = id === this.section && !searching;
       return div().id(`nav-${id}`).h(30).px(10).flex().flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
-        .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(lifted(t, t.selected)).font_medium())
-        .hover((s) => s.bg(on ? lifted(t, t.selected) : lifted(t, t.hover)).text_color(t.foreground))
+        .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
+        .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
         .on_click((_e, cx) => this.go(cx, id)).child(label);
     });
     if (this.reveal && rows.length) {
@@ -464,21 +466,21 @@ export default class DactylSettings extends View {
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
       .child(Input.new(this.input).flex_1().h_full().text_size(14).text_color(t.foreground))
       .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.muted)
-        .hover((s) => s.bg(lifted(t, t.hover)).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
       .when(Boolean(this.pick), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.closePick(cx)).child("Back")));
-    const list = div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
-      .overflow_y_scroll().track_scroll(this.scroller)
-      .children(rows.length ? rows.map((r, i) => this.line(t, r, i, i === rows.length - 1))
+    const list = this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
+      .overflow_y_scroll())
+      .children(rows.length ? this.elastic.rows(rows.map((r, i) => this.line(t, r, i, i === rows.length - 1)))
         : [div().px(24).py(12).text_size(13).text_color(t.muted).child("No matching settings")]);
     const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title).child(list);
     const side = this.narrow
       ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
       : v_flex().id("set-nav").flex_none().w(172).h_full().p(10).gap(2).overflow_y_scroll().border_r(1).border_color(t.border).children(nav);
     // the mod covers the window and draws its own card, which shrinks to fit at any size or zoom
-    const card = (this.narrow ? v_flex() : h_flex()).id("set-card").w(760).h(580).max_w_full().max_h_full().bg(t.popover).rounded(12)
+    const card = this.appear.on((this.narrow ? v_flex() : h_flex()).id("set-card")).w(760).h(580).max_w_full().max_h_full().bg(t.popover).rounded(12)
       .border(1).border_color(t.border).shadow_xl().overflow_hidden()
       .on_mouse_down_out(() => this.dismiss())
       .on_size_change((size, cx) => {

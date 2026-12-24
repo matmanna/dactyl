@@ -27,6 +27,10 @@ mods() {
   node clients/linux/tools/test-settings.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs
+  node clients/linux/tools/test-popup-rows.mjs
+  node clients/linux/tools/test-ports-buttons.mjs
+  node clients/linux/tools/test-quicklook.mjs
+  node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs

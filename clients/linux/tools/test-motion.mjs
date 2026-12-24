@@ -46,6 +46,7 @@ export const svg = (...a) => make("svg", a), image = (...a) => make("image", a);
 export class View {}
 export const Input = { new: (...a) => make("input", a) };
 export const InputState = { new: () => ({ on() {}, value: () => "", focus() {}, blur() {}, set_value() {} }) };
+export const ScrollHandle = { new: () => ({ offset: () => ({ x: 0, y: 0 }) }) };
 `);
 
 let bad = 0;
@@ -235,5 +236,57 @@ const welcome = draw((await load("welcome.js")).default)();
 check("reduce motion: the welcome card and mascot are still, eyes open", moving(welcome).length === 0 && walk(welcome).some((n) => has(n, "h") && n.calls.some((c) => c[0] === "h" && c[1] === 11)));
 world.options = { reduce_motion: "off" };
 check("the welcome moves otherwise", moving(draw((await load("welcome.js")).default)()).length > 0);
+
+const { div } = await load("gpui.js");
+const last = (el, name) => el.calls.filter((c) => c[0] === name).at(-1)?.[1];
+const ran = [];
+globalThis.H.run = (name) => ran.push(name);
+timers.length = 0;
+world.shared = {};
+
+// overlays
+{
+  const a = new motion.Appear(cx, motion.MENU);
+  const before = a.on(div());
+  check("an overlay starts clear and a little low", last(before, "opacity") === 0 && last(before, "top") === motion.MENU.by);
+  pass(30);
+  const after = a.on(div());
+  check("and ends in place", last(after, "opacity") === 1 && last(after, "top") === 0 && timers.length === 0);
+  world.options = { reduce_motion: "on" };
+  check("reduce motion: an overlay is just there", new motion.Appear(cx).on(div()).calls.length === 0 && timers.length === 0);
+  world.options = { reduce_motion: "off" };
+}
+
+// the sidebar: one layout change per toggle
+{
+  globalThis.H.layout = () => ({ children: [{ id: "sidebar", size: { px: 272 } }, { id: "work" }] });
+  const side = new motion.SideSlide();
+  const left = () => last(side.on(div(), cx), "left");
+  motion.toggleSide(true, cx);
+  check("hiding slides out before the column closes", left() === -272 && ran.length === 0);
+  pass(motion.SIDE_OUT + 10);
+  check("then closes it once", ran.join() === "layout.hide");
+  ran.length = 0;
+  motion.toggleSide(false, cx);
+  check("showing opens the column at once, content still away", ran.join() === "layout.show" && left() === -272);
+  pass(30);
+  check("then slides in", left() === 0);
+  ran.length = 0;
+  for (let i = 0; i < 6; i++) { motion.toggleSide(true, cx); clock += 5; }
+  pass(1000);
+  check("an even run of quick toggles leaves it shown", ran.length === 0 && left() === 0);
+  for (let i = 0; i < 5; i++) { motion.toggleSide(true, cx); clock += 5; }
+  pass(1000);
+  check("an odd run hides it once", ran.join() === "layout.hide");
+  ran.length = 0;
+  globalThis.H.layout = () => ({ children: [{ id: "work" }, { id: "sidebar", size: { px: 272 } }] });
+  motion.toggleSide(true, cx);
+  check("on the right it leaves to the right", left() === 272);
+  pass(1000);
+  ran.length = 0;
+  world.options = { reduce_motion: "on" };
+  motion.toggleSide(true, cx);
+  check("reduce motion: hidden at once, nothing pending", ran.join() === "layout.hide" && timers.length === 0 && side.on(div(), cx).calls.length === 0);
+}
 
 process.exit(bad ? 1 : 0);

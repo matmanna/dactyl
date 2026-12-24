@@ -10,9 +10,12 @@ import { rank, parseQuery } from "./match.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
+import { Elastic } from "./dactyl-scroll.js";
 import { themeGroup, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
+import { Appear } from "./dactyl-motion.js";
+import { onPopover } from "./dactyl-look.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -234,7 +237,8 @@ function commandEntries(list, bound) {
     const args = { id };
     list.push({
       id: actionId("layout.toggle", args), scope: "command", group: "Commands", title, where: "commands / layout",
-      topics: id === "sidebar" ? ["sidebar"] : [], words: words.split(","), key: keyFor(bound, "layout.toggle", args), steps: [["layout.toggle", args]],
+      topics: id === "sidebar" ? ["sidebar"] : [], words: words.split(","), key: keyFor(bound, "layout.toggle", args),
+      steps: [id === "sidebar" && String(shared("layout")).startsWith("dactyl") ? ["dactyl-topbar.layout", {}] : ["layout.toggle", args]],
     });
   }
   for (const c of known.values()) {
@@ -430,6 +434,8 @@ function choicesOf(entry) {
 
 export default class DactylPalette extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
+    this.elastic = new Elastic(null);
     this.overlay = props()?.overlay;
     popupOpened("dactyl-palette", this.overlay);
     const start = shared("dactyl.palette.start");
@@ -550,7 +556,7 @@ export default class DactylPalette extends View {
   }
 
   render() {
-    const t = theme();
+    const t = onPopover(theme());
     const rows = this.rows();
     this.sel = Math.min(this.sel, Math.max(0, rows.length - 1));
     const tops = [];
@@ -600,7 +606,7 @@ export default class DactylPalette extends View {
       );
     });
     const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;
-    return v_flex().id("dactyl-palette").w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return this.appear.on(v_flex().id("dactyl-palette")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -644,9 +650,10 @@ export default class DactylPalette extends View {
                 this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, this.maxScroll));
                 while (this.sel < rows.length - 1 && (tops[this.sel].head ? tops[this.sel].title : tops[this.sel].row) < this.scroll) this.sel++;
                 while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + LIST_H) this.sel--;
+                this.elastic.push(e, { top: this.scroll, view: LIST_H, content: this.maxScroll + LIST_H }, cx);
                 cx.notify();
               })
-              .children(fixed ? list : [v_flex().children(list)])
+              .children(fixed ? this.elastic.rows([div().id("dp-pull").relative().size_full().children(list)]) : [v_flex().children(list)])
           : div().px(16).py(12).text_size(13).text_color(t.dim).child("No matches")
       );
   }

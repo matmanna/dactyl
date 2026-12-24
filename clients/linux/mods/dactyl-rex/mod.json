@@ -2,7 +2,7 @@
   "place": "none",
   "title": "Rex servers",
   "focusable": false,
-  "overlay": { "kind": "popup", "at": "top", "offset": 110, "width": 420 },
+  "overlay": { "kind": "popup", "at": "top", "offset": 110, "width": 420, "frame": "none" },
   "palette": [
     { "title": "Connect to a Rex server", "command": "mod.open", "args": { "name": "dactyl-rex" }, "words": "rex ssh remote host machine server disconnect reconnect" }
   ]

@@ -27,7 +27,7 @@ const make = () => {
 export const div = make, Checkbox = { new: make };
 export const theme = () => ({ accent: "a", accent_foreground: "f", dim: "d", hover: "h" });
 export const layoutOptions = () => globalThis.options;
-export const shared = () => null, setShared = () => {}, exec = async () => {}, checking = () => true, window = () => null;
+export const shared = () => null, setShared = () => {}, exec = async () => {}, checking = () => true, window = () => null, layout = {}, run = () => {};
 `);
 
 globalThis.options = { reduce_motion: "off" };

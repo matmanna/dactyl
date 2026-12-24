@@ -6,12 +6,13 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
+import { Elastic } from "./dactyl-scroll.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, watchServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
-import { Slots, Hops, Folds, slot, gone, reduced, hidden } from "./dactyl-motion.js";
+import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
 import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
@@ -60,6 +61,8 @@ function matchesFilter(space, needle) {
 
 export default class DactylStudioSidebar extends View {
   init(_props, cx) {
+    this.side = new SideSlide();
+    this.elastic = new Elastic();
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -207,7 +210,7 @@ export default class DactylStudioSidebar extends View {
   }
 
   menu(kind, target) {
-    openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, props: { kind, target } });
+    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind, target } });
   }
 
   // press, move over another row of the same kind and group, release: reorder. release in place: select
@@ -458,7 +461,7 @@ export default class DactylStudioSidebar extends View {
     );
     this.recency.schedule(cx);
     // the layout pads the sidebar by 10, so a 32 px header centres on the 52 px top bar
-    return v_flex().id("dactyl-studio").size_full().bg(t.chrome).pt(10).px(12).pb(12).gap(0)
+    const panel = v_flex().id("dactyl-studio").size_full().pt(10).px(12).pb(12).gap(0)
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
       // nothing is inside a zero sized box, so every press in the window reaches it
       .child(div().id("studio-presses").absolute().size(0)
@@ -474,7 +477,9 @@ export default class DactylStudioSidebar extends View {
           .child(svg("mods/dactyl-studio-sidebar/search.svg").size(14).flex_none().text_color(t.dim))
           .child(Input.new(this.filter).flex_1().h_full().text_size(13).text_color(t.foreground))))
       .child(div().flex_1().min_h(0).relative()
-        .child(v_flex().id("studio-list").absolute().inset_0().overflow_y_scroll().children(rows)))
+        .child(this.elastic.attach(v_flex().id("studio-list").absolute().inset_0().overflow_y_scroll()).children(this.elastic.rows(rows))))
       .child(footer);
+    // only the content slides, so the column keeps its own colour behind it
+    return div().size_full().bg(t.chrome).child(this.side.on(panel, cx));
   }
 }

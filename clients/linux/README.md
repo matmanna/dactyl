@@ -13,6 +13,8 @@ _dactyl's layout, themes and mods for herdr-app_
 - `setup/`: install, start, glass and migration scripts
 - `tools/`: icon build scripts and node tests
 - motion lives in `shared/dactyl-motion.js`; every animation a mod adds must stop under reduce motion
+- a vertical list gets elastic ends from `shared/dactyl-scroll.js`: `new Elastic()` in init, `attach()` on the scroll area, `rows()` around its children
+- on/off controls are `switchControl()` from `shared/dactyl-switch.js`
 - `assets/`: app icon and other files setup copies
 
 ## install
