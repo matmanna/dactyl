@@ -1,4 +1,5 @@
 local unpack = unpack or table.unpack
+dofile((arg[0]:match("^(.*/)") or "./") .. "sandbox.lua")
 local loadstring = loadstring or load
 
 local IN = assert(io.open(os.getenv("DACTYL_LUA_IN"), "r"))

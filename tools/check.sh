@@ -14,7 +14,7 @@ syntax() {
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/rexlayout.py compat/rex-cli/rexskill.py compat/survive/test.py services/bridge/*.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-cli/rexskill.py compat/survive/test.py services/bridge/*.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
