@@ -33,32 +33,42 @@ local function is_array(t)
   return (n > 0 or getmetatable(t) == ARRAY) and n == #t
 end
 
-local function encode_value(v, indent, depth, seen)
+local function number_text(v)
+  if v ~= v or v == math.huge or v == -math.huge then error("cannot encode a number that is not finite", 0) end
+  if v % 1 == 0 and v > -1e15 and v < 1e15 then return string.format("%d", v) end
+  return string.format("%.14g", v)
+end
+
+local function by_text(a, b) return tostring(a) < tostring(b) end
+
+-- appends the pieces of v after out[n] and returns the new length
+local function encode_value(v, out, n, depth, state)
   local kind = type(v)
-  if v == nil or v == NULL then return "null" end
-  if kind == "boolean" then return v and "true" or "false" end
-  if kind == "number" then
-    if v ~= v or v == math.huge or v == -math.huge then error("cannot encode a number that is not finite", 0) end
-    if v % 1 == 0 and v > -1e15 and v < 1e15 then return string.format("%d", v) end
-    return string.format("%.14g", v)
-  end
-  if kind == "string" then return quote(v) end
+  n = n + 1
+  if v == nil or v == NULL then out[n] = "null" return n end
+  if kind == "string" then out[n] = quote(v) return n end
+  if kind == "number" then out[n] = number_text(v) return n end
+  if kind == "boolean" then out[n] = v and "true" or "false" return n end
   if kind ~= "table" then error("cannot encode a " .. kind, 0) end
-  if getmetatable(v) == HANDLE then return quote(rawget(v, "id")) end
+  if getmetatable(v) == HANDLE then out[n] = quote(rawget(v, "id")) return n end
+  local seen = state.seen
   if seen[v] then error("cannot encode a table that contains itself", 0) end
   seen[v] = true
-  local pad, inner, sep, colon = "", "", ",", ":"
-  if indent then
-    pad = "\n" .. string.rep("  ", depth)
-    inner = "\n" .. string.rep("  ", depth + 1)
-    sep = "," .. inner
-    colon = ": "
-  end
-  local parts = {}
-  local out
+  local inner = state.indent and "\n" .. string.rep("  ", depth + 1)
   if is_array(v) then
-    for i = 1, #v do parts[i] = encode_value(v[i], indent, depth + 1, seen) end
-    out = "[" .. inner .. table.concat(parts, sep) .. pad .. "]"
+    out[n] = "["
+    if inner then n = n + 1 out[n] = inner end
+    for i = 1, #v do
+      if i > 1 then
+        n = n + 1
+        out[n] = ","
+        if inner then n = n + 1 out[n] = inner end
+      end
+      n = encode_value(v[i], out, n, depth + 1, state)
+    end
+    if inner then n = n + 1 out[n] = "\n" .. string.rep("  ", depth) end
+    n = n + 1
+    out[n] = "]"
   else
     local keys, mixed = {}, false
     for k in pairs(v) do
@@ -69,18 +79,38 @@ local function encode_value(v, indent, depth, seen)
       keys[#keys + 1] = k
     end
     -- luajit cannot compile a sort that calls back into lua
-    table.sort(keys, mixed and function(a, b) return tostring(a) < tostring(b) end or nil)
-    for i, k in ipairs(keys) do
-      parts[i] = quote(tostring(k)) .. colon .. encode_value(v[k], indent, depth + 1, seen)
+    table.sort(keys, mixed and by_text or nil)
+    out[n] = "{"
+    local names = state.names
+    for i = 1, #keys do
+      local k = keys[i]
+      local name = names[k]
+      if not name then
+        name = quote(tostring(k)) .. (inner and ": " or ":")
+        names[k] = name
+      end
+      if i > 1 then n = n + 1 out[n] = "," end
+      if inner then n = n + 1 out[n] = inner end
+      n = n + 1
+      out[n] = name
+      n = encode_value(v[k], out, n, depth + 1, state)
     end
-    if #parts == 0 then out = "{}" else out = "{" .. inner .. table.concat(parts, sep) .. pad .. "}" end
+    if inner and #keys > 0 then n = n + 1 out[n] = "\n" .. string.rep("  ", depth) end
+    n = n + 1
+    out[n] = "}"
   end
   seen[v] = nil
-  return out
+  return n
+end
+
+local function encode_all(value, indent)
+  local out = {}
+  local n = encode_value(value, out, 0, 0, { indent = indent, seen = {}, names = {} })
+  return table.concat(out, "", 1, n)
 end
 
 function json.encode(value, opts)
-  local ok, out = pcall(encode_value, value, opts and opts.indent, 0, {})
+  local ok, out = pcall(encode_all, value, opts and opts.indent)
   if ok then return out end
   return nil, out
 end
@@ -97,86 +127,122 @@ end
 
 local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
 
+local byte, find, sub = string.byte, string.find, string.sub
+
+-- the next byte that is not a space, and where it is
 local function skip(s, i)
-  local b = s:byte(i)
-  if b and b > 32 then return i end
-  return s:find("%S", i)
+  local b = byte(s, i)
+  if b and b > 32 then return i, b end
+  i = find(s, "%S", i)
+  if i then return i, byte(s, i) end
+  return nil
 end
 
-local function decode_at(s, i, keep)
-  i = skip(s, i)
-  if not i then error("unexpected end of JSON", 0) end
-  local c = s:sub(i, i)
-  if c == "{" then
-    local t = {}
-    i = skip(s, i + 1)
-    if s:sub(i, i) == "}" then return t, i + 1 end
-    while true do
-      local k
-      k, i = decode_at(s, i, keep)
-      if type(k) ~= "string" then error("expected a string key at " .. i, 0) end
-      i = skip(s, i)
-      if s:sub(i, i) ~= ":" then error("expected ':' at " .. i, 0) end
-      t[k], i = decode_at(s, i + 1, keep)
-      i = skip(s, i)
-      local d = s:sub(i, i)
-      if d == "}" then return t, i + 1 end
-      if d ~= "," then error("expected ',' or '}' at " .. i, 0) end
-      i = i + 1
-    end
-  elseif c == "[" then
-    local t = {}
-    i = skip(s, i + 1)
-    if s:sub(i, i) == "]" then return t, i + 1 end
-    while true do
-      local v
-      v, i = decode_at(s, i, keep)
-      if v ~= nil then t[#t + 1] = v end
-      i = skip(s, i)
-      local d = s:sub(i, i)
-      if d == "]" then return t, i + 1 end
-      if d ~= "," then error("expected ',' or ']' at " .. i, 0) end
-      i = i + 1
-    end
-  elseif c == '"' then
-    local first = s:find('["\\]', i + 1)
-    if first and s:byte(first) == 34 then return s:sub(i + 1, first - 1), first + 1 end
-    local parts = {}
-    local j = i + 1
-    while true do
-      local k = s:find('["\\]', j)
-      if not k then error("unterminated string", 0) end
-      parts[#parts + 1] = s:sub(j, k - 1)
-      if s:sub(k, k) == '"' then return table.concat(parts), k + 1 end
-      local e = s:sub(k + 1, k + 1)
-      if e == "u" then
-        local n = tonumber(s:sub(k + 2, k + 5), 16)
-        if not n then error("bad \\u escape at " .. k, 0) end
-        j = k + 6
-        if n >= 0xD800 and n < 0xDC00 and s:sub(j, j + 1) == "\\u" then
-          local low = tonumber(s:sub(j + 2, j + 5), 16)
-          if low and low >= 0xDC00 and low < 0xE000 then
-            n = 0x10000 + (n - 0xD800) * 0x400 + (low - 0xDC00)
-            j = j + 6
-          end
+-- i is at the opening quote
+local function string_at(s, i)
+  local first = find(s, '["\\]', i + 1)
+  if first and byte(s, first) == 34 then return sub(s, i + 1, first - 1), first + 1 end
+  local parts = {}
+  local j = i + 1
+  while true do
+    local k = s:find('["\\]', j)
+    if not k then error("unterminated string", 0) end
+    parts[#parts + 1] = s:sub(j, k - 1)
+    if s:sub(k, k) == '"' then return table.concat(parts), k + 1 end
+    local e = s:sub(k + 1, k + 1)
+    if e == "u" then
+      local n = tonumber(s:sub(k + 2, k + 5), 16)
+      if not n then error("bad \\u escape at " .. k, 0) end
+      j = k + 6
+      if n >= 0xD800 and n < 0xDC00 and s:sub(j, j + 1) == "\\u" then
+        local low = tonumber(s:sub(j + 2, j + 5), 16)
+        if low and low >= 0xDC00 and low < 0xE000 then
+          n = 0x10000 + (n - 0xD800) * 0x400 + (low - 0xDC00)
+          j = j + 6
         end
-        parts[#parts + 1] = utf8(n)
-      else
-        parts[#parts + 1] = unescapes[e] or e
-        j = k + 2
       end
+      parts[#parts + 1] = utf8(n)
+    else
+      parts[#parts + 1] = unescapes[e] or e
+      j = k + 2
     end
-  elseif s:sub(i, i + 3) == "true" then
-    return true, i + 4
-  elseif s:sub(i, i + 4) == "false" then
-    return false, i + 5
-  elseif s:sub(i, i + 3) == "null" then
-    if keep then return NULL, i + 4 end
-    return nil, i + 4
+  end
+end
+
+-- short whole numbers are added up here, everything else goes to tonumber
+local function number_at(s, i, b)
+  local j, minus = i, b == 45
+  if minus then
+    j = i + 1
+    b = byte(s, j)
+  end
+  if b and b >= 48 and b <= 57 then
+    local n, stop = 0, j + 15
+    repeat
+      n = n * 10 + (b - 48)
+      j = j + 1
+      b = byte(s, j)
+    until not b or b < 48 or b > 57 or j == stop
+    -- not followed by . e E + - or a sixteenth digit
+    if j < stop and b ~= 46 and b ~= 101 and b ~= 69 and b ~= 43 and b ~= 45 then
+      if minus then n = -n end
+      return n, j
+    end
   end
   local num = s:match("^-?%d+%.?%d*[eE]?[+-]?%d*", i)
   if not num or num == "" then error("unexpected character at " .. i, 0) end
   return tonumber(num), i + #num
+end
+
+local function decode_at(s, i, keep)
+  local b
+  i, b = skip(s, i)
+  if not i then error("unexpected end of JSON", 0) end
+  if b == 34 then return string_at(s, i) end
+  if b == 123 then
+    local t = {}
+    i, b = skip(s, i + 1)
+    -- a text cut short here has always failed inside sub, with this message
+    if not i then s:sub(i, i) end
+    if b == 125 then return t, i + 1 end
+    while true do
+      local k
+      if b == 34 then k, i = string_at(s, i) else k, i = decode_at(s, i, keep) end
+      if type(k) ~= "string" then error("expected a string key at " .. i, 0) end
+      i, b = skip(s, i)
+      if not i then s:sub(i, i) end
+      if b ~= 58 then error("expected ':' at " .. i, 0) end
+      t[k], i = decode_at(s, i + 1, keep)
+      i, b = skip(s, i)
+      if not i then s:sub(i, i) end
+      if b == 125 then return t, i + 1 end
+      if b ~= 44 then error("expected ',' or '}' at " .. i, 0) end
+      i, b = skip(s, i + 1)
+    end
+  elseif b == 91 then
+    local t = {}
+    i, b = skip(s, i + 1)
+    if not i then s:sub(i, i) end
+    if b == 93 then return t, i + 1 end
+    while true do
+      local v
+      v, i = decode_at(s, i, keep)
+      if v ~= nil then t[#t + 1] = v end
+      i, b = skip(s, i)
+      if not i then s:sub(i, i) end
+      if b == 93 then return t, i + 1 end
+      if b ~= 44 then error("expected ',' or ']' at " .. i, 0) end
+      i = i + 1
+    end
+  elseif b == 116 and sub(s, i, i + 3) == "true" then
+    return true, i + 4
+  elseif b == 102 and sub(s, i, i + 4) == "false" then
+    return false, i + 5
+  elseif b == 110 and sub(s, i, i + 3) == "null" then
+    if keep then return NULL, i + 4 end
+    return nil, i + 4
+  end
+  return number_at(s, i, b)
 end
 
 function json.array(t)

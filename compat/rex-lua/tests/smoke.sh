@@ -93,6 +93,13 @@ for interpreter in luajit lua5.1; do
   [ "$got" = true ] && echo "ok   extensions under $interpreter" >> more.out || echo "FAIL extensions under $interpreter: $got" >> more.out
 done
 
+# rex.json gives the same bytes under each interpreter
+for interpreter in luajit lua5.1 lua; do
+  command -v "$interpreter" >/dev/null || continue
+  DACTYL_LUA_BIN=$interpreter "$lua" do "$here/json.lua" 2>/dev/null | cmp -s - "$here/json.out" &&
+    echo "ok   json under $interpreter" >> more.out || echo "FAIL json under $interpreter" >> more.out
+done
+
 cp "$here/limits.lua" "$dir/config/dactyl/init.lua"
 # name, exit status, part of the output, command
 limited() {
