@@ -4,6 +4,7 @@
 # detached, because a mod's pending exec never settles once its view has closed
 home=${0%/mods/dactyl-toast/notify.sh}
 if [ "$1" != --wait ]; then
+  command -v notify-send >/dev/null || exit 127
   app=$(readlink "/proc/$PPID/exe" 2>/dev/null)
   if [ -x "$app" ] && [ "${app##*/}" = herdr-app ]; then window=$PPID; else app=herdr-app window=; fi
   DACTYL_WINDOW_PID=$window setsid -f sh "$0" --wait "$app" "$@" </dev/null >/dev/null 2>&1

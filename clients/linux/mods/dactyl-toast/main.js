@@ -4,6 +4,7 @@ import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextC
 import { reportOf, lineOf, stateOf, deckMark } from "./dactyl-status.js";
 import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.js";
 import { noticeOf, kindOf, wanted } from "./dactyl-notice.js";
+import { keepMissed } from "./dactyl-missed.js";
 import { onPopover } from "./dactyl-look.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
@@ -47,10 +48,11 @@ function agentOf(p) {
 export default class DactylToast extends View {
   init(_props, cx) {
     const p = props() ?? {};
+    const kind = kindOf(p, reportOf(p.action?.args?.terminal));
     const w = window();
     // the window is not in front: hand the notification to the desktop and show nothing here
     this.away = Boolean(w) && !checking() && (!w.active || !w.visible);
-    if (!checking() && !wanted(shared("dactyl.notify"), kindOf(p, reportOf(p.action?.args?.terminal)), this.away)) {
+    if (!checking() && !wanted(shared("dactyl.notify"), kind, this.away)) {
       this.hidden = true;
       closeOverlay(p.overlay);
       return;
@@ -64,15 +66,18 @@ export default class DactylToast extends View {
       return;
     }
     const body = [p.body, said(p)].filter(Boolean).join("\n");
-    desktop([
+    const sent = desktop([
       "--app-name=Dactyl",
       `--icon=${appHome()}/dactyl/icons/app.png`,
       `--urgency=${URGENCY[p.level] ?? "normal"}`,
       "--",
       p.title ?? "Dactyl",
       body,
-    ], p.action).catch(() => {});
-    closeOverlay(p.overlay);
+    ], p.action).then((r) => r.code === 0, () => false);
+    cx.spawn(async () => {
+      if (!(await sent) && wanted(shared("dactyl.notify"), kind, false)) keepMissed(p);
+      closeOverlay(p.overlay);
+    });
   }
 
   render(cx) {

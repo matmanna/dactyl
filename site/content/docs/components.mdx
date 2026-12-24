@@ -107,6 +107,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - the sidebar button sits at the end of the bar the sidebar is on
 - toast: an agent's shows its program icon, where it is and what it said. errors with nowhere to go, and machine logins, have a Copy button
   - herdr-app owns the place, size and lifetime: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
+  - if the desktop notification cannot be sent (no `notify-send`, for one), the notice is kept in `shared.json` and shown in the window once it is in front, the last five at most
   - clicking a desktop notification opens the agent's session, tab and pane, if the notification service has actions
     - on X11 the click also asks for the window to come forward. on Wayland it may stay where it is: a mod cannot use the service's activation token
     - one notification per terminal: a newer one replaces it. a click is waited for up to four hours
