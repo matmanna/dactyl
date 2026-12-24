@@ -40,7 +40,11 @@ curl -fsSL https://get.dactyl.fly | sh
 - the installed version is written to `~/.local/share/dactyl/release.json`, last
 - `DACTYL_RELEASES_URL` picks another release host
 - `DACTYL_CHANNEL=stable` reads `client/stable.json`
-- `uninstall.sh` removes the window app, Dactyl's files, the launcher and its links; `--all` also removes dactyl-core and `~/.herdr-app-dactyl`, and stops the server first; it asks before doing that, and `--yes` answers for you
+- `uninstall.sh` removes the window app, Dactyl's files, the launcher and its links, the resume service and the hooks the install added to claude code's and bob's settings
+  - a settings file that is not valid json is not touched
+  - a copy of the settings from before the install (`settings.json.bak-dactyl`) is removed when the result matches it, and kept when it does not
+  - a hook or service file you changed is left, and it says so
+- `--all` also removes dactyl-core and `~/.herdr-app-dactyl`, and stops the server first; it asks before doing that, and `--yes` answers for you
 
 ## update
 
@@ -70,7 +74,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## limits
 
-- the window app is installed on linux (x86_64, aarch64) and windows (x86_64); macos is not installed by this script
+- dactyl-core is published for linux x86_64 only, so that is the one system the install finishes on; macos is not installed by this script
 - on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
 - the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature
@@ -83,6 +87,7 @@ curl -fsSL https://get.dactyl.fly | sh
 ## what was checked
 
 - `test-update.sh`: install, check, update, tampered files and refusals against a local server, with stand-ins for dactyl-core and the window app
+- `test-uninstall.sh`: adds the hooks and the service in a scratch `HOME`, uninstalls and compares the settings files, with a stand-in `systemctl`
 - `sh -n` on the scripts, `node --check worker.js`
 - `build-dist.sh` with the 0.1.23 archive and the signing key: builds the file set, signs it, verifies the signature
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written

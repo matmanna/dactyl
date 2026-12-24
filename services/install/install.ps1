@@ -101,6 +101,10 @@ try {
         Move-Item $new $dest
     }
 
+    Get-Release "core/latest.json" "core-check.json"
+    $published = [IO.File]::ReadAllText("$tmp\core-check.json") | ConvertFrom-Json
+    if (-not $published.targets.$target.url) { Fail "there is no dactyl-core build for Windows yet, so nothing was installed" }
+
     Get-Release "core/install.ps1" "core-install.ps1"
     Get-Release "core/latest.json" "core.json"
     $env:DACTYL_RELEASES_URL = $releases
