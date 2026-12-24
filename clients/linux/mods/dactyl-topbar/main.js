@@ -17,6 +17,7 @@ import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { tabsInBar } from "./dactyl-bar.js";
+import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion } from "./dactyl-motion.js";
 
 const DECK_H = 20;
@@ -113,6 +114,7 @@ export default class DactylTopbar extends View {
     watchSystemMotion(cx);
     this.recency = new Recency();
     this.hoverTab = null;
+    this.drag = new DragHold();
     watchUserPrograms(cx);
     watchTelemetry(cx, { ask: !welcomeOnce() });
     watchUpdates(cx);
@@ -280,6 +282,7 @@ export default class DactylTopbar extends View {
       let el = soft(h_flex().id(`tb-tab-${tab.id}`).h(TAB_H).pl(10).pr(8).gap(8).items_center().flex_none())
         .border(1).border_color(tab.active && glass() ? t.border : "#00000000")
         .when(tab.active, (e) => e.bg(t.raised))
+        .when(this.drag.lit === tab.id, (e) => e.bg(t.selected))
         .child(icon)
         .child(div().text_size(13).when(tab.active, (e) => e.font_medium()).text_color(tab.active ? t.foreground : t.muted).truncate().max_w(160).child(label))
         .when(Boolean(mark), (e) => e.child(mark));
@@ -291,8 +294,12 @@ export default class DactylTopbar extends View {
         close.hover((h) => h.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); askClose("tab.close", { id: tab.id }); });
-        el = el.hover((s) => s.bg(tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer()
-          .on_hover((h, cx) => { this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
+        const open = () => openHeld(spaces(), run, active.id, tab.id);
+        if (this.drag.id === tab.id) el.on_window_mouse_move((e, cx) => this.drag.track(tab.id, e, cx));
+        el = el.hover((s) => s.bg(this.drag.lit === tab.id ? t.selected : tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer()
+          .on_mouse_move((e, cx) => this.drag.move(tab.id, e.pressed_button, tab.active ? null : open, cx))
+          .on_drop((_e, cx) => { this.drag.stop(cx); open(); })
+          .on_hover((h, cx) => { if (h) this.drag.leave(tab.id, cx); this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
           .on_click(() => run("tab.select", { id: tab.id }));
       }
       // the space between tabs belongs to the slot, so a closed one leaves nothing behind
@@ -367,6 +374,10 @@ export default class DactylTopbar extends View {
     }
 
     this.recency.schedule(cx);
+    // nothing is inside a zero sized box, so every press in the window reaches it
+    parts.push(div().id("tb-presses").absolute().size(0)
+      .on_mouse_down_out((_e, cx) => this.drag.press(cx))
+      .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)));
     return h_flex().id("dactyl-topbar").size_full().h(52).px(12).gap(8).items_center().bg(t.chrome)
       .children(parts);
   }

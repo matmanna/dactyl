@@ -9,6 +9,7 @@ import { activityCards } from "./dactyl-activity-cards.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { unlistedSession } from "./dactyl-bar.js";
+import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden } from "./dactyl-motion.js";
 import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, badged, thisComputer, asleep } from "./dactyl-status.js";
 
@@ -77,6 +78,7 @@ export default class DactylStudioSidebar extends View {
     this.lists = new Map();
     this.pressed = null;
     this.over = null;
+    this.drag = new DragHold();
     this.filterAt = shared("dactyl.sidebar.filter") ?? null;
     this.filtering = false;
     this.filter = InputState.new({ placeholder: "Filter sessions" });
@@ -142,7 +144,7 @@ export default class DactylStudioSidebar extends View {
       .when(active, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .active((s) => s.bg(t.selected).opacity(0.9))
-      .on_hover((h, cx) => { this.hover = h ? space.id : this.hover === space.id ? null : this.hover; cx.notify(); })
+      .on_hover((h, cx) => { if (h) this.drag.leave(space.id, cx); this.hover = h ? space.id : this.hover === space.id ? null : this.hover; cx.notify(); })
       .child(this.rowStack(space, allPanes, t, tucked))
       .when(this.listsTabs(space), (el) => el.child(
         div().id(`fold-${space.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
@@ -158,7 +160,8 @@ export default class DactylStudioSidebar extends View {
       .when(Boolean(mark), (el) => el.child(mark)), "space", space.id, `${space.machine ?? ""}/${section}`, space.index, t,
       () => run("space.select", { id: space.id }),
       (from) => run("space.move", { id: from, index: space.index }),
-      () => this.menu("space", { id: space.id }));
+      () => this.menu("space", { id: space.id }),
+      { open: () => openHeld(spaces(), run, space.id), current: space.active });
   }
 
   loadGroups(cx) {
@@ -206,7 +209,8 @@ export default class DactylStudioSidebar extends View {
   }
 
   // press, move over another row of the same kind and group, release: reorder. release in place: select
-  reorder(el, kind, id, group, index, t, select, move, menu) {
+  // held: what a drag from another program opens here
+  reorder(el, kind, id, group, index, t, select, move, menu, held) {
     const p = this.pressed;
     el = el.on_mouse_down("right", () => menu());
     const target = p && p.kind === kind && p.group === group && p.id !== id && this.over === id;
@@ -217,8 +221,12 @@ export default class DactylStudioSidebar extends View {
           .when(p.index < index, (line) => line.bottom(0))
           .when(p.index > index, (line) => line.top(0))
       ))
+      .when(this.drag.lit === id, (e) => e.bg(t.selected).hover((s) => s.bg(t.selected)))
+      .when(this.drag.id === id, (e) => e.on_window_mouse_move((ev, cx) => this.drag.track(id, ev, cx)))
+      .when(Boolean(held), (e) => e.on_drop((_e, cx) => { this.drag.stop(cx); held.open(); }))
       .on_mouse_down("left", () => { this.pressed = { kind, id, group, index }; this.over = id; })
-      .on_mouse_move((_e, cx) => {
+      .on_mouse_move((ev, cx) => {
+        if (held) this.drag.move(id, ev.pressed_button, held.current ? null : held.open, cx);
         const cur = this.pressed;
         if (!cur) return;
         const over = cur.kind === kind && cur.group === group ? id : null;
@@ -262,7 +270,7 @@ export default class DactylStudioSidebar extends View {
         return this.reorderable(leaving, h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).cursor_pointer()
         .when(shown, (el) => el.bg(t.raised))
         .hover((s) => s.bg(t.hover))
-        .on_hover((h, cx) => { this.hover = h ? tab.id : this.hover === tab.id ? null : this.hover; cx.notify(); })
+        .on_hover((h, cx) => { if (h) this.drag.leave(tab.id, cx); this.hover = h ? tab.id : this.hover === tab.id ? null : this.hover; cx.notify(); })
         .child(away ? icon.opacity(0.45) : icon)
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(shown ? t.foreground : away ? t.dim : t.muted).child(tabLabel(tab, tabPanes[0])))
         .when(away, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("put away")))
@@ -286,7 +294,8 @@ export default class DactylStudioSidebar extends View {
         ), "tab", tab.id, space.id, tab.index, t,
         () => { if (!space.active) run("space.select", { id: space.id }); run("tab.select", { id: tab.id }); },
         (from) => run("tab.move", { id: from, index: tab.index }),
-        () => this.menu("tab", { id: tab.id, space: space.id }));
+        () => this.menu("tab", { id: tab.id, space: space.id }),
+        away ? null : { open: () => openHeld(spaces(), run, space.id, tab.id), current: space.active && tab.active });
       };
       return { id: tab.id, data: (leaving) => row(leaving || closing), size: TAB_H };
     });
@@ -446,7 +455,10 @@ export default class DactylStudioSidebar extends View {
     // the layout pads the sidebar by 10, so a 32 px header centres on the 52 px top bar
     return v_flex().id("dactyl-studio").size_full().bg(t.chrome).pt(10).px(12).pb(12).gap(0)
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
-      
+      // nothing is inside a zero sized box, so every press in the window reaches it
+      .child(div().id("studio-presses").absolute().size(0)
+        .on_mouse_down_out((_e, cx) => this.drag.press(cx))
+        .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)))
       .when(this.filtering && !activity, (e) => e.child(
         h_flex().id("studio-filter").w_full().h(32).px(10).mb(6).gap(8).items_center().flex_none().rounded(8).bg(t.background)
           .on_key_down((ev, cx) => {
