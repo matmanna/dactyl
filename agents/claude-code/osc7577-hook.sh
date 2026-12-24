@@ -44,6 +44,8 @@ report() {
 
 case "$event" in
     end)
+        # "other" is claude being killed, as when the machine or core stops: the report has to stay
+        case "$input" in *'"reason":"other"'*) exit 0 ;; esac
         report clear=1
         ;;
     *)

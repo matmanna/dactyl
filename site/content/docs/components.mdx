@@ -263,7 +263,7 @@ open settings (<Keys>ctrl-,</Keys>).
 
 ## Claude Code hook
 
-`agents/claude-code/osc7577-hook.sh` reports `claude --resume <session id>` over `OSC 7577` when a session starts, and clears it when the session ends.
+`agents/claude-code/osc7577-hook.sh` reports `claude --resume <session id>` over `OSC 7577` when a session starts, and clears it when you end the session (not when claude is killed).
 
 - `clients/linux/setup/install.sh` adds it to `~/.claude/settings.json`; the terminal must be a kept one
 
