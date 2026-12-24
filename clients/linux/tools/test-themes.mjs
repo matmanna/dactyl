@@ -54,6 +54,22 @@ for (const name of [...names, ...extra]) {
   console.log(`${name}: worst text ${worst.text[0].toFixed(2)} (${worst.text[1]}), worst control ${worst.control[0].toFixed(2)} (${worst.control[1]})`);
 }
 
+// the terminal in every other built-in look
+for (const name of all.filter((n) => !names.includes(n) && !extra.includes(n))) {
+  const theme = load(name), c = theme.colors;
+  let worst = [99];
+  for (const backdrop of /glass|frost/.test(name) ? ["#000000", "#FFFFFF"] : ["#000000"]) {
+    const ground = c.well.length > 7 ? over(c.well, over(c.well, over(c.chrome, backdrop))) : c.well;
+    for (const [label, color, min] of [["text", theme.foreground, 4.5], ["cursor", theme.cursor, 3], ...theme.ansi.map((x, i) => [`ansi ${i}`, x, i === 8 ? 3 : 4.5]).slice(1)]) {
+      const r = ratio(color, ground);
+      checked++;
+      if (r / min < worst[0]) worst = [r / min, `${label} ${r.toFixed(2)} of ${min}`];
+      if (r < min) { failed++; console.log(`FAIL ${name}: terminal ${label} ${r.toFixed(2)} < ${min}`); }
+    }
+  }
+  console.log(`${name}: closest terminal colour is ${worst[1]}`);
+}
+
 const check = (name, ok) => { checked++; if (!ok) { failed++; console.log(`FAIL ${name}`); } };
 const wanted = ["", "-glass", "-frost"].flatMap((look) => ["", "-light"].map((end) => `dactyl${look}-charcoal${end}`));
 check(`charcoal comes in every look: ${wanted.filter((n) => !names.includes(n))}`, wanted.every((n) => names.includes(n)));

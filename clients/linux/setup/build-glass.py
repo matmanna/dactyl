@@ -21,6 +21,12 @@ STATE = (
     {"blocked": "#FFB08A", "needs": "#FFB08A", "failed": "#F79A95", "done": "#8CE8B4", "finished": "#6192E0"},
     {"blocked": "#973309", "needs": "#973309", "failed": "#BA2C27"},
 )
+# Dactyl's own terminal colours that fall under 4.5:1 (3:1 for 8) on glass over a white or black window, dark then light
+ANSI = {"glass": (
+    {1: "#F4756F", 4: "#709CE3", 5: "#B690AF", 8: "#787C88", 12: "#6E9AF1"},
+    {1: "#BA2C28", 2: "#177143", 3: "#865900", 4: "#235DCB", 5: "#8540C2", 6: "#0C6E77", 7: "#60636C",
+     9: "#C21C21", 10: "#207043", 11: "#865A00", 12: "#1159DD", 13: "#8935D2", 14: "#0D6D77"},
+)}
 CLEAR = "#00000000"
 # per palette, the quiet text over an unknown backdrop: (dim, muted), dark then light
 QUIET = {
@@ -104,6 +110,8 @@ def main():
                 out = theme(source, look, is_light, quiet)
                 if not quiet:
                     out["colors"].update(STATE[is_light])
+                    for i, color in ANSI.get(look, ({}, {}))[is_light].items():
+                        out["ansi"][i] = color
                 write(ROOT / f"theme/dactyl-{look}{quiet}{end}.json", out)
         write(ROOT / f"layout/dactyl-{look}.json", layout(plain, look))
 
