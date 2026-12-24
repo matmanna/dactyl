@@ -44,7 +44,7 @@ class Rex(unittest.TestCase):
         with mock.patch.object(rex, "Control"), mock.patch.object(rex, "survey", return_value=[view]), \
                 contextlib.redirect_stdout(out):
             rex.listing(mock.Mock(json=False))
-        self.assertIn("a]52;c;ZXZpbA==", out.getvalue())
+        self.assertIn("a?]52;c;ZXZpbA==", out.getvalue())
         self.assertFalse([c for c in out.getvalue() if c != "\n" and not c.isprintable()])
 
     def test_errors_from_the_server_print_without_control_characters(self):
