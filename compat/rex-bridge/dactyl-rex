@@ -490,10 +490,7 @@ def attach(args):
         show(getattr(data, "held", []))
         watch = [data, ctl.ws, wake_r] + ([] if args.watch else [fd_in])
         while True:
-            try:
-                ready, _, _ = select.select(watch, [], [])
-            except InterruptedError:
-                continue
+            ready, _, _ = select.select(watch, [], [])
             if wake_r in ready:
                 if b"q" in os.read(wake_r, 64):
                     break

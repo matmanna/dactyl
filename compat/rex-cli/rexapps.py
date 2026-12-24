@@ -33,8 +33,10 @@ def link_path():
 
 
 def short(path):
-    home = os.path.expanduser("~")
-    return "~" + path[len(home):] if path.startswith(home + os.sep) else path
+    home = os.path.expanduser("~").rstrip("/")
+    if path and home and (path == home or path.startswith(home + "/")):
+        return "~" + path[len(home):]
+    return path
 
 
 def saved():

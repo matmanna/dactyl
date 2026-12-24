@@ -1,4 +1,3 @@
-local unpack = unpack or table.unpack
 dofile((arg[0]:match("^(.*/)") or "./") .. "sandbox.lua")
 local loadstring = loadstring or load
 
@@ -8,7 +7,6 @@ local IN = assert(io.open(os.getenv("DACTYL_LUA_IN"), "r"))
 local OUT = assert(io.open(os.getenv("DACTYL_LUA_OUT"), "w"))
 
 local HANDLE = {}
-local TERMINAL = "com.superlogical.terminal"
 
 local json = {}
 -- an empty table marked as a list, and the value that stands for json null
@@ -253,15 +251,7 @@ function json.encode(value, opts)
   return nil, out
 end
 
-local function utf8(n)
-  if n < 0x80 then return string.char(n) end
-  if n < 0x800 then return string.char(0xC0 + math.floor(n / 0x40), 0x80 + n % 0x40) end
-  if n < 0x10000 then
-    return string.char(0xE0 + math.floor(n / 0x1000), 0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
-  end
-  return string.char(0xF0 + math.floor(n / 0x40000), 0x80 + math.floor(n / 0x1000) % 0x40,
-    0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
-end
+local utf8_char = utf8.char
 
 local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", ['"'] = '"', ["\\"] = "\\", ["/"] = "/" }
 
@@ -318,7 +308,7 @@ local function string_at(s, i)
           n = 0xFFFD
         end
       end
-      parts[#parts + 1] = utf8(n)
+      parts[#parts + 1] = utf8_char(n)
     else
       parts[#parts + 1] = unescapes[e] or error("bad escape at " .. k, 0)
       j = k + 2
@@ -1727,13 +1717,8 @@ local function norm_key(key)
     local parts = {}
     for p in step:gmatch("[^+]+") do parts[#parts + 1] = p end
     local last = table.remove(parts)
-    for i, p in ipairs(parts) do parts[i] = p:lower() end
+    for i, p in ipairs(parts) do parts[i] = MODS[p:lower()] or p:lower() end
     if last and not (#parts == 0 and last:match("^%u$")) then last = last:lower() end
-    for i, p in ipairs(parts) do
-      if p == "command" or p == "super" or p == "meta" or p == "win" then parts[i] = "cmd" end
-      if p == "control" then parts[i] = "ctrl" end
-      if p == "option" or p == "opt" then parts[i] = "alt" end
-    end
     table.sort(parts)
     parts[#parts + 1] = last
     steps[#steps + 1] = table.concat(parts, "+")
@@ -1879,8 +1864,6 @@ end
 rex.ui.input = no_prompt
 rex.ui.pick = no_prompt
 
-local procs = {}
-
 local function exec_opts(opts, streaming)
   local o = {}
   for k, v in pairs(opts or {}) do
@@ -1961,7 +1944,6 @@ function rex.server(label)
 end
 
 local handlers = {}
-local handler_count = 0
 local timers = {}
 local next_timer = 0
 local fail_fast = boot.fail_fast
@@ -1988,7 +1970,6 @@ if MODE == "script" or MODE == "block" then
     if type(event) ~= "string" or type(fn) ~= "function" then error("rex.on: expected an event name and a function", 2) end
     handlers[event] = handlers[event] or {}
     table.insert(handlers[event], fn)
-    handler_count = handler_count + 1
     request("on", { event = event })
   end
 

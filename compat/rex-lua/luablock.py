@@ -53,8 +53,8 @@ LETTERED = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F":
 STYLES = {"bold": "1", "dim": "2", "reverse": "7", "accent": "36"}
 SEQUENCES = {
     "[A": "up", "[B": "down", "[C": "right", "[D": "left", "OA": "up", "OB": "down", "OC": "right", "OD": "left",
-    "[H": "home", "[F": "end", "OH": "home", "OF": "end", "[1~": "home", "[4~": "end", "[3~": "delete",
-    "[5~": "pageup", "[6~": "pagedown", "[Z": "shift+tab", "OP": "f1", "OQ": "f2", "OR": "f3", "OS": "f4",
+    "[H": "home", "[F": "end", "OH": "home", "OF": "end", "[Z": "shift+tab",
+    "OP": "f1", "OQ": "f2", "OR": "f3", "OS": "f4",
 }
 SEQUENCES.update(("[%d~" % number, name) for number, name in NUMBERED.items())
 ESCAPE = re.compile(r"\x1b(\[[0-9;?<]*[ -/]*[@-~]|O[@-~])")
@@ -486,7 +486,6 @@ class Block(lua.Host):
         self.saved = None
         self.dirty = None
         self.save_at = None
-        self.saved_tree = None
         self.old_tty = None
         self.screen = False
         self.offsets = {}
@@ -499,7 +498,6 @@ class Block(lua.Host):
         self.prompts = []
         self.idle = False
         self.lines = []
-        self.user_config = None
         self.api = None
         self.flavor = None
         self.unread = ""
