@@ -22,6 +22,7 @@ copy(`${here}mods/dactyl-studio-sidebar/main.js`, join(out, "sidebar.js"));
 copy(`${here}mods/dactyl-welcome/main.js`, join(out, "welcome.js"));
 writeFileSync(join(out, "herdr.js"), [...HERDR].filter(Boolean).map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 writeFileSync(join(out, "gpui.js"), `
+const used = new WeakSet();
 const make = (kind, args) => {
   const node = { kind, args, calls: [], kids: [] };
   const el = new Proxy(node, { get(t, name) {
@@ -29,9 +30,12 @@ const make = (kind, args) => {
     if (name === "then" || typeof name === "symbol") return undefined;
     return (...a) => {
       if (name === "when") { if (a[0]) a[1](el); return el; }
-      if (name === "child") t.kids.push(a[0]);
-      else if (name === "children") t.kids.push(...[a[0]].flat());
-      else t.calls.push([name, ...a]);
+      if (name === "child" || name === "children") {
+        for (const kid of [a[0]].flat()) {
+          if (kid?.calls) { if (used.has(kid)) throw new Error("element was already added to a parent"); used.add(kid); }
+          t.kids.push(kid);
+        }
+      } else t.calls.push([name, ...a]);
       return el;
     };
   } });
@@ -200,6 +204,22 @@ const clipped = walk(settled).filter((n) => has(n, "overflow_hidden") && /-body$
 check("open folds do not cut the icons off", Boolean(byId(settled, "tabs-s1")) && clipped.length === 0);
 check("a folded session's tabs stay clipped", has(byId(settled, "tabs-s2"), "overflow_hidden"));
 check("no icon loops for ever", moving(settled).every((n) => !n.calls.some((c) => c[0] === "loop" && c[1] === "top")));
+
+// a closing row is drawn again from what it was, and herdr-app takes each element only once
+const redraws = () => { try { for (let i = 0; i < 3; i++) { views.side(); views.bar(); pass(30); } return true; } catch (e) { console.log(e.message); return false; } };
+world.spaces = [{ ...spaces[0], tabs: [tab("one", 0), tab("two", 1), tab("five", 2)] }, spaces[1]];
+redraws();
+pass(2000);
+redraws();
+world.spaces = spaces;
+check("a closing tab can be drawn while it closes", redraws());
+pass(2000);
+world.spaces = [spaces[0]];
+check("a closing session can be drawn while it closes", redraws());
+pass(2000);
+world.spaces = spaces;
+redraws();
+pass(2000);
 
 world.options = { bar_tabs: "always", reduce_motion: "on" };
 world.agents = [agent("one", "s1", "working"), agent("two", "s1", "idle"), agent("three", "s2", "idle")];
