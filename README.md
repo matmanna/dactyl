@@ -54,7 +54,7 @@ curl -fsSL https://get.dactyl.fly | sh
 | layout, themes, mods | the dactyl look and behaviour, loaded by herdr-app | `clients/linux/` |
 | core shim | lets herdr-app accept dactyl-core as its server | `compat/herdr-app/` |
 | agent hooks | resume and status reports from coding agents | `agents/` |
-| bridge | mcp access for outside tools; early, talks to herdr-core | `services/bridge/` |
+| bridge | mcp access for outside tools; early, talks to dactyl-core | `services/bridge/` |
 | relay | not implemented | `services/relay/` |
 | rex cli and lua | Rex's command line and scripts, carried out on dactyl-core. custom blocks in lua are experimental | `compat/rex-cli/`, `compat/rex-lua/` |
 | rex bridge | shows a Rex server's sessions in the Dactyl window | `compat/rex-bridge/` |

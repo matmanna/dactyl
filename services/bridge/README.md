@@ -1,14 +1,19 @@
 # dactyl bridge (v1 MCP control bridge)
 
-Read+write MCP access to herdr-core for external apps (muse/chatgpt, Claude Duet, Grok bot, dots, any MCP client).
+Read+write MCP access to dactyl-core for external apps (muse/chatgpt, Claude Duet, Grok bot, dots, any MCP client).
 
 ## Local MCP server (`dactyl-mcp.py`)
 
-A stdio MCP server over the local `hc` CLI (herdr-core API). One connected app gets read+write access to terminals and agents.
+A stdio MCP server over the local `dactyl-core` command. One connected app gets read+write access to terminals and agents.
 
 ```
 python3 services/bridge/dactyl-mcp.py
 ```
+
+- it runs `dactyl-core` or `dcore` from `PATH` or `~/.local/bin`
+- `DACTYL_CORE` names another one: a path, or `hc` to use herdr-core instead
+- `dactyl_bridge_status` shows which command is in use
+- tests: `services/bridge/test.py` runs every tool on a throwaway dactyl-core
 
 Tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `dactyl_read_output`,
 `dactyl_start_terminal`, `dactyl_send_text`, `dactyl_send_keys`, `dactyl_wait_terminal`, `dactyl_interrupt`,
