@@ -18,6 +18,7 @@ on:
       - .github/workflows/bench.yml
 
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - bench/**
       - core/**
@@ -28,10 +29,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: bench-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 env:
   RUST_TOOLCHAIN: 1.95.0
@@ -47,6 +44,14 @@ env:
 
 jobs:
   bench:
+    # pull requests into main, and any with the bench label
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'bench') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'bench')))
+    concurrency:
+      group: bench-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -143,9 +148,9 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
-          key: bench-release
+          shared-key: core-linux-x86_64
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
 
       - name: Build main's dactyl-core
         if: steps.need.outputs.main
