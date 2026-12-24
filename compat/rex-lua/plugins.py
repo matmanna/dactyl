@@ -1,8 +1,8 @@
 """block plugins and reloading for dactyl.
 
 a plugin is a program in any language, declared with rex.plugin in init.lua. each of its blocks is one run of
-the program in the block's terminal, under `plugins.py run`, which restarts it. the contract is dactyl's own:
-rex has not published its plugin protocol.
+the program in the block's terminal, under `plugins.py run`, which restarts it. that contract is dactyl's own.
+a command plugin written for rex speaks another one over two pipes, see rexplugin.py.
 
 usage (called by rex, dactyl-lua and dactyl-block):
   plugins.py run FLAVOR --config FILE --id ID [--options JSON]
@@ -67,6 +67,8 @@ def report(config):
     out = dict(EMPTY)
     # an empty lua table arrives as {}
     out.update({k: v for k, v in found.items() if isinstance(v, list)})
+    import rexplugin
+    rexplugin.read_contracts(out, config)
     return out
 
 
@@ -166,8 +168,8 @@ def write(name, value):
 
 
 @contextlib.contextmanager
-def locked():
-    fd = os.open(os.path.join(runtime_dir(), "lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+def locked(name="lock"):
+    fd = os.open(os.path.join(runtime_dir(), name), os.O_WRONLY | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -332,7 +334,10 @@ def creators(found):
         title = entry.get("title") if entry.get("title") != entry["flavor"] else None
         flavor = {"name": short, "flavor": entry["flavor"], "title": title or short.replace("_", " ").capitalize(),
                   "description": entry.get("description") or "", "options_schema": entry.get("options_schema") or True}
-        creator = out.setdefault(name, {"name": name, "title": flavor["title"], "flavors": [], "api": {}})
+        creator = out.setdefault(name, {"name": name, "title": entry.get("creator_title") or flavor["title"],
+                                        "flavors": [], "api": {}})
+        if entry.get("creator_description"):
+            creator["description"] = entry["creator_description"]
         creator["flavors"].append(flavor)
         creator["api"].update(block_api(entry))
         if plugin:
@@ -343,6 +348,9 @@ def creators(found):
 
 
 def restart(config, name):
+    import rexplugin
+    if name in declarations(report(config)):
+        rexplugin.forget(name)
     found = report(config)
     decl = declarations(found).get(name)
     if not decl:
@@ -456,9 +464,9 @@ def spawn_program(argv, env):
 
 
 class Block:
-    def __init__(self, flavor, config, ident, options):
+    def __init__(self, flavor, config, ident, options, found=None):
         self.flavor, self.config, self.ident, self.options = flavor, config, ident, options
-        self.found = report(config)
+        self.found = found or report(config)
         offer = flavors(self.found).get(flavor)
         if not offer:
             raise Error(error_of(self.found) or "no plugin offers " + flavor)
@@ -583,6 +591,13 @@ class Block:
     def failed(self, why):
         crashed(self.decl, self.found, time.monotonic() - self.started, why, self.built)
 
+    def fds(self):
+        """what to wait on: with a program running, the terminal is its own"""
+        return [] if self.child else [0]
+
+    def pump(self, ready):
+        pass
+
     def idle(self):
         """with no program running: say why, and start one when it may"""
         name, st = self.decl["name"], state_of(self.decl)
@@ -647,11 +662,12 @@ class Block:
                     self.idle()
                 if self.leaving:
                     break
-                keys = [] if self.child else [0]
-                ready = select.select([wake] + keys, [], [], POLL)[0]
+                running = self.child
+                ready = select.select([wake] + self.fds(), [], [], POLL)[0]
                 if wake in ready:
                     os.read(wake, 64)
-                if 0 in ready:
+                self.pump(ready)
+                if 0 in ready and not running:
                     data = os.read(0, 64)
                     if not data or b"q" in data or b"\x03" in data:
                         break
@@ -693,11 +709,19 @@ def main(argv):
         return 1
     try:
         options = json.loads(given.get("--options") or "{}")
-        return Block(argv[1], given["--config"], given["--id"], options).run()
+        found = report(given["--config"])
+        kind = Block
+        offer = flavors(found).get(argv[1])
+        if offer and offer[0].get("contract") == "rex":
+            import rexplugin
+            kind = rexplugin.Block
+        return kind(argv[1], given["--config"], given["--id"], options, found).run()
     except (Error, ValueError, KeyError) as e:
         sys.stderr.write("Error: %s\n" % e)
         return 1
 
 
 if __name__ == "__main__":
+    # rexplugin imports this file by name, and has to get this copy of it
+    sys.modules["plugins"] = sys.modules[__name__]
     sys.exit(main(sys.argv[1:]))
