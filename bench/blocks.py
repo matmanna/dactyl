@@ -16,11 +16,12 @@ import signal
 import socket
 import statistics
 import struct
-import subprocess
 import sys
 import tempfile
 import termios
 import time
+
+import windows
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLOCK = os.path.join(ROOT, "compat", "rex-lua", "examples", "tasks.lua")
@@ -104,21 +105,7 @@ class Block:
 
     def memory(self):
         """proportional set size of the block and what it started, in MB"""
-        parents = {}
-        for pid in filter(str.isdigit, os.listdir("/proc")):
-            try:
-                with open("/proc/%s/stat" % pid) as f:
-                    parents[int(pid)] = int(f.read().rsplit(")", 1)[1].split()[1])
-            except OSError:
-                pass
-        found = [self.pid]
-        for pid in found:
-            found += [child for child, parent in parents.items() if parent == pid]
-        total = 0
-        for pid in found:
-            with open("/proc/%d/smaps_rollup" % pid) as f:
-                total += next(int(line.split()[1]) for line in f if line.startswith("Pss:"))
-        return total / 1024
+        return sum(windows.pss_mb(pid) for pid in windows.children(self.pid))
 
     def close(self):
         os.kill(self.pid, signal.SIGTERM)
