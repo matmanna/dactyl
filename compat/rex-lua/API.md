@@ -22,7 +22,8 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 - `rex do` adds `--window` by itself when a window answers
 - layouts are written to the dactyl-core document `herdr-app`, with or without a window. an open window applies them as they arrive
 
-  - https://www.superlogical.com/rex/changelog (read 2026-12-22, for custom blocks)
+  - https://www.superlogical.com/rex/changelog (read 2026-12-22, for custom blocks; 2026-12-24 for `rex.time_left`, `rex.exec.login_path` and `rex.sleep` in actions)
+  - `rex do` of Rex 1.1.0-preview.4, run here against a throwaway server (2026-12-24), where the pages are silent
 
 ## how the models line up
 
@@ -196,15 +197,20 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | a duplicate name warns, the later one wins | same | works |
 | `rex.invoke(name, args)` in the config | same, 16 deep at most | works |
 | `rex.invoke` from a script reaches config actions | the config file is loaded on first need | works |
-| the 30 second limit on an action | none | not possible yet: actions run until they return |
+| the 30 second limit on an action, waits included | `do NAME`, and a key bound to an action. the run ends with `Error: timeout: action NAME ran longer than 30 s` and its commands get `SIGTERM`. `--action` on a file and scripts have no limit | works |
 | actions in the command palette | the `dactyl-scripts` mod lists them and runs `dactyl-lua do` | partial: the mod passed `herdr-app check` and was never opened in a window |
 | `rex.bind(key, action, args)` | kept per load. `dactyl-lua keymap --keys-json` prints a `keys.json` fragment | partial: the fragment was printed, never loaded by the window. `cmd` is written `super`, sequences as two chords |
-| `rex.bind(key, fn)` | `dactyl-lua do --key ID` runs it with `ctx.origin = "key"` and `ev.keybinding` | partial: run from the command line. `ev.prefix` is not set, and the return value is ignored |
+| `rex.bind(key, fn)` | `dactyl-lua do --key ID` runs it with `ctx.origin = "key"` and `ev.keybinding` | partial: run from the command line. `ev.prefix` is not set, and the return value is ignored. stopped after 5 seconds, waits included |
 | `rex.unbind(key, target)`, `rex.unbind{ mode }`, `rex.unbind(binding)` | change this load's list | partial: client defaults are not touched |
 | `rex.mode(name, options)` | recorded | not possible yet: the window has no key modes, so mode bindings are listed as not bound |
 | `rex.bindings(filter)`, `rex.modes()` | same | works |
 | `repeats` | recorded | not possible yet: nothing repeats a held key |
 | binding to a client action | mapped as in the client table | partial: one argument is carried into the fragment |
+
+| `rex.time_left()` in an action | seconds left, `math.huge` where nothing limits the run | works |
+| `rex.sleep` in an action | pauses the action, the wait counts toward its limit | works |
+
+the limits are checked between calls to dactyl-core, so one call that blocks in the host (such as `rex.exec.session` with a longer `timeout`) ends late. `DACTYL_LUA_ACTION_LIMIT` and `DACTYL_LUA_KEY_LIMIT` change them, in seconds.
 
 ## custom ui
 
@@ -255,6 +261,23 @@ states in this section:
 | `rex.json.null`, `rex.json.decode(text, { keep_null })` | as named in rex's changelog | signature not confirmed |
 | `rex.text`, `rex.time`, `rex.lock` | none | missing: rex has not published their function names |
 | mouse, pictures, drag and drop | none | missing |
+
+## lua additions
+
+what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack and leaves native functions alone.
+
+| rex | dactyl | state |
+| --- | --- | --- |
+| `bit` | luajit's own, `ext.lua`'s under 5.1 | works |
+| `utf8` | `char`, `charpattern`, `codes`, `codepoint`, `len`, `offset`. surrogates pass, nothing above U+10FFFF does, no `lax` | works |
+| `string.pack`, `string.unpack`, `string.packsize` | the 5.3 formats. integers past 2^53 raise on unpack | works |
+| `table.move`, `table.pack`, `table.unpack` | as 5.3. `table.move` calls metamethods, luajit's own does not | works |
+| `buffer`, with `buffer.pack` and `buffer.unpack` | a userdata, offsets from 0, at most 1 GiB | works |
+| `__mode` weak tables | the interpreter's own | works |
+
+- `tests/ext/` checks these under `luajit` and `lua5.1`, and compares `string.pack`, `utf8` and `table.move` with `lua5.4` when it is installed
+- the same inputs gave the same values in Rex 1.1.0-preview.4's `rex do`. error messages differ in wording
+- under the `lua` 5.4 fallback `buffer` is a table, and `utf8` and `string.pack` are 5.4's
 
 ## events
 
@@ -310,6 +333,7 @@ states in this section:
 | missed ticks are dropped | same | works |
 | 1,024 timers at most, then status 1 | same | works |
 | `rex.exec(argv, opts)` | a local process | works |
+| `rex.exec.login_path()` | `PATH` as `$SHELL -l` gives it, nil and a message after 5 seconds | works |
 | `cwd`, `env` with `false`, `clear_env`, `stdin`, `timeout`, `stdout = false` | same | works |
 | `text = false` | ignored | not possible yet: linux only, nothing to convert |
 | result `code`, `signal`, `stdout`, `stderr`, `timed_out`, `ok` | same | works |
