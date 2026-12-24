@@ -222,6 +222,32 @@ def rexlink_server():
     return module.SERVER
 
 
+def core_lines():
+    """what the core sends is read without waiting, and a lost core is noticed"""
+    import rexlink
+    with tempfile.TemporaryDirectory() as folder:
+        fake = os.path.join(folder, "core")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\nprintf '%s\\n' '{\"id\":1}' '{\"params\":{\"type\":\"doc\"}}'\nread -r line\n")
+        os.chmod(fake, 0o755)
+        core = rexlink.Core(fake)
+        core.open()
+        select.select([core.proc.stdout], [], [], 5)
+        time.sleep(0.1)
+        got = list(core.lines(0))
+        check("events are read when they arrive", [(g.get("params") or {}).get("type") for g in got] == [None, "doc"], got)
+        began = time.monotonic()
+        check("and nothing is waited for", list(core.lines(0)) == [] and time.monotonic() - began < 1)
+        core.proc.stdin.write(b"\n")
+        select.select([core.proc.stdout], [], [], 5)
+        try:
+            lost = list(core.lines(0))
+        except OSError:
+            lost = "lost"
+        check("a closed core is noticed", lost == "lost", lost)
+        core.close()
+
+
 def main():
     root = tempfile.mkdtemp(prefix="dr")
     env = {"PATH": os.environ["PATH"], "HOME": root, "XDG_RUNTIME_DIR": root, "XDG_CONFIG_HOME": root,
@@ -268,8 +294,9 @@ def main():
             check("plugin uses short names", {"format", "resize", "input"} <= set(short)
                   and not any(m.startswith(TERMINAL) for m, _ in fake.calls), fake.calls)
         fake.sock.close()
-    shutil.rmtree(root, ignore_errors=True)
     remote_text()
+    core_lines()
+    shutil.rmtree(root, ignore_errors=True)
     print("passed: %d, failed: %d" % (passed, failed))
     return 1 if failed else 0
 

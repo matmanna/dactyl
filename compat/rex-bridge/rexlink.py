@@ -151,8 +151,8 @@ class Core:
             while b"\n" in self.buf:
                 line, self.buf = self.buf.split(b"\n", 1)
                 yield json.loads(line)
-            left = end - time.monotonic()
-            if left < 0 or not select.select([self.proc.stdout], [], [], left)[0]:
+            left = max(0.0, end - time.monotonic())
+            if not select.select([self.proc.stdout], [], [], left)[0]:
                 return
             chunk = os.read(self.proc.stdout.fileno(), 65536)
             if not chunk:
