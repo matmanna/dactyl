@@ -783,6 +783,19 @@ PYEOF
 ls_all() { python3 -c 'import itertools,json; c="0123456789abcdefghijklmnopqrstuvwxyz"; a=["t"+"".join(p) for n in (1,2,3) for p in itertools.product(c,repeat=n)]; print(json.dumps({"spaces":[{"id":"x","tabs":[{"id":"x","terminals":[{"terminal":t,"pane":"q"+t} for t in a]}]}]}))' >"$D/app/ls.json"; }
 cp "$D/app/ls.json" "$D/app/ls.saved"
 ls_all
+LAY="$(R session inspect lay --json | J "d['session_id']")"
+shown() { echo "{\"space\":\"${1#session:}\"}" >"$D/app/status.json"; }
+cp "$D/app/status.json" "$D/app/status.saved"
+shown "$SID"
+for verb in split run "window new"; do
+  FN="$(RA $verb -s lay --json -- sleep 600 | J "d['block_ids'][0]")"
+  lacks "$verb in another session" "$(last)" "\"${FN#block:}\""
+done
+FN="$(RA block new -b "$LA" --json com.superlogical.terminal.shell '{"argv":["sleep","600"]}' | J "d['block_ids'][0]")"
+lacks "block new in another session" "$(last)" "\"${FN#block:}\""
+FN="$(RA split -b "$LA" --focus --json -- sleep 600 | J "d['block_ids'][0]")"
+eq "--focus in another session" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
+shown "$LAY"
 FN="$(RA split -b "$LA" --json -- sleep 600 | J "d['block_ids'][0]")"
 eq "split focuses the new block" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
 FN="$(RA window new -s lay focused --json -- sleep 600 | J "d['block_ids'][0]")"
@@ -792,6 +805,7 @@ lacks "--focus=false" "$(last)" "\"${FN#block:}\""
 RA window move -s lay focused --index 1 --focus
 has "window move --focus" "$(last)" "do tab.select"
 cp "$D/app/ls.saved" "$D/app/ls.json"
+cp "$D/app/status.saved" "$D/app/status.json"
 R window move -s lay focused --before one
 eq "window move --before" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']][:2]")" "['focused', 'one']"
 FN="$(R block new -b "$LA" --split=above --ratio 20 --json com.superlogical.terminal.shell '{"argv":["sleep","600"]}' | J "d['block_ids'][0]")"
@@ -832,6 +846,9 @@ eq "worktree session runs there" "$(R block inspect "$WB" --json | J "d['cwd']")
 eq "worktree ls" "$(RW ls --json | J "[(w['branch'], len(w['session_ids'])) for w in d['worktrees']]")" "[('main', 0), ('feat/cart', 1)]"
 eq "worktree new reuses a worktree" "$(RW new feat/cart --json -- sleep 600 | J "d['path']")" "$WD/shop.worktrees/feat-cart"
 eq "and makes no second one" "$(RW ls -q | wc -l)" "2"
+has "worktree ls shortens home" "$(cd "$WD/shop" && "${NOAPP[@]}" HOME="$WD" "$REX" worktree ls)" " ~/shop.worktrees/feat-cart "
+has "block ls shortens home" "$("${NOAPP[@]}" HOME="$WD" "$REX" block ls -A)" " ~/shop.worktrees/feat-cart"
+has "block ls --json keeps the path" "$("${NOAPP[@]}" HOME="$WD" "$REX" block ls -A --json)" "\"$WD/shop.worktrees/feat-cart\""
 code "worktree rm with terminals" 1 RW rm feat/cart
 for s in $(RW ls --json | J "' '.join(d['worktrees'][1]['session_ids'])"); do R kill "$s"; done
 touch "$WD/shop.worktrees/feat-cart/new.txt"

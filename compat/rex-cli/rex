@@ -446,6 +446,13 @@ def short(ident):
     return raw if len(raw) <= 8 else raw[-6:]
 
 
+def home_short(path):
+    home = os.path.expanduser("~").rstrip("/")
+    if path and home and (path == home or path.startswith(home + "/")):
+        return "~" + path[len(home):]
+    return path
+
+
 def show_id(ident, opts):
     return ident if opts.get("short") is False else short(ident)
 
@@ -635,9 +642,12 @@ def name_in_window(ctx, command, ident, label):
     ctx.note(f"the window did not take the name for {ident}")
 
 
-def focus_new(ctx, opts, addr):
-    """rex focuses a new block unless told not to"""
+def focus_new(ctx, opts, addr, space):
+    """a new block takes the focus in the session the window shows, or anywhere with --focus"""
+    ctx._app_status = None
     if opts.get("focus") is False or ctx.machine or "/" in addr or not ctx.app_status():
+        return
+    if not opts.get("focus") and ctx.app_status().get("space") not in (None, space):
         return
     try:
         ctx.check_client()
@@ -879,7 +889,7 @@ def cmd_worktree_ls(ctx, opts, pos, command):
             emit(r["path"])
         return
     table(["BRANCH", "PATH", "SESSIONS"],
-          [[r["branch"] or "-", r["path"], " ".join(show_id(i, opts) for i in r["session_ids"]) or "-"] for r in rows])
+          [[r["branch"] or "-", home_short(r["path"]), " ".join(show_id(i, opts) for i in r["session_ids"]) or "-"] for r in rows])
 
 
 def cmd_worktree_new(ctx, opts, pos, command):
@@ -940,7 +950,7 @@ def creation(ctx, opts, rec, window_id, session_id, anchor=None, split=None):
         result = {"anchor_block_id": anchor["id"], **result, "split_ids": splits}
         if split:
             result["revision"] = split[1]
-    focus_new(ctx, opts, rec["address"])
+    focus_new(ctx, opts, rec["address"], session_id.split(":", 1)[1])
     emit_json(result) if opts.get("json") else emit(result["block_ids"][0])
     if opts.get("wait"):
         _, code = wait_exit(ctx, rec["address"], None)
@@ -963,7 +973,7 @@ def cmd_window_new(ctx, opts, pos, command):
     rec = spawn(ctx, opts, command, s["raw"], tab, session_label=s["label"] if s.get("new") else None,
                 window_label=label, label=opts.get("label"))
     name_in_window(ctx, "tab.rename", tab, label)
-    focus_new(ctx, opts, rec["address"])
+    focus_new(ctx, opts, rec["address"], s["raw"])
     result = {"window_id": "window:" + tab, "label": label or "", "session_id": "session:" + s["raw"],
               "block_ids": ["block:" + rec["address"]]}
     emit_json(result) if opts.get("json") else emit(result["window_id"])
@@ -1185,11 +1195,15 @@ def cmd_block_ls(ctx, opts, pos, command):
         for b in blocks:
             emit(b["id"])
         return
+    def folder(b):
+        path = (b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd")
+        return path if ctx.machine or "/" in b["addr"] else home_short(path)
+
     table(["ID", "LABEL", "WINDOW", "STATE", "PROGRAM", "CWD"],
           [[show_id(b["id"], opts), b["label"], show_id(b["window"]["id"], opts) if b["window"] else "-",
             "running" if b["live"] else "exited",
             (b["rec"].get("foreground") or {}).get("name") or (b["rec"].get("argv") or [""])[0],
-            (b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd")] for b in blocks])
+            folder(b)] for b in blocks])
 
 
 METHODS = {

@@ -1378,8 +1378,10 @@ class Host:
             space["tabs"].append({"id": tab, "name": name, "root": root})
 
         self.edit(change)
-        if args.get("focus") is not False and self.window:
-            self.focus_made(made[0])
+        # the window stays on its session unless focus was asked for
+        if self.window and args.get("focus") is not False:
+            if args.get("focus") or self.shown().get("space") in (None, raw):
+                self.focus_made(made[0])
         return {"window_id": "window:" + tab, "block_ids": ["block:" + a for a in made]}
 
     def session_new_split(self, args):
