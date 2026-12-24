@@ -14,6 +14,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
+import blockapi
 import rexlayout
 import sandbox
 from sandbox import which
@@ -749,10 +750,14 @@ class Host:
         self.boot = boot
         self.box = sandbox.Box(boot)
         interpreter = find_lua()
+        # closing a block's pane hangs up its process group. lua has to live through that to run close
+        held = signal.signal(signal.SIGHUP, signal.SIG_IGN) if boot.get("kind") == "block" else None
         try:
             self.lua, self.lua_r, self.lua_w = self.box.start(interpreter, os.path.join(HERE, "rex.lua"))
         except (OSError, subprocess.SubprocessError) as e:
             die("cannot start " + interpreter + ": " + (getattr(e, "strerror", None) or str(e)), 127)
+        if held is not None:
+            signal.signal(signal.SIGHUP, held)
         self.sel.register(self.lua_r, selectors.EVENT_READ, self.on_lua_bytes)
         try:
             if boot.get("kind") not in ("report", "block"):
@@ -1380,7 +1385,14 @@ class Host:
         addr = self.resolve(args.get("block_id"))
         block = next((b for b in self.world().blocks if b["addr"] == addr), None)
         info = self.placed_info(block) if block else self.block_info(self.core.call("terminal.get", {"terminal": addr}))
-        info["api"] = {"creator_name": TERMINAL, "methods": TERMINAL_METHODS}
+        _, found = blockapi.find(addr)
+        if found and found.get("api"):
+            import plugins
+            shown = plugins.block_api(found["api"])
+            info["api"] = {"creator_name": plugins.creator_of(found["flavor"])[0], "methods": shown.get("methods", {}),
+                           "keys": shown.get("keys", []), "events": shown.get("events", {})}
+        else:
+            info["api"] = {"creator_name": TERMINAL, "methods": TERMINAL_METHODS}
         return info
 
     def session_help(self, args):
@@ -1401,7 +1413,12 @@ class Host:
             import plugins
             path = getattr(self, "boot", {}).get("config") or config_file()
             found = plugins.report(path)
-            if flavor in [t["flavor"] for t in found["block_types"]]:
+            declared = next((t for t in found["block_types"] if t["flavor"] == flavor), None)
+            if declared:
+                schema = declared.get("options_schema")
+                bad = schema and blockapi.mismatch(options, schema)
+                if bad:
+                    raise Failure("bad_request: options: " + bad)
                 argv = [os.path.join(HERE, "dactyl-block"), "run", flavor, "--config", os.path.abspath(path),
                         "--id", flavor[:55] + "-" + os.urandom(4).hex(), "--options", json.dumps(options)]
             else:
@@ -1846,15 +1863,38 @@ class Host:
             i += 1
         return {}
 
+    def lua_method(self, path, found, name, creator, args):
+        """a method of the lua block in that terminal, over the block's own socket"""
+        import plugins
+        own = plugins.creator_of(found["flavor"])[0]
+        if creator not in (None, own):
+            raise Failure("not_found: that is a %s block, not %s" % (own, creator))
+        if name.startswith(own + "."):
+            name = name[len(own) + 1:]
+        try:
+            reply = blockapi.ask(path, {"method": name, "args": args}, 35)
+        except (OSError, ValueError):
+            raise Failure("no answer from the block, it may be waiting for input")
+        if not reply:
+            raise Failure("not_found: the block is gone")
+        if not reply.get("ok"):
+            raise Failure("%s: %s" % (reply.get("code") or "internal", reply.get("error")))
+        return reply.get("result")
+
     def block_method(self, args):
         addr = self.resolve(args.get("block_id"))
         creator = args.get("creator")
+        name = str(args.get("method") or "")
+        a = args.get("args") or {}
+        path, found = blockapi.find(addr)
+        short = name.rpartition(".")[2]
+        if path and found.get("api") and creator != TERMINAL and not name.startswith(TERMINAL + ".") and (
+                short in found["api"].get("methods", {}) or short not in TERMINAL_METHODS):
+            return self.lua_method(path, found, name, creator, a)
         if creator not in (None, TERMINAL):
             raise Failure("not_found: " + addr + " is a " + TERMINAL + " block, not " + str(creator))
-        name = str(args.get("method") or "")
         if name.startswith(TERMINAL + "."):
             name = name[len(TERMINAL) + 1:]
-        a = args.get("args") or {}
         if name not in TERMINAL_METHODS:
             raise Failure("not_found: a terminal has no method named " + name)
         if name == "format":

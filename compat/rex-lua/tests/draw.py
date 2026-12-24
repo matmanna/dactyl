@@ -141,5 +141,25 @@ check("enter and esc end a prompt", prompt.press("enter") == "done" and prompt.p
 for width in (-1, 0, 3, 10):
     check("fit cuts plain text at %d" % width, block.fit("abcdefg", width) == "abcdefg"[:max(0, width)])
 
+check("a mark adds a style to the cell that is there", block.render({"kind": "frame", "ops": [
+    [1, 1, "ab", "1"], [2, 1, False, "7"], [4, 1, False, "7"]]}, 4, 1, {}) == ["\x1b[1ma\x1b[0m\x1b[1;7mb\x1b[0m \x1b[7m \x1b[0m"],
+      block.render({"kind": "frame", "ops": [[1, 1, "ab", "1"], [2, 1, False, "7"], [4, 1, False, "7"]]}, 4, 1, {}))
+for given, want in (("\x1b[1;5D", "ctrl+left"), ("\x1b[3;3~", "alt+delete"), ("\x1b\x7f", "alt+backspace"),
+                    ("\x1b[15~", "f5"), ("\x1bOP", "f1"), ("\x1b[1;2H", "shift+home")):
+    check("key %s" % want, block.keys_of(given) == [want], block.keys_of(given))
+parts, left = block.split_input("a\x1b[200~b\nc\x1b[201~d\x1b[200~e")
+check("input is split at a paste", parts == [("keys", "a"), ("paste", "b\nc"), ("keys", "d")] and left == "\x1b[200~e", (parts, left))
+check("osc 11 says light or dark", block.is_light("rgb:ffff/ffff/ffff") and block.is_light("rgb:1e1e/1e1e/2e2e") is False
+      and block.is_light("nonsense") is None)
+pair = {"sgr": "1;{31~32}"}
+dark = block.sgr_of(pair)
+block.light_terminal = True
+light = block.sgr_of(pair)
+block.light_terminal = False
+check("a colour pair follows the background", (dark, light) == ("1;32", "1;31"), (dark, light))
+prompt = block.Prompt(2, "Name")
+prompt.paste("a\nb\tc\x1b")
+check("a paste into a prompt drops control characters", "".join(prompt.text) == "abc", prompt.text)
+
 print("draw passed: %d, failed: %d" % (passed, failed))
 sys.exit(1 if failed else 0)
