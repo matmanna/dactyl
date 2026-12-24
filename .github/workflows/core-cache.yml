@@ -1,10 +1,10 @@
 name: core cache
 
-# builds dactyl-core once for each version of core/, so pull requests into either branch can reuse it
+# builds dactyl-core once for each version of core/, so pull requests can reuse it
 on:
   workflow_dispatch:
   push:
-    branches: [main, overnight]
+    branches: [main]
     paths:
       - core/**
       - .github/workflows/core-cache.yml
@@ -12,7 +12,6 @@ on:
 permissions:
   contents: read
 
-# one at a time: overnight can read what main saved
 concurrency:
   group: core-cache
 

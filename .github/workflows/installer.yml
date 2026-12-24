@@ -1,0 +1,32 @@
+name: installer
+
+# the public installer, as a new user runs it
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 6 * * 3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Window libraries
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            libvulkan1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 fontconfig
+
+      - name: Install, run and uninstall
+        run: bash services/install/test-public.sh
