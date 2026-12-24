@@ -2,9 +2,8 @@
 """dactyl-mcp: MCP stdio server exposing dactyl-core terminals and agents.
 
 Read+write tools over the local dactyl-core command. DACTYL_CORE names another
-one: a path, or `hc` for herdr-core. One connected MCP app gets read+write
-access through this server; per-app grants live in the herdr-mobile-compatible
-auth path (phase 0/M2b) and the bridge layer, not here.
+one: a path, or `hc` for herdr-core. There are no per-app grants yet: whoever
+starts this server gets read+write access.
 
 Safety:
   - kill switch: ~/.config/dactyl/bridge.OFF stops new work
