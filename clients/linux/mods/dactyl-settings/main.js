@@ -9,15 +9,17 @@ import { LAYOUTS } from "./dactyl-arrange.js";
 import { switchControl } from "./dactyl-switch.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, seeThrough } from "./dactyl-look.js";
+import { wear, storedThemes } from "./dactyl-wear.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
 import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { behaviorRows } from "./rows-behavior.js";
-import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeChoices, themeLabel, withPath } from "./model.js";
+import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
 
 const NARROW = 600;
+const TILE = 100;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
 const settingsFile = () => `${appHome()}/settings.json`;
 const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
@@ -43,6 +45,8 @@ export default class DactylSettings extends View {
     this.narrow = false;
     this.person = {};
     this.themeNow = {};
+    this.columns = 5;
+    this.column = 0;
     this.choice = null;
     this.version = undefined;
     this.update = null;
@@ -63,6 +67,7 @@ export default class DactylSettings extends View {
     cx.spawn(async (cx) => {
       await this.load();
       cx.notify();
+      this.followThemes(cx);
       try { this.rex = await rexApps("status"); } catch {}
       cx.notify();
       try { this.version = await installedVersion(); } catch { this.version = null; }
@@ -78,20 +83,20 @@ export default class DactylSettings extends View {
     await loadTerminalRows(this);
   }
 
-  // a picked theme is kept beside the layout, else in it, else in settings.json
   async readTheme() {
-    const name = shared("layout");
-    for (const file of [`${appHome()}/layouts/.state/${name}.json`, `${appHome()}/layouts/${name}.json`]) {
-      try {
-        const found = JSON.parse((await readTextFile(file)) ?? "{}").theme;
-        if (found && typeof found === "object") {
-          this.themeNow = { ...found };
-          return;
-        }
-      } catch {}
-    }
-    const mine = this.person.theme;
-    this.themeNow = mine && typeof mine === "object" ? { ...mine } : {};
+    this.themeNow = await storedThemes(shared("layout"));
+  }
+
+  // a pick, a toggle or the system going dark changes the current one a moment later
+  followThemes(cx) {
+    cx.spawn(async (cx) => {
+      for (;;) {
+        await cx.sleep(500);
+        const was = JSON.stringify(this.themeNow);
+        await this.readTheme();
+        if (JSON.stringify(this.themeNow) !== was) cx.notify();
+      }
+    });
   }
 
   // writes go one at a time, so quick presses do not overwrite each other
@@ -167,25 +172,17 @@ export default class DactylSettings extends View {
     add("appearance", "appearance", "Light or dark", seg(this.read("appearance", "system"),
       [{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }],
       (cx, v) => this.save(cx, "appearance", v === "system" ? undefined : v)), { words: "follow system appearance mode" });
-    for (const half of ["light", "dark"]) {
-      const list = themeChoices(themes(), name, half === "light");
-      const now = this.themeNow[half];
-      add("appearance", `theme-${half}`, `${half === "light" ? "Light" : "Dark"} theme`, pick(now, now ? themeLabel(now) : "Default", list, (cx, v) => {
-        this.themeNow = { ...this.themeNow, [half]: v };
-        run("app.theme", { name: v });
-        cx.notify();
-      }), { words: "color colour scheme charcoal" });
-    }
     const have = layouts();
     if (LAYOUTS.every((n) => have.includes(n))) {
-      const glass = name === "dactyl-glass" || name === "dactyl-frost";
+      const glass = (name === "dactyl-glass" || name === "dactyl-frost") && seeThrough(theme());
       const blur = glass ? name === "dactyl-glass" : shared("dactyl.glass.blur") !== false;
-      if (LAYOUTS.includes(name)) add("appearance", "glass", "Glass window", toggle(glass, (cx, on) => this.switchLayout(cx, on ? (blur ? "dactyl-glass" : "dactyl-frost") : "dactyl")), { words: "translucent transparent see through" });
+      if (LAYOUTS.includes(name)) add("appearance", "glass", "Glass window", toggle(glass, (cx, on) => wear({ look: on ? (blur ? "dactyl-glass" : "dactyl-frost") : "dactyl" })), { words: "translucent transparent see through" });
       if (glass) add("appearance", "blur", "Blur behind the glass", toggle(blur, (cx, on) => {
         setShared("dactyl.glass.blur", on);
-        this.switchLayout(cx, on ? "dactyl-glass" : "dactyl-frost");
+        wear({ look: on ? "dactyl-glass" : "dactyl-frost" });
       }), { words: "frost" });
     }
+    rows.push(...themeRows(themeGroups(themes(), name, this.read("appearance", "system"), this.themeNow), this.query.trim(), this.columns));
     add("appearance", "zoom", "Zoom", step(Number(this.live("zoom", 1)), range(0.5, 3, 0.1), (cx, v) => this.save(cx, "zoom", v), percent), { words: "size scale bigger smaller" });
     const families = () => fonts().map((f) => ({ value: f, label: f }));
     const font = (id, title, fallback) => add("appearance", id, title, pick(this.live(id, fallback), this.live(id, fallback),
@@ -262,17 +259,6 @@ export default class DactylSettings extends View {
     add("about", "diagnostics", "Diagnostics", button("Open", (cx) => this.command(cx, "mod.open", { name: "dactyl-diagnostics" })), { words: "logs errors troubleshooting" });
     add("about", "herdr", "Herdr settings", button("Open", (cx) => this.command(cx, "app.settings")), { note: "Other layouts and everything not listed here", words: "advanced" });
     return systemRows(this, rows, add);
-  }
-
-  // the theme shown is kept per layout, so it is read again once the new one is up
-  switchLayout(cx, name) {
-    run("layout.switch", { name });
-    cx.spawn(async (cx) => {
-      await cx.sleep(1500);
-      await this.readTheme();
-      cx.notify();
-    });
-    cx.notify();
   }
 
   setRexApps(cx, on) {
@@ -366,8 +352,14 @@ export default class DactylSettings extends View {
     cx.notify();
   }
 
+  // where the keyboard is along a row of previews
+  at(row) {
+    return Math.min(this.column, row.items.length - 1);
+  }
+
   act(cx, row) {
     if (!row) return;
+    if (row.type === "themes") return wear({ pick: row.items[this.at(row)].name });
     if (row.type === "switch") row.set(cx, !row.value);
     else if (row.type === "seg") row.set(cx, turned(row.options.map((o) => o.value), row.value, 1, true));
     else if (row.type === "button") row.press(cx);
@@ -381,7 +373,10 @@ export default class DactylSettings extends View {
   }
 
   nudge(cx, row, by) {
-    if (row.type === "switch") { if (row.value !== by > 0) row.set(cx, by > 0); }
+    if (row.type === "themes") {
+      this.column = Math.max(0, Math.min(row.items.length - 1, this.at(row) + by));
+      cx.notify();
+    } else if (row.type === "switch") { if (row.value !== by > 0) row.set(cx, by > 0); }
     else if (row.type === "seg") {
       const next = turned(row.options.map((o) => o.value), row.value, by);
       if (!same(next, row.value)) row.set(cx, next);
@@ -470,6 +465,32 @@ export default class DactylSettings extends View {
     return div().flex_none().text_size(13).text_color(t.muted).child(row.shown ?? "");
   }
 
+  // a small window in the theme's own colors, with its name under it
+  preview(t, item, cursor) {
+    const c = item.colors;
+    const dot = (color) => div().size(6).rounded_full().flex_none().bg(color);
+    return v_flex().id(`theme-${item.name}`).w(TILE).flex_none().p(4).gap(4).items_center().rounded(8).cursor_pointer()
+      .when(cursor, (e) => e.bg(t.hover)).hover((s) => s.bg(t.hover))
+      .on_click(() => wear({ pick: item.name }))
+      .child(v_flex().w_full().h(44).rounded(7).overflow_hidden().bg(c.background)
+        .border(2).border_color(item.current ? t.accent : t.border)
+        .child(h_flex().w_full().h(10).flex_none().px(5).items_center().bg(c.chrome).child(div().w(16).h(3).rounded(2).bg(c.accent)))
+        .child(v_flex().flex_1().px(6).justify_center().gap(4)
+          .child(div().w(46).h(3).rounded(2).bg(c.foreground))
+          .child(h_flex().gap(4).children([1, 2, 3, 4, 5].map((n) => dot(c[`ansi${n}`] ?? c.foreground))))))
+      .child(div().w_full().truncate().text_center().text_size(11)
+        .text_color(item.current ? t.foreground : t.muted).when(item.current, (e) => e.font_medium()).child(item.label));
+  }
+
+  // previews that follow each other sit together, with one rule under the last line of them
+  previews(t, row, i, ruled) {
+    const chosen = this.sel === i;
+    return v_flex().id(`row-${row.id}`).flex_none().w_full().px(20)
+      .when(Boolean(row.title), (e) => e.child(div().px(4).pt(10).pb(4).text_size(14).text_color(t.foreground).child(row.title)))
+      .child(h_flex().w_full().gap(4).children(row.items.map((item, n) => this.preview(t, item, chosen && n === this.at(row)))))
+      .when(ruled, (e) => e.child(div().mx(4).mt(6).h(1).flex_none().bg(t.border)));
+  }
+
   line(t, row, i, last) {
     const choice = row.type === "choice";
     const chosen = this.sel === i;
@@ -491,12 +512,18 @@ export default class DactylSettings extends View {
     this.sel = Math.min(this.sel, rows.length - 1);
     const searching = Boolean(this.query.trim()) && !this.pick;
     const heading = this.pick ? this.pick.row.title : searching ? "Results" : SECTIONS.find(([id]) => id === this.section)[1];
-    const nav = SECTIONS.map(([id, label]) => {
+    // a wash of the text color, so the tile reads on every theme, see-through ones too
+    const tile = `${t.foreground.slice(0, 7)}12`;
+    const nav = navItems(SECTIONS).map(({ id, label, icon, gap }) => {
       const on = id === this.section && !searching;
-      return div().id(`nav-${id}`).h(30).px(10).flex().flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
+      return h_flex().id(`nav-${id}`).h(32).pl(4).pr(10).gap(10).flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
+        .when(gap && !this.narrow, (e) => e.mt(10))
         .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
         .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => this.go(cx, id)).child(label);
+        .on_click((_e, cx) => this.go(cx, id))
+        .child(div().size(24).flex_none().flex().items_center().justify_center().rounded(6).bg(tile)
+          .child(svg(`mods/dactyl-settings/${icon}.svg`).size(14).text_color(on ? t.foreground : t.muted)))
+        .child(label);
     });
     if (this.reveal && rows.length) {
       this.reveal = false;
@@ -514,7 +541,9 @@ export default class DactylSettings extends View {
     const said = this.pick?.row.message;
     const list = this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
       .overflow_y_scroll())
-      .children(rows.length ? this.elastic.rows(rows.map((r, i) => this.line(t, r, i, i === rows.length - 1)))
+      .children(rows.length ? this.elastic.rows(rows.map((r, i) => (r.type === "themes"
+        ? this.previews(t, r, i, i < rows.length - 1 && !(rows[i + 1].type === "themes" && !rows[i + 1].title))
+        : this.line(t, r, i, i === rows.length - 1))))
         : [div().px(24).py(12).text_size(13).text_color(t.muted).child("No matching settings")]);
     const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title)
       .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list);
@@ -527,7 +556,8 @@ export default class DactylSettings extends View {
       .on_mouse_down_out(() => this.dismiss())
       .on_size_change((size, cx) => {
         const narrow = size.width < NARROW;
-        if (narrow !== this.narrow) { this.narrow = narrow; cx.notify(); }
+        const columns = Math.max(1, Math.floor((size.width - (narrow ? 0 : 172) - 36) / (TILE + 4)));
+        if (narrow !== this.narrow || columns !== this.columns) { this.narrow = narrow; this.columns = columns; cx.notify(); }
       })
       .child(side)
       .child(body);

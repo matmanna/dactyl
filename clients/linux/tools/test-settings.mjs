@@ -9,7 +9,7 @@ writeFileSync(join(out, "package.json"), '{"type":"module"}');
 writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
-for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js"]) copy(`${here}shared/${f}`, f);
+for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js"]) copy(`${here}shared/${f}`, f);
 for (const f of ["model.js", "rows-terminal.js", "system.js", "rows-behavior.js"]) copy(`${here}mods/dactyl-settings/${f}`, f);
 
 let bad = 0;
@@ -46,11 +46,24 @@ const themes = [
   { name: "dactyl", light: false }, { name: "dactyl-light", light: true }, { name: "dactyl-charcoal", light: false },
   { name: "dactyl-glass", light: false }, { name: "dactyl-frost-light", light: true }, { name: "paper", light: true },
 ];
-const offered = (layout, light) => m.themeChoices(themes, layout, light).map((c) => c.label);
-check("plain Dactyl offers its own solid themes", [offered("dactyl", false), offered("dactyl", true)], [["Dactyl", "Charcoal"], ["Dactyl"]]);
-check("glass offers glass themes only", offered("dactyl-glass", false), ["Dactyl"]);
-check("frost offers frost themes only", offered("dactyl-frost", true), ["Dactyl"]);
-check("another layout offers everything", offered("main", true), ["Dactyl", "Dactyl", "Paper"]);
+const groups = (layout, appearance, picked = {}) => m.themeGroups(themes, layout, appearance, picked);
+const offered = (layout, appearance) => groups(layout, appearance).map((g) => [g.half, g.items.map((c) => c.label)]);
+const solid = [["dark", ["Dactyl", "Charcoal"]], ["light", ["Dactyl"]]];
+check("every look lists every palette", ["dactyl", "dactyl-glass", "dactyl-frost"].map((l) => offered(l, "system")), [solid, solid, solid]);
+check("light or dark keeps only that group", [offered("dactyl-glass", "dark"), offered("dactyl", "light")], [[solid[0]], [solid[1]]]);
+check("another layout lists its own themes too", offered("main", "light"), [["light", ["Dactyl", "Paper"]]]);
+check("glass marks the palette it shows", groups("dactyl-glass", "dark", { dark: "dactyl-glass" })[0].items.map((i) => i.current), [true, false]);
+const lines = (query, columns) => m.themeRows(groups("dactyl", "system"), query, columns).map((r) => [r.title, r.items.map((i) => i.label)]);
+check("previews wrap into rows", lines("", 1), [["Dark theme", ["Dactyl"]], ["", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
+check("a name searched for leaves that preview", lines("charc", 5), [["Dark theme", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
+check("the search finds them by name", m.filterRows(m.themeRows(groups("dactyl", "dark"), "charcoal", 5), "charcoal", "about").length, 1);
+
+const nav = m.navItems(m.SECTIONS);
+check("sections are set apart in three groups", nav.filter((n) => n.gap).map((n) => n.id), ["terminal", "about"]);
+check("every section has its own icon", [new Set(nav.map((n) => n.icon)).size, nav.some((n) => n.icon === "dot")], [nav.length, false]);
+const more = m.navItems([["terminal", "T"], ["agents", "A"], ["server", "S"], ["later", "C"], ["about", "B"]]);
+check("sections added later draw, known or not", more.map((n) => [n.icon, n.gap]), [["terminal", false], ["bot", false], ["plug", false], ["dot", false], ["info", true]]);
+for (const n of nav.concat(more)) readFileSync(`${here}mods/dactyl-settings/${n.icon}.svg`);
 
 check("a write makes the parents it needs", m.withPath({ a: 1 }, "layouts.dactyl.bar", "top"), { a: 1, layouts: { dactyl: { bar: "top" } } });
 check("undefined takes the key out", m.withPath({ sounds: { enabled: false, done: "x" } }, "sounds.enabled", undefined), { sounds: { done: "x" } });
