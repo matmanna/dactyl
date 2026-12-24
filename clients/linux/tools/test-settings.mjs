@@ -6,11 +6,11 @@ import { join } from "node:path";
 const here = new URL("..", import.meta.url).pathname;
 const out = mkdtempSync(join(tmpdir(), "settings-"));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
-writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys"]
+writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
 for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js"]) copy(`${here}shared/${f}`, f);
-copy(`${here}mods/dactyl-settings/model.js`, "model.js");
+for (const f of ["model.js", "rows-terminal.js", "system.js", "rows-behavior.js"]) copy(`${here}mods/dactyl-settings/${f}`, f);
 
 let bad = 0;
 const check = (name, got, want) => {
@@ -68,6 +68,12 @@ for (const n of nav.concat(more)) readFileSync(`${here}mods/dactyl-settings/${n.
 check("a write makes the parents it needs", m.withPath({ a: 1 }, "layouts.dactyl.bar", "top"), { a: 1, layouts: { dactyl: { bar: "top" } } });
 check("undefined takes the key out", m.withPath({ sounds: { enabled: false, done: "x" } }, "sounds.enabled", undefined), { sounds: { done: "x" } });
 
+const r = await import(join(out, "rows-terminal.js"));
+check("only what is off is kept", [r.withChoice({ done: false }, "needs", false), r.withChoice({ done: false }, "done", true)], [{ done: false, needs: false }, {}]);
+check("a chosen sound is listed by its file name", r.soundChoices("/a/bell.mp3", "/q.mp3").map((c) => c.label), ["Default", "Silent", "bell.mp3", "Choose an MP3 file"]);
+check("silent is not listed twice", r.soundChoices("/q.mp3", "/q.mp3").length, 3);
+check("a shell set by hand is still offered", r.shellChoices(["/bin/sh"], ["nu", "-l"]).map((c) => c.label), ["Your login shell", "/bin/sh", "nu -l"]);
+
 const opened = [];
 const closed = [];
 let open = null;
@@ -83,5 +89,26 @@ check("the key and the palette open it the same way", window(opened[0]), window(
 
 const binds = [{ section: "global", keys: "ctrl-,", action: JSON.stringify({ command: "mod.open", args: { name: "dactyl-settings" } }) }];
 check("menus can say which key opens it", s.boundChord(binds, "dactyl", "mod.open", { name: "dactyl-settings" }), "ctrl-,");
+
+const y = await import(join(out, "system.js"));
+check("how long the server has run", [y.uptime(5000), y.uptime(61000), y.uptime(7500000), y.uptime(273600000)],
+  ["less than a minute", "1 minute", "2 hours 5 minutes", "3 days 4 hours"]);
+const debug = y.debugText({ dactyl: "1.0.0", app: "0.1.21", server: { name: "dactyl-core", version: "0.1.23" }, system: "Linux 6.1 x86_64",
+  desktop: "/home/someone", session: "x11", layout: "my-work-layout", sessions: 2, programs: 1, machines: 0, errors: 0 });
+check("debug details carry no free text", [/home|someone|work/.test(debug), debug.includes("layout other"), debug.includes("desktop unknown, x11")], [false, true, true]);
+check("a reset keeps the server choice and leaves usage data off", y.resetSettings({ core: "/x/hc", zoom: 2, telemetry: true }), { telemetry: false, core: "/x/hc" });
+const { behaviorRows } = await import(join(out, "rows-behavior.js"));
+const specs = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8")).options;
+const made = [];
+const sets = [];
+const active = Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, v.default]));
+behaviorRows((section, id, title, control, more) => made.push({ section, id, title, ...control, ...more }), specs, active, (_cx, id, v) => sets.push([id, v]));
+check("every behavior row has a layout option and a section", made.filter((r) => !r.title || !o.SECTIONS.some(([s]) => s === r.section)).map((r) => r.id), []);
+check("the rows", made.map((r) => r.id), ["pane_headers", "tab_numbers", "tab_icons", "tabs_fill", "pane_fade", "pane_outline", "ask_close", "ask_window"]);
+check("defaults are what the window did before", made.map((r) => r.value), ["always", false, true, false, "light", false, "running", "shortcut"]);
+made[1].set({}, true);
+check("a row writes its option", sets, [["tab_numbers", true]]);
+const main = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
+check("fade's default is the layout's own veil", main.children[1].children[1].children[1].children[0].content.pane.veil, 0.15);
 
 if (bad) process.exit(1);
