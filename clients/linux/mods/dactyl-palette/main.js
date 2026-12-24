@@ -12,7 +12,8 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { themeGroup, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
-import { COMMANDS, HIDDEN, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
+import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
+import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
@@ -336,6 +337,15 @@ function settingEntries(list, bound) {
   }
 }
 
+function screenEntries(list, bound) {
+  const add = (section, title, words, boost) => list.push({
+    id: `settings:${section ?? "open"}`, scope: "command", group: "Commands", title, where: "commands / app", topics: ["settings", ...(SECTION_TOPICS[section] ?? [])], words, boost,
+    key: section ? "" : keyFor(bound, "mod.open", { name: "dactyl-settings" }), fn: () => { openSettings(section); },
+  });
+  add(undefined, "Open settings", ["preferences"], 0);
+  for (const [section, label] of SECTIONS) add(section, `Settings: ${label.toLowerCase()}`, [section], -20);
+}
+
 function lookEntries(list) {
   const now = theme();
   const isNow = (c) => c.chrome === now.chrome && c.background === now.background && c.foreground === now.foreground && c.accent === now.accent;
@@ -386,6 +396,7 @@ function buildIndex() {
   const known = commandEntries(list, bound);
   modEntries(list, bound, known);
   settingEntries(list, bound);
+  screenEntries(list, bound);
   lookEntries(list);
   for (const e of list) {
     e.aliases = aliasesFor(e.topics, e.words);

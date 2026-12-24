@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# run: python3 clients/linux/tools/test_settings_keys.py
+import contextlib
+import importlib.util
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[3]
+CLIENT = ROOT / "clients/linux"
+spec = importlib.util.spec_from_file_location("merge", CLIENT / "setup/merge.py")
+merge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(merge)
+
+SHIPPED = json.loads((CLIENT / "keys.json").read_text())
+SETTINGS = {"command": "mod.open", "args": {"name": "dactyl-settings"}}
+SPLIT = "pane.split:right"
+
+
+class Keys(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        root = Path(self.dir.name)
+        self.home = root / "home"
+        self.src = root / "src"
+        self.home.mkdir()
+        self.src.mkdir()
+        for name in ("keys.json", "programs.json"):
+            shutil.copy(CLIENT / name, self.src / name)
+
+    def install(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            merge.main(str(self.src), str(self.home), False)
+        return self.keys()
+
+    def keys(self):
+        return json.loads((self.home / "keys.json").read_text())
+
+    def write(self, keys):
+        (self.home / "keys.json").write_text(json.dumps(keys))
+
+    def ship(self, scope, key, value):
+        """a later release with another default"""
+        keys = json.loads((self.src / "keys.json").read_text())
+        keys.setdefault(scope, {})[key] = value
+        (self.src / "keys.json").write_text(json.dumps(keys))
+
+    def old_home(self):
+        """as the releases before the record left it"""
+        keys = self.install()
+        keys["global"]["ctrl-,"] = "app.settings"
+        self.write(keys)
+        (self.home / "dactyl/keys-shipped.json").unlink()
+        return keys
+
+    def test_a_fresh_home_gets_every_key(self):
+        keys = self.install()
+        for scope, binds in SHIPPED.items():
+            for key, value in binds.items():
+                self.assertEqual(keys[scope][key], value, (scope, key))
+
+    def test_an_untouched_old_home_gets_dactyls_settings(self):
+        self.old_home()
+        self.assertEqual(self.install()["global"]["ctrl-,"], SETTINGS)
+
+    def test_keys_changed_in_an_old_home_stay(self):
+        keys = self.old_home()
+        keys["global"]["ctrl-,"] = "app.palette"
+        keys["global"]["ctrl-shift-d"] = "tab.new"
+        keys["layout:dactyl"]["ctrl-shift-x"] = "pane.zoom"
+        keys["global"]["f9"] = "app.settings"
+        keys["mod:mine"] = {"x": "mine.go"}
+        self.write(keys)
+        after = self.install()
+        self.assertEqual(after["global"]["ctrl-,"], "app.palette")
+        self.assertEqual(after["global"]["ctrl-shift-d"], "tab.new")
+        self.assertEqual(after["layout:dactyl"]["ctrl-shift-x"], "pane.zoom")
+        self.assertEqual(after["global"]["f9"], "app.settings")
+        self.assertEqual(after["mod:mine"], {"x": "mine.go"})
+
+    def test_changed_keys_stay_through_later_releases(self):
+        keys = self.install()
+        keys["global"]["ctrl-shift-d"] = "tab.new"
+        keys["global"]["ctrl-,"] = "app.settings"
+        keys["terminal"]["shift-pageup"] = None
+        self.write(keys)
+        self.ship("global", "ctrl-shift-d", "pane.zoom")
+        after = self.install()
+        self.assertEqual(after["global"]["ctrl-shift-d"], "tab.new")
+        self.assertEqual(after["global"]["ctrl-,"], "app.settings")
+        self.assertIsNone(after["terminal"]["shift-pageup"])
+
+    def test_a_deleted_key_stays_deleted(self):
+        keys = self.install()
+        del keys["global"]["ctrl-,"]
+        del keys["global"]["ctrl-0"]
+        del keys["global"]["ctrl-shift-t"]
+        del keys["layout:dactyl-glass"]["menu"]
+        self.write(keys)
+        after = self.install()
+        after = self.install()
+        for scope, key in (("global", "ctrl-,"), ("global", "ctrl-0"), ("global", "ctrl-shift-t"), ("layout:dactyl-glass", "menu")):
+            self.assertNotIn(key, after[scope])
+
+    def test_a_new_default_reaches_untouched_keys(self):
+        self.install()
+        self.ship("global", "ctrl-shift-d", "pane.zoom")
+        self.ship("global", "f8", SPLIT)
+        self.ship("layout:dactyl", "shift-f10", "app.help")
+        after = self.install()
+        self.assertEqual(after["global"]["ctrl-shift-d"], "pane.zoom")
+        self.assertEqual(after["global"]["f8"], SPLIT)
+        self.assertEqual(after["layout:dactyl"]["shift-f10"], "app.help")
+
+    def test_a_new_default_reaches_an_old_home(self):
+        self.old_home()
+        self.ship("global", "ctrl-shift-d", "pane.zoom")
+        merge.EARLIER[("global", "ctrl-shift-d")] = [SPLIT]
+        self.addCleanup(merge.EARLIER.clear)
+        self.assertEqual(self.install()["global"]["ctrl-shift-d"], "pane.zoom")
+
+    def test_a_broken_record_overwrites_nothing(self):
+        for broken in ("{", "[1]", '{"global": 3}'):
+            keys = self.install()
+            keys["global"]["ctrl-,"] = "app.settings"
+            del keys["global"]["ctrl-shift-enter"]
+            self.write(keys)
+            (self.home / "dactyl/keys-shipped.json").write_text(broken)
+            after = self.install()
+            self.assertEqual(after["global"]["ctrl-,"], "app.settings")
+            self.assertEqual(after["global"]["ctrl-shift-enter"], "pane.zoom")
+            record = json.loads((self.home / "dactyl/keys-shipped.json").read_text())
+            self.assertEqual(record["global"]["ctrl-,"], SETTINGS)
+
+    def test_installing_twice_gives_the_same_file(self):
+        self.install()
+        first = (self.home / "keys.json").read_bytes()
+        record = (self.home / "dactyl/keys-shipped.json").read_bytes()
+        self.install()
+        self.assertEqual((self.home / "keys.json").read_bytes(), first)
+        self.assertEqual((self.home / "dactyl/keys-shipped.json").read_bytes(), record)
+
+
+if __name__ == "__main__":
+    unittest.main()

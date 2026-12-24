@@ -44,7 +44,12 @@ export function followOptions() {
   if (!LAYOUTS.includes(shared("layout") ?? "") || !shown?.options?.sidebar) return;
   const { sidebar, bar } = layoutOptions();
   const next = arranged(shown, { side: sidebar === "right" ? "right" : "left", bar });
-  if (next) run("layout.set", { layout: next });
+  if (next) {
+    // after an update the layout file is the shipped one, sidebar shut, and setting it would keep it shut
+    const kept = shared("dactyl.sidebar.state");
+    const children = kept ? hide(next.children, "sidebar", Boolean(kept.hidden)) : next.children;
+    run("layout.set", { layout: { ...next, children } });
+  }
   const was = shared("dactyl.sidebar.option") ?? "hidden";
   if (was === sidebar) return;
   setShared("dactyl.sidebar.option", sidebar);

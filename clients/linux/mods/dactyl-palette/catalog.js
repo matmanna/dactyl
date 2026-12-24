@@ -78,12 +78,6 @@ export const COMMANDS = [
   ["window.minimize", {}, "Minimize window", "window", [], ""],
   ["window.maximize", {}, "Maximize window", "window", [], "fullscreen"],
   ["window.close", {}, "Close window", "window", ["quit"], ""],
-  ["app.settings", {}, "Open settings", "app", ["settings"], ""],
-  ["app.settings", { section: "look" }, "Settings: look", "app", ["settings", "theme", "font"], "", -20],
-  ["app.settings", { section: "machines" }, "Settings: machines", "app", ["settings", "machine"], "", -20],
-  ["app.settings", { section: "alerts" }, "Settings: alerts", "app", ["settings", "alerts"], "", -20],
-  ["app.settings", { section: "updates" }, "Settings: updates", "app", ["settings", "update"], "", -20],
-  ["app.settings", { section: "privacy" }, "Settings: privacy", "app", ["settings", "privacy"], "", -20],
   ["app.help", {}, "Keys", "app", ["keys"], "help"],
   ["app.zoom_in", {}, "Zoom in", "app", ["size"], ""],
   ["app.zoom_out", {}, "Zoom out", "app", ["size"], ""],
@@ -102,6 +96,15 @@ export const COMMANDS = [
   ["mod.open", { name: "dactyl-pane-menu" }, "Pane menu", "pane", [], ""],
 ];
 
+// what the palette's entry for each section of the settings screen matches, beyond its name
+export const SECTION_TOPICS = {
+  appearance: ["theme", "font"],
+  notifications: ["alerts"],
+  keyboard: ["keys"],
+  machines: ["machine"],
+  about: ["update", "privacy"],
+};
+
 // commands that need a target, are covered by other entries, or do nothing on linux
 export const HIDDEN = new Set([
   "space.move", "space.select", "tab.select", "tab.unsettle", "pane.focus", "pane.resize", "terminal.keep",
@@ -109,7 +112,7 @@ export const HIDDEN = new Set([
   "terminal.adjust_selection", "terminal.send_key", "terminal.right_click", "terminal.paste_image",
   "agent.focus", "agent.select", "layout.set", "layout.toggle", "layout.show", "layout.hide", "layout.resize",
   "layout.select", "mod.open", "mod.clone", "overlay.close", "app.palette", "app.theme",
-  "app.welcome", "app.quit", "app.hide", "app.hide_others", "app.show_all",
+  "app.welcome", "app.quit", "app.hide", "app.hide_others", "app.show_all", "app.settings",
 ]);
 
 const steps = (from, to, by) => {

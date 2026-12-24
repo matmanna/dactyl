@@ -1,0 +1,74 @@
+// run: node clients/linux/tools/test-settings.mjs
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const here = new URL("..", import.meta.url).pathname;
+const out = mkdtempSync(join(tmpdir(), "settings-"));
+writeFileSync(join(out, "package.json"), '{"type":"module"}');
+writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys"]
+  .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
+const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
+for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js"]) copy(`${here}shared/${f}`, f);
+copy(`${here}mods/dactyl-settings/model.js`, "model.js");
+
+let bad = 0;
+const check = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` got ${JSON.stringify(got)}`}`);
+  if (!ok) bad++;
+};
+
+const m = await import(join(out, "model.js"));
+const o = await import(join(out, "dactyl-open-settings.js"));
+const s = await import(join(out, "dactyl-shortcut.js"));
+
+check("herdr's section names land in ours", ["look", "alerts", "updates", "privacy", "keyboard", undefined, "nope"].map(m.sectionId),
+  ["appearance", "notifications", "about", "about", "keyboard", "appearance", "appearance"]);
+
+const rows = [
+  { section: "appearance", title: "Zoom", words: "size bigger" },
+  { section: "terminal", title: "Line height" },
+  { section: "notifications", title: "Sounds", note: "When an agent needs you" },
+];
+const titles = (q, section) => m.filterRows(rows, q, section).map((r) => r.title);
+check("a section shows its own rows", titles("", "terminal"), ["Line height"]);
+check("search looks everywhere", titles("bigger", "terminal"), ["Zoom"]);
+check("search reads notes and section names", [titles("agent", "about"), titles("notif", "about")], [["Sounds"], ["Sounds"]]);
+check("every word has to match", titles("zoom height", "about"), []);
+
+check("steps from a value off the list", [m.stepped([1, 2, 3], 1.5, 1), m.stepped([1, 2, 3], 1.5, -1)], [2, 1]);
+check("steps stop at the ends", [m.stepped([1, 2], 2, 1), m.stepped([1, 2], 1, -1)], [2, 1]);
+check("a number a hair off is the same choice", [m.same(1.600000023, 1.6), m.turned([1, 1.6, 3], 1.600000023, 1)], [true, 3]);
+check("enter wraps, arrows do not", [m.turned(["a", "b"], "b", 1, true), m.turned(["a", "b"], "b", 1)], ["a", "b"]);
+
+const themes = [
+  { name: "dactyl", light: false }, { name: "dactyl-light", light: true }, { name: "dactyl-charcoal", light: false },
+  { name: "dactyl-glass", light: false }, { name: "dactyl-frost-light", light: true }, { name: "paper", light: true },
+];
+const offered = (layout, light) => m.themeChoices(themes, layout, light).map((c) => c.label);
+check("plain Dactyl offers its own solid themes", [offered("dactyl", false), offered("dactyl", true)], [["Dactyl", "Charcoal"], ["Dactyl"]]);
+check("glass offers glass themes only", offered("dactyl-glass", false), ["Dactyl"]);
+check("frost offers frost themes only", offered("dactyl-frost", true), ["Dactyl"]);
+check("another layout offers everything", offered("main", true), ["Dactyl", "Dactyl", "Paper"]);
+
+check("a write makes the parents it needs", m.withPath({ a: 1 }, "layouts.dactyl.bar", "top"), { a: 1, layouts: { dactyl: { bar: "top" } } });
+check("undefined takes the key out", m.withPath({ sounds: { enabled: false, done: "x" } }, "sounds.enabled", undefined), { sounds: { done: "x" } });
+
+const opened = [];
+const closed = [];
+let open = null;
+globalThis.H = { openOverlay: (spec) => opened.push(spec), closeOverlay: (id) => closed.push(id), shared: () => open };
+o.openSettings("terminal");
+open = "mod-dactyl-settings";
+o.openSettings("about");
+check("opens at the section asked for", opened.map((x) => [x.mod, x.props.section]), [["dactyl-settings", "terminal"], ["dactyl-settings", "about"]]);
+check("an open one is replaced, not stacked", closed, ["mod-dactyl-settings"]);
+const spec = JSON.parse(readFileSync(`${here}mods/dactyl-settings/mod.json`, "utf8")).overlay;
+const window = (x) => [x.kind, x.width, x.height, x.frame];
+check("the key and the palette open it the same way", window(opened[0]), window(spec));
+
+const binds = [{ section: "global", keys: "ctrl-,", action: JSON.stringify({ command: "mod.open", args: { name: "dactyl-settings" } }) }];
+check("menus can say which key opens it", s.boundChord(binds, "dactyl", "mod.open", { name: "dactyl-settings" }), "ctrl-,");
+
+if (bad) process.exit(1);
