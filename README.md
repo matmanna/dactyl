@@ -61,7 +61,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
 curl -fsSL https://get.dactyl.fly | sh
 ```
 
-- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
+- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3`, `bash` and `ssh-keygen`
 - installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
 - remove it: `sh ~/.local/share/dactyl/uninstall.sh`
 - the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
