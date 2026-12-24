@@ -5,7 +5,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions, settings, themes } from "herdr";
-import { inLayout, carryCharcoal } from "./dactyl-look.js";
+import { inLayout, familyOf, carryTheme } from "./dactyl-look.js";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
@@ -149,12 +149,12 @@ export default class DactylTopbar extends View {
     return themes().find((x) => inLayout(layout, x.name) && x.colors.chrome === t.chrome && x.colors.foreground === t.foreground && x.colors.accent === t.accent)?.name;
   }
 
-  keepCharcoal(cx) {
+  keepTheme(cx) {
     const name = shared("layout");
     const now = this.themeName();
     if (!now || checking()) return;
     const before = shared("dactyl.look.seen");
-    const carry = carryCharcoal(before, name, now);
+    const carry = carryTheme(before, name, now, themes());
     if (carry) {
       // a layout switch can drop the command, so nothing is saved until the theme shows
       if (Date.now() - (this.carried ?? 0) > 500) {
@@ -170,14 +170,14 @@ export default class DactylTopbar extends View {
       }
       return;
     }
-    const charcoal = now.includes("-charcoal");
-    if (before?.layout !== name || before.charcoal !== charcoal) setShared("dactyl.look.seen", { layout: name, charcoal });
+    const family = familyOf(now);
+    if (before?.layout !== name || before.family !== family) setShared("dactyl.look.seen", { layout: name, family });
   }
 
   render(cx) {
     const t = theme();
     this.showZoom(cx);
-    this.keepCharcoal(cx);
+    this.keepTheme(cx);
     this.keys.observe();
     const options = JSON.stringify([shared("layout"), layoutOptions()]);
     if (options !== this.options && !checking()) {

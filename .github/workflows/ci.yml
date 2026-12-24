@@ -48,6 +48,7 @@ jobs:
           node clients/linux/tools/test-motion.mjs
           node clients/linux/tools/test-notify.mjs
           node clients/linux/tools/test-palette-match.mjs
+          node clients/linux/tools/test-themes.mjs
           node clients/linux/tools/test-window.mjs
           python3 clients/linux/tools/test-import-theme.py
           node --check services/install/worker.js

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """writes the glass layouts and themes from the plain dactyl ones, so they cannot drift"""
-import json
+import importlib.util, json, re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -90,6 +90,16 @@ def main():
                 source = json.loads((ROOT / f"theme/dactyl{quiet}{base}.json").read_text())
                 write(ROOT / f"theme/dactyl-{look}{quiet}{end}.json", theme(source, look, is_light, quiet))
         write(ROOT / f"layout/dactyl-{look}.json", layout(plain, look))
+    # themes made from terminal palettes: how strong their glass has to be depends on their colors
+    spec = importlib.util.spec_from_file_location("import_theme", ROOT / "setup/import-theme.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    own = re.compile(r"dactyl(-(charcoal|black|night|catppuccin-mocha))?(-light)?|dactyl-(glass|frost)(-.*)?")
+    for path in sorted((ROOT / "theme").glob("dactyl-*.json")):
+        if own.fullmatch(path.stem):
+            continue
+        for look in LOOKS:
+            write(ROOT / f"theme/dactyl-{look}-{path.stem.removeprefix('dactyl-')}.json", tool.glass(json.loads(path.read_text()), look))
 
 
 if __name__ == "__main__":
