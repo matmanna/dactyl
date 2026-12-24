@@ -15,8 +15,8 @@ export function paneLabel(p) {
   return p.name || blockTitle(p) || p.program?.name || title || "terminal";
 }
 
-// the block runner sets the terminal title to the block's title, which says more than the runner's name
-export const blockTitle = (p) => (p?.program?.key === "dactyl-block" && p.title !== p.terminal && p.title) || null;
+// a plugin block is labelled with its title. a lua block's runner sets it as the terminal title, which says more than the runner's name
+export const blockTitle = (p) => p?.labels?.["dactyl.block"] || (p?.program?.key === "dactyl-block" && p.title !== p.terminal && p.title) || null;
 
 // herdr-app dismisses a popup on the press outside it, before the button under the press hears of it
 export function dismissedByThisPress(record, of, now) {

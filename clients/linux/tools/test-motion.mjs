@@ -59,7 +59,7 @@ const world = { options: {}, shared: {}, spaces: [], agents: [], panes: [] };
 globalThis.H = {
   theme: () => theme, layoutOptions: () => world.options, layout: () => ({}), layouts: () => [], settings: () => ({}), themes: () => [],
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; },
-  spaces: () => world.spaces, panes: () => world.panes, agents: () => world.agents, terminals: () => [], machines: () => [],
+  spaces: () => world.spaces, panes: () => world.panes, agents: () => world.agents, terminals: () => world.terminals ?? [], machines: () => [],
   focused: () => null, window: () => ({ visible: true, platform: "linux", buttons: false }), checking: () => true,
   home: () => "/h", appHome: () => "/a", props: () => ({}), updates: () => null,
   nextCommand: () => new Promise(() => {}), exec: async () => ({ code: 1, stdout: "", stderr: "" }), readTextFile: async () => null, writeTextFile: async () => {},
@@ -124,6 +124,19 @@ check("a see-through row gets no ring around the cards", icons.ringOf("#FFFFFF1A
 check("a solid row gets its own color", icons.ringOf("#202020", "#101010").card === "#202020");
 const boxes = (tree) => walk(tree).filter((n) => has(n, "absolute") && has(n, "bg"));
 check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program], 24)).length === 0 && boxes(icons.deck([program], 20)).length === 0);
+
+// a plugin block's pane
+{
+  world.terminals = [{ address: "tp", labels: { "dactyl.block": "Clock" } }, { address: "ts" }];
+  const pane = { terminal: "tp", title: "tp", program: { key: "program", name: "sh" } };
+  const read = icons.asBlock(pane);
+  check("a plugin block's pane reads as a block", read.program.key === "dactyl-block" && read.program.name === "Clock" && read.program.icon.endsWith("lua-block.svg"));
+  check("and takes the block icon", icons.paneProgram(pane).key === "dactyl-block");
+  check("its tab is called by the block's title", icons.tabLabel({ named: false }, pane) === "Clock");
+  check("a named tab keeps its name", icons.tabLabel({ named: true, name: "logs" }, pane) === "logs");
+  check("another pane is left alone", icons.asBlock({ terminal: "ts", program: pane.program }).program.name === "sh" && icons.asBlock(null) === null);
+  world.terminals = [];
+}
 
 // rows: opening, closing, moving
 {

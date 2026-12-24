@@ -453,6 +453,8 @@ class Block:
         if not offer:
             raise Error(error_of(self.found) or "no plugin offers " + flavor)
         self.decl = offer[0]
+        title = offer[1].get("title")
+        self.title = title if title and title != flavor else flavor.rpartition(".")[2].replace("_", " ").capitalize()
         self.built = program_stamp(self.decl, config)
         self.gone = False
         self.child = None
@@ -467,9 +469,16 @@ class Block:
         address = os.environ.get("DC_TERMINAL_ID")
         self.block_id = "block:" + address if address else ident
         try:
-            self.session_id = lua().Host({"block": self.block_id if address else None}).session_id
+            host = lua().Host({"block": self.block_id if address else None})
+            self.session_id = host.session_id
         except (Exception, SystemExit):
-            self.session_id = ""
+            host, self.session_id = None, ""
+        # the window sees the plugin's program, so the block says its own name
+        if host and address:
+            try:
+                host.label(address, {"dactyl.block": self.title})
+            except (Exception, SystemExit):
+                pass
 
     def environment(self):
         decl = self.decl

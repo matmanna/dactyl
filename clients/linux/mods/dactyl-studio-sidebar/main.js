@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking, layoutOptions } from "herdr";
-import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
+import { stack, stackSize, identity, paneProgram, asBlock, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { markState } from "./dactyl-unread.js";
@@ -40,7 +40,7 @@ function projectOf(space) {
 function leadProgram(space, allPanes) {
   const tabIds = new Set((space.tabs ?? []).map((t) => t.id));
   const p = allPanes.find((x) => tabIds.has(x.tab));
-  return p?.program ?? null;
+  return asBlock(p)?.program ?? null;
 }
 
 // Light or dark ink over a tile color.
