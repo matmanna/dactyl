@@ -63,4 +63,7 @@ for key, (name, rel, script, events) in AGENTS.items():
     if key in off:
         print(f"{name} hook is switched off, not added")
     else:
-        add_hooks(name, home / rel, share / script, events)
+        try:
+            add_hooks(name, home / rel, share / script, events)
+        except (OSError, ValueError, AttributeError, TypeError):
+            print(f"could not change {home / rel}, so the {name} hook was not added")
