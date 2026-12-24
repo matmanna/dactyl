@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """turns Ghostty theme files into Dactyl themes
 
-  import-theme.py FILE... [--name NAME] [--replace] [--out FOLDER]
+  import-theme.py FILE... [--name NAME] [--replace] [--glass] [--out FOLDER]
+  import-theme.py --glass-of NAME [--replace] [--out FOLDER]
 
-each FILE becomes three themes: a solid one, a glass one and a frost one, all named
-after the file with "my-" in front, so an update never writes over them.
+each FILE becomes a theme named after it with "my-" in front, so an update never writes over it.
+glass and frost forms, for the glass layouts, are only written when asked for, with --glass
+for a new import or --glass-of for a theme that is already there. every theme file shows
+in the app's settings, so make the ones you use.
 the terminal colors are kept as they are. the window's colors are worked out from them.
 without --out the themes go to the themes folder of DACTYL_APP_HOME, HERDR_APP_HOME
 or ~/.herdr-app-dactyl
@@ -213,9 +216,7 @@ def weak(theme):
     return out + [f"ansi {i} {ratio(c, bg):.1f}:1" for i, c in enumerate(theme["ansi"]) if i != 0 and ratio(c, bg) < (3 if i == 8 else 4.5)]
 
 
-def add(source, name, out, replace):
-    solid = convert(read(source))
-    themes = {f"dactyl-my-{name}": solid, f"dactyl-glass-my-{name}": glass(solid, "glass"), f"dactyl-frost-my-{name}": glass(solid, "frost")}
+def save(themes, name, out, replace):
     files = {out / f"{n}.json": json.dumps(t, indent=2) + "\n" for n, t in themes.items()}
     for target, text in files.items():
         if target.is_symlink() or (target.exists() and not target.is_file()):
@@ -225,17 +226,47 @@ def add(source, name, out, replace):
     for target, text in files.items():
         write(target, text)
         print(target)
+
+
+def glass_forms(solid, name):
+    return {f"dactyl-{look}-{name}": glass(solid, look) for look in ("glass", "frost")}
+
+
+def add(source, name, out, replace, with_glass):
+    solid = convert(read(source))
+    themes = {f"dactyl-my-{name}": solid} | (glass_forms(solid, f"my-{name}") if with_glass else {})
+    save(themes, name, out, replace)
     if weak(solid):
         print(f"{name}: hard to read in the terminal, kept as the file has them: {', '.join(weak(solid))}")
 
 
+def add_glass(given, out, replace):
+    name = slug(given).removeprefix("dactyl-")
+    for found in (f"my-{name.removeprefix('my-')}", name):
+        path = out / f"dactyl-{found}.json"
+        if path.is_file() and not found.startswith(("glass-", "frost-")):
+            break
+    else:
+        raise ValueError(f"no theme of that name in {out}")
+    try:
+        solid = json.loads(read(path))
+        themes = glass_forms(solid, found)
+    except (KeyError, TypeError):
+        raise ValueError(f"{path} is not a theme this tool can use")
+    save(themes, found, out, replace)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("files", nargs="+", type=Path, metavar="FILE", help="a Ghostty theme file")
+    ap.add_argument("files", nargs="*", type=Path, metavar="FILE", help="a Ghostty theme file")
+    ap.add_argument("--glass", action="store_true", help="also write the glass and frost forms")
+    ap.add_argument("--glass-of", metavar="NAME", help="write the glass and frost forms of a theme already there")
     ap.add_argument("--name", help="name the theme this instead of after the file (one FILE only)")
     ap.add_argument("--replace", action="store_true", help="write over an imported theme of the same name")
     ap.add_argument("--out", type=Path, metavar="FOLDER", help="write the themes here")
     a = ap.parse_args()
+    if bool(a.files) == (a.glass_of is not None):
+        ap.error("give one or more theme files, or --glass-of NAME")
     if a.name is not None and len(a.files) > 1:
         ap.error("--name takes one FILE")
     home = os.environ.get("DACTYL_APP_HOME") or os.environ.get("HERDR_APP_HOME") or Path.home() / ".herdr-app-dactyl"
@@ -244,10 +275,16 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         sys.exit(f"cannot use {out} as the themes folder: {e.strerror}")
+    if a.glass_of is not None:
+        try:
+            add_glass(a.glass_of, out, a.replace)
+        except (OSError, ValueError) as e:
+            sys.exit(f"{printable(a.glass_of)}: {e}")
+        return
     failed = 0
     for f in a.files:
         try:
-            add(f, slug(f.name if a.name is None else a.name), out, a.replace)
+            add(f, slug(f.name if a.name is None else a.name), out, a.replace, a.glass)
         except (OSError, ValueError) as e:
             failed = 1
             print(f"{printable(f)}: {e}", file=sys.stderr)

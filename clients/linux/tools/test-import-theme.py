@@ -43,6 +43,13 @@ for name, bg, fg in SAMPLES:
         grounds = [g for b in ("#000000", "#FFFFFF") for g in tool.glass_grounds(see["colors"], b).values()]
         check(f"{name}: {look} reads over black and white", window_reads(see, grounds) and set(see["colors"]) == KEYS)
 
+for path in sorted((ROOT / "theme").glob("dactyl-*.json")):
+    if not tool.re.fullmatch(r"dactyl(-(charcoal|black|night|catppuccin-mocha))?(-light)?|dactyl-(glass|frost)(-.*)?", path.stem):
+        for look in ("glass", "frost"):
+            see = tool.glass(json.loads(path.read_text()), look)
+            grounds = [g for b in ("#000000", "#FFFFFF") for g in tool.glass_grounds(see["colors"], b).values()]
+            check(f"{path.stem}: {look} reads over black and white", window_reads(see, grounds))
+
 check("light and dark are told apart", tool.is_light("#FAFAFA") and not tool.is_light("#101418") and tool.is_light("#808080") and not tool.is_light("#606060"))
 for given, want in (("Good One", "good-one"), ("Caf\u00e9 Night.ghostty", "cafe-night"), ("../../etc", "etc"), ("a" * 90, "a" * 60)):
     check(f"name {given[:20]!r}", tool.slug(given) == want)
@@ -62,7 +69,12 @@ with tempfile.TemporaryDirectory() as d:
     good = put("Good One", sample("#101418", "#e0e4e8"))
     names = [f"dactyl{x}-my-good-one.json" for x in ("", "-glass", "-frost")]
     done = run(good, "--out", out)
-    check("a theme file is written three ways", done.returncode == 0 and sorted(p.name for p in out.iterdir()) == sorted(names))
+    check("a theme file is written", done.returncode == 0 and [p.name for p in out.iterdir()] == names[:1])
+    of = run("--glass-of", "Good One", "--out", out)
+    check("--glass-of adds the glass forms", of.returncode == 0 and sorted(p.name for p in out.iterdir()) == sorted(names))
+    check("--glass-of an unknown name", "no theme of that name" in run("--glass-of", "../../nope", "--out", out).stderr)
+    check("--glass with a new import", run(good, "--name", "both", "--glass", "--out", out).returncode == 0 and (out / "dactyl-frost-my-both.json").exists())
+    check("nothing to do is an error", run("--out", out).returncode == 2)
     check("importing it again is fine", run(good, "--out", out).returncode == 0)
     put("Good One", sample("#202428", "#e0e4e8"))
     again = run(good, "--out", out)

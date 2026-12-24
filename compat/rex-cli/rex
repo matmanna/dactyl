@@ -1864,8 +1864,21 @@ def cmd_theme_import(ctx, opts, pos, command):
         raise Fail(FAILED, "rex: Dactyl's theme importer is not beside this command")
     if not pos:
         raise Fail(USAGE, "rex: theme import takes one or more Ghostty theme files")
-    flags = (["--name", opts["name"]] if opts.get("name") else []) + (["--replace"] if opts.get("replace") else [])
+    flags = (["--name", opts["name"]] if opts.get("name") else []) + [f"--{k}" for k in ("replace", "glass") if opts.get(k)]
     done = subprocess.run([sys.executable, "-I", script, *flags, "--", *pos])
+    if done.returncode != 0:
+        sys.exit(done.returncode)
+
+
+def cmd_theme_glass(ctx, opts, pos, command):
+    here = os.path.dirname(os.path.realpath(__file__))
+    script = os.path.join(here, "..", "..", "clients", "linux", "setup", "import-theme.py")
+    if not os.path.isfile(script):
+        raise Fail(FAILED, "rex: Dactyl's theme importer is not beside this command")
+    if not pos:
+        raise Fail(USAGE, "rex: theme glass takes the name of a theme")
+    flags = ["--replace"] if opts.get("replace") else []
+    done = subprocess.run([sys.executable, "-I", script, f"--glass-of={' '.join(pos)}", *flags])
     if done.returncode != 0:
         sys.exit(done.returncode)
 
@@ -2356,7 +2369,8 @@ COMMANDS = {
     ("completion", "bash"): (cmd_completion("bash"), {}, "", "print a bash completion script"),
     ("completion", "zsh"): (cmd_completion("zsh"), {}, "", "print a zsh completion script"),
     ("completion", "fish"): (cmd_completion("fish"), {}, "", "print a fish completion script"),
-    ("theme", "import"): (cmd_theme_import, spec("--name= --replace!"), "[--name NAME] [--replace] FILE...", "add Ghostty theme files to the dactyl window"),
+    ("theme", "import"): (cmd_theme_import, spec("--name= --replace! --glass!"), "[--name NAME] [--replace] [--glass] FILE...", "add Ghostty theme files to the dactyl window"),
+    ("theme", "glass"): (cmd_theme_glass, spec("--replace!"), "[--replace] NAME", "add the glass and frost forms of a theme"),
     ("version",): (cmd_version, spec("--json!"), "", "print version information"),
     ("update",): (cmd_update, spec("--check! --installed! --json!"), "", "update dactyl-core, the window app and dactyl's files"),
     ("help",): (cmd_help, {}, "[COMMAND]", "list commands, or describe one"),
