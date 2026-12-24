@@ -4,7 +4,7 @@ import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextC
 import { reportOf, lineOf, stateOf, deckMark } from "./dactyl-status.js";
 import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.js";
 import { noticeOf, kindOf, wanted } from "./dactyl-notice.js";
-import { keepMissed } from "./dactyl-missed.js";
+import { keepMissed, noDesktop } from "./dactyl-missed.js";
 import { onPopover } from "./dactyl-look.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
@@ -65,19 +65,21 @@ export default class DactylToast extends View {
       });
       return;
     }
+    if (noDesktop()) {
+      if (wanted(shared("dactyl.notify"), kind, false)) keepMissed(p);
+      closeOverlay(p.overlay);
+      return;
+    }
     const body = [p.body, said(p)].filter(Boolean).join("\n");
-    const sent = desktop([
+    desktop([
       "--app-name=Dactyl",
       `--icon=${appHome()}/dactyl/icons/app.png`,
       `--urgency=${URGENCY[p.level] ?? "normal"}`,
       "--",
       p.title ?? "Dactyl",
       body,
-    ], p.action).then((r) => r.code === 0, () => false);
-    cx.spawn(async () => {
-      if (!(await sent) && wanted(shared("dactyl.notify"), kind, false)) keepMissed(p);
-      closeOverlay(p.overlay);
-    });
+    ], p.action).catch(() => {});
+    closeOverlay(p.overlay);
   }
 
   render(cx) {

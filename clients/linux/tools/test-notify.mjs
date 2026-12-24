@@ -9,7 +9,7 @@ import { join } from "node:path";
 const shared = new URL("../shared/", import.meta.url).href;
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const herdr = `export const props = () => globalThis.shown, window = () => ({ active: globalThis.front === true, visible: globalThis.front === true }),
-  exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: globalThis.code ?? 0 }; }, appHome = () => "/app", checking = () => false,
+  exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: 0 }; }, appHome = () => "/app", checking = () => false,
   closeOverlay = () => { globalThis.closed = (globalThis.closed ?? 0) + 1; }, notify = (n) => { globalThis.told.push(n); }, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => [],
   settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = (k) => (k === "dactyl.notify" ? globalThis.prefs : globalThis.kept[k]), setShared = (k, v) => { globalThis.kept[k] = v; }, layoutOptions = () => ({});`;
 const stubs = {
@@ -26,14 +26,11 @@ register(stub(`const stubs = ${JSON.stringify(stubs)};
 export const resolve = (name, context, next) => (stubs[name] ? { url: stubs[name], shortCircuit: true } : next(name, context));`));
 
 const { default: Toast } = await import("../mods/dactyl-toast/main.js");
-const tasks = [];
-const cx = { spawn: (fn) => tasks.push(fn(cx)) };
-const settled = () => Promise.all(tasks.splice(0));
 globalThis.told = [];
 globalThis.kept = {};
 globalThis.ran = [];
 globalThis.shown = { title: "--icon=/etc/passwd", body: "-h", level: "info" };
-new Toast().init({}, cx);
+new Toast().init({}, {});
 const [cmd, args] = globalThis.ran[0];
 const end = args.indexOf("--");
 const ok = cmd === "notify-send" && end > 0 && args.indexOf("--icon=/etc/passwd") > end && args.indexOf("-h") > end;
@@ -52,41 +49,42 @@ check("other messages are always shown", wanted({ needs: false, done: false, des
 globalThis.ran = [];
 globalThis.prefs = { done: false };
 globalThis.shown = { title: "Claude Code finished", level: "info", action: focus };
-new Toast().init({}, cx);
+new Toast().init({}, {});
 check("a turned off notice sends nothing", globalThis.ran.length === 0);
 globalThis.ran = [];
 globalThis.prefs = {};
-new Toast().init({}, cx);
+new Toast().init({}, {});
 const [shell, argv] = globalThis.ran[0];
 check("a notice that leads somewhere waits for the click", shell === "sh" && argv.slice(0, 4).join() === `/app/mods/dactyl-toast/notify.sh,t1,agent.focus,{"terminal":"t1"}`
   && argv.indexOf("--") > 3);
 
-// a computer whose desktop shows no notifications
-await settled();
-const { showMissed } = await import("../shared/dactyl-missed.js");
+// a computer without notify-send
+const { findDesktop, noDesktop, showMissed } = await import("../shared/dactyl-missed.js");
 const missed = () => globalThis.kept["dactyl.notices.missed"] ?? [];
-check("a notice the desktop took is not kept", missed().length === 0);
-const post = async (notice) => { globalThis.shown = notice; new Toast().init({}, cx); await settled(); };
+await findDesktop();
+check("a notice the desktop can show is not kept", !noDesktop() && missed().length === 0);
 globalThis.missing = true;
+await findDesktop();
+globalThis.ran = [];
 globalThis.closed = 0;
-await post({ title: "First", level: "info" });
-await post({ title: "Old", level: "info", action: focus });
-await post({ title: "New", level: "error", action: focus });
-check("one it did not take is kept, the newest of each agent", missed().map((n) => n.title).join() === "First,New" && globalThis.closed === 3);
-globalThis.missing = false;
-globalThis.code = 127;
-await post({ title: "Second", level: "info" });
-check("also when the command only fails", missed().map((n) => n.title).join() === "First,New,Second");
+const post = (notice) => { globalThis.shown = notice; new Toast().init({}, {}); };
+post({ title: "First", level: "info" });
+post({ title: "Old", level: "info", action: focus });
+post({ title: "New", level: "error", action: focus });
+check("without one it is kept, the newest of each agent", missed().map((n) => n.title).join() === "First,New" && globalThis.closed === 3 && !globalThis.ran.length);
 globalThis.prefs = { window: false };
-await post({ title: "Off", level: "error", action: { name: "agent.focus", args: { terminal: "t2" } } });
+post({ title: "Off", level: "error", action: { name: "agent.focus", args: { terminal: "t2" } } });
 check("unless notices in the window are off", !missed().some((n) => n.title === "Off"));
 showMissed();
-check("they wait while the window is in the back", globalThis.told.length === 0 && missed().length === 3);
+check("they wait while the window is in the back", globalThis.told.length === 0 && missed().length === 2);
 globalThis.front = true;
 showMissed();
 showMissed();
-check("and are shown once when it is in front", globalThis.told.map((n) => n.title).join() === "First,New,Second" && missed().length === 0
+check("and are shown once when it is in front", globalThis.told.map((n) => n.title).join() === "First,New" && missed().length === 0
   && globalThis.told[1].action.name === "agent.focus");
+globalThis.missing = false;
+await findDesktop();
+check("installing notify-send is noticed at the next start", !noDesktop());
 
 // notify.sh itself, with stand-ins for notify-send and herdr-app
 const home = mkdtempSync(join(tmpdir(), "dn-"));
@@ -104,11 +102,6 @@ const wait = (click, env = {}) => {
     { env: { PATH: `${home}:${process.env.PATH}`, CLICK: click, ...env } });
   return readFileSync(join(home, "ran"), "utf8");
 };
-mkdirSync(join(home, "none"));
-for (const name of ["sh", "readlink"]) copyFileSync(execFileSync("which", [name]).toString().trim(), join(home, "none", name));
-let code = 0;
-try { execFileSync(join(home, "none/sh"), [script, "t1", "agent.focus", "{}", "--", "title"], { env: { PATH: join(home, "none") }, stdio: "ignore" }); } catch (e) { code = e.status; }
-check("notify.sh fails when notify-send is not installed", code === 127);
 check("a click raises the window and opens the agent", wait("yes") === 'do mod.open --name dactyl-raise\ndo agent.focus {"terminal":"t1"}\n');
 check("a closed or expired notice opens nothing", wait("no") === "");
 const asked = (env) => wait("yes", { DACTYL_WINDOW_PID: "42", ...env }).split("\n")[1];
