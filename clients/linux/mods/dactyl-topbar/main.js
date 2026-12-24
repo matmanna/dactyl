@@ -214,6 +214,11 @@ export default class DactylTopbar extends View {
     // a session other than the one shown needs you: the dot on the pill's icon says so
     const elsewhere = deckMark(mostUrgent(agentStates(agents().filter((a) => a.space && a.space !== active?.id)))?.state, t);
 
+    // the percentage takes the machine name's line, and the whole bar when that line has no room
+    // sizes come in window pixels, which zoom scales
+    const solo = Boolean(this.zoomNote) && this.barWidth * 100 / this.zoom < 160;
+    const swapped = Boolean(this.zoomNote) && !solo;
+
     const parts = [];
     // Sidebar toggle, at the end of the bar the sidebar is on
     const toggle = pill(div().id("tb-sidebar").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
@@ -242,7 +247,9 @@ export default class DactylTopbar extends View {
               .child(div().size(8).rounded(4).flex_none().bg(elsewhere.attentionColor)))))
         .child(
           div().child(div().text_size(13).line_height("15px").font_semibold().text_color(t.foreground).truncate().max_w(96).child(project))
-            .child(div().text_size(11).line_height("13px").text_color(t.muted).child(machineName(active?.machine)))
+            .child(div().relative().min_w(62).text_size(11).line_height("13px").text_color(t.muted)
+              .child(div().when(swapped, (e) => e.opacity(0)).child(machineName(active?.machine)))
+              .when(swapped, (e) => e.child(div().id("tb-zoom").absolute().left(0).top(0).whitespace_nowrap().font_semibold().text_color(t.foreground).child(`Zoom ${this.zoomNote}`))))
         )
         .child(svg("mods/dactyl-topbar/chevron-down.svg").size(12).text_color(t.dim))
     );
@@ -373,11 +380,17 @@ export default class DactylTopbar extends View {
     parts.push(div().id("tb-presses").absolute().size(0)
       .on_mouse_down_out((_e, cx) => this.drag.press(cx))
       .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)));
-    // over the bar and one width for every value: in the row it was pushed off a narrow bar
-    if (this.zoomNote) parts.push(div().absolute().left(0).right(0).top(0).bottom(0).flex().items_center().justify_center()
-      .child(div().id("tb-zoom").w(52).h(24).flex().flex_none().items_center().justify_center().rounded(6).bg(t.popover ?? t.chrome)
-        .border(1).border_color(t.border).text_size(12).text_color(t.foreground).child(this.zoomNote)));
+    if (solo) {
+      for (const part of parts) part.opacity(0);
+      parts.push(div().absolute().left(0).right(0).top(0).bottom(0).flex().items_center().justify_center()
+        .child(div().id("tb-zoom").text_size(12).font_semibold().text_color(t.foreground).child(this.zoomNote)));
+    }
     return h_flex().id("dactyl-topbar").size_full().h(52).px(12).gap(8).items_center().bg(t.chrome)
+      .on_size_change((size, cx) => {
+        if (size.width === this.barWidth) return;
+        this.barWidth = size.width;
+        cx.notify();
+      })
       .children(parts);
   }
 }
