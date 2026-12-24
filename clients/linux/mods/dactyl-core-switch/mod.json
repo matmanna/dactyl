@@ -1,7 +1,7 @@
 {
   "place": "none",
   "title": "Core",
-  "overlay": { "kind": "dialog", "width": 460 },
+  "overlay": { "kind": "dialog", "width": 460, "frame": "none" },
   "palette": [
     { "title": "Switch core", "command": "mod.open", "args": { "name": "dactyl-core-switch" }, "words": "herdr-core dactyl-core hc backend server" }
   ]

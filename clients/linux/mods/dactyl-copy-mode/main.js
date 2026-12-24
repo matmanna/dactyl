@@ -2,11 +2,13 @@ import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, focused, panes, terminals, terminalRows, closeOverlay, props, checking } from "herdr";
 import { CopyMode, Grid, keyToken } from "./motions.js";
+import { Appear, MENU } from "./dactyl-motion.js";
 
 const WIDTH = 240;
 
 export default class DactylCopyMode extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx, MENU);
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.ready = false;
@@ -69,7 +71,7 @@ export default class DactylCopyMode extends View {
   render() {
     const t = theme();
     const state = this.mode.label();
-    return h_flex().id("dactyl-copy-mode").w(WIDTH).h(34).px(12).gap(10).items_center().rounded(10)
+    return this.appear.on(h_flex().id("dactyl-copy-mode")).w(WIDTH).h(34).px(12).gap(10).items_center().rounded(10)
       .bg(t.popover).border(1).border_color(t.border).text_size(13)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {

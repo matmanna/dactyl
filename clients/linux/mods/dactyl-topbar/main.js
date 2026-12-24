@@ -19,7 +19,7 @@ import { askClose } from "./dactyl-close.js";
 import { tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
-import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion } from "./dactyl-motion.js";
+import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 
 const DECK_H = 20;
 
@@ -45,10 +45,10 @@ function sideState() {
   return side ? { hidden: Boolean(side.hidden), px: side.size?.px ?? 272 } : null;
 }
 
-function toggleSidebar() {
+function toggleSidebar(cx) {
   const side = find(layout(), "sidebar");
   if (side && !side.hidden && (side.size?.px ?? 272) < 160) run("layout.resize", { id: "sidebar", px: 272 });
-  else run("layout.toggle", { id: "sidebar" });
+  else toggleSide(Boolean(side) && !side.hidden, cx);
 }
 
 function toggleActivity() {
@@ -61,8 +61,8 @@ function toggleActivity() {
   openOverlay({ mod: "dactyl-activity", kind: "popup", frame: "none", width: 320, at: below(b, 320, "right") });
 }
 
-function focusFilter() {
-  if (!sidebarShown()) toggleSidebar();
+function focusFilter(cx) {
+  if (!sidebarShown()) toggleSidebar(cx);
   if ((shared("dactyl.sidebar.mode") ?? "studio") === "activity") setShared("dactyl.sidebar.mode", "studio");
   setShared("dactyl.sidebar.filter", Date.now());
 }
@@ -124,8 +124,8 @@ export default class DactylTopbar extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "activity") toggleActivity();
-        if (c === "layout") toggleSidebar();
-        if (c === "filter") focusFilter();
+        if (c === "layout") toggleSidebar(cx);
+        if (c === "filter") focusFilter(cx);
         this.keys.run(c, cx);
         cx.notify();
       }
@@ -232,7 +232,7 @@ export default class DactylTopbar extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
       .tooltip("Sidebar")
-      .on_click(toggleSidebar)
+      .on_click((_e, cx) => toggleSidebar(cx))
       .child(svg(`mods/dactyl-topbar/${right ? "sidebar-right" : "sidebar"}.svg`).size(16));
     if (!right) parts.push(toggle);
     // Device switcher pill
@@ -323,7 +323,7 @@ export default class DactylTopbar extends View {
         soft(div().id("tb-away").h(32).px(10).flex().flex_none().items_center()).text_size(12).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (e) => { this.awayAt = e.bounds; })
-          .on_click(() => openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: below(this.awayAt, 230), props: { kind: "away", target: { id: active.id } } }))
+          .on_click(() => openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: below(this.awayAt, 230), props: { kind: "away", target: { id: active.id } } }))
           .child(`${away.length} put away`)
       );
     }

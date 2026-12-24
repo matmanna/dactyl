@@ -1,5 +1,5 @@
 // tab, row and icon motion, and the reduce motion choice
-import { layoutOptions, shared, setShared, exec, checking, window } from "herdr";
+import { layoutOptions, shared, setShared, exec, checking, window, layout, run } from "herdr";
 
 export const MS = 160;
 const SET = 20;
@@ -185,5 +185,81 @@ export class Folds {
     }
     this.was.set(id, folded);
     return folded || Date.now() < (this.until.get(id) ?? 0);
+  }
+}
+
+// elements cannot be scaled, so an overlay rises a few px as it fades in
+export const CARD = { by: 6, ms: 150 };
+export const MENU = { by: 3, ms: 120 };
+
+export class Appear {
+  constructor(cx, kind = CARD) {
+    this.kind = kind;
+    this.away = !reduced() && !hidden();
+    if (this.away) cx.timer.after(SET, (cx2) => { this.away = false; cx2.notify(); });
+  }
+
+  on(el) {
+    if (reduced()) return el;
+    const to = { duration: this.kind.ms, easing: "ease-out" };
+    return el.relative().top(this.away ? this.kind.by : 0).transition("top", to)
+      .opacity(this.away ? 0 : 1).transition("opacity", to);
+  }
+}
+
+// the layout changes once per toggle, so programs beside the sidebar are resized once:
+// the content slides in after the column opens, and slides out before it closes
+export const SIDE = "dactyl.sidebar.slide";
+export const SIDE_IN = 160;
+export const SIDE_OUT = 130;
+// a record older than this was left by a reload that lost the timer
+const STALE = 1000;
+
+const leaving = (s) => Boolean(s?.out) && Date.now() - s.at < STALE;
+
+export function toggleSide(shown, cx) {
+  const node = { id: "sidebar" };
+  const was = shared(SIDE);
+  if (reduced() || hidden()) {
+    setShared(SIDE, null);
+    run(shown ? "layout.hide" : "layout.show", node);
+    return;
+  }
+  if (!shown) {
+    setShared(SIDE, { out: false, at: Date.now() });
+    run("layout.show", node);
+  } else if (leaving(was)) {
+    setShared(SIDE, null);
+  } else {
+    const at = Date.now();
+    setShared(SIDE, { out: true, at });
+    cx.timer.after(SIDE_OUT, () => {
+      if (shared(SIDE)?.at !== at) return;
+      run("layout.hide", node);
+      setShared(SIDE, null);
+    });
+  }
+}
+
+export class SideSlide {
+  constructor() {
+    this.seen = 0;
+    this.arriving = false;
+  }
+
+  on(el, cx) {
+    const s = shared(SIDE);
+    if (reduced()) return el;
+    if (s && !s.out && s.at !== this.seen && Date.now() - s.at < STALE) {
+      this.seen = s.at;
+      this.arriving = true;
+      cx.timer.after(SET, (cx2) => { this.arriving = false; cx2.notify(); });
+    }
+    const nodes = layout()?.children ?? [];
+    const at = nodes.findIndex((n) => n.id === "sidebar");
+    const width = nodes[at]?.size?.px ?? 272;
+    const away = this.arriving || leaving(s);
+    const duration = this.arriving ? 1 : leaving(s) ? SIDE_OUT : SIDE_IN;
+    return el.relative().left(away ? (at > 0 ? width : -width) : 0).transition("left", { duration, easing: "ease-out" });
   }
 }

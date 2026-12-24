@@ -187,14 +187,14 @@ export class ExtraCommands {
     let target = { id: space.id };
     if (kind === "tab") target = { id: space.tabs.find((t) => t.active)?.id, space: space.id };
     if (kind === "group") return this.groupMenu(space);
-    openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind, target } });
+    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind, target } });
   }
 
   async groupMenu(space) {
     let id = null;
     try { id = JSON.parse((await readTextFile(`${appHome()}/dactyl/groups.json`)) ?? "{}").of?.[space.id] ?? null; } catch {}
     if (!id) return say("Group menu", "This session is in no group");
-    openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind: "group", target: { id } } });
+    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind: "group", target: { id } } });
   }
 
   apply(plan) {

@@ -1,6 +1,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, exec, home, appHome, checking, nextCommand } from "herdr";
+import { Appear } from "./dactyl-motion.js";
+import { onPopover } from "./dactyl-look.js";
 
 const SHOWN = 8;
 const NOTE = 300;
@@ -24,6 +26,7 @@ function said(result) {
 
 export default class DactylScripts extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     this.actions = [];
     this.query = "";
     this.at = 0;
@@ -92,7 +95,7 @@ export default class DactylScripts extends View {
   }
 
   render(_cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const rows = this.rows();
     this.at = Math.min(this.at, Math.max(0, rows.length - 1));
     const from = Math.max(0, Math.min(this.at - SHOWN + 1, rows.length - SHOWN));
@@ -104,7 +107,7 @@ export default class DactylScripts extends View {
         .child(div().truncate().text_color(t.foreground).child(a.title))
         .when(Boolean(a.description), (e) => e.child(div().truncate().text_size(12).text_color(t.dim).child(a.description))))
       .child(div().flex_none().max_w(140).truncate().text_size(12).text_color(t.muted).child(a.category ?? "Actions"));
-    return v_flex().id("dactyl-scripts").track_focus(this.handle).w_full().min_h(0).p(18).gap(12).rounded(8).bg(t.popover).text_size(13)
+    return this.appear.on(v_flex().id("dactyl-scripts")).track_focus(this.handle).w_full().min_h(0).p(18).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
       .on_key_down((e, cx) => {
         const k = e.key;
         if (k === "escape") this.close();
