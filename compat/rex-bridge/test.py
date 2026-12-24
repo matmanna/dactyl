@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """runs dactyl-rex against a fake rex server that reports api revision 31 or 57"""
-import base64, fcntl, json, os, pty, select, shutil, socket, struct, subprocess, sys, tempfile, termios, threading, time
+import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, select, shutil, socket, struct, subprocess, sys, tempfile, termios, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRIDGE = os.path.join(HERE, "dactyl-rex")
@@ -114,8 +114,13 @@ class Fake:
         name = p.get("method") if method == "block.method" else method.rsplit(".", 1)[-1]
         if method.startswith(TERMINAL + ".") and block["creator_name"] != TERMINAL:
             return reply(error={"code": "conflict", "message": "made by another creator"})
-        if name == "format":
-            return reply({"content": "earlier screen of " + block["label"]})
+        # a screen too big for one reply: the rest comes from blob_read, in `data`
+        if name in ("format", "blob_read"):
+            screen = "earlier screen of " + block["label"]
+            if name == "format":
+                return reply({"content": screen[:8], "id": 1, "total": len(screen), "eof": False})
+            rest = screen[p["args"]["offset"]:]
+            return reply({"id": 1, "data": rest, "total": len(screen), "eof": True})
         if name == "write":
             self.data(2, b"wrote:" + p["args"]["data"].encode() + b"\r\n")
             if "Z" in p["args"]["data"]:
@@ -147,6 +152,16 @@ def read_until(fd, want, seen=b""):
     return seen
 
 
+NAMES = """
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("bridge", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
+loader.exec_module(m)
+a, b = "block:01a2a4fe-cec7-7a8b-a7fd-e5f7f0ea0ee9", "block:01a2a4fe-fa07-7529-8040-b9cd854094e3"
+print(m.short(a), m.short(b), m.matches(a, m.short(a)), m.matches(b, "01a2a4fe-fa07"))
+"""
+
+
 def attach(env, server, block, typed, want):
     pid, fd = pty.fork()
     if pid == 0:
@@ -161,6 +176,50 @@ def attach(env, server, block, typed, want):
     code = os.waitpid(pid, 0)[1]
     os.close(fd)
     return code, seen
+
+
+def remote_text():
+    """nothing a server says can become an escape sequence, a second report or another program's input"""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, HERE)
+    import rexpane, rexlink
+
+    evil = "x\x1b]7501;state=blocked\x1b\\\x07\n:app=other"
+    got = rexpane.status_report(evil, evil, evil, evil, evil, evil, evil)
+    body = got[len(b"\x1b]7501;"):-2]
+    check("a report stays one report", got.count(b"\x1b") == 2 and b"\x07" not in got and b"\n" not in got, got)
+    check("with only known states and kinds", body.startswith(b"state=idle:") and b"kind=" not in body, got)
+    check("and one app field", body.count(b":app=") == 1, got)
+    check("a program name is a plain word", rexpane.word("../../-rf \x1b[2J;sh") == "rf2Jsh", rexpane.word("../../-rf \x1b[2J;sh"))
+
+    out = rexpane.Output()
+    asked = b"a\x1b[c\x1b[>c\x1b[6n\x1b]11;?\x07\x1b[?2026$pb"
+    check("questions are not asked twice", out.feed(asked) == b"ab", out.feed(asked))
+    split = rexpane.Output()
+    check("nor when split between reads", split.feed(b"a\x1b[6") + split.feed(b"nb") == b"ab")
+    mode = rexpane.Output()
+    kept = mode.feed(b"\x1b[?1004l")
+    check("focus reports stay on for the pane", kept == b"\x1b[?1004h" and not mode.wants_focus, kept)
+
+    sys.path.insert(0, os.path.dirname(HERE))
+    for bad in ("-oProxyCommand=id", "user@-oProxyCommand=id", "-l@host", "host name", "a;b", "$(id)"):
+        check("not a server: " + bad, not rexlink_server().fullmatch(bad))
+    with tempfile.TemporaryDirectory() as folder:
+        config = os.path.join(folder, "config")
+        with open(config, "w") as f:
+            f.write("Host one two *.lan !no -bad\n  User me\nHost=three\n")
+        check("ssh config gives host names only", rexlink.ssh_hosts(config) == ["one", "two", "three"], rexlink.ssh_hosts(config))
+
+    tree = {"t": "row", "w": 1, "c": [{"b": "a", "w": 0.6}, {"t": "row", "w": 0.4, "c": [{"b": "b", "w": 0.5}, {"b": "c", "w": 0.5}]}]}
+    flat = rexlink.flatten(tree)
+    check("rows in rows become one row", [k["w"] for k in flat["c"]] == [0.6, 0.2, 0.2], flat)
+
+
+def rexlink_server():
+    loader = importlib.machinery.SourceFileLoader("dactyl_rex", BRIDGE)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_rex", loader))
+    loader.exec_module(module)
+    return module.SERVER
 
 
 def main():
@@ -181,6 +240,8 @@ def main():
         listed = any(m == "block_creator.list" for m, _ in fake.calls)
         check(tag + "creator list only from 57", listed == (revision == 57), fake.calls)
 
+        names = subprocess.run([sys.executable, "-B", "-c", NAMES, BRIDGE], capture_output=True, text=True)
+        check(tag + "ids made together stay apart", names.stdout.strip() == "f0ea0ee9 854094e3 True True", names.stdout + names.stderr)
         code, out, err = run(env, "open", "-S", server, "--dry-run")
         check(tag + "open includes the shell", "block:aaaa1111" in out, out + err)
         check(tag + "open skips with a reason", "skipped bbbb2222: a com.superlogical.onboarding block has no terminal" in err, err)
@@ -208,6 +269,7 @@ def main():
                   and not any(m.startswith(TERMINAL) for m, _ in fake.calls), fake.calls)
         fake.sock.close()
     shutil.rmtree(root, ignore_errors=True)
+    remote_text()
     print("passed: %d, failed: %d" % (passed, failed))
     return 1 if failed else 0
 

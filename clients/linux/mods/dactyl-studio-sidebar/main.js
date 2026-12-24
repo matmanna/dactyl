@@ -9,6 +9,7 @@ import { activityCards } from "./dactyl-activity-cards.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { unlistedSession } from "./dactyl-bar.js";
+import { rex, serverIdOf, serverName, serverOf, watchServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden } from "./dactyl-motion.js";
 import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, badged, thisComputer, asleep } from "./dactyl-status.js";
 
@@ -88,6 +89,7 @@ export default class DactylStudioSidebar extends View {
     });
     this.filter.on("blur", (_e, cx) => { if (!this.needle()) { this.filtering = false; cx.notify(); } });
     watchUserPrograms(cx);
+    watchServers(cx);
   }
 
   needle() {
@@ -355,7 +357,7 @@ export default class DactylStudioSidebar extends View {
     }
     const byMachine = new Map();
     for (const s of list) {
-      const key = s.machine ?? "";
+      const key = serverIdOf(s) ? `rex:${serverIdOf(s)}` : s.machine ?? "";
       const arr = byMachine.get(key) ?? [];
       arr.push(s);
       byMachine.set(key, arr);
@@ -365,15 +367,18 @@ export default class DactylStudioSidebar extends View {
     const here = thisComputer(cx);
     for (const [mkey, arr] of byMachine) {
       // every machine gets the same header: its glyph, its name, new session on it
+      const rexId = serverIdOf(arr[0]);
+      const rexState = rexId ? serverOf(arr[0]).state : null;
       rows.push(
         h_flex().id(`machine-${mkey || "local"}`).w_full().h(32).px(4).gap(4).items_center().flex_none().when(!first, (e) => e.mt(14))
           .child(div().size(32).flex_none().flex().items_center().justify_center()
             .child(svg(`mods/dactyl-studio-sidebar/${mkey ? "server" : here.laptop ? "laptop" : "studio"}.svg`).size(16).text_color(t.muted)))
-          .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(mkey || (here.pending ? "" : here.name || "This computer")))
+          .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(rexId ? serverName(rexId) : mkey || (here.pending ? "" : here.name || "This computer")))
+          .when(Boolean(rexState) && rexState !== "connected", (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child(STATE_WORDS[rexState] ?? rexState)))
           .child(
             h_flex().id(`new-${mkey || "local"}`).size(32).flex_none().items_center().justify_center().rounded(8).text_color(t.muted)
               .hover((s2) => s2.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-              .on_click(() => run("space.new", mkey ? { machine: mkey } : {}))
+              .on_click(() => (rexId ? rex("new-session", rexId).catch(() => {}) : run("space.new", mkey ? { machine: mkey } : {})))
               .child(svg("mods/dactyl-studio-sidebar/plus.svg").size(17))
           )
       );
@@ -383,7 +388,7 @@ export default class DactylStudioSidebar extends View {
         for (const g of this.groups.list) sections.set(`group-${g.id}`, { name: g.name, color: g.color, spaces: [] });
       }
       for (const s of arr) {
-        const g = s.machine ? undefined : this.groups.of[s.id];
+        const g = mkey ? undefined : this.groups.of[s.id];
         const k = g && sections.has(`group-${g}`) ? `group-${g}` : "ungrouped";
         if (!sections.has(k)) sections.set(k, { name: null, color: null, spaces: [] });
         sections.get(k).spaces.push(s);

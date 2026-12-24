@@ -5,10 +5,14 @@
   dactyl-rex attach [-S SERVER] BLOCK       put this terminal on one Rex terminal
   dactyl-rex open [-S SERVER] [SESSION]     one Dactyl terminal per Rex terminal, each running attach
 
+  dactyl-rex connect HOST                   keep HOST's sessions in the Dactyl window, as the window does
+  dactyl-rex disconnect | reconnect | forget HOST
+  dactyl-rex status                         the remembered servers and how each is doing
+
 SERVER is unix:///path/to/server.sock, ssh://[user@]host[:port], or a bare ssh host name.
 With no -S: $DACTYL_REX_SERVER, then $REX_SERVER, then the local server's socket.
 """
-import argparse, base64, codecs, fcntl, json, os, re, select, shlex, signal, socket, struct, subprocess, sys, termios, tty
+import argparse, base64, codecs, fcntl, json, os, re, select, shlex, signal, socket, struct, subprocess, sys, termios, time, tty
 
 VERSION = "0.1.0"
 REVISION = 57  # the newest asked for. the server answers with its own when that is older
@@ -30,6 +34,36 @@ def clean(text):
 
 # ---- a byte pipe to the server: its unix socket, or ssh running rex's stdio relay there
 
+SERVER = re.compile(r"(?:ssh://)?((?:[A-Za-z0-9._+][A-Za-z0-9._+-]*@)?(?:[A-Za-z0-9_][A-Za-z0-9._-]*|\[[0-9A-Fa-f:.]+\]))(?::(\d{1,5}))?")
+
+
+def host_of(server):
+    if server.startswith("unix://"):
+        return "this computer"
+    m = SERVER.fullmatch(server)
+    return m.group(1).split("@")[-1].strip("[]") if m else server
+
+
+def explain(status, said, host):
+    """why ssh or rex ended, for a person"""
+    low = said.lower()
+    if "permission denied" in low or "too many authentication failures" in low:
+        return "Cannot log in to %s. Check your ssh key or agent." % host
+    if "host key verification failed" in low:
+        return "The host key of %s is not trusted yet. Run ssh %s once in a terminal." % (host, host)
+    if "could not resolve hostname" in low:
+        return "No host named %s." % host
+    if "no rex server is running" in low or "server is not running" in low:
+        return "The Rex server on %s is not running." % host
+    if status == 127 or "rex: not found" in low or "command not found" in low:
+        return "rex was not found on %s." % host
+    if any(w in low for w in ("connection refused", "timed out", "no route to host", "network is unreachable", "connection closed")):
+        return "Cannot reach %s." % host
+    # anything else, a crash dump say, is for the log and not for a person
+    last = clean(said.strip().split("\n")[-1])[:160]
+    return "%s closed the connection%s" % (host, ": " + last if last.startswith(("Error:", "ssh:")) else ".")
+
+
 class Pipe:
     def __init__(self, server, rex="rex"):
         self.proc = self.sock = None
@@ -41,13 +75,35 @@ class Pipe:
                 raise Fail("cannot reach the Rex server at %s: %s" % (server, e))
             self.rfd = self.wfd = self.sock.fileno()
             return
-        m = re.fullmatch(r"(?:ssh://)?((?:[^-@/:][^@/:]*@)?[^-@/:][^@/:]*)(?::(\d+))?", server)
+        m = SERVER.fullmatch(server)
         if not m:
             raise Fail("server must be unix:///path, ssh://[user@]host[:port] or an ssh host name, got: " + server)
-        argv = ["ssh", "-T", "-o", "BatchMode=yes"] + (["-p", m.group(2)] if m.group(2) else [])
-        argv += ["--", m.group(1), shlex.quote(rex) + " __internal dial-stdio"]
-        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        self.host = host_of(server)
+        argv = ["ssh", "-T"]
+        for option in ("BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=5", "ServerAliveCountMax=3"):
+            argv += ["-o", option]
+        control = os.environ.get("DACTYL_REX_SSH_CONTROL")
+        if control:
+            argv += ["-o", "ControlPath=" + control, "-o", "ControlPersist=no",
+                     "-o", "ControlMaster=" + os.environ.get("DACTYL_REX_SSH_MASTER", "no")]
+        argv += ["-p", m.group(2)] if m.group(2) else []
+        # never start a server over there, and look where rex is usually installed
+        remote = ('PATH="$PATH:$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin" REX_AUTOSTART=0 '
+                  'exec "$0" __internal dial-stdio')
+        argv += ["--", m.group(1).replace("[", "").replace("]", ""),
+                 "sh -c %s %s" % (shlex.quote(remote), shlex.quote(rex))]
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         self.rfd, self.wfd = self.proc.stdout.fileno(), self.proc.stdin.fileno()
+
+    def why(self):
+        if not self.proc:
+            return "the Rex server closed the connection before answering"
+        try:
+            self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+        said = self.proc.stderr.read().decode("utf-8", "replace") if self.proc.returncode is not None else ""
+        return explain(self.proc.returncode, said, self.host)
 
     def read(self):
         try:
@@ -66,7 +122,8 @@ class Pipe:
             if self.proc:
                 self.proc.stdin.close()
                 self.proc.terminate()
-        except OSError:
+                self.proc.wait(2)
+        except (OSError, subprocess.TimeoutExpired):
             pass
 
 
@@ -82,7 +139,7 @@ class WS:
         while b"\r\n\r\n" not in self.buf:
             chunk = pipe.read()
             if not chunk:
-                raise Fail("the Rex server closed the connection before answering (is rex on the remote PATH?)")
+                raise Fail(pipe.why())
             self.buf += chunk
         head, self.buf = self.buf.split(b"\r\n\r\n", 1)
         status = head.split(b"\r\n", 1)[0].decode("latin1")
@@ -249,7 +306,12 @@ def survey(ctl):
 
 
 def short(ident):
-    return ident.split(":", 1)[-1][:8]
+    return ident.split(":", 1)[-1][-8:]
+
+
+def matches(ident, want):
+    bare = ident.split(":", 1)[-1]
+    return want in (ident, bare) or bare.startswith(want) or bare.endswith(want)
 
 
 def find_block(views, want):
@@ -257,7 +319,7 @@ def find_block(views, want):
     for v in views:
         for w, layer, b in blocks_of(v):
             bid = b["block_id"]
-            if want in (bid, bid.split(":", 1)[-1], b.get("label")) or bid.split(":", 1)[-1].startswith(want):
+            if want == b.get("label") or matches(bid, want):
                 hits.append((v, w, b))
     if not hits:
         raise Fail("no block matches %r; see: dactyl-rex ls" % want)
@@ -341,9 +403,9 @@ def screen(ctl, session, block, plugin=False):
     text = got.get("content") or ""
     while got.get("id") is not None:
         more = ctl.block("blob_read", session, block, {"id": got["id"], "offset": len(text.encode()), "max_bytes": 900000}, plugin)
-        if not more.get("content"):
+        if not more.get("data"):
             break
-        text += more["content"]
+        text += more["data"]
         if more.get("eof"):
             break
     return b"\x1b[H\x1b[2J\x1b[3J" + text.encode()
@@ -369,10 +431,18 @@ def attach(args):
             size.update(cell_width_px=cw, cell_height_px=ch)
         ctl.request(*ctl.method("resize", session, block, size, plugin))
 
+    me, owned = (ctl.welcome.get("client") or {}).get("id"), False
+
+    def take():
+        nonlocal owned
+        ctl.request("session.own_block", {"session_id": session, "block_ids": [block], "mode": "take"})
+        owned = True
+
     if not args.watch:
-        # the owner's size is the terminal's size: without the claim, this pane would letterbox
-        ctl.call("session.own_block", {"session_id": session, "block_ids": [block], "mode": "take"})
+        # asking for a size moves nothing while another client owns the terminal; typing here takes it
         resize()
+        if not ctl.block("size", session, block, {}, plugin).get("owner"):
+            take()
     data, nonce = open_stream(ctl, args.server, args.rex, session, block)
     stream, decode = Stream(nonce), codecs.getincrementaldecoder("utf-8")("replace")
     saved = termios.tcgetattr(fd_in) if interactive else None
@@ -440,6 +510,10 @@ def attach(args):
             if ctl.ws in ready:
                 for op, raw in ctl.ws.pump():
                     answered(ctl.take(raw))
+                for event in ctl.events:
+                    body = (event.get("payload") or {}).get("event") or {}
+                    if body.get("type") == "block_owner_changed" and (body.get("payload") or {}).get("block_id") == block:
+                        owned = body["payload"].get("owner") == me
                 ctl.events.clear()
                 if ctl.ws.closed:
                     sys.stderr.write("\r\ndactyl-rex: lost the Rex server: %s %s\r\n" % (ctl.ws.closed[0], clean(ctl.ws.closed[1])))
@@ -452,6 +526,8 @@ def attach(args):
                     continue
                 text = decode.decode(typed)
                 if text:
+                    if not owned:
+                        take()
                     pending += text
                     send_typed()
     finally:
@@ -524,25 +600,43 @@ def slug(text, fallback):
     return s or fallback
 
 
+def show(app, address):
+    env = dict(os.environ)
+    env["HERDR_APP_HOME"] = env.get("HERDR_APP_HOME") or env.get("DACTYL_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
+    # the window takes a moment to hear of a new terminal
+    for _ in range(15):
+        try:
+            p = subprocess.run([app, "do", "terminal.keep", "--terminal", address], env=env,
+                               capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if p.returncode == 0:
+            return True
+        if "no Herdr window" in p.stderr:
+            return False
+        time.sleep(0.2)
+    return False
+
+
 def opening(args):
     ctl = Control(args.server, args.rex)
     views = survey(ctl)
     kinds = {b["block_id"]: ctl.kind(b) for v in views for _, _, b in blocks_of(v)}
     ctl.ws.close()
     if args.session:
-        views = [v for v in views if args.session in (v["session_id"], v.get("label")) or short(v["session_id"]).startswith(args.session)]
+        views = [v for v in views if args.session == v.get("label") or matches(v["session_id"], args.session)]
         if not views:
             raise Fail("no session matches %r" % args.session)
     me = os.path.realpath(__file__)
     host = slug(re.sub(r"^(ssh|unix)://", "", args.server).split("@")[-1].split("/")[-1], "rex")
-    made = 0
+    made = hidden = 0
     for v in views:
         sess = slug(v.get("label"), short(v["session_id"]))
         for w, layer, b in blocks_of(v):
             if not kinds[b["block_id"]]:
                 sys.stderr.write("skipped %s: a %s block has no terminal\n" % (clean(short(b["block_id"])), name_of(b)))
                 continue
-            name = ("rex-%s-%s" % (sess, short(b["block_id"])))[:32]
+            name = "rex-%s-%s" % (sess[:19].rstrip("-"), short(b["block_id"]))
             argv = [args.dcore, "run", "--bg", "--no-parent", "--name", name,
                     "--label", "rex.server=" + host, "--label", "rex.session=" + (v.get("label") or short(v["session_id"])),
                     "--label", "rex.window=" + (w.get("label") or short(w["window_id"])),
@@ -557,8 +651,12 @@ def opening(args):
             else:
                 made += 1
                 print("opened " + name)
+                if not show(args.app, json.loads(p.stdout)["address"]):
+                    hidden += 1
     if not args.dry_run:
         print("%d terminal%s opened" % (made, "" if made == 1 else "s"))
+        if hidden:
+            sys.stderr.write("dactyl-rex: %d not shown: no dactyl window took them. they keep running\n" % hidden)
     return 0
 
 
@@ -568,6 +666,18 @@ def default_server():
             return os.environ[name]
     run = os.environ.get("REX_RUNTIME_DIR") or os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "rex")
     return "unix://" + os.path.join(run, "server.sock")
+
+
+def following(args):
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import rexpane
+    return rexpane.Pane(sys.modules[__name__], args).run()
+
+
+def linked(args):
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import rexlink
+    return rexlink.main(sys.modules[__name__], args)
 
 
 def main():
@@ -586,14 +696,36 @@ def main():
     p = common(sub.add_parser("attach"))
     p.add_argument("block", help="a block id, the start of one, or a block label")
     p.add_argument("--watch", action="store_true", help="show it without typing into it or setting its size")
-    p.set_defaults(run=attach)
+    p.add_argument("--follow", action="store_true", help="stay through dropped connections and carry the program, status and title")
+    p.add_argument("--state", help=argparse.SUPPRESS)
+    p.add_argument("--server-id", default="", help=argparse.SUPPRESS)
+    p.set_defaults(run=lambda a: following(a) if a.follow else attach(a))
     p = common(sub.add_parser("open"))
     p.add_argument("session", nargs="?")
     p.add_argument("--dcore", default=os.environ.get("DACTYL_CORE", "dcore"))
+    p.add_argument("--app", default=os.environ.get("REX_HERDR_APP", "herdr-app"), help="the program that talks to the window")
     p.add_argument("--dry-run", action="store_true", help="print the dcore commands and run none")
     p.set_defaults(run=opening)
+    for name, what in (("connect", "keep a server's sessions in the Dactyl window"),
+                       ("disconnect", "take them out of the window; nothing ends on the server"),
+                       ("reconnect", "connect a remembered server again, now"),
+                       ("forget", "disconnect and stop remembering"),
+                       ("new-session", "make a session on a connected server"),
+                       ("status", "the remembered servers"), ("resume", "start what should be running"),
+                       ("stop-all", "stop the background processes, keeping what to resume"),
+                       ("hosts", "host names from ~/.ssh/config"), ("state-dir", "where the servers are remembered"),
+                       ("serve", argparse.SUPPRESS)):
+        p = sub.add_parser(name, help=what)
+        if name in ("connect", "disconnect", "reconnect", "forget", "new-session", "serve"):
+            p.add_argument("target", help="an ssh host, or the id that status prints")
+        p.add_argument("--state", help="folder for what is remembered")
+        p.add_argument("--core", help="the core the window runs (default: dcore)")
+        p.add_argument("--app", help="the herdr-app program")
+        p.add_argument("--json", action="store_true")
+        p.add_argument("--rex", default=os.environ.get("DACTYL_REX_BIN", "rex"), help="path of rex on the server")
+        p.set_defaults(run=linked, server="")
     args = ap.parse_args()
-    args.server = args.server or default_server()
+    args.server = args.server or (default_server() if args.run is not linked else "")
     try:
         return args.run(args)
     except Fail as e:

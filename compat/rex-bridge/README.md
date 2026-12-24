@@ -1,56 +1,85 @@
 # rex bridge
 
-_terminals from a Rex server, shown in Dactyl panes_
+_a Rex server's sessions in the Dactyl window_
 
-`dactyl-rex` is a small client for Rex's server api. it runs inside a Dactyl terminal and puts one Rex terminal on it, so a machine that runs Rex's server (a mac, for one) shows up in Dactyl without dactyl-core on it. python 3, standard library only.
+`dactyl-rex` is a small client for Rex's server api. a machine that runs Rex's server shows up in Dactyl without dactyl-core on it. python 3, standard library only.
 
-## what it does
+## connect from the window
 
+- open the palette (`ctrl-shift-p`) and run "Connect to a Rex server", or open the session switcher in the top bar and pick the same row
+- type an ssh host and press Enter, or click a host from your `~/.ssh/config`
+- the popup shows connecting, connected, or why not: cannot log in, unknown or untrusted host, rex not found, server not running, cannot reach
+- the same popup disconnects, reconnects and forgets a server
+- servers are remembered by ssh target, in `~/.local/state/dactyl/rex`. no password or key is stored
+- it never installs or starts a Rex server
+
+## what you get
+
+- each Rex session is a session in the sidebar, grouped under the server's name; the group's `+` makes a new one there
+- each Rex window is a tab with its label; splits keep their shape and ratios
+- each pane shows the program, folder, title, agent status and ports that the server reports
+- changes on either side follow to the other
+  - from the server: sessions, windows and splits that are created, closed, renamed, moved or resized
+  - from Dactyl: new tabs and splits (a new shell is moved to the server), tab and session names, split sizes, swaps, closing
+- closing a pane ends that terminal in Rex. Dactyl does not ask before closing one pane, here or anywhere else; it asks when a whole session would close
+- disconnecting takes the panes out of the window and ends nothing on the server
+- a dropped connection keeps the pane and its last screen, says so on the bottom row, and retries after 1, 2, 4, 8, 15 and then every 30 seconds. Enter retries now
+- after a reconnect the screen and scrollback are drawn again from the server
+
+## terminal size
+
+- a Rex terminal has one size, set by the client that owns it
+- a pane takes an unowned terminal once a window has shown it, so a tab you never opened resizes nothing
+- while another client owns it, a pane asks for its size but does not take it
+- typing into the pane, or focusing it when the program asks for focus reports, takes it
+
+## how it runs
+
+- one background process per server keeps the window and the server alike, and one per pane carries the terminal
+- ssh runs as `ssh -T -o BatchMode=yes ... -- host 'sh -c ...' rex` and then `rex __internal dial-stdio` with `REX_AUTOSTART=0`
+  - `PATH` also gets `~/.local/bin`, `/usr/local/bin` and `/opt/homebrew/bin`
+- the server's process holds one ssh connection that panes share
+  - a pane opens two ssh channels, and OpenSSH's default allows ten per connection
+  - past that, ssh opens another connection for each channel
+- needs dactyl-core. a window on herdr-core is not supported
+- `uninstall.sh` stops the background processes
+
+## from a terminal
+
+- `dactyl-rex connect HOST`, `disconnect HOST`, `reconnect HOST`, `forget HOST`, `status`
 - `dactyl-rex ls -S SERVER`: the sessions, windows and terminals on a Rex server
-- `dactyl-rex attach -S SERVER BLOCK`: puts this terminal on one Rex terminal
-  - draws the screen and scrollback, then follows the live output
-  - sends what you type, and this terminal's size
-  - `--watch` shows it without typing or resizing
-- `dactyl-rex open -S SERVER [SESSION]`: starts one Dactyl terminal per Rex terminal, each running `attach`
-  - names them `rex-<session>-<block>` and labels them `rex.server`, `rex.session`, `rex.window`, `rex.block`
-  - `--dry-run` prints the `dcore run` commands and runs none
+- `dactyl-rex attach -S SERVER BLOCK`: puts this terminal on one Rex terminal; `--watch` shows it without typing or resizing
+- `dactyl-rex open -S SERVER [SESSION]`: one Dactyl terminal per Rex terminal, each running `attach`, without following later changes
+- `-S` takes `unix:///path/to/server.sock`, `ssh://[user@]host[:port]` or a host name. without it: `$DACTYL_REX_SERVER`, `$REX_SERVER`, then the local socket
+- `--rex PATH` when `rex` is somewhere else on the server
 
-## reaching a server
+## what does not map
 
-- `-S unix:///path/to/server.sock`: a server on this machine
-- `-S ssh://[user@]host[:port]` or `-S host`: runs `ssh host rex __internal dial-stdio`, the same relay Rex's own cli uses
-  - uses your ssh keys, agent and `~/.ssh/config`; it does not answer password prompts
-  - `--rex PATH` when `rex` is not on the remote `PATH` for non-interactive ssh
-- with no `-S`: `$DACTYL_REX_SERVER`, then `$REX_SERVER`, then the local socket
-- it needs nothing from Superlogical's services
-
-## what does not map one to one
-
-| Rex | Dactyl | what the bridge does |
-| --- | --- | --- |
-| session -> windows -> blocks, layout held by the server | terminals in dactyl-core, layout held by the window | one Dactyl terminal per Rex terminal. splits and their sizes are not copied |
-| floating layers, zoomed and detached blocks | none | listed as terminals; `ls` marks floating ones |
-| a block has one owner, and the owner sets its size | every viewer has its own size | `attach` takes ownership, so a Rex app showing the same terminal is resized to this pane |
-| the stream opens with a snapshot in Ghostty's binary format | any terminal | the snapshot is skipped and the screen is redrawn from `terminal.format` as escape sequences. output in between can be drawn twice |
-| input is a JSON string | raw bytes | typed bytes are decoded as UTF-8. legacy mouse reports that are not UTF-8 are lost |
-| blocks with no terminal (files, onboarding, tunnels) | none | skipped, and `open` says which |
-| custom (plugin) blocks with a terminal, from api revision 57 | a terminal | shown. typed text goes to the block's `input` method through `block.method`, one call at a time. mouse reports and most function keys are passed as text |
-| program status, resume records, ports, titles from the server | `OSC 7501`, `OSC 7577` read by dactyl-core | not carried: the Dactyl pane shows the bridge, not the agent's state |
-| new terminals, closes and renames on the Rex side | none | not followed. run `open` again |
-| lua actions, keymaps, the command palette, pairing, tailscale | Dactyl's own | not used |
-| reconnect tokens and stream resume | none | not used: a dropped connection ends `attach` |
+| Rex | what the bridge does |
+| --- | --- |
+| floating layers | shown beside the tiled panes |
+| zoomed and detached blocks | zoom is not copied |
+| blocks with no terminal (files, onboarding, tunnels) | left out |
+| moving a pane to another tab or session from Dactyl | not carried: it moves back |
+| reordering tabs or sessions from Dactyl | not carried |
+| reopening a closed pane from Dactyl | not supported |
+| a name cleared in Dactyl | the Rex name stays |
+| the program's arguments | not reported by Rex: a script shows as its shell, and a pane with an agent report shows as that agent |
+| the stream's Ghostty snapshot | skipped; the screen is redrawn from `terminal.format` |
+| input | decoded as UTF-8. legacy mouse reports that are not UTF-8 are lost |
+| resume records, lua actions, keymaps, pairing, tailscale | not used |
+| reconnect tokens and stream resume | not used: a reconnect draws the screen again |
+| ports | listed in the ports popup; forwarding needs a server that allows `ssh -L` |
 
 ## what was checked
 
-against a throwaway Rex 1.0.1 server (api revision 31) on linux, in an isolated folder:
+against throwaway Rex 1.0.1 servers (api revision 31) on linux.
 
-- `ls` over the unix socket, and over a stand-in `ssh` that runs `rex __internal dial-stdio` locally
-- `attach` in a test pty: the earlier screen is drawn, a typed command runs, `tput cols` and `tput lines` report the pty's size and follow a resize, UTF-8 input arrives, and the snapshot and Rex's own messages do not reach the screen
-- `open --dry-run` prints the expected `dcore run` line
+- `python3 test.py`: `ls`, `open --dry-run` and `attach` against a fake server that reports revision 31 or 57, and how text from a server is cleaned
+- `python3 real-test.py`: real openssh into the `tools/phone-test` sandbox. connecting and its failures, splits and tabs, agent status, killed connections, a dactyl-core restart, disconnect and reconnect, a stopped server. skipped without the Rex binary
+- by hand, in a window on a hidden display: the popup, sidebar, splits, status, renames, new tabs and splits, closing, 3000 lines of output, ssh killed during output, a server restart, a second client taking a terminal, a second window, light and dark
 
-`ls`, `open --dry-run` and `attach` were run again against a 1.0.1 server after the revision 57 changes.
-
-`python3 test.py` runs `ls`, `open --dry-run` and `attach` against a fake server that reports revision 31 or 57.
+not checked: a second physical machine, a mac, a server above revision 31, the Rex apps themselves as the second client, vim or another full-screen editor, port forwarding, fish or another remote login shell that is not `sh`-like.
 
 revision 57:
 
@@ -58,8 +87,6 @@ revision 57:
 - plugin blocks are recognised by `terminal` in their flavor's `ui` list from `block_creator.list`, and reached with `block.method`
 - sources: rex server 1.0.1's `rex api describe block.method`, and https://github.com/devlead/Devlead.Rex.Client/pull/22
 - never run against a 1.1 server. not confirmed: `data.connect` on a plugin block's `terminal`, `resize` on a plugin block, and blocks on another host
-
-not checked: a real ssh host, a mac, a real Rex server above revision 31, `open` creating terminals in a running dactyl-core, a full-screen program such as vim, a long scrollback.
 
 ## where the protocol comes from
 

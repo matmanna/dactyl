@@ -45,6 +45,7 @@ notes on the cells:
 - Dactyl user rules: `allow`, `never` and `relaunch` work; "ask on a remote machine" is not built
 - Dactyl agent rules: Claude Code through a hook; Codex, opencode and Crush through a background reporter
 - Dactyl remote machines: `dcore machine add` copies the local `dcore` to a machine with the same OS and CPU. for any other it downloads the release of its own version, and only linux x86_64 is published, so an ARM machine needs a `dcore` you install there yourself
+- Rex servers: the Dactyl window can connect to one over ssh and show its sessions, tabs and splits ([setups](/setups#rex)). tried against Rex 1.0.1 on linux
 - port forwarding: Dactyl has a ports button in the top bar that lists a session's listening ports and forwards one from an ssh machine with `ssh -L`. `dcore forward <machine> <port>` covers Herdr Network machines. herdr-core 0.1.23 has no forward command; its newer source does
 - Dactyl shortcuts: 71 of Rex's 80 defaults are bound, listed in [keyboard shortcuts](/keys)
 - Dactyl cli: `compat/rex-cli/rex` takes Rex's commands and runs them on dactyl-core. of 206 command and flag rows in its `PARITY.md`, 136 work, 54 are partial and 16 are not possible yet. install links it as `dactyl`, and as `rex` when no other `rex` is on PATH

@@ -43,6 +43,11 @@ if [ -x "$share/app/herdr-app" ] && HERDR_APP_HOME="$home" "$share/app/herdr-app
   exit 1
 fi
 
+# processes keeping Rex servers in the window; nothing on those servers ends
+if [ -d "${XDG_STATE_HOME:-$HOME/.local/state}/dactyl/rex" ] && [ -f "$home/dactyl/rex/dactyl-rex" ]; then
+  python3 -B "$home/dactyl/rex/dactyl-rex" stop-all >/dev/null 2>&1 || true
+fi
+
 # the dactyl and rex commands are links into Dactyl's files: remove only those
 for name in dactyl rex; do
   link=$bin/$name

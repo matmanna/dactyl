@@ -17,6 +17,7 @@ import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { tabsInBar } from "./dactyl-bar.js";
+import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion } from "./dactyl-motion.js";
 
 const DECK_H = 20;
@@ -116,6 +117,7 @@ export default class DactylTopbar extends View {
     watchUserPrograms(cx);
     watchTelemetry(cx, { ask: !welcomeOnce() });
     watchUpdates(cx);
+    watchServers(cx);
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -191,7 +193,8 @@ export default class DactylTopbar extends View {
     const activeTab = tabs.find((tb) => tb.active) ?? tabs[0];
     const lead = activeTab ? allPanes.find((p) => p.tab === activeTab.id) : null;
     const here = thisComputer(cx);
-    const machineName = (m) => (m ? m : here.pending ? "" : here.laptop ? "This laptop" : "This computer");
+    const rexId = serverIdOf(active);
+    const machineName = (m) => (rexId ? serverName(rexId) : m ? m : here.pending ? "" : here.laptop ? "This laptop" : "This computer");
     const project = active?.name ?? (active?.folder ? active.folder.split("/").pop() : "session");
     const inBar = tabsInBar({
       always: layoutOptions().bar_tabs === "always",
@@ -243,7 +246,7 @@ export default class DactylTopbar extends View {
           openOverlay({ mod: "dactyl-device-switcher", kind: "popup", frame: "none", width: 300, at: this.deviceAt ? below(this.deviceAt, 300) : { x: sw + 60, y: 58 } });
         })
         .child(div().relative().size(16).flex_none()
-          .child(svg(`mods/dactyl-topbar/${active?.machine ? "server" : here.laptop ? "laptop" : "desktop"}.svg`).size(16).text_color(t.muted))
+          .child(svg(`mods/dactyl-topbar/${active?.machine || rexId ? "server" : here.laptop ? "laptop" : "desktop"}.svg`).size(16).text_color(t.muted))
           .when(Boolean(elsewhere.attentionColor), (e) => e.child(
             div().absolute().left(8).top(-5).size(12).rounded(6).bg(t.chrome).flex().items_center().justify_center()
               .child(div().size(8).rounded(4).flex_none().bg(elsewhere.attentionColor)))))

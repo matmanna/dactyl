@@ -42,7 +42,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - keyboard shortcuts: 71 of rex's 80 defaults
   - command line: `dactyl` takes rex's commands; 136 of 206 work fully, 54 partly
   - lua scripts: 121 of 215 api entries work fully, 52 partly
-  - terminals from a rex server open in dactyl panes
+  - connect the window to a rex server over ssh: its sessions, tabs and splits
 - mod the window ui
   - herdr's layouts, themes and mods work here too
   - dark, charcoal, night, mocha, light and glass looks
@@ -97,7 +97,7 @@ curl -fsSL https://get.dactyl.fly | sh
 | bridge | mcp access for outside tools; early, talks to herdr-core | `services/bridge/` |
 | relay | not implemented | `services/relay/` |
 | rex cli and lua | Rex's command line and scripts, carried out on dactyl-core. custom blocks in lua are experimental | `compat/rex-cli/`, `compat/rex-lua/` |
-| rex bridge | shows terminals from a Rex server in Dactyl panes | `compat/rex-bridge/` |
+| rex bridge | shows a Rex server's sessions in the Dactyl window | `compat/rex-bridge/` |
 | installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |
 

@@ -8,6 +8,7 @@ import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { agentStates, mostUrgent, lineOf, rowMark, aboveBar, thisComputer } from "./dactyl-status.js";
+import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -31,6 +32,7 @@ export default class DactylDeviceSwitcher extends View {
     this.overlay = props()?.overlay;
     popupOpened("dactyl-device-switcher", this.overlay);
     watchUserPrograms(cx);
+    cx.spawn(async (cx) => { if (await loadServers()) cx.notify(); });
     // the top bar keeps its pill raised while this stamp is fresh
     cx.spawn(async (cx) => {
       for (;;) {
@@ -91,7 +93,7 @@ export default class DactylDeviceSwitcher extends View {
     // Group by machine: null first (This laptop), then remotename.
     const byMachine = new Map();
     for (const s of list) {
-      const k = s.machine ?? "";
+      const k = serverIdOf(s) ? `rex:${serverIdOf(s)}` : s.machine ?? "";
       byMachine.set(k, [...(byMachine.get(k) ?? []), s]);
     }
     // Shortcut numbers: flat order across machines, Alt+1..9.
@@ -108,7 +110,7 @@ export default class DactylDeviceSwitcher extends View {
       listRows.push(
         h_flex().id(`ds-machine-${mkey || "here"}`).w_full().pt(12).pb(4).px(10).gap(8).items_center().flex_none()
           .child(svg(`mods/dactyl-device-switcher/${mkey ? "server" : here.laptop ? "laptop" : "desktop"}.svg`).size(14).text_color(t.muted))
-          .child(div().text_size(13).font_semibold().text_color(t.foreground).child(mkey || (here.pending ? "" : here.name || "This computer")))
+          .child(div().text_size(13).font_semibold().text_color(t.foreground).child(mkey.startsWith("rex:") ? serverName(mkey.slice(4)) : mkey || (here.pending ? "" : here.name || "This computer")))
       );
       for (const s of arr) {
         n += 1;
@@ -161,6 +163,7 @@ export default class DactylDeviceSwitcher extends View {
     action("ds-new", "plus", name && !exists ? `New session "${name}"` : "New session", name ? "" : shortcut("space.new"),
       () => this.leave(() => run("space.new", name && !exists ? { name } : {})));
     action("ds-add", "server", "Add remote host", "", () => this.leave(() => run("mod.open", { name: "machine-add" })));
+    action("ds-rex", "server", "Connect to a Rex server", "", () => this.leave(() => run("mod.open", { name: "dactyl-rex" })));
     action("ds-settings", "settings", "Settings", shortcut("app.settings"), () => this.leave(() => run("app.settings")));
     this.picks = picks;
     this.sel = Math.min(this.sel ?? 0, picks.length - 1);
