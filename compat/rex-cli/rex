@@ -1333,9 +1333,12 @@ def raw_input(ctx, addr, data):
         kind = 6 if reply.get("automatic_input") and "automatic_input" in link.features else 0
         for i in range(0, len(data), 16384):
             link.write_frame(reply["channel"], kind, data[i:i + 16384])
-        deadline = time.monotonic() + 0.15
-        while link.frame(deadline) is not None:
-            pass
+        # frames are handled in order: an answer means the input is in, even if it ended the terminal
+        try:
+            link.call("terminal.get", {"terminal": addr})
+        except Fail as e:
+            if e.code != NOT_FOUND:
+                raise Fail(e.code, e.message + "; the text may still have been typed")
         link.write_frame(reply["channel"], 2, b"")
     finally:
         link.close()
@@ -1872,16 +1875,35 @@ def cmd_wait(ctx, opts, pos, command):
         target, kind = match("session", pos[0], w.sessions), "session"
     if target is None:
         raise Fail(NOT_FOUND, f'Error: target "{pos[0]}" not found')
-    while True:
-        fresh = ctx.refresh()
-        items = fresh.windows() if kind == "window" else fresh.sessions
-        if not any(x["id"] == target["id"] for x in items):
-            if opts.get("json"):
-                emit(json.dumps({kind + "_id": target["id"]}, separators=(",", ":")))
-            return
-        if deadline is not None and time.monotonic() >= deadline:
-            raise SystemExit(FAILED)
-        time.sleep(0.5)
+    stream = Core(ctx)
+    try:
+        stream.call("events.subscribe")
+        while True:
+            fresh = ctx.refresh()
+            items = fresh.windows() if kind == "window" else fresh.sessions
+            found = next((x for x in items if x["id"] == target["id"]), None)
+            if not found:
+                if opts.get("json"):
+                    emit(json.dumps({kind + "_id": target["id"]}, separators=(",", ":")))
+                return
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                raise SystemExit(FAILED)
+            poll = now + (0.5 if ctx.machine else 5)
+            if deadline is not None:
+                poll = min(poll, deadline)
+            while time.monotonic() < poll:
+                message = stream._line(poll) or {}
+                event = message.get("params") or {}
+                if message.get("method") == "missed" or (
+                        event.get("type") in ("finished", "lost", "removed", "labels")
+                        and any(b["addr"] == event.get("terminal") for b in found["blocks"])):
+                    break
+                # a window saves its document often while it is in use
+                if event.get("type") == "doc" and event["data"]["name"] == rexlayout.DOC:
+                    poll = min(poll, now + 0.5)
+    finally:
+        stream.close()
 
 
 # dactyl-core's extra notifications, as rex's terminal events and their fields

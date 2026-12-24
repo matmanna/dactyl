@@ -231,6 +231,17 @@ has "submit, env and cwd" "$(R capture -b "$B1")" "env-bar in $D/work"
 printf 'echo piped-$((3*3))\n' | R send -s work -w 1
 sleep 0.5
 has "send from stdin" "$(R capture -s work -w 1)" "piped-9"
+BE="$(R split -s work --shell=none --json -- sh | J "d['block_ids'][0]")"
+sleep 0.3
+code "send that ends the program" 0 R send -b "$BE" 'exit
+'
+BR="$(R split -s work --shell=none --keep-open --json -- sh -c "stty raw -echo; echo ready; sleep 1; head -c 200000 >'$D/work/typed'" | J "d['block_ids'][0]")"
+for _ in $(seq 50); do case "$(R capture -b "$BR")" in *ready*) break ;; esac; sleep 0.1; done
+python3 -c 'print("0123456789" * 20000, end="")' >"$D/work/typing"
+code "a long send to a program that is not reading yet" 0 R send -b "$BR" <"$D/work/typing"
+R wait --for 10s "$BR"
+cmp -s "$D/work/typing" "$D/work/typed" && ok || bad "a long send lost text"
+R block close "$BR"
 printf 'echo sub-$((6*7))\n' | R send --submit -b "$B1"
 sleep 0.6
 has "submit from stdin" "$(R capture -b "$B1")" "sub-42"
@@ -300,6 +311,17 @@ BG+=($WW)
 sleep 0.5; R block close "$BX"
 wait "$WW"; eq "wait for a window by position" "$?" "0"
 has "wait window json" "$(cat "$D/waitwin.out")" '{"window_id":"window:tb'
+R new moving --json -- sleep 600 >/dev/null
+BM="$(R window new -s moving --json -- sleep 600 | J "d['block_ids'][0]")"
+start=$SECONDS
+"${NOAPP[@]}" "$REX" wait --for 20s -s moving 2 &
+WM=$!
+BG+=($WM)
+sleep 0.8; R api call terminal.label "{\"terminal\":\"${BM#block:}\",\"labels\":{\"herdr.space\":\"elsewhere\",\"herdr.tab\":\"elsewhere\"}}" >/dev/null
+wait "$WM"; eq "wait for a window whose block moved away" "$?" "0"
+[ $((SECONDS - start)) -lt 5 ] && ok || bad "wait did not notice the block moving away"
+code "wait --for on a session that stays" 1 R wait --for 1s moving
+R kill moving session:elsewhere
 
 code "wait on a block that already closed" 3 R wait "$BW"
 
