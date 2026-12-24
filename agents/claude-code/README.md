@@ -9,6 +9,7 @@ a claude code hook that sends `OSC 7577` with `claude --resume <session id>`. da
 - on `SessionStart`: reads `session_id` from the hook's json and reports `claude --resume <id>`
   - fires again after `/clear`, so the report follows the current session
 - on `SessionEnd`: sends a clear, so a session you closed is not started again
+  - not when the reason is `other`: claude says that when it is killed, as on a core stop, and the report has to stay
 - does nothing when `OSC7577_TOKEN` is not set (a terminal that does not speak the protocol)
 - prints nothing, because a `SessionStart` hook's stdout is added to the conversation
 
@@ -41,10 +42,13 @@ a claude code hook that sends `OSC 7577` with `claude --resume <session id>`. da
 
 ## what was checked
 
-- with a stand-in for claude (a script named `claude` that runs the hook in its own session with the json on stdin, then waits) in an isolated dactyl-core: the record `claude --resume <id>` is stored, and after a server stop and start the terminal runs that command
-- not checked: the `end` call
-- the settings shape, the stdin fields and the missing controlling terminal come from claude code's hooks documentation, read 2026-12-18
-- not checked: a real claude code session. it costs money and was not run
+- claude code 2.1.358 in an isolated dactyl-core 0.1.23, against a fake model server, with [../resume/real-test.py](../resume/README.md)
+  - after a core stop and start the terminal runs `claude --resume <id>`, and the next request carries the earlier prompt
+  - two sessions in one folder each get their own back
+  - after `/clear` the later session comes back
+  - `/exit` takes the report back
+- `SessionEnd` reasons seen: `clear` on `/clear`, `prompt_input_exit` on `/exit`, `other` on a core stop
+- not checked: a real reboot, `/resume` and `/logout` inside claude, a real model
 - not checked: macos. `ps -o tty=` prints `ttys003` there and the script prepends `/dev/`; i'm guessing that is enough
 - the docs also describe a `terminalSequence` hook output for sending escape sequences. this hook does not use it; it was not tried
 

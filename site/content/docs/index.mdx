@@ -116,22 +116,24 @@ yes. open the command palette, run "Connect to a Rex server", and type an ssh ho
 
 <Accordion id="rex-clients" title="can rex's apps connect to dactyl, even from my phone?">
 
-yes, experimental. a bridge answers rex's server api with your dactyl terminals. it is in the source and not in the beta files yet, so it needs a checkout of the repo. on a machine with no rex installed, from the checkout:
+yes, experimental and off by default. a bridge answers rex's server api with your dactyl terminals. linux only.
+
+turn it on in settings > machines > "Let Rex's apps connect", or:
 
 ```sh
-ls -l ~/.local/bin/rex   # go on if it is missing or points into dactyl
-ln -sfn "$PWD/compat/rex-serve/rex" ~/.local/bin/rex
-sudo loginctl enable-linger "$USER"
+dactyl rex-apps on
+sudo loginctl enable-linger "$USER"   # so it works after you log out
 ```
 
-then add the machine over ssh in rex's app.
+then add the machine over ssh in rex's app. `dactyl rex-apps status` shows the state and `dactyl rex-apps off` undoes it.
 
 - it has not been tried on a phone yet
-- ssh only. the bridge does nothing for rex's pairing or tailscale
+- ssh only. the bridge does nothing for rex's pairing or tailscale, and opens no network port
 - closing a tab on the phone ends what runs in it, with no undo
 - the desktop window decides each terminal's size, so a phone sees desktop-sized columns
 - terminals only: no file blocks or floating panes
-- while linked, `rex` on that machine is the bridge. `dactyl` still works. to undo: `ln -sfn ~/.local/share/dactyl/client/compat/rex-cli/rex ~/.local/bin/rex`
+- while on, the few calls rex's apps make to `rex` (server status, server start, dial-stdio, version) go to the bridge. every other `rex` command, and all of `dactyl`, works as before
+- it does not turn on where `rex` is a real rex or another program
 
 </Accordion>
 
