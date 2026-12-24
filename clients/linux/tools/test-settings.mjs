@@ -58,6 +58,13 @@ check("previews wrap into rows", lines("", 1), [["Dark theme", ["Dactyl"]], ["",
 check("a name searched for leaves that preview", lines("charc", 5), [["Dark theme", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
 check("the search finds them by name", m.filterRows(m.themeRows(groups("dactyl", "dark"), "charcoal", 5), "charcoal", "about").length, 1);
 
+const nav = m.navItems(m.SECTIONS);
+check("sections are set apart in three groups", nav.filter((n) => n.gap).map((n) => n.id), ["terminal", "about"]);
+check("every section has its own icon", [new Set(nav.map((n) => n.icon)).size, nav.some((n) => n.icon === "dot")], [nav.length, false]);
+const more = m.navItems([["terminal", "T"], ["agents", "A"], ["server", "S"], ["closing", "C"], ["about", "B"]]);
+check("sections added later draw, known or not", more.map((n) => [n.icon, n.gap]), [["terminal", false], ["bot", false], ["plug", false], ["dot", false], ["info", true]]);
+for (const n of nav.concat(more)) readFileSync(`${here}mods/dactyl-settings/${n.icon}.svg`);
+
 check("a write makes the parents it needs", m.withPath({ a: 1 }, "layouts.dactyl.bar", "top"), { a: 1, layouts: { dactyl: { bar: "top" } } });
 check("undefined takes the key out", m.withPath({ sounds: { enabled: false, done: "x" } }, "sounds.enabled", undefined), { sounds: { done: "x" } });
 

@@ -8,6 +8,29 @@ export { SECTIONS };
 // herdr-app's section names, for anything still asking with them
 const ALIASES = { look: "appearance", alerts: "notifications", updates: "about", privacy: "about" };
 
+// each section's icon in the sidebar, and the group it sits in: a new group starts after a gap
+const MARKS = {
+  appearance: ["sun", 0],
+  layout: ["panels", 0],
+  terminal: ["terminal", 1],
+  keyboard: ["keyboard", 1],
+  notifications: ["bell", 1],
+  machines: ["server", 1],
+  agents: ["bot", 1],
+  server: ["plug", 1],
+  about: ["info", 2],
+};
+
+export function navItems(sections) {
+  let last;
+  return sections.map(([id, label], i) => {
+    const [icon, group = last] = MARKS[id] ?? ["dot"];
+    const gap = i > 0 && group !== last;
+    last = group;
+    return { id, label, icon, gap };
+  });
+}
+
 export function sectionId(name) {
   const id = ALIASES[name] ?? name;
   return SECTIONS.some(([s]) => s === id) ? id : SECTIONS[0][0];

@@ -13,7 +13,7 @@ import { onPopover, seeThrough } from "./dactyl-look.js";
 import { wear, storedThemes } from "./dactyl-wear.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
-import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, withPath } from "./model.js";
+import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, navItems, withPath } from "./model.js";
 
 const NARROW = 600;
 const TILE = 100;
@@ -472,12 +472,18 @@ export default class DactylSettings extends View {
     this.sel = Math.min(this.sel, rows.length - 1);
     const searching = Boolean(this.query.trim()) && !this.pick;
     const heading = this.pick ? this.pick.row.title : searching ? "Results" : SECTIONS.find(([id]) => id === this.section)[1];
-    const nav = SECTIONS.map(([id, label]) => {
+    // a wash of the text color, so the tile reads on every theme, see-through ones too
+    const tile = `${t.foreground.slice(0, 7)}12`;
+    const nav = navItems(SECTIONS).map(({ id, label, icon, gap }) => {
       const on = id === this.section && !searching;
-      return div().id(`nav-${id}`).h(30).px(10).flex().flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
+      return h_flex().id(`nav-${id}`).h(32).pl(4).pr(10).gap(10).flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
+        .when(gap && !this.narrow, (e) => e.mt(10))
         .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
         .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => this.go(cx, id)).child(label);
+        .on_click((_e, cx) => this.go(cx, id))
+        .child(div().size(24).flex_none().flex().items_center().justify_center().rounded(6).bg(tile)
+          .child(svg(`mods/dactyl-settings/${icon}.svg`).size(14).text_color(on ? t.foreground : t.muted)))
+        .child(label);
     });
     if (this.reveal && rows.length) {
       this.reveal = false;
