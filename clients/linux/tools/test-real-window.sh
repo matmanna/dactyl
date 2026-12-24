@@ -133,12 +133,14 @@ for mod in "$REPO"/clients/linux/mods/*/; do
   python3 -I -c 'import json, sys; sys.exit("overlay" not in json.load(open(sys.argv[1])))' "$mod/mod.json" || continue
   app do mod.open --name "$name" >/dev/null || fail "$name: mod.open was refused"
   # the confirm dialog closes itself when nothing asked a question, so only its errors are checked
-  [ "$name" = dactyl-confirm ] || until_status "'$name' in s['overlays']" || { no_errors "$name"; fail "$name did not open"; }
+  # dactyl-shortcuts hands over to the settings screen and closes
+  [ "$name" = dactyl-confirm ] || [ "$name" = dactyl-shortcuts ] || until_status "'$name' in s['overlays']" || { no_errors "$name"; fail "$name did not open"; }
   sleep 1
   no_errors "$name"
-  if [ "$(status "'$name' in s['overlays']")" = True ]; then
+  [ "$name" != dactyl-shortcuts ] || until_status "'dactyl-settings' in s['overlays']" || fail "$name did not open settings"
+  if [ "$(status "s['overlays'] != []")" = True ]; then
     app do overlay.close >/dev/null
-    until_status "'$name' not in s['overlays']" || fail "$name did not close"
+    until_status "s['overlays'] == []" || fail "$name did not close"
   fi
   echo "ok   $name"
 done

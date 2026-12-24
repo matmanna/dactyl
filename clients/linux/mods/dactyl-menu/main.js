@@ -6,6 +6,8 @@ import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { themeGroup, themeTitle } from "./dactyl-themes.js";
+import { paletteOf } from "./dactyl-look.js";
+import { wear, shownTheme } from "./dactyl-wear.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
@@ -134,21 +136,18 @@ export default class DactylMenu extends View {
       }));
     }
     if (p.kind === "theme") {
-      const now = theme();
-      const same = (c) => c.chrome === now.chrome && c.background === now.background && c.foreground === now.foreground && c.accent === now.accent;
       const label = (n) => n.replace(/^dactyl-?/, "Dactyl ").trim().replace(/(^|[ -])([a-z])/g, (_m, a, b) => (a === "-" ? " " : a) + b.toUpperCase());
-      // a glass layout only works with its own translucent themes, and they only work with it
-      const look = /^dactyl-(glass|frost)/.exec(layout()?.theme?.dark ?? "")?.[0] ?? null;
-      const fits = (n) => look ? n.startsWith(look) : n.startsWith("dactyl") && !/^dactyl-(glass|frost)/.test(n);
-      const fitting = themes().filter((x) => fits(x.name));
+      const shown = paletteOf(shownTheme() ?? "");
+      const same = (x) => x.name === shown;
+      const fitting = themes().filter((x) => x.name.startsWith("dactyl") && paletteOf(x.name) === x.name);
       // the menu stays short: of the other themes it shows the one in use, and the palette searches the rest
       const more = fitting.filter((x) => themeGroup(x.name));
       const entry = (x, name) => ({
-        label: name, note: x.light ? "Light" : "Dark", on: same(x.colors),
-        work: () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
+        label: name, note: x.light ? "Light" : "Dark", on: same(x),
+        work: () => { wear({ pick: x.name }); return setAppearance(x.light ? "light" : "dark"); },
       });
       const out = fitting.filter((x) => !themeGroup(x.name)).map((x) => entry(x, label(x.name)))
-        .concat(more.filter((x) => same(x.colors)).slice(0, 1).map((x) => entry(x, themeTitle(x.name))));
+        .concat(more.filter(same).slice(0, 1).map((x) => entry(x, themeTitle(x.name))));
       if (more.length) {
         out.push({ label: "More themes...", note: String(more.length), sep: true, go: () => {
           setShared("dactyl.palette.start", { query: ":", group: themeGroup(more[0].name), at: Date.now() });

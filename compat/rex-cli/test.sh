@@ -920,6 +920,11 @@ G -C "$WD/shop" update-ref refs/remotes/origin/far main
 eq "worktree folder from git config" "$(RW new far --json -- sleep 600 | J "d['path']")" "$WD/trees/shop/far"
 eq "a remote branch is tracked" "$(G -C "$WD/shop" config branch.far.merge)" "refs/heads/far"
 R kill far
+G -C "$WD/shop" config --unset dactyl.worktrees
+mkdir -p "$D/app"; printf '{"worktrees":{"directory":"%s/set"}}' "$WD" >"$D/app/settings.json"
+eq "worktree folder from settings.json" "$(RW new near --json -- sleep 600 | J "d['path']")" "$WD/set/shop/near"
+R kill near
+rm "$D/app/settings.json"
 has "worktree outside a repository" "$(cd "$D/home" && R worktree ls 2>&1)" "not a git repository"
 
 R kill "$SID"

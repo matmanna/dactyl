@@ -39,6 +39,21 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 - dactyl's telemetry is off, and herdr-app's telemetry and updates are off
 - needs `Xvfb`, `xwd` and a vulkan driver that draws to a plain X server; `VK_DRIVER_FILES` picks one. `--shots DIR` saves a screenshot of each window and needs `import`
 
+## blocks
+
+- `bench/blocks.py` times one lua block, `compat/rex-lua/examples/tasks.lua`, with 4,000 made-up tasks in a 120x40 pseudo-terminal
+  - each sample runs from the key being written to the terminal until the whole redraw has been read back
+  - a redraw ends at the end of its synchronized output, or, on a runtime without it, once every row of a full repaint is in. nothing waits on a timer
+  - 3 runs of 300 samples per action after 30 thrown away. the table holds the median of each run's median and p95
+  - "background update" is a method call over the block's socket, standing in for the timer, which is off
+  - first draw is from start until the first whole redraw, over 10 starts. memory is the proportional set size of the block's processes
+- needs `luajit` or lua 5.1. no dactyl-core is started: a stand-in answers the one question the block host asks it
+- `python3 bench/blocks.py`: about a minute
+- `--all-rows`: the block hands over all 4,000 rows on each draw, as a block without the virtual list does
+- `--runtime DIR`: measure another copy of `compat/rex-lua`, such as an older checkout
+- `DACTYL_LUA_BIN=lua5.1`: another interpreter
+- not measured: the time the terminal takes to put the bytes on the screen
+
 ## pull requests
 
 - a pull request that changes the server, the linux client, `compat/`, `app.lock` or the suite gets one comment, updated on every push
@@ -109,3 +124,18 @@ same interface for each: start, stop, server pids, list, create, send, capture, 
 - dactyl-core is a fork of herdr-core 0.1.23 at the same protocol version, so most rows measure the same code. differences come from build, link type and the fork's changes
 - the machine is a normal desktop with other work running, so treat differences under about 20 percent as noise
 - numbers come from the cli, not from the socket api. a client that holds a connection open would see lower latencies
+
+## lua scripts
+
+`lua/` measures how fast lua runs: 19 programs of our own, written for lua 5.1, under luajit, lua 5.1, `dactyl-lua`, rex 1.0.1 and rex 1.1.0-preview.4 (`rex do`).
+
+- `bench/lua/run.sh`: 5 runs of each program under every runtime found, turns taken. a few minutes, most of it rex
+- `bench/lua/run.sh --quick`: one round of each, checks the answers only, no timing. rex is left out unless named. `tools/check.sh` runs this
+- `--only luajit|lua5.1|dactyl|rex|rex-preview` (repeat for more), `--runs N`, `--out FILE` (json), `--no-calls`
+- `--rex-bin PATH` and `--rex-preview-bin PATH`, else `~/.local/opt/rex/<version>/rex`. a missing one is skipped
+- `--before PATH`: an older `dactyl-lua`, measured beside this one. get one with `git archive <commit> compat/rex-lua | tar -x -C <folder>`
+- each program in `lua/programs/` times a fixed number of rounds and prints the seconds and a checksum. a wrong checksum stops the run
+- times in the table are wall clock of the whole command, so they include starting the runtime. the json also has the time each program measured inside itself
+- `lua/calls.lua`: the cost of calls from a script to the host and to dactyl-core, and events handled per second. dactyl only
+- memory is the peak resident size of the processes one script run adds, summed. the rex server itself is not counted
+- every core and server is started in a temp folder and stopped at the end. set `TMPDIR` to a short path if the socket path gets too long

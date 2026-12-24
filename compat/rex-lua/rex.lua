@@ -1,5 +1,8 @@
 local unpack = unpack or table.unpack
+dofile((arg[0]:match("^(.*/)") or "./") .. "sandbox.lua")
 local loadstring = loadstring or load
+
+dofile((debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "ext.lua")
 
 local IN = assert(io.open(os.getenv("DACTYL_LUA_IN"), "r"))
 local OUT = assert(io.open(os.getenv("DACTYL_LUA_OUT"), "w"))
@@ -15,6 +18,7 @@ local NULL = setmetatable({}, { __tostring = function() return "null" end })
 local escapes = { ['"'] = '\\"', ["\\"] = "\\\\", ["\b"] = "\\b", ["\f"] = "\\f", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
 local function quote(s)
+  if not s:find('[%c"\\]') then return '"' .. s .. '"' end
   return '"' .. s:gsub('[%c"\\]', function(c)
     return escapes[c] or string.format("\\u%04x", c:byte())
   end) .. '"'
@@ -56,12 +60,16 @@ local function encode_value(v, indent, depth, seen)
     for i = 1, #v do parts[i] = encode_value(v[i], indent, depth + 1, seen) end
     out = "[" .. inner .. table.concat(parts, sep) .. pad .. "]"
   else
-    local keys = {}
+    local keys, mixed = {}, false
     for k in pairs(v) do
-      if type(k) ~= "string" and type(k) ~= "number" then error("cannot encode a table key of type " .. type(k), 0) end
+      if type(k) ~= "string" then
+        if type(k) ~= "number" then error("cannot encode a table key of type " .. type(k), 0) end
+        mixed = true
+      end
       keys[#keys + 1] = k
     end
-    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    -- luajit cannot compile a sort that calls back into lua
+    table.sort(keys, mixed and function(a, b) return tostring(a) < tostring(b) end or nil)
     for i, k in ipairs(keys) do
       parts[i] = quote(tostring(k)) .. colon .. encode_value(v[k], indent, depth + 1, seen)
     end
@@ -89,22 +97,28 @@ end
 
 local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
 
+local function skip(s, i)
+  local b = s:byte(i)
+  if b and b > 32 then return i end
+  return s:find("%S", i)
+end
+
 local function decode_at(s, i, keep)
-  i = s:find("%S", i)
+  i = skip(s, i)
   if not i then error("unexpected end of JSON", 0) end
   local c = s:sub(i, i)
   if c == "{" then
     local t = {}
-    i = s:find("%S", i + 1)
+    i = skip(s, i + 1)
     if s:sub(i, i) == "}" then return t, i + 1 end
     while true do
       local k
       k, i = decode_at(s, i, keep)
       if type(k) ~= "string" then error("expected a string key at " .. i, 0) end
-      i = s:find("%S", i)
+      i = skip(s, i)
       if s:sub(i, i) ~= ":" then error("expected ':' at " .. i, 0) end
       t[k], i = decode_at(s, i + 1, keep)
-      i = s:find("%S", i)
+      i = skip(s, i)
       local d = s:sub(i, i)
       if d == "}" then return t, i + 1 end
       if d ~= "," then error("expected ',' or '}' at " .. i, 0) end
@@ -112,19 +126,21 @@ local function decode_at(s, i, keep)
     end
   elseif c == "[" then
     local t = {}
-    i = s:find("%S", i + 1)
+    i = skip(s, i + 1)
     if s:sub(i, i) == "]" then return t, i + 1 end
     while true do
       local v
       v, i = decode_at(s, i, keep)
       if v ~= nil then t[#t + 1] = v end
-      i = s:find("%S", i)
+      i = skip(s, i)
       local d = s:sub(i, i)
       if d == "]" then return t, i + 1 end
       if d ~= "," then error("expected ',' or ']' at " .. i, 0) end
       i = i + 1
     end
   elseif c == '"' then
+    local first = s:find('["\\]', i + 1)
+    if first and s:byte(first) == 34 then return s:sub(i + 1, first - 1), first + 1 end
     local parts = {}
     local j = i + 1
     while true do
@@ -429,7 +445,7 @@ function rex.tui.text(value, opts)
 end
 
 function rex.tui.list(t)
-  return { kind = "list", items = t.items or {}, selected = t.selected }
+  return { kind = "list", items = t.items or {}, selected = t.selected, count = t.count, row = t.row }
 end
 
 function rex.tui.input(t)
@@ -438,6 +454,41 @@ end
 
 function rex.tui.hints(list)
   return { kind = "hints", hints = list }
+end
+
+-- a list longer than this goes to the host without its rows, which then asks for the ones in view
+local LONG_LIST = 100
+
+local function without_rows(tree)
+  if type(tree) ~= "table" then return plain(tree), {} end
+  local rows = {}
+  local function cut(node, at)
+    if type(node) ~= "table" or node.kind ~= "list" then return plain(node) end
+    local items, row, total = node.items, node.row, node.count
+    if type(row) ~= "function" then
+      if type(items) ~= "table" or #items <= LONG_LIST then return plain(node) end
+      total, row = #items, function(i) return items[i] end
+    end
+    rows[at] = row
+    total = tonumber(total) or 0
+    return { kind = "list", selected = plain(node.selected), total = total >= 1 and total < math.huge and math.floor(total) or 0 }
+  end
+  if tree.kind then return cut(tree, 1), rows end
+  local out = {}
+  for k, node in pairs(tree) do out[k] = cut(node, k) end
+  return out, rows
+end
+
+local function add_rows(view, rows, want)
+  for _, w in ipairs(want) do
+    local items = {}
+    for i = w.from, w.to do
+      local item = rows[w.at](i)
+      items[#items + 1] = item == nil and "" or plain(item)
+    end
+    local node = view.kind and view or view[w.at]
+    node.first, node.items = w.from, items
+  end
 end
 
 local drawing = false
@@ -904,6 +955,7 @@ function proc_methods.kill(h, signal) request("proc_kill", { id = h._id, signal 
 function proc_methods.running(h) return request("proc_running", { id = h._id }).v == true end
 
 rex.exec = setmetatable({
+  login_path = function() return answer(request("login_path")) end,
   start = function(argv, opts)
     local r, err = answer(request("exec_start", { argv = argv, opts = exec_opts(opts, true) }))
     if r == nil then return nil, err end
@@ -921,6 +973,9 @@ rex.exec = setmetatable({
     return answer(request("exec", { argv = argv, opts = exec_opts(opts) }))
   end,
 })
+
+-- math.huge is what rex gives where nothing limits the run
+function rex.time_left() return request("time_left").v or math.huge end
 
 function rex.log(level, message)
   if MODE == "config" then return end
@@ -1035,6 +1090,11 @@ if MODE == "script" or MODE == "block" then
 else
   function rex.on()
     issue("warning", "rex.on is never called from the configuration file")
+  end
+
+  function rex.sleep(seconds)
+    if loading then error("rex.sleep has nothing to pause while the file loads", 2) end
+    request("sleep", { seconds = tonumber(seconds) or 0 })
   end
 end
 
@@ -1156,10 +1216,10 @@ local function fail(err)
 end
 
 local function event_loop()
-  local announced = false
+  local announced, handled = false, false
   while true do
-    local reply = request("next", { announce = not announced })
-    announced = true
+    local reply = request("next", { announce = not announced, scope_end = handled })
+    announced, handled = true, true
     local m = reply.v or {}
     if m.kind == "timer" then
       local t = timers[m.id]
@@ -1184,7 +1244,6 @@ local function event_loop()
     else
       return m.code or 0
     end
-    request("scope_end")
   end
 end
 
@@ -1232,12 +1291,25 @@ local function run_block()
   end
   request("block_start", { events = wanted, flavor = name, title = def.title, files = files(), watch = watch })
 
+  local function failed(err) return rex.tui.text("draw failed: " .. tostring(err), { wrap = true }) end
+
+  local function show_tree(tree)
+    local view, rows = without_rows(tree)
+    local reply = request("block_draw", { tree = view, problem = problem, state = plain(self.state) })
+    local want = type(reply.v) == "table" and reply.v.want
+    if not want then return end
+    drawing = true
+    local ok, err = pcall(add_rows, view, rows, want)
+    drawing = false
+    request("block_draw", { tree = ok and view or failed(err), problem = problem, final = true })
+  end
+
   local function draw()
     drawing = true
     local ok, tree = pcall(def.draw, self)
     drawing = false
-    if not ok then tree = rex.tui.text("draw failed: " .. tostring(tree), { wrap = true }) end
-    local sent, why = pcall(request, "block_draw", { tree = plain(tree), problem = problem, state = plain(self.state) })
+    if not ok then tree = failed(tree) end
+    local sent, why = pcall(show_tree, tree)
     if not sent then
       local shown = rex.tui.text("cannot draw or save: " .. tostring(why), { wrap = true })
       request("block_draw", { tree = shown, problem = problem })
@@ -1335,7 +1407,9 @@ local function main()
       if not found then fail("no binding with the id " .. boot.binding) end
       if found.fn then
         local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = "key" }
+        request("limit", { kind = "key", what = found.key })
         local ok, problem = pcall(found.fn, ctx, { keybinding = found.key })
+        request("limit")
         if not ok then fail(problem) end
         finish(0)
       end
@@ -1349,7 +1423,9 @@ local function main()
       if not reply.ok then fail(reply.err) end
       finish(0)
     end
+    request("limit", { kind = "action", what = boot.action })
     local result, failure = run_action(action, boot.args, boot.origin)
+    request("limit")
     if failure then fail(failure) end
     local ok, problem = pcall(show, result)
     if not ok then fail(problem) end

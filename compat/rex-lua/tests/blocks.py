@@ -7,6 +7,10 @@ BLOCK = os.path.join(HERE, "..", "dactyl-block")
 LUA = os.path.join(HERE, "..", "dactyl-lua")
 REX = os.path.join(HERE, "..", "..", "rex-cli", "rex")
 FILES = os.path.abspath(os.path.join(HERE, "..", "examples", "files.lua"))
+TASKS = os.path.abspath(os.path.join(HERE, "..", "examples", "tasks.lua"))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+from screen import Screen
 RUNTIME, STATE = os.environ["XDG_RUNTIME_DIR"], os.environ["XDG_STATE_HOME"]
 if os.environ.get("DC_SESSION") != "rexlua" or RUNTIME.startswith("/run/"):
     sys.exit("run this through smoke.sh")
@@ -42,21 +46,25 @@ class Term:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.execv(sys.executable, [sys.executable, "-B", BLOCK, "run"] + list(argv))
+        self.screen = Screen(60, 16)
         self.resize(60, 16)
         self.seen, self.status = b"", None
 
     def resize(self, cols, rows):
+        self.screen.resize(cols, rows)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def pump(self, seconds=0.05):
         if select.select([self.fd], [], [], seconds)[0]:
             try:
-                self.seen += os.read(self.fd, 65536)
+                data = os.read(self.fd, 65536)
+                self.seen += data
+                self.screen.feed(data)
             except OSError:
                 time.sleep(seconds)
 
     def frame(self):
-        return self.seen[self.seen.rfind(b"\x1b[H"):].decode("utf-8", "replace")
+        return self.screen.text()
 
     def expect(self, want, seconds=8):
         end = time.monotonic() + seconds
@@ -388,6 +396,86 @@ check("rex block new opens a block", code == 0 and until(lambda: run(BLOCK, "lis
 for ident in run(BLOCK, "list")[1].split():
     run(BLOCK, "call", "--id", ident, "quit")
 check("a method can close the block", until(lambda: not run(BLOCK, "list")[1].strip()), run(BLOCK, "list"))
+
+def settle(t, quiet=0.3):
+    """read until nothing more arrives, then the screen as it stands"""
+    size = -1
+    while size != len(t.seen):
+        size, end = len(t.seen), time.monotonic() + quiet
+        while time.monotonic() < end:
+            t.pump(0.02)
+    return t.screen.shown
+
+
+def repainted(t):
+    """the screen after the block is made to draw all of it again"""
+    before = t.seen.count(b"\x1b[H")
+    os.kill(t.pid, signal.SIGWINCH)
+    until(lambda: (t.pump(), t.seen.count(b"\x1b[H") > before)[1])
+    return settle(t)
+
+
+board = json.dumps({"count": 4000, "every": 0})
+whole = json.dumps({"count": 4000, "every": 0, "all_rows": True})
+few, every_row = Term(TASKS, "--id", "tasks", "--options", board), Term(TASKS, "--id", "tasks-whole", "--options", whole)
+check("the task board draws", few.expect("4000 of 4000 tasks") and every_row.expect("4000 of 4000 tasks"), few.frame())
+keys = ["j", "j", "k", "\x1b[6~", "\x1b[6~", "\x1b[6~", "\x1b[F", "k", "\x1b[H", " ", "p", "j", " ", "p", "s", "s", "/",
+        "t", "i", "d", "e", "\r", "j", "\x1b", "s", "/", "z", "z", "z", "\x1b", "s"]
+differs, partial = [], []
+for number, key in enumerate(keys):
+    for t in (few, every_row):
+        t.press(key)
+    shown = settle(few, 0.15)
+    if shown != settle(every_row, 0.15):
+        differs.append((number, key, few.frame(), every_row.frame()))
+    if number % 3 == 0 and repainted(few) != shown:
+        partial.append((number, key, few.frame()))
+for ident in ("tasks", "tasks-whole"):
+    call(ident, "refresh")
+check("rows in view draw as every row does", not differs and settle(few) == settle(every_row), differs[:1])
+check("changed rows leave the screen a full repaint would", not partial and repainted(few) == settle(few), partial[:1])
+few.resize(40, 9)
+every_row.resize(40, 9)
+for t in (few, every_row):
+    os.kill(t.pid, signal.SIGWINCH)
+check("and after a resize", settle(few) == settle(every_row) and "tasks" in few.frame(), few.frame())
+settle(few)
+writes, before = few.screen.writes, call("tasks", "current")
+os.write(few.fd, b"jjjjjjjj")
+settle(few)
+check("keys that arrive together make one redraw", few.screen.writes == writes + 1
+      and call("tasks", "current")["id"] != before["id"], (few.screen.writes - writes, few.frame()))
+for t in (few, every_row):
+    t.press("q")
+    t.wait()
+
+long = lua_file("long.lua", r"""rex.block_type{
+  name = "test.long",
+  keys = { x = "shrink", j = "down" },
+  init = function(self) self.at, self.total = 150, 200 end,
+  methods = { shrink = function(self) self.total = 3 end, down = function(self) self.at = self.at + 40 end },
+  draw = function(self)
+    if self.total == 3 then
+      return rex.tui.list{ count = 3, selected = 1, row = function(i)
+        if i == 2 then return nil end
+        if i == 3 then error("no third row") end
+        return "one"
+      end }
+    end
+    local items = {}
+    for i = 1, self.total do items[i] = "item " .. i end
+    return rex.tui.list{ items = items, selected = self.at }
+  end,
+}
+""")
+t = Term(long, "--id", "long")
+check("a long list given as items shows the selected row", t.expect("> item 150"), t.frame())
+t.press("j")
+check("and scrolls", t.expect("> item 190") and "item 175" in t.frame(), t.frame())
+t.press("x")
+check("an error in a row function is shown", t.expect("draw failed") and "no third row" in t.frame(), t.frame())
+t.press("\x03")
+check("and the block still quits", t.wait() == 0)
 
 print("blocks passed: %d, failed: %d" % (passed, failed))
 sys.exit(1 if failed else 0)

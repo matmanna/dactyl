@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions, notify } from "herdr";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { reduced } from "./dactyl-motion.js";
+import { wear } from "./dactyl-wear.js";
 import { Elastic } from "./dactyl-scroll.js";
 
 // with reduce motion the card and the mascot are simply where they end up
@@ -11,11 +12,11 @@ const give = (el, prop, policy) => (reduced() ? el : el.spring(prop, policy));
 
 const LOOKS = [
   { id: "auto", label: "Auto", theme: "dactyl", other: "dactyl-light" },
-  { id: "dark", label: "Dark", theme: "dactyl", glass: "dactyl-glass", appearance: "dark" },
-  { id: "charcoal", label: "Charcoal", theme: "dactyl-charcoal", glass: "dactyl-glass-charcoal", appearance: "dark" },
+  { id: "dark", label: "Dark", theme: "dactyl", appearance: "dark" },
+  { id: "charcoal", label: "Charcoal", theme: "dactyl-charcoal", appearance: "dark" },
   { id: "night", label: "Night", theme: "dactyl-night", appearance: "dark" },
   { id: "mocha", label: "Mocha", theme: "dactyl-catppuccin-mocha", appearance: "dark" },
-  { id: "light", label: "Light", theme: "dactyl-light", glass: "dactyl-glass-light", appearance: "light" },
+  { id: "light", label: "Light", theme: "dactyl-light", appearance: "light" },
 ];
 const SIDEBAR = [["hidden", "Hidden"], ["left", "Left"], ["right", "Right"]];
 const BAR = [["top", "Top"], ["bottom", "Bottom"]];
@@ -182,9 +183,7 @@ export default class DactylWelcome extends View {
     this.look = look.id;
     this.hop(cx);
     this.dissolve(cx, async () => {
-      const glass = glassOn();
-      if (glass && look.appearance && !look.glass) run("layout.switch", { name: "dactyl" });
-      if (look.appearance) run("app.theme", { name: glass && look.glass ? look.glass : look.theme });
+      if (look.appearance) wear({ pick: look.theme });
       await changeSettings(({ appearance, ...s }) => (look.appearance ? { ...s, appearance: look.appearance } : s));
     });
   }
@@ -199,8 +198,7 @@ export default class DactylWelcome extends View {
     }
     if ((value === "glass") === glassOn()) return;
     this.dissolve(cx, async () => {
-      if (value === "glass" && (this.look === "night" || this.look === "mocha")) this.look = "dark";
-      run("layout.switch", { name: value === "solid" ? "dactyl" : shared("dactyl.glass.blur") === false ? "dactyl-frost" : "dactyl-glass" });
+      wear({ look: value === "solid" ? "dactyl" : shared("dactyl.glass.blur") === false ? "dactyl-frost" : "dactyl-glass" });
     });
   }
 
