@@ -24,8 +24,7 @@ def theme(base, look, light):
     out = json.loads(json.dumps(base))
     c = out["colors"]
     ink = "#000000" if light else "#FFFFFF"
-    # the window base: any alpha left here tints every region again
-    # zero alpha over the terminal colour: reverse video draws its text in this colour
+    # the window base has no alpha, or it tints every region. reverse video draws its text in this colour
     c["background"] = alpha(c["background"], 0)
     c["well"] = alpha(c["well"], a["well"])
     c["chrome"] = alpha(c["chrome"], a["chrome"])
