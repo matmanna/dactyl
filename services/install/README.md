@@ -24,7 +24,8 @@ curl -fsSL https://get.dactyl.fly | sh
 
 1. downloads `/releases/SHA256SUMS` and `SHA256SUMS.sig` and checks the signature against the key written into the script (`release-key.pub`, checked with `ssh-keygen -Y verify`)
    - `DACTYL_UNSIGNED=1` skips this, for a release host of your own
-   - without `ssh-keygen` it says so and carries on with the checksums only
+   - without `ssh-keygen` it stops
+   - dactyl-core's own installer is given the checked `core/latest.json`, so it installs the build that list names
 2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for linux x86_64 or aarch64
 3. reads `/releases/app/beta.json`, downloads the window app for this machine, checks the sha256, unpacks it to `~/.local/share/dactyl/app`
    - the window app is herdr-app (Apache-2.0), shipped with its `LICENSE` and `THIRD-PARTY-NOTICES`
@@ -49,7 +50,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 - `dactyl update` updates dactyl-core, the window app and Dactyl's files together; `dactyl update --check` only looks
 - it compares `release.json` with `/releases/client/<channel>.json`, checks the signature, then runs the new release's `install.sh`
-- it never moves to an older version
+- it never moves to an older version: the version in the signed `client/<channel>.json` has to be newer than the installed one
 - the window looks once a day and shows a notice; a click asks, then updates. `"updates": "off"` in the window's settings stops the daily look
 - a source checkout, a nix store copy or a pacman package is refused, with what to do instead
 - `uninstall.sh` refuses when only the pacman package is installed
@@ -76,7 +77,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - dactyl-core is published for linux x86_64 only, so that is the one system the install finishes on; macos is not installed by this script
 - on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
-- the windows installer checks the signature when ssh-keygen.exe (Windows OpenSSH client) is present, and says so when it is not
+- the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature
 - the signature key sits in the script, which comes from the same host: it protects the files and the checksum list from a swapped download, not from a host takeover
 - the linux binary is static musl; the 0.1.23 binary currently on the host was built on one arch machine and needs glibc 2.39
 - the counter can miss a fetch when two arrive in the same instant (kv has no atomic add)
@@ -92,4 +93,15 @@ curl -fsSL https://get.dactyl.fly | sh
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
 - `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
-- not checked: the release workflow (no run yet), the aarch64, macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
+- not checked: the release workflow (no run yet), the macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
+
+## linux arm (aarch64)
+
+- needs
+  - a 64-bit system: the installer refuses 32-bit arm, and a 32-bit system on a 64-bit kernel
+  - for the window app: glibc 2.35 or newer, `libxcb`, `libxkbcommon` and a vulkan driver
+  - for dactyl-core: no glibc (static musl)
+- `.github/workflows/arm.yml` checks it on pull requests, on github's `ubuntu-24.04-arm` virtual machine
+  - `test-machine.sh`: install into a scratch `HOME`, start, run, attach, restart, stop, draw a terminal on Xvfb with mesa's software vulkan, uninstall
+  - `test-pages.sh`: ubuntu's 64K page kernel on an emulated cortex-a72 in qemu; runs the server, and only `--version` of the window app
+- not run on a raspberry pi, on asahi linux, on a 16K page kernel, with a gpu, or under wayland
