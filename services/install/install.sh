@@ -50,15 +50,17 @@ trap 'rm -rf "$tmp"' EXIT
 if [ "${DACTYL_UNSIGNED:-}" = 1 ]; then
   say "signature check skipped (DACTYL_UNSIGNED=1)"
 else
-  curl -fsSL "$releases/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "cannot download the checksum list from $releases"
-  curl -fsSL "$releases/SHA256SUMS.sig" -o "$tmp/SHA256SUMS.sig" || fail "this release is not signed"
-  if command -v ssh-keygen >/dev/null 2>&1; then
-    say "$signer" > "$tmp/signers"
-    ssh-keygen -Y verify -q -f "$tmp/signers" -I dactyl-release -n dactyl-release -s "$tmp/SHA256SUMS.sig" < "$tmp/SHA256SUMS" \
-      || fail "the release signature does not verify"
+  command -v ssh-keygen >/dev/null 2>&1 || fail "needs ssh-keygen (openssh) to check the release signature. DACTYL_UNSIGNED=1 installs without the check"
+  # dactyl update passes on the list it already checked, so both work from the same one
+  if [ -n "${DACTYL_SUMS_DIR:-}" ]; then
+    cp "$DACTYL_SUMS_DIR/SHA256SUMS" "$DACTYL_SUMS_DIR/SHA256SUMS.sig" "$tmp/" || fail "cannot read the checksum list in $DACTYL_SUMS_DIR"
   else
-    say "ssh-keygen not found: the release signature was not checked"
+    curl -fsSL "$releases/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "cannot download the checksum list from $releases"
+    curl -fsSL "$releases/SHA256SUMS.sig" -o "$tmp/SHA256SUMS.sig" || fail "this release is not signed"
   fi
+  say "$signer" > "$tmp/signers"
+  ssh-keygen -Y verify -q -f "$tmp/signers" -I dactyl-release -n dactyl-release -s "$tmp/SHA256SUMS.sig" < "$tmp/SHA256SUMS" \
+    || fail "the release signature does not verify"
 fi
 # get <path> <file name>: downloads releases/<path>, and checks it when a checksum list is in use
 get() {
@@ -108,7 +110,7 @@ stage client.tar.gz "$share/client"
 core_sum=$(field "$tmp/core.json" targets "$target" sha256)
 core_have=$("${DC_INSTALL_DIR:-$bin}/dactyl-core" --version 2>/dev/null || true)
 if [ "$(recorded core_sha256)" != "$core_sum" ] || [ "$core_have" != "dcore $(field "$tmp/core.json" version)" ]; then
-  DACTYL_RELEASES_URL=$releases sh "$tmp/core-install.sh"
+  DACTYL_RELEASES_URL=$releases DC_MANIFEST=$tmp/core.json sh "$tmp/core-install.sh"
 fi
 [ -z "$new_app" ] || swap "$share/app"
 swap "$share/client"
