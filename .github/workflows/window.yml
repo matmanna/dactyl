@@ -1,0 +1,120 @@
+name: window
+
+# the client from this checkout in the real window app, on a hidden display
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - clients/**
+      - compat/herdr-app/**
+      - services/install/app.lock
+      - .github/workflows/window.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: window-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.95.0
+  ZIG_VERSION: 0.16.0
+
+jobs:
+  window:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Core tree
+        id: src
+        run: echo "core=$(git rev-parse HEAD:core)" >> "$GITHUB_OUTPUT"
+
+      - name: Cached dactyl-core
+        id: core-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/release/dactyl-core
+          key: dcore-tree-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+          shared-key: core-linux-x86_64
+          cache-bin: false
+          save-if: false
+
+      - name: Build dactyl-core
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        working-directory: core
+        run: |
+          sh scripts/fetch-ghostty.sh
+          cargo build --locked --release -p dactyl-core
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/release/dactyl-core
+          key: dcore-tree-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - name: Cached window app
+        id: app-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/herdr-app-dl
+          key: herdr-app-${{ runner.os }}-${{ hashFiles('services/install/app.lock') }}
+
+      # the download is checked against app.lock on every run, cached or not
+      - name: Window app
+        run: |
+          dl="$HOME/herdr-app-dl"
+          version=$(sed -n 's/^version=//p' services/install/app.lock)
+          source=$(sed -n 's/^source=//p' services/install/app.lock)
+          want=$(sed -n 's/^linux-x86_64=//p' services/install/app.lock)
+          mkdir -p "$dl" "$RUNNER_TEMP/app"
+          [ -f "$dl/herdr-app.tar.gz" ] || curl -fsSL --retry 3 -o "$dl/herdr-app.tar.gz" "$source/$version/herdr-app-linux-x86_64.tar.gz"
+          echo "$want  $dl/herdr-app.tar.gz" | sha256sum -c -
+          tar -xzf "$dl/herdr-app.tar.gz" -C "$RUNNER_TEMP/app"
+
+      - if: steps.app-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/herdr-app-dl
+          key: herdr-app-${{ runner.os }}-${{ hashFiles('services/install/app.lock') }}
+
+      - name: Display and graphics packages
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xvfb x11-apps imagemagick \
+            mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libxcb-cursor0 fontconfig fonts-dejavu-core
+
+      - name: Every mod and overlay in the window
+        env:
+          DACTYL_HERDR_APP: ${{ runner.temp }}/app/herdr-app/herdr-app
+          DACTYL_CORE: ${{ github.workspace }}/core/target/release/dactyl-core
+          DACTYL_WINDOW_OUT: ${{ runner.temp }}/window-failure
+        run: bash tools/check.sh window
+
+      - name: Log and screenshot
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-failure
+          path: ${{ runner.temp }}/window-failure
+          if-no-files-found: ignore
+          retention-days: 7

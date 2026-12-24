@@ -81,7 +81,7 @@ used when `hello.features` lists them; an older core works without:
 
 - `./test.sh`: a throwaway dactyl-core in its own temp home, then the bridge
   - `DCORE=path` and `REX=path` choose the binaries
-  - the `rex` command line checks are skipped when there is no binary at `~/.local/opt/rex/1.0.1/rex`
+  - the `rex` command line checks are skipped unless `REX=path` is set
   - a stand-in `ssh` covers the remote paths
   - `KEEP=1` keeps the temp folder and its log
 
