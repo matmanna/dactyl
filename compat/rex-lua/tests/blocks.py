@@ -328,6 +328,76 @@ for how in ("ctrl+c", signal.SIGTERM):
         os.kill(t.pid, how)
     check("a timer that is always due does not block %s" % how, drew and t.wait() == 0)
 
+keeper = lua_file("keeper.lua", r"""rex.block_type{
+  name = "test.keeper",
+  init = function(self)
+    self.state.n = self.state.n or 0
+    self.state.items = self.state.items or { { done = false }, { done = false } }
+  end,
+  keys = {
+    j = function(self) self.state.n = self.state.n + 1 end,
+    t = function(self) self.state.items[2].done = true end,
+    d = function(self) self.state.n = nil table.remove(self.state.items, 1) end,
+    e = function(self) self.state.n = self.state.n + 1 error("oops") end,
+    h = function() while true do end end,
+    s = function(self) self.state.n = self.state.n + 1 rex.sleep(0.3) self.state.n = 100 while true do end end,
+    x = function(self) self.state.x = 0/0 end,
+  },
+  draw = function(self) return rex.tui.text("n " .. tostring(self.state.n) .. " " .. tostring(self.state.items[#self.state.items].done)) end,
+}
+""")
+kept_file = os.path.join(STATE, "dactyl", "blocks", "keeper.json")
+
+
+def kept():
+    try:
+        with open(kept_file) as f:
+            return json.load(f)
+    except OSError:
+        return None
+
+
+def keeping(keys, shows, end):
+    """what is saved when the block gets the keys one by one and then the signal, or the key"""
+    if os.path.exists(kept_file):
+        os.unlink(kept_file)
+    t = Term(keeper, "--id", "keeper")
+    t.expect("n 0")
+    for key, want in zip(keys, shows):
+        t.press(key)
+        t.expect(want)
+    # long enough for a key that hangs to have been read
+    time.sleep(0.2)
+    if isinstance(end, str):
+        t.press(end)
+    else:
+        os.kill(t.pid, end)
+    t.wait()
+    return kept()
+
+
+for end in ("\x03", signal.SIGTERM, signal.SIGHUP):
+    got = keeping("jt", ("n 1", "n 1 true"), end)
+    check("the last change is saved when the block ends with %r" % end,
+          got == {"n": 1, "items": [{"done": False}, {"done": True}]}, got)
+check("what is taken out of the state is not saved", keeping("td", ("true", "n nil"), signal.SIGTERM) == {"items": [{"done": True}]}, kept())
+check("a change before an error is saved", keeping("je", ("n 1", "n 2"), signal.SIGTERM)["n"] == 2, kept())
+check("a change is saved when the next callback hangs", keeping("jjh", ("n 1", "n 2", ""), signal.SIGTERM)["n"] == 2, kept())
+check("and one made before a wait in a callback that hangs", keeping("s", ("n 1",), signal.SIGTERM)["n"] == 1, kept())
+check("a value that is not json keeps the last good state", keeping("jx", ("n 1", "cannot draw or save"), signal.SIGTERM)["n"] == 1, kept())
+os.unlink(kept_file)
+t = Term(keeper, "--id", "keeper")
+t.expect("n 0")
+t.press("j")
+t.expect("n 1")
+check("a change is saved while the block is idle", until(lambda: (t.pump(), (kept() or {}).get("n") == 1)[1], 5), kept())
+os.kill(t.pid, signal.SIGKILL)
+t.wait()
+t = Term(keeper, "--id", "keeper")
+check("and is there after kill -9", t.expect("n 1"), t.frame())
+t.press("\x03")
+t.wait()
+
 sleeper = lua_file("sleeper.lua", 'rex.block_type{ name = "test.sleeper", init = function(self)\n'
                    '    self.pid = rex.exec.start({ "sleep", "60" }).pid end,\n'
                    '  draw = function(self) return rex.tui.text("pid " .. self.pid .. ".") end }\n')

@@ -484,7 +484,7 @@ class Block(lua.Host):
         self.incoming = []
         self.next_conn = 0
         self.saved = None
-        self.dirty = None
+        self.state = {}
         self.save_at = None
         self.saved_tree = None
         self.old_tty = None
@@ -520,16 +520,31 @@ class Block(lua.Host):
         return state
 
     def save(self):
-        if self.dirty is None:
+        if self.save_at is None:
+            return
+        self.save_at = None
+        text = json.dumps(self.state, sort_keys=True)
+        if text == (self.saved or "{}"):
             return
         tmp = "%s.%d" % (self.state_path, os.getpid())
         try:
             with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-                f.write(self.dirty)
+                f.write(text)
             os.replace(tmp, self.state_path)
         except OSError as e:
             self.op_block_log({"text": "state not saved: " + str(e)})
-        self.saved, self.dirty, self.save_at = self.dirty, None, None
+        self.saved = text
+
+    def keep_state(self, req):
+        if "state" in req:
+            self.state = req["state"] if isinstance(req["state"], dict) else {}
+        elif "changed" in req or "removed" in req:
+            self.state.update(req.get("changed") or {})
+            for key in req.get("removed") or []:
+                self.state.pop(key, None)
+        else:
+            return
+        self.save_at = self.save_at or time.monotonic() + SAVE_AFTER
 
     def size(self):
         try:
@@ -818,12 +833,7 @@ class Block(lua.Host):
         self.watch_files(req)
 
     def op_block_draw(self, req):
-        if "state" in req:
-            state = req["state"]
-            text = json.dumps(state if isinstance(state, dict) else {}, sort_keys=True)
-            if text != (self.dirty or self.saved or "{}"):
-                self.dirty = text
-                self.save_at = self.save_at or time.monotonic() + SAVE_AFTER
+        self.keep_state(req)
         if "tree" not in req:
             return
         width, height = self.size()
@@ -901,6 +911,7 @@ class Block(lua.Host):
 
     def op_block_next(self, req):
         self.give_up_at = None
+        self.keep_state(req)
         self.idle = True
         try:
             return self.next_message(req.get("input"))
