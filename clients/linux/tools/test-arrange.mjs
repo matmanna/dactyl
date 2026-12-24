@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const here = new URL("..", import.meta.url).pathname;
-const src = readFileSync(`${here}shared/dactyl-arrange.js`, "utf8").replace(/^import .* from "herdr";$/m, "");
+const src = readFileSync(`${here}shared/dactyl-arrange.js`, "utf8").replace(/^import (.*) from "herdr";$/m,
+  (_m, names) => names.slice(1, -1).split(",").map((n) => `const ${n.trim()} = (...a) => globalThis.H.${n.trim()}(...a);`).join("\n"));
 const file = join(mkdtempSync(join(tmpdir(), "arrange-")), "arrange.mjs");
 writeFileSync(file, src);
-const { arranged, LAYOUTS } = await import(file);
+const { arranged, followOptions, LAYOUTS } = await import(file);
 
 let bad = 0;
 const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
@@ -33,4 +34,19 @@ for (const name of LAYOUTS) {
   check(`${name}: and back`, ids(back) === ids(tree) && ids(node(back, "work")) === ids(node(tree, "work")));
 }
 check("another layout is left alone", arranged({ children: [{ id: "main" }] }, { side: "right", bar: "top" }) === null);
+// an update puts the shipped tree back while the sidebar option stays where the person left it
+const updated = (state) => {
+  const tree = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
+  const store = { layout: "dactyl", "dactyl.sidebar.option": "left", "dactyl.sidebar.state": state };
+  const set = [];
+  globalThis.H = {
+    layout: () => tree, layoutOptions: () => ({ sidebar: "left", bar: "bottom" }), shared: (k) => store[k], setShared: (k, v) => { store[k] = v; },
+    run: (name, args) => { if (name === "layout.set") set.push(args.layout); },
+  };
+  followOptions();
+  return node(set[0], "sidebar").hidden;
+};
+check("an open sidebar stays open after an update", updated({ hidden: false, px: 272 }) === false);
+check("a sidebar shut by hand stays shut", updated({ hidden: true, px: 272 }) === true);
+check("with nothing remembered the shipped state stands", updated(undefined) === true);
 process.exit(bad ? 1 : 0);

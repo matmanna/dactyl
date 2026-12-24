@@ -27,7 +27,13 @@ mods() {
   node clients/linux/tools/test-keys.mjs
   node clients/linux/tools/test-menus.mjs
   node clients/linux/tools/test-motion.mjs
+  node clients/linux/tools/test-settings.mjs
+  node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs
+  node clients/linux/tools/test-popup-rows.mjs
+  node clients/linux/tools/test-ports-buttons.mjs
+  node clients/linux/tools/test-quicklook.mjs
+  node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs
@@ -37,6 +43,7 @@ mods() {
   node services/telemetry/test.mjs
   python3 clients/linux/tools/test_migrate.py
   python3 clients/linux/tools/test_remote_input.py
+  python3 clients/linux/tools/test_settings_keys.py
 }
 
 bench() {

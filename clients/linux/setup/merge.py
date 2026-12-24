@@ -8,6 +8,10 @@ import sys
 
 DEFAULTS = {"telemetry": False}
 
+# values Dactyl shipped before the current one, as {(scope, key): [value]}: homes set up before there was a
+# record of what was written are compared with these, so add the old value here when a default changes
+EARLIER = {}
+
 
 def load(path):
     if not os.path.exists(path):
@@ -37,14 +41,53 @@ def first_run(home):
     save(os.path.join(home, "update-notes.json"), {"last_run": version, "presented": []})
 
 
-def seed_defaults(keys):
+def herdr_defaults():
+    return load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "herdr-keys.json"))
+
+
+def seeds(keys, herdr):
     """herdr-app writes its own shortcuts only when a home has no keys.json, and ours is made first."""
     own = {"tab.new", "space.new"} & {v for v in keys.get("global", {}).values() if isinstance(v, str)}
-    for scope, binds in load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "herdr-keys.json")).items():
-        for key, command in binds.items():
-            # zoom keys are added to every home: without them ctrl with + or - does nothing
-            if not own or command.startswith("app.zoom_"):
-                keys.setdefault(scope, {}).setdefault(key, command)
+    # zoom keys are added to every home: without them ctrl with + or - does nothing
+    return {scope: {k: v for k, v in binds.items() if not own or v.startswith("app.zoom_")}
+            for scope, binds in herdr.items()}
+
+
+def shipped_record(path):
+    """what earlier installs wrote: {} when there is no record yet, None when it cannot be read"""
+    try:
+        record = load(path)
+    except (OSError, ValueError):
+        return None
+    if isinstance(record, dict) and all(isinstance(binds, dict) for binds in record.values()):
+        return record
+    return None
+
+
+def merge_keys(keys, ours, herdr, record):
+    """Write a key only where it is new, or still holds what was shipped. Returns the new record."""
+    wanted = seeds(keys, herdr)
+    for scope, binds in ours.items():
+        wanted.setdefault(scope, {}).update(binds)
+    new = {scope: dict(binds) for scope, binds in (record or {}).items()}
+    for scope, binds in wanted.items():
+        for key, value in binds.items():
+            have = keys.setdefault(scope, {})
+            was = (record or {}).get(scope, {})
+            if key not in have:
+                # a key that was written once and is gone was removed by the person
+                if key not in was:
+                    have[key] = value
+            elif record is not None:
+                if key in was:
+                    untouched = have[key] == was[key]
+                else:
+                    before = EARLIER.get((scope, key), []) + [herdr.get(scope, {}).get(key)]
+                    untouched = have[key] is not None and have[key] in before
+                if untouched:
+                    have[key] = value
+            new.setdefault(scope, {})[key] = value
+    return new
 
 
 def layouts(src, dst):
@@ -70,10 +113,14 @@ def main(src, home, own):
     if own:
         first_run(home)
     keys = load(os.path.join(home, "keys.json"))
-    seed_defaults(keys)
-    for scope, binds in load(os.path.join(src, "keys.json")).items():
-        keys.setdefault(scope, {}).update(binds)
+    shipped = os.path.join(home, "dactyl", "keys-shipped.json")
+    record = shipped_record(shipped)
+    if record is None:
+        print("could not read " + shipped + ", so only missing shortcuts were added")
+    written = merge_keys(keys, load(os.path.join(src, "keys.json")), herdr_defaults(), record)
     save(os.path.join(home, "keys.json"), keys)
+    os.makedirs(os.path.dirname(shipped), exist_ok=True)
+    save(shipped, written)
 
     programs = load(os.path.join(home, "programs.json"))
     programs.setdefault("programs", {}).update(load(os.path.join(src, "programs.json")).get("programs", {}))

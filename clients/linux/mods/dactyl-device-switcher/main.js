@@ -9,6 +9,8 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { agentStates, mostUrgent, lineOf, rowMark, aboveBar, thisComputer } from "./dactyl-status.js";
 import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
+import { Appear, MENU } from "./dactyl-motion.js";
+import { Elastic } from "./dactyl-scroll.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -20,10 +22,12 @@ function leadOf(space, allPanes) {
 
 export default class DactylDeviceSwitcher extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx, MENU);
     this.query = "";
     this.sel = null;
     this.picks = [];
     this.scroll = ScrollHandle.new();
+    this.elastic = new Elastic(this.scroll);
     this.input = InputState.new({ placeholder: "Filter or create" });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = this.query.trim() ? 0 : null; cx.notify(); });
     this.input.on("submit", () => this.picks[this.sel]?.go());
@@ -141,7 +145,7 @@ export default class DactylDeviceSwitcher extends View {
       }
     }
     if (!list.length) listRows.push(div().p(10).text_size(12).text_color(t.dim).child("No sessions"));
-    rows.push(v_flex().id("ds-list").w_full().max_h(440).overflow_y_scrollbar().track_scroll(this.scroll).pt(2).children(listRows));
+    rows.push(this.elastic.attach(v_flex().id("ds-list").w_full().max_h(440).overflow_y_scroll()).pt(2).children(this.elastic.rows(listRows)));
 
     rows.push(div().id("ds-div").h(1).my(8).mx(2).bg(t.border).flex_none());
     const action = (id, icon, label, keys, go) => {
@@ -164,11 +168,11 @@ export default class DactylDeviceSwitcher extends View {
       () => this.leave(() => run("space.new", name && !exists ? { name } : {})));
     action("ds-add", "server", "Add remote host", "", () => this.leave(() => run("mod.open", { name: "machine-add" })));
     action("ds-rex", "server", "Connect to a Rex server", "", () => this.leave(() => run("mod.open", { name: "dactyl-rex" })));
-    action("ds-settings", "settings", "Settings", shortcut("app.settings"), () => this.leave(() => run("app.settings")));
+    action("ds-settings", "settings", "Settings", shortcut("mod.open", { name: "dactyl-settings" }), () => this.leave(() => run("mod.open", { name: "dactyl-settings" })));
     this.picks = picks;
     this.sel = Math.min(this.sel ?? 0, picks.length - 1);
 
-    return v_flex().id("dactyl-device-switcher").w(300).p(8).rounded(12).bg(t.popover)
+    return this.appear.on(v_flex().id("dactyl-device-switcher")).w(300).p(8).rounded(12).bg(t.popover)
       .border(1).border_color(t.border).children(rows);
   }
 }

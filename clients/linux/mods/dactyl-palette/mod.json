@@ -1,5 +1,5 @@
 {
   "place": "none",
   "title": "Dactyl Command Palette",
-  "overlay": { "kind": "popup", "at": "top", "offset": 110, "width": 620 }
+  "overlay": { "kind": "popup", "at": "top", "offset": 110, "width": 620, "frame": "none" }
 }

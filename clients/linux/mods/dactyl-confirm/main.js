@@ -1,11 +1,14 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, shared, checking } from "herdr";
+import { Appear } from "./dactyl-motion.js";
+import { onPopover } from "./dactyl-look.js";
 
 const FRESH = 15000;
 
 export default class DactylConfirm extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.ask = shared("dactyl.confirm") ?? null;
@@ -31,9 +34,9 @@ export default class DactylConfirm extends View {
   }
 
   render() {
-    const t = theme();
+    const t = onPopover(theme());
     const a = this.ask ?? {};
-    return v_flex().id("dactyl-confirm").w(360).p(18).gap(16).rounded(12).bg(t.popover).border(1).border_color(t.border)
+    return this.appear.on(v_flex().id("dactyl-confirm")).w(360).p(18).gap(16).rounded(12).bg(t.popover).border(1).border_color(t.border)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         cx.stop_propagation();

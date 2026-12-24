@@ -2,7 +2,7 @@
   "place": "none",
   "title": "Quick Look",
   "focusable": false,
-  "overlay": { "kind": "dialog", "width": 720, "height": 460 },
+  "overlay": { "kind": "dialog", "width": 720, "height": 460, "frame": "none" },
   "palette": [
     { "title": "Quick look", "command": "mod.open", "args": { "name": "dactyl-quicklook" }, "group": "Panes", "words": "preview file link url open screen" }
   ]
