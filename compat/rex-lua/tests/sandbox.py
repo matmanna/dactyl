@@ -223,7 +223,7 @@ LAYOUT = PID + '''local function pane() return rex.layout.block{ flavor = "shell
 local layout = pane()
 for i = 2, %d do layout = { split = { direction = "vertical", before = layout, after = pane() } } end
 local before = #rex.call("terminal.list", {}).terminals
-print(before)
+print(before) io.stdout:flush()
 local made = rex.session.new_window{ window_label = "o", layout = layout }
 print(#rex.call("terminal.list", {}).terminals - before)
 for _, id in ipairs(made.block_ids) do rex.call("block.close", { block_id = id }) end'''
