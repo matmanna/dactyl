@@ -198,6 +198,10 @@ if [ "$all" -eq 1 ]; then
   gone "$home"
 fi
 gone "$share"
+# the dactyl command's compiled code
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/dactyl
+gone "$cache/cli"
+rmdir "$cache" 2>/dev/null || true
 
 if [ "$all" -eq 1 ]; then
   say "left in place: dactyl-core's own settings and state, if any (~/.config/dactyl-core)"

@@ -96,15 +96,17 @@ fi
 python3 "$(dirname "$0")/resume.py"
 
 # rex-compatible command line: `dactyl` always, `rex` only when no other rex is on PATH
-REX_CLI="$(cd "$HERE/../../compat/rex-cli" 2>/dev/null && pwd)/rex"
+REX_CLI="$(cd "$HERE/../../compat/rex-cli" 2>/dev/null && pwd)/dactyl"
+# older installs linked to rex
+is_ours() { [ "$1" -ef "$REX_CLI" ] || [ "$1" -ef "${REX_CLI%/*}/rex" ]; }
 if [ -x "$REX_CLI" ] && [ -z "${DACTYL_NO_LINKS:-}" ]; then
   mkdir -p "$HOME/.local/bin"
   for name in dactyl rex; do
     link="$HOME/.local/bin/$name"
     found="$(command -v "$name" 2>/dev/null || true)"
-    if [ -e "$link" ] && [ ! "$link" -ef "$REX_CLI" ]; then
+    if [ -e "$link" ] && ! is_ours "$link"; then
       echo "Left $link alone (it is not Dactyl's)"
-    elif [ "$name" = rex ] && [ -n "$found" ] && [ ! "$found" -ef "$REX_CLI" ]; then
+    elif [ "$name" = rex ] && [ -n "$found" ] && ! is_ours "$found"; then
       echo "Left rex alone ($found is already installed); use the dactyl command instead"
     else
       ln -sfn "$REX_CLI" "$link"

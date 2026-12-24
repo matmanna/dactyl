@@ -30,7 +30,7 @@ const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
 async function rexApps(verb) {
   const updater = ((await readTextFile(`${appHome()}/dactyl/updater`)) ?? "").trim();
   if (!updater) return null;
-  const command = updater.replace(/clients\/linux\/setup\/update\.py$/, "compat/rex-cli/rex");
+  const command = updater.replace(/clients\/linux\/setup\/update\.py$/, "compat/rex-cli/dactyl");
   const r = await exec("python3", ["-I", command, "rex-apps", verb, "--json"], { timeout: 15000 });
   if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop().replace(/^rex: /, ""));
   return JSON.parse(r.stdout);

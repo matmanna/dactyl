@@ -13,8 +13,8 @@ export const blocks = () => (Array.isArray(shared(KEY)) ? shared(KEY) : []);
 
 async function dactyl(args, options) {
   const updater = ((await readTextFile(`${appHome()}/dactyl/updater`)) ?? "").trim();
-  const beside = updater.replace(/clients\/linux\/setup\/update\.py$/, "compat/rex-cli/rex");
-  const ways = [...(beside && beside !== updater ? [["python3", ["-B", beside]]] : []), [`${home()}/.local/bin/dactyl`, []], ["dactyl", []]];
+  const beside = updater.replace(/clients\/linux\/setup\/update\.py$/, "compat/rex-cli/dactyl");
+  const ways = [...(beside && beside !== updater ? [["python3", [beside]]] : []), [`${home()}/.local/bin/dactyl`, []], ["dactyl", []]];
   let last = null;
   for (const [command, first] of ways) {
     try {

@@ -85,6 +85,11 @@ has "install says how to update" "$out" "dactyl update"
 eq "installed version is recorded" "$(version)" 0.1.0-beta.1
 eq "--installed" "$(dactyl update --installed)" 0.1.0-beta.1
 has "nothing newer" "$(dactyl update)" "is the latest"
+CLI="$SHARE/client/compat/rex-cli"
+eq "the commands start the cached cli" "$(readlink "$H/.local/bin/dactyl") $(readlink "$H/.local/bin/rex")" "$CLI/dactyl $CLI/dactyl"
+# as an install from before the dactyl file left them
+ln -sfn "$CLI/rex" "$H/.local/bin/dactyl"
+ln -sfn "$CLI/rex" "$H/.local/bin/rex"
 
 release 0.1.0-beta.2 0.1.23 0.1.21
 has "--check finds it" "$(dactyl update --check)" "0.1.0-beta.2 is available"
@@ -122,6 +127,7 @@ eq "an unchanged window app is not downloaded" "$app" no
 
 release 0.1.0 0.1.24 0.1.22
 has "a final release follows a beta" "$(dactyl update)" "updated from 0.1.0-beta.2"
+eq "an update moves older links" "$(readlink "$H/.local/bin/dactyl") $(readlink "$H/.local/bin/rex")" "$CLI/dactyl $CLI/dactyl"
 eq "a changed core is updated" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
 eq "through its own updater, once" "$(updates)" "$((before + 1))"
 eq "a changed window app is replaced" "$("$SHARE/app/herdr-app")" "herdr-app 0.1.22"

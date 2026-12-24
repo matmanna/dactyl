@@ -5,7 +5,7 @@
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REX="$HERE/rex"
+REX="$HERE/dactyl"
 ROOT="${REX_TEST_DIR:-$(mktemp -d)}"
 # short names: a unix socket path is limited to 107 bytes
 D="$ROOT/r$$"

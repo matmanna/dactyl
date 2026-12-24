@@ -69,7 +69,12 @@ rex ls --json
 - `clients/linux/setup/install.sh` links the program into `~/.local/bin`
   - as `dactyl`, always
   - as `rex`, only when no other `rex` is on `PATH`, so a real rex install is left alone
-- without installing: `compat/rex-cli/rex help`
+- without installing: `compat/rex-cli/dactyl help`
+- `dactyl` here starts `rex`, the program itself, from compiled code it keeps in `~/.cache/dactyl/cli` (or `XDG_CACHE_HOME`)
+  - python compiles a script on every run otherwise. running `rex` directly still works, about 30 ms slower
+  - a file there is used only if you own it, nobody else can write to it, and it was made from the current source. otherwise the code is compiled again
+  - nothing is written under `python3 -B` or `PYTHONDONTWRITEBYTECODE`, or into a folder that belongs to another user
+  - uninstalling with `uninstall.sh` removes it. removing a system package leaves it in each home folder
 
 ## needs
 
