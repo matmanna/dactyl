@@ -12,6 +12,7 @@ import { Elastic } from "./dactyl-scroll.js";
 import { onPopover, seeThrough } from "./dactyl-look.js";
 import { retryRender } from "./dactyl-retry.js";
 import { wear, storedThemes } from "./dactyl-wear.js";
+import { following, setFollowing } from "./dactyl-colors.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { KeysPanel } from "./keys-panel.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
@@ -196,6 +197,10 @@ export default class DactylSettings extends View {
       }), { words: "frost" });
     }
     rows.push(...themeRows(themeGroups(themes(), name, this.read("appearance", "system"), this.themeNow), this.query.trim(), this.columns));
+    add("appearance", "terminal_colors", "Terminals use the theme's colors", toggle(following(), (cx, on) => {
+      setFollowing(on);
+      cx.notify();
+    }), { note: "Off keeps colors set by your shell's startup files", words: "terminal theme sync follow match pywal palette background ansi" });
     add("appearance", "zoom", "Zoom", step(Number(this.live("zoom", 1)), range(0.5, 3, 0.1), (cx, v) => this.save(cx, "zoom", v), percent), { words: "size scale bigger smaller" });
     const families = () => fonts().map((f) => ({ value: f, label: f }));
     const font = (id, title, fallback) => add("appearance", id, title, pick(this.live(id, fallback), this.live(id, fallback),
