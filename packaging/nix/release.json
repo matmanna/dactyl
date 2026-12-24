@@ -1,13 +1,19 @@
 {
   "version": "0.1.0-beta.5",
   "client": {
-    "url": "https://get.dactyl.fly/releases/client/dactyl-client-0.1.0-beta.5.tar.gz",
+    "urls": [
+      "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.5/dactyl-client-0.1.0-beta.5.tar.gz",
+      "https://get.dactyl.fly/releases/client/dactyl-client-0.1.0-beta.5.tar.gz"
+    ],
     "sha256": "99b2e8e6080b9eab063b54258a2a00900f9bd7ae97f63ee89a8cced14e5a10a9"
   },
   "systems": {
     "x86_64-linux": {
       "core": {
-        "url": "https://get.dactyl.fly/releases/core/0.1.23/dactyl-core-linux-x86_64.tar.gz",
+        "urls": [
+          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.5/dactyl-core-linux-x86_64.tar.gz",
+          "https://get.dactyl.fly/releases/core/0.1.23/dactyl-core-linux-x86_64.tar.gz"
+        ],
         "sha256": "9e3d5e4f6f660f59a272f42564627fc2163e1e0c65bf91db8e6af51dfa1e4631",
         "name": "dactyl-core-0.1.23-x86_64.tar.gz"
       },
@@ -19,7 +25,10 @@
     },
     "aarch64-linux": {
       "core": {
-        "url": "https://get.dactyl.fly/releases/core/0.1.23/dactyl-core-linux-aarch64.tar.gz",
+        "urls": [
+          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.5/dactyl-core-linux-aarch64.tar.gz",
+          "https://get.dactyl.fly/releases/core/0.1.23/dactyl-core-linux-aarch64.tar.gz"
+        ],
         "sha256": "d14e2902c6200bfcc6614ac50c2ca7c5a53f76c884e0e2eddf1f9a6ac5c1c4ba",
         "name": "dactyl-core-0.1.23-aarch64.tar.gz"
       },

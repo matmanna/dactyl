@@ -51,7 +51,7 @@ sudo dnf install dactyl
 <summary>nix</summary>
 
 ```sh
-nix profile install https://get.dactyl.fly/nix.tar.gz
+nix profile install github:matmanna/dactyl
 ```
 
 - needs flakes turned on

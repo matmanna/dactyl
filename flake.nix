@@ -10,12 +10,12 @@
     in
     {
       packages = each (pkgs: rec {
-        dactyl = pkgs.callPackage ./package.nix { };
+        dactyl = pkgs.callPackage ./packaging/nix/package.nix { };
         default = dactyl;
       });
 
       checks = each (pkgs: {
-        setup = pkgs.callPackage ./check.nix { dactyl = self.packages.${pkgs.stdenv.hostPlatform.system}.default; };
+        setup = pkgs.callPackage ./packaging/nix/check.nix { dactyl = self.packages.${pkgs.stdenv.hostPlatform.system}.default; };
       });
     };
 }

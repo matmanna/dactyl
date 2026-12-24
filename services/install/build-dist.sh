@@ -115,7 +115,6 @@ if [ -n "${RELEASE_SIGNING_KEY_FILE:-}" ]; then
     ssh-keygen -Y verify -q -f "$here/release-key.pub" -I dactyl-release -n dactyl-release -s "$out/SHA256SUMS.sig" < "$out/SHA256SUMS" \
         || fail "the signature does not verify against release-key.pub"
     signed=signed
-    DACTYL_CHANNEL=$channel DACTYL_RELEASES_URL=$base sh "$root/packaging/nix/pack.sh" "$out" "$out/nix.tar.gz"
 else
     signed="not signed"
 fi

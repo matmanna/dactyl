@@ -89,9 +89,9 @@ partly. the window draws with vulkan and nothing else. a software driver (mesa's
 
 yes, but nobody has tried it on a real nixos machine yet. there is a flake, for x86_64 and aarch64:
 
-- to install: `nix profile install https://get.dactyl.fly/nix.tar.gz`
-- in a configuration: the input `dactyl.url = "https://get.dactyl.fly/nix.tar.gz"`, then `dactyl.packages.${system}.default`
-- run `nix flake update` after a dactyl release: the files of older releases are not kept
+- to try it: `nix run github:matmanna/dactyl`
+- to install: `nix profile install github:matmanna/dactyl`
+- in a configuration: the input `dactyl.url = "github:matmanna/dactyl"`, then `dactyl.packages.${system}.default`
 - with nix on another linux the window does not find your graphics driver. use that system's own package or the one-line install
 
 </Accordion>

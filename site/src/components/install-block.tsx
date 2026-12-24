@@ -31,7 +31,7 @@ sudo apt update && sudo apt install dactyl`,
     command: `sudo curl -fsSLo /etc/yum.repos.d/dactyl.repo https://get.dactyl.fly/dactyl.repo
 sudo dnf install dactyl`,
   },
-  { id: 'nix', label: 'nix', note: LINUX, command: 'nix profile install https://get.dactyl.fly/nix.tar.gz' },
+  { id: 'nix', label: 'nix', note: LINUX, command: 'nix profile install github:matmanna/dactyl' },
   { id: 'windows', label: 'windows', note: 'x86_64', command: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"' },
 ].filter((way) => way.id !== 'windows' || PUBLISHED.includes('windows-x86_64'));
 

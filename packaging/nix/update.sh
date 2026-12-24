@@ -51,7 +51,14 @@ for line in (folder / "SHA256SUMS").read_text().splitlines():
 def listed(name):
     if name not in sums:
         stop(f"SHA256SUMS does not list {name}")
-    return {"url": f"{releases.rstrip('/')}/{name}", "sha256": sums[name]}
+    # github keeps every release, get.dactyl.fly only the newest
+    return {
+        "urls": [
+            f"https://github.com/matmanna/dactyl/releases/download/v{version}/{name.rsplit('/', 1)[-1]}",
+            f"{releases.rstrip('/')}/{name}",
+        ],
+        "sha256": sums[name],
+    }
 
 # an older release is signed too: the list must carry the version asked for
 pointer = folder / "client" / f"{channel}.json"

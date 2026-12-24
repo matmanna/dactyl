@@ -6,7 +6,7 @@ _where dactyl can be installed from, and what each place needs_
 | --- | --- | --- |
 | `curl -fsSL https://get.dactyl.fly \| sh` | live | nothing, a release tag updates it |
 | deb and rpm | made by a release tag | the secret `RELEASE_GPG_KEY`: see below |
-| nix flake | made by a release tag | nothing |
+| nix flake, `github:matmanna/dactyl` | updated by a release tag | a public github repo |
 | aur, `dactyl-bin` | built and tested, not published | an aur account (sign-ups are closed) and one secret: see [aur](aur/README.md) |
 | winget | not started | one real run of `install.ps1` on windows, and a release that stays at its address |
 | homebrew, own tap | not started | a window app for macos. without it a tap has only `dactyl-core` |
@@ -24,8 +24,10 @@ _where dactyl can be installed from, and what each place needs_
 
 ## nix
 
-- [nix/pack.sh](nix/pack.sh) makes `nix.tar.gz`, a flake that names the files and checksums of one release
-- a flake lock on an older release stops building when the next one is out
+- `flake.nix` is at the top of the repo, the package in [nix/package.nix](nix/package.nix)
+- it installs the built files of the release named in `nix/release.json`, not the source around it
+- a release tag runs `nix/update.sh`, builds the result and commits `release.json` to `main`. by hand: `sh packaging/nix/update.sh v<version>`
+- the commit a tag points at still names the release before it, so use `main`, not a tag
 - not tried: nixos itself, and a real graphics card
 
 ## not planned
@@ -34,9 +36,7 @@ _where dactyl can be installed from, and what each place needs_
 - flathub: does not take ai-assisted manifests, and refuses most terminals and apps that depend on the host
 - crates.io, npm and pypi: `dactyl` is taken on all of them, and none can install the window
 
-## before more than the aur
+## adding another
 
-- make the github repo public
-  - release files then have a permanent address: `get.dactyl.fly` keeps only the newest release
-  - winget and homebrew both check that old versions still download
+- `get.dactyl.fly` keeps only the newest release. winget and homebrew need old versions too: use the files of the github release
 - each new place gets its own workflow called from `release.yml` after `dist`, like `aur.yml`: build and install in a clean container first, publish second, and only warn when its secret is missing

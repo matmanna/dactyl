@@ -1,9 +1,11 @@
 name: nix
 
-# packs the flake tarball for the newest release, then checks, builds and sets it up
+# checks and builds the flake for the newest release, and sets it up
 on:
   pull_request:
     paths:
+      - flake.nix
+      - flake.lock
       - packaging/nix/**
       - .github/workflows/nix.yml
   workflow_dispatch:
@@ -31,24 +33,17 @@ jobs:
 
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
-      # get.dactyl.fly keeps only the newest release, so the committed release.json may be behind
-      - name: Pack the newest release
+      # as a release does it
+      - name: Point the flake at the newest release
         run: |
-          releases=https://get.dactyl.fly/releases
-          dir=$RUNNER_TEMP/release
-          mkdir -p "$dir/client"
-          for f in SHA256SUMS SHA256SUMS.sig client/beta.json; do
-            curl -fsSL --retry 3 "$releases/$f" -o "$dir/$f"
-          done
-          TAG=v$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$dir/client/beta.json")
+          TAG=v$(curl -fsSL --retry 3 https://get.dactyl.fly/releases/client/beta.json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["version"])')
           printf '%s' "$TAG" | grep -Eqx 'v[0-9A-Za-z.-]+' || { echo "not a release tag: $TAG"; exit 1; }
-          DACTYL_REF=$TAG sh packaging/nix/pack.sh "$dir" "$RUNNER_TEMP/nix.tar.gz"
-          tar -xzf "$RUNNER_TEMP/nix.tar.gz" -C "$RUNNER_TEMP"
+          sh packaging/nix/update.sh "$TAG"
 
       - name: Check and build
         run: |
-          nix flake check -L "path:$RUNNER_TEMP/dactyl-nix"
-          nix build -L -o "$RUNNER_TEMP/result" "path:$RUNNER_TEMP/dactyl-nix"
+          nix flake check -L
+          nix build -L -o "$RUNNER_TEMP/result"
 
       - name: Versions and a user's setup
         run: |

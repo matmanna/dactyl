@@ -207,6 +207,31 @@ jobs:
             "$r"/install.sh "$r"/uninstall.sh "$r"/SHA256SUMS "$r"/SHA256SUMS.sig \
             "$r"/core/*/dactyl-core-* "$r"/client/dactyl-client-*.tar.gz "$r"/app/*/herdr-app-*
 
+  # points the flake at this release: its checksums exist only now
+  nix:
+    needs: dist
+    if: ${{ !cancelled() && needs.dist.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Update, build and commit
+        run: |
+          sh packaging/nix/update.sh "$GITHUB_REF_NAME"
+          nix flake check -L
+          if git diff --quiet; then echo "already at $GITHUB_REF_NAME"; exit 0; fi
+          git -c user.name="Dactyl release" -c user.email="release@dactyl.fly" commit -m "nix: $GITHUB_REF_NAME" packaging/nix/release.json
+          git pull --rebase origin main
+          git push origin HEAD:main
+
   # the package downloads from get.dactyl.fly, so it follows the deploy. without AUR_SSH_KEY it is only built
   aur:
     needs: dist
