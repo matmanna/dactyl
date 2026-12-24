@@ -45,14 +45,17 @@ status() {
 session=$(field session_id)
 dir=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/dactyl-bob
 mark=$dir/${session:-$pid}
+# in a shared /tmp the folder can be someone else's
+own() { [ ! -L "$dir" ] && [ -O "$dir" ]; }
+forget() { if own; then rm -f "$mark"; fi; }
 
 case "$event" in
     start)
-        rm -f "$mark"
+        forget
         status idle
         ;;
     prompt | post)
-        rm -f "$mark"
+        forget
         status working
         ;;
     pre)
@@ -61,7 +64,7 @@ case "$event" in
         status working "$tool"
         # bob has no hook for its approval prompt, so read the screen until the tool has run
         core=${DACTYL_CORE:-dcore}
-        if [ -n "${HC_TERMINAL_ID:-}" ] && [ -n "$use" ] && command -v "$core" >/dev/null 2>&1 && mkdir -p "$dir" 2>/dev/null; then
+        if [ -n "${HC_TERMINAL_ID:-}" ] && [ -n "$use" ] && command -v "$core" >/dev/null 2>&1 && mkdir -m 700 -p "$dir" 2>/dev/null && own; then
             printf '%s' "$use" > "$mark"
             (
                 n=0
@@ -78,11 +81,11 @@ case "$event" in
         fi
         ;;
     stop)
-        rm -f "$mark"
+        forget
         status done
         ;;
     end)
-        rm -f "$mark"
+        forget
         printf '\033]7501;state=clear\033\\' > "$tty"
         ;;
 esac
