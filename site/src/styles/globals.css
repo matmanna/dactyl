@@ -1475,6 +1475,9 @@ button[data-theme-toggle] {
     background: color-mix(in srgb, var(--foreground) 12%, transparent);
   }
 }
+.pg[data-away] * {
+  animation-play-state: paused;
+}
 @media (prefers-reduced-motion: reduce) {
   .pg,
   .pg *,

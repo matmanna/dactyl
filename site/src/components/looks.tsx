@@ -337,8 +337,12 @@ export function Looks() {
     setSide(wide());
     const watch = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 999) < 560));
     if (root.current) watch.observe(root.current);
+    // the browser keeps restyling the bouncing tiles every frame after the window scrolls out of view
+    const seen = new IntersectionObserver(([entry]) => root.current?.toggleAttribute('data-away', !entry?.isIntersecting));
+    if (root.current) seen.observe(root.current);
     return () => {
       watch.disconnect();
+      seen.disconnect();
       clearTimeout(timer.current);
     };
   }, []);
