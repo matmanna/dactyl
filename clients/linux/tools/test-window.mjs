@@ -34,6 +34,8 @@ const block = (more) => ({ terminal: "t7", title: "Files", program: { key: "dact
 eq("a lua block pane is called by its title", paneLabel(block()), "Files");
 eq("a renamed block pane keeps its name", paneLabel(block({ name: "logs" })), "logs");
 eq("a block with no title yet is a lua block", paneLabel(block({ title: "t7" })), "Lua block");
+eq("a labelled plugin block is called by its title", paneLabel({ terminal: "t8", program: { key: "program", name: "sh" }, labels: { "dactyl.block": "Clock" } }), "Clock");
+eq("a rename still wins over the label", paneLabel({ name: "logs", terminal: "t8", program: { name: "sh" }, labels: { "dactyl.block": "Clock" } }), "logs");
 eq("a python program is still Python", paneLabel({ terminal: "t8", title: "Files", program: { key: "python", name: "Python" } }), "Python");
 
 eq("an agent toast is titled by where it is",

@@ -205,6 +205,7 @@ flags
 | `window move --to`, `--focus` | works | window |
 | `window rename -s`, `window close -s` | works | |
 | `block new --label`, `--json`, `-b` | works | |
+| `block new --print` | works | a dactyl addition: prints the block's program and arguments as json and starts nothing |
 | `block new --split`, `--ratio`, `--focus` | works | as `run` |
 | `block new -s`, `-w`, `-H` | partial | same code as `split`; not run through `block new` |
 | `block ls -s`, `-w`, `-A`, `-H`, `--local`, `--json`, `-q`, `--short` | works | |

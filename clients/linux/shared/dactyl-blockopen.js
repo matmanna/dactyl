@@ -1,8 +1,10 @@
-// lists and opens custom blocks through the installed dactyl command, as a terminal would
+// lists custom blocks through the installed dactyl command, and has the window start them
 import { exec, run, panes, spaces, shared, setShared, notify, appHome, home, readTextFile, checking } from "herdr";
-import { parseBlocks, refusal, blockArgs, anchorFor } from "./dactyl-blocks.js";
+import { parseBlocks, parseProblem, refusal, restartable, restartArgs, printArgs, targetFor, placeCommand, editorArgs } from "./dactyl-blocks.js";
 
 const KEY = "dactyl.blocks";
+const PROBLEM = "dactyl.blocks.problem";
+export const FORM = "dactyl.blocks.form";
 
 export const blocks = () => (Array.isArray(shared(KEY)) ? shared(KEY) : []);
 
@@ -24,18 +26,38 @@ async function dactyl(args, options) {
   throw last ?? new Error("the dactyl command was not found");
 }
 
-// true when the list changed. a herdr-core window has no blocks
+export const problem = () => shared(PROBLEM) ?? null;
+
+async function onCore() {
+  return ((await readTextFile(`${appHome()}/dactyl/core`)) ?? "").trim() !== "herdr";
+}
+
+// true when the list or init.lua's error changed. a herdr-core window has no blocks
 export async function loadBlocks() {
   if (checking()) return false;
   let next = null;
+  let wrong;
   try {
-    const core = ((await readTextFile(`${appHome()}/dactyl/core`)) ?? "").trim();
-    next = core === "herdr" ? [] : parseBlocks((await dactyl(["block", "types", "--json"], { timeout: 20000 })).stdout);
+    if (!(await onCore())) [next, wrong] = [[], null];
+    else {
+      const [types, check] = await Promise.all([
+        dactyl(["block", "types", "--json"], { timeout: 20000 }),
+        dactyl(["config", "check", "--json"], { timeout: 20000 }),
+      ]);
+      next = parseBlocks(types.stdout);
+      wrong = parseProblem(check.stdout);
+    }
   } catch {}
-  if (!next || JSON.stringify(next) === JSON.stringify(blocks())) return false;
-  setShared(KEY, next);
-  return true;
+  let changed = false;
+  if (next && JSON.stringify(next) !== JSON.stringify(blocks())) { setShared(KEY, next); changed = true; }
+  if (wrong !== undefined && JSON.stringify(wrong) !== JSON.stringify(problem())) { setShared(PROBLEM, wrong); changed = true; }
+  return changed;
 }
+
+export const openProblem = () => {
+  const p = problem();
+  if (p) run(spaces().length ? "terminal.open" : "space.new", editorArgs(p));
+};
 
 // notify returns the toast's id, which a caller must not take for an error
 function failed(title, body) {
@@ -43,26 +65,47 @@ function failed(title, body) {
   return null;
 }
 
-export async function openBlock(block, wanted) {
-  const no = refusal(block);
-  if (no) return failed(no.title, no.body);
-  const title = `${block.title} did not open`;
-  const { space, pane } = anchorFor(panes(), spaces(), wanted);
-  if (space?.machine) return failed(title, "Blocks open only in sessions on this computer.");
-  if (!pane) return failed(title, "Open a terminal in this tab first. The block opens beside it.");
+const lastLine = (r) => (r.stderr || r.stdout).trim().split("\n").pop().replace(/^(rex|Error): /, "");
+
+export async function restartBlock(block) {
+  const title = `${block.title} did not restart`;
   try {
-    let r;
-    try {
-      r = await dactyl(blockArgs(block, pane.terminal), { cwd: pane.cwd ?? undefined, timeout: 30000 });
-    } catch {
-      // the pane's folder may be gone
-      r = await dactyl(blockArgs(block, pane.terminal), { timeout: 30000 });
-    }
-    if (r.code !== 0) return failed(title, (r.stderr || r.stdout).trim().split("\n").pop().replace(/^(rex|Error): /, ""));
-    const made = String(JSON.parse(r.stdout).block_ids?.[0] ?? "").replace(/^block:/, "");
-    if (panes().some((p) => p.terminal === made)) run("pane.focus", { terminal: made });
+    const r = await dactyl(restartArgs(block), { timeout: 30000 });
+    if (r.code !== 0) return failed(title, lastLine(r));
+    await loadBlocks();
+    notify({ title: `${block.title} restarted`, level: "success" });
   } catch (e) {
     failed(title, String(e?.message ?? e));
   }
   return null;
+}
+
+export function askOptions(block, where = {}) {
+  setShared(FORM, { flavor: block.flavor, ...where, at: Date.now() });
+  run("mod.open", { name: "dactyl-block-form" });
+  return null;
+}
+
+// null once the window has been asked to start it, else what to say
+export async function startBlock(block, where = {}, options = undefined) {
+  const to = targetFor(panes(), spaces(), where);
+  if (to.space?.machine) return "Custom blocks run on this computer, so they cannot open in a session on another machine.";
+  try {
+    const r = await dactyl(printArgs(block, options), { timeout: 30000 });
+    if (r.code !== 0) return lastLine(r);
+    run(...placeCommand(where.place ?? "right", JSON.parse(r.stdout).argv, to));
+  } catch (e) {
+    return String(e?.message ?? e);
+  }
+  return null;
+}
+
+// what choosing a block does: restart it, ask for what it needs, or start it
+export async function openBlock(block, where = {}) {
+  if (restartable(block)) return restartBlock(block);
+  const no = refusal(block);
+  if (no) return failed(no.title, no.body);
+  if (block.needs.length) return askOptions(block, where);
+  const error = await startBlock(block, where);
+  return error ? failed(`${block.title} did not open`, error) : null;
 }

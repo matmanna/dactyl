@@ -86,22 +86,28 @@ export function commandOf(program) {
   return String(program?.name ?? "").trim().split(/\s+/)[0].split("/").pop();
 }
 
-let FG = { at: 0, map: new Map() };
-function foregroundName(terminal) {
+let SEEN = { at: 0, map: new Map() };
+function terminalOf(address) {
   const now = Date.now();
-  if (now - FG.at > 100) {
-    const map = new Map();
-    for (const t of terminals()) if (t.foreground?.name) map.set(t.address, t.foreground.name);
-    FG = { at: now, map };
-  }
-  return FG.map.get(terminal) ?? null;
+  if (now - SEEN.at > 100) SEEN = { at: now, map: new Map(terminals().map((t) => [t.address, t])) };
+  return SEEN.map.get(address) ?? null;
+}
+
+const BLOCK = { key: "dactyl-block", icon: `${BASE}/marks/lua-block.svg`, tint: true, tile: "#5B616E", color: "#FFFFFF" };
+
+// a plugin block's pane runs the plugin's own program, so the pane is read as a block from its label
+export function asBlock(pane) {
+  const labels = pane?.terminal ? terminalOf(pane.terminal)?.labels : null;
+  const title = labels?.["dactyl.block"];
+  if (!title || pane.program?.key === "dactyl-block") return pane;
+  return { ...pane, labels, program: { ...BLOCK, name: title } };
 }
 
 // a pane's program, plus the foreground process name core reports, used when herdr could not name it
 export function paneProgram(pane) {
-  const program = pane?.program ?? null;
+  const program = asBlock(pane)?.program ?? null;
   if (!program || program.key !== "program" || !pane.terminal) return program;
-  const fg = foregroundName(pane.terminal);
+  const fg = terminalOf(pane.terminal)?.foreground?.name;
   return fg ? { ...program, fg } : program;
 }
 
@@ -394,7 +400,8 @@ export class Recency {
 const cleanTitle = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
 
 // a tab's name, or its agent's live title when nobody named the tab
-export function tabLabel(tab, lead) {
+export function tabLabel(tab, pane) {
+  const lead = asBlock(pane);
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : blockTitle(lead) ?? prog ?? "Terminal";
   if (!lead?.program?.agent || shared("dactyl.tabs.task") === false) return base;

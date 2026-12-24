@@ -5,7 +5,7 @@ import {
   layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
   notify, checking,
 } from "herdr";
-import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
+import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./match.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
@@ -18,8 +18,8 @@ import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
-import { blocks, loadBlocks, openBlock } from "./dactyl-blockopen.js";
-import { shortReason } from "./dactyl-blocks.js";
+import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
+import { shortReason, restartable } from "./dactyl-blocks.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -176,7 +176,7 @@ function setAppearance(value) {
 }
 
 function placeEntries(list) {
-  const all = panes();
+  const all = panes().map(asBlock);
   for (const s of spaces()) {
     const tabs = s.tabs ?? [];
     const words = [s.branch, baseName(s.folder), s.machine];
@@ -390,12 +390,18 @@ function lookEntries(list) {
 
 function blockEntries(list) {
   for (const b of blocks()) {
+    const again = restartable(b);
     list.push({
-      id: `block:${b.flavor}`, scope: "command", group: "Blocks", title: `Open ${b.title}`, where: "blocks",
-      topics: [], words: ["block", "new pane", b.flavor, b.plugin, b.about], value: b.reason ? `Unavailable: ${shortReason(b).toLowerCase()}` : "",
-      fn: () => openBlock(b),
+      id: `block:${b.flavor}`, scope: "command", group: "Blocks", title: `${again ? "Restart" : "Open"} ${b.title}`, where: "blocks",
+      topics: [], words: ["block", "new pane", b.flavor, b.plugin, b.about], value: b.reason ? (again ? shortReason(b) : `Unavailable: ${shortReason(b).toLowerCase()}`) : "",
+      fn: () => openBlock(b), options: b.reason ? null : () => askOptions(b),
     });
   }
+  const wrong = problem();
+  if (wrong) list.push({
+    id: "block:problem", scope: "command", group: "Blocks", title: `${wrong.file} has an error`, where: "blocks",
+    topics: [], words: ["block", "open file", "config", "lua"], value: wrong.line, fn: openProblem,
+  });
 }
 
 function buildIndex() {
@@ -459,7 +465,8 @@ export default class DactylPalette extends View {
     this.input = InputState.new({ placeholder: "Search commands, sessions and settings", value: this.query });
     if (this.query) this.input.set_selected_range({ start: this.query.length, end: this.query.length });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
-    this.input.on("submit", (_e, cx) => this.runAt(this.sel, cx));
+    // shift or ctrl with enter asks for the row's options. the input keeps tab to itself
+    this.input.on("submit", (e, cx) => { if (!((e?.shift || e?.secondary) && this.optionsAt(this.sel))) this.runAt(this.sel, cx); });
     this.input.focus();
     if (this.query && start.group) {
       this.sel = Math.max(0, this.rows().findIndex((r) => r.head === start.group));
@@ -511,6 +518,15 @@ export default class DactylPalette extends View {
     this.rowsFor = key;
     this.cached = out;
     return out;
+  }
+
+  // the second thing a row can do: a block's options and placement
+  optionsAt(i) {
+    const e = this.rows()[i]?.e;
+    if (!e?.options || this.running) return false;
+    this.dismiss();
+    e.options();
+    return true;
   }
 
   runAt(i, cx) {
@@ -619,9 +635,12 @@ export default class DactylPalette extends View {
           .when(Boolean(e.icon), (x) => x.child(tile(e.program, 22)))
           .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_hidden().whitespace_nowrap().text_size(13)
             .child(this.title(t, e.title, r.hits, selected))
-            .when(Boolean(e.value), (x) => x.child(div().text_size(12).text_color(quiet).child(e.value))))
+            .when(Boolean(e.value), (x) => x.child(div().min_w(0).truncate().text_size(12).text_color(quiet).child(e.value))))
           .when(Boolean(e.where), (x) => x.child(div().flex_none().text_size(12).text_color(quiet).child(e.where)))
           .when(Boolean(e.keyLabel), (x) => x.child(div().flex_none().text_size(12).text_color(quiet).child(e.keyLabel)))
+          .when(selected && Boolean(e.options), (x) => x.child(
+            div().id("dp-options").flex_none().px(8).py(2).rounded(6).text_size(12).text_color(onSelected)
+              .hover((h) => h.bg("#00000033")).on_click((ev, cx) => { cx.stop_propagation(); this.optionsAt(i); }).child("Options")))
       );
     });
     const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;

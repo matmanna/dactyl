@@ -6,7 +6,7 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { askClose } from "./dactyl-close.js";
 import { Appear, MENU } from "./dactyl-motion.js";
-import { blocks, loadBlocks, openBlock } from "./dactyl-blockopen.js";
+import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { blockRows } from "./dactyl-blocks.js";
 
 export default class DactylPaneMenu extends View {
@@ -35,13 +35,14 @@ export default class DactylPaneMenu extends View {
       item("pm-split-d", "Split down", "pane.split", { direction: "down", pane }),
       item("pm-zoom", "Zoom pane", "pane.zoom", { pane }),
       item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
-      ...blockRows(blocks()).map((r, i) => ({
+      ...blockRows(blocks(), problem()).map((r, i) => ({
         id: `pm-block-${i}`, label: r.label, head: r.head, note: r.note,
-        go: r.block ? (cx) => this.open(r.block, pane, cx) : () => {
+        go: r.block ? (cx) => this.open(r.block, pane, cx) : r.problem ? openProblem : () => {
           setShared("dactyl.palette.start", { query: ">", group: "Blocks", at: Date.now() });
           run("mod.open", { name: "dactyl-palette" });
         },
         keep: Boolean(r.block),
+        options: r.block && !r.block.reason ? () => askOptions(r.block, { pane }) : null,
       })),
       { id: "pm-close", label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) },
     ];
@@ -52,9 +53,14 @@ export default class DactylPaneMenu extends View {
     if (this.opening) return;
     this.opening = true;
     cx.spawn(async () => {
-      await openBlock(block, pane);
+      await openBlock(block, { pane });
       closeOverlay(props()?.overlay);
     });
+  }
+
+  options(it) {
+    closeOverlay(props()?.overlay);
+    it.options();
   }
 
   choose(it, cx) {
@@ -71,6 +77,7 @@ export default class DactylPaneMenu extends View {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
         else if (e.key === "enter") this.choose(list[this.at], cx);
+        else if ((e.key === "right" || e.key === "tab") && list[this.at]?.options) this.options(list[this.at]);
         else if (e.key === "escape") closeOverlay(props()?.overlay);
         else return;
         cx.stop_propagation();
@@ -85,6 +92,9 @@ export default class DactylPaneMenu extends View {
           .on_click((_e, cx) => this.choose(it, cx))
           .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(i === this.at ? on : t.foreground).child(it.label))
           .when(Boolean(it.note), (e) => e.child(div().flex_none().text_size(11).text_color(i === this.at ? on : t.dim).child(it.note)))
-          .when(Boolean(it.key), (e) => e.child(div().text_size(12).text_color(i === this.at ? on : t.dim).child(it.key))))));
+          .when(Boolean(it.key), (e) => e.child(div().text_size(12).text_color(i === this.at ? on : t.dim).child(it.key)))
+          .when(i === this.at && Boolean(it.options), (e) => e.child(
+            div().id(`${it.id}-options`).flex_none().px(8).py(2).rounded(6).text_size(12).text_color(on)
+              .hover((h) => h.bg("#00000033")).on_click((ev, cx) => { cx.stop_propagation(); this.options(it); }).child("Options"))))));
   }
 }
