@@ -1,5 +1,11 @@
 {
   "global": {
+    "ctrl-,": {
+      "command": "mod.open",
+      "args": {
+        "name": "dactyl-settings"
+      }
+    },
     "ctrl-shift-p": {
       "command": "mod.open",
       "args": {
