@@ -3,6 +3,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
 import { shellQuote, typable, tilde, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
+import { Appear } from "./dactyl-motion.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -18,6 +19,7 @@ const lines = (text) => String(text ?? "").split("\n").filter(Boolean);
 
 export default class DactylGo extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     const want = shared("dactyl.go.mode");
     this.kind = PLACEHOLDER[want?.mode] && Date.now() - Number(want.at) < 3000 ? want.mode : "dir";
     const f = checking() ? null : focused();
@@ -236,7 +238,7 @@ export default class DactylGo extends View {
     const typed = this.typed();
     const waiting = Boolean(typed) && !this.listed.has(typed.dir);
     const under = this.kind === "host" ? null : (this.machine ? `${this.machine}: ` : "") + (tilde(this.cwd, this.home) || "no folder");
-    return v_flex().id("dactyl-go").w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return this.appear.on(v_flex().id("dactyl-go")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;

@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, appHome, closeOverlay, props, updates, terminals, checking } from "herdr";
 import { sections, tail } from "./report.js";
 import { checkUpdate } from "./dactyl-update.js";
+import { Appear } from "./dactyl-motion.js";
 
 const out = async (cmd, args) => {
   try {
@@ -15,6 +16,7 @@ const out = async (cmd, args) => {
 
 export default class DactylDiagnostics extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.data = null;
@@ -51,7 +53,7 @@ export default class DactylDiagnostics extends View {
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child(s.title))
         .child(v_flex().gap(1).children(s.lines.map((l) => div().text_size(12).text_color(t.muted).child(l)))))
       : [div().text_size(13).text_color(t.dim).child("Reading status")];
-    return v_flex().id("dactyl-diagnostics").size_full().p(18).gap(14).rounded(12).bg(t.popover).border(1).border_color(t.border)
+    return this.appear.on(v_flex().id("dactyl-diagnostics")).size_full().p(18).gap(14).rounded(12).bg(t.popover).border(1).border_color(t.border)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         cx.stop_propagation();

@@ -1,7 +1,7 @@
 {
   "place": "none",
   "title": "Telemetry",
-  "overlay": { "kind": "dialog", "width": 420 },
+  "overlay": { "kind": "dialog", "width": 420, "frame": "none" },
   "palette": [
     { "title": "Telemetry: turn on or off", "command": "mod.open", "args": { "name": "dactyl-telemetry" }, "words": "usage data share privacy analytics" }
   ]

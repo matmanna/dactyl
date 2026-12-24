@@ -12,6 +12,7 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { themeGroup, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
 import { COMMANDS, HIDDEN, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
+import { Appear } from "./dactyl-motion.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -233,7 +234,8 @@ function commandEntries(list, bound) {
     const args = { id };
     list.push({
       id: actionId("layout.toggle", args), scope: "command", group: "Commands", title, where: "commands / layout",
-      topics: id === "sidebar" ? ["sidebar"] : [], words: words.split(","), key: keyFor(bound, "layout.toggle", args), steps: [["layout.toggle", args]],
+      topics: id === "sidebar" ? ["sidebar"] : [], words: words.split(","), key: keyFor(bound, "layout.toggle", args),
+      steps: [id === "sidebar" && String(shared("layout")).startsWith("dactyl") ? ["dactyl-topbar.layout", {}] : ["layout.toggle", args]],
     });
   }
   for (const c of known.values()) {
@@ -419,6 +421,7 @@ function choicesOf(entry) {
 
 export default class DactylPalette extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     this.overlay = props()?.overlay;
     popupOpened("dactyl-palette", this.overlay);
     const start = shared("dactyl.palette.start");
@@ -589,7 +592,7 @@ export default class DactylPalette extends View {
       );
     });
     const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;
-    return v_flex().id("dactyl-palette").w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return this.appear.on(v_flex().id("dactyl-palette")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;

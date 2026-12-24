@@ -3,11 +3,13 @@ import { h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, shared, appHome, readTextFile, commands, notify, checking } from "herdr";
 import { parse, Leader, eventToken, toRun, normalizeChord } from "./sequences.js";
 import { askClose, isClose } from "./dactyl-close.js";
+import { Appear, MENU } from "./dactyl-motion.js";
 
 const FRESH = 15000;
 
 export default class DactylLeader extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx, MENU);
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.leader = null;
@@ -41,7 +43,7 @@ export default class DactylLeader extends View {
     const t = theme();
     const l = this.leader;
     const hint = !l ? "" : this.bare ? "No sequences bound" : l.options().slice(0, 8).join("  ");
-    return h_flex().id("dactyl-leader").w(320).h(34).px(12).gap(10).items_center().rounded(10)
+    return this.appear.on(h_flex().id("dactyl-leader")).w(320).h(34).px(12).gap(10).items_center().rounded(10)
       .bg(t.popover).border(1).border_color(t.border).text_size(13)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {

@@ -3,6 +3,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, notify, setShared, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
 import { REMOVE, parseWorktrees, parseBranches, validBranch, folderFor, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError } from "./dactyl-worktrees.js";
+import { Appear } from "./dactyl-motion.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -10,6 +11,7 @@ const ROW_H = 32;
 
 export default class DactylWorktrees extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     const f = checking() ? null : focused();
     const space = spaces().find((s) => s.id === f?.space) ?? spaces().find((s) => s.active) ?? null;
     this.machine = space?.machine ?? null;
@@ -172,7 +174,7 @@ export default class DactylWorktrees extends View {
     const path = !picked ? "" : picked.kind === "open" ? picked.w.path : folderFor(this.worktrees[0].path, picked.branch.name, this.base);
     const short = this.home && path.startsWith(`${this.home}/`) ? `~${path.slice(this.home.length)}` : path;
     const under = this.busy || this.problem || (path ? (this.machine ? `${this.machine}: ` : "") + short : "");
-    return v_flex().id("dactyl-worktrees").w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return this.appear.on(v_flex().id("dactyl-worktrees")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;

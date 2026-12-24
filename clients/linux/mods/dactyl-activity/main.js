@@ -6,9 +6,11 @@ import { aboveBar } from "./dactyl-status.js";
 import { watchUserPrograms } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
+import { Appear, MENU } from "./dactyl-motion.js";
 
 export default class DactylActivity extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx, MENU);
     this.overlay = props()?.overlay;
     popupOpened("dactyl-activity", this.overlay);
     watchUserPrograms(cx);
@@ -26,7 +28,7 @@ export default class DactylActivity extends View {
     const t = theme();
     const order = { blocked: 0, working: 1, done: 2, idle: 3 };
     setAgentOrder([...agents()].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).map((a) => a.address));
-    return v_flex().id("dactyl-activity").w(320).max_h(560).p(8).rounded(14).bg(t.popover ?? t.chrome)
+    return this.appear.on(v_flex().id("dactyl-activity")).w(320).max_h(560).p(8).rounded(14).bg(t.popover ?? t.chrome)
       .border(1).border_color(t.border).overflow_hidden()
       .child(v_flex().id("act-list").w_full().max_h(542).overflow_y_scroll().children(activityCards(t, this, () => closeOverlay(this.overlay), t.popover ?? t.chrome)));
   }

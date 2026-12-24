@@ -5,9 +5,11 @@ import { theme, run, closeOverlay, props } from "herdr";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { askClose } from "./dactyl-close.js";
+import { Appear, MENU } from "./dactyl-motion.js";
 
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx, MENU);
     this.at = 0;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -41,7 +43,7 @@ export default class DactylPaneMenu extends View {
     const t = theme();
     const list = this.items();
     const on = t.accent_foreground ?? "#FFFFFF";
-    return v_flex().id("dactyl-pane-menu").track_focus(this.handle).w(220).p(8).rounded(12).bg(t.popover).border(1).border_color(t.border).gap(2)
+    return this.appear.on(v_flex().id("dactyl-pane-menu")).track_focus(this.handle).w(220).p(8).rounded(12).bg(t.popover).border(1).border_color(t.border).gap(2)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;

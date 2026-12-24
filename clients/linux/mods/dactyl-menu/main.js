@@ -6,6 +6,7 @@ import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { themeGroup, themeTitle } from "./dactyl-themes.js";
+import { Appear, MENU } from "./dactyl-motion.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -32,6 +33,7 @@ const newId = () => "g" + Date.now().toString(36) + Math.floor(Math.random() * 1
 
 export default class DactylMenu extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx, MENU);
     this.at = 0;
     this.mode = "menu";
     this.groups = [];
@@ -197,7 +199,7 @@ export default class DactylMenu extends View {
 
   render(cx) {
     const t = theme();
-    const box = v_flex().id("dactyl-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8);
+    const box = this.appear.on(v_flex().id("dactyl-menu")).track_focus(this.handle).w_full().min_h(0).p(5).rounded(12).bg(t.popover).border(props()?.tab ? 0 : 1).border_color(t.border).text_size(12.8);
     const button = (id, label, action, strong) =>
       div().id(id).h(28).px(12).flex().items_center().rounded(7).cursor_pointer()
         .text_color(strong ? t.foreground : t.muted).when(strong, (e) => e.bg(t.selected))

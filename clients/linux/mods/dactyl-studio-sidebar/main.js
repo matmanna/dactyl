@@ -11,7 +11,7 @@ import { askClose } from "./dactyl-close.js";
 import { unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, watchServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
-import { Slots, Hops, Folds, slot, gone, reduced, hidden } from "./dactyl-motion.js";
+import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
 import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
@@ -60,6 +60,7 @@ function matchesFilter(space, needle) {
 
 export default class DactylStudioSidebar extends View {
   init(_props, cx) {
+    this.side = new SideSlide();
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -207,7 +208,7 @@ export default class DactylStudioSidebar extends View {
   }
 
   menu(kind, target) {
-    openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, props: { kind, target } });
+    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind, target } });
   }
 
   // press, move over another row of the same kind and group, release: reorder. release in place: select
@@ -458,7 +459,7 @@ export default class DactylStudioSidebar extends View {
     );
     this.recency.schedule(cx);
     // the layout pads the sidebar by 10, so a 32 px header centres on the 52 px top bar
-    return v_flex().id("dactyl-studio").size_full().bg(t.chrome).pt(10).px(12).pb(12).gap(0)
+    return this.side.on(v_flex().id("dactyl-studio"), cx).size_full().bg(t.chrome).pt(10).px(12).pb(12).gap(0)
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
       // nothing is inside a zero sized box, so every press in the window reaches it
       .child(div().id("studio-presses").absolute().size(0)

@@ -6,7 +6,7 @@ const shared = new URL("../shared/", import.meta.url).href;
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const herdr = `export const props = () => globalThis.shown, window = () => ({ active: false, visible: false }),
   exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); }, appHome = () => "/app", checking = () => false,
-  closeOverlay = () => {}, run = () => {}, theme = () => ({}), nextCommand = () => {}, terminals = () => [],
+  closeOverlay = () => {}, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => [],
   settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = () => null, setShared = () => {}, layoutOptions = () => ({});`;
 const stubs = {
   herdr: stub(herdr),

@@ -9,6 +9,7 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { agentStates, mostUrgent, lineOf, rowMark, aboveBar, thisComputer } from "./dactyl-status.js";
 import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
+import { Appear, MENU } from "./dactyl-motion.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -20,6 +21,7 @@ function leadOf(space, allPanes) {
 
 export default class DactylDeviceSwitcher extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx, MENU);
     this.query = "";
     this.sel = null;
     this.picks = [];
@@ -168,7 +170,7 @@ export default class DactylDeviceSwitcher extends View {
     this.picks = picks;
     this.sel = Math.min(this.sel ?? 0, picks.length - 1);
 
-    return v_flex().id("dactyl-device-switcher").w(300).p(8).rounded(12).bg(t.popover)
+    return this.appear.on(v_flex().id("dactyl-device-switcher")).w(300).p(8).rounded(12).bg(t.popover)
       .border(1).border_color(t.border).children(rows);
   }
 }

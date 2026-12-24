@@ -1,5 +1,5 @@
 {
   "place": "none",
   "title": "Dactyl Menu",
-  "overlay": { "kind": "popup", "width": 230, "height": 420 }
+  "overlay": { "kind": "popup", "width": 230, "height": 420, "frame": "none" }
 }

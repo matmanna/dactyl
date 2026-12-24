@@ -2,6 +2,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, checking } from "herdr";
 import { DETAILS_URL, readChoice, markAsked, choose, endpoint } from "./dactyl-telemetry.js";
+import { Appear } from "./dactyl-motion.js";
 
 const BUTTONS = [
   { id: "share", label: "Share anonymous telemetry", share: true },
@@ -10,6 +11,7 @@ const BUTTONS = [
 
 export default class DactylTelemetry extends View {
   init(_props, cx) {
+    this.appear = new Appear(cx);
     this.at = null;
     this.state = null;
     this.url = "";
@@ -53,7 +55,7 @@ export default class DactylTelemetry extends View {
       .border_1().border_color(i !== this.at ? "#00000000" : b.share ? t.foreground : ring).cursor_pointer()
       .on_click((_e, cx) => this.pick(b.share, cx))
       .child(b.label);
-    return v_flex().id("dactyl-telemetry").track_focus(this.handle).w_full().p(18).gap(12).rounded(8).bg(t.popover).text_size(13)
+    return this.appear.on(v_flex().id("dactyl-telemetry")).track_focus(this.handle).w_full().p(18).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
       .on_key_down((e, cx) => {
         if (e.key === "left" || e.key === "right" || e.key === "tab") this.at = this.at === null ? (e.key === "left" ? 1 : 0) : 1 - this.at;
         else if (e.key === "enter" && this.at !== null) this.pick(BUTTONS[this.at].share, cx);
