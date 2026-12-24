@@ -167,7 +167,7 @@ flags
 | `rex block` | none | works | prints the group's commands |
 | `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | `com.superlogical.terminal.shell` with options `argv`, `cwd`, `env`, and the lua and plugin block types of the configuration file. placed like `rex split` |
 | `rex block ls` | `terminal.list` | works | |
-| `rex block inspect [BLOCK]` | `terminal.list` | works | lists the methods `block call` takes |
+| `rex block inspect [BLOCK]` | `terminal.list`, the lua block's socket | works | lists the methods `block call` takes, a lua block's own included |
 | `rex block focus [BLOCK]` | `pane.focus` | works | window |
 | `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does |
 | `rex block send [TEXT]` | same as `rex send` | works | |
@@ -177,7 +177,7 @@ flags
 | `rex block move [BLOCK] DIRECTION ANCHOR` | same as `rex move` | works | as `rex move` |
 | `rex block swap BLOCK OTHER` | same as `rex swap` | works | as `rex swap` |
 | `rex block stream BLOCK [DATA_REF]` | none | not possible yet | rex's reference does not describe it; dactyl-core has attach streams only |
-| `rex block call METHOD [ARGS]` | the lua runner's terminal methods | partial | `format`, `process`, `pwd`, `title`, `size`, `write`, `input`, `reset`, `clear`, `resize`, `set_theme`, `modes`, `program_status`, `program_resume_records`, `ports`, with the lua api's result shapes |
+| `rex block call METHOD [ARGS]` | the lua runner's terminal methods, and a lua block's methods | partial | `format`, `process`, `pwd`, `title`, `size`, `write`, `input`, `reset`, `clear`, `resize`, `set_theme`, `modes`, `program_status`, `program_resume_records`, `ports`, with the lua api's result shapes. a lua block is reached on this machine only |
 | `rex block rename [BLOCK] LABEL` | `terminal.label` | works | the window's pane header is not renamed |
 | `rex block close BLOCK...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex client` | none | works | prints the group's commands |

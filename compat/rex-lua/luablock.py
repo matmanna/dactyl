@@ -10,6 +10,7 @@ usage:
 
 a block runs with your full permissions. only run files you trust.
 """
+import base64
 import codecs
 import fcntl
 import json
@@ -28,6 +29,7 @@ import unicodedata
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+import blockapi
 import luahost as lua
 import plugins
 
@@ -35,15 +37,100 @@ SAVE_AFTER = 2.0
 MAX_LINE = 1 << 20
 STUCK_AFTER = 1.0
 ENTER = "\x1b[?1049h\x1b[?25l\x1b[?7l"
-LEAVE = "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l"
+# bracketed paste, colour scheme reports, and a question about the background colour
+ASK = "\x1b[?2004h\x1b[?2031h\x1b]11;?\x1b\\"
+MOUSE_ON, FOCUS_ON = "\x1b[?1000h\x1b[?1002h\x1b[?1006h", "\x1b[?1004h"
+LEAVE = ("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1004l\x1b[?2004l\x1b[?2031l"
+         "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l")
+PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
+REPORT = re.compile(r"\x1b(?:\[200~|\]11;([^\x07\x1b]{0,80})(?:\x07|\x1b\\)|\[([IO])|\[<(\d{1,5});(\d{1,5});(\d{1,5})([Mm])"
+                    r"|\[\?997;[12]n)")
+MODIFIED = re.compile(r"\[(1|[0-9]{1,2});([2-9]|1[0-6])([A-DHFPQS~])")
+NUMBERED = {1: "home", 3: "delete", 4: "end", 5: "pageup", 6: "pagedown", 11: "f1", 12: "f2", 13: "f3", 14: "f4",
+            15: "f5", 17: "f6", 18: "f7", 19: "f8", 20: "f9", 21: "f10", 23: "f11", 24: "f12"}
+LETTERED = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "P": "f1", "Q": "f2",
+            "S": "f4"}
 STYLES = {"bold": "1", "dim": "2", "reverse": "7", "accent": "36"}
 SEQUENCES = {
     "[A": "up", "[B": "down", "[C": "right", "[D": "left", "OA": "up", "OB": "down", "OC": "right", "OD": "left",
     "[H": "home", "[F": "end", "OH": "home", "OF": "end", "[1~": "home", "[4~": "end", "[3~": "delete",
-    "[5~": "pageup", "[6~": "pagedown", "[Z": "shift+tab",
+    "[5~": "pageup", "[6~": "pagedown", "[Z": "shift+tab", "OP": "f1", "OQ": "f2", "OR": "f3", "OS": "f4",
 }
+SEQUENCES.update(("[%d~" % number, name) for number, name in NUMBERED.items())
 ESCAPE = re.compile(r"\x1b(\[[0-9;?<]*[ -/]*[@-~]|O[@-~])")
-SGR = re.compile(r"[0-9;]{0,40}")
+SGR = re.compile(r"[0-9;~{}]{0,120}")
+PAIR = re.compile(r"\{([0-9;]*)~([0-9;]*)\}")
+# set once the terminal says its background is light
+light_terminal = False
+
+
+def modified_key(sequence):
+    """alt+left and the like, from the form a terminal sends for a key with modifiers"""
+    m = MODIFIED.fullmatch(sequence)
+    if not m:
+        return None
+    number, bits, last = m.groups()
+    name = NUMBERED.get(int(number)) if last == "~" else LETTERED.get(last) if number == "1" else None
+    if not name:
+        return None
+    held = int(bits) - 1
+    return "".join(word for bit, word in ((2, "alt+"), (8, "cmd+"), (4, "ctrl+"), (1, "shift+")) if held & bit) + name
+
+
+def is_light(colour):
+    """whether an answer to OSC 11, rgb:rrrr/gggg/bbbb, is a light colour"""
+    parts = colour.partition("rgb:")[2].split("/")
+    try:
+        r, g, b = (int(p, 16) / (16 ** len(p) - 1) for p in parts)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return 0.299 * r + 0.587 * g + 0.114 * b > 0.5
+
+
+def mouse_event(code, x, y, last):
+    held = "+".join(word for bit, word in ((8, "alt"), (16, "ctrl"), (4, "shift")) if code & bit)
+    ev = {"x": x, "y": y, "mods": held}
+    if code & 64:
+        ev["kind"] = "wheel"
+        ev.update({"dx": -1 if code & 1 == 0 else 1} if code & 2 else {"dy": -1 if code & 1 == 0 else 1})
+        return ev
+    ev["kind"] = "move" if code & 32 else "release" if last == "m" else "press"
+    if code & 3 < 3:
+        ev["button"] = ("left", "middle", "right")[code & 3]
+    return ev
+
+
+def split_input(text):
+    """terminal input as ("keys", text), ("paste", text), ("focus", bool), ("mouse", ev), ("background", colour)
+    and ("scheme", None) parts, and what is left of a paste or an answer that has not all arrived"""
+    parts, at = [], 0
+    while True:
+        m = REPORT.search(text, at)
+        if not m:
+            tail = text.find("\x1b]11;", at)
+            end = len(text) if tail < 0 else tail
+            if text[at:end]:
+                parts.append(("keys", text[at:end]))
+            return parts, text[end:]
+        if text[at:m.start()]:
+            parts.append(("keys", text[at:m.start()]))
+        at = m.end()
+        if m.group(0) == PASTE_START:
+            end = text.find(PASTE_END, at)
+            if end < 0:
+                if len(text) - m.start() > MAX_LINE:
+                    return parts, ""
+                return parts, text[m.start():]
+            parts.append(("paste", text[at:end]))
+            at = end + len(PASTE_END)
+        elif m.group(1) is not None:
+            parts.append(("background", m.group(1)))
+        elif m.group(2):
+            parts.append(("focus", m.group(2) == "I"))
+        elif m.group(3):
+            parts.append(("mouse", mouse_event(int(m.group(3)), int(m.group(4)), int(m.group(5)), m.group(6))))
+        else:
+            parts.append(("scheme", None))
 
 
 def keys_of(text):
@@ -54,9 +141,14 @@ def keys_of(text):
         if ch == "\x1b":
             m = ESCAPE.match(text, i)
             if m:
-                if m.group(1) in SEQUENCES:
-                    out.append(SEQUENCES[m.group(1)])
+                name = SEQUENCES.get(m.group(1)) or modified_key(m.group(1))
+                if name:
+                    out.append(name)
                 i = m.end()
+                continue
+            if i + 1 < len(text) and text[i + 1] in "\x7f\x08":
+                out.append("alt+backspace")
+                i += 2
                 continue
             if i + 1 < len(text) and text[i + 1].isprintable():
                 out.append("alt+" + text[i + 1])
@@ -133,7 +225,12 @@ def wrapped(text, width):
 def sgr_of(style):
     if isinstance(style, dict):
         sgr = style.get("sgr")
-        return sgr if isinstance(sgr, str) and SGR.fullmatch(sgr) else ""
+        if not isinstance(sgr, str) or not SGR.fullmatch(sgr):
+            return ""
+        if "{" not in sgr:
+            return sgr
+        sgr = PAIR.sub(lambda m: m.group(1 if light_terminal else 2), sgr)
+        return "" if "{" in sgr or "~" in sgr else sgr
     return STYLES.get(style, "") if isinstance(style, str) else ""
 
 
@@ -167,6 +264,16 @@ def place(row, x, text, sgr):
             break
 
 
+def mark(row, x, sgr):
+    if not 0 <= x < len(row):
+        return
+    if not row[x][0] and x:
+        x -= 1
+    wide = x + 1 < len(row) and not row[x + 1][0]
+    for cell in row[x:x + 1 + wide]:
+        cell[1] = cell[1] + ";" + sgr if cell[1] else sgr
+
+
 def joined(row):
     end = len(row)
     while end and row[end - 1] == [" ", ""]:
@@ -182,7 +289,8 @@ def joined(row):
 
 
 def render_frame(ops, width, height):
-    """what a draw printed into its frame: [x, row, text, style] writes, [0, row, rows, style] fills"""
+    """what a draw printed into its frame: [x, row, text, style] writes, [0, row, rows, style] fills,
+    [x, row, False, style] adds a style to the cell that is there, as a cursor does"""
     rows = {}
     for op in ops if isinstance(ops, list) else []:
         try:
@@ -194,7 +302,10 @@ def render_frame(ops, width, height):
             elif 1 <= y <= height:
                 if y - 1 not in rows:
                     rows[y - 1] = [[" ", ""] for _ in range(width)]
-                place(rows[y - 1], x - 1, what, sgr)
+                if what is False:
+                    mark(rows[y - 1], x - 1, sgr)
+                else:
+                    place(rows[y - 1], x - 1, what, sgr)
         except (TypeError, ValueError, OverflowError):
             continue
     return [joined(rows[n]) if n in rows else "" for n in range(height)]
@@ -243,6 +354,11 @@ class Prompt:
                 start -= 1
             del text[start:at]
             self.at = start
+
+    def paste(self, text):
+        chars = [c for c in text if unicodedata.category(c) != "Cc"]
+        self.text[self.at:self.at] = chars
+        self.at += len(chars)
 
     def line(self, width):
         label = fit(" %s " % self.title, max(0, width // 2)) if self.title else ""
@@ -329,11 +445,6 @@ def render(tree, width, height, offsets, want=None):
     return out[:height]
 
 
-def socket_dir():
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
-    return os.path.join(runtime, "dactyl-block")
-
-
 def state_dir():
     base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
     return os.path.join(base, "dactyl", "blocks")
@@ -348,23 +459,12 @@ def private_dir(path):
     return path
 
 
-def connect(path):
-    s = socket.socket(socket.AF_UNIX)
-    s.settimeout(35)
-    try:
-        s.connect(path)
-    except OSError:
-        s.close()
-        return None
-    return s
-
-
 def running():
-    folder = socket_dir()
+    folder = blockapi.socket_dir()
     out = []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith(".sock"):
-            s = connect(os.path.join(folder, name))
+            s = blockapi.connect(os.path.join(folder, name))
             if s:
                 s.close()
                 out.append(name[:-5])
@@ -375,7 +475,7 @@ class Block(lua.Host):
     def __init__(self, ident):
         super().__init__({})
         self.ident = ident
-        self.sock_path = os.path.join(private_dir(socket_dir()), ident + ".sock")
+        self.sock_path = os.path.join(private_dir(blockapi.socket_dir()), ident + ".sock")
         self.state_path = os.path.join(private_dir(state_dir()), ident + ".json")
         self.log_path = os.path.join(state_dir(), ident + ".log")
         self.server = None
@@ -400,6 +500,12 @@ class Block(lua.Host):
         self.idle = False
         self.lines = []
         self.user_config = None
+        self.api = None
+        self.flavor = None
+        self.unread = ""
+        self.redraw_cb = None
+        self.redraw_at = None
+        self.waiting = False
         self.decode = codecs.getincrementaldecoder("utf-8")("replace")
 
     def load_state(self):
@@ -433,7 +539,7 @@ class Block(lua.Host):
         return cols or 80, rows or 24
 
     def listen(self):
-        live = connect(self.sock_path)
+        live = blockapi.connect(self.sock_path)
         if live:
             live.close()
             lua.die("a block with the id %s is already running; pass --id" % self.ident)
@@ -494,10 +600,16 @@ class Block(lua.Host):
             try:
                 msg = strict_json(line)
                 args = msg.get("args") or msg.get("payload") or {}
-                if msg.get("subscribe"):
+                if msg.get("info"):
+                    self.answer(number, self.describe())
+                elif msg.get("subscribe"):
                     self.subscribers.add(number)
                     self.answer(number, {"ok": True}, False)
                 elif isinstance(msg.get("method"), str):
+                    refused = self.refusal(msg["method"], args)
+                    if refused:
+                        self.answer(number, {"ok": False, "code": refused[0], "error": refused[1]})
+                        continue
                     self.incoming.append({"kind": "call", "conn": number, "method": msg["method"], "args": args})
                 elif isinstance(msg.get("event"), str):
                     self.incoming.append({"kind": "event", "names": [msg["event"]], "ev": args})
@@ -508,6 +620,24 @@ class Block(lua.Host):
                 self.answer(number, {"ok": False, "error": "expected a method, an event or subscribe"})
                 return
 
+    def describe(self):
+        sock = os.environ.get("DC_TERMINAL_SOCKET")
+        return {"ok": True, "block_id": lua.current_block(), "core": sock and os.path.realpath(sock),
+                "flavor": self.flavor, "api": self.api}
+
+    def refusal(self, name, args):
+        """(code, why) when a call cannot be given to the method, checked before it runs"""
+        if self.api is None:
+            return None
+        methods = self.api.get("methods") or {}
+        if name not in methods:
+            return "method_not_found", "the block has no method named %s; it has %s" % (name, ", ".join(sorted(methods)) or "none")
+        if not isinstance(args, dict):
+            return "bad_request", "the arguments must be an object"
+        schema = methods[name].get("args")
+        bad = schema is not None and blockapi.mismatch(args, schema, extras=False)
+        return ("bad_request", bad) if bad else None
+
     def on_keys(self):
         try:
             data = os.read(0, 4096)
@@ -517,12 +647,35 @@ class Block(lua.Host):
             self.sel.unregister(0)
             self.incoming.append({"kind": "end"})
             return
-        keys = keys_of(self.decode.decode(data))
-        # with a prompt up, ctrl+c closes the prompt and not the block
-        if "ctrl+c" in keys and not (self.prompts and self.idle):
-            self.ask_to_stop()
-        if keys:
-            self.incoming.append({"kind": "key", "keys": keys})
+        parts, self.unread = split_input(self.unread + self.decode.decode(data))
+        for kind, value in parts:
+            self.take(kind, value)
+
+    def take(self, kind, value):
+        global light_terminal
+        if kind == "keys":
+            keys = keys_of(value)
+            # with a prompt up, ctrl+c closes the prompt and not the block
+            if "ctrl+c" in keys and not (self.prompts and self.idle):
+                self.ask_to_stop()
+            if keys:
+                self.incoming.append({"kind": "key", "keys": keys})
+        elif kind == "paste":
+            text = value.replace("\r\n", "\n").replace("\r", "\n")
+            self.incoming.append({"kind": "paste", "text": text, "keys": keys_of(text)})
+        elif kind == "focus":
+            self.incoming.append({"kind": "event", "names": ["focus"], "ev": {"focused": value}})
+        elif kind == "mouse":
+            self.incoming.append({"kind": "event", "names": ["mouse"], "ev": value})
+        elif kind == "scheme":
+            os.write(1, b"\x1b]11;?\x1b\\")
+        else:
+            light = is_light(value)
+            if light is not None and light != light_terminal:
+                light_terminal = light
+                width, height = self.size()
+                self.incoming.append({"kind": "size", "width": width, "height": height})
+                self.redraw_soon()
 
     def ask_to_stop(self):
         self.give_up_at = self.give_up_at or time.monotonic() + STUCK_AFTER
@@ -532,10 +685,62 @@ class Block(lua.Host):
         if self.give_up_at:
             left = max(0.0, self.give_up_at - time.monotonic())
             timeout = left if timeout is None else min(timeout, left)
+        if self.redraw_at is not None:
+            left = max(0.0, self.redraw_at - time.monotonic())
+            timeout = left if timeout is None else min(timeout, left)
         super().pump(timeout)
+        if self.redraw_at is not None and time.monotonic() >= self.redraw_at:
+            self.redraw_at = None
+            width, height = self.size()
+            self.cbq.append((self.redraw_cb, {"width": width, "height": height}))
         if self.give_up_at and time.monotonic() >= self.give_up_at:
             self.lua.kill()
             self.shutdown(1)
+
+    def redraw_soon(self, delay=0.0):
+        if self.waiting:
+            self.redraw_at = time.monotonic() + delay
+
+    def paused(self, delay, work):
+        """do work that keeps a callback waiting, drawing the block once it has taken delay seconds"""
+        if not self.redraw_cb or self.waiting:
+            return work()
+        self.waiting = True
+        self.redraw_soon(delay)
+        try:
+            return work()
+        finally:
+            self.waiting, self.redraw_at = False, None
+            self.cbq = [c for c in self.cbq if c[0] != self.redraw_cb]
+
+    def draw_now(self):
+        """before a call that cannot be drawn during"""
+        if self.redraw_cb and not self.waiting:
+            width, height = self.size()
+            self.cbq.append((self.redraw_cb, {"width": width, "height": height}))
+            self.waiting = True
+            try:
+                self.flush_cbs()
+            finally:
+                self.waiting = False
+
+    def op_sleep(self, req):
+        return self.paused(0, lambda: super(Block, self).op_sleep(req))
+
+    def op_exec(self, req):
+        return self.paused(0.05, lambda: super(Block, self).op_exec(req))
+
+    def op_proc_wait(self, req):
+        return self.paused(0.05, lambda: super(Block, self).op_proc_wait(req))
+
+    def op_exec_session(self, req):
+        self.draw_now()
+        return super().op_exec_session(req)
+
+    def op_call(self, req):
+        if req.get("method") == "block.method":
+            self.draw_now()
+        return super().op_call(req)
 
     def on_signal(self):
         for number in os.read(self.wake, 64):
@@ -543,6 +748,7 @@ class Block(lua.Host):
                 self.shown = None
                 width, height = self.size()
                 self.incoming.append({"kind": "size", "width": width, "height": height})
+                self.redraw_soon()
             elif number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
                 self.ask_to_stop()
                 self.incoming.append({"kind": "end"})
@@ -605,7 +811,9 @@ class Block(lua.Host):
         self.old_tty = termios.tcgetattr(0)
         tty.setraw(0)
         self.sel.register(0, selectors.EVENT_READ, self.on_keys)
-        os.write(1, (ENTER + "\x1b]2;%s\x07" % fit(req.get("title") or req["flavor"], 80)).encode())
+        self.api, self.flavor, self.redraw_cb = req.get("api"), req["flavor"], req.get("redraw")
+        modes = ASK + (MOUSE_ON if req.get("mouse") else "") + (FOCUS_ON if req.get("focus") else "")
+        os.write(1, (ENTER + modes + "\x1b]2;%s\x07" % fit(req.get("title") or req["flavor"], 80)).encode())
         self.screen = True
         self.watch_files(req)
 
@@ -661,6 +869,19 @@ class Block(lua.Host):
         if isinstance(typed, list) and typed:
             self.type_into_prompt(typed)
 
+    def op_block_options(self, req):
+        options, schema = req.get("options") or {}, req.get("schema") or {}
+        bad = blockapi.mismatch(options, schema)
+        if bad:
+            raise lua.Failure("bad_request: options: " + bad)
+        return blockapi.with_defaults(options, schema)
+
+    def op_block_copy(self, req):
+        data = base64.b64encode(str(req.get("text")).encode("utf-8", "replace"))
+        data = b"\x1b]52;c;" + data + b"\x07"
+        while data:
+            data = data[os.write(1, data):]
+
     def op_block_title(self, req):
         os.write(1, ("\x1b]2;%s\x07" % fit(req.get("title") or "", 80)).encode("utf-8", "replace"))
 
@@ -682,11 +903,13 @@ class Block(lua.Host):
         self.give_up_at = None
         self.idle = True
         try:
-            return self.next_message()
+            return self.next_message(req.get("input"))
         finally:
             self.idle = False
 
-    def next_message(self):
+    def next_message(self, asking=False):
+        """the next thing for the block to do. while a callback waits for an answer, only what belongs to the prompt,
+        the size and the end are given, and the rest stays queued in its order"""
         while True:
             self.pump(0)
             now = time.monotonic()
@@ -698,37 +921,50 @@ class Block(lua.Host):
             if self.check_files() or expired:
                 width, height = self.size()
                 return {"kind": "size", "width": width, "height": height}
-            if self.incoming:
-                message = self.incoming.pop(0)
-                if message["kind"] == "key" and self.prompts:
-                    self.type_into_prompt(message["keys"])
+            wanted = next((n for n, m in enumerate(self.incoming) if not asking or m["kind"] in ("size", "input", "end")
+                           or (m["kind"] in ("key", "paste") and self.prompts)), None)
+            if wanted is not None:
+                message = self.incoming.pop(wanted)
+                if message["kind"] in ("key", "paste") and self.prompts:
+                    if message["kind"] == "key":
+                        self.type_into_prompt(message["keys"])
+                    else:
+                        self.prompts[-1].paste(message["text"])
                     self.present(self.size())
                     continue
                 return message
-            for i, t in self.timers.items():
+            timers = {} if asking else self.timers
+            for i, t in timers.items():
                 if t["active"] and t["due"] <= now:
                     if t["interval"]:
                         t["due"] = now + t["interval"]
                     else:
                         t["active"] = False
                     return {"kind": "timer", "id": i}
-            for e in self.events:
+            for e in [] if asking else self.events:
                 if not e.get("consumed"):
                     e["consumed"] = True
                     names = [n for n in e["names"] if n in self.handlers]
                     if names:
                         return {"kind": "event", "names": names, "ev": e["ev"]}
-            self.events = []
-            due = [t["due"] for t in self.timers.values() if t["active"]] + ([self.save_at] if self.save_at else [])
+            if not asking:
+                self.events = []
+            due = [t["due"] for t in timers.values() if t["active"]] + ([self.save_at] if self.save_at else [])
             due += [self.watch.due] + ([self.notice_until] if self.notice_until else [])
             self.pump(max(0.0, min(due) - now) if due else None)
             self.flush_cbs()
 
     def op_block_reply(self, req):
-        message = {"ok": True, "result": req.get("result")} if req.get("ok") else {"ok": False, "error": req.get("error")}
+        message = {"ok": True, "result": req.get("result")} if req.get("ok") else {
+            "ok": False, "code": "internal", "error": req.get("error")}
         self.answer(req.get("conn"), message)
 
     def op_block_emit(self, req):
+        schema = req.get("schema")
+        if schema is not None:
+            bad = blockapi.mismatch(req.get("payload") or {}, schema, empty=True)
+            if bad:
+                raise lua.Failure('the fields of "%s" do not match: %s' % (req.get("event"), bad.replace("argument", "field")))
         for number in list(self.subscribers):
             self.answer(number, {"event": req.get("event"), "payload": req.get("payload")}, False)
 
@@ -873,7 +1109,7 @@ def client(cmd, argv):
             lua.die("%s takes a name" % cmd, 2)
         args = json_arg(argv[1] if len(argv) > 1 else None, "the arguments")
         message = {"method": argv[0], "args": args} if cmd == "call" else {"event": argv[0], "payload": args}
-    s = connect(os.path.join(socket_dir(), os.path.basename(ident) + ".sock"))
+    s = blockapi.connect(os.path.join(blockapi.socket_dir(), os.path.basename(ident) + ".sock"))
     if not s:
         lua.die("no running block with the id " + ident)
     s.sendall(json.dumps(message).encode() + b"\n")

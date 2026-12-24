@@ -782,6 +782,43 @@ eq "block call input" "$(R block call -b "$B1" input '{"parts":[{"text":"echo pa
 sleep 0.5
 has "block call input typed" "$(R capture -b "$B1")" "parts-8"
 
+# a lua block's methods
+cp "$HERE/../rex-lua/examples/notes.lua" "$D/work/notes.lua"
+mkdir -p "$D/config/dactyl"
+printf 'dofile("%s/work/notes.lua")\n' "$D" >"$D/config/dactyl/init.lua"
+if command -v luajit >/dev/null; then
+  eq "block types options schema" "$(R block types --json | J "[sorted(t['options_schema']['properties']) for t in d['block_types'] if t['flavor'] == 'dactyl.examples.notes']")" "[['title']]"
+  code "block new with an unknown option" 1 R block new -b logs dactyl.examples.notes '{"nope":1}'
+  NB="$(R block new -b logs --json dactyl.examples.notes '{"title":"Mine"}' | J "d['block_ids'][0]")"
+  sleep 1.5
+  has "lua block draws" "$(R capture -b "$NB")" "Mine"
+  eq "block call a lua method" "$(R block call -b "$NB" go '{"n":1}' | J "d['at']")" "1"
+  eq "block call takes --json" "$(R block call -b "$NB" --json count | J "d['notes']")" "1"
+  eq "a method with no result" "$(R block call -b "$NB" add '{"text":"from rex"}')" "null"
+  has "a missing argument" "$(R block call -b "$NB" go 2>&1)" 'argument "n" is required'
+  code "a missing argument" 1 R block call -b "$NB" go
+  code "arguments that are not an object" 2 R block call -b "$NB" go '[1]'
+  has "unknown method lists them" "$(R block call -b "$NB" nope 2>&1)" "add, ask, count, go"
+  code "unknown method" 1 R block call -b "$NB" nope
+  code "no such block" 3 R block call -b sp99 go
+  has "terminal methods still work" "$(R block call -b "$NB" size)" "columns"
+  has "a method that asks times out" "$(R --timeout 1s block call -b "$NB" ask 2>&1)" "did not answer"
+  has "and the block is asking" "$(R capture -b "$NB")" "Answer"
+  R block call -b "$NB" input '{"parts":[{"key":"enter"}]}' >/dev/null
+  has "block inspect lists them" "$(R block inspect "$NB")" "selects a note by its number"
+  eq "block inspect --json" "$(R block inspect "$NB" --json | J "d['api']['methods']['go']['input_schema']['required']")" "['n']"
+  eq "api call block.method" "$(R api call block.method "{\"block_id\":\"${NB#block:}\",\"method\":\"count\"}" | J "d['notes']")" "2"
+  eq "describe_block" "$(R api call session.describe_block "{\"block_id\":\"${NB#block:}\"}" | J "(sorted(d['api']['methods']), list(d['api']['events']))")" "(['add', 'ask', 'count', 'go'], ['added'])"
+  R block close "$NB"
+  printf 'rex.block_type{ name = "test.closer", draw = function() end, close = function() rex.fs.write("%s/work/closed", "closed") end }\n' "$D" >"$D/config/dactyl/init.lua"
+  CB="$(R block new -b logs --json test.closer | J "d['block_ids'][0]")"
+  sleep 1.5
+  R block close "$CB"
+  sleep 1
+  eq "closing the block's pane runs close" "$(cat "$D/work/closed" 2>/dev/null)" "closed"
+fi
+rm "$D/config/dactyl/init.lua"
+
 # actions and configuration from init.lua
 mkdir -p "$D/config/dactyl"
 cat >"$D/config/dactyl/init.lua" <<'LUAEOF'

@@ -49,12 +49,12 @@ a block is a program with your full permissions: it can read and write your file
   - `rex.session.new_window{ layout = rex.layout.block{ flavor = "dactyl.files" } }`
   - or `rex block new dactyl.files`
   - or, in the window, `Open Files` in the command palette or `Files` under `Blocks` in a pane's menu
-- drive a running block: `dactyl-block list`, `call`, `send`, `events`
+- try the notes, with a text field, a text view, paste and copy: `./dactyl-block run examples/notes.lua`
+- drive a running block: `rex block call -b BLOCK METHOD`, or `dactyl-block list`, `call`, `send`, `events`
   - over `$XDG_RUNTIME_DIR/dactyl-block/<id>.sock`, readable by you only, one json line per message
 - a block that stops answering is ended a second after `ctrl+c` or after its terminal closes
 - what does not work yet
   - a block's `on_key` or `key` can return true for `ctrl+c` to keep it, then close its terminal instead
-  - `frame:field` and `frame:text_view` are missing
   - `rex.on` inside a block file never fires, use the block's `on`
   - commands started with `rex.exec.start` get `SIGTERM` when the block closes. one that ignores it, or its own children, can stay
   - a block is not opened on another machine

@@ -24,6 +24,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLOCK = os.path.join(ROOT, "compat", "rex-lua", "examples", "tasks.lua")
+FRAME_BLOCK = os.path.join(ROOT, "bench", "tasks_frame.lua")
 SYNC_START, SYNC_END = b"\x1b[?2026h", b"\x1b[?2026l"
 WORDS = ["ship", "the map", "seed", "tide", "paint", "night", "kite", "export", "orch", "label"]
 # the block host asks dactyl-core which session it is in; this answers in its place, so none is needed
@@ -173,6 +174,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--runtime", default=os.path.join(ROOT, "compat", "rex-lua"), help="folder with the dactyl-block to run")
     ap.add_argument("--block", default=BLOCK)
+    ap.add_argument("--frame", dest="block", action="store_const", const=FRAME_BLOCK,
+                    help="the same board drawn with frame:print and frame:list")
     ap.add_argument("--all-rows", action="store_true", help="the block hands over every row on each draw")
     ap.add_argument("--count", type=int, default=4000)
     ap.add_argument("--cols", type=int, default=120)
@@ -188,6 +191,10 @@ def main():
     base = os.path.join(os.path.expanduser("~"), ".cache")
     os.makedirs(base, exist_ok=True)
     folder = tempfile.mkdtemp(prefix="dblk-", dir=base)
+    if args.block == FRAME_BLOCK:
+        args.block = os.path.join(folder, "tasks_frame.lua")
+        with open(FRAME_BLOCK) as source, open(args.block, "w") as f:
+            f.write(source.read().replace("@TASKS@", BLOCK))
     found = {name: {"median": [], "p95": [], "bytes": []} for name in ORDER}
     memory, starts = [], []
     try:

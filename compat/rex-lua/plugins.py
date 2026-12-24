@@ -295,11 +295,15 @@ def block_api(entry):
     out = {}
     if entry.get("keys"):
         out["keys"] = entry["keys"]
+    if entry.get("events"):
+        out["events"] = entry["events"]
     methods = {}
     for name, method in (entry.get("methods") or {}).items():
         shown = methods[name] = {}
         if method.get("title"):
             shown["action"] = {"title": method["title"]}
+        if method.get("description"):
+            shown["description"] = method["description"]
         args = method.get("args")
         if isinstance(args, dict):
             if "type" in args:

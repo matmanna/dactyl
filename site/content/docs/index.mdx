@@ -142,7 +142,7 @@ then add the machine over ssh in rex's app. `dactyl rex-apps status` shows the s
 partly.
 
 - scripting: `dactyl` takes rex's commands. of 206 commands and flags, 136 work fully and 54 partly
-- lua: of 243 api entries, 144 work fully and 61 partly. it needs `luajit` or `lua5.1`
+- lua: of 249 api entries, 154 work fully and 60 partly. it needs `luajit` or `lua5.1`
 - skills: `dactyl skill setup` installs dactyl's version. rex's own skill files are left alone, and they call `rex`
 - mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. others that run `rex` or talk to a rex server have not been tried. dactyl's own mcp server is early and drives herdr-core, not dactyl-core
 - the full counts are in [compare](/compare)
@@ -212,7 +212,7 @@ yes, experimental. custom blocks written in lua run in a dactyl terminal:
 - no images or mouse
 - blocks in other languages are experimental. `rex.plugin` takes the fields rex does, and each block runs your program in its terminal. how dactyl talks to the program is its own, because rex's plugin protocol is unpublished: a plugin built for rex will not run
 - saving a block's lua file or `init.lua` restarts that block in its pane. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#block-plugins-experimental)
-- `rex block call` does not reach a block's methods; use `dactyl-block call`
+- `rex block call` reaches a block's methods
 - a block can do anything you can, so only run files you have read
 
 running terminals do not move over. [connect to the rex server](/#rex-server) to keep using them.

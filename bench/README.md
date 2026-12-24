@@ -49,6 +49,7 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
   - first draw is from start until the first whole redraw, over 10 starts. memory is the proportional set size of the block's processes
 - needs `luajit` or lua 5.1. no dactyl-core is started: a stand-in answers the one question the block host asks it
 - `python3 bench/blocks.py`: about a minute
+- `--frame`: the same board drawn with `frame:print` and `frame:list` (`bench/tasks_frame.lua`)
 - `--all-rows`: the block hands over all 4,000 rows on each draw, as a block without the virtual list does
 - `--runtime DIR`: measure another copy of `compat/rex-lua`, such as an older checkout
 - `DACTYL_LUA_BIN=lua5.1`: another interpreter

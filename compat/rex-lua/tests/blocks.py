@@ -516,9 +516,8 @@ rex.block_type{
     self.cache.ticks = 0
     say("created " .. shown(self:input{ title = "Start" }))
     self:every(0.1, function() self.cache.ticks = self.cache.ticks + 1 end)
-    rex.after(0.1, function()
-      local ok, err = pcall(self.input, self, { title = "no" })
-      say(ok and "asked" or "timer refused: " .. tostring(err):match("cannot wait") )
+    self:after(0.1, function(block)
+      say("timer got " .. shown(block:input{ title = "From a timer" }))
     end)
   end,
   draw = function(self, frame)
@@ -553,7 +552,9 @@ t = Term(asks, "--id", "asks")
 check("create can ask before the first draw", t.expect(" Start"), t.frame())
 t.press("go\r")
 check("and gets the answer", t.expect("created <go>"), t.frame())
-check("a timer cannot ask", t.expect("timer refused: cannot wait"), t.frame())
+check("a timer can ask", t.expect(" From a timer"), t.frame())
+t.press("tm\r")
+check("and is given the block", t.expect("timer got <tm>"), t.frame())
 check("draw cannot ask", "draw cannot wait" in t.frame(), t.frame())
 t.press("v")
 check("key gets the key and its text", t.expect("key v <v>"), t.frame())
@@ -565,7 +566,8 @@ check("block keys come before key", t.expect("yes") and "block z" in t.frame() a
 t.press("p")
 check("self:input pauses inside pcall", t.expect(" In pcall"), t.frame())
 before = t.frame().split("\n")[0]
-check("timers run and draw while it waits", until(lambda: (t.pump(), t.frame().split("\n")[0] != before)[1]), t.frame())
+until(lambda: t.pump(), 0.5)
+check("timers wait while it waits", t.frame().split("\n")[0] == before, t.frame())
 t.press("\r")
 check("an empty answer is an empty string", t.expect("pcall true <> nil"), t.frame())
 t.press("n")
@@ -664,6 +666,130 @@ creator = [c for c in json.loads(out)["creators"] if c["name"] == "dactyl.exampl
 check("block_creator.list has them too", creator and {"key": "a", "action": "add", "title": "Add"} in creator[0]["api"]["keys"]
       and creator[0]["api"]["methods"]["add"]["input_schema"]["required"] == ["text"], out)
 os.unlink(config)
+
+# ---- the field, the text view, paste, copy and declarations
+NOTES = os.path.abspath(os.path.join(HERE, "..", "examples", "notes.lua"))
+
+
+def paste(t, text):
+    t.press("\x1b[200~" + text + "\x1b[201~")
+
+
+t = Term(NOTES, "--id", "notes")
+check("notes draws", t.expect("1 notes, 3 ticks"), t.frame())
+check("hints have a dot between them", "a add \u00b7 enter read" in t.frame(), t.frame())
+check("bracketed paste is asked for", b"\x1b[?2004h" in t.seen, t.seen[:200])
+t.press("a")
+t.press("helo w\u00f6rld\x1b[D\x1b[1;5D\x1b[D\x1b[Dl")
+t.press("\r")
+check("the field takes keys and moves the cursor", t.expect("\nhello w\u00f6rld"), t.frame())
+t.press("a")
+paste(t, "in\r\nthe field")
+t.press("\r")
+check("a paste into a field loses its newlines", t.expect("inthe field"), t.frame())
+paste(t, "first pasted\nsecond pasted")
+check("on.paste gets a paste", t.expect("4 notes") and "first pasted" in t.frame(), t.frame())
+t.press("\r")
+check("the text view shows both lines", t.expect("second pasted") and "esc back" in t.frame(), t.frame())
+t.press("q")
+t.press("y")
+check("copy is said", t.expect("copied"), t.frame())
+check("and written as osc 52", b"\x1b]52;c;Zmlyc3QgcGFzdGVkCnNlY29uZCBwYXN0ZWQ=\x07" in t.seen, t.seen[-300:])
+t.press("s")
+check("the block draws while it sleeps", t.expect("saving...", 0.9), t.frame())
+t.press("k")
+check("a key pressed meanwhile is handled after", t.expect("saved"), t.frame())
+t.press("\x1b[200~x")
+time.sleep(0.2)
+t.press("y\x1b[201~")
+check("a paste split over two reads is one paste", t.expect("5 notes") and "\nxy" in t.frame(), t.frame())
+t.press("t")
+check("a timer asks", t.expect(" Note"), t.frame())
+paste(t, "ab\ncd\tef\n")
+check("a paste into a prompt does not submit it", t.expect("abcdef") and " Note" in t.frame(), t.frame())
+t.press("\r")
+check("and loses newlines and tabs", t.expect("6 notes") and "\nabcdef" in t.frame(), t.frame())
+check("method arguments are checked", "at least 1" in str(call("notes", "go", {"n": 0}))
+      and "required" in str(call("notes", "go")) and "integer" in str(call("notes", "go", {"n": "2"})))
+check("and extras pass", call("notes", "go", {"n": 1, "more": True})["at"] == 1)
+asking = subprocess.Popen([BLOCK, "call", "--id", "notes", "ask"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+check("a method asks in the block", t.expect(" Answer"), t.frame())
+waiting = subprocess.Popen([BLOCK, "call", "--id", "notes", "count"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+time.sleep(0.5)
+check("another call waits for the answer", waiting.poll() is None and " Answer" in t.frame(), t.frame())
+t.press("yes\r")
+check("then both return", json.loads(asking.communicate(timeout=10)[0]) == {"got": "yes"}
+      and json.loads(waiting.communicate(timeout=10)[0])["notes"] == 6)
+t.press("q")
+check("notes quits", t.wait() == 0)
+t = Term(NOTES, "--id", "notes2", "--options", '{"nope":1}')
+check("options that do not match the schema are refused", t.wait() != 0 and b"nope" in t.seen, t.seen[-400:])
+code, out, err = run(BLOCK, "types", "--json", "--config", NOTES)
+kind = json.loads(out)["block_types"][0]
+check("types has the options schema and events", kind["options_schema"] == {
+    "type": "object", "properties": {"title": {"type": "string"}}, "additionalProperties": False}
+    and kind["events"]["added"]["required"] == ["text"], out)
+
+more = lua_file("more.lua", r"""local said = {}
+local function say(v) said[#said + 1] = v end
+local view = rex.tui.text_view{ text = "one two three four five six seven eight\nnine\tten", wrap = true }
+local field = rex.tui.field{ text = string.rep("abcdefghij", 7) .. "z" }
+rex.block_type{
+  name = "test.more",
+  options = { type = "object", properties = { n = { type = "integer", default = 7 } } },
+  events = { plain = {}, tick = { n = "integer" } },
+  create = function(self)
+    say("n " .. self.options.n .. " " .. tostring(self.title) .. " " .. tostring(self.methods ~= nil))
+  end,
+  draw = function(self, frame)
+    for i = math.max(1, #said - 7), #said do frame:print(1, i - math.max(0, #said - 8), said[i]) end
+    frame:row(9):field(field)
+    for i = 1, 3 do frame:row(9 + i):print(1, 1, "") end
+    frame:row(10):text_view(view)
+    frame:row(12):print(1, 1, rex.tui.style{ fg = { light = "red", dark = "green" } }("colour"))
+  end,
+  on = {
+    mouse = function(self, ev) say("mouse " .. ev.kind .. " " .. ev.x .. "," .. ev.y .. " " .. tostring(ev.button or ev.dy)) end,
+    focus = function(self, ev) say("focus " .. tostring(ev.focused)) end,
+    resize = function(self, ev) say("resize " .. ev.width .. "x" .. ev.height) end,
+  },
+  keys = { ["alt+left"] = function() say("alt+left") end, ["alt+backspace"] = function() say("alt+backspace") end },
+  key = function(self, ev)
+    if ev.key == "u" then
+      for _, call in ipairs{ function() self:emit("other") end, function() self:emit("plain", { x = 1 }) end,
+          function() self:emit("tick", { n = "one" }) end, function() self:every(0, print) end } do
+        say(pcall(call) and "allowed" or "refused")
+      end
+      say("emitted " .. tostring(pcall(self.emit, self, "tick", { n = 1 })))
+    else
+      view:key(ev)
+      say("key " .. ev.key)
+    end
+  end,
+}
+""")
+t = Term(more, "--id", "more")
+check("option defaults are given, and self reads the declaration", t.expect("n 7 nil true"), t.frame())
+rows = t.frame().split("\n")
+check("a long field keeps the cursor in view", rows[8].startswith("\u2026") and rows[8].rstrip().endswith("z"), rows[8])
+check("a text view in one row shows the first", rows[9].startswith("one two three"), rows[9])
+check("a light and dark colour starts dark", b"32mcolour" in t.seen.replace(b"0;", b""), t.seen[-500:])
+check("mouse and focus reports are asked for", b"\x1b[?1006h" in t.seen and b"\x1b[?1004h" in t.seen)
+t.press("u")
+check("emit and every are checked", t.expect("emitted true") and t.frame().count("refused") == 4, t.frame())
+t.press("j")
+check("the view scrolls", until(lambda: (t.pump(), t.frame().split("\n")[9].startswith("nine    ten"))[1]), t.frame())
+t.press("\x1b]11;rgb:ffff/ffff/ffff\x1b\\")
+check("a light background picks the light colour", until(lambda: (t.pump(), b"31mcolour" in t.seen.replace(b"0;", b""))[1]),
+      t.seen[-500:])
+t.press("\x1b[<0;3;2M\x1b[<65;1;1M\x1b[I\x1b[1;3D\x1b\x7f")
+check("on.mouse, on.focus and modified keys", t.expect("alt+backspace") and "mouse press 3,2 left" in t.frame()
+      and "mouse wheel 1,1 1" in t.frame() and "focus true" in t.frame() and "alt+left" in t.frame(), t.frame())
+t.resize(50, 16)
+os.kill(t.pid, signal.SIGWINCH)
+check("on.resize", t.expect("resize 50x16"), t.frame())
+os.kill(t.pid, signal.SIGTERM)
+t.wait()
 
 print("blocks passed: %d, failed: %d" % (passed, failed))
 sys.exit(1 if failed else 0)
