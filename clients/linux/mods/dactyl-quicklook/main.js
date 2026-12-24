@@ -1,10 +1,11 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, exec, home, settings, focused, panes, terminalRows, readTextFile, closeOverlay, props, checking } from "herdr";
+import { theme, exec, home, settings, focused, panes, terminalRows, spaces, readTextFile, closeOverlay, props, checking } from "herdr";
 import { screenText, candidates, resolve, selectedText, isBinary } from "./scan.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { onPopover } from "./dactyl-look.js";
+import { serverIdOf } from "./dactyl-rexhost.js";
 
 const CHECK = 'for p in "$@"; do if [ -d "$p" ]; then echo d; elif [ -f "$p" ]; then echo f; else echo n; fi; done';
 const PREVIEW_LINES = 40;
@@ -19,6 +20,8 @@ export default class DactylQuickLook extends View {
     this.items = null;
     this.at = 0;
     this.preview = "";
+    this.machine = null;
+    this.problem = null;
     if (checking()) return;
     const f = focused();
     const terminal = f?.shown ?? f?.terminal ?? null;
@@ -26,6 +29,8 @@ export default class DactylQuickLook extends View {
       cx.timer.after(0, () => this.close());
       return;
     }
+    const space = spaces().find((s) => s.id === f.space);
+    this.machine = space?.machine ?? null;
     cx.spawn(async (cx) => {
       const pane = panes().find((p) => p.pane === f.pane);
       const total = terminalRows(terminal, 0, 1)?.total ?? 0;
@@ -35,11 +40,20 @@ export default class DactylQuickLook extends View {
       const picked = f.selection ? selectedText(new Map(rows.map((r, i) => [top + i, r])), f.selection) : "";
       const lines = picked ? [...picked.split("\n"), ...screenText(rows)] : screenText(rows);
       const found = candidates(lines);
-      const cwd = f.cwd ?? pane?.cwd ?? home();
-      const paths = found.filter((c) => c.kind === "path").map((c) => resolve(c.value, cwd, home()));
+      const on = this.machine;
       let kinds = [];
-      if (paths.length) {
-        try { kinds = (await exec("sh", ["-c", CHECK, "sh", ...paths], { cwd, timeout: 8000 })).stdout.trim().split("\n"); } catch {}
+      let paths = [];
+      const hasPaths = found.some((c) => c.kind === "path");
+      if (hasPaths && serverIdOf(space)) this.problem = "Files on a Rex server cannot be previewed";
+      else if (hasPaths) {
+        try {
+          const own = on ? (await exec("sh", ["-c", 'printf %s "$HOME"'], { on, timeout: 5000 })).stdout.trim() : home();
+          const cwd = f.cwd ?? pane?.cwd ?? own;
+          paths = found.filter((c) => c.kind === "path").map((c) => resolve(c.value, cwd, own));
+          kinds = (await exec("sh", ["-c", CHECK, "sh", ...paths], { cwd, on, timeout: 8000 })).stdout.trim().split("\n");
+        } catch {
+          if (on) this.problem = `Could not reach ${on}`;
+        }
       }
       let n = 0;
       this.items = found.flatMap((c) => {
@@ -56,10 +70,10 @@ export default class DactylQuickLook extends View {
     const it = this.items?.[this.at];
     let preview = "";
     if (it?.kind === "file") {
-      const text = await readTextFile(it.target).catch(() => null);
+      const text = await readTextFile(it.target, { on: this.machine }).catch(() => null);
       preview = text == null ? "Too large to preview" : isBinary(text) ? "Binary file" : text.split("\n").slice(0, PREVIEW_LINES).join("\n");
     } else if (it?.kind === "folder") {
-      try { preview = (await exec("ls", ["-1p", it.target], { timeout: 5000 })).stdout.split("\n").slice(0, PREVIEW_LINES).join("\n"); } catch {}
+      try { preview = (await exec("ls", ["-1p", it.target], { on: this.machine, timeout: 5000 })).stdout.split("\n").slice(0, PREVIEW_LINES).join("\n"); } catch {}
     } else if (it) preview = "Enter opens the link in the browser";
     if (it !== this.items?.[this.at]) return;
     this.preview = preview;
@@ -85,7 +99,7 @@ export default class DactylQuickLook extends View {
 
   open() {
     const it = this.items?.[this.at];
-    if (!it) return;
+    if (!it || (this.machine && it.kind !== "url")) return;
     exec("xdg-open", [it.target]).catch(() => {});
     this.close();
   }
@@ -99,7 +113,7 @@ export default class DactylQuickLook extends View {
       .on_click((_e, cx) => this.show(i, cx))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(i === this.at ? t.foreground : t.muted).child(it.label))
       .child(div().text_size(11).text_color(t.dim).child(it.kind)));
-    const empty = this.items ? "No files or links on screen" : "Looking at the screen";
+    const empty = this.items ? this.problem ?? "No files or links on screen" : "Looking at the screen";
     return this.appear.on(h_flex().id("dactyl-quicklook")).size_full().rounded(12).bg(t.popover).border(1).border_color(t.border).overflow_hidden()
       .track_focus(this.handle)
       .on_key_down((e, cx2) => {
