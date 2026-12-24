@@ -65,7 +65,7 @@ def shipped_record(path):
 
 
 def merge_keys(keys, ours, herdr, record):
-    """Write a key only where it is new, or still holds what was shipped. Returns the new record."""
+    """Write a key, or a program's entry, only where it is new, or still holds what was shipped. Returns the new record."""
     wanted = seeds(keys, herdr)
     for scope, binds in ours.items():
         wanted.setdefault(scope, {}).update(binds)
@@ -128,8 +128,14 @@ def main(src, home, own):
          {scope: {**herdr.get(scope, {}), **ours.get(scope, {})} for scope in {**herdr, **ours}})
 
     programs = load(os.path.join(home, "programs.json"))
-    programs.setdefault("programs", {}).update(load(os.path.join(src, "programs.json")).get("programs", {}))
+    shipped = os.path.join(home, "dactyl", "programs-shipped.json")
+    record = shipped_record(shipped)
+    if record is None:
+        print("could not read " + shipped + ", so only missing programs were added")
+    entries = {"programs": load(os.path.join(src, "programs.json")).get("programs", {})}
+    written = merge_keys(programs, entries, {}, record)
     save(os.path.join(home, "programs.json"), programs)
+    save(shipped, written)
 
     settings = load(os.path.join(home, "settings.json"))
     added = [k for k in DEFAULTS if k not in settings]
