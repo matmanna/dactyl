@@ -96,6 +96,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - other words work too (`text size` finds zoom); the table is `SYNONYMS` in `clients/linux/mods/dactyl-palette/catalog.js`
   - recent entries are kept in `dactyl/palette-recent.json` in the app home
   - matcher test: `node clients/linux/tools/test-palette-match.mjs`
+  - custom blocks from `init.lua` are listed as `Open <title>`; see [lua scripts and blocks](#lua-scripts-and-blocks)
 - shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
   - test: `node clients/linux/tools/test-keys.mjs`
 - tabs are listed in one place: under their session in the sidebar, or else in the top bar
@@ -156,6 +157,7 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 
 `dactyl-lua` and `dactyl-block` run lua in its own process, with limits. <S v="partial" />
 
+- open a block from the window: `Open <title>` in the command palette, or `Blocks` in a pane's `...` and right-click menus. it opens in a split to the right
 - they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay

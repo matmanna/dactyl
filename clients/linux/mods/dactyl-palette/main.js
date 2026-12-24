@@ -18,13 +18,15 @@ import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { blocks, loadBlocks, openBlock } from "./dactyl-blockopen.js";
+import { shortReason } from "./dactyl-blocks.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
 const ROW_H = 32;
 const HEAD_H = 26;
 const LIST_H = SHOWN * ROW_H;
-const GROUPS = ["Recent", "Sessions", "Machines", "Commands", "Look", MORE, IMPORTED, "Settings", "Mods"];
+const GROUPS = ["Recent", "Sessions", "Blocks", "Machines", "Commands", "Look", MORE, IMPORTED, "Settings", "Mods"];
 const KEY_NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc" };
 const SCOPE_HINT = "> commands    @ sessions and tabs    # settings    : themes";
 const RECENT_MAX = 12;
@@ -386,6 +388,16 @@ function lookEntries(list) {
   }
 }
 
+function blockEntries(list) {
+  for (const b of blocks()) {
+    list.push({
+      id: `block:${b.flavor}`, scope: "command", group: "Blocks", title: `Open ${b.title}`, where: "blocks",
+      topics: [], words: ["block", "new pane", b.flavor, b.plugin, b.about], value: b.reason ? `Unavailable: ${shortReason(b).toLowerCase()}` : "",
+      fn: () => openBlock(b),
+    });
+  }
+}
+
 function buildIndex() {
   const bound = boundKeys();
   const list = [];
@@ -395,6 +407,7 @@ function buildIndex() {
   settingEntries(list, bound);
   screenEntries(list, bound);
   lookEntries(list);
+  blockEntries(list);
   for (const e of list) {
     e.aliases = aliasesFor(e.topics, e.words);
     e.keyLabel = formatKey(e.key);
@@ -461,6 +474,12 @@ export default class DactylPalette extends View {
       this.rowsFor = null;
       cx.notify();
     });
+    cx.spawn(async (cx) => {
+      if (!(await loadBlocks())) return;
+      this.index = buildIndex();
+      this.rowsFor = null;
+      cx.notify();
+    });
   }
 
   close() {
@@ -519,6 +538,9 @@ export default class DactylPalette extends View {
       cx.notify();
       return;
     }
+    // a block takes a moment to start, and a second enter would start another
+    if (this.running) return;
+    this.running = true;
     cx.spawn(async () => {
       await remember(e.id);
       let failed = null;

@@ -10,6 +10,8 @@ import { paletteOf } from "./dactyl-look.js";
 import { wear, shownTheme } from "./dactyl-wear.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { blocks, loadBlocks, openBlock } from "./dactyl-blockopen.js";
+import { blockRows } from "./dactyl-blocks.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -49,6 +51,9 @@ export default class DactylMenu extends View {
         if (g && Array.isArray(g.list)) { this.groups = g.list; this.of = g.of ?? {}; }
       } catch {}
       cx.notify();
+    });
+    if (props()?.tab === "pane") cx.spawn(async (cx) => {
+      if (await loadBlocks()) cx.notify();
     });
   }
 
@@ -107,6 +112,13 @@ export default class DactylMenu extends View {
       ...(term ? [toProgram
         ? item("Use this right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
         : item("Send right-clicks to program", "terminal.right_click", { terminal: term.address, to: "program" })] : []),
+      ...(inTab ? blockRows(blocks()).map((r) => ({
+        label: r.label, head: r.head, note: r.note,
+        ...(r.block ? { work: () => openBlock(r.block, pane) } : { go: () => {
+          setShared("dactyl.palette.start", { query: ">", group: "Blocks", at: Date.now() });
+          run("mod.open", { name: "dactyl-palette" });
+        } }),
+      })) : []),
       ...(parent ? [item(`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
       ...(inTab ? [{ label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) }] : []),
     ];
@@ -244,7 +256,8 @@ export default class DactylMenu extends View {
       })
       .children(list.map((it, i) =>
         v_flex()
-          .when(Boolean(it.sep) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+          .when((Boolean(it.sep) || Boolean(it.head)) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+          .when(Boolean(it.head), (el) => el.child(div().px(10).py(2).text_size(11).text_color(t.dim).child(it.head)))
           .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground).cursor_pointer()
             .when(i === this.at, (el) => el.bg(t.select ?? t.accent))
             .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })

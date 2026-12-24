@@ -42,6 +42,7 @@ a block is a program with your full permissions: it can read and write your file
 - open one from your configuration: `dofile("/path/to/files.lua")` in `init.lua`, then
   - `rex.session.new_window{ layout = rex.layout.block{ flavor = "dactyl.files" } }`
   - or `rex block new dactyl.files`
+  - or, in the window, `Open Files` in the command palette or `Files` under `Blocks` in a pane's menu
 - drive a running block: `dactyl-block list`, `call`, `send`, `events`
   - over `$XDG_RUNTIME_DIR/dactyl-block/<id>.sock`, readable by you only, one json line per message
 - a block that stops answering is ended a second after `ctrl+c` or after its terminal closes

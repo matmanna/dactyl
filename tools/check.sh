@@ -21,6 +21,7 @@ syntax() {
 
 mods() {
   node clients/linux/tools/test-arrange.mjs
+  node clients/linux/tools/test-blocks.mjs
   node clients/linux/tools/test-extras.mjs
   node clients/linux/tools/test-hold.mjs
   node --experimental-strip-types site/src/components/window-layout.test.mjs

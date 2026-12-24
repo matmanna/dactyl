@@ -47,7 +47,7 @@ const herdr = {
     app.files[p] = text;
     return null;
   }),
-  exec: () => later(() => ({ code: 0, stdout: "", stderr: "" })),
+  exec: (command, args) => later(() => app.exec?.(command, args) ?? { code: 0, stdout: "", stderr: "" }),
 };
 globalThis.herdr = herdr;
 globalThis.stub = chain();
@@ -185,5 +185,26 @@ eq("always asks about an idle window", close("window.close", { ask_window: "alwa
 eq("only the shortcut asks by default", ["never", "shortcut", "running", "always"].map((w) => [asksForWindow(w, [], true), asksForWindow(w, [], false)]),
   [[false, false], [true, false], [false, false], [true, true]]);
 
+const block = { flavor: "a.b.clock", title: "Clock", about: "", plugin: "clock", reason: null, options: {}, needs: [] };
+const beside = { kind: undefined, tab: "pane", target: { pane: "p1", terminal: "t1" } };
+const withBlocks = (list) => {
+  const view = menu(beside, {}, { panes: [{ pane: "p1", tab: "tb1", terminal: "t1", focused: true }], shared: { "dactyl.blocks": list } });
+  app.ran = [];
+  return view;
+};
+eq("no blocks, nothing about them in the menu", withBlocks([]).items().some((i) => i.head === "Blocks"), false);
+eq("blocks are listed in the pane's menu", withBlocks([block]).items().filter((i) => i.head === "Blocks").map((i) => i.label), ["Clock"]);
+const calls = [];
+const opening = (list) => {
+  const view = withBlocks(list);
+  app.exec = (_command, args) => { calls.push([...args]); return { code: 0, stdout: '{"block_ids":["block:t2"]}', stderr: "" }; };
+  return view;
+};
+await pick(opening([block]), "Clock");
+eq("choosing one asks for a block beside that pane", calls.at(-1)?.slice(-6), ["block", "new", "a.b.clock", "--block", "t1", "--json"]);
+eq("and the menu closes afterwards, with no notice", [app.closed, app.notices], [true, []]);
+calls.length = 0;
+await pick(opening([{ ...block, reason: "plugin_disabled" }]), "Clock");
+eq("an unavailable one says why and starts nothing", [calls.length, app.notices.map((n) => n.title)], [0, ["Clock is unavailable"]]);
 rmSync(dir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);
