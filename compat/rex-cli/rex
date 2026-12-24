@@ -854,11 +854,18 @@ def in_worktree(trees, path):
     return lambda b: not b["rec"].get("machine") and owner(b["rec"].get("cwd") or "") == path
 
 
-def worktree_folder(main, branch):
+def worktree_folder(main, branch, app_home):
     """the same folder the window's worktree list picks (dactyl-worktrees.js)"""
     main = main.removesuffix("/.git")
     repo = os.path.basename(main).removesuffix(".git")
     base = git(["config", "--type=path", "--get", "dactyl.worktrees"], check=False).stdout.strip()
+    if not base:
+        try:
+            with open(os.path.join(app_home, "settings.json")) as f:
+                at = os.path.expanduser(json.load(f)["worktrees"]["directory"].strip())
+            base = at if os.path.isabs(at) else ""
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
     parent = os.path.join(main, base, repo) if base else os.path.join(os.path.dirname(main), repo + ".worktrees")
     return os.path.join(parent, branch.replace("/", "-"))
 
@@ -893,7 +900,7 @@ def cmd_worktree_new(ctx, opts, pos, command):
     if opts.get("from") and (path or exists):
         raise Fail(USAGE, f'rex: --from starts a new branch, and "{branch}" exists')
     if not path:
-        path = worktree_folder(trees[0]["path"], branch)
+        path = worktree_folder(trees[0]["path"], branch, ctx.app_home())
         remote = [r for r in git(["for-each-ref", "--format=%(refname:short)", "refs/remotes/*/" + branch]).stdout.split()]
         if exists:
             args = ["--", path, branch]

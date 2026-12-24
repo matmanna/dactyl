@@ -11,6 +11,7 @@ writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
 for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js"]) copy(`${here}shared/${f}`, f);
 copy(`${here}mods/dactyl-settings/model.js`, "model.js");
+copy(`${here}mods/dactyl-settings/system.js`, "system.js");
 
 let bad = 0;
 const check = (name, got, want) => {
@@ -70,5 +71,14 @@ check("the key and the palette open it the same way", window(opened[0]), window(
 
 const binds = [{ section: "global", keys: "ctrl-,", action: JSON.stringify({ command: "mod.open", args: { name: "dactyl-settings" } }) }];
 check("menus can say which key opens it", s.boundChord(binds, "dactyl", "mod.open", { name: "dactyl-settings" }), "ctrl-,");
+
+const y = await import(join(out, "system.js"));
+check("how long the server has run", [y.uptime(5000), y.uptime(61000), y.uptime(7500000), y.uptime(273600000)],
+  ["less than a minute", "1 minute", "2 hours 5 minutes", "3 days 4 hours"]);
+check("stopping names what ends", y.stopText(1, 3).startsWith("This ends 3 running programs in 1 session "), true);
+const debug = y.debugText({ dactyl: "1.0.0", app: "0.1.21", server: { name: "dactyl-core", version: "0.1.23" }, system: "Linux 6.1 x86_64",
+  desktop: "/home/someone", session: "x11", layout: "my-work-layout", sessions: 2, programs: 1, machines: 0, errors: 0 });
+check("debug details carry no free text", [/home|someone|work/.test(debug), debug.includes("layout other"), debug.includes("desktop unknown, x11")], [false, true, true]);
+check("a reset keeps the server choice and leaves usage data off", y.resetSettings({ core: "/x/hc", zoom: 2, telemetry: true }), { telemetry: false, core: "/x/hc" });
 
 if (bad) process.exit(1);

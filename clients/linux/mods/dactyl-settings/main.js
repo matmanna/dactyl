@@ -13,6 +13,7 @@ import { onPopover } from "./dactyl-look.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeChoices, themeLabel, withPath } from "./model.js";
+import { loadSystem, systemRows } from "./rows-system.js";
 
 const NARROW = 600;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
@@ -52,6 +53,7 @@ export default class DactylSettings extends View {
       cx.notify();
       try { this.version = await installedVersion(); } catch { this.version = null; }
       cx.notify();
+      await loadSystem(this, cx);
     });
   }
 
@@ -238,10 +240,9 @@ export default class DactylSettings extends View {
       cx.notify();
     }), { words: "telemetry privacy analytics tracking" });
     add("about", "shared_what", "What is shared", button("Open page", (cx) => cx.open_url(DETAILS_URL)), { words: "telemetry privacy" });
-    add("about", "server", "Terminal server", button("Change", (cx) => this.command(cx, "mod.open", { name: "dactyl-core-switch" })), { words: "core dactyl-core herdr-core backend" });
     add("about", "diagnostics", "Diagnostics", button("Open", (cx) => this.command(cx, "mod.open", { name: "dactyl-diagnostics" })), { words: "logs errors troubleshooting" });
     add("about", "herdr", "Herdr settings", button("Open", (cx) => this.command(cx, "app.settings")), { note: "Other layouts and everything not listed here", words: "advanced" });
-    return rows;
+    return systemRows(this, rows, add);
   }
 
   // the theme shown is kept per layout, so it is read again once the new one is up
@@ -286,8 +287,9 @@ export default class DactylSettings extends View {
   shown() {
     if (this.pick) {
       const q = this.query.toLowerCase();
-      return this.pick.options.filter((o) => o.label.toLowerCase().includes(q))
-        .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: o.value === this.pick.row.value }));
+      const { row, options } = this.pick;
+      return (row.typed ? row.typed(this.query.trim()) : options.filter((o) => o.label.toLowerCase().includes(q)))
+        .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: !row.confirm && o.value === row.value }));
     }
     return filterRows(this.rows(), this.query.trim(), this.section);
   }
@@ -308,8 +310,8 @@ export default class DactylSettings extends View {
   }
 
   openPick(cx, row) {
-    const options = typeof row.options === "function" ? row.options() : row.options;
-    this.pick = { row, options, back: { query: this.query, sel: this.sel } };
+    const options = row.typed ? row.typed("") : typeof row.options === "function" ? row.options() : row.options;
+    this.pick = { row, options, back: this.pick?.back ?? { query: this.query, sel: this.sel } };
     this.clear();
     this.sel = Math.max(0, options.findIndex((o) => o.value === row.value));
     this.reveal = true;
@@ -335,8 +337,10 @@ export default class DactylSettings extends View {
     else if (row.type === "button") row.press(cx);
     else if (row.type === "pick") this.openPick(cx, row);
     else if (row.type === "choice") {
-      this.pick.row.set(cx, row.option.value);
-      this.closePick(cx);
+      const pick = this.pick;
+      pick.row.set(cx, row.option.value);
+      // a choice may lead to the next question
+      if (this.pick === pick) this.closePick(cx);
     }
   }
 
@@ -471,11 +475,13 @@ export default class DactylSettings extends View {
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
       .when(Boolean(this.pick), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.closePick(cx)).child("Back")));
+    const said = this.pick?.row.message;
     const list = this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
       .overflow_y_scroll())
       .children(rows.length ? this.elastic.rows(rows.map((r, i) => this.line(t, r, i, i === rows.length - 1)))
         : [div().px(24).py(12).text_size(13).text_color(t.muted).child("No matching settings")]);
-    const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title).child(list);
+    const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title)
+      .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list);
     const side = this.narrow
       ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
       : v_flex().id("set-nav").flex_none().w(172).h_full().p(10).gap(2).overflow_y_scroll().border_r(1).border_color(t.border).children(nav);
