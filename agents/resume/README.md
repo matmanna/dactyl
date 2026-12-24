@@ -24,7 +24,7 @@ a small background program. every 5 seconds it looks for these agents in termina
 
 - opencode and crush say which session only after a message: a new session, or one picked from a list, counts from its first message
 - codex, opencode and amp with no session id found are reported as the bare command, so the app still comes back
-- the agents from gemini down are matched by program name only, as the command itself or as the script a `node`, `bun`, `deno` or `python` runs
+- an agent is matched by program name only, as the command itself or as the script a `node`, `bun`, `deno` or `python` runs
 - bob's status (working, blocked, done) comes from its own hook: [../bob/](../bob/README.md)
 - claude code is not covered here. it reports through its own hook: [../claude-code/](../claude-code/README.md)
 

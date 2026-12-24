@@ -134,6 +134,8 @@ try:
     check("a missing terminal is an error", not mcp.call("get_terminal", terminal="nope")[0])
     ok, r = mcp.call("read_audit", limit=5)
     check("audit", ok and len(r["entries"]) == 5, r)
+    log = (tmp / "home/.local/state/dactyl/bridge-audit.jsonl").read_text()
+    check("the audit log holds no sent text or file contents", "hello there" not in log and "two" not in log, log)
     check("prompts", mcp.call("prompt_list")[0] and not mcp.call("approve_prompt", prompt_id="1", approve=True)[0])
     check("hc is never run", not (tmp / "hc.log").exists())
 

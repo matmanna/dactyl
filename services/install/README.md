@@ -74,7 +74,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## limits
 
-- dactyl-core is published for linux x86_64 only, so that is the one system the install finishes on; macos is not installed by this script
+- `install.sh` finishes on linux x86_64 and aarch64 only; the macos dactyl-core build is published, but this script does not install it
 - on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
 - the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature

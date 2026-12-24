@@ -114,6 +114,7 @@ core() {
   sh scripts/fetch-ghostty.sh
   cargo fmt --all -- --check
   cargo clippy --locked --all-targets -- -D warnings
+  [ -n "${DC_OLD_BIN:-}" ] || echo "the update tests in tests/upgrade.rs skip themselves: set DC_OLD_BIN to the last release's dactyl-core to run them"
   env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET -u DC_SESSION \
     cargo test --locked --no-fail-fast
 }
