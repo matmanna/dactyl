@@ -102,4 +102,5 @@ curl -fsSL https://get.dactyl.fly | sh
 - `core/` is a fork of herdr-core under Apache-2.0, see `core/LICENSE` and `core/UPSTREAM.md`
 - the installer ships herdr-app, Apache-2.0, with its license and third-party notices
 - program logos in `brand/icons/` and `clients/linux/icons/` are third-party marks, not covered by the MIT license
+- some terminal palettes in `clients/linux/theme/` come from iTerm2-Color-Schemes, see `clients/linux/theme/THIRD-PARTY-NOTICES`
 - dactyl is not affiliated with herdr, Superlogical (Rex) or the makers of the programs it shows

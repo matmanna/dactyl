@@ -28,7 +28,7 @@ fi
 install_assets() {
   mkdir -p "$DEMO_HOME"/{layouts,mods,themes}
   cp "$HERE"/theme/*.json "$DEMO_HOME/themes/"
-  cp "$HERE"/layout/*.json "$DEMO_HOME/layouts/"
+  python3 -I "$HERE/setup/merge.py" --layouts "$HERE/layout" "$DEMO_HOME/layouts"
   for dir in "$HERE"/mods/*/; do
     mod="$(basename "$dir")"
     mkdir -p "$DEMO_HOME/mods/$mod"

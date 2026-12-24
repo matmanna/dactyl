@@ -10,6 +10,7 @@ import { rank, parseQuery } from "./match.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
+import { themeGroup, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
 import { COMMANDS, HIDDEN, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 
 const WIDTH = 620;
@@ -17,7 +18,7 @@ const SHOWN = 10;
 const ROW_H = 32;
 const HEAD_H = 26;
 const LIST_H = SHOWN * ROW_H;
-const GROUPS = ["Recent", "Sessions", "Machines", "Commands", "Look", "Settings", "Mods"];
+const GROUPS = ["Recent", "Sessions", "Machines", "Commands", "Look", MORE, IMPORTED, "Settings", "Mods"];
 const KEY_NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc" };
 const SCOPE_HINT = "> commands    @ sessions and tabs    # settings    : themes";
 const RECENT_MAX = 12;
@@ -340,8 +341,10 @@ function lookEntries(list) {
   const fits = (n) => (look ? n.startsWith(look) : n.startsWith("dactyl") && !/^dactyl-(glass|frost)/.test(n));
   for (const x of themes()) {
     if (!fits(x.name)) continue;
+    const group = themeGroup(x.name);
+    const short = look ? `Glass ${x.name.includes("charcoal") ? "charcoal " : ""}${x.light ? "light" : "dark"}` : label(x.name);
     list.push({
-      id: `theme:${x.name}`, scope: "look", group: "Look", title: look ? `Theme: Glass ${x.name.includes("charcoal") ? "charcoal " : ""}${x.light ? "light" : "dark"}` : `Theme: ${label(x.name)}`, where: "look / theme",
+      id: `theme:${x.name}`, scope: "look", group: group ?? "Look", extra: Boolean(group), title: `Theme: ${group ? themeTitle(x.name) : short}`, where: "look / theme",
       topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: isNow(x.colors) ? "current" : "",
       fn: async () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
     });
@@ -431,6 +434,10 @@ export default class DactylPalette extends View {
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.runAt(this.sel, cx));
     this.input.focus();
+    if (this.query && start.group) {
+      this.sel = Math.max(0, this.rows().findIndex((r) => r.head === start.group));
+      this.scroll = Infinity;
+    }
     this.handle = cx.focus_handle();
     cx.timer.after(300, () => this.input.focus());
     watchUserPrograms(cx);
@@ -461,7 +468,8 @@ export default class DactylPalette extends View {
       if (q) {
         out = rank(this.query, this.index, cache.recent).map((r) => ({ ...r, head: null }));
       } else {
-        const pool = rank(this.query, this.index).map((r) => r.e);
+        // the long theme lists wait for a search or the : scope
+        const pool = rank(this.query, this.index).map((r) => r.e).filter((e) => scope || !e.extra);
         const recent = scope ? [] : cache.recent.map((id) => pool.find((e) => e.id === id)).filter(Boolean).slice(0, 5);
         const rest = GROUPS.slice(1).flatMap((g) => pool.filter((e) => e.group === g && !recent.includes(e)));
         out = [...recent.map((e) => ({ e, hits: [], head: "Recent" })), ...rest.map((e) => ({ e, hits: [], head: e.group }))];

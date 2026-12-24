@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { carryCharcoal, inLayout } from "../shared/dactyl-look.js";
+import { carryTheme, inLayout } from "../shared/dactyl-look.js";
+import { themeGroup, MORE } from "../shared/dactyl-themes.js";
 
 const dir = new URL("../theme/", import.meta.url);
 const load = (n) => JSON.parse(readFileSync(new URL(`${n}.json`, dir), "utf8"));
@@ -17,8 +18,11 @@ const ratio = (a, b) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-const names = readdirSync(dir).map((f) => f.replace(".json", "")).filter((n) => n.includes("charcoal")).sort();
-for (const name of names) {
+const all = readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(".json", "")).sort();
+const names = all.filter((n) => n.includes("charcoal"));
+// the extra themes keep their own terminal colors, so those are listed rather than required
+const extra = all.filter((n) => themeGroup(n) === MORE);
+for (const name of [...names, ...extra]) {
   const theme = load(name), c = theme.colors;
   const glass = /glass|frost/.test(name);
   let worst = { text: [99], control: [99] };
@@ -45,7 +49,7 @@ for (const name of names) {
     need("control", "field border on popover", c.input, popover);
     need("control", "field border on window", c.input, chrome);
     // ansi 0 is the palette's own black; 8 is the grey programs use for comments
-    theme.ansi.forEach((color, i) => { if (i !== 0) need(i === 8 ? "control" : "text", `ansi ${i}`, color, well); });
+    if (!extra.includes(name)) theme.ansi.forEach((color, i) => { if (i !== 0) need(i === 8 ? "control" : "text", `ansi ${i}`, color, well); });
   }
   console.log(`${name}: worst text ${worst.text[0].toFixed(2)} (${worst.text[1]}), worst control ${worst.control[0].toFixed(2)} (${worst.control[1]})`);
 }
@@ -61,12 +65,19 @@ for (const name of names) {
   const hues = load(name).ansi.slice(1, 7);
   check(`${name} ansi colours differ`, new Set(hues).size === 6 && hues.every((h) => !grey(h)));
 }
-const carry = (charcoal, from, to, theme) => carryCharcoal({ layout: from, charcoal }, to, theme);
-check("charcoal follows into glass", carry(true, "dactyl", "dactyl-glass", "dactyl-glass") === "dactyl-glass-charcoal");
-check("and into light frost", carry(true, "dactyl", "dactyl-frost", "dactyl-frost-light") === "dactyl-frost-charcoal-light");
-check("leaving charcoal in glass leaves it in solid", carry(false, "dactyl-glass", "dactyl", "dactyl-charcoal") === "dactyl");
-check("a theme the person chose there stays", carry(true, "dactyl-glass", "dactyl", "dactyl-night") === null);
-check("nothing moves without a layout switch", carry(true, "dactyl", "dactyl", "dactyl") === null);
+const listed = readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(".json", ""))
+  .concat(["", "-glass", "-frost"].map((l) => `dactyl${l}-my-tide`))
+  .map((name) => ({ name, light: name.endsWith("-light") }));
+const carry = (family, from, to, theme) => carryTheme({ layout: from, family }, to, theme, listed);
+check("charcoal follows into glass", carry("-charcoal", "dactyl", "dactyl-glass", "dactyl-glass") === "dactyl-glass-charcoal");
+check("and into light frost", carry("-charcoal", "dactyl", "dactyl-frost", "dactyl-frost-light") === "dactyl-frost-charcoal-light");
+check("leaving charcoal in glass leaves it in solid", carry("", "dactyl-glass", "dactyl", "dactyl-charcoal") === "dactyl");
+check("a theme the person chose there stays", carry("-charcoal", "dactyl-glass", "dactyl", "dactyl-night") === null);
+check("a theme with no glass form is not undone", carry("", "dactyl-glass", "dactyl", "dactyl-night") === null);
+check("an imported theme follows into glass", carry("-my-tide", "dactyl", "dactyl-glass", "dactyl-glass") === "dactyl-glass-my-tide");
+check("and leaving it in glass leaves it in solid", carry("", "dactyl-glass", "dactyl", "dactyl-my-tide") === "dactyl");
+check("a dark theme is not put on the light half", carry("-my-tide", "dactyl", "dactyl-glass", "dactyl-glass-light") === null);
+check("nothing moves without a layout switch", carry("-charcoal", "dactyl", "dactyl", "dactyl") === null);
 check("every charcoal theme belongs to a layout", wanted.every((n) => ["dactyl", "dactyl-glass", "dactyl-frost"].some((l) => inLayout(l, n))));
 const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 for (const name of ["dactyl-charcoal", "dactyl-glass-charcoal"]) check(`the welcome offers ${name}`, text("mods/dactyl-welcome/main.js").includes(`"${name}"`));
