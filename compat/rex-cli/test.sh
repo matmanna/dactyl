@@ -104,7 +104,7 @@ BG+=($FL)
 sleep 0.5; echo three >>"$D/state/dactyl-core/$SESSION/core.log"; sleep 0.8; kill "$FL"
 eq "server logs --follow" "$(tr '\n' ' ' <"$D/follow.log")" "two three "
 
-has "skill show" "$(R skill show | head -5)" "dcore"
+has "skill show" "$(R skill show)" "dactyl split"
 eq "session ls" "$(R session ls --json)" '{"sessions":[]}'
 has "global flags" "$(R -v --timeout 5s --color never --autostart=true server status)" "$SERVER_PID"
 code "bad --color" 2 R --color loud ls
@@ -123,7 +123,9 @@ has "session group" "$(R session)" "rex session move"
 
 # exit statuses
 code "unknown command" 1 R terminfo status
-has "unknown command line" "$(R config check 2>&1)" "rex: the command 'config check' is not supported yet"
+has "unknown command line" "$(R config init 2>&1)" "rex: the command 'config init' is not supported yet"
+has "config check without a file" "$(R config check)" "exists: no"
+eq "config check --json without a file" "$(R config check --json | J "d['exists']")" "False"
 code "unknown subcommand" 1 R block stream x
 code "bad flag" 2 R ls --nope
 code "missing target" 3 R capture -b nothere
@@ -149,7 +151,7 @@ out="$(R split -s work --label logs --json -- sh -c 'echo from-logs; exec sleep 
 B2="$(echo "$out" | J "d['block_ids'][0]")"
 eq "split anchor" "$(echo "$out" | J "d['anchor_block_id']")" "$B1"
 eq "split same window" "$(echo "$out" | J "d['window_id']")" "$WID"
-eq "split ids" "$(echo "$out" | J "d['split_ids']")" "[]"
+has "split ids" "$(echo "$out" | J "d['split_ids']")" "['split:"
 out="$(R run -s work --label tests --json -- sh -c 'sleep 600')"
 B3="$(echo "$out" | J "d['block_ids'][0]")"
 W2="$(echo "$out" | J "d['window_id']")"
@@ -187,7 +189,6 @@ eq "-S unix:// address" "$("${OTHER[@]}" "$REX" --autostart=false -S "unix://$SO
 eq "REX_SERVER" "$("${OTHER[@]}" REX_SERVER="$SOCK" "$REX" --autostart=false ls -q | head -1)" "$SID"
 eq "REX_SESSION" "$("${NOAPP[@]}" REX_SESSION=work "$REX" window ls -q | head -1)" "$WID"
 code "REX_CLIENT" 3 "${APP[@]}" REX_CLIENT=studio "$REX" do pane.zoom
-has "-v says what was not applied" "$(R -v split -s work --split=left --json -- true 2>&1 >/dev/null)" "were not applied"
 eq "version without dcore" "$("${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" version)" "rex 0.1.0 (dactyl rex-cli, dcore not found)"
 
 # typing and reading
@@ -216,7 +217,9 @@ R send --submit -b "$B1" 'echo after-$((1+1))'
 sleep 0.6
 has "ctrl+c" "$(R block capture -b "$B1")" "after-2"
 code "send-key --action" 1 R send-key -b "$B1" --action release a
-code "physical key" 1 R send-key -b "$B1" '[Slash]'
+code "physical key" 0 R send-key -b "$B1" '[KeyA]'
+R send-key -b "$B1" ctrl+u
+code "physical key with no name here" 1 R send-key -b "$B1" '[IntlRo]'
 has "capture vt" "$(R capture -b "$B1" --format vt | cat -v)" "^["
 code "capture html" 1 R capture -b "$B1" --format html
 eq "capture ends with newline" "$(R capture -b logs | tail -c 1 | od -An -c | tr -d ' ')" '\n'
@@ -275,19 +278,20 @@ eq "window rename" "$(R window inspect "$W2" --json | J "d['label']")" "second"
 R block rename "$B3" tests2
 eq "block rename" "$(R block inspect tests2 --json | J "d['block_id']")" "$B3"
 eq "session inspect windows" "$(R session inspect work --json | J "len(d['windows'])")" "$(R window ls -s work -q | wc -l)"
-has "block inspect methods" "$(R block inspect logs)" "process write format ports"
+has "block inspect methods" "$(R block inspect logs)" "format process pwd title size write input program_status ports"
 
 # block types, methods, api
-eq "block types" "$(R block types --json | J "d['block_types'][0]['flavor']")" "dev.dactyl.terminal.shell"
+eq "block types" "$(R block types --json | J "d['block_types'][0]['flavor']")" "com.superlogical.terminal.shell"
 out="$(R block new -b logs --label typed --json dev.dactyl.terminal.shell '{"argv":["sleep","600"]}')"
 eq "block new" "$(R block inspect typed --json | J "d['command']")" "['sleep', '600']"
 code "block new unknown flavor" 3 R block new com.example.notes.page
-eq "block call process" "$(R block call -b logs process | J "d['name']")" "sleep"
+eq "block call process" "$(R block call -b logs process | J "d['foreground']['name']")" "sleep"
 R block call -b "$B1" write '{"data":"echo called-$((5+5))\n"}' >/dev/null
 sleep 0.5
-has "block call write and format" "$(echo '{"trim":true}' | R block call -b "$B1" format - | J "d['text']")" "called-10"
-eq "do terminal method" "$(R do dev.dactyl.terminal.process -b logs | J "d['name']")" "sleep"
-has "actions" "$(R actions --json)" "dev.dactyl.terminal.write"
+has "block call write and format" "$(echo '{"trim":true}' | R block call -b "$B1" format - | J "d['content']")" "called-10"
+eq "do terminal method" "$(R do com.superlogical.terminal.process -b logs | J "d['foreground']['name']")" "sleep"
+eq "do terminal method, old prefix" "$(R do dev.dactyl.terminal.size -b logs | J "d['columns'] > 0")" "True"
+has "actions" "$(R actions --json)" "com.superlogical.terminal.write"
 has "api list" "$(R api list -q)" "terminal.list"
 has "api describe" "$(R api describe terminal.kill)" "Method: terminal.kill"
 eq "api describe json" "$(R api describe terminal.kill --json | J "d['name']")" "terminal.kill"
@@ -340,7 +344,7 @@ RA focus left; eq "focus direction" "$(last)" 'do pane.go {"direction": "left"}'
 RA focus logs; eq "focus block" "$(last)" "do pane.focus {\"terminal\": \"$T2\"}"
 RA focus -s work 2; eq "focus window" "$(last)" "do tab.select {\"id\": \"${W2#window:}\"}"
 RA block focus "$B1"; eq "block focus" "$(last)" "do pane.focus {\"terminal\": \"$T1\"}"
-RA window focus next; eq "window focus next" "$(last)" 'do tab.next {}'
+RA window focus next; eq "window focus next" "$(last)" "do tab.select {\"id\": \"${W2#window:}\"}"
 RA window focus -s work second; eq "window focus" "$(last)" "do tab.select {\"id\": \"${W2#window:}\"}"
 RA zoom -b logs; eq "zoom" "$(last)" 'do pane.zoom {"pane": "p2"}'
 RA zoom "$B1" --off; eq "zoom --off when zoomed" "$(last)" 'do pane.zoom {"pane": "p1"}'
@@ -348,7 +352,9 @@ before="$(wc -l <"$D/app/calls.log")"
 RA zoom "$B1" --on
 eq "zoom --on when already zoomed sends nothing" "$(grep -c 'do pane.zoom' "$D/app/calls.log")" "2"
 RA swap "$B1" logs; eq "swap" "$(last)" 'do pane.swap {"pane": "p1", "target": "p2"}'
-code "swap across windows" 1 RA swap "$B1" "$B3"
+code "swap across windows" 0 RA swap "$B1" "$B3"
+eq "swap across windows moves them" "$(R block inspect "$B3" --json | J "d['window_id']")" "$WID"
+RA swap "$B1" "$B3"
 RA do pane.split direction=right; eq "do window command" "$(last)" 'do pane.split {"direction": "right"}'
 RA -C dactyl do tab.select index=2 --json >/dev/null; eq "do typed args" "$(last)" 'do tab.select {"index": 2}'
 RA do app.theme --args '{"name":"dactyl"}'; eq "do --args" "$(last)" 'do app.theme {"name": "dactyl"}'
@@ -364,13 +370,13 @@ RA app "$D/work"; eq "app FOLDER with the window open" "$(last)" "do tab.new {\"
 RA block zoom -b logs; eq "block zoom" "$(last)" 'do pane.zoom {"pane": "p2"}'
 RA block swap logs "$B1"; eq "block swap" "$(last)" 'do pane.swap {"pane": "p2", "target": "p1"}'
 code "window command without a window" 4 R focus left
-code "session move outside the window" 1 RA session move work --index 1
-code "window move --to" 1 RA window move -s work 2 --to renamed
-code "focus next" 1 RA focus next
+BEFORE="$(R block ls -s work -w "$WID" -q | grep -B1 -x "$B2" | head -1)"
+RA focus prev; eq "focus prev" "$(last)" "do pane.focus {\"terminal\": \"${BEFORE#block:}\"}"
 
 # the window's document decides names and order when it lists a session
 DOC="{\"spaces\":[{\"id\":\"zz\",\"name\":\"ghost\",\"tabs\":[]},{\"id\":\"${SID#session:}\",\"name\":\"From Window\",\"tabs\":[{\"id\":\"${W2#window:}\",\"name\":\"tab two\",\"root\":{}},{\"id\":\"${WID#window:}\",\"name\":\"\",\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"block\",\"content\":{\"terminal\":\"$T2\"}},{\"type\":\"block\",\"content\":{\"terminal\":\"$T1\"}}]}}]}]}"
-R api call doc.set "{\"name\":\"herdr-app\",\"version\":0,\"value\":$DOC}" >/dev/null
+ver="$(R api call doc.get '{"name":"herdr-app"}' | J "d['version']")"
+R api call doc.set "{\"name\":\"herdr-app\",\"version\":$ver,\"value\":$DOC}" >/dev/null
 eq "document names the session" "$(R ls --json | J "d['sessions'][0]['label']")" "From Window"
 eq "document orders windows" "$(R window ls -s "$SID" --json | J "[w['label'] for w in d['windows']][:2]")" "['tab two', 'main']"
 eq "document orders blocks" "$(R block ls -s "$SID" -w "$WID" -q | head -2 | tr '\n' ' ')" "$B2 $B1 "
@@ -380,7 +386,8 @@ RA session move "$SID" --index 1; eq "session move" "$(last)" "do space.move {\"
 RA window move "$W2" --after "$WID"; eq "window move --after" "$(last)" "do tab.move {\"id\": \"${W2#window:}\", \"index\": 2}"
 RA window move "$WID" --index 99 >/dev/null 2>&1; has "window move --index past the end" "$(last)" "\"index\": "
 code "window move needs one place" 2 RA window move "$W2" --index 1 --before "$WID"
-code "rename of a window session without the window" 4 R session rename "$SID" nope
+code "rename of a window session without the window" 0 R session rename "$SID" again
+eq "it renames the space in the document" "$(R api call doc.get '{"name":"herdr-app"}' | J "[s['name'] for s in d['value']['spaces'] if s['id'] == '${SID#session:}'][0]")" "again"
 RA new named --window first >/dev/null
 has "new names the session in the window" "$(cat "$D/app/calls.log")" '"name": "named"}'
 has "new names the first window in the window" "$(cat "$D/app/calls.log")" '"name": "first"}'
@@ -491,7 +498,77 @@ R completion bash >"$D/c.bash"; bash -n "$D/c.bash" && ok || bad "bash completio
 has "bash completion words" "$(cat "$D/c.bash")" "forward"
 if command -v zsh >/dev/null; then R completion zsh >"$D/_rex"; zsh -n "$D/_rex" && ok || bad "zsh completion does not parse"; fi
 if command -v fish >/dev/null; then R completion fish >"$D/rex.fish"; "${BASE[@]}" fish -n "$D/rex.fish" && ok || bad "fish completion does not parse"; fi
-code "completion nu" 1 R completion nu
+has "completion nu" "$(R completion nu)" 'export extern "rex session" [command?: string@"nu-complete rex session"'
+has "completion powershell" "$(R completion powershell)" "Register-ArgumentCompleter -Native -CommandName rex"
+command -v nu >/dev/null || echo "note: nu not found, its completion script is not syntax checked"
+command -v pwsh >/dev/null || echo "note: pwsh not found, its completion script is not syntax checked"
+
+# the agent skill, in this run's own home only
+H="$D/home"
+case "$H" in "$ROOT"/*) ok ;; *) bad "scratch home is not under the test folder"; exit 1 ;; esac
+[ "$("${BASE[@]}" sh -c 'echo "$HOME|${CLAUDE_CONFIG_DIR:-}|${CODEX_HOME:-}"')" = "$H||" ] && ok || { bad "skill tests would leave the scratch home"; exit 1; }
+SK="$H/.claude/skills/rex/SKILL.md"
+state() { R skill status --json | J "[i['state'] for i in d['items'] if i['agent']=='$1' and i['item']=='$2'][0]"; }
+eq "skill status before" "$(state claude skill) $(state claude hook) $(state pi hook)" "missing missing unsupported"
+R skill setup --agent claude --dry-run >/dev/null
+[ -e "$H/.claude" ] && bad "--dry-run wrote files" || ok
+mkdir -p "$H/.claude"
+echo '{"model":"x","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}' >"$H/.claude/settings.json"
+code "skill setup" 0 R skill setup --agent claude
+has "skill installed under rex" "$(cat "$SK")" "name: rex"
+settings() { python3 -c "import json,sys; d=json.load(open('$H/.claude/settings.json')); print($1)"; }
+eq "setup keeps other settings and hooks" "$(settings "d['model'], d['hooks']['SessionStart'][0]['hooks'][0]['command'], len(d['hooks']['SessionStart'])")" "x mine.sh 2"
+eq "skill status after" "$(state claude skill) $(state claude hook)" "current current"
+eq "setup twice changes nothing" "$(R skill setup --agent claude --json | J "sorted({i['action'] for i in d['items']})")" "['unchanged']"
+has "the hook runs whoami in a dactyl terminal" "$(settings "d['hooks']['SessionStart'][1]['hooks'][0]['command']")" "dactyl whoami"
+code "the hook does nothing outside a dactyl terminal" 0 "${BASE[@]}" sh -c "$(settings "d['hooks']['SessionStart'][1]['hooks'][0]['command']")"
+R skill setup --agent claude --session-naming >/dev/null
+has "session naming on" "$(cat "$SK")" "session rename"
+R skill setup --agent claude >/dev/null
+has "a second setup keeps the choice" "$(cat "$SK")" "session rename"
+R skill setup --agent claude --session-naming=false >/dev/null
+lacks "session naming off" "$(cat "$SK")" "session rename"
+echo edited >>"$SK"
+eq "an edited skill is outdated" "$(state claude skill)" "outdated"
+R skill setup --agent claude >/dev/null
+eq "setup updates it" "$(state claude skill)" "current"
+echo keep >"$H/.claude/skills/rex/notes.txt"
+R skill remove >/dev/null
+eq "remove takes our skill and hook" "$([ -e "$SK" ] && echo there) $(settings "d['model'], [h['command'] for g in d['hooks']['SessionStart'] for h in g['hooks']]")" " x ['mine.sh']"
+eq "remove leaves other files" "$(cat "$H/.claude/skills/rex/notes.txt")" "keep"
+echo "someone else's skill" >"$SK"
+eq "a foreign skill" "$(state claude skill)" "foreign"
+code "setup reports the conflict" 1 R skill setup --agent claude
+R skill remove >/dev/null
+eq "foreign file is untouched by setup and remove" "$(cat "$SK")" "someone else's skill"
+R skill setup --agent claude --force >/dev/null
+eq "--force replaces it" "$(state claude skill)" "current"
+R skill remove >/dev/null
+echo "target" >"$D/work/target.md"
+mkdir -p "$H/.claude/skills/rex"; ln -s "$D/work/target.md" "$SK"
+R skill setup --agent claude >/dev/null 2>&1; R skill remove >/dev/null
+eq "a link is not written through or removed" "$(cat "$D/work/target.md") $(readlink "$SK")" "target $D/work/target.md"
+R skill setup --agent claude --force >/dev/null
+eq "--force replaces the link itself" "$(cat "$D/work/target.md") $([ -L "$SK" ] && echo link || echo file)" "target file"
+R skill remove >/dev/null
+echo 'not json' >"$H/.claude/settings.json"
+R skill setup --agent claude >/dev/null 2>&1
+eq "unreadable settings are left alone" "$(cat "$H/.claude/settings.json") $(state claude hook)" "not json unreadable"
+R skill remove >/dev/null
+rm "$H/.claude/settings.json"
+R skill setup --agent codex --agent opencode --agent pi >/dev/null
+eq "other agents" "$(cd "$H" && ls .agents/skills/rex/SKILL.md .codex/hooks.json ../config/opencode/skills/rex/SKILL.md .pi/agent/skills/rex/SKILL.md 2>/dev/null | wc -l)" "4"
+R skill remove >/dev/null
+eq "remove all" "$(cd "$H" && ls .agents/skills/rex/SKILL.md ../config/opencode/skills/rex/SKILL.md .pi/agent/skills/rex/SKILL.md 2>/dev/null | wc -l)" "0"
+mkdir -p "$D/work/repo/.git" "$D/work/outside"
+"${NOAPP[@]}" env -C "$D/work/repo" "$REX" skill setup --project --agent claude >/dev/null
+[ -f "$D/work/repo/.claude/skills/rex/SKILL.md" ] && ok || bad "--project did not write into the repository"
+"${NOAPP[@]}" env -C "$D/work/repo" "$REX" skill remove --project >/dev/null
+rm -rf "$D/work/repo/.claude"; ln -s "$D/work/outside" "$D/work/repo/.claude"
+"${NOAPP[@]}" env -C "$D/work/repo" "$REX" skill setup --project --agent claude --force >/dev/null 2>&1
+eq "--project never writes through a link out of the repository" "$(ls -A "$D/work/outside" | wc -l)" "0"
+code "--project outside a repository" 1 R skill setup --project --agent claude
+code "bad agent" 2 R skill setup --agent emacs
 
 # another machine: the stand-in ssh runs a second throwaway core in the same folders
 R hosts add box ssh://me@box.example:2222; eq "hosts add" "$?" "0"
@@ -510,10 +587,179 @@ eq "capture on another machine" "$(R capture -b "$BF" --trim)" "on-box"
 eq "-S machine lists its sessions only" "$(R -S box ls --json | J "[s['label'] for s in d['sessions']]")" "['far']"
 has "-S machine starts there" "$(R -S box new far2 --json -- sleep 600 | J "d['block_ids'][0]")" "block:box/t"
 R hosts edit box --label box2
+eq "hosts check" "$(R hosts check box2 --json | J "d['hosts'][0]['status']")" "reachable"
+code "hosts check unknown" 3 R hosts check nothere
 eq "hosts edit --label" "$(R hosts --json | J "d['hosts'][0]['label']")" "box2"
 R kill far far2
 R hosts remove box2
 eq "hosts remove" "$(R hosts --json)" '{"hosts":[]}'
+
+# layouts, drawn in the window's document with no window open
+doc() { R api call doc.get '{"name":"herdr-app"}' | J "$1"; }
+# prints the tab holding a block as nested rows and columns with weights
+tree() {
+  R api call doc.get '{"name":"herdr-app"}' | python3 -c '
+import json, sys
+want = sys.argv[1].split(":", 1)[1]
+def show(n):
+    w = "@%g" % round(n["size"]["weight"], 3) if n.get("size") else ""
+    if n["type"] == "block":
+        return n["content"]["terminal"] + w
+    return n["type"] + "(" + " ".join(show(c) for c in n["children"]) + ")" + w
+def has(n):
+    return n.get("content", {}).get("terminal") == want or any(has(c) for c in n.get("children", []))
+for s in json.load(sys.stdin)["value"]["spaces"]:
+    for t in s["tabs"]:
+        if has(t["root"]):
+            print(show(t["root"]))
+' "$1"
+}
+LA="$(R new lay --window one --json -- sleep 600 | J "d['block_ids'][0]")"
+A="${LA#block:}"
+out="$(R split -b "$LA" --split=below --ratio 30 --focus=false --json -- sleep 600)"
+LB="$(echo "$out" | J "d['block_ids'][0]")"
+B="${LB#block:}"
+eq "split below with a ratio" "$(tree "$LA")" "column($A@0.7 $B@0.3)"
+eq "split reports the revision" "$(echo "$out" | J "d['revision']")" "$(doc "d['version']")"
+LC="$(R split -b "$LA" --split=left --json -- sleep 600 | J "d['block_ids'][0]")"
+C="${LC#block:}"
+eq "split left" "$(tree "$LA")" "column(row($C@0.5 $A@0.5)@0.7 $B@0.3)"
+R move "$LC" right "$LB" --ratio 25
+eq "move beside another block" "$(tree "$LA")" "column($A@0.7 row($B@0.75 $C@0.25)@0.3)"
+R block move "$LC" above "$LA"
+eq "block move above" "$(tree "$LA")" "column($C@0.35 $A@0.35 $B@0.3)"
+code "move next to itself" 1 R move "$LA" left "$LA"
+code "move bad direction" 2 R move "$LA" sideways "$LB"
+code "move takes an anchor" 2 R move left
+R swap "$LC" "$LB"
+eq "swap without a window" "$(tree "$LA")" "column($B@0.35 $A@0.35 $C@0.3)"
+LD="$(R window new -s lay two --json -- sleep 600 | J "d['block_ids'][0]")"
+D4="${LD#block:}"
+R swap "$LC" "$LD"
+eq "swap across windows" "$(tree "$LA") $(tree "$LC")" "column($B@0.35 $A@0.35 $D4@0.3) row($C)"
+eq "swapped block changes window" "$(R block ls -s lay -w two -q)" "$LC"
+R move "$LC" right "$LD"
+eq "moving the last block closes its window" "$(R window ls -s lay -q | wc -l)" "1"
+code "move across sessions" 1 R move "$LD" right "$B1"
+LE="$(R window new -s lay three --json -- sleep 600 | J "d['block_ids'][0]")"
+R window move -s lay three --index 1
+eq "window move --index without a window" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']]")" "['three', 'one']"
+R window move -s lay three --after one
+eq "window move --after without a window" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']]")" "['one', 'three']"
+R new other --json -- sleep 600 >/dev/null
+R window move -s lay three --to other
+eq "window move --to" "$(R window ls -s other --json | J "[w['label'] for w in d['windows']]")" "['', 'three']"
+eq "window move --to takes its blocks" "$(R block inspect "$LE" --json | J "d['session_id']")" "$(R session inspect other --json | J "d['session_id']")"
+code "window move --to and a position" 2 R window move -s other three --to lay --index 1
+R session move other --before lay
+eq "session move without a window" "$(R ls --json | J "[s['label'] for s in d['sessions'] if s['label'] in ('lay', 'other')]")" "['other', 'lay']"
+code "session move needs one place" 2 R session move lay
+R kill other
+RA focus -s lay next --wrap; has "focus next --wrap" "$(tail -n 1 "$D/app/calls.log")" "do pane."
+
+# rex names
+eq "do client action name" "$(RA do client.tab.goto index=2 >/dev/null; last)" 'do tab.select {"index": 2}'
+code "do client action with an unknown argument" 2 RA do client.tab.goto nope=1
+RA do com.superlogical.terminal.size -b "$LA" --json >/dev/null; eq "do block method with -b" "$?" "0"
+code "REX_CLIENT on a window command" 3 "${APP[@]}" REX_CLIENT=studio "$REX" focus left
+code "-C on a window command" 3 RA -C studio zoom -b "$LA"
+eq "api call session method" "$(R api call -s lay session.view | J "d['label']")" "lay"
+eq "api call session.list" "$(R api call session.list | J "'lay' in [s['label'] for s in d['sessions']]")" "True"
+eq "api call block method" "$(R api call com.superlogical.terminal.size "{\"block_id\":\"$LA\"}" 2>/dev/null | J "d['columns'] > 0")" "True"
+code "api call another session id" 1 R api call -s lay session.view '{"session_id":"session:sp0"}'
+out="$(R block inspect "$LA" --json | J "d['address']")"
+eq "block call pwd" "$(R block call -b "$LA" pwd | J "d['pwd'].endswith('/work')")" "True"
+eq "block call input" "$(R block call -b "$B1" input '{"parts":[{"text":"echo parts-$((4+4))"},{"key":"enter"}]}')" "{}"
+sleep 0.5
+has "block call input typed" "$(R capture -b "$B1")" "parts-8"
+
+# actions and configuration from init.lua
+mkdir -p "$D/config/dactyl"
+cat >"$D/config/dactyl/init.lua" <<'LUAEOF'
+rex.action{ name = "hello_there", title = "Hello", description = "Say hello", args = { who = "string?" }, run = function() end }
+rex.bind("ctrl+shift+y", "pane.zoom")
+LUAEOF
+if command -v luajit >/dev/null; then
+  eq "actions lists init.lua actions" "$(R actions --json | J "[a['args'][0]['name'] for a in d['actions'] if a['name'] == 'hello_there']")" "['who']"
+  has "config check" "$(R config check)" "bindings: 1"
+  eq "config check --json" "$(R config check --json | J "(d['exists'], d['bindings'], d['actions'])")" "(True, 1, 1)"
+  echo 'this is not lua' >"$D/work/bad.lua"
+  code "config check fails on an error" 1 R config check "$D/work/bad.lua"
+  echo 'rex.plugin{ name = "x" }' >"$D/work/plugin.lua"
+  has "a plugin loads and is reported as not run" "$(R config check "$D/work/plugin.lua")" "rex.plugin is not run"
+fi
+rm "$D/config/dactyl/init.lua"
+
+# events that only a running program causes
+"${NOAPP[@]}" "$REX" events -s lay --json >"$D/events-lay.log" 2>&1 &
+EV=$!
+BG+=($EV)
+sleep 0.6
+LT="$(R window new -s lay evw --json -- sh -c 'sleep 0.3; printf "\033]0;new title\007"; sleep 600' | J "d['block_ids'][0]")"
+sleep 1.5
+# a client of another size attaching is what resizes a terminal
+if command -v script >/dev/null; then
+  "${BASE[@]}" timeout 2 script -qc "stty cols 91 rows 31; dcore attach ${LT#block:}" /dev/null </dev/null >/dev/null 2>&1
+  sleep 0.5
+  has "event size" "$(cat "$D/events-lay.log")" '"name":"size_changed","payload":{"columns":91'
+fi
+R window rename -s lay evw evw2
+sleep 0.6
+has "event title" "$(cat "$D/events-lay.log")" '"payload":{"title":"new title"}'
+has "event window label" "$(cat "$D/events-lay.log")" '{"type":"window_label_changed"'
+kill "$EV"
+
+# deadlines, ctrl+c and machines
+python3 - "$D/r/dead.sock" >"$D/dead.log" 2>&1 <<'PYEOF' &
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen(8)
+keep = []
+while True:
+    keep.append(s.accept())
+PYEOF
+BG+=($!)
+sleep 0.5
+start=$SECONDS
+R -S "$D/r/dead.sock" --timeout 2s send -b "$LA" hi >/dev/null 2>&1
+[ "$?" != 0 ] && [ $((SECONDS - start)) -lt 8 ] && ok || bad "--timeout did not end a send to a silent server"
+eq "ctrl+c exits 130" "$(python3 - "$REX" "$SOCK" "$LA" <<'PYEOF'
+import signal, subprocess, sys, time
+p = subprocess.Popen([sys.argv[1], "-S", sys.argv[2], "wait", sys.argv[3]], stderr=subprocess.DEVNULL,
+                     preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
+time.sleep(1)
+p.send_signal(signal.SIGINT)
+print(p.wait(10))
+PYEOF
+)" "130"
+# with the window open a new block is focused unless told not to; the stand-in lists a pane for any address
+ls_all() { python3 -c 'import itertools,json; c="0123456789abcdefghijklmnopqrstuvwxyz"; a=["t"+"".join(p) for n in (1,2,3) for p in itertools.product(c,repeat=n)]; print(json.dumps({"spaces":[{"id":"x","tabs":[{"id":"x","terminals":[{"terminal":t,"pane":"q"+t} for t in a]}]}]}))' >"$D/app/ls.json"; }
+cp "$D/app/ls.json" "$D/app/ls.saved"
+ls_all
+FN="$(RA split -b "$LA" --json -- sleep 600 | J "d['block_ids'][0]")"
+eq "split focuses the new block" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
+FN="$(RA window new -s lay focused --json -- sleep 600 | J "d['block_ids'][0]")"
+eq "window new focuses" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
+FN="$(RA split -b "$LA" --focus=false --json -- sleep 600 | J "d['block_ids'][0]")"
+lacks "--focus=false" "$(last)" "\"${FN#block:}\""
+RA window move -s lay focused --index 1 --focus
+has "window move --focus" "$(last)" "do tab.select"
+cp "$D/app/ls.saved" "$D/app/ls.json"
+R window move -s lay focused --before one
+eq "window move --before" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']][:2]")" "['focused', 'one']"
+FN="$(R block new -b "$LA" --split=above --ratio 20 --json com.superlogical.terminal.shell '{"argv":["sleep","600"]}' | J "d['block_ids'][0]")"
+has "block new --split --ratio" "$(tree "$LA")" "${FN#block:}@"
+"${NOAPP[@]}" "$REX" events -s lay --json >"$D/events-label.log" 2>&1 &
+EV=$!
+BG+=($EV)
+sleep 0.6
+R session rename lay relay
+sleep 0.8
+has "event session label" "$(cat "$D/events-label.log")" '"type":"session_label_changed","payload":{"label":"relay"}'
+kill "$EV"
+R session rename relay lay
+R kill lay
 
 # closing and stopping
 R block close tests2

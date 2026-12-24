@@ -2,6 +2,8 @@
 """rex-compatible command line for dactyl-core"""
 
 import glob
+import importlib.machinery
+import importlib.util
 import json
 import os
 import pwd
@@ -18,14 +20,24 @@ import threading
 import time
 import uuid
 
+HERE = os.path.dirname(os.path.realpath(__file__))
+LUA_HOME = os.path.join(HERE, "..", "rex-lua")
+sys.dont_write_bytecode = True
+sys.path.insert(0, LUA_HOME)
+
+import rexlayout
+
+sys.path.insert(1, HERE)
+import rexskill
+from rexlayout import L_BLOCK, L_KEEP, L_SESSION, L_WINDOW, SPACE, TAB, LayoutError, new_id
+
 VERSION = "0.1.0"
 OK, FAILED, USAGE, NOT_FOUND, UNREACHABLE, INTERRUPTED = 0, 1, 2, 3, 4, 130
 
-CREATOR = "dev.dactyl.terminal"
-FLAVOR = "dev.dactyl.terminal.shell"
+CREATOR = "com.superlogical.terminal"
+CREATOR_ALIAS = "dev.dactyl.terminal"
+FLAVOR = CREATOR + ".shell"
 CLIENT_ID = "client:dactyl-window"
-SPACE, TAB = "herdr.space", "herdr.tab"
-L_BLOCK, L_SESSION, L_WINDOW, L_KEEP = "rex.label", "rex.session", "rex.window", "rex.keep_open"
 DIRECTIONS = ("right", "left", "above", "below")
 
 
@@ -239,7 +251,8 @@ class Core:
         want = self.next_id
         message = {"jsonrpc": "2.0", "id": want, "method": method, "params": params or {}}
         data = json.dumps(message).encode()
-        deadline = time.monotonic() + self.ctx.timeout if quick else None
+        limited = quick or self.ctx.opts.get("timeout") or method != "machine.add"
+        deadline = time.monotonic() + self.ctx.timeout if limited else None
         try:
             if self.framed and not plain:
                 self.write_frame(0, 0, data)
@@ -339,8 +352,21 @@ class Ctx:
     @property
     def world(self):
         if self._world is None:
-            self._world = World(self)
+            self._world = rexlayout.World(self.call, self.machine)
         return self._world
+
+    def call(self, method, params=None):
+        return self.core.call(method, params)
+
+    def relayout(self, change):
+        if self.machine:
+            raise unsupported("changing the layout on another machine")
+        try:
+            result, version = rexlayout.edit(self.call, change)
+        except LayoutError as e:
+            raise Fail(FAILED, f"rex: {e}")
+        self._world = None
+        return result, version
 
     def refresh(self):
         self._world = None
@@ -379,108 +405,29 @@ class Ctx:
         return self._app_ls or None
 
     def app_do(self, command, args):
+        self.check_client()
         self.note(f"window: {command} {json.dumps(args)}")
         return self.app_run(["do", command, json.dumps(args)], check=True)
 
     def app_pane(self, block):
-        for space in (self.app_ls() or {}).get("spaces", []):
-            for tab in space.get("tabs", []):
-                for t in tab.get("terminals", []):
-                    if t.get("terminal") == block["addr"]:
-                        return t.get("pane")
-        raise Fail(NOT_FOUND, f"Error: block {block['id']} has no pane in the dactyl window")
+        # a window takes a moment to show a terminal that just started
+        end = time.monotonic() + 3
+        while True:
+            for space in (self.app_ls() or {}).get("spaces", []):
+                for tab in space.get("tabs", []):
+                    for t in tab.get("terminals", []):
+                        if t.get("terminal") == block["addr"]:
+                            return t.get("pane")
+            if time.monotonic() > end:
+                raise Fail(NOT_FOUND, f"Error: block {block['id']} has no pane in the dactyl window")
+            time.sleep(0.1)
+            self._app_ls = None
 
     def check_client(self):
         want = self.opts.get("client") or os.environ.get("REX_CLIENT")
         if want and want.lower() not in ("dactyl", "app", "window", CLIENT_ID, CLIENT_ID.split(":")[1]):
             raise Fail(NOT_FOUND, f'Error: client "{want}" not found')
         return want
-
-
-def tree_terminals(node, out):
-    if isinstance(node, dict):
-        term = (node.get("content") or {}).get("terminal")
-        if term:
-            out.append(term)
-        for child in node.get("children") or []:
-            tree_terminals(child, out)
-    return out
-
-
-class World:
-    """sessions, windows and blocks as read from terminal labels and the window's document"""
-
-    def __init__(self, ctx):
-        params = {"all": True}
-        if ctx.machine:
-            params["on"] = ctx.machine
-        listing = ctx.core.call("terminal.list", params)
-        try:
-            doc = ctx.core.call("doc.get", {"name": "herdr-app", **({"on": ctx.machine} if ctx.machine else {})})
-            doc = (doc or {}).get("value") or {}
-        except Fail:
-            doc = {}
-        self.doc_spaces = {s.get("id"): s for s in doc.get("spaces") or [] if isinstance(s, dict)}
-        doc_tabs, doc_order = {}, {}
-        for si, s in enumerate(doc.get("spaces") or []):
-            for ti, t in enumerate(s.get("tabs") or []):
-                doc_tabs[t.get("id")] = t
-                for bi, term in enumerate(tree_terminals(t.get("root"), [])):
-                    doc_order[term] = bi
-        self.doc_tabs = doc_tabs
-        space_rank = {sid: i for i, sid in enumerate(self.doc_spaces)}
-        tab_rank = {tid: i for i, tid in enumerate(doc_tabs)}
-
-        self.records = {t["address"]: t for t in listing.get("terminals", [])}
-        self.blocks = []
-        for rec in sorted(self.records.values(), key=lambda r: r.get("created_ms") or 0):
-            labels = rec.get("labels") or {}
-            live = rec.get("state") == "live"
-            block = {
-                "id": "block:" + rec["address"], "addr": rec["address"],
-                "label": labels.get(L_BLOCK) or rec.get("name") or "",
-                "space": labels.get(SPACE), "tab": labels.get(TAB), "live": live, "rec": rec,
-                "visible": live or labels.get(L_KEEP) == "1",
-            }
-            self.blocks.append(block)
-
-        sessions = {}
-        for b in self.blocks:
-            if not b["visible"] or not b["space"]:
-                continue
-            s = sessions.setdefault(b["space"], {"id": "session:" + b["space"], "raw": b["space"],
-                                                 "windows": {}, "blocks": [], "created": b["rec"].get("created_ms") or 0})
-            s["blocks"].append(b)
-            tab = b["tab"] or b["space"]
-            w = s["windows"].setdefault(tab, {"id": "window:" + tab, "raw": tab, "blocks": [],
-                                              "session": s, "created": b["rec"].get("created_ms") or 0})
-            w["blocks"].append(b)
-            b["session"], b["window"] = s, w
-        for s in sessions.values():
-            named = (self.doc_spaces.get(s["raw"]) or {}).get("name")
-            first = s["blocks"][0]
-            s["managed"] = s["raw"] in self.doc_spaces
-            s["label"] = (named or next((b["rec"]["labels"][L_SESSION] for b in s["blocks"]
-                                         if (b["rec"].get("labels") or {}).get(L_SESSION)), None)
-                          or os.path.basename((first["rec"].get("cwd") or "").rstrip("/")) or "~")
-            windows = sorted(s["windows"].values(), key=lambda w: (tab_rank.get(w["raw"], 1 << 30), w["created"]))
-            for w in windows:
-                named = (doc_tabs.get(w["raw"]) or {}).get("name")
-                w["managed"] = w["raw"] in doc_tabs
-                w["label"] = named or next((b["rec"]["labels"][L_WINDOW] for b in w["blocks"]
-                                            if (b["rec"].get("labels") or {}).get(L_WINDOW)), "")
-                w["blocks"].sort(key=lambda b: (doc_order.get(b["addr"], 1 << 30), b["rec"].get("created_ms") or 0))
-            s["windows"] = windows
-        self.sessions = sorted(sessions.values(), key=lambda s: (space_rank.get(s["raw"], 1 << 30), s["created"]))
-        for b in self.blocks:
-            b.setdefault("session", None)
-            b.setdefault("window", None)
-
-    def windows(self):
-        return [w for s in self.sessions for w in s["windows"]]
-
-    def visible_blocks(self):
-        return [b for b in self.blocks if b["visible"]]
 
 
 def short(ident):
@@ -611,10 +558,6 @@ def pick_block(ctx, opts, explicit=None, pool=None):
     raise Fail(NOT_FOUND, "Error: no block to act on, name one with -b")
 
 
-def new_id(prefix):
-    return prefix + uuid.uuid4().hex
-
-
 ADJECTIVES = "amber brisk calm dusty early faint gentle hollow idle keen late mellow narrow open plain quiet rapid still tidy warm".split()
 NOUNS = "anchor birch canyon delta ember fjord grove harbor island juniper kettle lantern meadow nickel orchard pebble quarry ridge summit thicket".split()
 
@@ -665,7 +608,7 @@ def spawn(ctx, opts, command, space, tab, session_label=None, window_label=None,
         env[k] = v
     if env:
         params["env"] = env
-    return ctx.core.call("terminal.run", params, quick=False)
+    return ctx.core.call("terminal.run", params)
 
 
 def name_in_window(ctx, command, ident, label):
@@ -674,11 +617,29 @@ def name_in_window(ctx, command, ident, label):
         return
     for _ in range(8):
         try:
-            ctx.app_do(command, {"id": ident, "name": label})
+            ctx.app_run(["do", command, json.dumps({"id": ident, "name": label})], check=True)
             return
         except Fail:
             time.sleep(0.25)
     ctx.note(f"the window did not take the name for {ident}")
+
+
+def focus_new(ctx, opts, addr):
+    """rex focuses a new block unless told not to"""
+    if opts.get("focus") is False or ctx.machine or "/" in addr or not ctx.app_status():
+        return
+    try:
+        ctx.check_client()
+    except Fail as e:
+        sys.stderr.write(e.message + "\n")
+        return
+    ctx._app_ls = None
+    try:
+        ctx.app_pane({"addr": addr, "id": "block:" + addr})
+    except Fail:
+        ctx.note(f"the window did not show block:{addr} in time, so it was not focused")
+        return
+    ctx.app_do("pane.focus", {"terminal": addr})
 
 
 def exit_status(record):
@@ -785,9 +746,20 @@ def cmd_session_rename(ctx, opts, pos, command):
     if len(pos) not in (1, 2):
         raise Fail(USAGE, "rex: session rename takes [SESSION] LABEL")
     s = pick_session(ctx, opts, pos[0] if len(pos) == 2 else None)
+    rename_session(ctx, s, pos[-1])
+
+
+def rename_session(ctx, s, name):
     if s["managed"]:
-        ctx.app_do("space.rename", {"id": s["raw"], "name": pos[-1]})
-    set_labels(ctx, s["blocks"], L_SESSION, pos[-1])
+        if ctx.app_status():
+            ctx.app_do("space.rename", {"id": s["raw"], "name": name})
+        else:
+            def change(doc):
+                space = rexlayout.find_space(doc, s["raw"])
+                if space:
+                    space["name"] = name
+            ctx.relayout(change)
+    set_labels(ctx, s["blocks"], L_SESSION, name)
 
 
 def place(opts, items, me, kind):
@@ -805,16 +777,25 @@ def place(opts, items, me, kind):
 
 def cmd_session_move(ctx, opts, pos, command):
     s = pick_session(ctx, opts, pos[0] if pos else None)
-    index = place(opts, ctx.world.sessions, s, "session")
-    if not s["managed"]:
-        raise unsupported("ordering a session the dactyl window does not show")
-    ctx.app_do("space.move", {"id": s["raw"], "index": index})
+    sessions = ctx.world.sessions
+    index = place(opts, sessions, s, "session")
+    if s["managed"] and ctx.app_status():
+        return ctx.app_do("space.move", {"id": s["raw"], "index": index})
+    order = [x["raw"] for x in sessions if x is not s]
+    order.insert(index - 1, s["raw"])
+
+    def change(doc):
+        for x in sessions:
+            rexlayout.materialize(doc, x)
+        doc["spaces"].sort(key=lambda sp: order.index(sp.get("id")) if sp.get("id") in order else len(order))
+
+    ctx.relayout(change)
 
 
 def end_blocks(ctx, blocks):
     for b in blocks:
         if b["live"]:
-            ctx.core.call("terminal.kill", {"terminal": b["addr"]}, quick=False)
+            ctx.core.call("terminal.kill", {"terminal": b["addr"]})
     for b in blocks:
         try:
             ctx.core.call("terminal.rm", {"terminal": b["addr"]})
@@ -941,10 +922,14 @@ def cmd_worktree_rm(ctx, opts, pos, command):
 
 # ---- windows
 
-def creation(ctx, opts, rec, window_id, session_id, anchor=None):
+def creation(ctx, opts, rec, window_id, session_id, anchor=None, split=None):
     result = {"block_ids": ["block:" + rec["address"]], "window_id": window_id, "session_id": session_id}
     if anchor:
-        result = {"anchor_block_id": anchor["id"], **result, "split_ids": []}
+        splits = ["split:" + split[0]] if split else []
+        result = {"anchor_block_id": anchor["id"], **result, "split_ids": splits}
+        if split:
+            result["revision"] = split[1]
+    focus_new(ctx, opts, rec["address"])
     emit_json(result) if opts.get("json") else emit(result["block_ids"][0])
     if opts.get("wait"):
         _, code = wait_exit(ctx, rec["address"], None)
@@ -967,6 +952,7 @@ def cmd_window_new(ctx, opts, pos, command):
     rec = spawn(ctx, opts, command, s["raw"], tab, session_label=s["label"] if s.get("new") else None,
                 window_label=label, label=opts.get("label"))
     name_in_window(ctx, "tab.rename", tab, label)
+    focus_new(ctx, opts, rec["address"])
     result = {"window_id": "window:" + tab, "label": label or "", "session_id": "session:" + s["raw"],
               "block_ids": ["block:" + rec["address"]]}
     emit_json(result) if opts.get("json") else emit(result["window_id"])
@@ -999,19 +985,51 @@ def cmd_window_inspect(ctx, opts, pos, command):
 
 def cmd_window_focus(ctx, opts, pos, command):
     if pos and pos[0] in ("next", "prev"):
-        return ctx.app_do("tab." + pos[0], {})
+        session = pick_session(ctx, opts)
+        windows = session["windows"]
+        _, tab, _ = window_focus(ctx)
+        here = next((i for i, w in enumerate(windows) if w["raw"] == tab), None)
+        if here is None:
+            raise Fail(NOT_FOUND, "Error: the window shows no window of this session")
+        there = here + (1 if pos[0] == "next" else -1)
+        if not 0 <= there < len(windows):
+            if not opts.get("wrap"):
+                return
+            there %= len(windows)
+        return ctx.app_do("tab.select", {"id": windows[there]["raw"]})
     w = pick_window(ctx, opts, pos[0] if pos else None)
     ctx.app_do("tab.select", {"id": w["raw"]})
 
 
 def cmd_window_move(ctx, opts, pos, command):
-    if opts.get("to") is not None:
-        raise unsupported("moving a window to another session")
     w = pick_window(ctx, opts, pos[0] if pos else None)
-    index = place(opts, w["session"]["windows"], w, "window")
-    if not w["managed"]:
-        raise unsupported("ordering a window the dactyl window does not show")
-    ctx.app_do("tab.move", {"id": w["raw"], "index": index})
+    session = w["session"]
+    if opts.get("to") is not None:
+        if any(opts.get(k) is not None for k in ("before", "after", "index")):
+            raise Fail(USAGE, "rex: give --to or a position, not both")
+        target = need("session", opts["to"], ctx.world.sessions)
+        if target is not session:
+            def change(doc):
+                rexlayout.materialize(doc, session)
+                rexlayout.materialize(doc, target)
+                rexlayout.move_tab(doc, w["raw"], target["raw"])
+
+            ctx.relayout(change)
+            for b in w["blocks"]:
+                ctx.core.call("terminal.label", {"terminal": b["addr"],
+                                                 "labels": {SPACE: target["raw"], L_SESSION: target["label"]}})
+    else:
+        index = place(opts, session["windows"], w, "window")
+        if w["managed"] and ctx.app_status():
+            ctx.app_do("tab.move", {"id": w["raw"], "index": index})
+        else:
+            def change(doc):
+                rexlayout.materialize(doc, session)
+                rexlayout.move_tab(doc, w["raw"], session["raw"], index - 1)
+
+            ctx.relayout(change)
+    if opts.get("focus"):
+        ctx.app_do("tab.select", {"id": w["raw"]})
 
 
 def cmd_window_rename(ctx, opts, pos, command):
@@ -1019,7 +1037,14 @@ def cmd_window_rename(ctx, opts, pos, command):
         raise Fail(USAGE, "rex: window rename takes [WINDOW] LABEL")
     w = pick_window(ctx, opts, pos[0] if len(pos) == 2 else None)
     if w["managed"]:
-        ctx.app_do("tab.rename", {"id": w["raw"], "name": pos[-1]})
+        if ctx.app_status():
+            ctx.app_do("tab.rename", {"id": w["raw"], "name": pos[-1]})
+        else:
+            def change(doc):
+                _, tab = rexlayout.find_tab(doc, w["raw"])
+                if tab:
+                    tab["name"] = pos[-1]
+            ctx.relayout(change)
     set_labels(ctx, w["blocks"], L_WINDOW, pos[-1])
 
 
@@ -1061,10 +1086,21 @@ def cmd_split(ctx, opts, pos, command):
     anchor = pick_block(ctx, opts)
     if not anchor["window"]:
         raise Fail(NOT_FOUND, f"Error: block {anchor['id']} is in no window")
-    if opts.get("split") or opts.get("ratio"):
-        ctx.note("the window chooses where the new block goes; --split and --ratio were not applied")
+    ratio = int(opts.get("ratio") or 50) / 100
+    if ctx.machine or opts.get("host") or "/" in anchor["addr"]:
+        if opts.get("split") or opts.get("ratio"):
+            raise unsupported("--split and --ratio on another machine")
     rec = spawn(ctx, opts, command, anchor["session"]["raw"], anchor["window"]["raw"], label=opts.get("label"))
-    creation(ctx, opts, rec, anchor["window"]["id"], anchor["session"]["id"], anchor=anchor)
+    split = None
+    if not (ctx.machine or "/" in anchor["addr"] or "/" in rec["address"]):
+        session = next((s for s in ctx.refresh().sessions if s["raw"] == anchor["session"]["raw"]), anchor["session"])
+
+        def change(doc):
+            rexlayout.materialize(doc, session)
+            return rexlayout.insert(doc, anchor["addr"], rec["address"], opts.get("split") or "right", ratio)
+
+        split = ctx.relayout(change)
+    creation(ctx, opts, rec, anchor["window"]["id"], anchor["session"]["id"], anchor=anchor, split=split)
 
 
 def lua_block_types():
@@ -1100,7 +1136,7 @@ def cmd_block_new(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: block new takes FLAVOR [OPTIONS]")
     options = json_arg(pos[1] if len(pos) > 1 else None)
-    if pos[0] != FLAVOR:
+    if pos[0] not in (FLAVOR, CREATOR_ALIAS + ".shell"):
         if ctx.machine or opts.get("host"):
             raise unsupported("a lua block on another machine")
         runner, config, types = lua_block_types()
@@ -1146,9 +1182,14 @@ def cmd_block_ls(ctx, opts, pos, command):
 
 
 METHODS = {
-    "process": "the program in the foreground: name, argv, cwd and pid",
-    "write": "type data into the terminal: {\"data\": \"ls\\n\"}",
     "format": "the screen and scrollback as text: {\"trim\": true}",
+    "process": "the program in the foreground and the one the terminal started: {child, foreground}",
+    "pwd": "the folder of the program in the foreground",
+    "title": "the terminal's title",
+    "size": "columns and rows",
+    "write": "type data into the terminal: {\"data\": \"ls\\n\"}",
+    "input": "type parts: {\"parts\": [{\"text\": \"ls\"}, {\"key\": \"enter\"}]}",
+    "program_status": "the status the program reports",
     "ports": "tcp ports the terminal's programs listen on",
 }
 
@@ -1196,9 +1237,37 @@ def cmd_send(ctx, opts, pos, command):
     if opts.get("submit"):
         if text.endswith("\n"):
             text = text[:-1]
-        ctx.core.call("terminal.send", {"terminal": b["addr"], "text": text}, quick=False)
+        ctx.core.call("terminal.send", {"terminal": b["addr"], "text": text})
     else:
         raw_input(ctx, b["addr"], text.encode())
+
+
+PHYSICAL = {
+    "space": "space", "enter": "enter", "tab": "tab", "escape": "esc", "backspace": "backspace",
+    "delete": "delete", "insert": "insert", "home": "home", "end": "end", "pageup": "pageup",
+    "pagedown": "pagedown", "arrowup": "up", "arrowdown": "down", "arrowleft": "left", "arrowright": "right",
+    "slash": "/", "backslash": "\\", "period": ".", "comma": ",", "semicolon": ";", "quote": "'",
+    "bracketleft": "[", "bracketright": "]", "minus": "-", "equal": "=", "backquote": "`",
+}
+
+
+def physical(key):
+    """rex's [KeyQ] style names, read on a us layout as rex does"""
+    m = re.fullmatch(r"(.*)\[([A-Za-z0-9]+)\]", key)
+    if not m:
+        return key
+    head, code = m.group(1), m.group(2).lower()
+    if re.fullmatch(r"key[a-z]", code):
+        name = code[3]
+    elif re.fullmatch(r"digit[0-9]", code):
+        name = code[5]
+    elif re.fullmatch(r"f([1-9]|1[0-9]|2[0-4])", code):
+        name = code
+    else:
+        name = PHYSICAL.get(code)
+    if name is None or "shift" in head.lower() and len(name) == 1 and not name.isalpha():
+        raise unsupported(f"the physical key {key}")
+    return head + name
 
 
 def cmd_send_key(ctx, opts, pos, command):
@@ -1206,13 +1275,9 @@ def cmd_send_key(ctx, opts, pos, command):
         raise Fail(USAGE, "rex: send-key needs at least one KEY")
     if opts.get("action") not in (None, "press"):
         raise unsupported(f"send-key --action {opts['action']}")
-    keys = []
-    for key in pos:
-        if "[" in key:
-            raise unsupported("a physical key such as [Slash]")
-        keys.append(key.lower())
+    keys = [physical(key).lower() for key in pos]
     b = pick_block(ctx, opts)
-    ctx.core.call("terminal.keys", {"terminal": b["addr"], "keys": keys}, quick=False)
+    ctx.core.call("terminal.keys", {"terminal": b["addr"], "keys": keys})
 
 
 def capture_vt(ctx, addr):
@@ -1271,6 +1336,8 @@ def zoomed_pane(ctx, tab):
 def cmd_zoom(ctx, opts, pos, command):
     b = pick_block(ctx, opts, pos[0] if pos else None)
     pane = ctx.app_pane(b)
+    if opts.get("on") and opts.get("off"):
+        raise Fail(USAGE, "rex: give --on or --off, not both")
     if opts.get("on") or opts.get("off"):
         now = zoomed_pane(ctx, b["tab"]) == pane
         if now == bool(opts.get("on")):
@@ -1282,9 +1349,48 @@ def cmd_swap(ctx, opts, pos, command):
     if len(pos) != 2:
         raise Fail(USAGE, "rex: swap takes BLOCK OTHER")
     a, b = pick_block(ctx, opts, pos[0]), pick_block(ctx, opts, pos[1])
-    if a["window"] is not b["window"]:
-        raise unsupported("swapping blocks in different windows")
-    ctx.app_do("pane.swap", {"pane": ctx.app_pane(a), "target": ctx.app_pane(b)})
+    if a["session"] is not b["session"] or not a["session"]:
+        raise Fail(FAILED, "rex: the two blocks must be in one session")
+    if a["window"] is b["window"] and ctx.app_status():
+        return ctx.app_do("pane.swap", {"pane": ctx.app_pane(a), "target": ctx.app_pane(b)})
+
+    def change(doc):
+        rexlayout.materialize(doc, a["session"])
+        rexlayout.swap(doc, a["addr"], b["addr"])
+
+    ctx.relayout(change)
+    set_labels(ctx, [a], TAB, b["window"]["raw"])
+    set_labels(ctx, [b], TAB, a["window"]["raw"])
+
+
+def cmd_move(ctx, opts, pos, command):
+    if len(pos) not in (2, 3):
+        raise Fail(USAGE, "rex: move takes [BLOCK] DIRECTION ANCHOR")
+    direction = pos[-2]
+    if direction not in DIRECTIONS:
+        raise Fail(USAGE, "rex: DIRECTION is right, left, above or below")
+    check_split(opts)
+    anchor = pick_block(ctx, opts, pos[-1])
+    block = pick_block(ctx, {}, pos[0]) if len(pos) == 3 else pick_block(ctx, {})
+    if block is anchor:
+        raise Fail(FAILED, "rex: a block cannot be moved next to itself")
+    if block["session"] is not anchor["session"] or not anchor["window"] or not block["window"]:
+        raise Fail(FAILED, "rex: both blocks must be placed in the same session")
+
+    def change(doc):
+        rexlayout.materialize(doc, anchor["session"])
+        rexlayout.insert(doc, anchor["addr"], block["addr"], direction, int(opts.get("ratio") or 50) / 100)
+
+    ctx.relayout(change)
+    set_labels(ctx, [block], TAB, anchor["window"]["raw"])
+
+
+def current_root(ctx, opts):
+    window = pick_window(ctx, opts)
+    _, _, addr = window_focus(ctx)
+    here = next((b for b in window["blocks"] if b["addr"] == addr), window["blocks"][0])
+    tab = ctx.world.doc_tabs.get(window["raw"]) or {}
+    return window, here, tab.get("root") or {}
 
 
 def cmd_focus(ctx, opts, pos, command):
@@ -1292,9 +1398,20 @@ def cmd_focus(ctx, opts, pos, command):
         raise Fail(USAGE, "rex: focus takes a TARGET or a DIRECTION")
     target = pos[0]
     if target in ("left", "right", "up", "down"):
-        return ctx.app_do("pane.go", {"direction": target})
+        if not opts.get("wrap"):
+            return ctx.app_do("pane.go", {"direction": target})
+        _, here, root = current_root(ctx, opts)
+        there = rexlayout.neighbor(root, here["addr"], {"up": "above", "down": "below"}.get(target, target), wrap=True)
+        return ctx.app_do("pane.focus", {"terminal": there}) if there else None
     if target in ("next", "prev"):
-        raise unsupported("focus " + target)
+        window, here, _ = current_root(ctx, opts)
+        order = [b["addr"] for b in window["blocks"]]
+        there = order.index(here["addr"]) + (1 if target == "next" else -1)
+        if not 0 <= there < len(order):
+            if not opts.get("wrap"):
+                return
+            there %= len(order)
+        return ctx.app_do("pane.focus", {"terminal": order[there]})
     w = ctx.world
     scope = pick_session(ctx, opts) if opts.get("session") is not None else None
     blocks = scope["blocks"] if scope else w.visible_blocks()
@@ -1318,59 +1435,46 @@ def cmd_block_close(ctx, opts, pos, command):
     end_blocks(ctx, [pick_block(ctx, opts, p) for p in pos])
 
 
-def listening_ports(pid):
-    family = {pid}
-    grew = True
-    children = {}
-    for entry in os.listdir("/proc"):
-        if entry.isdigit():
-            try:
-                with open(f"/proc/{entry}/stat") as f:
-                    parent = int(f.read().rsplit(")", 1)[1].split()[1])
-                children.setdefault(parent, []).append(int(entry))
-            except (OSError, ValueError, IndexError):
-                pass
-    while grew:
-        grew = False
-        for p in list(family):
-            for c in children.get(p, []):
-                if c not in family:
-                    family.add(c)
-                    grew = True
+def lua(ctx):
+    """dactyl-lua as a module, pointed at the same server"""
+    path = os.path.join(LUA_HOME, "dactyl-lua")
+    if not os.path.isfile(path):
+        raise unsupported("rex's api names (no dactyl-lua program was found)")
+    loader = importlib.machinery.SourceFileLoader("dactyl_lua", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_lua", loader))
+    loader.exec_module(module)
+    if ctx.socket:
+        os.environ["DC_SOCKET"] = ctx.socket
+    return module
+
+
+def lua_call(ctx, method, args):
+    """one rex api method, answered the way a script would get it"""
+    module = lua(ctx)
+    host = module.Host({"window": bool(ctx.app_status()), "block": None})
     try:
-        out = subprocess.run(["ss", "-Hltnp"], capture_output=True, text=True).stdout
-    except OSError:
-        raise unsupported("finding ports without the ss program")
-    ports = []
-    for line in out.splitlines():
-        pids = {int(p) for p in re.findall(r"pid=(\d+)", line)}
-        fields = line.split()
-        if pids & family and len(fields) > 3 and fields[3].rsplit(":", 1)[-1].isdigit():
-            ports.append(int(fields[3].rsplit(":", 1)[-1]))
-    return sorted(set(ports))
+        return host.op_call({"method": method, "args": args})
+    except module.Failure as e:
+        text = str(e)
+        code = NOT_FOUND if "not_found" in text or "not found" in text else FAILED
+        raise Fail(code, "Error: " + text)
 
 
 def cmd_block_call(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: block call takes METHOD [ARGS]")
-    method = pos[0].rsplit(".", 1)[-1]
+    method = pos[0]
+    for prefix in (CREATOR + ".", CREATOR_ALIAS + "."):
+        if method.startswith(prefix):
+            method = method[len(prefix):]
+    if method not in METHODS:
+        raise Fail(NOT_FOUND, f'Error: method "{pos[0]}" not found (see rex block inspect)')
     args = json_arg(pos[1] if len(pos) > 1 else None)
     b = pick_block(ctx, opts)
-    if method == "process":
-        emit_json(b["rec"].get("foreground") or {})
-    elif method == "write":
+    if method == "write":
         raw_input(ctx, b["addr"], str(args.get("data", "")).encode())
-        emit_json({})
-    elif method == "format":
-        if args.get("format", "text") != "text":
-            raise unsupported(f"format {args['format']}")
-        emit_json({"text": read_text(ctx, b["addr"], args.get("trim"))})
-    elif method == "ports":
-        if ctx.machine or "/" in b["addr"] or not b["rec"].get("pid"):
-            raise unsupported("ports of a terminal on another machine")
-        emit_json({"ports": listening_ports(b["rec"]["pid"])})
-    else:
-        raise Fail(NOT_FOUND, f'Error: method "{pos[0]}" not found (see rex block inspect)')
+        return emit_json({})
+    emit_json(lua_call(ctx, "block.method", {"block_id": b["addr"], "method": method, "args": args}))
 
 
 # ---- clients and window actions
@@ -1421,11 +1525,30 @@ def cmd_client_inspect(ctx, opts, pos, command):
     emit(f"actions  {len(info['actions'])}")
 
 
+def config_actions():
+    runner = find_lua()
+    if not runner:
+        return []
+    done = subprocess.run([runner, "actions", "--json"], capture_output=True, text=True, timeout=30)
+    sys.stderr.write(done.stderr if done.returncode else "")
+    try:
+        found = json.loads(done.stdout)
+    except ValueError:
+        return []
+    out = []
+    for a in found:
+        spec = a.get("args") if isinstance(a.get("args"), dict) and "type" not in a["args"] else {}
+        out.append({"name": a["name"], "description": a.get("description") or a.get("title") or "",
+                    "args": [{"name": k, "required": not v.endswith("?")} for k, v in sorted(spec.items())]})
+    return out
+
+
 def cmd_actions(ctx, opts, pos, command):
     if ctx.check_client():
         actions = window_actions(ctx)
     else:
-        actions = [{"name": f"{CREATOR}.{k}", "description": v, "args": []} for k, v in METHODS.items()]
+        actions = config_actions()
+        actions += [{"name": f"{CREATOR}.{k}", "description": v, "args": []} for k, v in METHODS.items()]
     if opts.get("json"):
         return emit_json({"actions": actions})
     table(["ACTION", "ARGS", "DESCRIPTION"],
@@ -1455,19 +1578,48 @@ def cmd_do(ctx, opts, pos, command, original=()):
     if not script and not name:
         raise Fail(USAGE, "rex: do needs an ACTION, a SCRIPT or -e CODE")
     if script or "." not in name:
-        lua = find_lua()
-        if not lua:
+        runner = find_lua()
+        if not runner:
             raise unsupported("lua scripts and custom actions (no dactyl-lua program was found)")
-        os.execv(lua, [lua, "do"] + list(original))
+        if ctx.socket:
+            os.environ["DC_SOCKET"] = ctx.socket
+        extra = ["--window"] if os.environ.get("DACTYL_LUA_WINDOW") != "0" and ctx.app_status() else []
+        if extra:
+            os.environ.setdefault("DACTYL_LUA_HERDR_APP", ctx.app)
+            os.environ.setdefault("HERDR_APP_HOME", ctx.app_home())
+        os.execv(runner, [runner, "do"] + list(original) + extra)
     args = json_arg(opts["args"]) if opts.get("args") is not None else {}
     for pair in pos[1:]:
         if "=" not in pair:
             raise Fail(USAGE, f"rex: argument {pair!r} is not KEY=VALUE")
         k, v = pair.split("=", 1)
         args[k] = typed(v)
-    if name.startswith(CREATOR + "."):
+    if name.startswith((CREATOR + ".", CREATOR_ALIAS + ".")):
         return cmd_block_call(ctx, opts, [name, json.dumps(args)], None)
     ctx.check_client()
+    mapped = lua(ctx).CLIENT_ACTIONS.get(name)
+    if mapped:
+        command_name, spec = mapped
+        given, args = args, {}
+        unknown = sorted(set(given) - {k for k in spec if not k.startswith("=")})
+        if unknown:
+            raise Fail(USAGE, f"rex: {name} has no argument {unknown[0]!r}")
+        for source, target in spec.items():
+            if source.startswith("="):
+                args[source[1:]] = target
+            elif source in given:
+                args[target] = given[source]
+        if command_name == "terminal.send_key" and "keys" in args:
+            args["keys"] = lua(ctx).herdr_key(str(args["keys"]))
+        name = command_name
+    if opts.get("block") is not None:
+        block = pick_block(ctx, opts)
+        if name in ("pane.split", "pane.zoom", "pane.close", "pane.resize", "pane.rename", "pane.swap", "pane.focus"):
+            args["pane"] = ctx.app_pane(block)
+        elif name.startswith("terminal."):
+            args["terminal"] = block["addr"]
+        else:
+            raise Fail(USAGE, f"rex: {name} does not take a block")
     result = ctx.app_do(name, args)
     if opts.get("json"):
         emit_json(result)
@@ -1636,6 +1788,12 @@ def cmd_events(ctx, opts, pos, command):
                     if new.get(L_SESSION) != labels.get(L_SESSION):
                         out("session_label_changed", {"label": new.get(L_SESSION, "")}, space,
                             short("session:" + space))
+                    tab = new.get(TAB)
+                    label = new.get(rexlayout.L_WINDOW_LABEL) or new.get(L_WINDOW)
+                    if tab and labels.get(TAB) == tab and label != (labels.get(rexlayout.L_WINDOW_LABEL) or labels.get(L_WINDOW)):
+                        if addr == min(a for a, r in known.items() if (r.get("labels") or {}).get(TAB) == tab):
+                            out("window_label_changed", {"window_id": "window:" + tab, "label": label or ""}, space,
+                                short("window:" + tab))
                     rec["labels"] = new
     finally:
         stream.close()
@@ -1646,7 +1804,14 @@ def cmd_events(ctx, opts, pos, command):
 def cmd_api_call(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: api call takes METHOD [ARGS]")
-    emit_json(ctx.core.call(pos[0], json_arg(pos[1] if len(pos) > 1 else None), quick=False))
+    method, args = pos[0], json_arg(pos[1] if len(pos) > 1 else None)
+    if not method.startswith(("session.", "block.", CREATOR + ".")):
+        return emit_json(ctx.core.call(method, args))
+    if opts.get("session") is not None:
+        sid = pick_session(ctx, opts)["id"]
+        if args.setdefault("session_id", sid) != sid:
+            raise Fail(FAILED, "Error: session_id does not match --session")
+    emit_json(lua_call(ctx, method, args))
 
 
 def discover(ctx):
@@ -1737,7 +1902,7 @@ def cmd_server_stop(ctx, opts, pos, command):
         status = ctx.core.call("server.status")
         if status.get("live"):
             raise Fail(FAILED, f"rex: the server still has {status['live']} live terminals")
-    ctx.core.call("server.stop", quick=False)
+    ctx.core.call("server.stop")
 
 
 def cmd_server_logs(ctx, opts, pos, command):
@@ -1763,6 +1928,17 @@ def cmd_server_logs(ctx, opts, pos, command):
         raise Fail(USAGE, "rex: --lines takes a number")
 
 
+# ---- config
+
+def cmd_config_check(ctx, opts, pos, command):
+    if len(pos) > 1:
+        raise Fail(USAGE, "rex: config check takes at most one PATH")
+    runner = find_lua()
+    if not runner:
+        raise unsupported("config check (no dactyl-lua program was found)")
+    sys.exit(subprocess.run([runner, "config", "check"] + pos + (["--json"] if opts.get("json") else [])).returncode)
+
+
 # ---- hosts
 
 def hosts(ctx):
@@ -1780,6 +1956,31 @@ def cmd_hosts_list(ctx, opts, pos, command):
     table(["LABEL", "ENDPOINT", "SOURCE"], [[h["label"], " ".join(h["endpoints"]), h["source"]] for h in found])
 
 
+def cmd_hosts_check(ctx, opts, pos, command):
+    found = hosts(ctx)
+    if pos:
+        wanted = {p.lower() for p in pos}
+        missing = wanted - {h["label"].lower() for h in found}
+        if missing:
+            raise Fail(NOT_FOUND, f'Error: host "{sorted(missing)[0]}" not found')
+        found = [h for h in found if h["label"].lower() in wanted]
+    results = []
+    for h in found:
+        link = Core(ctx)
+        try:
+            link.call("machine.connect", {"machine": h["label"]})
+            status, detail = "reachable", ""
+        except Fail as e:
+            status, detail = "not reachable from here", e.message.removeprefix("Error: ").removeprefix("rex: ")
+        finally:
+            link.close()
+        results.append({"label": h["label"], "status": status, "endpoint": " ".join(h["endpoints"]), "detail": detail})
+    if opts.get("json"):
+        return emit_json({"hosts": results})
+    table(["LABEL", "STATUS", "ENDPOINT", "DETAIL"],
+          [[r["label"], r["status"], r["endpoint"], r["detail"]] for r in results])
+
+
 def ssh_target(endpoint):
     if not endpoint.startswith("ssh://"):
         raise unsupported(f"the endpoint {endpoint} (dactyl-core reaches machines over ssh://)")
@@ -1791,7 +1992,7 @@ def cmd_hosts_add(ctx, opts, pos, command):
         raise Fail(USAGE, "rex: hosts add takes LABEL ENDPOINT")
     if len(pos) > 2:
         raise unsupported("more than one endpoint per host")
-    ctx.core.call("machine.add", {"name": pos[0], "target": ssh_target(pos[1])}, quick=False)
+    ctx.core.call("machine.add", {"name": pos[0], "target": ssh_target(pos[1])})
 
 
 def cmd_hosts_edit(ctx, opts, pos, command):
@@ -1857,11 +2058,51 @@ def cmd_update(ctx, opts, pos, command):
         sys.exit(done.returncode)
 
 
+def guide():
+    try:
+        with open(os.path.join(HERE, "SKILL.md")) as f:
+            return f.read()
+    except OSError as e:
+        raise Fail(FAILED, f"rex: cannot read the guide: {e.strerror}")
+
+
 def cmd_skill_show(ctx, opts, pos, command):
-    done = dcore_cli(ctx, ["--skill"])
-    if done.returncode != 0:
-        raise Fail(FAILED, "rex: " + (done.stderr or "dcore --skill failed").strip())
-    sys.stdout.write(done.stdout)
+    sys.stdout.write(guide())
+
+
+def cmd_skill(verb):
+    def run(ctx, opts, pos, command):
+        if pos:
+            raise Fail(USAGE, f"rex: skill {verb} takes no arguments")
+        agents = opts.get("agent") or []
+        for a in agents:
+            if a not in rexskill.AGENTS:
+                raise Fail(USAGE, f"rex: --agent is claude, codex, opencode or pi, not {a}")
+        project, dry_run = opts.get("project"), bool(opts.get("dry_run"))
+        try:
+            if verb == "status":
+                items = rexskill.status(guide(), agents, project)
+            elif verb == "setup":
+                items = rexskill.setup(guide(), agents, project, dry_run, opts.get("force"), opts.get("session_naming"))
+            else:
+                items = rexskill.remove(guide(), agents, project, dry_run)
+        except rexskill.SkillError as e:
+            raise Fail(FAILED, f"rex: {e}")
+        except OSError as e:
+            raise Fail(FAILED, f"rex: {e.filename}: {e.strerror}")
+        if opts.get("json"):
+            emit_json({"items": items, "dry_run": dry_run})
+        elif not items:
+            emit("nothing to remove")
+        else:
+            column = "state" if verb == "status" else "action"
+            table(["AGENT", "ITEM", column.upper(), "PATH"],
+                  [[i["agent"], i["item"], i[column], i["path"] or "-"] for i in items])
+            if any(i["agent"] == "codex" and i["item"] == "hook" and i.get("action") == "installed" for i in items):
+                emit("codex runs a new hook only after you approve it with /hooks")
+        if any(i.get("action") == "conflict" for i in items):
+            sys.exit(FAILED)
+    return run
 
 
 # ---- files and urls
@@ -2102,7 +2343,10 @@ def url_target(text, ctx=None, opts=None):
     if ctx is None:
         raise Fail(USAGE, f"rex: {text} is not a URL, a host:port or a port")
     block = pick_block(ctx, {**opts, "block": None}, text)
-    ports = listening_ports(block["rec"].get("pid") or -1)
+    try:
+        ports = rexlayout.listening_ports(block["rec"].get("pid") or -1)
+    except LayoutError as e:
+        raise Fail(FAILED, f"rex: {e}")
     if len(ports) != 1:
         listed = ", ".join(str(p) for p in ports) or "none"
         raise Fail(FAILED, f"rex: block {block['id']} listens on {listed}; name one port")
@@ -2237,6 +2481,26 @@ def cmd_completion(shell):
             emit("  esac")
             emit("}")
             emit('if [ "$funcstack[1]" = "_rex" ]; then _rex "$@"; else compdef _rex rex; fi')
+        elif shell == "nu":
+            for name, words in [("rex", top)] + [(f"rex {k}", v) for k, v in subs.items()]:
+                complete = f"nu-complete {name}"
+                emit(f'def "{complete}" [] {{ [{" ".join(words)}] }}')
+                emit(f'export extern "{name}" [command?: string@"{complete}", ...rest: string]')
+        elif shell == "powershell":
+            emit("Register-ArgumentCompleter -Native -CommandName rex -ScriptBlock {")
+            emit("  param($wordToComplete, $commandAst, $cursorPosition)")
+            emit("  $top = " + ", ".join(f"'{w}'" for w in top))
+            emit("  $subs = @{")
+            for k, v in subs.items():
+                emit(f"    '{k}' = " + ", ".join(f"'{w}'" for w in v))
+            emit("  }")
+            emit("  $words = @($commandAst.CommandElements | ForEach-Object { $_.ToString() })")
+            emit("  $done = if ($wordToComplete) { $words.Count - 1 } else { $words.Count }")
+            emit("  $list = if ($done -eq 1) { $top } elseif ($done -eq 2) { $subs[$words[1]] } else { @() }")
+            emit('  $list | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {')
+            emit("    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)")
+            emit("  }")
+            emit("}")
         else:
             emit("complete -c rex -f")
             emit(f"complete -c rex -n __fish_use_subcommand -a '{' '.join(top)}'")
@@ -2266,7 +2530,7 @@ def cmd_help(ctx, opts, pos, command):
     for p, (_, _, usage, about) in COMMANDS.items():
         emit(f"  {(' '.join(p) + ' ' + usage).strip().ljust(46)}  {about}")
     emit()
-    emit("short forms: new, ls, kill (session); send, send-key, capture, zoom, swap (block); hosts (hosts list)")
+    emit("short forms: new, ls, kill (session); send, send-key, capture, move, zoom, swap (block); hosts (hosts list)")
     emit("global flags: -S --server, -C --client, --timeout, --autostart, --color, -v --verbose")
     emit("targets: a full id, a label, a window position, or the last four or more characters of an id")
     emit("exit status: 0 ok, 1 failed, 2 bad command line, 3 target not found, 4 server unreachable")
@@ -2309,6 +2573,7 @@ COMMANDS = {
     ("block", "capture"): (cmd_capture, CAPTURE, "", "print a terminal's screen and scrollback"),
     ("block", "zoom"): (cmd_zoom, ZOOM, "[BLOCK]", "zoom a block in the dactyl window"),
     ("block", "swap"): (cmd_swap, spec(SW), "BLOCK OTHER", "swap two blocks of one window"),
+    ("block", "move"): (cmd_move, spec("--ratio=", SW), "[BLOCK] DIRECTION ANCHOR", "move a block beside another"),
     ("block", "call"): (cmd_block_call, spec("-b|--block=", SW), "METHOD [ARGS]", "call a terminal method"),
     ("block", "rename"): (cmd_block_rename, spec(SW), "[BLOCK] LABEL", "give a block a new label"),
     ("block", "close"): (cmd_block_close, spec(SW), "BLOCK...", "close blocks and end their programs"),
@@ -2334,15 +2599,22 @@ COMMANDS = {
     ("server", "status"): (cmd_server_status, spec("--json!"), "", "show the running dactyl-core"),
     ("server", "stop"): (cmd_server_stop, spec("--if-idle!"), "", "stop dactyl-core"),
     ("server", "logs"): (cmd_server_logs, spec("--follow! --state-dir= -n|--lines= --all!"), "", "print the dactyl-core log"),
+    ("config", "check"): (cmd_config_check, spec("--json!"), "[PATH]", "load a configuration file and report on it"),
+    ("hosts", "check"): (cmd_hosts_check, spec("--json!"), "[LABEL...]", "try to reach each machine"),
     ("hosts", "list"): (cmd_hosts_list, spec("--json!"), "", "list machines dactyl-core knows"),
     ("hosts", "add"): (cmd_hosts_add, spec("--icon="), "LABEL ssh://[USER@]HOST[:PORT]", "add a machine reached over ssh"),
     ("hosts", "edit"): (cmd_hosts_edit, spec("--label= --endpoint=* --icon="), "LABEL --label NEW", "rename a machine"),
     ("hosts", "remove"): (cmd_hosts_remove, {}, "LABEL", "forget a machine"),
     ("whoami",): (cmd_whoami, spec("--json!"), "", "show your user, the server and where this terminal is"),
-    ("skill", "show"): (cmd_skill_show, {}, "", "print dactyl-core's guide for agents"),
+    ("skill", "show"): (cmd_skill_show, {}, "", "print the guide for agents"),
+    ("skill", "status"): (cmd_skill("status"), spec("--project! --json!"), "", "report where the agent skill and hooks are"),
+    ("skill", "setup"): (cmd_skill("setup"), spec("--agent=* --project! --dry-run! --force! --session-naming! --json!"), "", "install the agent skill and hooks"),
+    ("skill", "remove"): (cmd_skill("remove"), spec("--agent=* --project! --dry-run! --json!"), "", "remove what skill setup installed"),
     ("completion", "bash"): (cmd_completion("bash"), {}, "", "print a bash completion script"),
     ("completion", "zsh"): (cmd_completion("zsh"), {}, "", "print a zsh completion script"),
     ("completion", "fish"): (cmd_completion("fish"), {}, "", "print a fish completion script"),
+    ("completion", "nu"): (cmd_completion("nu"), {}, "", "print a nushell completion script"),
+    ("completion", "powershell"): (cmd_completion("powershell"), {}, "", "print a powershell completion script"),
     ("version",): (cmd_version, spec("--json!"), "", "print version information"),
     ("update",): (cmd_update, spec("--check! --installed! --json!"), "", "update dactyl-core, the window app and dactyl's files"),
     ("help",): (cmd_help, {}, "[COMMAND]", "list commands, or describe one"),
@@ -2351,7 +2623,7 @@ COMMANDS = {
 ALIASES = {
     ("new",): ("session", "new"), ("ls",): ("session", "ls"), ("kill",): ("session", "kill"),
     ("send",): ("block", "send"), ("send-key",): ("block", "send-key"), ("capture",): ("block", "capture"),
-    ("zoom",): ("block", "zoom"), ("swap",): ("block", "swap"), ("hosts",): ("hosts", "list"),
+    ("move",): ("block", "move"), ("zoom",): ("block", "zoom"), ("swap",): ("block", "swap"), ("hosts",): ("hosts", "list"),
 }
 
 def route(argv):

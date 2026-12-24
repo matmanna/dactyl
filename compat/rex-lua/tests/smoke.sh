@@ -5,6 +5,7 @@ lua="$here/../dactyl-lua"
 dir=$(mktemp -d)
 mkdir -p "$dir/config" "$dir/state" "$dir/run"
 chmod 700 "$dir/run" "$dir/state"
+export DACTYL_LUA_HERDR_APP=false HERDR_APP_HOME="$dir/app"
 export XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$dir/run" DC_SESSION=rexlua
 unset DC_TERMINAL_ID DC_TERMINAL_SOCKET DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
 
@@ -33,7 +34,47 @@ cat api.out
 "$lua" do "$here/events.lua" 2> events.err
 "$lua" do "$here/more.lua" > more.out 2> more.err
 cat more.out
+# -s picks the session calls default to, and --all hears the others
+dcore server status >/dev/null
+"$lua" do -e 'rex.session.new_window{ window_label = "m", layout = rex.layout.block{ flavor = "shell", options = { command = { "sleep", "600" } } } } rex.session.set_label{ label = "mine" }' > s.out 2> s.err
+"$lua" do -s mine -e 'print(rex.session.view{}.label, rex.session.view{}.windows[#rex.session.view{}.windows].label)' > s.out 2>> s.err
+grep -q "^mine" s.out || { echo "FAIL -s by label" >> more.out; }
+if "$lua" do -s no-such-session -e 'return 1' >/dev/null 2>&1; then echo "FAIL -s unknown session" >> more.out; fi
+for all in "" --all; do
+  "$lua" do -s mine $all -e 'rex.on("session_created", function() end) rex.on("block_created", function(c) print("heard") end) rex.after(2, function() rex.stop(0) end)' > "all$all.out" 2>> s.err &
+  listener=$!
+  sleep 0.7
+  "$lua" do -e 'rex.call("terminal.run", { argv = { "sleep", "1" }, labels = { ["herdr.space"] = "spother", ["herdr.tab"] = "tbother" }, rm = true, no_parent = true })'
+  wait "$listener"
+done
+if grep -q heard all.out; then echo "FAIL events from another session without --all" >> more.out; else echo "ok   another session is not heard" >> more.out; fi
+if grep -q heard all--all.out; then echo "ok   --all hears every session" >> more.out; else echo "FAIL --all" >> more.out; fi
+for t in $("$lua" do -e 'for _, t in ipairs(rex.call("terminal.list", {}).terminals) do if (t.labels or {})["herdr.space"] then print(t.address) end end'); do
+  "$lua" do -e 'rex.call("block.close", { block_id = rex.args.id })' id="$t" >/dev/null
+done
+
+mkdir -p "$dir/app"
+DC_SESSION=rexlua DACTYL_LUA_HERDR_APP="$here/herdr-stub.py" DACTYL_LUA_WINDOW=1 \
+  "$lua" do "$here/window.lua" log="$dir/app/calls.log" focus="$dir/app/focus" > window.out 2> window.err
+cat window.out
 "$lua" run "$here/../examples/checks.lua"
+# the example that watches exits, hearing every session
+"$lua" run "$here/../examples/exits.lua" count=1 every=30 log="$dir/exits.log" --all 2> exits.err &
+watcher=$!
+sleep 0.8
+dcore run --bg --no-parent --cwd "$dir" -- sh -c 'exit 5' >/dev/null
+for _ in $(seq 100); do kill -0 "$watcher" 2>/dev/null || break; sleep 0.1; done
+kill "$watcher" 2>/dev/null && echo "FAIL exits.lua did not stop" >> more.out
+wait "$watcher" || true
+grep -q "(block:t[0-9a-z]*) exited with 5" "$dir/exits.log" && echo "ok   exits.lua" >> more.out || echo "FAIL exits.lua: $(cat "$dir/exits.log")" >> more.out
+
+# the two ways the dactyl-scripts mod calls the runner
+mkdir -p "$dir/config/dactyl"
+echo 'rex.action{ name = "hello", title = "Hello", run = function() return "hi" end }' > "$dir/config/dactyl/init.lua"
+"$lua" actions --json | grep -q '"name": *"hello"' && echo "ok   actions --json for the mod" >> more.out || echo "FAIL actions --json" >> more.out
+[ "$("$lua" do hello --origin palette --window)" = '"hi"' ] && echo "ok   do NAME --origin palette --window" >> more.out || echo "FAIL do from the palette" >> more.out
+rm "$dir/config/dactyl/init.lua"
+
 python3 -B "$here/blocks.py"
-if grep -q '^FAIL' api.out more.out; then exit 1; fi
-echo "passed: $(cat api.out more.out | grep -c '^ok') checks"
+if grep -h '^FAIL' api.out more.out window.out; then exit 1; fi
+echo "passed: $(cat api.out more.out window.out | grep -c '^ok') checks"
