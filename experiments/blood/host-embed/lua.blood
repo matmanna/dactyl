@@ -1,0 +1,129 @@
+namespace dlb
+
+@derive(Copy)
+@repr(C)
+pub struct Len { value: u64 }
+
+// luajit inside this process. rex.lua runs in a coroutine that hands each request to the host
+pub extern service Lua {
+    fn new_state() -> u64 = "luaL_newstate";
+    fn open_libs(l: u64) = "luaL_openlibs";
+    fn load_buffer(l: u64, code: [u8], name: std.ffi.CStr) -> i32 = "luaL_loadbuffer";
+    fn pcall(l: u64, args: i32, results: i32, handler: i32) -> i32 = "lua_pcall";
+    fn to_string(l: u64, index: i32, mut len: Len) -> u64 = "lua_tolstring";
+    fn push_string(l: u64, text: [u8]) = "lua_pushlstring";
+    fn push_nil(l: u64) = "lua_pushnil";
+    fn push_value(l: u64, index: i32) = "lua_pushvalue";
+    fn set_top(l: u64, index: i32) = "lua_settop";
+    fn copy(@ptr mut to: [u8], r#from: u64, count: u64) -> u64 = "memcpy";
+}
+
+fn prelude() -> str {
+    r#"
+local real_getenv, real_open = os.getenv, io.open
+local create, resume, yield = coroutine.create, coroutine.resume, coroutine.yield
+local HOST = {}
+local pending
+
+-- a script's own coroutines pass a request for the host outward, and the answer back in
+local function relay(co, ok, ...)
+  if ok and (...) == HOST then return relay(co, resume(co, yield(...))) end
+  return ok, ...
+end
+
+function coroutine.resume(co, ...) return relay(co, resume(co, ...)) end
+
+local function unwrap(ok, ...)
+  if not ok then error((...), 0) end
+  return ...
+end
+
+function coroutine.wrap(f)
+  local co = create(f)
+  return function(...) return unwrap(relay(co, resume(co, ...))) end
+end
+
+local IN, OUT = {}, {}
+function IN:read() return (yield(HOST, pending)) end
+function IN:close() end
+function OUT:write(text) pending = text return self end
+function OUT:flush() end
+function OUT:close() end
+
+return function(rex, native)
+  local fake = { DACTYL_LUA_IN = "\0in", DACTYL_LUA_OUT = "\0out", DACTYL_LUA_NATIVE = native, DACTYL_LUA_HIDDEN = "" }
+  function os.getenv(name)
+    local value = fake[name]
+    if value ~= nil then return value end
+    return real_getenv(name)
+  end
+  function io.open(path, ...)
+    if path == "\0in" then return IN end
+    if path == "\0out" then return OUT end
+    return real_open(path, ...)
+  end
+  arg = { [0] = rex }
+  local co = create(function() return assert(loadfile(rex))() end)
+  return function(reply)
+    local ok, a, b = resume(co, reply)
+    if ok and a == HOST then return b end
+    if not ok then io.stderr:write("Error: ", tostring(a), "\n") end
+    io.stdout:flush()
+    return nil
+  end
+end
+"#
+}
+
+fn top_string(l: u64) -> Option<std.bytes.Bytes> needs { Lua } {
+    let len = Len { value: 0 }
+    let at = Lua.to_string(l, -1, mut len)
+    if at == 0 { return .None }
+    let out = std.bytes.Bytes.zeroed(len.value)
+    if len.value > 0 { let _ = Lua.copy(mut out.slice_mut(0, len.value), at, len.value) }
+    .Some(out)
+}
+
+pub fn lua_start(mut h: Host, rex: str) needs { C, Lua } {
+    let l = Lua.new_state()
+    if l == 0 { die("cannot start lua", 1) }
+    Lua.open_libs(l)
+    let failed = Lua.load_buffer(l, prelude(), c"=embed") != 0 || Lua.pcall(l, 0, 1, 0) != 0
+    if !failed {
+        Lua.push_string(l, rex)
+        Lua.push_string(l, if env_of(h, "DACTYL_LUA_NATIVE") == "1" { "1" } else { "0" })
+        failed = Lua.pcall(l, 2, 1, 0) != 0
+    }
+    if failed {
+        let why = top_string(l) ?? std.bytes.Bytes.new()
+        die("cannot start lua: ${std.text.from_utf8_lossy(why.view_of())}", 1)
+    }
+    h.lua_state = l
+}
+
+pub fn read_request(mut h: Host) -> std.bytes.Bytes needs { C, Lua } {
+    let l = h.lua_state
+    Lua.push_value(l, 1)
+    if h.lua_reply.len() > 0 { Lua.push_string(l, h.lua_reply.view_of()) } else { Lua.push_nil(l) }
+    h.lua_reply.clear()
+    if Lua.pcall(l, 1, 1, 0) != 0 {
+        let why = top_string(l) ?? std.bytes.Bytes.new()
+        say("Error: ${std.text.from_utf8_lossy(why.view_of())}\n")
+        h.shutdown(1)
+    }
+    let got = top_string(l)
+    Lua.set_top(l, 1)
+    let .Some(line) = got else {
+        h.shutdown(1)
+        return std.bytes.Bytes.new()
+    }
+    line
+}
+
+pub fn write_lua(mut h: Host, text: [u8]) needs { C, Lua } {
+    h.lua_reply.clear()
+    h.lua_reply.push_bytes(text)
+}
+
+pub fn lua_stop(mut h: Host) needs { C } {
+}

@@ -1,0 +1,13 @@
+Package {
+    name: "dlbe"
+    version: "0.1.0"
+    entry: "dlb.main"
+    ffi: Ffi {
+        symbols: [
+            "socket", "connect", "read", "write", "close", "poll", "pipe2", "getuid", "stat", "lstat",
+            "clock_gettime", "_exit", "posix_spawn*", "waitpid", "kill", "getrandom", "fcntl",
+            "mkdir", "unlink", "rmdir", "symlink", "open", "ftruncate", "gethostname", "readlink", "memcpy", "luaL_*", "lua_*", "getdents64", "signal", "strerror_r",
+        ]
+        linux: Link { libs: ["luajit-5.1"] }
+    }
+}

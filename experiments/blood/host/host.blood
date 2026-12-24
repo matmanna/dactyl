@@ -4,7 +4,7 @@ pub struct Timer { id: i64, due: i64, interval: i64, active: bool }
 
 pub struct Event { seq: u64, names: Vec<str>, ev: str, ctx: str, consumed: bool }
 
-pub struct Term { addr: str, space: str }
+pub struct Term { addr: str, space: str, label: str, rm: bool, reason: str, cwd: str }
 
 pub struct Proc {
     id: u64,
@@ -74,6 +74,8 @@ pub struct Host {
     deadline: i64,
     limit_at: i64,
     limit_text: str,
+    revision: u64,
+    features: str,
 }
 
 pub fn env_of(h: Host, name: str) -> str {
@@ -163,14 +165,59 @@ fn label_space(labels: Option<std.json.Cursor>) -> str {
     if space.len() > 0 { space } else { f_str(l, "rex.detached") }
 }
 
-fn set_term(mut h: Host, addr: str, space: str) {
-    for t in mut h.terms {
-        if t.addr == addr {
-            t.space = space.clone()
-            return
-        }
+fn term_index(h: Host, addr: str) -> Option<u64> {
+    for i in 0..h.terms.len() {
+        if h.terms[i].addr == addr { return .Some(i) }
     }
-    h.terms.push(Term { addr: addr.clone(), space: space.clone() })
+    .None
+}
+
+// records what a terminal's listing or created event says about it
+fn set_term(mut h: Host, addr: str, t: std.json.Cursor) {
+    let labels = t.opt_field("labels") catch { std.json.Bad { .. } => .None }
+    let label = if labels is .Some(l) { f_str(l, "rex.label") } else { "" }
+    if label.len() == 0 { label = f_str(t, "name") }
+    if label.len() == 0 { label = "shell" }
+    let fg = t.opt_field("foreground") catch { std.json.Bad { .. } => .None }
+    let cwd = if fg is .Some(f) { f_str(f, "cwd") } else { "" }
+    if cwd.len() == 0 { cwd = f_str(t, "cwd") }
+    let term = Term { addr: addr.clone(), space: label_space(labels), label, rm: f_bool(t, "rm"), reason: f_str(t, "reason"), cwd }
+    if term_index(h, addr) is .Some(i) { h.terms[i] = term } else { h.terms.push(term) }
+}
+
+fn block_fields(t: Term) -> str {
+    "{\"block_id\":${q("block:${t.addr}")},\"creator_name\":\"com.superlogical.terminal\",\"flavor\":\"com.superlogical.terminal.shell\",\"label\":${q(t.label)}}"
+}
+
+// queues an event under the names rex gives it
+fn emit(mut h: Host, name: str, payload: str, block: str, space: str) needs { C, Lua } {
+    let home = h.home_session() catch { Failure { .. } => "" }
+    if space.len() > 0 && !h.opts.all && !h.pending && space != home { return }
+    h.seq += 1
+    let sid = q("session:${if space.len() > 0 { space } else { home }}")
+    let ev = with_member(with_member(payload, "session_id", sid), "payload", payload)
+    let ctx = "{\"session_id\":$sid,\"origin\":\"event\""
+    let names: Vec<str> = []
+    if block.len() == 0 {
+        ev = with_member(ev, "type", q(name))
+        names.push(name.clone())
+    } else {
+        let id = q("block:$block")
+        ev = with_member(with_member(with_member(with_member(ev, "type", "\"block_event\""), "block_id", id), "creator_name", "\"com.superlogical.terminal\""), "name", q(name))
+        ctx.push(",\"block_id\":$id")
+        names.push("terminal.$name")
+        names.push("com.superlogical.terminal.$name")
+        names.push("block_event")
+    }
+    ctx.push("}")
+    h.queue.push(Event { seq: h.seq, names, ev, ctx, consumed: false })
+    if h.queue.len() > 4096 { h.queue = h.queue.slice(1024, h.queue.len()) }
+}
+
+fn view_changed(mut h: Host, space: str) needs { C, Lua } {
+    if space.len() == 0 { return }
+    h.revision += 1
+    emit(mut h, "session_view_changed", "{\"revision\":${h.revision}}", "", space)
 }
 
 // the object with one more member at the end
@@ -216,15 +263,64 @@ fn on_core_event(mut h: Host, p: std.json.Cursor) needs { C, Lua } {
     h.queue.push(Event { seq: h.seq, names: ["dactyl.$kind"], ev: raw, ctx: std.bytes.Bytes.into_str_lossy(move ctx), consumed: false })
     if h.queue.len() > 4096 { h.queue = h.queue.slice(1024, h.queue.len()) }
     if addr.len() == 0 { return }
-    if kind == "created" || kind == "labels" {
-        set_term(mut h, addr, label_space(labels))
+    if kind == "created" {
+        set_term(mut h, addr, d)
+        if term_index(h, addr) is .Some(i) { emit(mut h, "block_created", block_fields(h.terms[i]), "", space) }
+        view_changed(mut h, space)
+        return
+    }
+    let at = term_index(h, addr)
+    let .Some(i) = at else {
+        h.terms.push(Term { addr: addr.clone(), space: "", label: "shell", rm: false, reason: "", cwd: "" })
+        return
+    }
+    if kind == "finished" {
+        if f_has(d, "reason") { h.terms[i].reason = f_str(d, "reason") }
+        if f_has(d, "rm") { h.terms[i].rm = f_bool(d, "rm") }
+        let code = f_raw(d, "exit_code")
+        let payload = if code == "null" { "{\"exit_code\":-1" } else { "{\"exit_code\":$code" }
+        if code != "0" {
+            let why = if f_has(d, "signal") { "signal ${f_raw(d, "signal")}" } else if code == "null" { "exit status None" } else { "exit status $code" }
+            payload.push(",\"error\":${q(why)}")
+        }
+        payload.push("}")
+        emit(mut h, "child_exited", payload, addr, space)
     } else if kind == "removed" {
+        let fields = with_member(block_fields(h.terms[i]), "reason", if h.terms[i].rm && h.terms[i].reason != "killed" { "\"exit\"" } else { "\"request\"" })
         let kept: Vec<Term> = []
-        for t in h.terms {
-            if t.addr != addr { kept.push(Term { addr: t.addr.clone(), space: t.space.clone() }) }
+        for t in move std.mem.take(mut h.terms) {
+            if t.addr != addr { kept.push(t) }
         }
         h.terms = kept
+        emit(mut h, "block_closed", fields, "", space)
+        view_changed(mut h, space)
+    } else if kind == "title" {
+        emit(mut h, "title_changed", "{\"title\":${f_raw(d, "title")}}", addr, space)
+    } else if kind == "foreground" {
+        emit(mut h, "process_changed", "{\"foreground\":$data,\"ancestors\":[]}", addr, space)
+        let cwd = f_str(d, "cwd")
+        if cwd.len() > 0 && cwd != h.terms[i].cwd {
+            h.terms[i].cwd = cwd.clone()
+            emit(mut h, "pwd_changed", "{\"pwd\":${q("file://${host_name()}$cwd")}}", addr, space)
+        }
+    } else if kind == "size" {
+        emit(mut h, "size_changed", "{\"columns\":${f_raw(d, "cols")},\"rows\":${f_raw(d, "rows")}}", addr, space)
+    } else if kind == "status" {
+        emit(mut h, "program_status_changed", "{\"id\":${q(addr)},\"record\":$data,\"reason\":\"report\"}", addr, space)
+    } else if kind == "labels" {
+        let new_label = if labels is .Some(l) { f_str(l, "rex.label") } else { "" }
+        if new_label.len() > 0 { h.terms[i].label = new_label }
+        h.terms[i].space = label_space(labels)
+        view_changed(mut h, h.terms[i].space.clone())
     }
+}
+
+fn host_name() -> str needs { C } {
+    let buf = std.bytes.Bytes.zeroed(256)
+    if C.gethostname(mut buf.slice_mut(0, 255)) != 0 { return "localhost" }
+    let d = buf.view_of()
+    let end = d.find_byte(0, d.len(), 0)
+    std.text.from_utf8_lossy(d[0..end])
 }
 
 fn on_core_bytes(mut h: Host) needs { C, Lua } {
@@ -244,8 +340,7 @@ fn on_core_bytes(mut h: Host) needs { C, Lua } {
                 loop {
                     let next = it.next_elem() catch { std.json.Bad { .. } => .None }
                     let .Some(t) = next else { break }
-                    let labels = t.opt_field("labels") catch { std.json.Bad { .. } => .None }
-                    set_term(mut h, f_str(t, "address"), label_space(labels))
+                    set_term(mut h, f_str(t, "address"), t)
                 }
                 h.terms_ready = true
             }
@@ -680,7 +775,25 @@ fn op_call(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Fa
         if terminal.starts_with("block:") { args = with_member(args, "terminal", q(terminal[6..])) }
         return h.core_call(method, args)?
     }
-    if group == "session" || group == "block" || group == "client" || group == "target" || method == "block_creator.list" || method == "server.plugin_restart" {
+    let a = cur(args)
+    if group == "session" {
+        let name = method[dot + 1..].clone()
+        if !session_methods().contains(name) { fail Failure { text: "$method: no such method.", raise: true } }
+        return session_call(mut h, name, a)?
+    }
+    if method == "block.method" { return block_method(mut h, a)? }
+    if method == "target.resolve" { return target_resolve(mut h, a)? }
+    if method == "block.close" && f_has(a, "block_id") {
+        let addr = resolve(mut h, block_ref(a, "block_id"))?
+        let _ = h.core_call("terminal.kill", "{\"terminal\":${q(addr)}}") catch { Failure { .. } => "" }
+        let _ = h.core_call("terminal.rm", "{\"terminal\":${q(addr)}}") catch { Failure { .. } => "" }
+        return "{}"
+    }
+    if method.starts_with("com.superlogical.terminal.") {
+        let inner = "{\"block_id\":${f_raw(a, "block_id")},\"method\":${q(method[26..])},\"args\":${f_obj(a, "args")}}"
+        return block_method(mut h, cur(inner))?
+    }
+    if group == "block" || group == "client" || method == "block_creator.list" || method == "server.plugin_restart" {
         fail oops("$method is not ported to the blood host")
     }
     fail Failure { text: "$method: no such method", raise: true }

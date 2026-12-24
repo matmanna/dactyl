@@ -247,7 +247,7 @@ pub fn run(argv: Vec<str>, move env: Vec<(str, str)>) -> u8 needs { C, C2, Lua }
         opts: o, env, socket: "", core: Conn.closed(), events_conn: Conn.closed(), subscribed: false, terms_ready: false,
         core_gone: false, terms: [], queue: [], seq: 0, handlers: [], timers: [], procs: [], next_proc: 0, cbq: [],
         sid: "", has_sid: false, pending: false, boot: "", lua_pid: 0, lua_r: -1, lua_w: -1,
-        lua_buf: std.bytes.Bytes.new(), lua_state: 0, lua_reply: std.bytes.Bytes.new(), deadline: 0, limit_at: 0, limit_text: "",
+        lua_buf: std.bytes.Bytes.new(), lua_state: 0, lua_reply: std.bytes.Bytes.new(), deadline: 0, limit_at: 0, limit_text: "", revision: 0, features: "",
     }
     h.socket = socket_path(h)
     if h.opts.span > 0.0 { h.deadline = now_ms() + (h.opts.span * 1000.0).to_i64() }

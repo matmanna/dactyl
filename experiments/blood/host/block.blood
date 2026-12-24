@@ -1,0 +1,234 @@
+namespace dlb
+
+fn methods() -> Vec<str> {
+    [
+        "format", "process", "pwd", "title", "size", "write", "input", "reset", "clear", "resize", "set_theme",
+        "program_status", "program_resume_records", "list_dir", "ports", "modes", "input_mode", "clipboard_read",
+        "blob_read", "upload_begin", "download_begin",
+    ]
+}
+
+fn features(mut h: Host) -> str needs { C, Lua } fails { Failure } {
+    if h.features.len() == 0 { h.features = f_raw(cur(h.core_call("hello", "{}")?), "features") }
+    h.features.clone()
+}
+
+fn need_feature(mut h: Host, feature: str, what: str) needs { C, Lua } fails { Failure } {
+    if !features(mut h)?.contains("\"$feature\"") { fail oops("$what needs a newer dactyl-core than the one running") }
+}
+
+// the address of the one terminal the text names
+pub fn resolve(mut h: Host, target: str) -> str needs { C, Lua } fails { Failure } {
+    if target.len() == 0 { fail oops("bad_request: a block is required") }
+    let plain = if target.starts_with("block:") { target[6..].clone() } else { target.clone() }
+    let found = h.core_call("terminal.list", "{\"all\":true}")?
+    for how in 0..3u64 {
+        let hits: Vec<str> = []
+        let list = cur(found).opt_field("terminals") catch { std.json.Bad { .. } => .None }
+        let .Some(tl) = list else { break }
+        let it = tl
+        loop {
+            let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(t) = next else { break }
+            let ok = if how == 0 {
+                f_str(t, "address") == plain
+            } else if how == 1 {
+                f_has(t, "name") && f_str(t, "name") == target
+            } else {
+                let labels = t.opt_field("labels") catch { std.json.Bad { .. } => .None }
+                if labels is .Some(l) { f_has(l, "rex.label") && f_str(l, "rex.label") == target } else { false }
+            }
+            if ok { hits.push(f_str(t, "address")) }
+        }
+        if hits.len() == 1 { return hits[0].clone() }
+        if hits.len() > 1 { fail oops("more than one block matches $target: ${std.text.join(hits, ", ")}") }
+    }
+    fail oops("not_found: no block matches $target")
+}
+
+fn block_ref(args: std.json.Cursor, key: str) -> str {
+    let raw = f_raw(args, key)
+    if raw.starts_with("\"") { f_str(args, key) } else if raw == "null" { "" } else { raw }
+}
+
+fn term_param(addr: str) -> str { "{\"terminal\":${q(addr)}}" }
+
+pub fn target_resolve(mut h: Host, args: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    let addr = resolve(mut h, block_ref(args, "block"))?
+    let t = h.core_call("terminal.get", term_param(addr))?
+    let labels = cur(t).opt_field("labels") catch { std.json.Bad { .. } => .None }
+    let home = label_space(labels)
+    let sid = if home.len() > 0 { home } else { h.home_session()? }
+    "{\"block_id\":${q("block:$addr")},\"session_id\":${q("session:$sid")}}"
+}
+
+fn parts_of(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    let it = cur(raw)
+    let n: u64 = 0
+    loop {
+        let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+        let .Some(p) = next else { break }
+        if n > 0 { out.push_str(",") }
+        n += 1
+        out.push_str("{")
+        let m: u64 = 0
+        for key in ["text", "paste", "key", "action"] {
+            if !f_has(p, key) { continue }
+            if m > 0 { out.push_str(",") }
+            m += 1
+            std.json.push_str(mut out, key)
+            out.push_str(":")
+            out.push_str(f_raw(p, key))
+        }
+        out.push_str("}")
+    }
+    out.push_str("]")
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn trim_end(text: str) -> str {
+    let p: [u8] = text
+    let end = p.len()
+    while end > 0 && (p[end - 1] == '\n' || p[end - 1] == ' ') { end -= 1 }
+    std.text.from_utf8_lossy(p[0..end])
+}
+
+pub fn block_method(mut h: Host, args: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    let terminal = "com.superlogical.terminal"
+    let addr = resolve(mut h, block_ref(args, "block_id"))?
+    if f_has(args, "creator") && f_str(args, "creator") != terminal {
+        fail oops("not_found: $addr is a $terminal block, not ${f_str(args, "creator")}")
+    }
+    let name = f_str(args, "method")
+    if name.starts_with("$terminal.") { name = name[terminal.len() + 1..].clone() }
+    let a_raw = f_obj(args, "args")
+    let a = cur(a_raw)
+    if !methods().contains(name) { fail oops("not_found: a terminal has no method named $name") }
+    if name == "format" {
+        let kind = if f_has(a, "format") { f_str(a, "format") } else { "text" }
+        if kind != "text" && kind != "html" && kind != "vt" { fail oops("bad_request: format is text, html or vt") }
+        let screen_only = f_raw(a, "area").starts_with("{")
+        let lines = ((f_num(a, "lines")) ?? 0.0).to_i64()
+        if lines == 0 { lines = 2000 }
+        need_feature(mut h, "read_formats", "format $kind")?
+        let r = h.core_call("terminal.read", "{\"terminal\":${q(addr)},\"lines\":${if screen_only { 0 } else { lines }},\"format\":\"$kind\",\"unwrap\":${f_bool(a, "unwrap")}}")?
+        if kind != "text" && f_str(cur(r), "format") != kind { fail oops("that machine's dactyl-core is too old for format $kind") }
+        let text = f_str(cur(r), "text")
+        if f_bool(a, "trim") { text = trim_end(text) }
+        return "{\"content\":${q(text)},\"format\":\"$kind\"}"
+    }
+    if name == "write" || name == "input" {
+        need_feature(mut h, "terminal_write", "terminal.$name")?
+        let parts = if name == "write" {
+            if !f_raw(a, "data").starts_with("\"") { fail oops("bad_request: write takes data") }
+            "[{\"text\":${f_raw(a, "data")}}]"
+        } else {
+            parts_of(f_raw(a, "parts"))
+        }
+        let _ = h.core_call("terminal.write", "{\"terminal\":${q(addr)},\"parts\":$parts,\"force\":true}")?
+        return "{}"
+    }
+    if name == "reset" || name == "clear" {
+        need_feature(mut h, "screen_control", "terminal.$name")?
+        let _ = h.core_call("terminal.$name", term_param(addr))?
+        return "{}"
+    }
+    if name == "resize" {
+        need_feature(mut h, "screen_control", "terminal.resize")?
+        let cols = if f_has(a, "columns") { f_num(a, "columns") } else { f_num(a, "cols") }
+        let rows = f_num(a, "rows")
+        let .Some(c) = cols else { fail oops("bad_request: resize takes columns and rows") }
+        let .Some(r) = rows else { fail oops("bad_request: resize takes columns and rows") }
+        let got = h.core_call("terminal.resize", "{\"terminal\":${q(addr)},\"cols\":${c.to_i64()},\"rows\":${r.to_i64()}}")?
+        return "{\"columns\":${f_raw(cur(got), "cols")},\"rows\":${f_raw(cur(got), "rows")}}"
+    }
+    if name == "set_theme" {
+        need_feature(mut h, "screen_control", "terminal.set_theme")?
+        let theme_raw = if f_raw(a, "theme").starts_with("{") { f_raw(a, "theme") } else { a_raw.clone() }
+        let theme = cur(theme_raw)
+        let params = term_param(addr)
+        let n: u64 = 0
+        for key in ["foreground", "background", "cursor"] {
+            if f_has(theme, key) {
+                params = with_member(params, key, f_raw(theme, key))
+                n += 1
+            }
+        }
+        if n == 0 { fail oops("set_theme: dactyl-core sets foreground, background and cursor only, as #rrggbb") }
+        let _ = h.core_call("terminal.set_theme", params)?
+        return "{}"
+    }
+    if name == "modes" {
+        need_feature(mut h, "terminal_modes", "terminal.modes")?
+        let r = h.core_call("terminal.modes", term_param(addr))?
+        let modes = f_raw(cur(r), "modes")
+        return "{\"alt_screen\":${f_raw(cur(r), "alt_screen")},\"modes\":${if modes == "null" { "[]" } else { modes }}}"
+    }
+    if name == "program_resume_records" {
+        need_feature(mut h, "resume_records", "terminal.program_resume_records")?
+        let r = h.core_call("terminal.resume_records", term_param(addr))?
+        let records = f_raw(cur(r), "records")
+        return "{\"records\":${if records == "null" { "[]" } else { records }}}"
+    }
+    let t_raw = h.core_call("terminal.get", term_param(addr))?
+    let t = cur(t_raw)
+    let fg_raw = f_obj(t, "foreground")
+    let fg = cur(fg_raw)
+    if name == "process" {
+        return "{\"child\":{\"pid\":${f_raw(t, "pid")},\"argv\":${f_raw(t, "argv")}},\"foreground\":${if fg_raw == "{}" { "null" } else { fg_raw }}}"
+    }
+    if name == "pwd" { return "{\"pwd\":${if f_has(fg, "cwd") && f_str(fg, "cwd").len() > 0 { f_raw(fg, "cwd") } else { f_raw(t, "cwd") }}}" }
+    if name == "title" { return "{\"title\":${q(f_str(t, "title"))}}" }
+    if name == "size" { return "{\"columns\":${f_raw(t, "cols")},\"rows\":${f_raw(t, "rows")}}" }
+    if name == "program_status" {
+        if !f_has(t, "status") || f_raw(t, "status") == "\"\"" { return "{\"records\":[]}" }
+        let program = if f_has(t, "agent") && f_raw(t, "agent") != "\"\"" { f_raw(t, "agent") } else { f_raw(fg, "name") }
+        return "{\"records\":[{\"id\":${q(addr)},\"status\":${f_raw(t, "status")},\"reported_at_ms\":${f_raw(t, "status_ms")},\"program\":$program}]}"
+    }
+    if name == "ports" { fail oops("terminal.ports is not ported to the blood host") }
+    fail oops("terminal.$name is not possible yet: dactyl-core has no such call")
+}
+
+pub fn session_call(mut h: Host, name: str, args: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    if name == "list" {
+        h.ensure_core()?
+        let world = load_world(mut h.core)?
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"sessions\":[")
+        let n: u64 = 0
+        for s in world.sessions {
+            if n > 0 { out.push_str(",") }
+            n += 1
+            out.push_str("{\"session_id\":${q("session:${s.raw}")},\"label\":${q(s.label)}}")
+        }
+        out.push_str("]}")
+        return std.bytes.Bytes.into_str_lossy(move out)
+    }
+    if name == "help" {
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"methods\":[")
+        let n: u64 = 0
+        for m in session_methods() {
+            if n > 0 { out.push_str(",") }
+            n += 1
+            std.json.push_str(mut out, "session.$m")
+        }
+        out.push_str("]}")
+        return std.bytes.Bytes.into_str_lossy(move out)
+    }
+    fail oops("session.$name is not ported to the blood host")
+}
+
+pub fn session_methods() -> Vec<str> {
+    [
+        "view", "list_blocks", "list_clients", "describe_block", "new_window", "new_split", "new_block",
+        "new_layer", "close_window", "close_layer", "move_block", "swap_blocks", "detach_block", "float_block",
+        "zoom_block", "resize_pane", "resize_layer", "set_layer_state", "raise_layer", "lower_layer",
+        "move_window", "focus_block", "focus_window", "focus_direction", "focus_next_pane",
+        "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label", "set_window_label",
+        "set_block_label", "own_block", "disown_block", "attach", "detach", "help", "list",
+        "create", "destroy", "move", "transfer_window", "attach_all", "bootstrap",
+    ]
+}
