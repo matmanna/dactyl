@@ -14,7 +14,7 @@ _where dactyl can be installed from, and what each place needs_
 ## deb and rpm
 
 - [linux/build.sh](linux/build.sh) makes them from the release files, and the apt and dnf repositories around them
-- without `RELEASE_GPG_KEY` a release has the packages and no repositories, so the apt and dnf commands in the docs do not work
+- a release tag stops without `RELEASE_GPG_KEY`: a deploy replaces every file, so it would take the repositories away
 - make the key once, for this alone:
   1. `export GNUPGHOME=$(mktemp -d)`
   2. `gpg --batch --passphrase '' --quick-gen-key 'Dactyl release <release@dactyl.fly>' rsa4096 sign never`

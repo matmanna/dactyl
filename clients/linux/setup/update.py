@@ -56,8 +56,8 @@ def where_from(root):
 def how_else(kind, root):
     return {
         "package": "pacman owns this copy: update the dactyl-bin package with pacman or your aur helper",
-        "apt": "apt owns this copy: sudo apt update && sudo apt install dactyl",
-        "dnf": "dnf owns this copy: sudo dnf upgrade dactyl dactyl-window",
+        "apt": "apt owns this copy: sudo apt update && sudo apt install --only-upgrade dactyl",
+        "dnf": "dnf owns this copy: sudo dnf upgrade dactyl",
         "nix": "this copy came from nix: nix profile upgrade --refresh dactyl, or nix flake update when it is a flake input",
         "source": f"this copy runs from source in {root}: pull there, then run clients/linux/setup/install.sh",
         "unknown": "no record of the installed version. install again: curl -fsSL https://get.dactyl.fly | sh",

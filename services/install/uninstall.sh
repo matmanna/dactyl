@@ -33,7 +33,14 @@ home=${DACTYL_APP_HOME:-$HOME/.herdr-app-dactyl}
 say() { printf '%s\n' "$*"; }
 system=${DACTYL_SYSTEM_SHARE:-/usr/share/dactyl}
 if [ -f "$system/package" ] && [ ! -d "$share/client" ]; then
-  say "dactyl: pacman owns this install: remove it with sudo pacman -R dactyl-bin. nothing removed" >&2
+  owner=
+  read -r owner _ <"$system/package" || true
+  case $owner in
+    apt) remove="apt remove dactyl dactyl-window" ;;
+    dnf) remove="dnf remove dactyl dactyl-window" ;;
+    *) owner=pacman remove="pacman -R dactyl-bin" ;;
+  esac
+  say "dactyl: $owner owns this install: remove it with sudo $remove. nothing removed" >&2
   exit 1
 fi
 gone() { if [ -e "$1" ] || [ -L "$1" ]; then rm -rf "$1"; say "removed $1"; fi; }
