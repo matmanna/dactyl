@@ -24,6 +24,7 @@ mods() {
   node --experimental-strip-types site/src/components/window-layout.test.mjs
   node clients/linux/tools/test-keys.mjs
   node clients/linux/tools/test-motion.mjs
+  node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
