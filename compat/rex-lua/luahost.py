@@ -16,6 +16,7 @@ sys.path.insert(0, HERE)
 
 import rexlayout
 import sandbox
+from sandbox import which
 
 TERMINAL = "com.superlogical.terminal"
 SHELL = TERMINAL + ".shell"
@@ -159,15 +160,6 @@ def config_file():
     for folder in ("dactyl", "rex"):
         path = os.path.join(config_home(), folder, "init.lua")
         if os.path.isfile(path):
-            return path
-    return None
-
-
-# shutil.which, without importing shutil on every run
-def which(name):
-    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
-        path = os.path.join(folder or ".", name)
-        if os.access(path, os.X_OK) and not os.path.isdir(path):
             return path
     return None
 
