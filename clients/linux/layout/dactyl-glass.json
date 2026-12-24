@@ -90,13 +90,11 @@
         },
         "4": {
           "sheet": {
-            "background": "chrome",
             "corners": null,
             "gap": 4,
             "divider": null
           },
           "main": {
-            "background": "chrome",
             "content": {
               "pane": {
                 "gap": 4,
@@ -117,7 +115,6 @@
             }
           },
           "panel": {
-            "background": "background",
             "corners": {
               "radii": [
                 11,
@@ -132,13 +129,11 @@
         },
         "8": {
           "sheet": {
-            "background": "chrome",
             "corners": null,
             "gap": 8,
             "divider": null
           },
           "main": {
-            "background": "chrome",
             "content": {
               "pane": {
                 "gap": 8,
@@ -159,7 +154,6 @@
             }
           },
           "panel": {
-            "background": "background",
             "corners": {
               "radii": [
                 11,
@@ -174,13 +168,11 @@
         },
         "12": {
           "sheet": {
-            "background": "chrome",
             "corners": null,
             "gap": 12,
             "divider": null
           },
           "main": {
-            "background": "chrome",
             "content": {
               "pane": {
                 "gap": 12,
@@ -201,7 +193,6 @@
             }
           },
           "panel": {
-            "background": "background",
             "corners": {
               "radii": [
                 11,
@@ -405,7 +396,8 @@
                   "padding": [
                     1,
                     0
-                  ]
+                  ],
+                  "background": "chrome"
                 }
               ],
               "divider": {

@@ -25,7 +25,8 @@ def theme(base, look, light):
     c = out["colors"]
     ink = "#000000" if light else "#FFFFFF"
     # the window base: any alpha left here tints every region again
-    c["background"] = CLEAR
+    # zero alpha over the terminal colour: reverse video draws its text in this colour
+    c["background"] = alpha(c["background"], 0)
     c["well"] = alpha(c["well"], a["well"])
     c["chrome"] = alpha(c["chrome"], a["chrome"])
     c["canvas"] = CLEAR
@@ -54,7 +55,13 @@ def layout(base, look):
     if sheet:
         sheet["background"] = "canvas"
     # a translucent line color behind the panes would tint them, so here the panes draw their own
-    out["options"]["pane_gaps"]["set"]["off"] = {"main": {"content": {"pane": {"gap": 0, "corners": None}}}}
+    gaps = out["options"]["pane_gaps"]["set"]
+    gaps["off"] = {"main": {"content": {"pane": {"gap": 0, "corners": None}}}}
+    # the plain gap sets put chrome back on these two, which stacks three chrome layers under each pane
+    for size in ("4", "8", "12"):
+        del gaps[size]["sheet"]["background"], gaps[size]["main"]["background"], gaps[size]["panel"]["background"]
+    # files and changes draw no fill of their own, and one chrome layer is too thin for their text
+    find(out, "panel")["background"] = "chrome"
     out["theme"] = {"light": f"dactyl-{look}-light", "dark": f"dactyl-{look}"}
     return out
 
