@@ -227,6 +227,9 @@ impl Core {
     pub fn start(paths: Paths, info: CoreInfo) -> io::Result<Arc<Core>> {
         let mut reg: Registry = read_state(&paths.state.join("terminals.json"))?;
         crate::resume::prepare_state(&paths.state, &mut reg);
+        // an older core may have written secrets: drop them and rewrite the files now
+        let rewrite = reg.withhold_secrets();
+        let _ = std::fs::remove_file(paths.state.join("terminals.tmp"));
         let docs_path = paths.state.join("docs.json");
         let docs = read_state(&docs_path).unwrap_or_else(|e| {
             let _ = writeln!(io::stderr(), "core: cannot load documents, starting empty: {e}");
@@ -261,6 +264,9 @@ impl Core {
             save_due: Notify::new(),
             image_due: Notify::new(),
         });
+        if rewrite {
+            core.save(&core.lock());
+        }
         core.attach_all()?;
         Ok(core)
     }
@@ -297,7 +303,10 @@ impl Core {
 
     pub fn save(&self, st: &State) {
         self.dirty.store(false, std::sync::atomic::Ordering::SeqCst);
-        let bytes = serde_json::to_vec(&st.reg).expect("registry serializes");
+        // memory keeps the real command lines; only the copy for disk loses them
+        let mut reg = st.reg.clone();
+        reg.withhold_secrets();
+        let bytes = serde_json::to_vec(&reg).expect("registry serializes");
         self.registry_writer.save(bytes);
     }
 
@@ -405,6 +414,7 @@ impl Core {
             v.conn.with(|out| out.finish(v.channel, end.to_string().as_bytes()));
         }
         st.relays.remove(&id);
+        crate::extras::viewers_changed(self, st);
         if let Some(snapshot) = st.screens.remove(&id).and_then(|s| s.snapshot())
             && let Err(e) = write_atomic(&self.snapshot_path(id), &snapshot)
         {
@@ -452,6 +462,7 @@ impl Core {
         // fell behind must not bring it back.
         let Some(was) = st.reg.terminals.remove(&id) else { return };
         self.emit_from(st, "removed", id, serde_json::json!({}), Some(&was));
+        crate::extras::forget(st, id);
         let _ = std::fs::remove_file(self.snapshot_path(id));
         crate::api::forget_puts(st, |t| t.terminal == id);
         let _ = std::fs::remove_dir_all(crate::put::dir(&self.paths.state, id));

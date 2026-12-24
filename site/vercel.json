@@ -10,6 +10,11 @@
       "source": "/install",
       "destination": "/build",
       "permanent": false
+    },
+    {
+      "source": "/showcase",
+      "destination": "/",
+      "permanent": false
     }
   ]
 }

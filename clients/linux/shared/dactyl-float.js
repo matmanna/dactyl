@@ -27,6 +27,12 @@ export function onePlan(list, focusedTerminal) {
   return { minimize: [], restore: hidden ? [hidden.terminal] : [] };
 }
 
+// docking needs a space: floating the last pane leaves none, and terminal.keep then has nowhere to go
+export function keepSteps(terminal, spaceCount) {
+  const keep = (place) => ["terminal.keep", { terminal, place }];
+  return spaceCount ? [keep("right")] : [["space.new", {}], keep("tab")];
+}
+
 export function layoutFor(terminal, bar = "dactyl-float") {
   return {
     type: "column",

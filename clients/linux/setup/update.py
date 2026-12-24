@@ -41,6 +41,8 @@ def where_from(root):
         return "nix", None, {}
     share = os.path.dirname(root)
     if os.path.basename(root) == "client":
+        if os.path.isfile(os.path.join(share, "package")):
+            return "package", None, {}
         try:
             with open(os.path.join(share, "release.json")) as f:
                 return "release", share, json.load(f)
@@ -51,6 +53,7 @@ def where_from(root):
 
 def how_else(kind, root):
     return {
+        "package": "pacman owns this copy: update the dactyl-bin package with pacman or your aur helper",
         "nix": "this copy came from nix: update it in your nix configuration",
         "source": f"this copy runs from source in {root}: pull there, then run clients/linux/setup/install.sh",
         "unknown": "no record of the installed version. install again: curl -fsSL https://get.dactyl.fly | sh",
@@ -70,41 +73,56 @@ def latest(releases, channel):
     return version
 
 
-def verified_installer(releases, tmp):
+def checksum(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def verified_installer(releases, channel, have, tmp):
     script = os.path.join(tmp, "install.sh")
     fetch(f"{releases}/install.sh", script)
     if os.environ.get("DACTYL_UNSIGNED") == "1":
         return script
+    if not shutil.which("ssh-keygen"):
+        raise Stop("needs ssh-keygen (openssh) to check the release signature. nothing was changed")
     sums, sig, signers = (os.path.join(tmp, n) for n in ("SHA256SUMS", "SHA256SUMS.sig", "signers"))
     fetch(f"{releases}/SHA256SUMS", sums)
     fetch(f"{releases}/SHA256SUMS.sig", sig)
-    if shutil.which("ssh-keygen"):
-        with open(signers, "w") as f:
-            f.write(SIGNER + "\n")
-        with open(sums, "rb") as f:
-            check = subprocess.run(["ssh-keygen", "-Y", "verify", "-q", "-f", signers, "-I", "dactyl-release",
-                                    "-n", "dactyl-release", "-s", sig], stdin=f, capture_output=True)
-        if check.returncode != 0:
-            raise Stop("the release signature does not verify. nothing was changed")
+    with open(signers, "w") as f:
+        f.write(SIGNER + "\n")
+    with open(sums, "rb") as f:
+        check = subprocess.run(["ssh-keygen", "-Y", "verify", "-q", "-f", signers, "-I", "dactyl-release",
+                                "-n", "dactyl-release", "-s", sig], stdin=f, capture_output=True)
+    if check.returncode != 0:
+        raise Stop("the release signature does not verify. nothing was changed")
     with open(sums) as f:
         want = dict(reversed(line.split(None, 1)) for line in f.read().splitlines() if line.strip())
-    with open(script, "rb") as f:
-        got = hashlib.sha256(f.read()).hexdigest()
-    if want.get("install.sh") != got:
+    if want.get("install.sh") != checksum(script):
         raise Stop("install.sh does not match the signed checksum list. nothing was changed")
+    # an older release is signed too: compare the version the signed files carry
+    client = os.path.join(tmp, "client.json")
+    fetch(f"{releases}/client/{channel}.json", client)
+    if want.get(f"client/{channel}.json") != checksum(client):
+        raise Stop(f"client/{channel}.json does not match the signed checksum list. nothing was changed")
+    with open(client) as f:
+        signed = str(json.load(f)["version"])
+    if order(signed) <= order(have):
+        raise Stop(f"the signed release is {signed}, older than or the same as {have}. nothing was changed")
     return script
 
 
-def install(share, releases, channel):
+def install(share, releases, channel, have):
     with open(os.path.join(share, "update.lock"), "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Stop("another update is running")
         with tempfile.TemporaryDirectory() as tmp:
-            script = verified_installer(releases, tmp)
+            script = verified_installer(releases, channel, have, tmp)
             env = {**os.environ, "DACTYL_RELEASES_URL": releases, "DACTYL_CHANNEL": channel,
                    "XDG_DATA_HOME": os.path.dirname(share)}
+            if os.environ.get("DACTYL_UNSIGNED") != "1":
+                env["DACTYL_SUMS_DIR"] = tmp
             if subprocess.run(["sh", script], env=env).returncode != 0:
                 raise Stop("the update did not finish. run it again")
 
@@ -138,7 +156,7 @@ def main():
     if opts.check:
         return print(f"dactyl {new} is available (installed: {have}). run: dactyl update")
     print(f"updating dactyl {have} to {new}", flush=True)
-    install(share, releases, channel)
+    install(share, releases, channel, have)
 
 
 if __name__ == "__main__":

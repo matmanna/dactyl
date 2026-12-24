@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Dactyl
+GenericName=Terminal for coding agents
+Exec=/usr/bin/dactyl-app
+Icon=dactyl
+Terminal=false
+Categories=Development;System;TerminalEmulator;
+StartupWMClass=Dactyl

@@ -1,14 +1,21 @@
 // Activity popup: the same cards as the sidebar's activity view, shown when the sidebar is closed.
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { agents, theme, setAgentOrder, closeOverlay } from "herdr";
+import { agents, theme, setAgentOrder, closeOverlay, props } from "herdr";
 import { aboveBar } from "./dactyl-status.js";
 import { watchUserPrograms } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
+import { popupOpened, popupClosed } from "./dactyl-popup.js";
 
 export default class DactylActivity extends View {
   init(_props, cx) {
+    this.overlay = props()?.overlay;
+    popupOpened("dactyl-activity", this.overlay);
     watchUserPrograms(cx);
+  }
+
+  close() {
+    popupClosed("dactyl-activity", this.overlay);
   }
 
   render(cx) {
@@ -21,6 +28,6 @@ export default class DactylActivity extends View {
     setAgentOrder([...agents()].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).map((a) => a.address));
     return v_flex().id("dactyl-activity").w(320).max_h(560).p(8).rounded(14).bg(t.popover ?? t.chrome)
       .border(1).border_color(t.border).overflow_hidden()
-      .child(v_flex().id("act-list").w_full().max_h(542).overflow_y_scroll().children(activityCards(t, () => closeOverlay("dactyl-activity"))));
+      .child(v_flex().id("act-list").w_full().max_h(542).overflow_y_scroll().children(activityCards(t, this, () => closeOverlay(this.overlay), t.popover ?? t.chrome)));
   }
 }

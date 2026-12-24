@@ -1,8 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, run } from "herdr";
-import { tile, paneProgram } from "./dactyl-icons.js";
-import { agentStates, lineOf, workingDots, asleep } from "./dactyl-status.js";
+import { deck, paneProgram } from "./dactyl-icons.js";
+import { agentStates, lineOf, deckMark, workingDots, asleep } from "./dactyl-status.js";
 
 const GROUPS = [["blocked", "Needs you"], ["failed", "Failed"], ["working", "Working"], ["done", "Done"]];
 
@@ -14,8 +14,9 @@ function age(since) {
   return m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
 }
 
-// one card per agent that reports something, grouped by state; picked(agent) runs after a card is chosen
-export function activityCards(t, picked = () => {}) {
+// one card per agent that reports something, grouped by state; picked(agent) runs after a card is chosen.
+// view keeps the hovered card, so the ring around its dot can match it
+export function activityCards(t, view, picked = () => {}, ring = t.chrome) {
   const allPanes = panes();
   const items = agentStates(agents());
   const rows = [];
@@ -36,20 +37,18 @@ export function activityCards(t, picked = () => {}) {
           .when(Boolean(pane?.focused), (e) => e.bg(t.raised))
           .when(key === "done", (e) => e.opacity(0.7))
           .hover((s) => s.bg(t.hover))
+          .on_hover((h, cx) => { view.hover = h ? `agent-${a.address}` : view.hover === `agent-${a.address}` ? null : view.hover; cx.notify(); })
           .on_click(() => { run("agent.focus", { terminal: a.address }); picked(a); })
-          .child(div().pt(2).flex_none().child(tile(pane ? paneProgram(pane) : null, 24)))
+          .child(div().pt(2).flex_none().child(deck([pane ? paneProgram(pane) : null], 24, { id: `act-deck-${a.address}`, ring: view.hover === `agent-${a.address}` ? t.hover : pane?.focused ? t.raised : ring, ...deckMark(key, t) })))
           .child(v_flex().flex_1().min_w(0).gap(1)
             .child(h_flex().gap(8).items_center()
               .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(t.foreground).child(title2))
-              .when(key === "working", (x) => x.child(workingDots(t, 2)))
-              .when(key === "blocked", (x) => x.child(div().size(7).rounded(4).flex_none().bg(t.needs ?? t.blocked)))
-              .when(key === "failed", (x) => x.child(div().size(7).rounded(4).flex_none().bg(t.failed)))
-              .when(key === "done", (x) => x.child(div().size(7).rounded(4).flex_none().bg(t.done))))
+              .when(key === "working", (x) => x.child(workingDots(t, 2))))
             .child(h_flex().gap(8).items_center()
               .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(a.space_name || "session"))
               .child(div().flex_none().text_size(12).text_color(t.dim).child(age(a.since))))
             .when(Boolean(said), (x) => x.child(
-              h_flex().mt(5).self_start().max_w_full().px(10).py(3).rounded(10).bg(t.popover ?? t.raised)
+              h_flex().mt(5).self_start().max_w_full().px(10).py(3).rounded(10).bg(ring === t.chrome ? t.popover ?? t.raised : t.chrome)
                 .child(div().truncate().text_size(12).text_color(chip).child(said)))))
       );
     }

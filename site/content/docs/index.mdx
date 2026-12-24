@@ -6,27 +6,302 @@ title: home
 
 <Looks />
 
-Dactyl is a terminal for people running several coding agents across a laptop and remote machines. Terminals outlive the window and restarts, and every pane shows which agent is working, blocked or done.
-
 ## install
 
 <InstallBlock />
 
-- then [your first ten minutes](/start)
-- runs beside Herdr: a herdr-app, herdr-core or Herdr settings you already have are left alone
-- linux needs a vulkan driver, `curl`, `tar`, `xz`, `python3` and `bash`
-- the windows installer has not been run on a windows machine yet
-- to remove it on linux: `sh ~/.local/share/dactyl/uninstall.sh`. `--all` also removes dactyl-core and the window's settings, which ends its terminals, and asks first
+- then [getting started](/start)
+- have Herdr installed already? Dactyl runs beside it and leaves your herdr-app, herdr-core and settings alone
 
 ## what we are after
+
+Dactyl is a terminal for people running several coding agents across a laptop and remote machines. Terminals outlive the window and restarts, and every pane shows which agent is working, blocked or done.
 
 A terminal you can leave open all day: quiet while your agents work, clear when one needs you, and easy to change.
 
 It is a beta. [Design goals](/feel) lists what already works that way and what is missing.
 
-## where it comes from
+## frequently asked questions
 
-- Rex shows what a terminal for agents can be: one sidebar of machines and sessions, status at a glance, programs that come back after a restart
-- Herdr is the open base: Dactyl runs on its window app and a fork of its server
-- Dactyl aims for the same, as open source, on linux first
-- the details: [compare](/compare) tracks where Rex is ahead, [decisions](/decisions) argues each choice, [setups](/setups) lists the parts you can use on their own
+### the important stuff
+
+<Accordions>
+
+<Accordion id="free" title="is it free free?">
+
+yes! free beer is amazing
+
+it is MIT licensed, and `core/` is Apache-2.0.
+
+</Accordion>
+
+<Accordion id="herdr-paint" title="is this just herdr in a pterodactyl costume?">
+
+partly. herdr is the open base: dactyl runs on its window app and a fork of its server. on top come relaunch rules, a layout and mods, rex's command line and lua scripting. [decisions](/decisions) argues each choice, and [setups](/setups) lists the parts you can use on their own.
+
+</Accordion>
+
+<Accordion id="affiliation" title="so are you the rex people?">
+
+no. dactyl is not affiliated with herdr or with Superlogical, who make rex. rex shows what a terminal for agents can be, and dactyl aims for the same as open source, on linux first. [compare](/compare) tracks where rex is ahead.
+
+</Accordion>
+
+<Accordion id="ready" title="can it be my only terminal?">
+
+partly. it is a beta: fine to try beside what you use now. [design goals](/feel) lists what works and what is missing.
+
+</Accordion>
+
+<Accordion id="no-agents" title="i am a human with no agents. am i allowed in?">
+
+yes. it is a terminal with splits, tabs and sessions that stay alive. the agent status dots just stay quiet.
+
+</Accordion>
+
+</Accordions>
+
+{/*
+### will it run on my thing
+
+<Accordions>
+
+<Accordion id="platforms" title="mac? windows? raspberry pi?">
+
+linux arm (aarch64): experimental, but yes. it has run on a virtual machine and not yet on a real board, and it needs a 64-bit system. mac and windows: no, not yet. on linux you need glibc 2.39 or newer.
+
+</Accordion>
+
+<Accordion id="wayland" title="does it work on wayland?">
+
+yes, and on x11. glass blur is up to your compositor; niri needs a window rule for it.
+
+</Accordion>
+
+<Accordion id="no-gpu" title="my gpu is a potato. or imaginary.">
+
+partly. the window draws with vulkan and nothing else. a software driver (mesa's lavapipe) works well enough that our ci starts the window with it on a virtual display, but do not expect it to feel quick. the server needs no gpu at all.
+
+</Accordion>
+
+<Accordion id="nixos" title="i use nixos, btw">
+
+no. there is no flake or package yet, and the one-line installer has not been tried on nixos. it is on the [roadmap](/roadmap).
+
+</Accordion>
+
+</Accordions>
+*/}
+
+### rex people
+
+<Accordions>
+
+<Accordion id="rex-server" title="can i connect to rex servers from dactyl?">
+
+yes. open the command palette, run "Connect to a Rex server", and type an ssh host or pick one from your ssh config. its sessions appear in the sidebar under the server's name, and splits and names follow in both directions.
+
+- closing a pane here ends that terminal on the rex server. "Disconnect" takes the server out of your window and closes nothing
+- it logs in with your ssh keys or agent. password prompts, rex's pairing and its tailscale connections are not handled
+- `rex` has to be on the server's ssh `PATH`
+- tried with a rex 1.0.1 server on linux, not yet with a mac
+
+</Accordion>
+
+<Accordion id="rex-clients" title="can rex's apps connect to dactyl, even from my phone?">
+
+yes, experimental. a bridge answers rex's server api with your dactyl terminals. it is in the source and not in the beta files yet, so it needs a checkout of the repo. on a machine with no rex installed, from the checkout:
+
+```sh
+ls -l ~/.local/bin/rex   # go on if it is missing or points into dactyl
+ln -sfn "$PWD/compat/rex-serve/rex" ~/.local/bin/rex
+sudo loginctl enable-linger "$USER"
+```
+
+then add the machine over ssh in rex's app.
+
+- it has not been tried on a phone yet
+- ssh only. the bridge does nothing for rex's pairing or tailscale
+- closing a tab on the phone ends what runs in it, with no undo
+- the desktop window decides each terminal's size, so a phone sees desktop-sized columns
+- terminals only: no file blocks or floating panes
+- while linked, `rex` on that machine is the bridge. `dactyl` still works. to undo: `ln -sfn ~/.local/share/dactyl/client/compat/rex-cli/rex ~/.local/bin/rex`
+
+</Accordion>
+
+<Accordion id="rex-integrations" title="do my rex scripts, skills and mcp servers still work?">
+
+partly.
+
+- scripting: `dactyl` takes rex's commands. of 206 commands and flags, 136 work fully and 54 partly
+- lua: of 215 api entries, 121 work fully and 52 partly. it needs `luajit` or `lua5.1`
+- skills: `dactyl skill setup` installs dactyl's version. rex's own skill files are left alone, and they call `rex`
+- mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. others that run `rex` or talk to a rex server have not been tried. dactyl's own mcp server is early and drives herdr-core, not dactyl-core
+- the full counts are in [compare](/compare)
+
+the installer already links `dactyl` as `rex` when no other `rex` is on your `PATH`. if you have both, a shell alias is not enough: it only works where you type, while scripts, skills and mcp servers run a program called `rex`. give them one:
+
+<Tabs items={['linux', 'macos', 'windows']}>
+<Tab value="linux">
+
+```sh
+mkdir -p ~/.local/dactyl-rex
+printf '#!/bin/sh\nPATH="$PATH:$HOME/.local/bin" exec "$HOME/.local/bin/dactyl" "$@"\n' > ~/.local/dactyl-rex/rex
+chmod +x ~/.local/dactyl-rex/rex
+export PATH="$HOME/.local/dactyl-rex:$PATH"
+```
+
+- put the last line in your shell's profile, then open a new shell
+- this hides your real `rex` from everything that sees that `PATH`. to undo: delete the line and `~/.local/dactyl-rex`
+- only typing it yourself? `alias rex=dactyl` is enough
+
+</Tab>
+<Tab value="macos">
+
+there is no dactyl on macos to point at. if it runs on a linux box you can ssh to, this `rex` runs it there (change `linuxbox`). tried on linux with a stand-in for ssh, not on a mac.
+
+```sh
+mkdir -p ~/.local/dactyl-rex
+cat > ~/.local/dactyl-rex/rex <<'EOF'
+#!/bin/sh
+for a; do q="$q '$(printf %s "$a" | sed "s/'/'\\\\''/g")'"; done
+exec ssh linuxbox "PATH=\$PATH:\$HOME/.local/bin \$HOME/.local/bin/dactyl$q"
+EOF
+chmod +x ~/.local/dactyl-rex/rex
+export PATH="$HOME/.local/dactyl-rex:$PATH"
+```
+
+- put the last line in your shell's profile
+- this hides a real `rex` on the mac. to undo: delete the line and `~/.local/dactyl-rex`
+
+</Tab>
+<Tab value="windows">
+
+windows gets no `dactyl` command, and it will not run there natively. with dactyl inside wsl, a `rex.cmd` in a folder on your `PATH` can reach it. untested.
+
+```bat
+@wsl.exe --exec sh -c "PATH=$PATH:$HOME/.local/bin exec $HOME/.local/bin/dactyl \"$@\"" rex %*
+```
+
+- it drives the dactyl in wsl, nothing on the windows side
+- it competes with a real `rex` on windows. to undo: delete `rex.cmd`
+
+</Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion id="rex-blocks" title="will my rex blocks move in with me?">
+
+yes, experimental. custom blocks written in lua run in a dactyl terminal:
+
+```sh
+~/.herdr-app-dactyl/dactyl/lua/dactyl-block run myblock.lua
+```
+
+- block types in your `init.lua` open with `rex block new`. `~/.config/rex/init.lua` is read when dactyl has none of its own
+- rex has not documented this api, so expect to edit some blocks
+- no images or mouse, and no block plugins in other languages
+- `rex block call` does not reach a block's methods; use `dactyl-block call`
+- a block can do anything you can, so only run files you have read
+
+running terminals do not move over. [connect to the rex server](/#rex-server) to keep using them.
+
+</Accordion>
+
+<Accordion id="rex-keys" title="will my fingers need retraining?">
+
+partly. 71 of rex's 80 default shortcuts are bound; [keyboard shortcuts](/keys) lists the differences.
+
+</Accordion>
+
+<Accordion id="faster" title="is it faster than rex?">
+
+partly. on [our benchmark laptop](/benchmarks) the server started in 17 ms (rex 92), had 50 terminals ready in 224 ms (rex 1344) and used 23 MB with them open (rex 83).
+
+it is not faster at everything: raw output was level there and behind on a github runner (19 MB/s, rex 22), and sending a line from the command line is slower, partly because `send` waits on purpose.
+
+</Accordion>
+
+</Accordions>
+
+### herdr sheeple
+
+<Accordions>
+
+<Accordion id="herdr-beside" title="will it fight with my herdr install?">
+
+no. dactyl has its own window folder (`~/.herdr-app-dactyl`), its own server, sockets and settings. your herdr-app and herdr-core are left as they were.
+
+the installer does add resume hooks to claude code's and bob's settings (when those exist) and starts a user service that helps agents come back.
+
+</Accordion>
+
+<Accordion id="drop-in" title="can dactyl be a rex-like server behind my own herdr window?">
+
+yes. your window stays herdr's, and dactyl-core runs the terminals, with relaunch rules, the `rex` command and lua. after [installing](/#install):
+
+1. copy the switch mod into your herdr window: `mkdir -p ~/.config/herdr-app/mods && cp -R ~/.herdr-app-dactyl/mods/dactyl-core-switch ~/.config/herdr-app/mods/`
+2. set `"updates": "off"` in `~/.config/herdr-app/settings.json`. an app update calls `hc update`, which dactyl-core refuses
+3. open the command palette, run "Switch core", pick dactyl-core and press Restart
+
+- your herdr-core terminals keep running, but the window does not show them while dactyl-core is chosen. the same dialog switches back
+- the `rex` command reads dactyl's window by default. set `HERDR_APP_HOME=~/.config/herdr-app` to point it at yours
+
+</Accordion>
+
+<Accordion id="herdr-mods" title="do herdr themes, layouts and mods work?">
+
+yes, it is the same window app. put them in the `themes`, `layouts` or `mods` folder under `~/.herdr-app-dactyl`.
+
+a herdr layout replaces dactyl's sidebar and bars with its own. mods are code with your permissions, so read one before you install it.
+
+</Accordion>
+
+<Accordion id="herdr-sessions" title="can my herdr spaces come with me?">
+
+partly. a script makes them again as empty shells with the same names, folders, tabs and splits. running programs stay where they are.
+
+```sh
+python3 ~/.local/share/dactyl/client/clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md
+```
+
+`notes.md` records what ran in each pane, leaving out command lines that look like they hold a secret.
+
+</Accordion>
+
+<Accordion id="herdr-changes" title="what if herdr changes something?">
+
+partly your problem, mostly ours. dactyl ships its own copy of the window app with updates off, and its server is a fork at a fixed commit, so a herdr release changes nothing until a dactyl release picks it up.
+
+if you run your own herdr window on dactyl-core, a herdr update can change what it expects from a server.
+
+</Accordion>
+
+</Accordions>
+
+### grass touchers
+
+<Accordions>
+
+<Accordion id="mobile" title="how do i use dactyl from my phone?">
+
+yes, you can, with [herdr's official app](https://herdr.dev/mobile/). it connects over ssh and looks for `herdr-core`, so give dactyl-core that name on your computer:
+
+```sh
+ln -s ~/.herdr-app-dactyl/mods/dactyl-core-switch/hc ~/.local/bin/herdr-core
+sudo loginctl enable-linger "$USER"
+```
+
+then add the computer in the app.
+
+- if `ln` says the file exists, that is herdr's own server: the app reaches herdr's terminals, so leave it be
+- herdr's app page says spaces show only where herdr's app also runs; terminals and agents show either way
+- a paired phone has a full shell on your computer. lock your phone
+- to undo: `rm ~/.local/bin/herdr-core`
+
+prefer how rex does it? [rex's app can connect too](/#rex-clients), experimental. a dactyl phone app is planned.
+
+</Accordion>
+
+</Accordions>

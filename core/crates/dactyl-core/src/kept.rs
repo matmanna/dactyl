@@ -101,12 +101,15 @@ impl Core {
                     env.get("HOME").or_else(|| env.get("USERPROFILE")).cloned().unwrap_or_else(|| "/".into())
                 });
             let mut resume = crate::resume::Resume::new(&self.paths.state);
+            let lost_env = t.withheld_env;
             let attempt = t
                 .resume
                 .take()
                 .filter(|_| resume.is_some())
-                .and_then(|old| old.prepare(&self.paths.state, id, &shell, &cwd, &rules));
-            let (launch, argv, cwd) = match attempt {
+                .map(|old| old.prepare(&self.paths.state, id, &shell, &cwd, &rules, lost_env));
+            // also said to a plain shell that comes back without some of its variables
+            let withheld = lost_env || matches!(attempt, Some(Err(true)));
+            let (launch, argv, cwd) = match attempt.and_then(Result::ok) {
                 Some((file, argv, cwd)) => (Some(file), argv, cwd),
                 None => (None, shell.clone(), cwd),
             };
@@ -142,9 +145,18 @@ impl Core {
             // A retry after a failed spawn keeps the screen the first try built.
             let mut screen = st.screens.remove(&id).filter(|_| restore_screen).unwrap_or_else(|| {
                 let mut screen = ghostty_vt::Terminal::new(spawn.cols, spawn.rows, self.history_bytes());
-                if restore_screen && let Some(old) = self.take_saved_screen(id) {
-                    screen.write(&old.replay());
-                    screen.write(if resuming { RESUMING } else { RESTORED });
+                let old = restore_screen.then(|| self.take_saved_screen(id)).flatten();
+                if old.is_some() || withheld {
+                    if let Some(old) = &old {
+                        screen.write(&old.replay());
+                    }
+                    screen.write(if resuming {
+                        RESUMING
+                    } else if withheld {
+                        crate::resume::NOT_STARTED
+                    } else {
+                        RESTORED
+                    });
                     // ConPTY paints a new console from the top left: move what was there into history.
                     if cfg!(windows) {
                         screen.write(&b"\n".repeat(spawn.rows as usize));

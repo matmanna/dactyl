@@ -29,7 +29,7 @@ a fork of herdr-core at commit `8789776` (`v0.1.23-43-g8789776`), renamed so it 
 
 - unchanged from upstream: the wire protocol, `OSC 7501`, `OSC 7577`. clients and agent integrations written for herdr-core keep working
 - added: relaunch rules for programs that never report how to resume
-- refused on purpose: `dcore update` ("dactyl-core has no releases to download yet")
+- `dcore update` downloads from Dactyl's release host, never herdr's. builds there: linux x86_64 only
 
 ### relaunch rules
 
@@ -54,13 +54,13 @@ action = "never"
 | `never` or `deny` | do not start it again, reported or not |
 
 - `*` is one word; as the last word it is any words or none. rules are checked in order, and the first that fits decides
-- a command line that looks like it holds a secret is never stored. the terminal gets a shell and `core.log` says why, without the command
-  - the test errs toward yes (`--author x` counts, because of `auth`) and misses some cases, such as `mysql -phunter2`
+- a command line that looks like it holds a secret is not written to disk. the terminal gets a shell that says it was not started again
+  - the check is a guess: it errs toward yes (`--author x` counts, because of `auth`) and misses cases, such as `tool -k hunter2`
+  - [what it catches, what it misses and which files it does not cover](https://github.com/matmanna/dactyl/blob/main/core/docs/security.md#saved-command-lines)
 
 ### not finished
 
 - ask before relaunching on a remote machine: no "waiting for the user" state exists in the core yet
-- the terminal record still stores start and foreground command lines in `terminals.json`, secrets included, as upstream does
 - macos and windows: renamed, never built
 - `dcore network` still points at Herdr's hosted service; whether Dactyl should use it is undecided
 
@@ -84,7 +84,11 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes | <S v="partial" /> |
 | `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
 | `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
+| `dactyl-worktrees` | lists a repository's git worktrees; opens, creates and removes them, each with its own session | <S v="partial" /> |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
+| `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
+| `dactyl-confirm` | asks before closing the window, updating or relaunching; <Keys>enter</Keys> confirms, <Keys>esc</Keys> cancels | <S v="partial" /> |
+| `dactyl-scripts` | lists and runs the actions of a lua `init.lua`; keys, filter and clicks, no wheel scrolling | <S v="works" /> |
 
 - palette: one list of app commands, `palette` entries from every mod's `mod.json`, sessions, tabs, panes, machines, themes, layouts and settings
   - ranking: exact, then prefix, word start, initials (`nt` finds new tab), letters in order, one typo; recently used entries rank higher
@@ -94,7 +98,13 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - matcher test: `node clients/linux/tools/test-palette-match.mjs`
 - shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
   - test: `node clients/linux/tools/test-keys.mjs`
-- toast: clicking a desktop notification does nothing yet
+- tabs are listed in one place: under their session in the sidebar, or else in the top bar
+  - the bar takes them when the sidebar is hidden or shows activity, or the shown session is folded
+  - the layout option "Tabs in the bar: Always" lists them in both
+  - the sidebar button sits at the end of the bar the sidebar is on
+- toast: an agent's shows its program icon, where it is and what it said. errors with nowhere to go, and machine logins, have a Copy button
+  - herdr-app owns the place, size and lifetime: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
+  - clicking a desktop notification does nothing yet
 - ports: opened from the plug button in the top bar; the mod also registers a "Ports" palette entry in its `mod.json`
   - found with `ss -ltnp` on the session's machine, matched to a terminal through the process tree, the focused pane's first
   - a remote port forwards to `127.0.0.1` here: `ssh -N -L` for an ssh machine, `dcore forward` for a network machine
@@ -119,6 +129,18 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - to send it elsewhere, or nowhere, change the address in `clients/linux/mods/dactyl-telemetry/endpoint.json`
 - a `DO_NOT_TRACK` value other than `0` in the app's environment stops the dialog and the sending
 
+## motion
+
+- what moves, each for 160 ms:
+  - a tab in the top bar or a row in the sidebar opening, closing or changing place
+  - sidebar folds
+- an icon hops three times, about a second in all, when its session or tab starts to need you, fails or finishes
+- working dots and the pane header spinner move while work is in flight
+- `reduce motion` (settings, look; or the palette) is `follow system`, `off` or `on`
+  - when it applies, tabs and rows just appear and go, icons do not hop, the dots and spinner hold still, and the welcome shows its card and mascot without movement or blinking. color and the state dot still say what happened
+  - `follow system` asks the desktop portal for its reduced motion setting, or gnome's animation switch without a portal, and looks again every 15 seconds
+  - the choice is saved per layout in `settings.json`, and copied to the plain, glass and frost layouts
+
 ## layouts and themes
 
 | file | what |
@@ -127,16 +149,53 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 | `layout/dactyl-glass.json` | `window_blur` on, translucent `dactyl-glass` themes |
 | `layout/dactyl-frost.json` | the same look with a higher tint, for compositors that do not blur |
 | `theme/dactyl.json`, `dactyl-light.json` | the dark tokens from `DESIGN.md`, and a light set |
+| `theme/dactyl-charcoal.json`, `dactyl-charcoal-light.json` | neutral black and white, with glass and frost variants |
 | `theme/dactyl-black.json`, `dactyl-night.json`, `dactyl-catppuccin-mocha.json` | other dark palettes, no glass variants |
+| `dactyl-alpine-milk`, `cobalt-foundry`, `glacier-mint`, `merino-dark`, `merino-light`, `midnight-tundra`, `neon-arcade`, `newsprint-fog`, `petrol-lagoon`, `saffron-nightfall`, `sonoran-dusk`, `static-noir` | palettes from [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), most added there as the Rex terminal's; credit and license in `clients/linux/theme/THIRD-PARTY-NOTICES` |
 
 - the glass and frost files are generated by `clients/linux/setup/build-glass.py` from the plain ones
+- charcoal is in the welcome, the palette (`:charcoal`), the sidebar theme menu and settings
+  - from the command line: `HERDR_APP_HOME=~/.herdr-app-dactyl herdr-app do app.theme --name dactyl-charcoal`
+  - in the glass or frost layout the names are `dactyl-glass-charcoal` and `dactyl-frost-charcoal`
+  - add `-light` for the light half
+  - turning glass on or off keeps charcoal
+- `node clients/linux/tools/test-themes.mjs` checks charcoal's contrast: 4.5:1 for text, 3:1 for controls and state dots
 - glass on niri needs a window rule. it is the system's behind-window blur, not Apple's liquid glass material
+
+## import a theme
+
+a Ghostty theme file (16 `palette` lines, `background`, `foreground`) becomes a Dactyl theme.
+
+```sh
+dactyl theme import ~/Downloads/"My Theme"
+```
+
+- from a source checkout without the `dactyl` command: `python3 clients/linux/setup/import-theme.py FILE`
+- it shows up as `my theme` in the palette (`:my theme`), the sidebar theme menu and settings
+- one file is written: `~/.herdr-app-dactyl/themes/dactyl-my-my-theme.json`
+- updates never write over them, since no theme Dactyl ships starts with `dactyl-my-`
+- `--name` names it something else; `--replace` writes over an earlier import of the same name
+- terminal colors are kept as they are. window colors are worked out from them: 4.5:1 for text, 3:1 for controls and state dots. terminal colors below that are listed when you import
+- to remove one, delete its file, and its `dactyl-glass-` and `dactyl-frost-` files if you made them
+
+### glass forms
+
+a theme from an import, and the extra palettes Dactyl ships, start without glass forms: every theme file is one more tile in settings. make them for the themes you use.
+
+```sh
+dactyl theme glass "Merino Dark"
+```
+
+- `--glass` on `theme import` does it in one step
+- turning glass on then keeps the theme
+- their terminal colors are the same, over a translucent background, so they read less well than in the solid window
 
 ## program icons
 
 - 125 programs, each with a square and a wide tile, in `brand/icons/`
 - herdr-app already detects the program in each pane; Dactyl maps herdr-app's program keys to its tiles and adds programs through `programs.json`
 - programs with no Dactyl tile fall back to a [Simple Icons](https://simpleicons.org) mark on a tile, filtered to permissive licences
+- the window on the home page uses Simple Icons too. the [Git logo](https://git-scm.com/community/logos) is by Jason Long, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), redrawn in one color; the [Bash logo](https://github.com/odb/official-bash-logo) is MIT
 - a session's icons form a stack in the sidebar and a deck in its tab; a blocked program moves to the front with a blue dot
 
 ## Claude Code hook

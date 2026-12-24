@@ -6,6 +6,8 @@ mod rules;
 pub(crate) use launch::{helper, remove_launch};
 use protocol::Stream;
 pub use rules::{Rule, Settings};
+pub(crate) const NOT_STARTED: &[u8] =
+    b"\x1b[0m\r\n\x1b[2m-- not started again: what looked like a secret was not kept; this is a new shell --\x1b[0m\r\n";
 
 use crate::platform::{self, ProcessState};
 use crate::runtime::{Core, State};
@@ -91,6 +93,20 @@ impl Resume {
             rearmed: false,
             seen: None,
         })
+    }
+
+    /// Forgets command lines that look like they hold a secret. An empty one
+    /// stays in its place, so the next loss can say why nothing started.
+    pub(crate) fn withhold_secrets(&mut self) -> bool {
+        let records = self.words.values_mut().filter_map(|word| word.record.as_mut()).map(|record| &mut record.argv);
+        let mut changed = false;
+        for argv in records.chain(self.seen.as_mut().map(|seen| &mut seen.argv)) {
+            if crate::secrets::secret(argv) {
+                argv.clear();
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub(crate) fn token(&self) -> &str {
@@ -181,6 +197,21 @@ impl Resume {
         }
     }
 
+    /// What programs reported, for a client to read: never a command that looks like a secret.
+    pub(crate) fn reported(&self) -> Vec<crate::api::ResumeRecord> {
+        let records = self.words.values().filter_map(|word| word.record.as_ref());
+        records
+            .map(|r| {
+                let withheld = r.argv.is_empty() || crate::secrets::secret(&r.argv);
+                crate::api::ResumeRecord {
+                    command: (!withheld).then(|| r.argv.clone()),
+                    cwd: r.reported_cwd.clone().or_else(|| r.owner_cwd.clone()),
+                    withheld,
+                }
+            })
+            .collect()
+    }
+
     fn choice(&self) -> Option<&Record> {
         let records = || self.words.values().filter_map(|w| Some((w.offset, w.record.as_ref()?)));
         records()
@@ -196,9 +227,10 @@ impl Resume {
         shell: &[String],
         cwd: &str,
         rules: &[Rule],
-    ) -> Option<(String, Vec<String>, String)> {
+        lost_env: bool,
+    ) -> Result<(String, Vec<String>, String), bool> {
         if platform::resume_user().as_ref() != Some(&self.user) {
-            return None;
+            return Err(false);
         }
         let record = match self.chosen(rules) {
             Ok(record) => record,
@@ -206,13 +238,18 @@ impl Resume {
                 if let Some(why) = why {
                     let _ = writeln!(io::stderr(), "core: t{id} gets a shell, not its program: {why}");
                 }
-                return None;
+                return Err(why == Some(rules::WITHHELD));
             }
         };
         if matches!(platform::resume_process(record.owner.pid), ProcessState::Alive(p) if p.identity == record.owner) {
-            return None;
+            return Err(false);
         }
-        launch::prepare(state, id, shell, cwd, &record).ok()
+        if lost_env {
+            let why = rules::ENV_WITHHELD;
+            let _ = writeln!(io::stderr(), "core: t{id} gets a shell, not its program: {why}");
+            return Err(true);
+        }
+        launch::prepare(state, id, shell, cwd, &record).map_err(|_| false)
     }
 
     fn owners(&self) -> impl Iterator<Item = Identity> + '_ {
@@ -274,6 +311,7 @@ impl Core {
         }
         if changed {
             self.save(st);
+            crate::extras::resume_changed(self, st, id, "report");
         }
     }
 
@@ -318,6 +356,7 @@ impl Core {
         }
         if changed {
             self.save(&st);
+            crate::extras::resume_changed(self, &mut st, id, "owner_exited");
         }
     }
 }

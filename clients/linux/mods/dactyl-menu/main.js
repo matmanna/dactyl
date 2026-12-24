@@ -1,30 +1,31 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, theme, themes, layout, spaces, appHome, readTextFile, writeTextFile, setShared } from "herdr";
+import { run, props, closeOverlay, theme, themes, layout, spaces, panes, terminals, appHome, readTextFile, setShared, notify } from "herdr";
+import { editJson } from "./dactyl-save.js";
+import { askClose } from "./dactyl-close.js";
+import { shortcut } from "./dactyl-shortcut.js";
+import { tabLabel } from "./dactyl-icons.js";
+import { themeGroup, themeTitle } from "./dactyl-themes.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
 async function editGroups(change) {
-  const before = await readTextFile(FILE());
-  let g = { list: [], of: {} };
-  try {
-    const parsed = JSON.parse(before ?? "null");
-    if (parsed && Array.isArray(parsed.list)) g = { ...parsed, of: parsed.of ?? {} };
-  } catch {}
-  change(g);
-  await writeTextFile(FILE(), JSON.stringify(g, null, 2) + "\n", before);
+  await editJson(FILE(), (data) => {
+    const g = Array.isArray(data?.list) ? { ...data, of: data.of ?? {} } : { list: [], of: {} };
+    change(g);
+    return g;
+  });
   setShared("dactyl.groups.rev", Date.now());
 }
 
 // app.theme stores the theme for its half; appearance decides which half shows
-async function setAppearance(value) {
-  const path = `${appHome()}/settings.json`;
-  const before = await readTextFile(path);
-  let s = {};
-  try { s = JSON.parse(before ?? "{}") ?? {}; } catch { return; }
-  if (value) s.appearance = value;
-  else delete s.appearance;
-  await writeTextFile(path, JSON.stringify(s, null, 2) + "\n", before);
+function setAppearance(value) {
+  return editJson(`${appHome()}/settings.json`, (data) => {
+    const s = data ?? {};
+    if (value) s.appearance = value;
+    else delete s.appearance;
+    return s;
+  });
 }
 
 const newId = () => "g" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
@@ -57,26 +58,77 @@ export default class DactylMenu extends View {
     this.input = InputState.new({ value });
     if (value) this.input.set_selected_range({ start: 0, end: value.length });
     this.input.on("change", () => { this.text = this.input.value(); });
-    this.input.on("submit", () => this.finish());
+    this.input.on("submit", (_e, cx) => this.finish(cx));
     this.input.focus();
   }
 
-  finish() {
+  // closing the popup drops whatever it was still waiting on, so close after the write
+  save(cx, work) {
+    if (this.saving) return;
+    this.saving = true;
+    cx.spawn(async () => {
+      try {
+        await work();
+      } catch (e) {
+        notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
+      }
+      this.close();
+    });
+  }
+
+  finish(cx) {
     const name = (this.text ?? "").trim();
     const done = this.done;
-    this.close();
-    if (name) editGroups((g) => done(g, name));
+    if (!name) return this.close();
+    this.save(cx, () => editGroups((g) => done(g, name)));
+  }
+
+  paneItems(target) {
+    const all = terminals();
+    const term = all.find((x) => x.address === target.terminal);
+    const parent = term?.parent && all.find((x) => x.address === term.parent);
+    const toProgram = term?.labels?.["herdr.right-click"] === "program";
+    // a terminal outside a tab (a floating window) has no pane to split or close
+    const inTab = panes().some((x) => x.pane === target.pane);
+    const pane = target.pane;
+    const item = (label, command, args) => ({ label, key: shortcut(command, args), go: () => run(command, args) });
+    return [
+      ...(inTab ? [
+        item("Rename pane", "pane.rename", { pane }),
+        item("Split right", "pane.split", { direction: "right", pane }),
+        item("Split down", "pane.split", { direction: "down", pane }),
+        item("Zoom pane", "pane.zoom", { pane }),
+      ] : []),
+      ...(term ? [toProgram
+        ? item("Use this right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
+        : item("Send right-clicks to program", "terminal.right_click", { terminal: term.address, to: "program" })] : []),
+      ...(parent ? [item(`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
+      ...(inTab ? [{ label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) }] : []),
+    ];
   }
 
   items() {
     const p = props() ?? {};
     const id = p.target?.id;
+    // the app opens this as the terminal's right-click menu too, with { tab: "pane", target }
+    if (p.tab === "pane") return this.paneItems(p.target ?? {});
     if (p.kind === "tab") {
+      const tab = spaces().find((s) => s.id === p.target.space)?.tabs?.find((x) => x.id === id);
       return [
-        { label: "Rename tab", go: () => run("tab.rename", { id }) },
-        { label: "New tab", go: () => run("tab.new", { space: p.target.space }) },
-        { label: "Close tab", sep: true, go: () => run("tab.close", { id }) },
+        { label: "Rename tab", key: shortcut("tab.rename"), go: () => run("tab.rename", { id }) },
+        { label: "New tab", key: shortcut("tab.new"), go: () => run("tab.new", { space: p.target.space }) },
+        tab?.settled
+          ? { label: "Bring tab back", go: () => run("tab.unsettle", { id }) }
+          : { label: "Put tab away", go: () => run("tab.settle", { id }) },
+        { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },
       ];
+    }
+    if (p.kind === "away") {
+      const tabs = spaces().find((s) => s.id === id)?.tabs ?? [];
+      return tabs.filter((x) => x.settled).map((x) => ({
+        label: `Bring back ${tabLabel(x, panes().find((pn) => pn.tab === x.id))}`,
+        go: () => { run("tab.unsettle", { id: x.id }); run("tab.select", { id: x.id }); },
+      }));
     }
     if (p.kind === "theme") {
       const now = theme();
@@ -85,10 +137,22 @@ export default class DactylMenu extends View {
       // a glass layout only works with its own translucent themes, and they only work with it
       const look = /^dactyl-(glass|frost)/.exec(layout()?.theme?.dark ?? "")?.[0] ?? null;
       const fits = (n) => look ? n.startsWith(look) : n.startsWith("dactyl") && !/^dactyl-(glass|frost)/.test(n);
-      return themes().filter((x) => fits(x.name)).map((x) => ({
-        label: label(x.name), note: x.light ? "Light" : "Dark", on: same(x.colors),
-        go: () => { run("app.theme", { name: x.name }); setAppearance(x.light ? "light" : "dark"); },
-      })).concat([{ label: "Match system", sep: true, go: () => setAppearance(null) }]);
+      const fitting = themes().filter((x) => fits(x.name));
+      // the menu stays short: of the other themes it shows the one in use, and the palette searches the rest
+      const more = fitting.filter((x) => themeGroup(x.name));
+      const entry = (x, name) => ({
+        label: name, note: x.light ? "Light" : "Dark", on: same(x.colors),
+        work: () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
+      });
+      const out = fitting.filter((x) => !themeGroup(x.name)).map((x) => entry(x, label(x.name)))
+        .concat(more.filter((x) => same(x.colors)).slice(0, 1).map((x) => entry(x, themeTitle(x.name))));
+      if (more.length) {
+        out.push({ label: "More themes...", note: String(more.length), sep: true, go: () => {
+          setShared("dactyl.palette.start", { query: ":", group: themeGroup(more[0].name), at: Date.now() });
+          run("mod.open", { name: "dactyl-palette" });
+        } });
+      }
+      return out.concat([{ label: "Match system", sep: !more.length, work: () => setAppearance(null) }]);
     }
     if (p.kind === "group") {
       const group = this.groups.find((g) => g.id === id);
@@ -97,34 +161,35 @@ export default class DactylMenu extends View {
           const it = g.list.find((x) => x.id === id);
           if (it) it.name = name;
         }) },
-        { label: "Delete group", sep: true, keep: true, go: () => { this.mode = "delete"; } },
+        { label: "Delete group", sep: true, keep: true, go: () => { this.mode = "delete"; this.handle.focus(); } },
       ];
     }
     const space = spaces().find((s) => s.id === id);
     const local = space && !space.machine;
     const current = this.of[id];
     const out = [
-      { label: "Rename session", go: () => run("space.rename", { id }) },
-      { label: "New tab", go: () => run("tab.new", { space: id }) },
+      { label: "Rename session", key: shortcut("space.rename"), go: () => run("space.rename", { id }) },
+      { label: "New tab", key: shortcut("tab.new"), go: () => run("tab.new", { space: id }) },
     ];
     if (local) {
       this.groups.filter((g) => g.id !== current).forEach((g, i) => out.push({
-        label: `Move to ${g.name}`, sep: i === 0, go: () => editGroups((d) => { d.of[id] = g.id; }),
+        label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => { d.of[id] = g.id; }),
       }));
       out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: () => this.ask("name", "", (g, name) => {
         const gid = newId();
         g.list.push({ id: gid, name, color: null, folded: false });
         g.of[id] = gid;
       }) });
-      if (current) out.push({ label: "Remove from group", go: () => editGroups((d) => { delete d.of[id]; }) });
+      if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
     }
-    out.push({ label: "Close session", sep: true, go: () => run("space.close", { id }) });
+    out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
     return out;
   }
 
   choose(i, cx) {
     const it = this.items()[i];
-    if (!it) return;
+    if (!it || this.saving) return;
+    if (it.work) return this.save(cx, it.work);
     if (!it.keep) this.close();
     it.go();
     cx.notify();
@@ -144,27 +209,28 @@ export default class DactylMenu extends View {
         .child(Input.new(this.input))
         .child(h_flex().gap(6).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
-          .child(button("dm-save", "Save", () => this.finish(), true)));
+          .child(button("dm-save", "Save", (_e, cx) => this.finish(cx), true)));
     }
     if (this.mode === "delete") {
       const id = props()?.target?.id;
       const group = this.groups.find((g) => g.id === id);
-      const remove = () => {
-        this.close();
-        editGroups((g) => {
+      const remove = (cx) => {
+        this.save(cx, () => editGroups((g) => {
           g.list = g.list.filter((x) => x.id !== id);
           for (const k of Object.keys(g.of)) if (g.of[k] === id) delete g.of[k];
-        });
+        }));
       };
       return box.p(10).gap(8)
-        .on_key_down((e) => { if (e.key === "escape") this.close(); else if (e.key === "enter") remove(); })
+        .track_focus(this.handle)
+        .on_key_down((e, cx) => { if (e.key === "escape") this.close(); else if (e.key === "enter") remove(cx); })
         .child(div().text_color(t.foreground).child(`Delete ${group?.name ?? "group"}?`))
         .child(div().text_size(12).text_color(t.muted).child("Its sessions stay open and move out of the group."))
         .child(h_flex().gap(6).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
-          .child(button("dm-delete", "Delete", remove, true)));
+          .child(button("dm-delete", "Delete", (_e, cx) => remove(cx), true)));
     }
     const list = this.items();
+    const on = t.accent_foreground ?? "#FFFFFF";
     return box
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
@@ -177,12 +243,13 @@ export default class DactylMenu extends View {
       .children(list.map((it, i) =>
         v_flex()
           .when(Boolean(it.sep) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-          .child(h_flex().id(`dm-${i}`).h(31).px(10).rounded(7).items_center().text_color(t.foreground).cursor_pointer()
-            .when(i === this.at, (el) => el.bg(t.selected))
-            .hover((s) => s.bg(t.hover))
+          .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground).cursor_pointer()
+            .when(i === this.at, (el) => el.bg(t.select ?? t.accent))
+            .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
             .on_click((_e, cx) => this.choose(i, cx))
             .child(div().flex_1().min_w(0).truncate().when(Boolean(it.on), (e) => e.font_medium()).child(it.label))
-            .when(Boolean(it.note), (el) => el.child(div().flex_none().text_size(11).text_color(it.on ? t.foreground : t.dim).child(it.on ? `${it.note}, current` : it.note))))
+            .when(Boolean(it.note), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : it.on ? t.foreground : t.dim).child(it.on ? `${it.note}, current` : it.note)))
+            .when(Boolean(it.key), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : t.dim).child(it.key))))
       ));
   }
 }

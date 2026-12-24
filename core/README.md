@@ -89,10 +89,7 @@ action = "never"
 - `allow`: a reported resume of this command may start. This is what happens when no rule fits.
 - `never` (or `deny`): this command is not started again, reported or not. `match = ["*"]` with `never` as the last rule turns off every resume no rule above it allows.
 - Only kept terminals are followed, about twice a second, and only the foreground command. A command that ran for less than that may be missed.
-- A command line that looks like it carries a secret is not kept, and its terminal gets a shell with the reason in `core.log`. The test: an option or variable whose name contains
-  `token`, `secret`, `passw`, `passphrase`, `credential`, `apikey`, `api-key`, `api_key`, `auth`, `bearer`, `private`, `access-key` or `access_key` and has a value;
-  a URL with `user:password@`; a word starting like a known key (`sk-`, `ghp_`, `github_pat_`, `glpat-`, `xoxb-`, `eyJ`, `AKIA`, or a PEM header);
-  or a word of 32 or more letters, digits and `_ + = -` holding both letters and digits (a UUID is exempt). It errs toward yes.
+- A command line that looks like it carries a secret is not written to disk. After a loss its terminal gets a shell that says it was not started again, and `core.log` says why. The check is a guess and errs toward yes: [what it catches and misses](docs/security.md#saved-command-lines).
 - The existing guards apply: a relaunched program lost again within 10 seconds gets a shell, and a program gone for 2 seconds while the core was healthy is forgotten.
 - Rule changes need no restart. A `relaunch` rule applies to programs seen running after it was added.
 

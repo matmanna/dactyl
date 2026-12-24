@@ -28,7 +28,7 @@ export function Unverified({ children }: { children?: ReactNode }) {
 export function Hero() {
   return (
     <div className="dx-hero not-prose">
-      <Mascot size={148} />
+      <Mascot size={120} />
       <div>
         <h1>Dactyl</h1>
         <p className="text-fd-muted-foreground text-lg">

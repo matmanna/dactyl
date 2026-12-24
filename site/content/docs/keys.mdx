@@ -4,22 +4,24 @@ description: every shortcut in the recommended setup, and how to change them
 ---
 
 - linux bindings. the list is `clients/linux/keys.json` plus herdr-app's own defaults
-- copy and paste stay `ctrl-shift-c` and `ctrl-shift-v`
+  - `install.sh` writes both into `keys.json`. the defaults are copied from herdr-app 0.1.21 into `clients/linux/setup/herdr-keys.json`
+  - run `install.sh` again if new tab, new session and close do nothing
+- copy and paste stay <Keys>ctrl-shift-c</Keys> and <Keys>ctrl-shift-v</Keys>
 
 ## window and app
 
 | action | keys | note |
 | --- | --- | --- |
-| close (pane, else tab, else window) | `ctrl-shift-w` | closes the whole tab; `ctrl-shift-x` closes one pane |
-| command palette | `ctrl-shift-p` |  |
-| pane menu | `ctrl-shift-space` |  |
-| settings | `ctrl-,` |  |
-| dismiss notice | `ctrl-alt-.` | closes the notifications on screen |
-| toggle full screen | `ctrl-alt-shift-f` | asks the window manager: niri, Hyprland, sway, or `wmctrl` on others |
-| diagnostics | `ctrl-shift-,` | errors, versions, dactyl-core machines and the end of the log |
-| close window | `ctrl-alt-shift-w` | asks first. closing the window quits on linux; terminals keep running |
-| install update | `ctrl-alt-shift-u` | asks first. restarts into the downloaded update. with none downloaded, it starts the download |
-| relaunch when idle | `ctrl-alt-shift-r` | asks first. restarts once no agent has been working for a few seconds. press again to cancel |
+| close (pane, else tab, else window) | <Keys>ctrl-shift-w</Keys> | closes the whole tab; <Keys>ctrl-shift-x</Keys> closes one pane |
+| command palette | <Keys>ctrl-shift-p</Keys> |  |
+| pane menu | <Keys>ctrl-shift-space</Keys> |  |
+| settings | <Keys>ctrl-,</Keys> |  |
+| dismiss notice | <Keys>ctrl-alt-.</Keys> | closes the notifications on screen |
+| toggle full screen | <Keys>ctrl-alt-shift-f</Keys> | asks the window manager: niri, Hyprland, sway, or `wmctrl` on others |
+| diagnostics | <Keys>ctrl-shift-,</Keys> | errors, versions, dactyl-core machines and the end of the log |
+| close window | <Keys>ctrl-alt-shift-w</Keys> | asks first. closing the window quits on linux; terminals keep running |
+| install update | <Keys>ctrl-alt-shift-u</Keys> | asks first. restarts into the downloaded update. with none downloaded, it starts the download |
+| relaunch when idle | <Keys>ctrl-alt-shift-r</Keys> | asks first. restarts once no agent has been working for a few seconds. press again to cancel |
 
 ## command palette
 
@@ -27,63 +29,66 @@ description: every shortcut in the recommended setup, and how to change them
 
 | prefix | shows |
 | --- | --- |
-| `>` | commands |
-| `@` | sessions, tabs, panes and machines |
-| `#` | settings |
-| `:` | themes, layouts and look settings |
+| <Keys>></Keys> | commands |
+| <Keys>@</Keys> | sessions, tabs, panes and machines |
+| <Keys>#</Keys> | settings |
+| <Keys>:</Keys> | themes, layouts and look settings |
 
-- `up` and `down` move, `pageup` and `pagedown` move ten rows, `enter` runs, `esc` closes
-- in a list of values for a setting, `esc` goes back to the full list
+- <Keys>up</Keys> and <Keys>down</Keys> move, <Keys>pageup</Keys> and <Keys>pagedown</Keys> move ten rows, <Keys>enter</Keys> runs, <Keys>esc</Keys> closes
+- in a list of values for a setting, <Keys>esc</Keys> goes back to the full list
 
 ## sessions
 
 | action | keys | note |
 | --- | --- | --- |
-| new session | `ctrl-shift-n` |  |
-| new session on host | `ctrl-alt-n` | pick this computer or a remote machine |
-| change session | `ctrl-shift-k` |  |
-| undo close | `ctrl-alt-shift-t` | reopens the last closed tab, pane or session, up to 20 back |
-| go to anything | `ctrl-alt-p` | the command palette with `@` typed: sessions, tabs, panes and machines |
+| new session | <Keys>ctrl-shift-n</Keys> |  |
+| new session on host | <Keys>ctrl-alt-n</Keys> | pick this computer or a remote machine |
+| change session | <Keys>ctrl-shift-k</Keys> |  |
+| worktrees | <Keys>ctrl-alt-g</Keys> | the git worktrees of the folder you are in: open, create, remove |
+| undo close | <Keys>ctrl-alt-shift-t</Keys> | reopens the last closed tab, pane or session, up to 20 back |
+| go to anything | <Keys>ctrl-alt-p</Keys> | the command palette with <Keys>@</Keys> typed: sessions, tabs, panes and machines |
 
 ## tabs
 
 | action | keys | note |
 | --- | --- | --- |
-| new tab | `ctrl-shift-t` |  |
-| close tab | `ctrl-alt-w` |  |
-| next tab | `ctrl-tab`, `ctrl-pagedown` |  |
-| previous tab | `ctrl-shift-tab`, `ctrl-pageup` |  |
-| go to tab 1 to 9 | `ctrl-1` to `ctrl-9` |  |
-| move tab backward | `ctrl-shift-up` | wraps at the ends |
-| move tab forward | `ctrl-shift-down` | wraps at the ends |
-| mark as unread | `ctrl-alt-u` | flags the tab until you come back to it. press again to clear |
+| new tab | <Keys>ctrl-shift-t</Keys> |  |
+| close tab | <Keys>ctrl-alt-w</Keys> |  |
+| next tab | <Keys>ctrl-tab</Keys> or <Keys>ctrl-pagedown</Keys> |  |
+| previous tab | <Keys>ctrl-shift-tab</Keys> or <Keys>ctrl-pageup</Keys> |  |
+| go to tab 1 to 9 | <Keys>ctrl-1</Keys> to <Keys>ctrl-9</Keys> |  |
+| move tab backward | <Keys>ctrl-shift-up</Keys> | wraps at the ends |
+| move tab forward | <Keys>ctrl-shift-down</Keys> | wraps at the ends |
+| mark as unread | <Keys>ctrl-alt-u</Keys> | flags the tab until you come back to it. press again to clear |
+
+- drag a file from another program and hold it over a tab or a session for half a second to open it, then drop it in the terminal
 
 ## panes
 
 | action | keys | note |
 | --- | --- | --- |
-| split right | `ctrl-shift-d`, `ctrl-shift-right` |  |
-| split down | `ctrl-alt-d` |  |
-| split left | `ctrl-shift-left` |  |
-| split up | `ctrl-alt-shift-d` |  |
-| split best fit | `ctrl-alt-enter` | right in a wide pane, down in a tall one |
-| focus pane left, right, up, down | `ctrl-alt-arrows` |  |
-| focus next, previous pane | `ctrl-shift-]`, `ctrl-shift-[` | wraps within the tab |
-| navigate back, forward | `ctrl-alt-[`, `ctrl-alt-]` | the panes you were in before, in any tab or session |
-| move pane left, right, up, down | `ctrl-alt-shift-arrows` | swaps with the neighbour |
-| zoom pane | `ctrl-shift-enter` |  |
-| float pane | `ctrl-alt-shift-enter` | moves the pane into a floating window; press again in the floating window to dock it |
-| minimize floating window | `ctrl-alt-m` | hides the focused floating window; with none focused, brings back the last hidden one |
-| minimize all floating windows | `ctrl-alt-shift-m` | hides every floating window, or brings them all back when all are hidden |
-| quick look | `ctrl-shift-y` | previews the files and links on screen |
-| close pane | `ctrl-shift-x` | Rex has it on the same key as close |
-| go to directory | `ctrl-shift-g` | in a shell pane it runs `cd`; in any other pane it opens a new tab there |
-| insert path | `ctrl-shift-i` | pastes the chosen path at the cursor, and leaves it on the clipboard |
-| copy mode | `ctrl-alt-c` | keys below |
-| scroll page up | `shift-pageup` |  |
-| scroll page down | `shift-pagedown` |  |
-| scroll to top | `ctrl-shift-home` |  |
-| scroll to bottom | `ctrl-shift-end` |  |
+| split right | <Keys>ctrl-shift-d</Keys> or <Keys>ctrl-shift-right</Keys> |  |
+| split down | <Keys>ctrl-alt-d</Keys> |  |
+| split left | <Keys>ctrl-shift-left</Keys> |  |
+| split up | <Keys>ctrl-alt-shift-d</Keys> |  |
+| split best fit | <Keys>ctrl-alt-enter</Keys> | right in a wide pane, down in a tall one |
+| focus pane left, right, up, down | <Keys>ctrl-alt-arrows</Keys> |  |
+| focus next, previous pane | <Keys>ctrl-shift-]</Keys>, <Keys>ctrl-shift-[</Keys> | wraps within the tab |
+| navigate back, forward | <Keys>ctrl-alt-[</Keys>, <Keys>ctrl-alt-]</Keys> | the panes you were in before, in any tab or session |
+| move pane left, right, up, down | <Keys>ctrl-alt-shift-arrows</Keys> | swaps with the neighbour |
+| zoom pane | <Keys>ctrl-shift-enter</Keys> |  |
+| float pane | <Keys>ctrl-alt-shift-enter</Keys> | moves the pane into a floating window; press again in the floating window to dock it |
+| minimize floating window | <Keys>ctrl-alt-m</Keys> | hides the focused floating window; with none focused, brings back the last hidden one |
+| minimize all floating windows | <Keys>ctrl-alt-shift-m</Keys> | hides every floating window, or brings them all back when all are hidden |
+| quick look | <Keys>ctrl-shift-y</Keys> | previews the files and links on screen |
+| close pane | <Keys>ctrl-shift-x</Keys> | Rex has it on the same key as close |
+| go to directory | <Keys>ctrl-shift-g</Keys> | in a shell pane it runs `cd`; in any other pane it opens a new tab there |
+| insert path | <Keys>ctrl-shift-i</Keys> | pastes the chosen path at the cursor, and leaves it on the clipboard |
+| copy mode | <Keys>ctrl-alt-c</Keys> | keys below |
+| scroll page up | <Keys>shift-pageup</Keys> |  |
+| scroll page down | <Keys>shift-pagedown</Keys> |  |
+| scroll to top | <Keys>ctrl-shift-home</Keys> |  |
+| scroll to bottom | <Keys>ctrl-shift-end</Keys> |  |
 
 ## undo close and unread
 
@@ -92,25 +97,39 @@ description: every shortcut in the recommended setup, and how to change them
 - the layout of a tab with several panes is not restored
 - a flagged tab shows the finished dot on its top bar tab and its row in the session list. the session list shows tab rows for sessions with two or more tabs
 
+## worktrees
+
+- lists the repository's worktrees with their uncommitted changes. <Keys>enter</Keys> goes to the worktree's session, or starts one named after the branch
+- type a branch to find it. a branch without a worktree gets one, and a name that does not exist yet becomes a new branch from the commit you are on. spaces turn into dashes
+- new worktrees go beside the repository: `~/code/shop` gets `~/code/shop.worktrees/feat-cart` for `feat/cart`
+  - `git config --global dactyl.worktrees ~/worktrees` puts them in `~/worktrees/shop/feat-cart` instead
+- files git ignores (`.env`, `node_modules`) are not copied. git runs the repository's `post-checkout` hook in a new worktree, which can do that
+- the remove button deletes the worktree's folder and closes its sessions, after a question. the branch stays. a worktree with changes, a locked one, the main one and the one you are in are refused
+- on a remote machine it uses that machine's git
+- from a terminal: `dactyl worktree ls`, `dactyl worktree new feat/cart -- claude`, `dactyl worktree rm feat/cart`
+
 ## floating panes
 
 - a floating pane is a window over the layout with a title bar: minimize and dock buttons, and drag to move
 - its terminal keeps running while floating or hidden. docking puts it back to the right of the focused pane
 - floating windows are remembered when the window restarts
+- the title bar's close button ends the terminal. so do <Keys>ctrl-shift-x</Keys> and <Keys>ctrl-shift-w</Keys> while the floating pane has the keyboard
+- click a floating pane to type in it, also after floating or restoring it from the keyboard
+- floating panes cannot be resized
 
 ## quick look
 
 - lists the files, folders and links on the focused terminal's screen, and in the selection when there is one. only paths that exist are listed
-- `up` and `down` move, the right side previews the first 40 lines or the folder's entries, `enter` opens the item with `xdg-open`, `esc` closes
+- <Keys>up</Keys> and <Keys>down</Keys> move, the right side previews the first 40 lines or the folder's entries, <Keys>enter</Keys> opens the item with `xdg-open`, <Keys>esc</Keys> closes
 
 ## key sequences and modes
 
-- `ctrl-alt-space` opens a small bar that reads the next keys and runs what `sequences.json` maps them to
+- <Keys>ctrl-alt-space</Keys> opens a small bar that reads the next keys and runs what `sequences.json` maps them to
 - file: `dactyl/sequences.json` in the app home. the one shipped has nothing bound
 - a sequence is chords joined with `>`, as in Rex: `ctrl+b>c` means `ctrl+b`, then `c`
 - a chord is modifiers joined with `+` and a key: `ctrl+b`, `shift+c` or `C`, `space`, `enter`, `esc`
 - an action is a keys.json action: `"tab.new"`, `"pane.split:right"`, or `{ "command": "tab.select", "args": { "index": 2 } }`
-- `"mode:name"` as an action enters a mode. the keys in `modes.name` run until `esc`
+- `"mode:name"` as an action enters a mode. the keys in `modes.name` run until <Keys>esc</Keys>
 
 ```json
 {
@@ -128,15 +147,15 @@ description: every shortcut in the recommended setup, and how to change them
 }
 ```
 
-- the bar starts empty: press `ctrl-alt-space`, then `ctrl+b`, then `c`
-- to start a sequence from its first chord, bind that chord in `keys.json` to a command named `dactyl-topbar.leader_` plus the chord: `"ctrl-b": "dactyl-topbar.leader_ctrl-b"` then makes `ctrl-b` then `c` work. this takes `ctrl-b` from programs in the terminal
-- a key that matches nothing, or `esc`, closes the bar
+- the bar starts empty: press <Keys>ctrl-alt-space</Keys>, then <Keys>ctrl+b</Keys>, then <Keys>c</Keys>
+- to start a sequence from its first chord, bind that chord in `keys.json` to a command named `dactyl-topbar.leader_` plus the chord: `"ctrl-b": "dactyl-topbar.leader_ctrl-b"` then makes <Keys>ctrl-b</Keys> then <Keys>c</Keys> work. this takes <Keys>ctrl-b</Keys> from programs in the terminal
+- a key that matches nothing, or <Keys>esc</Keys>, closes the bar
 - a sequence that is the start of a longer one cannot also run a command; the bar reports it when it opens
 
 ## go to directory and insert path
 
-- both open a list with a search field. `up` and `down` move, `enter` chooses, `esc` closes
-- a query that starts with `/`, `~`, `./` or `../` lists that folder. `tab` puts the selected row in the field, to go one folder deeper
+- both open a list with a search field. <Keys>up</Keys> and <Keys>down</Keys> move, <Keys>enter</Keys> chooses, <Keys>esc</Keys> closes
+- a query that starts with `/`, `~`, `./` or `../` lists that folder. <Keys>tab</Keys> puts the selected row in the field, to go one folder deeper
 
 | list | shows |
 | --- | --- |
@@ -147,77 +166,84 @@ description: every shortcut in the recommended setup, and how to change them
 
 ## copy mode
 
-- `ctrl-alt-c` puts a cursor on the terminal's cursor. move it, select, copy. the keys are Rex's
-- `esc` or `q` leaves and scrolls back to where the terminal was
+- <Keys>ctrl-alt-c</Keys> puts a cursor on the terminal's cursor. move it, select, copy. the keys are Rex's
+- <Keys>esc</Keys> or <Keys>q</Keys> leaves and scrolls back to where the terminal was
 
 | keys | does |
 | --- | --- |
-| `h` `j` `k` `l`, arrows | move one cell |
-| `w` `b` `e`, `W` `B` `E` | next word, previous word, end of word; capitals count punctuation as part of the word |
-| `0` or `home`, `^`, `$` or `end` | line start, first character, last character |
-| `H` `M` `L` | top, middle, bottom of the screen |
-| `ctrl-u` `ctrl-d` | half a page up, down |
-| `ctrl-b` or `pageup`, `ctrl-f` or `pagedown` | a page up, down |
-| `ctrl-y` `ctrl-e` | scroll one row up, down |
-| `g` `G` | top, bottom of the history |
-| `{` `}` | previous, next blank row |
-| `%` | matching bracket |
-| `f` `F` `t` `T` then a character | find it on the line: forward, backward, and stopping one short |
-| `;` `,` | repeat the find, same way and other way |
-| `/` `?` then text and `enter` | search forward, backward. lowercase text ignores case |
-| `n` `N` | repeat the search, same way and other way |
-| `1` to `9`, then `0` | a count for the next motion |
-| `v` `V` | start or end a selection: by character, by line |
-| `shift-arrows`, `alt-shift-left`, `alt-shift-right`, `shift-home`, `shift-end`, `shift-pageup`, `shift-pagedown` | move and select |
-| `o` | jump to the other end of the selection |
-| `y` or `enter` | copy the selection and leave |
-| `D` | copy to the end of the line and leave |
+| <Keys>h</Keys> <Keys>j</Keys> <Keys>k</Keys> <Keys>l</Keys>, arrows | move one cell |
+| <Keys>w</Keys> <Keys>b</Keys> <Keys>e</Keys>, <Keys>W</Keys> <Keys>B</Keys> <Keys>E</Keys> | next word, previous word, end of word; capitals count punctuation as part of the word |
+| <Keys>0</Keys> or <Keys>home</Keys>, <Keys>^</Keys>, <Keys>$</Keys> or <Keys>end</Keys> | line start, first character, last character |
+| <Keys>H</Keys> <Keys>M</Keys> <Keys>L</Keys> | top, middle, bottom of the screen |
+| <Keys>ctrl-u</Keys>, <Keys>ctrl-d</Keys> | half a page up, down |
+| <Keys>ctrl-b</Keys> or <Keys>pageup</Keys>, <Keys>ctrl-f</Keys> or <Keys>pagedown</Keys> | a page up, down |
+| <Keys>ctrl-y</Keys>, <Keys>ctrl-e</Keys> | scroll one row up, down |
+| <Keys>g</Keys> <Keys>G</Keys> | top, bottom of the history |
+| <Keys>{'{'}</Keys> <Keys>{'}'}</Keys> | previous, next blank row |
+| <Keys>%</Keys> | matching bracket |
+| <Keys>f</Keys> <Keys>F</Keys> <Keys>t</Keys> <Keys>T</Keys> then a character | find it on the line: forward, backward, and stopping one short |
+| <Keys>;</Keys> <Keys>,</Keys> | repeat the find, same way and other way |
+| <Keys>/</Keys> <Keys>?</Keys> then text and <Keys>enter</Keys> | search forward, backward. lowercase text ignores case |
+| <Keys>n</Keys> <Keys>N</Keys> | repeat the search, same way and other way |
+| <Keys>1</Keys> to <Keys>9</Keys>, then <Keys>0</Keys> | a count for the next motion |
+| <Keys>v</Keys> <Keys>V</Keys> | start or end a selection: by character, by line |
+| <Keys>shift-arrows</Keys>, <Keys>alt-shift-left</Keys>, <Keys>alt-shift-right</Keys>, <Keys>shift-home</Keys>, <Keys>shift-end</Keys>, <Keys>shift-pageup</Keys>, <Keys>shift-pagedown</Keys> | move and select |
+| <Keys>o</Keys> | jump to the other end of the selection |
+| <Keys>y</Keys> or <Keys>enter</Keys> | copy the selection and leave |
+| <Keys>D</Keys> | copy to the end of the line and leave |
 
 ## find and view
 
 | action | keys | note |
 | --- | --- | --- |
-| find | `ctrl-shift-f` |  |
-| increase, decrease, reset font size | `ctrl-=`, `ctrl--`, `ctrl-0` | zooms the whole interface, as rex-rune does |
-| toggle sidebar | `ctrl-shift-b` | hiding the sidebar moves the tabs into the top bar |
-| toggle toolbar layout | `ctrl-shift-s` | Rex has above, left and right; dactyl has above and left |
-| toggle activity | `ctrl-shift-.` and `ctrl->` | sidebar shown: the sidebar switches to activity. sidebar hidden: activity opens as a popup |
-| focus tab filter | `ctrl-alt-f` | shows the sidebar and a filter field over the session list. `enter` shows the first match, `esc` clears it |
+| find | <Keys>ctrl-shift-f</Keys> |  |
+| increase, decrease, reset font size | <Keys>ctrl-=</Keys>, <Keys>ctrl--</Keys>, <Keys>ctrl-0</Keys> | zooms the whole interface, terminal text included, as rex-rune does |
+| toggle sidebar | <Keys>ctrl-shift-b</Keys> | hiding the sidebar moves the tabs into the top bar |
+| toggle toolbar layout | <Keys>ctrl-shift-s</Keys> | Rex has above, left and right; dactyl has above and left |
+| toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | sidebar shown: the sidebar switches to activity. sidebar hidden: activity opens as a popup |
+| focus tab filter | <Keys>ctrl-alt-f</Keys> | shows the sidebar and a filter field over the session list. <Keys>enter</Keys> shows the first match, <Keys>esc</Keys> clears it |
+
+## zoom
+
+- <Keys>ctrl-=</Keys> or <Keys>ctrl-+</Keys> zooms in, <Keys>ctrl--</Keys> zooms out, <Keys>ctrl-0</Keys> goes back to 100%. the numpad keys work too
+- steps of 10%, from 50% to 300%. the top bar shows the percentage for a moment, and the zoom is kept after a restart
+- to change only the terminal text, set terminal font size in the palette
+- if the keys do nothing, run `clients/linux/setup/install.sh` again: it adds the missing ones
 
 ## how keys were chosen
 
 | rule | why |
 | --- | --- |
-| Rex's `cmd+x` becomes `ctrl-shift-x` | linux has no `cmd`, and plain `ctrl+letter` belongs to the shell |
-| Rex's `alt+cmd+x` becomes `ctrl-alt-x` | same choice rex-rune made for pane focus |
-| Rex's `cmd+x` becomes `ctrl-alt-x` when `ctrl-shift-x` already has Rex's `shift+cmd+x` | go to anything next to the palette, best fit next to zoom |
-| plain `ctrl+letter`, `alt+letter` and function keys are never taken | programs in the terminal need them |
-| no `super` bindings | the window manager owns them |
+| Rex's <Keys>cmd+x</Keys> becomes <Keys>ctrl-shift-x</Keys> | linux has no <Keys>cmd</Keys>, and plain <Keys>ctrl+letter</Keys> belongs to the shell |
+| Rex's <Keys>alt+cmd+x</Keys> becomes <Keys>ctrl-alt-x</Keys> | same choice rex-rune made for pane focus |
+| Rex's <Keys>cmd+x</Keys> becomes <Keys>ctrl-alt-x</Keys> when <Keys>ctrl-shift-x</Keys> already has Rex's <Keys>shift+cmd+x</Keys> | go to anything next to the palette, best fit next to zoom |
+| plain <Keys>ctrl+letter</Keys>, <Keys>alt+letter</Keys> and function keys are never taken | programs in the terminal need them |
+| no <Keys>super</Keys> bindings | the window manager owns them |
 
-- cost: `ctrl-alt` chords are used for 29 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
-- cost: `ctrl-shift-left` and `ctrl-shift-right` split panes, so programs that select by word with those keys lose them inside Dactyl
+- cost: <Keys>ctrl-alt</Keys> chords are used for 29 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
+- cost: <Keys>ctrl-shift-left</Keys> and <Keys>ctrl-shift-right</Keys> split panes, so programs that select by word with those keys lose them inside Dactyl
 
 ## herdr-app keys that still work
 
-- splits: `ctrl-shift-o`, `ctrl-shift-e`
-- zoom: `ctrl-shift-z`
-- pane focus: `alt-h/j/k/l`, `alt-left`, `alt-right`
-- pane swap: `alt-shift-h/j/k/l`
+- splits: <Keys>ctrl-shift-o</Keys>, <Keys>ctrl-shift-e</Keys>
+- zoom: <Keys>ctrl-shift-z</Keys>
+- pane focus: <Keys>alt-h/j/k/l</Keys>, <Keys>alt-left</Keys>, <Keys>alt-right</Keys>
+- pane swap: <Keys>alt-shift-h/j/k/l</Keys>
 
 ## different from Rex
 
 | key | Rex | Dactyl |
 | --- | --- | --- |
-| `ctrl-shift-w` | closes the focused pane first | closes the whole tab. `ctrl-shift-x` closes one pane |
-| `ctrl-shift-k` | change session | change session. herdr-app's picker lost this key |
+| <Keys>ctrl-shift-w</Keys> | closes the focused pane first | closes the whole tab. <Keys>ctrl-shift-x</Keys> closes one pane |
+| <Keys>ctrl-shift-k</Keys> | change session | change session. herdr-app's picker lost this key |
 | move tab | stops at the ends | wraps at the ends |
 | font size keys | change terminal font size | zoom the whole interface |
 | split best fit | not documented | right when the pane has at least 2.1 columns per row, else down |
 | navigate back, forward | not documented how far back | the last 50 panes since the window opened |
-| go to directory | not documented what `enter` does | `cd` in a shell pane, a new tab elsewhere |
+| go to directory | not documented what <Keys>enter</Keys> does | `cd` in a shell pane, a new tab elsewhere |
 | insert path | inserts at the cursor | pastes at the cursor through the clipboard |
 | copy mode selection | character, line and block | character and line |
-| key sequences | any key starts one | `ctrl-alt-space` starts one, or a chord bound to `dactyl-topbar.leader_<chord>` |
+| key sequences | any key starts one | <Keys>ctrl-alt-space</Keys> starts one, or a chord bound to `dactyl-topbar.leader_<chord>` |
 | undo close | reopens the last closed pane | reopens a tab or session as well; pane layout inside a tab is not restored |
 | mark as unread | marks a tab or pane | marks a tab |
 | float pane | floats the pane or docks it | the same, in a window with a title bar |
@@ -225,18 +251,18 @@ description: every shortcut in the recommended setup, and how to change them
 | relaunch when idle | waits until windows are out of sight | waits until no agent is working |
 
 - 71 of Rex's 80 default shortcuts are bound
-- 9 need something herdr-app does not have yet
+- 9 are not, checked against the commands of herdr-app 0.1.21
 
-| Rex shortcut | missing in herdr-app |
+| Rex shortcut | why it is not bound |
 | --- | --- |
 | new window | a second window on the same app home. herdr-app refuses to start another one there |
-| refresh sessions | a command that re-reads a core. the window reads its cores live |
-| jump to previous, next prompt | prompt marks in scrollback. `terminal.scroll` only goes by lines, pages, top and bottom |
-| find next, find previous | search commands outside the find bar; `enter` and `shift-enter` work inside it |
-| send key (5 keys) | Rex's docs do not say what each key sends |
-| reveal toolbar, reveal pane header | the top bar and pane headers are always shown |
+| refresh sessions | there is no command to re-read a core. the window reads its cores live |
+| jump to previous, next prompt | there are no prompt marks in scrollback. `terminal.scroll` only goes by lines, pages, top and bottom |
+| find next, find previous | `terminal.search` only opens the find bar. <Keys>enter</Keys> and <Keys>shift-enter</Keys> move through matches inside it |
+| send key (5 keys) | `terminal.send_key` can send them, but Rex's docs do not say what each key sends |
+| reveal toolbar, reveal pane header | nothing to reveal: the top bar and pane headers are always shown |
 
-- Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on `ctrl-alt-space`; `keys.json` itself takes single chords only
+- Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on <Keys>ctrl-alt-space</Keys>; `keys.json` itself takes single chords only
 
 ## change a key
 

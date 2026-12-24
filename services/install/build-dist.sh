@@ -47,6 +47,8 @@ targets=
 for target in linux-x86_64 linux-aarch64 windows-x86_64; do
     want=$(lock "$target")
     [ -n "$want" ] || continue
+    # no window app is offered for a platform whose dactyl-core did not build
+    [ -f "$built/dactyl-core-$target.tar.gz" ] || [ -f "$built/dactyl-core-$target.zip" ] || continue
     name=herdr-app-$target.tar.gz
     got=$work/$name
     if [ -n "${DACTYL_APP_CACHE:-}" ] && [ -f "$DACTYL_APP_CACHE/$name" ]; then

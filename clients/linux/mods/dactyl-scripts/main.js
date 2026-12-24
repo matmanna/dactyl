@@ -2,7 +2,8 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, exec, home, appHome, checking, nextCommand } from "herdr";
 
-const SHOWN = 10;
+const SHOWN = 8;
+const NOTE = 300;
 
 async function lua(args, timeout) {
   let last = null;
@@ -100,9 +101,9 @@ export default class DactylScripts extends View {
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.at = i; this.choose(a, cx); })
       .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_color(t.foreground).child(a.title))
-        .when(Boolean(a.description), (e) => e.child(div().text_size(12).text_color(t.dim).child(a.description))))
-      .child(div().flex_none().text_size(12).text_color(t.muted).child(a.category ?? "Actions"));
+        .child(div().truncate().text_color(t.foreground).child(a.title))
+        .when(Boolean(a.description), (e) => e.child(div().truncate().text_size(12).text_color(t.dim).child(a.description))))
+      .child(div().flex_none().max_w(140).truncate().text_size(12).text_color(t.muted).child(a.category ?? "Actions"));
     return v_flex().id("dactyl-scripts").track_focus(this.handle).w_full().min_h(0).p(18).gap(12).rounded(8).bg(t.popover).text_size(13)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -123,6 +124,6 @@ export default class DactylScripts extends View {
       .child(div().text_color(this.query ? t.foreground : t.muted).child(this.query || "Type to filter"))
       .when(rows.length === 0, (e) => e.child(div().text_color(t.muted).child(this.actions.length ? "No action matches." : "No actions are defined in init.lua.")))
       .child(v_flex().gap(2).children(rows.slice(from, from + SHOWN).map((a, i) => row(a, from + i))))
-      .when(Boolean(this.note), (e) => e.child(div().pt(12).border_t_1().border_color(t.border).text_size(12).text_color(t.muted).child(this.note)));
+      .when(Boolean(this.note), (e) => e.child(div().pt(12).border_t_1().border_color(t.border).text_size(12).text_color(t.muted).child(this.note.length > NOTE ? `${this.note.slice(0, NOTE)}...` : this.note)));
   }
 }

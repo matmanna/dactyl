@@ -30,6 +30,14 @@ State files use the filesystem's directory permissions; core does not install a 
 
 Do not expose the socket or forward the raw API to people you would not trust with a shell on that machine.
 
+## What programs print
+
+A subscriber can ask to hear a terminal's bells, notifications, progress and
+clipboard writes. Clipboard text goes only to subscribers connected at that
+moment and is never stored or written to disk. Attached viewers already see the
+same bytes. Peer cores and network clients get none of these, and cannot list
+viewers or read resume commands.
+
 ## Sessions
 
 The default session is named default.
@@ -58,9 +66,41 @@ See [machines](machines.md).
 
 ## Saved command lines
 
-A kept terminal's state holds the command a program reported with OSC 7577, and the foreground command line a `[[resume.rule]]` with `action = "relaunch"` fitted.
-A command line that looks like it carries a secret is not kept for a rule (the README's "Resume rules" gives the test).
-That test does not cover the rest of the state: while a program runs, its terminal record holds the command it was started with and its current foreground command line, and the API serves both to clients.
+`terminals.json` holds each terminal's command line, its current foreground command line, the environment variables a caller added to it, its title and status text, and the commands kept for a relaunch.
+Before any of these is written, core looks for secrets:
+
+- a command line that looks like it holds one is saved empty, and so are a title or status text that do
+- a variable that looks like one is left out
+- a resume command that looks like it holds one, or a terminal that lost a variable this way, is not started again: the terminal gets a shell that says so, and `core.log` gives the reason without the command
+- a running core keeps the real values in memory, so clients still see them until it restarts
+- a `terminals.json` written by an older core is rewritten without them when core starts
+
+This is a guess from the text. It does not find every secret.
+
+It catches:
+
+- an option or variable with a value, whose name contains `token`, `secret`, `passw`, `passphrase`, `credential`, `apikey`, `api-key`, `api_key`, `auth`, `bearer`, `private`, `access-key`, `access_key`, `sshpass` or `_pwd`, and the options named exactly pass or pwd
+- the headers `Authorization`, `Proxy-Authorization`, `X-Api-Key`, `X-Auth-Token`, `Api-Key` and `Cookie`
+- `-p` for the mysql and mariadb tools, `sshpass` and `login` (docker, podman), `redis-cli -a`, and `curl -u user:password`
+- URLs with `user:password@`, a known key as the user, or a secret in the query
+- words starting like a known key (`sk-`, `sk_live_`, `rk_live_`, `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `glpat-`, `xoxb-`, `xoxp-`, `xoxa-`, `xoxs-`, `eyJ`, `AKIA`, a PEM header)
+- words of 32 or more letters, digits and `_ + = -` with both letters and digits (a UUID, alone or with a word in front, is exempt)
+
+It misses, among others:
+
+- a password as a plain argument, or after an option whose name says nothing (`-p`, `-k`, `-P`, or one named just key) in a program not listed above
+- short keys with no known prefix, keys holding other characters such as `/` or `.`, and long keys made only of letters or only of digits
+- a secret split by spaces or hidden by quoting or encoding
+- a value under a name ending in `sock`, `file`, `path` or `dir`, which is taken to be a location
+- secrets in folder names, terminal names and labels
+
+It also flags some harmless text, such as an author option with a value (because of `auth`) or a git commit hash. The cost is one relaunch.
+
+Other files are not covered:
+
+- saved screens and history hold what programs printed, including echoed command lines
+- `restart-env.json` holds core's whole environment while a restart hands over to the new core
+- client documents and viewer drafts are saved as clients and people wrote them
 
 ## State and endpoints
 

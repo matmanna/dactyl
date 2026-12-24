@@ -17,6 +17,7 @@ pub const PLAIN_QUEUE: usize = 1024;
 pub struct Events {
     pub seq: u64,
     pub(crate) subs: Vec<Sub>,
+    pub(crate) extras: crate::extras::Extras,
 }
 
 #[derive(Clone, Default)]
@@ -30,6 +31,8 @@ pub struct Filter {
     /// (`piher.cmd.t7`, `piher.*`). Empty hears every document event, as it always
     /// has, but only while no terminal is selected: a document concerns no terminal.
     pub docs: Vec<String>,
+    /// Kinds of `extra` notification it asked for (see `extras.rs`); none unless named.
+    pub extras: Vec<String>,
     /// A core that dialed in: only what is here. What it hears from us it
     /// passes on, so two machines that added each other would echo forever.
     pub here_only: bool,
@@ -37,7 +40,7 @@ pub struct Filter {
 
 impl Filter {
     /// `record`: a terminal as clients see it (here or on another machine).
-    fn matches(&self, record: &Value) -> bool {
+    pub(crate) fn matches(&self, record: &Value) -> bool {
         self.terminal.as_ref().is_none_or(|a| record["address"] == a.as_str())
             && self.children_of.as_ref().is_none_or(|p| record["parent"] == p.as_str())
             && self.labels.iter().all(|(k, v)| record["labels"][k] == v.as_str())
@@ -69,7 +72,7 @@ impl Filter {
     /// Whether it wants terminal facts at all. Naming anything narrows, as it does
     /// in every other dimension of this filter, so naming documents and no terminal
     /// asks for documents alone; naming both asks for both.
-    fn wants_terminals(&self) -> bool {
+    pub(crate) fn wants_terminals(&self) -> bool {
         self.docs.is_empty() || !self.all_terminals()
     }
 }
@@ -87,7 +90,7 @@ pub(crate) enum Target<'a> {
     },
 }
 
-fn record(t: &Terminal) -> Value {
+pub(crate) fn record(t: &Terminal) -> Value {
     json!(crate::terminals::Public(t.clone()))
 }
 
@@ -105,11 +108,11 @@ pub enum Sink {
 }
 
 pub(crate) struct Sub {
-    filter: Filter,
-    sink: Sink,
+    pub(crate) filter: Filter,
+    pub(crate) sink: Sink,
 }
 
-fn notification(method: &str, params: Value) -> String {
+pub(crate) fn notification(method: &str, params: Value) -> String {
     format!("{}\n", json!({"jsonrpc": "2.0", "method": method, "params": params}))
 }
 

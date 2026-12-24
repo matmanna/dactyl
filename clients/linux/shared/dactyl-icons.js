@@ -175,7 +175,7 @@ function assetPath(r, wide) {
 // a finished tile: a dactyl or simple icons svg when there is one, else herdr's icon or a letter on a flat tile
 export function tile(program, h, opts = {}) {
   const wide = Boolean(opts.wide);
-  const w = wide ? h * WIDE : h;
+  const w = wide ? Math.round(h * WIDE) : h;
   const r = resolve(program);
   if (r.kind === "tile" || r.kind === "si") return image(assetPath(r, wide)).w(w).h(h).flex_none();
   const box = div().w(w).h(h).flex_none().flex().items_center().justify_center()
@@ -193,10 +193,19 @@ export function describe(programs, attention) {
   return attention ? s + ", needs your input" : s;
 }
 
+const px = Math.round;
+const CLEAR = "#00000000";
+
+// a see-through color painted again over itself turns into a halo, so those rows get no ring around the cards
+export function ringOf(behind, chrome) {
+  const solid = behind.length < 9 || behind.slice(7).toLowerCase() === "ff";
+  return { solid, card: solid ? behind : CLEAR, deck: solid ? behind : "#00000038", dot: (solid ? behind : chrome).slice(0, 7) };
+}
+
 // the state dot in a ring-coloured cutout, centred on (x, y); it stops shrinking below 8 px so small decks keep it readable
 function cutout(x, y, k, ring, color) {
-  const d = Math.max(14 * k, 8), o = d + 2 * Math.max(4 * k, 2);
-  return div().absolute().left(x - o / 2).top(y - o / 2).size(o).rounded(o / 2).bg(ring).flex().items_center().justify_center()
+  const d = 2 * px(Math.max(14 * k, 8) / 2), o = d + 2 * Math.max(px(4 * k), 2);
+  return div().absolute().left(px(x) - o / 2).top(px(y) - o / 2).size(o).rounded(o / 2).bg(ring).flex().items_center().justify_center()
     .child(div().size(d).rounded(d / 2).flex_none().bg(color));
 }
 
@@ -212,24 +221,40 @@ export function stackSize(h, wide = true) {
   return { w: (fw + 12) * k, h: 84 * k, frontTop: 16 * k, frontCenter: 48 * k };
 }
 
+// where the cards of a stack sit, on whole pixels so every ring keeps one thickness
+export function stackCards(count, h, wide = true) {
+  const k = h / 64;
+  const fw = wide ? 82 : 64;
+  const ring = Math.max(1, px(2 * k));
+  const front = { x: px(4 * k), y: px(16 * k), w: px(fw * k), h };
+  const behind = [];
+  for (let d = Math.min(2, count - 1); d >= 1; d--) {
+    behind.push({ d, x: px((4 + 5 * d) * k), y: px((16 - 8 * d) * k), w: px((fw - 10 * d) * k), h: px(30 * k) });
+  }
+  return { ring, front, behind };
+}
+
 // front tile with up to 2 slivers above it; programs[0] is the front tile
 export function stack(programs, h, opts = {}) {
   const wide = opts.wide ?? true;
-  const ring = opts.ring ?? theme()?.chrome ?? "#17181B";
+  const chrome = theme()?.chrome ?? "#17181B";
+  const ring = ringOf(opts.ring ?? chrome, chrome);
   const list = programs.slice(0, 3);
   const k = h / 64;
   const fw = wide ? 82 : 64;
   const layers = [];
-  for (let d = Math.min(2, list.length - 1); d >= 1; d--) {
-    const x = 4 + 5 * d, y = 16 - 8 * d, w = fw - 10 * d;
-    layers.push(rect((x - 2) * k, (y - 2) * k, (w + 4) * k, 34 * k, 12 * k, ring));
-    let sliver = rect(x * k, y * k, w * k, 30 * k, 10 * k, darken(tileColor(list[d]), 0.1 * d));
+  const cards = stackCards(list.length, h, wide);
+  const r = cards.ring;
+  for (const { d, x, y, w, h: tall } of cards.behind) {
+    layers.push(rect(x - r, y - r, w + 2 * r, tall + 2 * r, 12 * k, ring.card));
+    let sliver = rect(x, y, w, tall, 10 * k, darken(tileColor(list[d]), 0.1 * d));
     if (opts.edge ?? true) sliver = sliver.border_t(1).border_color(lightTheme() ? "#00000024" : SLIVER_EDGE);
     layers.push(sliver);
   }
-  layers.push(rect(1.5 * k, 13.5 * k, (fw + 5) * k, 69 * k, (wide ? 20.5 : 17.5) * k, ring));
-  layers.push(div().absolute().left(4 * k).top(16 * k).child(tile(list[0] ?? null, h, { wide })));
-  if (opts.attention) layers.push(cutout((fw - 2) * k, 13 * k, k, ring, opts.attentionColor ?? ATTENTION));
+  const f = cards.front;
+  if (list.length > 1) layers.push(rect(f.x - r, f.y - r, f.w + 2 * r, f.h + 2 * r, (wide ? 20.5 : 17.5) * k, ring.card));
+  layers.push(div().absolute().left(f.x).top(f.y).child(tile(list[0] ?? null, h, { wide })));
+  if (opts.attention) layers.push(cutout((fw - 2) * k, 13 * k, k, ring.dot, opts.attentionColor ?? ATTENTION));
   const size = stackSize(h, wide);
   let el = div().id(opts.id ?? "dactyl-stack").relative().w(size.w).h(size.h).flex_none().children(layers)
     .accessibility_label(describe(list, opts.attention));
@@ -272,16 +297,15 @@ export function deckWidth(n, h) {
 }
 
 export function deck(programs, h, opts = {}) {
-  const ring = opts.ring ?? theme()?.chrome ?? "#17181B";
+  const chrome = theme()?.chrome ?? "#17181B";
+  const ring = ringOf(opts.ring ?? chrome, chrome);
   const list = programs.slice(0, 4);
   const n = Math.max(1, list.length);
   const k = h / 64;
   if (n === 1) {
-    const flat = [
-      rect(0, 0, 89 * k, 71 * k, 21.5 * k, ring),
-      div().absolute().left(3.5 * k).top(3.5 * k).child(tile(list[0] ?? null, h, { wide: true })),
-    ];
-    if (opts.attention) flat.push(cutout(80 * k, 8 * k, k, ring, opts.attentionColor ?? ATTENTION));
+    const pad = Math.max(1, px(3.5 * k));
+    const flat = [div().absolute().left(pad).top(pad).child(tile(list[0] ?? null, h, { wide: true }))];
+    if (opts.attention) flat.push(cutout(80 * k, 8 * k, k, ring.dot, opts.attentionColor ?? ATTENTION));
     let one = div().id(opts.id ?? "dactyl-deck").relative().w(89 * k).h(71 * k).flex_none().children(flat)
       .accessibility_label(describe(list, opts.attention));
     if (opts.tooltip !== false) one = one.tooltip(describe(programs, opts.attention));
@@ -292,21 +316,21 @@ export function deck(programs, h, opts = {}) {
   const out = [];
   for (let i = n - 1; i >= 0; i--) {
     const { cx, cy, s } = L.layers[i];
-    const left = (cx - (CW / 2) * s - L.minX) * k, top = (cy - (CH / 2) * s - L.minY) * k;
+    const left = px((cx - (CW / 2) * s - L.minX) * k), top = px((cy - (CH / 2) * s - L.minY) * k);
     const bw = CW * s * k, bh = CH * s * k;
-    out.push(svg(`${BASE}/deck/ring.${i}.svg`).absolute().left(left).top(top).w(bw).h(bh).text_color(ring));
+    out.push(svg(`${BASE}/deck/ring.${i}.svg`).absolute().left(left).top(top).w(bw).h(bh).text_color(ring.deck));
     const r = resolve(list[i] ?? null);
     if (r.kind === "tile" || r.kind === "si") {
       const dir = r.kind === "tile" ? "tiles" : "si";
       out.push(image(`${BASE}/deck/${dir}/${r.name}.${i}.svg`).absolute().left(left).top(top).w(bw).h(bh));
     } else {
       const th = 64 * s * k, tw = 82 * s * k;
-      out.push(div().absolute().left((cx - 41 * s - L.minX) * k).top((cy - 32 * s - L.minY) * k).child(tile(list[i] ?? null, th, { wide: true })).w(tw).h(th));
+      out.push(div().absolute().left(px((cx - 41 * s - L.minX) * k)).top(px((cy - 32 * s - L.minY) * k)).child(tile(list[i] ?? null, th, { wide: true })).w(tw).h(th));
     }
   }
   if (opts.attention) {
     const [dx, dy] = L.layers[0].dot;
-    out.push(cutout((dx - L.minX) * k, (dy - L.minY) * k, k, ring, opts.attentionColor ?? ATTENTION));
+    out.push(cutout((dx - L.minX) * k, (dy - L.minY) * k, k, ring.dot, opts.attentionColor ?? ATTENTION));
   }
   let el = div().id(opts.id ?? "dactyl-deck").relative().w(L.w * k).h(L.h * k).flex_none().children(out)
     .accessibility_label(describe(list, opts.attention));

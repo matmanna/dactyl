@@ -58,7 +58,7 @@ diff -ru /tmp/hc-renamed . -x target -x vendor -x Cargo.lock -x .git
 
 ## kept as upstream has it, on purpose
 
-- the wire protocol: json-rpc methods, framing, `schema/hc.openrpc.json` (file name and content apart from the word `dcore` in descriptions), protocol generation 1, version `0.1.23`
+- the wire protocol: json-rpc methods, framing, `schema/hc.openrpc.json` (file name, and every upstream method as upstream has it), protocol generation 1, version `0.1.23`
 - `OSC 7501` and `OSC 7577` formats, and the `OSC7577_TOKEN` variable
 - `<hc>` and `[hc]` tags in text typed to agents, and the `hc-tcp1` endpoint line: clients and agents may read them
 - the peer protocol name `herdr-core/1` (ALPN) in `network/net.rs`
@@ -74,7 +74,7 @@ diff -ru /tmp/hc-renamed . -x target -x vendor -x Cargo.lock -x .git
 independence from herdr-core:
 
 - `crates/dactyl-core/src/releases.rs`: the default release host is `https://get.dactyl.fly/releases`, never herdr's. `DACTYL_RELEASES_URL` overrides it. `dcore update --from <binary>` still works and only accepts a binary whose `--version` starts with `dcore `
-- `distribution/install.sh`, `distribution/install.ps1`: same default host. `scripts/manifest` still needs `RELEASES_URL`
+- `distribution/install.sh`, `distribution/install.ps1`: same default host. `scripts/manifest` still needs `RELEASES_URL`. `DC_MANIFEST` names a release list already checked by Dactyl's installer
 - `crates/dactyl-core/src/sweep.rs`, `client.rs`, `api/run.rs`, `exec.rs`: a core started inside a herdr-core terminal drops herdr's `HC_SCOPE`, `HC_RUNTIME`, `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` from itself and from programs it starts
 - `crates/dactyl-core/src/api/run.rs`: programs in a terminal also get `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` (this core's socket), for tools written for herdr-core. herdr's own `hc` ignores the id because the socket is not its core's (upstream `client.rs`, `terminal_id`)
 
@@ -86,6 +86,23 @@ resume rules:
 - `crates/dactyl-core/src/kept.rs`, `config.rs`: rules loaded at recovery, `resume` config section
 - `crates/dactyl-core/tests/resume.rs`: two end-to-end tests
 - docs: `README.md` (fork note, install, "Resume rules"), `schema/README.md`, `docs/security.md`, `crates/dactyl-core/src/SKILL.md`, `crates/dactyl-core/src/help.txt`, `docs/commands.md` (generated from the help), `AGENTS.md`
+
+secrets kept out of saved state:
+
+- `crates/dactyl-core/src/secrets.rs` (new): the guess at which command lines and variables hold a secret (moved from `resume/rules.rs`)
+- `crates/dactyl-core/src/runtime.rs`: the copy of the registry that goes to disk loses them; an older file is rewritten at start
+- `crates/dactyl-core/src/terminals.rs` (`withheld_env`), `resume.rs`, `resume/rules.rs`, `kept.rs`, `input.rs`: nothing withheld is started again, and the new shell says so
+- `crates/dactyl-core/tests/persistence.rs`, `tests/resume.rs`: end-to-end tests
+- docs: `README.md`, `docs/security.md`
+
+additions for rex compatibility (additive only; herdr clients see no change unless they ask):
+
+- new files: `crates/dactyl-core/src/extras.rs`, `src/api/extras.rs`, `crates/ghostty-vt/src/extra.rs`, `crates/dactyl-core/tests/extras.rs`
+- moved: the `network.*` handlers from `api.rs` to the new `src/api/network.rs`, unchanged but for `pub(super)`, to keep `api.rs` under the file cap
+- small edits: `api.rs` and `api/types.rs` (eight methods, optional `terminal.read` and `events.subscribe` params, `hello.features`), `api/run.rs`, `events.rs`, `viewers.rs`, `input.rs`, `keys.rs`, `resume.rs`, `runtime.rs`, `remote/route.rs`, `cli.rs` (methods with no command), `lib.rs`, `ghostty-vt/src/lib.rs`
+- `schema/hc.openrpc.json` is regenerated, so it now differs from upstream's beyond the rename
+- `tests/data/herdr-core-0.1.23.openrpc.json` is the output of `herdr-core schema` from the 0.1.23 release (Apache-2.0). `tests/compat.rs` fails if a herdr-core method, param or result field stops being served as that snapshot says
+- docs: `schema/README.md`, `docs/security.md`
 
 reporting:
 
@@ -104,3 +121,10 @@ reporting:
 - `cargo fmt --all -- --check`: ok
 - `cargo clippy --locked --all-targets -- -D warnings`: 3 errors, all in upstream code this fork did not touch (`network/chain.rs:852`, `network/proxy.rs:109`, `platform/unix_tcp.rs:85`). upstream's ci pins rust 1.95.0; these lints are newer
 - not run: `cargo deny check` (not installed), clippy for the windows target (target not installed), `just` (not installed; the commands above are what its recipes run)
+
+## checks of the rex additions, 2026-12-23, linux x86_64
+
+- `cargo test -p dactyl-core -p ghostty-vt`: 758 passed, 2 failed, 5 ignored. one failure was a missing command list entry, fixed and rerun (306 passed). the other is the tmpfs install test above
+- `cargo fmt --all -- --check`: ok
+- `cargo clippy --all-targets`: only the 3 upstream lints above
+- herdr-app 0.1.21 on a hidden display ran against this build: typing, split, clear and theme, with no errors in the window

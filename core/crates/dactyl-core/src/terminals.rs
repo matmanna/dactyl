@@ -26,6 +26,10 @@ pub struct Terminal {
     /// Only caller overrides, never the inherited core environment.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restart_env: BTreeMap<String, String>,
+    /// A variable that looked like a secret was left out of the saved `restart_env`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(skip)]
+    pub(crate) withheld_env: bool,
     #[serde(default)]
     pub restart_after_ms: u64,
     #[serde(default)]
@@ -211,7 +215,7 @@ pub fn parse_id(local: &str) -> Option<u32> {
     u32::try_from(before.checked_add(rest)? + 1).ok()
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Registry {
     pub next_id: u32,
     /// The holder these terminals run under.
@@ -279,6 +283,7 @@ impl Registry {
                 keep: new.keep,
                 last_cwd: None,
                 restart_env: BTreeMap::new(),
+                withheld_env: false,
                 restart_after_ms: 0,
                 restart_delay_ms: 0,
                 program_started_ms: None,
@@ -330,6 +335,11 @@ impl Registry {
 
     fn live_named(&self, name: &str) -> Option<&Terminal> {
         self.terminals.values().find(|t| t.is_live() && t.name.as_deref() == Some(name))
+    }
+
+    /// True if anything that looked like a secret was taken out.
+    pub(crate) fn withhold_secrets(&mut self) -> bool {
+        self.terminals.values_mut().fold(false, |changed, t| t.withhold_secrets() | changed)
     }
 
     /// An id means that terminal forever; a name means whoever holds it now,
@@ -444,6 +454,7 @@ const PRIVATE: &[&str] = &[
     "afar",
     "last_cwd",
     "restart_env",
+    "withheld_env",
     "restart_after_ms",
     "restart_delay_ms",
     "program_started_ms",

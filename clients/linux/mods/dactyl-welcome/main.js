@@ -1,16 +1,22 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions } from "herdr";
+import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions, notify } from "herdr";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
+import { reduced } from "./dactyl-motion.js";
+
+// with reduce motion the card and the mascot are simply where they end up
+const ease = (el, prop, duration) => (reduced() ? el : el.transition(prop, { duration, easing: "ease-in-out" }));
+const give = (el, prop, policy) => (reduced() ? el : el.spring(prop, policy));
 
 const LOOKS = [
   { id: "auto", label: "Auto", theme: "dactyl", other: "dactyl-light" },
   { id: "dark", label: "Dark", theme: "dactyl", glass: "dactyl-glass", appearance: "dark" },
+  { id: "charcoal", label: "Charcoal", theme: "dactyl-charcoal", glass: "dactyl-glass-charcoal", appearance: "dark" },
   { id: "night", label: "Night", theme: "dactyl-night", appearance: "dark" },
   { id: "mocha", label: "Mocha", theme: "dactyl-catppuccin-mocha", appearance: "dark" },
   { id: "light", label: "Light", theme: "dactyl-light", glass: "dactyl-glass-light", appearance: "light" },
 ];
-const SIDEBAR = [["left", "Left"], ["right", "Right"], ["hidden", "Hidden"]];
+const SIDEBAR = [["hidden", "Hidden"], ["left", "Left"], ["right", "Right"]];
 const BAR = [["top", "Top"], ["bottom", "Bottom"]];
 const WINDOW = [["solid", "Solid"], ["glass", "Glass"]];
 const GAPS = [["off", "Together"], ["8", "Spaced"]];
@@ -32,6 +38,12 @@ const WAKE = [
   [120, REST],
 ];
 
+// wing-N.png is the wing at 3 degree steps; 6 is at rest
+const WINGS = 11;
+const WING_REST = 6;
+const WAVE = [5, 3, 1, 0, 1, 3, 5, 7, 9, 10, 9, 7, 5, 3, 1, 0, 1, 3, 5, 7, 9, 8, 7, 5, 4, 5, 6];
+const WAVE_STEP = 36;
+
 const glassOn = () => /^dactyl-(glass|frost)$/.test(shared("layout") ?? "");
 
 export default class DactylWelcome extends View {
@@ -40,7 +52,11 @@ export default class DactylWelcome extends View {
     this.eye = "asleep";
     this.pose = REST;
     this.kicked = -1;
-    cx.spawn(async (cx) => {
+    this.wing = WING_REST;
+    if (reduced()) {
+      this.shown = true;
+      this.eye = "open";
+    } else cx.spawn(async (cx) => {
       await cx.sleep(20);
       this.shown = true;
       cx.notify();
@@ -55,7 +71,12 @@ export default class DactylWelcome extends View {
         cx.notify();
         await cx.sleep(95);
       }
-      await cx.sleep(420);
+      for (const wing of WAVE) {
+        this.wing = wing;
+        cx.notify();
+        await cx.sleep(WAVE_STEP);
+      }
+      await cx.sleep(200);
       this.eye = "shut";
       cx.notify();
       await cx.sleep(110);
@@ -70,13 +91,29 @@ export default class DactylWelcome extends View {
     closeOverlay(props()?.overlay);
   }
 
-  start() {
-    this.close();
-    if (spaces().length === 0) run("space.new", {});
+  // closing drops whatever a choice was still waiting on, so finish those first
+  leave(cx, then = () => {}) {
+    cx.spawn(async () => {
+      const waiting = this.waiting;
+      this.waiting = null;
+      try {
+        await waiting?.();
+        await this.writing;
+      } catch (e) {
+        notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
+      }
+      this.close();
+      then();
+    });
+  }
+
+  start(cx) {
+    this.leave(cx, () => { if (spaces().length === 0) run("space.new", {}); });
   }
 
   // eyes shut on the way up, open on landing
   hop(cx) {
+    if (reduced()) return;
     const turn = (this.turn = (this.turn ?? 0) + 1);
     this.eye = "shut";
     this.pose = { size: 75, lift: 12, response: 220, damping: 0.7 };
@@ -91,13 +128,19 @@ export default class DactylWelcome extends View {
 
   // colors cannot be eased, so the card in its old colors is drawn on top and fades away
   dissolve(cx, change) {
+    if (reduced()) return cx.spawn(change);
     const turn = (this.fade = (this.fade ?? 0) + 1);
     this.old = { t: theme(), view: this.view(), gone: false };
     this.veil = true;
+    this.waiting = change;
     cx.notify();
     cx.spawn(async (cx) => {
       await cx.sleep(DIP);
-      await change();
+      if (this.waiting === change) {
+        this.waiting = null;
+        this.writing = change();
+        await this.writing;
+      }
       await cx.sleep(90);
       if (turn !== this.fade) return;
       this.old = { ...this.old, gone: true };
@@ -118,15 +161,16 @@ export default class DactylWelcome extends View {
     const eyeW = 9;
     const eyeH = this.eye === "open" ? 11 : 1.5;
     const blink = { response: 150, damping: 0.55 };
+    const layer = (name) => ["top", "left", "width", "height"].reduce((el, prop) => give(el, prop, bounce),
+      image(`mods/dactyl-welcome/${name}.png`).absolute().top(top).left(left).w(size).h(size));
+    // every angle stays mounted, so none has to load mid-wave
+    const wings = Array.from({ length: WINGS }, (_, i) => layer(`wing-${i}`).opacity(i === this.wing ? 1 : 0));
     return div().relative().size(STAGE).flex_none()
-      .child(image("mods/dactyl-welcome/face.png").absolute()
-        .top(top).left(left).w(size).h(size)
-        .spring("top", bounce).spring("left", bounce).spring("width", bounce).spring("height", bounce))
-      .child(div().absolute().size(24).top(top + size * EYE - 12).left(left + size * EYE - 12)
-        .spring("top", bounce).spring("left", bounce)
-        .child(div().absolute().left((24 - eyeW) / 2).w(eyeW).rounded_full().bg("#28349A")
-          .top((24 - eyeH) / 2).h(eyeH).opacity(this.eye === "asleep" ? 0 : 1)
-          .spring("top", blink).spring("height", blink))
+      .child(layer("face"))
+      .children(wings)
+      .child(give(give(div().absolute().size(24).top(top + size * EYE - 12).left(left + size * EYE - 12), "top", bounce), "left", bounce)
+        .child(give(give(div().absolute().left((24 - eyeW) / 2).w(eyeW).rounded_full().bg("#28349A")
+          .top((24 - eyeH) / 2).h(eyeH).opacity(this.eye === "asleep" ? 0 : 1), "top", blink), "height", blink))
         .child(svg("mods/dactyl-welcome/lid.svg").absolute().top(6).left(6).size(12).text_color("#1A2478")
           .opacity(this.eye === "asleep" ? 1 : 0)));
   }
@@ -147,7 +191,8 @@ export default class DactylWelcome extends View {
     this.hop(cx);
     cx.notify();
     if (key !== "window") {
-      cx.spawn(async () => setOption(key, value));
+      this.writing = setOption(key, value);
+      cx.spawn(async () => this.writing);
       return;
     }
     if ((value === "glass") === glassOn()) return;
@@ -170,12 +215,12 @@ export default class DactylWelcome extends View {
   view() {
     const all = themes();
     const opts = layoutOptions();
-    return { all, at: this.current(all), glass: glassOn(), side: opts.sidebar ?? "left", bar: opts.bar ?? "top", gaps: opts.pane_gaps ?? "off" };
+    return { all, at: this.current(all), glass: glassOn(), side: opts.sidebar ?? "hidden", bar: opts.bar ?? "top", gaps: opts.pane_gaps ?? "8" };
   }
 
   tile(t, id, label, on, picture, choose, i) {
-    return v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().cursor_pointer().on_click((_e, cx) => choose(cx))
-      .relative().top(this.kicked === i ? -8 : 0).spring("top", { response: 300, damping: 0.45 })
+    return give(v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().cursor_pointer().on_click((_e, cx) => choose(cx))
+      .relative().top(this.kicked === i ? -8 : 0), "top", { response: 300, damping: 0.45 })
       .child(div().w_full().h(56).rounded(8).border(2).border_color(on ? t.accent : t.border).overflow_hidden().child(picture))
       .child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(label));
   }
@@ -207,7 +252,7 @@ export default class DactylWelcome extends View {
       (cx) => this.wear(i, cx), i));
     const row = (key, list, now, draw) => list.map(([value, label]) => this.tile(t, `${key}-${value}`, label, value === now, this.picture(plain, draw(value)), (cx) => this.pick(key, value, cx)));
     const start = h_flex().id("welcome-start").h(36).px(20).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground)
-      .font_medium().cursor_pointer().hover((s) => s.opacity(0.9)).on_click(() => this.start())
+      .font_medium().cursor_pointer().hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.start(cx))
       .child(spaces().length === 0 ? "Open a terminal" : "Done");
     const rows = v_flex().w_full().gap(16)
       .child(this.group(t, "Look", 1, looks))
@@ -230,25 +275,24 @@ export default class DactylWelcome extends View {
     const v = this.view();
     const at = v.at;
     const chrome = this.old?.t.chrome ?? "#000000";
-    const old = div().id("welcome-old").absolute().inset_0().opacity(this.old && !this.old.gone ? 1 : 0)
-      .transition("opacity", { duration: this.old?.gone ? DISSOLVE : 1, easing: "ease-in-out" })
+    const old = ease(div().id("welcome-old").absolute().inset_0().opacity(this.old && !this.old.gone ? 1 : 0), "opacity", this.old?.gone ? DISSOLVE : 1)
       .children(this.old ? [this.sheet(this.old.t, this.old.view)] : []);
-    const card = v_flex().id("dactyl-welcome").w(640).max_w_full().max_h_full().rounded(12).shadow_xl()
-      .relative().top(this.shown ? 0 : 28).spring("top", { response: 420, damping: 0.6 })
-      .opacity(this.shown ? 1 : 0).transition("opacity", { duration: 180, easing: "ease-out" })
+    const card = ease(give(v_flex().id("dactyl-welcome").w(640).max_w_full().max_h_full().rounded(12).shadow_xl()
+      .relative().top(this.shown ? 0 : 28), "top", { response: 420, damping: 0.6 })
+      .opacity(this.shown ? 1 : 0), "opacity", 180)
       .child(this.sheet(theme(), v))
       .child(old)
       .child(h_flex().id("welcome-mascot").absolute().top(9).left(0).right(0).justify_center().child(this.mascot()));
-    const veil = div().id("welcome-veil").absolute().inset_0().bg(chrome.length > 7 ? "#00000000" : chrome)
-      .opacity(this.veil ? 1 : 0).transition("opacity", { duration: this.veil ? DIP : DISSOLVE, easing: "ease-in-out" })
+    const veil = ease(div().id("welcome-veil").absolute().inset_0().bg(chrome.length > 7 ? "#00000000" : chrome)
+      .opacity(this.veil ? 1 : 0), "opacity", this.veil ? DIP : DISSOLVE)
       .child(div().absolute().inset_0().bg("#000000").opacity(chrome.length > 7 ? 0 : SCRIM));
     return div().id("welcome-window").relative().size_full().track_focus(this.handle)
       .on_key_down((e, cx) => {
         const from = Math.max(0, at);
         if (e.key === "right" || e.key === "tab") this.wear((from + 1) % LOOKS.length, cx);
         else if (e.key === "left") this.wear((from + LOOKS.length - 1) % LOOKS.length, cx);
-        else if (e.key === "enter") this.start();
-        else if (e.key === "escape") this.close();
+        else if (e.key === "enter") this.start(cx);
+        else if (e.key === "escape") this.leave(cx);
         else return;
         cx.stop_propagation();
       })

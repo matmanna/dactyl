@@ -15,20 +15,20 @@ description: five ways to run Dactyl's parts, what each gives and costs, and how
 | app | herdr-app | herdr-app + mods | herdr-app + mod | own app home | Rex |
 | server | herdr-core | herdr-core | dactyl-core | dactyl-core | Rex server |
 | for | the base | the look only | server only | most readers | the reference |
-| Studio sidebar and Activity | <S v="partial" /> | <S v="yes" href="/showcase#workspace" /> | <S v="partial" /> | <S v="yes" href="/showcase#workspace" /> | <S v="yes" href="/compare#feature-by-feature" /> |
+| Studio sidebar and Activity | <S v="partial" /> | <S v="yes" /> | <S v="partial" /> | <S v="yes" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | program icon decks | <S v="no" /> | <S v="yes" href="/components#program-icons" /> | <S v="no" /> | <S v="yes" href="/components#program-icons" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | terminals outlive the window | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | programs outlive a server restart | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | not stated |
 | relaunches silent programs | <S v="no" /> | <S v="no" /> | <S v="yes" href="/components#relaunch-rules" /> | <S v="yes" href="/components#relaunch-rules" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | your own relaunch rules | <S v="no" /> | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| releases and app updates | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="no" /> | <S v="no" /> | <S v="yes" href="/setups#rex" /> |
+| releases and app updates | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/setups#rex" /> |
 | telemetry off by default | <S v="no" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="no" /> | <S v="yes" href="/setups#dactyl-recommended" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | Rex's keyboard shortcuts | <S v="no" /> | <S v="partial" href="/keys" /> | <S v="no" /> | <S v="partial" href="/keys" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | port forwarding | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | Rex-compatible cli | <S v="no" /> | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | runs Rex's lua scripts | <S v="no" /> | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | linux desktop | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="yes" href="/setups#dactyl-core-as-a-drop-in" /> | <S v="yes" href="/build#what-you-need" /> | <S v="no" /> |
-| phone client | not stated | <S v="planned" /> | <S v="planned" /> | <S v="planned" /> | <S v="yes" href="/compare#feature-by-feature" /> |
+| phone client | <S v="yes" href="https://herdr.dev/mobile/" /> | <S v="yes" href="https://herdr.dev/mobile/" /> | <S v="planned" /> | <S v="planned" /> | <S v="yes" href="/compare#feature-by-feature" /> |
 | open source | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="yes" href="/contribute#dactyl-core" /> | <S v="yes" href="/contribute#repo-map" /> | <S v="no" /> |
 
 </div>
@@ -82,7 +82,7 @@ your normal herdr-app, with one mod that switches its server between herdr-core 
 | you get | you give up |
 | --- | --- |
 | dactyl-core's relaunch rules inside your usual window and layout | your herdr-core sessions while dactyl-core is chosen |
-| a "Switch core" dialog in the palette | app updates: they call `hc update`, which dactyl-core refuses |
+| a "Switch core" dialog in the palette | app updates: they call `hc update`, which would reach dactyl-core, so turn them off |
 
 ```sh
 cp -R clients/linux/mods/dactyl-core-switch ~/.config/herdr-app/mods/
@@ -101,8 +101,8 @@ a separate app home with the layout, themes and mods, on dactyl-core. this is wh
 | you get | you give up |
 | --- | --- |
 | a Dactyl window that runs beside your Herdr window and never touches its home | one window: you have two while you keep Herdr |
-| dactyl-core's relaunch rules | prebuilt binaries: dactyl-core has no releases yet |
-| telemetry off in that home | app updates, which are turned off for this window |
+| dactyl-core's relaunch rules | prebuilt binaries for anything but linux x86_64 |
+| telemetry off in that home | herdr-app's own updates, which are turned off for this window; `dactyl update` updates an installed copy |
 | a one-variable switch back to herdr-core's terminals | your Herdr spaces: they are made again as shells by a script, not moved |
 
 ```sh
@@ -126,4 +126,14 @@ a forked herdr-app and a forked herdr-core, so no shim, mod or separate home is 
 
 ## Rex
 
-Rex is a separate product with its own clients and server. no Dactyl part runs with it. see [compare](/compare).
+Rex is a separate product with its own clients and server. see [compare](/compare).
+
+the Dactyl window can connect to a Rex server over ssh: run "Connect to a Rex server" from the palette.
+
+| you get | you give up |
+| --- | --- |
+| the server's sessions, windows and splits in the Dactyl window, followed both ways | zoom, pane moves between tabs and reopening a closed pane |
+| agent status, folder, title and ports on each pane | program arguments, which Rex does not report |
+| nothing to install on the server, which is never started for you | a window on herdr-core: dactyl-core is needed |
+
+- details and limits: `compat/rex-bridge/README.md`

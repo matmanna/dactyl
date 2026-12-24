@@ -26,7 +26,7 @@ description: Herdr, Rex and Dactyl feature by feature, and where each Rex featur
 | port forwarding | <S v="yes" /> | <S v="partial" /> | <S v="partial" /> |
 | linux desktop client | <S v="no" /> | <S v="yes" /> | <S v="yes" /> |
 | macos and windows desktop clients | <S v="yes" /> | <S v="yes" /> | <S v="no" /> |
-| phone client | <S v="yes" /> | not stated | <S v="planned" /> |
+| phone client | <S v="yes" /> | <S v="yes" href="https://herdr.dev/mobile/" /> | <S v="planned" /> |
 | scripting and an api for agents | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
 | runs Rex's lua scripts | <S v="yes" /> | <S v="no" /> | <S v="partial" /> |
 | Rex-compatible cli | <S v="yes" /> | <S v="no" /> | <S v="partial" /> |
@@ -40,15 +40,16 @@ notes on the cells:
 - Rex resume rules: 7 built in, and only Claude Code and pi report today
 - Rex clients: mac, windows in alpha, and ios; no linux client
 - Rex scripting is lua; Herdr's is the `hc` command, an openrpc schema and javascript mods
-- Herdr old screen: `restore_screen` exists and is off by default. Dactyl has the same default today, since nothing writes the key for dactyl-core
+- old screen: `restore_screen` exists in herdr-core and dactyl-core and is off by default in both. the Dactyl linux installer turns it on when there is no dactyl-core config yet
 - Herdr sidebar and activity: herdr-app has spaces and an agents sidebar with working, blocked, done and idle, laid out differently
 - Dactyl user rules: `allow`, `never` and `relaunch` work; "ask on a remote machine" is not built
 - Dactyl agent rules: Claude Code through a hook; Codex, opencode and Crush through a background reporter
-- Dactyl remote machines: dactyl-core has no releases, so `dcore machine add` needs a local build
+- Dactyl remote machines: `dcore machine add` copies the local `dcore` to a machine with the same OS and CPU. for any other it downloads the release of its own version. linux x86_64, linux aarch64, macos aarch64 and windows x86_64 are published; that download has not been tried between two real machines
+- Rex servers: the Dactyl window can connect to one over ssh and show its sessions, tabs and splits ([setups](/setups#rex)). tried against Rex 1.0.1 on linux
 - port forwarding: Dactyl has a ports button in the top bar that lists a session's listening ports and forwards one from an ssh machine with `ssh -L`. `dcore forward <machine> <port>` covers Herdr Network machines. herdr-core 0.1.23 has no forward command; its newer source does
 - Dactyl shortcuts: 71 of Rex's 80 defaults are bound, listed in [keyboard shortcuts](/keys)
-- Dactyl cli: `compat/rex-cli/rex` takes Rex's commands and runs them on dactyl-core. of 200 command and flag rows in its `PARITY.md`, 91 work, 82 are partial and 27 are not possible yet. install links it as `dactyl`, and as `rex` when no other `rex` is on PATH
-- Dactyl lua: `compat/rex-lua/dactyl-lua` runs Rex-style scripts and `init.lua` actions. of 187 rows in its `API.md`, 95 work, 56 are partial and 36 are not possible yet. calls that drive the window are off unless `--window` is passed
+- Dactyl cli: `compat/rex-cli/rex` takes Rex's commands and runs them on dactyl-core. of 206 command and flag rows in its `PARITY.md`, 136 work, 54 are partial and 16 are not possible yet. install links it as `dactyl`, and as `rex` when no other `rex` is on PATH
+- Dactyl lua: `compat/rex-lua/dactyl-lua` runs Rex-style scripts and `init.lua` actions. of 215 rows in its `API.md`, 121 work, 52 are partial, 27 are not possible yet or missing and 15 have no confirmed signature. calls that drive the window are off unless `--window` is passed
 - Rex telemetry: its privacy page says no usage analytics and no crash reporting of its own; update checks and the relay list fetch still connect out
 - licences: Herdr and dactyl-core are apache 2.0; the rest of the Dactyl repo is MIT (`LICENSE`); Rex's licence is not stated
 
@@ -70,7 +71,7 @@ each Rex feature and its state in Dactyl.
 | relaunch programs that never report | <S v="yes" /> |
 | trust rules before relaunching | <S v="partial" /> |
 | ask before relaunching on a remote machine | <S v="planned" /> |
-| saved screens on by default | <S v="partial" /> |
+| saved screens on by default | <S v="yes" /> |
 | the Rex-like window | <S v="partial" /> |
 | a settings page for resume | <S v="planned" /> |
 | program icons | <S v="yes" /> |

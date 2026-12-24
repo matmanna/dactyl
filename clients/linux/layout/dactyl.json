@@ -6,8 +6,12 @@
       "kind": "choice",
       "label": "Sidebar",
       "description": "Where your sessions are listed.",
-      "default": "left",
+      "default": "hidden",
       "choices": [
+        {
+          "value": "hidden",
+          "label": "Hidden"
+        },
         {
           "value": "left",
           "label": "Left"
@@ -15,10 +19,6 @@
         {
           "value": "right",
           "label": "Right"
-        },
-        {
-          "value": "hidden",
-          "label": "Hidden"
         }
       ]
     },
@@ -54,11 +54,31 @@
         }
       ]
     },
+    "reduce_motion": {
+      "kind": "choice",
+      "label": "Reduce motion",
+      "description": "Turns off tab motion, icon hops, fades and blinking.",
+      "default": "system",
+      "choices": [
+        {
+          "value": "system",
+          "label": "Follow system"
+        },
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On"
+        }
+      ]
+    },
     "pane_gaps": {
       "kind": "choice",
       "label": "Pane gaps",
       "description": "Space between split panes.",
-      "default": "off",
+      "default": "8",
       "choices": [
         {
           "value": "off",
@@ -78,6 +98,19 @@
         }
       ],
       "set": {
+        "off": {
+          "main": {
+            "background": "border",
+            "content": {
+              "pane": {
+                "gap": 1,
+                "border": null,
+                "focus": null,
+                "corners": null
+              }
+            }
+          }
+        },
         "4": {
           "sheet": {
             "background": "chrome",
@@ -205,54 +238,6 @@
           }
         }
       }
-    },
-    "sidebar_button": {
-      "kind": "choice",
-      "label": "Sidebar button",
-      "description": "What clicking the sidebar button does.",
-      "default": "rail",
-      "choices": [
-        {
-          "value": "rail",
-          "label": "Fold to rail"
-        },
-        {
-          "value": "hide",
-          "label": "Hide"
-        }
-      ]
-    },
-    "space_marks": {
-      "kind": "choice",
-      "label": "Space marks",
-      "description": "How spaces are marked in the sidebar.",
-      "default": "color",
-      "choices": [
-        {
-          "value": "color",
-          "label": "Color"
-        },
-        {
-          "value": "letter",
-          "label": "Letter"
-        }
-      ]
-    },
-    "helpers": {
-      "kind": "choice",
-      "label": "Helpers",
-      "description": "How an agent's helpers start in the agents list. Your own folds are kept.",
-      "default": "show",
-      "choices": [
-        {
-          "value": "show",
-          "label": "Show"
-        },
-        {
-          "value": "folded",
-          "label": "Folded"
-        }
-      ]
     }
   },
   "titlebar": "none",
@@ -316,7 +301,8 @@
         }
       ],
       "padding": 0,
-      "background": "surface"
+      "background": "surface",
+      "hidden": true
     },
     {
       "id": "work",
@@ -482,5 +468,6 @@
     "width": 1,
     "color": "border"
   },
-  "toast": "dactyl-toast"
+  "toast": "dactyl-toast",
+  "terminal_menu": "dactyl-menu"
 }

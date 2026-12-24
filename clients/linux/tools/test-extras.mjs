@@ -1,9 +1,10 @@
 // run: node clients/linux/tools/test-extras.mjs
 import { readFileSync } from "node:fs";
-import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO } from "../shared/dactyl-undo.js";
+import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO, withoutTerminals } from "../shared/dactyl-undo.js";
 import { toggle, settle, markState } from "../shared/dactyl-unread.js";
 import { parseProbe, fullscreenPlan, readyToUpdate, parseInfo, startedWith } from "../shared/dactyl-system.js";
-import { add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "../shared/dactyl-float.js";
+import { add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "../shared/dactyl-float.js";
+import { parseWorktrees, parseBranches, validBranch, folderFor, addArgs, worktreeAt, sessionsIn, titleOf, gitError } from "../shared/dactyl-worktrees.js";
 import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
 import { rowText, screenText, candidates, resolve, selectedText, isBinary } from "../mods/dactyl-quicklook/scan.js";
 import { strip, tail, errorsOf, sections } from "../mods/dactyl-diagnostics/report.js";
@@ -102,6 +103,44 @@ eq("all hidden: minimize all restores", allPlan(fl.map((f) => ({ ...f, minimized
 eq("dock removes the entry", drop(fl, "t7").map((f) => f.terminal), ["t9"]);
 eq("window layout is a title bar over the terminal", layoutFor("t7").children.map((c) => c.content), [{ mod: "dactyl-float", props: { terminal: "t7" } }, { terminal: "t7" }]);
 eq("window key", floatKey("t7"), "float-t7");
+eq("dock goes beside the focused pane", keepSteps("t7", 1), [["terminal.keep", { terminal: "t7", place: "right" }]]);
+eq("dock with no session left makes one", keepSteps("t7", 0), [["space.new", {}], ["terminal.keep", { terminal: "t7", place: "tab" }]]);
+const closed = (...terminals) => terminals.map((terminal) => ({ terminal }));
+eq("a floated pane is not a close", withoutTerminals([{ kind: "pane", panes: closed("t7") }], new Set(["t7"])), []);
+eq("the rest of a closed tab stays", withoutTerminals([{ kind: "tab", panes: closed("t7", "t8") }], new Set(["t7"]))[0].panes, closed("t8"));
+eq("a session emptied by floating is not a close", withoutTerminals([{ kind: "space", tabs: [{ panes: closed("t7") }] }], new Set(["t7"])), []);
+
+// worktrees
+const trees = parseWorktrees(`worktree /w/shop
+HEAD 1111111aaaa
+branch refs/heads/main
+
+worktree /w/shop/.trees/fix a
+HEAD 2222222bbbb
+branch refs/heads/fix/a
+locked in use
+
+worktree /w/old
+HEAD 3333333cccc
+detached
+prunable gitdir file points to non-existent location
+`);
+eq("worktree paths", trees.map((w) => w.path), ["/w/shop", "/w/shop/.trees/fix a", "/w/old"]);
+eq("worktree branches", trees.map(titleOf), ["main", "fix/a", "detached at 3333333"]);
+eq("worktree flags", trees.map((w) => [w.main, w.locked, w.missing]), [[true, false, false], [false, true, false], [false, false, true]]);
+eq("remote branches without a local one", parseBranches("refs/heads/main\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/feat/x\nrefs/remotes/fork/feat/x\n"), [{ name: "main", from: null }, { name: "feat/x", from: "origin/feat/x" }]);
+eq("branch names git takes", ["fix", "feat/x-1", "a.b"].filter(validBranch).length, 3);
+eq("branch names git refuses", ["", "-d", "a b", "a..b", "/a", "a/", "a//b", ".a", "a/.b", "a.lock", "a~1", "a:b", "@", "HEAD", "a@{1}", "a."].filter(validBranch), []);
+eq("worktree folder beside the repository", folderFor("/w/shop", "feat/x"), "/w/shop.worktrees/feat-x");
+eq("worktree folder of a bare repository", folderFor("/w/shop.git", "x"), "/w/shop.worktrees/x");
+eq("worktree folder from git config", [folderFor("/w/shop", "x", "/trees/"), folderFor("/w/shop", "x", ".trees")], ["/trees/shop/x", "/w/shop/.trees/shop/x"]);
+eq("add a new branch", addArgs({ name: "x", fresh: true }, "/p"), ["worktree", "add", "-b", "x", "--", "/p"]);
+eq("add a remote branch", addArgs({ name: "x", from: "origin/x" }, "/p"), ["worktree", "add", "--track", "-b", "x", "--", "/p", "origin/x"]);
+eq("a nested worktree is not its parent", worktreeAt(trees, "/w/shop/.trees/fix a/src").branch, "fix/a");
+eq("a folder with the same start is not inside", worktreeAt(trees, "/w/shopping"), null);
+const inTrees = [{ id: "s1", folder: "/w/shop/.trees/fix a" }, { id: "s2", folder: "/w/shop", machine: "box" }, { id: "s3", folder: "/w/shop/src" }];
+eq("the sessions of a worktree", [["/w/shop", null], ["/w/shop", "box"], ["/w/old", null]].map(([p, m]) => sessionsIn(trees, p, inTrees, m).map((s) => s.id)), [["s3"], ["s2"], []]);
+eq("git's reason", gitError({ stderr: "Preparing worktree\nfatal: '/p' already exists\n" }), "'/p' already exists");
 
 // key sequences and modes
 eq("rex chord", normalizeChord("ctrl+b"), "ctrl-b");

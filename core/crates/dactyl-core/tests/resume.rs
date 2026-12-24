@@ -21,6 +21,7 @@ report() {
 }
 arm() {
     name=fixture-resume
+    if [ "$1" = secret ]; then report "argv=$(encode "$name"),$(encode --token=madeup-report):cwd=$(encode "$RESUME_CWD")"; return; fi
     if [ "$1" = missing-exe ]; then name=fixture-missing; fi
     report "argv=$(encode "$name"),$(encode resumed),$(encode "two words"),$(encode "a'\"b"),$(encode '$(echo unexpected)'),:cwd=$(encode "$RESUME_CWD")"
 }
@@ -399,6 +400,56 @@ fn long_gone_owner_missing_cwd_missing_executable_and_kill() {
     });
 }
 
+const NOT_STARTED: &str = "not started again";
+
+#[test]
+fn a_reported_resume_with_a_secret_is_never_written_or_started() {
+    if !can_resume() {
+        return;
+    }
+    let f = Fixture::new(bash());
+    let s = &f.session;
+    let t = f.start("secret", true);
+    wait_until("report saved", || f.has_word(&t));
+    assert!(!fs::read_to_string(f.state().join("terminals.json")).unwrap().contains("madeup"));
+    f.holder_loss(&t);
+    wait_until("the terminal says why", || text(s, &t).contains(NOT_STARTED));
+    f.verify_shell(&t);
+    assert!(!s.root.join("resumed").exists());
+}
+
+#[test]
+fn a_secret_dropped_from_the_environment_stops_the_relaunch_after_a_restart() {
+    if !can_resume() {
+        return;
+    }
+    let f = Fixture::new(bash());
+    let s = &f.session;
+    let script = s.root.join("bin/fixture-plain");
+    fs::write(&script, PLAIN).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    rules(&f, &[(r#"["fixture-plain", "*"]"#, "relaunch")]);
+    s.json(&["server", "start"]);
+    let start = |mode: &str, name: &str, value: &str| {
+        let argv = [script.to_str().unwrap(), mode];
+        let params = serde_json::json!({"keep": true, "cwd": f.cwd, "argv": argv, "env": {name: value}});
+        let t = s.connect().call(1, "terminal.run", params)["result"]["address"].as_str().unwrap().to_string();
+        wait_until("the rule kept it", || f.reg_record(&t)["resume"]["seen"].is_object());
+        t
+    };
+    let secret = start("withenv", "API_KEY", "madeup-env");
+    let plain = start("noenv", "PLAIN_VAR", "1");
+    s.json(&["server", "stop"]);
+    s.json(&["server", "start"]);
+    wait_until("the plain one started again", || {
+        fs::read_to_string(s.root.join("plain.noenv")).is_ok_and(|runs| runs.lines().count() == 2)
+    });
+    wait_until("the other says why", || text(s, &secret).contains(NOT_STARTED));
+    f.verify_shell(&secret);
+    assert_eq!(fs::read_to_string(s.root.join("plain.withenv")).unwrap().lines().count(), 1);
+    assert!(!text(s, &plain).contains(NOT_STARTED));
+}
+
 const PLAIN: &str = r#"#!/bin/sh
 printf '%s|%s|%s\n' "$(pwd -P)" "$#" "$*" >> "$HOME/plain.$1"
 echo PLAIN_STARTED
@@ -456,6 +507,8 @@ fn a_resume_rule_relaunches_only_the_unreported_command_it_names() {
     for (t, _) in [&never, &other, &secret] {
         f.verify_shell(t);
     }
+    assert!(text(s, &secret.0).contains(NOT_STARTED), "{}", text(s, &secret.0));
+    assert!(!text(s, &other.0).contains(NOT_STARTED));
     for mode in ["never", "other", "secret"] {
         assert_eq!(runs(mode).lines().count(), 1, "{mode}");
     }
@@ -479,4 +532,29 @@ fn a_never_rule_stops_a_reported_resume() {
     assert!(!s.root.join("resumed").exists());
     let log = fs::read_to_string(f.state().join("core.log")).unwrap();
     assert_eq!(log.matches("a resume rule says never").count(), 1, "{log}");
+}
+
+#[test]
+fn reported_commands_read_back_without_secrets_and_announce_changes() {
+    if !can_resume() {
+        return;
+    }
+    let f = Fixture::new(bash());
+    let s = &f.session;
+    s.json(&["server", "start"]);
+    let mut conn = s.connect();
+    conn.call(1, "events.subscribe", serde_json::json!({"extras": ["resume"]}));
+    let plain = f.start("normal", true);
+    let secret = f.start("secret", true);
+    let said = next_event(&mut conn, |m| m["method"] == "extra");
+    assert_eq!(said["params"]["data"], serde_json::json!({"records": 1, "reason": "report"}));
+    let read = |t: &str| {
+        let reply = s.connect().call(2, "terminal.resume_records", serde_json::json!({"terminal": t}));
+        reply["result"]["records"][0].clone()
+    };
+    assert_eq!(read(&plain)["command"][0], "fixture-resume");
+    assert_eq!(read(&plain)["command"][2], "two words");
+    let kept = read(&secret);
+    assert_eq!((kept["command"].is_null(), kept["withheld"].as_bool()), (true, Some(true)));
+    assert!(!kept.to_string().contains("madeup-report"));
 }

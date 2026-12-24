@@ -1,0 +1,46 @@
+the terminal colors of the themes below come from iTerm2-Color-Schemes
+https://github.com/mbadolato/iTerm2-Color-Schemes, commit cc19557c0e595df97717e9ef11f18dd45855183c
+the window colors, and the glass and frost forms, are worked out from them by Dactyl.
+
+credit, theme by theme:
+
+- Alpine Milk: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Cobalt Foundry: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Glacier Mint: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Merino Dark: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Merino Light: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Midnight Tundra: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Neon Arcade: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Newsprint Fog: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Petrol Lagoon: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Saffron Nightfall: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Static Noir: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
+- Sonoran Dusk: in the collection; who added it is not recorded here
+
+the license of the collection:
+
+MIT License
+
+Copyright (c) 2011 to Present Mark Badolato
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+This license covers the iTerm-Color-Schemes repository collection of themes. 
+
+The copyright/license for each individual theme belongs to the author of that theme.

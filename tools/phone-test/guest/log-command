@@ -1,0 +1,42 @@
+#!/usr/bin/python3 -I
+# sshd runs this in place of a client's command when the kit is up for rex: it records the command by
+# vocabulary, so nothing a person typed reaches the log, then runs it
+import os, re, signal
+
+KNOWN = set("""sh bash zsh exec command uname id awk ls grep cat test printf echo which env type true false if then
+elif else fi for do done case esac tmux herdr herdr-core hc dactyl-core rex server status start stop version help
+__internal client session window block host hosts list capture split kill attach events api call describe config
+doctor hello export cd [ ] ; | || & && < > >> ( )""".split())
+# after these comes text a person may have written
+TEXT_FOLLOWS = {"send", "send-key", "write", "do", "new", "run", "open"}
+NAMED = {"__internal", "server", "client", "session", "window", "block", "api", "hosts"}
+
+
+def redact(command):
+    words = re.findall(r"\|\||&&|>>|[;|&<>()]|[^\s;|&<>()'\"]+", command)
+    out, before = [], ""
+    for word in words:
+        if word in TEXT_FOLLOWS:
+            out.append(word + " ...")
+            break
+        known = (word in KNOWN
+                 or re.fullmatch(r"--?[A-Za-z][A-Za-z-]{0,30}", word)
+                 or re.fullmatch(r"[\w./~$-]{0,120}(/rex|\.sock|/sh|/bash)", word)
+                 or before in NAMED and re.fullmatch(r"[a-z][a-z-]{1,30}", word))
+        flag = re.match(r"(--[A-Za-z][A-Za-z-]{0,30})=", word)
+        out.append(word if known else flag.group(1) + "=?" if flag else "?")
+        before = word
+    return " ".join(out)[:400]
+
+
+command = os.environ.get("SSH_ORIGINAL_COMMAND")
+try:
+    with open("/tmp/commands.log", "a") as log:
+        if log.tell() < 200_000:
+            log.write("client ran: %s\n" % (redact(command) if command else "an interactive shell"))
+except OSError:
+    pass
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+if command:
+    os.execv("/bin/bash", ["bash", "-c", command])
+os.execv("/bin/bash", ["-bash"])

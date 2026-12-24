@@ -1,9 +1,11 @@
-import { run, exec, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking } from "herdr";
-import { snapshot, diffClosed, remember, reopenSteps, describe } from "./dactyl-undo.js";
+import { run, exec, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking, appHome, readTextFile } from "herdr";
+import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
-import { FLOATS, add, drop, patch, allPlan, onePlan, layoutFor, floatKey } from "./dactyl-float.js";
+import { askClose } from "./dactyl-close.js";
+import { REMOVE, parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
+import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
 export const UNREAD = "dactyl.unread";
@@ -26,7 +28,8 @@ export class ExtraCommands {
     if (checking()) return;
     const list = spaces();
     const snap = snapshot(list, panes(), terminals(), machines());
-    const gone = diffClosed(this.last, snap);
+    const parked = new Set((shared(FLOATS) ?? []).map((f) => f.terminal));
+    const gone = withoutTerminals(diffClosed(this.last, snap), parked);
     this.last = snap;
     if (gone.length) setShared(UNDO, remember(shared(UNDO), gone));
     const flags = shared(UNREAD) ?? {};
@@ -153,7 +156,7 @@ export class ExtraCommands {
   dock(terminal) {
     const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
     if (f?.overlay) closeOverlay(f.overlay);
-    run("terminal.keep", { terminal, place: "right" });
+    for (const [name, args] of keepSteps(terminal, spaces().length)) run(name, args);
     setShared(FLOATS, drop(shared(FLOATS), terminal));
   }
 
@@ -161,6 +164,37 @@ export class ExtraCommands {
     const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
     if (f?.overlay) closeOverlay(f.overlay);
     setShared(FLOATS, patch(shared(FLOATS), terminal, { minimized: true, overlay: null }));
+  }
+
+  kill(terminal) {
+    if (askClose("terminal.kill", { terminal })) return;
+    const f = (shared(FLOATS) ?? []).find((x) => x.terminal === terminal);
+    if (f?.overlay) closeOverlay(f.overlay);
+    setShared(FLOATS, drop(shared(FLOATS), terminal));
+  }
+
+  // herdr-app aims pane and tab commands at what is under a floating window, so a focused one closes itself instead
+  close(command) {
+    const f = focused();
+    if (f?.terminal && !f.pane && (shared(FLOATS) ?? []).some((x) => x.terminal === f.terminal)) return this.kill(f.terminal);
+    askClose(command);
+  }
+
+  // the sidebar's menus, for the keyboard and the palette
+  menu(kind) {
+    const space = spaces().find((s) => s.active);
+    if (!space) return say("Menu", "No session is open", "warning");
+    let target = { id: space.id };
+    if (kind === "tab") target = { id: space.tabs.find((t) => t.active)?.id, space: space.id };
+    if (kind === "group") return this.groupMenu(space);
+    openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind, target } });
+  }
+
+  async groupMenu(space) {
+    let id = null;
+    try { id = JSON.parse((await readTextFile(`${appHome()}/dactyl/groups.json`)) ?? "{}").of?.[space.id] ?? null; } catch {}
+    if (!id) return say("Group menu", "This session is in no group");
+    openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind: "group", target: { id } } });
   }
 
   apply(plan) {
@@ -180,6 +214,23 @@ export class ExtraCommands {
     this.apply(allPlan(list));
   }
 
+  worktreeRemove() {
+    const w = shared(REMOVE);
+    if (!w) return;
+    confirm({ title: `Remove ${w.title}`, body: `Deletes the worktree's folder, with any files git ignores${w.open ? ", and closes its session" : ""}. The branch stays.`, label: "Remove", command: "dactyl-topbar.worktree_remove_go" });
+  }
+
+  async worktreeRemoveGo() {
+    const w = shared(REMOVE);
+    if (!w || Date.now() - w.at > 60000) return;
+    setShared(REMOVE, null);
+    const git = (args) => exec("git", args, { cwd: w.main, on: w.machine, timeout: 120000 });
+    const all = parseWorktrees((await git(["worktree", "list", "--porcelain"])).stdout);
+    const done = await git(["worktree", "remove", "--", w.path]);
+    if (done.code !== 0) return say("Worktree not removed", gitError(done), "error");
+    for (const s of sessionsIn(all, w.path, spaces(), w.machine)) run("space.close", { id: s.id, confirmed: true });
+  }
+
   leader(command) {
     const chord = command.slice("leader".length).replace(/^_/, "");
     setShared("dactyl.leader.start", { prefix: chord ? chord.replace(/-/g, "+") : "", at: Date.now() });
@@ -196,9 +247,17 @@ export class ExtraCommands {
     else if (command === "update_go") guard(this.updateGo());
     else if (command === "relaunch_idle") this.relaunchWhenIdle();
     else if (command === "relaunch_go") this.relaunchGo(cx);
+    else if (command === "close_pane") this.close("pane.close");
+    else if (command === "close_tab") this.close("tab.close");
+    else if (command === "worktrees") run("mod.open", { name: "dactyl-worktrees" });
+    else if (command === "worktree_remove") this.worktreeRemove();
+    else if (command === "worktree_remove_go") guard(this.worktreeRemoveGo());
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimizeFloat();
     else if (command === "float_min_all") this.minimizeAll();
+    else if (command === "session_menu") this.menu("space");
+    else if (command === "tab_menu") this.menu("tab");
+    else if (command === "group_menu") this.menu("group");
     else if (command === "diagnostics") run("mod.open", { name: "dactyl-diagnostics" });
     else if (command === "quick_look") run("mod.open", { name: "dactyl-quicklook" });
     else if (command === "leader" || command.startsWith("leader_")) this.leader(command);

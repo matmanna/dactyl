@@ -166,3 +166,27 @@ fn the_rules_catch_what_breaks_and_allow_what_grows() {
     let gone = json!({"methods": [], "components": {"schemas": {}}});
     assert_eq!(breaks(&base, &gone), ["m: removed"]);
 }
+
+/// `data/herdr-core-0.1.23.openrpc.json` is what the released `herdr-core schema`
+/// prints (Apache-2.0): Herdr's clients must keep working against this core.
+#[test]
+fn every_herdr_core_method_is_still_served_as_herdr_clients_know_it() {
+    let herdr: Value = serde_json::from_str(include_str!("data/herdr-core-0.1.23.openrpc.json")).unwrap();
+    let now = dactyl_core::api::openrpc();
+    assert_eq!(herdr["methods"].as_array().unwrap().len(), 36);
+    let broken = breaks(&herdr, &now);
+    assert!(broken.is_empty(), "these changes break herdr clients:\n{}", broken.join("\n"));
+    for old in herdr["methods"].as_array().unwrap() {
+        let new = now["methods"].as_array().unwrap().iter().find(|m| m["name"] == old["name"]).unwrap();
+        assert!(names(&kinds(old)).is_subset(&names(&kinds(new))), "{}: an error kind is gone", old["name"]);
+        for param in old["params"].as_array().unwrap() {
+            let same = new["params"].as_array().unwrap().iter().find(|p| p["name"] == param["name"]).unwrap();
+            assert_eq!(same["required"], param["required"], "{}({})", old["name"], param["name"]);
+            assert_eq!(same["schema"]["default"], param["schema"]["default"], "{}({})", old["name"], param["name"]);
+        }
+    }
+}
+
+fn kinds(method: &Value) -> Value {
+    method["errors"].as_array().into_iter().flatten().map(|e| e["data"]["kind"].clone()).collect()
+}

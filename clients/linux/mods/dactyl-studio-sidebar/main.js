@@ -3,11 +3,16 @@
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { spaces, agents, panes, theme, run, openOverlay, closeOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
+import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { markState } from "./dactyl-unread.js";
-import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, thisComputer, asleep } from "./dactyl-status.js";
+import { askClose } from "./dactyl-close.js";
+import { unlistedSession } from "./dactyl-bar.js";
+import { rex, serverIdOf, serverName, serverOf, watchServers, STATE_WORDS } from "./dactyl-rexhost.js";
+import { DragHold, openHeld } from "./dactyl-hold.js";
+import { Slots, Hops, Folds, slot, gone, reduced, hidden } from "./dactyl-motion.js";
+import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
 const ROW_H = 36;
@@ -69,10 +74,12 @@ export default class DactylStudioSidebar extends View {
     this.recency = new Recency();
     this.hover = null;
     this.folded = new Map();
-    this.bump = new Set();
-    this.was = new Map();
+    this.hops = new Hops();
+    this.folds = new Folds();
+    this.lists = new Map();
     this.pressed = null;
     this.over = null;
+    this.drag = new DragHold();
     this.filterAt = shared("dactyl.sidebar.filter") ?? null;
     this.filtering = false;
     this.filter = InputState.new({ placeholder: "Filter sessions" });
@@ -84,6 +91,7 @@ export default class DactylStudioSidebar extends View {
     });
     this.filter.on("blur", (_e, cx) => { if (!this.needle()) { this.filtering = false; cx.notify(); } });
     watchUserPrograms(cx);
+    watchServers(cx);
   }
 
   needle() {
@@ -106,22 +114,17 @@ export default class DactylStudioSidebar extends View {
       .sort((a, b) => (a.tab === activeTab ? 0 : 1) - (b.tab === activeTab ? 0 : 1));
   }
 
-  rowStack(space, allPanes, t) {
+  rowStack(space, allPanes, t, tucked) {
     const { programs } = this.recency.order(space.id, this.sessionPanes(space.id, allPanes));
     const ring = this.hover === space.id ? t.hover : space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space)) ? t.raised : t.chrome;
     const dim = Boolean(space.machine) && machines().find((m) => m.name === space.machine)?.layout === "unavailable";
-    const el = stack(programs.length ? programs : [null], ROW_TILE, { id: `stack-${space.id}`, ring, ...deckMark(this.was?.get(space.id), t), dim });
+    const el = stack(programs.length ? programs : [null], ROW_TILE, { id: `stack-${space.id}`, ring, ...deckMark(this.hops.was.get(space.id), t), dim });
     const size = stackSize(ROW_TILE);
-    const lift = this.bump.has(space.id) ? 4 : 0;
-    const now = this.was?.get(space.id);
-    const bounce = now === "blocked" || now === "failed" || now === "done";
     return div().relative().w(size.w).h(ROW_H).flex_none()
-      .child(div().absolute().left(0).top(ROW_H / 2 - size.frontCenter - lift)
-        .when(!bounce, (e) => e.transition("top", { duration: MOTION, easing: "ease-out" }))
-        .when(bounce, (e) => e.loop("top", { from: ROW_H / 2 - size.frontCenter + 1, to: ROW_H / 2 - size.frontCenter - 3, period: 640, easing: "ease-out" })).child(el));
+      .child(this.hops.place(div().absolute().left(0), space.id, Math.round(ROW_H / 2 - size.frontCenter), tucked || reduced()).child(el));
   }
 
-  renderRow(space, status, program, allPanes, t, section = "") {
+  renderRow(space, status, program, allPanes, t, section = "", leaving = false, tucked = false) {
     // with its tabs listed below, the shown tab carries the selection
     const active = space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space));
     const name = space.name ?? pathLabel(space) ?? "session";
@@ -129,8 +132,9 @@ export default class DactylStudioSidebar extends View {
     const state = status?.state ?? null;
     const line = lineOf(state, status?.report);
     const urgent = state === "blocked" || state === "failed";
-    const mark = indicator(state, t);
-    return this.reorder(h_flex()
+    // a loop in a zero-height row still repaints the window every frame
+    const mark = tucked ? null : indicator(state, t);
+    return this.reorderable(leaving, h_flex()
       .id(`space-${space.id}`)
       .w_full()
       .h(ROW_H)
@@ -142,13 +146,13 @@ export default class DactylStudioSidebar extends View {
       .when(active, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .active((s) => s.bg(t.selected).opacity(0.9))
-      .on_hover((h, cx) => { this.hover = h ? space.id : this.hover === space.id ? null : this.hover; cx.notify(); })
-      .child(this.rowStack(space, allPanes, t))
-      .when((space.tabs ?? []).length > 1, (el) => el.child(
+      .on_hover((h, cx) => { if (h) this.drag.leave(space.id, cx); this.hover = h ? space.id : this.hover === space.id ? null : this.hover; cx.notify(); })
+      .child(this.rowStack(space, allPanes, t, tucked))
+      .when(this.listsTabs(space), (el) => el.child(
         div().id(`fold-${space.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); this.folded.set(space.id, !this.isFolded(space)); cx.notify(); })
+          .on_click((_e, cx) => { cx.stop_propagation(); if (!leaving) this.folded.set(space.id, !this.isFolded(space)); cx.notify(); })
           .child(svg(`mods/dactyl-studio-sidebar/${this.isFolded(space) ? "chevron-right" : "chevron-down"}.svg`).size(11))
       ))
       .child(div().flex_shrink(1).min_w(40).text_size(13).when(space.active, (e) => e.font_medium()).text_color(t.foreground).truncate().child(name))
@@ -158,7 +162,8 @@ export default class DactylStudioSidebar extends View {
       .when(Boolean(mark), (el) => el.child(mark)), "space", space.id, `${space.machine ?? ""}/${section}`, space.index, t,
       () => run("space.select", { id: space.id }),
       (from) => run("space.move", { id: from, index: space.index }),
-      () => this.menu("space", { id: space.id }));
+      () => this.menu("space", { id: space.id }),
+      { open: () => openHeld(spaces(), run, space.id), current: space.active });
   }
 
   loadGroups(cx) {
@@ -191,17 +196,23 @@ export default class DactylStudioSidebar extends View {
 
   blockHeight(space) {
     const all = space.tabs ?? [];
-    if (all.length < 2 || this.isFolded(space)) return ROW_H;
+    if (!this.listsTabs(space) || this.isFolded(space)) return ROW_H;
     return ROW_H + all.length * TAB_H;
   }
 
+  // a lone tab is its session's row, unless it was put away
+  listsTabs(space) {
+    const tabs = space.tabs ?? [];
+    return tabs.length > 1 || tabs.some((t) => t.settled);
+  }
+
   menu(kind, target) {
-    closeOverlay("dactyl-palette");
     openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, props: { kind, target } });
   }
 
   // press, move over another row of the same kind and group, release: reorder. release in place: select
-  reorder(el, kind, id, group, index, t, select, move, menu) {
+  // held: what a drag from another program opens here
+  reorder(el, kind, id, group, index, t, select, move, menu, held) {
     const p = this.pressed;
     el = el.on_mouse_down("right", () => menu());
     const target = p && p.kind === kind && p.group === group && p.id !== id && this.over === id;
@@ -212,8 +223,12 @@ export default class DactylStudioSidebar extends View {
           .when(p.index < index, (line) => line.bottom(0))
           .when(p.index > index, (line) => line.top(0))
       ))
+      .when(this.drag.lit === id, (e) => e.bg(t.selected).hover((s) => s.bg(t.selected)))
+      .when(this.drag.id === id, (e) => e.on_window_mouse_move((ev, cx) => this.drag.track(id, ev, cx)))
+      .when(Boolean(held), (e) => e.on_drop((_e, cx) => { this.drag.stop(cx); held.open(); }))
       .on_mouse_down("left", () => { this.pressed = { kind, id, group, index }; this.over = id; })
-      .on_mouse_move((_e, cx) => {
+      .on_mouse_move((ev, cx) => {
+        if (held) this.drag.move(id, ev.pressed_button, held.current ? null : held.open, cx);
         const cur = this.pressed;
         if (!cur) return;
         const over = cur.kind === kind && cur.group === group ? id : null;
@@ -234,52 +249,85 @@ export default class DactylStudioSidebar extends View {
   }
 
   // a session's tabs, nested under its row, as rex's vertical tabs do
-  tabRows(space, allPanes, t) {
+  tabRows(space, allPanes, t, cx, closing = false, tucked = false) {
     const tabs = space.tabs ?? [];
-    if (tabs.length < 2) return [];
     const mine = this.byTab ?? new Map();
-    const shownTabs = tabs;
-    const rows = shownTabs.map((tab) => {
+    const shownTabs = this.listsTabs(space) ? [...tabs.filter((x) => !x.settled), ...tabs.filter((x) => x.settled)] : [];
+    const items = shownTabs.map((tab) => {
       const summary = mostUrgent(agentStates(mine.get(tab.id) ?? []));
       const state = markState(summary?.state ?? (tab.status ?? null), Boolean(shared("dactyl.unread")?.[tab.id]));
       const line = lineOf(state, summary?.report);
-      const mark = indicator(state, t, 6);
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);
       const order = this.recency.order(tab.id, tabPanes);
-      const shown = space.active && tab.active;
+      const away = tab.settled;
+      const shown = space.active && tab.active && !away;
       const hovered = this.hover === tab.id;
       const ring = hovered ? t.hover : shown ? t.raised : t.chrome;
-      const size = stackSize(TAB_TILE);
-      const icon = div().relative().w(size.w).h(TAB_H).flex_none().child(div().absolute().left(0).top(TAB_H / 2 - size.frontCenter)
-        .child(stack(order.programs.length ? order.programs : [null], TAB_TILE, { id: `tabstack-${tab.id}`, ring, ...deckMark(state, t) })));
-      return this.reorder(h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).cursor_pointer()
+      // built per draw: a closing row is drawn again, and an element is taken only once
+      const row = (leaving) => {
+        const size = stackSize(TAB_TILE);
+        const mark = tucked || this.isFolded(space) ? null : indicator(state, t, 6);
+        const icon = div().relative().w(size.w).h(TAB_H).flex_none().child(div().absolute().left(0).top(Math.round(TAB_H / 2 - size.frontCenter))
+          .child(stack(order.programs.length ? order.programs : [null], TAB_TILE, { id: `tabstack-${tab.id}`, ring, ...deckMark(state, t) })));
+        return this.reorderable(leaving, h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).cursor_pointer()
         .when(shown, (el) => el.bg(t.raised))
         .hover((s) => s.bg(t.hover))
-        .on_hover((h, cx) => { this.hover = h ? tab.id : this.hover === tab.id ? null : this.hover; cx.notify(); })
-        .child(icon)
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(shown ? t.foreground : t.muted).child(tabLabel(tab, tabPanes[0])))
+        .on_hover((h, cx) => { if (h) this.drag.leave(tab.id, cx); this.hover = h ? tab.id : this.hover === tab.id ? null : this.hover; cx.notify(); })
+        .child(away ? icon.opacity(0.45) : icon)
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(shown ? t.foreground : away ? t.dim : t.muted).child(tabLabel(tab, tabPanes[0])))
+        .when(away, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("put away")))
         .when((state === "blocked" || state === "failed") && Boolean(line), (el) => el.tooltip(line))
         .when(state === "working" && Boolean(line), (el) => el.tooltip(line))
         .when(Boolean(mark), (el) => el.child(mark))
+        .when(away, (el) => el.child(
+          div().id(`tab-back-${tab.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted)
+            .hover((h) => h.bg(t.hover).text_color(t.foreground))
+            .tooltip("Bring back")
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { cx.stop_propagation(); run("tab.unsettle", { id: tab.id }); })
+            .child(svg("mods/dactyl-studio-sidebar/undo.svg").size(12))))
         .child(
           div().id(`tab-x-${tab.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
             .when(!hovered, (e) => e.invisible())
             .hover((h) => h.bg(t.hover).text_color(t.foreground))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: tab.id }); })
+            .on_click((_e, cx) => { cx.stop_propagation(); if (!closing) askClose("tab.close", { id: tab.id }); })
             .child(svg("mods/dactyl-studio-sidebar/x.svg").size(11))
         ), "tab", tab.id, space.id, tab.index, t,
         () => { if (!space.active) run("space.select", { id: space.id }); run("tab.select", { id: tab.id }); },
         (from) => run("tab.move", { id: from, index: tab.index }),
-        () => this.menu("tab", { id: tab.id, space: space.id }));
+        () => this.menu("tab", { id: tab.id, space: space.id }),
+        away ? null : { open: () => openHeld(spaces(), run, space.id, tab.id), current: space.active && tab.active });
+      };
+      return { id: tab.id, data: (leaving) => row(leaving || closing), size: TAB_H };
     });
-    return [div().id(`tabs-${space.id}`).w_full().flex_none().overflow_hidden()
-      .h(this.isFolded(space) ? 0 : shownTabs.length * TAB_H).transition("height", { duration: MOTION, easing: "ease-out" }).children(rows)];
+    const folded = this.isFolded(space);
+    const rows = this.slotted(`tabs-${space.id}`, "", items, cx, folded || closing);
+    return [div().id(`tabs-${space.id}`).w_full().flex_none().when(this.folds.clips(space.id, folded, cx), (e) => e.overflow_hidden())
+      .h(folded ? 0 : shownTabs.length * TAB_H).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(rows)];
+  }
+
+  // rows that open, close and slide; each item's data draws it
+  slotted(key, scope, items, cx, still = false) {
+    if (!this.lists.has(key)) this.lists.set(key, new Slots());
+    const slots = this.lists.get(key);
+    return slots.update(scope, items, cx, still || reduced() || hidden()).map((entry) =>
+      slot(div().id(`slot-${entry.id}`).w_full().flex_none(), slots, entry, "h").child(entry.data(gone(entry))));
+  }
+
+  reorderable(leaving, el, ...rest) {
+    return leaving ? el : this.reorder(el, ...rest);
+  }
+
+  // the bar takes the shown session's tabs back while they are folded away here
+  tellBar() {
+    const active = spaces().find((s) => s.active);
+    const group = active && !active.machine ? this.groups.list.find((g) => g.id === this.groups.of[active.id]) : null;
+    const id = unlistedSession(active, Boolean(active) && this.isFolded(active), Boolean(group?.folded));
+    if (!checking() && (shared("dactyl.sidebar.unlisted") ?? null) !== id) setShared("dactyl.sidebar.unlisted", id);
   }
 
   openPalette() {
-    closeOverlay("dactyl-device-switcher");
-    closeOverlay("dactyl-pane-menu");
     run("mod.open", { name: "dactyl-palette" });
   }
 
@@ -295,6 +343,7 @@ export default class DactylStudioSidebar extends View {
       this.filtering = true;
       cx.timer.after(30, () => this.filter.focus());
     }
+    this.tellBar();
     const needle = this.needle();
     const list = spaces().filter((s) => matchesFilter(s, needle));
     const allPanes = panes();
@@ -313,16 +362,11 @@ export default class DactylStudioSidebar extends View {
       const sum = mostUrgent(agentStates(agentsBySpace.get(s.id) ?? []));
       summaries.set(s.id, sum);
       const now = sum?.state ?? null;
-      // one short lift of the icon when a session starts waiting on the person
-      if (now === "blocked" && this.was.has(s.id) && this.was.get(s.id) !== "blocked" && !this.bump.has(s.id)) {
-        this.bump.add(s.id);
-        cx.timer.after(MOTION + 40, (cx) => { this.bump.delete(s.id); cx.notify(); });
-      }
-      this.was.set(s.id, now);
+      this.hops.see(s.id, now, cx, reduced() || hidden());
     }
     const byMachine = new Map();
     for (const s of list) {
-      const key = s.machine ?? "";
+      const key = serverIdOf(s) ? `rex:${serverIdOf(s)}` : s.machine ?? "";
       const arr = byMachine.get(key) ?? [];
       arr.push(s);
       byMachine.set(key, arr);
@@ -332,15 +376,18 @@ export default class DactylStudioSidebar extends View {
     const here = thisComputer(cx);
     for (const [mkey, arr] of byMachine) {
       // every machine gets the same header: its glyph, its name, new session on it
+      const rexId = serverIdOf(arr[0]);
+      const rexState = rexId ? serverOf(arr[0]).state : null;
       rows.push(
         h_flex().id(`machine-${mkey || "local"}`).w_full().h(32).px(4).gap(4).items_center().flex_none().when(!first, (e) => e.mt(14))
           .child(div().size(32).flex_none().flex().items_center().justify_center()
             .child(svg(`mods/dactyl-studio-sidebar/${mkey ? "server" : here.laptop ? "laptop" : "studio"}.svg`).size(16).text_color(t.muted)))
-          .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(mkey || here.name || "This computer"))
+          .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(rexId ? serverName(rexId) : mkey || (here.pending ? "" : here.name || "This computer")))
+          .when(Boolean(rexState) && rexState !== "connected", (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child(STATE_WORDS[rexState] ?? rexState)))
           .child(
             h_flex().id(`new-${mkey || "local"}`).size(32).flex_none().items_center().justify_center().rounded(8).text_color(t.muted)
               .hover((s2) => s2.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-              .on_click(() => run("space.new", mkey ? { machine: mkey } : {}))
+              .on_click(() => (rexId ? rex("new-session", rexId).catch(() => {}) : run("space.new", mkey ? { machine: mkey } : {})))
               .child(svg("mods/dactyl-studio-sidebar/plus.svg").size(17))
           )
       );
@@ -350,13 +397,15 @@ export default class DactylStudioSidebar extends View {
         for (const g of this.groups.list) sections.set(`group-${g.id}`, { name: g.name, color: g.color, spaces: [] });
       }
       for (const s of arr) {
-        const g = s.machine ? undefined : this.groups.of[s.id];
+        const g = mkey ? undefined : this.groups.of[s.id];
         const k = g && sections.has(`group-${g}`) ? `group-${g}` : "ungrouped";
         if (!sections.has(k)) sections.set(k, { name: null, color: null, spaces: [] });
         sections.get(k).spaces.push(s);
       }
       for (const [k, { name, spaces: sp }] of sections) {
-        if (!sp.length) continue;
+        const body = `${mkey}-${k}-body`;
+        // a session that just left is still closing here
+        if (!sp.length && !this.lists.get(body)?.list.length) continue;
         const gid = name ? k.slice(6) : null;
         const folded = Boolean(gid) && Boolean(this.groups.list.find((x) => x.id === gid)?.folded);
         if (name) {
@@ -376,29 +425,33 @@ export default class DactylStudioSidebar extends View {
         } else {
           rows.push(div().id(`${mkey}-${k}`).w_full().h(sections.size > 1 ? 12 : 0).flex_none());
         }
-        const inner = [];
-        for (const s of sp) {
-          inner.push(this.renderRow(s, summaries.get(s.id), leadProgram(s, allPanes), allPanes, t, k));
-          inner.push(...this.tabRows(s, allPanes, t));
-        }
+        const items = sp.map((s) => ({
+          id: s.id,
+          size: this.blockHeight(s),
+          data: (leaving) => div().w_full().children([
+            this.renderRow(s, summaries.get(s.id), leadProgram(s, allPanes), allPanes, t, k, leaving, folded),
+            ...this.tabRows(s, allPanes, t, cx, leaving, folded),
+          ]),
+        }));
+        const inner = this.slotted(body, needle, items, cx, folded || activity);
         const full = sp.reduce((n, s) => n + this.blockHeight(s), 0);
-        rows.push(div().id(`${mkey}-${k}-body`).w_full().flex_none().overflow_hidden()
-          .h(folded ? 0 : full).transition("height", { duration: MOTION, easing: "ease-out" }).children(inner));
+        rows.push(div().id(body).w_full().flex_none().when(this.folds.clips(body, folded, cx), (e) => e.overflow_hidden())
+          .h(folded ? 0 : full).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(inner));
       }
     }
     if (!list.length) rows.push(asleep(t, needle ? "No matches" : "No sessions yet"));
     // activity replaces the list with one card per reporting agent, grouped by state
-    if (activity) rows.splice(0, rows.length, ...activityCards(t));
+    if (activity) rows.splice(0, rows.length, ...activityCards(t, this));
     // Footer: theme, spacer, search, activity
     const blocked = agentList.filter((a) => a.status === "blocked").length;
     const footBtn = (id, icon, action, badge, on) =>
       h_flex().id(id).size(32).items_center().justify_center().rounded(8).text_color(on ? t.foreground : t.muted).when(Boolean(on), (e) => e.bg(t.raised))
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-        .when(Boolean(badge), (e) => e.child(div().absolute().top(5).right(6).size(6).rounded(3).bg(t.blocked)))
-        .on_click(action).child(svg(`mods/dactyl-studio-sidebar/${icon}.svg`).size(16));
+        .on_click(action).child(badged(svg(`mods/dactyl-studio-sidebar/${icon}.svg`).size(16), badge ? (t.needs ?? t.blocked) : null, on ? t.raised : t.chrome));
     const footer = (
       h_flex().id("studio-footer").w_full().h(32).px(4).gap(4).items_center().flex_none().mt(6)
         .child(footBtn("f-theme", "theme", () => this.menu("theme", {}), false))
+        .child(footBtn("f-settings", "settings", () => run("app.settings"), false))
         .child(div().flex_1())
         .child(footBtn("f-search", window()?.platform === "macos" ? "command" : "search", () => this.openPalette(), false))
         .child(footBtn("f-activity", "eye", () => setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"), blocked > 0, activity))
@@ -407,7 +460,10 @@ export default class DactylStudioSidebar extends View {
     // the layout pads the sidebar by 10, so a 32 px header centres on the 52 px top bar
     return v_flex().id("dactyl-studio").size_full().bg(t.chrome).pt(10).px(12).pb(12).gap(0)
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
-      
+      // nothing is inside a zero sized box, so every press in the window reaches it
+      .child(div().id("studio-presses").absolute().size(0)
+        .on_mouse_down_out((_e, cx) => this.drag.press(cx))
+        .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)))
       .when(this.filtering && !activity, (e) => e.child(
         h_flex().id("studio-filter").w_full().h(32).px(10).mb(6).gap(8).items_center().flex_none().rounded(8).bg(t.background)
           .on_key_down((ev, cx) => {
