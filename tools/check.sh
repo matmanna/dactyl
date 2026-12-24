@@ -44,6 +44,7 @@ mods() {
   python3 clients/linux/tools/test_migrate.py
   python3 clients/linux/tools/test_remote_input.py
   python3 clients/linux/tools/test_settings_keys.py
+  python3 -B agents/resume/test.py
 }
 
 bench() {
