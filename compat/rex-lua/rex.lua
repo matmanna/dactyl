@@ -1532,7 +1532,7 @@ end
 
 local plugins, plugin_order, broken_plugins = {}, {}, {}
 
-local PLUGIN_FIELDS = { name = true, command = true, module = true, env = true, settings = true, enabled = true, flavors = true }
+local PLUGIN_FIELDS = { name = true, command = true, module = true, env = true, settings = true, enabled = true, flavors = true, probe = true }
 
 local function plugin_flavors(name, list)
   if list == nil then
@@ -1574,7 +1574,7 @@ local function module_path(name)
   end
 end
 
--- the fields and their rules are the ones rex 1.1.0-preview.4 reports on. flavors is dactyl's own
+-- the fields and their rules are the ones rex 1.1.0-preview.4 reports on. flavors and probe are dactyl's own
 function rex.plugin(def)
   if not loading then error("rex.plugin only works while the file loads", 2) end
   local at = where()
@@ -1603,6 +1603,7 @@ function rex.plugin(def)
   end
   if def.env ~= nil and not strings(def.env) then return refuse("env maps names to strings") end
   if def.enabled ~= nil and type(def.enabled) ~= "boolean" then return refuse("enabled is true or false") end
+  if def.probe ~= nil and type(def.probe) ~= "boolean" then return refuse("probe is true or false") end
   if def.settings ~= nil and (type(def.settings) ~= "table" or not pcall(json.encode, plain(def.settings))) then
     return refuse("settings is a table of json values")
   end
@@ -1616,8 +1617,12 @@ function rex.plugin(def)
     if not found.flavors or not pcall(json.encode, plain(found.flavors)) then
       return refuse("flavors lists dotted lowercase names such as example.demo.clock")
     end
+    found.probe = def.probe
+    if def.flavors ~= nil then found.probe = false end
   elseif def.flavors ~= nil then
     return refuse("a module declares its own flavors with rex.block_type")
+  elseif def.probe ~= nil then
+    return refuse("probe is for a command, a module has no program to start")
   else
     found.module_file = boot.config and module_path(module)
     if not found.module_file then return refuse("there is no " .. module .. ".lua beside the configuration file") end

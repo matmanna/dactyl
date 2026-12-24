@@ -69,6 +69,8 @@ a block is a program with your full permissions: it can read and write your file
 
 - the declaration follows rex. a `command` program can draw a terminal (dactyl's own contract)
 - a plugin written for rex starts and answers its methods, but **its block is not drawn**: rex has not published how. experimental, see [API.md](API.md#rex-plugins-experimental)
+- a `command` entry without `flavors` is started once, without a terminal, before you open its block, to see if it was written for rex
+  - `probe = false` in the entry turns that off, `rex.set("dactyl.plugin_probe", false)` does for all entries. the program is then taken for one that draws a terminal. [details](API.md#the-probe)
 - [API.md](API.md#block-plugins-experimental) has the fields, the environment, states and what differs
 - blocks and lua blocks restart in place when their files change
 - in the window: a flavor's `options_schema` becomes a form, and a crashed or stopped plugin is listed as `Restart <title>`

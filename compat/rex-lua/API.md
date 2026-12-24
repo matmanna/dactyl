@@ -314,6 +314,7 @@ rex publishes no plugin protocol. "from" says where a behaviour comes from: rex'
 | `command` | a list: the program's absolute path, then arguments. no `PATH` search, no `~` | rex preview.4 |
 | `module` | a lua file beside the configuration file. its `rex.block_type` calls are the plugin's blocks | rex preview.4 |
 | `flavors` | for `command` only: names, or `{ flavor, title, description, options_schema }`. without it, `dactyl.plugin.<name>`. rex leaves out an entry that has it | dactyl |
+| `probe` | for `command` only. `false`: the program is not started before one of its blocks opens, see [the probe](#the-probe). rex leaves out an entry that has it | dactyl |
 | creators | a flavor is its creator's name plus one label (`example.demo.clock`) | rex preview.4 |
 | listing | `rex block types`, `rex api call block_creator.list` with `plugin` and `availability` | docs, rex preview.4 |
 | availability | `plugin_crashed`, `plugin_failed` (gave up), `plugin_disabled`. creating then fails with `block_unavailable` | docs, rex preview.4 |
@@ -359,11 +360,25 @@ where it differs from rex:
 
 rex does not document what it says to a `command` plugin. everything here comes from running rex 1.1.0-preview.4 with a program of our own on the other end, unless marked. [tests/rex_plugin.py](tests/rex_plugin.py) runs unchanged on both.
 
-which contract a program speaks:
+#### the probe
 
-- an entry without `flavors` is started once without a terminal and sent `hello`. if it answers `welcome` within 5 s it is a rex plugin, else it keeps `dactyl.plugin.<name>`
-- the answer is kept until the entry or program changes, or the plugin is restarted
-- an entry with `flavors` is dactyl's contract (rex has no `flavors`)
+how dactyl finds out which contract a program speaks:
+
+- an enabled `command` entry without `flavors` is started once without a terminal and sent `hello`. if it answers `welcome` within 5 s it is a rex plugin, else it keeps `dactyl.plugin.<name>`. it is then stopped
+- this happens the first time dactyl needs the plugins: listing block types, `rex server status`, `rex config reload`, or opening or reloading a plugin or lua block. so the program runs before you open its block, and that command can take up to 5 s longer per plugin, plus up to 1 s to stop it
+- the answer is kept until the entry or program changes, the plugin is restarted, or you log out
+
+to turn it off:
+
+| in `init.lua` | effect |
+| --- | --- |
+| `probe = false` in a `rex.plugin` entry | that program is not probed |
+| `rex.set("dactyl.plugin_probe", false)` | no program is probed, unless its entry has `probe = true` |
+| `flavors` in an entry | that program is not probed, whatever `probe` says. rex has no `flavors` |
+
+- a program that is not probed is taken for dactyl's contract: it is listed under its `flavors`, or as `dactyl.plugin.<name>`, and first runs when a block opens
+- a rex plugin needs the probe, because only its `welcome` names its blocks. without it the program is run in a terminal and gets no `hello`
+- rex leaves out an entry with `probe` or `flavors`. for a file rex reads too, use `rex.set`. what rex says to a setting of this name was not checked
 
 transport:
 
