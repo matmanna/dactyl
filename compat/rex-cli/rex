@@ -2,8 +2,6 @@
 """rex-compatible command line for dactyl-core"""
 
 import glob
-import importlib.machinery
-import importlib.util
 import json
 import os
 import pwd
@@ -1531,12 +1529,9 @@ def cmd_block_close(ctx, opts, pos, command):
 
 def lua(ctx):
     """dactyl-lua as a module, pointed at the same server"""
-    path = os.path.join(LUA_HOME, "dactyl-lua")
-    if not os.path.isfile(path):
+    if not os.path.isfile(os.path.join(LUA_HOME, "luahost.py")):
         raise unsupported("rex's api names (no dactyl-lua program was found)")
-    loader = importlib.machinery.SourceFileLoader("dactyl_lua", path)
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_lua", loader))
-    loader.exec_module(module)
+    import luahost as module
     if ctx.socket:
         os.environ["DC_SOCKET"] = ctx.socket
     return module

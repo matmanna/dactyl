@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """dactyl-block - run a rex lua block in this terminal
 
 usage:
@@ -13,8 +12,6 @@ a block runs with your full permissions. only run files you trust.
 """
 import codecs
 import fcntl
-import importlib.machinery
-import importlib.util
 import json
 import os
 import re
@@ -29,11 +26,9 @@ import traceback
 import tty
 import unicodedata
 
-sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.realpath(__file__))
-_loader = importlib.machinery.SourceFileLoader("dactyl_lua", os.path.join(HERE, "dactyl-lua"))
-lua = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_lua", _loader))
-_loader.exec_module(lua)
+sys.path.insert(0, HERE)
+import luahost as lua
 import plugins
 
 SAVE_AFTER = 2.0
@@ -713,7 +708,3 @@ def main():
     if cmd in ("call", "send", "events"):
         return client(cmd, rest)
     lua.die("unknown command " + cmd + "; see dactyl-block --help", 2)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

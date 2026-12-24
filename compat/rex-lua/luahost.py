@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+"""the host behind dactyl-lua"""
 import json
 import os
 import pwd
@@ -12,7 +12,6 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 
 import rexlayout
@@ -2385,7 +2384,3 @@ def main():
             return show({})
         return run_report(path, show)
     die("unknown command " + cmd + "; see dactyl-lua --help", 2)
-
-
-if __name__ == "__main__":
-    main()

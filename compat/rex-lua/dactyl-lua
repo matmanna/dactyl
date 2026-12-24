@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+import os
+import sys
+
+# kept this small so python caches the bytecode of the rest
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import luahost
+
+if __name__ == "__main__":
+    luahost.main()
