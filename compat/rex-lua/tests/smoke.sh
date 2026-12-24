@@ -4,6 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 lua="$here/../dactyl-lua"
 python3 -B "$here/layout.py"
 python3 -B "$here/draw.py"
+python3 -B "$here/launch.py"
 sh "$here/ext/run.sh"
 dir=$(mktemp -d)
 mkdir -p "$dir/config" "$dir/state" "$dir/run"

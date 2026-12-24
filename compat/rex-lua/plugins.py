@@ -11,8 +11,6 @@ usage (called by rex, dactyl-lua and dactyl-block):
 import contextlib
 import fcntl
 import hashlib
-import importlib.machinery
-import importlib.util
 import json
 import os
 import re
@@ -43,18 +41,11 @@ class Error(Exception):
     pass
 
 
-_lua = None
-
 
 def lua():
-    """dactyl-lua as a module"""
-    global _lua
-    if _lua is None:
-        sys.dont_write_bytecode = True
-        loader = importlib.machinery.SourceFileLoader("dactyl_lua_for_plugins", os.path.join(HERE, "dactyl-lua"))
-        _lua = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-        loader.exec_module(_lua)
-    return _lua
+    """the host, imported late: it imports this file too"""
+    import luahost
+    return luahost
 
 
 # ---- what the file declares

@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 """how dactyl-block draws: a list given only the rows in view, and writing only the rows that changed"""
-import importlib.machinery
-import importlib.util
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.join(HERE, ".."))
+import luablock as block
 from screen import Screen
-
-loader = importlib.machinery.SourceFileLoader("dactyl_block", os.path.join(HERE, "..", "dactyl-block"))
-block = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_block", loader))
-loader.exec_module(block)
 
 passed = failed = 0
 

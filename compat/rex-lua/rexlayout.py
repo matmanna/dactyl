@@ -5,12 +5,10 @@ window app's `herdr-app` document, kept in dactyl-core; terminal labels stand in
 terminals the document does not list yet
 """
 
-import copy
 import json
 import os
 import re
 import subprocess
-import uuid
 
 DOC = "herdr-app"
 SPACE, TAB = "herdr.space", "herdr.tab"
@@ -25,6 +23,7 @@ class LayoutError(Exception):
 
 
 def new_id(prefix):
+    import uuid
     return prefix + uuid.uuid4().hex
 
 
@@ -119,6 +118,7 @@ def _label(blocks, key):
 
 def edit(call, change):
     """apply change(document) and write it back, again if someone else wrote first"""
+    import copy
     for attempt in range(6):
         got = call("doc.get", {"name": DOC}) or {}
         value = got.get("value") if isinstance(got.get("value"), dict) else {}

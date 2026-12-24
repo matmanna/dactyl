@@ -3,7 +3,6 @@ import ctypes
 import os
 import re
 import resource
-import shutil
 import signal
 import subprocess
 import sys
@@ -21,6 +20,16 @@ WINDOW = 10.0
 MAX_REQUEST = 256 << 20
 SECRET = re.compile(r"TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|COOKIE|(API|ACCESS|PRIVATE)_?KEY|_KEY$|_PAT$|_DSN$|DATABASE_URL|_AUTH(_|$)", re.I)
 PR_SET_PDEATHSIG, PR_SET_NO_NEW_PRIVS = 1, 38
+
+
+# shutil.which, without importing shutil on every run
+def which(name):
+    folders = [""] if os.path.dirname(name) else os.environ.get("PATH", os.defpath).split(os.pathsep)
+    for folder in folders:
+        path = os.path.join(folder or ".", name)
+        if os.access(path, os.X_OK) and not os.path.isdir(path):
+            return path
+    return None
 
 
 def settings_file():
@@ -109,7 +118,7 @@ def stop_commands(procs):
 
 def scope(conf):
     """the systemd-run prefix for a cgroup of its own, or nothing when there is no user manager to ask"""
-    run = shutil.which("systemd-run")
+    run = which("systemd-run")
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     props = []
     if conf["memory_mb"]:
@@ -156,7 +165,7 @@ def forget_scope():
 
 def is_script(interpreter):
     try:
-        with open(shutil.which(interpreter) or interpreter, "rb") as f:
+        with open(which(interpreter) or interpreter, "rb") as f:
             return f.read(2) == b"#!"
     except OSError:
         return False
