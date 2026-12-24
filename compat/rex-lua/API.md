@@ -24,6 +24,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 
   - https://www.superlogical.com/rex/changelog (read 2026-12-22, for custom blocks; 2026-12-24 for `rex.time_left`, `rex.exec.login_path` and `rex.sleep` in actions)
   - `rex do` of Rex 1.1.0-preview.4, run here against a throwaway server (2026-12-24), where the pages are silent
+  - block files of our own loaded in a throwaway Rex 1.1.0-preview.4 (2026-12-24), for [custom blocks](#custom-blocks)
 
 ## how the models line up
 
@@ -201,7 +202,7 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | actions in the command palette | the `dactyl-scripts` mod lists them and runs `dactyl-lua do` | partial: the mod passed `herdr-app check` and was never opened in a window |
 | `rex.bind(key, action, args)` | kept per load. `dactyl-lua keymap --keys-json` prints a `keys.json` fragment | partial: the fragment was printed, never loaded by the window. `cmd` is written `super`, sequences as two chords |
 | `rex.bind(key, fn)` | `dactyl-lua do --key ID` runs it with `ctx.origin = "key"` and `ev.keybinding` | partial: run from the command line. `ev.prefix` is not set, and the return value is ignored. stopped after 5 seconds, waits included |
-| `rex.unbind(key, target)`, `rex.unbind{ mode }`, `rex.unbind(binding)` | change this load's list | partial: client defaults are not touched |
+| `rex.unbind(key, target)`, `rex.unbind{ mode }`, `rex.unbind(binding)` | change this load's list, and the default keys of [lua blocks](#custom-blocks) | partial: client defaults are not touched |
 | `rex.mode(name, options)` | recorded | not possible yet: the window has no key modes, so mode bindings are listed as not bound |
 | `rex.bindings(filter)`, `rex.modes()` | same | works |
 | `repeats` | recorded | not possible yet: nothing repeats a held key |
@@ -222,29 +223,52 @@ the limits are checked between calls to dactyl-core, so one call that blocks in 
 
 ## custom blocks
 
-rex calls this experimental and has not documented it. its changelog for server 1.1.0-preview.2 and preview.3 gives names and a few behaviours, and no signatures. `dactyl-block` runs a block as a program in a dactyl terminal.
+rex calls this experimental and has not documented it. its changelog for server 1.1.0-preview.2 to preview.4 gives names and a few behaviours, and no signatures. the shapes marked "as preview.4" were seen on 2026-12-24 by loading block files of our own in rex 1.1.0-preview.4 on this laptop. `dactyl-block` runs a block as a program in a dactyl terminal.
 
 states in this section:
 
-- `supported`: what the changelog says about it is done here, and it ran
+- `supported`: what rex's changelog says, or what preview.4 did, is done here, and it ran
 - `partial`: ran, with the difference named in the row
 - `signature not confirmed`: the name is rex's, the arguments and results are dactyl's own. expect to change a block written for rex
+- `a dactyl addition`: rex preview.4 does not have it
 - `missing`: not there
+
+[examples/reading.lua](examples/reading.lua) ran unchanged in dactyl and in preview.4.
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `rex.block_type` | `rex.block_type{ name, title, description, init, draw, on_key, keys, methods, events }` | signature not confirmed |
-| `rex.tui` lists | `rex.tui.list{ items, selected }`, items are strings or `{ text, style }` | signature not confirmed |
+| `rex.block_type` | `name`, `title`, `description`, `draw`, `create`, `key`, `close`, `methods`, `keys`, `on`, `events`, as preview.4 | partial: `options` is not read as a schema, and `events` is not read as a list of what the block emits. a name needs two labels, rex wants three |
+| `init(self, options)`, `on_key(self, key)`, `events = { name = fn }` | dactyl's earlier names, still run. `on_key` sees a key first and returns true to keep it | a dactyl addition |
+| `create(self)`, `close(self)` | when the block starts and ends | supported |
+| `key(self, ev)` | keys no method or `keys` entry has. `ev.key`, and `ev.text` for a typed character | supported |
+| `ev.key` is the typed character | `?` and `Y`. a key entry written `shift+/` is ignored with a warning | supported |
+| `draw(self, frame)` | prints into the frame, as preview.4. what it returns is not used once it printed | supported |
+| `frame.width`, `frame.height` | the block's size | supported |
+| `frame:print(x, y, ...)` | from column `x` and row `y`, both from 1. strings, numbers, spans, or a style then the text it styles. returns the next column | supported |
+| `rex.tui.style{ ... }`, `style(text)` | `bold`, `dim`, `italic`, `underline`, `reverse`, `strikethrough`, `fg`, `bg` | partial: `{ light, dark }` colors always use `dark` |
+| `frame:row(i)` | one row as a frame of its own | supported |
+| `frame:fill(style)` | fills the frame | supported |
+| `frame:list{ items, row, selected, selected_style }` | from the top of the frame, scrolled to the selected item. `row(item, i)` is called only for the rows in view | supported |
+| `frame:hints{ { key, label }, ... }` | on the frame's first row | partial: two spaces between hints, where preview.4 draws a dot |
+| `frame:field`, `frame:text_view`, `rex.tui.field`, `rex.tui.text_view` | none | missing |
+| a block that returns widgets | `draw` returns `rex.tui.list`, `text`, `input`, `hints` | a dactyl addition |
 | none | `rex.tui.list{ count, row, selected }`, a virtual list: `row(i)` returns item `i` and is called during `draw`, only for the rows in view | a dactyl addition |
-| `rex.tui` text fields | `rex.tui.input{ label, value }`, shows a value, editing is the block's `on_key` | signature not confirmed |
-| `rex.tui` wrapped text | `rex.tui.text(value, { wrap, style })` | signature not confirmed |
-| `rex.tui` key hints | `rex.tui.hints{ { key, label }, ... }` | signature not confirmed |
 | `rex.tui` images | none | missing |
 | `self.state` | a table saved as json about two seconds after it changes, and on exit | supported |
-| `self` methods | `self:close()`, `self:emit(event, payload)`, `self.id`, `self.options`, `self.width`, `self.height` | signature not confirmed |
-| block methods | `methods = { name = function(self, args) end }`, returns a result, or nil and a message. called with `dactyl-block call` | signature not confirmed |
-| block events | `events = { name = function(self, ev) end }`, from `dactyl-block send` or the script events below (of those, only `block_created` was run in a block) | signature not confirmed |
-| block keybinds | `keys = { ["ctrl+r"] = "method" or function }`, key names as `rex send-key` writes them | signature not confirmed |
+| `self.cache`, `self.id`, `self.options` | a table that is not saved, the block's id and its options | supported |
+| `self:close`, `self:emit`, `self:every`, `self:after`, `self:set_title`, `self:redraw` | `self:redraw` does nothing, as every callback is followed by a draw | signature not confirmed |
+| `self:copy` | none | missing |
+| block methods | a function `(self, args)`, or `{ run, title, description, category, keywords, args, repeats, keys }`. returns a result, or nil and a message | supported |
+| method `args` | the shorthand is checked on `dactyl-block call`. a key runs the method with its own `args` or none | partial: a json schema is not checked |
+| method `keys` | one key, or a list of keys and `{ key, args, title }`. needs a `title`. sequences are ignored with a warning | supported |
+| block `keys` | `{ ["ctrl+r"] = function }`. a method's key wins | supported |
+| block `keys` naming a method | `{ x = "remove" }` | a dactyl addition |
+| `self:input{ title }` | a prompt on the bottom row. returns the text, or nil on `esc` or `ctrl+c`. works from `create`, `key`, `keys` and methods, not from `draw` or a timer | partial: with two questions open the newer one is asked first |
+| `rex.exec`, `rex.sleep`, server calls and `self:input` pause inside `pcall` and metamethods | same. timers and redraws go on while `self:input` waits | partial: the block does not draw or take keys while a command, sleep or server call runs |
+| `rex.bind`, `rex.unbind` on `flavor.method` | read from your `init.lua` when a block starts, and again when the file changes | partial: there are no clients with their own keys. a key the dactyl window binds never reaches the block |
+| `rex keymap` BLOCK TYPE column | `rex keymap` adds your bindings on block methods under that column | supported |
+| default keys in `rex block types --json` and `block_creator.list` | `keys` on each lua block type, and `api.keys` and `api.methods` on its creator | partial: no `session.describe_block` |
+| `on = { name = fn }` | from `dactyl-block send` or the script events below (of those, only `block_created` was run in a block) | signature not confirmed |
 | `rex block call -b BLOCK METHOD` | `dactyl-block call --id ID METHOD` | partial: a separate command. `rex block call` does not reach a block's methods |
 | `rex block types` | lists the types in the configuration file | supported |
 | `rex block new FLAVOR` | dactyl's `rex` opens one of them, with `OPTIONS` as `self.options` | supported |

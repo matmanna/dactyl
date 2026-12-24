@@ -2345,6 +2345,7 @@ def main():
                     spec = a.get("args") if isinstance(a.get("args"), dict) and "type" not in a["args"] else {}
                     print("%-24s %-32s %s" % (a["name"], a["title"], ", ".join(sorted(k + ("?" if v.endswith("?") else "") for k, v in spec.items()))))
                 return
+            flavors = [t["flavor"] for t in s.get("block_types") or []]
             entries = []
             for b in s.get("bindings") or []:
                 e = dict(b)
@@ -2361,6 +2362,9 @@ def main():
                     e["command"] = command + "".join(":" + str(v) for v in values[:1])
                 else:
                     e["command"] = None
+                flavor = next((f for f in flavors if (b.get("action") or "").startswith(f + ".")), None)
+                if flavor:
+                    e["block_type"] = flavor
                 entries.append(e)
             if cmd == "keymap":
                 if "--keys-json" in rest:
@@ -2369,7 +2373,8 @@ def main():
                     print(json.dumps(entries, indent=2))
                 else:
                     for e in entries:
-                        print("%-20s %-28s %s" % ((e["mode"] + "/" if e.get("mode") else "") + e["key"], e.get("action") or "(function)", e["command"] or "not bound in dactyl"))
+                        where = e["command"] or ("in the block " + e["block_type"] if e.get("block_type") else "not bound in dactyl")
+                        print("%-20s %-28s %s" % ((e["mode"] + "/" if e.get("mode") else "") + e["key"], e.get("action") or "(function)", where))
                 return
             out = {"actions": actions, "bindings": [e for e in entries if e["command"] and e["command"].startswith("dactyl-scripts:")]}
             text = json.dumps(out, indent=2) + "\n"

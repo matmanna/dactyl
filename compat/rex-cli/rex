@@ -1174,7 +1174,7 @@ def cmd_block_types(ctx, opts, pos, command):
                           "env": "object of strings"}}]
     _, config, lua_types = lua_block_types()
     types += [{"flavor": t["flavor"], "description": t.get("description") or t["title"], "title": t["title"],
-               "state": "available"} for t in lua_types]
+               "state": "available", "keys": t.get("keys") or []} for t in lua_types]
     module = plugins()
     found = module.report(config) if module and config else None
     if found:
@@ -1761,11 +1761,37 @@ def cmd_keymap(ctx, opts, pos, command):
             if arg not in (None, ""):
                 entry["args"] = arg
             bindings.append(entry)
+    blocks = block_bindings()
+    bindings += blocks
     if opts.get("json"):
         return emit_json({"bindings": bindings, "modes": [], "problems": []})
-    table(["KEY", "ACTION", "ARGS", "SCOPE"],
-          [[b["keys"][0], b["action"], json.dumps(b["args"]) if "args" in b else "", b["mode"] or "global"]
-           for b in bindings])
+    head = ["KEY", "ACTION", "ARGS", "SCOPE"]
+    rows = [[b["keys"][0], b["action"], json.dumps(b["args"]) if "args" in b else "", b["mode"] or "global"]
+            for b in bindings]
+    if blocks:
+        head.append("BLOCK TYPE")
+        rows = [row + [b.get("block_type", "")] for row, b in zip(rows, bindings)]
+    table(head, rows)
+
+
+def block_bindings():
+    """rex.bind in the configuration file on a lua block's method"""
+    module = plugins()
+    config = module.lua().config_file() if module else None
+    if not config:
+        return []
+    found = module.report(config)
+    out = []
+    for b in found.get("bindings") or []:
+        action = b.get("action") or ""
+        flavor = next((t["flavor"] for t in found["block_types"] if action.startswith(t["flavor"] + ".")), None)
+        if flavor and b.get("block_key"):
+            entry = {"keys": [b["block_key"]], "action": action[len(flavor) + 1:], "mode": None,
+                     "source": os.path.join(os.path.dirname(config), b["source"]), "block_type": flavor}
+            if b.get("args"):
+                entry["args"] = b["args"]
+            out.append(entry)
+    return out
 
 
 # ---- events and waiting

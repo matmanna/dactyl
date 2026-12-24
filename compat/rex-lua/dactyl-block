@@ -48,6 +48,7 @@ SEQUENCES = {
     "[5~": "pageup", "[6~": "pagedown", "[Z": "shift+tab",
 }
 ESCAPE = re.compile(r"\x1b(\[[0-9;?<]*[ -/]*[@-~]|O[@-~])")
+SGR = re.compile(r"[0-9;]{0,40}")
 
 
 def keys_of(text):
@@ -134,14 +135,146 @@ def wrapped(text, width):
     return out
 
 
+def sgr_of(style):
+    if isinstance(style, dict):
+        sgr = style.get("sgr")
+        return sgr if isinstance(sgr, str) and SGR.fullmatch(sgr) else ""
+    return STYLES.get(style, "") if isinstance(style, str) else ""
+
+
 def paint(text, style):
-    return "\x1b[%sm%s\x1b[0m" % (STYLES[style], text) if isinstance(style, str) and style in STYLES else text
+    sgr = sgr_of(style)
+    return "\x1b[%sm%s\x1b[0m" % (sgr, text) if sgr else text
+
+
+def place(row, x, text, sgr):
+    """write text into a row of [character, style] cells from column x, which may be off either edge"""
+    for ch in str(text).replace("\t", "  "):
+        if unicodedata.category(ch)[0] == "C":
+            ch = "?"
+        wide = cells(ch)
+        if wide == 0:
+            if 0 < x <= len(row):
+                base = x - 1 if row[x - 1][0] or x < 2 else x - 2
+                row[base][0] += ch
+            continue
+        if x >= 0 and x + wide <= len(row):
+            # a wide character that is partly written over leaves a blank behind
+            if not row[x][0] and x:
+                row[x - 1][0] = " "
+            if x + wide < len(row) and not row[x + wide][0]:
+                row[x + wide][0] = " "
+            row[x] = [ch, sgr]
+            if wide == 2:
+                row[x + 1] = ["", sgr]
+        x += wide
+        if x >= len(row):
+            break
+
+
+def joined(row):
+    end = len(row)
+    while end and row[end - 1] == [" ", ""]:
+        end -= 1
+    out, i = [], 0
+    while i < end:
+        j = i
+        while j < end and row[j][1] == row[i][1]:
+            j += 1
+        out.append(paint("".join(c[0] for c in row[i:j]), {"sgr": row[i][1]}))
+        i = j
+    return "".join(out)
+
+
+def render_frame(ops, width, height):
+    """what a draw printed into its frame: [x, row, text, style] writes, [0, row, rows, style] fills"""
+    rows = {}
+    for op in ops if isinstance(ops, list) else []:
+        try:
+            x, y, what, style = op
+            sgr = sgr_of({"sgr": style})
+            if x == 0:
+                for n in range(max(0, y - 1), min(height, y - 1 + what)):
+                    rows[n] = [[" ", sgr] for _ in range(width)]
+            elif 1 <= y <= height:
+                if y - 1 not in rows:
+                    rows[y - 1] = [[" ", ""] for _ in range(width)]
+                place(rows[y - 1], x - 1, what, sgr)
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return [joined(rows[n]) if n in rows else "" for n in range(height)]
+
+
+class Prompt:
+    """the line a block asks for text on"""
+
+    def __init__(self, ident, title):
+        self.ident, self.title = ident, title
+        self.text, self.at = [], 0
+
+    def press(self, key):
+        """returns "done" or "cancel" when the key ends the prompt"""
+        text, at = self.text, self.at
+        if key == "enter":
+            return "done"
+        if key in ("esc", "ctrl+c"):
+            return "cancel"
+        if key == "space" or len(key) == 1:
+            text.insert(at, " " if key == "space" else key)
+            self.at += 1
+        elif key == "backspace" and at:
+            del text[at - 1]
+            self.at -= 1
+        elif key == "delete":
+            del text[at:at + 1]
+        elif key == "left":
+            self.at = max(0, at - 1)
+        elif key == "right":
+            self.at = min(len(text), at + 1)
+        elif key in ("home", "ctrl+a"):
+            self.at = 0
+        elif key in ("end", "ctrl+e"):
+            self.at = len(text)
+        elif key == "ctrl+u":
+            del text[:at]
+            self.at = 0
+        elif key == "ctrl+k":
+            del text[at:]
+        elif key == "ctrl+w":
+            start = at
+            while start and text[start - 1] == " ":
+                start -= 1
+            while start and text[start - 1] != " ":
+                start -= 1
+            del text[start:at]
+            self.at = start
+
+    def line(self, width):
+        label = fit(" %s " % self.title, max(0, width // 2)) if self.title else ""
+        used = sum(map(cells, label))
+        room = width - used - (2 if label else 0)
+        start = self.at
+        taken = 0
+        while start and taken + cells(self.text[start - 1]) <= room:
+            start -= 1
+            taken += cells(self.text[start])
+        row = [[" ", ""] for _ in range(width)]
+        place(row, 0, label, "1;7")
+        x = used + 1 if label else 0
+        place(row, x, "".join(self.text[start:self.at]), "")
+        x += sum(map(cells, self.text[start:self.at]))
+        under = self.text[self.at] if self.at < len(self.text) else " "
+        place(row, x, under, "7")
+        place(row, x + max(1, cells(under)), "".join(self.text[self.at + 1:]), "")
+        return joined(row)
 
 
 def render(tree, width, height, offsets, want=None):
     """A widget tree as at most height lines. A list takes the rows the other widgets leave.
 
     A list with a total holds only some of its rows, from first; rows in view that it lacks are added to want."""
+    if isinstance(tree, dict) and tree.get("kind") == "frame":
+        return render_frame(tree.get("ops"), width, height)
     nodes = tree if isinstance(tree, list) else [tree] if tree else []
     parts, fixed, lists = [], 0, 0
     for node in nodes:
@@ -268,6 +401,10 @@ class Block(lua.Host):
         self.shown = None
         self.shown_size = None
         self.give_up_at = None
+        self.prompts = []
+        self.idle = False
+        self.lines = []
+        self.user_config = None
         self.decode = codecs.getincrementaldecoder("utf-8")("replace")
 
     def load_state(self):
@@ -386,7 +523,8 @@ class Block(lua.Host):
             self.incoming.append({"kind": "end"})
             return
         keys = keys_of(self.decode.decode(data))
-        if "ctrl+c" in keys:
+        # with a prompt up, ctrl+c closes the prompt and not the block
+        if "ctrl+c" in keys and not (self.prompts and self.idle):
             self.ask_to_stop()
         if keys:
             self.incoming.append({"kind": "key", "keys": keys})
@@ -415,12 +553,15 @@ class Block(lua.Host):
                 self.incoming.append({"kind": "end"})
 
     def watch_files(self, req):
-        files = plugins.watched(self.boot["config"], {"files": req.get("files") or []})
+        files = plugins.watched(self.boot["config"], {"files": (req.get("files") or []) + self.user_files()})
         self.watch = plugins.Watch(files, req.get("watch") is not False)
         self.loaded = [plugins.digest(f) for f in files]
         self.flavor = req["flavor"]
         if os.environ.pop("DACTYL_BLOCK_RELOADED", None):
             self.notice, self.notice_until = "Reloaded.", time.monotonic() + 3
+
+    def user_files(self):
+        return self.boot.get("user_files") or []
 
     def check_files(self):
         """start this block again when its files changed and still load. returns true to redraw"""
@@ -491,7 +632,42 @@ class Block(lua.Host):
         lines += [""] * (height - len(lines))
         if problem:
             lines[height - 1] = paint(fit(problem, width), "reverse")
-        self.show(lines[:height], (width, height))
+        self.lines = lines[:height]
+        self.present((width, height))
+
+    def present(self, size):
+        """the last drawing, with the open prompt on its bottom row"""
+        lines = self.lines[:size[1]]
+        lines += [""] * (size[1] - len(lines))
+        if self.prompts:
+            lines[-1] = self.prompts[-1].line(size[0])
+        self.show(lines, size)
+
+    def type_into_prompt(self, keys):
+        """give keys to the open prompt. what follows the key that ends it is handled after the answer"""
+        prompt = self.prompts[-1]
+        for n, key in enumerate(keys):
+            ended = prompt.press(key)
+            if ended:
+                self.prompts.pop()
+                answer = {"kind": "input", "id": prompt.ident}
+                if ended == "done":
+                    answer["value"] = "".join(prompt.text)
+                rest = [{"kind": "key", "keys": keys[n + 1:]}] if keys[n + 1:] else []
+                self.incoming[:0] = [answer] + rest
+                return
+
+    def op_block_prompt(self, req):
+        if req.get("cancel"):
+            self.prompts = [p for p in self.prompts if p.ident != req.get("id")]
+            return
+        self.prompts.append(Prompt(req.get("id"), str(req.get("title") or "")))
+        typed = req.get("typed")
+        if isinstance(typed, list) and typed:
+            self.type_into_prompt(typed)
+
+    def op_block_title(self, req):
+        os.write(1, ("\x1b]2;%s\x07" % fit(req.get("title") or "", 80)).encode("utf-8", "replace"))
 
     def show(self, lines, size):
         """write the rows that changed, or all of them on a new screen or size"""
@@ -509,6 +685,13 @@ class Block(lua.Host):
 
     def op_block_next(self, req):
         self.give_up_at = None
+        self.idle = True
+        try:
+            return self.next_message()
+        finally:
+            self.idle = False
+
+    def next_message(self):
         while True:
             self.pump(0)
             now = time.monotonic()
@@ -521,7 +704,12 @@ class Block(lua.Host):
                 width, height = self.size()
                 return {"kind": "size", "width": width, "height": height}
             if self.incoming:
-                return self.incoming.pop(0)
+                message = self.incoming.pop(0)
+                if message["kind"] == "key" and self.prompts:
+                    self.type_into_prompt(message["keys"])
+                    self.present(self.size())
+                    continue
+                return message
             for i, t in self.timers.items():
                 if t["active"] and t["due"] <= now:
                     if t["interval"]:
@@ -628,13 +816,29 @@ def run(argv):
         lua.die("--id takes letters, digits, dots, dashes and underscores")
     if not os.isatty(0) or not os.isatty(1):
         lua.die("dactyl-block run needs a terminal")
+    config = os.path.abspath(config)
+    keys, user_files = user_keys(config)
     host = Block(ident)
     width, height = host.size()
-    host.run({
-        "mode": "block", "kind": "block", "config": os.path.abspath(config), "flavor": flavor, "id": ident,
+    boot = {
+        "mode": "block", "kind": "block", "config": config, "flavor": flavor, "id": ident,
         "options": options, "state": host.load_state(), "width": width, "height": height,
         "session_id": host.session_id, "block_id": lua.current_block(), "origin": "block",
-    })
+        "user_files": user_files,
+    }
+    if keys:
+        boot["keys"] = keys
+    host.run(boot)
+
+
+def user_keys(config):
+    """rex.bind and rex.unbind from the configuration file, for a block run from a file of its own"""
+    user = lua.config_file()
+    if not user or not os.path.isfile(user) or os.path.abspath(user) == config:
+        return None, []
+    found = plugins.report(user)
+    keys = {"bindings": found.get("bindings") or [], "unbinds": found.get("unbinds") or []}
+    return keys, [os.path.abspath(user)] + found["files"]
 
 
 def types(argv):

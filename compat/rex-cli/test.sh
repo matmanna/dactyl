@@ -492,6 +492,18 @@ eq "keymap" "$(R keymap --json | J "[b['action'] for b in d['bindings'] if b['ke
 eq "keymap args" "$(R keymap --json | J "[b['args'] for b in d['bindings'] if b['keys']==['alt+h']]")" "['left']"
 eq "keymap scope" "$(R keymap --json | J "[b['mode'] for b in d['bindings'] if b['action']=='terminal.copy']")" "['terminal']"
 has "keymap table" "$(R keymap)" "mod.open"
+lacks "keymap has no block column without block bindings" "$(R keymap)" "BLOCK TYPE"
+mkdir -p "$D/config/dactyl"
+cat >"$D/config/dactyl/init.lua" <<'EOF'
+rex.block_type{ name = "test.pad.page", draw = function() end,
+  methods = { rename = { title = "Rename", keys = "r", args = { name = "string" }, run = function() end } } }
+rex.bind("n", "test.pad.page.rename")
+EOF
+has "keymap block column" "$(R keymap)" "BLOCK TYPE"
+eq "keymap block binding" "$(R keymap --json | J "[(b['keys'], b['action']) for b in d['bindings'] if b.get('block_type') == 'test.pad.page']")" "[(['n'], 'rename')]"
+eq "block types lists default keys" "$(R block types --json | J "[(k['key'], k['action'], k['title']) for t in d['block_types'] if t['flavor'] == 'test.pad.page' for k in t['keys']]")" "[('r', 'rename', 'Rename')]"
+eq "block creator lists default keys" "$(R api call block_creator.list | J "[c['api']['keys'][0]['key'] for c in d['creators'] if c['name'] == 'test.pad']")" "['r']"
+rm "$D/config/dactyl/init.lua"
 echo hi >"$D/work/note.txt"
 R open https://example.com/login note.txt
 eq "open url" "$(head -1 "$D/app/opened.log")" "https://example.com/login"

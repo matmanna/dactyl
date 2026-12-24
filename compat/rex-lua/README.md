@@ -29,7 +29,7 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
 
 ## blocks (experimental)
 
-`dactyl-block` runs a lua block (`rex.block_type`) in an ordinary dactyl terminal and draws its `rex.tui` there. rex has not documented this api, so the shapes are dactyl's own; [API.md](API.md#custom-blocks) says which.
+`dactyl-block` runs a lua block (`rex.block_type`) in an ordinary dactyl terminal and draws it there. rex has not documented this api. [API.md](API.md#custom-blocks) says which shapes match rex 1.1.0-preview.4 and which are dactyl's own.
 
 a block is a program with your full permissions: it can read and write your files and run commands ([safety](#safety)). only run files you have read. blocks are loaded from local files only.
 
@@ -39,6 +39,12 @@ a block is a program with your full permissions: it can read and write your file
   - a file is named by a path with a `/` or a name ending in `.lua`. any other word is a block type from your configuration
   - to type `dactyl-block` anywhere: `ln -s /path/to/dactyl/compat/rex-lua/dactyl-block ~/.local/bin/dactyl-block`
   - the installer puts a copy in `<app home>/dactyl/lua/`
+- try the reading list: `./dactyl-block run examples/reading.lua`
+  - `a` adds an item and `r` renames one, both ask on the bottom row. `space` marks, `d` removes, `q` quits
+  - its methods carry their own keys (`keys`, `title`), it asks with `self:input`, and `draw` prints into a frame
+  - the same file ran in rex 1.1.0-preview.4
+- change a block's keys in `init.lua`: `rex.bind("n", "dactyl.examples.reading.add")`, `rex.unbind("d", "dactyl.examples.reading.remove")`
+  - a running block reads the file again when it changes
 - open one from your configuration: `dofile("/path/to/files.lua")` in `init.lua`, then
   - `rex.session.new_window{ layout = rex.layout.block{ flavor = "dactyl.files" } }`
   - or `rex block new dactyl.files`
@@ -46,8 +52,9 @@ a block is a program with your full permissions: it can read and write your file
   - over `$XDG_RUNTIME_DIR/dactyl-block/<id>.sock`, readable by you only, one json line per message
 - a block that stops answering is ended a second after `ctrl+c` or after its terminal closes
 - what does not work yet
-  - a block's `on_key` can take `ctrl+c` for itself, then close its terminal instead
-  - `rex.on` inside a block file never fires, use the block's `events`
+  - a block's `on_key` or `key` can return true for `ctrl+c` to keep it, then close its terminal instead
+  - `frame:field` and `frame:text_view` are missing
+  - `rex.on` inside a block file never fires, use the block's `on`
   - commands started with `rex.exec.start` get `SIGTERM` when the block closes. one that ignores it, or its own children, can stay
   - a block is not opened on another machine
 - `DACTYL_BLOCK_LOAD_LIMIT` is the number of seconds `dactyl-block types` waits for a file to load, 20 by default

@@ -59,7 +59,8 @@ def lua():
 
 # ---- what the file declares
 
-EMPTY = {"plugins": [], "broken": [], "block_types": [], "files": [], "settings": [], "issues": []}
+EMPTY = {"plugins": [], "broken": [], "block_types": [], "files": [], "settings": [], "issues": [], "bindings": [],
+         "unbinds": []}
 
 
 def report(config):
@@ -298,6 +299,30 @@ def creator_of(flavor):
     return (head, last) if "." in head else (flavor, last)
 
 
+def block_api(entry):
+    """a lua block type's default keys and method actions, as block_creator.list shows them"""
+    out = {}
+    if entry.get("keys"):
+        out["keys"] = entry["keys"]
+    methods = {}
+    for name, method in (entry.get("methods") or {}).items():
+        shown = methods[name] = {}
+        if method.get("title"):
+            shown["action"] = {"title": method["title"]}
+        args = method.get("args")
+        if isinstance(args, dict):
+            if "type" in args:
+                shown["input_schema"] = args
+            else:
+                shown["input_schema"] = {
+                    "type": "object", "additionalProperties": False,
+                    "properties": {k: {} if v.rstrip("?") == "any" else {"type": v.rstrip("?")} for k, v in args.items()},
+                    "required": sorted(k for k, v in args.items() if not v.endswith("?"))}
+    if methods:
+        out["methods"] = methods
+    return out
+
+
 def creators(found):
     out = {"com.superlogical.terminal": {
         "name": "com.superlogical.terminal", "title": "Terminal", "api": {}, "flavors": [{
@@ -314,6 +339,7 @@ def creators(found):
                   "description": entry.get("description") or "", "options_schema": entry.get("options_schema") or True}
         creator = out.setdefault(name, {"name": name, "title": flavor["title"], "flavors": [], "api": {}})
         creator["flavors"].append(flavor)
+        creator["api"].update(block_api(entry))
         if plugin:
             creator["plugin"] = plugin
         if decl and availability(decl):

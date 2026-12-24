@@ -169,7 +169,7 @@ flags
 | `rex block ls` | `terminal.list` | works | |
 | `rex block inspect [BLOCK]` | `terminal.list` | works | lists the methods `block call` takes |
 | `rex block focus [BLOCK]` | `pane.focus` | works | window |
-| `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. `--json` has `block_types`, and `creators` and `generation` as `block_creator.list` does |
+| `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does |
 | `rex block send [TEXT]` | same as `rex send` | works | |
 | `rex block send-key KEY...` | same as `rex send-key` | partial | |
 | `rex block capture` | same as `rex capture` | works | |
@@ -255,7 +255,7 @@ flags
 | `rex server stop` | `server.stop` | partial | `--if-idle` looks at live terminals only, not at other clients |
 | `rex server install`, `rex server uninstall` | none | not possible yet | dactyl-core's installer (`core/distribution/install.sh`) and its systemd units are not driven by a command. flags `--user`, `--json`, `--package`, `--label`, `--channel`, `--yes` |
 | `rex config`, `rex config check [PATH]`, `rex config reload` | `dactyl-lua config check`, `config reload` | partial | `config check` is the lua runner's report. `reload` has running blocks and plugins read the file again |
-| `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. no layering, no `problems` |
+| `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. `rex.bind` on a lua block's method is listed too, with a `BLOCK TYPE` column. no layering, no `problems` |
 | `rex login-server` | none | not possible yet | dactyl-core has no multi-account server |
 | `rex hosts`, `rex hosts list` | `machine.list` | works | ran with the stand-in machine and, read-only, against the real server |
 | `rex hosts add LABEL ENDPOINT...` | `machine.add` | partial | one `ssh://` endpoint; other endpoint kinds are refused |

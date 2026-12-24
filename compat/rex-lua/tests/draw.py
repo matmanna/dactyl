@@ -116,6 +116,32 @@ for step, selected in enumerate([1, 2, 5, 9, 24, 23, 10, 1, None, 99, 0, 7]):
                 wrong.append((selected, size, count, got, full))
 check("a list given only its rows in view draws as the whole list does", not wrong and asked, wrong[:1])
 
+def plain_rows(ops, width, height):
+    out = Out()
+    lines = block.render({"kind": "frame", "ops": ops}, width, height, {})
+    return drawn(out.show(lines, (width, height)), width, height).text().split("\n")
+
+
+rows = plain_rows([[1, 1, "abcdef", ""], [3, 1, "宽", "1"], [2, 2, "xy", ""], [0, 3, 1, "7"], [-1, 3, "abc", "7"]], 10, 3)
+check("a frame writes over what is there", rows[0] == "ab宽ef", rows)
+check("and clips at the left edge", rows[1] == " xy" and rows[2].startswith("c"), rows)
+rows = plain_rows([[1, 1, "宽宽", ""], [2, 1, "x", ""]], 6, 1)
+check("half of a wide character is blanked", rows[0] == " x宽", rows)
+lines = block.render({"kind": "frame", "ops": [[1, 1, "a\x1b[31mb", "1;\x1b"], [1, 9, "off", ""], [1, "no", "", ""]]}, 20, 2, {})
+check("a frame cannot drive the terminal", lines == ["a?[31mb", ""], lines)
+
+prompt = block.Prompt(1, "Name")
+for key in list("one") + ["space"] + list("two"):
+    prompt.press(key)
+for key, want in (("ctrl+w", "one "), ("home", "one "), ("delete", "ne "), ("ctrl+k", "")):
+    prompt.press(key)
+    check("prompt %s" % key, "".join(prompt.text) == want, prompt.text)
+for key in "abcdefghij" * 3:
+    prompt.press(key)
+line = drawn(prompt.line(20).encode(), 20, 1).text()
+check("a long answer scrolls with the cursor", line.startswith(" Name ") and line.endswith("j") and len(line) <= 20, line)
+check("enter and esc end a prompt", prompt.press("enter") == "done" and prompt.press("esc") == "cancel")
+
 for width in (-1, 0, 3, 10):
     check("fit cuts plain text at %d" % width, block.fit("abcdefg", width) == "abcdefg"[:max(0, width)])
 
