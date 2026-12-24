@@ -19,6 +19,7 @@ one python file, `rex`, that takes `rex` commands and flags and turns each into 
 - wait and watch
   - `rex wait` returns a block's exit status, or returns when a window or session closes
   - `rex events --json` prints one json object per line in rex's wrapping
+- `rex-apps on`, `off` and `status`, dactyl's own addition: lets rex's apps reach these terminals over ssh. experimental, off by default: see [rex serve](../rex-serve/README.md)
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
   - `worktree ls` shows which sessions are in which worktree
@@ -44,7 +45,11 @@ one python file, `rex`, that takes `rex` commands and flags and turns each into 
 - `block inspect`, `block types` and `actions` name the terminal `com.superlogical.terminal`. `dev.dactyl.terminal` is still accepted as input
 - `block call process` returns `{child, foreground}`, where it returned the foreground program alone
 - `block call format` returns `content`, where it returned `text`
-- `split` draws the direction and ratio, and a new block takes the focus when the window is open
+- `split` draws the direction and ratio
+- with the window open, a new block takes the focus only in the session the window is showing
+  - `split`, `run`, `window new`, `block new` and lua's `new_window` in another session leave the window where it is
+  - `--focus` (lua: `focus = true`) switches to it anyway
+  - rex's public docs do not say whether creating something in another session switches to it
 - `skill show` prints this program's guide, where it printed dactyl-core's
 
 ## examples

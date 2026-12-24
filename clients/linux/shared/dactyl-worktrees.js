@@ -46,7 +46,18 @@ export function validBranch(name) {
   return s.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"));
 }
 
-// beside the repository, or in <base>/<repository> when git's dactyl.worktrees names a folder
+// settings.json's worktrees.directory, for when git's dactyl.worktrees is not set
+export function settingBase(text, home) {
+  try {
+    const at = JSON.parse(text ?? "{}").worktrees.directory.trim();
+    if (at === "~" || at.startsWith("~/")) return home + at.slice(1);
+    return at.startsWith("/") ? at : "";
+  } catch {
+    return "";
+  }
+}
+
+// beside the repository, or in <base>/<repository> when a folder is set
 export function folderFor(main, branch, base) {
   const at = main.replace(/\/\.git$/, "").replace(/\/+$/, "");
   const cut = at.lastIndexOf("/");

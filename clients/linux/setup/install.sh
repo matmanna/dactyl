@@ -63,6 +63,7 @@ mkdir -p "$APP_HOME/dactyl"
 cp -R "$HERE/icons" "$APP_HOME/dactyl/icons"
 cp "$HERE/assets/dactyl.png" "$APP_HOME/dactyl/icons/app.png"
 cp "$HERE/assets/sleep.svg" "$APP_HOME/dactyl/icons/sleep.svg"
+cp "$HERE/setup/agents.py" "$APP_HOME/dactyl/agents.py"
 mkdir -p "$APP_HOME/dactyl/lua"
 cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,rex.lua,rexlayout.py} "$APP_HOME/dactyl/lua/"
 chmod +x "$APP_HOME"/dactyl/lua/{dactyl-lua,dactyl-block}
