@@ -199,46 +199,6 @@ def run(env, *args):
     return p.returncode, p.stdout, p.stderr
 
 
-def read_until(fd, want, seen=b""):
-    end = time.monotonic() + 8
-    while want not in seen and time.monotonic() < end:
-        if select.select([fd], [], [], 0.1)[0]:
-            try:
-                chunk = os.read(fd, 65536)
-            except OSError:
-                break
-            if not chunk:
-                break
-            seen += chunk
-    return seen
-
-
-NAMES = """
-import importlib.machinery, importlib.util, sys
-loader = importlib.machinery.SourceFileLoader("bridge", sys.argv[1])
-m = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
-loader.exec_module(m)
-a, b = "block:01a2a4fe-cec7-7a8b-a7fd-e5f7f0ea0ee9", "block:01a2a4fe-fa07-7529-8040-b9cd854094e3"
-print(m.short(a), m.short(b), m.matches(a, m.short(a)), m.matches(b, "01a2a4fe-fa07"))
-"""
-
-
-def attach(env, server, block, typed, want):
-    pid, fd = pty.fork()
-    if pid == 0:
-        os.execvpe(sys.executable, [sys.executable, "-B", BRIDGE, "attach", "-S", server, block], env)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
-    seen = read_until(fd, b"live-output")
-    for chunk in typed:
-        os.write(fd, chunk)
-        time.sleep(0.05)
-    seen = read_until(fd, want, seen)
-    read_until(fd, b"never")
-    code = os.waitpid(pid, 0)[1]
-    os.close(fd)
-    return code, seen
-
-
 def together(root):
     """many sessions: what a sync and a pane ask for, and what they do when some of it fails"""
     sys.dont_write_bytecode = True
@@ -316,6 +276,46 @@ def together(root):
     check("no more than 64 at once", fake.peak == 64 and [v["session_id"] for v in views] == fake.ids, (fake.peak, len(views)))
     ctl.ws.close()
     fake.sock.close()
+
+
+def read_until(fd, want, seen=b""):
+    end = time.monotonic() + 8
+    while want not in seen and time.monotonic() < end:
+        if select.select([fd], [], [], 0.1)[0]:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            seen += chunk
+    return seen
+
+
+NAMES = """
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("bridge", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
+loader.exec_module(m)
+a, b = "block:01a2a4fe-cec7-7a8b-a7fd-e5f7f0ea0ee9", "block:01a2a4fe-fa07-7529-8040-b9cd854094e3"
+print(m.short(a), m.short(b), m.matches(a, m.short(a)), m.matches(b, "01a2a4fe-fa07"))
+"""
+
+
+def attach(env, server, block, typed, want):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvpe(sys.executable, [sys.executable, "-B", BRIDGE, "attach", "-S", server, block], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    seen = read_until(fd, b"live-output")
+    for chunk in typed:
+        os.write(fd, chunk)
+        time.sleep(0.05)
+    seen = read_until(fd, want, seen)
+    read_until(fd, b"never")
+    code = os.waitpid(pid, 0)[1]
+    os.close(fd)
+    return code, seen
 
 
 def remote_text():
