@@ -11,51 +11,13 @@
   <a href="DESIGN.md">design</a>
 </p>
 
-a desktop terminal for people who run several coding agents across a laptop and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source.
+a desktop terminal for people who run several coding agents across a laptop and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source. it is a beta: [what works and what is missing](https://dactyl.fly/feel).
 
 <p align="center">
-  <a href="site/img/film/dactyl-film.mp4"><img src="site/img/film/dactyl-film-poster.webp" width="100%" alt="the dactyl window: a sidebar of agents that need you, beside a coding agent asking permission to run a migration"></a>
+  <a href="https://youtu.be/zjUtcs4N2y8"><img src="site/img/film/dactyl-film-poster.webp" width="100%" alt="the dactyl window: a sidebar of agents that need you, beside a coding agent asking permission to run a migration"></a>
 </p>
 
-<p align="center"><a href="site/img/film/dactyl-film.mp4">watch the 60 second film</a>. the phone app in it is planned, not out yet.</p>
-
-## what we're after
-
-- a terminal you can leave open all day: quiet while agents work, clear when one needs you, and easy to change
-- it is a beta. what works that way and what is missing: [design goals](https://dactyl.fly/feel)
-
-## key features
-
-- keeps terminals running
-  - close the window and every program carries on; open it again and it is where you left it
-  - after a server restart, coding agents resume and other programs relaunch, by rule
-- shows what each agent is doing
-  - working, blocked, failed or done on every pane, tab and session
-  - blocked rows say why: permission, question or sign-in
-  - notifications for an agent that needs you, and an activity view of only those agents
-- one sidebar for every machine
-  - sessions grouped by machine and by folder group
-  - program icons per tab, stacked when a tab has several panes
-  - forwarded ports for a session, each with a switch
-  - git worktrees: a session per branch, made and removed from one list
-- works with what you use in rex ([full list](https://dactyl.fly/compare))
-  - keyboard shortcuts: 71 of rex's 80 defaults
-  - command line: `dactyl` takes rex's commands; 136 of 206 work fully, 54 partly
-  - lua scripts: 121 of 215 api entries work fully, 52 partly
-  - connect the window to a rex server over ssh: its sessions, tabs and splits
-- mod the window ui
-  - herdr's layouts, themes and mods work here too
-  - dark, charcoal, night, mocha, light and glass looks
-  - sidebar hidden, on the left or on the right, tab bar at the top or bottom
-  - short tab and row motion, with a reduce motion setting that can follow your desktop
-- runs beside herdr, with its own app home and server, so a herdr install is left alone
-- open source, with telemetry off unless you turn it on
-- measured against the others in ci ([method](bench/README.md))
-  - against the rex 1.0.1 server, which rex-rune attaches to: starts in 20 ms (rex 147), has 50 terminals ready in 0.33 s (rex 2.3 s) and uses 34 MB with them open (rex 78 MB)
-  - programs keep running through a server restart; rex starts them again
-  - against herdr-core 0.1.23: attaches in 2 ms (herdr 31), otherwise about the same speed, with more memory (34 MB, herdr 18 MB)
-  - rex is faster at raw output (22 MB/s, dactyl 19) and at typing from its command line (92 ms, dactyl 386)
-  - medians of 3 runs on a github runner, 2026-12-23, driven through each command line
+<p align="center"><a href="https://youtu.be/zjUtcs4N2y8">watch the 60 second film</a></p>
 
 ## install
 
@@ -63,28 +25,26 @@ a desktop terminal for people who run several coding agents across a laptop and 
 curl -fsSL https://get.dactyl.fly | sh
 ```
 
-- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3`, `bash` and `ssh-keygen`
-- installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
-- no build yet for linux arm (aarch64), windows or macos
-- remove it: `sh ~/.local/share/dactyl/uninstall.sh`
-- the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
-- docs: [dactyl.fly](https://dactyl.fly)
-
-## screens
+## what it does
 
 <table width="100%">
 <colgroup><col width="50%"><col width="50%"></colgroup>
-<tr><td valign="top"><img src="site/img/07-sidebar.gif" width="100%" alt="the sidebar opens, a session folds and unfolds, and the sidebar closes"></td><td valign="top"><img src="site/img/02-command-palette.gif" width="100%" alt="typing in the command palette narrows the list to zoom pane, which fills the window with one pane"></td></tr>
-<tr><td valign="top"><b>sidebar.</b> tabs move from the bar into the sidebar. fold a session and its tabs go back to the bar.</td><td valign="top"><b>command palette.</b> type to narrow the list, then run it. here one pane zooms and back.</td></tr>
 <tr><td valign="top"><img src="site/img/09-notification.gif" width="100%" alt="a notification says an agent needs permission; a click opens its pane"></td><td valign="top"><img src="site/img/03-activity.gif" width="100%" alt="the activity view lists agents; clicks move between two sessions"></td></tr>
-<tr><td valign="top"><b>needs you.</b> an agent in another session asks for permission. a click on the notification opens its pane.</td><td valign="top"><b>activity.</b> agents that need you or are working. a click goes to the pane.</td></tr>
+<tr><td valign="top"><b>needs you.</b> every pane, tab and session shows if its agent is working, blocked, failed or done. a click on the notification opens its pane.</td><td valign="top"><b>activity.</b> only the agents that need you, are working or just finished.</td></tr>
+<tr><td valign="top"><img src="site/img/07-sidebar.gif" width="100%" alt="the view moves in on a session in the sidebar as its agent asks for permission and its icons bounce, then the sidebar closes and the tabs move to the bar"></td><td valign="top"><img src="site/img/02-command-palette.gif" width="100%" alt="typing in the command palette narrows the list to zoom pane, which fills the window with one pane"></td></tr>
+<tr><td valign="top"><b>sidebar.</b> sessions from every machine, with their tabs. close it and the tabs move to the bar.</td><td valign="top"><b>command palette.</b> every command, session and setting from one field.</td></tr>
 <tr><td valign="top"><img src="site/img/01-panes.gif" width="100%" alt="a pane divider is dragged, then two panes swap places and swap back"></td><td valign="top"><img src="site/img/10-appearance.gif" width="100%" alt="the window changes from dark to light and back from the command palette"></td></tr>
-<tr><td valign="top"><b>panes.</b> drag a divider to resize. drag a pane by its handle to swap it with another.</td><td valign="top"><b>dark and light.</b> switch from the command palette.</td></tr>
-<tr><td valign="top"><img src="site/img/04-glass.webp" width="100%" alt="a translucent window with the desktop showing through"></td><td valign="top"><img src="site/img/06-session-switcher.webp" width="100%" alt="a list of sessions with their states and shortcuts"></td></tr>
-<tr><td valign="top"><b>glass.</b> translucent layout; the desktop shows through.</td><td valign="top"><b>session switcher.</b> every session by machine, with its state and shortcut.</td></tr>
-<tr><td valign="top"><img src="site/img/05-ports.webp" width="100%" alt="a list of the ports a session listens on"></td><td valign="top"><img src="site/img/08-settings.webp" width="100%" alt="the settings window"></td></tr>
-<tr><td valign="top"><b>ports.</b> the ports a session listens on, to open or copy.</td><td valign="top"><b>settings.</b> layout, sidebar, tab bar and pane gaps.</td></tr>
+<tr><td valign="top"><b>panes.</b> drag a divider to resize, or a pane by its handle to swap.</td><td valign="top"><b>looks.</b> dark, charcoal, night, mocha and light. herdr's layouts, themes and mods work too.</td></tr>
+<tr><td valign="top"><img src="site/img/05-ports.webp" width="100%" alt="a list of the ports a session listens on"></td><td valign="top"><img src="site/img/04-glass.webp" width="100%" alt="a translucent window with the desktop showing through"></td></tr>
+<tr><td valign="top"><b>ports.</b> what a session listens on, to open, copy or forward.</td><td valign="top"><b>glass.</b> the desktop shows through.</td></tr>
 </table>
+
+- terminals keep running when the window closes. after a server restart, agents resume and other programs relaunch, by rule
+- rex's habits carry over ([full list](https://dactyl.fly/compare)): 71 of its 80 shortcuts, 136 of 206 commands and 121 of 215 lua entries work fully. the window can connect to a rex server over ssh
+- git worktrees: a session per branch, made and removed from one list
+- runs beside herdr and leaves your herdr install alone
+- telemetry is off unless you turn it on
+- 50 terminals are ready in 0.33 s (rex 2.3 s) and use 34 MB (rex 78, herdr 18). rex is faster at raw output and at typing from its command line ([method](bench/README.md))
 
 ## how it is put together
 
@@ -100,6 +60,8 @@ curl -fsSL https://get.dactyl.fly | sh
 | rex bridge | shows a Rex server's sessions in the Dactyl window | `compat/rex-bridge/` |
 | installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |
+| benchmarks | dactyl-core against herdr-core and Rex | `bench/` |
+| brand | app icon, program icon sources, wallpapers | `brand/` |
 
 - the window is the stock `herdr-app` binary with its own app home; there is no app fork yet
 - why it is built this way: [decisions](https://dactyl.fly/decisions)
@@ -128,17 +90,6 @@ curl -fsSL https://get.dactyl.fly | sh
 - `cd site && pnpm install`
 - `pnpm dev --port 4173`
 - `pnpm build` writes static files to `site/dist/public`
-
-## code map
-
-- `core/`: dactyl-core, the server fork. upstream notes in `core/UPSTREAM.md`
-- `clients/linux/`: layout, themes, mods, icons, setup scripts
-- `agents/`: claude code and bob hooks, the resume reporter
-- `compat/`: rex cli, rex lua and rex bridge, the herdr-app shim
-- `services/`: installer, bridge, relay placeholder
-- `bench/`: benchmarks against herdr-core and Rex
-- `brand/`: app icon, program icon sources and their build script, wallpapers
-- `site/`: docs site and the readme screenshots in `site/img/`
 
 ## contribute
 
