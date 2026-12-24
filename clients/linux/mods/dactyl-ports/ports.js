@@ -2,10 +2,46 @@
 export const LIST = `
 command -v ss >/dev/null 2>&1 || { echo "ss is not installed on this machine" >&2; exit 127; }
 env_of() { tr '\\0' '\\n' < "/proc/$1/environ" 2>/dev/null | sed -n -e "s/^HC_TERMINAL_$2=//p" -e "s/^DC_TERMINAL_$2=//p" | head -n 1; }
-for t in "$@"; do printf 'T|%s|%s|%s\\n' "$t" "$(env_of "$t" ID)" "$(env_of "$t" SOCKET)"; done
 out=$(ss -ltnpH 2>&1) || { printf '%s\\n' "$out" >&2; exit 1; }
 printf '%s\\n' "$out" | sed 's/^/L /'
-for pid in $(printf '%s\\n' "$out" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
+pids=$(printf '%s\\n' "$out" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
+# busybox grep has no -z, so it takes the loops below
+if printf 'a\\0b' | grep -qazE '^b' 2>/dev/null; then
+  files=; for p in "$@" $pids; do files="$files /proc/$p/environ"; done
+  rows=$(LC_ALL=C grep -azHE '^(HC|DC)_TERMINAL_(ID|SOCKET)=' $files /dev/null 2>/dev/null | tr '\\0' '\\n' |
+    LC_ALL=C awk -v terms="$*" -v pids="$(echo $pids)" '
+    function row(kind, pid, chain) { print kind "|" pid "|" chain env[pid, "ID"] "|" env[pid, "SOCKET"] }
+    function parent(pid,  file, line, found) {
+      file = "/proc/" pid "/stat"
+      while ((getline line < file) > 0) if (sub(/^.*\\) [A-Za-z] /, "", line)) found = line + 0
+      close(file)
+      return found
+    }
+    /^\\/proc\\/[0-9]+\\/environ:(HC|DC)_TERMINAL_(ID|SOCKET)=/ {
+      split($0, path, "/")
+      eq = index($0, "=")
+      name = substr($0, 1, eq - 1)
+      sub(/^.*_/, "", name)
+      if (!((path[3], name) in env)) env[path[3], name] = substr($0, eq + 1)
+    }
+    END {
+      n = split(terms, list, " ")
+      for (i = 1; i <= n; i++) row("T", list[i], "")
+      n = split(pids, list, " ")
+      for (i = 1; i <= n; i++) {
+        chain = ""
+        p = list[i]
+        for (c = 0; p + 0 > 1 && c < 40; c++) {
+          chain = chain "," p
+          if (!(p in up)) up[p] = parent(p)
+          p = up[p]
+        }
+        row("P", list[i], chain "|")
+      }
+    }') && { printf '%s\\n' "$rows"; exit 0; }
+fi
+for t in "$@"; do printf 'T|%s|%s|%s\\n' "$t" "$(env_of "$t" ID)" "$(env_of "$t" SOCKET)"; done
+for pid in $pids; do
   chain=; p=$pid; n=0
   while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$n" -lt 40 ]; do
     chain="$chain,$p"
