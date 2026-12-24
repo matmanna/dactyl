@@ -1,9 +1,10 @@
-// closing anything with a program running in it asks first
-import { run, spaces, panes, terminals, focused, setShared } from "herdr";
+// closing asks first when the person's setting says to; by default, when a program is running
+import { run, spaces, panes, terminals, focused, setShared, layoutOptions } from "herdr";
 
 const SHELLS = new Set(["bash", "zsh", "fish", "sh", "dash", "ash", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh", "pwsh", "powershell.exe", "pwsh.exe", "cmd.exe"]);
 const TAKES_VALUE = new Set(["--rcfile", "--init-file", "-o"]);
 const TITLES = { "pane.close": "Close pane?", "tab.close": "Close tab?", "space.close": "Close session?", "terminal.kill": "Close floating pane?" };
+const WINDOW = "window.close";
 
 const base = (path) => String(path ?? "").split(/[\\/]/).pop();
 const clip = (text) => (text.length > 40 ? `${text.slice(0, 37)}...` : text);
@@ -29,10 +30,30 @@ export function runningName(t) {
   return clip([first, ...argv.slice(1)].join(" "));
 }
 
-export function closeBody(names) {
+function listed(names) {
   const list = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
-  const said = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0];
-  return names.length > 1 ? `${said} are still running. Closing ends them.` : `${said} is still running. Closing ends it.`;
+  return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0];
+}
+
+export function closeBody(names) {
+  return names.length > 1 ? `${listed(names)} are still running. Closing ends them.` : `${listed(names)} is still running. Closing ends it.`;
+}
+
+function idleBody(ends) {
+  if (!ends) return "Nothing is running in it.";
+  return ends > 1 ? "Closing ends its terminals." : "Closing ends its terminal.";
+}
+
+export function windowBody(names) {
+  if (!names.length) return "Closing the window quits Dactyl. Terminals keep running.";
+  return `${listed(names)} ${names.length > 1 ? "keep" : "keeps"} running after the window closes.`;
+}
+
+// when: never, shortcut (only the keyboard shortcut asks), running or always
+export function asksForWindow(when, names, fromShortcut) {
+  if (when === "always") return true;
+  if (when === "running") return names.length > 0;
+  return when !== "never" && Boolean(fromShortcut);
 }
 
 // what to run for a close, and what is running in it: { command, args, title, names }
@@ -84,18 +105,33 @@ export function closePlan(command, args, model) {
     }
   }
   const names = [...ending].map((id) => runningName(terms.find((t) => t.address === id))).filter(Boolean);
-  return { ...out, title: TITLES[command], names };
+  return { ...out, title: TITLES[command], names, ends: ids.length };
 }
 
-export const isClose = (command) => command in TITLES;
+export const isClose = (command) => command in TITLES || command === WINDOW;
 
-export function askClose(command, args = {}) {
+function ask(title, body, label, command, args) {
+  setShared("dactyl.confirm", { title, body, label, command, args, at: Date.now() });
+  run("mod.open", { name: "dactyl-confirm" });
+  return true;
+}
+
+function askWindow(fromShortcut) {
+  const names = terminals().map(runningName).filter(Boolean);
+  if (!asksForWindow(layoutOptions().ask_window ?? "shortcut", names, fromShortcut)) {
+    run(WINDOW);
+    return false;
+  }
+  return ask("Close window?", windowBody(names), "Close window", WINDOW, {});
+}
+
+export function askClose(command, args = {}, fromShortcut = false) {
+  if (command === WINDOW) return askWindow(fromShortcut);
   const plan = closePlan(command, args, { spaces: spaces(), panes: panes(), terminals: terminals(), focused: focused() });
-  if (!plan.names.length) {
+  const when = layoutOptions().ask_close ?? "running";
+  if (when === "never" || (when !== "always" && !plan.names.length)) {
     run(plan.command, plan.args);
     return false;
   }
-  setShared("dactyl.confirm", { title: plan.title, body: closeBody(plan.names), label: "Close", command: plan.command, args: plan.args, at: Date.now() });
-  run("mod.open", { name: "dactyl-confirm" });
-  return true;
+  return ask(plan.title, plan.names.length ? closeBody(plan.names) : idleBody(plan.ends), "Close", plan.command, plan.args);
 }

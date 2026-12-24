@@ -33,15 +33,28 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 - unknown methods answer `method_not_found`
 - Rex's command line 1.0.1 has no `attach` command; `dactyl-rex attach` from `../rex-bridge` works against this bridge
 
-## run it
+## turn it on for rex's apps
+
+- `dactyl rex-apps on`, `off` or `status`, or settings > machines > "Let Rex's apps connect". off by default, linux only
+- `on` sets `~/.local/bin/rex` to the dactyl cli (`../rex-cli/rex`), which then hands these calls to `rex` here:
+  - `server status`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
+  - every other command, and every call made as `dactyl`, stays the cli's
+- it refuses, and changes nothing, when `~/.local/bin/rex` is not Dactyl's or another `rex` is on `PATH`
+- `off` ends the bridge that was started this way, and removes the link if `on` made it
+- the setting is `~/.local/state/dactyl/rex-apps.json`
+- `sudo loginctl enable-linger "$USER"` keeps dactyl-core running after you log out
+- on nix, `python3` has to be on the ssh `PATH`
+- the download and the packages include the bridge
+
+## run it by hand
 
 - on this machine
   - `./dactyl-rexd` listens on `$XDG_RUNTIME_DIR/dactyl-rexd/server.sock`
   - `rex -S unix://$XDG_RUNTIME_DIR/dactyl-rexd/server.sock ls`
   - `--dcore PATH` when `dcore` is not on `PATH`
   - `-v` logs each client's name, version and revision, the methods it uses and which were refused; never what was typed or shown
-- for a client that connects over ssh
-  - link the stand-in, only on a machine without Rex: `ln -s "$PWD/rex" ~/.local/bin/rex`
+- the stand-in, `rex` in this folder
+  - `dactyl rex-apps on` is the way to use it; no link to it is needed
   - it answers `[-S SOCKET] server status --json`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
   - it starts the bridge when none runs, unless `REX_AUTOSTART=0`; the log is `~/.local/state/dactyl-rexd/log`
 - socket override: `--socket PATH` (repeatable), or `DACTYL_REXD_SOCKET`
@@ -59,7 +72,7 @@ nothing here has been tried on a phone.
   - its pane resizing has no effect, see above
 - Rex's own iPhone app
   - its docs say it connects over ssh, Tailscale or pairing; the bridge does nothing for Tailscale or pairing
-  - over ssh it needs `rex` on the non-interactive `PATH` or in `~/.local/bin`; the stand-in is for that
+  - over ssh it needs `rex` on the non-interactive `PATH` or in `~/.local/bin`; `dactyl rex-apps on` is for that
   - which commands the app runs is a guess, based on what Rex's command line does
   - it probably loads the snapshot; whether it accepts the empty one is untested
 - both: the machine must be reachable over ssh, and dactyl-core has to keep running after logout (`loginctl enable-linger`)
@@ -89,6 +102,7 @@ used when `hello.features` lists them; an older core works without:
 
 - `dactyl-rexd`: the server
 - `rex`: the stand-in for ssh clients
+- `../rex-cli/rexapps.py`: `dactyl rex-apps`
 - `snapshot.py`: the empty snapshot, made by `make-snapshot.py`
 - `phone-slot.sh`: the folder for the phone test sandbox
 - `../rex-lua/rexlayout.py`: reading and editing the layout document

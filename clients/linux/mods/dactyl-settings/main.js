@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, layout, layouts, layoutOptions, settings, fonts, machines,
-  shared, setShared, appHome, home, readTextFile, notify, playSound, updates, checking,
+  shared, setShared, appHome, home, readTextFile, exec, notify, playSound, updates, checking,
 } from "herdr";
 import { editJson } from "./dactyl-save.js";
 import { LAYOUTS } from "./dactyl-arrange.js";
@@ -12,13 +12,25 @@ import { Elastic } from "./dactyl-scroll.js";
 import { onPopover } from "./dactyl-look.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
+import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
+import { behaviorRows } from "./rows-behavior.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeChoices, themeLabel, withPath } from "./model.js";
+import { loadSystem, systemRows } from "./rows-system.js";
 
 const NARROW = 600;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
 const settingsFile = () => `${appHome()}/settings.json`;
-const coreConfig = () => `${home()}/.config/dactyl-core/config.toml`;
 const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
+
+// null when this window has no dactyl command beside its updater
+async function rexApps(verb) {
+  const updater = ((await readTextFile(`${appHome()}/dactyl/updater`)) ?? "").trim();
+  if (!updater) return null;
+  const command = updater.replace(/clients\/linux\/setup\/update\.py$/, "compat/rex-cli/rex");
+  const r = await exec("python3", ["-I", command, "rex-apps", verb, "--json"], { timeout: 15000 });
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop().replace(/^rex: /, ""));
+  return JSON.parse(r.stdout);
+}
 
 export default class DactylSettings extends View {
   init(_props, cx) {
@@ -35,7 +47,8 @@ export default class DactylSettings extends View {
     this.version = undefined;
     this.update = null;
     this.busy = null;
-    this.hasCoreConfig = false;
+    this.rex = null;
+    this.rexBusy = false;
     this.writing = Promise.resolve();
     this.scroller = ScrollHandle.new();
     this.elastic = new Elastic(this.scroller);
@@ -50,8 +63,11 @@ export default class DactylSettings extends View {
     cx.spawn(async (cx) => {
       await this.load();
       cx.notify();
+      try { this.rex = await rexApps("status"); } catch {}
+      cx.notify();
       try { this.version = await installedVersion(); } catch { this.version = null; }
       cx.notify();
+      await loadSystem(this, cx);
     });
   }
 
@@ -59,7 +75,7 @@ export default class DactylSettings extends View {
     try { this.person = JSON.parse((await readTextFile(settingsFile())) ?? "{}") ?? {}; } catch { this.person = {}; }
     await this.readTheme();
     try { this.choice = await readChoice(); } catch {}
-    try { this.hasCoreConfig = (await readTextFile(coreConfig())) !== null; } catch {}
+    await loadTerminalRows(this);
   }
 
   // a picked theme is kept beside the layout, else in it, else in settings.json
@@ -183,10 +199,11 @@ export default class DactylSettings extends View {
     option("layout", "sidebar", "side panel position hide");
     option("layout", "bar", "tabs top bottom");
     option("layout", "bar_tabs", "tabs sidebar");
+    behaviorRows(add, options, active, (cx, id, v) => this.setOption(cx, id, v));
 
     add("terminal", "line_height", "Line height", step(Number(this.live("terminal_line_height", 1)), range(0.8, 2, 0.1), (cx, v) => this.save(cx, "terminal_line_height", v), percent), { words: "spacing row" });
     add("terminal", "cell_width", "Letter spacing", step(Number(this.live("terminal_cell_width", 1)), range(0.8, 2, 0.05), (cx, v) => this.save(cx, "terminal_cell_width", v), percent), { words: "cell width column" });
-    add("terminal", "weight", "Font weight", step(Number(this.live("font_weight", 500)), range(100, 900, 100), (cx, v) => this.save(cx, "font_weight", v)), { words: "bold thin" });
+    add("terminal", "weight", "Font weight", step(Number(this.live("font_weight", 500)), range(100, 900, 100), (cx, v) => this.save(cx, "font_weight", v)), { note: "The default font has one weight", words: "bold thin" });
     add("terminal", "ligatures", "Font ligatures", toggle(this.live("font_ligatures", false), key("font_ligatures", false)));
     add("terminal", "contrast", "Minimum text contrast", seg(Number(this.live("minimum_contrast", 1)),
       [{ value: 1, label: "Off" }, ...[1.6, 3, 4.5, 7].map((v) => ({ value: v, label: String(v) }))], key("minimum_contrast", 1)), { words: "readability accessibility" });
@@ -194,12 +211,12 @@ export default class DactylSettings extends View {
     add("terminal", "scrollbars", "Scrollbar", toggle(this.live("pane_scrollbars", true), key("pane_scrollbars", true)), { words: "scrollback position" });
     add("terminal", "copy_on_select", "Copy when you select", toggle(this.read("copy_on_select", true), key("copy_on_select", true)), { words: "clipboard mouse" });
     add("terminal", "clipboard_write", "Programs can set the clipboard", toggle(this.read("clipboard_write", true), key("clipboard_write", true)), { words: "osc 52 copy permission" });
-    if (this.hasCoreConfig) add("terminal", "core_config", "Scrollback and restore", button("Edit file", (cx) => this.edit(cx, "dactyl-core config", coreConfig())),
-      { note: "How much history is kept, and what comes back after a restart", words: "resume relaunch history config" });
+    option("terminal", "padding", "inside space margin");
 
     add("notifications", "sounds", "Sounds", toggle(this.read("sounds.enabled", true), key("sounds.enabled", true)),
       { note: "When an agent needs you, or finishes while you are away", words: "alert mute audio bell" });
     add("notifications", "test_sound", "Test the sound", button("Play", () => playSound("blocked")), { words: "alert audio" });
+    terminalRows(this, add, { toggle, step, pick, button });
 
     add("keyboard", "keys", "All shortcuts", button("Show", (cx) => this.command(cx, "app.help")), { words: "keys bindings help" });
     add("keyboard", "edit_keys", "Change shortcuts", button("Edit file", (cx) => this.edit(cx, "keys", `${appHome()}/keys.json`)),
@@ -213,6 +230,10 @@ export default class DactylSettings extends View {
     }
     add("machines", "add_machine", "Add a machine over SSH", button("Add", (cx) => this.command(cx, "mod.open", { name: "machine-add" })), { words: "host remote" });
     add("machines", "rex", "Connect to a Rex server", button("Connect", (cx) => this.command(cx, "mod.open", { name: "dactyl-rex" })), { words: "host remote" });
+    if (this.rex) add("machines", "rex_apps", "Let Rex's apps connect", toggle(this.rex.on, (cx, on) => this.setRexApps(cx, on)), {
+      note: this.rex.problem ?? "Experimental. Open these terminals from Rex's apps over SSH",
+      words: "phone mobile iphone remote ssh",
+    });
     add("machines", "edit_machines", "Rename, update or remove", button("Open", (cx) => this.command(cx, "app.settings", { section: "machines" })),
       { note: "In Herdr's settings", words: "manage machine delete" });
 
@@ -238,10 +259,9 @@ export default class DactylSettings extends View {
       cx.notify();
     }), { words: "telemetry privacy analytics tracking" });
     add("about", "shared_what", "What is shared", button("Open page", (cx) => cx.open_url(DETAILS_URL)), { words: "telemetry privacy" });
-    add("about", "server", "Terminal server", button("Change", (cx) => this.command(cx, "mod.open", { name: "dactyl-core-switch" })), { words: "core dactyl-core herdr-core backend" });
     add("about", "diagnostics", "Diagnostics", button("Open", (cx) => this.command(cx, "mod.open", { name: "dactyl-diagnostics" })), { words: "logs errors troubleshooting" });
     add("about", "herdr", "Herdr settings", button("Open", (cx) => this.command(cx, "app.settings")), { note: "Other layouts and everything not listed here", words: "advanced" });
-    return rows;
+    return systemRows(this, rows, add);
   }
 
   // the theme shown is kept per layout, so it is read again once the new one is up
@@ -253,6 +273,23 @@ export default class DactylSettings extends View {
       cx.notify();
     });
     cx.notify();
+  }
+
+  setRexApps(cx, on) {
+    if (this.rexBusy) return;
+    this.rexBusy = true;
+    this.rex = { ...this.rex, on };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        this.rex = await rexApps(on ? "on" : "off");
+      } catch (e) {
+        notify({ title: on ? "Not turned on" : "Not turned off", body: String(e?.message ?? e), level: "error" });
+        this.rex = await rexApps("status").catch(() => null);
+      }
+      this.rexBusy = false;
+      cx.notify();
+    });
   }
 
   updateNow(cx) {
@@ -286,8 +323,9 @@ export default class DactylSettings extends View {
   shown() {
     if (this.pick) {
       const q = this.query.toLowerCase();
-      return this.pick.options.filter((o) => o.label.toLowerCase().includes(q))
-        .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: o.value === this.pick.row.value }));
+      const { row, options } = this.pick;
+      return (row.typed ? row.typed(this.query.trim()) : options.filter((o) => o.label.toLowerCase().includes(q)))
+        .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: !row.confirm && o.value === row.value }));
     }
     return filterRows(this.rows(), this.query.trim(), this.section);
   }
@@ -308,8 +346,8 @@ export default class DactylSettings extends View {
   }
 
   openPick(cx, row) {
-    const options = typeof row.options === "function" ? row.options() : row.options;
-    this.pick = { row, options, back: { query: this.query, sel: this.sel } };
+    const options = row.typed ? row.typed("") : typeof row.options === "function" ? row.options() : row.options;
+    this.pick = { row, options, back: this.pick?.back ?? { query: this.query, sel: this.sel } };
     this.clear();
     this.sel = Math.max(0, options.findIndex((o) => o.value === row.value));
     this.reveal = true;
@@ -335,8 +373,10 @@ export default class DactylSettings extends View {
     else if (row.type === "button") row.press(cx);
     else if (row.type === "pick") this.openPick(cx, row);
     else if (row.type === "choice") {
-      this.pick.row.set(cx, row.option.value);
-      this.closePick(cx);
+      const pick = this.pick;
+      pick.row.set(cx, row.option.value);
+      // a choice may lead to the next question
+      if (this.pick === pick) this.closePick(cx);
     }
   }
 
@@ -471,11 +511,13 @@ export default class DactylSettings extends View {
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
       .when(Boolean(this.pick), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.closePick(cx)).child("Back")));
+    const said = this.pick?.row.message;
     const list = this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
       .overflow_y_scroll())
       .children(rows.length ? this.elastic.rows(rows.map((r, i) => this.line(t, r, i, i === rows.length - 1)))
         : [div().px(24).py(12).text_size(13).text_color(t.muted).child("No matching settings")]);
-    const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title).child(list);
+    const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title)
+      .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list);
     const side = this.narrow
       ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
       : v_flex().id("set-nav").flex_none().w(172).h_full().p(10).gap(2).overflow_y_scroll().border_r(1).border_color(t.border).children(nav);

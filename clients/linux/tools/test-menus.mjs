@@ -15,7 +15,7 @@ const eq = (name, got, want) => {
 };
 
 const app = {};
-const reset = (more = {}) => Object.assign(app, { closed: false, files: {}, ran: [], notices: [], shared: {}, props: {}, spaces: [], panes: [], terminals: [], refuse: false, ...more });
+const reset = (more = {}) => Object.assign(app, { closed: false, files: {}, ran: [], notices: [], shared: {}, props: {}, spaces: [], panes: [], terminals: [], refuse: false, options: {}, ...more });
 const later = (value) => new Promise((done, fail) => setImmediate(() => { if (app.closed) return; try { done(value()); } catch (e) { fail(e); } }));
 const chain = () => new Proxy(function () {}, { get: (_t, k) => (k === "then" ? undefined : chain()), apply: () => chain() });
 
@@ -39,6 +39,7 @@ const herdr = {
   layout: () => null,
   keys: () => [],
   settings: () => ({}),
+  layoutOptions: () => app.options ?? {},
   checking: () => false,
   readTextFile: (p) => later(() => app.files[p] ?? null),
   writeTextFile: (p, text, expected) => later(() => {
@@ -134,7 +135,7 @@ welcome.start(cx);
 await settle();
 eq("a welcome choice made just before closing is saved", json(SETTINGS)?.layouts?.dactyl, { sidebar: "left" });
 
-const { closePlan, runningName } = await import(load("shared/dactyl-close.js"));
+const { askClose, asksForWindow, closePlan, runningName } = await import(load("shared/dactyl-close.js"));
 const term = (address, argv, extra = {}) => ({ address, state: "live", program: { key: "program", name: argv[0] }, foreground: { name: argv[0].split("/").pop(), argv }, ...extra });
 const shell = { key: "shell", name: "bash", shell: true };
 eq("a shell at its prompt is idle", runningName(term("t1", ["/bin/bash"], { program: shell })), null);
@@ -162,6 +163,27 @@ plan = closePlan("tab.close", { id: "tb2" }, model([busy, term("t2", ["vim"])], 
 eq("a tab names only its own programs", [plan.command, plan.names], ["tab.close", ["vim"]]);
 plan = closePlan("space.close", {}, model([busy, term("t9", ["cargo", "test"], { parent: "t1" })]));
 eq("hidden children end too, so they are named", plan.names, ["sleep 600", "cargo test"]);
+
+const idle = term("t1", ["/bin/bash"], { program: shell });
+const close = (command, options, terms, tabs = [["p1", "p2"]]) => {
+  const m = model(terms, tabs);
+  reset({ options, spaces: m.spaces, panes: m.panes, terminals: m.terminals });
+  const asked = askClose(command, command === "pane.close" ? { pane: "p1" } : {});
+  return [asked, app.ran.map((r) => r[0]), app.shared["dactyl.confirm"]?.body ?? null];
+};
+eq("by default an idle pane just closes", close("pane.close", {}, [idle]), [false, ["pane.close"], null]);
+eq("by default a busy one asks", close("pane.close", {}, [busy]), [true, ["mod.open"], "sleep 600 is still running. Closing ends it."]);
+eq("never asking closes a busy one", close("pane.close", { ask_close: "never" }, [busy]), [false, ["pane.close"], null]);
+eq("always asking stops an idle one", close("pane.close", { ask_close: "always" }, [idle]), [true, ["mod.open"], "Closing ends its terminal."]);
+eq("always, on a session's last pane, closes the session confirmed", [close("pane.close", { ask_close: "always" }, [idle], [["p1"]])[0], app.shared["dactyl.confirm"].command], [true, "space.close"]);
+eq("never, on a session, confirms it itself", [close("space.close", { ask_close: "never" }, [busy]), app.ran[0][1]], [[false, ["space.close"], null], { id: "s1", confirmed: true }]);
+
+eq("by default the window button closes at once", close("window.close", {}, [busy]), [false, ["window.close"], null]);
+eq("asking when busy names what keeps running", close("window.close", { ask_window: "running" }, [busy]), [true, ["mod.open"], "sleep 600 keeps running after the window closes."]);
+eq("and lets an idle window close", close("window.close", { ask_window: "running" }, [idle]), [false, ["window.close"], null]);
+eq("always asks about an idle window", close("window.close", { ask_window: "always" }, [idle])[2], "Closing the window quits Dactyl. Terminals keep running.");
+eq("only the shortcut asks by default", ["never", "shortcut", "running", "always"].map((w) => [asksForWindow(w, [], true), asksForWindow(w, [], false)]),
+  [[false, false], [true, false], [false, false], [true, true]]);
 
 rmSync(dir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

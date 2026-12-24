@@ -4,7 +4,7 @@ import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO, withou
 import { toggle, settle, markState } from "../shared/dactyl-unread.js";
 import { parseProbe, fullscreenPlan, readyToUpdate, parseInfo, startedWith } from "../shared/dactyl-system.js";
 import { add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "../shared/dactyl-float.js";
-import { parseWorktrees, parseBranches, validBranch, folderFor, addArgs, worktreeAt, sessionsIn, titleOf, gitError } from "../shared/dactyl-worktrees.js";
+import { parseWorktrees, parseBranches, validBranch, folderFor, settingBase, addArgs, worktreeAt, sessionsIn, titleOf, gitError } from "../shared/dactyl-worktrees.js";
 import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
 import { rowText, screenText, candidates, resolve, selectedText, isBinary } from "../mods/dactyl-quicklook/scan.js";
 import { strip, tail, errorsOf, sections } from "../mods/dactyl-diagnostics/report.js";
@@ -134,6 +134,7 @@ eq("branch names git refuses", ["", "-d", "a b", "a..b", "/a", "a/", "a//b", ".a
 eq("worktree folder beside the repository", folderFor("/w/shop", "feat/x"), "/w/shop.worktrees/feat-x");
 eq("worktree folder of a bare repository", folderFor("/w/shop.git", "x"), "/w/shop.worktrees/x");
 eq("worktree folder from git config", [folderFor("/w/shop", "x", "/trees/"), folderFor("/w/shop", "x", ".trees")], ["/trees/shop/x", "/w/shop/.trees/shop/x"]);
+eq("worktree folder from settings", ["~/trees", "/t", "trees", 5].map((d) => settingBase(JSON.stringify({ worktrees: { directory: d } }), "/home/x")).concat(settingBase("no", "/home/x")), ["/home/x/trees", "/t", "", "", ""]);
 eq("add a new branch", addArgs({ name: "x", fresh: true }, "/p"), ["worktree", "add", "-b", "x", "--", "/p"]);
 eq("add a remote branch", addArgs({ name: "x", from: "origin/x" }, "/p"), ["worktree", "add", "--track", "-b", "x", "--", "/p", "origin/x"]);
 eq("a nested worktree is not its parent", worktreeAt(trees, "/w/shop/.trees/fix a/src").branch, "fix/a");
@@ -226,7 +227,7 @@ const extra = text("shared/dactyl-extra.js");
 const wanted = ["undo_close", "unread", "fullscreen", "close_window", "install_update", "relaunch_idle", "float", "float_min", "float_min_all", "diagnostics", "quick_look", "leader"];
 eq("the new keys are bound", wanted.filter((c) => !bound.includes(c)), []);
 eq("each new key is handled", wanted.filter((c) => !new RegExp(`"${c}"`).test(extra)), []);
-eq("the confirm dialog goes first for close and update", [/closeWindow\(\) \{\n    confirm/.test(extra), /confirm\(\{ title: "Install update"/.test(extra), /confirm\(\{ title: "Relaunch when idle"/.test(extra)], [true, true, true]);
+eq("the confirm dialog goes first for close and update", [/askClose\("window\.close", \{\}, true\)/.test(extra), /confirm\(\{ title: "Install update"/.test(extra), /confirm\(\{ title: "Relaunch when idle"/.test(extra)], [true, true, true]);
 eq("sequences default file has none bound", JSON.parse(text("assets/sequences.json")), { sequences: {}, modes: {} });
 eq("no key is taken from a plain ctrl letter", Object.keys(keys).filter((k) => /^ctrl-[a-z]$/.test(k)), []);
 

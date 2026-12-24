@@ -121,7 +121,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `list_blocks` | every terminal, `placed` or `detached` | works |
 | `list_clients` | the window, with `--window`, and the connections attached to terminals | partial: ids and fields are dactyl's own, no label or program name |
 | `describe_block` | label, placement, window, method names | partial: `api` holds method names only |
-| `new_window` | starts the layout's terminals and draws them as a new tab | works |
+| `new_window` | starts the layout's terminals and draws them as a new tab. in a session the window is not showing, only `focus = true` switches to it | works |
 | `new_split` | starts terminals beside a block or a split and draws them | works |
 | `new_block` | a terminal with no window label | works |
 | `new_layer`, `close_layer`, `float_block`, `resize_layer`, `set_layer_state`, `raise_layer`, `lower_layer` | none | not possible yet: dactyl has no floating layers |
