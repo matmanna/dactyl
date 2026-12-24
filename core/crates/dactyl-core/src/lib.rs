@@ -6,6 +6,7 @@ pub mod client;
 pub mod config;
 pub mod events;
 pub mod exec;
+mod extras;
 pub mod files;
 pub mod foreground;
 pub mod holder;

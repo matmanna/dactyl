@@ -56,9 +56,10 @@ a block is a program with your full permissions: it can read and write your file
 
 - a session is a space and a window is a tab, the same ones `compat/rex-cli/rex` and the dactyl window show
   - layouts are written to the window's document `herdr-app`; an open window draws them
-- there are no floating layers, block owners, block plugins or client events
+- there are no floating layers, block owners or block plugins
+- client events and `list_clients` name attached connections only by an id that lasts until dactyl-core restarts
 - `rex.text`, `rex.time` and `rex.lock` are missing: rex has not published their function names
-- text is typed as a paste followed by enter. without a final return, only letters, digits, spaces and control keys can be pressed
+- on a dactyl-core without `terminal_write`, text is typed as a paste followed by enter, and without a final return only letters, digits, spaces and control keys can be pressed
 - the configuration file is loaded on each call, never by the server
 - prompts (`rex.ui.input`, `rex.ui.pick`) always answer `unsupported`
 - focus and zoom ran against a real window (`compat/rex-cli/window-test.py`); client actions only against a stand-in

@@ -216,17 +216,25 @@ R send-key -b "$B1" ctrl+c
 R send --submit -b "$B1" 'echo after-$((1+1))'
 sleep 0.6
 has "ctrl+c" "$(R block capture -b "$B1")" "after-2"
-code "send-key --action" 1 R send-key -b "$B1" --action release a
+code "send-key --action release" 0 R send-key -b "$B1" --action release a
+code "send-key --action unknown" 2 R send-key -b "$B1" --action hold a
 code "physical key" 0 R send-key -b "$B1" '[KeyA]'
 R send-key -b "$B1" ctrl+u
 code "physical key with no name here" 1 R send-key -b "$B1" '[IntlRo]'
-has "capture vt" "$(R capture -b "$B1" --format vt | cat -v)" "^["
-code "capture html" 1 R capture -b "$B1" --format html
+R send --submit -b "$B1" 'printf "\033[31mred\033[0m\n"'
+sleep 0.5
+has "capture vt" "$(R capture -b "$B1" --format vt | cat -v)" "^[[0m^[[38;5;1mred"
+has "capture html" "$(R capture -b "$B1" --format html)" "<div"
+code "capture unknown format" 2 R capture -b "$B1" --format pdf
 eq "capture ends with newline" "$(R capture -b logs | tail -c 1 | od -An -c | tr -d ' ')" '\n'
 
 # shells
 out="$(R run -s work --shell sh --keep-open --json -- sh -c 'echo via-$0')"
 sleep 0.8
+BW="$(R run -s work --keep-open --json -- sh -c 'printf "%0250d\n" 7' | J "d['block_ids'][0]")"
+sleep 0.8
+eq "capture keeps the screen's rows" "$(R capture -b "$BW" --trim | grep -c 0)" "2"
+eq "capture --unwrap joins them" "$(R capture -b "$BW" --trim --unwrap | grep -c 0)" "1"
 has "run --shell" "$(R capture -b "$(echo "$out" | J "d['block_ids'][0]")")" "via-sh"
 eq "run --shell argv" "$(R block inspect "$(echo "$out" | J "d['block_ids'][0]")" --json | J "d['command'][:3]")" "['sh', '-l', '-c']"
 out="$(R run -s work --keep-open --json -- echo plain)"
@@ -331,6 +339,44 @@ has "server scope has sessions" "$(cat "$D/events-server.log")" "session_created
 lacks "server scope has no block events" "$(cat "$D/events-server.log")" "block_event"
 has "session scope, readable lines" "$(cat "$D/events-work.log")" "child_exited {\"exit_code\":4"
 lacks "session scope leaves other sessions out" "$(cat "$D/events-work.log")" "exit_code\":3"
+
+# events from what a program writes, and clients attaching
+"${NOAPP[@]}" "$REX" events --all --json >"$D/events-extra.log" 2>&1 &
+EX=$!
+BG+=($EX)
+"${NOAPP[@]}" "$REX" events --all --json --clipboard-text >"$D/events-clip.log" 2>&1 &
+EC=$!
+BG+=($EC)
+sleep 0.6
+BX="$(R new extras --json -- sh -c 'sleep 0.5; printf "\a\033]9;done\007\033]9;4;1;40\007\033]52;c;aGVsbG8=\007"; sleep 60' | J "d['block_ids'][0]")"
+sleep 1.2
+DC attach "${BX#block:}" </dev/null >/dev/null 2>&1 &
+AT=$!
+BG+=($AT)
+if command -v script >/dev/null; then
+  "${BASE[@]}" timeout 3 script -qc "dcore attach ${BX#block:}" /dev/null </dev/null >/dev/null 2>&1 &
+  SC=$!
+  sleep 1.5
+  has "client ls --all lists an attached client" "$(R client ls --all --json)" '"kind":"cli"'
+  eq "client ls hides it" "$(R client ls --json)" '{"clients":[]}'
+  wait "$SC"
+  sleep 0.5
+fi
+extra="$(cat "$D/events-extra.log")"
+has "event bell" "$extra" '"name":"bell"'
+has "event notification" "$extra" '"name":"desktop_notification","payload":{"title":"","body":"done"}'
+has "event progress" "$extra" '"name":"progress_report","payload":{"state":"set","progress":40}'
+has "event clipboard has no contents" "$extra" '"name":"clipboard_written","payload":{}'
+lacks "no clipboard contents by default" "$extra" 'hello'
+has "events --clipboard-text" "$(cat "$D/events-clip.log")" '"name":"clipboard_written","payload":{"text":"hello"}'
+if command -v script >/dev/null; then
+  has "event client joined" "$extra" '{"type":"client_joined"'
+  has "event client connected" "$extra" '"type":"client_connected"'
+  has "event client disconnected" "$extra" '"type":"client_disconnected"'
+  has "event client left" "$extra" '{"type":"client_left"'
+fi
+kill "$EX" "$EC" "$AT" 2>/dev/null
+R kill extras >/dev/null
 
 # the window, through a stand-in that records what it is asked
 T1="${B1#block:}"; T2="${B2#block:}"

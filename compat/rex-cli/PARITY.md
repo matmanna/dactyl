@@ -8,6 +8,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
   - `partial`: ran, and differs in the way the note says
   - `not possible yet`: not built; the note says what is missing
 - a command with no flag rows has no flags in rex's reference beyond the global ones
+- rows that name a `hello.features` entry need a dactyl-core that has it; on an older core or herdr-core the command says so or keeps its old limits
 - "the window" is the dactyl window (herdr-app)
   - `window-test.py` runs layout, focus, zoom and rename against a real window on a hidden display; those rows say `window`
   - rows that say `stand-in` were checked only against a program that records what it is sent
@@ -63,8 +64,8 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `rex split [flags] [-- COMMAND...]` | `terminal.run`, then an edit of the window's document | works | beside the anchor, right half by default, drawn in the window's document. `--json` has `anchor_block_id`, `block_ids`, `split_ids`, `revision`. a block on another machine only joins the window |
 | `rex do (ACTION \| SCRIPT \| -e CODE) [KEY=VALUE...]` | `herdr-app do`, a terminal method, or the lua runner | partial | takes rex's client action names that the lua runner maps, dactyl's window commands (stand-in) and `com.superlogical.terminal.<method>`. other client actions are refused. a script, `-`, `-e` or a name without a dot is handed to the lua runner |
 | `rex send [TEXT]` | raw bytes through an attach stream; `terminal.send` with `--submit` | works | |
-| `rex send-key KEY...` | `terminal.keys` | partial | takes the key names `terminal.keys` accepts, and physical names such as `[KeyA]` read on a us layout |
-| `rex capture` | `terminal.read` | partial | text only, see flags |
+| `rex send-key KEY...` | `terminal.write`; `terminal.keys` on an older core | partial | takes the key names `terminal.keys` accepts, and physical names such as `[KeyA]` read on a us layout |
+| `rex capture` | `terminal.read` | works | see flags |
 | `rex kill SESSION...` | `terminal.kill` then `terminal.rm` on each terminal | works | every session is found before any is ended |
 | `rex open URL\|FILE...` | `xdg-open` on the machine where rex runs | partial | ran with a stand-in opener. opens here, not on the window's machine. no localhost forward, no `-v` report. `rex-open` works when the program is linked under that name; `install.sh` does not make that link |
 | `rex app [FOLDER]` | `clients/linux/setup/run-dactyl.sh`, or `tab.new` when the window is open | partial | starting the window was not run. with the window open, FOLDER is sent as `tab.new` (stand-in). `REX_APP` names another launcher |
@@ -105,14 +106,14 @@ flags
 | `do --origin`, `-e`, `-a`, `--all`, `--for`, `--fail-fast` | partial | passed to the lua runner untouched; ignored for window commands |
 | `send -b`, `--submit`, `-s`, `-w` | works | stdin without TEXT; `--submit` drops one trailing newline |
 | `send-key -b`, `-s`, `-w` | works | |
-| `send-key --action` | not possible yet | `terminal.keys` sends whole key presses; needs separate press, release and repeat |
+| `send-key --action` | works | press, release or repeat; without it a press and a release. a release reaches only a program using the kitty keyboard protocol. needs `terminal_write` |
 | `send-key` physical keys such as `[Slash]` | partial | letters, digits, function keys and the common named keys. a key with no name here, or shifted punctuation, is refused |
 | `capture -b`, `-s`, `-w` | works | |
 | `capture --format text` | works | output ends with a newline |
-| `capture --format vt` | partial | the paint dactyl-core sends a new viewer, with history; not rex's byte format |
-| `capture --format html` | not possible yet | dactyl-core has no styled export of a screen |
+| `capture --format vt` | works | screen and history with styles, from ghostty. on an older core, the paint sent to a new viewer |
+| `capture --format html` | works | screen and history with styles, from ghostty. only http, https and mailto links stay links. needs `read_formats` |
 | `capture --trim` | works | |
-| `capture --unwrap` | partial | accepted; `terminal.read` always joins wrapped lines, so output without the flag is unwrapped too |
+| `capture --unwrap` | works | without it rows are as the screen wraps them. an older core always joins them |
 | `cp -r, --recursive` | works | |
 | `cp --progress` | partial | one line per file on stderr |
 | `cp -s, --session` | partial | accepted, unused: no block is made |
@@ -171,16 +172,16 @@ flags
 | `rex block types` | fixed list, plus `dactyl-block types` | partial | the terminal and the lua block types of the configuration file |
 | `rex block send [TEXT]` | same as `rex send` | works | |
 | `rex block send-key KEY...` | same as `rex send-key` | partial | |
-| `rex block capture` | same as `rex capture` | partial | |
+| `rex block capture` | same as `rex capture` | works | |
 | `rex block zoom [BLOCK]` | same as `rex zoom` | works | as `rex zoom` |
 | `rex block move [BLOCK] DIRECTION ANCHOR` | same as `rex move` | works | as `rex move` |
 | `rex block swap BLOCK OTHER` | same as `rex swap` | works | as `rex swap` |
 | `rex block stream BLOCK [DATA_REF]` | none | not possible yet | rex's reference does not describe it; dactyl-core has attach streams only |
-| `rex block call METHOD [ARGS]` | the lua runner's terminal methods | partial | `format`, `process`, `pwd`, `title`, `size`, `write`, `input`, `program_status`, `ports`, with the lua api's result shapes. `format` is text only |
+| `rex block call METHOD [ARGS]` | the lua runner's terminal methods | partial | `format`, `process`, `pwd`, `title`, `size`, `write`, `input`, `reset`, `clear`, `resize`, `set_theme`, `modes`, `program_status`, `program_resume_records`, `ports`, with the lua api's result shapes |
 | `rex block rename [BLOCK] LABEL` | `terminal.label` | works | the window's pane header is not renamed |
 | `rex block close BLOCK...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex client` | none | works | prints the group's commands |
-| `rex client ls` | `herdr-app status` | partial | lists the window when it is open. also ran read-only against the real window |
+| `rex client ls` | `herdr-app status` and `viewer.list` | partial | lists the window when it is open; `--all` adds the connections attached to terminals, the window's own included. also ran read-only against the real window |
 | `rex client inspect [CLIENT]` | `herdr-app commands` | partial | lists the window's commands as actions. also ran read-only against the real window |
 
 flags
@@ -213,14 +214,14 @@ flags
 | `block call -b` | works | `-s` and `-w` are accepted |
 | `block rename -s`, `-w`, `block close -s`, `-w` | works | |
 | `client ls -s`, `--json`, `-q`, `--short` | partial | stand-in |
-| `client ls --all` | partial | accepted; command line clients are never listed |
+| `client ls --all` | partial | adds attached connections, with ids that last until the core restarts and no label or program name. needs `viewer_list` |
 | `client inspect --json` | partial | stand-in and the real window |
 
 ## automation
 
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
-| `rex events` | `events.subscribe`, translated | partial | json lines have rex's `type` and `payload` wrapping. seen in a run: session, window and block created and closed, session and window label changes, and terminal events `child_exited`, `process_changed`, `pwd_changed`, `title_changed`, `size_changed`. `program_status_changed` is translated and not seen in a run. window focus and client events do not exist |
+| `rex events` | `events.subscribe`, translated | partial | json lines have rex's `type` and `payload` wrapping. seen in a run: session, window and block created and closed, session and window label changes, client joined, connected, disconnected and left, and terminal events `child_exited`, `process_changed`, `pwd_changed`, `title_changed`, `size_changed`, `bell`, `desktop_notification`, `progress_report`, `clipboard_written`. `clipboard_written` is printed with an empty payload, unlike rex, unless dactyl's own `--clipboard-text` is given. `program_status_changed`, `program_status_removed` and `program_resume_changed` are translated and not seen in a run. window focus events do not exist |
 | `rex wait TARGET` | `events.subscribe` for a block, polling for a window or session | works | a block's exit status is returned; a block that already closed exits 3 |
 | `rex api` | none | works | prints the group's commands |
 | `rex api call METHOD [ARGS]` | the lua runner, or the same call on dactyl-core | partial | rex's `session.*`, `block.*` and terminal methods go through the lua runner, others are dactyl-core's. methods the lua api lacks are refused |

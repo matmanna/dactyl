@@ -58,6 +58,10 @@ impl Viewer {
         usize::from(self.size_control)
     }
 
+    pub(crate) fn leads(&self) -> bool {
+        self.leads
+    }
+
     fn size_notice(&self, cols: u16, rows: u16) -> [u8; 5] {
         let [c0, c1] = cols.to_le_bytes();
         let [r0, r1] = rows.to_le_bytes();
@@ -149,6 +153,7 @@ impl Core {
             }
             out.data(channel, &paint);
         });
+        crate::extras::viewers_changed(self, &mut st);
         Ok(channel)
     }
 
@@ -189,6 +194,7 @@ impl Core {
     /// then whatever status or title it reported.
     pub fn output(self: &Arc<Self>, st: &mut State, id: u32, bytes: &[u8]) {
         self.resume_output(st, id, bytes, crate::runtime::now_ms());
+        let clipboard = crate::extras::wanted(st, "clipboard");
         st.last_output.insert(id, Instant::now());
         *st.output_seq.entry(id).or_default() += 1;
         let mut terminal = st.reg.terminals.get_mut(&id);
@@ -201,6 +207,7 @@ impl Core {
         let State { screens, relays, viewers, holders, output_watch, gates, .. } = st;
         let holder = holders.iter().find(|l| Some(&l.instance) == instance);
         let Some(screen) = screens.get_mut(&id) else { return };
+        screen.watch_clipboard(clipboard);
         let relay = relays.entry(id).or_default();
         relay.win32_input = terminal.as_ref().is_some_and(|t| t.win32_input);
         let mut recovery_formats = [false; 2];
@@ -285,6 +292,7 @@ impl Core {
             self.save_soon();
             self.emit(st, "title", id, serde_json::json!({"title": title}));
         }
+        crate::extras::after_output(self, st, id);
     }
 
     /// Applies 7501 reports and tells subscribers what changed.
@@ -314,6 +322,8 @@ impl Core {
         if first_task_finished {
             t.first_task_turn = None;
         }
+        crate::extras::status_changed(self, st, id);
+        let t = &st.reg.terminals[&id];
         let (status, records, turn, reported, status_ms) =
             (t.status.clone(), t.records.clone(), t.turn, t.reported, t.status_ms);
         if change.status {
@@ -451,6 +461,7 @@ impl Core {
             }
         }
         st.viewers.retain(|_, vs| !vs.is_empty());
+        crate::extras::viewers_changed(self, &mut st);
         for id in touched {
             self.answer_display_change(&mut st, id, false);
         }
@@ -512,6 +523,79 @@ impl Core {
             self.save(st);
         }
         self.answer_display_change(st, id, report_geometry);
+    }
+
+    /// Writes the core's own bytes (never a program's) to the screen and every viewer.
+    pub(crate) fn inject(&self, st: &mut State, id: u32, bytes: &[u8]) -> Result<(), RpcError> {
+        let screen = st.screens.get_mut(&id).expect("live terminal has a screen");
+        if screen.continuation().is_none_or(|half| !half.is_empty()) {
+            return Err(RpcError::new("conflict", "the program is in the middle of a sequence", "try again"));
+        }
+        screen.write(bytes);
+        screen.take_signals();
+        let title = screen.take_title_changed().then(|| screen.title());
+        let mut behind = Vec::new();
+        for (index, v) in st.viewers.get_mut(&id).into_iter().flatten().enumerate() {
+            v.conn.with(|out| {
+                if !v.recovering && !v.repaint_pending && !out.data(v.channel, bytes) {
+                    behind.push(index);
+                }
+            });
+        }
+        if !behind.is_empty() {
+            let paints = recovery_paints(st, id, behind.iter().map(|&index| &st.viewers[&id][index]));
+            let t = &st.reg.terminals[&id];
+            let viewers = st.viewers.get_mut(&id).expect("viewers with queued output");
+            for index in behind {
+                let v = &viewers[index];
+                v.conn.with(|out| v.recover_paint(out, t.cols, t.rows, paints[v.paint_slot()].as_deref().unwrap()));
+            }
+        }
+        if let Some(title) = title {
+            st.reg.terminals.get_mut(&id).expect("live terminal").title = title.clone();
+            self.save_soon();
+            self.emit(st, "title", id, serde_json::json!({"title": title}));
+        }
+        Ok(())
+    }
+
+    /// `terminal.resize`: only while no viewer is setting the size.
+    pub(crate) fn resize_unviewed(&self, st: &mut State, id: u32, cols: u16, rows: u16) -> Result<(), RpcError> {
+        if st.viewers.get(&id).into_iter().flatten().any(|v| v.leads) {
+            return Err(RpcError::new(
+                "conflict",
+                format!("{} is sized by a viewer", crate::terminals::address(id)),
+                "resize that viewer, or detach it first",
+            ));
+        }
+        let screen = st.screens.get_mut(&id).expect("live terminal has a screen");
+        let resized = screen.size() != (cols, rows);
+        if resized {
+            screen.resize(cols, rows);
+        }
+        for v in st.viewers.get_mut(&id).into_iter().flatten().filter(|_| resized) {
+            if v.size_control {
+                v.conn.with(|out| out.size_marker(v.channel, wire::SIZE_CONTROL, &v.size_notice(cols, rows)));
+            } else if v.resize_notifications {
+                v.repaint_pending = true;
+                v.conn.repaints.store(true, Ordering::SeqCst);
+                v.conn.with(|out| {
+                    out.repaint(v.channel, wire::RESIZE, &[cols.to_le_bytes(), rows.to_le_bytes()].concat())
+                });
+            }
+        }
+        let rec = st.reg.terminals.get_mut(&id).expect("live terminal");
+        rec.sized = true;
+        if resized {
+            (rec.cols, rec.rows) = (cols, rows);
+            if let Some(link) = st.link(id) {
+                link.send(&proto::json_frame(proto::RESIZE, id, &proto::Size { cols, rows }));
+            }
+            self.save_soon();
+            self.emit(st, "size", id, serde_json::json!({"cols": cols, "rows": rows}));
+            self.answer_display_change(st, id, true);
+        }
+        Ok(())
     }
 
     /// Serialize only the latest grid, when a viewer has credit to receive it.
