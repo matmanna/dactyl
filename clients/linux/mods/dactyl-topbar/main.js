@@ -4,8 +4,9 @@
 // "Desktop workspace" nav bar: 52px tall, 12px inline, 8px gap.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions, settings, themes } from "herdr";
-import { inLayout, familyOf, carryTheme } from "./dactyl-look.js";
+import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions, settings } from "herdr";
+import { mismatched } from "./dactyl-look.js";
+import { settle, wanted } from "./dactyl-wear.js";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
@@ -147,41 +148,28 @@ export default class DactylTopbar extends View {
     this.zoom = zoom;
   }
 
-  themeName() {
-    const t = theme();
+  keepLook(cx) {
     const layout = shared("layout");
-    return themes().find((x) => inLayout(layout, x.name) && x.colors.chrome === t.chrome && x.colors.foreground === t.foreground && x.colors.accent === t.accent)?.name;
-  }
-
-  keepTheme(cx) {
-    const name = shared("layout");
-    const now = this.themeName();
-    if (!now || checking()) return;
-    const before = shared("dactyl.look.seen");
-    const carry = carryTheme(before, name, now, themes());
-    if (carry) {
-      // a layout switch can drop the command, so nothing is saved until the theme shows
-      if (Date.now() - (this.carried ?? 0) > 500) {
-        this.carried = Date.now();
-        cx.spawn(async (cx) => {
-          await cx.sleep(700);
-          // a theme picked while waiting wins
-          if (this.themeName() !== now) return;
-          await run("app.theme", { name: carry });
-          await cx.sleep(600);
-          cx.notify();
-        });
+    const t = theme();
+    const seen = `${layout} ${t.background} ${t.chrome}`;
+    const broken = mismatched(layout, t) && this.mended !== seen;
+    if (this.settling || checking() || !(wanted() || broken)) return;
+    this.settling = true;
+    // a mismatch that could not be mended is not tried again and again
+    if (broken && !wanted()) this.mended = seen;
+    cx.spawn(async (cx) => {
+      try { await settle(cx); } finally {
+        this.settling = false;
+        if (!mismatched(shared("layout"), theme())) this.mended = null;
+        cx.notify();
       }
-      return;
-    }
-    const family = familyOf(now);
-    if (before?.layout !== name || before.family !== family) setShared("dactyl.look.seen", { layout: name, family });
+    });
   }
 
   render(cx) {
     const t = theme();
     this.showZoom(cx);
-    this.keepTheme(cx);
+    this.keepLook(cx);
     this.keys.observe();
     const options = JSON.stringify([shared("layout"), layoutOptions()]);
     if (options !== this.options && !checking()) {
@@ -263,7 +251,8 @@ export default class DactylTopbar extends View {
     const agentList = inBar ? agents() : [];
     const still = reduced() || hidden();
     const away = tabs.filter((tb) => tb.settled);
-    const shownTabs = (inBar ? tabs.filter((tb) => !tb.settled) : []).map((tab) => {
+    const { tab_numbers: numbered, tab_icons: icons = true, tabs_fill: fill } = layoutOptions();
+    const shownTabs = (inBar ? tabs.filter((tb) => !tb.settled) : []).map((tab, at) => {
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);
       const p = tabPanes[0];
       const label = tabLabel(tab, p);
@@ -272,10 +261,10 @@ export default class DactylTopbar extends View {
       const progs = order.programs.length ? order.programs : [null];
       const state = markState(mostUrgent(agentStates(agentList.filter((a) => a.tab === tab.id)))?.state ?? tab.status ?? null, Boolean(shared("dactyl.unread")?.[tab.id]));
       this.hops.see(tab.id, state, cx, still);
-      return { id: tab.id, data: { tab, label, progs, ring, state } };
+      return { id: tab.id, data: { tab, label, progs, ring, state, at } };
     });
     for (const entry of this.slots.update(active?.id, shownTabs, cx, still)) {
-      const { tab, label, progs, ring, state } = entry.data;
+      const { tab, label, progs, ring, state, at } = entry.data;
       const leaving = gone(entry);
       const mark = state && state !== "idle" ? indicator(state, t, 6) : null;
       const icon = div().relative().w(deckWidth(progs.length, DECK_H)).h(DECK_H).flex_none()
@@ -284,10 +273,13 @@ export default class DactylTopbar extends View {
       const showX = tab.active || this.hoverTab === tab.id;
       let el = soft(h_flex().id(`tb-tab-${tab.id}`).h(TAB_H).pl(10).pr(8).gap(8).items_center().flex_none())
         .border(1).border_color(tab.active && glass() ? t.border : "#00000000")
+        .when(Boolean(fill), (e) => e.flex_1().min_w(0).justify_center())
         .when(tab.active, (e) => e.bg(t.raised))
         .when(this.drag.lit === tab.id, (e) => e.bg(t.selected))
-        .child(icon)
-        .child(div().text_size(13).when(tab.active, (e) => e.font_medium()).text_color(tab.active ? t.foreground : t.muted).truncate().max_w(160).child(label))
+        .when(Boolean(numbered), (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child(String(at + 1))))
+        .when(icons, (e) => e.child(icon))
+        .child(div().text_size(13).when(tab.active, (e) => e.font_medium()).text_color(tab.active ? t.foreground : t.muted).truncate()
+          .when(!fill, (e) => e.max_w(160)).child(label))
         .when(Boolean(mark), (e) => e.child(mark));
       // a closing tab is only a picture of itself, so it takes no hover or clicks
       const close = soft(div().id(`tb-tab-x-${tab.id}`).size(20).flex_none().flex().items_center().justify_center()).text_color(t.dim)
@@ -306,8 +298,9 @@ export default class DactylTopbar extends View {
           .on_click(() => run("tab.select", { id: tab.id }));
       }
       // the space between tabs belongs to the slot, so a closed one leaves nothing behind
-      tabEls.push(slot(h_flex().id(`tb-slot-${tab.id}`).flex_none(), this.slots, entry, "w")
-        .child(div().id(`tb-size-${tab.id}`).flex().flex_none().pr(4)
+      const stretch = (e) => (fill ? e.flex_1().min_w(96) : e.flex_none());
+      tabEls.push(slot(stretch(h_flex().id(`tb-slot-${tab.id}`)), this.slots, entry, "w")
+        .child(stretch(div().id(`tb-size-${tab.id}`).flex()).pr(4)
           .on_size_change((size, cx) => this.slots.measured(tab.id, size.width, cx))
           .child(el.child(close))));
     }
@@ -372,7 +365,7 @@ export default class DactylTopbar extends View {
       parts.push(h_flex().id("tb-win").gap(4).items_center().ml(4).children([
         winButton(t, "tb-min", svg("mods/dactyl-topbar/minus.svg").size(14), () => run("window.minimize")),
         winButton(t, "tb-max", svg("mods/dactyl-topbar/square.svg").size(14), () => run("window.maximize")),
-        winButton(t, "tb-close", svg("mods/dactyl-topbar/x.svg").size(14), () => run("window.close"), true),
+        winButton(t, "tb-close", svg("mods/dactyl-topbar/x.svg").size(14), () => askClose("window.close"), true),
       ]));
     }
 

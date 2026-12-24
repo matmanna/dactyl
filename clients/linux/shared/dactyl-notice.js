@@ -5,3 +5,17 @@ export function noticeOf({ title, body, level, action }, agent) {
   if (agent) return { title: agent.where, body: agent.line || (agent.state === "done" ? "Finished" : title ?? ""), copy: null };
   return { title: title ?? "Dactyl", body: body ?? "", copy: level === "error" && !action && body ? body : null };
 }
+
+// herdr-app's own agent notices are the ones that lead to agent.focus
+export function kindOf({ level, action }, report) {
+  if (action?.name !== "agent.focus") return null;
+  if (report?.state === "done") return "done";
+  if (report?.state === "blocked" || report?.state === "error") return "needs";
+  return level === "info" ? "done" : "needs";
+}
+
+// only an agent's notice can be turned off, by what happened or by where it would show
+export function wanted(prefs, kind, away) {
+  if (!kind) return true;
+  return prefs?.[kind] !== false && prefs?.[away ? "desktop" : "window"] !== false;
+}

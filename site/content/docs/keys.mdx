@@ -20,7 +20,7 @@ description: every shortcut in the recommended setup, and how to change them
 | dismiss notice | <Keys>ctrl-alt-.</Keys> | closes the notifications on screen |
 | toggle full screen | <Keys>ctrl-alt-shift-f</Keys> | asks the window manager: niri, Hyprland, sway, or `wmctrl` on others |
 | diagnostics | <Keys>ctrl-shift-,</Keys> | errors, versions, dactyl-core machines and the end of the log |
-| close window | <Keys>ctrl-alt-shift-w</Keys> | asks first. closing the window quits on linux; terminals keep running |
+| close window | <Keys>ctrl-alt-shift-w</Keys> | asks first unless set to never. closing the window quits on linux; terminals keep running |
 | install update | <Keys>ctrl-alt-shift-u</Keys> | asks first. restarts into the downloaded update. with none downloaded, it starts the download |
 | relaunch when idle | <Keys>ctrl-alt-shift-r</Keys> | asks first. restarts once no agent has been working for a few seconds. press again to cancel |
 
@@ -104,6 +104,7 @@ description: every shortcut in the recommended setup, and how to change them
 - type a branch to find it. a branch without a worktree gets one, and a name that does not exist yet becomes a new branch from the commit you are on. spaces turn into dashes
 - new worktrees go beside the repository: `~/code/shop` gets `~/code/shop.worktrees/feat-cart` for `feat/cart`
   - `git config --global dactyl.worktrees ~/worktrees` puts them in `~/worktrees/shop/feat-cart` instead
+  - settings > terminal > folder for new worktrees does the same for every repository; git's setting comes first
 - files git ignores (`.env`, `node_modules`) are not copied. git runs the repository's `post-checkout` hook in a new worktree, which can do that
 - the remove button deletes the worktree's folder and closes its sessions, after a question. the branch stays. a worktree with changes, a locked one, the main one and the one you are in are refused
 - on a remote machine it uses that machine's git

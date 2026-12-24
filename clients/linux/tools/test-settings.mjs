@@ -6,11 +6,11 @@ import { join } from "node:path";
 const here = new URL("..", import.meta.url).pathname;
 const out = mkdtempSync(join(tmpdir(), "settings-"));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
-writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys"]
+writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
-for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js"]) copy(`${here}shared/${f}`, f);
-copy(`${here}mods/dactyl-settings/model.js`, "model.js");
+for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js"]) copy(`${here}shared/${f}`, f);
+for (const f of ["model.js", "rows-terminal.js", "system.js", "rows-behavior.js"]) copy(`${here}mods/dactyl-settings/${f}`, f);
 
 let bad = 0;
 const check = (name, got, want) => {
@@ -46,14 +46,33 @@ const themes = [
   { name: "dactyl", light: false }, { name: "dactyl-light", light: true }, { name: "dactyl-charcoal", light: false },
   { name: "dactyl-glass", light: false }, { name: "dactyl-frost-light", light: true }, { name: "paper", light: true },
 ];
-const offered = (layout, light) => m.themeChoices(themes, layout, light).map((c) => c.label);
-check("plain Dactyl offers its own solid themes", [offered("dactyl", false), offered("dactyl", true)], [["Dactyl", "Charcoal"], ["Dactyl"]]);
-check("glass offers glass themes only", offered("dactyl-glass", false), ["Dactyl"]);
-check("frost offers frost themes only", offered("dactyl-frost", true), ["Dactyl"]);
-check("another layout offers everything", offered("main", true), ["Dactyl", "Dactyl", "Paper"]);
+const groups = (layout, appearance, picked = {}) => m.themeGroups(themes, layout, appearance, picked);
+const offered = (layout, appearance) => groups(layout, appearance).map((g) => [g.half, g.items.map((c) => c.label)]);
+const solid = [["dark", ["Dactyl", "Charcoal"]], ["light", ["Dactyl"]]];
+check("every look lists every palette", ["dactyl", "dactyl-glass", "dactyl-frost"].map((l) => offered(l, "system")), [solid, solid, solid]);
+check("light or dark keeps only that group", [offered("dactyl-glass", "dark"), offered("dactyl", "light")], [[solid[0]], [solid[1]]]);
+check("another layout lists its own themes too", offered("main", "light"), [["light", ["Dactyl", "Paper"]]]);
+check("glass marks the palette it shows", groups("dactyl-glass", "dark", { dark: "dactyl-glass" })[0].items.map((i) => i.current), [true, false]);
+const lines = (query, columns) => m.themeRows(groups("dactyl", "system"), query, columns).map((r) => [r.title, r.items.map((i) => i.label)]);
+check("previews wrap into rows", lines("", 1), [["Dark theme", ["Dactyl"]], ["", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
+check("a name searched for leaves that preview", lines("charc", 5), [["Dark theme", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
+check("the search finds them by name", m.filterRows(m.themeRows(groups("dactyl", "dark"), "charcoal", 5), "charcoal", "about").length, 1);
+
+const nav = m.navItems(m.SECTIONS);
+check("sections are set apart in three groups", nav.filter((n) => n.gap).map((n) => n.id), ["terminal", "about"]);
+check("every section has its own icon", [new Set(nav.map((n) => n.icon)).size, nav.some((n) => n.icon === "dot")], [nav.length, false]);
+const more = m.navItems([["terminal", "T"], ["agents", "A"], ["server", "S"], ["later", "C"], ["about", "B"]]);
+check("sections added later draw, known or not", more.map((n) => [n.icon, n.gap]), [["terminal", false], ["bot", false], ["plug", false], ["dot", false], ["info", true]]);
+for (const n of nav.concat(more)) readFileSync(`${here}mods/dactyl-settings/${n.icon}.svg`);
 
 check("a write makes the parents it needs", m.withPath({ a: 1 }, "layouts.dactyl.bar", "top"), { a: 1, layouts: { dactyl: { bar: "top" } } });
 check("undefined takes the key out", m.withPath({ sounds: { enabled: false, done: "x" } }, "sounds.enabled", undefined), { sounds: { done: "x" } });
+
+const r = await import(join(out, "rows-terminal.js"));
+check("only what is off is kept", [r.withChoice({ done: false }, "needs", false), r.withChoice({ done: false }, "done", true)], [{ done: false, needs: false }, {}]);
+check("a chosen sound is listed by its file name", r.soundChoices("/a/bell.mp3", "/q.mp3").map((c) => c.label), ["Default", "Silent", "bell.mp3", "Choose an MP3 file"]);
+check("silent is not listed twice", r.soundChoices("/q.mp3", "/q.mp3").length, 3);
+check("a shell set by hand is still offered", r.shellChoices(["/bin/sh"], ["nu", "-l"]).map((c) => c.label), ["Your login shell", "/bin/sh", "nu -l"]);
 
 const opened = [];
 const closed = [];
@@ -70,5 +89,26 @@ check("the key and the palette open it the same way", window(opened[0]), window(
 
 const binds = [{ section: "global", keys: "ctrl-,", action: JSON.stringify({ command: "mod.open", args: { name: "dactyl-settings" } }) }];
 check("menus can say which key opens it", s.boundChord(binds, "dactyl", "mod.open", { name: "dactyl-settings" }), "ctrl-,");
+
+const y = await import(join(out, "system.js"));
+check("how long the server has run", [y.uptime(5000), y.uptime(61000), y.uptime(7500000), y.uptime(273600000)],
+  ["less than a minute", "1 minute", "2 hours 5 minutes", "3 days 4 hours"]);
+const debug = y.debugText({ dactyl: "1.0.0", app: "0.1.21", server: { name: "dactyl-core", version: "0.1.23" }, system: "Linux 6.1 x86_64",
+  desktop: "/home/someone", session: "x11", layout: "my-work-layout", sessions: 2, programs: 1, machines: 0, errors: 0 });
+check("debug details carry no free text", [/home|someone|work/.test(debug), debug.includes("layout other"), debug.includes("desktop unknown, x11")], [false, true, true]);
+check("a reset keeps the server choice and leaves usage data off", y.resetSettings({ core: "/x/hc", zoom: 2, telemetry: true }), { telemetry: false, core: "/x/hc" });
+const { behaviorRows } = await import(join(out, "rows-behavior.js"));
+const specs = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8")).options;
+const made = [];
+const sets = [];
+const active = Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, v.default]));
+behaviorRows((section, id, title, control, more) => made.push({ section, id, title, ...control, ...more }), specs, active, (_cx, id, v) => sets.push([id, v]));
+check("every behavior row has a layout option and a section", made.filter((r) => !r.title || !o.SECTIONS.some(([s]) => s === r.section)).map((r) => r.id), []);
+check("the rows", made.map((r) => r.id), ["pane_headers", "tab_numbers", "tab_icons", "tabs_fill", "pane_fade", "pane_outline", "ask_close", "ask_window"]);
+check("defaults are what the window did before", made.map((r) => r.value), ["always", false, true, false, "light", false, "running", "shortcut"]);
+made[1].set({}, true);
+check("a row writes its option", sets, [["tab_numbers", true]]);
+const main = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
+check("fade's default is the layout's own veil", main.children[1].children[1].children[1].children[0].content.pane.veil, 0.15);
 
 if (bad) process.exit(1);

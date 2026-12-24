@@ -3,7 +3,7 @@
 // and a "…" menu; replaces the stock `sheet-pane` header in the dactyl layout.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, openOverlay } from "herdr";
+import { panes, props, run, theme, home, openOverlay, layoutOptions } from "herdr";
 import { below } from "./dactyl-status.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { askClose } from "./dactyl-close.js";
@@ -40,7 +40,8 @@ export default class DactylPaneHeader extends View {
   render() {
     const pane = props()?.pane;
     const p = panes().find((x) => x.pane === pane);
-    if (!p) return div();
+    // a header of no height still paints its content, so draw none
+    if (!p || layoutOptions().pane_headers === "hidden") return div();
     const t = theme();
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);

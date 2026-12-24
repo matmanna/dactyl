@@ -2,6 +2,56 @@
   "id": "dactyl",
   "type": "row",
   "options": {
+    "padding": {
+      "kind": "choice",
+      "label": "Padding around terminal text",
+      "description": "Space between the text and the edge of its pane.",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "none",
+          "label": "None"
+        },
+        {
+          "value": "small",
+          "label": "Small"
+        },
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ],
+      "set": {
+        "none": {
+          "dactyl": {
+            "terminal_padding": [
+              0,
+              0
+            ]
+          }
+        },
+        "small": {
+          "dactyl": {
+            "terminal_padding": [
+              4,
+              8
+            ]
+          }
+        },
+        "large": {
+          "dactyl": {
+            "terminal_padding": [
+              14,
+              30
+            ]
+          }
+        }
+      }
+    },
     "sidebar": {
       "kind": "choice",
       "label": "Sidebar",
@@ -226,6 +276,163 @@
           }
         }
       }
+    },
+    "pane_headers": {
+      "kind": "choice",
+      "label": "Pane headers",
+      "default": "always",
+      "choices": [
+        {
+          "value": "always",
+          "label": "Always"
+        },
+        {
+          "value": "split",
+          "label": "When split"
+        },
+        {
+          "value": "hidden",
+          "label": "Hidden"
+        }
+      ],
+      "set": {
+        "split": {
+          "main": {
+            "content": {
+              "pane": {
+                "lone": false
+              }
+            }
+          }
+        },
+        "hidden": {
+          "main": {
+            "content": {
+              "pane": {
+                "header": {
+                  "height": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "pane_fade": {
+      "kind": "choice",
+      "label": "Fade other panes",
+      "default": "light",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "light",
+          "label": "Light"
+        },
+        {
+          "value": "strong",
+          "label": "Strong"
+        }
+      ],
+      "set": {
+        "off": {
+          "main": {
+            "content": {
+              "pane": {
+                "veil": 0
+              }
+            }
+          }
+        },
+        "strong": {
+          "main": {
+            "content": {
+              "pane": {
+                "veil": 0.4
+              }
+            }
+          }
+        }
+      }
+    },
+    "pane_outline": {
+      "kind": "switch",
+      "label": "Outline the focused pane",
+      "default": false,
+      "set": {
+        "on": {
+          "main": {
+            "content": {
+              "pane": {
+                "focus": {
+                  "width": 2,
+                  "color": "accent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tab_numbers": {
+      "kind": "switch",
+      "label": "Number the tabs",
+      "default": false
+    },
+    "tab_icons": {
+      "kind": "switch",
+      "label": "Icons on tabs",
+      "default": true
+    },
+    "tabs_fill": {
+      "kind": "switch",
+      "label": "Tabs fill the bar",
+      "default": false
+    },
+    "ask_close": {
+      "kind": "choice",
+      "label": "Ask before closing a pane, tab or session",
+      "default": "running",
+      "choices": [
+        {
+          "value": "never",
+          "label": "Never"
+        },
+        {
+          "value": "running",
+          "label": "If a program is running"
+        },
+        {
+          "value": "always",
+          "label": "Always"
+        }
+      ]
+    },
+    "ask_window": {
+      "kind": "choice",
+      "label": "Ask before closing the window",
+      "description": "Dactyl's close button, shortcut and palette. Your window manager's close key never asks.",
+      "default": "shortcut",
+      "choices": [
+        {
+          "value": "never",
+          "label": "Never"
+        },
+        {
+          "value": "shortcut",
+          "label": "Shortcut only"
+        },
+        {
+          "value": "running",
+          "label": "If a program is running"
+        },
+        {
+          "value": "always",
+          "label": "Always"
+        }
+      ]
     }
   },
   "titlebar": "none",

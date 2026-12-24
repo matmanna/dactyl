@@ -3,7 +3,7 @@
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
+import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking, layoutOptions } from "herdr";
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -256,7 +256,8 @@ export default class DactylStudioSidebar extends View {
     const tabs = space.tabs ?? [];
     const mine = this.byTab ?? new Map();
     const shownTabs = this.listsTabs(space) ? [...tabs.filter((x) => !x.settled), ...tabs.filter((x) => x.settled)] : [];
-    const items = shownTabs.map((tab) => {
+    const { tab_numbers: numbered, tab_icons: icons = true } = layoutOptions();
+    const items = shownTabs.map((tab, at) => {
       const summary = mostUrgent(agentStates(mine.get(tab.id) ?? []));
       const state = markState(summary?.state ?? (tab.status ?? null), Boolean(shared("dactyl.unread")?.[tab.id]));
       const line = lineOf(state, summary?.report);
@@ -276,7 +277,8 @@ export default class DactylStudioSidebar extends View {
         .when(shown, (el) => el.bg(t.raised))
         .hover((s) => s.bg(t.hover))
         .on_hover((h, cx) => { if (h) this.drag.leave(tab.id, cx); this.hover = h ? tab.id : this.hover === tab.id ? null : this.hover; cx.notify(); })
-        .child(away ? icon.opacity(0.45) : icon)
+        .when(Boolean(numbered), (el) => el.child(div().w(14).flex_none().text_size(11).text_color(t.dim).child(away ? "" : String(at + 1))))
+        .when(icons, (el) => el.child(away ? icon.opacity(0.45) : icon))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(shown ? t.foreground : away ? t.dim : t.muted).child(tabLabel(tab, tabPanes[0])))
         .when(away, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("put away")))
         .when((state === "blocked" || state === "failed") && Boolean(line), (el) => el.tooltip(line))
