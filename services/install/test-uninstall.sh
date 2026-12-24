@@ -131,5 +131,13 @@ out="$(remove)"
 eq "no settings are made" "$(there "$H/.claude")$(there "$H/.bob")" nono
 eq "no service is touched without one" "$(cat "$D/systemctl.log")" ""
 
+fresh apps
+mkdir -p "$SHARE/client/compat"
+cp -R "$REPO/compat/rex-cli" "$REPO/compat/rex-lua" "$REPO/compat/rex-serve" "$SHARE/client/compat/"
+run python3 -B "$SHARE/client/compat/rex-cli/rex" rex-apps on >/dev/null
+eq "rex's apps are let in" "$(there "$H/state/dactyl/rex-apps.json")$(there "$H/.local/bin/rex")" yesyes
+remove >/dev/null
+eq "and uninstall ends that" "$(there "$H/state/dactyl/rex-apps.json")$(there "$H/.local/bin/rex")" nono
+
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

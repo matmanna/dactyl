@@ -37,9 +37,12 @@ def start():
     state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
     os.makedirs(os.path.join(state, "dactyl-rexd"), mode=0o700, exist_ok=True)
     log = os.open(os.path.join(state, "dactyl-rexd", "log"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "dactyl-rexd"), "--socket", path()],
-                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    bridge = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "dactyl-rexd"), "--socket", path()],
+                              stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     os.close(log)
+    # `dactyl rex-apps off` stops the bridges listed here
+    with open(os.path.join(state, "dactyl-rexd", "started"), "a") as f:
+        f.write("%d %s\n" % (bridge.pid, path()))
     for _ in range(100):
         time.sleep(0.05)
         s = connect()
