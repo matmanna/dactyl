@@ -249,17 +249,19 @@ export default class DactylStudioSidebar extends View {
       const summary = mostUrgent(agentStates(mine.get(tab.id) ?? []));
       const state = markState(summary?.state ?? (tab.status ?? null), Boolean(shared("dactyl.unread")?.[tab.id]));
       const line = lineOf(state, summary?.report);
-      const mark = tucked || this.isFolded(space) ? null : indicator(state, t, 6);
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);
       const order = this.recency.order(tab.id, tabPanes);
       const away = tab.settled;
       const shown = space.active && tab.active && !away;
       const hovered = this.hover === tab.id;
       const ring = hovered ? t.hover : shown ? t.raised : t.chrome;
-      const size = stackSize(TAB_TILE);
-      const icon = div().relative().w(size.w).h(TAB_H).flex_none().child(div().absolute().left(0).top(Math.round(TAB_H / 2 - size.frontCenter))
-        .child(stack(order.programs.length ? order.programs : [null], TAB_TILE, { id: `tabstack-${tab.id}`, ring, ...deckMark(state, t) })));
-      const row = (leaving) => this.reorderable(leaving, h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).cursor_pointer()
+      // built per draw: a closing row is drawn again, and an element is taken only once
+      const row = (leaving) => {
+        const size = stackSize(TAB_TILE);
+        const mark = tucked || this.isFolded(space) ? null : indicator(state, t, 6);
+        const icon = div().relative().w(size.w).h(TAB_H).flex_none().child(div().absolute().left(0).top(Math.round(TAB_H / 2 - size.frontCenter))
+          .child(stack(order.programs.length ? order.programs : [null], TAB_TILE, { id: `tabstack-${tab.id}`, ring, ...deckMark(state, t) })));
+        return this.reorderable(leaving, h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).cursor_pointer()
         .when(shown, (el) => el.bg(t.raised))
         .hover((s) => s.bg(t.hover))
         .on_hover((h, cx) => { this.hover = h ? tab.id : this.hover === tab.id ? null : this.hover; cx.notify(); })
@@ -287,6 +289,7 @@ export default class DactylStudioSidebar extends View {
         () => { if (!space.active) run("space.select", { id: space.id }); run("tab.select", { id: tab.id }); },
         (from) => run("tab.move", { id: from, index: tab.index }),
         () => this.menu("tab", { id: tab.id, space: space.id }));
+      };
       return { id: tab.id, data: (leaving) => row(leaving || closing), size: TAB_H };
     });
     const folded = this.isFolded(space);
