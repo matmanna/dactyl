@@ -73,8 +73,9 @@ def rpc(method, params):
     return json.loads(p.stdout.splitlines()[0])["result"]
 
 
+# bash, as ubuntu's sh is dash, which drops the line sent after a ctrl-c
 def term(name, labels):
-    params = {"name": name, "argv": ["/bin/sh"], "cwd": HOME, "keep": True, "no_parent": True, "labels": labels}
+    params = {"name": name, "argv": ["bash", "--norc", "--noprofile"], "cwd": HOME, "keep": True, "no_parent": True, "labels": labels}
     return rpc("terminal.run", params)["address"]
 
 
