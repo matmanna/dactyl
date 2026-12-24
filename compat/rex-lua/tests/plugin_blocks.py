@@ -278,6 +278,8 @@ def screen():
 
 
 check("it draws there", until(lambda: "up pid=" in screen()), screen())
+argv = rexj("block", "new", "test.probe", "--print").get("argv", [])
+check("the program line carries the block's title", argv[3:7] == ["run", "test.probe", "--title", "Probe"], argv)
 listen = subprocess.Popen([LUA, "do", "-e", 'for _, n in ipairs{"plugins_changed", "block_creators_changed"} do '
                            'rex.on(n, function(c, e) print(e.type) io.stdout:flush() end) end', "--for", "20s"],
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -342,6 +344,65 @@ t.pump(0.2)
 check("reload leaves an unchanged block running", b"starts=3" not in t.seen, t.seen)
 t.press("\x03")
 check("ctrl+c still quits after a reload", t.wait() == 0, t.seen)
+
+# a plugin written for rex: the same file runs on rex, see API.md
+wire = os.path.join(HERE, "rex_plugin.py")
+log = root + "/wire.log"
+ran = root + "/plain.ran"
+plain = root + "/plain.sh"
+put(plain, "#!/bin/sh\necho x >> %s\n" % ran, 0o755)
+put(config, "rex.plugin{ name = \"wire\", command = { %s }, env = { WIRE_LOG = %s } }\n" % (json.dumps(wire), json.dumps(log))
+    + "rex.plugin{ name = \"plain\", command = { %s } }\n" % json.dumps(plain))
+
+
+def received():
+    try:
+        with open(log) as f:
+            found = [json.loads(line) for line in f]
+    except OSError:
+        return []
+    return [m["type"] + (":" + m["method"] if "method" in m else "") for m in found if m["type"] not in ("ping", "block.event")]
+
+
+found = creators()
+made_by = found.get("example.wire", {})
+check("a rex plugin offers the creators it names", made_by.get("plugin") == "wire" and made_by["flavors"][0]["flavor"] == "example.wire.counter"
+      and made_by["flavors"][0]["options_schema"]["properties"]["from"] == {"type": "integer"}
+      and (made_by["title"], made_by["description"]) == ("Wire", "counts, over rex's plugin pipes")
+      and sorted(made_by["api"]["methods"]) == ["add", "leave", "refuse"], found)
+check("a program that says nothing keeps dactyl's flavor", found.get("dactyl.plugin", {}).get("plugin") == "plain", found)
+creators()
+check("and it was asked once", open(ran).read() == "x\n", open(ran).read())
+open(log, "w").close()
+base = rexj("new", "wire", "--json", "--", "sleep", "600")["block_ids"][0]
+code, out, err = rex("block", "new", "-b", base, "example.wire.counter", '{"from": 5}', "--json")
+made = json.loads(out)["block_ids"][0] if code == 0 else ""
+check("a block of a rex plugin", made.startswith("block:t"), out + err)
+
+
+def call(*argv):
+    return rex("block", "call", *argv, "-b", made)
+
+
+check("the pane shows what it prints", until(lambda: "counter from 5" in screen()), screen())
+check("a method answers", until(lambda: call("add", '{"n": 2}')[1].strip() == '{"count":7}'), call("add", '{"n": 0}'))
+code, out, err = call("refuse")
+check("a method's error is shown", code == 1 and "bad_request: not this time" in err, err)
+code, out, err = call("nosuch")
+check("an unknown method", code == 1 and "nosuch" in err, err)
+check("inspect lists the methods", "refuse" in rex("block", "inspect", made)[1], rex("block", "inspect", made))
+check("restart of a rex plugin", rex("api", "call", "server.plugin_restart", '{"name":"wire"}')[0] == 0)
+check("it is restored with what it saved", until(lambda: "counter back at 7" in screen()), screen())
+check("and answers again", until(lambda: call("add")[1].strip() == '{"count":8}'), call("add"))
+code, out, err = call("leave")
+check("an exit is a crash", code == 1 and until(lambda: "crashed (exited with status 3)" in screen()), err + screen())
+check("and it comes back", until(lambda: received().count("block.restore") == 2 and "counter back at 7" in screen()), screen())
+until(lambda: received().count("block.snapshot") >= 3)
+check("the messages it got", received()[:3] == ["hello", "block.create", "block.snapshot"]
+      and {"block.call:add", "block.call:refuse", "block.call:leave", "shutdown"} <= set(received()), received())
+rex("block", "send-key", "-b", made, "q")
+check("q closes the block", until(lambda: "block.close" in received()), received())
+rex("block", "close", base)
 
 # the examples
 put(config, 'dofile(%s)\n' % json.dumps(EXAMPLES + "/init.lua"))

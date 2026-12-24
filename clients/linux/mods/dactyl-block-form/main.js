@@ -2,7 +2,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, closeOverlay, props, shared, panes, spaces, home, checking } from "herdr";
 import { switchControl } from "./dactyl-switch.js";
-import { blocks, loadBlocks, startBlock, FORM } from "./dactyl-blockopen.js";
+import { blocks, loadBlocks, startBlock, offerRestart, FORM } from "./dactyl-blockopen.js";
 import { PLACES, targetFor } from "./dactyl-blocks.js";
 import { initialValues, checkValues } from "./dactyl-blockform.js";
 import { Appear } from "./dactyl-motion.js";
@@ -79,7 +79,7 @@ export default class DactylBlockForm extends View {
       // the list may be older than init.lua
       await loadBlocks();
       const error = await startBlock(this.block, { pane: this.ask.pane, space: this.ask.space, place: this.place }, options);
-      if (!error) return this.close();
+      if (!error || (await offerRestart(this.block, { pane: this.ask.pane, space: this.ask.space, place: this.place }, options, error))) return this.close();
       this.busy = false;
       this.error = error;
       cx.notify();

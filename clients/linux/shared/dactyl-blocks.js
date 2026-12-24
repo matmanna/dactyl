@@ -53,6 +53,13 @@ const RESTARTS = ["plugin_failed", "plugin_crashed"];
 export const restartable = (block) => Boolean(block.plugin) && RESTARTS.includes(block.reason);
 export const restartArgs = (block) => ["api", "call", "server.plugin_restart", JSON.stringify({ name: block.plugin })];
 
+// the list was old: the plugin had stopped by the time the block was asked for
+export function stoppedSince(block, error) {
+  const reason = /unavailable: (plugin_crashed|plugin_failed)\b/.exec(error ?? "")?.[1];
+  if (!block.plugin || !reason) return null;
+  return { title: `${block.title} did not open`, body: `${reason === "plugin_failed" ? "Its plugin was stopped" : "Its plugin crashed"}. Click to restart it and open it.` };
+}
+
 // the toast for a block that cannot be opened or restarted from the window, or null
 export function refusal(block) {
   if (!block.reason || restartable(block)) return null;

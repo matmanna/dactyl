@@ -67,10 +67,12 @@ a block is a program with your full permissions: it can read and write your file
 
 `rex.plugin` in `init.lua` adds blocks written in any language. each block runs the program in its terminal, so a shell script, python, go or rust program that draws a terminal ui works.
 
-- the declaration follows rex. the way dactyl talks to a `command` program is dactyl's own, because rex's is unpublished: a plugin binary built for rex will not run here
+- the declaration follows rex. a `command` program can draw a terminal (dactyl's own contract)
+- a plugin written for rex starts and answers its methods, but **its block is not drawn**: rex has not published how. experimental, see [API.md](API.md#rex-plugins-experimental)
 - [API.md](API.md#block-plugins-experimental) has the fields, the environment, states and what differs
 - blocks and lua blocks restart in place when their files change
 - in the window: a flavor's `options_schema` becomes a form, and a crashed or stopped plugin is listed as `Restart <title>`
+- if a plugin stopped after the window read its list, the `did not open` toast restarts it and opens the block when clicked
 - examples: [examples/plugins](examples/plugins)
   - `clock.sh` (posix shell): a world clock
   - `meter.py` (python): disk and memory
@@ -292,6 +294,7 @@ start-up time
 - `sandbox.py`, `sandbox.lua`: the limits on the lua process and what is off inside it
 - `rexlayout.py`: sessions, windows and layouts, shared with `compat/rex-cli/rex`
 - `plugins.py`: block plugins, their states, and file watching
+- `rexplugin.py`: the protocol rex speaks to a `command` plugin, as far as it was observed
 - `ext.lua`: what rex's lua has on top of 5.1
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
