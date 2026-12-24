@@ -9,6 +9,13 @@ import { onPopover } from "./dactyl-look.js";
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
 const URGENCY = { error: "critical", warning: "normal", success: "low", info: "low" };
 
+// on the desktop; one that leads somewhere goes through notify.sh, which waits for the click
+function desktop(args, action) {
+  if (!action?.name) return exec("notify-send", args);
+  const key = String(action.args?.terminal ?? action.name).replace(/[^\w.-]/g, "_");
+  return exec("sh", [`${appHome()}/mods/dactyl-toast/notify.sh`, key, action.name, JSON.stringify(action.args ?? {}), ...args]);
+}
+
 // what the agent itself said, when the notification points at one
 function said(p) {
   const address = p.action?.args?.terminal;
@@ -57,14 +64,14 @@ export default class DactylToast extends View {
       return;
     }
     const body = [p.body, said(p)].filter(Boolean).join("\n");
-    exec("notify-send", [
+    desktop([
       "--app-name=Dactyl",
       `--icon=${appHome()}/dactyl/icons/app.png`,
       `--urgency=${URGENCY[p.level] ?? "normal"}`,
       "--",
       p.title ?? "Dactyl",
       body,
-    ]).catch(() => {});
+    ], p.action).catch(() => {});
     closeOverlay(p.overlay);
   }
 

@@ -3,6 +3,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 lua="$here/../dactyl-lua"
 python3 -B "$here/layout.py"
+python3 -B "$here/draw.py"
+python3 -B "$here/launch.py"
 sh "$here/ext/run.sh"
 dir=$(mktemp -d)
 mkdir -p "$dir/config" "$dir/state" "$dir/run"
@@ -92,6 +94,20 @@ for interpreter in luajit lua5.1; do
   [ "$got" = true ] && echo "ok   extensions under $interpreter" >> more.out || echo "FAIL extensions under $interpreter: $got" >> more.out
 done
 
+# rex.json gives the same bytes under each interpreter
+for interpreter in luajit lua5.1 lua; do
+  command -v "$interpreter" >/dev/null || continue
+  DACTYL_LUA_BIN=$interpreter "$lua" do "$here/json.lua" 2>/dev/null | cmp -s - "$here/json.out" &&
+    echo "ok   json under $interpreter" >> more.out || echo "FAIL json under $interpreter" >> more.out
+done
+
+# and the lines between it and the host carry awkward values both ways
+for interpreter in luajit lua5.1 lua; do
+  command -v "$interpreter" >/dev/null || continue
+  got=$(DACTYL_LUA_BIN=$interpreter python3 -B "$here/wire.py" 2>&1) &&
+    echo "ok   values cross the host under $interpreter" >> more.out || echo "FAIL host values under $interpreter: $got" >> more.out
+done
+
 cp "$here/limits.lua" "$dir/config/dactyl/init.lua"
 # name, exit status, part of the output, command
 limited() {
@@ -117,6 +133,7 @@ limited "login_path" 0 "/" do -e 'return rex.exec.login_path()'
 rm "$dir/config/dactyl/init.lua"
 
 python3 -B "$here/blocks.py"
+python3 -B "$here/plugin_blocks.py"
 python3 -B "$here/sandbox.py"
 if grep -h '^FAIL' api.out more.out window.out; then exit 1; fi
 echo "passed: $(cat api.out more.out window.out | grep -c '^ok') checks"

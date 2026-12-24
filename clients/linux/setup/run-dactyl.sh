@@ -39,6 +39,7 @@ install_assets() {
   rm -rf "$DEMO_HOME/dactyl/icons"
   mkdir -p "$DEMO_HOME/dactyl"
   cp -R "$HERE/icons" "$DEMO_HOME/dactyl/icons"
+  python3 -I "$HERE/setup/small-icons.py" "$DEMO_HOME/dactyl/icons"
   cp "$HERE/assets/dactyl.png" "$DEMO_HOME/dactyl/icons/app.png"
   cp "$HERE/assets/sleep.svg" "$DEMO_HOME/dactyl/icons/sleep.svg"
   cp "$HERE/setup/agents.py" "$DEMO_HOME/dactyl/agents.py"

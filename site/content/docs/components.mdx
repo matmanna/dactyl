@@ -79,6 +79,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-pane-menu` | split, zoom, rename, close for one pane | <S v="works" /> |
 | `dactyl-menu` | right-click menus for sessions, tabs and groups; theme and appearance | <S v="works" /> |
 | `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back | <S v="partial" /> |
+| `dactyl-raise` | asks for the window to come forward after a click on a desktop notification | <S v="partial" /> |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
 | `dactyl-welcome` | the first start of a new install: pick a look, arrange the sidebar, tab bar and panes, open a terminal | <S v="works" /> |
 | `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes | <S v="partial" /> |
@@ -88,6 +89,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
 | `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
 | `dactyl-confirm` | asks before closing the window, updating or relaunching; <Keys>enter</Keys> confirms, <Keys>esc</Keys> cancels | <S v="partial" /> |
+| `dactyl-block-form` | a block's options and where to open it; <Keys>enter</Keys> opens, <Keys>esc</Keys> cancels | <S v="partial" /> |
 | `dactyl-scripts` | lists and runs the actions of a lua `init.lua`; keys, filter and clicks, no wheel scrolling | <S v="works" /> |
 
 - palette: one list of app commands, `palette` entries from every mod's `mod.json`, sessions, tabs, panes, machines, themes, layouts and settings
@@ -96,6 +98,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - other words work too (`text size` finds zoom); the table is `SYNONYMS` in `clients/linux/mods/dactyl-palette/catalog.js`
   - recent entries are kept in `dactyl/palette-recent.json` in the app home
   - matcher test: `node clients/linux/tools/test-palette-match.mjs`
+  - custom blocks from `init.lua` are listed as `Open <title>`, with `Options` on the selected row; see [lua scripts and blocks](#lua-scripts-and-blocks)
 - shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
   - test: `node clients/linux/tools/test-keys.mjs`
 - tabs are listed in one place: under their session in the sidebar, or else in the top bar
@@ -104,7 +107,9 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - the sidebar button sits at the end of the bar the sidebar is on
 - toast: an agent's shows its program icon, where it is and what it said. errors with nowhere to go, and machine logins, have a Copy button
   - herdr-app owns the place, size and lifetime: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
-  - clicking a desktop notification does nothing yet
+  - clicking a desktop notification opens the agent's session, tab and pane, if the notification service has actions
+    - on X11 the click also asks for the window to come forward. on Wayland it may stay where it is: a mod cannot use the service's activation token
+    - one notification per terminal: a newer one replaces it. a click is waited for up to four hours
 - ports: opened from the plug button in the top bar; the mod also registers a "Ports" palette entry in its `mod.json`
   - found with `ss -ltnp` on the session's machine, matched to a terminal through the process tree, the focused pane's first
   - a remote port forwards to `127.0.0.1` here: `ssh -N -L` for an ssh machine, `dcore forward` for a network machine
@@ -156,6 +161,15 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 
 `dactyl-lua` and `dactyl-block` run lua in its own process, with limits. <S v="partial" />
 
+- open a block from the window
+  - `Open <title>` in the command palette, or `Blocks` in a pane's `...` and right-click menus: opens in a split to the right
+  - `New tab with` in a tab's menu: opens in a new tab
+  - `Options` on the selected row (<Keys>shift+enter</Keys> in the palette, <Keys>right</Keys> in a menu): a form for split right, split down or new tab, and for the options a plugin block declares in `options_schema`
+  - a block with a required option and no default opens the form first
+  - a plugin that crashed or was stopped is listed as `Restart <title>`
+  - if it stopped after the list was read, choosing `Open <title>` shows a toast: clicking it restarts the plugin and opens the block
+  - when `init.lua` has an error, the blocks list says so and opens the file
+  - a block is not opened in a session on another machine
 - they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
@@ -215,7 +229,13 @@ in settings. each is saved per layout in `settings.json`, and copied to the plai
   - in the glass or frost layout the names are `dactyl-glass-charcoal` and `dactyl-frost-charcoal`
   - add `-light` for the light half
   - turning glass on or off keeps charcoal
+- the terminal takes its text, background, cursor, selection and 16 colors from the theme
+  - a shell's startup files can set their own colors with escape codes (pywal does), and those win over the theme's
+  - so Dactyl clears them when the theme changes, and in a new shell once its prompt is up. you may see the shell's colors until then
+  - to keep them, turn off `terminals use the theme's colors` in settings > appearance. open a new terminal to get colors back that were already cleared
+  - programs that draw in exact colors of their own keep them, and terminals on other machines are not cleared
 - `node clients/linux/tools/test-themes.mjs` checks charcoal's contrast: 4.5:1 for text, 3:1 for controls and state dots
+  - in the other built-in looks it checks the terminal: 4.5:1 for text and the colors, 3:1 for the cursor and bright black. black is not checked
 - glass on niri needs a window rule. it is the system's behind-window blur, not Apple's liquid glass material
 
 ## import a theme
@@ -251,7 +271,7 @@ dactyl theme glass "Merino Dark"
 - 125 programs, each with a square and a wide tile, in `brand/icons/`
 - herdr-app already detects the program in each pane; Dactyl maps herdr-app's program keys to its tiles and adds programs through `programs.json`
 - programs with no Dactyl tile fall back to a [Simple Icons](https://simpleicons.org) mark on a tile, filtered to permissive licences
-- the window on the home page uses Simple Icons too. the [Git logo](https://git-scm.com/community/logos) is by Jason Long, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), redrawn in one color; the [Bash logo](https://github.com/odb/official-bash-logo) is MIT
+- the window on the home page uses Simple Icons too. the [Git logo](https://git-scm.com/community/logos) is by Jason Long, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), redrawn in one color
 - a session's icons form a stack in the sidebar and a deck in its tab; a blocked program moves to the front with a blue dot
 
 ## settings for agents, the server and this app

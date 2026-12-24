@@ -7,6 +7,11 @@ BLOCK = os.path.join(HERE, "..", "dactyl-block")
 LUA = os.path.join(HERE, "..", "dactyl-lua")
 REX = os.path.join(HERE, "..", "..", "rex-cli", "rex")
 FILES = os.path.abspath(os.path.join(HERE, "..", "examples", "files.lua"))
+TASKS = os.path.abspath(os.path.join(HERE, "..", "examples", "tasks.lua"))
+READING = os.path.abspath(os.path.join(HERE, "..", "examples", "reading.lua"))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+from screen import Screen
 RUNTIME, STATE = os.environ["XDG_RUNTIME_DIR"], os.environ["XDG_STATE_HOME"]
 if os.environ.get("DC_SESSION") != "rexlua" or RUNTIME.startswith("/run/"):
     sys.exit("run this through smoke.sh")
@@ -42,21 +47,25 @@ class Term:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.execv(sys.executable, [sys.executable, "-B", BLOCK, "run"] + list(argv))
+        self.screen = Screen(60, 16)
         self.resize(60, 16)
         self.seen, self.status = b"", None
 
     def resize(self, cols, rows):
+        self.screen.resize(cols, rows)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def pump(self, seconds=0.05):
         if select.select([self.fd], [], [], seconds)[0]:
             try:
-                self.seen += os.read(self.fd, 65536)
+                data = os.read(self.fd, 65536)
+                self.seen += data
+                self.screen.feed(data)
             except OSError:
                 time.sleep(seconds)
 
     def frame(self):
-        return self.seen[self.seen.rfind(b"\x1b[H"):].decode("utf-8", "replace")
+        return self.screen.text()
 
     def expect(self, want, seconds=8):
         end = time.monotonic() + seconds
@@ -388,6 +397,399 @@ check("rex block new opens a block", code == 0 and until(lambda: run(BLOCK, "lis
 for ident in run(BLOCK, "list")[1].split():
     run(BLOCK, "call", "--id", ident, "quit")
 check("a method can close the block", until(lambda: not run(BLOCK, "list")[1].strip()), run(BLOCK, "list"))
+
+def settle(t, quiet=0.3):
+    """read until nothing more arrives, then the screen as it stands"""
+    size = -1
+    while size != len(t.seen):
+        size, end = len(t.seen), time.monotonic() + quiet
+        while time.monotonic() < end:
+            t.pump(0.02)
+    return t.screen.shown
+
+
+def repainted(t):
+    """the screen after the block is made to draw all of it again"""
+    before = t.seen.count(b"\x1b[H")
+    os.kill(t.pid, signal.SIGWINCH)
+    until(lambda: (t.pump(), t.seen.count(b"\x1b[H") > before)[1])
+    return settle(t)
+
+
+board = json.dumps({"count": 4000, "every": 0})
+whole = json.dumps({"count": 4000, "every": 0, "all_rows": True})
+few, every_row = Term(TASKS, "--id", "tasks", "--options", board), Term(TASKS, "--id", "tasks-whole", "--options", whole)
+check("the task board draws", few.expect("4000 of 4000 tasks") and every_row.expect("4000 of 4000 tasks"), few.frame())
+keys = ["j", "j", "k", "\x1b[6~", "\x1b[6~", "\x1b[6~", "\x1b[F", "k", "\x1b[H", " ", "p", "j", " ", "p", "s", "s", "/",
+        "t", "i", "d", "e", "\r", "j", "\x1b", "s", "/", "z", "z", "z", "\x1b", "s"]
+differs, partial = [], []
+for number, key in enumerate(keys):
+    for t in (few, every_row):
+        t.press(key)
+    shown = settle(few, 0.15)
+    if shown != settle(every_row, 0.15):
+        differs.append((number, key, few.frame(), every_row.frame()))
+    if number % 3 == 0 and repainted(few) != shown:
+        partial.append((number, key, few.frame()))
+for ident in ("tasks", "tasks-whole"):
+    call(ident, "refresh")
+check("rows in view draw as every row does", not differs and settle(few) == settle(every_row), differs[:1])
+check("changed rows leave the screen a full repaint would", not partial and repainted(few) == settle(few), partial[:1])
+few.resize(40, 9)
+every_row.resize(40, 9)
+for t in (few, every_row):
+    os.kill(t.pid, signal.SIGWINCH)
+check("and after a resize", settle(few) == settle(every_row) and "tasks" in few.frame(), few.frame())
+settle(few)
+writes, before = few.screen.writes, call("tasks", "current")
+os.write(few.fd, b"jjjjjjjj")
+settle(few)
+check("keys that arrive together make one redraw", few.screen.writes == writes + 1
+      and call("tasks", "current")["id"] != before["id"], (few.screen.writes - writes, few.frame()))
+for t in (few, every_row):
+    t.press("q")
+    t.wait()
+
+long = lua_file("long.lua", r"""rex.block_type{
+  name = "test.long",
+  keys = { x = "shrink", j = "down" },
+  init = function(self) self.at, self.total = 150, 200 end,
+  methods = { shrink = function(self) self.total = 3 end, down = function(self) self.at = self.at + 40 end },
+  draw = function(self)
+    if self.total == 3 then
+      return rex.tui.list{ count = 3, selected = 1, row = function(i)
+        if i == 2 then return nil end
+        if i == 3 then error("no third row") end
+        return "one"
+      end }
+    end
+    local items = {}
+    for i = 1, self.total do items[i] = "item " .. i end
+    return rex.tui.list{ items = items, selected = self.at }
+  end,
+}
+""")
+t = Term(long, "--id", "long")
+check("a long list given as items shows the selected row", t.expect("> item 150"), t.frame())
+t.press("j")
+check("and scrolls", t.expect("> item 190") and "item 175" in t.frame(), t.frame())
+t.press("x")
+check("an error in a row function is shown", t.expect("draw failed") and "no third row" in t.frame(), t.frame())
+t.press("\x03")
+check("and the block still quits", t.wait() == 0)
+
+# ---- method keys, self:input and the frame
+
+t = Term(READING, "--id", "reading")
+check("a draw prints into its frame", t.expect("[ ] the lua manual") and "2 items" in t.frame()
+      and "a add" in t.frame().split("\n")[-1], t.frame())
+t.press("a")
+check("a method key asks on the bottom row", t.expect(" Add") and "a add" not in t.frame(), t.frame())
+t.press("new bok\x1b[Do")
+check("the prompt edits", t.expect("new book"), t.frame())
+t.press("\r")
+check("enter answers", t.expect("[ ] new book") and "3 items" in t.frame() and "a add" in t.frame(), t.frame())
+t.press("r")
+t.expect(" Rename new book")
+t.press("nothing")
+t.expect("nothing")
+t.press("\x1b")
+check("esc cancels", reaches(t, "a add") and "[ ] new book" in t.frame(), t.frame())
+t.press("r")
+t.expect(" Rename new book")
+t.press("\x03")
+check("ctrl+c closes the prompt and not the block", reaches(t, "a add") and "reading" in run(BLOCK, "list")[1].split(), t.frame())
+t.press("azz\rk ")
+check("keys typed with the answer go to the prompt, then to the block",
+      t.expect("[x] new book") and "[ ] zz" in t.frame(), t.frame())
+check("a call gives the arguments", call("reading", "add", {"text": "called"}) is None and t.expect("[ ] called"), t.frame())
+check("a call without one is refused", "text" in str(call("reading", "add")) and "required" in str(call("reading", "add")))
+t.press("q")
+check("self:close from a method", t.wait() == 0)
+
+asks = lua_file("asks.lua", r"""local answers = {}
+local function shown(v) return v == nil and "nil" or "<" .. v .. ">" end
+local function say(v) answers[#answers + 1] = v end
+rex.block_type{
+  name = "test.asks",
+  create = function(self)
+    self.cache.ticks = 0
+    say("created " .. shown(self:input{ title = "Start" }))
+    self:every(0.1, function() self.cache.ticks = self.cache.ticks + 1 end)
+    self:after(0.1, function(block)
+      say("timer got " .. shown(block:input{ title = "From a timer" }))
+    end)
+  end,
+  draw = function(self, frame)
+    local ok, err = pcall(self.input, self, { title = "no" })
+    frame:print(1, 1, "ticks " .. self.cache.ticks .. (ok and " asked" or tostring(err):match(" draw cannot wait") or ""))
+    for i, v in ipairs(answers) do frame:print(1, i + 1, v) end
+    return "ignored"
+  end,
+  key = function(self, ev) say("key " .. ev.key .. " " .. shown(ev.text)) end,
+  close = function(self) rex.fs.write("closed.txt", "closed") end,
+  keys = { z = function() say("block z") end, ["?"] = "help", ["shift+/"] = "never", m = "never", Y = "yes" },
+  methods = {
+    help = function() say("help") end,
+    never = function() say("never") end,
+    yes = function() say("yes") end,
+    p = { title = "P", keys = { "p", { key = "shift+y", args = { n = 1 } }, { key = "n", args = { n = "preset" } } },
+      run = function(self, args)
+        local ok, v = pcall(function() return self:input{ title = "In pcall", value = "x" } end)
+        say("pcall " .. tostring(ok) .. " " .. shown(v) .. " " .. tostring(args.n))
+      end },
+    m = { title = "Meta", keys = "m", run = function(self)
+      local t = setmetatable({}, { __index = function() return self:input{ title = "In metamethod" } end })
+      say("meta " .. shown(t.anything))
+    end },
+    two = { title = "Two", keys = "w", run = function(self)
+      say("two " .. shown(self:input{ title = "First" }) .. " " .. shown(self:input{ title = "Second" }))
+    end },
+  },
+}
+""")
+t = Term(asks, "--id", "asks")
+check("create can ask before the first draw", t.expect(" Start"), t.frame())
+t.press("go\r")
+check("and gets the answer", t.expect("created <go>"), t.frame())
+check("a timer can ask", t.expect(" From a timer"), t.frame())
+t.press("tm\r")
+check("and is given the block", t.expect("timer got <tm>"), t.frame())
+check("draw cannot ask", "draw cannot wait" in t.frame(), t.frame())
+t.press("v")
+check("key gets the key and its text", t.expect("key v <v>"), t.frame())
+t.press("\x1b[A")
+check("a named key has no text", t.expect("key up nil"), t.frame())
+t.press("z?Y")
+check("block keys come before key", t.expect("yes") and "block z" in t.frame() and "help" in t.frame()
+      and "key z" not in t.frame() and "never" not in t.frame(), t.frame())
+t.press("p")
+check("self:input pauses inside pcall", t.expect(" In pcall"), t.frame())
+before = t.frame().split("\n")[0]
+until(lambda: t.pump(), 0.5)
+check("timers wait while it waits", t.frame().split("\n")[0] == before, t.frame())
+t.press("\r")
+check("an empty answer is an empty string", t.expect("pcall true <> nil"), t.frame())
+t.press("n")
+t.expect(" In pcall")
+t.press("\x1b")
+check("a key's arguments reach the method", t.expect("pcall true nil preset"), t.frame())
+t.press("m")
+t.expect(" In metamethod")
+t.press("deep\r")
+check("self:input pauses inside a metamethod", t.expect("meta <deep>"), t.frame())
+t.press("w1\r2\r")
+check("two questions in a row", t.expect("two <1> <2>"), t.frame())
+asking = subprocess.Popen([BLOCK, "call", "--id", "asks", "two"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+check("a called method can ask", t.expect(" First"), t.frame())
+t.press("a\rb\r")
+check("and the call returns after the answer", t.expect("two <a> <b>") and asking.wait(10) == 0, t.frame())
+asking.communicate()
+t.press("\x03")
+check("ctrl+c reaches close", t.wait() == 0 and open("closed.txt").read() == "closed")
+code, out, err = run(BLOCK, "types", "--json", "--config", asks)
+keys = {k["key"]: k["action"] for k in json.loads(out)["block_types"][0]["keys"]}
+check("types lists the default keys", keys == {"p": "p", "n": "p", "m": "m", "w": "two", "?": "help", "Y": "yes"}, keys)
+check("shift with a character is refused with the character to write", '"shift+y" is ignored' in err and 'write "Y"' in err
+      and 'write "?"' in err, err)
+
+for bad_method, want in (('{ title = "T" }', "run is required"), ('{ keys = "a", run = print }', "needs a title"),
+                         ('{ run = print, args = { a = "nope" } }', "unknown type")):
+    code, out, err = run(BLOCK, "types", "--json", "--config", lua_file(
+        "method.lua", 'rex.block_type{ name = "test.method", draw = print, methods = { x = %s } }\n' % bad_method))
+    check("a method table with %s" % want, want in err and json.loads(out)["block_types"] == [], out + err)
+
+framed = lua_file("framed.lua", r"""local ran
+rex.block_type{
+  name = "test.framed",
+  draw = function(self, frame)
+    local bold, blue = rex.tui.style{ bold = true }, rex.tui.style{ fg = "#0000ff", bg = 4 }
+    local x = frame:print(1, 1, "wide ", "宽", bold("!"), 7)
+    frame:print(x, 1, "|")
+    frame:print(-2, 2, "cut off")
+    frame:print(frame.width - 2, 2, "edges")
+    frame:print(1, 3, bold, "styled ", blue("blue"))
+    frame:print(1, 99, "below")
+    frame:row(4):print(1, 1, "row four")
+    frame:row(4):print(1, 2, "not in a row")
+    frame:row(5):fill(blue)
+    local sub = frame:row(6)
+    sub:list{ items = { "a", "b", "c" }, selected = 3 }
+    frame:row(7):print(1, 1, sub.width .. "x" .. sub.height .. " in " .. frame.width .. "x" .. frame.height)
+    local ok, err = pcall(frame.print, frame, 1.5, 1, "no")
+    frame:row(8):print(1, 1, ok and "?" or err:match("whole number") or err)
+  end,
+}
+""")
+t = Term(framed, "--id", "framed")
+t.expect("whole number")
+rows = t.frame().split("\n")
+check("frame:print places text and returns the next column", rows[0] == "wide 宽!7|", rows)
+check("text off either edge is cut", rows[1].startswith(" off") and b"edg\x1b[K" in t.seen and b"edge" not in t.seen, rows)
+check("styles are written", b"\x1b[1mstyled " in t.seen and b"\x1b[38;2;0;0;255;48;5;4mblue" in t.seen, t.seen[-900:])
+check("a row is one row high", rows[3] == "row four" and "not in a row" not in t.frame() and "below" not in t.frame(), rows)
+check("a list in a row scrolls to the selected item", rows[5] == "c" and rows[6] == "60x1 in 60x16", rows)
+t.press("\x03")
+t.wait()
+
+# ---- rex.bind and rex.unbind change a block's keys
+
+with open(config, "w") as f:
+    f.write('rex.unbind("q", "dactyl.examples.reading.quit")\nrex.bind("x", "dactyl.examples.reading.quit")\n'
+            'rex.unbind("d")\nrex.bind("A", "dactyl.examples.reading.add", { text = "bound" })\n'
+            'rex.unbind("a", "dactyl.examples.reading.remove")\n')
+t = Term(READING, "--id", "rebound")
+t.expect("[ ] a tide table")
+t.press("qdA")
+check("a bound key runs the method with its arguments", t.expect("[ ] bound"), t.frame())
+check("an unbound key does nothing", "the lua manual" in t.frame() and "rebound" in run(BLOCK, "list")[1].split(), t.frame())
+t.press("a")
+check("unbind with another method's name keeps the key", t.expect(" Add"), t.frame())
+t.press("\x1b")
+reaches(t, "a add")
+with open(config, "w") as f:
+    f.write('rex.bind("g", "dactyl.examples.reading.quit")\n')
+check("a changed configuration file is read again", t.expect("Reloaded.", 15), t.frame())
+t.press("g")
+check("and its keys apply", t.wait() == 0)
+listed = 'dofile(%s)\nrex.bind("g", "dactyl.examples.reading.quit")\n' % json.dumps(READING)
+with open(config, "w") as f:
+    f.write(listed)
+code, out, err = run(LUA, "keymap")
+check("dactyl-lua keymap names the block type", "in the block dactyl.examples.reading" in out, out + err)
+code, out, err = run(REX, "block", "types", "--json")
+found = json.loads(out)
+check("rex block types --json has default keys", any(k["key"] == "space" and k["action"] == "done"
+      for b in found["block_types"] for k in b.get("keys", [])), out)
+code, out, err = run(REX, "api", "call", "block_creator.list")
+creator = [c for c in json.loads(out)["creators"] if c["name"] == "dactyl.examples"]
+check("block_creator.list has them too", creator and {"key": "a", "action": "add", "title": "Add"} in creator[0]["api"]["keys"]
+      and creator[0]["api"]["methods"]["add"]["input_schema"]["required"] == ["text"], out)
+os.unlink(config)
+
+# ---- the field, the text view, paste, copy and declarations
+NOTES = os.path.abspath(os.path.join(HERE, "..", "examples", "notes.lua"))
+
+
+def paste(t, text):
+    t.press("\x1b[200~" + text + "\x1b[201~")
+
+
+t = Term(NOTES, "--id", "notes")
+check("notes draws", t.expect("1 notes, 3 ticks"), t.frame())
+check("hints have a dot between them", "a add \u00b7 enter read" in t.frame(), t.frame())
+check("bracketed paste is asked for", b"\x1b[?2004h" in t.seen, t.seen[:200])
+t.press("a")
+t.press("helo w\u00f6rld\x1b[D\x1b[1;5D\x1b[D\x1b[Dl")
+t.press("\r")
+check("the field takes keys and moves the cursor", t.expect("\nhello w\u00f6rld"), t.frame())
+t.press("a")
+paste(t, "in\r\nthe field")
+t.press("\r")
+check("a paste into a field loses its newlines", t.expect("inthe field"), t.frame())
+paste(t, "first pasted\nsecond pasted")
+check("on.paste gets a paste", t.expect("4 notes") and "first pasted" in t.frame(), t.frame())
+t.press("\r")
+check("the text view shows both lines", t.expect("second pasted") and "esc back" in t.frame(), t.frame())
+t.press("q")
+t.press("y")
+check("copy is said", t.expect("copied"), t.frame())
+check("and written as osc 52", b"\x1b]52;c;Zmlyc3QgcGFzdGVkCnNlY29uZCBwYXN0ZWQ=\x07" in t.seen, t.seen[-300:])
+t.press("s")
+check("the block draws while it sleeps", t.expect("saving...", 0.9), t.frame())
+t.press("k")
+check("a key pressed meanwhile is handled after", t.expect("saved"), t.frame())
+t.press("\x1b[200~x")
+time.sleep(0.2)
+t.press("y\x1b[201~")
+check("a paste split over two reads is one paste", t.expect("5 notes") and "\nxy" in t.frame(), t.frame())
+t.press("t")
+check("a timer asks", t.expect(" Note"), t.frame())
+paste(t, "ab\ncd\tef\n")
+check("a paste into a prompt does not submit it", t.expect("abcdef") and " Note" in t.frame(), t.frame())
+t.press("\r")
+check("and loses newlines and tabs", t.expect("6 notes") and "\nabcdef" in t.frame(), t.frame())
+check("method arguments are checked", "at least 1" in str(call("notes", "go", {"n": 0}))
+      and "required" in str(call("notes", "go")) and "integer" in str(call("notes", "go", {"n": "2"})))
+check("and extras pass", call("notes", "go", {"n": 1, "more": True})["at"] == 1)
+asking = subprocess.Popen([BLOCK, "call", "--id", "notes", "ask"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+check("a method asks in the block", t.expect(" Answer"), t.frame())
+waiting = subprocess.Popen([BLOCK, "call", "--id", "notes", "count"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+time.sleep(0.5)
+check("another call waits for the answer", waiting.poll() is None and " Answer" in t.frame(), t.frame())
+t.press("yes\r")
+check("then both return", json.loads(asking.communicate(timeout=10)[0]) == {"got": "yes"}
+      and json.loads(waiting.communicate(timeout=10)[0])["notes"] == 6)
+t.press("q")
+check("notes quits", t.wait() == 0)
+t = Term(NOTES, "--id", "notes2", "--options", '{"nope":1}')
+check("options that do not match the schema are refused", t.wait() != 0 and b"nope" in t.seen, t.seen[-400:])
+code, out, err = run(BLOCK, "types", "--json", "--config", NOTES)
+kind = json.loads(out)["block_types"][0]
+check("types has the options schema and events", kind["options_schema"] == {
+    "type": "object", "properties": {"title": {"type": "string"}}, "additionalProperties": False}
+    and kind["events"]["added"]["required"] == ["text"], out)
+
+more = lua_file("more.lua", r"""local said = {}
+local function say(v) said[#said + 1] = v end
+local view = rex.tui.text_view{ text = "one two three four five six seven eight\nnine\tten", wrap = true }
+local field = rex.tui.field{ text = string.rep("abcdefghij", 7) .. "z" }
+rex.block_type{
+  name = "test.more",
+  options = { type = "object", properties = { n = { type = "integer", default = 7 } } },
+  events = { plain = {}, tick = { n = "integer" } },
+  create = function(self)
+    say("n " .. self.options.n .. " " .. tostring(self.title) .. " " .. tostring(self.methods ~= nil))
+  end,
+  draw = function(self, frame)
+    for i = math.max(1, #said - 7), #said do frame:print(1, i - math.max(0, #said - 8), said[i]) end
+    frame:row(9):field(field)
+    for i = 1, 3 do frame:row(9 + i):print(1, 1, "") end
+    frame:row(10):text_view(view)
+    frame:row(12):print(1, 1, rex.tui.style{ fg = { light = "red", dark = "green" } }("colour"))
+  end,
+  on = {
+    mouse = function(self, ev) say("mouse " .. ev.kind .. " " .. ev.x .. "," .. ev.y .. " " .. tostring(ev.button or ev.dy)) end,
+    focus = function(self, ev) say("focus " .. tostring(ev.focused)) end,
+    resize = function(self, ev) say("resize " .. ev.width .. "x" .. ev.height) end,
+  },
+  keys = { ["alt+left"] = function() say("alt+left") end, ["alt+backspace"] = function() say("alt+backspace") end },
+  key = function(self, ev)
+    if ev.key == "u" then
+      for _, call in ipairs{ function() self:emit("other") end, function() self:emit("plain", { x = 1 }) end,
+          function() self:emit("tick", { n = "one" }) end, function() self:every(0, print) end } do
+        say(pcall(call) and "allowed" or "refused")
+      end
+      say("emitted " .. tostring(pcall(self.emit, self, "tick", { n = 1 })))
+    else
+      view:key(ev)
+      say("key " .. ev.key)
+    end
+  end,
+}
+""")
+t = Term(more, "--id", "more")
+check("option defaults are given, and self reads the declaration", t.expect("n 7 nil true"), t.frame())
+rows = t.frame().split("\n")
+check("a long field keeps the cursor in view", rows[8].startswith("\u2026") and rows[8].rstrip().endswith("z"), rows[8])
+check("a text view in one row shows the first", rows[9].startswith("one two three"), rows[9])
+check("a light and dark colour starts dark", b"32mcolour" in t.seen.replace(b"0;", b""), t.seen[-500:])
+check("mouse and focus reports are asked for", b"\x1b[?1006h" in t.seen and b"\x1b[?1004h" in t.seen)
+t.press("u")
+check("emit and every are checked", t.expect("emitted true") and t.frame().count("refused") == 4, t.frame())
+t.press("j")
+check("the view scrolls", until(lambda: (t.pump(), t.frame().split("\n")[9].startswith("nine    ten"))[1]), t.frame())
+t.press("\x1b]11;rgb:ffff/ffff/ffff\x1b\\")
+check("a light background picks the light colour", until(lambda: (t.pump(), b"31mcolour" in t.seen.replace(b"0;", b""))[1]),
+      t.seen[-500:])
+t.press("\x1b[<0;3;2M\x1b[<65;1;1M\x1b[I\x1b[1;3D\x1b\x7f")
+check("on.mouse, on.focus and modified keys", t.expect("alt+backspace") and "mouse press 3,2 left" in t.frame()
+      and "mouse wheel 1,1 1" in t.frame() and "focus true" in t.frame() and "alt+left" in t.frame(), t.frame())
+t.resize(50, 16)
+os.kill(t.pid, signal.SIGWINCH)
+check("on.resize", t.expect("resize 50x16"), t.frame())
+os.kill(t.pid, signal.SIGTERM)
+t.wait()
 
 print("blocks passed: %d, failed: %d" % (passed, failed))
 sys.exit(1 if failed else 0)

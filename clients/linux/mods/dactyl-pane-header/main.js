@@ -6,6 +6,7 @@ import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, openOverlay, layoutOptions } from "herdr";
 import { below } from "./dactyl-status.js";
 import { paneLabel } from "./dactyl-bar.js";
+import { asBlock } from "./dactyl-icons.js";
 import { askClose } from "./dactyl-close.js";
 import { wasDismissed } from "./dactyl-popup.js";
 import { reduced } from "./dactyl-motion.js";
@@ -39,7 +40,7 @@ export default class DactylPaneHeader extends View {
 
   render() {
     const pane = props()?.pane;
-    const p = panes().find((x) => x.pane === pane);
+    const p = asBlock(panes().find((x) => x.pane === pane));
     // a header of no height still paints its content, so draw none
     if (!p || layoutOptions().pane_headers === "hidden") return div();
     const t = theme();

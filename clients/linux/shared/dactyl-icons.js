@@ -1,9 +1,9 @@
 // shared by every dactyl mod: install.sh copies this file and the generated data modules into each mod folder
 import { div, image, svg } from "gpui-kit";
-import { appHome, readTextFile, checking, terminals, theme, shared } from "herdr";
+import { appHome, readTextFile, checking, terminals, theme, shared, settings } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
-import { blockTitle } from "./dactyl-bar.js";
+import { blockTitle, pluginTitle } from "./dactyl-bar.js";
 
 const BASE = "dactyl/icons";
 const HOLD_MS = 1000;
@@ -86,22 +86,37 @@ export function commandOf(program) {
   return String(program?.name ?? "").trim().split(/\s+/)[0].split("/").pop();
 }
 
-let FG = { at: 0, map: new Map() };
-function foregroundName(terminal) {
+let SEEN = { at: 0, map: new Map() };
+function terminalOf(address) {
   const now = Date.now();
-  if (now - FG.at > 100) {
-    const map = new Map();
-    for (const t of terminals()) if (t.foreground?.name) map.set(t.address, t.foreground.name);
-    FG = { at: now, map };
-  }
-  return FG.map.get(terminal) ?? null;
+  // a terminal made a moment ago may not be in the copy
+  if (now - SEEN.at > 100 || !SEEN.map.has(address)) SEEN = { at: now, map: new Map(terminals().map((t) => [t.address, t])) };
+  return SEEN.map.get(address) ?? null;
+}
+
+export const STARTING = "dactyl.blocks.starting";
+const BLOCK = { key: "dactyl-block", icon: `${BASE}/marks/lua-block.svg`, tint: true, tile: "#5B616E", color: "#FFFFFF" };
+
+// for a moment the window draws a new pane as a shell, before it knows the terminal
+function startingTitle(pane) {
+  const s = shared(STARTING);
+  return pane.program?.shell && s && Date.now() - s.at < 2000 && !s.before.includes(pane.terminal) ? s.title : null;
+}
+
+// a plugin block's pane runs the plugin's own program, so the pane is read as a block
+export function asBlock(pane) {
+  if (!pane?.terminal) return pane;
+  const terminal = terminalOf(pane.terminal);
+  const title = terminal ? pluginTitle(terminal) : startingTitle(pane);
+  if (!title || pane.program?.key === "dactyl-block") return pane;
+  return { ...pane, labels: { ...terminal?.labels, "dactyl.block": title }, program: { ...BLOCK, name: title } };
 }
 
 // a pane's program, plus the foreground process name core reports, used when herdr could not name it
 export function paneProgram(pane) {
-  const program = pane?.program ?? null;
+  const program = asBlock(pane)?.program ?? null;
   if (!program || program.key !== "program" || !pane.terminal) return program;
-  const fg = foregroundName(pane.terminal);
+  const fg = terminalOf(pane.terminal)?.foreground?.name;
   return fg ? { ...program, fg } : program;
 }
 
@@ -168,9 +183,19 @@ function darken(hex, amount) {
   return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-function assetPath(r, wide) {
+// tile heights setup/small-icons.py writes copies for
+const SMALL = [12, 16, 24];
+
+// the window drops pixels when it shrinks a file far below its stated size, so a zoomed-out one draws a smaller copy
+export function artDir(tall) {
+  const zoom = Number(settings()?.zoom) || 1;
+  const n = zoom < 1 ? SMALL.find((s) => s >= tall * zoom * 0.94) : null;
+  return n ? `${BASE}/small/${n}` : BASE;
+}
+
+function assetPath(r, wide, tall) {
   const dir = r.kind === "tile" ? "tiles" : "si";
-  return `${BASE}/${dir}/${r.name}${wide ? "-wide" : ""}.svg`;
+  return `${artDir(tall)}/${dir}/${r.name}${wide ? "-wide" : ""}.svg`;
 }
 
 // a finished tile: a dactyl or simple icons svg when there is one, else herdr's icon or a letter on a flat tile
@@ -178,7 +203,7 @@ export function tile(program, h, opts = {}) {
   const wide = Boolean(opts.wide);
   const w = wide ? Math.round(h * WIDE) : h;
   const r = resolve(program);
-  if (r.kind === "tile" || r.kind === "si") return image(assetPath(r, wide)).w(w).h(h).flex_none();
+  if (r.kind === "tile" || r.kind === "si") return image(assetPath(r, wide, h)).w(w).h(h).flex_none();
   const box = div().w(w).h(h).flex_none().flex().items_center().justify_center()
     .rounded(radius(h, wide)).bg(r.bg);
   const mark = h * 0.59;
@@ -323,7 +348,7 @@ export function deck(programs, h, opts = {}) {
     const r = resolve(list[i] ?? null);
     if (r.kind === "tile" || r.kind === "si") {
       const dir = r.kind === "tile" ? "tiles" : "si";
-      out.push(image(`${BASE}/deck/${dir}/${r.name}.${i}.svg`).absolute().left(left).top(top).w(bw).h(bh));
+      out.push(image(`${artDir(64 * s * k)}/deck/${dir}/${r.name}.${i}.svg`).absolute().left(left).top(top).w(bw).h(bh));
     } else {
       const th = 64 * s * k, tw = 82 * s * k;
       out.push(div().absolute().left(px((cx - 41 * s - L.minX) * k)).top(px((cy - 32 * s - L.minY) * k)).child(tile(list[i] ?? null, th, { wide: true })).w(tw).h(th));
@@ -394,7 +419,8 @@ export class Recency {
 const cleanTitle = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
 
 // a tab's name, or its agent's live title when nobody named the tab
-export function tabLabel(tab, lead) {
+export function tabLabel(tab, pane) {
+  const lead = asBlock(pane);
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : blockTitle(lead) ?? prog ?? "Terminal";
   if (!lead?.program?.agent || shared("dactyl.tabs.task") === false) return base;

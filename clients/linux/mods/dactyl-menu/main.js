@@ -10,6 +10,8 @@ import { paletteOf } from "./dactyl-look.js";
 import { wear, shownTheme } from "./dactyl-wear.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
+import { blockRows } from "./dactyl-blocks.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -49,6 +51,9 @@ export default class DactylMenu extends View {
         if (g && Array.isArray(g.list)) { this.groups = g.list; this.of = g.of ?? {}; }
       } catch {}
       cx.notify();
+    });
+    if (props()?.tab === "pane" || props()?.kind === "tab") cx.spawn(async (cx) => {
+      if (await loadBlocks()) cx.notify();
     });
   }
 
@@ -107,9 +112,21 @@ export default class DactylMenu extends View {
       ...(term ? [toProgram
         ? item("Use this right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
         : item("Send right-clicks to program", "terminal.right_click", { terminal: term.address, to: "program" })] : []),
+      ...(inTab ? this.blockItems({ pane }) : []),
       ...(parent ? [item(`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
       ...(inTab ? [{ label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) }] : []),
     ];
+  }
+
+  blockItems(where, head) {
+    return blockRows(blocks(), problem(), head).map((r) => ({
+      label: r.label, head: r.head, note: r.note,
+      ...(r.block ? { work: () => openBlock(r.block, where) } : { go: r.problem ? openProblem : () => {
+        setShared("dactyl.palette.start", { query: ">", group: "Blocks", at: Date.now() });
+        run("mod.open", { name: "dactyl-palette" });
+      } }),
+      options: r.block && !r.block.reason ? () => askOptions(r.block, where) : null,
+    }));
   }
 
   items() {
@@ -125,6 +142,7 @@ export default class DactylMenu extends View {
         tab?.settled
           ? { label: "Bring tab back", go: () => run("tab.unsettle", { id }) }
           : { label: "Put tab away", go: () => run("tab.settle", { id }) },
+        ...this.blockItems({ space: p.target.space, place: "tab" }, "New tab with"),
         { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },
       ];
     }
@@ -197,6 +215,11 @@ export default class DactylMenu extends View {
     cx.notify();
   }
 
+  options(it) {
+    this.close();
+    it.options();
+  }
+
   render(cx) {
     const t = onPopover(theme());
     const box = this.appear.on(v_flex().id("dactyl-menu")).track_focus(this.handle).w_full().min_h(0).p(5).rounded(12).bg(t.popover).border(props()?.tab ? 0 : 1).border_color(t.border).text_size(12.8);
@@ -238,20 +261,25 @@ export default class DactylMenu extends View {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
         else if (e.key === "enter") this.choose(this.at, cx);
+        else if ((e.key === "right" || e.key === "tab") && list[this.at]?.options) this.options(list[this.at]);
         else if (e.key === "escape") this.close();
         else return;
         cx.notify();
       })
       .children(list.map((it, i) =>
         v_flex()
-          .when(Boolean(it.sep) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+          .when((Boolean(it.sep) || Boolean(it.head)) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+          .when(Boolean(it.head), (el) => el.child(div().px(10).py(2).text_size(11).text_color(t.dim).child(it.head)))
           .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground).cursor_pointer()
             .when(i === this.at, (el) => el.bg(t.select ?? t.accent))
             .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
             .on_click((_e, cx) => this.choose(i, cx))
             .child(div().flex_1().min_w(0).truncate().when(Boolean(it.on), (e) => e.font_medium()).child(it.label))
             .when(Boolean(it.note), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : it.on ? t.foreground : t.dim).child(it.on ? `${it.note}, current` : it.note)))
-            .when(Boolean(it.key), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : t.dim).child(it.key))))
+            .when(Boolean(it.key), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : t.dim).child(it.key)))
+            .when(i === this.at && Boolean(it.options), (el) => el.child(
+              div().id(`dm-options-${i}`).flex_none().px(8).py(2).rounded(6).text_size(11).text_color(on)
+                .hover((h) => h.bg("#00000033")).on_click((ev, cx) => { cx.stop_propagation(); this.options(it); }).child("Options"))))
       ));
   }
 }

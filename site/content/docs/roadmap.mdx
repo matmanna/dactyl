@@ -13,7 +13,7 @@ the aims behind the list are in [design goals](/feel).
 - [x] a new install opens in Dactyl's layout from the first frame
 - [ ] motion when tabs, panes and dialogs open and close
 - [ ] matching the designs: sidebar rows, top bar, pane header, the "Resumed after restart" divider
-- [ ] clicking a desktop notification brings you to the agent
+- [ ] clicking a desktop notification brings you to the agent: the pane opens, the window may not come forward on Wayland desktops other than sway, niri and Hyprland (untried)
 - [ ] a place to find and share layouts and mods
 
 ## server (dactyl-core)
@@ -56,7 +56,7 @@ the aims behind the list are in [design goals](/feel).
 ## cli and scripting
 
 - [x] the `dactyl` command: Rex's cli on dactyl-core, 136 of 206 rows working, 54 partial
-- [x] lua scripting: Rex-style scripts and `init.lua` actions, 131 of 224 api rows working, 52 partial
+- [x] lua scripting: Rex-style scripts and `init.lua` actions, 154 of 249 api rows working, 60 partial
 - [ ] the 36 lua api rows that need core events and calls dactyl-core lacks
 
 ## install and releases
@@ -83,7 +83,7 @@ the aims behind the list are in [design goals](/feel).
 
 - [ ] MCP bridge: tools work over stdio against dactyl-core; no grants, tokens or remote path
 - [ ] the relay, so remote clients connect with no inbound port
-- [ ] a phone client
+- [ ] a Dactyl phone app of its own (phones work today with [Herdr's official app](/#mobile))
 - [ ] macos
 
 ## later

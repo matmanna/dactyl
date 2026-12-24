@@ -11,6 +11,7 @@ _dactyl's layout, themes and mods for herdr-app_
 - `icons/`, `programs.json`: program tiles and entries
 - `keys.json`: key bindings merged into the app home
 - `setup/`: install, start, glass and migration scripts
+  - `small-icons.py` writes the smaller program tiles a zoomed-out window draws into the app home
 - `tools/`: icon build scripts and node tests
 - motion lives in `shared/dactyl-motion.js`; every animation a mod adds must stop under reduce motion
 - a vertical list gets elastic ends from `shared/dactyl-scroll.js`: `new Elastic()` in init, `attach()` on the scroll area, `rows()` around its children

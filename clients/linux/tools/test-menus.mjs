@@ -47,7 +47,7 @@ const herdr = {
     app.files[p] = text;
     return null;
   }),
-  exec: () => later(() => ({ code: 0, stdout: "", stderr: "" })),
+  exec: (command, args) => later(() => app.exec?.(command, args) ?? { code: 0, stdout: "", stderr: "" }),
 };
 globalThis.herdr = herdr;
 globalThis.stub = chain();
@@ -185,5 +185,53 @@ eq("always asks about an idle window", close("window.close", { ask_window: "alwa
 eq("only the shortcut asks by default", ["never", "shortcut", "running", "always"].map((w) => [asksForWindow(w, [], true), asksForWindow(w, [], false)]),
   [[false, false], [true, false], [false, false], [true, true]]);
 
+const block = { flavor: "a.b.clock", title: "Clock", about: "", plugin: "clock", reason: null, options: {}, needs: [], fields: [] };
+const beside = { kind: undefined, tab: "pane", target: { pane: "p1", terminal: "t1" } };
+const withBlocks = (list) => {
+  const view = menu(beside, {}, { panes: [{ pane: "p1", tab: "tb1", terminal: "t1", focused: true }], shared: { "dactyl.blocks": list } });
+  app.ran = [];
+  return view;
+};
+eq("no blocks, nothing about them in the menu", withBlocks([]).items().some((i) => i.head === "Blocks"), false);
+eq("blocks are listed in the pane's menu", withBlocks([block]).items().filter((i) => i.head === "Blocks").map((i) => i.label), ["Clock"]);
+const calls = [];
+const opening = (list, answer = { argv: ["run", "clock"] }) => {
+  const view = withBlocks(list);
+  app.exec = (_command, args) => { calls.push([...args]); return { code: 0, stdout: JSON.stringify(answer), stderr: "" }; };
+  return view;
+};
+await pick(opening([block]), "Clock");
+eq("choosing one reads its program", calls.at(-1)?.slice(-4), ["block", "new", "a.b.clock", "--print"]);
+eq("and the window splits beside that pane with it", app.ran, [["pane.split", { direction: "right", pane: "p1", argv: ["run", "clock"] }]]);
+eq("and the menu closes afterwards, with no notice", [app.closed, app.notices], [true, []]);
+calls.length = 0;
+await pick(opening([{ ...block, reason: "plugin_disabled" }]), "Clock");
+eq("an unavailable one says why and starts nothing", [calls.length, app.notices.map((n) => n.title)], [0, ["Clock is unavailable"]]);
+calls.length = 0;
+await pick(opening([{ ...block, reason: "plugin_failed" }]), "Restart Clock");
+eq("a stopped one is restarted", calls.find((c) => c.includes("api"))?.slice(-3), ["call", "server.plugin_restart", '{"name":"clock"}']);
+eq("and says so", app.notices.map((n) => n.title), ["Clock restarted"]);
+calls.length = 0;
+await pick(opening([{ ...block, needs: ["city"] }]), "Clock");
+eq("one that needs options opens the form", [calls.length, app.ran, app.shared["dactyl.blocks.form"]?.pane], [0, [["mod.open", { name: "dactyl-block-form" }]], "p1"]);
+
+view = opening([block]);
+view.options(view.items().find((i) => i.label === "Clock"));
+eq("any block's options can be asked for", [app.closed, app.ran.at(-1)?.[1].name, app.shared["dactyl.blocks.form"]?.flavor], [true, "dactyl-block-form", "a.b.clock"]);
+
+const tabMenu = (list) => {
+  const v = menu({ kind: "tab", target: { id: "tb1", space: "s1" } }, {}, { shared: { "dactyl.blocks": list } });
+  app.ran = [];
+  app.exec = () => ({ code: 0, stdout: '{"argv":["run"]}', stderr: "" });
+  return v;
+};
+eq("the tab menu lists blocks for a new tab", tabMenu([block]).items().filter((i) => i.head === "New tab with").map((i) => i.label), ["Clock"]);
+await pick(tabMenu([block]), "Clock");
+eq("and opens one as a tab", app.ran, [["tab.new", { space: "s1", argv: ["run"] }]]);
+
+view = withBlocks([]);
+app.shared["dactyl.blocks.problem"] = { file: "init.lua", path: "/h/init.lua", line: "init.lua:2: oops" };
+await pick(view, "init.lua has an error");
+eq("a broken init.lua opens from the menu", app.ran.map((r) => [r[0], r[1].argv?.at(-1)]), [["terminal.open", "/h/init.lua"]]);
 rmSync(dir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

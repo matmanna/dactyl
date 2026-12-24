@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Dactyl Block Options",
+  "focusable": false,
+  "overlay": { "kind": "dialog", "width": 440, "frame": "none" }
+}

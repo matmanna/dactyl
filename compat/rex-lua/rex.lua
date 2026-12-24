@@ -15,72 +15,240 @@ local json = {}
 local ARRAY = {}
 local NULL = setmetatable({}, { __tostring = function() return "null" end })
 
+local byte, find, format, match, sub = string.byte, string.find, string.format, string.match, string.sub
+local create, resume = coroutine.create, coroutine.resume
+local math_type = math.type
+
+local MAX_DEPTH = 10000
+-- luajit runs out of stack before 10000 levels, so every so many levels get a new one
+local STACK_DEPTH = 2000
+local hopped = false
+
+local function on_new_stack(fn, ...)
+  hopped = true
+  local ok, a, b = resume(create(fn), ...)
+  if not ok then error(a, 0) end
+  return a, b
+end
+
 local escapes = { ['"'] = '\\"', ["\\"] = "\\\\", ["\b"] = "\\b", ["\f"] = "\\f", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+for i = 0, 31 do escapes[string.char(i)] = escapes[string.char(i)] or format("\\u%04x", i) end
+for _, c in ipairs({ "<", ">", "&" }) do escapes[c] = format("\\u%04x", byte(c)) end
+
+local REPLACEMENT = "\239\191\189"
+
+-- the length of the utf-8 sequence that starts with byte a at i, if there is a whole one
+local function sequence_at(s, i, a)
+  local b, c, d = byte(s, i + 1, i + 3)
+  if not b or b < 128 or b > 191 or a < 0xC2 or a > 0xF4 then return nil end
+  if a < 0xE0 then return 2 end
+  if (a == 0xE0 and b < 0xA0) or (a == 0xED and b > 0x9F) then return nil end
+  if (a == 0xF0 and b < 0x90) or (a == 0xF4 and b > 0x8F) then return nil end
+  if not c or c < 128 or c > 191 then return nil end
+  if a < 0xF0 then return 3 end
+  if not d or d < 128 or d > 191 then return nil end
+  return 4
+end
+
+-- the next byte from i on that is not ascii
+local function high_from(s, i)
+  return find(s, "[\128-\255]", i)
+end
+-- luajit compiles a byte loop but not a pattern
+if jit then
+  high_from = function(s, i)
+    for j = i, #s do
+      if byte(s, j) > 127 then return j end
+    end
+  end
+end
+
+-- every byte that is not part of a utf-8 sequence becomes U+FFFD
+local function valid_utf8(s)
+  local parts, from = nil, 1
+  local i = high_from(s, 1)
+  while i do
+    local a = byte(s, i)
+    while a and a > 127 do
+      local len
+      local b, c = byte(s, i + 1, i + 2)
+      -- most characters outside latin are three bytes with no special range
+      if a > 0xE0 and a < 0xED and c and b > 127 and b < 192 and c > 127 and c < 192 then
+        len = 3
+      else
+        len = sequence_at(s, i, a)
+      end
+      if not len then
+        parts = parts or {}
+        parts[#parts + 1] = sub(s, from, i - 1)
+        parts[#parts + 1] = REPLACEMENT
+        len, from = 1, i + 1
+      end
+      i = i + len
+      a = byte(s, i)
+    end
+    i = high_from(s, i)
+  end
+  if not parts then return s end
+  parts[#parts + 1] = sub(s, from)
+  return table.concat(parts)
+end
 
 local function quote(s)
-  if not s:find('[%c"\\]') then return '"' .. s .. '"' end
-  return '"' .. s:gsub('[%c"\\]', function(c)
-    return escapes[c] or string.format("\\u%04x", c:byte())
-  end) .. '"'
+  if not find(s, '[%c"\\<>&\128-\255]') then return '"' .. s .. '"' end
+  local high = high_from(s, 1)
+  if high then s = valid_utf8(s) end
+  if not high or find(s, '[%c"\\<>&]') then s = s:gsub('[%c"\\<>&]', escapes) end
+  if high and find(s, "\226\128", 1, true) then
+    s = s:gsub("\226\128\168", "\\u2028"):gsub("\226\128\169", "\\u2029")
+  end
+  return '"' .. s .. '"'
 end
 
-local function is_array(t)
-  local n = 0
+-- the number of items when the keys are exactly 1 to n
+local function array_length(t)
+  local n, top = 0, 0
   for k in pairs(t) do
-    if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then return false end
+    if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then return nil end
     n = n + 1
+    if k > top then top = k end
   end
-  return (n > 0 or getmetatable(t) == ARRAY) and n == #t
+  if n == top and (n > 0 or getmetatable(t) == ARRAY) then return n end
 end
 
-local function encode_value(v, indent, depth, seen)
+-- the fewest digits that read back as v, in %g's form
+local function shortest(v)
+  if v < 2.2250738585072014e-308 and v > -2.2250738585072014e-308 then
+    for digits = 1, 14 do
+      local s = format("%." .. digits .. "g", v)
+      if tonumber(s) == v then return s end
+    end
+  end
+  local s = format("%.15g", v)
+  if tonumber(s) == v then return s end
+  s = format("%.16g", v)
+  if tonumber(s) == v then return s end
+  -- below a power of two doubles are twice as close, so the nearest 16 digits can miss while the next ones up do not
+  local size = v < 0 and -v or v
+  if size == 2 ^ math.floor(math.log(size) / math.log(2) + 0.5) then
+    local head, last, tail = match(format("%.15e", v), "^(.-)(%d)(e.*)$")
+    local up = head .. (last + 1) .. tail
+    if last ~= "9" and tonumber(up) == v then return up end
+  end
+  return format("%.17g", v)
+end
+
+-- exponents only below 1e-6 and from 1e21, and never in a key
+local function number_text(v, key)
+  if v % 1 == 0 and v > -1e15 and v < 1e15 then
+    if v == 0 and 1 / v < 0 then return "-0" end
+    return format("%d", v)
+  end
+  if v ~= v or v == math.huge or v == -math.huge then
+    if key then return v > 0 and "+Inf" or "-Inf" end
+    error("cannot encode a number that is not finite", 0)
+  end
+  if math_type and math_type(v) == "integer" then return format("%d", v) end
+  local s = shortest(v)
+  if not find(s, "e", 1, true) then return s end
+  local sign, first, rest, exp = match(s, "^(%-?)(%d)%.?(%d*)e([+-]%d+)$")
+  local digits = first .. rest
+  -- 16 digits from %.15e can end in zeros, which %g never writes
+  digits = match(digits, "^(.-)0*$")
+  exp = tonumber(exp)
+  if not key and (exp < -6 or exp >= 21) then
+    local point = #digits > 1 and "." .. sub(digits, 2) or ""
+    return sign .. first .. point .. (exp < 0 and "e-" or "e+") .. math.abs(exp)
+  end
+  if exp < 0 then return sign .. "0." .. string.rep("0", -exp - 1) .. digits end
+  if #digits <= exp + 1 then return sign .. digits .. string.rep("0", exp + 1 - #digits) end
+  return sign .. sub(digits, 1, exp + 1) .. "." .. sub(digits, exp + 2)
+end
+
+-- appends the pieces of v after out[n] and returns the new length
+local function encode_value(v, out, n, depth, state)
   local kind = type(v)
-  if v == nil or v == NULL then return "null" end
-  if kind == "boolean" then return v and "true" or "false" end
-  if kind == "number" then
-    if v ~= v or v == math.huge or v == -math.huge then error("cannot encode a number that is not finite", 0) end
-    if v % 1 == 0 and v > -1e15 and v < 1e15 then return string.format("%d", v) end
-    return string.format("%.14g", v)
-  end
-  if kind == "string" then return quote(v) end
+  if v == nil or v == NULL then n = n + 1 out[n] = "null" return n end
+  if kind == "string" then n = n + 1 out[n] = quote(v) return n end
+  if kind == "number" then n = n + 1 out[n] = number_text(v) return n end
+  if kind == "boolean" then n = n + 1 out[n] = v and "true" or "false" return n end
   if kind ~= "table" then error("cannot encode a " .. kind, 0) end
-  if getmetatable(v) == HANDLE then return quote(rawget(v, "id")) end
+  if getmetatable(v) == HANDLE then n = n + 1 out[n] = quote(rawget(v, "id")) return n end
+  local seen = state.seen
   if seen[v] then error("cannot encode a table that contains itself", 0) end
-  seen[v] = true
-  local pad, inner, sep, colon = "", "", ",", ":"
-  if indent then
-    pad = "\n" .. string.rep("  ", depth)
-    inner = "\n" .. string.rep("  ", depth + 1)
-    sep = "," .. inner
-    colon = ": "
+  if depth >= MAX_DEPTH then error("cannot encode tables nested more than " .. MAX_DEPTH .. " deep", 0) end
+  if depth % STACK_DEPTH == 0 and depth > 0 then
+    if not hopped then return (on_new_stack(encode_value, v, out, n, depth, state)) end
+    hopped = false
   end
-  local parts = {}
-  local out
-  if is_array(v) then
-    for i = 1, #v do parts[i] = encode_value(v[i], indent, depth + 1, seen) end
-    out = "[" .. inner .. table.concat(parts, sep) .. pad .. "]"
+  seen[v] = true
+  n = n + 1
+  local inner = state.indent and "\n" .. string.rep("  ", depth + 1)
+  local length = array_length(v)
+  if length then
+    out[n] = "["
+    for i = 1, length do
+      if i > 1 then n = n + 1 out[n] = "," end
+      if inner then n = n + 1 out[n] = inner end
+      n = encode_value(v[i], out, n, depth + 1, state)
+    end
+    if inner and length > 0 then n = n + 1 out[n] = "\n" .. string.rep("  ", depth) end
+    n = n + 1
+    out[n] = "]"
   else
-    local keys, mixed = {}, false
+    -- number keys are written as text, and a string key of the same text wins
+    local keys, numbered = {}, nil
     for k in pairs(v) do
-      if type(k) ~= "string" then
-        if type(k) ~= "number" then error("cannot encode a table key of type " .. type(k), 0) end
-        mixed = true
+      local of = type(k)
+      if of == "string" then
+        keys[#keys + 1] = k
+      elseif of == "number" then
+        local name = number_text(k, true)
+        if rawget(v, name) == nil then
+          numbered = numbered or {}
+          numbered[name] = k
+          keys[#keys + 1] = name
+        end
+      else
+        error("cannot encode a table key of type " .. of, 0)
       end
-      keys[#keys + 1] = k
     end
-    -- luajit cannot compile a sort that calls back into lua
-    table.sort(keys, mixed and function(a, b) return tostring(a) < tostring(b) end or nil)
-    for i, k in ipairs(keys) do
-      parts[i] = quote(tostring(k)) .. colon .. encode_value(v[k], indent, depth + 1, seen)
+    table.sort(keys)
+    out[n] = "{"
+    local names = state.names
+    for i = 1, #keys do
+      local k = keys[i]
+      local name = names[k]
+      if not name then
+        name = quote(k) .. (inner and ": " or ":")
+        names[k] = name
+      end
+      if i > 1 then n = n + 1 out[n] = "," end
+      if inner then n = n + 1 out[n] = inner end
+      n = n + 1
+      out[n] = name
+      local item
+      if numbered and numbered[k] then item = v[numbered[k]] else item = v[k] end
+      n = encode_value(item, out, n, depth + 1, state)
     end
-    if #parts == 0 then out = "{}" else out = "{" .. inner .. table.concat(parts, sep) .. pad .. "}" end
+    if inner and #keys > 0 then n = n + 1 out[n] = "\n" .. string.rep("  ", depth) end
+    n = n + 1
+    out[n] = "}"
   end
   seen[v] = nil
-  return out
+  return n
+end
+
+local function encode_all(value, indent)
+  local out = {}
+  hopped = false
+  local n = encode_value(value, out, 0, 0, { indent = indent, seen = {}, names = {} })
+  return table.concat(out, "", 1, n)
 end
 
 function json.encode(value, opts)
-  local ok, out = pcall(encode_value, value, opts and opts.indent, 0, {})
+  if opts ~= nil and type(opts) ~= "table" then return nil, "options must be a table, got " .. type(opts) end
+  local ok, out = pcall(encode_all, value, opts and opts.indent)
   if ok then return out end
   return nil, out
 end
@@ -95,88 +263,176 @@ local function utf8(n)
     0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
 end
 
-local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", ['"'] = '"', ["\\"] = "\\", ["/"] = "/" }
 
+-- the next byte that is not json white space, and where it is
 local function skip(s, i)
-  local b = s:byte(i)
-  if b and b > 32 then return i end
-  return s:find("%S", i)
+  local b = byte(s, i)
+  if b and b > 32 then return i, b end
+  i = find(s, "[^ \t\r\n]", i)
+  if i then return i, byte(s, i) end
+  return nil
 end
 
-local function decode_at(s, i, keep)
-  i = skip(s, i)
-  if not i then error("unexpected end of JSON", 0) end
-  local c = s:sub(i, i)
-  if c == "{" then
-    local t = {}
-    i = skip(s, i + 1)
-    if s:sub(i, i) == "}" then return t, i + 1 end
-    while true do
-      local k
-      k, i = decode_at(s, i, keep)
-      if type(k) ~= "string" then error("expected a string key at " .. i, 0) end
-      i = skip(s, i)
-      if s:sub(i, i) ~= ":" then error("expected ':' at " .. i, 0) end
-      t[k], i = decode_at(s, i + 1, keep)
-      i = skip(s, i)
-      local d = s:sub(i, i)
-      if d == "}" then return t, i + 1 end
-      if d ~= "," then error("expected ',' or '}' at " .. i, 0) end
-      i = i + 1
+-- luajit compiles a byte loop but not a pattern, so it reads short strings itself
+local LOOK = jit and 24 or 0
+
+-- i is at the opening quote. the set is every byte but printable ascii less '"', '\\' and ']', in the order luajit runs fastest
+local function string_at(s, i)
+  for j = i + 1, i + LOOK do
+    local c = byte(s, j)
+    if c == 34 then return sub(s, i + 1, j - 1), j + 1 end
+    if not c or c < 32 or c == 92 or c > 127 then break end
+  end
+  local first = find(s, "[^^-~#-[ !]", i + 1)
+  if first and byte(s, first) == 34 then return sub(s, i + 1, first - 1), first + 1 end
+  local parts
+  local j = i + 1
+  while true do
+    local k = find(s, '["\\]', j)
+    if not k then error("unterminated string", 0) end
+    local chunk = sub(s, j, k - 1)
+    if chunk ~= "" and find(chunk, "[^\32-\127]") then
+      if find(chunk, "[^\32-\255]") then error("control character in the string at " .. i, 0) end
+      chunk = valid_utf8(chunk)
     end
-  elseif c == "[" then
+    local ends = byte(s, k) == 34
+    if ends and not parts then return chunk, k + 1 end
+    parts = parts or {}
+    parts[#parts + 1] = chunk
+    if ends then return table.concat(parts), k + 1 end
+    local e = sub(s, k + 1, k + 1)
+    if e == "u" then
+      local hex = match(s, "^%x%x%x%x", k + 2)
+      if not hex then error("bad \\u escape at " .. k, 0) end
+      local n = tonumber(hex, 16)
+      j = k + 6
+      if n >= 0xD800 and n < 0xE000 then
+        -- half of a surrogate pair on its own is U+FFFD
+        local low = n < 0xDC00 and match(s, "^\\u(%x%x%x%x)", j)
+        low = low and tonumber(low, 16)
+        if low and low >= 0xDC00 and low < 0xE000 then
+          n = 0x10000 + (n - 0xD800) * 0x400 + (low - 0xDC00)
+          j = j + 6
+        else
+          n = 0xFFFD
+        end
+      end
+      parts[#parts + 1] = utf8(n)
+    else
+      parts[#parts + 1] = unescapes[e] or error("bad escape at " .. k, 0)
+      j = k + 2
+    end
+  end
+end
+
+local NEGATIVE_ZERO = tonumber("-0.0")
+-- python writes these words, so the host's lines may hold them
+local nonfinite = false
+local words = { NaN = 0 / 0, Infinity = math.huge, ["-Infinity"] = -math.huge }
+
+-- short whole numbers are added up here, everything else goes to tonumber
+local function number_at(s, i, b)
+  local j, minus = i, b == 45
+  if minus then
+    j = i + 1
+    b = byte(s, j)
+  end
+  if b and b >= 48 and b <= 57 then
+    local n, stop = 0, j + 15
+    if b == 48 then
+      j = j + 1
+      b = byte(s, j)
+    else
+      repeat
+        n = n * 10 + (b - 48)
+        j = j + 1
+        b = byte(s, j)
+      until not b or b < 48 or b > 57 or j == stop
+    end
+    -- not followed by . e E or a sixteenth digit
+    if j < stop and b ~= 46 and b ~= 101 and b ~= 69 then
+      if minus then n = n == 0 and NEGATIVE_ZERO or -n end
+      return n, j
+    end
+    local last = match(s, "^-?%d+()", i)
+    if byte(s, last) == 46 then last = match(s, "^%d+()", last + 1) end
+    local power = last and match(s, "^[eE]()", last)
+    if power then last = match(s, "^[+-]?%d+()", power) end
+    if not last then error("bad number at " .. i, 0) end
+    local text = sub(s, i, last - 1)
+    local value = tonumber(text)
+    -- luajit gives up on an exponent of many digits
+    if not value then
+      local zero = find(text, "^[-0.]+[eE]") or find(text, "[eE]%-")
+      value = (zero and 0 or math.huge) * (minus and -1 or 1)
+      if value == 0 and minus then value = NEGATIVE_ZERO end
+    end
+    if math_type and math_type(value) == "integer" and (value > 2 ^ 53 or value < -2 ^ 53) then
+      -- the digits of a large float read back as that float, not as the integer they spell
+      local float = value + 0.0
+      if number_text(float) == text then value = float end
+    end
+    return value, last
+  end
+  if nonfinite then
+    local word = match(s, "^-?%a+", i)
+    if word and words[word] then return words[word], i + #word end
+  end
+  error("unexpected character at " .. i, 0)
+end
+
+local function decode_at(s, i, keep, depth)
+  local b
+  i, b = skip(s, i)
+  if not i then error("unexpected end of JSON", 0) end
+  if b == 34 then return string_at(s, i) end
+  if b == 123 or b == 91 then
+    if depth >= MAX_DEPTH then error("nested more than " .. MAX_DEPTH .. " deep", 0) end
+    if depth % STACK_DEPTH == 0 and depth > 0 then
+      if not hopped then return on_new_stack(decode_at, s, i, keep, depth) end
+      hopped = false
+    end
+  end
+  if b == 123 then
     local t = {}
-    i = skip(s, i + 1)
-    if s:sub(i, i) == "]" then return t, i + 1 end
+    i, b = skip(s, i + 1)
+    if b == 125 then return t, i + 1 end
+    while true do
+      if b ~= 34 then error(i and "expected a string key at " .. i or "unexpected end of JSON", 0) end
+      local k
+      k, i = string_at(s, i)
+      i, b = skip(s, i)
+      if b ~= 58 then error(i and "expected ':' at " .. i or "unexpected end of JSON", 0) end
+      t[k], i = decode_at(s, i + 1, keep, depth + 1)
+      i, b = skip(s, i)
+      if b == 125 then return t, i + 1 end
+      if b ~= 44 then error(i and "expected ',' or '}' at " .. i or "unexpected end of JSON", 0) end
+      i, b = skip(s, i + 1)
+    end
+  elseif b == 91 then
+    local t = {}
+    i, b = skip(s, i + 1)
+    if not i then error("unexpected end of JSON", 0) end
+    if b == 93 then return t, i + 1 end
     while true do
       local v
-      v, i = decode_at(s, i, keep)
+      v, i = decode_at(s, i, keep, depth + 1)
       if v ~= nil then t[#t + 1] = v end
-      i = skip(s, i)
-      local d = s:sub(i, i)
-      if d == "]" then return t, i + 1 end
-      if d ~= "," then error("expected ',' or ']' at " .. i, 0) end
+      i, b = skip(s, i)
+      if b == 93 then return t, i + 1 end
+      if b ~= 44 then error(i and "expected ',' or ']' at " .. i or "unexpected end of JSON", 0) end
       i = i + 1
     end
-  elseif c == '"' then
-    local first = s:find('["\\]', i + 1)
-    if first and s:byte(first) == 34 then return s:sub(i + 1, first - 1), first + 1 end
-    local parts = {}
-    local j = i + 1
-    while true do
-      local k = s:find('["\\]', j)
-      if not k then error("unterminated string", 0) end
-      parts[#parts + 1] = s:sub(j, k - 1)
-      if s:sub(k, k) == '"' then return table.concat(parts), k + 1 end
-      local e = s:sub(k + 1, k + 1)
-      if e == "u" then
-        local n = tonumber(s:sub(k + 2, k + 5), 16)
-        if not n then error("bad \\u escape at " .. k, 0) end
-        j = k + 6
-        if n >= 0xD800 and n < 0xDC00 and s:sub(j, j + 1) == "\\u" then
-          local low = tonumber(s:sub(j + 2, j + 5), 16)
-          if low and low >= 0xDC00 and low < 0xE000 then
-            n = 0x10000 + (n - 0xD800) * 0x400 + (low - 0xDC00)
-            j = j + 6
-          end
-        end
-        parts[#parts + 1] = utf8(n)
-      else
-        parts[#parts + 1] = unescapes[e] or e
-        j = k + 2
-      end
-    end
-  elseif s:sub(i, i + 3) == "true" then
+  elseif b == 116 and sub(s, i, i + 3) == "true" then
     return true, i + 4
-  elseif s:sub(i, i + 4) == "false" then
+  elseif b == 102 and sub(s, i, i + 4) == "false" then
     return false, i + 5
-  elseif s:sub(i, i + 3) == "null" then
+  elseif b == 110 and sub(s, i, i + 3) == "null" then
     if keep then return NULL, i + 4 end
     return nil, i + 4
   end
-  local num = s:match("^-?%d+%.?%d*[eE]?[+-]?%d*", i)
-  if not num or num == "" then error("unexpected character at " .. i, 0) end
-  return tonumber(num), i + #num
+  return number_at(s, i, b)
 end
 
 function json.array(t)
@@ -186,12 +442,25 @@ end
 
 json.null = NULL
 
+local function decode_text(text, keep)
+  hopped = false
+  local ok, value, at = pcall(decode_at, text, 1, keep, 0)
+  if not ok then return nil, value end
+  if find(text, "[^ \t\r\n]", at) then return nil, "trailing characters at " .. at end
+  return value
+end
+
 function json.decode(text, opts)
   if type(text) ~= "string" then return nil, "expected a string, got " .. type(text) end
-  local ok, value, at = pcall(decode_at, text, 1, opts and opts.keep_null)
-  if not ok then return nil, value end
-  if text:find("%S", at) then return nil, "trailing characters at " .. at end
-  return value
+  return decode_text(text, type(opts) == "table" and opts.keep_null)
+end
+
+-- a line from the host
+local function from_host(line)
+  nonfinite = true
+  local value, err = decode_text(line)
+  nonfinite = false
+  return value, err
 end
 
 local callbacks = {}
@@ -211,7 +480,7 @@ local function request(op, msg)
   while true do
     local line = IN:read("*l")
     if not line then os.exit(130) end
-    local reply = assert(json.decode(line))
+    local reply = assert(from_host(line))
     if reply.cb then
       local fn = callbacks[reply.cb]
       if fn then
@@ -411,6 +680,7 @@ local actions = {}
 local action_order = {}
 local bindings = {}
 local removals = 0
+local unbinds = {}
 local modes = {}
 local settings = {}
 local hosts = {}
@@ -421,6 +691,151 @@ local block_order = {}
 
 local ARG_TYPES = { string = true, number = true, integer = true, boolean = true, object = true, array = true, any = true }
 
+local UTF8 = "[%z\1-\127\194-\244][\128-\191]*"
+local MODS = { command = "cmd", super = "cmd", meta = "cmd", win = "cmd", control = "ctrl", option = "alt", opt = "alt" }
+local SHIFTED = { ["`"] = "~", ["1"] = "!", ["2"] = "@", ["3"] = "#", ["4"] = "$", ["5"] = "%", ["6"] = "^",
+  ["7"] = "&", ["8"] = "*", ["9"] = "(", ["0"] = ")", ["-"] = "_", ["="] = "+", ["["] = "{", ["]"] = "}",
+  ["\\"] = "|", [";"] = ":", ["'"] = '"', [","] = "<", ["."] = ">", ["/"] = "?" }
+
+-- a block sees what was typed, so the case of a lone character is kept
+local function block_key(key)
+  if key:match("^%s*$") then return nil, 'a blank key, write the space key as "space"' end
+  if #key > 1 and key:find("[^+]>.") then return nil, "a block cannot bind a sequence of keys" end
+  local last = key:match("([^+]+)$") or "+"
+  local has, mods = {}, {}
+  for word in key:sub(1, #key - #last):lower():gmatch("[^+]+") do
+    local p = MODS[word] or word
+    if not has[p] then has[p], mods[#mods + 1] = true, p end
+  end
+  local single = last:match("^" .. UTF8 .. "$") ~= nil
+  if single and has.shift and not has.ctrl and not has.cmd then
+    local typed = SHIFTED[last] or (last:match("^%a$") and last:upper())
+    return nil, "a block sees the character shift types" .. (typed and ', write "' .. typed .. '"' or "")
+  end
+  if not single then
+    last = last:lower()
+    if last == "escape" then last = "esc" elseif last == "return" then last = "enter" end
+  elseif has.ctrl then
+    last = last:lower()
+  end
+  table.sort(mods)
+  mods[#mods + 1] = last
+  return table.concat(mods, "+")
+end
+
+local METHOD_FIELDS = { run = "function", title = "string", description = "string", category = "string",
+  keywords = "string", args = "table", repeats = "boolean", keys = "any" }
+
+local function sorted_names(t)
+  local names = {}
+  for k in pairs(t) do names[#names + 1] = k end
+  table.sort(names, function(a, b) return tostring(a) < tostring(b) end)
+  return names
+end
+
+-- a shorthand such as { name = "string", n = "integer?" }, or a json schema, as a json schema
+local function to_schema(spec)
+  if spec.type ~= nil then return plain(spec) end
+  local props, required = {}, {}
+  for k, v in pairs(spec) do
+    if type(k) ~= "string" then return nil, "a name must be a string, got " .. type(k) end
+    if type(v) ~= "string" then return nil, 'the type of "' .. k .. '" must be a string, got ' .. type(v) end
+    local kind = v:gsub("%?$", "")
+    if not ARG_TYPES[kind] then return nil, 'unknown type "' .. v .. '" for "' .. k .. '"' end
+    props[k] = kind == "any" and {} or { type = kind }
+    if not v:find("%?$") then required[#required + 1] = k end
+  end
+  table.sort(required)
+  local out = { type = "object", properties = props, additionalProperties = false }
+  if required[1] then out.required = setmetatable(required, ARRAY) end
+  return out
+end
+
+-- a table under events declares what the block emits. a function there is a handler, as under on
+local function read_events(events)
+  local declared = {}
+  for _, name in ipairs(sorted_names(events)) do
+    local spec = events[name]
+    if type(name) ~= "string" then return nil, "rex.block_type: events: a name must be a string, got " .. type(name) end
+    if type(spec) == "table" then
+      local schema, why = to_schema(spec)
+      if not schema then return nil, "rex.block_type: events." .. name .. ": " .. why end
+      declared[name] = schema
+    elseif type(spec) ~= "function" then
+      return nil, "rex.block_type: events." .. name .. " must be a table that describes the fields, got " .. type(spec)
+    end
+  end
+  return declared
+end
+
+-- a method is a function, or a table with run and, for one with keys, a title
+local function read_method(name, m, at)
+  if type(m) == "function" then return { run = m, keys = {} } end
+  local where = "rex.block_type: methods." .. tostring(name)
+  if type(m) ~= "table" then return nil, where .. " must be a function or a table" end
+  for k, v in pairs(m) do
+    local want = METHOD_FIELDS[k]
+    if not want then
+      issue("warning", where .. ": field " .. tostring(k) .. " is not supported and was ignored", at)
+    elseif want ~= "any" and type(v) ~= want then
+      return nil, where .. ": " .. k .. " must be a " .. want .. ", got " .. type(v)
+    end
+  end
+  if type(m.run) ~= "function" then return nil, where .. ": run is required" end
+  if m.args and m.args.type == nil then
+    for k, v in pairs(m.args) do
+      if type(v) ~= "string" or not ARG_TYPES[(v:gsub("%?$", ""))] then
+        return nil, where .. ": unknown type for argument " .. tostring(k)
+      end
+    end
+  end
+  local list = m.keys
+  if type(list) == "string" then list = { list } end
+  if list ~= nil and type(list) ~= "table" then return nil, where .. ": keys must be a key or a list of keys" end
+  local keys = {}
+  for _, entry in ipairs(list or {}) do
+    if type(entry) == "string" then entry = { key = entry } end
+    if type(entry) ~= "table" or type(entry.key) ~= "string" then return nil, where .. ": each of keys needs a key" end
+    local k, why = block_key(entry.key)
+    if k then
+      keys[#keys + 1] = { key = k, args = entry.args, title = entry.title or m.title }
+    else
+      issue("warning", where .. ': key "' .. entry.key .. '" is ignored: ' .. why, at)
+    end
+  end
+  if list and not m.title then return nil, where .. ": a method with keys needs a title" end
+  return { run = m.run, title = m.title, description = m.description, args = m.args, keys = keys }
+end
+
+-- the keys a block type starts with: its methods' own, then the block's keys table
+local function default_keys(def, methods, at)
+  local list, taken = {}, {}
+  for _, name in ipairs(sorted_names(methods)) do
+    for _, entry in ipairs(methods[name].keys) do
+      if taken[entry.key] then
+        issue("warning", 'rex.block_type: key "' .. entry.key .. '" is already used by ' .. taken[entry.key], at)
+      else
+        taken[entry.key] = "methods." .. name
+        list[#list + 1] = { key = entry.key, action = name, title = entry.title, args = entry.args }
+      end
+    end
+  end
+  for _, written in ipairs(sorted_names(def.keys or {})) do
+    local bound = def.keys[written]
+    local k, why = block_key(tostring(written))
+    if not k then
+      if at then issue("warning", 'rex.block_type: keys["' .. tostring(written) .. '"] is ignored: ' .. why, at) end
+    elseif taken[k] then
+      issue("warning", 'rex.block_type: keys["' .. k .. '"] is ignored, ' .. taken[k] .. " has that key", at)
+    elseif type(bound) == "string" then
+      list[#list + 1] = { key = k, action = bound, title = methods[bound] and methods[bound].title }
+    elseif type(bound) == "function" then
+      list[#list + 1] = { key = k, fn = bound }
+    end
+  end
+  return list
+end
+
 function rex.block_type(def)
   if not loading then error("rex.block_type only works while the file loads", 2) end
   local at = where()
@@ -430,14 +845,549 @@ function rex.block_type(def)
     return issue("error", "rex.block_type: name must be a dotted lowercase name such as example.notes", at)
   end
   if type(def.draw) ~= "function" then return issue("error", "rex.block_type: draw must be a function", at) end
-  for _, k in ipairs{ "keys", "methods", "events" } do
+  for _, k in ipairs{ "keys", "methods", "events", "on", "options" } do
     if def[k] ~= nil and type(def[k]) ~= "table" then return issue("error", "rex.block_type: " .. k .. " must be a table", at) end
   end
+  for _, k in ipairs{ "init", "create", "key", "on_key", "close" } do
+    if def[k] ~= nil and type(def[k]) ~= "function" then return issue("error", "rex.block_type: " .. k .. " must be a function", at) end
+  end
+  local methods = {}
+  for _, m in ipairs(sorted_names(def.methods or {})) do
+    local read, why = read_method(m, def.methods[m], at)
+    if not read then return issue("error", why, at) end
+    methods[m] = read
+  end
+  local events, why = read_events(def.events or {})
+  if not events then return issue("error", why, at) end
+  local options
+  if def.options then
+    options, why = to_schema(def.options)
+    if not options then return issue("error", "rex.block_type: options: " .. why, at) end
+  end
   if not block_types[name] then block_order[#block_order + 1] = name end
-  block_types[name] = { def = def, source = at }
+  block_types[name] = { def = def, source = at, methods = methods, keys = default_keys(def, methods, at),
+    events = events, options = options }
 end
 
 rex.tui = {}
+
+local COLORS = { black = 0, red = 1, green = 2, yellow = 3, blue = 4, magenta = 5, cyan = 6, white = 7 }
+local ATTRS = { { "bold", "1" }, { "dim", "2" }, { "italic", "3" }, { "underline", "4" }, { "reverse", "7" },
+  { "strikethrough", "9" } }
+local STYLE, SPAN = {}, {}
+local warned = {}
+
+local function color(value, base, field)
+  if type(value) == "table" then
+    local light, dark = value.light or value.dark, value.dark or value.light
+    light, dark = color(light, base, field), color(dark, base, field)
+    return light == dark and dark or "{" .. light .. "~" .. dark .. "}"
+  end
+  if value == "default" then return tostring(base + 9) end
+  if type(value) == "number" and value % 1 == 0 and value >= 0 and value <= 255 then return base + 8 .. ";5;" .. value end
+  if type(value) == "string" then
+    local r, g, b = value:match("^#(%x%x)(%x%x)(%x%x)$")
+    if r then return table.concat({ base + 8, 2, tonumber(r, 16), tonumber(g, 16), tonumber(b, 16) }, ";") end
+    local plain_name = value:gsub("^bright_", "")
+    if COLORS[plain_name] then return tostring(base + COLORS[plain_name] + (plain_name == value and 0 or 60)) end
+  end
+  error("rex.tui.style: " .. field .. ' takes a color name such as "red", 0 to 255 or "#rrggbb"', 3)
+end
+
+local function words(...)
+  local out = {}
+  for i = 1, select("#", ...) do out[i] = tostring((select(i, ...))) end
+  return table.concat(out)
+end
+
+STYLE.__call = function(self, ...) return setmetatable({ sgr = self.sgr, text = words(...) }, SPAN) end
+STYLE.__tostring = function() return "rex.tui.style" end
+SPAN.__tostring = function(self) return self.text end
+
+function rex.tui.style(fields)
+  if type(fields) ~= "table" then
+    error("rex.tui.style takes a table, as rex.tui.style{ bold = true }, got " .. type(fields), 2)
+  end
+  local codes, known = {}, { fg = true, bg = true }
+  for _, a in ipairs(ATTRS) do
+    known[a[1]] = true
+    if fields[a[1]] then codes[#codes + 1] = a[2] end
+  end
+  if fields.fg ~= nil then codes[#codes + 1] = color(fields.fg, 30, "fg") end
+  if fields.bg ~= nil then codes[#codes + 1] = color(fields.bg, 40, "bg") end
+  for k in pairs(fields) do
+    if not known[k] and not warned[k] then
+      warned[k] = true
+      local text = "rex.tui.style: field " .. tostring(k) .. " is not supported and was ignored"
+      if loading then issue("warning", text) else rex.log("warn", text) end
+    end
+  end
+  return setmetatable({ sgr = table.concat(codes, ";") }, STYLE)
+end
+
+-- cells a character takes, near enough to say where the next one starts
+local WIDE = { 0x1100, 0x115F, 0x2E80, 0x303E, 0x3041, 0x33FF, 0x3400, 0x4DBF, 0x4E00, 0x9FFF, 0xA000, 0xA4CF,
+  0xAC00, 0xD7A3, 0xF900, 0xFAFF, 0xFE30, 0xFE4F, 0xFF00, 0xFF60, 0xFFE0, 0xFFE6, 0x1F300, 0x1F64F,
+  0x1F900, 0x1F9FF, 0x20000, 0x3FFFD }
+local NARROW = { 0x300, 0x36F, 0x200B, 0x200F, 0x20D0, 0x20FF, 0xFE00, 0xFE0F }
+
+local function within(ranges, n)
+  for i = 1, #ranges, 2 do
+    if n >= ranges[i] and n <= ranges[i + 1] then return true end
+  end
+end
+
+local function columns(text)
+  if not text:find("[\128-\255]") then return #text end
+  local n = 0
+  for ch in text:gmatch(UTF8) do
+    local a, b, c, d = ch:byte(1, 4)
+    local code = a
+    if d then code = (a % 8) * 262144 + (b % 64) * 4096 + (c % 64) * 64 + d % 64
+    elseif c then code = (a % 16) * 4096 + (b % 64) * 64 + c % 64
+    elseif b then code = (a % 32) * 64 + b % 64 end
+    if within(WIDE, code) then n = n + 2 elseif not within(NARROW, code) then n = n + 1 end
+  end
+  return n
+end
+
+local function whole(value, name, method)
+  if type(value) ~= "number" or value % 1 ~= 0 then
+    error("frame:" .. method .. ": " .. name .. " must be a whole number, got " .. tostring(value), 3)
+  end
+  return value
+end
+
+local FRAME = {}
+FRAME.__index = FRAME
+
+-- ops are collected for the host: { x, row, text, sgr } writes text, { 0, row, rows, sgr } fills rows
+local function new_frame(ops, scrolls, top, width, height)
+  return setmetatable({ width = width, height = height, _top = top, _ops = ops, _scrolls = scrolls }, FRAME)
+end
+
+local function put(frame, x, row, text, sgr)
+  local ops = frame._ops
+  ops.used = true
+  if row >= 1 and row <= frame.height and x <= frame.width then
+    ops[#ops + 1] = { x, frame._top + row, text, sgr or "" }
+  end
+end
+
+function FRAME:print(x, y, ...)
+  whole(x, "x", "print")
+  whole(y, "y", "print")
+  self._ops.used = true
+  local n, i, style = select("#", ...), 1, nil
+  while i <= n do
+    local v = select(i, ...)
+    local mt = type(v) == "table" and getmetatable(v)
+    if mt == STYLE and not style and i < n then
+      style = v
+    else
+      local text, sgr
+      if type(v) == "string" or type(v) == "number" then text, sgr = tostring(v), style and style.sgr
+      elseif mt == SPAN then text, sgr = v.text, v.sgr
+      else error("frame:print: argument " .. i + 2 .. " must be a string, a number or a span, got "
+        .. (mt == STYLE and "a style, call it with the text" or type(v)), 2) end
+      if y >= 1 and y <= self.height then
+        put(self, x, y, text, sgr)
+        x = math.min(x + columns(text), self.width + 1)
+      end
+      style = nil
+    end
+    i = i + 1
+  end
+  return x
+end
+
+function FRAME:fill(style)
+  if style ~= nil and getmetatable(style) ~= STYLE then error("frame:fill takes a style from rex.tui.style", 2) end
+  self._ops.used = true
+  if self.height > 0 then self._ops[#self._ops + 1] = { 0, self._top + 1, self.height, style and style.sgr or "" } end
+end
+
+function FRAME:row(i)
+  whole(i, "i", "row")
+  return new_frame(self._ops, self._scrolls, self._top + i - 1, self.width, (i >= 1 and i <= self.height) and 1 or 0)
+end
+
+function FRAME:hints(list)
+  if type(list) ~= "table" then error("frame:hints takes a list of { key, label }", 2) end
+  local x = 1
+  self._ops.used = true
+  local bold, dim = rex.tui.style{ bold = true }, rex.tui.style{ dim = true }
+  for n, h in ipairs(list) do
+    if type(h) ~= "table" or type(h.key) ~= "string" then error("frame:hints: hint " .. n .. " needs a key", 2) end
+    if n > 1 then x = self:print(x, 1, " ", dim("\194\183"), " ") end
+    x = self:print(x, 1, bold(h.key))
+    if h.label and h.label ~= "" then x = self:print(x, 1, dim(" " .. tostring(h.label))) end
+  end
+  return self
+end
+
+function FRAME:list(t)
+  if type(t) ~= "table" or type(t.items) ~= "table" then error("frame:list takes a table, as frame:list{ items = items }", 2) end
+  self._ops.used = true
+  local rows, total = self.height, #t.items
+  if rows < 1 then return self end
+  local chosen = tonumber(t.selected) or 0
+  local top = self._scrolls[self._top] or 0
+  if chosen >= 1 then top = math.max(math.min(top, chosen - 1), chosen - rows) end
+  top = math.max(0, math.min(top, total - rows))
+  self._scrolls[self._top] = top
+  for n = 1, math.min(rows, total - top) do
+    local i = top + n
+    local item = t.items[i]
+    if t.row then item = t.row(item, i) end
+    local text, style = item, nil
+    if type(item) == "table" then
+      if getmetatable(item) == SPAN then text, style = item.text, item
+      else text, style = item.text or "", item.style end
+    end
+    if i == chosen then style = t.selected_style or { sgr = "7" } end
+    local sgr = type(style) == "table" and style.sgr or style == "bold" and "1" or style == "dim" and "2"
+      or style == "reverse" and "7" or style == "accent" and "36" or ""
+    if i == chosen then self._ops[#self._ops + 1] = { 0, self._top + n, 1, sgr } end
+    put(self, 1, n, tostring(text == nil and "" or text), sgr)
+  end
+  return self
+end
+
+-- ---- the text field and the text view
+
+local DIM, ELLIPSIS, REPLACEMENT = "2", "\226\128\166", "\239\191\189"
+
+-- characters as the cursor sees them: a mark that takes no cell stays with the one before it
+local function clusters(text)
+  local out = {}
+  for ch in text:gmatch(UTF8) do
+    if out[1] and columns(ch) == 0 then out[#out] = out[#out] .. ch else out[#out + 1] = ch end
+  end
+  return out
+end
+
+local function without_controls(value, name, level)
+  if type(value) == "number" then value = tostring(value) end
+  if type(value) ~= "string" then error(name .. ": text must be a string, got " .. type(value), level + 1) end
+  return (value:gsub("\194[\128-\159]", ""):gsub("%c", ""))
+end
+
+local function is_word(g) return g:find("^[%w\128-\255]") ~= nil end
+local function is_blank(g) return g == " " end
+
+local function word_left(g, at)
+  while at > 0 and not is_word(g[at]) do at = at - 1 end
+  while at > 0 and is_word(g[at]) do at = at - 1 end
+  return at
+end
+
+local function word_right(g, at)
+  while at < #g and not is_word(g[at + 1]) do at = at + 1 end
+  while at < #g and is_word(g[at + 1]) do at = at + 1 end
+  return at
+end
+
+local fields = setmetatable({}, { __mode = "k" })
+local views = setmetatable({}, { __mode = "k" })
+
+local function insert(f, text)
+  local head, tail = {}, {}
+  for i = 1, f.at do head[#head + 1] = f.g[i] end
+  for i = f.at + 1, #f.g do tail[#tail + 1] = f.g[i] end
+  local before = table.concat(head) .. text
+  f.g = clusters(before .. table.concat(tail))
+  f.at = math.min(#clusters(before), #f.g)
+end
+
+-- removes the clusters after from up to to, and returns them
+local function cut(f, from, to)
+  local out = {}
+  for _ = from + 1, to do out[#out + 1] = table.remove(f.g, from + 1) end
+  f.at = from
+  return table.concat(out)
+end
+
+local function kill(f, from, to)
+  local text = cut(f, from, to)
+  if text ~= "" then f.killed = text end
+end
+
+local EDIT = {
+  left = function(f) f.at = math.max(0, f.at - 1) end,
+  right = function(f) f.at = math.min(#f.g, f.at + 1) end,
+  home = function(f) f.at = 0 end,
+  ["end"] = function(f) f.at = #f.g end,
+  wordleft = function(f) f.at = word_left(f.g, f.at) end,
+  wordright = function(f) f.at = word_right(f.g, f.at) end,
+  backspace = function(f) if f.at > 0 then cut(f, f.at - 1, f.at) end end,
+  delete = function(f) if f.at < #f.g then cut(f, f.at, f.at + 1) end end,
+  killword = function(f) kill(f, word_left(f.g, f.at), f.at) end,
+  killnext = function(f) kill(f, f.at, word_right(f.g, f.at)) end,
+  killblank = function(f)
+    local at = f.at
+    while at > 0 and is_blank(f.g[at]) do at = at - 1 end
+    while at > 0 and not is_blank(f.g[at]) do at = at - 1 end
+    kill(f, at, f.at)
+  end,
+  killstart = function(f) kill(f, 0, f.at) end,
+  killend = function(f) local at = f.at; kill(f, at, #f.g) end,
+  yank = function(f) if f.killed then insert(f, f.killed) end end,
+}
+
+local EDIT_KEYS = {
+  left = "left", ["shift+left"] = "left", ["ctrl+b"] = "left", right = "right", ["shift+right"] = "right",
+  ["ctrl+f"] = "right", home = "home", ["ctrl+a"] = "home", ["end"] = "end", ["ctrl+e"] = "end",
+  ["alt+left"] = "wordleft", ["ctrl+left"] = "wordleft", ["alt+b"] = "wordleft", ["alt+right"] = "wordright",
+  ["ctrl+right"] = "wordright", ["alt+f"] = "wordright", backspace = "backspace", ["ctrl+h"] = "backspace",
+  ["shift+backspace"] = "backspace", ["ctrl+backspace"] = "backspace", delete = "delete", ["ctrl+d"] = "delete",
+  ["alt+delete"] = "delete", ["ctrl+delete"] = "delete", ["shift+delete"] = "delete", ["alt+backspace"] = "killword",
+  ["alt+d"] = "killnext", ["ctrl+w"] = "killblank", ["ctrl+u"] = "killstart", ["ctrl+k"] = "killend", ["ctrl+y"] = "yank",
+}
+for _, mod in ipairs{ "alt+", "ctrl+", "shift+" } do
+  EDIT_KEYS[mod .. "home"], EDIT_KEYS[mod .. "end"] = "home", "end"
+end
+
+local function event_key(ev, name)
+  if type(ev) ~= "table" then error(name .. ": takes the ev that key(self, ev) receives, got " .. type(ev), 3) end
+  return type(ev.key) == "string" and ev.key or "", type(ev.text) == "string" and ev.text or ""
+end
+
+local FIELD = {}
+local field_methods = {
+  insert = function(self, text)
+    insert(fields[self], without_controls(text, "field:insert", 2))
+  end,
+  key = function(self, ev)
+    local f = fields[self]
+    local key, text = event_key(ev, "field:key")
+    if text ~= "" and not key:find("ctrl+", 1, true) and not key:find("alt+", 1, true) and not key:find("cmd+", 1, true) then
+      insert(f, without_controls(text, "field:key", 2))
+      return true
+    end
+    local edit = EDIT[EDIT_KEYS[key] or ""]
+    if edit then edit(f) end
+    return edit ~= nil
+  end,
+}
+FIELD.__tostring = function() return "rex.tui.field" end
+FIELD.__index = function(self, k)
+  if k == "text" then return table.concat(fields[self].g) end
+  return field_methods[k]
+end
+FIELD.__newindex = function(self, k, v)
+  if k ~= "text" then error('a field has no "' .. tostring(k) .. '" to set, only text', 2) end
+  local f = fields[self]
+  f.g = clusters(without_controls(v, "field.text", 2))
+  f.at = #f.g
+end
+
+local function view_text(v, value, level)
+  if type(value) == "number" then value = tostring(value) end
+  if type(value) ~= "string" then error("text_view.text: text must be a string, got " .. type(value), level + 1) end
+  local lines = {}
+  for line in (value .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
+  if lines[#lines] == "" then lines[#lines] = nil end
+  v.text, v.lines, v.rows = value, lines, nil
+end
+
+local function printable(line)
+  line = line:gsub("\r$", "")
+  if not line:find("%c") and not line:find("\194[\128-\159]") then return line end
+  local out, col = {}, 0
+  for c in line:gmatch(UTF8) do
+    local ch = c
+    if ch == "\t" then ch = string.rep(" ", 8 - col % 8)
+    elseif ch:find("^%c") or ch:find("^\194[\128-\159]") then ch = REPLACEMENT end
+    col = col + columns(ch)
+    out[#out + 1] = ch
+  end
+  return table.concat(out)
+end
+
+-- the rows a line takes, broken at spaces when wrap is on
+local function broken(line, width, wrap, out)
+  if not line:find("[\128-\255]") then
+    repeat
+      if #line <= width then out[#out + 1] = line return end
+      if not wrap then out[#out + 1] = line:sub(1, width) return end
+      local at = width + 1
+      if line:sub(at, at) ~= " " then
+        local space = line:sub(1, width):match("^.*() ")
+        at = space and line:sub(1, space - 1):find("%S") and space or width + 1
+      end
+      out[#out + 1] = (line:sub(1, at - 1):gsub(" +$", ""))
+      line = line:sub(at):gsub("^ +", "")
+    until line == ""
+    return
+  end
+  local g, first, continued = clusters(line), 1, false
+  while first <= #g do
+    if continued then
+      while g[first] == " " do first = first + 1 end
+      if first > #g then return end
+    end
+    local used, last, space, seen = 0, first - 1, nil, false
+    while last < #g and used + columns(g[last + 1]) <= width do
+      last = last + 1
+      used = used + columns(g[last])
+      if g[last] ~= " " then seen = true elseif seen then space = last end
+    end
+    if last < first then last = first end
+    if wrap and last < #g and g[last + 1] ~= " " and space then last = space end
+    out[#out + 1] = (table.concat(g, "", first, last):gsub(" +$", ""))
+    if not wrap then return end
+    first, continued = last + 1, true
+  end
+  if not continued then out[#out + 1] = "" end
+end
+
+local function rows_of(v, width)
+  if v.rows and v.width == width and v.wrapped == v.wrap then return v.rows end
+  local out = {}
+  for _, line in ipairs(v.lines) do broken(printable(line), width, v.wrap, out) end
+  v.rows, v.width, v.wrapped = out, width, v.wrap
+  return out
+end
+
+local function scroll_to(v, top)
+  if v.width then top = math.min(top, #rows_of(v, v.width) - v.height) end
+  v.top = math.max(0, math.floor(top))
+end
+
+local VIEW_KEYS = {
+  up = -1, k = -1, down = 1, j = 1, pageup = "-page", b = "-page", ["ctrl+b"] = "-page", pagedown = "page",
+  space = "page", ["ctrl+f"] = "page", ["ctrl+u"] = "-half", ["ctrl+d"] = "half", home = "top", g = "top",
+  ["end"] = "bottom", G = "bottom",
+}
+for _, mod in ipairs{ "alt+", "ctrl+", "shift+" } do
+  VIEW_KEYS[mod .. "up"], VIEW_KEYS[mod .. "down"] = -1, 1
+  VIEW_KEYS[mod .. "home"], VIEW_KEYS[mod .. "end"] = "top", "bottom"
+end
+
+local VIEW = {}
+local view_methods = {
+  scroll = function(self, n)
+    if type(n) ~= "number" then error("text_view:scroll: n must be a number, got " .. type(n), 2) end
+    scroll_to(views[self], views[self].top + n)
+  end,
+  key = function(self, ev)
+    local v = views[self]
+    local by = VIEW_KEYS[(event_key(ev, "text_view:key"))]
+    if not by then return false end
+    local page, half = math.max(1, v.height), math.max(1, math.floor(v.height / 2))
+    local top = by == "top" and 0 or by == "bottom" and math.huge
+    if by == "bottom" and not v.width then top = v.top end
+    scroll_to(v, top or v.top + (by == "page" and page or by == "-page" and -page or by == "half" and half
+      or by == "-half" and -half or by))
+    return true
+  end,
+}
+VIEW.__tostring = function() return "rex.tui.text_view" end
+VIEW.__index = function(self, k)
+  local v = views[self]
+  if k == "text" then return v.text end
+  if k == "wrap" then return v.wrap end
+  if k == "line_count" then return #v.lines end
+  return view_methods[k]
+end
+VIEW.__newindex = function(self, k, value)
+  local v = views[self]
+  if k == "text" then return view_text(v, value, 2) end
+  if k ~= "wrap" then error('a text_view has no "' .. tostring(k) .. '" to set, only text and wrap', 2) end
+  v.wrap = value and true or false
+end
+
+local function known_fields(name, t, known)
+  if t == nil then return {} end
+  if type(t) ~= "table" then error(name .. " takes a table, got " .. type(t), 3) end
+  local unknown = {}
+  for k in pairs(t) do
+    if not known[k] then unknown[#unknown + 1] = '"' .. tostring(k) .. '"' end
+  end
+  table.sort(unknown)
+  if unknown[1] and not warned[name] then
+    warned[name] = true
+    local text = name .. ": ignored unknown fields: " .. table.concat(unknown, ", ")
+    if loading then issue("warning", text) else rex.log("warn", text) end
+  end
+  return t
+end
+
+function rex.tui.field(t)
+  t = known_fields("rex.tui.field", t, { text = true })
+  local text = t.text ~= nil and without_controls(t.text, "rex.tui.field", 2) or ""
+  local self = setmetatable({}, FIELD)
+  local g = clusters(text)
+  fields[self] = { g = g, at = #g, from = 0 }
+  return self
+end
+
+function rex.tui.text_view(t)
+  t = known_fields("rex.tui.text_view", t, { text = true, wrap = true })
+  local v = { top = 0, height = 10, wrap = t.wrap ~= false }
+  view_text(v, t.text ~= nil and t.text or "", 2)
+  local self = setmetatable({}, VIEW)
+  views[self] = v
+  return self
+end
+
+-- one line, scrolled no further than the cursor needs, with a mark on each side that has more
+function FRAME:field(field)
+  local f = fields[field]
+  if not f then error("frame:field: takes a field from rex.tui.field, got " .. type(field), 2) end
+  self._ops.used = true
+  if self.height < 1 or self.width < 1 then return end
+  local g, at, width = f.g, f.at, self.width
+  local wide = {}
+  for i = 1, #g do wide[i] = columns(g[i]) end
+  if at == #g then wide[#g + 1] = 1 end
+  local count = #wide
+  local rest = {}
+  rest[count + 1] = 0
+  for i = count, 1, -1 do rest[i] = rest[i + 1] + wide[i] end
+  local function room(from) return width - (from > 0 and 1 or 0) end
+  -- the last cluster that fits when the window starts after from
+  local function last(from)
+    local space = room(from)
+    if rest[from + 1] <= space then return count end
+    local i, used = from, 0
+    while i < count and used + wide[i + 1] <= space - 1 do i = i + 1; used = used + wide[i] end
+    return i
+  end
+  local from = math.min(f.from, at)
+  while from < at and last(from) < at + 1 do from = from + 1 end
+  while from > 0 and rest[from] <= room(from - 1) do from = from - 1 end
+  f.from = from
+  local upto = last(from)
+  local x = 1
+  if from > 0 then
+    put(self, x, 1, ELLIPSIS, DIM)
+    x = 2
+  end
+  local shown = table.concat(g, "", from + 1, math.min(upto, #g))
+  if shown ~= "" then put(self, x, 1, shown, "") end
+  local cursor = x
+  for i = from + 1, at do cursor = cursor + wide[i] end
+  if cursor <= width then self._ops[#self._ops + 1] = { cursor, self._top + 1, false, "7" } end
+  if upto < count then
+    for i = from + 1, upto do x = x + wide[i] end
+    put(self, x, 1, ELLIPSIS, DIM)
+  end
+end
+
+function FRAME:text_view(view)
+  local v = views[view]
+  if not v then error("frame:text_view: takes a view from rex.tui.text_view, got " .. type(view), 2) end
+  self._ops.used = true
+  if self.height < 1 or self.width < 1 then return end
+  v.height = self.height
+  local rows = rows_of(v, self.width)
+  v.top = math.max(0, math.min(v.top, #rows - self.height))
+  for i = 1, math.min(self.height, #rows - v.top) do
+    if rows[v.top + i] ~= "" then put(self, 1, i, rows[v.top + i], "") end
+  end
+end
 
 function rex.tui.text(value, opts)
   opts = opts or {}
@@ -445,7 +1395,7 @@ function rex.tui.text(value, opts)
 end
 
 function rex.tui.list(t)
-  return { kind = "list", items = t.items or {}, selected = t.selected }
+  return { kind = "list", items = t.items or {}, selected = t.selected, count = t.count, row = t.row }
 end
 
 function rex.tui.input(t)
@@ -454,6 +1404,41 @@ end
 
 function rex.tui.hints(list)
   return { kind = "hints", hints = list }
+end
+
+-- a list longer than this goes to the host without its rows, which then asks for the ones in view
+local LONG_LIST = 100
+
+local function without_rows(tree)
+  if type(tree) ~= "table" then return plain(tree), {} end
+  local rows = {}
+  local function cut(node, at)
+    if type(node) ~= "table" or node.kind ~= "list" then return plain(node) end
+    local items, row, total = node.items, node.row, node.count
+    if type(row) ~= "function" then
+      if type(items) ~= "table" or #items <= LONG_LIST then return plain(node) end
+      total, row = #items, function(i) return items[i] end
+    end
+    rows[at] = row
+    total = tonumber(total) or 0
+    return { kind = "list", selected = plain(node.selected), total = total >= 1 and total < math.huge and math.floor(total) or 0 }
+  end
+  if tree.kind then return cut(tree, 1), rows end
+  local out = {}
+  for k, node in pairs(tree) do out[k] = cut(node, k) end
+  return out, rows
+end
+
+local function add_rows(view, rows, want)
+  for _, w in ipairs(want) do
+    local items = {}
+    for i = w.from, w.to do
+      local item = rows[w.at](i)
+      items[#items + 1] = item == nil and "" or plain(item)
+    end
+    local node = view.kind and view or view[w.at]
+    node.first, node.items = w.from, items
+  end
 end
 
 local drawing = false
@@ -545,9 +1530,105 @@ function rex.profile.stop()
     lines = sorted(p.lines, "samples"), functions = sorted(p.functions, "self") }
 end
 
-function rex.plugin()
+local plugins, plugin_order, broken_plugins = {}, {}, {}
+
+local PLUGIN_FIELDS = { name = true, command = true, module = true, env = true, settings = true, enabled = true, flavors = true, probe = true }
+
+local function plugin_flavors(name, list)
+  if list == nil then
+    return { { flavor = "dactyl.plugin." .. name:gsub("%-", "_") } }
+  end
+  if type(list) ~= "table" or #list == 0 then return nil end
+  local out = {}
+  for _, entry in ipairs(list) do
+    if type(entry) == "string" then entry = { flavor = entry } end
+    local flavor = type(entry) == "table" and entry.flavor
+    if type(flavor) ~= "string" or not flavor:match("^[a-z0-9_]+%.[a-z0-9_%.]+$") or flavor:match("^com%.superlogical%.terminal") then
+      return nil
+    end
+    out[#out + 1] = { flavor = flavor, title = entry.title, description = entry.description, options_schema = entry.options_schema }
+  end
+  return out
+end
+
+-- a list of strings when list is set, else names to strings
+local function strings(t, list)
+  if type(t) ~= "table" then return false end
+  local n = 0
+  for k, v in pairs(t) do
+    n = n + 1
+    if type(v) ~= "string" or (not list and type(k) ~= "string") then return false end
+  end
+  return not list or n == #t
+end
+
+local function module_path(name)
+  local dir = boot.config:match("^(.*)/[^/]*$") or "."
+  for _, ending in ipairs{ ".lua", "/init.lua" } do
+    local path = dir .. "/" .. name:gsub("%.", "/") .. ending
+    local f = io.open(path, "r")
+    if f then
+      f:close()
+      return path
+    end
+  end
+end
+
+-- the fields and their rules are the ones rex 1.1.0-preview.4 reports on. flavors and probe are dactyl's own
+function rex.plugin(def)
   if not loading then error("rex.plugin only works while the file loads", 2) end
-  issue("warning", "rex.plugin is not run: dactyl has no block plugins", where())
+  local at = where()
+  if type(def) ~= "table" then return issue("warning", "rex.plugin: expected a table, got " .. type(def), at) end
+  local name = def.name
+  local function refuse(why)
+    if type(name) == "string" then broken_plugins[#broken_plugins + 1] = name end
+    issue("warning", "rex.plugin" .. (type(name) == "string" and " " .. name or "") .. ": " .. why .. ", so the entry is left out", at)
+  end
+  local unknown = {}
+  for k in pairs(def) do
+    if not PLUGIN_FIELDS[k] then unknown[#unknown + 1] = tostring(k) end
+  end
+  table.sort(unknown)
+  if unknown[1] then return refuse("unknown field " .. table.concat(unknown, ", ")) end
+  if type(name) ~= "string" or #name > 64 or not (name:match("^[a-z0-9]$") or name:match("^[a-z0-9][a-z0-9_%.%-]*[a-z0-9]$")) then
+    return refuse("name is lowercase letters, digits, dots, dashes and underscores, up to 64")
+  end
+  local command, module = def.command, def.module
+  if (command == nil) == (module == nil) then return refuse("give one of command or module") end
+  if command ~= nil then
+    if not strings(command, true) or not command[1] then return refuse("command is a list of strings, the program first") end
+    if command[1]:sub(1, 1) ~= "/" then return refuse("the program in command must be an absolute path") end
+  elseif type(module) ~= "string" then
+    return refuse("module is the name of a lua file beside this one")
+  end
+  if def.env ~= nil and not strings(def.env) then return refuse("env maps names to strings") end
+  if def.enabled ~= nil and type(def.enabled) ~= "boolean" then return refuse("enabled is true or false") end
+  if def.probe ~= nil and type(def.probe) ~= "boolean" then return refuse("probe is true or false") end
+  if def.settings ~= nil and (type(def.settings) ~= "table" or not pcall(json.encode, plain(def.settings))) then
+    return refuse("settings is a table of json values")
+  end
+  if plugins[name] then
+    return issue("warning", "rex.plugin " .. name .. ": " .. plugins[name].source .. " already uses the name, so the entry is left out", at)
+  end
+  local found = { name = name, command = command, module = module, env = def.env, settings = plain(def.settings),
+    enabled = def.enabled ~= false, source = at }
+  if command then
+    found.flavors = plugin_flavors(name, def.flavors)
+    if not found.flavors or not pcall(json.encode, plain(found.flavors)) then
+      return refuse("flavors lists dotted lowercase names such as example.demo.clock")
+    end
+    found.probe = def.probe
+    if def.flavors ~= nil then found.probe = false end
+  elseif def.flavors ~= nil then
+    return refuse("a module declares its own flavors with rex.block_type")
+  elseif def.probe ~= nil then
+    return refuse("probe is for a command, a module has no program to start")
+  else
+    found.module_file = boot.config and module_path(module)
+    if not found.module_file then return refuse("there is no " .. module .. ".lua beside the configuration file") end
+  end
+  plugin_order[#plugin_order + 1] = name
+  plugins[name] = found
 end
 
 function rex.action(def)
@@ -644,8 +1725,10 @@ local function norm_key(key)
   local steps = {}
   for step in (rest or key):gmatch("[^>]+") do
     local parts = {}
-    for p in step:lower():gmatch("[^+]+") do parts[#parts + 1] = p end
+    for p in step:gmatch("[^+]+") do parts[#parts + 1] = p end
     local last = table.remove(parts)
+    for i, p in ipairs(parts) do parts[i] = p:lower() end
+    if last and not (#parts == 0 and last:match("^%u$")) then last = last:lower() end
     for i, p in ipairs(parts) do
       if p == "command" or p == "super" or p == "meta" or p == "win" then parts[i] = "cmd" end
       if p == "control" then parts[i] = "ctrl" end
@@ -672,7 +1755,7 @@ function rex.bind(key, target, args)
     if bindings[i].key == k and bindings[i].mode == mode then table.remove(bindings, i) end
   end
   bindings[#bindings + 1] = {
-    key = k, mode = mode, source = at, args = args,
+    key = k, mode = mode, source = at, args = args, block_key = not mode and block_key(key) or nil,
     action = type(target) == "string" and target or nil,
     fn = type(target) == "function" and target or nil,
   }
@@ -696,6 +1779,8 @@ function rex.unbind(key, target)
     return 1
   elseif type(key) == "string" then
     local k, mode = norm_key(key)
+    local own = not mode and block_key(key)
+    if own and loading then unbinds[#unbinds + 1] = { key = own, target = type(target) == "string" and target or nil } end
     drop(function(b)
       return b.key == k and b.mode == mode and (target == nil or b.action == target or b.fn == target)
     end)
@@ -936,18 +2021,14 @@ if MODE == "script" or MODE == "block" then
     os.exit(code or 0)
   end
 
-  local TIMER = {
-    __index = {
-      cancel = function(t)
-        if t._active then
-          t._active = false
-          timers[t._id] = nil
-          request("cancel", { id = t._id })
-        end
-      end,
-      active = function(t) return t._active end,
-    },
-  }
+  local function cancel(t)
+    if t._active then
+      t._active = false
+      timers[t._id] = nil
+      request("cancel", { id = t._id })
+    end
+  end
+  local TIMER = { __index = { cancel = cancel, stop = cancel, active = function(t) return t._active end } }
 
   local function timer(seconds, fn, every)
     if type(seconds) ~= "number" or type(fn) ~= "function" then error("expected seconds and a function", 3) end
@@ -994,6 +2075,33 @@ end
 
 local config_loaded = false
 
+-- the files a block came from, watched for changes
+local loaded_files = {}
+for _, name in ipairs{ "dofile", "loadfile" } do
+  local real = _G[name]
+  _G[name] = function(path, ...)
+    if type(path) == "string" then loaded_files[#loaded_files + 1] = path end
+    return real(path, ...)
+  end
+end
+
+local function files()
+  local out = {}
+  for _, path in ipairs(loaded_files) do out[#out + 1] = path end
+  local dir = boot.config and (boot.config:match("^(.*)/[^/]*$") or ".")
+  for name in pairs(package.loaded) do
+    for _, ending in ipairs{ ".lua", "/init.lua" } do
+      local path = dir and dir .. "/" .. tostring(name):gsub("%.", "/") .. ending
+      local f = path and io.open(path, "r")
+      if f then
+        f:close()
+        out[#out + 1] = path
+      end
+    end
+  end
+  return out
+end
+
 load_config = function()
   if config_loaded or not boot.config then return end
   config_loaded = true
@@ -1003,8 +2111,21 @@ load_config = function()
   MODE, loading = "config", true
   add_path(boot.config:match("^(.*)/[^/]*$") or ".")
   local ok, failure = pcall(chunk)
-  MODE, loading = was_mode, was_loading
   if not ok then issue("error", tostring(failure), "init.lua") end
+  -- lua plugins: their block types run like any other
+  for _, name in ipairs(plugin_order) do
+    local p = plugins[name]
+    if p.module_file and p.enabled then
+      local before = #block_order
+      loaded_files[#loaded_files + 1] = p.module_file
+      local run, err = load_chunk({ file = p.module_file })
+      local fine, why
+      if run then fine, why = pcall(run) end
+      if not fine then issue("error", tostring(why or err), p.module) end
+      for i = before + 1, #block_order do block_types[block_order[i]].plugin = name end
+    end
+  end
+  MODE, loading = was_mode, was_loading
 end
 
 local function summary()
@@ -1015,15 +2136,27 @@ local function summary()
       keywords = a.keywords, args = a.args, repeats = a.repeats, source = a.source }
   end
   for _, b in ipairs(bindings) do
-    binds[#binds + 1] = { key = b.key, mode = b.mode, action = b.action, fn = b.fn and true or nil, args = b.args, source = b.source }
+    binds[#binds + 1] = { key = b.key, mode = b.mode, action = b.action, fn = b.fn and true or nil, args = b.args,
+      source = b.source, block_key = b.block_key }
   end
   for _, m in pairs(modes) do ms[#ms + 1] = m end
   local types = {}
   for _, name in ipairs(block_order) do
     local b = block_types[name]
-    types[#types + 1] = { flavor = name, title = b.def.title or name, description = b.def.description, source = b.source }
+    local keys, methods = json.array({}), {}
+    for _, k in ipairs(b.keys) do
+      if k.action then keys[#keys + 1] = { key = k.key, action = k.action, title = k.title, args = k.args } end
+    end
+    for m, method in pairs(b.methods) do
+      methods[m] = { title = method.title, args = method.args and plain(method.args) }
+    end
+    types[#types + 1] = { flavor = name, title = b.def.title or name, description = b.def.description, source = b.source,
+      plugin = b.plugin, keys = keys, methods = next(methods) and methods or nil, options_schema = b.options,
+      events = next(b.events) and b.events or nil }
   end
-  return { block_types = types, actions = acts, bindings = binds, modes = ms, settings = settings, hosts = hosts, issues = issues, removals = removals }
+  local plug = {}
+  for _, name in ipairs(plugin_order) do plug[#plug + 1] = plugins[name] end
+  return { plugins = plug, broken = broken_plugins, files = files(), block_types = types, actions = acts, bindings = binds, modes = ms, settings = settings, hosts = hosts, issues = issues, removals = removals, unbinds = unbinds }
 end
 
 local function show(value)
@@ -1088,13 +2221,55 @@ local function run_block()
   if not name then fail("the file declares " .. #block_order .. " block types, name one with --type") end
   local found = block_types[name]
   if not found then fail("no block type named " .. tostring(name)) end
-  local def = found.def
+  local def, methods = found.def, found.methods
   MODE = "block"
 
-  local closing = false
-  local self = { id = boot.id, options = boot.options or {}, state = boot.state or {}, width = boot.width, height = boot.height }
+  local closing, started = false, false
+  local start
+  -- rex's self also reads these from the declaration
+  local declared = { methods = true, keys = true, on = true, events = true, draw = true }
+  local self = setmetatable({ id = boot.id, options = boot.options or {}, state = boot.state or {}, cache = {},
+    width = boot.width, height = boot.height }, { __index = function(_, k) if declared[k] then return def[k] or (k ~= "draw" and {} or nil) end end })
+  local function given(value, what, level)
+    if type(value) == "number" then return tostring(value) end
+    if type(value) ~= "string" then error(what .. " must be a string, got " .. type(value), level + 1) end
+    return value
+  end
   function self.close() closing = true end
-  function self.emit(_, event, payload) request("block_emit", { event = event, payload = plain(payload or {}) }) end
+  function self.emit(_, event, payload)
+    event = given(event, "self:emit: the event name", 2)
+    local fields
+    -- a block that declares no events may emit any
+    if next(found.events) then
+      fields = found.events[event]
+      if not fields then error("self:emit: " .. name .. ' declares no event "' .. event .. '"', 2) end
+      if payload ~= nil and type(payload) ~= "table" then
+        error('self:emit: the fields of "' .. event .. '" must be a table, got ' .. type(payload), 2)
+      end
+    end
+    local reply = request("block_emit", { event = event, payload = plain(payload or {}), schema = fields })
+    if not reply.ok then error("self:emit: " .. reply.err, 2) end
+  end
+  -- every callback is followed by a draw
+  function self.redraw() end
+  local function timed(what, make)
+    return function(_, seconds, fn)
+      if type(seconds) ~= "number" then error("self:" .. what .. ": seconds must be a number, got " .. type(seconds), 2) end
+      if type(fn) ~= "function" then error("self:" .. what .. ": fn must be a function, got " .. type(fn), 2) end
+      if seconds < 0 or (what == "every" and seconds == 0) then
+        error("self:" .. what .. ": seconds must be " .. (what == "every" and "more than zero" or "zero or more"), 2)
+      end
+      return make(seconds, function() return fn(self) end)
+    end
+  end
+  self.every = timed("every", rex.every)
+  self.after = timed("after", rex.after)
+  function self.set_title(_, title) request("block_title", { title = given(title, "self:set_title: the title", 2) }) end
+  function self.copy(_, text)
+    text = given(text, "self:copy: the text", 2)
+    start()
+    request("block_copy", { text = text })
+  end
 
   local problem
   local function guard(fn, ...)
@@ -1111,23 +2286,129 @@ local function run_block()
     rex.log(table.concat(parts, " "))
   end
 
-  if def.init then guard(def.init, self, self.options) end
-  local wanted = {}
-  for event, fn in pairs(def.events or {}) do
-    if type(fn) == "function" then wanted[#wanted + 1] = event end
+  local wanted, handlers_of = {}, {}
+  for _, from in ipairs{ def.events or {}, def.on or {} } do
+    for event, fn in pairs(from) do
+      if type(fn) == "function" then
+        if not handlers_of[event] then wanted[#wanted + 1] = event end
+        handlers_of[event] = fn
+      end
+    end
   end
-  request("block_start", { events = wanted, flavor = name, title = def.title })
+  local watch = true
+  for _, s in ipairs(settings) do
+    if s.key == "dactyl.watch" then watch = s.value ~= false end
+  end
 
-  local function draw()
+  -- the block type's keys, changed by the user's rex.unbind and rex.bind
+  local bound = {}
+  for _, k in ipairs(found.keys) do bound[k.key] = k end
+  local user = boot.keys or { bindings = bindings, unbinds = unbinds }
+  local prefix = name .. "."
+  for _, u in ipairs(user.unbinds or {}) do
+    local k = bound[u.key]
+    if k and (u.target == nil or u.target == prefix .. tostring(k.action)) then bound[u.key] = nil end
+  end
+  for _, b in ipairs(user.bindings or {}) do
+    if type(b.action) == "string" and b.action:sub(1, #prefix) == prefix then
+      local method = b.action:sub(#prefix + 1)
+      if not b.block_key then
+        request("block_log", { text = 'rex.bind: a block cannot bind "' .. b.key .. '"' })
+      elseif methods[method] then
+        bound[b.block_key] = { action = method, args = b.args }
+      else
+        request("block_log", { text = "rex.bind: " .. name .. " has no method named " .. method })
+      end
+    end
+  end
+
+  local function failed(err) return rex.tui.text("draw failed: " .. tostring(err), { wrap = true }) end
+
+  local function show_tree(tree)
+    local view, rows = without_rows(tree)
+    local reply = request("block_draw", { tree = view, problem = problem, state = plain(self.state) })
+    local want = type(reply.v) == "table" and reply.v.want
+    if not want then return end
     drawing = true
-    local ok, tree = pcall(def.draw, self)
+    local ok, err = pcall(add_rows, view, rows, want)
     drawing = false
-    if not ok then tree = rex.tui.text("draw failed: " .. tostring(tree), { wrap = true }) end
-    local sent, why = pcall(request, "block_draw", { tree = plain(tree), problem = problem, state = plain(self.state) })
+    request("block_draw", { tree = ok and view or failed(err), problem = problem, final = true })
+  end
+
+  local scrolls = {}
+  local function draw()
+    local ops = {}
+    local frame = new_frame(ops, scrolls, 0, self.width, self.height)
+    drawing = true
+    local ok, tree = pcall(def.draw, self, frame)
+    drawing = false
+    if not ok then
+      tree = failed(tree)
+    elseif ops.used then
+      ops.used = nil
+      tree = { kind = "frame", ops = setmetatable(ops, ARRAY) }
+    end
+    local sent, why = pcall(show_tree, tree)
     if not sent then
       local shown = rex.tui.text("cannot draw or save: " .. tostring(why), { wrap = true })
       request("block_draw", { tree = shown, problem = problem })
     end
+  end
+
+  local queue, handle = {}, nil
+  local asked = 0
+  local told_width, told_height = boot.width, boot.height
+
+  -- the host calls this while a callback waits on a sleep or a command, so the screen keeps up
+  local function waiting(size)
+    if size then self.width, self.height = size.width, size.height end
+    if not drawing and not closing then draw() end
+  end
+
+  start = function()
+    if started then return end
+    started = true
+    next_callback = next_callback + 1
+    callbacks[next_callback] = waiting
+    local api = { methods = {}, keys = json.array({}), events = found.events }
+    for m, method in pairs(methods) do
+      local args = method.args and to_schema(method.args)
+      api.methods[m] = { title = method.title, description = method.description, args = args }
+    end
+    for _, k in ipairs(found.keys) do
+      if k.action then api.keys[#api.keys + 1] = { key = k.key, action = k.action, title = k.title, args = k.args } end
+    end
+    request("block_start", { events = wanted, flavor = name, title = def.title, files = files(), watch = watch,
+      redraw = next_callback, api = plain(api), mouse = handlers_of.mouse ~= nil, focus = handlers_of.focus ~= nil })
+  end
+
+  -- waits by running the block's own loop, so it works inside pcall and metamethods. other callbacks stay queued
+  function self.input(_, opts)
+    if drawing then error("self:input: draw cannot wait", 2) end
+    if type(opts) ~= "table" then error('self:input takes a table, as self:input{ title = "Filter" }, got ' .. type(opts), 2) end
+    for k in pairs(opts) do
+      if k ~= "title" then rex.log("warn", "self:input: field " .. tostring(k) .. " is not supported and was ignored") end
+    end
+    if closing then return nil end
+    start()
+    asked = asked + 1
+    local id, typed = asked, queue
+    queue = {}
+    request("block_prompt", { id = id, title = tostring(opts.title or ""), typed = setmetatable(typed, ARRAY) })
+    while not closing do
+      draw()
+      local m = request("block_next", { input = true }).v or {}
+      if m.kind == "input" and m.id == id then return m.value end
+      handle(m)
+    end
+    request("block_prompt", { id = id, cancel = true })
+    return nil
+  end
+
+  local function copy(t)
+    local out = {}
+    for k, v in pairs(t or {}) do out[k] = v end
+    return out
   end
 
   local function press(key)
@@ -1135,36 +2416,54 @@ local function run_block()
       local ok, handled = guard(def.on_key, self, key)
       if not ok or handled then return end
     end
-    local bound = def.keys and def.keys[key]
-    if type(bound) == "string" then bound = def.methods and def.methods[bound] end
-    if type(bound) == "function" then
-      guard(bound, self, {})
+    local hit = bound[key]
+    local fn = hit and (hit.fn or (methods[hit.action] and methods[hit.action].run))
+    if fn then
+      guard(fn, self, copy(hit.args))
+    elseif def.key then
+      local text = key == "space" and " " or key:match("^" .. UTF8 .. "$")
+      local ok, handled = guard(def.key, self, { key = key, text = text })
+      if key == "ctrl+c" and not (ok and handled) then closing = true end
     elseif key == "ctrl+c" then
       closing = true
     end
   end
 
-  while not closing do
-    draw()
-    local m = request("block_next").v or {}
+  local function call_method(m)
+    local method = methods[m.method]
+    local ok, result, failure = false, "the block has no method named " .. tostring(m.method), nil
+    -- the host has checked the arguments against the method's schema
+    if method then ok, result, failure = pcall(method.run, self, m.args or {}) end
+    if ok and result == nil and failure then ok, result = false, failure end
+    if not ok and type(result) == "table" and result.message then result = result.message end
+    local reply = { conn = m.conn, ok = ok, error = not ok and tostring(result) or nil }
+    if ok then reply.result = plain(result) end
+    local sent, why = pcall(request, "block_reply", reply)
+    if not sent then request("block_reply", { conn = m.conn, ok = false, error = "the result: " .. tostring(why) }) end
+  end
+
+  local function typed_keys(keys)
+    problem = nil
+    for _, key in ipairs(keys) do queue[#queue + 1] = key end
+    while queue[1] and not closing do press(table.remove(queue, 1)) end
+  end
+
+  handle = function(m)
     if m.kind == "key" then
-      problem = nil
-      for _, key in ipairs(m.keys) do
-        if not closing then press(key) end
+      typed_keys(m.keys)
+    elseif m.kind == "paste" then
+      if handlers_of.paste then
+        problem = nil
+        guard(handlers_of.paste, self, { text = m.text })
+      elseif def.on_key then
+        -- a block with dactyl's on_key takes a paste as typed keys
+        typed_keys(m.keys)
       end
     elseif m.kind == "call" then
-      local fn = def.methods and def.methods[m.method]
-      local ok, result, failure = false, "the block has no method named " .. tostring(m.method), nil
-      if type(fn) == "function" then ok, result, failure = pcall(fn, self, m.args or {}) end
-      if ok and failure then ok, result = false, failure end
-      local reply = { conn = m.conn, ok = ok, error = not ok and tostring(result) or nil }
-      if ok then reply.result = plain(result) end
-      local sent, why = pcall(request, "block_reply", reply)
-      if not sent then request("block_reply", { conn = m.conn, ok = false, error = "the result: " .. tostring(why) }) end
+      call_method(m)
     elseif m.kind == "event" then
       for _, event in ipairs(m.names) do
-        local fn = def.events and def.events[event]
-        if type(fn) == "function" then guard(fn, self, m.ev) end
+        if handlers_of[event] then guard(handlers_of[event], self, m.ev) end
       end
     elseif m.kind == "timer" then
       local t = timers[m.id]
@@ -1176,11 +2475,33 @@ local function run_block()
         guard(t._fn, { origin = "timer" })
       end
     elseif m.kind == "size" then
-      self.width, self.height = m.width, m.height
-    else
-      break
+      local changed = m.width ~= told_width or m.height ~= told_height
+      self.width, self.height, told_width, told_height = m.width, m.height, m.width, m.height
+      if changed and handlers_of.resize then guard(handlers_of.resize, self, { width = m.width, height = m.height }) end
+    elseif m.kind ~= "input" then
+      closing = true
     end
   end
+
+  if found.options then
+    local reply = request("block_options", { schema = found.options, options = plain(self.options) })
+    if not reply.ok then fail(reply.err) end
+    self.options = reply.v
+  end
+
+  if def.init then
+    guard(def.init, self, self.options)
+  elseif def.create then
+    guard(def.create, self)
+  end
+  start()
+  for _, i in ipairs(issues) do request("block_log", { text = i.at .. ": " .. i.text }) end
+
+  while not closing do
+    draw()
+    handle(request("block_next").v or {})
+  end
+  if def.close then guard(def.close, self) end
   pcall(request, "block_draw", { state = plain(self.state) })
   finish(0)
 end

@@ -92,6 +92,11 @@ has "version" "$(R version)" "rex 0.1.0"
 # rex's apps: off unless turned on, and only the linked `rex` changes
 mkdir -p "$D/home/.local/bin"
 L="$D/home/.local/bin/rex"
+# the folders dropped from PATH below may also hold dactyl-core, as an installed dactyl's does
+for c in dcore dactyl-core; do
+  f="$(command -v "$c" || true)"
+  [ -z "$f" ] || [ -e "$D/bin/$c" ] || ln -s "$f" "$D/bin/$c"
+done
 AP() { "${BASE[@]}" PATH="$D/home/.local/bin:$D/bin:$(printf %s "$PATH" | tr : '\n' | while read -r p; do [ -x "$p/rex" ] || printf '%s:' "$p"; done)" "$@"; }
 eq "rex-apps is off" "$(AP "$REX" rex-apps status --json | J "(d['on'], d['problem'])")" "(False, None)"
 has "rex-apps help" "$(R help rex-apps)" "rex rex-apps off"
@@ -313,6 +318,38 @@ eq "block types" "$(R block types --json | J "d['block_types'][0]['flavor']")" "
 out="$(R block new -b logs --label typed --json dev.dactyl.terminal.shell '{"argv":["sleep","600"]}')"
 eq "block new" "$(R block inspect typed --json | J "d['command']")" "['sleep', '600']"
 code "block new unknown flavor" 3 R block new com.example.notes.page
+# block plugins
+mkdir -p "$D/config/dactyl"
+cat >"$D/config/dactyl/init.lua" <<'EOF'
+rex.plugin{ name = "ticker", command = { "/bin/sh", "-c", 'echo "tag=$DACTYL_BLOCK_OPTIONS"; exec sleep 600' },
+  settings = { key = "hidden-value" }, flavors = { "test.ticker" } }
+rex.plugin{ name = "off", command = { "/bin/true" }, enabled = false }
+EOF
+eq "plugin in block types" "$(R block types --json | J "[t['plugin'] for t in d['block_types'] if t['flavor'] == 'test.ticker']")" "['ticker']"
+eq "plugin creator" "$(R api call block_creator.list | J "[c['plugin'] for c in d['creators'] if c.get('availability') is None and 'plugin' in c]")" "['ticker']"
+BP="$(R block new -b logs --json test.ticker '{"n":7}' | J "d['block_ids'][0]")"
+sleep 1
+has "plugin block gets its options" "$(R block capture -b "$BP")" 'tag={"n": 7}'
+eq "a plugin block is labelled with its title" "$(R api call terminal.list | J "[t['labels'].get('dactyl.block') for t in d['terminals'] if t['address'] == '${BP#block:}']")" "['Ticker']"
+before="$(R block ls --all -q | wc -l)"
+eq "block new --print gives the program" "$(R block new --print test.ticker '{"n":8}' | J "(d['argv'][4], d['argv'][-1])")" "('test.ticker', '{\"n\": 8}')"
+eq "and starts nothing" "$(R block ls --all -q | wc -l)" "$before"
+code "block new --print of an unknown type" 3 R block new --print com.example.notes.page
+code "block new --print of a shell" 2 R block new --print com.superlogical.terminal.shell
+has "disabled plugin is unavailable" "$(R block new -b logs dactyl.plugin.off 2>&1)" "block_unavailable"
+has "restart of a disabled plugin" "$(R api call server.plugin_restart '{"name":"off"}' 2>&1)" "plugin_disabled"
+code "plugin restart of an unknown name" 3 R api call server.plugin_restart '{"name":"nobody"}'
+code "plugin restart" 0 R api call server.plugin_restart '{"name":"ticker"}'
+sleep 1
+has "the block stays after a restart" "$(R block capture -b "$BP")" 'tag={"n": 7}'
+has "server status lists plugins" "$(R server status)" "plugin: ticker: running"
+has "config check lists plugins" "$(R config check)" "plugins: 2"
+lacks "config check omits plugin settings" "$(R config check --json)" "hidden-value"
+eq "config reload" "$(R config reload --json | J "(d['generation'] > 0, d['diagnostics'])")" "(True, [])"
+echo 'rex.plugin{' >"$D/config/dactyl/init.lua"
+code "config reload of a broken file" 1 R config reload
+R block close "$BP"
+rm "$D/config/dactyl/init.lua"
 eq "block call process" "$(R block call -b logs process | J "d['foreground']['name']")" "sleep"
 R block call -b "$B1" write '{"data":"echo called-$((5+5))\n"}' >/dev/null
 sleep 0.5
@@ -466,6 +503,18 @@ eq "keymap" "$(R keymap --json | J "[b['action'] for b in d['bindings'] if b['ke
 eq "keymap args" "$(R keymap --json | J "[b['args'] for b in d['bindings'] if b['keys']==['alt+h']]")" "['left']"
 eq "keymap scope" "$(R keymap --json | J "[b['mode'] for b in d['bindings'] if b['action']=='terminal.copy']")" "['terminal']"
 has "keymap table" "$(R keymap)" "mod.open"
+lacks "keymap has no block column without block bindings" "$(R keymap)" "BLOCK TYPE"
+mkdir -p "$D/config/dactyl"
+cat >"$D/config/dactyl/init.lua" <<'EOF'
+rex.block_type{ name = "test.pad.page", draw = function() end,
+  methods = { rename = { title = "Rename", keys = "r", args = { name = "string" }, run = function() end } } }
+rex.bind("n", "test.pad.page.rename")
+EOF
+has "keymap block column" "$(R keymap)" "BLOCK TYPE"
+eq "keymap block binding" "$(R keymap --json | J "[(b['keys'], b['action']) for b in d['bindings'] if b.get('block_type') == 'test.pad.page']")" "[(['n'], 'rename')]"
+eq "block types lists default keys" "$(R block types --json | J "[(k['key'], k['action'], k['title']) for t in d['block_types'] if t['flavor'] == 'test.pad.page' for k in t['keys']]")" "[('r', 'rename', 'Rename')]"
+eq "block creator lists default keys" "$(R api call block_creator.list | J "[c['api']['keys'][0]['key'] for c in d['creators'] if c['name'] == 'test.pad']")" "['r']"
+rm "$D/config/dactyl/init.lua"
 echo hi >"$D/work/note.txt"
 R open https://example.com/login note.txt
 eq "open url" "$(head -1 "$D/app/opened.log")" "https://example.com/login"
@@ -739,6 +788,43 @@ eq "block call input" "$(R block call -b "$B1" input '{"parts":[{"text":"echo pa
 sleep 0.5
 has "block call input typed" "$(R capture -b "$B1")" "parts-8"
 
+# a lua block's methods
+cp "$HERE/../rex-lua/examples/notes.lua" "$D/work/notes.lua"
+mkdir -p "$D/config/dactyl"
+printf 'dofile("%s/work/notes.lua")\n' "$D" >"$D/config/dactyl/init.lua"
+if command -v luajit >/dev/null; then
+  eq "block types options schema" "$(R block types --json | J "[sorted(t['options_schema']['properties']) for t in d['block_types'] if t['flavor'] == 'dactyl.examples.notes']")" "[['title']]"
+  code "block new with an unknown option" 1 R block new -b logs dactyl.examples.notes '{"nope":1}'
+  NB="$(R block new -b logs --json dactyl.examples.notes '{"title":"Mine"}' | J "d['block_ids'][0]")"
+  sleep 1.5
+  has "lua block draws" "$(R capture -b "$NB")" "Mine"
+  eq "block call a lua method" "$(R block call -b "$NB" go '{"n":1}' | J "d['at']")" "1"
+  eq "block call takes --json" "$(R block call -b "$NB" --json count | J "d['notes']")" "1"
+  eq "a method with no result" "$(R block call -b "$NB" add '{"text":"from rex"}')" "null"
+  has "a missing argument" "$(R block call -b "$NB" go 2>&1)" 'argument "n" is required'
+  code "a missing argument" 1 R block call -b "$NB" go
+  code "arguments that are not an object" 2 R block call -b "$NB" go '[1]'
+  has "unknown method lists them" "$(R block call -b "$NB" nope 2>&1)" "add, ask, count, go"
+  code "unknown method" 1 R block call -b "$NB" nope
+  code "no such block" 3 R block call -b sp99 go
+  has "terminal methods still work" "$(R block call -b "$NB" size)" "columns"
+  has "a method that asks times out" "$(R --timeout 1s block call -b "$NB" ask 2>&1)" "did not answer"
+  has "and the block is asking" "$(R capture -b "$NB")" "Answer"
+  R block call -b "$NB" input '{"parts":[{"key":"enter"}]}' >/dev/null
+  has "block inspect lists them" "$(R block inspect "$NB")" "selects a note by its number"
+  eq "block inspect --json" "$(R block inspect "$NB" --json | J "d['api']['methods']['go']['input_schema']['required']")" "['n']"
+  eq "api call block.method" "$(R api call block.method "{\"block_id\":\"${NB#block:}\",\"method\":\"count\"}" | J "d['notes']")" "2"
+  eq "describe_block" "$(R api call session.describe_block "{\"block_id\":\"${NB#block:}\"}" | J "(sorted(d['api']['methods']), list(d['api']['events']))")" "(['add', 'ask', 'count', 'go'], ['added'])"
+  R block close "$NB"
+  printf 'rex.block_type{ name = "test.closer", draw = function() end, close = function() rex.fs.write("%s/work/closed", "closed") end }\n' "$D" >"$D/config/dactyl/init.lua"
+  CB="$(R block new -b logs --json test.closer | J "d['block_ids'][0]")"
+  sleep 1.5
+  R block close "$CB"
+  sleep 1
+  eq "closing the block's pane runs close" "$(cat "$D/work/closed" 2>/dev/null)" "closed"
+fi
+rm "$D/config/dactyl/init.lua"
+
 # actions and configuration from init.lua
 mkdir -p "$D/config/dactyl"
 cat >"$D/config/dactyl/init.lua" <<'LUAEOF'
@@ -752,7 +838,7 @@ if command -v luajit >/dev/null; then
   echo 'this is not lua' >"$D/work/bad.lua"
   code "config check fails on an error" 1 R config check "$D/work/bad.lua"
   echo 'rex.plugin{ name = "x" }' >"$D/work/plugin.lua"
-  has "a plugin loads and is reported as not run" "$(R config check "$D/work/plugin.lua")" "rex.plugin is not run"
+  has "a plugin entry with a mistake is left out" "$(R config check "$D/work/plugin.lua")" "give one of command or module"
 fi
 rm "$D/config/dactyl/init.lua"
 

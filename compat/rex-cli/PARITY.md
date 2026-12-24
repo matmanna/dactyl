@@ -165,11 +165,11 @@ flags
 | `rex window rename [WINDOW] LABEL` | `terminal.label`, and `tab.rename` when the window shows it | works | window |
 | `rex window close WINDOW...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex block` | none | works | prints the group's commands |
-| `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | `com.superlogical.terminal.shell` with options `argv`, `cwd`, `env`, and the lua block types of the configuration file. placed like `rex split` |
+| `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | `com.superlogical.terminal.shell` with options `argv`, `cwd`, `env`, and the lua and plugin block types of the configuration file. placed like `rex split` |
 | `rex block ls` | `terminal.list` | works | |
-| `rex block inspect [BLOCK]` | `terminal.list` | works | lists the methods `block call` takes |
+| `rex block inspect [BLOCK]` | `terminal.list`, the lua block's socket | works | lists the methods `block call` takes, a lua block's own included |
 | `rex block focus [BLOCK]` | `pane.focus` | works | window |
-| `rex block types` | fixed list, plus `dactyl-block types` | partial | the terminal and the lua block types of the configuration file |
+| `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does |
 | `rex block send [TEXT]` | same as `rex send` | works | |
 | `rex block send-key KEY...` | same as `rex send-key` | partial | |
 | `rex block capture` | same as `rex capture` | works | |
@@ -177,7 +177,7 @@ flags
 | `rex block move [BLOCK] DIRECTION ANCHOR` | same as `rex move` | works | as `rex move` |
 | `rex block swap BLOCK OTHER` | same as `rex swap` | works | as `rex swap` |
 | `rex block stream BLOCK [DATA_REF]` | none | not possible yet | rex's reference does not describe it; dactyl-core has attach streams only |
-| `rex block call METHOD [ARGS]` | the lua runner's terminal methods | partial | `format`, `process`, `pwd`, `title`, `size`, `write`, `input`, `reset`, `clear`, `resize`, `set_theme`, `modes`, `program_status`, `program_resume_records`, `ports`, with the lua api's result shapes |
+| `rex block call METHOD [ARGS]` | the lua runner's terminal methods, and a lua block's methods | partial | `format`, `process`, `pwd`, `title`, `size`, `write`, `input`, `reset`, `clear`, `resize`, `set_theme`, `modes`, `program_status`, `program_resume_records`, `ports`, with the lua api's result shapes. a lua block is reached on this machine only |
 | `rex block rename [BLOCK] LABEL` | `terminal.label` | works | the window's pane header is not renamed |
 | `rex block close BLOCK...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex client` | none | works | prints the group's commands |
@@ -205,6 +205,7 @@ flags
 | `window move --to`, `--focus` | works | window |
 | `window rename -s`, `window close -s` | works | |
 | `block new --label`, `--json`, `-b` | works | |
+| `block new --print` | works | a dactyl addition: prints the block's program and arguments as json and starts nothing |
 | `block new --split`, `--ratio`, `--focus` | works | as `run` |
 | `block new -s`, `-w`, `-H` | partial | same code as `split`; not run through `block new` |
 | `block ls -s`, `-w`, `-A`, `-H`, `--local`, `--json`, `-q`, `--short` | works | |
@@ -254,8 +255,8 @@ flags
 | `rex server tailscale on`, `off`, `logout`, `login`, `rename NAME`, `pair` | none | not possible yet | dactyl-core has no tailscale node. its own remote access is the `network.*` api, which is a different model |
 | `rex server stop` | `server.stop` | partial | `--if-idle` looks at live terminals only, not at other clients |
 | `rex server install`, `rex server uninstall` | none | not possible yet | dactyl-core's installer (`core/distribution/install.sh`) and its systemd units are not driven by a command. flags `--user`, `--json`, `--package`, `--label`, `--channel`, `--yes` |
-| `rex config`, `rex config check [PATH]`, `rex config reload` | `dactyl-lua config check` | partial | `config check` is the lua runner's report. there is no `reload`: each run reads the file |
-| `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. no layering, no `problems` |
+| `rex config`, `rex config check [PATH]`, `rex config reload` | `dactyl-lua config check`, `config reload` | partial | `config check` is the lua runner's report. `reload` has running blocks and plugins read the file again |
+| `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. `rex.bind` on a lua block's method is listed too, with a `BLOCK TYPE` column. no layering, no `problems` |
 | `rex login-server` | none | not possible yet | dactyl-core has no multi-account server |
 | `rex hosts`, `rex hosts list` | `machine.list` | works | ran with the stand-in machine and, read-only, against the real server |
 | `rex hosts add LABEL ENDPOINT...` | `machine.add` | partial | one `ssh://` endpoint; other endpoint kinds are refused |

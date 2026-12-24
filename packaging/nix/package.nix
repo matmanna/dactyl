@@ -95,6 +95,8 @@ stdenv.mkDerivation (finalAttrs: {
     tar -xzf ${app} -C app
     tar -xzf ${client} -C "$share/client" --no-same-owner
     chmod -R go-w "$share/client"
+    # python cannot cache bytecode in the store later
+    ${python3}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$share"/client/compat/rex-lua/*.py
     printf 'dactyl-nix %s %s\n' "$version" "$out" >"$share/package"
 
     install -m755 core/dactyl-core "$out/bin/dactyl-core"

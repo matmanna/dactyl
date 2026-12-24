@@ -19,6 +19,6 @@ with tempfile.TemporaryDirectory() as folder:
         times = []
         for _ in range(runs):
             started = time.perf_counter()
-            subprocess.run([sys.executable, "-B", runner, "config", "check", config], check=True, capture_output=True)
+            subprocess.run([sys.executable, runner, "config", "check", config], check=True, capture_output=True)
             times.append((time.perf_counter() - started) * 1000)
         print("%.1f ms  median of %d  %s" % (statistics.median(times), runs, runner))

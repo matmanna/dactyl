@@ -39,6 +39,22 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 - dactyl's telemetry is off, and herdr-app's telemetry and updates are off
 - needs `Xvfb`, `xwd` and a vulkan driver that draws to a plain X server; `VK_DRIVER_FILES` picks one. `--shots DIR` saves a screenshot of each window and needs `import`
 
+## blocks
+
+- `bench/blocks.py` times one lua block, `compat/rex-lua/examples/tasks.lua`, with 4,000 made-up tasks in a 120x40 pseudo-terminal
+  - each sample runs from the key being written to the terminal until the whole redraw has been read back
+  - a redraw ends at the end of its synchronized output, or, on a runtime without it, once every row of a full repaint is in. nothing waits on a timer
+  - 3 runs of 300 samples per action after 30 thrown away. the table holds the median of each run's median and p95
+  - "background update" is a method call over the block's socket, standing in for the timer, which is off
+  - first draw is from start until the first whole redraw, over 10 starts. memory is the proportional set size of the block's processes
+- needs `luajit` or lua 5.1. no dactyl-core is started: a stand-in answers the one question the block host asks it
+- `python3 bench/blocks.py`: about a minute
+- `--frame`: the same board drawn with `frame:print` and `frame:list` (`bench/tasks_frame.lua`)
+- `--all-rows`: the block hands over all 4,000 rows on each draw, as a block without the virtual list does
+- `--runtime DIR`: measure another copy of `compat/rex-lua`, such as an older checkout
+- `DACTYL_LUA_BIN=lua5.1`: another interpreter
+- not measured: the time the terminal takes to put the bytes on the screen
+
 ## pull requests
 
 - a pull request that changes the server, the linux client, `compat/`, `app.lock` or the suite gets one comment, updated on every push

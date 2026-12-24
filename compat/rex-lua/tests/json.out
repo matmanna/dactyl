@@ -1,0 +1,1978 @@
+1 encode "null"
+2 encode "null"
+3 encode "null"
+4 encode "true"
+5 encode "false"
+6 encode """"
+7 encode ""plain""
+8 encode ""a b/c""
+9 encode ""say \"hi\"""
+10 encode ""back\\slash""
+11 encode ""\b\f\n\r\t""
+12 encode ""\u0000\u0001\u001f\x7f""
+13 encode ""h\xc3\xa9llo \xe2\x9c\x93 \xf0\x9f\x98\x80""
+14 encode ""\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f !\"#$%\u0026'()*+,-./0123456789:;\u003c=\u003e?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\x7f\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd""
+15 encode ""x\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"""
+16 encode "0"
+17 encode "[0]"
+18 encode "-0"
+19 encode "[-0]"
+20 encode "1"
+21 encode "[1]"
+22 encode "-1"
+23 encode "[-1]"
+24 encode "3"
+25 encode "[3]"
+26 encode "1.5"
+27 encode "[1.5]"
+28 encode "-2.25"
+29 encode "[-2.25]"
+30 encode "0.1"
+31 encode "[0.1]"
+32 encode "0.3333333333333333"
+33 encode "[0.3333333333333333]"
+34 encode "14.285714285714286"
+35 encode "[14.285714285714286]"
+36 encode "123456789"
+37 encode "[123456789]"
+38 encode "999999999999999"
+39 encode "[999999999999999]"
+40 encode "-999999999999999"
+41 encode "[-999999999999999]"
+42 encode "1000000000000000"
+43 encode "[1000000000000000]"
+44 encode "-1000000000000000"
+45 encode "[-1000000000000000]"
+46 encode "9007199254740992"
+47 encode "[9007199254740992]"
+48 encode "100000000000000000000"
+49 encode "[100000000000000000000]"
+50 encode "1e+100"
+51 encode "[1e+100]"
+52 encode "1e+308"
+53 encode "[1e+308]"
+54 encode "-1e+308"
+55 encode "[-1e+308]"
+56 encode "1e-7"
+57 encode "[1e-7]"
+58 encode "5e-324"
+59 encode "[5e-324]"
+60 encode "123456700"
+61 encode "[123456700]"
+62 encode error "cannot encode a number that is not finite"
+63 encode error "cannot encode a number that is not finite"
+64 encode error "cannot encode a number that is not finite"
+65 encode error "cannot encode a number that is not finite"
+66 encode error "cannot encode a number that is not finite"
+67 encode "{}"
+68 encode "{}"
+69 encode "[]"
+70 encode "[]"
+71 encode "[1,2]"
+72 encode "[\x0a  1,\x0a  2\x0a]"
+73 encode "{"a":1}"
+74 encode "{\x0a  "a": 1\x0a}"
+75 encode "[1,2,3]"
+76 encode "[\x0a  1,\x0a  2,\x0a  3\x0a]"
+77 encode "["a",["b",{}],[]]"
+78 encode "[\x0a  "a",\x0a  [\x0a    "b",\x0a    {}\x0a  ],\x0a  []\x0a]"
+79 encode "{"a":1,"b":2,"c":{"x":null,"y":[],"z":{}}}"
+80 encode "{\x0a  "a": 1,\x0a  "b": 2,\x0a  "c": {\x0a    "x": null,\x0a    "y": [],\x0a    "z": {}\x0a  }\x0a}"
+81 encode "{"done":false,"id":1,"name":"item 1","size":{"h":1,"w":1},"tags":["a","b1"]}"
+82 encode "{\x0a  "done": false,\x0a  "id": 1,\x0a  "name": "item 1",\x0a  "size": {\x0a    "h": 1,\x0a    "w": 1\x0a  },\x0a  "tags": [\x0a    "a",\x0a    "b1"\x0a  ]\x0a}"
+83 encode "[{"id":1,"name":"one"},{"id":2,"name":"two\n"}]"
+84 encode "[\x0a  {\x0a    "id": 1,\x0a    "name": "one"\x0a  },\x0a  {\x0a    "id": 2,\x0a    "name": "two\n"\x0a  }\x0a]"
+85 encode "{"1":1,"3":3}"
+86 encode "{\x0a  "1": 1,\x0a  "3": 3\x0a}"
+87 encode "{"1":1,"3":3}"
+88 encode "{\x0a  "1": 1,\x0a  "3": 3\x0a}"
+89 encode "{"2":"b"}"
+90 encode "{\x0a  "2": "b"\x0a}"
+91 encode "{"0":"z","1":"a"}"
+92 encode "{\x0a  "0": "z",\x0a  "1": "a"\x0a}"
+93 encode "{"-1":1,"1":2}"
+94 encode "{\x0a  "-1": 1,\x0a  "1": 2\x0a}"
+95 encode "{"1":2,"1.5":1}"
+96 encode "{\x0a  "1": 2,\x0a  "1.5": 1\x0a}"
+97 encode "{"1":1,"2":2,"a":3}"
+98 encode "{\x0a  "1": 1,\x0a  "2": 2,\x0a  "a": 3\x0a}"
+99 encode "{"10":1,"2":2,"3":4,"b":3}"
+100 encode "{\x0a  "10": 1,\x0a  "2": 2,\x0a  "3": 4,\x0a  "b": 3\x0a}"
+101 encode "{"":6,"10":8,"9":9,"B":1,"_":3,"a":2,"aa":4,"q\"\n":7,"\xc3\xa9":5}"
+102 encode "{\x0a  "": 6,\x0a  "10": 8,\x0a  "9": 9,\x0a  "B": 1,\x0a  "_": 3,\x0a  "a": 2,\x0a  "aa": 4,\x0a  "q\"\n": 7,\x0a  "\xc3\xa9": 5\x0a}"
+103 encode "[null,null]"
+104 encode "[\x0a  null,\x0a  null\x0a]"
+105 encode error "cannot encode a function"
+106 encode error "cannot encode a function"
+107 encode error "cannot encode a function"
+108 encode error "cannot encode a function"
+109 encode error "cannot encode a function"
+110 encode error "cannot encode a function"
+111 encode error "cannot encode a thread"
+112 encode error "cannot encode a table key of type boolean"
+113 encode error "cannot encode a table key of type table"
+114 encode error "cannot encode a table that contains itself"
+115 encode error "cannot encode a table that contains itself"
+116 encode "[[1],[1],{"s":[1]}]"
+117 encode "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+118 encode "[\x0a  [\x0a    [\x0a      [\x0a        [\x0a          [\x0a            [\x0a              [\x0a                [\x0a                  [\x0a                    [\x0a                      [\x0a                        [\x0a                          [\x0a                            [\x0a                              [\x0a                                [\x0a                                  [\x0a                                    [\x0a                                      [\x0a                                        [\x0a                                          [\x0a                                            [\x0a                                              [\x0a                                                [\x0a                                                  [\x0a                                                    [\x0a                                                      [\x0a                                                        [\x0a                                                          [\x0a                                                            [\x0a                                                              [\x0a                                                                [\x0a                                                                  [\x0a                                                                    [\x0a                                                                      [\x0a                                                                        [\x0a                                                                          [\x0a                                                                            [\x0a                                                                              [\x0a                                                                                [\x0a                                                                                  [\x0a                                                                                    [\x0a                                                                                      [\x0a                                                                                        [\x0a                                                                                          [\x0a                                                                                            [\x0a                                                                                              [\x0a                                                                                                [\x0a                                                                                                  [\x0a                                                                                                    [\x0a                                                                                                      [\x0a                                                                                                        [\x0a                                                                                                          [\x0a                                                                                                            [\x0a                                                                                                              [\x0a                                                                                                                [\x0a                                                                                                                  [\x0a                                                                                                                    [\x0a                                                                                                                      [\x0a                                                                                                                        1\x0a                                                                                                                      ]\x0a                                                                                                                    ]\x0a                                                                                                                  ]\x0a                                                                                                                ]\x0a                                                                                                              ]\x0a                                                                                                            ]\x0a                                                                                                          ]\x0a                                                                                                        ]\x0a                                                                                                      ]\x0a                                                                                                    ]\x0a                                                                                                  ]\x0a                                                                                                ]\x0a                                                                                              ]\x0a                                                                                            ]\x0a                                                                                          ]\x0a                                                                                        ]\x0a                                                                                      ]\x0a                                                                                    ]\x0a                                                                                  ]\x0a                                                                                ]\x0a                                                                              ]\x0a                                                                            ]\x0a                                                                          ]\x0a                                                                        ]\x0a                                                                      ]\x0a                                                                    ]\x0a                                                                  ]\x0a                                                                ]\x0a                                                              ]\x0a                                                            ]\x0a                                                          ]\x0a                                                        ]\x0a                                                      ]\x0a                                                    ]\x0a                                                  ]\x0a                                                ]\x0a                                              ]\x0a                                            ]\x0a                                          ]\x0a                                        ]\x0a                                      ]\x0a                                    ]\x0a                                  ]\x0a                                ]\x0a                              ]\x0a                            ]\x0a                          ]\x0a                        ]\x0a                      ]\x0a                    ]\x0a                  ]\x0a                ]\x0a              ]\x0a            ]\x0a          ]\x0a        ]\x0a      ]\x0a    ]\x0a  ]\x0a]"
+119 encode "{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+120 encode "{\x0a  "k": {\x0a    "k": {\x0a      "k": {\x0a        "k": {\x0a          "k": {\x0a            "k": {\x0a              "k": {\x0a                "k": {\x0a                  "k": {\x0a                    "k": {\x0a                      "k": {\x0a                        "k": {\x0a                          "k": {\x0a                            "k": {\x0a                              "k": {\x0a                                "k": {\x0a                                  "k": {\x0a                                    "k": {\x0a                                      "k": {\x0a                                        "k": {\x0a                                          "k": {\x0a                                            "k": {\x0a                                              "k": {\x0a                                                "k": {\x0a                                                  "k": {\x0a                                                    "k": {\x0a                                                      "k": {\x0a                                                        "k": {\x0a                                                          "k": {\x0a                                                            "k": {\x0a                                                              "k": {\x0a                                                                "k": {\x0a                                                                  "k": {\x0a                                                                    "k": {\x0a                                                                      "k": {\x0a                                                                        "k": {\x0a                                                                          "k": {\x0a                                                                            "k": {\x0a                                                                              "k": {\x0a                                                                                "k": {\x0a                                                                                  "k": {\x0a                                                                                    "k": {\x0a                                                                                      "k": {\x0a                                                                                        "k": {\x0a                                                                                          "k": {\x0a                                                                                            "k": {\x0a                                                                                              "k": {\x0a                                                                                                "k": {\x0a                                                                                                  "k": {\x0a                                                                                                    "k": {\x0a                                                                                                      "k": {\x0a                                                                                                        "k": {\x0a                                                                                                          "k": {\x0a                                                                                                            "k": {\x0a                                                                                                              "k": {\x0a                                                                                                                "k": {\x0a                                                                                                                  "k": {\x0a                                                                                                                    "k": {\x0a                                                                                                                      "k": {\x0a                                                                                                                        "k": 1\x0a                                                                                                                      }\x0a                                                                                                                    }\x0a                                                                                                                  }\x0a                                                                                                                }\x0a                                                                                                              }\x0a                                                                                                            }\x0a                                                                                                          }\x0a                                                                                                        }\x0a                                                                                                      }\x0a                                                                                                    }\x0a                                                                                                  }\x0a                                                                                                }\x0a                                                                                              }\x0a                                                                                            }\x0a                                                                                          }\x0a                                                                                        }\x0a                                                                                      }\x0a                                                                                    }\x0a                                                                                  }\x0a                                                                                }\x0a                                                                              }\x0a                                                                            }\x0a                                                                          }\x0a                                                                        }\x0a                                                                      }\x0a                                                                    }\x0a                                                                  }\x0a                                                                }\x0a                                                              }\x0a                                                            }\x0a                                                          }\x0a                                                        }\x0a                                                      }\x0a                                                    }\x0a                                                  }\x0a                                                }\x0a                                              }\x0a                                            }\x0a                                          }\x0a                                        }\x0a                                      }\x0a                                    }\x0a                                  }\x0a                                }\x0a                              }\x0a                            }\x0a                          }\x0a                        }\x0a                      }\x0a                    }\x0a                  }\x0a                }\x0a              }\x0a            }\x0a          }\x0a        }\x0a      }\x0a    }\x0a  }\x0a}"
+121 deep 2001 "[[[[[[[[[[[[" ]]]]]]]]]]]"
+122 deep 6001 "{"k":{"k":{"" }}}}}}}}}}}"
+123 decode "" error "unexpected end of JSON"
+124 decode "" error "unexpected end of JSON"
+125 decode " " error "unexpected end of JSON"
+126 decode " " error "unexpected end of JSON"
+127 decode "   \x0a\x09" error "unexpected end of JSON"
+128 decode "   \x0a\x09" error "unexpected end of JSON"
+129 decode "null" -> nil
+130 decode "null" -> NULL
+131 decode " true " -> true
+132 decode " true " -> true
+133 decode "false" -> false
+134 decode "false" -> false
+135 decode "\x0d\x0a[1]\x0d\x0a" -> {1=1}
+136 decode "\x0d\x0a[1]\x0d\x0a" -> {1=1}
+137 decode "\x0b\x0c 1" error "unexpected character at 1"
+138 decode "\x0b\x0c 1" error "unexpected character at 1"
+139 decode "\x01" error "unexpected character at 1"
+140 decode "\x01" error "unexpected character at 1"
+141 decode "{}" -> {}
+142 decode "{}" -> {}
+143 decode "[]" -> {}
+144 decode "[]" -> {}
+145 decode "{ }" -> {}
+146 decode "{ }" -> {}
+147 decode "[ \x0a ]" -> {}
+148 decode "[ \x0a ]" -> {}
+149 decode "0" -> 0
+150 decode "0" -> 0
+151 decode "1" -> 1
+152 decode "1" -> 1
+153 decode "-1" -> -1
+154 decode "-1" -> -1
+155 decode "42" -> 42
+156 decode "42" -> 42
+157 decode "007" error "trailing characters at 2"
+158 decode "007" error "trailing characters at 2"
+159 decode "-007" error "trailing characters at 3"
+160 decode "-007" error "trailing characters at 3"
+161 decode "1.5" -> 1.5
+162 decode "1.5" -> 1.5
+163 decode "-2.25" -> -2.25
+164 decode "-2.25" -> -2.25
+165 decode "1." error "bad number at 1"
+166 decode "1." error "bad number at 1"
+167 decode "1.e2" error "bad number at 1"
+168 decode "1.e2" error "bad number at 1"
+169 decode "1e3" -> 1000
+170 decode "1e3" -> 1000
+171 decode "1E+3" -> 1000
+172 decode "1E+3" -> 1000
+173 decode "1e-3" -> 0.001
+174 decode "1e-3" -> 0.001
+175 decode "1e" error "bad number at 1"
+176 decode "1e" error "bad number at 1"
+177 decode "1e+" error "bad number at 1"
+178 decode "1e+" error "bad number at 1"
+179 decode "1+2" error "trailing characters at 2"
+180 decode "1+2" error "trailing characters at 2"
+181 decode "1-" error "trailing characters at 2"
+182 decode "1-" error "trailing characters at 2"
+183 decode "12-3" error "trailing characters at 3"
+184 decode "12-3" error "trailing characters at 3"
+185 decode "-" error "unexpected character at 1"
+186 decode "-" error "unexpected character at 1"
+187 decode "- 1" error "unexpected character at 1"
+188 decode "- 1" error "unexpected character at 1"
+189 decode "+1" error "unexpected character at 1"
+190 decode "+1" error "unexpected character at 1"
+191 decode ".5" error "unexpected character at 1"
+192 decode ".5" error "unexpected character at 1"
+193 decode "-.5" error "unexpected character at 1"
+194 decode "-.5" error "unexpected character at 1"
+195 decode "1..2" error "bad number at 1"
+196 decode "1..2" error "bad number at 1"
+197 decode "1.2.3" error "trailing characters at 4"
+198 decode "1.2.3" error "trailing characters at 4"
+199 decode "0x10" error "trailing characters at 2"
+200 decode "0x10" error "trailing characters at 2"
+201 decode "1f" error "trailing characters at 2"
+202 decode "1f" error "trailing characters at 2"
+203 decode "Infinity" error "unexpected character at 1"
+204 decode "Infinity" error "unexpected character at 1"
+205 decode "NaN" error "unexpected character at 1"
+206 decode "NaN" error "unexpected character at 1"
+207 decode "nan" error "unexpected character at 1"
+208 decode "nan" error "unexpected character at 1"
+209 decode "-inf" error "unexpected character at 1"
+210 decode "-inf" error "unexpected character at 1"
+211 decode "123456789012345" -> 123456789012345
+212 decode "123456789012345" -> 123456789012345
+213 decode "1234567890123456" -> 1234567890123456
+214 decode "1234567890123456" -> 1234567890123456
+215 decode "12345678901234567890" -> 1.2345678901234567e+19
+216 decode "12345678901234567890" -> 1.2345678901234567e+19
+217 decode "-9007199254740993" -> -9007199254740992
+218 decode "-9007199254740993" -> -9007199254740992
+219 decode "1e308" -> 1e+308
+220 decode "1e308" -> 1e+308
+221 decode "1e309" -> inf
+222 decode "1e309" -> inf
+223 decode "-1e309" -> -inf
+224 decode "-1e309" -> -inf
+225 decode "1e-400" -> 0
+226 decode "1e-400" -> 0
+227 decode "0.1" -> 0.10000000000000001
+228 decode "0.1" -> 0.10000000000000001
+229 decode "3.14159265358979323846" -> 3.1415926535897931
+230 decode "3.14159265358979323846" -> 3.1415926535897931
+231 decode "[1,2,3]" -> {1=1 2=2 3=3}
+232 decode "[1,2,3]" -> {1=1 2=2 3=3}
+233 decode "[0,0.0]" -> {1=0 2=0}
+234 decode "[0,0.0]" -> {1=0 2=0}
+235 decode "[1 , 2 ]" -> {1=1 2=2}
+236 decode "[1 , 2 ]" -> {1=1 2=2}
+237 decode "[1,]" error "unexpected character at 4"
+238 decode "[1,]" error "unexpected character at 4"
+239 decode "[,1]" error "unexpected character at 2"
+240 decode "[,1]" error "unexpected character at 2"
+241 decode "[1 2]" error "expected ',' or ']' at 4"
+242 decode "[1 2]" error "expected ',' or ']' at 4"
+243 decode "[1" error "unexpected end of JSON"
+244 decode "[1" error "unexpected end of JSON"
+245 decode "[" error "unexpected end of JSON"
+246 decode "[" error "unexpected end of JSON"
+247 decode "]" error "unexpected character at 1"
+248 decode "]" error "unexpected character at 1"
+249 decode "}" error "unexpected character at 1"
+250 decode "}" error "unexpected character at 1"
+251 decode "[1,2}" error "expected ',' or ']' at 5"
+252 decode "[1,2}" error "expected ',' or ']' at 5"
+253 decode "[[[]]]" -> {1={1={}}}
+254 decode "[[[]]]" -> {1={1={}}}
+255 decode "[null]" -> {}
+256 decode "[null]" -> {1=NULL}
+257 decode "[1,null,2]" -> {1=1 2=2}
+258 decode "[1,null,2]" -> {1=1 2=NULL 3=2}
+259 decode "[null,null,1]" -> {1=1}
+260 decode "[null,null,1]" -> {1=NULL 2=NULL 3=1}
+261 decode "null null" error "trailing characters at 5"
+262 decode "null null" error "trailing characters at 5"
+263 decode "1 2" error "trailing characters at 2"
+264 decode "1 2" error "trailing characters at 2"
+265 decode "[] x" error "trailing characters at 3"
+266 decode "[] x" error "trailing characters at 3"
+267 decode "{} {" error "trailing characters at 3"
+268 decode "{} {" error "trailing characters at 3"
+269 decode "truex" error "trailing characters at 5"
+270 decode "truex" error "trailing characters at 5"
+271 decode "tru" error "unexpected character at 1"
+272 decode "tru" error "unexpected character at 1"
+273 decode "True" error "unexpected character at 1"
+274 decode "True" error "unexpected character at 1"
+275 decode "nul" error "unexpected character at 1"
+276 decode "nul" error "unexpected character at 1"
+277 decode "nullx" error "trailing characters at 5"
+278 decode "nullx" error "trailing characters at 5"
+279 decode """" -> ""
+280 decode """" -> ""
+281 decode ""abc"" -> "abc"
+282 decode ""abc"" -> "abc"
+283 decode ""abc" error "unterminated string"
+284 decode ""abc" error "unterminated string"
+285 decode """ error "unterminated string"
+286 decode """ error "unterminated string"
+287 decode ""a\" error "bad escape at 3"
+288 decode ""a\" error "bad escape at 3"
+289 decode ""a\"" error "unterminated string"
+290 decode ""a\"" error "unterminated string"
+291 decode ""\"\\\/"" -> ""\/"
+292 decode ""\"\\\/"" -> ""\/"
+293 decode ""\b\f\n\r\t"" -> "\x08\x0c\x0a\x0d\x09"
+294 decode ""\b\f\n\r\t"" -> "\x08\x0c\x0a\x0d\x09"
+295 decode ""\q\x"" error "bad escape at 2"
+296 decode ""\q\x"" error "bad escape at 2"
+297 decode ""raw\x0acontrol\x01"" error "control character in the string at 1"
+298 decode ""raw\x0acontrol\x01"" error "control character in the string at 1"
+299 decode ""h\xc3\xa9llo \xe2\x9c\x93"" -> "h\xc3\xa9llo \xe2\x9c\x93"
+300 decode ""h\xc3\xa9llo \xe2\x9c\x93"" -> "h\xc3\xa9llo \xe2\x9c\x93"
+301 decode ""\u0041\u00e9\u2713\u0000\u007f\u0080\u07ff\u0800\uffff"" -> "A\xc3\xa9\xe2\x9c\x93\x00\x7f\xc2\x80\xdf\xbf\xe0\xa0\x80\xef\xbf\xbf"
+302 decode ""\u0041\u00e9\u2713\u0000\u007f\u0080\u07ff\u0800\uffff"" -> "A\xc3\xa9\xe2\x9c\x93\x00\x7f\xc2\x80\xdf\xbf\xe0\xa0\x80\xef\xbf\xbf"
+303 decode ""\uD83D\uDE00"" -> "\xf0\x9f\x98\x80"
+304 decode ""\uD83D\uDE00"" -> "\xf0\x9f\x98\x80"
+305 decode ""\ud83d\ude00x"" -> "\xf0\x9f\x98\x80x"
+306 decode ""\ud83d\ude00x"" -> "\xf0\x9f\x98\x80x"
+307 decode ""\uD800"" -> "\xef\xbf\xbd"
+308 decode ""\uD800"" -> "\xef\xbf\xbd"
+309 decode ""\uDC00"" -> "\xef\xbf\xbd"
+310 decode ""\uDC00"" -> "\xef\xbf\xbd"
+311 decode ""\uD800\u0041"" -> "\xef\xbf\xbdA"
+312 decode ""\uD800\u0041"" -> "\xef\xbf\xbdA"
+313 decode ""\uD800\uD800\uDC00"" -> "\xef\xbf\xbd\xf0\x90\x80\x80"
+314 decode ""\uD800\uD800\uDC00"" -> "\xef\xbf\xbd\xf0\x90\x80\x80"
+315 decode ""\uD800x"" -> "\xef\xbf\xbdx"
+316 decode ""\uD800x"" -> "\xef\xbf\xbdx"
+317 decode ""\uD800\n"" -> "\xef\xbf\xbd\x0a"
+318 decode ""\uD800\n"" -> "\xef\xbf\xbd\x0a"
+319 decode ""\uD800\u12"" error "bad \u escape at 8"
+320 decode ""\uD800\u12"" error "bad \u escape at 8"
+321 decode ""\u12"" error "bad \u escape at 2"
+322 decode ""\u12"" error "bad \u escape at 2"
+323 decode ""\u12x4"" error "bad \u escape at 2"
+324 decode ""\u12x4"" error "bad \u escape at 2"
+325 decode ""\uZZZZ"" error "bad \u escape at 2"
+326 decode ""\uZZZZ"" error "bad \u escape at 2"
+327 decode ""\u"" error "bad \u escape at 2"
+328 decode ""\u"" error "bad \u escape at 2"
+329 decode ""\u 1 "" error "bad \u escape at 2"
+330 decode ""\u 1 "" error "bad \u escape at 2"
+331 decode ""\u1234" error "unterminated string"
+332 decode ""\u1234" error "unterminated string"
+333 decode ""a\nb\nc"d"" error "trailing characters at 10"
+334 decode ""a\nb\nc"d"" error "trailing characters at 10"
+335 decode "x" error "unexpected character at 1"
+336 decode "x" error "unexpected character at 1"
+337 decode "'a'" error "unexpected character at 1"
+338 decode "'a'" error "unexpected character at 1"
+339 decode "{'a':1}" error "expected a string key at 2"
+340 decode "{'a':1}" error "expected a string key at 2"
+341 decode "{"a":1}" -> {"a"=1}
+342 decode "{"a":1}" -> {"a"=1}
+343 decode "{ "a" : 1 , "b" : [ true , false ] }" -> {"a"=1 "b"={1=true 2=false}}
+344 decode "{ "a" : 1 , "b" : [ true , false ] }" -> {"a"=1 "b"={1=true 2=false}}
+345 decode "{"a":null}" -> {}
+346 decode "{"a":null}" -> {"a"=NULL}
+347 decode "{"a":null,"a":1}" -> {"a"=1}
+348 decode "{"a":null,"a":1}" -> {"a"=1}
+349 decode "{"a":1,"a":null}" -> {}
+350 decode "{"a":1,"a":null}" -> {"a"=NULL}
+351 decode "{"a":1,"a":2}" -> {"a"=2}
+352 decode "{"a":1,"a":2}" -> {"a"=2}
+353 decode "{"":""}" -> {""=""}
+354 decode "{"":""}" -> {""=""}
+355 decode "{"a\n\u0041":"b\t"}" -> {"a\x0aA"="b\x09"}
+356 decode "{"a\n\u0041":"b\t"}" -> {"a\x0aA"="b\x09"}
+357 decode "{1:2}" error "expected a string key at 2"
+358 decode "{1:2}" error "expected a string key at 2"
+359 decode "{null:1}" error "expected a string key at 2"
+360 decode "{null:1}" error "expected a string key at 2"
+361 decode "{true:1}" error "expected a string key at 2"
+362 decode "{true:1}" error "expected a string key at 2"
+363 decode "{[1]:1}" error "expected a string key at 2"
+364 decode "{[1]:1}" error "expected a string key at 2"
+365 decode "{a:1}" error "expected a string key at 2"
+366 decode "{a:1}" error "expected a string key at 2"
+367 decode "{"a"}" error "expected ':' at 5"
+368 decode "{"a"}" error "expected ':' at 5"
+369 decode "{"a" 1}" error "expected ':' at 6"
+370 decode "{"a" 1}" error "expected ':' at 6"
+371 decode "{"a":}" error "unexpected character at 6"
+372 decode "{"a":}" error "unexpected character at 6"
+373 decode "{"a":1,}" error "expected a string key at 8"
+374 decode "{"a":1,}" error "expected a string key at 8"
+375 decode "{,}" error "expected a string key at 2"
+376 decode "{,}" error "expected a string key at 2"
+377 decode "{"a":1 "b":2}" error "expected ',' or '}' at 8"
+378 decode "{"a":1 "b":2}" error "expected ',' or '}' at 8"
+379 decode "{"a":1" error "unexpected end of JSON"
+380 decode "{"a":1" error "unexpected end of JSON"
+381 decode "{"a":" error "unexpected end of JSON"
+382 decode "{"a":" error "unexpected end of JSON"
+383 decode "{"a"" error "unexpected end of JSON"
+384 decode "{"a"" error "unexpected end of JSON"
+385 decode "{"a" error "unterminated string"
+386 decode "{"a" error "unterminated string"
+387 decode "{" error "unexpected end of JSON"
+388 decode "{" error "unexpected end of JSON"
+389 decode "{"a":1}}" error "trailing characters at 8"
+390 decode "{"a":1}}" error "trailing characters at 8"
+391 decode "  {  "a"  :  {  "b"  :  [  ]  }  }  " -> {"a"={"b"={}}}
+392 decode "  {  "a"  :  {  "b"  :  [  ]  }  }  " -> {"a"={"b"={}}}
+393 decode "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...120" -> {1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+394 decode "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...120" -> {1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={1={}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+395 decode "{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":...241" -> {"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"=1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+396 decode "{"k":{"k":{"k":{"k":{"k":{"k":{"k":{"k":...241" -> {"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"={"k"=1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+397 decode "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...2000" error "unexpected end of JSON"
+398 decode "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...200000" error "nested more than 10000 deep"
+399 decode "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...200000" error "nested more than 10000 deep"
+400 decode ""aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...5002" -> "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+401 decode ""aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...5002" -> "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+402 decode ""a\na\na\na\na\na\na\na\na\na\na\na\na\n...602" -> "a\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0a"
+403 decode ""a\na\na\na\na\na\na\na\na\na\na\na\na\n...602" -> "a\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0aa\x0a"
+404 decode "[123,123,123,123,123,123,123,123,123,123...1203" -> {100=123 101=123 102=123 103=123 104=123 105=123 106=123 107=123 108=123 109=123 10=123 110=123 111=123 112=123 113=123 114=123 115=123 116=123 117=123 118=123 119=123 11=123 120=123 121=123 122=123 123=123 124=123 125=123 126=123 127=123 128=123 129=123 12=123 130=123 131=123 132=123 133=123 134=123 135=123 136=123 137=123 138=123 139=123 13=123 140=123 141=123 142=123 143=123 144=123 145=123 146=123 147=123 148=123 149=123 14=123 150=123 151=123 152=123 153=123 154=123 155=123 156=123 157=123 158=123 159=123 15=123 160=123 161=123 162=123 163=123 164=123 165=123 166=123 167=123 168=123 169=123 16=123 170=123 171=123 172=123 173=123 174=123 175=123 176=123 177=123 178=123 179=123 17=123 180=123 181=123 182=123 183=123 184=123 185=123 186=123 187=123 188=123 189=123 18=123 190=123 191=123 192=123 193=123 194=123 195=123 196=123 197=123 198=123 199=123 19=123 1=123 200=123 201=123 202=123 203=123 204=123 205=123 206=123 207=123 208=123 209=123 20=123 210=123 211=123 212=123 213=123 214=123 215=123 216=123 217=123 218=123 219=123 21=123 220=123 221=123 222=123 223=123 224=123 225=123 226=123 227=123 228=123 229=123 22=123 230=123 231=123 232=123 233=123 234=123 235=123 236=123 237=123 238=123 239=123 23=123 240=123 241=123 242=123 243=123 244=123 245=123 246=123 247=123 248=123 249=123 24=123 250=123 251=123 252=123 253=123 254=123 255=123 256=123 257=123 258=123 259=123 25=123 260=123 261=123 262=123 263=123 264=123 265=123 266=123 267=123 268=123 269=123 26=123 270=123 271=123 272=123 273=123 274=123 275=123 276=123 277=123 278=123 279=123 27=123 280=123 281=123 282=123 283=123 284=123 285=123 286=123 287=123 288=123 289=123 28=123 290=123 291=123 292=123 293=123 294=123 295=123 296=123 297=123 298=123 299=123 29=123 2=123 300=123 301=4 30=123 31=123 32=123 33=123 34=123 35=123 36=123 37=123 38=123 39=123 3=123 40=123 41=123 42=123 43=123 44=123 45=123 46=123 47=123 48=123 49=123 4=123 50=123 51=123 52=123 53=123 54=123 55=123 56=123 57=123 58=123 59=123 5=123 60=123 61=123 62=123 63=123 64=123 65=123 66=123 67=123 68=123 69=123 6=123 70=123 71=123 72=123 73=123 74=123 75=123 76=123 77=123 78=123 79=123 7=123 80=123 81=123 82=123 83=123 84=123 85=123 86=123 87=123 88=123 89=123 8=123 90=123 91=123 92=123 93=123 94=123 95=123 96=123 97=123 98=123 99=123 9=123}
+405 decode "[123,123,123,123,123,123,123,123,123,123...1203" -> {100=123 101=123 102=123 103=123 104=123 105=123 106=123 107=123 108=123 109=123 10=123 110=123 111=123 112=123 113=123 114=123 115=123 116=123 117=123 118=123 119=123 11=123 120=123 121=123 122=123 123=123 124=123 125=123 126=123 127=123 128=123 129=123 12=123 130=123 131=123 132=123 133=123 134=123 135=123 136=123 137=123 138=123 139=123 13=123 140=123 141=123 142=123 143=123 144=123 145=123 146=123 147=123 148=123 149=123 14=123 150=123 151=123 152=123 153=123 154=123 155=123 156=123 157=123 158=123 159=123 15=123 160=123 161=123 162=123 163=123 164=123 165=123 166=123 167=123 168=123 169=123 16=123 170=123 171=123 172=123 173=123 174=123 175=123 176=123 177=123 178=123 179=123 17=123 180=123 181=123 182=123 183=123 184=123 185=123 186=123 187=123 188=123 189=123 18=123 190=123 191=123 192=123 193=123 194=123 195=123 196=123 197=123 198=123 199=123 19=123 1=123 200=123 201=123 202=123 203=123 204=123 205=123 206=123 207=123 208=123 209=123 20=123 210=123 211=123 212=123 213=123 214=123 215=123 216=123 217=123 218=123 219=123 21=123 220=123 221=123 222=123 223=123 224=123 225=123 226=123 227=123 228=123 229=123 22=123 230=123 231=123 232=123 233=123 234=123 235=123 236=123 237=123 238=123 239=123 23=123 240=123 241=123 242=123 243=123 244=123 245=123 246=123 247=123 248=123 249=123 24=123 250=123 251=123 252=123 253=123 254=123 255=123 256=123 257=123 258=123 259=123 25=123 260=123 261=123 262=123 263=123 264=123 265=123 266=123 267=123 268=123 269=123 26=123 270=123 271=123 272=123 273=123 274=123 275=123 276=123 277=123 278=123 279=123 27=123 280=123 281=123 282=123 283=123 284=123 285=123 286=123 287=123 288=123 289=123 28=123 290=123 291=123 292=123 293=123 294=123 295=123 296=123 297=123 298=123 299=123 29=123 2=123 300=123 301=4 30=123 31=123 32=123 33=123 34=123 35=123 36=123 37=123 38=123 39=123 3=123 40=123 41=123 42=123 43=123 44=123 45=123 46=123 47=123 48=123 49=123 4=123 50=123 51=123 52=123 53=123 54=123 55=123 56=123 57=123 58=123 59=123 5=123 60=123 61=123 62=123 63=123 64=123 65=123 66=123 67=123 68=123 69=123 6=123 70=123 71=123 72=123 73=123 74=123 75=123 76=123 77=123 78=123 79=123 7=123 80=123 81=123 82=123 83=123 84=123 85=123 86=123 87=123 88=123 89=123 8=123 90=123 91=123 92=123 93=123 94=123 95=123 96=123 97=123 98=123 99=123 9=123}
+406 zero "-0" true -0
+407 zero "-0.0" true -0
+408 zero " -0 " true -0
+409 zero "-0e1" true -0
+410 zero "[-0]" true -0
+411 zero "-0E+5" true -0
+412 decode nil error "expected a string, got nil"
+413 decode number error "expected a string, got number"
+414 decode table error "expected a string, got table"
+415 round true
+416 round "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~\x7f\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+417 encode ""\xef\xbf\xbd""
+418 decode ""\x80"" -> "\xef\xbf\xbd"
+419 decode ""\n\x80\t"" -> "\x0a\xef\xbf\xbd\x09"
+420 decode "\x80" error "unexpected character at 1"
+421 encode ""\xef\xbf\xbd""
+422 decode ""\xbf"" -> "\xef\xbf\xbd"
+423 decode ""\n\xbf\t"" -> "\x0a\xef\xbf\xbd\x09"
+424 decode "\xbf" error "unexpected character at 1"
+425 encode ""\xef\xbf\xbd""
+426 decode ""\xc0"" -> "\xef\xbf\xbd"
+427 decode ""\n\xc0\t"" -> "\x0a\xef\xbf\xbd\x09"
+428 decode "\xc0" error "unexpected character at 1"
+429 encode ""\xef\xbf\xbd""
+430 decode ""\xc1"" -> "\xef\xbf\xbd"
+431 decode ""\n\xc1\t"" -> "\x0a\xef\xbf\xbd\x09"
+432 decode "\xc1" error "unexpected character at 1"
+433 encode ""\xef\xbf\xbd""
+434 decode ""\xc2"" -> "\xef\xbf\xbd"
+435 decode ""\n\xc2\t"" -> "\x0a\xef\xbf\xbd\x09"
+436 decode "\xc2" error "unexpected character at 1"
+437 encode ""\xef\xbf\xbd""
+438 decode ""\xf5"" -> "\xef\xbf\xbd"
+439 decode ""\n\xf5\t"" -> "\x0a\xef\xbf\xbd\x09"
+440 decode "\xf5" error "unexpected character at 1"
+441 encode ""\xef\xbf\xbd""
+442 decode ""\xff"" -> "\xef\xbf\xbd"
+443 decode ""\n\xff\t"" -> "\x0a\xef\xbf\xbd\x09"
+444 decode "\xff" error "unexpected character at 1"
+445 encode ""a\xef\xbf\xbd""
+446 decode ""a\xc3"" -> "a\xef\xbf\xbd"
+447 decode ""\na\xc3\t"" -> "\x0aa\xef\xbf\xbd\x09"
+448 decode "a\xc3" error "unexpected character at 1"
+449 encode ""\xef\xbf\xbda""
+450 decode ""\xc3a"" -> "\xef\xbf\xbda"
+451 decode ""\n\xc3a\t"" -> "\x0a\xef\xbf\xbda\x09"
+452 decode "\xc3a" error "unexpected character at 1"
+453 encode ""\xef\xbf\xbd\xef\xbf\xbd""
+454 decode ""\xe2\x9c"" -> "\xef\xbf\xbd\xef\xbf\xbd"
+455 decode ""\n\xe2\x9c\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\x09"
+456 decode "\xe2\x9c" error "unexpected character at 1"
+457 encode ""\xef\xbf\xbd\xef\xbf\xbda""
+458 decode ""\xe2\x9ca"" -> "\xef\xbf\xbd\xef\xbf\xbda"
+459 decode ""\n\xe2\x9ca\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbda\x09"
+460 decode "\xe2\x9ca" error "unexpected character at 1"
+461 encode ""\xed\x9f\xbf""
+462 decode ""\xed\x9f\xbf"" -> "\xed\x9f\xbf"
+463 decode ""\n\xed\x9f\xbf\t"" -> "\x0a\xed\x9f\xbf\x09"
+464 decode "\xed\x9f\xbf" error "unexpected character at 1"
+465 encode ""\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd""
+466 decode ""\xed\xa0\x80"" -> "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+467 decode ""\n\xed\xa0\x80\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\x09"
+468 decode "\xed\xa0\x80" error "unexpected character at 1"
+469 encode ""\xee\x80\x80""
+470 decode ""\xee\x80\x80"" -> "\xee\x80\x80"
+471 decode ""\n\xee\x80\x80\t"" -> "\x0a\xee\x80\x80\x09"
+472 decode "\xee\x80\x80" error "unexpected character at 1"
+473 encode ""\xef\xbf\xbd\xef\xbf\xbd""
+474 decode ""\xc0\x80"" -> "\xef\xbf\xbd\xef\xbf\xbd"
+475 decode ""\n\xc0\x80\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\x09"
+476 decode "\xc0\x80" error "unexpected character at 1"
+477 encode ""\xef\xbf\xbd\xef\xbf\xbd""
+478 decode ""\xc1\xbf"" -> "\xef\xbf\xbd\xef\xbf\xbd"
+479 decode ""\n\xc1\xbf\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\x09"
+480 decode "\xc1\xbf" error "unexpected character at 1"
+481 encode ""\xc2\x80""
+482 decode ""\xc2\x80"" -> "\xc2\x80"
+483 decode ""\n\xc2\x80\t"" -> "\x0a\xc2\x80\x09"
+484 decode "\xc2\x80" error "unexpected character at 1"
+485 encode ""\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd""
+486 decode ""\xe0\x9f\xbf"" -> "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+487 decode ""\n\xe0\x9f\xbf\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\x09"
+488 decode "\xe0\x9f\xbf" error "unexpected character at 1"
+489 encode ""\xe0\xa0\x80""
+490 decode ""\xe0\xa0\x80"" -> "\xe0\xa0\x80"
+491 decode ""\n\xe0\xa0\x80\t"" -> "\x0a\xe0\xa0\x80\x09"
+492 decode "\xe0\xa0\x80" error "unexpected character at 1"
+493 encode ""\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd""
+494 decode ""\xf0\x8f\xbf\xbf"" -> "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+495 decode ""\n\xf0\x8f\xbf\xbf\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\x09"
+496 decode "\xf0\x8f\xbf\xbf" error "unexpected character at 1"
+497 encode ""\xf0\x90\x80\x80""
+498 decode ""\xf0\x90\x80\x80"" -> "\xf0\x90\x80\x80"
+499 decode ""\n\xf0\x90\x80\x80\t"" -> "\x0a\xf0\x90\x80\x80\x09"
+500 decode "\xf0\x90\x80\x80" error "unexpected character at 1"
+501 encode ""\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd""
+502 decode ""\xf0\x90\x80"" -> "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+503 decode ""\n\xf0\x90\x80\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\x09"
+504 decode "\xf0\x90\x80" error "unexpected character at 1"
+505 encode ""\xf4\x8f\xbf\xbf""
+506 decode ""\xf4\x8f\xbf\xbf"" -> "\xf4\x8f\xbf\xbf"
+507 decode ""\n\xf4\x8f\xbf\xbf\t"" -> "\x0a\xf4\x8f\xbf\xbf\x09"
+508 decode "\xf4\x8f\xbf\xbf" error "unexpected character at 1"
+509 encode ""\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd""
+510 decode ""\xf4\x90\x80\x80"" -> "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+511 decode ""\n\xf4\x90\x80\x80\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\x09"
+512 decode "\xf4\x90\x80\x80" error "unexpected character at 1"
+513 encode ""\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd""
+514 decode ""\xf5\x80\x80\x80"" -> "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+515 decode ""\n\xf5\x80\x80\x80\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\x09"
+516 decode "\xf5\x80\x80\x80" error "unexpected character at 1"
+517 encode ""\xef\xbf\xbd\xef\xbf\xbd""
+518 decode ""\xfe\xff"" -> "\xef\xbf\xbd\xef\xbf\xbd"
+519 decode ""\n\xfe\xff\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\x09"
+520 decode "\xfe\xff" error "unexpected character at 1"
+521 encode ""\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd""
+522 decode ""\x80\x80\x80"" -> "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+523 decode ""\n\x80\x80\x80\t"" -> "\x0a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\x09"
+524 decode "\x80\x80\x80" error "unexpected character at 1"
+525 encode ""x\xef\xbf\xbdy\xef\xbf\xbdz""
+526 decode ""x\xffy\xfez"" -> "x\xef\xbf\xbdy\xef\xbf\xbdz"
+527 decode ""\nx\xffy\xfez\t"" -> "\x0ax\xef\xbf\xbdy\xef\xbf\xbdz\x09"
+528 decode "x\xffy\xfez" error "unexpected character at 1"
+529 encode ""\xef\xbf\xbf""
+530 decode ""\xef\xbf\xbf"" -> "\xef\xbf\xbf"
+531 decode ""\n\xef\xbf\xbf\t"" -> "\x0a\xef\xbf\xbf\x09"
+532 decode "\xef\xbf\xbf" error "unexpected character at 1"
+533 encode ""\u2028\u2029\xe2\x80\xaa""
+534 decode ""\xe2\x80\xa8\xe2\x80\xa9\xe2\x80\xaa"" -> "\xe2\x80\xa8\xe2\x80\xa9\xe2\x80\xaa"
+535 decode ""\n\xe2\x80\xa8\xe2\x80\xa9\xe2\x80\xaa\t"" -> "\x0a\xe2\x80\xa8\xe2\x80\xa9\xe2\x80\xaa\x09"
+536 decode "\xe2\x80\xa8\xe2\x80\xa9\xe2\x80\xaa" error "unexpected character at 1"
+537 encode ""\xef\xbf\xbd\u2028\u003c""
+538 decode ""\xff\xe2\x80\xa8<"" -> "\xef\xbf\xbd\xe2\x80\xa8<"
+539 decode ""\n\xff\xe2\x80\xa8<\t"" -> "\x0a\xef\xbf\xbd\xe2\x80\xa8<\x09"
+540 decode "\xff\xe2\x80\xa8<" error "unexpected character at 1"
+541 encode ""\xc3\xa9\xef\xbf\xbd\xc3\xa9""
+542 decode ""\xc3\xa9\xff\xc3\xa9"" -> "\xc3\xa9\xef\xbf\xbd\xc3\xa9"
+543 decode ""\n\xc3\xa9\xff\xc3\xa9\t"" -> "\x0a\xc3\xa9\xef\xbf\xbd\xc3\xa9\x09"
+544 decode "\xc3\xa9\xff\xc3\xa9" error "unexpected character at 1"
+545 encode "{"\xef\xbf\xbd":2,"\xef\xbf\xbd":1}"
+546 decode "{"\xff":1,"\xfe":2}" -> {"\xef\xbf\xbd"=2}
+547 encode ""\u003ca href='x'\u003e\u0026amp;\u003c/a\u003e""
+548 encode ""\x7f""
+549 encode ""/""
+550 encode ""a\\/b""
+551 encode ""\u0000""
+552 decode ""\x00"" error "control character in the string at 1"
+553 decode ""\\x00"" error "bad escape at 2"
+554 decode "1\x00" error "trailing characters at 2"
+555 decode "\x001" error "unexpected character at 1"
+556 encode ""\u0001""
+557 decode ""\x01"" error "control character in the string at 1"
+558 decode ""\\x01"" error "bad escape at 2"
+559 decode "1\x01" error "trailing characters at 2"
+560 decode "\x011" error "unexpected character at 1"
+561 encode ""\u0002""
+562 decode ""\x02"" error "control character in the string at 1"
+563 decode ""\\x02"" error "bad escape at 2"
+564 decode "1\x02" error "trailing characters at 2"
+565 decode "\x021" error "unexpected character at 1"
+566 encode ""\u0003""
+567 decode ""\x03"" error "control character in the string at 1"
+568 decode ""\\x03"" error "bad escape at 2"
+569 decode "1\x03" error "trailing characters at 2"
+570 decode "\x031" error "unexpected character at 1"
+571 encode ""\u0004""
+572 decode ""\x04"" error "control character in the string at 1"
+573 decode ""\\x04"" error "bad escape at 2"
+574 decode "1\x04" error "trailing characters at 2"
+575 decode "\x041" error "unexpected character at 1"
+576 encode ""\u0005""
+577 decode ""\x05"" error "control character in the string at 1"
+578 decode ""\\x05"" error "bad escape at 2"
+579 decode "1\x05" error "trailing characters at 2"
+580 decode "\x051" error "unexpected character at 1"
+581 encode ""\u0006""
+582 decode ""\x06"" error "control character in the string at 1"
+583 decode ""\\x06"" error "bad escape at 2"
+584 decode "1\x06" error "trailing characters at 2"
+585 decode "\x061" error "unexpected character at 1"
+586 encode ""\u0007""
+587 decode ""\x07"" error "control character in the string at 1"
+588 decode ""\\x07"" error "bad escape at 2"
+589 decode "1\x07" error "trailing characters at 2"
+590 decode "\x071" error "unexpected character at 1"
+591 encode ""\b""
+592 decode ""\x08"" error "control character in the string at 1"
+593 decode ""\\x08"" error "bad escape at 2"
+594 decode "1\x08" error "trailing characters at 2"
+595 decode "\x081" error "unexpected character at 1"
+596 encode ""\t""
+597 decode ""\x09"" error "control character in the string at 1"
+598 decode ""\\x09"" error "bad escape at 2"
+599 decode "1\x09" -> 1
+600 decode "\x091" -> 1
+601 encode ""\n""
+602 decode ""\x0a"" error "control character in the string at 1"
+603 decode ""\\x0a"" error "bad escape at 2"
+604 decode "1\x0a" -> 1
+605 decode "\x0a1" -> 1
+606 encode ""\u000b""
+607 decode ""\x0b"" error "control character in the string at 1"
+608 decode ""\\x0b"" error "bad escape at 2"
+609 decode "1\x0b" error "trailing characters at 2"
+610 decode "\x0b1" error "unexpected character at 1"
+611 encode ""\f""
+612 decode ""\x0c"" error "control character in the string at 1"
+613 decode ""\\x0c"" error "bad escape at 2"
+614 decode "1\x0c" error "trailing characters at 2"
+615 decode "\x0c1" error "unexpected character at 1"
+616 encode ""\r""
+617 decode ""\x0d"" error "control character in the string at 1"
+618 decode ""\\x0d"" error "bad escape at 2"
+619 decode "1\x0d" -> 1
+620 decode "\x0d1" -> 1
+621 encode ""\u000e""
+622 decode ""\x0e"" error "control character in the string at 1"
+623 decode ""\\x0e"" error "bad escape at 2"
+624 decode "1\x0e" error "trailing characters at 2"
+625 decode "\x0e1" error "unexpected character at 1"
+626 encode ""\u000f""
+627 decode ""\x0f"" error "control character in the string at 1"
+628 decode ""\\x0f"" error "bad escape at 2"
+629 decode "1\x0f" error "trailing characters at 2"
+630 decode "\x0f1" error "unexpected character at 1"
+631 encode ""\u0010""
+632 decode ""\x10"" error "control character in the string at 1"
+633 decode ""\\x10"" error "bad escape at 2"
+634 decode "1\x10" error "trailing characters at 2"
+635 decode "\x101" error "unexpected character at 1"
+636 encode ""\u0011""
+637 decode ""\x11"" error "control character in the string at 1"
+638 decode ""\\x11"" error "bad escape at 2"
+639 decode "1\x11" error "trailing characters at 2"
+640 decode "\x111" error "unexpected character at 1"
+641 encode ""\u0012""
+642 decode ""\x12"" error "control character in the string at 1"
+643 decode ""\\x12"" error "bad escape at 2"
+644 decode "1\x12" error "trailing characters at 2"
+645 decode "\x121" error "unexpected character at 1"
+646 encode ""\u0013""
+647 decode ""\x13"" error "control character in the string at 1"
+648 decode ""\\x13"" error "bad escape at 2"
+649 decode "1\x13" error "trailing characters at 2"
+650 decode "\x131" error "unexpected character at 1"
+651 encode ""\u0014""
+652 decode ""\x14"" error "control character in the string at 1"
+653 decode ""\\x14"" error "bad escape at 2"
+654 decode "1\x14" error "trailing characters at 2"
+655 decode "\x141" error "unexpected character at 1"
+656 encode ""\u0015""
+657 decode ""\x15"" error "control character in the string at 1"
+658 decode ""\\x15"" error "bad escape at 2"
+659 decode "1\x15" error "trailing characters at 2"
+660 decode "\x151" error "unexpected character at 1"
+661 encode ""\u0016""
+662 decode ""\x16"" error "control character in the string at 1"
+663 decode ""\\x16"" error "bad escape at 2"
+664 decode "1\x16" error "trailing characters at 2"
+665 decode "\x161" error "unexpected character at 1"
+666 encode ""\u0017""
+667 decode ""\x17"" error "control character in the string at 1"
+668 decode ""\\x17"" error "bad escape at 2"
+669 decode "1\x17" error "trailing characters at 2"
+670 decode "\x171" error "unexpected character at 1"
+671 encode ""\u0018""
+672 decode ""\x18"" error "control character in the string at 1"
+673 decode ""\\x18"" error "bad escape at 2"
+674 decode "1\x18" error "trailing characters at 2"
+675 decode "\x181" error "unexpected character at 1"
+676 encode ""\u0019""
+677 decode ""\x19"" error "control character in the string at 1"
+678 decode ""\\x19"" error "bad escape at 2"
+679 decode "1\x19" error "trailing characters at 2"
+680 decode "\x191" error "unexpected character at 1"
+681 encode ""\u001a""
+682 decode ""\x1a"" error "control character in the string at 1"
+683 decode ""\\x1a"" error "bad escape at 2"
+684 decode "1\x1a" error "trailing characters at 2"
+685 decode "\x1a1" error "unexpected character at 1"
+686 encode ""\u001b""
+687 decode ""\x1b"" error "control character in the string at 1"
+688 decode ""\\x1b"" error "bad escape at 2"
+689 decode "1\x1b" error "trailing characters at 2"
+690 decode "\x1b1" error "unexpected character at 1"
+691 encode ""\u001c""
+692 decode ""\x1c"" error "control character in the string at 1"
+693 decode ""\\x1c"" error "bad escape at 2"
+694 decode "1\x1c" error "trailing characters at 2"
+695 decode "\x1c1" error "unexpected character at 1"
+696 encode ""\u001d""
+697 decode ""\x1d"" error "control character in the string at 1"
+698 decode ""\\x1d"" error "bad escape at 2"
+699 decode "1\x1d" error "trailing characters at 2"
+700 decode "\x1d1" error "unexpected character at 1"
+701 encode ""\u001e""
+702 decode ""\x1e"" error "control character in the string at 1"
+703 decode ""\\x1e"" error "bad escape at 2"
+704 decode "1\x1e" error "trailing characters at 2"
+705 decode "\x1e1" error "unexpected character at 1"
+706 encode ""\u001f""
+707 decode ""\x1f"" error "control character in the string at 1"
+708 decode ""\\x1f"" error "bad escape at 2"
+709 decode "1\x1f" error "trailing characters at 2"
+710 decode "\x1f1" error "unexpected character at 1"
+711 encode "" ""
+712 decode "" "" -> " "
+713 decode ""\ "" error "bad escape at 2"
+714 decode "1 " -> 1
+715 decode " 1" -> 1
+716 encode ""!""
+717 decode ""!"" -> "!"
+718 decode ""\!"" error "bad escape at 2"
+719 decode "1!" error "trailing characters at 2"
+720 decode "!1" error "unexpected character at 1"
+721 encode ""\"""
+722 decode """"" error "trailing characters at 3"
+723 decode ""\""" -> """
+724 decode "1"" error "trailing characters at 2"
+725 decode ""1" error "unterminated string"
+726 encode ""#""
+727 decode ""#"" -> "#"
+728 decode ""\#"" error "bad escape at 2"
+729 decode "1#" error "trailing characters at 2"
+730 decode "#1" error "unexpected character at 1"
+731 encode ""$""
+732 decode ""$"" -> "$"
+733 decode ""\$"" error "bad escape at 2"
+734 decode "1$" error "trailing characters at 2"
+735 decode "$1" error "unexpected character at 1"
+736 encode ""%""
+737 decode ""%"" -> "%"
+738 decode ""\%"" error "bad escape at 2"
+739 decode "1%" error "trailing characters at 2"
+740 decode "%1" error "unexpected character at 1"
+741 encode ""\u0026""
+742 decode ""&"" -> "&"
+743 decode ""\&"" error "bad escape at 2"
+744 decode "1&" error "trailing characters at 2"
+745 decode "&1" error "unexpected character at 1"
+746 encode ""'""
+747 decode ""'"" -> "'"
+748 decode ""\'"" error "bad escape at 2"
+749 decode "1'" error "trailing characters at 2"
+750 decode "'1" error "unexpected character at 1"
+751 encode ""(""
+752 decode ""("" -> "("
+753 decode ""\("" error "bad escape at 2"
+754 decode "1(" error "trailing characters at 2"
+755 decode "(1" error "unexpected character at 1"
+756 encode "")""
+757 decode "")"" -> ")"
+758 decode ""\)"" error "bad escape at 2"
+759 decode "1)" error "trailing characters at 2"
+760 decode ")1" error "unexpected character at 1"
+761 encode ""*""
+762 decode ""*"" -> "*"
+763 decode ""\*"" error "bad escape at 2"
+764 decode "1*" error "trailing characters at 2"
+765 decode "*1" error "unexpected character at 1"
+766 encode ""+""
+767 decode ""+"" -> "+"
+768 decode ""\+"" error "bad escape at 2"
+769 decode "1+" error "trailing characters at 2"
+770 decode "+1" error "unexpected character at 1"
+771 encode "",""
+772 decode "","" -> ","
+773 decode ""\,"" error "bad escape at 2"
+774 decode "1," error "trailing characters at 2"
+775 decode ",1" error "unexpected character at 1"
+776 encode ""-""
+777 decode ""-"" -> "-"
+778 decode ""\-"" error "bad escape at 2"
+779 decode "1-" error "trailing characters at 2"
+780 decode "-1" -> -1
+781 encode "".""
+782 decode ""."" -> "."
+783 decode ""\."" error "bad escape at 2"
+784 decode "1." error "bad number at 1"
+785 decode ".1" error "unexpected character at 1"
+786 encode ""/""
+787 decode ""/"" -> "/"
+788 decode ""\/"" -> "/"
+789 decode "1/" error "trailing characters at 2"
+790 decode "/1" error "unexpected character at 1"
+791 encode ""0""
+792 decode ""0"" -> "0"
+793 decode ""\0"" error "bad escape at 2"
+794 decode "10" -> 10
+795 decode "01" error "trailing characters at 2"
+796 encode ""1""
+797 decode ""1"" -> "1"
+798 decode ""\1"" error "bad escape at 2"
+799 decode "11" -> 11
+800 decode "11" -> 11
+801 encode ""2""
+802 decode ""2"" -> "2"
+803 decode ""\2"" error "bad escape at 2"
+804 decode "12" -> 12
+805 decode "21" -> 21
+806 encode ""3""
+807 decode ""3"" -> "3"
+808 decode ""\3"" error "bad escape at 2"
+809 decode "13" -> 13
+810 decode "31" -> 31
+811 encode ""4""
+812 decode ""4"" -> "4"
+813 decode ""\4"" error "bad escape at 2"
+814 decode "14" -> 14
+815 decode "41" -> 41
+816 encode ""5""
+817 decode ""5"" -> "5"
+818 decode ""\5"" error "bad escape at 2"
+819 decode "15" -> 15
+820 decode "51" -> 51
+821 encode ""6""
+822 decode ""6"" -> "6"
+823 decode ""\6"" error "bad escape at 2"
+824 decode "16" -> 16
+825 decode "61" -> 61
+826 encode ""7""
+827 decode ""7"" -> "7"
+828 decode ""\7"" error "bad escape at 2"
+829 decode "17" -> 17
+830 decode "71" -> 71
+831 encode ""8""
+832 decode ""8"" -> "8"
+833 decode ""\8"" error "bad escape at 2"
+834 decode "18" -> 18
+835 decode "81" -> 81
+836 encode ""9""
+837 decode ""9"" -> "9"
+838 decode ""\9"" error "bad escape at 2"
+839 decode "19" -> 19
+840 decode "91" -> 91
+841 encode "":""
+842 decode "":"" -> ":"
+843 decode ""\:"" error "bad escape at 2"
+844 decode "1:" error "trailing characters at 2"
+845 decode ":1" error "unexpected character at 1"
+846 encode "";""
+847 decode "";"" -> ";"
+848 decode ""\;"" error "bad escape at 2"
+849 decode "1;" error "trailing characters at 2"
+850 decode ";1" error "unexpected character at 1"
+851 encode ""\u003c""
+852 decode ""<"" -> "<"
+853 decode ""\<"" error "bad escape at 2"
+854 decode "1<" error "trailing characters at 2"
+855 decode "<1" error "unexpected character at 1"
+856 encode ""=""
+857 decode ""="" -> "="
+858 decode ""\="" error "bad escape at 2"
+859 decode "1=" error "trailing characters at 2"
+860 decode "=1" error "unexpected character at 1"
+861 encode ""\u003e""
+862 decode "">"" -> ">"
+863 decode ""\>"" error "bad escape at 2"
+864 decode "1>" error "trailing characters at 2"
+865 decode ">1" error "unexpected character at 1"
+866 encode ""?""
+867 decode ""?"" -> "?"
+868 decode ""\?"" error "bad escape at 2"
+869 decode "1?" error "trailing characters at 2"
+870 decode "?1" error "unexpected character at 1"
+871 encode ""@""
+872 decode ""@"" -> "@"
+873 decode ""\@"" error "bad escape at 2"
+874 decode "1@" error "trailing characters at 2"
+875 decode "@1" error "unexpected character at 1"
+876 encode ""A""
+877 decode ""A"" -> "A"
+878 decode ""\A"" error "bad escape at 2"
+879 decode "1A" error "trailing characters at 2"
+880 decode "A1" error "unexpected character at 1"
+881 encode ""B""
+882 decode ""B"" -> "B"
+883 decode ""\B"" error "bad escape at 2"
+884 decode "1B" error "trailing characters at 2"
+885 decode "B1" error "unexpected character at 1"
+886 encode ""C""
+887 decode ""C"" -> "C"
+888 decode ""\C"" error "bad escape at 2"
+889 decode "1C" error "trailing characters at 2"
+890 decode "C1" error "unexpected character at 1"
+891 encode ""D""
+892 decode ""D"" -> "D"
+893 decode ""\D"" error "bad escape at 2"
+894 decode "1D" error "trailing characters at 2"
+895 decode "D1" error "unexpected character at 1"
+896 encode ""E""
+897 decode ""E"" -> "E"
+898 decode ""\E"" error "bad escape at 2"
+899 decode "1E" error "bad number at 1"
+900 decode "E1" error "unexpected character at 1"
+901 encode ""F""
+902 decode ""F"" -> "F"
+903 decode ""\F"" error "bad escape at 2"
+904 decode "1F" error "trailing characters at 2"
+905 decode "F1" error "unexpected character at 1"
+906 encode ""G""
+907 decode ""G"" -> "G"
+908 decode ""\G"" error "bad escape at 2"
+909 decode "1G" error "trailing characters at 2"
+910 decode "G1" error "unexpected character at 1"
+911 encode ""H""
+912 decode ""H"" -> "H"
+913 decode ""\H"" error "bad escape at 2"
+914 decode "1H" error "trailing characters at 2"
+915 decode "H1" error "unexpected character at 1"
+916 encode ""I""
+917 decode ""I"" -> "I"
+918 decode ""\I"" error "bad escape at 2"
+919 decode "1I" error "trailing characters at 2"
+920 decode "I1" error "unexpected character at 1"
+921 encode ""J""
+922 decode ""J"" -> "J"
+923 decode ""\J"" error "bad escape at 2"
+924 decode "1J" error "trailing characters at 2"
+925 decode "J1" error "unexpected character at 1"
+926 encode ""K""
+927 decode ""K"" -> "K"
+928 decode ""\K"" error "bad escape at 2"
+929 decode "1K" error "trailing characters at 2"
+930 decode "K1" error "unexpected character at 1"
+931 encode ""L""
+932 decode ""L"" -> "L"
+933 decode ""\L"" error "bad escape at 2"
+934 decode "1L" error "trailing characters at 2"
+935 decode "L1" error "unexpected character at 1"
+936 encode ""M""
+937 decode ""M"" -> "M"
+938 decode ""\M"" error "bad escape at 2"
+939 decode "1M" error "trailing characters at 2"
+940 decode "M1" error "unexpected character at 1"
+941 encode ""N""
+942 decode ""N"" -> "N"
+943 decode ""\N"" error "bad escape at 2"
+944 decode "1N" error "trailing characters at 2"
+945 decode "N1" error "unexpected character at 1"
+946 encode ""O""
+947 decode ""O"" -> "O"
+948 decode ""\O"" error "bad escape at 2"
+949 decode "1O" error "trailing characters at 2"
+950 decode "O1" error "unexpected character at 1"
+951 encode ""P""
+952 decode ""P"" -> "P"
+953 decode ""\P"" error "bad escape at 2"
+954 decode "1P" error "trailing characters at 2"
+955 decode "P1" error "unexpected character at 1"
+956 encode ""Q""
+957 decode ""Q"" -> "Q"
+958 decode ""\Q"" error "bad escape at 2"
+959 decode "1Q" error "trailing characters at 2"
+960 decode "Q1" error "unexpected character at 1"
+961 encode ""R""
+962 decode ""R"" -> "R"
+963 decode ""\R"" error "bad escape at 2"
+964 decode "1R" error "trailing characters at 2"
+965 decode "R1" error "unexpected character at 1"
+966 encode ""S""
+967 decode ""S"" -> "S"
+968 decode ""\S"" error "bad escape at 2"
+969 decode "1S" error "trailing characters at 2"
+970 decode "S1" error "unexpected character at 1"
+971 encode ""T""
+972 decode ""T"" -> "T"
+973 decode ""\T"" error "bad escape at 2"
+974 decode "1T" error "trailing characters at 2"
+975 decode "T1" error "unexpected character at 1"
+976 encode ""U""
+977 decode ""U"" -> "U"
+978 decode ""\U"" error "bad escape at 2"
+979 decode "1U" error "trailing characters at 2"
+980 decode "U1" error "unexpected character at 1"
+981 encode ""V""
+982 decode ""V"" -> "V"
+983 decode ""\V"" error "bad escape at 2"
+984 decode "1V" error "trailing characters at 2"
+985 decode "V1" error "unexpected character at 1"
+986 encode ""W""
+987 decode ""W"" -> "W"
+988 decode ""\W"" error "bad escape at 2"
+989 decode "1W" error "trailing characters at 2"
+990 decode "W1" error "unexpected character at 1"
+991 encode ""X""
+992 decode ""X"" -> "X"
+993 decode ""\X"" error "bad escape at 2"
+994 decode "1X" error "trailing characters at 2"
+995 decode "X1" error "unexpected character at 1"
+996 encode ""Y""
+997 decode ""Y"" -> "Y"
+998 decode ""\Y"" error "bad escape at 2"
+999 decode "1Y" error "trailing characters at 2"
+1000 decode "Y1" error "unexpected character at 1"
+1001 encode ""Z""
+1002 decode ""Z"" -> "Z"
+1003 decode ""\Z"" error "bad escape at 2"
+1004 decode "1Z" error "trailing characters at 2"
+1005 decode "Z1" error "unexpected character at 1"
+1006 encode ""[""
+1007 decode ""["" -> "["
+1008 decode ""\["" error "bad escape at 2"
+1009 decode "1[" error "trailing characters at 2"
+1010 decode "[1" error "unexpected end of JSON"
+1011 encode ""\\""
+1012 decode ""\"" error "unterminated string"
+1013 decode ""\\"" -> "\"
+1014 decode "1\" error "trailing characters at 2"
+1015 decode "\1" error "unexpected character at 1"
+1016 encode ""]""
+1017 decode ""]"" -> "]"
+1018 decode ""\]"" error "bad escape at 2"
+1019 decode "1]" error "trailing characters at 2"
+1020 decode "]1" error "unexpected character at 1"
+1021 encode ""^""
+1022 decode ""^"" -> "^"
+1023 decode ""\^"" error "bad escape at 2"
+1024 decode "1^" error "trailing characters at 2"
+1025 decode "^1" error "unexpected character at 1"
+1026 encode ""_""
+1027 decode ""_"" -> "_"
+1028 decode ""\_"" error "bad escape at 2"
+1029 decode "1_" error "trailing characters at 2"
+1030 decode "_1" error "unexpected character at 1"
+1031 encode ""`""
+1032 decode ""`"" -> "`"
+1033 decode ""\`"" error "bad escape at 2"
+1034 decode "1`" error "trailing characters at 2"
+1035 decode "`1" error "unexpected character at 1"
+1036 encode ""a""
+1037 decode ""a"" -> "a"
+1038 decode ""\a"" error "bad escape at 2"
+1039 decode "1a" error "trailing characters at 2"
+1040 decode "a1" error "unexpected character at 1"
+1041 encode ""b""
+1042 decode ""b"" -> "b"
+1043 decode ""\b"" -> "\x08"
+1044 decode "1b" error "trailing characters at 2"
+1045 decode "b1" error "unexpected character at 1"
+1046 encode ""c""
+1047 decode ""c"" -> "c"
+1048 decode ""\c"" error "bad escape at 2"
+1049 decode "1c" error "trailing characters at 2"
+1050 decode "c1" error "unexpected character at 1"
+1051 encode ""d""
+1052 decode ""d"" -> "d"
+1053 decode ""\d"" error "bad escape at 2"
+1054 decode "1d" error "trailing characters at 2"
+1055 decode "d1" error "unexpected character at 1"
+1056 encode ""e""
+1057 decode ""e"" -> "e"
+1058 decode ""\e"" error "bad escape at 2"
+1059 decode "1e" error "bad number at 1"
+1060 decode "e1" error "unexpected character at 1"
+1061 encode ""f""
+1062 decode ""f"" -> "f"
+1063 decode ""\f"" -> "\x0c"
+1064 decode "1f" error "trailing characters at 2"
+1065 decode "f1" error "unexpected character at 1"
+1066 encode ""g""
+1067 decode ""g"" -> "g"
+1068 decode ""\g"" error "bad escape at 2"
+1069 decode "1g" error "trailing characters at 2"
+1070 decode "g1" error "unexpected character at 1"
+1071 encode ""h""
+1072 decode ""h"" -> "h"
+1073 decode ""\h"" error "bad escape at 2"
+1074 decode "1h" error "trailing characters at 2"
+1075 decode "h1" error "unexpected character at 1"
+1076 encode ""i""
+1077 decode ""i"" -> "i"
+1078 decode ""\i"" error "bad escape at 2"
+1079 decode "1i" error "trailing characters at 2"
+1080 decode "i1" error "unexpected character at 1"
+1081 encode ""j""
+1082 decode ""j"" -> "j"
+1083 decode ""\j"" error "bad escape at 2"
+1084 decode "1j" error "trailing characters at 2"
+1085 decode "j1" error "unexpected character at 1"
+1086 encode ""k""
+1087 decode ""k"" -> "k"
+1088 decode ""\k"" error "bad escape at 2"
+1089 decode "1k" error "trailing characters at 2"
+1090 decode "k1" error "unexpected character at 1"
+1091 encode ""l""
+1092 decode ""l"" -> "l"
+1093 decode ""\l"" error "bad escape at 2"
+1094 decode "1l" error "trailing characters at 2"
+1095 decode "l1" error "unexpected character at 1"
+1096 encode ""m""
+1097 decode ""m"" -> "m"
+1098 decode ""\m"" error "bad escape at 2"
+1099 decode "1m" error "trailing characters at 2"
+1100 decode "m1" error "unexpected character at 1"
+1101 encode ""n""
+1102 decode ""n"" -> "n"
+1103 decode ""\n"" -> "\x0a"
+1104 decode "1n" error "trailing characters at 2"
+1105 decode "n1" error "unexpected character at 1"
+1106 encode ""o""
+1107 decode ""o"" -> "o"
+1108 decode ""\o"" error "bad escape at 2"
+1109 decode "1o" error "trailing characters at 2"
+1110 decode "o1" error "unexpected character at 1"
+1111 encode ""p""
+1112 decode ""p"" -> "p"
+1113 decode ""\p"" error "bad escape at 2"
+1114 decode "1p" error "trailing characters at 2"
+1115 decode "p1" error "unexpected character at 1"
+1116 encode ""q""
+1117 decode ""q"" -> "q"
+1118 decode ""\q"" error "bad escape at 2"
+1119 decode "1q" error "trailing characters at 2"
+1120 decode "q1" error "unexpected character at 1"
+1121 encode ""r""
+1122 decode ""r"" -> "r"
+1123 decode ""\r"" -> "\x0d"
+1124 decode "1r" error "trailing characters at 2"
+1125 decode "r1" error "unexpected character at 1"
+1126 encode ""s""
+1127 decode ""s"" -> "s"
+1128 decode ""\s"" error "bad escape at 2"
+1129 decode "1s" error "trailing characters at 2"
+1130 decode "s1" error "unexpected character at 1"
+1131 encode ""t""
+1132 decode ""t"" -> "t"
+1133 decode ""\t"" -> "\x09"
+1134 decode "1t" error "trailing characters at 2"
+1135 decode "t1" error "unexpected character at 1"
+1136 encode ""u""
+1137 decode ""u"" -> "u"
+1138 decode ""\u"" error "bad \u escape at 2"
+1139 decode "1u" error "trailing characters at 2"
+1140 decode "u1" error "unexpected character at 1"
+1141 encode ""v""
+1142 decode ""v"" -> "v"
+1143 decode ""\v"" error "bad escape at 2"
+1144 decode "1v" error "trailing characters at 2"
+1145 decode "v1" error "unexpected character at 1"
+1146 encode ""w""
+1147 decode ""w"" -> "w"
+1148 decode ""\w"" error "bad escape at 2"
+1149 decode "1w" error "trailing characters at 2"
+1150 decode "w1" error "unexpected character at 1"
+1151 encode ""x""
+1152 decode ""x"" -> "x"
+1153 decode ""\x"" error "bad escape at 2"
+1154 decode "1x" error "trailing characters at 2"
+1155 decode "x1" error "unexpected character at 1"
+1156 encode ""y""
+1157 decode ""y"" -> "y"
+1158 decode ""\y"" error "bad escape at 2"
+1159 decode "1y" error "trailing characters at 2"
+1160 decode "y1" error "unexpected character at 1"
+1161 encode ""z""
+1162 decode ""z"" -> "z"
+1163 decode ""\z"" error "bad escape at 2"
+1164 decode "1z" error "trailing characters at 2"
+1165 decode "z1" error "unexpected character at 1"
+1166 encode ""{""
+1167 decode ""{"" -> "{"
+1168 decode ""\{"" error "bad escape at 2"
+1169 decode "1{" error "trailing characters at 2"
+1170 decode "{1" error "expected a string key at 2"
+1171 encode ""|""
+1172 decode ""|"" -> "|"
+1173 decode ""\|"" error "bad escape at 2"
+1174 decode "1|" error "trailing characters at 2"
+1175 decode "|1" error "unexpected character at 1"
+1176 encode ""}""
+1177 decode ""}"" -> "}"
+1178 decode ""\}"" error "bad escape at 2"
+1179 decode "1}" error "trailing characters at 2"
+1180 decode "}1" error "unexpected character at 1"
+1181 encode ""~""
+1182 decode ""~"" -> "~"
+1183 decode ""\~"" error "bad escape at 2"
+1184 decode "1~" error "trailing characters at 2"
+1185 decode "~1" error "unexpected character at 1"
+1186 encode ""\x7f""
+1187 decode ""\x7f"" -> "\x7f"
+1188 decode ""\\x7f"" error "bad escape at 2"
+1189 decode "1\x7f" error "trailing characters at 2"
+1190 decode "\x7f1" error "unexpected character at 1"
+1191 encode "{"1":"str"}"
+1192 encode "{\x0a  "1": "str"\x0a}"
+1193 encode "{"1":"str"}"
+1194 encode "{\x0a  "1": "str"\x0a}"
+1195 encode "{"1.5":2}"
+1196 encode "{\x0a  "1.5": 2\x0a}"
+1197 encode "{"1000000000000000000000":1}"
+1198 encode "{\x0a  "1000000000000000000000": 1\x0a}"
+1199 encode "{"0.0000001":1}"
+1200 encode "{\x0a  "0.0000001": 1\x0a}"
+1201 encode "{"0.1":1}"
+1202 encode "{\x0a  "0.1": 1\x0a}"
+1203 encode "{"9007199254740992":1}"
+1204 encode "{\x0a  "9007199254740992": 1\x0a}"
+1205 encode "{"1000000000000000":1}"
+1206 encode "{\x0a  "1000000000000000": 1\x0a}"
+1207 encode "{"-0.5":1}"
+1208 encode "{\x0a  "-0.5": 1\x0a}"
+1209 encode "{"+Inf":1}"
+1210 encode "{\x0a  "+Inf": 1\x0a}"
+1211 encode "{"-Inf":1}"
+1212 encode "{\x0a  "-Inf": 1\x0a}"
+1213 encode "{"0.3333333333333333":1}"
+1214 encode "{\x0a  "0.3333333333333333": 1\x0a}"
+1215 encode "{"2":1,"4":1}"
+1216 encode "{\x0a  "2": 1,\x0a  "4": 1\x0a}"
+1217 encode "{"2":1,"3":1}"
+1218 encode "{\x0a  "2": 1,\x0a  "3": 1\x0a}"
+1219 encode "{"1":1,"3":3,"4":4}"
+1220 encode "{\x0a  "1": 1,\x0a  "3": 3,\x0a  "4": 4\x0a}"
+1221 encode "{"2":1}"
+1222 encode "{\x0a  "2": 1\x0a}"
+1223 encode "[1]"
+1224 encode "[\x0a  1\x0a]"
+1225 encode "{}"
+1226 encode "{}"
+1227 encode "{"a":[],"b":{},"c":[[],{}]}"
+1228 encode "{\x0a  "a": [],\x0a  "b": {},\x0a  "c": [\x0a    [],\x0a    {}\x0a  ]\x0a}"
+1229 encode "{\x0a  "a": [\x0a    1\x0a  ]\x0a}"
+1230 encode "{\x0a  "a": [\x0a    1\x0a  ]\x0a}"
+1231 encode "{\x0a  "a": [\x0a    1\x0a  ]\x0a}"
+1232 encode "{"a":[1]}"
+1233 encode "{"a":[1]}"
+1234 options nil 1
+1235 options nil 1
+1236 options nil 1
+1237 options nil 1
+1238 options true
+1239 encode "[-0,0]"
+1240 back true
+1241 encode "[1,-1]"
+1242 back true
+1243 encode "[100,-100]"
+1244 back true
+1245 encode "[-3,3]"
+1246 back true
+1247 encode "[0.000001,-0.000001]"
+1248 back true
+1249 encode "[0.0000015,-0.0000015]"
+1250 back true
+1251 encode "[0.00001,-0.00001]"
+1252 back true
+1253 encode "[1.234e-7,-1.234e-7]"
+1254 back true
+1255 encode "[0.000001,-0.000001]"
+1256 back true
+1257 encode "[0.000001,-0.000001]"
+1258 back true
+1259 encode "[1e-7,-1e-7]"
+1260 back true
+1261 encode "[-1e-7,1e-7]"
+1262 back true
+1263 encode "[100000000000000,-100000000000000]"
+1264 back true
+1265 encode "[1000000000000000,-1000000000000000]"
+1266 back true
+1267 encode "[10000000000000000,-10000000000000000]"
+1268 back true
+1269 encode "[999999999999999.9,-999999999999999.9]"
+1270 back true
+1271 encode "[1000000000000000.1,-1000000000000000.1]"
+1272 back true
+1273 encode "[2147483647,-2147483647]"
+1274 back true
+1275 encode "[2147483648,-2147483648]"
+1276 back true
+1277 encode "[4294967296,-4294967296]"
+1278 back true
+1279 encode "[9007199254740991,-9007199254740991]"
+1280 back true
+1281 encode "[9007199254740992,-9007199254740992]"
+1282 back true
+1283 encode "[9007199254740994,-9007199254740994]"
+1284 back true
+1285 encode "[9223372036854776000,-9223372036854776000]"
+1286 back true
+1287 encode "[-9223372036854776000,9223372036854776000]"
+1288 back true
+1289 encode "[18446744073709552000,-18446744073709552000]"
+1290 back true
+1291 encode "[10000000000000000000,-10000000000000000000]"
+1292 back true
+1293 encode "[100000000000000000000,-100000000000000000000]"
+1294 back true
+1295 encode "[999999999999999900000,-999999999999999900000]"
+1296 back true
+1297 encode "[1e+21,-1e+21]"
+1298 back true
+1299 encode "[-1e+21,1e+21]"
+1300 back true
+1301 encode "[1e+22,-1e+22]"
+1302 back true
+1303 encode "[1.5e+21,-1.5e+21]"
+1304 back true
+1305 encode "[123456789012345680,-123456789012345680]"
+1306 back true
+1307 encode "[123456789012345670000,-123456789012345670000]"
+1308 back true
+1309 encode "[1.2345678901234568e+21,-1.2345678901234568e+21]"
+1310 back true
+1311 encode "[1234567.8,-1234567.8]"
+1312 back true
+1313 encode "[4.35,-4.35]"
+1314 back true
+1315 encode "[0.30000000000000004,-0.30000000000000004]"
+1316 back true
+1317 encode "[1.7976931348623157e+308,-1.7976931348623157e+308]"
+1318 back true
+1319 encode "[2.2250738585072014e-308,-2.2250738585072014e-308]"
+1320 back true
+1321 encode "[2.225073858507201e-308,-2.225073858507201e-308]"
+1322 back true
+1323 encode "[5e-324,-5e-324]"
+1324 back true
+1325 encode "[1e-323,-1e-323]"
+1326 back true
+1327 encode "[1.5e-323,-1.5e-323]"
+1328 back true
+1329 encode "[1e-310,-1e-310]"
+1330 back true
+1331 encode "[1e+23,-1e+23]"
+1332 back true
+1333 encode "[9e-265,-9e-265]"
+1334 back true
+1335 encode "[5.684341886080802e-14,-5.684341886080802e-14]"
+1336 back true
+1337 encode "[1.1805916207174113e+21,-1.1805916207174113e+21]"
+1338 back true
+1339 power -1071 4e-323
+1340 power -1064 5.06e-321
+1341 power -1057 6.4758e-319
+1342 power -1050 8.289046e-317
+1343 power -1043 1.0609978955e-314
+1344 power -1036 1.35807730622e-312
+1345 power -1029 1.73833895195875e-310
+1346 power -1022 2.2250738585072014e-308
+1347 power -1015 2.848094538889218e-306
+1348 power -1008 3.645561009778199e-304
+1349 power -1001 4.6663180925160944e-302
+1350 power -994 5.972887158420601e-300
+1351 power -987 7.645295562778369e-298
+1352 power -980 9.785978320356312e-296
+1353 power -973 1.252605225005608e-293
+1354 power -966 1.6033346880071782e-291
+1355 power -959 2.0522684006491881e-289
+1356 power -952 2.626903552830961e-287
+1357 power -945 3.36243654762363e-285
+1358 power -938 4.303918780958246e-283
+1359 power -931 5.509016039626555e-281
+1360 power -924 7.051540530721991e-279
+1361 power -917 9.025971879324148e-277
+1362 power -910 1.155324400553491e-274
+1363 power -903 1.4788152327084684e-272
+1364 power -896 1.8928834978668395e-270
+1365 power -889 2.4228908772695546e-268
+1366 power -882 3.10130032290503e-266
+1367 power -875 3.9696644133184383e-264
+1368 power -868 5.081170449047601e-262
+1369 power -861 6.503898174780929e-260
+1370 power -854 8.32498966371959e-258
+1371 power -847 1.0655986769561075e-255
+1372 power -840 1.3639663065038175e-253
+1373 power -833 1.7458768723248864e-251
+1374 power -826 2.2347223965758547e-249
+1375 power -819 2.860444667617094e-247
+1376 power -812 3.6613691745498803e-245
+1377 power -805 4.686552543423847e-243
+1378 power -798 5.998787255582524e-241
+1379 power -791 7.678447687145631e-239
+1380 power -784 9.828413039546407e-237
+1381 power -777 1.2580368690619401e-234
+1382 power -770 1.6102871923992833e-232
+1383 power -763 2.0611676062710827e-230
+1384 power -756 2.638294536026986e-228
+1385 power -749 3.377017006114542e-226
+1386 power -742 4.322581767826614e-224
+1387 power -735 5.5329046628180653e-222
+1388 power -728 7.082117968407124e-220
+1389 power -721 9.065110999561118e-218
+1390 power -714 1.1603342079438231e-215
+1391 power -707 1.4852277861680936e-213
+1392 power -700 1.90109156629516e-211
+1393 power -693 2.4333972048578046e-209
+1394 power -686 3.11474842221799e-207
+1395 power -679 3.986877980439027e-205
+1396 power -672 5.103203814961955e-203
+1397 power -665 6.532100883151302e-201
+1398 power -658 8.361089130433666e-199
+1399 power -651 1.0702194086955093e-196
+1400 power -644 1.369880843130252e-194
+1401 power -637 1.7534474792067224e-192
+1402 power -630 2.2444127733846047e-190
+1403 power -623 2.872848349932294e-188
+1404 power -616 3.6772458879133364e-186
+1405 power -609 4.706874736529071e-184
+1406 power -602 6.02479966275721e-182
+1407 power -595 7.71174356832923e-180
+1408 power -588 9.871031767461413e-178
+1409 power -581 1.263492066235061e-175
+1410 power -574 1.617269844780878e-173
+1411 power -567 2.070105401319524e-171
+1412 power -560 2.6497349136889905e-169
+1413 power -553 3.391660689521908e-167
+1414 power -546 4.341325682588042e-165
+1415 power -539 5.556896873712694e-163
+1416 power -532 7.112827998352248e-161
+1417 power -525 9.104419837890877e-159
+1418 power -518 1.1653657392500323e-156
+1419 power -511 1.4916681462400413e-154
+1420 power -504 1.909335227187253e-152
+1421 power -497 2.443949090799684e-150
+1422 power -490 3.1282548362235952e-148
+1423 power -483 4.004166190366202e-146
+1424 power -476 5.1253327236687384e-144
+1425 power -469 6.560425886295985e-142
+1426 power -462 8.397345134458861e-140
+1427 power -455 1.0748601772107342e-137
+1428 power -448 1.3758210268297398e-135
+1429 power -441 1.761050914342067e-133
+1430 power -434 2.2541451703578456e-131
+1431 power -427 2.8853058180580424e-129
+1432 power -420 3.6931914471142943e-127
+1433 power -413 4.727285052306297e-125
+1434 power -406 6.05092486695206e-123
+1435 power -399 7.745183829698637e-121
+1436 power -392 9.913835302014255e-119
+1437 power -385 1.2689709186578246e-116
+1438 power -378 1.6242827758820155e-114
+1439 power -371 2.07908195312898e-112
+1440 power -364 2.6612249000050942e-110
+1441 power -357 3.4063678720065206e-108
+1442 power -350 4.3601508761683463e-106
+1443 power -343 5.5809931214954833e-104
+1444 power -336 7.143671195514219e-102
+1445 power -329 9.1438991302582e-100
+1446 power -322 1.1704190886730496e-97
+1447 power -315 1.4981364335015035e-95
+1448 power -308 1.9176146348819244e-93
+1449 power -301 2.4545467326488633e-91
+1450 power -294 3.141819817790545e-89
+1451 power -287 4.021529366771898e-87
+1452 power -280 5.147557589468029e-85
+1453 power -273 6.588873714519077e-83
+1454 power -266 8.433758354584419e-81
+1455 power -259 1.0795210693868056e-78
+1456 power -252 1.3817869688151111e-76
+1457 power -245 1.7686873200833423e-74
+1458 power -238 2.263919769706678e-72
+1459 power -231 2.897817305224548e-70
+1460 power -224 3.7092061506874214e-68
+1461 power -217 4.7477838728798994e-66
+1462 power -210 6.077163357286271e-64
+1463 power -203 7.778769097326427e-62
+1464 power -196 9.956824444577827e-60
+1465 power -189 1.2744735289059618e-57
+1466 power -182 1.6313261169996311e-55
+1467 power -175 2.088097429759528e-53
+1468 power -168 2.6727647100921956e-51
+1469 power -161 3.4211388289180104e-49
+1470 power -154 4.3790577010150533e-47
+1471 power -147 5.605193857299268e-45
+1472 power -140 7.174648137343064e-43
+1473 power -133 9.183549615799121e-41
+1474 power -126 1.1754943508222875e-38
+1475 power -119 1.504632769052528e-36
+1476 power -112 1.925929944387236e-34
+1477 power -105 2.465190328815662e-32
+1478 power -98 3.1554436208840472e-30
+1479 power -91 4.0389678347315804e-28
+1480 power -84 5.169878828456423e-26
+1481 power -77 6.617444900424222e-24
+1482 power -70 8.470329472543003e-22
+1483 power -63 1.0842021724855044e-19
+1484 power -56 1.3877787807814457e-17
+1485 power -49 1.7763568394002505e-15
+1486 power -42 2.2737367544323206e-13
+1487 power -35 2.9103830456733704e-11
+1488 power -28 3.725290298461914e-9
+1489 power -21 4.76837158203125e-7
+1490 power -14 0.00006103515625
+1491 power -7 0.0078125
+1492 power 0 1
+1493 power 7 128
+1494 power 14 16384
+1495 power 21 2097152
+1496 power 28 268435456
+1497 power 35 34359738368
+1498 power 42 4398046511104
+1499 power 49 562949953421312
+1500 power 56 72057594037927940
+1501 power 63 9223372036854776000
+1502 power 70 1.1805916207174113e+21
+1503 power 77 1.5111572745182865e+23
+1504 power 84 1.9342813113834067e+25
+1505 power 91 2.4758800785707605e+27
+1506 power 98 3.1691265005705735e+29
+1507 power 105 4.056481920730334e+31
+1508 power 112 5.192296858534828e+33
+1509 power 119 6.64613997892458e+35
+1510 power 126 8.507059173023462e+37
+1511 power 133 1.0889035741470031e+40
+1512 power 140 1.393796574908164e+42
+1513 power 147 1.78405961588245e+44
+1514 power 154 2.283596308329536e+46
+1515 power 161 2.923003274661806e+48
+1516 power 168 3.7414441915671115e+50
+1517 power 175 4.789048565205903e+52
+1518 power 182 6.129982163463556e+54
+1519 power 189 7.846377169233351e+56
+1520 power 196 1.004336277661869e+59
+1521 power 203 1.2855504354071922e+61
+1522 power 210 1.645504557321206e+63
+1523 power 217 2.1062458333711437e+65
+1524 power 224 2.695994666715064e+67
+1525 power 231 3.450873173395282e+69
+1526 power 238 4.417117661945961e+71
+1527 power 245 5.65391060729083e+73
+1528 power 252 7.237005577332262e+75
+1529 power 259 9.263367138985296e+77
+1530 power 266 1.1857109937901178e+80
+1531 power 273 1.517710072051351e+82
+1532 power 280 1.942668892225729e+84
+1533 power 287 2.4866161820489332e+86
+1534 power 294 3.1828687130226345e+88
+1535 power 301 4.074071952668972e+90
+1536 power 308 5.2148120994162844e+92
+1537 power 315 6.674959487252844e+94
+1538 power 322 8.54394814368364e+96
+1539 power 329 1.093625362391506e+99
+1540 power 336 1.3998404638611276e+101
+1541 power 343 1.7917957937422434e+103
+1542 power 350 2.2934986159900715e+105
+1543 power 357 2.9356782284672915e+107
+1544 power 364 3.757668132438133e+109
+1545 power 371 4.8098152095208105e+111
+1546 power 378 6.156563468186638e+113
+1547 power 385 7.880401239278896e+115
+1548 power 392 1.0086913586276987e+118
+1549 power 399 1.2911249390434543e+120
+1550 power 406 1.6526399219756215e+122
+1551 power 413 2.1153791001287955e+124
+1552 power 420 2.7076852481648583e+126
+1553 power 427 3.4658371176510186e+128
+1554 power 434 4.436271510593304e+130
+1555 power 441 5.678427533559429e+132
+1556 power 448 7.268387242956069e+134
+1557 power 455 9.303535670983768e+136
+1558 power 462 1.1908525658859223e+139
+1559 power 469 1.5242912843339806e+141
+1560 power 476 1.9510928439474951e+143
+1561 power 483 2.497398840252794e+145
+1562 power 490 3.196670515523576e+147
+1563 power 497 4.0917382598701773e+149
+1564 power 504 5.237424972633827e+151
+1565 power 511 6.703903964971299e+153
+1566 power 518 8.580997075163262e+155
+1567 power 525 1.0983676256208976e+158
+1568 power 532 1.405910560794749e+160
+1569 power 539 1.7995655178172786e+162
+1570 power 546 2.3034438628061165e+164
+1571 power 553 2.9484081443918292e+166
+1572 power 560 3.7739624248215414e+168
+1573 power 567 4.830671903771573e+170
+1574 power 574 6.183260036827614e+172
+1575 power 581 7.914572847139345e+174
+1576 power 588 1.0130653244338362e+177
+1577 power 595 1.2967236152753103e+179
+1578 power 602 1.6598062275523972e+181
+1579 power 609 2.1245519712670684e+183
+1580 power 616 2.7194265232218475e+185
+1581 power 623 3.480865949723965e+187
+1582 power 630 4.455508415646675e+189
+1583 power 637 5.703050772027744e+191
+1584 power 644 7.299904988195512e+193
+1585 power 651 9.343878384890256e+195
+1586 power 658 1.1960164332659527e+198
+1587 power 665 1.5309010345804195e+200
+1588 power 672 1.959553324262937e+202
+1589 power 679 2.5082282550565593e+204
+1590 power 686 3.210532166472396e+206
+1591 power 693 4.109481173084667e+208
+1592 power 700 5.260135901548374e+210
+1593 power 707 6.732973953981918e+212
+1594 power 714 8.618206661096855e+214
+1595 power 721 1.1031304526203975e+217
+1596 power 728 1.4120069793541087e+219
+1597 power 735 1.8073689335732592e+221
+1598 power 742 2.313432234973772e+223
+1599 power 749 2.961193260766428e+225
+1600 power 756 3.790327373781028e+227
+1601 power 763 4.8516190384397154e+229
+1602 power 770 6.210072369202836e+231
+1603 power 777 7.94889263257963e+233
+1604 power 784 1.0174582569701926e+236
+1605 power 791 1.3023465689218465e+238
+1606 power 798 1.6670036082199636e+240
+1607 power 805 2.1337646185215534e+242
+1608 power 812 2.7312187117075883e+244
+1609 power 819 3.495959950985713e+246
+1610 power 826 4.474828737261713e+248
+1611 power 833 5.727780783694992e+250
+1612 power 840 7.33155940312959e+252
+1613 power 847 9.384396036005875e+254
+1614 power 854 1.201202692608752e+257
+1615 power 861 1.5375394465392026e+259
+1616 power 868 1.9680504915701793e+261
+1617 power 875 2.5191046292098296e+263
+1618 power 882 3.224453925388582e+265
+1619 power 889 4.127301024497385e+267
+1620 power 896 5.282945311356653e+269
+1621 power 903 6.762169998536515e+271
+1622 power 910 8.65557759812674e+273
+1623 power 917 1.1079139325602226e+276
+1624 power 924 1.418129833677085e+278
+1625 power 931 1.8152061871066688e+280
+1626 power 938 2.323463919496536e+282
+1627 power 945 2.974033816955566e+284
+1628 power 952 3.806763285703125e+286
+1629 power 959 4.8726570057e+288
+1630 power 966 6.237000967296e+290
+1631 power 973 7.98336123813888e+292
+1632 power 980 1.0218702384817765e+295
+1633 power 987 1.307993905256674e+297
+1634 power 994 1.6742321987285427e+299
+1635 power 1001 2.1430172143725346e+301
+1636 power 1008 2.7430620343968443e+303
+1637 power 1015 3.511119404027961e+305
+1638 power 1022 4.49423283715579e+307
+1639 powers 8285 wrong 0 sum 87925675
+1640 random -8.556027408305916e-68
+1641 random 1.2497991995234422e-70
+1642 random 3.2081589430010954e+57
+1643 random 7.336534875720294e+296
+1644 random -1.9577128975651066e+248
+1645 random -9.17473626896441e+131
+1646 random -2.226328175769839e-84
+1647 random 7.652749767796843e-223
+1648 random 6.926893284996939e+264
+1649 random 2.0248739245388085e+190
+1650 random -2.39518128667866e-136
+1651 random 1.2422304282432147e-31
+1652 random -3.108896072314476e-247
+1653 random -1.0510212669779455e+110
+1654 random -0.00004494213680473077
+1655 random 1.1355471463468477e+69
+1656 random 3.5e-323
+1657 random -8.41937747562198e-41
+1658 random 6.002405132218662e+199
+1659 random -3.836300292698051e+82
+1660 random -3.055435501987532e-112
+1661 random 3.975431475726834e+239
+1662 random 2.7698439699147542e-180
+1663 random -3.5022256920327246e-275
+1664 random -8.15546161166171e+161
+1665 random -4.0889794860724e-194
+1666 random -1400158981151534600
+1667 random 1.054508279363653e+182
+1668 random -5.000493506314073e-125
+1669 random 1.107677408661923e-295
+1670 random 8.084857956676499e-238
+1671 random -7.394684135909153e+154
+1672 random 1.9877287376196807e-220
+1673 random 2.0523128162674138e+69
+1674 random -2.172983542015364e-76
+1675 random -6.046671154300665e+232
+1676 random -2.551250763746538e+271
+1677 random -4.973472948584792e+93
+1678 random -2.9547635672591833e+149
+1679 random 2.446559461819571e+257
+1680 random -1.25691008022389e-140
+1681 random -1.6105740902208583e-96
+1682 random 7.750320168587193e+302
+1683 random -2.8202130329196997e+242
+1684 random 1.7142309074875926e+145
+1685 random -2.765011106802353e+252
+1686 random 7.855996513704513e+276
+1687 random -1.6954429948459175e-144
+1688 random 2.3035956406039224e-173
+1689 random 4.830324664477328e-284
+1690 random -2.8556928155871803e-257
+1691 random -2.7321933432356827e+162
+1692 random -9.910301497815418e-29
+1693 random 3.8043851404344596e+219
+1694 random -8.611967777057831e+30
+1695 random 2.392463e-318
+1696 random 1.9100935090598707e-117
+1697 random 6.832753806143399e-245
+1698 random -4.982049580369067e+229
+1699 random 1.5103649832890977e+38
+1700 random 5.585331665645834e-42
+1701 random 3.6849165944536534e-70
+1702 random -3.3666490211718084e+225
+1703 random 3.280151582150762e-38
+1704 random -2.524846467004116e-57
+1705 random -2.2770818182797186e-212
+1706 random 1.7106373355257513e+22
+1707 random -3.9868196347950096e+235
+1708 random -4.2866723962606335e-221
+1709 random -1.588388276645629e+168
+1710 random 4.90690379246099e-309
+1711 random 8.714680135837648e+189
+1712 random 9.399855774232596e-209
+1713 random -2.0472376664090007e-249
+1714 random 1.1416259600619108e+272
+1715 random 1.7598169785722354e-235
+1716 random 1.4199068653818025e-12
+1717 random -1.3994033831746018e-163
+1718 random 4.235795144726224e+219
+1719 random -4.894354604234882e+131
+1720 random 3.1807980151584672e-276
+1721 random 1.5369017869912742e+215
+1722 random 3.923169895291658e+274
+1723 random 5.507884178284543e-118
+1724 random 4.330894344260524e+31
+1725 random -2.477743747542649e-200
+1726 random 2946574263.9959407
+1727 random -1.8111105063098692e-113
+1728 random -2.993422582839989e-124
+1729 random -260839.08369849724
+1730 random 3.4587716936750337e+71
+1731 random 8.277037154188977e-117
+1732 random -2.353896992270458e-268
+1733 random 2.5801850838932044e-305
+1734 random 4.856504448481221e-242
+1735 random 1.8506196500151583e-131
+1736 random -0.0006239208420674827
+1737 random 2.3638613331068526e-151
+1738 random 9.841648726007153e-39
+1739 random 1.0747079975914545e-250
+1740 random 2.33584884670761e+55
+1741 random -5.115775233671943e-158
+1742 random -1.9037630940934983e-273
+1743 random -2.4412266767168165e-8
+1744 random 5.4659689272974705e-191
+1745 random -1.1617792450657298e-209
+1746 random 2.66158403887464e-252
+1747 random -4.659013166114959e-172
+1748 random -6.844086585148788e-197
+1749 random 3.0582902741160687e-217
+1750 random -8.400789758269141e-44
+1751 random 2.251312336763867e-210
+1752 random 2.419924765804753e-100
+1753 random -2.0620329210974874e-263
+1754 random 4.25e-322
+1755 random -5.4163606988287624e+299
+1756 random -8.823952902221015e-135
+1757 random 9.35675574757348e+43
+1758 random -5.924392461948332e+212
+1759 random 280571999529941040000
+1760 random -1.5799527225577065e-94
+1761 random -9.039131161876273e-17
+1762 random -7.167151616083954e-140
+1763 random -6.463929470140012e+130
+1764 random 6.782769987871798e+95
+1765 random 1.1705161812487913e+224
+1766 random 5.39123931096657e+195
+1767 random -3.507009155056624e+293
+1768 random -9.474014635053026e+287
+1769 random -5.199864316524433e-136
+1770 random -4.505491085732407e-225
+1771 random -3.9943090949450535e+164
+1772 random -2.94119716589309e-158
+1773 random 6.695287714499469e+302
+1774 random -1.3721657682492306e-13
+1775 random -2.4184684743770815e-79
+1776 random 2.6600640785955674e+244
+1777 random -1.7634547829720912e-278
+1778 random -1.2432698591644453e-129
+1779 random 1.9798827872226663e-297
+1780 random -4.3954408106648545e+215
+1781 random 3.4371044911160913e+236
+1782 random -2.1359738070428874e-123
+1783 random 6.287009788111729e-12
+1784 random 1.103805115534204e+33
+1785 random 1.6225488893624122e+91
+1786 random -3.110375602373312e-234
+1787 random -4.228620595999723e-51
+1788 random 2e-323
+1789 random -8.410779951334174e+100
+1790 random 1.872831538651422e+278
+1791 random -1.1850325576220685e-45
+1792 random -3.814843365529892e-101
+1793 random -1.3470885807221637e-75
+1794 random -5.230574030634622e+141
+1795 random 26598861317269.64
+1796 random -8.818048680564906e+117
+1797 random -2.3555631111762065e-203
+1798 random 1.7861622461642628e-214
+1799 random 2.2397893672113375e+109
+1800 random 9.48274419686654e+146
+1801 random -2.4286189921033585e+236
+1802 random 0.000009551840926354696
+1803 random 3.811646036873688e+25
+1804 random -4.0248829258148186e-55
+1805 random -6.58670722275902e-212
+1806 random 2.8599343249404963e+110
+1807 random -1.875207953808029e+28
+1808 random 6.015598839383008e-120
+1809 random -5.207881660985969e-308
+1810 random -8.50274843121619e-13
+1811 random 4.5712978384908804e-145
+1812 random 4.318565313640749e-68
+1813 random 4.990136419387863e+261
+1814 random -5.31852569319828e-114
+1815 random -3.402619133636202e+204
+1816 random -4.7228188990033256e-24
+1817 random 1.94538275271603e-73
+1818 random 1.149699756723963e-25
+1819 random 7.107109912819085e-55
+1820 random 1.940555864124882e-282
+1821 random -9.412646868971788e+234
+1822 random -5.123863471045071e+301
+1823 random -3.3674109634098095e-87
+1824 random -6.295045367942602e+58
+1825 random -9.80191547584603e+72
+1826 random -4.2661761037576633e+154
+1827 random -3.8023774280129097e+84
+1828 random 3.7101070961998436e-85
+1829 random 2.7956897543217912e+54
+1830 random -2.878855829325732e+81
+1831 random 2.5762356234321654e+100
+1832 random -173327.1579185408
+1833 random -4.039722606642963e+294
+1834 random -2.8502929347109697e-122
+1835 random 3.9361173785690744e+39
+1836 random 1.2534592041451059e-24
+1837 random -8.733191492889767e+184
+1838 random -7.329947742434518e+68
+1839 random 7.621778358008962e-30
+1840 random 12000 wrong 0 sum 617876505
+1841 short 76.1389
+1842 short 62.5229
+1843 short 0.0172019
+1844 short 49.7476
+1845 short -6941.34
+1846 short 51639.5
+1847 short -0.0000112001
+1848 short -115.359
+1849 short 74437
+1850 short -873329
+1851 short -0.964939
+1852 short 0.00514054
+1853 short -0.000614249
+1854 short 555449
+1855 short 0.00000186854
+1856 short -8000.6
+1857 short 0.000324865
+1858 short -648603
+1859 short 0.694335
+1860 short 0.38689
+1861 short 4000 wrong 0 sum 928626478
+1862 decode "0.0" -> 0
+1863 decode "1.0" -> 1
+1864 decode "1e2" -> 100
+1865 decode "00" error "trailing characters at 2"
+1866 decode "-01" error "trailing characters at 3"
+1867 decode "01.5" error "trailing characters at 2"
+1868 decode "0e" error "bad number at 1"
+1869 decode "0.e1" error "bad number at 1"
+1870 decode "-e1" error "unexpected character at 1"
+1871 decode "1e1.5" error "trailing characters at 4"
+1872 decode "1ee1" error "bad number at 1"
+1873 decode "9223372036854775807" -> 9.2233720368547758e+18
+1874 decode "-9223372036854775808" -> -9.2233720368547758e+18
+1875 decode "18446744073709551616" -> 1.8446744073709552e+19
+1876 decode "9007199254740993.0" -> 9007199254740992
+1877 decode "1e400" -> inf
+1878 decode "-1e400" -> -inf
+1879 decode "2.4703282292062328e-324" -> 4.9406564584124654e-324
+1880 decode "1.7976931348623159e308" -> inf
+1881 decode "1111111111111111111111111111111111111111...400" -> inf
+1882 decode "0.00000000000000000000000000000000000000...403" -> 0
+1883 decode "1e0000000000000000002" -> 100
+1884 decode "1e99999999999999999999" -> inf
+1885 decode "0e99999999999999999999" -> 0
+1886 decode "-" error "unexpected character at 1"
+1887 decode "-Infinity" error "unexpected character at 1"
+1888 decode "[NaN]" error "unexpected character at 2"
+1889 decode "000000000000000000" error "trailing characters at 2"
+1890 decode "100000000000000000000" -> 1e+20
+1891 decode "\xef\xbb\xbf[1]" error "unexpected character at 1"
+1892 decode "\xef\xbb\xbf" error "unexpected character at 1"
+1893 decode "\xc2\xa0 1" error "unexpected character at 1"
+1894 decode "\x09\x0d\x0a 1 \x09\x0d\x0a" -> 1
+1895 decode "[1]\x0b" error "trailing characters at 4"
+1896 decode "[1,\x0b 2]" error "unexpected character at 4"
+1897 decode "[1,\x0c 2]" error "unexpected character at 4"
+1898 decode "1\x00" error "trailing characters at 2"
+1899 decode "1 \x00" error "trailing characters at 2"
+1900 decode "{"a":1}x" error "trailing characters at 8"
+1901 decode "/*x*/1" error "unexpected character at 1"
+1902 decode "[1]//" error "trailing characters at 4"
+1903 decode "#" error "unexpected character at 1"
+1904 decode ""\'"" error "bad escape at 2"
+1905 decode ""\x41"" error "bad escape at 2"
+1906 decode ""\U0041"" error "bad escape at 2"
+1907 decode ""\u+123"" error "bad \u escape at 2"
+1908 decode ""\x09"" error "control character in the string at 1"
+1909 decode ""\x00"" error "control character in the string at 1"
+1910 decode ""\x7f"" -> "\x7f"
+1911 decode ""a"b" error "trailing characters at 4"
+1912 decode "{" error "unexpected end of JSON"
+1913 decode "{"" error "unterminated string"
+1914 decode "{"k" error "unterminated string"
+1915 decode "{"k\" error "bad escape at 4"
+1916 decode "{"k\u" error "bad \u escape at 4"
+1917 decode "{"k\u0" error "bad \u escape at 4"
+1918 decode "{"k\u00" error "bad \u escape at 4"
+1919 decode "{"k\u00e" error "bad \u escape at 4"
+1920 decode "{"k\u00e9" error "unterminated string"
+1921 decode "{"k\u00e9"" error "unexpected end of JSON"
+1922 decode "{"k\u00e9":" error "unexpected end of JSON"
+1923 decode "{"k\u00e9":[" error "unexpected end of JSON"
+1924 decode "{"k\u00e9":[t" error "unexpected character at 13"
+1925 decode "{"k\u00e9":[tr" error "unexpected character at 13"
+1926 decode "{"k\u00e9":[tru" error "unexpected character at 13"
+1927 decode "{"k\u00e9":[true" error "unexpected end of JSON"
+1928 decode "{"k\u00e9":[true," error "unexpected end of JSON"
+1929 decode "{"k\u00e9":[true,f" error "unexpected character at 18"
+1930 decode "{"k\u00e9":[true,fa" error "unexpected character at 18"
+1931 decode "{"k\u00e9":[true,fal" error "unexpected character at 18"
+1932 decode "{"k\u00e9":[true,fals" error "unexpected character at 18"
+1933 decode "{"k\u00e9":[true,false" error "unexpected end of JSON"
+1934 decode "{"k\u00e9":[true,false," error "unexpected end of JSON"
+1935 decode "{"k\u00e9":[true,false,n" error "unexpected character at 24"
+1936 decode "{"k\u00e9":[true,false,nu" error "unexpected character at 24"
+1937 decode "{"k\u00e9":[true,false,nul" error "unexpected character at 24"
+1938 decode "{"k\u00e9":[true,false,null" error "unexpected end of JSON"
+1939 decode "{"k\u00e9":[true,false,null," error "unexpected end of JSON"
+1940 decode "{"k\u00e9":[true,false,null,-" error "unexpected character at 29"
+1941 decode "{"k\u00e9":[true,false,null,-1" error "unexpected end of JSON"
+1942 decode "{"k\u00e9":[true,false,null,-1." error "bad number at 29"
+1943 decode "{"k\u00e9":[true,false,null,-1.5" error "unexpected end of JSON"
+1944 decode "{"k\u00e9":[true,false,null,-1.5e" error "bad number at 29"
+1945 decode "{"k\u00e9":[true,false,null,-1.5e+" error "bad number at 29"
+1946 decode "{"k\u00e9":[true,false,null,-1.5e+3" error "unexpected end of JSON"
+1947 decode "{"k\u00e9":[true,false,null,-1.5e+3," error "unexpected end of JSON"
+1948 decode "{"k\u00e9":[true,false,null,-1.5e+3,"" error "unterminated string"
+1949 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s" error "unterminated string"
+1950 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\" error "bad escape at 39"
+1951 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n" error "unterminated string"
+1952 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n\xc3" error "unterminated string"
+1953 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n\xc3\xa9" error "unterminated string"
+1954 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n\xc3\xa9"" error "unexpected end of JSON"
+1955 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n\xc3\xa9"," error "unexpected end of JSON"
+1956 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n\xc3\xa9",{" error "unexpected end of JSON"
+1957 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n\xc3\xa9",{}" error "unexpected end of JSON"
+1958 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n\xc3\xa9",{}]" error "unexpected end of JSON"
+1959 decode "{"k\u00e9":[true,false,null,-1.5e+3,"s\n\xc3\xa9",{}]}" -> {"k\xc3\xa9"={1=true 2=false 3=-1500 4="s\x0a\xc3\xa9" 5={}}}
+1960 depth 1999 [ read true 7999999
+1961 depth 1999 { read true 8009994
+1962 depth 2000 [ read true 8008001
+1963 depth 2000 { read true 8018001
+1964 depth 2001 [ read true 8016007
+1965 depth 2001 { read true 8026012
+1966 depth 4001 [ read true 8003
+1967 depth 4001 { read true 24007
+1968 depth 9999 [ read true 19999
+1969 depth 9999 { read true 59995
+1970 depth 10000 [ read true 20001
+1971 depth 10000 { read true 60001
+1972 depth 10001 [ "nested more than 10000 deep" "cannot encode tables nested more than 10000 deep" nil
+1973 depth 10001 { "nested more than 10000 deep" "cannot encode tables nested more than 10000 deep" nil
+1974 depth 100000 [ "nested more than 10000 deep" "cannot encode tables nested more than 10000 deep" nil
+1975 depth 100000 { "nested more than 10000 deep" "cannot encode tables nested more than 10000 deep" nil
+1976 encode error "cannot encode a table that contains itself"
+1977 encode error "cannot encode a function"
+1978 encode "{"2":"unexpected character at 3001"}"

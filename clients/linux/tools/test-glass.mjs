@@ -54,6 +54,21 @@ for (const look of ["glass", "frost"]) {
           }
         }
       }
+      // state colours: text at 4.5:1, dots at 3:1, on the bars, a pane, a popup and a selected row
+      const grounds = { bar: panel, pane, popup: [c.popover], "selected row": [...panel, c.raised] };
+      for (const backdrop of [[0, 0, 0], [128, 128, 128], [255, 255, 255]]) {
+        for (const [where, layers] of Object.entries(grounds)) {
+          const ground = layers.reduce((below, hex) => over(hex, below), backdrop);
+          // "Needs you" sits on a wash of its own colour
+          const chip = over(`${c.blocked}26`, ground);
+          for (const [token, value, need, on] of [["blocked", c.blocked, 4.5, ground], ["needs", c.needs, 4.5, ground],
+            ["failed", c.failed, 4.5, ground], ["done", c.done, 3, ground], ["finished", c.finished ?? c.select, 3, ground],
+            ["working", c.working, 4.5, ground], ...(where === "pane" ? [["blocked chip", c.blocked, 4.5, chip]] : [])]) {
+            const r = ratio(rgb(value), on);
+            check(`${name} gaps ${gaps}: ${where} ${token} over ${backdrop[0]} ${r.toFixed(2)} < ${need}`, r >= need);
+          }
+        }
+      }
       const zero = c.background.length > 7 && alpha(c.background) === 0 && c.background.slice(0, 7) === c.well.slice(0, 7);
       check(`${name}: reverse video text is the terminal colour, drawn at no alpha`, zero);
       row.push(`${gaps} ${Math.round(stacked(pane) * 255)}/${Math.round(stacked(under) * 255)}`);

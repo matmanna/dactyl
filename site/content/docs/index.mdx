@@ -116,7 +116,7 @@ yes. open the command palette, run "Connect to a Rex server", and type an ssh ho
 
 <Accordion id="rex-clients" title="can rex's apps connect to dactyl, even from my phone?">
 
-yes, experimental and off by default. a bridge answers rex's server api with your dactyl terminals. linux only.
+experimental, but yes. it is off by default. a bridge answers rex's server api with your dactyl terminals. linux only.
 
 turn it on in settings > machines > "Let Rex's apps connect", or:
 
@@ -142,7 +142,7 @@ then add the machine over ssh in rex's app. `dactyl rex-apps status` shows the s
 partly.
 
 - scripting: `dactyl` takes rex's commands. of 206 commands and flags, 136 work fully and 54 partly
-- lua: of 224 api entries, 131 work fully and 52 partly. it needs `luajit` or `lua5.1`
+- lua: of 249 api entries, 154 work fully and 60 partly. it needs `luajit` or `lua5.1`
 - skills: `dactyl skill setup` installs dactyl's version. rex's own skill files are left alone, and they call `rex`
 - mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. others that run `rex` or talk to a rex server have not been tried. dactyl's own mcp server is early and drives herdr-core, not dactyl-core
 - the full counts are in [compare](/compare)
@@ -209,8 +209,11 @@ yes, experimental. custom blocks written in lua run in a dactyl terminal:
 
 - block types in your `init.lua` open with `rex block new`. `~/.config/rex/init.lua` is read when dactyl has none of its own
 - rex has not documented this api, so expect to edit some blocks
-- no images or mouse, and no block plugins in other languages
-- `rex block call` does not reach a block's methods; use `dactyl-block call`
+- no images or mouse
+- blocks in other languages are experimental. `rex.plugin` takes the fields rex does, and each block runs your program in its terminal. rex's plugin protocol is unpublished: a plugin built for rex starts and answers its methods, but its block is not drawn
+  - to tell the two apart, a `command` entry without `flavors` is started once in the background before you open its block. `probe = false` in the entry, or `rex.set("dactyl.plugin_probe", false)` for all of them, turns that off. a plugin built for rex needs it on. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#the-probe)
+- saving a block's lua file or `init.lua` restarts that block in its pane. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#block-plugins-experimental)
+- `rex block call` reaches a block's methods
 - a block can do anything you can, so only run files you have read
 
 running terminals do not move over. [connect to the rex server](/#rex-server) to keep using them.
@@ -308,7 +311,7 @@ then add the computer in the app.
 - a paired phone has a full shell on your computer. lock your phone
 - to undo: `rm ~/.local/bin/herdr-core`
 
-prefer how rex does it? [rex's app can connect too](/#rex-clients), experimental. a dactyl phone app is planned.
+prefer how rex does it? rex's app can connect too: experimental, but yes ([how](/#rex-clients)). a dactyl phone app is planned.
 
 </Accordion>
 
