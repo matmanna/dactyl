@@ -26,6 +26,7 @@ mods() {
   node clients/linux/tools/test-motion.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs
+  node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs

@@ -3,6 +3,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, closeOverlay, props, checking } from "herdr";
 import { aboveBar, workingDots } from "./dactyl-status.js";
 import { rex, servers, loadServers, STATE_WORDS } from "./dactyl-rexhost.js";
+import { Elastic } from "./dactyl-scroll.js";
 
 const WIDTH = 420;
 const SUGGESTED = 5;
@@ -12,6 +13,7 @@ const lastLine = (text) => String(text ?? "").trim().split("\n").pop().replace(/
 
 export default class DactylRex extends View {
   init(_props, cx) {
+    this.elastic = new Elastic();
     this.hosts = [];
     this.query = "";
     this.error = "";
@@ -130,6 +132,6 @@ export default class DactylRex extends View {
           .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
         .child(this.button(t, "rx-go", "Connect", (cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
-      .child(v_flex().id("rx-list").w_full().max_h(440).overflow_y_scroll().children(rows));
+      .child(this.elastic.attach(v_flex().id("rx-list").w_full().max_h(440).overflow_y_scroll()).children(this.elastic.rows(rows)));
   }
 }

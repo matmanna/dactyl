@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions, notify } from "herdr";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { reduced } from "./dactyl-motion.js";
+import { Elastic } from "./dactyl-scroll.js";
 
 // with reduce motion the card and the mascot are simply where they end up
 const ease = (el, prop, duration) => (reduced() ? el : el.transition(prop, { duration, easing: "ease-in-out" }));
@@ -48,6 +49,7 @@ const glassOn = () => /^dactyl-(glass|frost)$/.test(shared("layout") ?? "");
 
 export default class DactylWelcome extends View {
   init(_props, cx) {
+    this.elastic = new Elastic();
     this.shown = false;
     this.eye = "asleep";
     this.pose = REST;
@@ -267,7 +269,7 @@ export default class DactylWelcome extends View {
         .child(div().size(STAGE).flex_none())
         .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Make yourself at home"))
         .child(div().text_color(t.muted).child("Close this window any time. Your terminals keep running.")))
-      .child(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll().pt(10).child(rows))
+      .child(this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).pt(10).children(this.elastic.rows([rows])))
       .child(h_flex().justify_center().flex_none().child(start));
   }
 

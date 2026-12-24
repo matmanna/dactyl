@@ -2,12 +2,15 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, home, settings, focused, panes, terminalRows, readTextFile, closeOverlay, props, checking } from "herdr";
 import { screenText, candidates, resolve, selectedText, isBinary } from "./scan.js";
+import { Elastic } from "./dactyl-scroll.js";
 
 const CHECK = 'for p in "$@"; do if [ -d "$p" ]; then echo d; elif [ -f "$p" ]; then echo f; else echo n; fi; done';
 const PREVIEW_LINES = 40;
 
 export default class DactylQuickLook extends View {
   init(_props, cx) {
+    this.listElastic = new Elastic();
+    this.previewElastic = new Elastic();
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.items = null;
@@ -94,9 +97,9 @@ export default class DactylQuickLook extends View {
         else if (e.key === "up" || e.key === "k") this.move(-1, cx2);
         else if (e.key === "enter" || e.key === "o") this.open();
       })
-      .child(v_flex().id("ql-list").w(260).flex_none().p(8).gap(2).overflow_y_scroll().border_r(1).border_color(t.border)
-        .children(rows.length ? rows : [div().p(10).text_size(13).text_color(t.dim).child(empty)]))
-      .child(v_flex().id("ql-preview").flex_1().min_w(0).p(14).overflow_y_scroll().text_size(12).text_color(t.muted).font_family(settings()?.font_family ?? "monospace")
-        .children(this.preview.split("\n").map((l) => div().whitespace_nowrap().child(l || " "))));
+      .child(this.listElastic.attach(v_flex().id("ql-list").w(260).h_full().min_h(0).flex_none().p(8).gap(2).overflow_y_scroll()).border_r(1).border_color(t.border)
+        .children(this.listElastic.rows(rows.length ? rows : [div().p(10).text_size(13).text_color(t.dim).child(empty)])))
+      .child(this.previewElastic.attach(v_flex().id("ql-preview").flex_1().h_full().min_h(0).min_w(0).p(14).overflow_y_scroll()).text_size(12).text_color(t.muted).font_family(settings()?.font_family ?? "monospace")
+        .children(this.previewElastic.rows(this.preview.split("\n").map((l) => div().whitespace_nowrap().child(l || " ")))));
   }
 }

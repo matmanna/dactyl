@@ -4,6 +4,7 @@ import { spaces, panes, terminals, focused, theme, exec, hc, appHome, home, chec
 import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
+import { Elastic } from "./dactyl-scroll.js";
 import { LIST, START, STATUS, STOP, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
 
 const KEY = "dactyl.ports.forwards";
@@ -58,6 +59,7 @@ async function corePath() {
 
 export default class DactylPorts extends View {
   init(_props, cx) {
+    this.elastic = new Elastic();
     this.rows = null;
     this.error = null;
     this.busy = new Set();
@@ -257,6 +259,6 @@ export default class DactylPorts extends View {
       .child(h_flex().id("pt-head").w_full().h(30).px(10).gap(8).items_center().flex_none()
         .child(div().flex_1().text_size(13).font_semibold().text_color(t.foreground).child("Ports"))
         .child(div().flex_none().truncate().max_w(200).text_size(12).text_color(t.muted).child(machine ?? "This computer")))
-      .child(v_flex().id("pt-list").w_full().max_h(510).overflow_y_scroll().children(rows));
+      .child(this.elastic.attach(v_flex().id("pt-list").w_full().max_h(510).overflow_y_scroll()).children(this.elastic.rows(rows)));
   }
 }
