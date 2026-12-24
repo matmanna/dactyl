@@ -72,6 +72,12 @@ kill "$watcher" 2>/dev/null && echo "FAIL exits.lua did not stop" >> more.out
 wait "$watcher" || true
 grep -q "(block:t[0-9a-z]*) exited with 5" "$dir/exits.log" && echo "ok   exits.lua" >> more.out || echo "FAIL exits.lua: $(cat "$dir/exits.log")" >> more.out
 
+"$lua" do "$here/host.lua" >> more.out 2>> more.err || echo "FAIL host.lua" >> more.out
+# the runner opens the socket itself, and goes through dcore when told which dcore to use
+direct=$("$lua" do -e 'return rex.call("server.status").pid')
+[ "$(DACTYL_LUA_DCORE=$(command -v dcore) "$lua" do -e 'return rex.call("server.status").pid')" = "$direct" ] && [ -n "$direct" ] &&
+  echo "ok   the same server with and without dcore connect" >> more.out || echo "FAIL dcore connect: $direct" >> more.out
+
 # the two ways the dactyl-scripts mod calls the runner
 mkdir -p "$dir/config/dactyl"
 echo 'rex.action{ name = "hello", title = "Hello", run = function() return "hi" end }' > "$dir/config/dactyl/init.lua"

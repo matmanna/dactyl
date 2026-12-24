@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-import base64
-import difflib
 import json
 import os
 import pwd
 import re
 import selectors
-import shutil
 import signal
 import socket
 import stat
 import subprocess
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.dont_write_bytecode = True
@@ -168,15 +164,24 @@ def config_file():
     return None
 
 
+# shutil.which, without importing shutil on every run
+def which(name):
+    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        path = os.path.join(folder or ".", name)
+        if os.access(path, os.X_OK) and not os.path.isdir(path):
+            return path
+    return None
+
+
 def find_lua():
     chosen = os.environ.get("DACTYL_LUA_BIN")
     if chosen:
         return chosen
     for name in ("luajit", "lua5.1", "lua51"):
-        path = shutil.which(name)
+        path = which(name)
         if path:
             return path
-    path = shutil.which("lua")
+    path = which("lua")
     if path:
         sys.stderr.write("dactyl-lua: no luajit or lua5.1 found, using " + path + " (rex scripts are written for lua 5.1)\n")
         return path
@@ -187,7 +192,7 @@ def find_dcore():
     chosen = os.environ.get("DACTYL_LUA_DCORE")
     if chosen:
         return chosen
-    return shutil.which("dcore") or os.path.expanduser("~/.local/bin/dcore")
+    return which("dcore") or os.path.expanduser("~/.local/bin/dcore")
 
 
 def typed(text):
@@ -215,13 +220,65 @@ class Failure(Exception):
         self.raise_in_lua = raise_in_lua
 
 
+def core_socket():
+    """the path `dcore connect` would open, or None when only dcore can tell"""
+    if os.environ.get("DACTYL_LUA_DCORE"):
+        return None
+    path = os.environ.get("DC_SOCKET")
+    if path:
+        return path
+    session = os.environ.get("DC_SESSION") or "default"
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", session):
+        return None
+    try:
+        with open(os.path.join(config_home(), "dactyl-core", "config.toml"), errors="replace") as f:
+            if re.search(r"""(?m)^\s*["']?socket\b""", f.read()):
+                return None
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    return os.path.join(runtime, "dactyl-core", session + ".sock")
+
+
+class Direct:
+    """a socket in the shape of the `dcore connect` child, which only copied bytes to it"""
+
+    def __init__(self, path):
+        # a socket someone else made is left for dcore to judge
+        if os.stat(path).st_uid != os.getuid():
+            raise OSError("not our socket")
+        self.sock = socket.socket(socket.AF_UNIX)
+        try:
+            self.sock.connect(path)
+        except OSError:
+            self.sock.close()
+            raise
+        self.stdin = self.sock.makefile("wb")
+        self.stdout = self.sock.makefile("rb")
+
+    def terminate(self):
+        self.stdout.close()
+        self.sock.close()
+
+
 class Conn:
     def __init__(self, dcore):
+        self.proc = None
+        self.next_id = 0
+        path = core_socket()
+        if path:
+            try:
+                self.proc = Direct(path)
+                return
+            except OSError:
+                pass
+        # no socket yet: dcore starts the server and says what is wrong
         try:
             self.proc = subprocess.Popen([dcore, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         except OSError as e:
             die("cannot start " + dcore + ": " + str(e))
-        self.next_id = 0
 
     def send(self, method, params):
         self.next_id += 1
@@ -240,7 +297,7 @@ class Conn:
                 msg = json.loads(line)
                 if msg.get("id") == want:
                     break
-        except BrokenPipeError:
+        except ConnectionError:
             raise Failure("dactyl-core closed the connection")
         if "error" in msg:
             raise Failure(msg["error"].get("message", "the call failed"))
@@ -351,6 +408,8 @@ class Host:
             data = os.read(fd, 65536)
         except BlockingIOError:
             return
+        except ConnectionError:
+            data = b""
         if not data:
             self.sel.unregister(fd)
             self.core_gone = True
@@ -385,13 +444,14 @@ class Host:
             data = os.read(fd, 65536)
         except BlockingIOError:
             return
+        except ConnectionError:
+            data = b""
         if not data:
             self.sel.unregister(fd)
             self.core_gone = True
             return
-        self.events_buf += data
-        while b"\n" in self.events_buf:
-            line, self.events_buf = self.events_buf.split(b"\n", 1)
+        *lines, self.events_buf = (self.events_buf + data).split(b"\n")
+        for line in lines:
             try:
                 msg = json.loads(line)
             except ValueError:
@@ -779,6 +839,8 @@ class Host:
             t["active"] = False
 
     def op_next(self, req):
+        if req.get("scope_end"):
+            self.op_scope_end(req)
         if req.get("announce"):
             timers = sum(1 for t in self.timers.values() if t["active"])
             if self.handlers or timers:
@@ -804,14 +866,13 @@ class Host:
                     else:
                         t["active"] = False
                     return {"kind": "timer", "id": i}
-            for e in self.events:
+            while self.events:
+                e = self.events.pop(0)
                 if e.get("consumed"):
                     continue
                 names = [n for n in e["names"] if n in self.handlers]
-                e["consumed"] = True
                 if names:
                     return {"kind": "event", "names": names, "ev": e["ev"], "ctx": e["ctx"]}
-            self.events = [e for e in self.events if not e.get("consumed")]
             if not self.handlers and not active:
                 return {"kind": "end", "code": 0}
             wait = 1.0
@@ -979,6 +1040,7 @@ class Host:
         env.update({k: str(v) for k, v in (opts.get("env") or {}).items() if v is not False})
         params = {"argv": argv, "cwd": cwd or os.path.expanduser("~"), "env": env, "timeout": float(opts.get("timeout") or 10)}
         r = self.core.call("machine.exec", params)
+        import base64
         out = base64.b64decode(r.get("stdout") or "") + base64.b64decode(r.get("stderr") or "")
         truncated = bool(r.get("truncated"))
         if opts.get("max_bytes") and len(out) > int(opts["max_bytes"]):
@@ -1038,6 +1100,7 @@ class Host:
             if not stat.S_ISDIR(os.lstat(path).st_mode):
                 os.unlink(path)
             elif req.get("recursive") is True:
+                import shutil
                 shutil.rmtree(path)
             else:
                 os.rmdir(path)
@@ -1095,6 +1158,7 @@ class Host:
         group, _, name = method.partition(".")
         if group == "session":
             if name not in SESSION_METHODS:
+                import difflib
                 near = difflib.get_close_matches(name, SESSION_METHODS, 1)
                 hint = " Did you mean " + near[0] + "?" if near else ""
                 raise Failure(method + ": no such method." + hint, True)
@@ -1316,7 +1380,7 @@ class Host:
             if flavor not in [t["flavor"] for t in block_types(path)]:
                 raise Failure("not_found: no creator provides the flavor " + flavor)
             argv = [os.path.join(HERE, "dactyl-block"), "run", flavor, "--config", os.path.abspath(path),
-                    "--id", flavor[:55] + "-" + uuid.uuid4().hex[:8], "--options", json.dumps(options)]
+                    "--id", flavor[:55] + "-" + os.urandom(4).hex(), "--options", json.dumps(options)]
             options = {"command": argv, "cwd": options.get("cwd"), "env": options.get("env"), "exit": options.get("exit")}
         labels = dict(labels)
         if block.get("label"):
