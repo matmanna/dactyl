@@ -262,19 +262,26 @@ def join_wrapped(rows, plain):
     return out
 
 
+def read_until_quiet(fd, quiet=2, longest=30, most=64 << 20):
+    raw = b""
+    end = time.monotonic() + longest
+    while len(raw) < most and time.monotonic() < end and select.select([fd], [], [], quiet)[0]:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            break
+        raw += chunk
+    return raw
+
+
 def capture(address):
     """One original terminal as replayable bytes, read without typing into it."""
-    # the observer does not end on its own when its input is a closed pipe: stop it once it goes quiet
+    # the observer does not end on its own when its input is a closed pipe: stop it once it goes quiet,
+    # or after a while when a program in it never stops drawing
     watch = subprocess.Popen(
         ["hc", "attach", address, "--observe", "--history", "200000"],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
-    raw = b""
-    while select.select([watch.stdout], [], [], 2)[0]:
-        chunk = os.read(watch.stdout.fileno(), 65536)
-        if not chunk:
-            break
-        raw += chunk
+    raw = read_until_quiet(watch.stdout.fileno())
     watch.terminate()
     watch.wait()
     full_screen = b"\x1b[?1049h" in raw

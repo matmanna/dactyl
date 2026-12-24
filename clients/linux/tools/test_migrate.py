@@ -5,8 +5,10 @@ import importlib.util
 import io
 import os
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -87,6 +89,26 @@ class Migrate(unittest.TestCase):
             self.assertTrue(migrate.looks_secret(argv), argv)
         for argv in [line.split(" ") for line in PLAIN] + PLAIN_ARGV:
             self.assertFalse(migrate.looks_secret(argv), argv)
+
+    def test_reading_stops_although_the_program_keeps_drawing(self):
+        spin = [sys.executable, "-c", "import os, time\nwhile True: os.write(1, b'x' * 100); time.sleep(0.02)"]
+        for limits, least in (({"longest": 0.5}, 1), ({"longest": 20, "most": 500}, 500)):
+            p = subprocess.Popen(spin, stdout=subprocess.PIPE)
+            start = time.monotonic()
+            raw = migrate.read_until_quiet(p.stdout.fileno(), **limits)
+            took = time.monotonic() - start
+            p.kill()
+            p.communicate()
+            self.assertLess(took, 10)
+            self.assertGreaterEqual(len(raw), least)
+
+    def test_reading_stops_when_it_goes_quiet(self):
+        r, w = os.pipe()
+        os.write(w, b"history")
+        self.assertEqual(migrate.read_until_quiet(r, quiet=0.1), b"history")
+        os.close(w)
+        self.assertEqual(migrate.read_until_quiet(r, quiet=5), b"")
+        os.close(r)
 
     def test_carried_history_is_private(self):
         leaf = {"type": "block", "id": "b1", "content": {"terminal": "t1"}}
