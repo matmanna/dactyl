@@ -93,17 +93,25 @@ jobs:
           mkdir -p "$RUNNER_TEMP/built"
           sh scripts/package "$bin" "$RUNNER_TEMP/built/dactyl-core-linux-aarch64.tar.gz"
 
+      # runs beside the next two steps, which need none of it. the step after them waits for it
+      - name: Start the window and test packages
+        run: |
+          (
+            set +e
+            sudo apt-get update -q &&
+              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xvfb x11-apps imagemagick \
+                mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libxcb-cursor0 fontconfig fonts-dejavu-core \
+                qemu-system-arm busybox-static cpio
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
       - name: Install and update tests
         run: bash services/install/test-update.sh
 
-      - name: Window and test packages
-        run: |
-          sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xvfb x11-apps imagemagick \
-            mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libxcb-cursor0 fontconfig fonts-dejavu-core \
-            qemu-system-arm busybox-static cpio
-
+      # nothing here is published, so it skips the slow compression a release uses
       - name: Assemble release files
+        env:
+          PACKAGE_XZ_LEVEL: 0
         run: |
           RELEASES_URL=http://127.0.0.1:8737/releases sh services/install/build-dist.sh "$RUNNER_TEMP/built"
           r=services/install/dist/releases
@@ -114,6 +122,13 @@ jobs:
               targets = list(json.load(open(f"{sys.argv[1]}/{name}"))["targets"])
               assert targets == ["linux-aarch64"], f"{name} offers {targets}"
           PY
+
+      - name: Window and test packages
+        run: |
+          for _ in $(seq 300); do [ -s "$RUNNER_TEMP/apt-status" ] && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          [ -s "$RUNNER_TEMP/apt-status" ] || { echo "::error::apt did not finish"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
 
       - name: What the binaries need
         run: |
