@@ -1,6 +1,10 @@
 // run: node clients/linux/tools/test-notify.mjs
 // a notification's title comes from whatever a terminal program sent
 import { register } from "node:module";
+import { execFileSync } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const shared = new URL("../shared/", import.meta.url).href;
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
@@ -44,4 +48,28 @@ globalThis.prefs = { done: false };
 globalThis.shown = { title: "Claude Code finished", level: "info", action: focus };
 new Toast().init({}, {});
 check("a turned off notice sends nothing", globalThis.ran.length === 0);
+globalThis.ran = [];
+globalThis.prefs = {};
+new Toast().init({}, {});
+const [shell, argv] = globalThis.ran[0];
+check("a notice that leads somewhere waits for the click", shell === "sh" && argv.slice(0, 4).join() === `/app/mods/dactyl-toast/notify.sh,t1,agent.focus,{"terminal":"t1"}`
+  && argv.indexOf("--") > 3);
+
+// notify.sh itself, with stand-ins for notify-send and herdr-app
+const home = mkdtempSync(join(tmpdir(), "dn-"));
+const script = join(home, "mods/dactyl-toast/notify.sh");
+mkdirSync(join(home, "mods/dactyl-toast"), { recursive: true });
+copyFileSync(new URL("../mods/dactyl-toast/notify.sh", import.meta.url), script);
+const stubbed = (name, body) => { writeFileSync(join(home, name), `#!/bin/sh\n${body}\n`); chmodSync(join(home, name), 0o755); };
+stubbed("notify-send", `[ "$1" != --help ] || { echo --action; exit; }\necho 7\n[ "$CLICK" != yes ] || echo default`);
+stubbed("herdr-app", `echo "$@" >>"${home}/ran"`);
+const wait = (click) => {
+  writeFileSync(join(home, "ran"), "");
+  execFileSync("sh", [script, "--wait", join(home, "herdr-app"), "t1", "agent.focus", '{"terminal":"t1"}', "--", "title"],
+    { env: { PATH: `${home}:${process.env.PATH}`, CLICK: click } });
+  return readFileSync(join(home, "ran"), "utf8");
+};
+check("a click raises the window and opens the agent", wait("yes") === 'do mod.open --name dactyl-raise\ndo agent.focus {"terminal":"t1"}\n');
+check("a closed or expired notice opens nothing", wait("no") === "");
+rmSync(home, { recursive: true, force: true });
 process.exit(bad ? 1 : 0);
