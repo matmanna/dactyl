@@ -99,12 +99,14 @@ class Fake:
         blocks = [SHELL, FILES] + ([NOTES] if self.revision >= 57 else [])
         view = {"session_id": "session:s1", "label": "work", "windows": [
             {"window_id": "window:w1", "label": "one", "layers": [{"kind": "tiled", "blocks": blocks}]}]}
-        if method == "session.attach" and self.evil:
+        if method in ("session.attach", "session.view") and self.evil:
             view["windows"][0]["layers"][0]["blocks"] = [dict(blocks[0], label="shell\x1b[2J")] + blocks[1:]
         if method == "session.list":
             return reply({"sessions": [{"session_id": "session:s1"}]})
         if method == "session.attach":
             return reply({"view": view})
+        if method == "session.view":
+            return reply(view)
         if method == "block_creator.list":
             return reply({"creators": [{"name": "com.example.notes", "flavors": [{"flavor": NOTES["flavor"], "ui": ["terminal"]}]},
                                        {"name": "com.superlogical.onboarding", "flavors": [{"flavor": FILES["flavor"]}]}]})
@@ -130,6 +132,65 @@ class Fake:
             if any("Z" in part.get("text", "") for part in p["args"]["parts"]):
                 time.sleep(0.05)
                 self.data(8, struct.pack(">H", 1000))
+        reply({})
+
+
+class Many(Fake):
+    """`count` sessions of one terminal. views are held until no more are asked for, then answered last first"""
+
+    def __init__(self, path, count):
+        self.ids = ["session:%d" % i for i in range(count)]
+        self.where = {"block:%d" % i: sid for i, sid in enumerate(self.ids)}
+        self.gone, self.broken, self.stale, self.resolves, self.drop = set(), set(), {}, True, None
+        self.waiting, self.peak, self.timer, self.guard = [], 0, None, threading.Lock()
+        super().__init__(path, 31)
+
+    def view(self, sid):
+        return {"session_id": sid, "label": "label " + sid, "windows": [
+            {"window_id": "window:" + b, "label": "one", "layers": [
+                {"kind": "tiled", "layout": {"block_id": b}, "blocks": [dict(SHELL, block_id=b)]}]}
+            for b, at in self.where.items() if at == sid]}
+
+    def flush(self):
+        with self.guard:
+            asked, self.waiting = self.waiting[::-1], []
+        for answer in asked:
+            answer()
+
+    def control(self, msg, send):
+        if msg["type"] == "hello":
+            return super().control(msg, send)
+        method, p = msg["method"], msg["payload"]
+        self.calls.append((method, p))
+        sid = p.get("session_id")
+
+        def reply(payload=None, code=None):
+            body = {"error": {"code": code, "message": "no"}} if code else {"payload": payload}
+            send(1, json.dumps(dict(body, type="response", id=msg["id"])).encode())
+
+        if method == self.drop:
+            send(8, struct.pack(">H", 1001))
+            raise OSError("dropped")
+        if method == "session.list":
+            return reply({"sessions": [{"session_id": i} for i in self.ids]})
+        if method == "target.resolve":
+            if not self.resolves:
+                return reply(code="method_not_found")
+            block = p["queries"][0]
+            at = self.stale.get(block) or self.where.get(block)
+            return reply({"results": [{"status": "resolved", "target": {"session_id": at}} if at else {"status": "not_found"}]})
+        if method == "session.attach":
+            return reply(code="session_not_found") if sid in self.gone else reply({"view": self.view(sid)})
+        if method == "session.view":
+            with self.guard:
+                self.waiting.append(lambda: reply(code="session_not_found") if sid in self.gone
+                                    else reply(code="internal") if sid in self.broken else reply(self.view(sid)))
+                self.peak = max(self.peak, len(self.waiting))
+                if self.timer:
+                    self.timer.cancel()
+                self.timer = threading.Timer(0.15, self.flush)
+                self.timer.start()
+            return
         reply({})
 
 
@@ -176,6 +237,85 @@ def attach(env, server, block, typed, want):
     code = os.waitpid(pid, 0)[1]
     os.close(fd)
     return code, seen
+
+
+def together(root):
+    """many sessions: what a sync and a pane ask for, and what they do when some of it fails"""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, HERE)
+    import rexlink
+    loader = importlib.machinery.SourceFileLoader("bridge", BRIDGE)
+    rx = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
+    loader.exec_module(rx)
+
+    def server(count):
+        path = os.path.join(root, "many%d.sock" % count)
+        if os.path.exists(path):
+            os.unlink(path)
+        return Many(path, count), "unix://" + path
+
+    def asked(fake):
+        got = [m for m, _ in fake.calls]
+        del fake.calls[:]
+        return got
+
+    def refused(ask):
+        try:
+            ask()
+        except (rx.Fail, OSError) as e:
+            return e
+
+    fake, target = server(20)
+    link = rexlink.Link(rx, root, "x")
+    link.entry = {"target": target}
+    link.connect()
+    got = link.remote()
+    check("views are asked for together", fake.peak == 20, fake.peak)
+    check("each answer goes to its session", list(got) == fake.ids and all(
+        s["label"] == "label " + sid and s["windows"][0]["tree"]["b"] == "block:" + sid.split(":")[1] for sid, s in got.items()), got)
+    check("a sync attaches to no session", "session.attach" not in asked(fake), fake.calls)
+    fake.gone = {"session:3", "session:19"}
+    check("a session that ended is left out", list(link.remote()) == [i for i in fake.ids if i not in fake.gone])
+    fake.broken = {"session:5"}
+    error = refused(link.remote)
+    check("another refusal is not an ended session", getattr(error, "code", None) == "internal", error)
+    fake.broken = set()
+    check("and the connection still works", len(link.remote()) == 18)
+    fake.drop = "session.view"
+    check("a connection lost during a sync is an error", refused(link.remote))
+    fake.drop = None
+
+    def pane(block):
+        ctl = rx.Control(target, "rex")
+        del fake.calls[:]
+        hit = rx.locate(ctl, block)
+        joined = [p["session_id"] for m, p in fake.calls if m == "session.attach"]
+        return hit and (hit[0]["session_id"], hit[1]["block_id"]), joined, asked(fake)
+
+    hit, joined, calls = pane("block:7")
+    check("a pane asks for its own session only", hit == ("session:7", "block:7") and calls == ["target.resolve", "session.attach"], calls)
+    fake.stale = {"block:7": "session:8"}
+    hit, joined, calls = pane("block:7")
+    check("a block that moved is found again", hit == ("session:7", "block:7") and joined[-1] == "session:7", (hit, joined))
+    fake.stale = {"block:7": "session:3"}
+    check("also when its old session ended", pane("block:7")[0] == ("session:7", "block:7"))
+    fake.stale = {}
+    check("a block that closed is not found", pane("block:99")[0] is None)
+    fake.resolves = False
+    hit, joined, calls = pane("block:7")
+    check("a server without target.resolve", hit == ("session:7", "block:7") and joined == ["session:7"], (hit, calls))
+    fake.resolves = True
+    for method in ("target.resolve", "session.attach", "session.view"):
+        fake.drop, fake.stale = method, {"block:7": "session:8"}
+        check("a connection lost at %s is an error" % method, refused(lambda: pane("block:7")))
+    fake.sock.close()
+
+    fake, target = server(150)
+    ctl = rx.Control(target, "rex")
+    views = rx.survey(ctl)
+    check("no more than 64 at once", fake.peak == 64 and [v["session_id"] for v in views] == fake.ids, (fake.peak, len(views)))
+    ctl.ws.close()
+    fake.sock.close()
 
 
 def remote_text():
@@ -226,6 +366,7 @@ def main():
     root = tempfile.mkdtemp(prefix="dr")
     env = {"PATH": os.environ["PATH"], "HOME": root, "XDG_RUNTIME_DIR": root, "XDG_CONFIG_HOME": root,
            "XDG_STATE_HOME": root, "DC_SESSION": "bridge-test", "TERM": "xterm"}
+    together(root)
     for revision in (31, 57):
         path = os.path.join(root, "%d.sock" % revision)
         fake, server, tag = Fake(path, revision), "unix://" + path, "r%d " % revision

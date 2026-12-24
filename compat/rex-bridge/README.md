@@ -36,6 +36,7 @@ _a Rex server's sessions in the Dactyl window_
 ## how it runs
 
 - one background process per server keeps the window and the server alike, and one per pane carries the terminal
+- the server's process asks for all session layouts at once and attaches to no session. a pane attaches only to its own
 - ssh runs as `ssh -T -o BatchMode=yes ... -- host 'sh -c ...' rex` and then `rex __internal dial-stdio` with `REX_AUTOSTART=0`
   - `PATH` also gets `~/.local/bin`, `/usr/local/bin` and `/opt/homebrew/bin`
 - the server's process holds one ssh connection that panes share
