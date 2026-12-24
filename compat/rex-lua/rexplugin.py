@@ -209,9 +209,9 @@ def flavor_entries(welcome, issues, at):
 
 def read_contracts(found, config):
     """give each rex plugin in a report the flavors its program offers"""
+    default = plugins.setting(found, "dactyl.plugin_probe", True) is not False
     for decl in found["plugins"]:
-        default = [{"flavor": "dactyl.plugin." + decl["name"].replace("-", "_")}]
-        if not decl.get("command") or not decl.get("enabled", True) or decl.get("flavors") != default:
+        if not decl.get("command") or not decl.get("enabled", True) or not decl.get("probe", default):
             continue
         welcome = welcome_of(decl, config)
         if welcome:

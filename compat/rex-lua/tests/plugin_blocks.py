@@ -351,8 +351,9 @@ log = root + "/wire.log"
 ran = root + "/plain.ran"
 plain = root + "/plain.sh"
 put(plain, "#!/bin/sh\necho x >> %s\n" % ran, 0o755)
-put(config, "rex.plugin{ name = \"wire\", command = { %s }, env = { WIRE_LOG = %s } }\n" % (json.dumps(wire), json.dumps(log))
-    + "rex.plugin{ name = \"plain\", command = { %s } }\n" % json.dumps(plain))
+WIRED = ("rex.plugin{ name = \"wire\", command = { %s }, env = { WIRE_LOG = %s } }\n" % (json.dumps(wire), json.dumps(log))
+         + "rex.plugin{ name = \"plain\", command = { %s } }\n" % json.dumps(plain))
+put(config, WIRED)
 
 
 def received():
@@ -373,6 +374,49 @@ check("a rex plugin offers the creators it names", made_by.get("plugin") == "wir
 check("a program that says nothing keeps dactyl's flavor", found.get("dactyl.plugin", {}).get("plugin") == "plain", found)
 creators()
 check("and it was asked once", open(ran).read() == "x\n", open(ran).read())
+
+
+def starts(text):
+    """the plugins started by reading the file, and the creators it offers"""
+    for name in ("quiet", "loud"):
+        if os.path.exists(root + "/%s.ran" % name):
+            os.unlink(root + "/%s.ran" % name)
+    put(config, text)
+    offers = creators()
+    rex("block", "types")
+    rex("server", "status")
+    rex("config", "reload")
+    return [n for n in ("quiet", "loud") if os.path.exists(root + "/%s.ran" % n)], offers
+
+
+def entry(name, more="", program=None):
+    # a new argument each time, so no earlier answer is reused
+    entry.count += 1
+    return "rex.plugin{ name = %s, command = { %s, \"%d\" }%s }\n" % (
+        json.dumps(name), json.dumps(program or root + "/%s.sh" % name), entry.count, more)
+
+
+entry.count = 0
+for name in ("quiet", "loud"):
+    put(root + "/%s.sh" % name, "#!/bin/sh\necho x >> %s/%s.ran\necho %s is up\nread line\n" % (root, name, name), 0o755)
+ran_now, offers = starts(entry("quiet", ", probe = false") + entry("loud"))
+check("probe = false keeps a program from being started", ran_now == ["loud"], ran_now)
+check("and it is listed under dactyl's contract", "quiet" in [f["name"] for f in offers.get("dactyl.plugin", {}).get("flavors", [])], offers)
+t = block("dactyl.plugin.quiet", "quiet", "{}")
+check("its block starts it", t.has("quiet is up") and os.path.exists(root + "/quiet.ran"), t.seen)
+t.end()
+off = 'rex.set("dactyl.plugin_probe", false)\n'
+ran_now, offers = starts(entry("quiet") + entry("loud", ", probe = true") + off)
+check("the setting covers every entry that has no probe of its own", ran_now == ["loud"], ran_now)
+ran_now, offers = starts(entry("quiet", ', probe = true, flavors = { "dactyl.plugin.quiet" }') + entry("loud"))
+check("an entry with flavors is never probed", ran_now == ["loud"], ran_now)
+ran_now, offers = starts(entry("wire", ", probe = false", wire))
+check("a rex plugin that is not probed is taken for dactyl's contract", "example.wire" not in offers
+      and offers.get("dactyl.plugin", {}).get("plugin") == "wire", offers)
+put(config, entry("quiet", ", probe = 1") + 'rex.plugin{ name = "lua", module = "mod", probe = false }\n')
+out = rex("config", "check")[1]
+check("a wrong probe is noted", "quiet: probe is true or false" in out and "lua: probe is for a command" in out, out)
+put(config, WIRED)
 open(log, "w").close()
 base = rexj("new", "wire", "--json", "--", "sleep", "600")["block_ids"][0]
 code, out, err = rex("block", "new", "-b", base, "example.wire.counter", '{"from": 5}', "--json")
