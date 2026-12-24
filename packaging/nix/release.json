@@ -1,20 +1,20 @@
 {
-  "version": "0.1.0-beta.6",
+  "version": "0.1.0-beta.7",
   "client": {
     "urls": [
-      "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.6/dactyl-client-0.1.0-beta.6.tar.gz",
-      "https://get.dactyl.fly/releases/client/dactyl-client-0.1.0-beta.6.tar.gz"
+      "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.7/dactyl-client-0.1.0-beta.7.tar.gz",
+      "https://get.dactyl.fly/releases/client/dactyl-client-0.1.0-beta.7.tar.gz"
     ],
-    "sha256": "068e0f24255fbcdda4ec5d95656820951931e90d78a21955a94bbd6894f9eac5"
+    "sha256": "269586c46d78dc87e8f5629bde38a2cf2bb09bb75f782590fa843a0bf441cecb"
   },
   "systems": {
     "x86_64-linux": {
       "core": {
         "urls": [
-          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.6/dactyl-core-linux-x86_64.tar.gz",
+          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.7/dactyl-core-linux-x86_64.tar.gz",
           "https://get.dactyl.fly/releases/core/0.1.23/dactyl-core-linux-x86_64.tar.gz"
         ],
-        "sha256": "a2731e0ae6f16c4b973393f0e4e44a507784337985dc10d774deee66b3dc623e",
+        "sha256": "ba3958d258ba101b1d67fbd2187c868d92986b789b18d794d57b6b7bdfa46883",
         "name": "dactyl-core-0.1.23-x86_64.tar.gz"
       },
       "herdr-app": {
@@ -26,10 +26,10 @@
     "aarch64-linux": {
       "core": {
         "urls": [
-          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.6/dactyl-core-linux-aarch64.tar.gz",
+          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.7/dactyl-core-linux-aarch64.tar.gz",
           "https://get.dactyl.fly/releases/core/0.1.23/dactyl-core-linux-aarch64.tar.gz"
         ],
-        "sha256": "1e8cb940c99a97bbb4a48b49dfab9cc5ea3cf052792eec0ec124ba36f504ccc7",
+        "sha256": "f3df5f32d020765ad74df8316365d1aa6c5da11c8c27bcae8a974acf5a2ee876",
         "name": "dactyl-core-0.1.23-aarch64.tar.gz"
       },
       "herdr-app": {
