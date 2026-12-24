@@ -110,11 +110,11 @@ yes. open the command palette, run "Connect to a Rex server", and type an ssh ho
 
 <Accordion id="rex-clients" title="can rex's apps connect to dactyl, even from my phone?">
 
-yes, experimental. a bridge answers rex's server api with your dactyl terminals. on a machine with no rex installed:
+yes, experimental. a bridge answers rex's server api with your dactyl terminals. it is in the source and not in the beta files yet, so it needs a checkout of the repo. on a machine with no rex installed, from the checkout:
 
 ```sh
 ls -l ~/.local/bin/rex   # go on if it is missing or points into dactyl
-ln -sfn ~/.local/share/dactyl/client/compat/rex-serve/rex ~/.local/bin/rex
+ln -sfn "$PWD/compat/rex-serve/rex" ~/.local/bin/rex
 sudo loginctl enable-linger "$USER"
 ```
 
