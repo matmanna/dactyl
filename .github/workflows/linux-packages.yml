@@ -1,0 +1,112 @@
+name: linux packages
+
+# builds deb and rpm from the public release with a throwaway key, then installs them in clean containers
+on:
+  pull_request:
+    paths:
+      - packaging/linux/**
+      - .github/workflows/linux-packages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends rpm createrepo-c apt-utils
+
+      - name: Download the public release
+        run: |
+          base=https://get.dactyl.fly/releases
+          mkdir release
+          for f in SHA256SUMS SHA256SUMS.sig; do curl -fsSL --retry 3 "$base/$f" -o "release/$f"; done
+          ssh-keygen -Y verify -q -f services/install/release-key.pub -I dactyl-release -n dactyl-release \
+            -s release/SHA256SUMS.sig < release/SHA256SUMS
+          awk '{ print $2 }' release/SHA256SUMS \
+            | grep -E '^(client/dactyl-client-[^/]+\.tar\.gz|core/[^/]+/dactyl-core-linux-[^/]+\.tar\.gz|app/[^/]+/herdr-app-linux-[^/]+\.tar\.xz)$' \
+            | while read -r f; do curl -fsSL --retry 3 --create-dirs "$base/$f" -o "release/$f"; done
+
+      - name: Build with a throwaway key
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'Dactyl test <release@dactyl.fly>' rsa4096 sign never
+          gpg --batch --armor --export-secret-keys > "$RUNNER_TEMP/test.key"
+          RELEASE_GPG_KEY_FILE="$RUNNER_TEMP/test.key" RELEASES_URL=http://127.0.0.1:8000 sh packaging/linux/build.sh release
+
+          # the same release under an older number, to upgrade from. no key, so this covers that path too
+          mkdir -p old/client
+          cp -r release/core release/app old/
+          cp release/client/dactyl-client-*.tar.gz old/client/dactyl-client-0.0.1.tar.gz
+          sh packaging/linux/build.sh old x86_64
+          test ! -e old/apt/dists
+
+      - name: Version order and arm64 metadata
+        run: |
+          dpkg --compare-versions '0.1.0~beta.5-1' lt '0.1.0-1'
+          [ "$(rpm --eval '%{lua:print(rpm.vercmp("0.1.0~beta.5", "0.1.0"))}')" = -1 ]
+          for f in release/apt/pool/main/*_arm64.deb; do dpkg-deb -I "$f"; done
+          for f in release/rpm/aarch64/*.rpm; do rpm -qp --info --requires --list "$f" | head -40; done
+          ls -l release/apt/pool/main release/rpm/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packages
+          path: |
+            release/apt
+            release/rpm
+            release/dactyl.asc
+            release/dactyl.gpg
+            old/apt
+            old/rpm
+          if-no-files-found: error
+          retention-days: 3
+
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages
+          path: site
+
+      - name: Install, upgrade and remove in each distribution
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory site/release > server.log 2>&1 &
+          images='debian:12 ubuntu:24.04 fedora:latest'
+          pids=
+          for image in $images; do
+            docker run --rm --network host -v "$PWD/packaging/linux:/test:ro" -v "$PWD/site/old:/old:ro" \
+              "$image" sh /test/test-container.sh http://127.0.0.1:8000 /old > "${image%:*}.log" 2>&1 &
+            pids="$pids $!"
+          done
+          set -- $pids
+          failed=
+          for image in $images; do
+            wait "$1" && state=passed || { state=failed; failed=1; }
+            shift
+            echo "::group::$image $state"
+            cat "${image%:*}.log"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ]
