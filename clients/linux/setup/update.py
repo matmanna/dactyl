@@ -42,7 +42,9 @@ def where_from(root):
     share = os.path.dirname(root)
     if os.path.basename(root) == "client":
         if os.path.isfile(os.path.join(share, "package")):
-            return "package", None, {}
+            with open(os.path.join(share, "package")) as f:
+                owner = (f.read().split() or [""])[0]
+            return owner if owner in ("apt", "dnf") else "package", None, {}
         try:
             with open(os.path.join(share, "release.json")) as f:
                 return "release", share, json.load(f)
@@ -54,7 +56,9 @@ def where_from(root):
 def how_else(kind, root):
     return {
         "package": "pacman owns this copy: update the dactyl-bin package with pacman or your aur helper",
-        "nix": "this copy came from nix: update it in your nix configuration",
+        "apt": "apt owns this copy: sudo apt update && sudo apt install dactyl",
+        "dnf": "dnf owns this copy: sudo dnf upgrade dactyl dactyl-window",
+        "nix": "this copy came from nix: nix profile upgrade --refresh dactyl, or nix flake update when it is a flake input",
         "source": f"this copy runs from source in {root}: pull there, then run clients/linux/setup/install.sh",
         "unknown": "no record of the installed version. install again: curl -fsSL https://get.dactyl.fly | sh",
     }[kind]

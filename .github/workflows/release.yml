@@ -148,6 +148,7 @@ jobs:
       - name: Assemble release files
         env:
           RELEASE_SIGNING_KEY: ${{ github.ref_type == 'tag' && secrets.RELEASE_SIGNING_KEY || '' }}
+          RELEASE_GPG_KEY: ${{ github.ref_type == 'tag' && secrets.RELEASE_GPG_KEY || '' }}
         run: |
           ls -l built
           test -f built/dactyl-core-linux-x86_64.tar.gz
@@ -159,8 +160,17 @@ jobs:
             unset RELEASE_SIGNING_KEY
             export RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release_key"
           fi
+          if [ -n "$RELEASE_GPG_KEY" ]; then
+            (umask 077; printf '%s\n' "$RELEASE_GPG_KEY" > "$RUNNER_TEMP/release_gpg")
+            export RELEASE_GPG_KEY_FILE="$RUNNER_TEMP/release_gpg"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::warning::RELEASE_GPG_KEY is not set: no apt and dnf repositories in this release"
+          fi
+          unset RELEASE_GPG_KEY
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm createrepo-c apt-utils
           sh services/install/build-dist.sh built
-          rm -f "$RUNNER_TEMP/release_key"
+          rm -f "$RUNNER_TEMP/release_key" "$RUNNER_TEMP/release_gpg"
           (cd services/install/dist/releases && find . -type f | sort && cat core/latest.json)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
