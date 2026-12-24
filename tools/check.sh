@@ -24,6 +24,7 @@ mods() {
   node clients/linux/tools/test-blocks.mjs
   node clients/linux/tools/test-blockopen.mjs
   node clients/linux/tools/test-extras.mjs
+  node clients/linux/tools/test-colors.mjs
   node clients/linux/tools/test-hold.mjs
   node --experimental-strip-types site/src/components/window-layout.test.mjs
   node clients/linux/tools/test-keys.mjs
@@ -41,6 +42,7 @@ mods() {
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs
+  python3 clients/linux/tools/test_colors.py
   python3 clients/linux/tools/test_coreconfig.py
   node clients/linux/tools/test-glass.mjs
   python3 clients/linux/tools/test-import-theme.py

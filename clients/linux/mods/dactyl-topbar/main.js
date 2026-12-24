@@ -7,6 +7,7 @@ import { h_flex } from "gpui-base";
 import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions, settings } from "herdr";
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
+import { TerminalColors } from "./dactyl-colors.js";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
@@ -112,6 +113,7 @@ export default class DactylTopbar extends View {
       this.adoptUntil = Date.now() + 1500;
     }
     this.keys = new KeyCommands();
+    this.colors = new TerminalColors();
     this.slots = new Slots();
     this.hops = new Hops();
     watchSystemMotion(cx);
@@ -173,6 +175,7 @@ export default class DactylTopbar extends View {
     const t = theme();
     this.showZoom(cx);
     this.keepLook(cx);
+    this.colors.observe(cx);
     this.keys.observe();
     const options = JSON.stringify([shared("layout"), layoutOptions()]);
     if (options !== this.options && !checking()) {
