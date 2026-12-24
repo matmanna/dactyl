@@ -2568,6 +2568,7 @@ local function main()
   elseif boot.kind == "report" then
     load_config()
     loading = false
+    io.stdout:flush()
     request("report", { summary = summary() })
     finish(0)
   end
