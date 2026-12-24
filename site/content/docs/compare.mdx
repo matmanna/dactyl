@@ -44,7 +44,7 @@ notes on the cells:
 - Herdr sidebar and activity: herdr-app has spaces and an agents sidebar with working, blocked, done and idle, laid out differently
 - Dactyl user rules: `allow`, `never` and `relaunch` work; "ask on a remote machine" is not built
 - Dactyl agent rules: Claude Code through a hook; Codex, opencode and Crush through a background reporter
-- Dactyl remote machines: `dcore machine add` copies the local `dcore` to a machine with the same OS and CPU. for any other it downloads the release of its own version, and only linux x86_64 is published, so an ARM machine needs a `dcore` you install there yourself
+- Dactyl remote machines: `dcore machine add` copies the local `dcore` to a machine with the same OS and CPU. for any other it downloads the release of its own version. linux x86_64, linux aarch64, macos aarch64 and windows x86_64 are published; that download has not been tried between two real machines
 - Rex servers: the Dactyl window can connect to one over ssh and show its sessions, tabs and splits ([setups](/setups#rex)). tried against Rex 1.0.1 on linux
 - port forwarding: Dactyl has a ports button in the top bar that lists a session's listening ports and forwards one from an ssh machine with `ssh -L`. `dcore forward <machine> <port>` covers Herdr Network machines. herdr-core 0.1.23 has no forward command; its newer source does
 - Dactyl shortcuts: 71 of Rex's 80 defaults are bound, listed in [keyboard shortcuts](/keys)

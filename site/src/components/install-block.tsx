@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { track } from '@/lib/analytics';
 
 // add a target here when https://get.dactyl.fly/releases/core/latest.json lists it
-const PUBLISHED: string[] = ['linux-x86_64'];
+const PUBLISHED: string[] = ['linux-x86_64', 'linux-aarch64'];
 
 const BUILDS = [
   { system: 'linux', arch: 'x86_64', label: 'linux x86_64' },
