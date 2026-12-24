@@ -1,0 +1,129 @@
+namespace dlb
+
+@derive(Copy)
+@repr(C)
+pub struct PipePair { read: i32, write: i32 }
+
+@derive(Copy)
+@repr(C)
+pub struct Pid { value: i32 }
+
+@derive(Copy)
+@repr(C)
+pub struct Status { value: i32 }
+
+@derive(Copy)
+@repr(C)
+pub struct Actions { words: [u64; 12] }
+
+@derive(Copy)
+@repr(C)
+pub struct Attrs { words: [u64; 42] }
+
+@derive(Copy)
+@repr(C)
+pub struct Timespec { sec: i64, nsec: i64 }
+
+@derive(Copy)
+@repr(C)
+pub struct PollFd { fd: i32, events: i16, revents: i16 }
+
+@derive(Copy)
+@repr(C)
+pub struct CStat { words: [i64; 18] }
+
+pub extern service C {
+    fn socket(domain: i32, kind: i32, proto: i32) -> i32 = "socket";
+    fn connect(fd: i32, addr: [u8]) -> i32 = "connect";
+    fn read(fd: i32, mut buf: [u8]) -> i64 = "read";
+    fn write(fd: i32, buf: [u8]) -> i64 = "write";
+    fn close(fd: i32) -> i32 = "close";
+    fn poll(mut fds: [PollFd], timeout: i32) -> i32 = "poll";
+    fn pipe2(mut fds: PipePair, flags: i32) -> i32 = "pipe2";
+    fn getuid() -> u32 = "getuid";
+    fn stat(path: std.ffi.CStr, mut st: CStat) -> i32 = "stat";
+    fn lstat(path: std.ffi.CStr, mut st: CStat) -> i32 = "lstat";
+    fn clock_gettime(clock: i32, mut ts: Timespec) -> i32 = "clock_gettime";
+    fn exit_now(code: i32) = "_exit";
+    fn actions_init(mut a: Actions) -> i32 = "posix_spawn_file_actions_init";
+    fn actions_destroy(mut a: Actions) -> i32 = "posix_spawn_file_actions_destroy";
+    fn actions_dup(mut a: Actions, r#from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2";
+    fn actions_open(mut a: Actions, fd: i32, path: std.ffi.CStr, flags: i32, mode: u32) -> i32 = "posix_spawn_file_actions_addopen";
+    fn actions_dir(mut a: Actions, path: std.ffi.CStr) -> i32 = "posix_spawn_file_actions_addchdir_np";
+    fn attrs_init(mut a: Attrs) -> i32 = "posix_spawnattr_init";
+    fn attrs_flags(mut a: Attrs, flags: i16) -> i32 = "posix_spawnattr_setflags";
+    fn spawn(mut pid: Pid, path: std.ffi.CStr, actions: Option<Actions>, attrs: Option<Attrs>, @ptr argv: [u64], @ptr envp: [u64]) -> i32 = "posix_spawnp";
+    fn waitpid(pid: i32, mut status: Status, options: i32) -> i32 = "waitpid";
+    fn kill(pid: i32, sig: i32) -> i32 = "kill";
+    fn getrandom(mut buf: [u8], flags: u32) -> i64 = "getrandom";
+    fn mkdir(path: std.ffi.CStr, mode: u32) -> i32 = "mkdir";
+    fn unlink(path: std.ffi.CStr) -> i32 = "unlink";
+    fn rmdir(path: std.ffi.CStr) -> i32 = "rmdir";
+    fn symlink(target: std.ffi.CStr, path: std.ffi.CStr) -> i32 = "symlink";
+    fn open(path: std.ffi.CStr, flags: i32, mode: u32) -> i32 = "open";
+    fn ftruncate(fd: i32, len: i64) -> i32 = "ftruncate";
+}
+
+pub fn now_ms() -> i64 needs { C } {
+    let ts = Timespec { sec: 0, nsec: 0 }
+    let _ = C.clock_gettime(1, mut ts)
+    ts.sec * 1000 + ts.nsec / 1000000
+}
+
+pub fn now_s() -> f64 needs { C } {
+    let ts = Timespec { sec: 0, nsec: 0 }
+    let _ = C.clock_gettime(1, mut ts)
+    ts.sec.to_f64() + ts.nsec.to_f64() / 1000000000.0
+}
+
+pub fn unix_connect(path: str) -> i32 needs { C } {
+    let p: [u8] = path
+    if p.len() > 107 { return -1 }
+    let addr = std.bytes.Bytes.zeroed(110)
+    let a = addr.slice_mut(0, 110)
+    a[0] = 1
+    for i in 0..p.len() { a[i + 2] = p[i] }
+    let fd = C.socket(1, 524289, 0)
+    if fd < 0 { return -1 }
+    if C.connect(fd, addr.view_of()) != 0 {
+        let _ = C.close(fd)
+        return -1
+    }
+    fd
+}
+
+pub fn write_all(fd: i32, data: [u8]) -> bool needs { C } {
+    let at: u64 = 0
+    while at < data.len() {
+        let n = C.write(fd, data[at..])
+        if n <= 0 { return false }
+        at += n.to_u64()
+    }
+    true
+}
+
+pub fn say(text: str) needs { C } {
+    let _ = write_all(2, text)
+}
+
+pub fn zero_stat() -> CStat { CStat { words: [0; 18] } }
+pub fn st_mode(st: CStat) -> u32 { (st.words[3] & 0xffffffff).to_u32() }
+pub fn st_uid(st: CStat) -> u32 { ((st.words[3] >> 32) & 0xffffffff).to_u32() }
+pub fn st_size(st: CStat) -> i64 { st.words[6] }
+pub fn st_mtime(st: CStat) -> i64 { st.words[11] }
+
+pub fn stat_of(path: str, follow: bool, mut st: CStat) -> bool needs { C } {
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return false }
+        if follow { C.stat(p, mut st) == 0 } else { C.lstat(p, mut st) == 0 }
+    }
+}
+
+pub fn is_file(path: str) -> bool needs { C } {
+    let st = zero_stat()
+    stat_of(path, true, mut st) && (st_mode(st) & 0o170000) == 0o100000
+}
+
+pub extern service C2 {
+    fn readlink(path: std.ffi.CStr, mut buf: [u8]) -> i64 = "readlink";
+}

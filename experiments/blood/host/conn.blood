@@ -1,0 +1,79 @@
+namespace dlb
+
+pub struct Failure { text: str, raise: bool }
+
+pub fn oops(text: str) -> Failure { Failure { text: text.clone(), raise: false } }
+
+pub struct Conn {
+    fd: i32,
+    next_id: u64,
+    buf: std.bytes.Bytes,
+    ready: bool,
+    gone: bool,
+}
+
+pub fn Conn.closed() -> Conn {
+    Conn { fd: -1, next_id: 0, buf: std.bytes.Bytes.new(), ready: false, gone: false }
+}
+
+pub fn Conn.open(path: str) -> Conn needs { C } {
+    Conn { fd: unix_connect(path), next_id: 0, buf: std.bytes.Bytes.new(), ready: false, gone: false }
+}
+
+pub fn Conn.send(mut c: Conn, method: str, params: str) -> u64 needs { C } {
+    c.next_id += 1
+    let line = std.bytes.Bytes.with_capacity(64 + method.len() + params.len())
+    line.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    line.push_u64(c.next_id)
+    line.push_str(",\"method\":")
+    std.json.push_str(mut line, method)
+    line.push_str(",\"params\":")
+    line.push_str(params)
+    line.push_str("}\n")
+    if !write_all(c.fd, line.view_of()) { c.gone = true }
+    c.next_id
+}
+
+// reads more bytes into the buffer; false at end of input
+pub fn fill(fd: i32, mut buf: std.bytes.Bytes) -> bool needs { C } {
+    let at = buf.len()
+    buf.resize(at + 65536, 0)
+    let n = C.read(fd, mut buf.slice_mut(at, at + 65536))
+    if n <= 0 {
+        buf.truncate(at)
+        return false
+    }
+    buf.truncate(at + n.to_u64())
+    true
+}
+
+// the next whole line in the buffer, removed from it
+pub fn take_line(mut buf: std.bytes.Bytes) -> Option<std.bytes.Bytes> {
+    let d = buf.view_of()
+    let end = d.find_byte(0, d.len(), '\n')
+    if end >= d.len() { return .None }
+    let line = std.bytes.Bytes.with_capacity(end)
+    line.push_bytes(d[0..end])
+    buf.consume(end + 1)
+    .Some(line)
+}
+
+pub fn Conn.call(mut c: Conn, method: str, params: str) -> str needs { C } fails { Failure } {
+    let want = c.send(method, params)
+    loop {
+        let got = take_line(mut c.buf)
+        let .Some(line) = got else {
+            if c.gone || !fill(c.fd, mut c.buf) { fail oops("dactyl-core closed the connection") }
+            continue
+        }
+        let m = cur(line.view_of())
+        let id = m.opt_u64("id") catch { std.json.Bad { .. } => .None }
+        if (id ?? 0) != want { continue }
+        if f_has(m, "error") {
+            let e = m.opt_field("error") catch { std.json.Bad { .. } => .None }
+            let text = if e is .Some(ec) { f_str(ec, "message") } else { "" }
+            fail oops(if text.len() > 0 { text } else { "the call failed" })
+        }
+        return f_raw(m, "result")
+    }
+}

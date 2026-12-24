@@ -1,0 +1,9 @@
+namespace dlb
+
+fn op_fs(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+    fail oops("$op is not ported to the blood host")
+}
+
+fn op_proc(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+    fail oops("$op is not ported to the blood host")
+}

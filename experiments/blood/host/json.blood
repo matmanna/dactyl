@@ -1,0 +1,50 @@
+namespace dlb
+
+pub fn cur(src: [u8]) -> std.json.Cursor { std.json.Cursor.new(src) }
+
+pub fn f_str(c: std.json.Cursor, key: str) -> str {
+    let got = c.opt_str(key) catch { std.json.Bad { .. } => .None }
+    got ?? ""
+}
+
+pub fn f_has(c: std.json.Cursor, key: str) -> bool {
+    let got = c.opt_field(key) catch { std.json.Bad { .. } => .None }
+    if got is .Some(v) { !is_null(v) } else { false }
+}
+
+pub fn is_null(c: std.json.Cursor) -> bool {
+    let raw = c.raw() catch { std.json.Bad { .. } => return true }
+    raw.len() == 4 && raw[0] == 'n'
+}
+
+pub fn f_raw(c: std.json.Cursor, key: str) -> str {
+    let got = c.opt_field(key) catch { std.json.Bad { .. } => .None }
+    let .Some(v) = got else { return "null" }
+    let raw = v.raw() catch { std.json.Bad { .. } => return "null" }
+    std.text.from_utf8_lossy(raw)
+}
+
+pub fn f_num(c: std.json.Cursor, key: str) -> Option<f64> {
+    c.opt_f64(key) catch { std.json.Bad { .. } => .None }
+}
+
+pub fn f_bool(c: std.json.Cursor, key: str) -> bool {
+    let got = c.opt_field(key) catch { std.json.Bad { .. } => .None }
+    let .Some(v) = got else { return false }
+    let raw = v.raw() catch { std.json.Bad { .. } => return false }
+    if raw.len() == 0 { return false }
+    !(raw[0] == 'n' || raw[0] == 'f')
+}
+
+pub fn f_obj(c: std.json.Cursor, key: str) -> str {
+    let raw = f_raw(c, key)
+    if raw.len() > 0 && raw.byte(0) == '{' { raw } else { "{}" }
+}
+
+pub fn q(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 2)
+    std.json.push_str(mut out, s)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn num(x: f64) -> str { std.json.encode(x) }
