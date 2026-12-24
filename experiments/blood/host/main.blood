@@ -228,9 +228,11 @@ fn config_file(h: Host) -> str needs { C } {
     ""
 }
 
-fn abs_path(h: Host, path: str) -> str {
+fn abs_path(path: str) -> str needs { C2 } {
     if path.starts_with("/") { return path.clone() }
-    let cwd = env_of(h, "PWD")
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let n = C2.readlink(c"/proc/self/cwd", mut buf.slice_mut(0, 4096))
+    let cwd = if n > 0 { std.text.from_utf8_lossy(buf.view_of()[0..n.to_u64()]) } else { "." }
     let rel = if path.starts_with("./") { path[2..].clone() } else { path.clone() }
     "$cwd/$rel"
 }
@@ -278,7 +280,7 @@ pub fn run(argv: Vec<str>, move env: Vec<(str, str)>) -> u8 needs { C, C2, Lua }
     } else {
         if !is_file(h.opts.target) { die("no such file: ${h.opts.target}", 1) }
         boot.push_str(",\"source\":{\"file\":")
-        std.json.push_str(mut boot, abs_path(h, h.opts.target))
+        std.json.push_str(mut boot, abs_path(h.opts.target))
         boot.push_str("}")
     }
     if h.opts.action.len() > 0 {

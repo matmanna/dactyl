@@ -1,0 +1,204 @@
+namespace stitch
+
+// the row-matching functions of core/crates/dactyl-core/src/stitch.rs, in the same order
+
+pub enum Merge {
+    Advanced(u64),
+    Unchanged,
+    Unaligned,
+    Gap(Option<u64>),
+}
+
+fn bar_glyph(row: str) -> u8 {
+    if row.ends_with("│") { return 1 }
+    if row.ends_with("┃") || row.ends_with("█") { return 2 }
+    0
+}
+
+fn has_scrollbar(rows: [str]) -> bool {
+    let glyphs: u64 = 0
+    let track = false
+    let thumb = false
+    for r in rows {
+        let g = bar_glyph(r)
+        if g == 0 { continue }
+        glyphs += 1
+        if g == 1 { track = true } else { thumb = true }
+    }
+    glyphs >= 3 && track && thumb
+}
+
+fn identities(rows: [str]) -> Vec<str> {
+    let bar = has_scrollbar(rows)
+    let out: Vec<str> = Vec.with_capacity(rows.len())
+    for row in rows {
+        if bar && bar_glyph(row) != 0 {
+            out.push(std.text.trim_end(row[0..row.len() - 3]))
+        } else {
+            out.push(std.text.trim_end(row))
+        }
+    }
+    out
+}
+
+fn mostly_blank(ids: [str]) -> bool {
+    let full: u64 = 0
+    for id in ids {
+        if !id.is_empty() { full += 1 }
+    }
+    full * 2 < ids.len()
+}
+
+fn same_glyphs(a: [str], b: [str]) -> bool {
+    for i in 0..a.len() {
+        if bar_glyph(a[i]) != bar_glyph(b[i]) { return false }
+    }
+    true
+}
+
+pub fn similar(a: [str], b: [str]) -> bool {
+    if a.len() != b.len() { return false }
+    let ids_a = identities(a)
+    let ids_b = identities(b)
+    if mostly_blank(ids_a) && has_scrollbar(a) && has_scrollbar(b) && !same_glyphs(a, b) { return false }
+    let pairs: u64 = 0
+    let same: u64 = 0
+    for i in 0..ids_a.len() {
+        if ids_a[i].is_empty() && ids_b[i].is_empty() { continue }
+        pairs += 1
+        if ids_a[i] == ids_b[i] { same += 1 }
+    }
+    pairs == 0 || same * 100 >= pairs * 70
+}
+
+fn count(rows: [str]) -> Map<str, u64> {
+    let n: Map<str, u64> = Map.new()
+    for r in rows {
+        let seen = n.lookup(r) ?? 0
+        n.insert(r.clone(), seen + 1)
+    }
+    n
+}
+
+fn alignment(previous: [str], next: [str]) -> Option<(u64, u64)> {
+    let in_prev = count(previous)
+    let in_next = count(next)
+    let found: Option<(u64, u64)> = .None
+    for shift in 1..previous.len() {
+        let comparable: u64 = 0
+        let matches: u64 = 0
+        let anchor: Option<u64> = .None
+        for i in 0..previous.len() - shift {
+            if previous[i].is_empty() || next[i + shift].is_empty() { continue }
+            comparable += 1
+            if previous[i] == next[i + shift] {
+                matches += 1
+                if anchor.is_none() && (in_prev.lookup(previous[i]) ?? 0) == 1 && (in_next.lookup(next[i + shift]) ?? 0) == 1 {
+                    anchor = .Some(i)
+                }
+            }
+        }
+        let .Some(at) = anchor else { continue }
+        if matches * 100 < comparable * 30 { continue }
+        if found.is_some() { return .None }
+        found = .Some((shift, at))
+    }
+    found
+}
+
+fn same_rows(a: [str], b: [str]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+pub fn merge_up(mut history: Vec<str>, previous: [str], next: [str]) -> Merge {
+    if previous.len() != next.len() { return .Unaligned }
+    let prev_ids = identities(previous)
+    let next_ids = identities(next)
+    if same_rows(prev_ids, next_ids) { return .Unchanged }
+    let .Some(found) = alignment(prev_ids, next_ids) else {
+        if bridge(mut history, prev_ids, next_ids, next) is .Some(gap) { return gap }
+        return if similar(previous, next) { .Unchanged } else { .Unaligned }
+    }
+    let shift = found.0
+    let anchor = found.1
+    let head = std.num.min(history.len(), previous.len())
+    let history_ids = identities(history.view_of()[0..head])
+    let raw = std.text.trim_end(previous[anchor])
+    let at: u64 = history_ids.len()
+    for i in 0..history_ids.len() {
+        if history_ids[i] == prev_ids[anchor] || history_ids[i] == raw {
+            at = i
+            break
+        }
+    }
+    if at == history_ids.len() { return .Unaligned }
+    let boundary = anchor + shift
+    let joined: Vec<str> = Vec.with_capacity(boundary + history.len() - at)
+    for i in 0..boundary { joined.push(next[i].clone()) }
+    for i in at..history.len() { joined.push(history[i].clone()) }
+    history = joined
+    .Advanced(boundary - at)
+}
+
+fn char_count(text: str) -> u64 {
+    let p: [u8] = text
+    let n: u64 = 0
+    for b in p {
+        if b & 192 != 128 { n += 1 }
+    }
+    n
+}
+
+fn bridge(mut history: Vec<str>, prev_ids: [str], next_ids: [str], next: [str]) -> Option<Merge> {
+    let left: Vec<u64> = []
+    let came: Vec<u64> = []
+    let redrawn: Vec<u64> = []
+    for i in 0..std.num.min(prev_ids.len(), next_ids.len()) {
+        let p = prev_ids[i].is_empty()
+        let n = next_ids[i].is_empty()
+        if !p && n {
+            left.push(i)
+        } else if p && !n {
+            came.push(i)
+        } else if !p && !n && prev_ids[i] != next_ids[i] {
+            redrawn.push(i)
+        }
+    }
+    let header: Option<u64> = if came.len() > 0 && redrawn.len() > 0 && redrawn[0] < came[0] { .Some(redrawn[0]) } else { .None }
+    let others: u64 = 0
+    for r in redrawn {
+        if came.len() == 0 || r > came[0] { others += 1 }
+    }
+    let fits = others <= left.len() + came.len()
+        && (left.is_empty() || mostly_blank(next_ids))
+        && (came.is_empty() || mostly_blank(prev_ids))
+        && (came.is_empty() || left.is_empty() || came[came.len() - 1] < left[0])
+    if !fits { return .None }
+    if came.len() > 0 {
+        let first = came[0]
+        let start = header ?? first
+        let end = came[came.len() - 1] + 1
+        let below = history.len() - first
+        let joined: Vec<str> = Vec.with_capacity(history.len() + end - start + 1)
+        for i in 0..start { joined.push(history[i].clone()) }
+        for i in start..end { joined.push(next[i].clone()) }
+        joined.push(std.text.repeat(" ", char_count(next[start])))
+        for i in first..history.len() { joined.push(history[i].clone()) }
+        history = joined
+        return .Some(.Gap(.Some(below)))
+    }
+    if !left.is_empty() { return .Some(.Gap(.None)) }
+    .None
+}
+
+pub fn text(rows: [str]) -> str {
+    let lines: Vec<str> = Vec.with_capacity(rows.len())
+    for r in rows { lines.push(std.text.trim_end(r)) }
+    let keep = lines.len()
+    while keep > 0 && lines[keep - 1].is_empty() { keep -= 1 }
+    std.text.join(lines.slice(0, keep), "\n")
+}

@@ -1,0 +1,100 @@
+namespace dcget
+
+// `dcore get TERMINAL` with its output piped: one terminal.get call, the result printed as json
+
+extern service C {
+    fn socket(domain: i32, kind: i32, protocol: i32) -> i32 = "socket";
+    fn connect(fd: i32, addr: [u8]) -> i32 = "connect";
+    fn read(fd: i32, mut buf: [u8]) -> i64 = "read";
+    fn write(fd: i32, data: [u8]) -> i64 = "write";
+    fn close(fd: i32) -> i32 = "close";
+    fn getppid() -> i32 = "getppid";
+}
+
+fn put(fd: i32, text: str) needs { C } {
+    let data: [u8] = text
+    let at: u64 = 0
+    while at < data.len() {
+        let n = C.write(fd, data[at..])
+        if n <= 0 { return }
+        at += n.to_u64()
+    }
+}
+
+fn connect(path: str) -> i32 needs { C } {
+    let p: [u8] = path
+    if p.len() > 107 { return -1 }
+    let addr = std.bytes.Bytes.zeroed(110)
+    let a = addr.slice_mut(0, 110)
+    a[0] = 1
+    for i in 0..p.len() { a[i + 2] = p[i] }
+    let fd = C.socket(1, 524289, 0)
+    if fd < 0 { return -1 }
+    if C.connect(fd, addr.view_of()) != 0 {
+        let _ = C.close(fd)
+        return -1
+    }
+    fd
+}
+
+fn raw(c: std.json.Cursor, key: str) -> str {
+    let found = c.opt_field(key) catch { std.json.Bad { .. } => .None }
+    let .Some(v) = found else { return "" }
+    let text = v.raw() catch { std.json.Bad { .. } => return "" }
+    std.text.from_utf8_lossy(text)
+}
+
+fn run(args: Vec<str>, socket: str, own: str) -> u8 needs { C } {
+    if args.len() != 2 || args[0] != "get" {
+        put(2, "usage: dcget get TERMINAL\n")
+        return 2
+    }
+    let fd = connect(socket)
+    if fd < 0 {
+        put(2, "{\"error\":{\"hint\":\"\",\"kind\":\"unavailable\",\"message\":\"no dactyl-core at $socket\"}}\n")
+        return 1
+    }
+    let caller = if own.len() > 0 { own.clone() } else { "ppid:${C.getppid()}" }
+    let request = std.bytes.Bytes.new()
+    request.push_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"terminal.get\",\"params\":{\"terminal\":")
+    std.json.push_str(mut request, args[1])
+    request.push_str(",\"caller\":")
+    std.json.push_str(mut request, caller)
+    request.push_str("}}\n")
+    put(fd, std.text.from_utf8_lossy(request.view_of()))
+    let reply = std.bytes.Bytes.new()
+    loop {
+        let at = reply.len()
+        reply.resize(at + 65536, 0)
+        let n = C.read(fd, mut reply.slice_mut(at, at + 65536))
+        if n <= 0 {
+            reply.truncate(at)
+            break
+        }
+        reply.truncate(at + n.to_u64())
+        if reply.view_of()[reply.len() - 1] == '\n' { break }
+    }
+    let _ = C.close(fd)
+    if reply.len() == 0 {
+        put(2, "{\"error\":{\"hint\":\"\",\"kind\":\"unavailable\",\"message\":\"dactyl-core closed the connection\"}}\n")
+        return 1
+    }
+    let c = std.json.Cursor.new(reply.view_of())
+    let failed = raw(c, "error")
+    if failed.len() > 0 {
+        put(2, "{\"error\":$failed}\n")
+        return 1
+    }
+    put(1, "${raw(c, "result")}\n")
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let args = std.os.args()
+    let given = std.sys.Env.var("DC_SOCKET") ?? ""
+    let session = std.sys.Env.var("DC_SESSION") ?? "default"
+    let runtime = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
+    let socket = if given.len() > 0 { given } else { "$runtime/dactyl-core/$session.sock" }
+    let own = std.sys.Env.var("DC_TERMINAL_ID") ?? ""
+    provide { C } { run(args, socket, own) }
+}

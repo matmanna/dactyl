@@ -103,6 +103,7 @@ pub fn lua_start(mut h: Host, rex: str) needs { C, Lua } {
 
 pub fn read_request(mut h: Host) -> std.bytes.Bytes needs { C, Lua } {
     let l = h.lua_state
+    if h.events_conn.fd >= 0 || h.procs.len() > 0 { h.pump(0) }
     Lua.push_value(l, 1)
     if h.lua_reply.len() > 0 { Lua.push_string(l, h.lua_reply.view_of()) } else { Lua.push_nil(l) }
     h.lua_reply.clear()
