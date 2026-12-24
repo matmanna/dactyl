@@ -138,9 +138,16 @@ def stop_bridges():
         if listener(path) != (pid, os.getuid()):
             continue
         os.kill(pid, signal.SIGTERM)
-        end = time.monotonic() + 3
+        end = time.monotonic() + 10
         while os.path.exists(path) and time.monotonic() < end:
             time.sleep(0.05)
+        # a bridge that did not leave in time is ended, once the socket confirms it is still that one
+        if os.path.exists(path) and listener(path) == (pid, os.getuid()):
+            os.kill(pid, signal.SIGKILL)
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     try:
         os.unlink(started_file())
     except OSError:
