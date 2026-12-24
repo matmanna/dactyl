@@ -7,6 +7,7 @@ import { watchUserPrograms } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
+import { onPopover } from "./dactyl-look.js";
 
 export default class DactylActivity extends View {
   init(_props, cx) {
@@ -25,7 +26,7 @@ export default class DactylActivity extends View {
   }
 
   panel(cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const order = { blocked: 0, working: 1, done: 2, idle: 3 };
     setAgentOrder([...agents()].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).map((a) => a.address));
     return v_flex().id("dactyl-activity").w(320).max_h(560).p(8).rounded(14).bg(t.popover ?? t.chrome)

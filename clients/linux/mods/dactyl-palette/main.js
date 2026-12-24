@@ -13,6 +13,7 @@ import { askClose, isClose } from "./dactyl-close.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { themeGroup, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
 import { COMMANDS, HIDDEN, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
+import { onPopover } from "./dactyl-look.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -541,7 +542,7 @@ export default class DactylPalette extends View {
   }
 
   render() {
-    const t = theme();
+    const t = onPopover(theme());
     const rows = this.rows();
     this.sel = Math.min(this.sel, Math.max(0, rows.length - 1));
     const tops = [];

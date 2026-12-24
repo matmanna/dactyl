@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, home, settings, focused, panes, terminalRows, readTextFile, closeOverlay, props, checking } from "herdr";
 import { screenText, candidates, resolve, selectedText, isBinary } from "./scan.js";
 import { Elastic } from "./dactyl-scroll.js";
+import { onPopover } from "./dactyl-look.js";
 
 const CHECK = 'for p in "$@"; do if [ -d "$p" ]; then echo d; elif [ -f "$p" ]; then echo f; else echo n; fi; done';
 const PREVIEW_LINES = 40;
@@ -88,10 +89,10 @@ export default class DactylQuickLook extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const list = this.items ?? [];
     const rows = list.map((it, i) => h_flex().id(`ql-${i}`).h(30).px(10).gap(8).items_center().rounded(8).flex_none().cursor_pointer()
-      .when(i === this.at, (e) => e.bg(t.raised))
+      .when(i === this.at, (e) => e.bg(t.current))
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.show(i, cx))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(i === this.at ? t.foreground : t.muted).child(it.label))

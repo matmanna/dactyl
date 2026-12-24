@@ -4,6 +4,7 @@ import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextC
 import { reportOf, lineOf, stateOf, deckMark } from "./dactyl-status.js";
 import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.js";
 import { noticeOf } from "./dactyl-notice.js";
+import { onPopover } from "./dactyl-look.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
 const URGENCY = { error: "critical", warning: "normal", success: "low", info: "low" };
@@ -63,7 +64,7 @@ export default class DactylToast extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const p = props() ?? {};
     if (this.away) return div();
     // once, and not in init: agents() does not list them yet there

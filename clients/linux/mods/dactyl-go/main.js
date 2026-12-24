@@ -3,6 +3,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
 import { shellQuote, typable, tilde, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
+import { onPopover } from "./dactyl-look.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -213,7 +214,7 @@ export default class DactylGo extends View {
   }
 
   render() {
-    const t = theme();
+    const t = onPopover(theme());
     const rows = this.rows();
     const n = rows.length;
     this.sel = Math.min(this.sel, Math.max(0, n - 1));

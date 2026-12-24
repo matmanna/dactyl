@@ -4,6 +4,7 @@ import { theme, exec, appHome, closeOverlay, props, updates, terminals, checking
 import { sections, tail } from "./report.js";
 import { checkUpdate } from "./dactyl-update.js";
 import { Elastic } from "./dactyl-scroll.js";
+import { onPopover } from "./dactyl-look.js";
 
 const out = async (cmd, args) => {
   try {
@@ -47,7 +48,7 @@ export default class DactylDiagnostics extends View {
   }
 
   render() {
-    const t = theme();
+    const t = onPopover(theme());
     const body = this.data
       ? this.data.map((s, i) => v_flex().id(`dd-${i}`).gap(4)
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child(s.title))

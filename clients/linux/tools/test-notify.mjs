@@ -14,6 +14,7 @@ const stubs = {
   "gpui-base": stub("export const v_flex = () => {}, h_flex = () => {};"),
   "./dactyl-status.js": `${shared}dactyl-status.js`,
   "./dactyl-notice.js": `${shared}dactyl-notice.js`,
+  "./dactyl-look.js": `${shared}dactyl-look.js`,
   "./dactyl-icons.js": stub("export const deck = () => {}, paneProgram = () => {}, tabLabel = () => {}, watchUserPrograms = () => {};"),
 };
 register(stub(`const stubs = ${JSON.stringify(stubs)};

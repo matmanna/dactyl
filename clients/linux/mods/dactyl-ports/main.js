@@ -6,6 +6,7 @@ import { serverOf, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { LIST, START, STATUS, STOP, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
+import { onPopover } from "./dactyl-look.js";
 
 const KEY = "dactyl.ports.forwards";
 const WIDTH = 380;
@@ -239,7 +240,7 @@ export default class DactylPorts extends View {
   }
 
   panel() {
-    const t = theme();
+    const t = onPopover(theme());
     const { space, machine, front } = session();
     const fwd = forwards();
     const rows = [];

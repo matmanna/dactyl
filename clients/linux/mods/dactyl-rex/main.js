@@ -4,6 +4,7 @@ import { theme, closeOverlay, props, checking } from "herdr";
 import { aboveBar, workingDots } from "./dactyl-status.js";
 import { rex, servers, loadServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { Elastic } from "./dactyl-scroll.js";
+import { onPopover } from "./dactyl-look.js";
 
 const WIDTH = 420;
 const SUGGESTED = 5;
@@ -115,7 +116,7 @@ export default class DactylRex extends View {
   }
 
   panel() {
-    const t = theme();
+    const t = onPopover(theme());
     const known = servers();
     const taken = new Set(known.map((s) => s.target));
     const q = this.query.toLowerCase();
