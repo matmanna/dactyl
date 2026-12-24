@@ -77,10 +77,6 @@ export class ExtraCommands {
     }
   }
 
-  closeWindow() {
-    confirm({ title: "Close window", body: "Closing the window quits Dactyl. Terminals keep running.", label: "Close window", command: "window.close" });
-  }
-
   async installUpdate() {
     const own = await checkUpdate();
     if (own?.available) return confirm({ title: "Install update", body: `Updates Dactyl ${own.installed} to ${own.latest}. Terminals keep running.`, label: "Update", command: "dactyl-topbar.update_go" });
@@ -242,7 +238,7 @@ export class ExtraCommands {
     if (command === "undo_close") this.undoClose();
     else if (command === "unread") this.markUnread();
     else if (command === "fullscreen") guard(this.fullscreen());
-    else if (command === "close_window") this.closeWindow();
+    else if (command === "close_window") askClose("window.close", {}, true);
     else if (command === "install_update") guard(this.installUpdate());
     else if (command === "update_go") guard(this.updateGo());
     else if (command === "relaunch_idle") this.relaunchWhenIdle();

@@ -4,6 +4,7 @@ import { openOverlay, closeOverlay, shared } from "herdr";
 export const SECTIONS = [
   ["appearance", "Appearance"],
   ["layout", "Layout"],
+  ["closing", "Closing"],
   ["terminal", "Terminal"],
   ["notifications", "Notifications"],
   ["keyboard", "Keyboard"],

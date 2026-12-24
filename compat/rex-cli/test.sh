@@ -88,6 +88,26 @@ eq "server status pid" "$(echo "$out" | J "d['pid']")" "$SERVER_PID"
 eq "ls empty" "$(R ls --json)" '{"sessions":[]}'
 has "server start when running" "$(R server start --json)" '"pid":'"$SERVER_PID"
 has "version" "$(R version)" "rex 0.1.0"
+
+# rex's apps: off unless turned on, and only the linked `rex` changes
+mkdir -p "$D/home/.local/bin"
+L="$D/home/.local/bin/rex"
+AP() { "${BASE[@]}" PATH="$D/home/.local/bin:$D/bin:$(printf %s "$PATH" | tr : '\n' | while read -r p; do [ -x "$p/rex" ] || printf '%s:' "$p"; done)" "$@"; }
+eq "rex-apps is off" "$(AP "$REX" rex-apps status --json | J "(d['on'], d['problem'])")" "(False, None)"
+has "rex-apps help" "$(R help rex-apps)" "rex rex-apps off"
+eq "rex-apps on" "$(AP "$REX" rex-apps on --json | J "d['on']")" "True"
+eq "it links rex to the cli" "$(readlink "$L")" "$REX"
+has "rex version is the bridge's" "$(AP "$L" version)" "+dactyl-rexd"
+has "other commands are the cli's" "$(AP "$L" ls --json)" '"sessions"'
+has "server status stays the cli's by another name" "$(AP "$REX" server status --json)" "unix://$SOCK"
+eq "rex-apps off" "$(AP "$L" rex-apps off --json | J "d['on']")" "False"
+[ -e "$L" ] || [ -L "$L" ] && bad "off left the link it made" || ok
+ln -s "$REX" "$L"
+has "off: rex version is the cli's" "$(AP "$L" version)" "rex 0.1.0"
+echo mine >"$D/mine" && rm "$L" && cp "$D/mine" "$L"
+code "rex-apps on leaves another rex alone" 1 AP "$REX" rex-apps on
+eq "it is unchanged" "$(cat "$L")" "mine"
+rm "$L"
 eq "version json" "$(R version --json | J "d['version']")" "0.1.0"
 has "whoami" "$(R whoami --json | J "d['server']['address']")" "$SOCK"
 has "help" "$(R help)" "session new"
@@ -783,6 +803,19 @@ PYEOF
 ls_all() { python3 -c 'import itertools,json; c="0123456789abcdefghijklmnopqrstuvwxyz"; a=["t"+"".join(p) for n in (1,2,3) for p in itertools.product(c,repeat=n)]; print(json.dumps({"spaces":[{"id":"x","tabs":[{"id":"x","terminals":[{"terminal":t,"pane":"q"+t} for t in a]}]}]}))' >"$D/app/ls.json"; }
 cp "$D/app/ls.json" "$D/app/ls.saved"
 ls_all
+LAY="$(R session inspect lay --json | J "d['session_id']")"
+shown() { echo "{\"space\":\"${1#session:}\"}" >"$D/app/status.json"; }
+cp "$D/app/status.json" "$D/app/status.saved"
+shown "$SID"
+for verb in split run "window new"; do
+  FN="$(RA $verb -s lay --json -- sleep 600 | J "d['block_ids'][0]")"
+  lacks "$verb in another session" "$(last)" "\"${FN#block:}\""
+done
+FN="$(RA block new -b "$LA" --json com.superlogical.terminal.shell '{"argv":["sleep","600"]}' | J "d['block_ids'][0]")"
+lacks "block new in another session" "$(last)" "\"${FN#block:}\""
+FN="$(RA split -b "$LA" --focus --json -- sleep 600 | J "d['block_ids'][0]")"
+eq "--focus in another session" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
+shown "$LAY"
 FN="$(RA split -b "$LA" --json -- sleep 600 | J "d['block_ids'][0]")"
 eq "split focuses the new block" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
 FN="$(RA window new -s lay focused --json -- sleep 600 | J "d['block_ids'][0]")"
@@ -792,6 +825,7 @@ lacks "--focus=false" "$(last)" "\"${FN#block:}\""
 RA window move -s lay focused --index 1 --focus
 has "window move --focus" "$(last)" "do tab.select"
 cp "$D/app/ls.saved" "$D/app/ls.json"
+cp "$D/app/status.saved" "$D/app/status.json"
 R window move -s lay focused --before one
 eq "window move --before" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']][:2]")" "['focused', 'one']"
 FN="$(R block new -b "$LA" --split=above --ratio 20 --json com.superlogical.terminal.shell '{"argv":["sleep","600"]}' | J "d['block_ids'][0]")"
@@ -808,6 +842,13 @@ R session rename relay lay
 R kill lay
 
 # closing and stopping
+R new selfrm -- sleep 600 >/dev/null
+for n in 1 2; do
+  "${NOAPP[@]}" "$HERE/../rex-lua/dactyl-lua" do -s selfrm -e 'rex.session.new_window{ layout = rex.layout.block{ flavor = "shell", options = { command = { "sleep", "600" } } } }' >/dev/null
+done
+eq "a session with blocks made by lua" "$(R block ls -s selfrm -q | wc -l)" "3"
+code "kill it" 0 R kill selfrm
+lacks "every block of it is gone" "$(R ls)" "selfrm"
 R block close tests2
 lacks "block close" "$(R block ls -A -q)" "$B3"
 code "kill is all or nothing" 3 R kill keeper nothere
@@ -832,6 +873,9 @@ eq "worktree session runs there" "$(R block inspect "$WB" --json | J "d['cwd']")
 eq "worktree ls" "$(RW ls --json | J "[(w['branch'], len(w['session_ids'])) for w in d['worktrees']]")" "[('main', 0), ('feat/cart', 1)]"
 eq "worktree new reuses a worktree" "$(RW new feat/cart --json -- sleep 600 | J "d['path']")" "$WD/shop.worktrees/feat-cart"
 eq "and makes no second one" "$(RW ls -q | wc -l)" "2"
+has "worktree ls shortens home" "$(cd "$WD/shop" && "${NOAPP[@]}" HOME="$WD" "$REX" worktree ls)" " ~/shop.worktrees/feat-cart "
+has "block ls shortens home" "$("${NOAPP[@]}" HOME="$WD" "$REX" block ls -A)" " ~/shop.worktrees/feat-cart"
+has "block ls --json keeps the path" "$("${NOAPP[@]}" HOME="$WD" "$REX" block ls -A --json)" "\"$WD/shop.worktrees/feat-cart\""
 code "worktree rm with terminals" 1 RW rm feat/cart
 for s in $(RW ls --json | J "' '.join(d['worktrees'][1]['session_ids'])"); do R kill "$s"; done
 touch "$WD/shop.worktrees/feat-cart/new.txt"

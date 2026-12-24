@@ -129,6 +129,25 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - to send it elsewhere, or nowhere, change the address in `clients/linux/mods/dactyl-telemetry/endpoint.json`
 - a `DO_NOT_TRACK` value other than `0` in the app's environment stops the dialog and the sending
 
+## panes, tabs and closing
+
+in settings. each is saved per layout in `settings.json`, and copied to the plain, glass and frost layouts.
+
+| setting | where | choices (first is the default) |
+| --- | --- | --- |
+| pane headers | layout | always, when split, hidden. the pane menu stays on right click |
+| number the tabs | layout | off, on. the number is the one <Keys>ctrl-1</Keys> to <Keys>ctrl-9</Keys> take |
+| icons on tabs | layout | on, off |
+| tabs fill the bar | layout | off, on |
+| fade other panes | appearance | light, off, strong |
+| outline the focused pane | appearance | off, on |
+| ask before closing a pane, tab or session | closing | if a program is running, never, always |
+| ask before closing the window | closing | shortcut only, never, if a program is running, always |
+
+- the window setting covers Dactyl's close button, its shortcut, the palette and key sequences
+- it does not cover your window manager's close key, `herdr-app do window.close`, or a key bound straight to `window.close` in `keys.json`. those close without asking
+- terminals keep running after the window closes
+
 ## motion
 
 - what moves, each for 160 ms:
