@@ -313,6 +313,32 @@ eq "block types" "$(R block types --json | J "d['block_types'][0]['flavor']")" "
 out="$(R block new -b logs --label typed --json dev.dactyl.terminal.shell '{"argv":["sleep","600"]}')"
 eq "block new" "$(R block inspect typed --json | J "d['command']")" "['sleep', '600']"
 code "block new unknown flavor" 3 R block new com.example.notes.page
+# block plugins
+mkdir -p "$D/config/dactyl"
+cat >"$D/config/dactyl/init.lua" <<'EOF'
+rex.plugin{ name = "ticker", command = { "/bin/sh", "-c", 'echo "tag=$DACTYL_BLOCK_OPTIONS"; exec sleep 600' },
+  settings = { key = "hidden-value" }, flavors = { "test.ticker" } }
+rex.plugin{ name = "off", command = { "/bin/true" }, enabled = false }
+EOF
+eq "plugin in block types" "$(R block types --json | J "[t['plugin'] for t in d['block_types'] if t['flavor'] == 'test.ticker']")" "['ticker']"
+eq "plugin creator" "$(R api call block_creator.list | J "[c['plugin'] for c in d['creators'] if c.get('availability') is None and 'plugin' in c]")" "['ticker']"
+BP="$(R block new -b logs --json test.ticker '{"n":7}' | J "d['block_ids'][0]")"
+sleep 1
+has "plugin block gets its options" "$(R block capture -b "$BP")" 'tag={"n": 7}'
+has "disabled plugin is unavailable" "$(R block new -b logs dactyl.plugin.off 2>&1)" "block_unavailable"
+has "restart of a disabled plugin" "$(R api call server.plugin_restart '{"name":"off"}' 2>&1)" "plugin_disabled"
+code "plugin restart of an unknown name" 3 R api call server.plugin_restart '{"name":"nobody"}'
+code "plugin restart" 0 R api call server.plugin_restart '{"name":"ticker"}'
+sleep 1
+has "the block stays after a restart" "$(R block capture -b "$BP")" 'tag={"n": 7}'
+has "server status lists plugins" "$(R server status)" "plugin: ticker: running"
+has "config check lists plugins" "$(R config check)" "plugins: 2"
+lacks "config check omits plugin settings" "$(R config check --json)" "hidden-value"
+eq "config reload" "$(R config reload --json | J "(d['generation'] > 0, d['diagnostics'])")" "(True, [])"
+echo 'rex.plugin{' >"$D/config/dactyl/init.lua"
+code "config reload of a broken file" 1 R config reload
+R block close "$BP"
+rm "$D/config/dactyl/init.lua"
 eq "block call process" "$(R block call -b logs process | J "d['foreground']['name']")" "sleep"
 R block call -b "$B1" write '{"data":"echo called-$((5+5))\n"}' >/dev/null
 sleep 0.5
@@ -752,7 +778,7 @@ if command -v luajit >/dev/null; then
   echo 'this is not lua' >"$D/work/bad.lua"
   code "config check fails on an error" 1 R config check "$D/work/bad.lua"
   echo 'rex.plugin{ name = "x" }' >"$D/work/plugin.lua"
-  has "a plugin loads and is reported as not run" "$(R config check "$D/work/plugin.lua")" "rex.plugin is not run"
+  has "a plugin entry with a mistake is left out" "$(R config check "$D/work/plugin.lua")" "give one of command or module"
 fi
 rm "$D/config/dactyl/init.lua"
 

@@ -297,6 +297,7 @@ class Host:
         self.terms = {}
         self.revision = 0
         self.events_conn = None
+        self.plugin_changes = None
         self.extra_conns = []
         self.extra_kinds = set()
         self.events_buf = b""
@@ -325,6 +326,9 @@ class Host:
             raise Failure(what + " needs a newer dactyl-core than the one running")
 
     def subscribe(self, names=()):
+        if self.plugin_changes is None and {"plugins_changed", "block_creators_changed"} & set(names):
+            import plugins
+            self.plugin_changes = plugins.changes()
         self.subscribe_core()
         kinds = extra_kinds(names) - self.extra_kinds
         if not kinds or "extra_events" not in self.features:
@@ -561,7 +565,18 @@ class Host:
             "label": labels.get("rex.label") or t.get("name") or "shell",
         }
 
+    def plugin_events(self):
+        import plugins
+        found = plugins.changes()
+        for name, number in found.items():
+            if number != self.plugin_changes[name]:
+                self.emit(name, {"generation": number}, server=True)
+        self.plugin_changes = found
+
     def pump(self, timeout):
+        if self.plugin_changes is not None:
+            self.plugin_events()
+            timeout = 0.25 if timeout is None else min(timeout, 0.25)
         now = time.monotonic()
         for p in self.procs.values():
             for at in (p.deadline, p.kill_at):
@@ -1086,8 +1101,8 @@ class Host:
             return self.client_perform(args)
         if group == "client":
             raise Failure(method + " is not possible yet: the window has no such call")
-        if method == "server.status":
-            return self.core.call("server.status")
+        if method in ("server.status", "server.plugin_restart", "block_creator.list"):
+            return self.plugin_call(method, args)
         if group in ("terminal", "machine", "doc", "file", "templates", "network", "rpc"):
             if str(args.get("terminal") or "").startswith("block:"):
                 args = dict(args, terminal=args["terminal"][6:])
@@ -1095,6 +1110,22 @@ class Host:
         if "." in method and method.startswith(TERMINAL + "."):
             return self.block_method({"block_id": args.get("block_id"), "method": method[len(TERMINAL) + 1:], "args": args.get("args")})
         raise Failure(method + ": no such method", True)
+
+    def plugin_call(self, method, args):
+        import plugins
+        path = getattr(self, "boot", {}).get("config") or config_file()
+        try:
+            if method == "server.plugin_restart":
+                return plugins.restart(path, args.get("name"))
+            found = plugins.report(path)
+            if method == "block_creator.list":
+                return {"creators": plugins.creators(found), "generation": plugins.changes()["block_creators_changed"]}
+            status = self.core.call("server.status")
+            if found["plugins"]:
+                status["plugins"] = plugins.plugins_status(found)
+            return status
+        except plugins.Error as e:
+            raise Failure(str(e))
 
     # the session a script runs in
 
@@ -1279,11 +1310,19 @@ class Host:
             raise Failure("bad_request: a block needs a flavor")
         options = block.get("options") or {}
         if flavor not in (SHELL, TERMINAL, "shell", "dev.dactyl.terminal.shell"):
-            path = self.boot.get("config")
-            if flavor not in [t["flavor"] for t in block_types(path)]:
-                raise Failure("not_found: no creator provides the flavor " + flavor)
-            argv = [os.path.join(HERE, "dactyl-block"), "run", flavor, "--config", os.path.abspath(path),
-                    "--id", flavor[:55] + "-" + uuid.uuid4().hex[:8], "--options", json.dumps(options)]
+            import plugins
+            path = getattr(self, "boot", {}).get("config") or config_file()
+            found = plugins.report(path)
+            if flavor in [t["flavor"] for t in found["block_types"]]:
+                argv = [os.path.join(HERE, "dactyl-block"), "run", flavor, "--config", os.path.abspath(path),
+                        "--id", flavor[:55] + "-" + uuid.uuid4().hex[:8], "--options", json.dumps(options)]
+            else:
+                try:
+                    argv = plugins.command(found, path, flavor, options)
+                except plugins.Error as e:
+                    raise Failure(str(e))
+                if not argv:
+                    raise Failure("not_found: no creator provides the flavor " + flavor)
             options = {"command": argv, "cwd": options.get("cwd"), "env": options.get("env"), "exit": options.get("exit")}
         labels = dict(labels)
         if block.get("label"):
@@ -1975,6 +2014,7 @@ usage:
   dactyl-lua actions [--json]            actions the configuration file defines
   dactyl-lua keymap [--json|--keys-json] key bindings the configuration file makes
   dactyl-lua config check [PATH] [--json] load a configuration file and report on it
+  dactyl-lua config reload [--json]      have running blocks and plugins read it again
   dactyl-lua palette [--out FILE]        write the action list the dactyl-scripts mod reads
 
 options for do and run:
@@ -2128,6 +2168,18 @@ def main():
             print("\n".join(names) if names else "no scripts in " + folder)
         return
     path = config_file()
+    if cmd == "config" and rest[:1] == ["reload"]:
+        import plugins
+        result = plugins.reload(path)
+        if "--json" in rest:
+            print(json.dumps(result))
+        else:
+            print("generation: %d" % result["generation"])
+            for d in result["diagnostics"]:
+                print("%s %s: %s" % (d["severity"], d["source"], d["message"]))
+        if any(d["severity"] == "error" for d in result["diagnostics"]):
+            sys.exit(1)
+        return
     if cmd == "config" and rest[:1] == ["check"]:
         as_json = "--json" in rest
         named = [a for a in rest[1:] if a != "--json"]
@@ -2135,12 +2187,16 @@ def main():
             path = named[0]
 
         def show(s):
+            # arguments, environment and settings may hold secrets
+            found = [{"name": p["name"], "program": (p.get("command") or [""])[0], "enabled": p["enabled"],
+                      "source": p["source"], **{k: p[k] for k in ("module", "module_file") if p.get(k)}}
+                     for p in s.get("plugins") or []]
             if as_json:
                 issues = s.get("issues") or []
                 print(json.dumps({"path": path, "exists": True, "bindings": len(s.get("bindings") or []),
                                   "removals": s.get("removals") or 0, "modes": len(s.get("modes") or []),
                                   "actions": len(s.get("actions") or []), "settings": len(s.get("settings") or []),
-                                  "hosts": len(s.get("hosts") or []), "issues": issues}))
+                                  "hosts": len(s.get("hosts") or []), "plugins": found, "issues": issues}))
                 sys.stdout.flush()
                 os._exit(1 if any(i["level"] == "error" for i in issues) else 0)
             print("path: " + str(path))
@@ -2151,6 +2207,10 @@ def main():
             print("actions: %d" % len(s.get("actions") or []))
             print("settings: %d" % len(s.get("settings") or []))
             print("hosts: %d" % len(s.get("hosts") or []))
+            print("plugins: %d" % len(found))
+            for p in found:
+                what = "Lua module %s, %s" % (p["module"], p["module_file"]) if p.get("module") else p["program"]
+                print("  %s: %s%s (%s)" % (p["name"], what, "" if p["enabled"] else ", disabled", p["source"]))
             errors = 0
             for issue in s.get("issues") or []:
                 print("%s %s: %s" % (issue["level"], issue["at"], issue["text"]))

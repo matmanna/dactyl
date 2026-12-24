@@ -1149,14 +1149,42 @@ def lua_block_types():
         return runner, config, []
 
 
+def plugins():
+    """compat/rex-lua/plugins.py, or None in a copy of rex without it"""
+    if not os.path.isfile(os.path.join(LUA_HOME, "plugins.py")):
+        return None
+    if LUA_HOME not in sys.path:
+        sys.path.append(LUA_HOME)
+    sys.dont_write_bytecode = True
+    import plugins as module
+    return module
+
+
 def cmd_block_types(ctx, opts, pos, command):
     types = [{"flavor": FLAVOR, "creator_name": CREATOR, "description": "a terminal that runs a shell or a command",
+              "title": "Shell", "state": "available",
               "options": {"argv": "list of strings, the program and its arguments", "cwd": "string",
                           "env": "object of strings"}}]
-    types += [{"flavor": t["flavor"], "description": t.get("description") or t["title"]} for t in lua_block_types()[2]]
+    _, config, lua_types = lua_block_types()
+    types += [{"flavor": t["flavor"], "description": t.get("description") or t["title"], "title": t["title"],
+               "state": "available"} for t in lua_types]
+    module = plugins()
+    found = module.report(config) if module and config else None
+    if found:
+        for flavor, (decl, entry) in module.flavors(found).items():
+            down = module.availability(decl)
+            types.append({"flavor": flavor, "title": entry.get("title") or flavor.rpartition(".")[2].capitalize(),
+                          "description": entry.get("description") or "a block of the plugin " + decl["name"],
+                          "state": "unavailable: " + down["reason"] if down else "available",
+                          "plugin": decl["name"], "options_schema": entry.get("options_schema")})
     if opts.get("json"):
-        return emit_json({"block_types": types})
-    table(["FLAVOR", "DESCRIPTION"], [[t["flavor"], t["description"]] for t in types])
+        out = {"block_types": types}
+        if module:
+            out.update(creators=module.creators(found or module.report(None)),
+                       generation=module.changes()["block_creators_changed"])
+        return emit_json(out)
+    table(["FLAVOR", "TITLE", "STATE", "DESCRIPTION"],
+          [[t["flavor"], t["title"], t["state"], t["description"]] for t in types])
 
 
 def cmd_block_new(ctx, opts, pos, command):
@@ -1167,10 +1195,17 @@ def cmd_block_new(ctx, opts, pos, command):
         if ctx.machine or opts.get("host"):
             raise unsupported("a lua block on another machine")
         runner, config, types = lua_block_types()
-        if pos[0] not in [t["flavor"] for t in types]:
-            raise Fail(NOT_FOUND, f'Error: block type "{pos[0]}" not found (see rex block types)')
-        ident = pos[0][:55] + "-" + os.urandom(4).hex()
-        argv = [runner, "run", pos[0], "--config", os.path.abspath(config), "--id", ident, "--options", json.dumps(options)]
+        if pos[0] in [t["flavor"] for t in types]:
+            ident = pos[0][:55] + "-" + os.urandom(4).hex()
+            argv = [runner, "run", pos[0], "--config", os.path.abspath(config), "--id", ident, "--options", json.dumps(options)]
+        else:
+            module = plugins() if config else None
+            try:
+                argv = module and module.command(module.report(config), config, pos[0], options)
+            except module.Error as e:
+                raise Fail(FAILED, "Error: " + str(e))
+            if not argv:
+                raise Fail(NOT_FOUND, f'Error: block type "{pos[0]}" not found (see rex block types)')
         cmd_split(ctx, dict(opts, shell="none"), [], argv)
         return
     extra = set(options) - {"argv", "cwd", "env"}
@@ -1772,11 +1807,25 @@ EXTRA_EVENTS = {
 }
 
 
+def plugin_events(as_json, scope):
+    seen = plugins().changes()
+    while True:
+        time.sleep(0.25)
+        found = plugins().changes()
+        for name, number in found.items():
+            if number != seen[name] and scope is None:
+                line = json.dumps({"type": name, "payload": {"generation": number}}, separators=(",", ":"))
+                emit(line if as_json else f"{time.strftime('%H:%M:%S')}  {name}")
+        seen = found
+
+
 def cmd_events(ctx, opts, pos, command):
     scope = pick_session(ctx, opts)["raw"] if opts.get("session") is not None else None
     everything = bool(opts.get("all"))
     stream = Core(ctx)
     wanted = {}
+    if plugins():
+        threading.Thread(target=plugin_events, args=(bool(opts.get("json")), scope), daemon=True).start()
     if "extra_events" in ctx.features:
         wanted = {"extras": list(EXTRA_EVENTS) + ["pwd", "client"]}
     else:
@@ -1929,7 +1978,8 @@ def cmd_api_call(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: api call takes METHOD [ARGS]")
     method, args = pos[0], json_arg(pos[1] if len(pos) > 1 else None)
-    if not method.startswith(("session.", "block.", CREATOR + ".")):
+    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", CREATOR + ".")
+    if not method.startswith(ours):
         return emit_json(ctx.core.call(method, args))
     if opts.get("session") is not None:
         sid = pick_session(ctx, opts)["id"]
@@ -1992,6 +2042,9 @@ def print_server(info, opts):
         return emit_json(info)
     for key in ("address", "pid", "version", "instance_id", "name", "blocks"):
         emit(f"{key.ljust(12)}{info[key]}")
+    if info.get("plugins"):
+        for line in plugins().status_lines(info["plugins"]):
+            emit(line)
 
 
 def cmd_server_start(ctx, opts, pos, command):
@@ -2014,6 +2067,11 @@ def cmd_server_start(ctx, opts, pos, command):
 def cmd_server_status(ctx, opts, pos, command):
     info = server_info(ctx.core.call("server.status"), ctx)
     info["sessions"] = len(ctx.world.sessions)
+    module = plugins()
+    if module:
+        found = module.report(module.lua().config_file())
+        if found["plugins"]:
+            info["plugins"] = module.plugins_status(found)
     print_server(info, opts)
 
 
@@ -2061,6 +2119,13 @@ def cmd_config_check(ctx, opts, pos, command):
     if not runner:
         raise unsupported("config check (no dactyl-lua program was found)")
     sys.exit(subprocess.run([runner, "config", "check"] + pos + (["--json"] if opts.get("json") else [])).returncode)
+
+
+def cmd_config_reload(ctx, opts, pos, command):
+    runner = find_lua()
+    if not runner:
+        raise unsupported("config reload (no dactyl-lua program was found)")
+    sys.exit(subprocess.run([runner, "config", "reload"] + (["--json"] if opts.get("json") else [])).returncode)
 
 
 # ---- hosts
@@ -2772,6 +2837,7 @@ COMMANDS = {
     ("server", "stop"): (cmd_server_stop, spec("--if-idle!"), "", "stop dactyl-core"),
     ("server", "logs"): (cmd_server_logs, spec("--follow! --state-dir= -n|--lines= --all!"), "", "print the dactyl-core log"),
     ("config", "check"): (cmd_config_check, spec("--json!"), "[PATH]", "load a configuration file and report on it"),
+    ("config", "reload"): (cmd_config_reload, spec("--json!"), "", "have running blocks and plugins read the configuration again"),
     ("hosts", "check"): (cmd_hosts_check, spec("--json!"), "[LABEL...]", "try to reach each machine"),
     ("hosts", "list"): (cmd_hosts_list, spec("--json!"), "", "list machines dactyl-core knows"),
     ("hosts", "add"): (cmd_hosts_add, spec("--icon="), "LABEL ssh://[USER@]HOST[:PORT]", "add a machine reached over ssh"),

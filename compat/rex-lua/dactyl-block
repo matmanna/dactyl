@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 _loader = importlib.machinery.SourceFileLoader("dactyl_lua", os.path.join(HERE, "dactyl-lua"))
 lua = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_lua", _loader))
 _loader.exec_module(lua)
+import plugins
 
 SAVE_AFTER = 2.0
 MAX_LINE = 1 << 20
@@ -249,6 +250,9 @@ class Block(lua.Host):
         self.screen = False
         self.offsets = {}
         self.frame = None
+        self.watch = None
+        self.notice = None
+        self.notice_until = None
         self.give_up_at = None
         self.decode = codecs.getincrementaldecoder("utf-8")("replace")
 
@@ -396,6 +400,45 @@ class Block(lua.Host):
                 self.ask_to_stop()
                 self.incoming.append({"kind": "end"})
 
+    def watch_files(self, req):
+        found = plugins.report(self.boot["config"])
+        files = plugins.watched(self.boot["config"], {"files": req.get("files") or []})
+        self.watch = plugins.Watch(files, plugins.setting(found, "dactyl.watch", True) is not False)
+        self.loaded = [plugins.digest(f) for f in files]
+        self.flavor = req["flavor"]
+        if os.environ.pop("DACTYL_BLOCK_RELOADED", None):
+            self.notice, self.notice_until = "Reloaded.", time.monotonic() + 3
+
+    def check_files(self):
+        """start this block again when its files changed and still load. returns true to redraw"""
+        if not self.watch.poll():
+            return False
+        if [plugins.digest(f) for f in self.watch.files] == self.loaded:
+            changed, self.notice = self.notice, None
+            return bool(changed)
+        found = plugins.report(self.boot["config"])
+        broken = plugins.error_of(found)
+        if not broken and self.flavor not in [t["flavor"] for t in found["block_types"]]:
+            broken = self.flavor + " is no longer declared"
+        if broken:
+            self.notice, self.notice_until = "Still running the old version. " + broken, None
+            return True
+        self.reload()
+
+    def reload(self):
+        self.save()
+        self.lua.kill()
+        self.lua.wait()
+        for p in self.procs.values():
+            if not p.detach and p.popen.poll() is None:
+                self.signal_proc(p, signal.SIGTERM)
+        if self.server:
+            self.server.close()
+            os.unlink(self.sock_path)
+        self.restore()
+        os.environ["DACTYL_BLOCK_RELOADED"] = "1"
+        os.execv(sys.executable, [sys.executable, "-B"] + sys.argv)
+
     def op_block_start(self, req):
         if not os.isatty(0) or not os.isatty(1):
             raise lua.Failure("dactyl-block run needs a terminal", True)
@@ -414,6 +457,7 @@ class Block(lua.Host):
         self.sel.register(0, selectors.EVENT_READ, self.on_keys)
         os.write(1, (ENTER + "\x1b]2;%s\x07" % fit(req.get("title") or req["flavor"], 80)).encode())
         self.screen = True
+        self.watch_files(req)
 
     def op_block_draw(self, req):
         if "state" in req:
@@ -425,10 +469,11 @@ class Block(lua.Host):
         if "tree" not in req:
             return
         width, height = self.size()
-        lines = render(req["tree"], width, height - 1 if req.get("problem") else height, self.offsets)
+        problem = req.get("problem") or self.notice
+        lines = render(req["tree"], width, height - 1 if problem else height, self.offsets)
         lines += [""] * (height - len(lines))
-        if req.get("problem"):
-            lines[height - 1] = paint(fit(req["problem"], width), "reverse")
+        if problem:
+            lines[height - 1] = paint(fit(problem, width), "reverse")
         frame = "\x1b[H" + "\r\n".join(line + "\x1b[K" for line in lines[:height])
         if frame != self.frame:
             self.frame = frame
@@ -443,6 +488,12 @@ class Block(lua.Host):
             now = time.monotonic()
             if self.save_at and now >= self.save_at:
                 self.save()
+            expired = self.notice_until and now >= self.notice_until
+            if expired:
+                self.notice = self.notice_until = None
+            if self.check_files() or expired:
+                width, height = self.size()
+                return {"kind": "size", "width": width, "height": height}
             if self.incoming:
                 return self.incoming.pop(0)
             for i, t in self.timers.items():
@@ -460,6 +511,7 @@ class Block(lua.Host):
                         return {"kind": "event", "names": names, "ev": e["ev"]}
             self.events = []
             due = [t["due"] for t in self.timers.values() if t["active"]] + ([self.save_at] if self.save_at else [])
+            due += [self.watch.due] + ([self.notice_until] if self.notice_until else [])
             self.pump(max(0.0, min(due) - now) if due else None)
             self.flush_cbs()
 
