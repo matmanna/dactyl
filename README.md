@@ -21,9 +21,43 @@ a desktop terminal for people who run several coding agents across a laptop and 
 
 ## install
 
+any linux, for one user, updated with `dactyl update`:
+
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
 ```
+
+<details>
+<summary>debian, ubuntu</summary>
+
+```sh
+sudo curl -fsSLo /etc/apt/sources.list.d/dactyl.sources https://get.dactyl.fly/dactyl.sources
+sudo apt update && sudo apt install dactyl
+```
+
+</details>
+
+<details>
+<summary>fedora</summary>
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/dactyl.repo https://get.dactyl.fly/dactyl.repo
+sudo dnf install dactyl
+```
+
+</details>
+
+<details>
+<summary>nix</summary>
+
+```sh
+nix profile install https://get.dactyl.fly/nix.tar.gz
+```
+
+- needs flakes turned on
+- meant for nixos. elsewhere the window does not find your graphics driver, so use one of the others
+
+</details>
 
 ## what it does
 

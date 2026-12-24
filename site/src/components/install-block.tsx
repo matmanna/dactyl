@@ -13,28 +13,39 @@ const BUILDS = [
   { system: 'macos', arch: 'aarch64', label: 'macos' },
 ];
 
-const COMMANDS = {
-  linux: 'curl -fsSL https://get.dactyl.fly | sh',
-  windows: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"',
-} as const;
+const LINUX = PUBLISHED.filter((name) => name.startsWith('linux-')).map((name) => name.slice(6)).join(', ');
 
-type System = keyof typeof COMMANDS;
+const WAYS = [
+  { id: 'linux', label: 'linux', note: LINUX, command: 'curl -fsSL https://get.dactyl.fly | sh' },
+  {
+    id: 'apt',
+    label: 'debian, ubuntu',
+    note: LINUX,
+    command: `sudo curl -fsSLo /etc/apt/sources.list.d/dactyl.sources https://get.dactyl.fly/dactyl.sources
+sudo apt update && sudo apt install dactyl`,
+  },
+  {
+    id: 'dnf',
+    label: 'fedora',
+    note: LINUX,
+    command: `sudo curl -fsSLo /etc/yum.repos.d/dactyl.repo https://get.dactyl.fly/dactyl.repo
+sudo dnf install dactyl`,
+  },
+  { id: 'nix', label: 'nix', note: LINUX, command: 'nix profile install https://get.dactyl.fly/nix.tar.gz' },
+  { id: 'windows', label: 'windows', note: 'x86_64', command: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"' },
+].filter((way) => way.id !== 'windows' || PUBLISHED.includes('windows-x86_64'));
 
-const published = (build: (typeof BUILDS)[number]) => PUBLISHED.includes(`${build.system}-${build.arch}`);
-const archs = (system: System) => BUILDS.filter((b) => b.system === system && published(b)).map((b) => b.arch);
-const SYSTEMS = (Object.keys(COMMANDS) as System[]).filter((system) => archs(system).length > 0);
-const MISSING = BUILDS.filter((b) => !published(b)).map((b) => b.label);
+const MISSING = BUILDS.filter((b) => !PUBLISHED.includes(`${b.system}-${b.arch}`)).map((b) => b.label);
 
 export function InstallBlock() {
-  const [system, setSystem] = useState<System>(SYSTEMS[0] ?? 'linux');
+  const [system, setSystem] = useState('linux');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (/windows/i.test(navigator.userAgent) && SYSTEMS.includes('windows')) setSystem('windows');
+    if (/windows/i.test(navigator.userAgent) && WAYS.some((way) => way.id === 'windows')) setSystem('windows');
   }, []);
 
-  const command = COMMANDS[system];
-  const note = archs(system).join(', ');
+  const { command, note } = WAYS.find((way) => way.id === system) ?? WAYS[0]!;
 
   async function copy() {
     await navigator.clipboard.writeText(command);
@@ -49,9 +60,9 @@ export function InstallBlock() {
       <div className="dx-install-bar">
         <span className="dx-install-title">install the beta:</span>
         <div className="dx-install-tabs" role="tablist" aria-label="system">
-          {SYSTEMS.map((name) => (
-            <button key={name} type="button" role="tab" aria-selected={name === system} onClick={() => setSystem(name)}>
-              {name}
+          {WAYS.map(({ id, label }) => (
+            <button key={id} type="button" role="tab" aria-selected={id === system} onClick={() => setSystem(id)}>
+              {label}
             </button>
           ))}
         </div>
