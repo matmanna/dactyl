@@ -201,7 +201,7 @@ export default class DactylSettings extends View {
 
     add("keyboard", "keys", "All shortcuts", button("Show", (cx) => this.command(cx, "app.help")), { words: "keys bindings help" });
     add("keyboard", "edit_keys", "Change shortcuts", button("Edit file", (cx) => this.edit(cx, "keys", `${appHome()}/keys.json`)),
-      { note: "An update puts Dactyl's own keys back", words: "keybindings rebind hotkeys" });
+      { words: "keybindings rebind hotkeys" });
     add("keyboard", "sequences", "Key sequences", button("Edit file", (cx) => this.edit(cx, "key sequences", `${appHome()}/dactyl/sequences.json`)), { words: "leader chord prefix" });
 
     for (const m of machines()) {
