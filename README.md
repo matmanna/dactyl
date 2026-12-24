@@ -61,8 +61,9 @@ a desktop terminal for people who run several coding agents across a laptop and 
 curl -fsSL https://get.dactyl.fly | sh
 ```
 
-- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
+- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3`, `bash` and `ssh-keygen`
 - installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
+- no build yet for linux arm (aarch64), windows or macos
 - remove it: `sh ~/.local/share/dactyl/uninstall.sh`
 - the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
 - docs: [dactyl.fly](https://dactyl.fly)
@@ -93,7 +94,7 @@ curl -fsSL https://get.dactyl.fly | sh
 | agent hooks | resume and status reports from coding agents | `agents/` |
 | bridge | mcp access for outside tools; early, talks to herdr-core | `services/bridge/` |
 | relay | not implemented | `services/relay/` |
-| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core | `compat/rex-cli/`, `compat/rex-lua/` |
+| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core. custom blocks in lua are experimental | `compat/rex-cli/`, `compat/rex-lua/` |
 | rex bridge | shows terminals from a Rex server in Dactyl panes | `compat/rex-bridge/` |
 | installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |

@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
-import { shellQuote, tilde, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
+import { shellQuote, typable, tilde, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -152,6 +152,10 @@ export default class DactylGo extends View {
     if (this.kind === "host") {
       this.close();
       run("space.new", { machine: e.machine });
+      return;
+    }
+    if (!typable(e.path) && !(this.kind === "dir" && !(this.shell && this.terminal))) {
+      notify({ title: "Path not typed", body: "Its name holds control characters.", level: "error" });
       return;
     }
     if (this.kind === "dir") {
