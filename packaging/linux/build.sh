@@ -40,8 +40,10 @@ client=$(only "client archive" "$rel"/client/dactyl-client-*.tar.gz)
 version=${client##*/dactyl-client-}
 version=${version%.tar.gz}
 if [ "$#" -eq 0 ]; then
-  set -- x86_64
-  for f in "$rel"/core/*/dactyl-core-linux-aarch64.tar.gz; do [ ! -f "$f" ] || set -- x86_64 aarch64; done
+  for arch in x86_64 aarch64; do
+    for f in "$rel"/core/*/"dactyl-core-linux-$arch.tar.gz"; do [ ! -f "$f" ] || set -- "$@" "$arch"; done
+  done
+  [ "$#" -gt 0 ] || fail "no linux dactyl-core in $rel"
 fi
 
 check_sum() {
