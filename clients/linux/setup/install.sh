@@ -49,7 +49,7 @@ fi
 mkdir -p "$APP_HOME"/{layouts,mods,themes}
 echo "Installing Dactyl theme/layout/mods into $APP_HOME"
 cp "$HERE"/theme/*.json "$APP_HOME/themes/"
-cp "$HERE"/layout/*.json "$APP_HOME/layouts/"
+python3 -I "$HERE/setup/merge.py" --layouts "$HERE/layout" "$APP_HOME/layouts"
 for dir in "$HERE"/mods/*/; do
   mod="$(basename "$dir")"
   mkdir -p "$APP_HOME/mods/$mod"

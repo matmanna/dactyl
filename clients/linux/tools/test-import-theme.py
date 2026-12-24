@@ -101,4 +101,22 @@ with tempfile.TemporaryDirectory() as d:
     run(good)
     check("the themes folder follows the app home", all((d / p / "themes" / names[0]).exists() for p in ("h", "dh", "user/.herdr-app-dactyl")))
 
+with tempfile.TemporaryDirectory() as d:
+    dst = Path(d)
+    (dst / ".state").mkdir()
+    update = lambda: subprocess.run([sys.executable, "-I", ROOT / "setup/merge.py", "--layouts", ROOT / "layout", dst], check=True)
+    chosen = lambda: json.loads((dst / "dactyl.json").read_text())["theme"]
+    update()
+    check("a first install writes the shipped layouts", (dst / "dactyl.json").read_bytes() == (ROOT / "layout/dactyl.json").read_bytes())
+    mine = {"light": "dactyl-light", "dark": "dactyl-my-keep"}
+    (dst / ".state/dactyl.json").write_text(json.dumps({"theme": mine}))
+    update()
+    check("an update keeps the theme just picked", chosen() == mine)
+    (dst / ".state/dactyl.json").unlink()
+    update()
+    check("and keeps it on the next one", chosen() == mine)
+    (dst / "dactyl.json").write_text("not json")
+    update()
+    check("a broken layout is replaced", chosen()["dark"] == "dactyl")
+
 sys.exit(1 if failed else 0)
