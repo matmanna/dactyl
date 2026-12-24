@@ -72,8 +72,10 @@ status() { app status 2>/dev/null | python3 -I -c 'import json, sys; s = json.lo
 # a view that throws while rendering is drawn as an error panel and status does not list it,
 # so this looks for the panel's solid bar, in the light theme's blocked color
 broken_view() {
-  [ "$(xwd -root -silent -display "$DISPLAY_NAME" | convert xwd:- -fill black +opaque '#C2410C' -fill white -opaque '#C2410C' \
-    -morphology Erode rectangle:60x2 -format '%[fx:maxima>0]' info:)" = 1 ]
+  local found
+  found="$(xwd -root -silent -display "$DISPLAY_NAME" | convert xwd:- -fill black +opaque '#C2410C' -fill white -opaque '#C2410C' \
+    -morphology Erode rectangle:60x2 -format '%[fx:maxima>0]' info:)" || fail "cannot capture the hidden display"
+  [ "$found" = 1 ]
 }
 no_errors() {
   local errors
