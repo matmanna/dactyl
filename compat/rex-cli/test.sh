@@ -822,6 +822,13 @@ R session rename relay lay
 R kill lay
 
 # closing and stopping
+R new selfrm -- sleep 600 >/dev/null
+for n in 1 2; do
+  "${NOAPP[@]}" "$HERE/../rex-lua/dactyl-lua" do -s selfrm -e 'rex.session.new_window{ layout = rex.layout.block{ flavor = "shell", options = { command = { "sleep", "600" } } } }' >/dev/null
+done
+eq "a session with blocks made by lua" "$(R block ls -s selfrm -q | wc -l)" "3"
+code "kill it" 0 R kill selfrm
+lacks "every block of it is gone" "$(R ls)" "selfrm"
 R block close tests2
 lacks "block close" "$(R block ls -A -q)" "$B3"
 code "kill is all or nothing" 3 R kill keeper nothere

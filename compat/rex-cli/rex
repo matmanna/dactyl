@@ -816,7 +816,11 @@ def cmd_session_move(ctx, opts, pos, command):
 def end_blocks(ctx, blocks):
     for b in blocks:
         if b["live"]:
-            ctx.core.call("terminal.kill", {"terminal": b["addr"]})
+            try:
+                ctx.core.call("terminal.kill", {"terminal": b["addr"]})
+            except Fail as e:
+                if e.code != NOT_FOUND:
+                    raise
     for b in blocks:
         try:
             ctx.core.call("terminal.rm", {"terminal": b["addr"]})
