@@ -226,7 +226,7 @@ const extra = text("shared/dactyl-extra.js");
 const wanted = ["undo_close", "unread", "fullscreen", "close_window", "install_update", "relaunch_idle", "float", "float_min", "float_min_all", "diagnostics", "quick_look", "leader"];
 eq("the new keys are bound", wanted.filter((c) => !bound.includes(c)), []);
 eq("each new key is handled", wanted.filter((c) => !new RegExp(`"${c}"`).test(extra)), []);
-eq("the confirm dialog goes first for close and update", [/closeWindow\(\) \{\n    confirm/.test(extra), /confirm\(\{ title: "Install update"/.test(extra), /confirm\(\{ title: "Relaunch when idle"/.test(extra)], [true, true, true]);
+eq("the confirm dialog goes first for close and update", [/askClose\("window\.close", \{\}, true\)/.test(extra), /confirm\(\{ title: "Install update"/.test(extra), /confirm\(\{ title: "Relaunch when idle"/.test(extra)], [true, true, true]);
 eq("sequences default file has none bound", JSON.parse(text("assets/sequences.json")), { sequences: {}, modes: {} });
 eq("no key is taken from a plain ctrl letter", Object.keys(keys).filter((k) => /^ctrl-[a-z]$/.test(k)), []);
 
