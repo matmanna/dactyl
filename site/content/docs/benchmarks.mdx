@@ -59,54 +59,53 @@ input round trip is measured too but left out above: `send` in Dactyl and Herdr 
 
 19 lua programs of our own, medians of 5 runs on one laptop, the runtimes taking turns. ms of wall clock for the whole command, so starting the runtime is counted. lower is better.
 
-| ms, whole command | luajit | lua5.1 | Dactyl before | Dactyl | Rex 1.0.1 | Rex 1.1.0-preview.4 |
+| ms, whole command | luajit | lua5.1 | Dactyl 0.1.0-beta.7 | Dactyl | Rex 1.0.1 | Rex 1.1.0-preview.4 |
 | --- | --- | --- | --- | --- | --- | --- |
-| arithmetic | 28 | 215 | 75 | 58 | 1410 | 268 |
-| block logic | 90 | 184 | 143 | 122 | 516 | 198 |
-| closures | 82 | 193 | 128 | 116 | 413 | 192 |
-| config load | 46 | 184 | 90 | 74 | 498 | 177 |
-| coroutines | 105 | 209 | 161 | 144 | 1427 | 480 |
-| errors | 366 | 199 | 417 | 407 | 3883 | 272 |
-| function calls | 14 | 192 | 63 | 42 | 988 | 292 |
-| json | 80 | 207 | 271 | 183 | 113 | 54 |
-| metamethods | 25 | 174 | 71 | 53 | 941 | 262 |
-| method calls | 8 | 204 | 61 | 38 | 945 | 259 |
-| number lists | 215 | 192 | 265 | 250 | 387 | 152 |
-| small tables | 25 | 207 | 77 | 52 | 662 | 168 |
-| sorting | 117 | 193 | 162 | 145 | 558 | 243 |
-| string building | 58 | 193 | 83 | 66 | 410 | 132 |
-| string patterns | 116 | 183 | 160 | 143 | 1202 | 119 |
-| table fields | 11 | 197 | 58 | 39 | 777 | 181 |
-| table loops | 17 | 172 | 64 | 46 | 968 | 122 |
-| varargs | 70 | 194 | 114 | 97 | 856 | 310 |
-| word count | 98 | 200 | 144 | 129 | 743 | 351 |
-| all 19 | 1571 | 3694 | 2606 | 2204 | 17699 | 4233 |
-| empty script | 1.0 | 1.0 | 48.4 | 27.4 | 18.7 | 12.9 |
-| peak memory, MB | 3 | 3 | 37 | 17 | 47 | 34 |
+| arithmetic | 28 | 212 | 74 | 52 | 1373 | 270 |
+| block logic | 90 | 178 | 133 | 116 | 507 | 195 |
+| closures | 80 | 189 | 126 | 107 | 411 | 191 |
+| config load | 45 | 177 | 88 | 64 | 487 | 167 |
+| coroutines | 102 | 200 | 154 | 133 | 1347 | 456 |
+| errors | 356 | 194 | 405 | 394 | 3633 | 274 |
+| function calls | 14 | 186 | 59 | 38 | 966 | 282 |
+| json | 73 | 211 | 266 | 91 | 109 | 54 |
+| metamethods | 25 | 173 | 70 | 50 | 921 | 261 |
+| method calls | 8 | 194 | 53 | 32 | 956 | 256 |
+| number lists | 212 | 191 | 260 | 237 | 372 | 154 |
+| small tables | 25 | 199 | 69 | 49 | 640 | 167 |
+| sorting | 112 | 194 | 155 | 138 | 534 | 233 |
+| string building | 57 | 190 | 80 | 64 | 393 | 131 |
+| string patterns | 112 | 178 | 157 | 140 | 1147 | 117 |
+| table fields | 11 | 184 | 56 | 37 | 748 | 178 |
+| table loops | 17 | 166 | 62 | 42 | 933 | 119 |
+| varargs | 71 | 191 | 115 | 93 | 807 | 302 |
+| word count | 96 | 197 | 141 | 124 | 723 | 335 |
+| all 19 | 1533 | 3604 | 2524 | 2001 | 17007 | 4141 |
+| empty script | 1.0 | 1.0 | 46.7 | 25.9 | 17.8 | 12.3 |
+| peak memory, MB | 3 | 3 | 37 | 18 | 51 | 38 |
 
 - Dactyl is `dactyl-lua do FILE`, which runs the script on LuaJIT. Rex is `rex do FILE` against a server that is already running. the luajit and lua5.1 columns are the interpreters alone
-- "before" is the `dactyl-lua` from before these changes, measured in the same run
-- the Dactyl column was measured again after python began caching the host's bytecode, in a later run beside Rex 1.1.0-preview.4, which took 4293 ms for all 19 and 12.5 ms for the empty script in that run
+- every column comes from one run. the 0.1.0-beta.7 column is that release's `dactyl-lua`
 - Rex 1.1.0-preview.4 is ahead on catching errors, JSON, lists of numbers, string patterns and an empty script
 - the `json` program calls `rex.json` under Dactyl and Rex, and a small encoder of its own under the plain interpreters
 - memory is the peak of the processes one run adds, without the dactyl-core or Rex server
 
 calls from a script, on Dactyl only, microseconds per call except the last row:
 
-| one after another | Dactyl before | Dactyl |
+| one after another | Dactyl 0.1.0-beta.7 | Dactyl |
 | --- | --- | --- |
-| call answered by the host, us | 117 | 90 |
-| one request to dactyl-core, us | 161 | 149 |
-| terminal.list, us | 380 | 338 |
-| rex.session.view, us | 877 | 853 |
-| a block's title, us | 356 | 333 |
-| events handled per second | 5094 | 8142 |
+| call answered by the host, us | 118 | 116 |
+| one request to dactyl-core, us | 160 | 156 |
+| terminal.list, us | 387 | 335 |
+| rex.session.view, us | 899 | 866 |
+| a block's title, us | 358 | 338 |
+| events handled per second | 5309 | 8095 |
 
 what changed:
 
 - the host opens dactyl-core's socket itself instead of starting `dcore connect` twice
 - an event costs one round trip to the script, and a backlog of events is no longer rescanned for each one
-- `rex.json` does less work on strings and object keys
+- `rex.json` builds its output in one buffer and reads text by bytes
 - the host imports some modules only when a call needs them
 - python keeps the host's compiled bytecode between runs
 
