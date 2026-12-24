@@ -71,6 +71,7 @@ a block is a program with your full permissions: it can read and write your file
 - [API.md](API.md#block-plugins-experimental) has the fields, the environment, states and what differs
 - blocks and lua blocks restart in place when their files change
 - in the window: a flavor's `options_schema` becomes a form, and a crashed or stopped plugin is listed as `Restart <title>`
+- if a plugin stopped after the window read its list, the `did not open` toast restarts it and opens the block when clicked
 - examples: [examples/plugins](examples/plugins)
   - `clock.sh` (posix shell): a world clock
   - `meter.py` (python): disk and memory

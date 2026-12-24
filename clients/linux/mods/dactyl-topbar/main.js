@@ -14,6 +14,7 @@ import { watchTelemetry } from "./dactyl-telemetry.js";
 import { welcomeOnce } from "./dactyl-welcome.js";
 import { followOptions } from "./dactyl-arrange.js";
 import { watchUpdates } from "./dactyl-update.js";
+import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
@@ -120,10 +121,12 @@ export default class DactylTopbar extends View {
     watchUserPrograms(cx);
     watchTelemetry(cx, { ask: !welcomeOnce() });
     watchUpdates(cx);
+    watchBlocks(cx);
     watchServers(cx);
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
+        if (c === "restart_block") { cx.spawn(async () => restartAndOpen()); continue; }
         if (c === "activity") toggleActivity();
         if (c === "layout") toggleSidebar(cx);
         if (c === "filter") focusFilter(cx);

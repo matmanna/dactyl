@@ -339,6 +339,7 @@ the contract for a `command` program is dactyl's own:
 
 - an argument that is exactly `{flavor}`, `{id}`, `{session}` or `{options}` is replaced by that value
 - the window names the block's pane and tab by the flavor's title, with the block icon, as soon as the pane shows. a name you give the pane wins
+- the window reads the block list again within a few seconds of a plugin changing state. if a plugin stopped before that, the `did not open` toast restarts it and opens the block when clicked
 - exit status 0, `ctrl+c` and closing the pane end the block. any other exit is a crash
 - a restart sends `SIGTERM` to the program's process group, then `SIGKILL` 2 seconds later
 - the crash count is shared by the plugin's blocks, and cleared after a run of 60 seconds or a restart
