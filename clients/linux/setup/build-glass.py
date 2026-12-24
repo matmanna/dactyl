@@ -14,13 +14,13 @@ LOOKS = {
 }
 # charcoal's grey accents and muted ansi colours need a denser glass to stay at 4.5:1
 DENSER = {"-charcoal": {"glass": {"well": 0x78}}}
-# the solid themes' state hues, pushed until they read on glass, dark then light. finished is the
+# for Dactyl's own glass only: the solid theme's state hues, pushed until they read on it, dark then light. finished is the
 # dot of an unseen finished agent; select stays as it is because selected rows are filled with it.
 # the lightness steps between blocked, failed and done are for red-green colour blindness
-STATE = {
-    "": ({"blocked": "#FFB08A", "failed": "#F79A95", "done": "#8CE8B4", "finished": "#6192E0"},
-         {"blocked": "#973309", "failed": "#BA2C27"}),
-}
+STATE = (
+    {"blocked": "#FFB08A", "needs": "#FFB08A", "failed": "#F79A95", "done": "#8CE8B4", "finished": "#6192E0"},
+    {"blocked": "#973309", "needs": "#973309", "failed": "#BA2C27"},
+)
 CLEAR = "#00000000"
 # per palette, the quiet text over an unknown backdrop: (dim, muted), dark then light
 QUIET = {
@@ -52,8 +52,6 @@ def theme(base, look, light, quiet=""):
     c["dim"], c["muted"] = QUIET[quiet][light]
     for k in ("idle", "unknown", "working"):
         c[k] = c["dim"]
-    c.update(STATE.get(quiet, ({}, {}))[light])
-    c["needs"] = c["blocked"]
     for k in ("border", "input", "hairline", "ring", "split", "grip"):
         c[k] = alpha(ink, 0x1F if light else 0x24)
     if quiet == "-charcoal":
@@ -103,7 +101,10 @@ def main():
         for quiet in QUIET:
             for end, base, is_light in (("", "", False), ("-light", "-light", True)):
                 source = json.loads((ROOT / f"theme/dactyl{quiet}{base}.json").read_text())
-                write(ROOT / f"theme/dactyl-{look}{quiet}{end}.json", theme(source, look, is_light, quiet))
+                out = theme(source, look, is_light, quiet)
+                if not quiet:
+                    out["colors"].update(STATE[is_light])
+                write(ROOT / f"theme/dactyl-{look}{quiet}{end}.json", out)
         write(ROOT / f"layout/dactyl-{look}.json", layout(plain, look))
 
 
