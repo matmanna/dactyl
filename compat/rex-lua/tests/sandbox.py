@@ -123,7 +123,9 @@ check("native=1 allows loading native code", result(p).get("loadlib") == "functi
 ENV = 'return { token = os.getenv("GH_TOKEN"), key = os.getenv("ANTHROPIC_API_KEY"), agent = os.getenv("SSH_AUTH_SOCK"), plain = os.getenv("PLAIN") }'
 secrets = {"GH_TOKEN": "t", "ANTHROPIC_API_KEY": "k", "SSH_AUTH_SOCK": "/x", "PLAIN": "p"}
 p = script("env.lua", ENV, secrets)
-check("secrets are not in the interpreter's environment", result(p) == {"plain": "p"}, p.stdout + p.stderr)
+check("the environment is passed through by default", result(p).get("token") == "t", p.stdout + p.stderr)
+p = script("env.lua", ENV, dict(secrets, DACTYL_LUA_CLEAN_ENV="1"))
+check("clean_env=1: secrets are not in the interpreter's environment", result(p) == {"plain": "p"}, p.stdout + p.stderr)
 check("asking for a removed variable says why", "GH_TOKEN is kept from scripts" in p.stderr, p.stderr)
 p = script("env.lua", ENV, dict(secrets, DACTYL_LUA_CLEAN_ENV="0"))
 check("clean_env=0 keeps them", result(p).get("token") == "t", p.stdout + p.stderr)

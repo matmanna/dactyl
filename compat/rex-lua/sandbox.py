@@ -15,7 +15,7 @@ LIMITS = {
     "memory_mb": 1024, "cpu_seconds": 60, "file_mb": 4096, "tasks": 16, "cpu_percent": 0,
     "calls": 200000, "opens": 200, "processes": 256,
 }
-SWITCHES = {"sandbox": True, "cgroup": True, "clean_env": True, "native": False}
+SWITCHES = {"sandbox": True, "cgroup": True, "clean_env": False, "native": False}
 OPENS = {"session.new_window", "session.new_split", "session.new_block", "session.create", "terminal.run"}
 WINDOW = 10.0
 MAX_REQUEST = 256 << 20
@@ -179,7 +179,7 @@ class Box:
         from_read, from_write = os.pipe()
         env = dict(os.environ)
         hidden = [k for k in env if SECRET.search(k)] if conf["clean_env"] else []
-        for k in hidden + ([k for k in env if k.startswith("LUA_INIT")] if conf["clean_env"] else []):
+        for k in hidden + [k for k in env if k.startswith("LUA_INIT")]:
             del env[k]
         env.update(DACTYL_LUA_IN="/dev/fd/%d" % to_read, DACTYL_LUA_OUT="/dev/fd/%d" % from_write,
                    DACTYL_LUA_NATIVE="1" if conf["native"] else "0", DACTYL_LUA_HIDDEN=" ".join(hidden))

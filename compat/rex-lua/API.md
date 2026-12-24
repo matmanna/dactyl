@@ -77,7 +77,7 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 
 - unchanged: `io`, `os` (apart from `os.execute`), `require` of lua files, `debug` (apart from `debug.getregistry`)
 - off: `package.loadlib`, c modules, `ffi`, `string.buffer`, `jit.util`, precompiled bytecode
-- `os.getenv` does not see variables that look like secrets. `rex.exec` commands do
+- with `clean_env = on`, `os.getenv` does not see variables that look like secrets. `rex.exec` commands do
 - a script that loops, floods calls or opens terminals without end is ended
 - defaults, the full list and how to turn each off: [README](README.md#safety)
 

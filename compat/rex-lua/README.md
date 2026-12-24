@@ -74,10 +74,10 @@ off inside lua
 
 the lua process
 
-- environment: variables whose names look like secrets (`TOKEN`, `SECRET`, `PASSW`, `API_KEY`, `..._KEY`, `_AUTH` and similar) and `LUA_INIT` are removed
+- environment: `LUA_INIT` is removed. everything else is passed through, as rex did with a `GH_TOKEN` in the same trial
+  - `clean_env = on` also removes variables whose names look like secrets (`TOKEN`, `SECRET`, `PASSW`, `API_KEY`, `..._KEY`, `_AUTH` and similar)
   - `os.getenv` of a removed one returns nil and says why on stderr
-  - this differs from rex, which passed a `GH_TOKEN` through in the same trial. `clean_env = off` does too
-  - commands run by `rex.exec` get the whole environment
+  - commands run by `rex.exec` get the whole environment either way
 - descriptors: stdin, stdout, stderr and the two pipes to the host
 - `no_new_privs`, no core dumps, and it is killed if the host dies
 - no forking: `RLIMIT_NPROC` of 0, or the scope's task limit

@@ -136,7 +136,7 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
-- the lua process: variables that look like secrets are removed (commands it runs still get them), no forking, limits on memory, cpu time, file size and calls
+- the lua process: no forking, limits on memory, cpu time, file size and calls
 - in a transient systemd user scope when there is one to ask
 - [defaults and how to change them](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/README.md#safety)
 
