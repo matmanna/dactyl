@@ -337,6 +337,43 @@ try:
     check("do window command -b", wait(lambda: zoomed() == pane_of(A)), zoomed())
     rex("do", "pane.zoom", "-b", "block:" + A)
     check("do window command again", wait(lambda: zoomed() != pane_of(A)), zoomed())
+    # a new block in a session the window is not showing leaves it where it is
+    gamma = next(x["id"] for x in listing()["spaces"] if x["name"] == "gamma")
+    opened = []
+
+    def stays(name, make):
+        rex("focus", "block:" + A)
+        focused(A)
+        addr = make()
+        opened.append(addr)
+        wait(lambda: addr in flat(layout()))
+        time.sleep(1)
+        now = status()
+        check(name, (now.get("tab"), now.get("focused_pane")) == (home, pane_of(A)), (now.get("tab"), now.get("focused_pane")))
+
+    stays("split -s another session stays put", lambda: made("split", "-s", "gamma"))
+    stays("run -s another session stays put", lambda: made("run", "-s", "gamma"))
+    stays("window new -s another session stays put", lambda: made("window", "new", "-s", "gamma", "away"))
+    stays("block new -b in another session stays put",
+          lambda: json.loads(rex("block", "new", "-b", "block:" + E, "--json", "com.superlogical.terminal.shell",
+                                 '{"argv":["sleep","600"]}'))["block_ids"][0][6:])
+    stays("lua new_window in another session stays put",
+          lambda: json.loads(lua("return rex.session.new_window{ session_id = 'session:%s', layout = rex.layout.block{ "
+                                 "flavor = 'com.superlogical.terminal.shell', options = { command = { 'sleep', '600' } } } }"
+                                 % gamma))["block_ids"][0][6:])
+    stays("new session stays put", lambda: made("new", "delta"))
+    opened.append(made("split", "-b", "block:" + E, "--focus"))
+    check("--focus switches to another session", focused(opened[-1]), status())
+    rex("focus", "block:" + A)
+    focused(A)
+    opened.append(made("run"))
+    check("run in the shown session opens a focused tab", focused(opened[-1]) and tab_of(opened[-1]) != home,
+          (status(), layout()))
+    for addr in opened:
+        rex("block", "close", "block:" + addr, ok=False)
+    rex("focus", "block:" + A)
+    focused(A)
+
     window_of_c = "window:" + second
     lua("rex.session.focus_window{ window_id = '%s' }" % window_of_c)
     check("lua focus_window", wait(lambda: status().get("tab") == window_of_c[7:]), status())
