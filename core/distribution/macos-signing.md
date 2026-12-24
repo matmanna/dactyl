@@ -1,5 +1,12 @@
 # macOS release signing and notarization
 
+Dactyl's releases are ad hoc signed and not notarized: there is no Developer ID
+yet. Dactyl's `.github/workflows/release.yml` builds macOS aarch64 only and uses
+none of the secrets below. The setup and the tag release described here are
+upstream's, in `core/.github/workflows/release.yml`, which GitHub does not run.
+
+## Upstream's setup
+
 In dactyl-core's GitHub **release** environment, add these secrets with the
 **same values as herdr-app's release environment**:
 
@@ -10,7 +17,7 @@ In dactyl-core's GitHub **release** environment, add these secrets with the
 - `APPLE_API_KEY_ID`: that API key's ID.
 - `APPLE_API_ISSUER`: that API key's issuer ID.
 
-Tag pushes require all five secrets. Both macOS architectures are signed with
+In that workflow, tag pushes require all five secrets. Both macOS architectures are signed with
 hardened runtime and notarized before packaging; rejection fails the release.
 Manual/untagged release builds use ad-hoc signing without production credentials.
 
@@ -57,7 +64,7 @@ if privacy access is broken. Updates never kill them automatically.
 
 ## Verification
 
-The tag release is the Developer ID/notarization check. If signing,
+Upstream's tag release is the Developer ID/notarization check. If signing,
 notarization or Gatekeeper assessment fails, the build fails and nothing
 publishes. No separate manual workflow receives Apple credentials.
 
