@@ -62,21 +62,28 @@ nix profile install github:matmanna/dactyl
 ## what it does
 
 <table width="100%">
-<colgroup><col width="50%"><col width="50%"></colgroup>
-<tr><td valign="top"><img src="site/img/09-notification.gif" width="100%" alt="a notification says an agent needs permission; a click opens its pane"></td><td valign="top"><img src="site/img/03-activity.gif" width="100%" alt="the activity view lists agents; clicks move between two sessions"></td></tr>
-<tr><td valign="top"><b>needs you.</b> every pane, tab and session shows if its agent is working, blocked, failed or done. a click on the notification opens its pane.</td><td valign="top"><b>activity.</b> only the agents that need you, are working or just finished.</td></tr>
-<tr><td valign="top"><img src="site/img/07-sidebar.gif" width="100%" alt="the view moves in on a session in the sidebar as its agent asks for permission and its icons bounce, then the sidebar closes and the tabs move to the bar"></td><td valign="top"><img src="site/img/02-command-palette.gif" width="100%" alt="typing in the command palette narrows the list to zoom pane, which fills the window with one pane"></td></tr>
-<tr><td valign="top"><b>sidebar.</b> sessions from every machine, with their tabs. close it and the tabs move to the bar.</td><td valign="top"><b>command palette.</b> every command, session and setting from one field.</td></tr>
-<tr><td valign="top"><img src="site/img/01-panes.gif" width="100%" alt="a pane divider is dragged, then two panes swap places and swap back"></td><td valign="top"><img src="site/img/10-appearance.gif" width="100%" alt="the window changes from dark to light and back from the command palette"></td></tr>
-<tr><td valign="top"><b>panes.</b> drag a divider to resize, or a pane by its handle to swap.</td><td valign="top"><b>looks.</b> dark, charcoal, night, mocha and light. herdr's layouts, themes and mods work too.</td></tr>
-<tr><td valign="top"><img src="site/img/05-ports.webp" width="100%" alt="a list of the ports a session listens on"></td><td valign="top"><img src="site/img/04-glass.webp" width="100%" alt="a translucent window with the desktop showing through"></td></tr>
-<tr><td valign="top"><b>ports.</b> what a session listens on, to open, copy or forward.</td><td valign="top"><b>glass.</b> the desktop shows through.</td></tr>
-<tr><td valign="top"><img src="site/img/11-restart.gif" width="100%" alt="closing the dactyl window leaves terminals running; after the server stops, the agent resumes and a listed program starts again"></td><td valign="top"><img src="site/img/12-worktrees.gif" width="100%" alt="making a session for a new git branch from the worktree list, then removing it"></td></tr>
-<tr><td valign="top"><b>restarts.</b> terminals keep running when the window closes. after a server restart, agents resume and other programs relaunch, by rule.</td><td valign="top"><b>git worktrees.</b> a session per branch, made and removed from one list.</td></tr>
-<tr><td valign="top"><img src="site/img/14-shortcuts.gif" width="100%" alt="opening the list of shortcuts from settings and filtering it for pane splits"></td><td valign="top"><img src="site/img/13-custom-blocks.webp" width="100%" alt="a deploy board drawn by a lua script in a pane beside a terminal"></td></tr>
-<tr><td valign="top"><b>keyboard shortcuts.</b> 71 of rex's 80 work from the start. settings lists them all and opens the file to change them.</td><td valign="top"><b>custom blocks</b> [experimental]<b>.</b> panes drawn by your own lua scripts.</td></tr>
-<tr><td valign="top" colspan="2"><img src="site/img/15-rex-cli.webp" width="100%" alt="the dactyl command making a session, typing into it, reading its screen and waiting for a test run"></td></tr>
-<tr><td valign="top" colspan="2"><b>rex-compatible cli</b> [experimental]<b>.</b> <code>dactyl</code> takes rex's commands: 136 of 206 work fully (<a href="https://dactyl.fly/compare">compare</a>).</td></tr>
+<tr><td width="50%" valign="top"><img src="site/img/09-notification.gif" width="100%" alt="a notification says an agent needs permission; a click opens its pane"></td><td width="50%" valign="top"><img src="site/img/03-activity.gif" width="100%" alt="the activity view lists agents; clicks move between two sessions"></td></tr>
+<tr><td width="50%" valign="top"><b>needs you.</b> every pane, tab and session shows if its agent is working, blocked, failed or done. a click on the notification opens its pane.</td><td width="50%" valign="top"><b>activity.</b> only the agents that need you, are working or just finished.</td></tr>
+<tr><td width="50%" valign="top"><img src="site/img/07-sidebar.gif" width="100%" alt="the view moves in on a session in the sidebar as its agent asks for permission and its icons bounce, then the sidebar closes and the tabs move to the bar"></td><td width="50%" valign="top"><img src="site/img/11-restart.gif" width="100%" alt="closing the dactyl window leaves terminals running; after the server stops, the agent resumes and a listed program starts again"></td></tr>
+<tr><td width="50%" valign="top"><b>sidebar.</b> sessions from every machine, with their tabs. close it and the tabs move to the bar.</td><td width="50%" valign="top"><b>restarts.</b> terminals keep running when the window closes. after a server restart, agents resume and other programs relaunch, by rule.</td></tr>
+<tr><td width="50%" valign="top"><img src="site/img/02-command-palette.gif" width="100%" alt="typing in the command palette narrows the list to zoom pane, which fills the window with one pane"></td><td width="50%" valign="top"><img src="site/img/01-panes.gif" width="100%" alt="a pane divider is dragged, then two panes swap places and swap back"></td></tr>
+<tr><td width="50%" valign="top"><b>command palette.</b> every command, session and setting from one field.</td><td width="50%" valign="top"><b>panes.</b> drag a divider to resize, or a pane by its handle to swap.</td></tr>
+<tr><td width="50%" valign="top"><img src="site/img/10-appearance.gif" width="100%" alt="the window changes from dark to light and back from the command palette"></td><td width="50%" valign="top"><img src="site/img/05-ports.webp" width="100%" alt="a list of the ports a session listens on"></td></tr>
+<tr><td width="50%" valign="top"><b>looks.</b> dark, charcoal, night, mocha and light. herdr's layouts, themes and mods work too.</td><td width="50%" valign="top"><b>ports.</b> what a session listens on, to open, copy or forward.</td></tr>
+<tr><td width="50%" valign="top"><img src="site/img/04-glass.webp" width="100%" alt="a translucent window with the desktop showing through"></td><td width="50%" valign="top"><img src="site/img/12-worktrees.gif" width="100%" alt="making a session for a new git branch from the worktree list, then removing it"></td></tr>
+<tr><td width="50%" valign="top"><b>glass.</b> the desktop shows through.</td><td width="50%" valign="top"><b>git worktrees.</b> a session per branch, made and removed from one list.</td></tr>
+<tr><td width="50%" valign="top"><img src="site/img/14-shortcuts.gif" width="100%" alt="opening the list of shortcuts from settings and filtering it for pane splits"></td><td width="50%" valign="top"><img src="site/img/13-custom-blocks.webp" width="100%" alt="a deploy board drawn by a lua script in a pane beside a terminal"></td></tr>
+<tr><td width="50%" valign="top"><b>keyboard shortcuts.</b> 71 of rex's 80 work from the start. settings lists them all and opens the file to change them.</td><td width="50%" valign="top"><b>custom blocks</b> [experimental]<b>.</b> panes drawn by your own lua scripts.</td></tr>
+</table>
+
+<table width="100%">
+<tr><td><img src="site/img/16-compat.webp" width="100%" alt="herdr mobile, rex mobile and the herdr app all show one terminal from dactyl-core, and the herdr app also shows sessions from a rex server"></td></tr>
+<tr><td><b>works with herdr and rex.</b> herdr mobile and the herdr app open the same live terminals from dactyl-core. the window can add a rex server's sessions beside them. rex mobile connects through a bridge [experimental].</td></tr>
+</table>
+
+<table width="100%">
+<tr><td><img src="site/img/15-rex-cli.webp" width="100%" alt="the dactyl command making a session, typing into it, reading its screen and waiting for a test run"></td></tr>
+<tr><td><b>rex-compatible cli</b> [experimental]<b>.</b> <code>dactyl</code> takes rex's commands: 136 of 206 work fully (<a href="https://dactyl.fly/compare">compare</a>).</td></tr>
 </table>
 
 ## benchmarks
