@@ -1,5 +1,8 @@
 local unpack = unpack or table.unpack
+dofile((arg[0]:match("^(.*/)") or "./") .. "sandbox.lua")
 local loadstring = loadstring or load
+
+dofile((debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "ext.lua")
 
 local IN = assert(io.open(os.getenv("DACTYL_LUA_IN"), "r"))
 local OUT = assert(io.open(os.getenv("DACTYL_LUA_OUT"), "w"))
@@ -826,6 +829,7 @@ function proc_methods.kill(h, signal) request("proc_kill", { id = h._id, signal 
 function proc_methods.running(h) return request("proc_running", { id = h._id }).v == true end
 
 rex.exec = setmetatable({
+  login_path = function() return answer(request("login_path")) end,
   start = function(argv, opts)
     local r, err = answer(request("exec_start", { argv = argv, opts = exec_opts(opts, true) }))
     if r == nil then return nil, err end
@@ -843,6 +847,9 @@ rex.exec = setmetatable({
     return answer(request("exec", { argv = argv, opts = exec_opts(opts) }))
   end,
 })
+
+-- math.huge is what rex gives where nothing limits the run
+function rex.time_left() return request("time_left").v or math.huge end
 
 function rex.log(level, message)
   if MODE == "config" then return end
@@ -957,6 +964,11 @@ if MODE == "script" or MODE == "block" then
 else
   function rex.on()
     issue("warning", "rex.on is never called from the configuration file")
+  end
+
+  function rex.sleep(seconds)
+    if loading then error("rex.sleep has nothing to pause while the file loads", 2) end
+    request("sleep", { seconds = tonumber(seconds) or 0 })
   end
 end
 
@@ -1209,7 +1221,9 @@ local function main()
       if not found then fail("no binding with the id " .. boot.binding) end
       if found.fn then
         local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = "key" }
+        request("limit", { kind = "key", what = found.key })
         local ok, problem = pcall(found.fn, ctx, { keybinding = found.key })
+        request("limit")
         if not ok then fail(problem) end
         finish(0)
       end
@@ -1223,7 +1237,9 @@ local function main()
       if not reply.ok then fail(reply.err) end
       finish(0)
     end
+    request("limit", { kind = "action", what = boot.action })
     local result, failure = run_action(action, boot.args, boot.origin)
+    request("limit")
     if failure then fail(failure) end
     local ok, problem = pcall(show, result)
     if not ok then fail(problem) end

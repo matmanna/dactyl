@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import pwd
 import re
 import selectors
 import signal
@@ -15,11 +16,14 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 
 import rexlayout
+import sandbox
 
 TERMINAL = "com.superlogical.terminal"
 SHELL = TERMINAL + ".shell"
 DOC = "rex-lua"
 MAX_TIMERS = 1024
+# seconds rex gives an action, and a function bound to a key
+LIMITS = {"action": ("DACTYL_LUA_ACTION_LIMIT", 30), "key": ("DACTYL_LUA_KEY_LIMIT", 5)}
 
 SESSION_METHODS = [
     "view", "list_blocks", "list_clients", "describe_block", "new_window", "new_split", "new_block",
@@ -621,8 +625,35 @@ class Host:
             "label": labels.get("rex.label") or t.get("name") or "shell",
         }
 
+    limit = None
+
+    def check_limit(self):
+        if self.limit and time.monotonic() >= self.limit[0]:
+            sys.stdout.flush()
+            sys.stderr.write("Error: " + self.limit[1] + "\n")
+            sys.stderr.flush()
+            self.lua.kill()
+            self.shutdown(1)
+
+    def op_limit(self, req):
+        kind = req.get("kind")
+        if not kind:
+            self.check_limit()
+            self.limit = None
+            return
+        variable, seconds = LIMITS[kind]
+        seconds = float(os.environ.get(variable) or seconds)
+        name = ("action " if kind == "action" else "the function bound to ") + str(req.get("what"))
+        self.limit = (time.monotonic() + seconds, "timeout: %s ran longer than %g s" % (name, seconds))
+
+    def op_time_left(self, req):
+        return max(0.0, self.limit[0] - time.monotonic()) if self.limit else None
+
     def pump(self, timeout):
         now = time.monotonic()
+        if self.limit:
+            left = max(0.0, self.limit[0] - now)
+            timeout = left if timeout is None else min(timeout, left)
         for p in self.procs.values():
             for at in (p.deadline, p.kill_at):
                 if at is not None and p.popen.returncode is None:
@@ -630,6 +661,7 @@ class Host:
                     timeout = left if timeout is None else min(timeout, left)
         for key, _ in self.sel.select(timeout):
             key.data()
+        self.check_limit()
         now = time.monotonic()
         for p in self.procs.values():
             if p.popen.poll() is not None:
@@ -652,14 +684,15 @@ class Host:
     def on_lua_bytes(self):
         data = os.read(self.lua_r, 65536)
         if not data:
-            self.shutdown(self.lua.wait() if self.lua else 1)
+            self.shutdown(self.box.ended(self, self.lua.wait()) if self.lua else 1)
         self.lua_buf += data
 
     def read_request(self):
-        while b"\n" not in self.lua_buf:
-            self.pump(None)
+        self.box.listen(self)
         line, self.lua_buf = self.lua_buf.split(b"\n", 1)
-        return json.loads(line.decode("utf-8", "replace"))
+        request = json.loads(line.decode("utf-8", "replace"))
+        self.box.count(self, request)
+        return request
 
     def write_lua(self, msg):
         try:
@@ -687,9 +720,7 @@ class Host:
                 self.write_lua({"ok": False, "err": str(e), "raise": e.raise_in_lua})
 
     def shutdown(self, code):
-        for p in self.procs.values():
-            if not p.detach and p.popen.poll() is None:
-                self.signal_proc(p, signal.SIGTERM)
+        sandbox.stop_commands(self.procs.values())
         if self.lua and self.lua.poll() is None:
             try:
                 os.close(self.lua_w)
@@ -710,18 +741,12 @@ class Host:
 
     def run(self, boot):
         self.boot = boot
-        to_lua_r, self.lua_w = os.pipe()
-        self.lua_r, from_lua_w = os.pipe()
-        env = dict(os.environ)
-        env["DACTYL_LUA_IN"] = "/dev/fd/%d" % to_lua_r
-        env["DACTYL_LUA_OUT"] = "/dev/fd/%d" % from_lua_w
+        self.box = sandbox.Box(boot)
         interpreter = find_lua()
         try:
-            self.lua = subprocess.Popen([interpreter, os.path.join(HERE, "rex.lua")], env=env, pass_fds=(to_lua_r, from_lua_w))
-        except OSError as e:
-            die("cannot start " + interpreter + ": " + (e.strerror or str(e)), 127)
-        os.close(to_lua_r)
-        os.close(from_lua_w)
+            self.lua, self.lua_r, self.lua_w = self.box.start(interpreter, os.path.join(HERE, "rex.lua"))
+        except (OSError, subprocess.SubprocessError) as e:
+            die("cannot start " + interpreter + ": " + (getattr(e, "strerror", None) or str(e)), 127)
         self.sel.register(self.lua_r, selectors.EVENT_READ, self.on_lua_bytes)
         try:
             if boot.get("kind") not in ("report", "block"):
@@ -744,9 +769,7 @@ class Host:
         self.shutdown(int(req.get("code") or 0))
 
     def op_scope_end(self, req):
-        for p in self.procs.values():
-            if not p.detach and p.popen.poll() is None:
-                self.signal_proc(p, signal.SIGTERM)
+        sandbox.stop_commands(self.procs.values())
 
     def op_report(self, req):
         self.report = req.get("summary") or {}
@@ -885,6 +908,9 @@ class Host:
         def stream(name):
             return subprocess.DEVNULL if opts.get(name) is False else subprocess.PIPE
 
+        full = self.box.too_many(self.procs.values())
+        if full:
+            raise Failure(full)
         try:
             popen = subprocess.Popen(
                 argv, cwd=opts.get("cwd") or None, env=env, stdin=subprocess.PIPE if want_in else subprocess.DEVNULL,
@@ -954,6 +980,13 @@ class Host:
             if p.popen.stdin:
                 p.popen.stdin.close()
         return result
+
+    def op_login_path(self, req):
+        shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
+        found = self.op_exec({"argv": [shell, "-lc", 'printf "\\n%s" "$PATH"'], "opts": {"timeout": 5}})
+        if not found["ok"]:
+            raise Failure("the login shell " + shell + " did not give its PATH")
+        return found["stdout"].rsplit("\n", 1)[-1]
 
     def op_exec_start(self, req):
         i, p = self.start_proc(req.get("argv"), req.get("opts") or {}, True)

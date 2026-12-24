@@ -7,14 +7,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 syntax() {
-  for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh core/distribution/install.sh; do
+  for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh core/distribution/install.sh; do
     sh -n "$f"
   done
   for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh services/install/test-public.sh; do
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/rexlayout.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
