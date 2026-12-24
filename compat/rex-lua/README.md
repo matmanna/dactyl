@@ -72,6 +72,10 @@ a block is a program with your full permissions: it can read and write your file
 - `format` returns `{ content, format }`, where it returned `text`
 - the creator name is `com.superlogical.terminal`
 
+## speed
+
+- measured with `bench/lua/run.sh`; the table is on the [benchmarks page](../../site/content/docs/benchmarks.mdx)
+
 ## what you need
 
 - linux (lua gets its pipes to the host as `/dev/fd` paths)
@@ -151,7 +155,7 @@ a block is a program with your full permissions: it can read and write your file
 | `DACTYL_LUA_SCRIPTS` | scripts folder, in place of `~/.config/dactyl/scripts` |
 | `DACTYL_LUA_CONFIG` | configuration file. `REX_CONFIG` is read after it |
 | `DACTYL_LUA_BIN` | lua interpreter |
-| `DACTYL_LUA_DCORE` | `dcore` binary |
+| `DACTYL_LUA_DCORE` | `dcore` binary. when set, calls go through its `connect` and not straight to the socket |
 | `DACTYL_LUA_WINDOW` | `1` is the same as `--window` |
 | `DACTYL_LUA_HERDR_APP` | program run in place of `herdr-app` |
 | `DC_SESSION` | which dactyl-core session to talk to, as for `dcore` |
