@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, checking } from "herdr";
 import { DETAILS_URL, readChoice, markAsked, choose, endpoint } from "./dactyl-telemetry.js";
 import { Appear } from "./dactyl-motion.js";
+import { onPopover } from "./dactyl-look.js";
 
 const BUTTONS = [
   { id: "share", label: "Share anonymous telemetry", share: true },
@@ -42,7 +43,7 @@ export default class DactylTelemetry extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const ring = t.select ?? t.accent;
     const notes = [];
     if (this.state?.chosen) notes.push(this.state.share ? "Sharing is on." : "Sharing is off.");

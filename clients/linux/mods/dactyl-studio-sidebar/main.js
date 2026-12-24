@@ -6,6 +6,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking } from "herdr";
 import { stack, stackSize, identity, paneProgram, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
+import { Elastic } from "./dactyl-scroll.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { unlistedSession } from "./dactyl-bar.js";
@@ -61,6 +62,7 @@ function matchesFilter(space, needle) {
 export default class DactylStudioSidebar extends View {
   init(_props, cx) {
     this.side = new SideSlide();
+    this.elastic = new Elastic();
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -475,7 +477,7 @@ export default class DactylStudioSidebar extends View {
           .child(svg("mods/dactyl-studio-sidebar/search.svg").size(14).flex_none().text_color(t.dim))
           .child(Input.new(this.filter).flex_1().h_full().text_size(13).text_color(t.foreground))))
       .child(div().flex_1().min_h(0).relative()
-        .child(v_flex().id("studio-list").absolute().inset_0().overflow_y_scroll().children(rows)))
+        .child(this.elastic.attach(v_flex().id("studio-list").absolute().inset_0().overflow_y_scroll()).children(this.elastic.rows(rows))))
       .child(footer);
     // only the content slides, so the column keeps its own colour behind it
     return div().size_full().bg(t.chrome).child(this.side.on(panel, cx));

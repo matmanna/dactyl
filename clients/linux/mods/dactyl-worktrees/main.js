@@ -4,6 +4,7 @@ import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, no
 import { scoreEntry } from "./dactyl-match.js";
 import { REMOVE, parseWorktrees, parseBranches, validBranch, folderFor, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError } from "./dactyl-worktrees.js";
 import { Appear } from "./dactyl-motion.js";
+import { onPopover } from "./dactyl-look.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -147,7 +148,7 @@ export default class DactylWorktrees extends View {
   }
 
   render() {
-    const t = theme();
+    const t = onPopover(theme());
     const rows = this.rows();
     const n = rows.length;
     this.sel = Math.min(this.sel, Math.max(0, n - 1));

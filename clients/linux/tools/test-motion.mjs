@@ -46,6 +46,7 @@ export const svg = (...a) => make("svg", a), image = (...a) => make("image", a);
 export class View {}
 export const Input = { new: (...a) => make("input", a) };
 export const InputState = { new: () => ({ on() {}, value: () => "", focus() {}, blur() {}, set_value() {} }) };
+export const ScrollHandle = { new: () => ({ offset: () => ({ x: 0, y: 0 }) }) };
 `);
 
 let bad = 0;

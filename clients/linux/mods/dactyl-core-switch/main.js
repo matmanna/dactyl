@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme, exec, hc, home, appHome, checking, readTextFile, writeTextFile } from "herdr";
 import { SHIM, chosen, withCore, serverName, tilde } from "./core-setting.js";
 import { Appear } from "./dactyl-motion.js";
+import { onPopover } from "./dactyl-look.js";
 
 const NAMES = { herdr: "herdr-core", dactyl: "dactyl-core" };
 const ORDER = ["herdr", "dactyl"];
@@ -156,7 +157,7 @@ export default class DactylCoreSwitch extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const foot = this.footer();
     const row = (id, i) => {
       const on = this.choice?.id === id;

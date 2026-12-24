@@ -2,6 +2,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, exec, home, appHome, checking, nextCommand } from "herdr";
 import { Appear } from "./dactyl-motion.js";
+import { onPopover } from "./dactyl-look.js";
 
 const SHOWN = 8;
 const NOTE = 300;
@@ -94,7 +95,7 @@ export default class DactylScripts extends View {
   }
 
   render(_cx) {
-    const t = theme();
+    const t = onPopover(theme());
     const rows = this.rows();
     this.at = Math.min(this.at, Math.max(0, rows.length - 1));
     const from = Math.max(0, Math.min(this.at - SHOWN + 1, rows.length - SHOWN));

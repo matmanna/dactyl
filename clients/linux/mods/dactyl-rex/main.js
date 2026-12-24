@@ -4,6 +4,8 @@ import { theme, closeOverlay, props, checking } from "herdr";
 import { aboveBar, workingDots } from "./dactyl-status.js";
 import { rex, servers, loadServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { Appear } from "./dactyl-motion.js";
+import { Elastic } from "./dactyl-scroll.js";
+import { onPopover } from "./dactyl-look.js";
 
 const WIDTH = 420;
 const SUGGESTED = 5;
@@ -14,6 +16,7 @@ const lastLine = (text) => String(text ?? "").trim().split("\n").pop().replace(/
 export default class DactylRex extends View {
   init(_props, cx) {
     this.appear = new Appear(cx);
+    this.elastic = new Elastic();
     this.hosts = [];
     this.query = "";
     this.error = "";
@@ -115,7 +118,7 @@ export default class DactylRex extends View {
   }
 
   panel() {
-    const t = theme();
+    const t = onPopover(theme());
     const known = servers();
     const taken = new Set(known.map((s) => s.target));
     const q = this.query.toLowerCase();
@@ -132,6 +135,6 @@ export default class DactylRex extends View {
           .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
         .child(this.button(t, "rx-go", "Connect", (cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
-      .child(v_flex().id("rx-list").w_full().max_h(440).overflow_y_scroll().children(rows));
+      .child(this.elastic.attach(v_flex().id("rx-list").w_full().max_h(440).overflow_y_scroll()).children(this.elastic.rows(rows)));
   }
 }
