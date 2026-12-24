@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""dactyl-mcp: MCP stdio server exposing herdr-core terminals and agents.
+"""dactyl-mcp: MCP stdio server exposing dactyl-core terminals and agents.
 
-Read+write tools over the local `hc` CLI (herdr-core API). One connected MCP
-app gets read+write access through this server; per-app grants live in the
-herdr-mobile-compatible auth path (phase 0/M2b) and the bridge layer, not here.
+Read+write tools over the local dactyl-core command. DACTYL_CORE names another
+one: a path, or `hc` for herdr-core. One connected MCP app gets read+write
+access through this server; per-app grants live in the herdr-mobile-compatible
+auth path (phase 0/M2b) and the bridge layer, not here.
 
 Safety:
   - kill switch: ~/.config/dactyl/bridge.OFF stops new work
@@ -11,8 +12,10 @@ Safety:
   - approval prompts: `dactyl_prompt` shows a pending prompt; approval requires a
     human/bound reply (stub in v1; never auto-approves)
 """
+import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -47,26 +50,45 @@ def killed():
     return KILL.exists()
 
 
-def hc(*args, timeout=60, input_text=None):
-    """Run `hc` and return (exit_code, stdout, stderr)."""
+def find_core():
+    named = os.environ.get("DACTYL_CORE")
+    if named:
+        return os.path.expanduser(named)
+    # desktop apps often start mcp servers without ~/.local/bin on PATH
+    for name in ("dactyl-core", "dcore"):
+        for path in (None, os.path.expanduser("~/.local/bin")):
+            found = shutil.which(name, path=path)
+            if found:
+                return found
+    return "dactyl-core"
+
+
+CORE = find_core()
+
+
+def core(*args, timeout=60, input_text=None):
+    """Run the core's command and return (exit_code, stdout, stderr)."""
     try:
-        p = subprocess.run(["hc", *args], capture_output=True, text=True,
-                           timeout=timeout, input=input_text)
+        given = {"stdin": subprocess.DEVNULL} if input_text is None else {"input": input_text}
+        p = subprocess.run([CORE, *args], capture_output=True, text=True, timeout=timeout, **given)
         return p.returncode, p.stdout, p.stderr
     except FileNotFoundError:
-        return 127, "", "hc not found in PATH"
+        return 127, "", f"{CORE} not found: install dactyl-core, or set DACTYL_CORE to its path"
     except subprocess.TimeoutExpired:
-        return 124, "", f"hc timeout after {timeout}s"
+        return 124, "", f"{CORE} timeout after {timeout}s"
 
 
-def hc_json(*args, timeout=60):
-    code, out, err = hc("--json", *args, timeout=timeout)
+def core_json(*args, timeout=60, input_text=None):
+    """The command's JSON, or {"error": ...}. Runs it once: many of these act on a terminal."""
+    code, out, err = core(*args[:1], "--json", *args[1:], timeout=timeout, input_text=input_text)
     if code != 0:
-        return None, {"error": err.strip() or out.strip() or f"exit {code}", "code": code}
+        return {"error": err.strip() or out.strip() or f"exit {code}", "code": code}
+    if not out.strip():
+        return {"ok": True}
     try:
-        return json.loads(out), None
-    except Exception as e:
-        return None, {"error": f"bad json: {e}", "raw": out[:2000]}
+        return json.loads(out)
+    except ValueError as e:
+        return {"error": f"bad json: {e}", "raw": out[:2000]}
 
 
 def text(s):
@@ -76,7 +98,7 @@ def text(s):
 # --- tool definitions -------------------------------------------------------
 
 TOOLS = [
-    ("dactyl_list_machines", "List machines known to herdr-core (including this computer).", {}, []),
+    ("dactyl_list_machines", "List machines known to dactyl-core (including this computer).", {}, []),
     ("dactyl_list_terminals", "List live terminals (address, name, agent, cwd, state, status, turn, where).", {
         "all": {"type": "boolean", "description": "Include finished terminals."},
         "labels": {"type": "object", "description": "Filter by labels key=value (all must match)."},
@@ -126,7 +148,7 @@ TOOLS = [
         "terminal": {"type": "string"},
         "keep": {"type": "boolean", "default": True},
     }, ["terminal"]),
-    ("dactyl_list_templates", "List herdr-core run templates (agent roles).", {}, []),
+    ("dactyl_list_templates", "List dactyl-core run templates (agent roles).", {}, []),
     ("dactyl_machine_exec", "Run one program on a machine (no terminal) and return exit code + output.", {
         "argv": {"type": "array", "items": {"type": "string"}},
         "line": {"type": "string"},
@@ -169,127 +191,104 @@ def tool_schemas():
 
 # --- tool implementations ---------------------------------------------------
 
+def options(args, *names):
+    return [f"--{n}={args[n]}" for n in names if args.get(n)]
+
+
+def command(args):
+    return ["sh", "-c", args["line"]] if args.get("line") else list(args.get("argv") or [])
+
+
 def call_tool(name, args):
     if killed() and name not in ("dactyl_bridge_status",):
         return {"error": "bridge kill switch is on (~/.config/dactyl/bridge.OFF)"}
 
     if name == "dactyl_bridge_status":
-        st, _ = hc_json("server", "status", timeout=15)
         return {
             "kill_switch": killed(), "kill_switch_path": str(KILL),
-            "audit": str(AUDIT), "core": st,
+            "audit": str(AUDIT), "command": CORE, "core": core_json("server", "status", timeout=15),
             "note": "per-app grants over herdr-mobile transport are M2b; this server is the local read+write path",
         }
 
     if name == "dactyl_list_machines":
-        r, e = hc_json("machine", "ls")
-        return e or r
+        return core_json("machine", "ls")
 
     if name == "dactyl_list_terminals":
         a = ["ls"]
         if args.get("all"):
             a.append("--all")
         for k, v in (args.get("labels") or {}).items():
-            a += ["--label", f"{k}={v}"]
-        r, e = hc_json(*a)
-        return e or r
+            a.append(f"--label={k}={v}")
+        return core_json(*a)
 
     if name == "dactyl_get_terminal":
-        return hc_json("get", args["terminal"])[0] or hc_json("get", args["terminal"])[1]
+        return core_json("get", "--", args["terminal"])
 
     if name == "dactyl_read_output":
-        code, out, err = hc("read", "--lines", str(args.get("lines", 50)), args["terminal"], timeout=30)
+        code, out, err = core("read", f"--lines={args.get('lines', 50)}", "--", args["terminal"], timeout=30)
         if code != 0:
             return {"error": err.strip() or out.strip() or f"exit {code}"}
         return out
 
     if name == "dactyl_start_terminal":
         a = ["run"]
-        if args.get("bg", True) and not args.get("wait"):
+        if args.get("bg", True):
             a.append("--bg")
-        if args.get("name"):
-            a += ["--name", args["name"]]
-        if args.get("cwd"):
-            a += ["--cwd", args["cwd"]]
-        if args.get("on"):
-            a += ["--on", args["on"]]
         if args.get("keep"):
             a.append("--keep")
-        if args.get("line"):
-            a += ["--", args["line"]]
-        elif args.get("argv"):
-            a += [arg for arg in args["argv"]]
-        r, e = hc_json(*a, timeout=args.get("timeout", 60))
-        return e or r
+        a += options(args, "name", "cwd", "on")
+        return core_json(*a, "--", *command(args), timeout=60 if args.get("bg", True) else 200)
 
     if name == "dactyl_send_text":
         a = ["send"]
+        timeout = args.get("timeout") or 180
         if args.get("force"):
             a.append("--force")
         if args.get("wait"):
-            a.append("--wait")
-            if args.get("timeout"):
-                a += ["--timeout", str(args["timeout"])]
-        a += [args["terminal"], args["text"]]
-        r, e = hc_json(*a, timeout=args.get("timeout", 60) + 20 if args.get("wait") else 60)
-        return e or r
+            a += ["--wait", f"--timeout={timeout}"]
+        return core_json(*a, "--", args["terminal"], args["text"], timeout=timeout + 20 if args.get("wait") else 60)
 
     if name == "dactyl_send_keys":
-        return hc_json("keys", args["terminal"], *args["keys"])[0] or hc_json("keys", args["terminal"], *args["keys"])[1]
+        return core_json("keys", "--", args["terminal"], *args["keys"])
 
     if name == "dactyl_wait_terminal":
-        a = ["wait"]
-        if args.get("output"):
-            a += ["--output", args["output"]]
-        if args.get("timeout"):
-            a += ["--timeout", str(args["timeout"])]
-        a.append(args["terminal"])
-        r, e = hc_json(*a, timeout=args.get("timeout", 180) + 20)
-        return e or r
+        timeout = args.get("timeout") or 180
+        return core_json("wait", f"--timeout={timeout}", *options(args, "output"), "--", args["terminal"], timeout=timeout + 20)
 
     if name == "dactyl_interrupt":
-        return hc_json("interrupt", args["terminal"])[0] or hc_json("interrupt", args["terminal"])[1]
+        return core_json("interrupt", "--", args["terminal"])
 
     if name == "dactyl_kill_terminal":
-        return hc_json("kill", args["terminal"])[0] or hc_json("kill", args["terminal"])[1]
+        return core_json("kill", "--", args["terminal"])
 
     if name == "dactyl_remove_terminal":
-        return hc_json("rm", args["terminal"])[0] or hc_json("rm", args["terminal"])[1]
+        return core_json("rm", "--", args["terminal"])
 
     if name == "dactyl_keep_terminal":
-        flag = "--keep" if args.get("keep", True) else "--off"
-        return hc_json("keep", flag, args["terminal"])[0] or hc_json("keep", flag, args["terminal"])[1]
+        return core_json("keep", *([] if args.get("keep", True) else ["--off"]), "--", args["terminal"])
 
     if name == "dactyl_list_templates":
-        return hc_json("templates")[0] or hc_json("templates")[1]
+        return core_json("templates")
 
     if name == "dactyl_machine_exec":
-        a = ["exec"]
-        if args.get("on"):
-            a += ["--on", args["on"]]
-        if args.get("cwd"):
-            a += ["--cwd", args["cwd"]]
-        a += args.get("argv") or (["--", args["line"]] if args.get("line") else [])
-        return hc_json(*a, timeout=args.get("timeout", 60))[0] or hc_json(*a)[1]
+        argv = command(args)
+        if not argv:
+            return {"error": "give argv or line"}
+        timeout = args.get("timeout") or 60
+        code, out, err = core("exec", "--json", *options(args, "on", "cwd"), f"--timeout={timeout}", "--", *argv, timeout=timeout + 20)
+        try:
+            r = json.loads(out)
+            for stream in ("stdout", "stderr"):
+                r[stream] = base64.b64decode(r[stream]).decode("utf-8", "replace")
+            return r
+        except (ValueError, KeyError, TypeError):
+            return {"error": err.strip() or out.strip() or f"exit {code}", "code": code}
 
     if name == "dactyl_read_file":
-        a = ["file", "read"]
-        if args.get("on"):
-            a += ["--on", args["on"]]
-        if args.get("offset"):
-            a += ["--offset", str(args["offset"])]
-        if args.get("limit"):
-            a += ["--limit", str(args["limit"])]
-        a.append(args["path"])
-        r, e = hc_json(*a)
-        return e or r
+        return core_json("file", "read", *options(args, "on", "offset", "limit"), "--", args["path"])
 
     if name == "dactyl_write_file":
-        a = ["file", "write"]
-        if args.get("on"):
-            a += ["--on", args["on"]]
-        a.append(args["path"])
-        return hc_json(*a, input_text=args["content"])[0] or hc_json(*a, input_text=args["content"])[1]
+        return core_json("file", "write", *options(args, "on"), "--", args["path"], input_text=args["content"])
 
     if name == "dactyl_read_audit":
         if not AUDIT.exists():
@@ -299,7 +298,7 @@ def call_tool(name, args):
         return {"entries": [json.loads(x) for x in lines[-lim:]]}
 
     if name == "dactyl_prompt_list":
-        return {"pending": [], "note": "herdr-core reports status=blocked for agents waiting on input; human approval prompts are surfaced in Dactyl (M2b signed replies)"}
+        return {"pending": [], "note": "dactyl-core reports status=blocked for agents waiting on input; human approval prompts are surfaced in Dactyl (M2b signed replies)"}
 
     if name == "dactyl_approve_prompt":
         return {"error": "approval is bound to a human-signed prompt reply; not available via this local MCP path in v1"}
