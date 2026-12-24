@@ -3,6 +3,7 @@ import base64
 import difflib
 import json
 import os
+import pwd
 import re
 import selectors
 import shutil
@@ -24,6 +25,8 @@ TERMINAL = "com.superlogical.terminal"
 SHELL = TERMINAL + ".shell"
 DOC = "rex-lua"
 MAX_TIMERS = 1024
+# seconds rex gives an action, and a function bound to a key
+LIMITS = {"action": ("DACTYL_LUA_ACTION_LIMIT", 30), "key": ("DACTYL_LUA_KEY_LIMIT", 5)}
 
 SESSION_METHODS = [
     "view", "list_blocks", "list_clients", "describe_block", "new_window", "new_split", "new_block",
@@ -561,8 +564,35 @@ class Host:
             "label": labels.get("rex.label") or t.get("name") or "shell",
         }
 
+    limit = None
+
+    def check_limit(self):
+        if self.limit and time.monotonic() >= self.limit[0]:
+            sys.stdout.flush()
+            sys.stderr.write("Error: " + self.limit[1] + "\n")
+            sys.stderr.flush()
+            self.lua.kill()
+            self.shutdown(1)
+
+    def op_limit(self, req):
+        kind = req.get("kind")
+        if not kind:
+            self.check_limit()
+            self.limit = None
+            return
+        variable, seconds = LIMITS[kind]
+        seconds = float(os.environ.get(variable) or seconds)
+        name = ("action " if kind == "action" else "the function bound to ") + str(req.get("what"))
+        self.limit = (time.monotonic() + seconds, "timeout: %s ran longer than %g s" % (name, seconds))
+
+    def op_time_left(self, req):
+        return max(0.0, self.limit[0] - time.monotonic()) if self.limit else None
+
     def pump(self, timeout):
         now = time.monotonic()
+        if self.limit:
+            left = max(0.0, self.limit[0] - now)
+            timeout = left if timeout is None else min(timeout, left)
         for p in self.procs.values():
             for at in (p.deadline, p.kill_at):
                 if at is not None and p.popen.returncode is None:
@@ -570,6 +600,7 @@ class Host:
                     timeout = left if timeout is None else min(timeout, left)
         for key, _ in self.sel.select(timeout):
             key.data()
+        self.check_limit()
         now = time.monotonic()
         for p in self.procs.values():
             if p.popen.poll() is not None:
@@ -893,6 +924,13 @@ class Host:
             if p.popen.stdin:
                 p.popen.stdin.close()
         return result
+
+    def op_login_path(self, req):
+        shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
+        found = self.op_exec({"argv": [shell, "-lc", 'printf "\\n%s" "$PATH"'], "opts": {"timeout": 5}})
+        if not found["ok"]:
+            raise Failure("the login shell " + shell + " did not give its PATH")
+        return found["stdout"].rsplit("\n", 1)[-1]
 
     def op_exec_start(self, req):
         i, p = self.start_proc(req.get("argv"), req.get("opts") or {}, True)

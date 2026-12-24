@@ -8,7 +8,9 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
 
 - runs a script: a file, inline code, or stdin
   - `rex.args`, a json result on stdout, `Error: ...` and status 1 on failure, `rex.stop(code)`
+- has what rex's lua adds to 5.1: `bit`, `utf8`, `buffer`, `string.pack`, `table.pack`, `table.unpack`, `table.move`
 - runs actions from a configuration file
+  - an action is stopped after 30 seconds, a function bound to a key after 5
   - `rex.action`, typed arguments, `rex.invoke`
   - `rex.bind`, `rex.unbind`, `rex.mode` are read and listed
 - creates and drives terminals
@@ -153,6 +155,8 @@ a block is a program with your full permissions: it can read and write your file
 | `DACTYL_LUA_BIN` | lua interpreter |
 | `DACTYL_LUA_DCORE` | `dcore` binary |
 | `DACTYL_LUA_WINDOW` | `1` is the same as `--window` |
+| `DACTYL_LUA_ACTION_LIMIT` | seconds an action may run, 30 by default |
+| `DACTYL_LUA_KEY_LIMIT` | seconds a key function may run, 5 by default |
 | `DACTYL_LUA_HERDR_APP` | program run in place of `herdr-app` |
 | `DC_SESSION` | which dactyl-core session to talk to, as for `dcore` |
 
@@ -160,14 +164,16 @@ a block is a program with your full permissions: it can read and write your file
 
 - `sh tests/smoke.sh`
   - checks `rexlayout.py` on documents alone (`tests/layout.py`)
+  - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
-- last run: 146 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
+- last run: 177 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
 
 ## code map
 
 - `dactyl-lua`: the host, python. arguments, the dactyl-core connection, events, timers, child processes, the rex-to-dactyl mapping
 - `rexlayout.py`: sessions, windows and layouts, shared with `compat/rex-cli/rex`
+- `ext.lua`: what rex's lua has on top of 5.1
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
 - `dactyl-block`: the block host, python. the terminal, drawing, keys, saved state and the socket, on top of `dactyl-lua`'s host

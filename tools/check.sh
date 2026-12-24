@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 syntax() {
-  for f in services/install/*.sh agents/*/*.sh bench/run.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh core/distribution/install.sh; do
+  for f in services/install/*.sh agents/*/*.sh bench/run.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh core/distribution/install.sh; do
     sh -n "$f"
   done
   for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh services/install/test-public.sh; do
