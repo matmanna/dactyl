@@ -122,7 +122,7 @@ const percent = (v) => `${Math.round(v * 100)}%`;
 // settings.json keys, limits and defaults as the app's own settings screen and AGENTS.md give them
 // kind toggle: off is the value written for "off"; unset: remove the key instead of writing that value
 export const SETTINGS = [
-  { key: "zoom", title: "Zoom", where: "look", kind: "choice", def: 1, values: steps(0.5, 2, 0.1), label: percent, topics: ["size"] },
+  { key: "zoom", title: "Zoom", where: "look", kind: "choice", def: 1, values: steps(0.5, 3, 0.1), label: percent, topics: ["size"] },
   { key: "font_size", title: "Terminal font size", where: "look", kind: "choice", values: steps(8, 32, 1), topics: ["size", "font"] },
   { key: "font", title: "Terminal font", where: "look", kind: "font", def: "JetBrains Mono", topics: ["font"], words: "family, monospace" },
   { key: "ui_font", title: "Interface font", where: "look", kind: "font", def: "Geist", topics: ["font"], words: "family, ui" },

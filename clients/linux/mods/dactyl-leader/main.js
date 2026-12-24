@@ -2,6 +2,7 @@ import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, shared, appHome, readTextFile, commands, notify, checking } from "herdr";
 import { parse, Leader, eventToken, toRun, normalizeChord } from "./sequences.js";
+import { askClose, isClose } from "./dactyl-close.js";
 
 const FRESH = 15000;
 
@@ -51,7 +52,8 @@ export default class DactylLeader extends View {
         const r = l.feed(token);
         if (r.run) {
           const call = toRun(r.run, commands());
-          if (call) run(call[0], call[1]);
+          if (call && isClose(call[0])) askClose(call[0], call[1]);
+          else if (call) run(call[0], call[1]);
         }
         if (r.done) this.close();
         else cx.notify();

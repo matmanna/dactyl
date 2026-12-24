@@ -105,7 +105,7 @@ The world is a neutral dark window with one accent for selection and status colo
 
 **Key Characteristics:**
 - Dark neutral ground (`window #1E1F23`), recessed `well #17181B` for terminal panes/sidebar, raised `menu #2A2C31` for menus and selected rows, `hairline #34363C` for 1px separators.
-- One accent per look, used for selection and primary actions only: blue in Dark and Light (`select #2F6FD6`), cyan in Night (`#58BBD8`), lavender in Mocha (`#B4BEFE`); status color reserved for meaning (`needs`, `done`, and pending `failed`).
+- One accent per look, used for selection and primary actions only: blue in Dark and Light (`select #2F6FD6`), cyan in Night (`#58BBD8`), lavender in Mocha (`#B4BEFE`), none in Charcoal (near-white `#EDEDED`, near-black `#1F1F1F` in its light half); status color reserved for meaning (`needs`, `done`, and pending `failed`).
 - Inter for UI text, JetBrains Mono for terminal text only.
 - Flat tonal layering, 1px hairlines, rounded native controls and pills; no shadows in the v1 dark UI.
 - One vocabulary across desktop and phone: Studio, Activity, Machines, Blocked, Working, Done, Failed, Resuming, Offline.

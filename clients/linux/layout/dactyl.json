@@ -468,5 +468,6 @@
     "width": 1,
     "color": "border"
   },
-  "toast": "dactyl-toast"
+  "toast": "dactyl-toast",
+  "terminal_menu": "dactyl-menu"
 }

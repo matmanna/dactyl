@@ -4,7 +4,8 @@
 // "Desktop workspace" nav bar: 52px tall, 12px inline, 8px gap.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions } from "herdr";
+import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions, settings, themes } from "herdr";
+import { inLayout, carryCharcoal } from "./dactyl-look.js";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
@@ -14,6 +15,7 @@ import { followOptions } from "./dactyl-arrange.js";
 import { watchUpdates } from "./dactyl-update.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
+import { askClose } from "./dactyl-close.js";
 import { tabsInBar } from "./dactyl-bar.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion } from "./dactyl-motion.js";
 
@@ -126,8 +128,56 @@ export default class DactylTopbar extends View {
     });
   }
 
+  showZoom(cx) {
+    const zoom = Math.round((Number(settings()?.zoom) || 1) * 100);
+    if (this.zoom !== undefined && zoom !== this.zoom) {
+      const turn = (this.zoomTurn = (this.zoomTurn ?? 0) + 1);
+      this.zoomNote = `${zoom}%`;
+      cx.spawn(async (cx) => {
+        await cx.sleep(1500);
+        if (turn !== this.zoomTurn) return;
+        this.zoomNote = null;
+        cx.notify();
+      });
+    }
+    this.zoom = zoom;
+  }
+
+  themeName() {
+    const t = theme();
+    const layout = shared("layout");
+    return themes().find((x) => inLayout(layout, x.name) && x.colors.chrome === t.chrome && x.colors.foreground === t.foreground && x.colors.accent === t.accent)?.name;
+  }
+
+  keepCharcoal(cx) {
+    const name = shared("layout");
+    const now = this.themeName();
+    if (!now || checking()) return;
+    const before = shared("dactyl.look.seen");
+    const carry = carryCharcoal(before, name, now);
+    if (carry) {
+      // a layout switch can drop the command, so nothing is saved until the theme shows
+      if (Date.now() - (this.carried ?? 0) > 500) {
+        this.carried = Date.now();
+        cx.spawn(async (cx) => {
+          await cx.sleep(700);
+          // a theme picked while waiting wins
+          if (this.themeName() !== now) return;
+          await run("app.theme", { name: carry });
+          await cx.sleep(600);
+          cx.notify();
+        });
+      }
+      return;
+    }
+    const charcoal = now.includes("-charcoal");
+    if (before?.layout !== name || before.charcoal !== charcoal) setShared("dactyl.look.seen", { layout: name, charcoal });
+  }
+
   render(cx) {
     const t = theme();
+    this.showZoom(cx);
+    this.keepCharcoal(cx);
     this.keys.observe();
     const options = JSON.stringify([shared("layout"), layoutOptions()]);
     if (options !== this.options && !checking()) {
@@ -207,7 +257,8 @@ export default class DactylTopbar extends View {
     const tabEls = [];
     const agentList = inBar ? agents() : [];
     const still = reduced() || hidden();
-    const shownTabs = (inBar ? tabs : []).map((tab) => {
+    const away = tabs.filter((tb) => tb.settled);
+    const shownTabs = (inBar ? tabs.filter((tb) => !tb.settled) : []).map((tab) => {
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);
       const p = tabPanes[0];
       const label = tabLabel(tab, p);
@@ -239,7 +290,7 @@ export default class DactylTopbar extends View {
       if (!leaving) {
         close.hover((h) => h.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: tab.id }); });
+          .on_click((_e, cx) => { cx.stop_propagation(); askClose("tab.close", { id: tab.id }); });
         el = el.hover((s) => s.bg(tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer()
           .on_hover((h, cx) => { this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
           .on_click(() => run("tab.select", { id: tab.id }));
@@ -257,7 +308,17 @@ export default class DactylTopbar extends View {
         .on_click(() => run("tab.new"))
         .child(svg("mods/dactyl-topbar/plus.svg").size(16))
     );
+    if (inBar && away.length) {
+      tabEls.push(
+        soft(div().id("tb-away").h(32).px(10).flex().flex_none().items_center()).text_size(12).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (e) => { this.awayAt = e.bounds; })
+          .on_click(() => openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: below(this.awayAt, 230), props: { kind: "away", target: { id: active.id } } }))
+          .child(`${away.length} put away`)
+      );
+    }
     parts.push(h_flex().id("tb-tabs").flex_1().min_w(0).ml(4).items_center().overflow_x_scroll().children(tabEls));
+    if (this.zoomNote) parts.push(div().id("tb-zoom").flex_none().text_size(12).text_color(t.muted).child(this.zoomNote));
     // Activity and the palette sit at the right end while the sidebar is closed
     if (!sidebarShown()) {
       const states = agentStates(agents()).map((x) => x.state);
