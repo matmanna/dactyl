@@ -68,14 +68,17 @@ def main():
             add("stitch: 4,920 pages of 50 rows, merged %d time%s, ms" % (repeats, "" if repeats == 1 else "s"), "ms", got)
             if repeats == 10:
                 add("stitch: peak memory, mb", "mb", got, 1)
-        got = measure({k: [v] for k, v in stitch.items()}, a.rounds, 20)
-        add("stitch: start with no input, ms", "ms", got)
+        one = os.path.join(tmp, "one")
+        with open(one, "w") as f:
+            f.write("50\n" + ("row".ljust(120) + "\n") * 50)
+        got = measure({k: [v, one] for k, v in stitch.items()}, a.rounds, 40)
+        add("stitch: one page, nothing to merge, ms", "ms", got)
 
         dcore = shutil.which("dcore")
         host = os.path.join(BIN, "dactyl-lua-blood")
         if dcore and os.environ.get("XDG_RUNTIME_DIR"):
             made = subprocess.run([host, "do", "-e", 'return rex.call("terminal.run", { argv = { "sleep", "600" }, cwd = "/", no_parent = true, rm = true }).address'],
-                                  capture_output=True, text=True, check=True).stdout.strip()
+                                  capture_output=True, text=True, check=True).stdout.strip().strip('"')
             try:
                 tools = {"rust": [dcore, "get", made, "--json"], "blood": [os.path.join(BIN, "dcget"), "get", made]}
                 seen = {k: json.loads(subprocess.run(v, capture_output=True, check=True).stdout) for k, v in tools.items()}
@@ -86,7 +89,6 @@ def main():
                     sys.exit("the get programs disagree")
                 got = measure(tools, a.rounds, 40)
                 add("get one terminal as json, ms", "ms", got)
-                add("get: peak memory, mb", "mb", got, 1)
             finally:
                 subprocess.run([host, "do", "-e", 'rex.call("terminal.kill", { terminal = "%s" })' % made], capture_output=True)
         else:

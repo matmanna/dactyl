@@ -30,7 +30,7 @@ an experiment, kept on the `x-blood` branch. nothing here ships and nothing in d
 
 - a dactyl-core must be running; the host finds it through `DC_SOCKET`, or `XDG_RUNTIME_DIR` and `DC_SESSION`
 - `bin/dactyl-lua-blood do -e 'return rex.call("server.status").pid'`
-- `bin/dactyl-lua-blood-embed do ../../bench/lua/programs/fib.lua`
+- `bin/dactyl-lua-blood-embed do ../../bench/lua/programs/method_calls.lua`
 - `DACTYL_LUA_DIR` names the folder holding `rex.lua` when the binary is moved
 
 ## tests

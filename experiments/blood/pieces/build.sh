@@ -18,5 +18,5 @@ sed -n '606p' "$src" | grep -q '^/// Rows as text' || { echo "stitch.rs moved: f
   cat "$here/stitch-rs/driver.rs"
 } > "$bin/stitch-rust.rs"
 rustc --edition 2024 -C opt-level=3 -C lto=fat -C codegen-units=1 -C strip=symbols -o "$bin/stitch-rust" "$bin/stitch-rust.rs"
-(cd "$here/stitch" && "$BLOOD" build -o "$bin/stitch-blood")
-(cd "$here/get" && "$BLOOD" build -o "$bin/dcget")
+(cd "$here/stitch" && "$BLOOD" build --opt 3 --lto full -o "$bin/stitch-blood")
+(cd "$here/get" && "$BLOOD" build --opt 3 --lto full -o "$bin/dcget")

@@ -139,7 +139,11 @@ pub fn merge_up(mut history: Vec<str>, previous: [str], next: [str]) -> Merge {
     let boundary = anchor + shift
     let joined: Vec<str> = Vec.with_capacity(boundary + history.len() - at)
     for i in 0..boundary { joined.push(next[i].clone()) }
-    for i in at..history.len() { joined.push(history[i].clone()) }
+    let i: u64 = 0
+    for row in move std.mem.take(mut history) {
+        if i >= at { joined.push(row) }
+        i += 1
+    }
     history = joined
     .Advanced(boundary - at)
 }
@@ -184,10 +188,16 @@ fn bridge(mut history: Vec<str>, prev_ids: [str], next_ids: [str], next: [str]) 
         let end = came[came.len() - 1] + 1
         let below = history.len() - first
         let joined: Vec<str> = Vec.with_capacity(history.len() + end - start + 1)
-        for i in 0..start { joined.push(history[i].clone()) }
-        for i in start..end { joined.push(next[i].clone()) }
-        joined.push(std.text.repeat(" ", char_count(next[start])))
-        for i in first..history.len() { joined.push(history[i].clone()) }
+        let stretch = std.text.repeat(" ", char_count(next[start]))
+        let i: u64 = 0
+        for row in move std.mem.take(mut history) {
+            if i == start {
+                for k in start..end { joined.push(next[k].clone()) }
+                joined.push(stretch.clone())
+            }
+            if i < start || i >= first { joined.push(row) }
+            i += 1
+        }
         history = joined
         return .Some(.Gap(.Some(below)))
     }

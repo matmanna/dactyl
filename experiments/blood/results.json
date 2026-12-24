@@ -1,0 +1,500 @@
+{
+  "meta": {
+    "date": "2026-12-24",
+    "machine": "AMD Ryzen 7 7840HS, 16 threads, Linux 7.2.9, performance governor",
+    "blood": "0.0.22",
+    "rustc": "1.99.0",
+    "python": "3.14.7",
+    "luajit": "2.1",
+    "dactyl_core": "0.1.23 (installed release build)",
+    "rounds": {
+      "lua": 5,
+      "pieces": 7
+    },
+    "load_average_1m": {
+      "lua_before": 0.68,
+      "lua_after": 2.09,
+      "pieces_before": 1.05,
+      "pieces_after": 1.53
+    },
+    "method": "whole-command wall clock, tools taking turns, median of the rounds",
+    "columns": {
+      "dactyl-python": "python3 dactyl-lua: python host, luajit child with its limits set (rlimits, no-new-privs, call counters)",
+      "dactyl-blood": "blood host, luajit child, none of those limits",
+      "dactyl-blood-embed": "blood host with luajit in the same process, none of those limits",
+      "rex-1.0.1": "rex do against its own running server",
+      "rex-1.1.0-preview.4": "rex do against its own running server",
+      "luajit": "bare luajit, no host",
+      "lua5.1": "bare lua 5.1, no host"
+    },
+    "branch": "x-blood"
+  },
+  "rows": [
+    {
+      "name": "empty script, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 0.99,
+        "lua5.1": 1.0,
+        "dactyl-python": 25.82,
+        "dactyl-blood": 3.95,
+        "dactyl-blood-embed": 3.15,
+        "rex-1.0.1": 17.13,
+        "rex-1.1.0-preview.4": 12.53
+      }
+    },
+    {
+      "name": "arithmetic, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 28.1,
+        "lua5.1": 209.4,
+        "dactyl-python": 55.2,
+        "dactyl-blood": 31.2,
+        "dactyl-blood-embed": 30.1,
+        "rex-1.0.1": 1367.6,
+        "rex-1.1.0-preview.4": 261.7
+      }
+    },
+    {
+      "name": "block logic, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 87.9,
+        "lua5.1": 182.6,
+        "dactyl-python": 114.3,
+        "dactyl-blood": 92.1,
+        "dactyl-blood-embed": 91.9,
+        "rex-1.0.1": 492.2,
+        "rex-1.1.0-preview.4": 194.7
+      }
+    },
+    {
+      "name": "closures, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 80.5,
+        "lua5.1": 188.0,
+        "dactyl-python": 105.5,
+        "dactyl-blood": 85.7,
+        "dactyl-blood-embed": 84.0,
+        "rex-1.0.1": 400.5,
+        "rex-1.1.0-preview.4": 187.2
+      }
+    },
+    {
+      "name": "config load, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 46.2,
+        "lua5.1": 180.4,
+        "dactyl-python": 65.2,
+        "dactyl-blood": 44.0,
+        "dactyl-blood-embed": 42.5,
+        "rex-1.0.1": 479.5,
+        "rex-1.1.0-preview.4": 167.5
+      }
+    },
+    {
+      "name": "coroutines, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 101.5,
+        "lua5.1": 205.0,
+        "dactyl-python": 131.2,
+        "dactyl-blood": 108.8,
+        "dactyl-blood-embed": 150.1,
+        "rex-1.0.1": 1331.9,
+        "rex-1.1.0-preview.4": 463.4
+      }
+    },
+    {
+      "name": "errors, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 348.1,
+        "lua5.1": 195.9,
+        "dactyl-python": 388.6,
+        "dactyl-blood": 355.7,
+        "dactyl-blood-embed": 353.8,
+        "rex-1.0.1": 3687.3,
+        "rex-1.1.0-preview.4": 265.7
+      }
+    },
+    {
+      "name": "function calls, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 13.9,
+        "lua5.1": 187.1,
+        "dactyl-python": 38.8,
+        "dactyl-blood": 16.8,
+        "dactyl-blood-embed": 16.5,
+        "rex-1.0.1": 970.4,
+        "rex-1.1.0-preview.4": 281.5
+      }
+    },
+    {
+      "name": "json, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 80.5,
+        "lua5.1": 205.3,
+        "dactyl-python": 89.1,
+        "dactyl-blood": 69.1,
+        "dactyl-blood-embed": 69.8,
+        "rex-1.0.1": 110.1,
+        "rex-1.1.0-preview.4": 52.2
+      }
+    },
+    {
+      "name": "metamethods, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 25.2,
+        "lua5.1": 174.2,
+        "dactyl-python": 49.9,
+        "dactyl-blood": 28.5,
+        "dactyl-blood-embed": 27.2,
+        "rex-1.0.1": 912.7,
+        "rex-1.1.0-preview.4": 256.5
+      }
+    },
+    {
+      "name": "method calls, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 7.5,
+        "lua5.1": 194.3,
+        "dactyl-python": 31.8,
+        "dactyl-blood": 10.5,
+        "dactyl-blood-embed": 9.9,
+        "rex-1.0.1": 923.6,
+        "rex-1.1.0-preview.4": 259.6
+      }
+    },
+    {
+      "name": "number lists, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 211.5,
+        "lua5.1": 188.6,
+        "dactyl-python": 236.1,
+        "dactyl-blood": 213.3,
+        "dactyl-blood-embed": 217.7,
+        "rex-1.0.1": 373.0,
+        "rex-1.1.0-preview.4": 150.7
+      }
+    },
+    {
+      "name": "small tables, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 24.8,
+        "lua5.1": 197.8,
+        "dactyl-python": 47.7,
+        "dactyl-blood": 27.7,
+        "dactyl-blood-embed": 26.4,
+        "rex-1.0.1": 636.1,
+        "rex-1.1.0-preview.4": 169.4
+      }
+    },
+    {
+      "name": "sorting, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 112.4,
+        "lua5.1": 192.2,
+        "dactyl-python": 137.2,
+        "dactyl-blood": 116.1,
+        "dactyl-blood-embed": 114.7,
+        "rex-1.0.1": 523.7,
+        "rex-1.1.0-preview.4": 238.6
+      }
+    },
+    {
+      "name": "string building, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 55.4,
+        "lua5.1": 193.9,
+        "dactyl-python": 59.7,
+        "dactyl-blood": 38.8,
+        "dactyl-blood-embed": 36.9,
+        "rex-1.0.1": 390.8,
+        "rex-1.1.0-preview.4": 128.1
+      }
+    },
+    {
+      "name": "string patterns, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 112.6,
+        "lua5.1": 178.1,
+        "dactyl-python": 139.6,
+        "dactyl-blood": 113.9,
+        "dactyl-blood-embed": 112.8,
+        "rex-1.0.1": 1148.4,
+        "rex-1.1.0-preview.4": 114.9
+      }
+    },
+    {
+      "name": "table fields, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 11.3,
+        "lua5.1": 184.5,
+        "dactyl-python": 36.1,
+        "dactyl-blood": 14.0,
+        "dactyl-blood-embed": 13.4,
+        "rex-1.0.1": 741.2,
+        "rex-1.1.0-preview.4": 176.4
+      }
+    },
+    {
+      "name": "table loops, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 16.6,
+        "lua5.1": 170.0,
+        "dactyl-python": 41.0,
+        "dactyl-blood": 19.5,
+        "dactyl-blood-embed": 18.7,
+        "rex-1.0.1": 929.2,
+        "rex-1.1.0-preview.4": 118.0
+      }
+    },
+    {
+      "name": "varargs, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 68.0,
+        "lua5.1": 189.9,
+        "dactyl-python": 92.0,
+        "dactyl-blood": 71.7,
+        "dactyl-blood-embed": 46.9,
+        "rex-1.0.1": 798.1,
+        "rex-1.1.0-preview.4": 299.2
+      }
+    },
+    {
+      "name": "word count, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 95.5,
+        "lua5.1": 198.0,
+        "dactyl-python": 117.9,
+        "dactyl-blood": 98.9,
+        "dactyl-blood-embed": 97.6,
+        "rex-1.0.1": 732.2,
+        "rex-1.1.0-preview.4": 332.5
+      }
+    },
+    {
+      "name": "all 19 programs, whole command",
+      "unit": "ms",
+      "values": {
+        "luajit": 1527.4,
+        "lua5.1": 3615.2,
+        "dactyl-python": 1976.8,
+        "dactyl-blood": 1556.3,
+        "dactyl-blood-embed": 1561.0,
+        "rex-1.0.1": 16948.5,
+        "rex-1.1.0-preview.4": 4118.0
+      }
+    },
+    {
+      "name": "peak memory added by one script run",
+      "unit": "mb",
+      "values": {
+        "luajit": 2.9,
+        "lua5.1": 2.9,
+        "dactyl-python": 17.6,
+        "dactyl-blood": 8.2,
+        "dactyl-blood-embed": 4.4,
+        "rex-1.0.1": 47.9,
+        "rex-1.1.0-preview.4": 37.3
+      }
+    },
+    {
+      "name": "call answered by the host (rex.fs.stat)",
+      "unit": "us",
+      "values": {
+        "dactyl-python": 15.4,
+        "dactyl-blood": 15.2,
+        "dactyl-blood-embed": 9.0
+      }
+    },
+    {
+      "name": "one request to dactyl-core (server.status)",
+      "unit": "us",
+      "values": {
+        "dactyl-python": 53.8,
+        "dactyl-blood": 30.5,
+        "dactyl-blood-embed": 25.5
+      }
+    },
+    {
+      "name": "terminal.list",
+      "unit": "us",
+      "values": {
+        "dactyl-python": 53.7,
+        "dactyl-blood": 35.8,
+        "dactyl-blood-embed": 31.5
+      }
+    },
+    {
+      "name": "a block's title",
+      "unit": "us",
+      "values": {
+        "dactyl-python": 75.7,
+        "dactyl-blood": 53.6,
+        "dactyl-blood-embed": 45.5
+      }
+    },
+    {
+      "name": "events handled per second",
+      "unit": "events/s",
+      "values": {
+        "dactyl-python": 51413.2,
+        "dactyl-blood": 68465.6,
+        "dactyl-blood-embed": 115797.3
+      }
+    },
+    {
+      "name": "stitch: 4,920 pages of 50 rows, merged 1 time",
+      "unit": "ms",
+      "values": {
+        "rust": 190.195,
+        "blood": 155.472
+      }
+    },
+    {
+      "name": "stitch: 4,920 pages of 50 rows, merged 10 times",
+      "unit": "ms",
+      "values": {
+        "rust": 1505.315,
+        "blood": 1048.863
+      }
+    },
+    {
+      "name": "stitch: peak memory",
+      "unit": "mb",
+      "values": {
+        "rust": 72.371,
+        "blood": 83.988
+      }
+    },
+    {
+      "name": "stitch: one page, nothing to merge",
+      "unit": "ms",
+      "values": {
+        "rust": 0.575,
+        "blood": 0.465
+      }
+    },
+    {
+      "name": "get one terminal as json",
+      "unit": "ms",
+      "values": {
+        "rust": 1.318,
+        "blood": 0.499
+      }
+    },
+    {
+      "name": "for scale: /usr/bin/true",
+      "unit": "ms",
+      "values": {
+        "true": 0.354
+      }
+    },
+    {
+      "name": "stitch: merged 10 times, blood built with default flags",
+      "unit": "ms",
+      "values": {
+        "rust": 1530.4,
+        "blood": 1208.3
+      },
+      "note": "a separate run of 7 rounds; rust and blood with --opt 3 --lto full measured 1530.4 and 1061.9 in that run"
+    },
+    {
+      "name": "stitch: merged 10 times, first blood port that cloned every history row per page",
+      "unit": "ms",
+      "values": {
+        "rust": 1510.2,
+        "blood": 3382.0
+      },
+      "note": "before the port was changed to move rows as the rust splice does; blood built with default flags"
+    },
+    {
+      "name": "binary size",
+      "unit": "bytes",
+      "values": {
+        "dactyl-blood": 675736,
+        "dactyl-blood-embed": 678360,
+        "stitch-rust": 341232,
+        "stitch-blood": 174504,
+        "dcget-blood": 167256,
+        "dactyl-core (rust, holds dcore)": 25308792,
+        "blood hello world": 101528
+      }
+    },
+    {
+      "name": "build from nothing, lua host",
+      "unit": "s",
+      "values": {
+        "blood": 2.64
+      },
+      "note": "median of 3, store and cache removed; 16 threads"
+    },
+    {
+      "name": "build after one function changed, lua host",
+      "unit": "s",
+      "values": {
+        "blood": 0.62
+      }
+    },
+    {
+      "name": "build with nothing changed, lua host",
+      "unit": "s",
+      "values": {
+        "blood": 0.01
+      }
+    },
+    {
+      "name": "build from nothing, stitch",
+      "unit": "s",
+      "values": {
+        "rust": 4.45,
+        "blood": 1.84
+      },
+      "note": "rustc opt-level 3, fat lto, 1 codegen unit; blood --opt 3 --lto full with its cache warm and store removed"
+    },
+    {
+      "name": "lines of code, lua host",
+      "unit": "lines",
+      "values": {
+        "dactyl-python": 2149,
+        "dactyl-blood": 2150,
+        "dactyl-blood-embed": 2197
+      },
+      "note": "non-blank, non-comment; python is luahost.py alone; the blood hosts cover less (see RESULTS.md)"
+    },
+    {
+      "name": "lines of code, stitch functions",
+      "unit": "lines",
+      "values": {
+        "rust": 145,
+        "blood": 198
+      }
+    },
+    {
+      "name": "rust lines with a blood equivalent",
+      "unit": "lines",
+      "values": {
+        "ported": 169,
+        "all of core/": 58184
+      }
+    }
+  ]
+}
