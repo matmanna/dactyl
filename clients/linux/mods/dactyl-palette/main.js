@@ -340,7 +340,7 @@ function lookEntries(list) {
   for (const x of themes()) {
     if (!fits(x.name)) continue;
     list.push({
-      id: `theme:${x.name}`, scope: "look", group: "Look", title: look ? `Theme: Glass ${x.light ? "light" : "dark"}` : `Theme: ${label(x.name)}`, where: "look / theme",
+      id: `theme:${x.name}`, scope: "look", group: "Look", title: look ? `Theme: Glass ${x.name.includes("charcoal") ? "charcoal " : ""}${x.light ? "light" : "dark"}` : `Theme: ${label(x.name)}`, where: "look / theme",
       topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: isNow(x.colors) ? "current" : "",
       fn: async () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
     });

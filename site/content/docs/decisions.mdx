@@ -54,7 +54,7 @@ rejected: native shells per platform (swiftui on apple, gtk4 with libadwaita on 
 | no fork: uses herdr-app's `window_blur` | it is the system's blur, not Apple's liquid glass material |
 | a "frost" variant for compositors that do not blur | niri needs a window rule before it blurs |
 | the plain opaque layout stays the default | glass cannot be a switch, since `window_blur` is set at the layout's root |
-| `build-glass.py` generates it from the plain files, so they do not drift | catppuccin, black and night have no glass variants |
+| `build-glass.py` generates it from the plain files, so they do not drift | only dark, light and charcoal have glass variants |
 
 rejected for now: a glass shader in an app fork. still planned. glass is deferred past v1; the layouts are opt-in.
 
