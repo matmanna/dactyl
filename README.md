@@ -77,6 +77,8 @@ nix profile install github:matmanna/dactyl
 
 the servers on one laptop, same workload. lower is better, except output rate.
 
+rex here is superlogical's own server, 1.0.1. it has no linux window. [rex-rune](https://github.com/shuv1337/rex-rune) is an unofficial one made by someone else: it shows sessions from that same server, so it has no column of its own.
+
 | | dactyl | herdr | rex |
 | --- | --- | --- | --- |
 | open 50 terminals | 0.22 s | 0.21 s | 1.34 s |
@@ -84,8 +86,6 @@ the servers on one laptop, same workload. lower is better, except output rate.
 | output rate | 51 MB/s | 44 MB/s | 51 MB/s |
 | server restart | 56 ms | 70 ms | 237 ms |
 | programs keep running through it | yes | yes | no |
-
-[every result and how it was measured](https://dactyl.fly/benchmarks)
 
 ## how it is put together
 
