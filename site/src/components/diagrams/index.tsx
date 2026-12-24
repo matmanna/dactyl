@@ -10,21 +10,21 @@ export function ArchitectureDiagram() {
       width={760}
       height={460}
       title="how dactyl fits together"
-      desc="the dactyl window talks to dactyl-core, which keeps terminals alive in holder processes; a phone client and remote machines are planned."
+      desc="the dactyl window talks to dactyl-core, which keeps terminals alive in holder processes; a phone and remote machines connect over ssh."
       text={
         <ul>
           <li>the dactyl window is herdr-app with its own app home holding the dactyl layout, themes and mods</li>
           <li>it starts dactyl-core through a small shim named hc, and talks to it over stdin and stdout</li>
           <li>dactyl-core keeps every terminal in a holder process, so programs outlive the window and a core restart</li>
           <li>programs in a terminal report status (OSC 7501) and how to resume (OSC 7577) back to the core</li>
-          <li>planned, not built: a phone client over the core's encrypted network module, and remote machines running their own dactyl-core over ssh</li>
+          <li>herdr's phone app connects over ssh, and remote machines run their own dactyl-core, also reached over ssh</li>
         </ul>
       }
     >
       <Node x={20} y={20} w={310} h={86} kind="ours" title="dactyl window" sub={['herdr-app in its own app home', 'dactyl layout, themes, mods']} />
-      <Node x={540} y={20} w={200} h={86} kind="later" title="phone" sub={['android first', 'not started']} />
+      <Node x={540} y={20} w={200} h={86} title="phone" sub={["herdr's app"]} />
       <Node x={210} y={190} w={330} h={100} kind="ours" title="dactyl-core" sub={['fork of herdr-core', 'holders own terminals', 'resume rules, OSC 7577, OSC 7501']} />
-      <Node x={590} y={200} w={150} h={80} kind="later" title="remote machine" sub={['its own dactyl-core', 'over ssh']} />
+      <Node x={590} y={200} w={150} h={80} kind="ours" title="remote machine" sub={['its own dactyl-core', 'over ssh']} />
       <Node x={60} y={370} w={180} h={64} title="shell" sub={['kept terminal']} />
       <Node x={290} y={370} w={180} h={64} title="claude code" sub={['reports via hook']} />
       <Node x={520} y={370} w={180} h={64} title="npm run dev" sub={['relaunch rule']} />
@@ -33,11 +33,11 @@ export function ArchitectureDiagram() {
       <Label x={196} y={132} anchor="start" sub>
         stdin and stdout, through the hc shim
       </Label>
-      <Edge fig={f} d="M640 106 C640 150 520 150 500 188" dash />
+      <Edge fig={f} d="M640 106 C640 150 520 150 500 188" both />
       <Label x={600} y={134} anchor="end" sub>
-        planned: encrypted network module
+        ssh
       </Label>
-      <Edge fig={f} d="M540 240 L588 240" dash both />
+      <Edge fig={f} d="M540 240 L588 240" both />
       <Label x={564} y={232} sub>
         ssh
       </Label>
