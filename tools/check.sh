@@ -37,6 +37,7 @@ mods() {
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs
+  python3 clients/linux/tools/test_coreconfig.py
   node clients/linux/tools/test-glass.mjs
   python3 clients/linux/tools/test-import-theme.py
   node --check services/install/worker.js
