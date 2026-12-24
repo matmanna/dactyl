@@ -40,19 +40,20 @@
     "solid": "#2F6FD6",
     "solid_foreground": "#ECEDEF",
     "working": "#B4B7BD",
-    "blocked": "#FF7A59",
-    "done": "#6FCF97",
-    "failed": "#F2615A",
+    "blocked": "#FFB08A",
+    "done": "#8CE8B4",
+    "failed": "#F79A95",
     "idle": "#B4B7BD",
     "unknown": "#B4B7BD",
     "select": "#2F6FD6",
-    "needs": "#FF7A59",
+    "needs": "#FFB08A",
     "hairline": "#FFFFFF24",
     "ring": "#FFFFFF24",
     "split": "#FFFFFF24",
     "grip": "#FFFFFF24",
     "selection": "#2F6FD6",
     "cursor": "#ECEDEF",
-    "well": "#17181BEB"
+    "well": "#17181BEB",
+    "finished": "#6192E0"
   }
 }

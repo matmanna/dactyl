@@ -5,15 +5,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# alpha per token. chrome is drawn twice (layout node and mod root): 0x9C twice is about 85 percent,
-# which keeps dim text readable over a white window. the terminal sits on one chrome layer and two
-# well layers: about 80 percent
+# alpha per token. chrome is drawn twice (layout node and mod root): 0xB8 twice is about 92 percent,
+# which keeps the state colours readable over a white window. the terminal sits on one chrome layer and
+# two well layers: about 89 percent
 LOOKS = {
-    "glass": {"chrome": 0x9C, "well": 0x48, "popover": 0xE6},
+    "glass": {"chrome": 0xB8, "well": 0x60, "popover": 0xE6},
     "frost": {"chrome": 0xB8, "well": 0xEB, "popover": 0xF5},
 }
 # charcoal's grey accents and muted ansi colours need a denser glass to stay at 4.5:1
-DENSER = {"-charcoal": {"glass": {"chrome": 0xB8, "well": 0x78}}}
+DENSER = {"-charcoal": {"glass": {"well": 0x78}}}
+# the solid themes' state hues, pushed until they read on glass, dark then light. finished is the
+# dot of an unseen finished agent; select stays as it is because selected rows are filled with it.
+# the lightness steps between blocked, failed and done are for red-green colour blindness
+STATE = {
+    "": ({"blocked": "#FFB08A", "failed": "#F79A95", "done": "#8CE8B4", "finished": "#6192E0"},
+         {"blocked": "#973309", "failed": "#BA2C27"}),
+}
 CLEAR = "#00000000"
 # per palette, the quiet text over an unknown backdrop: (dim, muted), dark then light
 QUIET = {
@@ -45,6 +52,8 @@ def theme(base, look, light, quiet=""):
     c["dim"], c["muted"] = QUIET[quiet][light]
     for k in ("idle", "unknown", "working"):
         c[k] = c["dim"]
+    c.update(STATE.get(quiet, ({}, {}))[light])
+    c["needs"] = c["blocked"]
     for k in ("border", "input", "hairline", "ring", "split", "grip"):
         c[k] = alpha(ink, 0x1F if light else 0x24)
     if quiet == "-charcoal":

@@ -76,7 +76,7 @@ export function rowMark(state, t, size = 6) {
 
 // the dot in a deck's cutout: accent when finished and unseen, the needs colour when waiting, red when failed
 export function deckMark(state, t) {
-  const color = state === "done" ? (t.select ?? t.accent) : state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : null;
+  const color = state === "done" ? (t.finished ?? t.select ?? t.accent) : state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : null;
   return { attention: Boolean(color), attentionColor: color ?? undefined };
 }
 
