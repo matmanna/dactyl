@@ -73,12 +73,19 @@ nix profile install github:matmanna/dactyl
 <tr><td valign="top"><b>ports.</b> what a session listens on, to open, copy or forward.</td><td valign="top"><b>glass.</b> the desktop shows through.</td></tr>
 </table>
 
-- terminals keep running when the window closes. after a server restart, agents resume and other programs relaunch, by rule
-- rex's habits carry over ([full list](https://dactyl.fly/compare)): 71 of its 80 shortcuts, 136 of 206 commands and 121 of 215 lua entries work fully. the window can connect to a rex server over ssh
-- git worktrees: a session per branch, made and removed from one list
-- runs beside herdr and leaves your herdr install alone
-- telemetry is off unless you turn it on
-- 50 terminals are ready in 0.33 s (rex 2.3 s) and use 34 MB (rex 78, herdr 18). rex is faster at raw output and at typing from its command line ([method](bench/README.md))
+## benchmarks
+
+the servers on one laptop, same workload. lower is better, except output rate.
+
+| | dactyl | herdr | rex |
+| --- | --- | --- | --- |
+| open 50 terminals | 0.22 s | 0.21 s | 1.34 s |
+| memory with 50 terminals | 23 MB | 16 MB | 83 MB |
+| output rate | 51 MB/s | 44 MB/s | 51 MB/s |
+| server restart | 56 ms | 70 ms | 237 ms |
+| programs keep running through it | yes | yes | no |
+
+[every result and how it was measured](https://dactyl.fly/benchmarks)
 
 ## how it is put together
 
