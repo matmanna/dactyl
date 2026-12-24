@@ -198,7 +198,7 @@ def flavor_entries(welcome, issues, at):
             method = method if isinstance(method, dict) else {}
             methods[key] = {"description": method.get("description")}
             if isinstance(method.get("input_schema"), dict):
-                methods[key]["args"] = method["input_schema"]
+                methods[key]["input_schema"] = method["input_schema"]
         for f in flavors:
             out.append({"flavor": "%s.%s" % (name, f["name"]), "title": f.get("title"), "description": f.get("description"),
                         "options_schema": f.get("options_schema"), "methods": methods, "events": api.get("events"),

@@ -76,6 +76,32 @@ refused("execute", function() return os.execute("true") end)
 refused("popen", function() return io.popen("true") end)
 refused("loadlib", function() return package.loadlib("libc.so.6", "system") end)
 refused("registry", function() return debug.getregistry() end)
+-- what debug finds in a loader, and in what it finds there
+local function reaches(fn, seen)
+  for i = 1, 60 do
+    local name, value = debug.getupvalue(fn, i)
+    if not name then break end
+    if type(value) == "function" and not seen[value] then
+      seen[value] = true
+      local ok, chunk = pcall(value, string.dump(function() return 1 end))
+      if ok and type(chunk) == "function" or reaches(value, seen) then return true end
+    end
+  end
+  return false
+end
+for _, name in ipairs({ "load", "loadstring", "loadfile", "dofile" }) do
+  if _G[name] then out["upvalues of " .. name] = not reaches(_G[name], {}) end
+end
+for i, fn in ipairs(package.searchers or package.loaders) do out["upvalues of searcher " .. i] = not reaches(fn, {}) end
+out["upvalues of getupvalue"] = not reaches(debug.getupvalue, {})
+out.setupvalue = debug.setupvalue(load, 1, print) == nil
+local kept = 5
+local function mine() return kept end
+out["a script's own upvalues"] = select(2, debug.getupvalue(mine, 1)) == 5 and debug.setupvalue(mine, 1, 6) == "kept" and mine() == 6
+if debug.upvaluejoin then
+  debug.upvaluejoin(mine, 1, load, 1)
+  out.upvaluejoin = mine() == 6
+end
 local code = string.dump(function() return 1 end)
 local load_text = loadstring or load
 refused("loadstring", function() return load_text(code) end)
@@ -192,7 +218,22 @@ check("no interpreter is left after a flood", gone("pid"))
 p = script("opens.lua", PID + '''for i = 1, 50 do
   rex.session.new_window{ window_label = "o", layout = rex.layout.block{ flavor = "shell", options = { command = { "true" } } } }
 end''', {"DACTYL_LUA_OPENS": "3"})
-check("opening terminals in a loop is ended", p.returncode == 1 and "it opened more than 3 terminals" in p.stderr, p.stderr)
+check("opening terminals in a loop is ended", p.returncode == 1 and "it asked for more than 3 terminals" in p.stderr, p.stderr)
+LAYOUT = PID + '''local function pane() return rex.layout.block{ flavor = "shell", options = { command = { "sleep", "30" } } } end
+local layout = pane()
+for i = 2, %d do layout = { split = { direction = "vertical", before = layout, after = pane() } } end
+local before = #rex.call("terminal.list", {}).terminals
+print(before)
+local made = rex.session.new_window{ window_label = "o", layout = layout }
+print(#rex.call("terminal.list", {}).terminals - before)
+for _, id in ipairs(made.block_ids) do rex.call("block.close", { block_id = id }) end'''
+count = 'return #rex.call("terminal.list", {}).terminals'
+p = script("layout.lua", LAYOUT % 10, {"DACTYL_LUA_OPENS": "3"})
+left = script("count.lua", count).stdout.strip()
+check("every block of a layout counts, before any opens", p.returncode == 1 and "it asked for more than 3 terminals" in p.stderr
+      and p.stdout.split() == [left], (p.stdout, p.stderr, left))
+p = script("layout.lua", LAYOUT % 3, {"DACTYL_LUA_OPENS": "3"})
+check("a layout as large as the limit opens", p.returncode == 0 and p.stdout.split()[1:] == ["3"], (p.stdout, p.stderr))
 
 p = script("many.lua", '''local out = {}
 for i = 1, 4 do local h, err = rex.exec.start{ "sleep", "20" } out[i] = h and "ran" or err end
@@ -203,6 +244,47 @@ check("running commands are capped", isinstance(found, list) and found[:3] == ["
 p = script("tree.lua", '''rex.exec.start{ "sh", "-c", "sleep 30 & echo $! > child; wait" }
 while not io.open("child") or io.open("child"):read("*a") == "" do rex.sleep(0.05) end''')
 check("what a command started ends with the script", p.returncode == 0 and gone("child"), p.stderr)
+
+p = script("left.lua", '''local h = rex.exec.start{ "sh", "-c", "sleep 30 & echo $! > child2" }
+while h:running() do rex.sleep(0.05) end''')
+check("and what a finished command left behind", p.returncode == 0 and gone("child2"), p.stderr)
+
+p = script("daemon.lua", '''local h = rex.exec.start{ "sh", "-c", "setsid sleep 30 & echo $! > child3; sleep 0.3" }
+while h:running() do rex.sleep(0.05) end''')
+with open("child3") as f:
+    daemon = int(f.read())
+time.sleep(0.3)
+check("but not a daemon", p.returncode == 0 and os.path.exists("/proc/%d" % daemon), p.stderr)
+os.kill(daemon, signal.SIGTERM)
+
+for name, code, said in (("exits first", "sleep 20 & echo $! > late; echo hi", "hi\n"),
+                         ("is ended", "sleep 20; echo hi", ""),
+                         ("exits first and leaves a daemon", "setsid sleep 6 & echo hi", "hi\n"),
+                         ("leaves one that ignores SIGTERM", "trap '' TERM; sleep 20 & echo hi", "hi\n")):
+    p = script("late.lua", 'return rex.exec({ "sh", "-c", rex.args.code }, { timeout = 1 })'.replace("rex.args.code", json.dumps(code)))
+    found = result(p)
+    check("a timeout holds when the command " + name, found.get("timed_out") is True and found.get("ok") is False
+          and found.get("stdout") == said and p.seconds < 5.5, (found, p.seconds))
+check("and ends what it left", gone("late"))
+p = script("slow.lua", '''local h = rex.exec.start({ "sh", "-c", "echo hi" }, { timeout = 1 })
+local stop = os.time() + 3
+while os.time() < stop do end
+return h:wait()''')
+found = result(p)
+check("a command that ended in time is not timed out by a slow script", found.get("timed_out") is False
+      and found.get("ok") is True and found.get("stdout") == "hi\n", (found, p.stderr))
+
+p = script("fair.lua", '''local ticks, heard = 0, false
+local t t = rex.every(0.000001, function() ticks = ticks + 1 end)
+rex.on("block_created", function() heard = true end)
+rex.after(0.1, function() rex.call("terminal.run", { argv = { "true" }, no_parent = true, rm = true }) end)
+local stop = os.time() + 4
+local again
+again = function()
+  if heard or os.time() > stop then print(heard, ticks > 1) rex.stop(0) else rex.after(0, again) end
+end
+rex.after(0, again)''')
+check("a timer that is always due does not keep events out", p.stdout.split() == ["true", "true"], (p.stdout, p.stderr))
 
 write("orphan.lua", PID + "while true do end")
 os.remove("pid")

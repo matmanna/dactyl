@@ -77,7 +77,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 
 lua runs in its own process with limits. they catch accidents and careless scripts, not a hostile one. a script can still do whatever this api permits.
 
-- unchanged: `io`, `os` (apart from `os.execute`), `require` of lua files, `debug` (apart from `debug.getregistry`)
+- unchanged: `io`, `os` (apart from `os.execute`), `require` of lua files, `debug` (apart from `debug.getregistry` and the upvalues of `load` and the other loaders)
 - off: `package.loadlib`, c modules, `ffi`, `string.buffer`, `jit.util`, precompiled bytecode
 - with `clean_env = on`, `os.getenv` does not see variables that look like secrets. `rex.exec` commands do
 - a script that loops, floods calls or opens terminals without end is ended
@@ -494,13 +494,13 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | --- | --- | --- |
 | `rex.after(seconds, fn)`, `rex.every(seconds, fn)` | same, `ctx.origin = "timer"` | works |
 | `t:cancel()`, `t:active()` | same | works |
-| missed ticks are dropped | same | works |
+| missed ticks are dropped | same. a waiting event goes before the next timer, so a timer that is always due does not keep handlers from running | works |
 | 1,024 timers at most, then status 1 | same | works |
 | `rex.exec(argv, opts)` | a local process | works |
 | `rex.exec.login_path()` | `PATH` as `$SHELL -l` gives it, nil and a message after 5 seconds | works |
 | `cwd`, `env` with `false`, `clear_env`, `stdin`, `timeout`, `stdout = false` | same | works |
 | `text = false` | ignored | not possible yet: linux only, nothing to convert |
-| result `code`, `signal`, `stdout`, `stderr`, `timed_out`, `ok` | same | works |
+| result `code`, `signal`, `stdout`, `stderr`, `timed_out`, `ok` | same. a command that exits in time but leaves a process holding its output also times out | works |
 | `rex.exec.start(argv, opts)` | same | works |
 | `stdout`, `stderr` as functions | called while the script waits or sleeps | works |
 | `h:wait(seconds)`, `h:write`, `h:close_stdin`, `h:kill(signal)`, `h:running()`, `h.pid` | same | works |
@@ -511,7 +511,7 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `env`, `max_bytes`, `interactive` | `env` and `max_bytes` applied | partial: `interactive` is ignored, and `env` cannot remove a variable |
 | `PAGER` and `GIT_PAGER` set to `cat` | same | works |
 | `rex.json.encode(value, opts)`, `rex.json.decode(text)` | same | works, [as observed](#rexjson) |
-| `rex.log(level, message)` | a line on stderr | works |
+| `rex.log(level, message)` | a line on stderr. nothing while the configuration file loads | works |
 
 ## rex.json
 

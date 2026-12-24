@@ -12,6 +12,10 @@ rex.action{ name = "quick", title = "Quick", run = function()
   return left > 0.5 and left <= 1 and rex.time_left() < left and "in time" or "wrong time left"
 end }
 
+rex.log("info", "while the file loads")
+rex.action{ name = "logs", title = "Logs", run = function() rex.log("warn", "from the action") end }
+
+rex.bind("ctrl+l", function() rex.log("from the key") end)
 rex.bind("ctrl+b", spin)
 rex.bind("ctrl+s", function() rex.sleep(30) end)
 rex.bind("ctrl+q", "quick")

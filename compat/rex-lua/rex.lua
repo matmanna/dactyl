@@ -1937,7 +1937,7 @@ rex.exec = setmetatable({
 function rex.time_left() return request("time_left").v or math.huge end
 
 function rex.log(level, message)
-  if MODE == "config" then return end
+  if MODE == "config" and loading then return end
   if message == nil then level, message = "info", level end
   if type(message) == "table" then message = json.encode(message) or message end
   if MODE == "block" then return request("block_log", { text = "[" .. tostring(level) .. "] " .. tostring(message) }) end
