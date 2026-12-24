@@ -384,6 +384,11 @@ def reload(config):
     return {"generation": value["generation"], "diagnostics": diagnostics}
 
 
+def title_of(flavor, entry):
+    title = entry.get("title")
+    return title if title and title != flavor else flavor.rpartition(".")[2].replace("_", " ").capitalize()
+
+
 def command(found, config, flavor, options):
     """the program and arguments of a block's terminal, or None when no plugin offers the flavor"""
     offer = flavors(found).get(flavor)
@@ -393,8 +398,9 @@ def command(found, config, flavor, options):
     reason = REASONS.get(state_of(decl)["state"])
     if reason:
         raise Error('block_unavailable: cannot create a block of flavor "%s": unavailable: %s (%s)' % (flavor, reason, MESSAGES[reason]))
-    return [sys.executable, "-B", ME, "run", flavor, "--config", os.path.abspath(config),
-            "--id", flavor[:55] + "-" + uuid.uuid4().hex[:8], "--options", json.dumps(options)]
+    # the window reads --title from the terminal's arguments, before the block has labelled itself
+    return [sys.executable, "-B", ME, "run", flavor, "--title", title_of(flavor, offer[1]),
+            "--config", os.path.abspath(config), "--id", flavor[:55] + "-" + uuid.uuid4().hex[:8], "--options", json.dumps(options)]
 
 
 # ---- noticing a change
@@ -457,8 +463,7 @@ class Block:
         if not offer:
             raise Error(error_of(self.found) or "no plugin offers " + flavor)
         self.decl = offer[0]
-        title = offer[1].get("title")
-        self.title = title if title and title != flavor else flavor.rpartition(".")[2].replace("_", " ").capitalize()
+        self.title = title_of(flavor, offer[1])
         self.built = program_stamp(self.decl, config)
         self.gone = False
         self.child = None

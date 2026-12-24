@@ -1,6 +1,7 @@
 // lists custom blocks through the installed dactyl command, and has the window start them
 import { exec, run, panes, spaces, shared, setShared, notify, appHome, home, readTextFile, checking } from "herdr";
 import { parseBlocks, parseProblem, refusal, restartable, restartArgs, printArgs, targetFor, placeCommand, editorArgs } from "./dactyl-blocks.js";
+import { STARTING } from "./dactyl-icons.js";
 
 const KEY = "dactyl.blocks";
 const PROBLEM = "dactyl.blocks.problem";
@@ -93,6 +94,7 @@ export async function startBlock(block, where = {}, options = undefined) {
   try {
     const r = await dactyl(printArgs(block, options), { timeout: 30000 });
     if (r.code !== 0) return lastLine(r);
+    setShared(STARTING, { title: block.title, at: Date.now(), before: panes().map((p) => p.terminal) });
     run(...placeCommand(where.place ?? "right", JSON.parse(r.stdout).argv, to));
   } catch (e) {
     return String(e?.message ?? e);

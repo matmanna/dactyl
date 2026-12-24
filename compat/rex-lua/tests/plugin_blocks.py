@@ -278,6 +278,8 @@ def screen():
 
 
 check("it draws there", until(lambda: "up pid=" in screen()), screen())
+argv = rexj("block", "new", "test.probe", "--print").get("argv", [])
+check("the program line carries the block's title", argv[3:7] == ["run", "test.probe", "--title", "Probe"], argv)
 listen = subprocess.Popen([LUA, "do", "-e", 'for _, n in ipairs{"plugins_changed", "block_creators_changed"} do '
                            'rex.on(n, function(c, e) print(e.type) io.stdout:flush() end) end', "--for", "20s"],
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)

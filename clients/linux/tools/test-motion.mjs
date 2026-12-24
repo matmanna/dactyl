@@ -88,6 +88,7 @@ const pass = (ms) => {
 const load = (f) => import(join(out, f));
 const motion = await load("dactyl-motion.js");
 const icons = await load("dactyl-icons.js");
+const bar = await load("dactyl-bar.js");
 
 const walk = (node, seen = []) => {
   if (!node || typeof node !== "object") return seen;
@@ -135,6 +136,22 @@ check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program]
   check("its tab is called by the block's title", icons.tabLabel({ named: false }, pane) === "Clock");
   check("a named tab keeps its name", icons.tabLabel({ named: true, name: "logs" }, pane) === "logs");
   check("another pane is left alone", icons.asBlock({ terminal: "ts", program: pane.program }).program.name === "sh" && icons.asBlock(null) === null);
+
+  const argv = ["python3", "-B", "/x/rex-lua/plugins.py", "run", "example.demo.flaky", "--title", "Flaky", "--config", "/c"];
+  world.terminals = [{ address: "tn", argv, labels: {} }];
+  const fresh = { terminal: "tn", title: "tn", program: { key: "python", name: "Python" } };
+  check("before the block labels itself it reads as its arguments say", icons.asBlock(fresh).program.name === "Flaky" && icons.tabLabel({ named: false }, fresh) === "Flaky");
+  check("a name the person gave still wins", bar.paneLabel(icons.asBlock({ ...fresh, name: "mine" })) === "mine");
+  world.terminals = [{ address: "tn", argv, labels: { "dactyl.block": "Renamed" } }];
+  clock += 200;
+  check("the label wins over the arguments", icons.asBlock(fresh).program.name === "Renamed");
+  const early = { terminal: "tq", title: "tq", program: { key: "shell", name: "Shell", shell: true } };
+  world.shared["dactyl.blocks.starting"] = { title: "Flaky", at: Date.now(), before: ["ts"] };
+  check("a pane the window just asked for is named before its terminal is listed", icons.asBlock(early).program.name === "Flaky");
+  check("a pane that was already there is not", icons.asBlock({ ...early, terminal: "ts" }).program.name === "Shell");
+  world.shared["dactyl.blocks.starting"] = { title: "Flaky", at: Date.now() - 5000, before: [] };
+  check("nor is one long after", icons.asBlock(early).program.name === "Shell");
+  delete world.shared["dactyl.blocks.starting"];
   world.terminals = [];
 }
 

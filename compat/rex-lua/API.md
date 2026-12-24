@@ -338,6 +338,7 @@ the contract for a `command` program is dactyl's own:
   | `DACTYL_BLOCK_STATE` | a file path the block may save to. it stays the same when the program is restarted |
 
 - an argument that is exactly `{flavor}`, `{id}`, `{session}` or `{options}` is replaced by that value
+- the window names the block's pane and tab by the flavor's title, with the block icon, as soon as the pane shows. a name you give the pane wins
 - exit status 0, `ctrl+c` and closing the pane end the block. any other exit is a crash
 - a restart sends `SIGTERM` to the program's process group, then `SIGKILL` 2 seconds later
 - the crash count is shared by the plugin's blocks, and cleared after a run of 60 seconds or a restart

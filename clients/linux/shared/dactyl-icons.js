@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { appHome, readTextFile, checking, terminals, theme, shared } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
-import { blockTitle } from "./dactyl-bar.js";
+import { blockTitle, pluginTitle } from "./dactyl-bar.js";
 
 const BASE = "dactyl/icons";
 const HOLD_MS = 1000;
@@ -89,18 +89,27 @@ export function commandOf(program) {
 let SEEN = { at: 0, map: new Map() };
 function terminalOf(address) {
   const now = Date.now();
-  if (now - SEEN.at > 100) SEEN = { at: now, map: new Map(terminals().map((t) => [t.address, t])) };
+  // a terminal made a moment ago may not be in the copy
+  if (now - SEEN.at > 100 || !SEEN.map.has(address)) SEEN = { at: now, map: new Map(terminals().map((t) => [t.address, t])) };
   return SEEN.map.get(address) ?? null;
 }
 
+export const STARTING = "dactyl.blocks.starting";
 const BLOCK = { key: "dactyl-block", icon: `${BASE}/marks/lua-block.svg`, tint: true, tile: "#5B616E", color: "#FFFFFF" };
 
-// a plugin block's pane runs the plugin's own program, so the pane is read as a block from its label
+// for a moment the window draws a new pane as a shell, before it knows the terminal
+function startingTitle(pane) {
+  const s = shared(STARTING);
+  return pane.program?.shell && s && Date.now() - s.at < 2000 && !s.before.includes(pane.terminal) ? s.title : null;
+}
+
+// a plugin block's pane runs the plugin's own program, so the pane is read as a block
 export function asBlock(pane) {
-  const labels = pane?.terminal ? terminalOf(pane.terminal)?.labels : null;
-  const title = labels?.["dactyl.block"];
+  if (!pane?.terminal) return pane;
+  const terminal = terminalOf(pane.terminal);
+  const title = terminal ? pluginTitle(terminal) : startingTitle(pane);
   if (!title || pane.program?.key === "dactyl-block") return pane;
-  return { ...pane, labels, program: { ...BLOCK, name: title } };
+  return { ...pane, labels: { ...terminal?.labels, "dactyl.block": title }, program: { ...BLOCK, name: title } };
 }
 
 // a pane's program, plus the foreground process name core reports, used when herdr could not name it

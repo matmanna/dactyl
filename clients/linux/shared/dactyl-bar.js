@@ -15,6 +15,15 @@ export function paneLabel(p) {
   return p.name || blockTitle(p) || p.program?.name || title || "terminal";
 }
 
+// the block's own label, else what it was started with: the label comes a moment after the pane
+export function pluginTitle(terminal) {
+  const label = terminal?.labels?.["dactyl.block"];
+  if (label) return label;
+  const argv = terminal?.argv ?? [];
+  const at = argv.findIndex((a) => /(^|\/)plugins\.py$/.test(a));
+  return at >= 0 && argv[at + 1] === "run" && argv[at + 3] === "--title" ? argv[at + 4] || null : null;
+}
+
 // a plugin block is labelled with its title. a lua block's runner sets it as the terminal title, which says more than the runner's name
 export const blockTitle = (p) => p?.labels?.["dactyl.block"] || (p?.program?.key === "dactyl-block" && p.title !== p.terminal && p.title) || null;
 
