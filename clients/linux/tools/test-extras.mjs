@@ -216,7 +216,10 @@ eq("binary detection", [isBinary("abc\u0000d"), isBinary("plain text")], [true, 
 eq("ansi stripped", strip("\u001b[2m2026\u001b[0m WARN"), "2026 WARN");
 eq("tail keeps the last lines", tail("a\n\nb\nc\n", 2), ["b", "c"]);
 eq("errors from status", errorsOf('{"errors": ["x", {"y": 1}]}'), ["x", '{"y":1}']);
-eq("status that is not json has no errors", errorsOf("boom"), []);
+eq("status that is not json has unknown errors", errorsOf("boom"), null);
+const errorLines = (status) => sections({ status, versions: [], core: [], log: [] })[0].lines;
+eq("none is said only when the window answered", [errorLines('{"errors":[]}'), errorLines("connection refused"), errorLines("")],
+  [["None"], ["Could not read the window's status"], ["Could not read the window's status"]]);
 eq("sections are in order", sections({ status: '{"errors":[]}', versions: ["v"], core: ["c"], log: ["l"] }).map((s) => s.title), ["Errors", "Versions", "Core", "Window", "Log"]);
 
 // files
