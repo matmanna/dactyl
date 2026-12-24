@@ -4,6 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 lua="$here/../dactyl-lua"
 python3 -B "$here/layout.py"
 python3 -B "$here/draw.py"
+sh "$here/ext/run.sh"
 dir=$(mktemp -d)
 mkdir -p "$dir/config" "$dir/state" "$dir/run"
 chmod 700 "$dir/run" "$dir/state"
@@ -72,6 +73,12 @@ kill "$watcher" 2>/dev/null && echo "FAIL exits.lua did not stop" >> more.out
 wait "$watcher" || true
 grep -q "(block:t[0-9a-z]*) exited with 5" "$dir/exits.log" && echo "ok   exits.lua" >> more.out || echo "FAIL exits.lua: $(cat "$dir/exits.log")" >> more.out
 
+"$lua" do "$here/host.lua" >> more.out 2>> more.err || echo "FAIL host.lua" >> more.out
+# the runner opens the socket itself, and goes through dcore when told which dcore to use
+direct=$("$lua" do -e 'return rex.call("server.status").pid')
+[ "$(DACTYL_LUA_DCORE=$(command -v dcore) "$lua" do -e 'return rex.call("server.status").pid')" = "$direct" ] && [ -n "$direct" ] &&
+  echo "ok   the same server with and without dcore connect" >> more.out || echo "FAIL dcore connect: $direct" >> more.out
+
 # the two ways the dactyl-scripts mod calls the runner
 mkdir -p "$dir/config/dactyl"
 echo 'rex.action{ name = "hello", title = "Hello", run = function() return "hi" end }' > "$dir/config/dactyl/init.lua"
@@ -79,6 +86,38 @@ echo 'rex.action{ name = "hello", title = "Hello", run = function() return "hi" 
 [ "$("$lua" do hello --origin palette --window)" = '"hi"' ] && echo "ok   do NAME --origin palette --window" >> more.out || echo "FAIL do from the palette" >> more.out
 rm "$dir/config/dactyl/init.lua"
 
+# what ext.lua adds is there for a script under each interpreter
+for interpreter in luajit lua5.1; do
+  command -v "$interpreter" >/dev/null || continue
+  got=$(DACTYL_LUA_BIN=$interpreter "$lua" do -e 'return utf8.len(string.pack("z", utf8.char(233))) == 2 and #table.pack(1) == 1 and buffer.create(2):len() == 2 and bit.band(3, 1) == 1 and table.move ~= nil')
+  [ "$got" = true ] && echo "ok   extensions under $interpreter" >> more.out || echo "FAIL extensions under $interpreter: $got" >> more.out
+done
+
+cp "$here/limits.lua" "$dir/config/dactyl/init.lua"
+# name, exit status, part of the output, command
+limited() {
+  name=$1 want=$2 part=$3
+  shift 3
+  status=0
+  out=$(DACTYL_LUA_ACTION_LIMIT=1 DACTYL_LUA_KEY_LIMIT=0.5 timeout 20 "$lua" "$@" 2>&1) || status=$?
+  if [ "$status" = "$want" ] && printf '%s' "$out" | grep -qF -- "$part"; then
+    echo "ok   $name" >> more.out
+  else
+    echo "FAIL $name: status $status, $out" >> more.out
+  fi
+}
+limited "a busy action is stopped" 1 "Error: timeout: action busy ran longer than 1 s" do busy
+limited "the wait counts" 1 "action sleeps ran longer than 1 s" do sleeps
+limited "a command counts" 1 "action runs ran longer than 1 s" do runs
+limited "a quick action has time left" 0 "in time" do quick
+limited "a busy key function is stopped" 1 "timeout: the function bound to ctrl+b ran longer than 0.5 s" do --key key-ctrl-b
+limited "a key function that waits is stopped" 1 "the function bound to ctrl+s ran longer than 0.5 s" do --key key-ctrl-s
+limited "a key bound to an action has the action limit" 0 "in time" do --key key-ctrl-q
+limited "a script has no limit" 0 "inf" do -e 'rex.sleep(1.2) return tostring(rex.time_left())'
+limited "login_path" 0 "/" do -e 'return rex.exec.login_path()'
+rm "$dir/config/dactyl/init.lua"
+
 python3 -B "$here/blocks.py"
+python3 -B "$here/sandbox.py"
 if grep -h '^FAIL' api.out more.out window.out; then exit 1; fi
 echo "passed: $(cat api.out more.out window.out | grep -c '^ok') checks"

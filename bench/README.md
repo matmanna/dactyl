@@ -124,3 +124,18 @@ same interface for each: start, stop, server pids, list, create, send, capture, 
 - dactyl-core is a fork of herdr-core 0.1.23 at the same protocol version, so most rows measure the same code. differences come from build, link type and the fork's changes
 - the machine is a normal desktop with other work running, so treat differences under about 20 percent as noise
 - numbers come from the cli, not from the socket api. a client that holds a connection open would see lower latencies
+
+## lua scripts
+
+`lua/` measures how fast lua runs: 19 programs of our own, written for lua 5.1, under luajit, lua 5.1, `dactyl-lua`, rex 1.0.1 and rex 1.1.0-preview.4 (`rex do`).
+
+- `bench/lua/run.sh`: 5 runs of each program under every runtime found, turns taken. a few minutes, most of it rex
+- `bench/lua/run.sh --quick`: one round of each, checks the answers only, no timing. rex is left out unless named. `tools/check.sh` runs this
+- `--only luajit|lua5.1|dactyl|rex|rex-preview` (repeat for more), `--runs N`, `--out FILE` (json), `--no-calls`
+- `--rex-bin PATH` and `--rex-preview-bin PATH`, else `~/.local/opt/rex/<version>/rex`. a missing one is skipped
+- `--before PATH`: an older `dactyl-lua`, measured beside this one. get one with `git archive <commit> compat/rex-lua | tar -x -C <folder>`
+- each program in `lua/programs/` times a fixed number of rounds and prints the seconds and a checksum. a wrong checksum stops the run
+- times in the table are wall clock of the whole command, so they include starting the runtime. the json also has the time each program measured inside itself
+- `lua/calls.lua`: the cost of calls from a script to the host and to dactyl-core, and events handled per second. dactyl only
+- memory is the peak resident size of the processes one script run adds, summed. the rex server itself is not counted
+- every core and server is started in a temp folder and stopped at the end. set `TMPDIR` to a short path if the socket path gets too long

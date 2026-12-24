@@ -108,6 +108,36 @@ class Keys(unittest.TestCase):
         for scope, key in (("global", "ctrl-,"), ("global", "ctrl-0"), ("global", "ctrl-shift-t"), ("layout:dactyl-glass", "menu")):
             self.assertNotIn(key, after[scope])
 
+    def test_changes_from_the_keyboard_settings_survive_an_update(self):
+        keys = self.install()
+        # a key moved, one removed from every dactyl layout, one added, and one given to another action
+        del keys["global"]["ctrl-shift-enter"]
+        keys["global"]["ctrl-alt-9"] = "pane.zoom"
+        for layout in ("dactyl", "dactyl-glass", "dactyl-frost"):
+            del keys[f"layout:{layout}"]["ctrl-shift-w"]
+        del keys["global"]["ctrl-shift-w"]
+        keys["global"]["ctrl-shift-t"] = "pane.rename"
+        keys["mod:editor"] = {"ctrl-s": "editor.save"}
+        self.write(keys)
+        self.ship("global", "f8", SPLIT)
+        after = self.install()
+        self.assertNotIn("ctrl-shift-enter", after["global"])
+        self.assertNotIn("ctrl-shift-w", after["global"])
+        self.assertNotIn("ctrl-shift-w", after["layout:dactyl"])
+        self.assertEqual(after["global"]["ctrl-alt-9"], "pane.zoom")
+        self.assertEqual(after["global"]["ctrl-shift-t"], "pane.rename")
+        self.assertEqual(after["mod:editor"], {"ctrl-s": "editor.save"})
+        self.assertEqual(after["global"]["f8"], SPLIT)
+
+    def test_the_shipped_keys_are_written_to_compare_with(self):
+        keys = self.install()
+        del keys["global"]["ctrl-shift-enter"]
+        self.write(keys)
+        self.install()
+        defaults = json.loads((self.home / "dactyl/keys-default.json").read_text())
+        self.assertEqual(defaults["global"]["ctrl-shift-enter"], "pane.zoom")
+        self.assertEqual(defaults["global"]["ctrl-shift-t"], "tab.new")
+
     def test_a_new_default_reaches_untouched_keys(self):
         self.install()
         self.ship("global", "ctrl-shift-d", "pane.zoom")

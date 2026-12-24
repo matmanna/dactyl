@@ -8,7 +8,9 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
 
 - runs a script: a file, inline code, or stdin
   - `rex.args`, a json result on stdout, `Error: ...` and status 1 on failure, `rex.stop(code)`
+- has what rex's lua adds to 5.1: `bit`, `utf8`, `buffer`, `string.pack`, `table.pack`, `table.unpack`, `table.move`
 - runs actions from a configuration file
+  - an action is stopped after 30 seconds, a function bound to a key after 5
   - `rex.action`, typed arguments, `rex.invoke`
   - `rex.bind`, `rex.unbind`, `rex.mode` are read and listed
 - creates and drives terminals
@@ -29,7 +31,7 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
 
 `dactyl-block` runs a lua block (`rex.block_type`) in an ordinary dactyl terminal and draws its `rex.tui` there. rex has not documented this api, so the shapes are dactyl's own; [API.md](API.md#custom-blocks) says which.
 
-a block is a program with your full permissions: it can read and write your files and run commands. only run files you have read. blocks are loaded from local files only.
+a block is a program with your full permissions: it can read and write your files and run commands ([safety](#safety)). only run files you have read. blocks are loaded from local files only.
 
 - try the file browser, from this folder: `./dactyl-block run examples/files.lua`
   - arrows or `j` `k`, `enter` opens a folder, `h` goes up, `/` filters, `.` shows dot files, `q` quits
@@ -52,6 +54,84 @@ a block is a program with your full permissions: it can read and write your file
 - saved state: `$XDG_STATE_HOME/dactyl/blocks/<id>.json`, with errors and `rex.log` lines in `<id>.log` beside it
   - `--id` picks the state. the default is the type's name
 
+## safety
+
+`dactyl-lua` and `dactyl-block` run lua in its own process, with limits. they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read.
+
+what a script can still do
+
+- anything the api permits
+  - `rex.exec` runs any command as you, with your whole environment and none of the limits below
+  - `io` and `rex.fs` read and write your files, `lua.conf` and `/proc` included
+  - `rex.session` and `rex.block` open terminals and type into them
+- whatever a bug in the interpreter allows. `debug` stays, apart from `debug.getregistry`
+
+off inside lua
+
+- loading native code: `package.loadlib`, c modules in `require`, and under luajit `ffi`, `string.buffer` and `jit.util`
+- precompiled bytecode in `load`, `loadstring`, `loadfile`, `dofile` and `require`
+- `io.popen` and `os.execute`, as in rex
+- rex 1.0.1 and 1.1.0-preview.4, tried on one laptop, have no `ffi` or `debug.getregistry`, and their `package.loadlib` raised
+- `native = on` allows all but `io.popen` and `os.execute`
+
+the lua process
+
+- environment: `LUA_INIT` is removed. everything else is passed through, as rex did with a `GH_TOKEN` in the same trial
+  - `clean_env = on` also removes variables whose names look like secrets (`TOKEN`, `SECRET`, `PASSW`, `API_KEY`, `..._KEY`, `_AUTH` and similar)
+  - `os.getenv` of a removed one returns nil and says why on stderr
+  - commands run by `rex.exec` get the whole environment either way
+- descriptors: stdin, stdout, stderr and the two pipes to the host
+- `no_new_privs`, no core dumps, and it is killed if the host dies
+- no forking: `RLIMIT_NPROC` of 0, or the scope's task limit
+  - skipped without a scope when `DACTYL_LUA_BIN` is a `#!` script, which has to fork to start lua
+- its own process group, unless stdin is a terminal (a script that reads from one would be stopped)
+- commands the script started get `SIGTERM` when it ends, and so do the processes under them
+  - detached ones are left. one that ignores `SIGTERM` stays
+
+limits, and what happens at each
+
+| name | default | when a script passes it |
+| --- | --- | --- |
+| `memory_mb` | 1024 | lua raises `not enough memory`, or the scope kills it |
+| `cpu_seconds` | 60 | ended: cpu time without a call to the host. sleeping and waiting do not count |
+| `calls` | 200000 | ended: host calls within 10 seconds |
+| `opens` | 200 | ended: terminals opened within 10 seconds |
+| `processes` | 256 | `rex.exec.start` returns nil and a message while this many commands run |
+| `file_mb` | 4096 | ended: writing a file past this size |
+| `tasks` | 16 | the scope's `TasksMax`. 0 also allows forking |
+| `cpu_percent` | off | the scope's `CPUQuota` |
+
+- a script that is ended exits 1 and prints `Error: <script> was ended: ...`. a block writes it to its log too
+- not caught: a script that waits forever without using cpu
+
+cgroup
+
+- when `systemd-run` and a user systemd manager are there, lua runs in a transient scope with `MemoryMax`, `MemorySwapMax=0` and `TasksMax`
+- otherwise the other limits apply and nothing is printed
+- `cpu_percent` is off by default: one lua thread cannot pass 100%, and asking for a quota made each start slower on one laptop
+- the first run asks whether a scope works and keeps a yes in `$XDG_RUNTIME_DIR/dactyl-lua.scope`
+
+change them
+
+- every run: `~/.config/dactyl/lua.conf`, one `name = value` a line, `#` starts a comment
+- one run: `DACTYL_LUA_<NAME>`, such as `DACTYL_LUA_CPU_SECONDS=600`
+- `0` or `off` turns a limit off
+- switches: `sandbox` (off removes everything in this section), `cgroup`, `clean_env`, `native`
+
+start-up time
+
+- `python3 tests/startup.py ./dactyl-lua /path/to/another/dactyl-lua`
+- one laptop, luajit, median of 40 runs, three times over
+
+| | ms per run |
+| --- | --- |
+| before the limits | 46 to 49 |
+| limits, no user systemd manager | 52 to 59 |
+| limits and a scope | 70 to 72 |
+
+- `cgroup = off` drops the scope's share
+- the first run after login takes one more `systemd-run`
+
 ## how it differs from rex
 
 - a session is a space and a window is a tab, the same ones `compat/rex-cli/rex` and the dactyl window show
@@ -71,6 +151,10 @@ a block is a program with your full permissions: it can read and write your file
 - windows made with the earlier `rex.window` label are not listed; windows are the window's tabs
 - `format` returns `{ content, format }`, where it returned `text`
 - the creator name is `com.superlogical.terminal`
+
+## speed
+
+- measured with `bench/lua/run.sh`; the table is on the [benchmarks page](../../site/content/docs/benchmarks.mdx)
 
 ## what you need
 
@@ -160,23 +244,28 @@ a block is a program with your full permissions: it can read and write your file
 | `DACTYL_LUA_SCRIPTS` | scripts folder, in place of `~/.config/dactyl/scripts` |
 | `DACTYL_LUA_CONFIG` | configuration file. `REX_CONFIG` is read after it |
 | `DACTYL_LUA_BIN` | lua interpreter |
-| `DACTYL_LUA_DCORE` | `dcore` binary |
+| `DACTYL_LUA_DCORE` | `dcore` binary. when set, calls go through its `connect` and not straight to the socket |
 | `DACTYL_LUA_WINDOW` | `1` is the same as `--window` |
+| `DACTYL_LUA_ACTION_LIMIT` | seconds an action may run, 30 by default |
+| `DACTYL_LUA_KEY_LIMIT` | seconds a key function may run, 5 by default |
 | `DACTYL_LUA_HERDR_APP` | program run in place of `herdr-app` |
+| `DACTYL_LUA_<NAME>` | a limit or switch for one run, see [safety](#safety) |
 | `DC_SESSION` | which dactyl-core session to talk to, as for `dcore` |
 
 ## tests
 
 - `sh tests/smoke.sh`
   - checks `rexlayout.py` on documents alone (`tests/layout.py`), and what `dactyl-block` draws (`tests/draw.py`)
-  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
+  - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
+  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua`, `tests/blocks.py` and `tests/sandbox.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
-- last run: 166 script checks, 32 drawing checks and 79 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
 
 ## code map
 
 - `dactyl-lua`: the host, python. arguments, the dactyl-core connection, events, timers, child processes, the rex-to-dactyl mapping
+- `sandbox.py`, `sandbox.lua`: the limits on the lua process and what is off inside it
 - `rexlayout.py`: sessions, windows and layouts, shared with `compat/rex-cli/rex`
+- `ext.lua`: what rex's lua has on top of 5.1
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
 - `dactyl-block`: the block host, python. the terminal, drawing, keys, saved state and the socket, on top of `dactyl-lua`'s host

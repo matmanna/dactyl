@@ -55,6 +55,61 @@ input round trip is measured too but left out above: `send` in Dactyl and Herdr 
 - each server runs in its own temp folder and is stopped when the run ends, so servers you already have running are left alone
 - CI runs the suite on a GitHub-hosted linux runner every Monday, on demand, and on pushes to main that change `bench/` or `core/`. the table lands in the run's summary and the json in its `bench-results` artifact
 
+## lua
+
+19 lua programs of our own, medians of 5 runs on one laptop, the runtimes taking turns. ms of wall clock for the whole command, so starting the runtime is counted. lower is better.
+
+| ms, whole command | luajit | lua5.1 | Dactyl before | Dactyl | Rex 1.0.1 | Rex 1.1.0-preview.4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| arithmetic | 28 | 215 | 75 | 69 | 1410 | 268 |
+| block logic | 90 | 184 | 143 | 135 | 516 | 198 |
+| closures | 82 | 193 | 128 | 124 | 413 | 192 |
+| config load | 46 | 184 | 90 | 83 | 498 | 177 |
+| coroutines | 105 | 209 | 161 | 151 | 1427 | 480 |
+| errors | 366 | 199 | 417 | 406 | 3883 | 272 |
+| function calls | 14 | 192 | 63 | 60 | 988 | 292 |
+| json | 80 | 207 | 271 | 176 | 113 | 54 |
+| metamethods | 25 | 174 | 71 | 67 | 941 | 262 |
+| method calls | 8 | 204 | 61 | 54 | 945 | 259 |
+| number lists | 215 | 192 | 265 | 265 | 387 | 152 |
+| small tables | 25 | 207 | 77 | 69 | 662 | 168 |
+| sorting | 117 | 193 | 162 | 154 | 558 | 243 |
+| string building | 58 | 193 | 83 | 80 | 410 | 132 |
+| string patterns | 116 | 183 | 160 | 159 | 1202 | 119 |
+| table fields | 11 | 197 | 58 | 55 | 777 | 181 |
+| table loops | 17 | 172 | 64 | 59 | 968 | 122 |
+| varargs | 70 | 194 | 114 | 114 | 856 | 310 |
+| word count | 98 | 200 | 144 | 139 | 743 | 351 |
+| all 19 | 1571 | 3694 | 2606 | 2420 | 17699 | 4233 |
+| empty script | 1.0 | 1.0 | 48.4 | 43.6 | 18.7 | 12.9 |
+| peak memory, MB | 3 | 3 | 37 | 26 | 47 | 34 |
+
+- Dactyl is `dactyl-lua do FILE`, which runs the script on LuaJIT. Rex is `rex do FILE` against a server that is already running. the luajit and lua5.1 columns are the interpreters alone
+- "before" is the `dactyl-lua` from before these changes, measured in the same run
+- Rex 1.1.0-preview.4 is ahead on catching errors, JSON, lists of numbers, string patterns and an empty script
+- the `json` program calls `rex.json` under Dactyl and Rex, and a small encoder of its own under the plain interpreters
+- memory is the peak of the processes one run adds, without the dactyl-core or Rex server
+
+calls from a script, on Dactyl only, microseconds per call except the last row:
+
+| one after another | Dactyl before | Dactyl |
+| --- | --- | --- |
+| call answered by the host, us | 117 | 90 |
+| one request to dactyl-core, us | 161 | 149 |
+| terminal.list, us | 380 | 338 |
+| rex.session.view, us | 877 | 853 |
+| a block's title, us | 356 | 333 |
+| events handled per second | 5094 | 8142 |
+
+what changed:
+
+- the host opens dactyl-core's socket itself instead of starting `dcore connect` twice
+- an event costs one round trip to the script, and a backlog of events is no longer rescanned for each one
+- `rex.json` does less work on strings and object keys
+- the host imports some modules only when a call needs them
+
+to run it again: `bench/lua/run.sh`. `--before PATH` adds a column for an older `dactyl-lua`; [bench/README.md](https://github.com/matmanna/dactyl/blob/main/bench/README.md#lua-scripts) has the options. not measured: scripts in a window.
+
 ## blocks
 
 how long a lua block takes to handle one key and redraw. the block is a task board with 4,000 made-up tasks ([tasks.lua](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/examples/tasks.lua)) in a 120x40 pseudo-terminal, on one laptop with luajit 2.1. ms, median with p95 in brackets, lower is better.

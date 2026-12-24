@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
-import base64
-import difflib
 import json
 import os
+import pwd
 import re
 import selectors
-import shutil
 import signal
 import socket
 import stat
 import subprocess
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 
 import rexlayout
+import sandbox
 
 TERMINAL = "com.superlogical.terminal"
 SHELL = TERMINAL + ".shell"
 DOC = "rex-lua"
 MAX_TIMERS = 1024
+# seconds rex gives an action, and a function bound to a key
+LIMITS = {"action": ("DACTYL_LUA_ACTION_LIMIT", 30), "key": ("DACTYL_LUA_KEY_LIMIT", 5)}
 
 SESSION_METHODS = [
     "view", "list_blocks", "list_clients", "describe_block", "new_window", "new_split", "new_block",
@@ -164,15 +164,24 @@ def config_file():
     return None
 
 
+# shutil.which, without importing shutil on every run
+def which(name):
+    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        path = os.path.join(folder or ".", name)
+        if os.access(path, os.X_OK) and not os.path.isdir(path):
+            return path
+    return None
+
+
 def find_lua():
     chosen = os.environ.get("DACTYL_LUA_BIN")
     if chosen:
         return chosen
     for name in ("luajit", "lua5.1", "lua51"):
-        path = shutil.which(name)
+        path = which(name)
         if path:
             return path
-    path = shutil.which("lua")
+    path = which("lua")
     if path:
         sys.stderr.write("dactyl-lua: no luajit or lua5.1 found, using " + path + " (rex scripts are written for lua 5.1)\n")
         return path
@@ -183,7 +192,7 @@ def find_dcore():
     chosen = os.environ.get("DACTYL_LUA_DCORE")
     if chosen:
         return chosen
-    return shutil.which("dcore") or os.path.expanduser("~/.local/bin/dcore")
+    return which("dcore") or os.path.expanduser("~/.local/bin/dcore")
 
 
 def typed(text):
@@ -211,13 +220,65 @@ class Failure(Exception):
         self.raise_in_lua = raise_in_lua
 
 
+def core_socket():
+    """the path `dcore connect` would open, or None when only dcore can tell"""
+    if os.environ.get("DACTYL_LUA_DCORE"):
+        return None
+    path = os.environ.get("DC_SOCKET")
+    if path:
+        return path
+    session = os.environ.get("DC_SESSION") or "default"
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", session):
+        return None
+    try:
+        with open(os.path.join(config_home(), "dactyl-core", "config.toml"), errors="replace") as f:
+            if re.search(r"""(?m)^\s*["']?socket\b""", f.read()):
+                return None
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    return os.path.join(runtime, "dactyl-core", session + ".sock")
+
+
+class Direct:
+    """a socket in the shape of the `dcore connect` child, which only copied bytes to it"""
+
+    def __init__(self, path):
+        # a socket someone else made is left for dcore to judge
+        if os.stat(path).st_uid != os.getuid():
+            raise OSError("not our socket")
+        self.sock = socket.socket(socket.AF_UNIX)
+        try:
+            self.sock.connect(path)
+        except OSError:
+            self.sock.close()
+            raise
+        self.stdin = self.sock.makefile("wb")
+        self.stdout = self.sock.makefile("rb")
+
+    def terminate(self):
+        self.stdout.close()
+        self.sock.close()
+
+
 class Conn:
     def __init__(self, dcore):
+        self.proc = None
+        self.next_id = 0
+        path = core_socket()
+        if path:
+            try:
+                self.proc = Direct(path)
+                return
+            except OSError:
+                pass
+        # no socket yet: dcore starts the server and says what is wrong
         try:
             self.proc = subprocess.Popen([dcore, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         except OSError as e:
             die("cannot start " + dcore + ": " + str(e))
-        self.next_id = 0
 
     def send(self, method, params):
         self.next_id += 1
@@ -236,7 +297,7 @@ class Conn:
                 msg = json.loads(line)
                 if msg.get("id") == want:
                     break
-        except BrokenPipeError:
+        except ConnectionError:
             raise Failure("dactyl-core closed the connection")
         if "error" in msg:
             raise Failure(msg["error"].get("message", "the call failed"))
@@ -347,6 +408,8 @@ class Host:
             data = os.read(fd, 65536)
         except BlockingIOError:
             return
+        except ConnectionError:
+            data = b""
         if not data:
             self.sel.unregister(fd)
             self.core_gone = True
@@ -381,13 +444,14 @@ class Host:
             data = os.read(fd, 65536)
         except BlockingIOError:
             return
+        except ConnectionError:
+            data = b""
         if not data:
             self.sel.unregister(fd)
             self.core_gone = True
             return
-        self.events_buf += data
-        while b"\n" in self.events_buf:
-            line, self.events_buf = self.events_buf.split(b"\n", 1)
+        *lines, self.events_buf = (self.events_buf + data).split(b"\n")
+        for line in lines:
             try:
                 msg = json.loads(line)
             except ValueError:
@@ -561,8 +625,35 @@ class Host:
             "label": labels.get("rex.label") or t.get("name") or "shell",
         }
 
+    limit = None
+
+    def check_limit(self):
+        if self.limit and time.monotonic() >= self.limit[0]:
+            sys.stdout.flush()
+            sys.stderr.write("Error: " + self.limit[1] + "\n")
+            sys.stderr.flush()
+            self.lua.kill()
+            self.shutdown(1)
+
+    def op_limit(self, req):
+        kind = req.get("kind")
+        if not kind:
+            self.check_limit()
+            self.limit = None
+            return
+        variable, seconds = LIMITS[kind]
+        seconds = float(os.environ.get(variable) or seconds)
+        name = ("action " if kind == "action" else "the function bound to ") + str(req.get("what"))
+        self.limit = (time.monotonic() + seconds, "timeout: %s ran longer than %g s" % (name, seconds))
+
+    def op_time_left(self, req):
+        return max(0.0, self.limit[0] - time.monotonic()) if self.limit else None
+
     def pump(self, timeout):
         now = time.monotonic()
+        if self.limit:
+            left = max(0.0, self.limit[0] - now)
+            timeout = left if timeout is None else min(timeout, left)
         for p in self.procs.values():
             for at in (p.deadline, p.kill_at):
                 if at is not None and p.popen.returncode is None:
@@ -570,6 +661,7 @@ class Host:
                     timeout = left if timeout is None else min(timeout, left)
         for key, _ in self.sel.select(timeout):
             key.data()
+        self.check_limit()
         now = time.monotonic()
         for p in self.procs.values():
             if p.popen.poll() is not None:
@@ -592,14 +684,15 @@ class Host:
     def on_lua_bytes(self):
         data = os.read(self.lua_r, 65536)
         if not data:
-            self.shutdown(self.lua.wait() if self.lua else 1)
+            self.shutdown(self.box.ended(self, self.lua.wait()) if self.lua else 1)
         self.lua_buf += data
 
     def read_request(self):
-        while b"\n" not in self.lua_buf:
-            self.pump(None)
+        self.box.listen(self)
         line, self.lua_buf = self.lua_buf.split(b"\n", 1)
-        return json.loads(line.decode("utf-8", "replace"))
+        request = json.loads(line.decode("utf-8", "replace"))
+        self.box.count(self, request)
+        return request
 
     def write_lua(self, msg):
         try:
@@ -627,9 +720,7 @@ class Host:
                 self.write_lua({"ok": False, "err": str(e), "raise": e.raise_in_lua})
 
     def shutdown(self, code):
-        for p in self.procs.values():
-            if not p.detach and p.popen.poll() is None:
-                self.signal_proc(p, signal.SIGTERM)
+        sandbox.stop_commands(self.procs.values())
         if self.lua and self.lua.poll() is None:
             try:
                 os.close(self.lua_w)
@@ -650,18 +741,12 @@ class Host:
 
     def run(self, boot):
         self.boot = boot
-        to_lua_r, self.lua_w = os.pipe()
-        self.lua_r, from_lua_w = os.pipe()
-        env = dict(os.environ)
-        env["DACTYL_LUA_IN"] = "/dev/fd/%d" % to_lua_r
-        env["DACTYL_LUA_OUT"] = "/dev/fd/%d" % from_lua_w
+        self.box = sandbox.Box(boot)
         interpreter = find_lua()
         try:
-            self.lua = subprocess.Popen([interpreter, os.path.join(HERE, "rex.lua")], env=env, pass_fds=(to_lua_r, from_lua_w))
-        except OSError as e:
-            die("cannot start " + interpreter + ": " + (e.strerror or str(e)), 127)
-        os.close(to_lua_r)
-        os.close(from_lua_w)
+            self.lua, self.lua_r, self.lua_w = self.box.start(interpreter, os.path.join(HERE, "rex.lua"))
+        except (OSError, subprocess.SubprocessError) as e:
+            die("cannot start " + interpreter + ": " + (getattr(e, "strerror", None) or str(e)), 127)
         self.sel.register(self.lua_r, selectors.EVENT_READ, self.on_lua_bytes)
         try:
             if boot.get("kind") not in ("report", "block"):
@@ -684,9 +769,7 @@ class Host:
         self.shutdown(int(req.get("code") or 0))
 
     def op_scope_end(self, req):
-        for p in self.procs.values():
-            if not p.detach and p.popen.poll() is None:
-                self.signal_proc(p, signal.SIGTERM)
+        sandbox.stop_commands(self.procs.values())
 
     def op_report(self, req):
         self.report = req.get("summary") or {}
@@ -756,6 +839,8 @@ class Host:
             t["active"] = False
 
     def op_next(self, req):
+        if req.get("scope_end"):
+            self.op_scope_end(req)
         if req.get("announce"):
             timers = sum(1 for t in self.timers.values() if t["active"])
             if self.handlers or timers:
@@ -781,14 +866,13 @@ class Host:
                     else:
                         t["active"] = False
                     return {"kind": "timer", "id": i}
-            for e in self.events:
+            while self.events:
+                e = self.events.pop(0)
                 if e.get("consumed"):
                     continue
                 names = [n for n in e["names"] if n in self.handlers]
-                e["consumed"] = True
                 if names:
                     return {"kind": "event", "names": names, "ev": e["ev"], "ctx": e["ctx"]}
-            self.events = [e for e in self.events if not e.get("consumed")]
             if not self.handlers and not active:
                 return {"kind": "end", "code": 0}
             wait = 1.0
@@ -824,6 +908,9 @@ class Host:
         def stream(name):
             return subprocess.DEVNULL if opts.get(name) is False else subprocess.PIPE
 
+        full = self.box.too_many(self.procs.values())
+        if full:
+            raise Failure(full)
         try:
             popen = subprocess.Popen(
                 argv, cwd=opts.get("cwd") or None, env=env, stdin=subprocess.PIPE if want_in else subprocess.DEVNULL,
@@ -894,6 +981,13 @@ class Host:
                 p.popen.stdin.close()
         return result
 
+    def op_login_path(self, req):
+        shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
+        found = self.op_exec({"argv": [shell, "-lc", 'printf "\\n%s" "$PATH"'], "opts": {"timeout": 5}})
+        if not found["ok"]:
+            raise Failure("the login shell " + shell + " did not give its PATH")
+        return found["stdout"].rsplit("\n", 1)[-1]
+
     def op_exec_start(self, req):
         i, p = self.start_proc(req.get("argv"), req.get("opts") or {}, True)
         return {"id": i, "pid": p.popen.pid}
@@ -946,6 +1040,7 @@ class Host:
         env.update({k: str(v) for k, v in (opts.get("env") or {}).items() if v is not False})
         params = {"argv": argv, "cwd": cwd or os.path.expanduser("~"), "env": env, "timeout": float(opts.get("timeout") or 10)}
         r = self.core.call("machine.exec", params)
+        import base64
         out = base64.b64decode(r.get("stdout") or "") + base64.b64decode(r.get("stderr") or "")
         truncated = bool(r.get("truncated"))
         if opts.get("max_bytes") and len(out) > int(opts["max_bytes"]):
@@ -1005,6 +1100,7 @@ class Host:
             if not stat.S_ISDIR(os.lstat(path).st_mode):
                 os.unlink(path)
             elif req.get("recursive") is True:
+                import shutil
                 shutil.rmtree(path)
             else:
                 os.rmdir(path)
@@ -1062,6 +1158,7 @@ class Host:
         group, _, name = method.partition(".")
         if group == "session":
             if name not in SESSION_METHODS:
+                import difflib
                 near = difflib.get_close_matches(name, SESSION_METHODS, 1)
                 hint = " Did you mean " + near[0] + "?" if near else ""
                 raise Failure(method + ": no such method." + hint, True)
@@ -1283,7 +1380,7 @@ class Host:
             if flavor not in [t["flavor"] for t in block_types(path)]:
                 raise Failure("not_found: no creator provides the flavor " + flavor)
             argv = [os.path.join(HERE, "dactyl-block"), "run", flavor, "--config", os.path.abspath(path),
-                    "--id", flavor[:55] + "-" + uuid.uuid4().hex[:8], "--options", json.dumps(options)]
+                    "--id", flavor[:55] + "-" + os.urandom(4).hex(), "--options", json.dumps(options)]
             options = {"command": argv, "cwd": options.get("cwd"), "env": options.get("env"), "exit": options.get("exit")}
         labels = dict(labels)
         if block.get("label"):

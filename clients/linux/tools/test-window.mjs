@@ -30,6 +30,11 @@ eq("an open popup is not a dismissed one", dismissedByThisPress({ id: "o1" }, un
 eq("a pane with no name is its program, not its terminal id", paneLabel({ title: "t5", terminal: "t5", program: { name: "Git" } }), "Git");
 eq("a pane with neither is a terminal", paneLabel({ title: "t6", terminal: "t9" }), "terminal");
 eq("a pane's own name wins", paneLabel({ name: "logs", program: { name: "Node" } }), "logs");
+const block = (more) => ({ terminal: "t7", title: "Files", program: { key: "dactyl-block", name: "Lua block" }, ...more });
+eq("a lua block pane is called by its title", paneLabel(block()), "Files");
+eq("a renamed block pane keeps its name", paneLabel(block({ name: "logs" })), "logs");
+eq("a block with no title yet is a lua block", paneLabel(block({ title: "t7" })), "Lua block");
+eq("a python program is still Python", paneLabel({ terminal: "t8", title: "Files", program: { key: "python", name: "Python" } }), "Python");
 
 eq("an agent toast is titled by where it is",
   noticeOf({ title: "Claude Code needs you", body: "web / 1" }, { where: "web", state: "blocked", line: "Needs permission: cargo test" }),

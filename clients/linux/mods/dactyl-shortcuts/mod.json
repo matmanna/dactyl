@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Keyboard shortcuts",
+  "overlay": { "kind": "popup", "width": 1, "height": 1, "frame": "none" },
+  "palette": [
+    { "title": "Keyboard shortcuts", "command": "mod.open", "args": { "name": "dactyl-shortcuts" }, "group": "Dactyl", "words": "keys keybindings help" }
+  ]
+}

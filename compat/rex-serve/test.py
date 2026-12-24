@@ -243,6 +243,80 @@ while True:
     threading.Thread(target=pipe, args=(far, near), daemon=True).start()
 '''
 
+def rex_apps(link):
+    print("# dactyl rex-apps: the linked cli hands rex's apps to the bridge")
+    cli = os.path.realpath(HERE + "/../rex-cli/rex")
+    dactyl = BIN + "/dactyl"
+    os.symlink(cli, dactyl)
+    env = dict(ENV, PATH=BIN + ":" + HOME + "/.local/bin:/usr/bin:/bin", REX_DCORE=DCORE)
+
+    def call(*argv, input=None, **more):
+        return subprocess.run(argv, input=input, env=dict(env, **more), capture_output=True, text=True, timeout=30)
+
+    def apps(verb):
+        got = call(dactyl, "rex-apps", verb, "--json")
+        return got, json.loads(got.stdout) if got.returncode == 0 else {}
+
+    def is_bridge():
+        return "+dactyl-rexd" in call(link, "version").stdout
+
+    os.unlink(link)
+    got, st = apps("status")
+    check("off by default", st.get("on") is False and st.get("problem") is None, got)
+    got, st = apps("on")
+    check("on links rex to the cli", st.get("on") is True and os.path.realpath(link) == cli, got)
+    check("rex version is the bridge's", is_bridge())
+    check("dactyl version stays the cli's", "dactyl rex-cli" in call(dactyl, "version").stdout)
+    got = call(link, "server", "status", "--json")
+    check("rex server status asks the bridge", got.returncode == 1 and "not running" in got.stderr, got)
+    got = call(link, "ls")
+    check("other commands stay the cli's", got.returncode == 0 and "job" in got.stdout, got)
+    got = call(dactyl, "server", "status", "--json")
+    check("dactyl server status is dactyl-core's", "dactyl-core" in json.loads(got.stdout)["address"], got)
+    got = call(link, "-S", RUN + "/dactyl-core/rexdtest.sock", "server", "status", "--json")
+    check("a named dactyl-core socket stays the cli's", got.returncode == 0 and "dactyl-core" in got.stdout, got)
+    got = call(link, "__internal", "autostart-status", REX_AUTOSTART="1")
+    pid = json.loads(got.stdout or "{}").get("pid")
+    check("a client starts the bridge", pid and apps("status")[1]["running"], got)
+    check("its socket is private", stat.S_IMODE(os.stat(SOCK).st_mode) == 0o600
+          and stat.S_IMODE(os.stat(os.path.dirname(SOCK)).st_mode) == 0o700)
+    got = call(link, "-S", "unix://" + SOCK, "__internal", "dial-stdio", input="GET /dactyl/status HTTP/1.1\r\n\r\n")
+    check("dial-stdio goes to the bridge", '"rex_version"' in got.stdout, got)
+    got, st = apps("off")
+    check("off removes the link it made", st.get("on") is False and not os.path.lexists(link), got)
+    check("and stops the bridge it started", st.get("running") is False and wait(lambda: not os.path.exists(SOCK)), got)
+
+    os.symlink(cli, link)
+    apps("on")
+    own = bridge()
+    got, st = apps("off")
+    check("a link that was there stays", os.path.realpath(link) == cli and not is_bridge(), got)
+    check("a bridge started by hand keeps running", own.poll() is None and st.get("running") is True, got)
+    stop(own)
+
+    os.unlink(link)
+    os.symlink(HERE + "/rex", link)
+    got, st = apps("on")
+    check("a hand-made link to the stand-in moves to the cli", st.get("on") and os.path.realpath(link) == cli, got)
+    apps("off")
+
+    mine = "#!/bin/sh\necho someone else's rex\n"
+    for where in (link, BIN + "/rex"):
+        if os.path.lexists(link):
+            os.unlink(link)
+        with open(where, "w") as f:
+            f.write(mine)
+        os.chmod(where, 0o755)
+        got, _ = apps("on")
+        check("another rex at %s is refused" % where.removeprefix(ROOT), got.returncode == 1 and where.removeprefix(HOME) in got.stderr, got)
+        with open(where) as f:
+            check("and left as it was", f.read() == mine and not os.path.islink(where))
+        check("and nothing is turned on", apps("status")[1]["on"] is False)
+        os.unlink(where)
+    os.unlink(dactyl)
+    os.symlink(HERE + "/rex", link)
+
+
 proc = None
 try:
     run(DCORE, "server", "start")
@@ -463,6 +537,15 @@ try:
     if started.get("pid"):
         os.kill(started["pid"], signal.SIGTERM)
         wait(lambda: not os.path.exists(SOCK))
+
+    rex_apps(HOME + "/.local/bin/rex")
+
+    tree = HERE + "/../.."
+    if os.path.exists(tree + "/.git"):
+        got = subprocess.run("git -C %s archive --worktree-attributes HEAD compat | tar -t" % tree, shell=True,
+                             capture_output=True, text=True).stdout.split()
+        check("the download has the bridge", {"compat/rex-serve/" + n for n in ("rex", "dactyl-rexd", "snapshot.py")} <= set(got))
+        check("and not its tests", not {"compat/rex-serve/test.py", "compat/rex-serve/phone-slot.sh"} & set(got))
 
     out = ROOT + "/slot"
     got = run(HERE + "/phone-slot.sh", out)

@@ -78,7 +78,6 @@ export const COMMANDS = [
   ["window.minimize", {}, "Minimize window", "window", [], ""],
   ["window.maximize", {}, "Maximize window", "window", [], "fullscreen"],
   ["window.close", {}, "Close window", "window", ["quit"], ""],
-  ["app.help", {}, "Keys", "app", ["keys"], "help"],
   ["app.zoom_in", {}, "Zoom in", "app", ["size"], ""],
   ["app.zoom_out", {}, "Zoom out", "app", ["size"], ""],
   ["app.zoom_reset", {}, "Reset zoom", "app", ["size"], ""],

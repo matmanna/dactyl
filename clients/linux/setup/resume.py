@@ -2,12 +2,16 @@
 """Turn on screen restore and program relaunch for dactyl-core, and install the agent resume reporters.
 
 Leaves an existing dactyl-core config alone. Adds the hooks to claude code's and bob's settings once.
+What was switched off in settings stays off (agents.py).
 """
-import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+from agents import AGENTS, add_hooks, turned_off
 
 here = Path(__file__).resolve().parent
 repo = here.parents[2]
@@ -15,7 +19,7 @@ home = Path.home()
 config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "dactyl-core" / "config.toml"
 share = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share") / "dactyl"
 hook = share / "claude-resume-hook.sh"
-settings = home / ".claude" / "settings.json"
+off = turned_off(share)
 
 if config.exists():
     print(f"kept {config}")
@@ -41,9 +45,12 @@ if shutil.which("systemctl"):
         "[Install]\nWantedBy=default.target\n"
     )
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
-    subprocess.run(["systemctl", "--user", "enable", "--now", "dactyl-agent-resume.service"], check=False)
-    subprocess.run(["systemctl", "--user", "restart", "dactyl-agent-resume.service"], check=False)
-    print(f"started {unit.name}")
+    if "reporter" in off:
+        print(f"{unit.name} is switched off, not started")
+    else:
+        subprocess.run(["systemctl", "--user", "enable", "--now", "dactyl-agent-resume.service"], check=False)
+        subprocess.run(["systemctl", "--user", "restart", "dactyl-agent-resume.service"], check=False)
+        print(f"started {unit.name}")
 else:
     print("systemctl not found, agent reporter not started")
 
@@ -52,30 +59,8 @@ shutil.copyfile(repo / "agents" / "bob" / "dactyl-bob-hook.sh", bob_hook)
 bob_hook.chmod(0o755)
 print(f"wrote {bob_hook}")
 
-
-def add_hooks(name, settings, script, events):
-    if not settings.parent.exists():
-        print(f"{name} not found, hook not added")
-        return
-    data = json.loads(settings.read_text()) if settings.exists() else {}
-    hooks = data.setdefault("hooks", {})
-    changed = False
-    for event, arg in events:
-        command = f"{script} {arg}"
-        entries = hooks.setdefault(event, [])
-        if not any(h.get("command") == command for e in entries for h in e.get("hooks", [])):
-            entries.append({"hooks": [{"type": "command", "command": command}]})
-            changed = True
-    if changed:
-        if settings.exists():
-            shutil.copyfile(settings, settings.with_suffix(".json.bak-dactyl"))
-        settings.write_text(json.dumps(data, indent=2) + "\n")
-        print(f"added hooks to {settings}")
+for key, (name, rel, script, events) in AGENTS.items():
+    if key in off:
+        print(f"{name} hook is switched off, not added")
     else:
-        print(f"hooks already in {settings}")
-
-
-add_hooks("claude code", settings, hook, (("SessionStart", "start"), ("SessionEnd", "end")))
-add_hooks("bob", home / ".bob" / "settings" / "settings.json", bob_hook, (
-    ("SessionStart", "start"), ("UserPromptSubmit", "prompt"), ("PreToolUse", "pre"),
-    ("PostToolUse", "post"), ("Stop", "stop"), ("SessionEnd", "end")))
+        add_hooks(name, home / rel, share / script, events)

@@ -1,9 +1,9 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextCommand, spaces, panes, agents } from "herdr";
+import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextCommand, spaces, panes, agents, shared } from "herdr";
 import { reportOf, lineOf, stateOf, deckMark } from "./dactyl-status.js";
 import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.js";
-import { noticeOf } from "./dactyl-notice.js";
+import { noticeOf, kindOf, wanted } from "./dactyl-notice.js";
 import { onPopover } from "./dactyl-look.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
@@ -43,6 +43,11 @@ export default class DactylToast extends View {
     const w = window();
     // the window is not in front: hand the notification to the desktop and show nothing here
     this.away = Boolean(w) && !checking() && (!w.active || !w.visible);
+    if (!checking() && !wanted(shared("dactyl.notify"), kindOf(p, reportOf(p.action?.args?.terminal)), this.away)) {
+      this.hidden = true;
+      closeOverlay(p.overlay);
+      return;
+    }
     if (!this.away) {
       if (checking()) return;
       watchUserPrograms(cx);
@@ -66,7 +71,7 @@ export default class DactylToast extends View {
   render(cx) {
     const t = onPopover(theme());
     const p = props() ?? {};
-    if (this.away) return div();
+    if (this.away || this.hidden) return div();
     // once, and not in init: agents() does not list them yet there
     if (this.agent === undefined) this.agent = agentOf(p);
     const note = noticeOf(p, this.agent);
