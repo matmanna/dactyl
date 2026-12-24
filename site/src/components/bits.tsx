@@ -1,27 +1,11 @@
-import type { ReactNode } from 'react';
-import { Callout } from 'fumadocs-ui/components/callout';
 import { Mascot } from './mascot';
 
 export function S({ v, href }: { v: string; href?: string }) {
-  if (href) {
-    return (
-      <a className="dx-state" data-s={v} href={href}>
-        {v}
-      </a>
-    );
-  }
+  const Tag = href ? 'a' : 'span';
   return (
-    <span className="dx-state" data-s={v}>
+    <Tag className="dx-state" data-s={v} href={href}>
       {v}
-    </span>
-  );
-}
-
-export function Unverified({ children }: { children?: ReactNode }) {
-  return (
-    <Callout type="warn" title="not verified while writing these docs">
-      {children ?? 'the commands below were not run when this page was written. they come from the repo scripts and plan notes named on this page.'}
-    </Callout>
+    </Tag>
   );
 }
 

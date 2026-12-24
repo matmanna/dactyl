@@ -59,7 +59,7 @@ export function Mascot({ size = 160, label = 'Dactyl, a small pterodactyl' }: { 
     };
   }, [reduced]);
 
-  // blink at irregular intervals; the only timer-driven behaviour
+  // blink at irregular intervals
   useEffect(() => {
     if (reduced) return;
     let t = 0;
