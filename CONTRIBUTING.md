@@ -25,9 +25,16 @@ _how to report, change and check things in dactyl_
 
 run what covers your change.
 
-- `bash tools/check.sh`: the checks ci runs on every pull request
-- `bash tools/check.sh compat`: the rex and mcp tests, which ci runs when `core/`, `compat/` or `services/bridge/` changes
+- `bash tools/check.sh`: the quick checks ci runs on every pull request and every push to `main`
+- `bash tools/check.sh compat`: the rex and mcp tests, and terminals surviving a `dactyl-core` update; ci runs it when `core/`, `compat/` or `services/bridge/` changes
   - needs luajit, and builds `core/` unless `DACTYL_CORE=/path/to/dactyl-core` is set
+  - the `rex` command line checks in `compat/rex-serve` are skipped unless `REX=/path/to/rex` is set
+- `bash tools/check.sh core`: format, clippy and tests of `dactyl-core`; ci runs it on pull requests that change `core/`
+  - needs zig and rust 1.95.0, newer clippy reports lints in upstream code
+- `bash tools/check.sh window`: every mod and overlay in the real window; ci runs it on pull requests that change `clients/`, `compat/herdr-app/` or `services/install/app.lock`
+  - needs Xvfb, xwd, imagemagick and a vulkan driver
+  - set `DACTYL_HERDR_APP=/path/to/herdr-app` and `DACTYL_CORE=/path/to/dactyl-core`, both are copied to a scratch folder first
+- the `installer` workflow runs the public installer and uninstaller once a week
 - `bench` and `arm` run on pull requests into `main` that change what they cover; the `bench` or `arm` label runs them on one into another branch
 - `[skip ci]` in the last commit message skips the cloud checks, for a commit you already checked here
   - not on a pull request into `main`, and never on a release commit: it would stop the release too
@@ -44,8 +51,8 @@ one at a time:
   - `bash compat/rex-cli/test.sh`
 - rex lua, needs `dcore` and luajit; set `HOME` to an empty folder
   - `HOME="$(mktemp -d)" sh compat/rex-lua/tests/smoke.sh`
-- dactyl-core, not run by ci on pull requests
-  - `cd core && cargo test --locked --no-fail-fast`
+- terminals surviving an update
+  - `DCORE=/path/to/dactyl-core python3 -B compat/survive/test.py`
 
 ## pull requests
 

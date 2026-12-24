@@ -8,7 +8,8 @@ import struct, subprocess, sys, tempfile, termios, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 DCORE = os.environ.get("DCORE") or shutil.which("dcore") or os.path.expanduser("~/.local/bin/dcore")
-REX = os.environ.get("REX") or os.path.expanduser("~/.local/opt/rex/1.0.1/rex")
+# rex is only ever run when asked for by path
+REX = os.environ.get("REX", "")
 CLIENT = os.path.join(HERE, "..", "rex-bridge", "dactyl-rex")
 
 passed, failed = 0, []
@@ -470,7 +471,7 @@ try:
     check("its copy of the bridge runs on its own", got.returncode == 0, got)
     print("# the rex command line")
     if not os.access(REX, os.X_OK):
-        print("skip: no rex at %s" % REX)
+        print("skip: the rex command line checks need REX=/path/to/rex")
     else:
         proc = bridge()
 

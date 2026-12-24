@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# the checks ci runs on a pull request: tools/check.sh [all | syntax | mods | bench | install | site | compat]...
-# with no name: all but compat, which needs luajit and a dactyl-core (DACTYL_CORE=/path, or it builds core/)
+# the checks ci runs: tools/check.sh [all | syntax | mods | bench | install | site | compat | core | window]...
+# with no name: all but compat, core and window. compat needs luajit and a dactyl-core (DACTYL_CORE=/path, or it builds core/)
+# core is dactyl-core's own format, lint and tests, and needs zig. window opens the real window and needs
+# Xvfb, DACTYL_HERDR_APP=/path and DACTYL_CORE=/path. neither is part of all
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -8,11 +10,11 @@ syntax() {
   for f in services/install/*.sh agents/*/*.sh bench/run.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh core/distribution/install.sh; do
     sh -n "$f"
   done
-  for f in clients/linux/setup/*.sh compat/rex-cli/test.sh; do
+  for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh services/install/test-public.sh; do
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/rexlayout.py compat/rex-cli/rexskill.py services/bridge/*.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/rexlayout.py compat/rex-cli/rexskill.py compat/survive/test.py services/bridge/*.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
@@ -23,6 +25,7 @@ mods() {
   node clients/linux/tools/test-hold.mjs
   node --experimental-strip-types site/src/components/window-layout.test.mjs
   node clients/linux/tools/test-keys.mjs
+  node clients/linux/tools/test-menus.mjs
   node clients/linux/tools/test-motion.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-palette-match.mjs
@@ -72,12 +75,28 @@ compat() {
   "${scratch[@]}" python3 -B services/bridge/test.py
   "${scratch[@]}" bash compat/rex-cli/test.sh
   "${scratch[@]}" sh compat/rex-lua/tests/smoke.sh
+  "${scratch[@]}" sh compat/rex-serve/test.sh
+  "${scratch[@]}" DCORE="$dir/bin/dactyl-core" python3 -B compat/survive/test.py
+}
+
+core() {
+  cd core
+  sh scripts/fetch-ghostty.sh
+  cargo fmt --all -- --check
+  cargo clippy --locked --all-targets -- -D warnings
+  env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET -u DC_SESSION \
+    cargo test --locked --no-fail-fast
+}
+
+window() {
+  # DACTYL_WINDOW_OUT: a folder for the log and screenshot of a failure
+  bash clients/linux/tools/test-real-window.sh ${DACTYL_WINDOW_OUT:+"$DACTYL_WINDOW_OUT"}
 }
 
 [ $# -gt 0 ] || set -- syntax mods bench install site
 [ "$*" != all ] || set -- syntax mods bench install site compat
 for name in "$@"; do
-  case $name in syntax | mods | bench | install | site | compat) ;; *) echo "no check called $name" >&2; exit 2 ;; esac
+  case $name in syntax | mods | bench | install | site | compat | core | window) ;; *) echo "no check called $name" >&2; exit 2 ;; esac
 done
 for name in "$@"; do
   echo "== $name"
