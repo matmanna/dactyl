@@ -79,6 +79,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-pane-menu` | split, zoom, rename, close for one pane | <S v="works" /> |
 | `dactyl-menu` | right-click menus for sessions, tabs and groups; theme and appearance | <S v="works" /> |
 | `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back | <S v="partial" /> |
+| `dactyl-raise` | asks for the window to come forward after a click on a desktop notification | <S v="partial" /> |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
 | `dactyl-welcome` | the first start of a new install: pick a look, arrange the sidebar, tab bar and panes, open a terminal | <S v="works" /> |
 | `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes | <S v="partial" /> |
@@ -104,7 +105,9 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - the sidebar button sits at the end of the bar the sidebar is on
 - toast: an agent's shows its program icon, where it is and what it said. errors with nowhere to go, and machine logins, have a Copy button
   - herdr-app owns the place, size and lifetime: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
-  - clicking a desktop notification does nothing yet
+  - clicking a desktop notification opens the agent's session, tab and pane, if the notification service has actions
+    - on X11 the click also asks for the window to come forward. on Wayland it may stay where it is: a mod cannot use the service's activation token
+    - one notification per terminal: a newer one replaces it. a click is waited for up to four hours
 - ports: opened from the plug button in the top bar; the mod also registers a "Ports" palette entry in its `mod.json`
   - found with `ss -ltnp` on the session's machine, matched to a terminal through the process tree, the focused pane's first
   - a remote port forwards to `127.0.0.1` here: `ssh -N -L` for an ssh machine, `dcore forward` for a network machine
