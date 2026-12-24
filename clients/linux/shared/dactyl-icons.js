@@ -1,6 +1,6 @@
 // shared by every dactyl mod: install.sh copies this file and the generated data modules into each mod folder
 import { div, image, svg } from "gpui-kit";
-import { appHome, readTextFile, checking, terminals, theme, shared } from "herdr";
+import { appHome, readTextFile, checking, terminals, theme, shared, settings } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
 import { blockTitle, pluginTitle } from "./dactyl-bar.js";
@@ -183,9 +183,19 @@ function darken(hex, amount) {
   return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-function assetPath(r, wide) {
+// tile heights setup/small-icons.py writes copies for
+const SMALL = [12, 16, 24];
+
+// the window drops pixels when it shrinks a file far below its stated size, so a zoomed-out one draws a smaller copy
+export function artDir(tall) {
+  const zoom = Number(settings()?.zoom) || 1;
+  const n = zoom < 1 ? SMALL.find((s) => s >= tall * zoom * 0.94) : null;
+  return n ? `${BASE}/small/${n}` : BASE;
+}
+
+function assetPath(r, wide, tall) {
   const dir = r.kind === "tile" ? "tiles" : "si";
-  return `${BASE}/${dir}/${r.name}${wide ? "-wide" : ""}.svg`;
+  return `${artDir(tall)}/${dir}/${r.name}${wide ? "-wide" : ""}.svg`;
 }
 
 // a finished tile: a dactyl or simple icons svg when there is one, else herdr's icon or a letter on a flat tile
@@ -193,7 +203,7 @@ export function tile(program, h, opts = {}) {
   const wide = Boolean(opts.wide);
   const w = wide ? Math.round(h * WIDE) : h;
   const r = resolve(program);
-  if (r.kind === "tile" || r.kind === "si") return image(assetPath(r, wide)).w(w).h(h).flex_none();
+  if (r.kind === "tile" || r.kind === "si") return image(assetPath(r, wide, h)).w(w).h(h).flex_none();
   const box = div().w(w).h(h).flex_none().flex().items_center().justify_center()
     .rounded(radius(h, wide)).bg(r.bg);
   const mark = h * 0.59;
@@ -338,7 +348,7 @@ export function deck(programs, h, opts = {}) {
     const r = resolve(list[i] ?? null);
     if (r.kind === "tile" || r.kind === "si") {
       const dir = r.kind === "tile" ? "tiles" : "si";
-      out.push(image(`${BASE}/deck/${dir}/${r.name}.${i}.svg`).absolute().left(left).top(top).w(bw).h(bh));
+      out.push(image(`${artDir(64 * s * k)}/deck/${dir}/${r.name}.${i}.svg`).absolute().left(left).top(top).w(bw).h(bh));
     } else {
       const th = 64 * s * k, tw = 82 * s * k;
       out.push(div().absolute().left(px((cx - 41 * s - L.minX) * k)).top(px((cy - 32 * s - L.minY) * k)).child(tile(list[i] ?? null, th, { wide: true })).w(tw).h(th));
