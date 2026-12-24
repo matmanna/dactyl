@@ -12,8 +12,11 @@ export function unlistedSession(session, folded, groupFolded) {
 // what a pane is called: its own name, its program, a title that says something
 export function paneLabel(p) {
   const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
-  return p.name || p.program?.name || title || "terminal";
+  return p.name || blockTitle(p) || p.program?.name || title || "terminal";
 }
+
+// the block runner sets the terminal title to the block's title, which says more than the runner's name
+export const blockTitle = (p) => (p?.program?.key === "dactyl-block" && p.title !== p.terminal && p.title) || null;
 
 // herdr-app dismisses a popup on the press outside it, before the button under the press hears of it
 export function dismissedByThisPress(record, of, now) {
