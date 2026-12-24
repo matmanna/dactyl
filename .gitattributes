@@ -1,3 +1,4 @@
+compat/rex-cli/test_cache.py export-ignore
 compat/rex-serve/make-snapshot.py export-ignore
 compat/rex-serve/phone-slot.sh export-ignore
 compat/rex-serve/test.py export-ignore
