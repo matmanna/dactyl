@@ -19,7 +19,7 @@ rejected: Dactyl's own server (`dactyld`). it assumed Herdr had no server that h
 | pros | cons |
 | --- | --- |
 | relaunch rules ship without waiting for upstream | merges to carry on every upstream change |
-| renamed throughout, so it runs beside herdr-core without sharing folders, sockets or units | no releases: users build it |
+| renamed throughout, so it runs beside herdr-core without sharing folders, sockets or units | releases are ours to build and publish: only linux x86_64 so far |
 | the protocol is unchanged, so herdr-app and agent integrations work with it | macos and windows not built |
 | the rename is one script, so a change can be turned back into herdr-core names for upstream | `dcore network` still defaults to Herdr's hosted service |
 
@@ -54,7 +54,7 @@ rejected: native shells per platform (swiftui on apple, gtk4 with libadwaita on 
 | no fork: uses herdr-app's `window_blur` | it is the system's blur, not Apple's liquid glass material |
 | a "frost" variant for compositors that do not blur | niri needs a window rule before it blurs |
 | the plain opaque layout stays the default | glass cannot be a switch, since `window_blur` is set at the layout's root |
-| `build-glass.py` generates it from the plain files, so they do not drift | catppuccin, black and night have no glass variants |
+| `build-glass.py` generates it from the plain files, so they do not drift | only dark, light and charcoal have glass variants |
 
 rejected for now: a glass shader in an app fork. still planned. glass is deferred past v1; the layouts are opt-in.
 

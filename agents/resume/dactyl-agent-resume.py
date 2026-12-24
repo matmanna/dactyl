@@ -28,6 +28,10 @@ def processes():
             base = Path("/proc") / entry
             if base.stat().st_uid != os.getuid():
                 continue
+            stat = (base / "stat").read_text().rsplit(")", 1)[1].split()
+            tty_nr, pgrp, tpgid, start = int(stat[4]), int(stat[2]), int(stat[5]), int(stat[19])
+            if tty_nr == 0 or pgrp != tpgid:
+                continue
             argv = (base / "cmdline").read_bytes().split(b"\0")[:-1]
             argv = [a.decode("utf-8", "replace") for a in argv]
             if not argv:
@@ -35,10 +39,6 @@ def processes():
             env = dict(x.split(b"=", 1) for x in (base / "environ").read_bytes().split(b"\0") if b"=" in x)
             token = env.get(b"OSC7577_TOKEN", b"").decode()
             if not token:
-                continue
-            stat = (base / "stat").read_text().rsplit(")", 1)[1].split()
-            tty_nr, pgrp, tpgid, start = int(stat[4]), int(stat[2]), int(stat[5]), int(stat[19])
-            if tty_nr == 0 or pgrp != tpgid:
                 continue
             yield {
                 "pid": int(entry), "argv": argv, "token": token, "cwd": os.readlink(base / "cwd"),

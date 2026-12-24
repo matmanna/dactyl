@@ -830,6 +830,115 @@ def cmd_session_kill(ctx, opts, pos, command):
         end_blocks(ctx, s["blocks"])
 
 
+# ---- worktrees
+
+def git(args, cwd=None, check=True):
+    try:
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace")
+    except FileNotFoundError:
+        raise Fail(FAILED, "rex: git not found")
+    if check and r.returncode != 0:
+        raise Fail(FAILED, "rex: " + (r.stderr.strip() or "git failed"))
+    return r
+
+
+def worktrees(ctx):
+    if ctx.machine:
+        raise unsupported("worktree on another machine")
+    out = []
+    for text in git(["worktree", "list", "--porcelain"]).stdout.split("\n\n"):
+        fields = dict((line.split(" ", 1) + [""])[:2] for line in text.splitlines() if line)
+        if fields:
+            out.append({"path": fields["worktree"], "branch": fields.get("branch", "").removeprefix("refs/heads/") or None,
+                        "bare": "bare" in fields, "main": not out})
+    return out
+
+
+def in_worktree(trees, path):
+    """the terminals whose folder is in this worktree and not in one nested below it"""
+    def owner(cwd):
+        inside = [t["path"] for t in trees if cwd == t["path"] or cwd.startswith(t["path"].rstrip("/") + "/")]
+        return max(inside, key=len, default=None)
+    return lambda b: not b["rec"].get("machine") and owner(b["rec"].get("cwd") or "") == path
+
+
+def worktree_folder(main, branch):
+    """the same folder the window's worktree list picks (dactyl-worktrees.js)"""
+    main = main.removesuffix("/.git")
+    repo = os.path.basename(main).removesuffix(".git")
+    base = git(["config", "--type=path", "--get", "dactyl.worktrees"], check=False).stdout.strip()
+    parent = os.path.join(main, base, repo) if base else os.path.join(os.path.dirname(main), repo + ".worktrees")
+    return os.path.join(parent, branch.replace("/", "-"))
+
+
+def cmd_worktree_ls(ctx, opts, pos, command):
+    trees = worktrees(ctx)
+    rows = []
+    for t in trees:
+        if t["bare"]:
+            continue
+        here = in_worktree(trees, t["path"])
+        held = [s for s in ctx.world.sessions if any(here(b) for b in s["blocks"])]
+        rows.append({"branch": t["branch"], "path": t["path"], "main": t["main"], "session_ids": [s["id"] for s in held]})
+    if opts.get("json"):
+        return emit_json({"worktrees": rows})
+    if opts.get("quiet"):
+        for r in rows:
+            emit(r["path"])
+        return
+    table(["BRANCH", "PATH", "SESSIONS"],
+          [[r["branch"] or "-", r["path"], " ".join(show_id(i, opts) for i in r["session_ids"]) or "-"] for r in rows])
+
+
+def cmd_worktree_new(ctx, opts, pos, command):
+    if len(pos) != 1:
+        raise Fail(USAGE, "rex: worktree new takes one BRANCH")
+    branch, trees = pos[0], worktrees(ctx)
+    if git(["check-ref-format", "--branch", branch], check=False).returncode != 0:
+        raise Fail(USAGE, f'rex: "{branch}" is not a branch name git takes')
+    path = next((t["path"] for t in trees if t["branch"] == branch), None)
+    exists = git(["show-ref", "--verify", "--quiet", "refs/heads/" + branch], check=False).returncode == 0
+    if opts.get("from") and (path or exists):
+        raise Fail(USAGE, f'rex: --from starts a new branch, and "{branch}" exists')
+    if not path:
+        path = worktree_folder(trees[0]["path"], branch)
+        remote = [r for r in git(["for-each-ref", "--format=%(refname:short)", "refs/remotes/*/" + branch]).stdout.split()]
+        if exists:
+            args = ["--", path, branch]
+        elif remote and not opts.get("from"):
+            args = ["--track", "-b", branch, "--", path, remote[0]]
+        else:
+            args = ["-b", branch, "--", path] + ([opts["from"]] if opts.get("from") else [])
+        made = git(["worktree", "add", *args], check=False)
+        if made.returncode != 0 and not any(t["path"] == path for t in worktrees(ctx)):
+            raise Fail(FAILED, "rex: " + made.stderr.strip())
+        if made.returncode != 0:
+            sys.stderr.write("rex: the worktree was made, but its checkout hook failed: " + made.stderr.strip() + "\n")
+    space, tab = new_id("sp"), new_id("tb")
+    rec = spawn(ctx, {**opts, "cwd": path}, command, space, tab, session_label=branch)
+    name_in_window(ctx, "space.rename", space, branch)
+    result = {"session_id": "session:" + space, "label": branch, "window_id": "window:" + tab,
+              "block_ids": ["block:" + rec["address"]], "path": path}
+    emit_json(result) if opts.get("json") else emit(result["session_id"])
+
+
+def cmd_worktree_rm(ctx, opts, pos, command):
+    if len(pos) != 1:
+        raise Fail(USAGE, "rex: worktree rm takes one BRANCH or PATH")
+    trees = worktrees(ctx)
+    want = os.path.realpath(pos[0])
+    tree = next((t for t in trees if t["branch"] == pos[0]), None) or next((t for t in trees if t["path"] == want), None)
+    if not tree:
+        raise Fail(NOT_FOUND, f'Error: worktree "{pos[0]}" not found')
+    if tree["main"]:
+        raise Fail(FAILED, "rex: that is the repository's main worktree")
+    here = in_worktree(trees, tree["path"])
+    held = [b["id"] for b in ctx.world.blocks if here(b)]
+    if held:
+        raise Fail(FAILED, "rex: terminals still run there: " + " ".join(held))
+    git(["worktree", "remove", "--", tree["path"]], cwd=trees[0]["path"])
+
+
 # ---- windows
 
 def creation(ctx, opts, rec, window_id, session_id, anchor=None):
@@ -2177,6 +2286,9 @@ COMMANDS = {
     ("session", "rename"): (cmd_session_rename, {}, "[SESSION] LABEL", "give a session a new label"),
     ("session", "move"): (cmd_session_move, spec("--before= --after= --index="), "[SESSION] --index N", "reorder sessions in the window"),
     ("session", "kill"): (cmd_session_kill, {}, "SESSION...", "end sessions and the programs in them"),
+    ("worktree", "ls"): (cmd_worktree_ls, spec(LIST), "", "list this repository's worktrees and their sessions"),
+    ("worktree", "new"): (cmd_worktree_new, spec("--from= --keep-open! --shell= --interactive! --env=* --json!"), "BRANCH [-- COMMAND...]", "start a session in a branch's worktree, making both if needed"),
+    ("worktree", "rm"): (cmd_worktree_rm, {}, "BRANCH|PATH", "remove a worktree with no changes and no terminals; the branch stays"),
     ("run",): (cmd_run, CREATE, "[flags] -- COMMAND...", "run a command in a new window"),
     ("split",): (cmd_split, CREATE, "[flags] [-- COMMAND...]", "start a terminal in the window of an existing block"),
     ("do",): (cmd_do, spec("--args= -s|--session= -b|--block= --origin= -e|--eval= -a|--action= --all! --for= --fail-fast! --json!"), "ACTION [KEY=VALUE...]", "run a window command or a terminal method"),

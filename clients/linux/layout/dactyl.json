@@ -54,6 +54,26 @@
         }
       ]
     },
+    "reduce_motion": {
+      "kind": "choice",
+      "label": "Reduce motion",
+      "description": "Turns off tab motion, icon hops, fades and blinking.",
+      "default": "system",
+      "choices": [
+        {
+          "value": "system",
+          "label": "Follow system"
+        },
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On"
+        }
+      ]
+    },
     "pane_gaps": {
       "kind": "choice",
       "label": "Pane gaps",
@@ -448,5 +468,6 @@
     "width": 1,
     "color": "border"
   },
-  "toast": "dactyl-toast"
+  "toast": "dactyl-toast",
+  "terminal_menu": "dactyl-menu"
 }

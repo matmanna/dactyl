@@ -23,6 +23,11 @@ class Fail(Exception):
     pass
 
 
+def clean(text):
+    """text from the server with anything that could drive this terminal replaced"""
+    return "".join(ch if ch.isprintable() else "?" for ch in str(text))
+
+
 # ---- a byte pipe to the server: its unix socket, or ssh running rex's stdio relay there
 
 class Pipe:
@@ -36,11 +41,11 @@ class Pipe:
                 raise Fail("cannot reach the Rex server at %s: %s" % (server, e))
             self.rfd = self.wfd = self.sock.fileno()
             return
-        m = re.fullmatch(r"(?:ssh://)?((?:[^@/:]+@)?[^@/:]+)(?::(\d+))?", server)
+        m = re.fullmatch(r"(?:ssh://)?((?:[^-@/:][^@/:]*@)?[^-@/:][^@/:]*)(?::(\d+))?", server)
         if not m:
             raise Fail("server must be unix:///path, ssh://[user@]host[:port] or an ssh host name, got: " + server)
         argv = ["ssh", "-T", "-o", "BatchMode=yes"] + (["-p", m.group(2)] if m.group(2) else [])
-        argv += [m.group(1), shlex.quote(rex) + " __internal dial-stdio"]
+        argv += ["--", m.group(1), shlex.quote(rex) + " __internal dial-stdio"]
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.rfd, self.wfd = self.proc.stdout.fileno(), self.proc.stdin.fileno()
 
@@ -485,11 +490,6 @@ def input_parts(text):
 
 # ---- ls and open
 
-def clean(text):
-    """text from the server with anything that could drive this terminal replaced"""
-    return "".join(ch if ch.isprintable() else "?" for ch in str(text))
-
-
 def name_of(blk):
     return clean(blk.get("creator_name") or blk.get("flavor") or "unknown")
 
@@ -549,7 +549,7 @@ def opening(args):
                     "--label", "rex.block=" + b["block_id"],
                     "--", me, "attach", "-S", args.server, "--rex", args.rex, b["block_id"]]
             if args.dry_run:
-                print(" ".join(shlex.quote(a) for a in argv))
+                print(clean(" ".join(shlex.quote(a) for a in argv)))
                 continue
             p = subprocess.run(argv, capture_output=True, text=True)
             if p.returncode:

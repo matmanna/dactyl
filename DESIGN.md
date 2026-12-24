@@ -99,13 +99,13 @@ components:
 **Creative North Star: "The Quiet Terminal"**
 Dactyl is an operate-mode product: the person opens the window to continue work, not to admire a dashboard. The terminals are the screen. Everything else is a standard native control that stays out of the way until asked. Craft reference is Rex, Ghostty and Things 3 for structure and restraint, never for copying a look.
 
-The world is a neutral dark window with one accent for selection and status color only on the thing that needs a person. Chrome is small: a 272px Studio sidebar, a 52px top bar, tabs, and near-opaque dark panes. Ambient motion means work is in flight; other motion only answers something the person did. There are no decorative badges, glows, gradients in the UI, or nested cards. The logo's gradient lives in the app icon only.
+The world is a neutral dark window with one accent for selection and status color only on the thing that needs a person. Chrome is small: a 272px Studio sidebar, a 52px top bar, tabs, and near-opaque dark panes. Ambient motion means work is in flight; other motion only answers something the person did, or announces once that something needs them: tabs and rows take 160ms ease out, an icon hops three times and rests, and the Reduce motion setting removes all of it. There are no decorative badges, glows, gradients in the UI, or nested cards. The logo's gradient lives in the app icon only.
 
 **Sources of truth (owner decision, 2026-12-18):** the **Paper live tokens** are canonical — `window #1E1F23`, `well #17181B`, `menu #2A2C31`, `hairline #34363C`, `ink #ECEDEF`, `ink-2 #A4A7AE`, `ink-3 #8A8E96`, `select #2F6FD6`, `needs #FF7A59`, `done #6FCF97`; Inter + JetBrains Mono; text 12/13/15/17; spacing 4/8/12/16/24; radii control 8 / menu 12. The Style guide artboard's older values (`#17181C` window, `#1B1C21` sidebar, `#0F1013` terminal, `#2B2D33` selected, `#26282D` hairline, 28/20px type) are visual reference only and should not be used as tokens. `failed #F2615A` is pending its own Paper live token.
 
 **Key Characteristics:**
 - Dark neutral ground (`window #1E1F23`), recessed `well #17181B` for terminal panes/sidebar, raised `menu #2A2C31` for menus and selected rows, `hairline #34363C` for 1px separators.
-- One accent per look, used for selection and primary actions only: blue in Dark and Light (`select #2F6FD6`), cyan in Night (`#58BBD8`), lavender in Mocha (`#B4BEFE`); status color reserved for meaning (`needs`, `done`, and pending `failed`).
+- One accent per look, used for selection and primary actions only: blue in Dark and Light (`select #2F6FD6`), cyan in Night (`#58BBD8`), lavender in Mocha (`#B4BEFE`), none in Charcoal (near-white `#EDEDED`, near-black `#1F1F1F` in its light half); status color reserved for meaning (`needs`, `done`, and pending `failed`).
 - Inter for UI text, JetBrains Mono for terminal text only.
 - Flat tonal layering, 1px hairlines, rounded native controls and pills; no shadows in the v1 dark UI.
 - One vocabulary across desktop and phone: Studio, Activity, Machines, Blocked, Working, Done, Failed, Resuming, Offline.
