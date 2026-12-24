@@ -12,6 +12,7 @@ import sys
 import time
 
 import bench
+import record
 from bench import CLK, HerdrLike, Rex, Skip, Unsafe, alive, ms, now, proc_ticks, summarize
 
 WIDTH, HEIGHT = 1280, 800
@@ -108,6 +109,7 @@ def ticks(pids):
 
 class WindowMixin:
     app = ""
+    app_version = None
     proc = None
 
     def extra_env(self):
@@ -134,6 +136,9 @@ class WindowMixin:
                                          stdout=log, stderr=log, start_new_session=True)
 
     def draw_ms(self, timeout=30, first=False):
+        self.proc = None
+        if filled() > 0:
+            raise RuntimeError("an earlier window is still on the display")
         t0 = now()
         self.open()
         if first:
@@ -151,6 +156,8 @@ class WindowMixin:
             return " / ".join(f.read().strip().splitlines()[-3:])[-400:]
 
     def close(self):
+        if self.proc is None:
+            return
         pids = children(self.proc.pid)
         for sig in (signal.SIGTERM, signal.SIGKILL):
             for p in pids:
@@ -172,6 +179,7 @@ class WindowMixin:
 class HerdrWindow(WindowMixin, HerdrLike):
     name = "herdr"
     cfgname = "herdr-core"
+    app_version = ("--version",)
 
     def __init__(self, base, cfg):
         self.binary = shutil.which("hc") or ""
@@ -269,8 +277,9 @@ TOOLS = {c.name: c for c in (DactylMainWindow, DactylWindow, HerdrWindow, RexiaW
 class Session:
     """one server and one window home, opened once untimed so first-run work is done"""
 
-    def __init__(self, cls, base, cfg, shots):
+    def __init__(self, cls, base, cfg, shots, versions):
         self.srv = cls(base, cfg)
+        versions[cls.name] = {"server": self.srv.version(), "app": record.binary(self.srv.app, self.srv.app_version, self.srv.env())}
         self.cfg = cfg
         self.srv.start()
         self.srv.verify_throwaway()
@@ -284,8 +293,8 @@ class Session:
         self.srv.close()
 
     def run(self):
-        r = {"window_draw_ms": self.srv.draw_ms()}
         try:
+            r = {"window_draw_ms": self.srv.draw_ms()}
             time.sleep(self.cfg["settle"])
             pids = children(self.srv.proc.pid)
             r["window_mem_mb"] = sum(pss_mb(p) for p in pids)
@@ -307,7 +316,7 @@ def main():
     ap.add_argument("--first-timeout", type=float, default=60, help="seconds to wait for the untimed first start")
     ap.add_argument("--shots", help="folder for one screenshot per window")
     ap.add_argument("--base", default=f"/tmp/dbench-{os.getuid()}")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", help="json path (default: bench/results/<time>-windows-full.json)")
     a = ap.parse_args()
     bench.REX_BIN["path"] = a.rex_bin
     for need in ("Xvfb", "xwd"):
@@ -327,7 +336,9 @@ def main():
     start_display()
 
     cfg = {"runs": a.runs, "first": a.first_timeout, "settle": 3.0, "cpu_window": 3.0}
-    report = {"config": cfg, "tools": {}}
+    report = record.start("windows", "full" if a.runs >= 5 else "quick", {
+        **cfg, "display": f"Xvfb {WIDTH}x{HEIGHT}", "history": f"history_mb = {bench.HISTORY_MB} for dactyl and herdr, rex at its default"})
+    report["tools"] = {}
     sessions = {}
 
     def attempt(name, fn):
@@ -344,7 +355,7 @@ def main():
 
     for name in names:
         report["tools"][name] = {"status": "ok", "runs": []}
-        s = attempt(name, lambda: Session(TOOLS[name], a.base, cfg, a.shots))
+        s = attempt(name, lambda: Session(TOOLS[name], a.base, cfg, a.shots, report["versions"]))
         if s:
             sessions[name] = s
         else:
@@ -356,10 +367,11 @@ def main():
             r = attempt(name, sessions[name].run)
             if r:
                 report["tools"][name]["runs"].append(r)
+            else:
+                bench.cleanup_except([s.srv for s in sessions.values()])
     for entry in report["tools"].values():
         entry["summary"] = {k: summarize([r.get(k) for r in entry["runs"]]) for k, _, _ in METRICS}
-    with open(a.out, "w") as f:
-        json.dump(report, f, indent=2)
+    print(f"json: {record.write(report, a.out)}")
     if all(e["status"] != "ok" for e in report["tools"].values()):
         raise SystemExit("no window was measured")
 

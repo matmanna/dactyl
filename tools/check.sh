@@ -57,6 +57,7 @@ mods() {
 
 bench() {
   python3 bench/test_compare.py
+  python3 -B bench/test_bench.py
   # answers only, one round each; an interpreter that is not installed is skipped
   python3 -B bench/lua/bench.py --quick --only luajit --only lua5.1
 }

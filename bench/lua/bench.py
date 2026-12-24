@@ -13,6 +13,9 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.dirname(HERE))
+import record  # noqa: E402
+
 DACTYL_LUA = os.path.join(ROOT, "compat", "rex-lua", "dactyl-lua")
 REX = os.path.expanduser("~/.local/opt/rex/1.0.1/rex")
 REX_PREVIEW = os.path.expanduser("~/.local/opt/rex/1.1.0-preview.4/rex")
@@ -47,6 +50,7 @@ class Runtime:
             "LANG": os.environ.get("LANG", "C.UTF-8"),
         }
         self.server = None
+        self.versions = {}
         if name.startswith("dactyl"):
             core = os.environ.get("DACTYL_LUA_DCORE") or os.environ.get("DACTYL_CORE") or shutil.which("dcore")
             if not (core and shutil.which("luajit") or core and shutil.which("lua5.1")):
@@ -54,6 +58,9 @@ class Runtime:
             os.symlink(os.path.realpath(core), d + "/bin/dcore")
             self.env["DC_SESSION"] = "bench"
             self.argv = [sys.executable, dactyl_lua, "do"]
+            lua = shutil.which("luajit") or shutil.which("lua5.1")
+            self.versions = {"dactyl-lua": record.scripts(os.path.dirname(dactyl_lua)), "lua": record.binary(lua, ("-v",), self.env),
+                             "dactyl-core": record.binary(core, env=self.env)}
             self.server = json.loads(self.cli(["dcore", "server", "status", "--json"]))["pid"]
         elif name.startswith("rex"):
             if not os.access(rex_bin, os.X_OK):
@@ -61,6 +68,7 @@ class Runtime:
             self.rex = rex_bin
             self.env.update(REX_RUNTIME_DIR=d + "/r", REX_AUTOSTART="0")
             self.argv = [rex_bin, "do"]
+            self.versions = {"rex": record.binary(rex_bin, ("version",), self.env)}
             self.label = self.cli([rex_bin, "version"]).decode().split("\n")[0]
             self.cli([rex_bin, "server", "start"])
             self.server = json.loads(self.cli([rex_bin, "server", "status", "--json"]))["pid"]
@@ -69,6 +77,7 @@ class Runtime:
             if not path:
                 raise LookupError(name + " is not installed")
             self.argv = [path]
+            self.versions = {name: record.binary(path, ("-v",), self.env)}
 
     def cli(self, argv):
         return subprocess.run(argv, env=self.env, cwd=self.dir, check=True, capture_output=True, timeout=60).stdout
@@ -130,8 +139,38 @@ def peak_kb(pid):
         return 0
 
 
-def memory_mb(rt):
-    """peak resident memory of the processes one script run adds, while the script sleeps"""
+def comm(pid):
+    try:
+        with open("/proc/%d/comm" % pid) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def program_memory_mb(rt, name, every=0.002):
+    """peak resident memory of the processes one run of a program adds: each one's own peak, read until it ends"""
+    before = set(descendants(rt.server)) if rt.server else set()
+    p = subprocess.Popen(rt.argv + [program(name)], env=rt.env, cwd=rt.dir, stdout=subprocess.PIPE, text=True)
+    found = {}
+    try:
+        while p.poll() is None:
+            pids = descendants(p.pid)
+            if rt.name.startswith("rex"):
+                pids += [c for c in descendants(rt.server) if c not in before]
+            for pid in pids:
+                found[pid] = max(found.get(pid, 0), peak_kb(pid))
+            time.sleep(every)
+        check(name, p.stdout.read())
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+        p.stdout.close()
+    return round(sum(found.values()) / 1024, 1)
+
+
+def idle_memory_mb(rt):
+    """peak resident memory of the processes a script adds when all it does is sleep"""
     sleeper = ("os.execute('sleep 1')" if rt.name.startswith("lua") else "rex.sleep(1)")
     before = set(descendants(rt.server)) if rt.server else set()
     p = subprocess.Popen(rt.inline(sleeper), env=rt.env, cwd=rt.dir, stdout=subprocess.DEVNULL)
@@ -141,12 +180,8 @@ def memory_mb(rt):
         pids += [c for c in descendants(rt.server) if c not in before]
     found = {}
     for pid in pids:
-        try:
-            with open("/proc/%d/comm" % pid) as f:
-                name = f.read().strip()
-        except OSError:
-            continue
-        if name not in ("sh", "sleep"):
+        name = comm(pid)
+        if name and name not in ("sh", "sleep"):
             found["%s:%d" % (name, pid)] = peak_kb(pid)
     p.wait()
     return {k: round(v / 1024, 1) for k, v in found.items()}
@@ -176,7 +211,8 @@ def table(results, runtimes):
         lines.append(row(name.replace("_", " "), ["%.0f" % results[r]["programs"][name]["wall_ms"] for r in runtimes]))
     lines.append(row("all 19", ["%.0f" % sum(p["wall_ms"] for p in results[r]["programs"].values()) for r in runtimes]))
     lines.append(row("empty script", ["%.1f" % results[r]["startup_ms"] for r in runtimes]))
-    lines.append(row("peak memory, MB", ["%.0f" % sum(results[r]["memory_mb"].values()) for r in runtimes]))
+    lines.append(row("memory, script that only sleeps, MB", ["%.0f" % sum(results[r]["idle_memory_mb"].values()) for r in runtimes]))
+    lines.append(row("peak memory, highest of the 19, MB", ["%.0f" % max(p["memory_mb"] for p in results[r]["programs"].values()) for r in runtimes]))
     return "\n".join(lines)
 
 
@@ -203,7 +239,7 @@ def main():
     ap.add_argument("--rex-preview-bin", default=os.environ.get("REX_PREVIEW_BIN") or REX_PREVIEW, help="a second rex to measure")
     ap.add_argument("--before", metavar="DACTYL_LUA", help="an older copy of dactyl-lua, measured beside this one")
     ap.add_argument("--no-calls", action="store_true", help="leave out the host call and event timings")
-    ap.add_argument("--out", help="write the results as json")
+    ap.add_argument("--out", help="json path (default: bench/results/<time>-lua-<mode>.json). --quick writes none")
     a = ap.parse_args()
     missing = sorted(set(EXPECTED) ^ {n[:-4] for n in os.listdir(os.path.join(HERE, "programs")) if n.endswith(".lua")})
     if missing:
@@ -229,6 +265,7 @@ def main():
                     check(name, rt.run([program(name)], rounds=1)[1])
                 print("%s: %d answers ok" % (rt.name, len(EXPECTED)))
             return
+        report = record.start("lua", "full" if a.runs >= 5 else "quick", {"runs": a.runs, "programs": sorted(EXPECTED), "login_scope": False})
         times = {rt.name: {n: [] for n in EXPECTED} for rt in started}
         empty = {rt.name: [] for rt in started}
         # runtimes take turns, so a busy moment on the machine lands on all of them
@@ -246,8 +283,11 @@ def main():
                 "programs": {n: {"wall_ms": median(w for w, _ in v) * 1000, "inside_ms": median(s for _, s in v) * 1000}
                              for n, v in times[rt.name].items()},
                 "startup_ms": median(empty[rt.name]) * 1000,
-                "memory_mb": memory_mb(rt),
+                "idle_memory_mb": idle_memory_mb(rt),
             }
+            for name in sorted(EXPECTED):
+                results[rt.label]["programs"][name]["memory_mb"] = median(program_memory_mb(rt, name) for _ in range(3))
+            report["versions"][rt.label] = rt.versions
         calls = [rt for rt in started if rt.name.startswith("dactyl") and not a.no_calls]
         seen = {rt.name: [] for rt in calls}
         for _ in range(a.runs):
@@ -257,11 +297,13 @@ def main():
             results[rt.label]["calls"] = {k: median(s[k] for s in seen[rt.name]) for k in seen[rt.name][0]}
         if results:
             print(table(results, list(results)))
+            if any(rt.name.startswith("dactyl") for rt in started):
+                print("\ndactyl ran without the systemd scope a login session adds around lua, so its times leave that out")
         if seen:
             print("\n" + calls_table(results, list(seen)))
-        if a.out:
-            with open(a.out, "w") as f:
-                json.dump({"runs": a.runs, "results": results}, f, indent=2)
+        if results:
+            report["results"] = results
+            print("\njson: " + record.write(report, a.out))
     finally:
         for rt in started:
             rt.stop()
