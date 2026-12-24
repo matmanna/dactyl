@@ -3,9 +3,14 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props } from "herdr";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
+import { shortcut } from "./dactyl-shortcut.js";
+import { askClose } from "./dactyl-close.js";
 
 export default class DactylPaneMenu extends View {
-  init() {
+  init(_props, cx) {
+    this.at = 0;
+    this.handle = cx.focus_handle();
+    this.handle.focus();
     this.overlay = props()?.overlay;
     this.pane = props()?.pane;
     popupOpened("dactyl-pane-menu", this.overlay, this.pane);
@@ -15,24 +20,44 @@ export default class DactylPaneMenu extends View {
     popupClosed("dactyl-pane-menu", this.overlay, this.pane);
   }
 
-  item(t, id, label, action, keys) {
-    return h_flex().id(id).h(32).px(10).gap(8).items_center().rounded(8).cursor_pointer()
-      .hover((s) => s.bg(t.hover))
-      .on_click(() => { closeOverlay(props()?.overlay); action(); })
-      .child(div().flex_1().text_size(13).text_color(t.foreground).child(label))
-      .when(Boolean(keys), (e) => e.child(div().text_size(12).text_color(t.dim).child(keys)));
+  items() {
+    const pane = props()?.pane;
+    const item = (id, label, command, args) => ({ id, label, key: shortcut(command, args), go: () => run(command, args) });
+    return [
+      item("pm-split-r", "Split right", "pane.split", { direction: "right", pane }),
+      item("pm-split-d", "Split down", "pane.split", { direction: "down", pane }),
+      item("pm-zoom", "Zoom pane", "pane.zoom", { pane }),
+      item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
+      { id: "pm-close", label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) },
+    ];
+  }
+
+  choose(it) {
+    closeOverlay(props()?.overlay);
+    it.go();
   }
 
   render() {
     const t = theme();
-    const pane = props()?.pane;
-    const terminal = props()?.terminal;
-    return v_flex().id("dactyl-pane-menu").w(220).p(8).rounded(12).bg(t.popover).border(1).border_color(t.border).gap(2)
-      .child(this.item(t, "pm-split-r", "Split right", () => run("pane.split", { direction: "right", pane })))
-      .child(this.item(t, "pm-split-d", "Split down", () => run("pane.split", { direction: "down", pane })))
-      .child(this.item(t, "pm-zoom", "Zoom pane", () => run("pane.zoom", { pane })))
-      .child(this.item(t, "pm-rename", "Rename pane", () => run("pane.rename", { pane, name: "" })))
-      .child(div().h(1).my(4).bg(t.border))
-      .child(this.item(t, "pm-close", "Close pane", () => run("pane.close", { pane })));
+    const list = this.items();
+    const on = t.accent_foreground ?? "#FFFFFF";
+    return v_flex().id("dactyl-pane-menu").track_focus(this.handle).w(220).p(8).rounded(12).bg(t.popover).border(1).border_color(t.border).gap(2)
+      .on_key_down((e, cx) => {
+        if (e.key === "down") this.at = (this.at + 1) % list.length;
+        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
+        else if (e.key === "enter") this.choose(list[this.at]);
+        else if (e.key === "escape") closeOverlay(props()?.overlay);
+        else return;
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .children(list.map((it, i) => v_flex()
+        .when(Boolean(it.sep), (e) => e.child(div().h(1).mb(4).mt(2).bg(t.border)))
+        .child(h_flex().id(it.id).h(32).px(10).gap(8).items_center().rounded(8).cursor_pointer()
+          .when(i === this.at, (e) => e.bg(t.select ?? t.accent))
+          .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
+          .on_click(() => this.choose(it))
+          .child(div().flex_1().text_size(13).text_color(i === this.at ? on : t.foreground).child(it.label))
+          .when(Boolean(it.key), (e) => e.child(div().text_size(12).text_color(i === this.at ? on : t.dim).child(it.key))))));
   }
 }

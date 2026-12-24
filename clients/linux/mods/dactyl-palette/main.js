@@ -9,6 +9,7 @@ import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./match.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
+import { askClose, isClose } from "./dactyl-close.js";
 import { themeGroup, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
 import { COMMANDS, HIDDEN, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 
@@ -341,7 +342,7 @@ function lookEntries(list) {
   for (const x of themes()) {
     if (!fits(x.name)) continue;
     const group = themeGroup(x.name);
-    const short = look ? `Glass ${x.light ? "light" : "dark"}` : label(x.name);
+    const short = look ? `Glass ${x.name.includes("charcoal") ? "charcoal " : ""}${x.light ? "light" : "dark"}` : label(x.name);
     list.push({
       id: `theme:${x.name}`, scope: "look", group: group ?? "Look", extra: Boolean(group), title: `Theme: ${group ? themeTitle(x.name) : short}`, where: "look / theme",
       topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: isNow(x.colors) ? "current" : "",
@@ -512,7 +513,10 @@ export default class DactylPalette extends View {
       else if (e.fn) failed = (await e.fn()) ?? null;
       if (failed) notify({ title: failed, level: "error" });
       this.dismiss();
-      for (const [name, args] of e.steps ?? []) run(name, args);
+      for (const [name, args] of e.steps ?? []) {
+        if (isClose(name)) askClose(name, args);
+        else run(name, args);
+      }
     });
   }
 

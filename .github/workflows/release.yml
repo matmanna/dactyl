@@ -140,8 +140,10 @@ jobs:
           path: built
           merge-multiple: true
 
-      - name: Install zig, which builds the windows hc shim
-        run: python3 -m pip install --user ziglang
+      # builds the windows hc shim. a pinned action, not a package from pypi: this job holds the signing key
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
 
       - name: Assemble release files
         env:
@@ -154,6 +156,7 @@ jobs:
             : "${RELEASE_SIGNING_KEY:?set the RELEASE_SIGNING_KEY secret}"
             umask 077
             printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release_key"
+            unset RELEASE_SIGNING_KEY
             export RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release_key"
           fi
           sh services/install/build-dist.sh built

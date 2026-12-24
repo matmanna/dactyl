@@ -39,11 +39,12 @@ def first_run(home):
 
 def seed_defaults(keys):
     """herdr-app writes its own shortcuts only when a home has no keys.json, and ours is made first."""
-    if {"tab.new", "space.new"} & {v for v in keys.get("global", {}).values() if isinstance(v, str)}:
-        return
+    own = {"tab.new", "space.new"} & {v for v in keys.get("global", {}).values() if isinstance(v, str)}
     for scope, binds in load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "herdr-keys.json")).items():
         for key, command in binds.items():
-            keys.setdefault(scope, {}).setdefault(key, command)
+            # zoom keys are added to every home: without them ctrl with + or - does nothing
+            if not own or command.startswith("app.zoom_"):
+                keys.setdefault(scope, {}).setdefault(key, command)
 
 
 def layouts(src, dst):

@@ -1,0 +1,239 @@
+// run: node clients/linux/tools/test-motion.mjs
+// draws the real top bar and sidebar against stand-ins for herdr-app, then reads back what they asked for
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const here = new URL("..", import.meta.url).pathname;
+const out = mkdtempSync(join(tmpdir(), "motion-"));
+writeFileSync(join(out, "package.json"), '{"type":"module"}');
+
+const HERDR = new Set();
+const copy = (from, to) => {
+  const src = readFileSync(from, "utf8").replace(/^import \{([^}]*)\} from "herdr";/gm, (_m, names) => {
+    for (const n of names.split(",")) HERDR.add(n.trim().split(/\s+as\s+/)[0]);
+    return `import {${names}} from "./herdr.js";`;
+  }).replace(/from "gpui-(kit|base)"/g, 'from "./gpui.js"');
+  writeFileSync(to, src);
+};
+for (const f of readdirSync(`${here}shared`)) copy(`${here}shared/${f}`, join(out, f));
+copy(`${here}mods/dactyl-topbar/main.js`, join(out, "topbar.js"));
+copy(`${here}mods/dactyl-studio-sidebar/main.js`, join(out, "sidebar.js"));
+copy(`${here}mods/dactyl-welcome/main.js`, join(out, "welcome.js"));
+writeFileSync(join(out, "herdr.js"), [...HERDR].filter(Boolean).map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
+writeFileSync(join(out, "gpui.js"), `
+const used = new WeakSet();
+const make = (kind, args) => {
+  const node = { kind, args, calls: [], kids: [] };
+  const el = new Proxy(node, { get(t, name) {
+    if (name in t) return t[name];
+    if (name === "then" || typeof name === "symbol") return undefined;
+    return (...a) => {
+      if (name === "when") { if (a[0]) a[1](el); return el; }
+      if (name === "child" || name === "children") {
+        for (const kid of [a[0]].flat()) {
+          if (kid?.calls) { if (used.has(kid)) throw new Error("element was already added to a parent"); used.add(kid); }
+          t.kids.push(kid);
+        }
+      } else t.calls.push([name, ...a]);
+      return el;
+    };
+  } });
+  return el;
+};
+export const div = (...a) => make("div", a), h_flex = (...a) => make("h_flex", a), v_flex = (...a) => make("v_flex", a);
+export const svg = (...a) => make("svg", a), image = (...a) => make("image", a);
+export class View {}
+export const Input = { new: (...a) => make("input", a) };
+export const InputState = { new: () => ({ on() {}, value: () => "", focus() {}, blur() {}, set_value() {} }) };
+`);
+
+let bad = 0;
+const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
+
+const theme = { chrome: "#101010", raised: "#202020", hover: "#303030", selected: "#404040", background: "#000000", foreground: "#ffffff", muted: "#999999", dim: "#777777", needs: "#ff7a59", failed: "#f2615a", done: "#6fcf97", accent: "#2f6fd6", border: "#333333" };
+const program = { key: "claude", name: "Claude Code", agent: true };
+const tab = (id, index) => ({ id, index, name: id, active: index === 0 });
+const world = { options: {}, shared: {}, spaces: [], agents: [], panes: [] };
+globalThis.H = {
+  theme: () => theme, layoutOptions: () => world.options, layout: () => ({}), layouts: () => [], settings: () => ({}), themes: () => [],
+  shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; },
+  spaces: () => world.spaces, panes: () => world.panes, agents: () => world.agents, terminals: () => [], machines: () => [],
+  focused: () => null, window: () => ({ visible: true, platform: "linux", buttons: false }), checking: () => true,
+  home: () => "/h", appHome: () => "/a", props: () => ({}), updates: () => null,
+  nextCommand: () => new Promise(() => {}), exec: async () => ({ code: 1, stdout: "", stderr: "" }), readTextFile: async () => null, writeTextFile: async () => {},
+  run: () => {}, openOverlay: () => "", closeOverlay: () => {}, notify: () => {}, fetch: async () => null,
+};
+
+let clock = 1000000;
+Date.now = () => clock;
+const timers = [];
+const cx = {
+  notify() {}, spawn() {}, focus_handle: () => ({ focus() {} }),
+  timer: { after: (ms, fn) => timers.push({ at: clock + ms, fn }), every: () => {} },
+};
+const pass = (ms) => {
+  const until = clock + ms;
+  for (;;) {
+    timers.sort((a, b) => a.at - b.at);
+    if (!timers.length || timers[0].at > until) break;
+    const t = timers.shift();
+    clock = t.at;
+    t.fn(cx);
+  }
+  clock = until;
+};
+
+const load = (f) => import(join(out, f));
+const motion = await load("dactyl-motion.js");
+const icons = await load("dactyl-icons.js");
+
+const walk = (node, seen = []) => {
+  if (!node || typeof node !== "object") return seen;
+  seen.push(node);
+  for (const k of node.kids) walk(k, seen);
+  return seen;
+};
+const idOf = (n) => n.calls.find((c) => c[0] === "id")?.[1];
+const has = (n, name) => n.calls.some((c) => c[0] === name);
+const moving = (tree) => walk(tree).filter((n) => ["loop", "spin", "spring", "transition"].some((m) => has(n, m)));
+const byId = (tree, id) => walk(tree).find((n) => idOf(n) === id);
+
+// the pure parts
+check("reduce motion on wins over the desktop", motion.reducedBy("on", false) === true);
+check("reduce motion off wins over the desktop", motion.reducedBy("off", true) === false);
+check("follow system follows it", motion.reducedBy("system", true) && motion.reducedBy(undefined, true) && !motion.reducedBy("system", undefined));
+check("the portal's answer is read", motion.systemReduced("(<uint32 1>,)", "") && !motion.systemReduced("(<uint32 0>,)", "false"));
+check("gnome's switch is used without a portal", motion.systemReduced("", "false\n") && !motion.systemReduced("", "true\n") && !motion.systemReduced("", ""));
+const arrange = await load("dactyl-arrange.js");
+check("a changed choice is copied to the other layouts", arrange.motionChange({ name: "dactyl", value: "system" }, "dactyl", "on"));
+check("switching layouts does not copy anything", !arrange.motionChange({ name: "dactyl", value: "on" }, "dactyl-glass", "system") && !arrange.motionChange(null, "dactyl", "on"));
+for (const name of arrange.LAYOUTS) {
+  const o = JSON.parse(readFileSync(`${here}layout/${name}.json`, "utf8")).options.reduce_motion;
+  check(`${name}: has the choice, following the system by default`, o?.default === "system" && o.choices.map((c) => c.value).join() === "system,off,on");
+}
+
+// icon edges
+for (const h of [18, 20, 24]) {
+  const cards = icons.stackCards(3, h);
+  const all = [cards.ring, ...Object.values(cards.front), ...cards.behind.flatMap((c) => Object.values(c))];
+  check(`stack at ${h}: whole pixels`, all.every(Number.isInteger) && cards.ring >= 1);
+}
+check("a see-through row gets no ring around the cards", icons.ringOf("#FFFFFF1A", "#1E1F239C").card === "#00000000" && icons.ringOf("#FFFFFF1A", "#1E1F239C").dot === "#1E1F23");
+check("a solid row gets its own color", icons.ringOf("#202020", "#101010").card === "#202020");
+const boxes = (tree) => walk(tree).filter((n) => has(n, "absolute") && has(n, "bg"));
+check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program], 24)).length === 0 && boxes(icons.deck([program], 20)).length === 0);
+
+// rows: opening, closing, moving
+{
+  const s = new motion.Slots();
+  const items = (...ids) => ids.map((id) => ({ id, data: id }));
+  const phases = () => s.list.map((e) => `${e.id}:${e.phase}`).join(" ");
+  s.update("a", items("x", "y"), cx);
+  check("nothing moves on window start", phases() === "x:live y:live");
+  clock += 5000;
+  for (const id of ["x", "y"]) s.measured(id, 100, cx);
+  s.update("a", items("x", "y", "z"), cx);
+  check("a new tab starts with no width", phases() === "x:live y:live z:enter");
+  s.measured("z", 80, cx);
+  check("and grows once measured", s.list[2].phase === "grow");
+  pass(400);
+  s.update("a", items("x", "z"), cx);
+  check("a closed tab stays to shrink", phases() === "x:live y:exit z:live");
+  pass(30);
+  check("then shrinks", s.list[1].phase === "shrink");
+  pass(400);
+  check("then is gone", phases() === "x:live z:live");
+  s.update("a", items("z", "x"), cx);
+  check("a moved tab starts where it was", s.list.map((e) => `${e.phase} ${e.by}`).join() === "shift 100,shift -80");
+  pass(30);
+  check("then slides", s.list.every((e) => e.phase === "slide"));
+  pass(400);
+  s.update("b", items("q"), cx);
+  check("another session is just shown", phases() === "q:live");
+  s.update("b", items("q", "r"), cx, true);
+  check("hidden or reduced, nothing moves", phases() === "q:live r:live");
+  for (let i = 0; i < 10; i++) s.update("b", items("q", "r", ...Array.from({ length: i + 1 }, (_v, n) => `n${n}`)), cx);
+  pass(1000);
+  check("ten opened at once all settle", s.list.length === 12 && s.list.every((e) => e.phase === "live"));
+}
+
+// the hop settles
+{
+  const h = new motion.Hops();
+  clock += 5000;
+  h.see("t", "blocked", cx);
+  check("no hop for what was already there", timers.length === 0);
+  h.see("t", "working", cx);
+  h.see("t", "blocked", cx);
+  pass(20);
+  check("it hops when it starts to need you", h.up.has("t"));
+  pass(2000);
+  check("and then rests", !h.up.has("t") && timers.length === 0);
+}
+
+// the drawn mods
+const spaces = [
+  { id: "s1", name: "shop", active: true, index: 0, folder: "/h/shop", tabs: [tab("one", 0), tab("two", 1)] },
+  { id: "s2", name: "blog", active: false, index: 1, folder: "/h/blog", tabs: [tab("three", 0)] },
+];
+const panes = ["one", "two", "three"].map((id) => ({ pane: `p-${id}`, tab: id, terminal: `t-${id}`, program, focused: id === "one" }));
+const agent = (id, space, status) => ({ address: `t-${id}`, tab: id, space, status, space_name: space, program });
+const Topbar = (await load("topbar.js")).default;
+const Sidebar = (await load("sidebar.js")).default;
+
+const draw = (View) => {
+  const view = new View();
+  view.init({}, cx);
+  return () => view.render(cx);
+};
+world.spaces = spaces;
+world.panes = panes;
+world.options = { bar_tabs: "always", reduce_motion: "off" };
+world.agents = [agent("one", "s1", "working"), agent("two", "s1", "idle"), agent("three", "s2", "idle")];
+const views = { bar: draw(Topbar), side: draw(Sidebar) };
+for (const v of Object.values(views)) v();
+clock += 5000;
+world.agents = [agent("one", "s1", "working"), agent("two", "s1", "blocked"), agent("three", "s2", "blocked")];
+for (const v of Object.values(views)) v();
+check("with motion on, something moves", moving(views.bar()).length > 0 && moving(views.side()).length > 0);
+pass(2000);
+
+const settled = views.side();
+const clipped = walk(settled).filter((n) => has(n, "overflow_hidden") && /-body$|^tabs-s1$/.test(idOf(n) ?? ""));
+check("open folds do not cut the icons off", Boolean(byId(settled, "tabs-s1")) && clipped.length === 0);
+check("a folded session's tabs stay clipped", has(byId(settled, "tabs-s2"), "overflow_hidden"));
+check("no icon loops for ever", moving(settled).every((n) => !n.calls.some((c) => c[0] === "loop" && c[1] === "top")));
+
+// a closing row is drawn again from what it was, and herdr-app takes each element only once
+const redraws = () => { try { for (let i = 0; i < 3; i++) { views.side(); views.bar(); pass(30); } return true; } catch (e) { console.log(e.message); return false; } };
+world.spaces = [{ ...spaces[0], tabs: [tab("one", 0), tab("two", 1), tab("five", 2)] }, spaces[1]];
+redraws();
+pass(2000);
+redraws();
+world.spaces = spaces;
+check("a closing tab can be drawn while it closes", redraws());
+pass(2000);
+world.spaces = [spaces[0]];
+check("a closing session can be drawn while it closes", redraws());
+pass(2000);
+world.spaces = spaces;
+redraws();
+pass(2000);
+
+world.options = { bar_tabs: "always", reduce_motion: "on" };
+world.agents = [agent("one", "s1", "working"), agent("two", "s1", "idle"), agent("three", "s2", "idle")];
+for (const v of Object.values(views)) v();
+world.agents = [agent("one", "s1", "working"), agent("two", "s1", "blocked"), agent("three", "s2", "blocked")];
+for (const [name, v] of Object.entries(views)) check(`reduce motion: nothing in the ${name} moves`, moving(v()).length === 0 && timers.length === 0);
+world.spaces = [{ ...spaces[0], tabs: [tab("one", 0), tab("two", 1), tab("four", 2)] }, spaces[1]];
+check("reduce motion: a new tab is just there", moving(views.bar()).length === 0 && moving(views.side()).length === 0 && Boolean(byId(views.bar(), "tb-tab-four")));
+world.options = { bar_tabs: "always", reduce_motion: "system" };
+world.shared["dactyl.motion.system"] = true;
+check("follow system: the desktop's choice applies", moving(views.bar()).length === 0 && moving(views.side()).length === 0);
+const welcome = draw((await load("welcome.js")).default)();
+check("reduce motion: the welcome card and mascot are still, eyes open", moving(welcome).length === 0 && walk(welcome).some((n) => has(n, "h") && n.calls.some((c) => c[0] === "h" && c[1] === 11)));
+world.options = { reduce_motion: "off" };
+check("the welcome moves otherwise", moving(draw((await load("welcome.js")).default)()).length > 0);
+
+process.exit(bad ? 1 : 0);

@@ -86,7 +86,17 @@ fi
 use_groups_for_core
 echo "Starting Dactyl window from $DEMO_HOME on $CORE_KIND-core"
 start_window
-sleep 3
+# a slow machine takes longer to answer than a fast one
+for _ in $(seq 240); do
+  HERDR_APP_HOME="$DEMO_HOME" herdr-app status >/dev/null 2>&1 && break
+  kill -0 $! 2>/dev/null || break
+  sleep 0.25
+done
+if ! HERDR_APP_HOME="$DEMO_HOME" herdr-app status >/dev/null 2>&1; then
+  echo "the Dactyl window did not start. its log, $DEMO_HOME/app.log:" >&2
+  tail -n 20 "$DEMO_HOME/app.log" >&2
+  exit 1
+fi
 # keep a dactyl layout the person chose (glass or plain); only switch from another one
 python3 "$HERE/setup/rebrand.py" "$DEMO_HOME" >/dev/null 2>&1 || true
 HERDR_APP_HOME="$DEMO_HOME" herdr-app status | grep -q '"layout": *"dactyl' \
