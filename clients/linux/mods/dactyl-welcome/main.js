@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions } from "herdr";
+import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions, notify } from "herdr";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 
 const LOOKS = [
@@ -83,9 +83,24 @@ export default class DactylWelcome extends View {
     closeOverlay(props()?.overlay);
   }
 
-  start() {
-    this.close();
-    if (spaces().length === 0) run("space.new", {});
+  // closing drops whatever a choice was still waiting on, so finish those first
+  leave(cx, then = () => {}) {
+    cx.spawn(async () => {
+      const waiting = this.waiting;
+      this.waiting = null;
+      try {
+        await waiting?.();
+        await this.writing;
+      } catch (e) {
+        notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
+      }
+      this.close();
+      then();
+    });
+  }
+
+  start(cx) {
+    this.leave(cx, () => { if (spaces().length === 0) run("space.new", {}); });
   }
 
   // eyes shut on the way up, open on landing
@@ -107,10 +122,15 @@ export default class DactylWelcome extends View {
     const turn = (this.fade = (this.fade ?? 0) + 1);
     this.old = { t: theme(), view: this.view(), gone: false };
     this.veil = true;
+    this.waiting = change;
     cx.notify();
     cx.spawn(async (cx) => {
       await cx.sleep(DIP);
-      await change();
+      if (this.waiting === change) {
+        this.waiting = null;
+        this.writing = change();
+        await this.writing;
+      }
       await cx.sleep(90);
       if (turn !== this.fade) return;
       this.old = { ...this.old, gone: true };
@@ -164,7 +184,8 @@ export default class DactylWelcome extends View {
     this.hop(cx);
     cx.notify();
     if (key !== "window") {
-      cx.spawn(async () => setOption(key, value));
+      this.writing = setOption(key, value);
+      cx.spawn(async () => this.writing);
       return;
     }
     if ((value === "glass") === glassOn()) return;
@@ -224,7 +245,7 @@ export default class DactylWelcome extends View {
       (cx) => this.wear(i, cx), i));
     const row = (key, list, now, draw) => list.map(([value, label]) => this.tile(t, `${key}-${value}`, label, value === now, this.picture(plain, draw(value)), (cx) => this.pick(key, value, cx)));
     const start = h_flex().id("welcome-start").h(36).px(20).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground)
-      .font_medium().cursor_pointer().hover((s) => s.opacity(0.9)).on_click(() => this.start())
+      .font_medium().cursor_pointer().hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.start(cx))
       .child(spaces().length === 0 ? "Open a terminal" : "Done");
     const rows = v_flex().w_full().gap(16)
       .child(this.group(t, "Look", 1, looks))
@@ -264,8 +285,8 @@ export default class DactylWelcome extends View {
         const from = Math.max(0, at);
         if (e.key === "right" || e.key === "tab") this.wear((from + 1) % LOOKS.length, cx);
         else if (e.key === "left") this.wear((from + LOOKS.length - 1) % LOOKS.length, cx);
-        else if (e.key === "enter") this.start();
-        else if (e.key === "escape") this.close();
+        else if (e.key === "enter") this.start(cx);
+        else if (e.key === "escape") this.leave(cx);
         else return;
         cx.stop_propagation();
       })

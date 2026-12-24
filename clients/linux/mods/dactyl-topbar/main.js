@@ -15,6 +15,7 @@ import { followOptions } from "./dactyl-arrange.js";
 import { watchUpdates } from "./dactyl-update.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
+import { askClose } from "./dactyl-close.js";
 import { tabsInBar } from "./dactyl-bar.js";
 
 const DECK_H = 20;
@@ -252,7 +253,8 @@ export default class DactylTopbar extends View {
     // Tabs
     const tabEls = [];
     const agentList = inBar ? agents() : [];
-    for (const tab of inBar ? tabs : []) {
+    const away = tabs.filter((tb) => tb.settled);
+    for (const tab of inBar ? tabs.filter((tb) => !tb.settled) : []) {
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);
       const p = tabPanes[0];
       const label = tabLabel(tab, p);
@@ -279,7 +281,7 @@ export default class DactylTopbar extends View {
             .when(!showX, (e) => e.invisible())
             .hover((h) => h.bg(t.hover).text_color(t.foreground))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: tab.id }); })
+            .on_click((_e, cx) => { cx.stop_propagation(); askClose("tab.close", { id: tab.id }); })
             .child(svg("mods/dactyl-topbar/x.svg").size(12))
         );
       tabEls.push(el);
@@ -291,6 +293,15 @@ export default class DactylTopbar extends View {
         .on_click(() => run("tab.new"))
         .child(svg("mods/dactyl-topbar/plus.svg").size(16))
     );
+    if (inBar && away.length) {
+      tabEls.push(
+        soft(div().id("tb-away").h(32).px(10).flex().flex_none().items_center()).text_size(12).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (e) => { this.awayAt = e.bounds; })
+          .on_click(() => openOverlay({ mod: "dactyl-menu", kind: "popup", width: 230, height: 420, at: below(this.awayAt, 230), props: { kind: "away", target: { id: active.id } } }))
+          .child(`${away.length} put away`)
+      );
+    }
     parts.push(h_flex().id("tb-tabs").flex_1().min_w(0).ml(4).gap(4).items_center().overflow_x_scroll().children(tabEls));
     if (this.zoomNote) parts.push(div().id("tb-zoom").flex_none().text_size(12).text_color(t.muted).child(this.zoomNote));
     // Activity and the palette sit at the right end while the sidebar is closed
