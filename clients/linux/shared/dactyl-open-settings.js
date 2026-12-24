@@ -6,9 +6,11 @@ export const SECTIONS = [
   ["layout", "Layout"],
   ["closing", "Closing"],
   ["terminal", "Terminal"],
-  ["notifications", "Notifications"],
   ["keyboard", "Keyboard"],
+  ["notifications", "Notifications"],
   ["machines", "Machines"],
+  ["agents", "Agents"],
+  ["server", "Server"],
   ["about", "About"],
 ];
 

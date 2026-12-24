@@ -111,5 +111,6 @@ limited "login_path" 0 "/" do -e 'return rex.exec.login_path()'
 rm "$dir/config/dactyl/init.lua"
 
 python3 -B "$here/blocks.py"
+python3 -B "$here/sandbox.py"
 if grep -h '^FAIL' api.out more.out window.out; then exit 1; fi
 echo "passed: $(cat api.out more.out window.out | grep -c '^ok') checks"

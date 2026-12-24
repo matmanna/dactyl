@@ -1,4 +1,5 @@
 local unpack = unpack or table.unpack
+dofile((arg[0]:match("^(.*/)") or "./") .. "sandbox.lua")
 local loadstring = loadstring or load
 
 dofile((debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "ext.lua")

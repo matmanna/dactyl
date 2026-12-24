@@ -10,12 +10,12 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-HOME = Path.home()
 TICK = os.sysconf("SC_CLK_TCK")
 BOOT = time.time() - float(open("/proc/uptime").read().split()[0])
 
@@ -46,6 +46,49 @@ def processes():
             }
         except (OSError, ValueError, IndexError):
             continue
+
+
+def open_files(pid):
+    try:
+        for fd in os.listdir(f"/proc/{pid}/fd"):
+            try:
+                yield fd, os.readlink(f"/proc/{pid}/fd/{fd}")
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def job(pid):
+    """the process and its children in the same process group, so not the tools an agent runs"""
+    yield pid
+    for f in Path(f"/proc/{pid}/task").glob("*/children"):
+        try:
+            for child in map(int, f.read_text().split()):
+                if os.getpgid(child) == os.getpgid(pid):
+                    yield from job(child)
+        except OSError:
+            pass
+
+
+def last_write(pid, name):
+    """an appended file the process holds open, and where its own last write to it ended"""
+    path, end = None, 0
+    for fd, link in open_files(pid):
+        if link.endswith(name):
+            try:
+                pos = int(Path(f"/proc/{pid}/fdinfo/{fd}").read_text().split()[1])
+            except (OSError, ValueError, IndexError):
+                continue
+            if pos >= end:
+                path, end = link, pos
+    return path, end
+
+
+def before(path, end, size):
+    with open(path, "rb") as f:
+        f.seek(max(0, end - size))
+        return f.read(min(end, size))
 
 
 RESUME = {
@@ -93,31 +136,45 @@ def resume(name, rest):
 
 
 def codex(p, rest):
+    rollouts = []
+    for pid in job(p["pid"]):
+        rollouts += [link for _, link in open_files(pid) if re.search(r"/rollout-[^/]*\.jsonl$", link)]
+    try:
+        # codex keeps the sessions left behind by /new open: the one written to last is current
+        for f in sorted(set(rollouts), key=os.path.getmtime, reverse=True):
+            with open(f) as lines:
+                meta = json.loads(lines.readline()).get("payload", {})
+            sub = meta.get("thread_source") == "subagent" or isinstance(meta.get("source"), dict)
+            if meta.get("id") and not sub:
+                return ["codex", "resume", meta["id"]]
+    except (OSError, ValueError):
+        pass
     if "resume" in rest:
         tail = [a for a in rest[rest.index("resume") + 1:] if not a.startswith("-")]
         if tail:
             return ["codex", "resume", tail[0]]
-    best = None
-    root = HOME / ".codex" / "sessions"
-    for f in sorted(root.glob("*/*/*/rollout-*.jsonl"), reverse=True)[:60]:
-        try:
-            if f.stat().st_mtime < p["started"] - 5:
-                continue
-            meta = json.loads(f.open().readline()).get("payload", {})
-        except (OSError, ValueError):
-            continue
-        if meta.get("cwd") != p["cwd"] or not meta.get("id"):
-            continue
-        birth = time.mktime(time.strptime(f.name[8:27], "%Y-%m-%dT%H-%M-%S"))
-        if birth >= p["started"] - 5 and (best is None or birth < best[0]):
-            best = (birth, meta["id"])
-    return ["codex", "resume", best[1]] if best else ["codex"]
+    return ["codex"]
 
 
 def opencode(p, rest):
+    log, end = last_write(p["pid"], "/opencode/log/opencode.log")
+    try:
+        # one log for all opencode processes: this one's last line names its run
+        run = re.findall(rb" run=(\w+) ", before(log, end, 1 << 16))[-1] if log else None
+        text = before(log, os.path.getsize(log), 1 << 22) if run else b""
+    except (OSError, IndexError):
+        run = None
+    if run:
+        children = set(re.findall(rb"message=created id=(ses_\w+) [^\n]*parentID=ses_", text))
+        used = re.findall(rb" run=" + run + rb" [^\n]*session\.id=(ses_\w+)", text)
+        used = [i for i in used if i not in children]
+        if used:
+            return ["opencode", "-s", used[-1].decode()]
     for flag in ("-s", "--session"):
         if flag in rest and rest.index(flag) + 1 < len(rest):
             return ["opencode", "-s", rest[rest.index(flag) + 1]]
+    if run:
+        return ["opencode"]
     try:
         out = subprocess.run(["opencode", "session", "list", "--format", "json", "-n", "30"], cwd=p["cwd"],
                              capture_output=True, text=True, timeout=20).stdout
@@ -129,7 +186,22 @@ def opencode(p, rest):
     return ["opencode", "-s", rows[0]["id"]] if rows else ["opencode"]
 
 
+CRUSH_SEEN = {}
+
+
 def crush(p, rest):
+    key = (p["pid"], p["started"])
+    log, end = last_write(p["pid"], "/logs/crush.log")
+    try:
+        # processes share the folder's log, so only the line this one wrote last is surely its own
+        line = before(log, end, 1 << 16).rstrip(b"\n").rsplit(b"\n", 1)[-1] if log else b""
+    except OSError:
+        line = b""
+    found = re.search(rb'"session_id":"([0-9a-f-]{36})"', line)
+    if found:
+        CRUSH_SEEN[key] = found[1].decode()
+    if key in CRUSH_SEEN:
+        return ["crush", "--session", CRUSH_SEEN[key]]
     for flag in ("--session", "-s"):
         if flag in rest and rest.index(flag) + 1 < len(rest):
             return ["crush", "--session", rest[rest.index(flag) + 1]]

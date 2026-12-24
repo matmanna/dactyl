@@ -70,7 +70,7 @@ done
 gone "$bin/dactyl-app"
 if [ -f "$apps/dactyl.desktop" ] && grep -q "^Exec=$bin/dactyl-app" "$apps/dactyl.desktop"; then gone "$apps/dactyl.desktop"; fi
 
-# the resume reporter and the agent hooks, as clients/linux/setup/resume.py adds them
+# the resume reporter and the agent hooks, as clients/linux/setup/agents.py adds them
 unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/dactyl-agent-resume.service
 run="ExecStart=/usr/bin/env python3 $share/dactyl-agent-resume.py"
 if [ -f "$unit" ] && grep -qxF "$run" "$unit"; then
