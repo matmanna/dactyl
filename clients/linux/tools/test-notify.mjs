@@ -7,12 +7,14 @@ const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const herdr = `export const props = () => globalThis.shown, window = () => ({ active: false, visible: false }),
   exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); }, appHome = () => "/app", checking = () => false,
   closeOverlay = () => {}, run = () => {}, theme = () => ({}), nextCommand = () => {}, terminals = () => [],
-  settings = () => ({}), layoutOptions = () => ({});`;
+  settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = () => null, setShared = () => {}, layoutOptions = () => ({});`;
 const stubs = {
   herdr: stub(herdr),
-  "gpui-kit": stub("export class View {} export const div = () => {}, image = () => {};"),
+  "gpui-kit": stub("export class View {} export const div = () => {}, image = () => {}, svg = () => {};"),
   "gpui-base": stub("export const v_flex = () => {}, h_flex = () => {};"),
   "./dactyl-status.js": `${shared}dactyl-status.js`,
+  "./dactyl-notice.js": `${shared}dactyl-notice.js`,
+  "./dactyl-icons.js": stub("export const deck = () => {}, paneProgram = () => {}, tabLabel = () => {}, watchUserPrograms = () => {};"),
 };
 register(stub(`const stubs = ${JSON.stringify(stubs)};
 export const resolve = (name, context, next) => (stubs[name] ? { url: stubs[name], shortCircuit: true } : next(name, context));`));

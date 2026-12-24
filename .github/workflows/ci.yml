@@ -35,7 +35,7 @@ jobs:
       - name: Python syntax
         run: |
           for f in agents/resume/*.py bench/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
-            compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua services/bridge/*.py; do
+            compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block services/bridge/*.py; do
             python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
           done
 
@@ -47,6 +47,7 @@ jobs:
           node clients/linux/tools/test-keys.mjs
           node clients/linux/tools/test-notify.mjs
           node clients/linux/tools/test-palette-match.mjs
+          node clients/linux/tools/test-window.mjs
           node --check services/install/worker.js
           node services/telemetry/test.mjs
           python3 clients/linux/tools/test_migrate.py
@@ -100,6 +101,9 @@ jobs:
 
       - name: Install luajit
         run: sudo apt-get update && sudo apt-get install -y luajit
+
+      - name: Rex bridge tests
+        run: python3 -B compat/rex-bridge/test.py
 
       - name: Rex cli tests
         run: bash compat/rex-cli/test.sh

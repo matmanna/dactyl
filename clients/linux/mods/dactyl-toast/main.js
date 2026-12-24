@@ -1,7 +1,9 @@
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextCommand } from "herdr";
-import { reportOf, lineOf, stateOf } from "./dactyl-status.js";
+import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextCommand, spaces, panes, agents } from "herdr";
+import { reportOf, lineOf, stateOf, deckMark } from "./dactyl-status.js";
+import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.js";
+import { noticeOf } from "./dactyl-notice.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
 const URGENCY = { error: "critical", warning: "normal", success: "low", info: "low" };
@@ -15,6 +17,25 @@ function said(p) {
   return lineOf(state, report);
 }
 
+// the agent the notification points at, as it was when the toast appeared
+function agentOf(p) {
+  const address = p.action?.args?.terminal;
+  const a = address ? agents().find((x) => x.address === address) : null;
+  if (!a) return null;
+  const report = reportOf(address);
+  const state = stateOf(a.status, report);
+  if (state !== "blocked" && state !== "failed" && state !== "done") return null;
+  const tabs = spaces().find((s) => s.id === a.space)?.tabs ?? [];
+  const tab = tabs.find((x) => x.id === a.tab);
+  const lead = panes().find((x) => x.terminal === address);
+  return {
+    where: tab && tabs.length > 1 ? `${a.space_name} / ${tabLabel(tab, lead)}` : a.space_name,
+    state,
+    line: lineOf(state, report),
+    program: paneProgram({ program: a.program, terminal: address }),
+  };
+}
+
 export default class DactylToast extends View {
   init(_props, cx) {
     const p = props() ?? {};
@@ -23,6 +44,7 @@ export default class DactylToast extends View {
     this.away = Boolean(w) && !checking() && (!w.active || !w.visible);
     if (!this.away) {
       if (checking()) return;
+      watchUserPrograms(cx);
       cx.spawn(async () => {
         for (;;) if ((await nextCommand()) === "dismiss") closeOverlay(p.overlay);
       });
@@ -44,17 +66,36 @@ export default class DactylToast extends View {
     const t = theme();
     const p = props() ?? {};
     if (this.away) return div();
-    const extra = said(p);
-    const text = (value) => div().truncate().child(String(value ?? "").split("\n", 1)[0]);
-    return h_flex().id("dactyl-toast").size_full().px(16).gap(12).items_center().bg(t.popover).cursor_pointer()
-      .hover((s) => s.bg(t.hover))
+    // once, and not in init: agents() does not list them yet there
+    if (this.agent === undefined) this.agent = agentOf(p);
+    const note = noticeOf(p, this.agent);
+    const bg = this.hover ? t.hover : t.popover;
+    const mark = this.agent
+      ? deck([this.agent.program], 28, { id: "toast-deck", ring: bg, tooltip: false, ...deckMark(this.agent.state, t) })
+      : p.icon ? image(p.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[DOT[p.level] ?? "accent"] ?? t.accent);
+    const button = (id, action) => div().id(id).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((e, cx) => { cx.stop_propagation(); action(e, cx); });
+    return h_flex().id("dactyl-toast").size_full().pl(12).pr(8).py(8).gap(10).items_center().bg(bg).cursor_pointer()
+      .on_hover((hover, cx) => { this.hover = hover; cx.notify(); })
       .on_click(() => {
         if (p.action?.name) run(p.action.name, p.action.args ?? {});
         closeOverlay(p.overlay);
       })
-      .child(p.icon ? image(p.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[DOT[p.level] ?? "accent"] ?? t.accent))
-      .child(v_flex().flex_1().overflow_hidden()
-        .child(text(p.title).font_semibold().text_size(13).text_color(t.foreground))
-        .when(Boolean(p.body) || Boolean(extra), (el) => el.child(text(extra || p.body).text_size(12).text_color(t.muted))));
+      .child(mark)
+      .child(v_flex().flex_1().min_w(0).h_full().justify_center().gap(2)
+        .child(div().flex_none().truncate().line_height("18px").text_size(13).font_semibold().text_color(t.foreground).child(String(note.title).split("\n", 1)[0]))
+        .when(Boolean(note.body), (e) => e.child(
+          div().id("toast-body").w_full().max_h(30).overflow_y_scroll().line_height("15px").text_size(12).text_color(t.muted).child(String(note.body)))))
+      .child(v_flex().flex_none().h_full().items_end().justify_between()
+        .child(button("toast-close", () => closeOverlay(p.overlay)).size(18).text_color(t.dim)
+          .when(!this.hover, (e) => e.invisible())
+          .hover((s) => s.bg(t.selected).text_color(t.foreground))
+          .child(svg("mods/dactyl-toast/x.svg").size(11)))
+        .when(Boolean(note.copy), (e) => e.child(
+          button("toast-copy", (_e, cx) => { cx.write_to_clipboard(note.copy); this.copied = true; cx.notify(); })
+            .px(8).h(20).border(1).border_color(t.border).text_size(11.5).text_color(t.foreground)
+            .hover((s) => s.bg(t.selected))
+            .child(this.copied ? "Copied" : "Copy"))));
   }
 }

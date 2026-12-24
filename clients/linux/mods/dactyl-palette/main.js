@@ -1,12 +1,14 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
-  theme, themes, run, closeOverlay, openOverlay, props, commands, keys, spaces, machines, panes, layout, layouts,
+  theme, themes, run, closeOverlay, props, commands, keys, spaces, machines, panes, layout, layouts,
   layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
   notify, checking,
 } from "herdr";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./match.js";
+import { paneLabel } from "./dactyl-bar.js";
+import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { COMMANDS, HIDDEN, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 
 const WIDTH = 620;
@@ -31,15 +33,6 @@ const sorted = (value) => JSON.stringify(value, (_k, v) => (isObject(v) ? Object
 const actionId = (name, args) => `cmd:${name}:${sorted(args ?? {})}`;
 const titleCase = (s) => s.replace(/[-_]+/g, " ").replace(/(^|\s)([a-z])/g, (_m, a, b) => a + b.toUpperCase());
 const baseName = (path) => String(path ?? "").split("/").filter(Boolean).pop() ?? "";
-
-export function openDactylPalette() {
-  closeOverlay("dactyl-device-switcher");
-  closeOverlay("dactyl-pane-menu");
-  const w = globalThis.window?.viewport_size?.() ?? { width: 1440, height: 900 };
-  const ph = 520;
-  openOverlay({ mod: "dactyl-palette", kind: "popup", frame: "none", width: WIDTH,
-    at: { x: Math.max(12, Math.round((w.width - WIDTH) / 2)), y: Math.max(24, Math.round((w.height - ph) / 2)) } });
-}
 
 async function loadDisk() {
   const root = appHome();
@@ -204,7 +197,7 @@ function placeEntries(list) {
       if (mine.length < 2) continue;
       for (const p of mine) {
         list.push({
-          id: `pane:${p.pane}`, scope: "place", group: "Sessions", title: p.name || p.title || p.program?.name || "pane",
+          id: `pane:${p.pane}`, scope: "place", group: "Sessions", title: paneLabel(p),
           where: `${s.name || "session"} / ${t.name || "tab"} / pane`, topics: [], words: [p.program?.name, baseName(p.cwd), p.branch],
           program: paneProgram(p), icon: true, steps: [...go, ["pane.focus", { pane: p.pane }]],
         });
@@ -422,6 +415,8 @@ function choicesOf(entry) {
 
 export default class DactylPalette extends View {
   init(_props, cx) {
+    this.overlay = props()?.overlay;
+    popupOpened("dactyl-palette", this.overlay);
     const start = shared("dactyl.palette.start");
     this.query = typeof start?.query === "string" && Date.now() - Number(start.at) < 3000 ? start.query : "";
     this.sel = 0;
@@ -447,7 +442,11 @@ export default class DactylPalette extends View {
   }
 
   close() {
-    closeOverlay(props()?.overlay);
+    popupClosed("dactyl-palette", this.overlay);
+  }
+
+  dismiss() {
+    closeOverlay(this.overlay);
   }
 
   rows() {
@@ -481,7 +480,7 @@ export default class DactylPalette extends View {
         await remember(entry.id);
         const failed = await saveSettings(e.edit);
         if (failed) notify({ title: failed, level: "error" });
-        this.close();
+        this.dismiss();
       });
       return;
     }
@@ -504,7 +503,7 @@ export default class DactylPalette extends View {
       else if (e.spec) failed = await saveSettings((p) => writeSetting(p, e.spec, !e.now));
       else if (e.fn) failed = (await e.fn()) ?? null;
       if (failed) notify({ title: failed, level: "error" });
-      this.close();
+      this.dismiss();
       for (const [name, args] of e.steps ?? []) run(name, args);
     });
   }
@@ -584,7 +583,7 @@ export default class DactylPalette extends View {
         const k = e.key;
         if (k === "escape") {
           cx.stop_propagation();
-          if (!this.pick) return this.close();
+          if (!this.pick) return this.dismiss();
           this.pick = null;
           this.query = "";
           this.sel = 0;

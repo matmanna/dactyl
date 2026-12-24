@@ -11,10 +11,12 @@ With no -S: $DACTYL_REX_SERVER, then $REX_SERVER, then the local server's socket
 import argparse, base64, codecs, fcntl, json, os, re, select, shlex, signal, socket, struct, subprocess, sys, termios, tty
 
 VERSION = "0.1.0"
-REVISION = 31  # the Rex API revision this was written and run against
+REVISION = 57  # the newest asked for. the server answers with its own when that is older
+BLOCK_METHOD_REVISION = 57  # plugin blocks with a terminal appear here
 CONTROL = "rex.control.v1"
 TERMINAL = "rex.data.terminal.v1"
 TERMINAL_CREATOR = "com.superlogical.terminal"
+SHELL_FLAVOR = TERMINAL_CREATOR + ".shell"
 
 
 class Fail(Exception):
@@ -22,8 +24,8 @@ class Fail(Exception):
 
 
 def clean(text):
-    """a server's names and messages, without anything a terminal would act on"""
-    return re.sub(r"[\x00-\x1f\x7f-\x9f]", "", str(text))
+    """text from the server with anything that could drive this terminal replaced"""
+    return "".join(ch if ch.isprintable() else "?" for ch in str(text))
 
 
 # ---- a byte pipe to the server: its unix socket, or ssh running rex's stdio relay there
@@ -167,12 +169,14 @@ class Control:
     def __init__(self, server, rex):
         self.ws = WS(Pipe(server, rex), "/api/control", CONTROL)
         self.n, self.events = 0, []
+        self.flavors = None
         self.send({"type": "hello", "api_revision": REVISION, "api_min_revision": 0,
                    "client": {"kind": "cli", "name": "dactyl-rex", "version": VERSION}})
         op, raw = self.ws.next()
         self.welcome = json.loads(raw)
         if self.welcome.get("type") != "welcome" or self.welcome.get("protocol") != CONTROL:
             raise Fail("unexpected first message from the Rex server: " + raw.decode("utf-8", "replace")[:200])
+        self.revision = self.welcome.get("api_revision") or 31
 
     def send(self, msg):
         self.ws.send(1, json.dumps(msg).encode())
@@ -202,8 +206,30 @@ class Control:
                     raise Fail("%s: %s (%s)" % (method, e.get("message"), e.get("code")))
                 return msg.get("payload") or {}
 
-    def block(self, method, session, block, args=None):
-        return self.call(TERMINAL_CREATOR + "." + method, {"session_id": session, "block_id": block, "args": args or {}})
+    def terminal_flavors(self):
+        """Flavors other than the shell whose blocks have a terminal. Only revision 57 and later has any."""
+        if self.flavors is None:
+            self.flavors = set()
+            if self.revision >= BLOCK_METHOD_REVISION:
+                for creator in self.call("block_creator.list").get("creators") or []:
+                    self.flavors.update(f["flavor"] for f in creator.get("flavors") or [] if "terminal" in (f.get("ui") or []))
+        return self.flavors
+
+    def kind(self, blk):
+        """"shell" for the terminal creator's blocks, "plugin" for another block with a terminal, else None."""
+        if blk.get("creator_name") == TERMINAL_CREATOR or blk.get("flavor") == SHELL_FLAVOR:
+            return "shell"
+        return "plugin" if blk.get("flavor") in self.terminal_flavors() else None
+
+    def method(self, name, session, block, args=None, plugin=False):
+        payload = {"session_id": session, "block_id": block, "args": args or {}}
+        if plugin:
+            # a block the terminal creator did not make refuses the full name
+            return "block.method", dict(payload, method=name)
+        return TERMINAL_CREATOR + "." + name, payload
+
+    def block(self, name, session, block, args=None, plugin=False):
+        return self.call(*self.method(name, session, block, args, plugin))
 
 
 def blocks_of(view):
@@ -306,15 +332,15 @@ def open_stream(ctl, server, rex, session, block):
     return data, struct.unpack("<Q", raw[24:32])[0]
 
 
-def screen(ctl, session, block):
+def screen(ctl, session, block, plugin=False):
     """The terminal's screen and scrollback as escape sequences, in place of the snapshot."""
     want = {"format": "vt", "max_bytes": 900000}
     for extra in ("cursor", "style", "modes", "scrolling_region", "charsets", "tabstops", "keyboard", "kitty_keyboard", "hyperlink"):
         want["extra_" + extra] = True
-    got = ctl.block("format", session, block, want)
+    got = ctl.block("format", session, block, want, plugin)
     text = got.get("content") or ""
     while got.get("id") is not None:
-        more = ctl.block("blob_read", session, block, {"id": got["id"], "offset": len(text.encode()), "max_bytes": 900000})
+        more = ctl.block("blob_read", session, block, {"id": got["id"], "offset": len(text.encode()), "max_bytes": 900000}, plugin)
         if not more.get("content"):
             break
         text += more["content"]
@@ -326,8 +352,10 @@ def screen(ctl, session, block):
 def attach(args):
     ctl = Control(args.server, args.rex)
     view, window, blk = find_block(survey(ctl), args.block)
-    if blk.get("creator_name") != TERMINAL_CREATOR:
-        raise Fail("%s is a %s block; only terminals can be shown" % (short(blk["block_id"]), blk.get("creator_name")))
+    kind = ctl.kind(blk)
+    if not kind:
+        raise Fail("%s is a %s block with no terminal; only terminals can be shown" % (short(blk["block_id"]), name_of(blk)))
+    plugin = kind == "plugin"
     session, block = view["session_id"], blk["block_id"]
     fd_in, fd_out = sys.stdin.fileno(), sys.stdout.fileno()
     interactive = os.isatty(fd_in)
@@ -339,7 +367,7 @@ def attach(args):
         size = {"columns": cols, "rows": rows}
         if cw and ch:
             size.update(cell_width_px=cw, cell_height_px=ch)
-        ctl.request(TERMINAL_CREATOR + ".resize", {"session_id": session, "block_id": block, "args": size})
+        ctl.request(*ctl.method("resize", session, block, size, plugin))
 
     if not args.watch:
         # the owner's size is the terminal's size: without the claim, this pane would letterbox
@@ -353,11 +381,43 @@ def attach(args):
     signal.signal(signal.SIGTERM, lambda *_: os.write(wake_w, b"q"))
     signal.signal(signal.SIGHUP, lambda *_: os.write(wake_w, b"q"))
     code = 0
+    # block.method calls may run at the same time on the server, so a plugin gets one write at a time
+    pending, waiting = "", None
+
+    def send_typed():
+        nonlocal pending, waiting
+        if not plugin:
+            ctl.request(*ctl.method("write", session, block, {"data": pending}))
+            pending = ""
+        elif pending and waiting is None:
+            waiting = ctl.request(*ctl.method("input", session, block, {"parts": input_parts(pending)}, plugin))
+            pending = ""
+
+    def answered(msg):
+        nonlocal waiting
+        if msg and msg.get("id") == waiting:
+            waiting = None
+            if "error" in msg:
+                sys.stderr.write("\r\ndactyl-rex: input refused: %s\r\n" % clean(msg["error"].get("message")))
+            send_typed()
+
+    def show(messages):
+        nonlocal code
+        for op, raw in messages:
+            out, notes = stream.feed(raw)
+            if out:
+                os.write(fd_out, out)
+            for n in notes:
+                if n.get("type") == "child_exited":
+                    code = int(n.get("exit_code") or 0)
+
     try:
         if interactive:
             tty.setraw(fd_in)
         # output between the snapshot and this call is drawn twice: once here, once from the stream
-        os.write(fd_out, screen(ctl, session, block))
+        os.write(fd_out, screen(ctl, session, block, plugin))
+        # messages that arrived in the same read as the stream's first reply
+        show(getattr(data, "held", []))
         watch = [data, ctl.ws, wake_r] + ([] if args.watch else [fd_in])
         while True:
             try:
@@ -370,13 +430,7 @@ def attach(args):
                 if not args.watch:
                     resize()
             if data in ready:
-                for op, raw in data.pump():
-                    out, notes = stream.feed(raw)
-                    if out:
-                        os.write(fd_out, out)
-                    for n in notes:
-                        if n.get("type") == "child_exited":
-                            code = int(n.get("exit_code") or 0)
+                show(data.pump())
                 if data.closed:
                     # 1000: the stream ended. anything else is reported
                     if data.closed[0] != 1000:
@@ -385,7 +439,7 @@ def attach(args):
                     break
             if ctl.ws in ready:
                 for op, raw in ctl.ws.pump():
-                    ctl.take(raw)
+                    answered(ctl.take(raw))
                 ctl.events.clear()
                 if ctl.ws.closed:
                     sys.stderr.write("\r\ndactyl-rex: lost the Rex server: %s %s\r\n" % (ctl.ws.closed[0], clean(ctl.ws.closed[1])))
@@ -398,7 +452,8 @@ def attach(args):
                     continue
                 text = decode.decode(typed)
                 if text:
-                    ctl.request(TERMINAL_CREATOR + ".write", {"session_id": session, "block_id": block, "args": {"data": text}})
+                    pending += text
+                    send_typed()
     finally:
         if saved:
             termios.tcsetattr(fd_in, termios.TCSADRAIN, saved)
@@ -412,11 +467,37 @@ def attach(args):
     return code
 
 
+# ---- typed text as the parts a plugin block's input method takes
+
+ARROWS = {"A": "up", "B": "down", "C": "right", "D": "left"}
+NAMED = {"\r": "enter", "\t": "tab", "\x7f": "backspace"}
+TOKEN = re.compile(r"\x1b[\[O]([ABCD])|(\x1b\Z)|([\r\t\x7f\x01-\x08\x0b\x0c\x0e-\x1a])")
+
+
+def input_parts(text):
+    parts, at = [], 0
+    for m in TOKEN.finditer(text):
+        if m.start() > at:
+            parts.append({"text": text[at:m.start()]})
+        arrow, esc, ctrl = m.groups()
+        key = ARROWS[arrow] if arrow else "esc" if esc else NAMED.get(ctrl) or "ctrl+" + chr(ord(ctrl) + 96)
+        parts.append({"key": key})
+        at = m.end()
+    if text[at:]:
+        parts.append({"text": text[at:]})
+    return parts
+
+
 # ---- ls and open
+
+def name_of(blk):
+    return clean(blk.get("creator_name") or blk.get("flavor") or "unknown")
+
 
 def listing(args):
     ctl = Control(args.server, args.rex)
     views = survey(ctl)
+    kinds = {b["block_id"]: ctl.kind(b) for v in views for _, _, b in blocks_of(v)} if not args.json else {}
     ctl.ws.close()
     if args.json:
         print(json.dumps(views, indent=2))
@@ -424,14 +505,17 @@ def listing(args):
     if not views:
         print("no sessions on this Rex server")
     for v in views:
-        print(clean("%s  %s" % (short(v["session_id"]), v.get("label") or "(no label)")))
+        print("%s  %s" % (clean(short(v["session_id"])), clean(v.get("label") or "(no label)")))
         for w in v.get("windows") or []:
-            print(clean("  window %s  %s" % (short(w["window_id"]), w.get("label") or "")))
+            print("  window %s  %s" % (clean(short(w["window_id"])), clean(w.get("label") or "")))
             for layer in w.get("layers") or []:
                 for b in layer.get("blocks") or []:
-                    kind = "terminal" if b.get("creator_name") == TERMINAL_CREATOR else b.get("creator_name")
-                    print(clean("    %s  %-9s %s%s" % (short(b["block_id"]), kind, b.get("label") or "",
-                                                     "  (floating)" if layer.get("kind") != "tiled" else "")))
+                    kind = "terminal" if kinds[b["block_id"]] else name_of(b)
+                    notes = [clean(b.get("flavor") or name_of(b))] if kinds[b["block_id"]] == "plugin" else []
+                    notes += ["floating"] if layer.get("kind") != "tiled" else []
+                    notes += [] if kinds[b["block_id"]] else ["no terminal"]
+                    print("    %s  %-9s %s%s" % (clean(short(b["block_id"])), kind, clean(b.get("label") or ""),
+                                               "  (%s)" % ", ".join(notes) if notes else ""))
     return 0
 
 
@@ -443,6 +527,7 @@ def slug(text, fallback):
 def opening(args):
     ctl = Control(args.server, args.rex)
     views = survey(ctl)
+    kinds = {b["block_id"]: ctl.kind(b) for v in views for _, _, b in blocks_of(v)}
     ctl.ws.close()
     if args.session:
         views = [v for v in views if args.session in (v["session_id"], v.get("label")) or short(v["session_id"]).startswith(args.session)]
@@ -454,7 +539,8 @@ def opening(args):
     for v in views:
         sess = slug(v.get("label"), short(v["session_id"]))
         for w, layer, b in blocks_of(v):
-            if b.get("creator_name") != TERMINAL_CREATOR:
+            if not kinds[b["block_id"]]:
+                sys.stderr.write("skipped %s: a %s block has no terminal\n" % (clean(short(b["block_id"])), name_of(b)))
                 continue
             name = ("rex-%s-%s" % (sess, short(b["block_id"])))[:32]
             argv = [args.dcore, "run", "--bg", "--no-parent", "--name", name,
