@@ -51,13 +51,15 @@ export default class DactylQuickLook extends View {
 
   async load(cx) {
     const it = this.items?.[this.at];
-    this.preview = "";
+    let preview = "";
     if (it?.kind === "file") {
       const text = await readTextFile(it.target).catch(() => null);
-      this.preview = text == null ? "Too large to preview" : isBinary(text) ? "Binary file" : text.split("\n").slice(0, PREVIEW_LINES).join("\n");
+      preview = text == null ? "Too large to preview" : isBinary(text) ? "Binary file" : text.split("\n").slice(0, PREVIEW_LINES).join("\n");
     } else if (it?.kind === "folder") {
-      try { this.preview = (await exec("ls", ["-1p", it.target], { timeout: 5000 })).stdout.split("\n").slice(0, PREVIEW_LINES).join("\n"); } catch {}
-    } else if (it) this.preview = "Enter opens the link in the browser";
+      try { preview = (await exec("ls", ["-1p", it.target], { timeout: 5000 })).stdout.split("\n").slice(0, PREVIEW_LINES).join("\n"); } catch {}
+    } else if (it) preview = "Enter opens the link in the browser";
+    if (it !== this.items?.[this.at]) return;
+    this.preview = preview;
     cx.notify();
   }
 
@@ -65,10 +67,17 @@ export default class DactylQuickLook extends View {
     closeOverlay(props()?.overlay);
   }
 
+  show(at, cx) {
+    this.at = at;
+    this.preview = "";
+    this.listElastic.handle.scroll_to_item(at);
+    cx.notify();
+    // the handler's cx is gone by the time a file has been read
+    cx.spawn((cx) => this.load(cx));
+  }
+
   move(by, cx) {
-    if (!this.items?.length) return;
-    this.at = (this.at + by + this.items.length) % this.items.length;
-    this.load(cx);
+    if (this.items?.length) this.show((this.at + by + this.items.length) % this.items.length, cx);
   }
 
   open() {
@@ -84,7 +93,7 @@ export default class DactylQuickLook extends View {
     const rows = list.map((it, i) => h_flex().id(`ql-${i}`).h(30).px(10).gap(8).items_center().rounded(8).flex_none().cursor_pointer()
       .when(i === this.at, (e) => e.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => { this.at = i; this.load(cx); })
+      .on_click((_e, cx) => this.show(i, cx))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(i === this.at ? t.foreground : t.muted).child(it.label))
       .child(div().text_size(11).text_color(t.dim).child(it.kind)));
     const empty = this.items ? "No files or links on screen" : "Looking at the screen";
