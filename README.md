@@ -13,6 +13,12 @@
 
 a desktop terminal for people who run several coding agents across a laptop and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source.
 
+<p align="center">
+  <a href="site/img/film/dactyl-film.mp4"><img src="site/img/film/dactyl-film-poster.webp" width="100%" alt="the dactyl window: a sidebar of agents that need you, beside a coding agent asking permission to run a migration"></a>
+</p>
+
+<p align="center"><a href="site/img/film/dactyl-film.mp4">watch the 60 second film</a>. the phone app in it is planned, not out yet.</p>
+
 ## what we're after
 
 - a terminal you can leave open all day: quiet while agents work, clear when one needs you, and easy to change
@@ -31,6 +37,7 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - sessions grouped by machine and by folder group
   - program icons per tab, stacked when a tab has several panes
   - forwarded ports for a session, each with a switch
+  - git worktrees: a session per branch, made and removed from one list
 - works with what you use in rex ([full list](https://dactyl.fly/compare))
   - keyboard shortcuts: 71 of rex's 80 defaults
   - command line: `dactyl` takes rex's commands; 136 of 206 work fully, 54 partly
@@ -38,8 +45,9 @@ a desktop terminal for people who run several coding agents across a laptop and 
   - terminals from a rex server open in dactyl panes
 - mod the window ui
   - herdr's layouts, themes and mods work here too
-  - dark, night, mocha, light and glass looks
+  - dark, charcoal, night, mocha, light and glass looks
   - sidebar hidden, on the left or on the right, tab bar at the top or bottom
+  - short tab and row motion, with a reduce motion setting that can follow your desktop
 - runs beside herdr, with its own app home and server, so a herdr install is left alone
 - open source, with telemetry off unless you turn it on
 - measured against the others in ci ([method](bench/README.md))
@@ -55,8 +63,9 @@ a desktop terminal for people who run several coding agents across a laptop and 
 curl -fsSL https://get.dactyl.fly | sh
 ```
 
-- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3` and `bash`
+- linux x86_64 with a vulkan driver; needs `curl`, `tar`, `xz`, `python3`, `bash` and `ssh-keygen`
 - installs dactyl-core, a copy of herdr-app and dactyl's files, beside any herdr you already have
+- no build yet for linux arm (aarch64), windows or macos
 - remove it: `sh ~/.local/share/dactyl/uninstall.sh`
 - the installer also adds resume hooks to claude code's and bob's settings (when those exist) and starts a user service
 - docs: [dactyl.fly](https://dactyl.fly)
@@ -65,14 +74,16 @@ curl -fsSL https://get.dactyl.fly | sh
 
 <table width="100%">
 <colgroup><col width="50%"><col width="50%"></colgroup>
-<tr><td valign="top"><img src="site/img/01-workspace.webp" width="100%"></td><td valign="top"><img src="site/img/02-command-palette.webp" width="100%"></td></tr>
-<tr><td valign="top"><b>workspace.</b> tabs with a deck of their running programs, over split panes.</td><td valign="top"><b>command palette.</b> every command and its shortcut from one field.</td></tr>
-<tr><td valign="top"><img src="site/img/03-activity.webp" width="100%"></td><td valign="top"><img src="site/img/04-glass.webp" width="100%"></td></tr>
-<tr><td valign="top"><b>activity.</b> agents that need you, are working or just finished. a click goes to the pane.</td><td valign="top"><b>glass.</b> translucent layout; the desktop shows through.</td></tr>
-<tr><td valign="top"><img src="site/img/05-ports.webp" width="100%"></td><td valign="top"><img src="site/img/06-session-switcher.webp" width="100%"></td></tr>
-<tr><td valign="top"><b>ports.</b> the ports a session listens on, to open or copy.</td><td valign="top"><b>session switcher.</b> every session by machine, with its state and shortcut.</td></tr>
-<tr><td valign="top"><img src="site/img/07-sidebar.webp" width="100%"></td><td valign="top"><img src="site/img/08-settings.webp" width="100%"></td></tr>
-<tr><td valign="top"><b>sidebar.</b> hidden at first. sessions with their tabs, and what each agent is doing.</td><td valign="top"><b>settings.</b> layout, sidebar, tab bar and pane gaps.</td></tr>
+<tr><td valign="top"><img src="site/img/07-sidebar.gif" width="100%" alt="the sidebar opens, a session folds and unfolds, and the sidebar closes"></td><td valign="top"><img src="site/img/02-command-palette.gif" width="100%" alt="typing in the command palette narrows the list to zoom pane, which fills the window with one pane"></td></tr>
+<tr><td valign="top"><b>sidebar.</b> tabs move from the bar into the sidebar. fold a session and its tabs go back to the bar.</td><td valign="top"><b>command palette.</b> type to narrow the list, then run it. here one pane zooms and back.</td></tr>
+<tr><td valign="top"><img src="site/img/09-notification.gif" width="100%" alt="a notification says an agent needs permission; a click opens its pane"></td><td valign="top"><img src="site/img/03-activity.gif" width="100%" alt="the activity view lists agents; clicks move between two sessions"></td></tr>
+<tr><td valign="top"><b>needs you.</b> an agent in another session asks for permission. a click on the notification opens its pane.</td><td valign="top"><b>activity.</b> agents that need you or are working. a click goes to the pane.</td></tr>
+<tr><td valign="top"><img src="site/img/01-panes.gif" width="100%" alt="a pane divider is dragged, then two panes swap places and swap back"></td><td valign="top"><img src="site/img/10-appearance.gif" width="100%" alt="the window changes from dark to light and back from the command palette"></td></tr>
+<tr><td valign="top"><b>panes.</b> drag a divider to resize. drag a pane by its handle to swap it with another.</td><td valign="top"><b>dark and light.</b> switch from the command palette.</td></tr>
+<tr><td valign="top"><img src="site/img/04-glass.webp" width="100%" alt="a translucent window with the desktop showing through"></td><td valign="top"><img src="site/img/06-session-switcher.webp" width="100%" alt="a list of sessions with their states and shortcuts"></td></tr>
+<tr><td valign="top"><b>glass.</b> translucent layout; the desktop shows through.</td><td valign="top"><b>session switcher.</b> every session by machine, with its state and shortcut.</td></tr>
+<tr><td valign="top"><img src="site/img/05-ports.webp" width="100%" alt="a list of the ports a session listens on"></td><td valign="top"><img src="site/img/08-settings.webp" width="100%" alt="the settings window"></td></tr>
+<tr><td valign="top"><b>ports.</b> the ports a session listens on, to open or copy.</td><td valign="top"><b>settings.</b> layout, sidebar, tab bar and pane gaps.</td></tr>
 </table>
 
 ## how it is put together

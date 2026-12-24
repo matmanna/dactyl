@@ -74,7 +74,7 @@ diff -ru /tmp/hc-renamed . -x target -x vendor -x Cargo.lock -x .git
 independence from herdr-core:
 
 - `crates/dactyl-core/src/releases.rs`: the default release host is `https://get.dactyl.fly/releases`, never herdr's. `DACTYL_RELEASES_URL` overrides it. `dcore update --from <binary>` still works and only accepts a binary whose `--version` starts with `dcore `
-- `distribution/install.sh`, `distribution/install.ps1`: same default host. `scripts/manifest` still needs `RELEASES_URL`
+- `distribution/install.sh`, `distribution/install.ps1`: same default host. `scripts/manifest` still needs `RELEASES_URL`. `DC_MANIFEST` names a release list already checked by Dactyl's installer
 - `crates/dactyl-core/src/sweep.rs`, `client.rs`, `api/run.rs`, `exec.rs`: a core started inside a herdr-core terminal drops herdr's `HC_SCOPE`, `HC_RUNTIME`, `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` from itself and from programs it starts
 - `crates/dactyl-core/src/api/run.rs`: programs in a terminal also get `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` (this core's socket), for tools written for herdr-core. herdr's own `hc` ignores the id because the socket is not its core's (upstream `client.rs`, `terminal_id`)
 

@@ -8,3 +8,14 @@ export function unlistedSession(session, folded, groupFolded) {
   if (!session) return null;
   return groupFolded || (folded && (session.tabs ?? []).length > 1) ? session.id : null;
 }
+
+// what a pane is called: its own name, its program, a title that says something
+export function paneLabel(p) {
+  const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
+  return p.name || p.program?.name || title || "terminal";
+}
+
+// herdr-app dismisses a popup on the press outside it, before the button under the press hears of it
+export function dismissedByThisPress(record, of, now) {
+  return Boolean(record?.at) && now - record.at < 200 && (record.of ?? null) === (of ?? null);
+}

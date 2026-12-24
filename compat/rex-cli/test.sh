@@ -818,6 +818,40 @@ lacks "window close" "$(R window ls -A -q)" "$WID"
 WP=$!
 BG+=($WP)
 sleep 0.5
+# worktrees (dactyl's own, not in rex)
+G() { "${BASE[@]}" git -c user.name=t -c user.email=t@example.invalid "$@"; }
+mkdir -p "$D/work/shop"
+WD="$(cd "$D/work" && pwd -P)"
+G init -q -b main "$WD/shop"; G -C "$WD/shop" commit -q --allow-empty -m first
+RW() { (cd "$WD/shop" && "${NOAPP[@]}" "$REX" worktree "$@"); }
+OUT="$(RW new feat/cart --json -- sleep 600)"
+eq "worktree new path" "$(printf %s "$OUT" | J "d['path']")" "$WD/shop.worktrees/feat-cart"
+eq "worktree new branch" "$(G -C "$WD/shop.worktrees/feat-cart" branch --show-current)" "feat/cart"
+WB="$(printf %s "$OUT" | J "d['block_ids'][0]")"
+eq "worktree session runs there" "$(R block inspect "$WB" --json | J "d['cwd']")" "$WD/shop.worktrees/feat-cart"
+eq "worktree ls" "$(RW ls --json | J "[(w['branch'], len(w['session_ids'])) for w in d['worktrees']]")" "[('main', 0), ('feat/cart', 1)]"
+eq "worktree new reuses a worktree" "$(RW new feat/cart --json -- sleep 600 | J "d['path']")" "$WD/shop.worktrees/feat-cart"
+eq "and makes no second one" "$(RW ls -q | wc -l)" "2"
+code "worktree rm with terminals" 1 RW rm feat/cart
+for s in $(RW ls --json | J "' '.join(d['worktrees'][1]['session_ids'])"); do R kill "$s"; done
+touch "$WD/shop.worktrees/feat-cart/new.txt"
+code "worktree rm with changes" 1 RW rm feat/cart
+rm "$WD/shop.worktrees/feat-cart/new.txt"
+code "worktree rm" 0 RW rm feat/cart
+eq "worktree is gone" "$(RW ls -q)" "$WD/shop"
+has "its branch stays" "$(G -C "$WD/shop" branch)" "feat/cart"
+code "worktree rm of the main one" 1 RW rm main
+code "worktree rm of an unknown one" 3 RW rm nope
+code "worktree new with a bad name" 2 RW new "a..b"
+code "worktree new --from on a branch that exists" 2 RW new feat/cart --from main
+G -C "$WD/shop" config dactyl.worktrees "$WD/trees"
+G -C "$WD/shop" remote add origin "$WD/none"
+G -C "$WD/shop" update-ref refs/remotes/origin/far main
+eq "worktree folder from git config" "$(RW new far --json -- sleep 600 | J "d['path']")" "$WD/trees/shop/far"
+eq "a remote branch is tracked" "$(G -C "$WD/shop" config branch.far.merge)" "refs/heads/far"
+R kill far
+has "worktree outside a repository" "$(cd "$D/home" && R worktree ls 2>&1)" "not a git repository"
+
 R kill "$SID"
 wait "$WP"; eq "wait for a session" "$?" "0"
 lacks "kill" "$(R ls -q)" "$SID"

@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { terminals, exec, checking, settings, layoutOptions } from "herdr";
+import { terminals, exec, checking, settings, layoutOptions, shared, setShared } from "herdr";
+import { reduced } from "./dactyl-motion.js";
 
 let cache = { at: 0, map: new Map() };
 
@@ -53,7 +54,11 @@ export function describeState(state, report) {
 
 // three dots, the middle one pulsing against the outer two (loop has no phase offset)
 export function workingDots(t, gap = 3) {
-  const dot = (from, to) => div().size(4).rounded(2).flex_none().bg(t.muted).loop("opacity", { from, to, period: 1100 });
+  const still = reduced();
+  const dot = (from, to) => {
+    const el = div().size(4).rounded(2).flex_none().bg(t.muted);
+    return still ? el.opacity(to) : el.loop("opacity", { from, to, period: 1100 });
+  };
   return h_flex().flex_none().gap(gap).items_center().children([dot(0.3, 1), dot(1, 0.3), dot(0.3, 1)]);
 }
 
@@ -103,10 +108,12 @@ export function thisComputer(cx) {
       const name = await out("hostname", []);
       const chassis = Number(await out("cat", ["/sys/class/dmi/id/chassis_type"]));
       host = { name: name || null, laptop: [8, 9, 10, 14, 31, 32].includes(chassis) };
+      setShared("dactyl.host", host);
       cx.notify();
     });
   }
-  return host ?? { name: null, laptop: false };
+  // the last answer stands in until this copy of the mod has its own
+  return host ?? shared("dactyl.host") ?? { name: null, laptop: false, pending: true };
 }
 
 // an empty list: the mascot asleep, z's drifting up, the label under it
@@ -140,13 +147,16 @@ function pixels(rows, p, color) {
 }
 
 export function asleep(t, label) {
-  const z = (p, left, top, from, to) => div().absolute().left(left).top(top)
-    .loop("opacity", { from, to, period: 1600, easing: "ease-in-out" }).child(pixels(ZED, p, t.dim));
+  const still = reduced();
+  const z = (p, left, top, from, to) => {
+    const el = div().absolute().left(left).top(top).child(pixels(ZED, p, t.dim));
+    return still ? el.opacity(to) : el.loop("opacity", { from, to, period: 1600, easing: "ease-in-out" });
+  };
   return v_flex().w_full().items_center().gap(10).py(20)
     .child(div().relative().w(112).h(62).flex_none()
       .child(div().absolute().left(0).top(25).child(pixels(SLEEPER, 3, t.dim)))
       .child(div().absolute().left(78).top(0).w(30).h(26)
-        .loop("top", { from: 2, to: -2, period: 3200, easing: "ease-in-out" })
+        .when(!still, (e) => e.loop("top", { from: 2, to: -2, period: 3200, easing: "ease-in-out" }))
         .child(z(2, 0, 14, 0.9, 0.2)).child(z(3, 12, 0, 0.2, 0.9))))
     .child(div().w_full().px(12).text_center().text_size(12).text_color(t.dim).child(label));
 }
