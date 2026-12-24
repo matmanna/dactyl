@@ -22,7 +22,7 @@ export function switchControl({ id, on, disabled = false, label, onChange }) {
     .child(div().absolute().inset_0().rounded(KNOB).bg(t.dim))
     .child(fill("knob-on", t.accent_foreground, on));
   return Checkbox.new(id).role("switch").checked(Boolean(on)).disabled(disabled).accessibility_label(label).tab_index(0).tab_stop(!disabled)
-    .flex().flex_none().p(2).rounded(H).border(2).border_color(CLEAR)
+    .flex().flex_none().w(W + 8).p(2).rounded(H).border(2).border_color(CLEAR)
     .focus((s) => s.border_color(disabled ? CLEAR : t.accent))
     .when(!disabled, (el) => el.cursor_pointer().on_change((next, cx) => onChange?.(next, cx)))
     .when(disabled, (el) => el.opacity(0.4))
