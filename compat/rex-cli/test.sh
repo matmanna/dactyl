@@ -92,6 +92,11 @@ has "version" "$(R version)" "rex 0.1.0"
 # rex's apps: off unless turned on, and only the linked `rex` changes
 mkdir -p "$D/home/.local/bin"
 L="$D/home/.local/bin/rex"
+# the folders dropped from PATH below may also hold dactyl-core, as an installed dactyl's does
+for c in dcore dactyl-core; do
+  f="$(command -v "$c" || true)"
+  [ -z "$f" ] || [ -e "$D/bin/$c" ] || ln -s "$f" "$D/bin/$c"
+done
 AP() { "${BASE[@]}" PATH="$D/home/.local/bin:$D/bin:$(printf %s "$PATH" | tr : '\n' | while read -r p; do [ -x "$p/rex" ] || printf '%s:' "$p"; done)" "$@"; }
 eq "rex-apps is off" "$(AP "$REX" rex-apps status --json | J "(d['on'], d['problem'])")" "(False, None)"
 has "rex-apps help" "$(R help rex-apps)" "rex rex-apps off"
