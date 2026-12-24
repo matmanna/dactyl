@@ -195,3 +195,14 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre --title "Dactyl ${GITHUB_REF_NAME#v}" \
             "$r"/install.sh "$r"/uninstall.sh "$r"/SHA256SUMS "$r"/SHA256SUMS.sig \
             "$r"/core/*/dactyl-core-* "$r"/client/dactyl-client-*.tar.gz "$r"/app/*/herdr-app-*
+
+  # the package downloads from get.dactyl.fly, so it follows the deploy. without AUR_SSH_KEY it is only built
+  aur:
+    needs: dist
+    if: ${{ !cancelled() && needs.dist.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    uses: ./.github/workflows/aur.yml
+    with:
+      tag: ${{ github.ref_name }}
+      publish: true
+    secrets:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
