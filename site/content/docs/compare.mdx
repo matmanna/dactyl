@@ -26,7 +26,7 @@ description: Herdr, Rex and Dactyl feature by feature, and where each Rex featur
 | port forwarding | <S v="yes" /> | <S v="partial" /> | <S v="partial" /> |
 | linux desktop client | <S v="no" /> | <S v="yes" /> | <S v="yes" /> |
 | macos and windows desktop clients | <S v="yes" /> | <S v="yes" /> | <S v="no" /> |
-| phone client | <S v="yes" /> | <S v="yes" href="https://herdr.dev/mobile/" /> | <S v="planned" /> |
+| phone client | <S v="yes" /> | <S v="yes" href="https://herdr.dev/mobile/" /> | <S v="yes" href="/#mobile" /> |
 | scripting and an api for agents | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
 | runs Rex's lua scripts | <S v="yes" /> | <S v="no" /> | <S v="partial" /> |
 | Rex-compatible cli | <S v="yes" /> | <S v="no" /> | <S v="partial" /> |
@@ -38,6 +38,7 @@ description: Herdr, Rex and Dactyl feature by feature, and where each Rex featur
 notes on the cells:
 
 - Rex resume rules: 7 built in, and only Claude Code and pi report today
+- Dactyl phones: yes, with Herdr's official app ([how](/#mobile)). rex's app can connect too: experimental, but yes ([how](/#rex-clients)). a Dactyl phone app is planned
 - Rex clients: mac, windows in alpha, and ios; no linux client from Superlogical. [rex-rune](https://github.com/shuv1337/rex-rune) is an unofficial linux window by another developer. it connects to the Rex server, and is not part of Rex or of Dactyl
 - Rex scripting is lua; Herdr's is the `hc` command, an openrpc schema and javascript mods
 - old screen: `restore_screen` exists in herdr-core and dactyl-core and is off by default in both. the Dactyl linux installer turns it on when there is no dactyl-core config yet
@@ -47,6 +48,8 @@ notes on the cells:
 - Dactyl remote machines: `dcore machine add` copies the local `dcore` to a machine with the same OS and CPU. for any other it downloads the release of its own version. linux x86_64, linux aarch64, macos aarch64 and windows x86_64 are published; that download has not been tried between two real machines
 - Rex servers: the Dactyl window can connect to one over ssh and show its sessions, tabs and splits ([setups](/setups#rex)). tried against Rex 1.0.1 on linux
 - port forwarding: Dactyl has a ports button in the top bar that lists a session's listening ports and forwards one from an ssh machine with `ssh -L`. `dcore forward <machine> <port>` covers Herdr Network machines. herdr-core 0.1.23 has no forward command; its newer source does
+- Dactyl files: "go to directory" and "insert path" pick paths. there is no upload or download of its own
+- Dactyl resume settings: Settings > Terminals turns starting programs again on and off. there is no page listing each pane's resume record
 - Dactyl shortcuts: 71 of Rex's 80 defaults are bound, listed in [keyboard shortcuts](/keys)
 - Dactyl cli: `compat/rex-cli/rex` takes Rex's commands and runs them on dactyl-core. of 206 command and flag rows in its `PARITY.md`, 136 work, 54 are partial and 16 are not possible yet. install links it as `dactyl`, and as `rex` when no other `rex` is on PATH
 - Dactyl lua: `compat/rex-lua/dactyl-lua` runs Rex-style scripts and `init.lua` actions. of 243 rows in its `API.md`, 144 work, 61 are partial, 26 are not possible yet or missing, 8 have no confirmed signature and 4 are Dactyl additions. calls that drive the window are off unless `--window` is passed
@@ -57,7 +60,7 @@ notes on the cells:
 
 | ahead | behind |
 | --- | --- |
-| open source | no phone client |
+| open source | no phone app of its own |
 | a linux desktop client | no macos, windows or ios client |
 | agents can drive it through a documented api today | less polish: the Paper designs are not fully matched |
 | the window is restylable through layouts and mods | most everyday features below are not built |
@@ -73,17 +76,17 @@ each Rex feature and its state in Dactyl.
 | ask before relaunching on a remote machine | <S v="planned" /> |
 | saved screens on by default | <S v="yes" /> |
 | the Rex-like window | <S v="partial" /> |
-| a settings page for resume | <S v="planned" /> |
+| a settings page for resume | <S v="partial" /> |
 | program icons | <S v="yes" /> |
 | keyboard shortcuts | <S v="partial" /> |
 | lua scripting | <S v="partial" /> |
 | the `rex` command | <S v="partial" /> |
 | cli command parity | <S v="partial" /> |
 | desktop notifications | <S v="partial" /> |
-| phone client | <S v="planned" /> |
+| phone client | <S v="yes" href="/#mobile" /> |
 | ports and forwarding | <S v="partial" /> |
-| file upload, download and path picker | <S v="planned" /> |
-| undo close | <S v="planned" /> |
+| file upload, download and path picker | <S v="partial" href="/keys#go-to-directory-and-insert-path" /> |
+| undo close | <S v="yes" href="/keys#undo-close-and-unread" /> |
 | link handling | <S v="planned" /> |
 | signed updates | <S v="yes" /> |
 | live session sharing | <S v="planned" /> |
