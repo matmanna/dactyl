@@ -2,6 +2,7 @@
 """Merge Dactyl's keys, programs and first-run settings into an app home."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -46,6 +47,25 @@ def seed_defaults(keys):
                 keys.setdefault(scope, {}).setdefault(key, command)
 
 
+def layouts(src, dst):
+    """copy the shipped layouts, keeping the theme picked in each: herdr-app stores it in the layout file or beside it"""
+    for name in sorted(n for n in os.listdir(src) if n.endswith(".json")):
+        shipped = load(os.path.join(src, name))
+        picked = None
+        for old in (os.path.join(dst, ".state", name), os.path.join(dst, name)):
+            try:
+                theme = load(old).get("theme")
+            except (OSError, ValueError, AttributeError):
+                continue
+            if isinstance(theme, dict) and theme and all(isinstance(v, str) for v in theme.values()):
+                picked = theme
+                break
+        if picked and picked != shipped.get("theme"):
+            save(os.path.join(dst, name), {**shipped, "theme": picked})
+        else:
+            shutil.copyfile(os.path.join(src, name), os.path.join(dst, name))
+
+
 def main(src, home, own):
     if own:
         first_run(home)
@@ -69,4 +89,6 @@ def main(src, home, own):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--layouts":
+        sys.exit(layouts(sys.argv[2], sys.argv[3]))
     main(sys.argv[1], sys.argv[2], "--own-home" in sys.argv[3:])
