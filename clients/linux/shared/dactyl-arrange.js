@@ -1,4 +1,5 @@
-import { layout, layoutOptions, shared, setShared, run, appHome, readTextFile, writeTextFile } from "herdr";
+import { layout, layoutOptions, shared, setShared, run, appHome } from "herdr";
+import { editJson } from "./dactyl-save.js";
 
 export const LAYOUTS = ["dactyl", "dactyl-glass", "dactyl-frost"];
 
@@ -57,17 +58,7 @@ export function followOptions() {
   else if (was === "hidden") run("layout.show", { id: "sidebar" });
 }
 
-export async function changeSettings(change) {
-  const path = `${appHome()}/settings.json`;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const before = await readTextFile(path);
-    let s = {};
-    try { s = JSON.parse(before ?? "{}") ?? {}; } catch { return; }
-    try {
-      return await writeTextFile(path, JSON.stringify(change(s), null, 2) + "\n", before);
-    } catch {}
-  }
-}
+export const changeSettings = (change) => editJson(`${appHome()}/settings.json`, (s) => change(s ?? {})).catch(() => {});
 
 // every Dactyl layout gets the choice, so turning glass on or off keeps it
 export const setOption = (key, value) => changeSettings((s) => {

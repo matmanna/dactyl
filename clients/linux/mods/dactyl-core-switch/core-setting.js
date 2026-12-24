@@ -4,9 +4,6 @@ export function expand(path, home) {
   return path.startsWith("~/") ? `${home}/${path.slice(2)}` : path;
 }
 
-export function tilde(path, home) {
-  return home && path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
-}
 
 function parse(text) {
   const s = JSON.parse(text ?? "{}");

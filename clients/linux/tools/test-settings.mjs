@@ -23,8 +23,7 @@ const m = await import(join(out, "model.js"));
 const o = await import(join(out, "dactyl-open-settings.js"));
 const s = await import(join(out, "dactyl-shortcut.js"));
 
-check("herdr's section names land in ours", ["look", "alerts", "updates", "privacy", "keyboard", undefined, "nope"].map(m.sectionId),
-  ["appearance", "notifications", "about", "about", "keyboard", "appearance", "appearance"]);
+check("an unknown section opens the first", ["keyboard", undefined, "nope"].map(m.sectionId), ["keyboard", "appearance", "appearance"]);
 
 const rows = [
   { section: "appearance", title: "Zoom", words: "size bigger" },

@@ -11,9 +11,11 @@ import { paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { themeGroup, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
-import { paletteOf, seeThrough } from "./dactyl-look.js";
+import { themeGroup, themeLabel, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
+import { LOOKS, paletteOf, seeThrough } from "./dactyl-look.js";
 import { wear, shownTheme } from "./dactyl-wear.js";
+import { formatChord } from "./dactyl-shortcut.js";
+import { titleWithHits } from "./dactyl-hits.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
@@ -27,7 +29,6 @@ const ROW_H = 32;
 const HEAD_H = 26;
 const LIST_H = SHOWN * ROW_H;
 const GROUPS = ["Recent", "Sessions", "Blocks", "Machines", "Commands", "Look", MORE, IMPORTED, "Settings", "Mods"];
-const KEY_NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc" };
 const SCOPE_HINT = "> commands    @ sessions and tabs    # settings    : themes";
 const RECENT_MAX = 12;
 
@@ -149,13 +150,6 @@ function keyFor(bound, name, args) {
   const names = Object.keys(args ?? {});
   const plain = names.length === 0 ? name : names.length === 1 && ["string", "number"].includes(typeof args[names[0]]) ? `${name}:${args[names[0]]}` : null;
   return (plain && bound.get(plain)) ?? bound.get(actionId(name, args)) ?? "";
-}
-
-function formatKey(chord) {
-  const first = String(chord ?? "").split(" ")[0];
-  if (!first) return "";
-  const parts = first.endsWith("-") ? [...first.slice(0, -1).split("-").filter(Boolean), "-"] : first.split("-");
-  return parts.map((w) => KEY_NAMES[w] ?? (w.length === 1 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join("+");
 }
 
 function layoutNodeIds(node, out = new Set()) {
@@ -352,20 +346,18 @@ function screenEntries(list, bound) {
 
 function lookEntries(list) {
   const shown = paletteOf(shownTheme() ?? "");
-  const label = (n) => n.replace(/^dactyl-?/, "Dactyl ").trim().replace(/(^|[ -])([a-z])/g, (_m, a, b) => (a === "-" ? " " : a) + b.toUpperCase());
   for (const x of themes()) {
     if (!x.name.startsWith("dactyl") || paletteOf(x.name) !== x.name) continue;
     const group = themeGroup(x.name);
     list.push({
-      id: `theme:${x.name}`, scope: "look", group: group ?? "Look", extra: Boolean(group), title: `Theme: ${group ? themeTitle(x.name) : label(x.name)}`, where: "look / theme",
+      id: `theme:${x.name}`, scope: "look", group: group ?? "Look", extra: Boolean(group), title: `Theme: ${group ? themeTitle(x.name) : themeLabel(x.name)}`, where: "look / theme",
       topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: x.name === shown ? "current" : "",
       fn: async () => { wear({ pick: x.name }); return setAppearance(x.light ? "light" : "dark"); },
     });
   }
   const shownLayout = shared("layout");
   const have = new Set(layouts());
-  const OURS = ["dactyl", "dactyl-glass", "dactyl-frost"];
-  if (OURS.every((n) => have.has(n))) {
+  if (LOOKS.every((n) => have.has(n))) {
     const glassOn = (shownLayout === "dactyl-glass" || shownLayout === "dactyl-frost") && seeThrough(theme());
     const blurOn = glassOn ? shownLayout === "dactyl-glass" : shared("dactyl.glass.blur") !== false;
     list.push({
@@ -380,7 +372,7 @@ function lookEntries(list) {
     });
   }
   for (const name of layouts()) {
-    if (OURS.includes(name) && OURS.every((n) => have.has(n))) continue;
+    if (LOOKS.includes(name) && LOOKS.every((n) => have.has(n))) continue;
     list.push({
       id: `layout:${name}`, scope: "look", group: "Look", title: `Layout: ${cache.layoutTitles[name] ?? titleCase(name)}`, where: "look / layout",
       topics: ["layout"], words: [name], value: name === shownLayout ? "current" : "", steps: [["layout.switch", { name }]],
@@ -416,7 +408,7 @@ function buildIndex() {
   blockEntries(list);
   for (const e of list) {
     e.aliases = aliasesFor(e.topics, e.words);
-    e.keyLabel = formatKey(e.key);
+    e.keyLabel = formatChord(e.key);
   }
   return list;
 }
@@ -572,24 +564,6 @@ export default class DactylPalette extends View {
     });
   }
 
-  title(t, text, hits, selected) {
-    const base = selected ? (t.accent_foreground ?? "#FFFFFF") : t.foreground;
-    if (!hits?.length) return div().text_color(base).child(text);
-    const lit = new Set(hits);
-    const parts = [];
-    let cur = "";
-    let on = false;
-    [...text].forEach((ch, i) => {
-      const h = lit.has(i);
-      if (h !== on && cur) { parts.push([cur, on]); cur = ""; }
-      on = h;
-      cur += ch;
-    });
-    if (cur) parts.push([cur, on]);
-    return h_flex().children(parts.map(([s, h]) =>
-      div().text_color(h && !selected ? t.accent : base).when(h, (d) => d.font_semibold()).child(s.replace(/ /g, "\u00a0"))));
-  }
-
   render() {
     const t = onPopover(theme());
     const rows = this.rows();
@@ -634,7 +608,7 @@ export default class DactylPalette extends View {
           .on_click((_e, cx) => this.runAt(i, cx))
           .when(Boolean(e.icon), (x) => x.child(tile(e.program, 22)))
           .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_hidden().whitespace_nowrap().text_size(13)
-            .child(this.title(t, e.title, r.hits, selected))
+            .child(titleWithHits(t, e.title, r.hits, selected))
             .when(Boolean(e.value), (x) => x.child(div().min_w(0).truncate().text_size(12).text_color(quiet).child(e.value))))
           .when(Boolean(e.where), (x) => x.child(div().flex_none().text_size(12).text_color(quiet).child(e.where)))
           .when(Boolean(e.keyLabel), (x) => x.child(div().flex_none().text_size(12).text_color(quiet).child(e.keyLabel)))

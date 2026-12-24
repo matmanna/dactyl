@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "clients/linux/setup"))
 spec = importlib.util.spec_from_file_location("migrate", ROOT / "clients/linux/setup/migrate-to-dactyl-core.py")
 migrate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(migrate)

@@ -5,7 +5,7 @@ import { editJson } from "./dactyl-save.js";
 import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { tabLabel } from "./dactyl-icons.js";
-import { themeGroup, themeTitle } from "./dactyl-themes.js";
+import { themeGroup, themeLabel, themeTitle } from "./dactyl-themes.js";
 import { paletteOf } from "./dactyl-look.js";
 import { wear, shownTheme } from "./dactyl-wear.js";
 import { Appear, MENU } from "./dactyl-motion.js";
@@ -154,7 +154,6 @@ export default class DactylMenu extends View {
       }));
     }
     if (p.kind === "theme") {
-      const label = (n) => n.replace(/^dactyl-?/, "Dactyl ").trim().replace(/(^|[ -])([a-z])/g, (_m, a, b) => (a === "-" ? " " : a) + b.toUpperCase());
       const shown = paletteOf(shownTheme() ?? "");
       const same = (x) => x.name === shown;
       const fitting = themes().filter((x) => x.name.startsWith("dactyl") && paletteOf(x.name) === x.name);
@@ -164,7 +163,7 @@ export default class DactylMenu extends View {
         label: name, note: x.light ? "Light" : "Dark", on: same(x),
         work: () => { wear({ pick: x.name }); return setAppearance(x.light ? "light" : "dark"); },
       });
-      const out = fitting.filter((x) => !themeGroup(x.name)).map((x) => entry(x, label(x.name)))
+      const out = fitting.filter((x) => !themeGroup(x.name)).map((x) => entry(x, themeLabel(x.name)))
         .concat(more.filter(same).slice(0, 1).map((x) => entry(x, themeTitle(x.name))));
       if (more.length) {
         out.push({ label: "More themes...", note: String(more.length), sep: true, go: () => {

@@ -15,15 +15,12 @@ import pathlib
 import re
 import shutil
 
+from build_simple_icons import rr
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ICONS = ROOT / "icons"
 ROT = [-5, 3, 8, 12]
 CW, CH = 104, 92
-
-
-def rr(x, y, w, h, r):
-    return (f"M{x+r} {y}H{x+w-r}A{r} {r} 0 0 1 {x+w} {y+r}V{y+h-r}A{r} {r} 0 0 1 {x+w-r} {y+h}"
-            f"H{x+r}A{r} {r} 0 0 1 {x} {y+h-r}V{y+r}A{r} {r} 0 0 1 {x+r} {y}Z")
 
 
 def canvas(body):
