@@ -28,7 +28,9 @@ medians of 3 runs on an AMD Ryzen 7 7840HS laptop (16 threads, linux 7.2.9-arch1
 
 - versions: dactyl-core from this repo, herdr-core 0.1.23, Rex 1.0.1
 - Rex is its own server from Superlogical. [rex-rune](https://github.com/shuv1337/rex-rune), an unofficial linux window for Rex, runs on that same server, so it is not a separate column
-- every number includes starting the cli once. the second row is that cost on its own, so subtract it to compare the servers
+- the time rows start the cli as a new process for every call and count that time. the second row is one call that lists the terminals
+- most of them make several calls, one after another. creating 1, 10 or 50 terminals takes at least 2, 12 or 53: one per terminal, plus a screen read after the 1st, 10th and 50th. a cold start takes at least 3
+- so those rows compare the servers as used through their clis, and a cli that starts slowly adds to each call. the servers' own share was not measured
 - memory is the server's own processes: Rex runs as one, Dactyl and Herdr as a core plus a holder. shells are not counted
 - Rex has no attach command and no restart command. its restart row is stop then start: Rex brings the terminals back and starts each program again, while Dactyl and Herdr keep the programs running in the holder
 - captures return different amounts: Rex returns all history (656 KB in this test), Dactyl and Herdr cap it at 207 KB
