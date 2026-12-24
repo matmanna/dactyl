@@ -149,6 +149,25 @@ remove >/dev/null
 eq "a linked settings file stays a link" "$([ -L "$CLAUDE" ] && echo yes || echo no)" yes
 eq "and is cleaned" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])))' "$D/dotfiles.json")" "{'a': 1}"
 
+# a settings file that cannot be used does not stop the install, and is left as it is
+broken() {
+  fresh "broken-$1"
+  printf '%s' "$2" >"$CLAUDE"
+  echo '{}' >"$BOB"
+  [ "$1" != readonly ] || chmod 444 "$CLAUDE"
+  status=0
+  out="$(run python3 "$REPO/clients/linux/setup/resume.py")" || status=$?
+  eq "$1: the install goes on" "$status" 0
+  has "$1: and says so" "$out" "left $CLAUDE alone"
+  eq "$1: the file is as it was" "$(cat "$CLAUDE")" "$2"
+  eq "$1: the other agent gets its hook" "$(grep -c dactyl-bob-hook "$BOB")" 6
+}
+broken empty ""
+broken comment '{ "model": "opus", } // mine'
+broken null '{"hooks": null}'
+broken list '[]'
+[ "$(id -u)" = 0 ] || broken readonly '{"model": "opus"}'
+
 fresh none
 rmdir "$H/.claude" "$H/.bob/settings" "$H/.bob"
 mkdir -p "$SHARE"
