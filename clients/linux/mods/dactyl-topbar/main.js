@@ -321,7 +321,6 @@ export default class DactylTopbar extends View {
       );
     }
     parts.push(h_flex().id("tb-tabs").flex_1().min_w(0).ml(4).items_center().overflow_x_scroll().children(tabEls));
-    if (this.zoomNote) parts.push(div().id("tb-zoom").flex_none().text_size(12).text_color(t.muted).child(this.zoomNote));
     // Activity and the palette sit at the right end while the sidebar is closed
     if (!sidebarShown()) {
       const states = agentStates(agents()).map((x) => x.state);
@@ -374,6 +373,10 @@ export default class DactylTopbar extends View {
     parts.push(div().id("tb-presses").absolute().size(0)
       .on_mouse_down_out((_e, cx) => this.drag.press(cx))
       .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)));
+    // over the bar and one width for every value: in the row it was pushed off a narrow bar
+    if (this.zoomNote) parts.push(div().absolute().left(0).right(0).top(0).bottom(0).flex().items_center().justify_center()
+      .child(div().id("tb-zoom").w(52).h(24).flex().flex_none().items_center().justify_center().rounded(6).bg(t.popover ?? t.chrome)
+        .border(1).border_color(t.border).text_size(12).text_color(t.foreground).child(this.zoomNote)));
     return h_flex().id("dactyl-topbar").size_full().h(52).px(12).gap(8).items_center().bg(t.chrome)
       .children(parts);
   }
