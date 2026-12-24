@@ -16,8 +16,7 @@ entries whose `license` is present and not on LICENSE_ALLOW are skipped.
 
 writes
   clients/linux/icons/si/<slug>.svg, <slug>-wide.svg   finished tiles, dactyl lighting
-  clients/linux/icons/simple-icons-map.json            command -> slug and hex, for review
-  clients/linux/shared/dactyl-simple-icons.js          the same map plus hand tiles, for mods
+  clients/linux/shared/dactyl-simple-icons.js          command -> slug and tile color, plus hand tiles, for mods
 and prints every automatic match.
 """
 import json
@@ -156,9 +155,6 @@ def main():
 
     table = {cmd: [slug, colours(icons[slug]["hex"])[0]] for cmd, slug in sorted(chosen.items())}
     hand = {name: [slug, *colours(icons[slug]["hex"])] for name, slug in HAND.items()}
-    (ROOT / "icons" / "simple-icons-map.json").write_text(json.dumps(
-        {"version": VERSION, "commands": {c: {"slug": s, "hex": icons[s]["hex"]} for c, s in sorted(chosen.items())},
-         "hand": {n: s for n, s in HAND.items()}}, indent=1) + "\n")
     rows = ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in table.items())
     hrows = ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in hand.items())
     (ROOT / "shared" / "dactyl-simple-icons.js").write_text(
