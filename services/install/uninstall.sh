@@ -55,6 +55,11 @@ if [ -d "${XDG_STATE_HOME:-$HOME/.local/state}/dactyl/rex" ] && [ -f "$home/dact
   python3 -B "$home/dactyl/rex/dactyl-rex" stop-all >/dev/null 2>&1 || true
 fi
 
+# rex's apps: turns the setting off and stops the bridge it started
+if [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/dactyl/rex-apps.json" ] && [ -f "$share/client/compat/rex-cli/rex" ]; then
+  python3 -B "$share/client/compat/rex-cli/rex" rex-apps off >/dev/null 2>&1 || true
+fi
+
 # the dactyl and rex commands are links into Dactyl's files: remove only those
 for name in dactyl rex; do
   link=$bin/$name

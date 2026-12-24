@@ -19,6 +19,7 @@ one python file, `rex`, that takes `rex` commands and flags and turns each into 
 - wait and watch
   - `rex wait` returns a block's exit status, or returns when a window or session closes
   - `rex events --json` prints one json object per line in rex's wrapping
+- `rex-apps on`, `off` and `status`, dactyl's own addition: lets rex's apps reach these terminals over ssh. experimental, off by default: see [rex serve](../rex-serve/README.md)
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
   - `worktree ls` shows which sessions are in which worktree

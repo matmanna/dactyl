@@ -88,6 +88,26 @@ eq "server status pid" "$(echo "$out" | J "d['pid']")" "$SERVER_PID"
 eq "ls empty" "$(R ls --json)" '{"sessions":[]}'
 has "server start when running" "$(R server start --json)" '"pid":'"$SERVER_PID"
 has "version" "$(R version)" "rex 0.1.0"
+
+# rex's apps: off unless turned on, and only the linked `rex` changes
+mkdir -p "$D/home/.local/bin"
+L="$D/home/.local/bin/rex"
+AP() { "${BASE[@]}" PATH="$D/home/.local/bin:$D/bin:$(printf %s "$PATH" | tr : '\n' | while read -r p; do [ -x "$p/rex" ] || printf '%s:' "$p"; done)" "$@"; }
+eq "rex-apps is off" "$(AP "$REX" rex-apps status --json | J "(d['on'], d['problem'])")" "(False, None)"
+has "rex-apps help" "$(R help rex-apps)" "rex rex-apps off"
+eq "rex-apps on" "$(AP "$REX" rex-apps on --json | J "d['on']")" "True"
+eq "it links rex to the cli" "$(readlink "$L")" "$REX"
+has "rex version is the bridge's" "$(AP "$L" version)" "+dactyl-rexd"
+has "other commands are the cli's" "$(AP "$L" ls --json)" '"sessions"'
+has "server status stays the cli's by another name" "$(AP "$REX" server status --json)" "unix://$SOCK"
+eq "rex-apps off" "$(AP "$L" rex-apps off --json | J "d['on']")" "False"
+[ -e "$L" ] || [ -L "$L" ] && bad "off left the link it made" || ok
+ln -s "$REX" "$L"
+has "off: rex version is the cli's" "$(AP "$L" version)" "rex 0.1.0"
+echo mine >"$D/mine" && rm "$L" && cp "$D/mine" "$L"
+code "rex-apps on leaves another rex alone" 1 AP "$REX" rex-apps on
+eq "it is unchanged" "$(cat "$L")" "mine"
+rm "$L"
 eq "version json" "$(R version --json | J "d['version']")" "0.1.0"
 has "whoami" "$(R whoami --json | J "d['server']['address']")" "$SOCK"
 has "help" "$(R help)" "session new"

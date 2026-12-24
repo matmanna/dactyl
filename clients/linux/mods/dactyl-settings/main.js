@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, layout, layouts, layoutOptions, settings, fonts, machines,
-  shared, setShared, appHome, home, readTextFile, notify, playSound, updates, checking,
+  shared, setShared, appHome, home, readTextFile, exec, notify, playSound, updates, checking,
 } from "herdr";
 import { editJson } from "./dactyl-save.js";
 import { LAYOUTS } from "./dactyl-arrange.js";
@@ -20,6 +20,16 @@ const settingsFile = () => `${appHome()}/settings.json`;
 const coreConfig = () => `${home()}/.config/dactyl-core/config.toml`;
 const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
 
+// null when this window has no dactyl command beside its updater
+async function rexApps(verb) {
+  const updater = ((await readTextFile(`${appHome()}/dactyl/updater`)) ?? "").trim();
+  if (!updater) return null;
+  const command = updater.replace(/clients\/linux\/setup\/update\.py$/, "compat/rex-cli/rex");
+  const r = await exec("python3", ["-I", command, "rex-apps", verb, "--json"], { timeout: 15000 });
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop().replace(/^rex: /, ""));
+  return JSON.parse(r.stdout);
+}
+
 export default class DactylSettings extends View {
   init(_props, cx) {
     this.appear = new Appear(cx);
@@ -35,6 +45,8 @@ export default class DactylSettings extends View {
     this.version = undefined;
     this.update = null;
     this.busy = null;
+    this.rex = null;
+    this.rexBusy = false;
     this.hasCoreConfig = false;
     this.writing = Promise.resolve();
     this.scroller = ScrollHandle.new();
@@ -49,6 +61,8 @@ export default class DactylSettings extends View {
     setShared("dactyl.settings.open", this.overlay);
     cx.spawn(async (cx) => {
       await this.load();
+      cx.notify();
+      try { this.rex = await rexApps("status"); } catch {}
       cx.notify();
       try { this.version = await installedVersion(); } catch { this.version = null; }
       cx.notify();
@@ -213,6 +227,10 @@ export default class DactylSettings extends View {
     }
     add("machines", "add_machine", "Add a machine over SSH", button("Add", (cx) => this.command(cx, "mod.open", { name: "machine-add" })), { words: "host remote" });
     add("machines", "rex", "Connect to a Rex server", button("Connect", (cx) => this.command(cx, "mod.open", { name: "dactyl-rex" })), { words: "host remote" });
+    if (this.rex) add("machines", "rex_apps", "Let Rex's apps connect", toggle(this.rex.on, (cx, on) => this.setRexApps(cx, on)), {
+      note: this.rex.problem ?? "Experimental. Open these terminals from Rex's apps over SSH",
+      words: "phone mobile iphone remote ssh",
+    });
     add("machines", "edit_machines", "Rename, update or remove", button("Open", (cx) => this.command(cx, "app.settings", { section: "machines" })),
       { note: "In Herdr's settings", words: "manage machine delete" });
 
@@ -253,6 +271,23 @@ export default class DactylSettings extends View {
       cx.notify();
     });
     cx.notify();
+  }
+
+  setRexApps(cx, on) {
+    if (this.rexBusy) return;
+    this.rexBusy = true;
+    this.rex = { ...this.rex, on };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        this.rex = await rexApps(on ? "on" : "off");
+      } catch (e) {
+        notify({ title: on ? "Not turned on" : "Not turned off", body: String(e?.message ?? e), level: "error" });
+        this.rex = await rexApps("status").catch(() => null);
+      }
+      this.rexBusy = false;
+      cx.notify();
+    });
   }
 
   updateNow(cx) {
