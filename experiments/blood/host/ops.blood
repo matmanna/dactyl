@@ -1,9 +1,460 @@
 namespace dlb
 
-fn op_fs(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+fn expand(h: Host, path: str) -> str {
+    if path == "~" { return env_of(h, "HOME") }
+    if path.starts_with("~/") { return "${env_of(h, "HOME")}${path[1..]}" }
+    path.clone()
+}
+
+fn fs_path(h: Host, req: std.json.Cursor) -> str fails { Failure } {
+    let got = req.opt_str("path") catch { std.json.Bad { .. } => .None }
+    let .Some(path) = got else { fail oops("expected a path") }
+    expand(h, path)
+}
+
+fn c_path(path: str, how: u64, extra: str) -> i32 needs { C, Lua } {
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return -1 }
+        if how == 0 { return C.mkdir(p, 0o777) }
+        if how == 1 { return C.unlink(p) }
+        if how == 2 { return C.rmdir(p) }
+        if how == 3 { return C.open(p, 2048, 0) }
+        if how == 4 { return C.open(p, 2113, 0o666) }
+        let t = std.ffi.CStr.from_str(extra) catch { std.Malformed { .. } => return -1 }
+        C.symlink(t, p)
+    }
+}
+
+fn parent_of(path: str) -> str {
+    let p: [u8] = path
+    let end = p.len()
+    while end > 0 && p[end - 1] == '/' { end -= 1 }
+    while end > 0 && p[end - 1] != '/' { end -= 1 }
+    while end > 1 && p[end - 1] == '/' { end -= 1 }
+    if end == 0 { return "." }
+    std.text.from_utf8_lossy(p[0..end])
+}
+
+fn is_dir(path: str) -> bool needs { C, Lua } {
+    let st = zero_stat()
+    stat_of(path, true, mut st) && (st_mode(st) & 0o170000) == 0o040000
+}
+
+fn make_dirs(path: str) -> bool needs { C, Lua } {
+    if is_dir(path) { return true }
+    let up = parent_of(path)
+    if up != path && up != "." && !is_dir(up) && !make_dirs(up) { return false }
+    c_path(path, 0, "") == 0 || is_dir(path)
+}
+
+struct Entry { name: str, kind: u8 }
+
+fn list_dir(path: str) -> Vec<Entry> needs { C, Lua } fails { Failure } {
+    let fd = provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => c"" }
+        C.open(p, 65536, 0)
+    }
+    if fd < 0 { fail oops("cannot list $path") }
+    let out: Vec<Entry> = []
+    let buf = std.bytes.Bytes.zeroed(32768)
+    loop {
+        let n = C.getdents(fd, mut buf.slice_mut(0, 32768))
+        if n <= 0 { break }
+        let d = buf.view_of()
+        let at: u64 = 0
+        while at < n.to_u64() {
+            let len = d[at + 16].to_u64() + d[at + 17].to_u64() * 256
+            let end = at + 19
+            while end < at + len && d[end] != 0 { end += 1 }
+            let name = std.text.from_utf8_lossy(d[at + 19..end])
+            if name != "." && name != ".." { out.push(Entry { name, kind: d[at + 18] }) }
+            at += len
+        }
+    }
+    let _ = C.close(fd)
+    out
+}
+
+fn remove_tree(path: str) -> bool needs { C, Lua } {
+    let st = zero_stat()
+    if !stat_of(path, false, mut st) { return false }
+    if (st_mode(st) & 0o170000) != 0o040000 { return c_path(path, 1, "") == 0 }
+    let found = list_dir(path) catch { Failure { .. } => return false }
+    for e in found {
+        if !remove_tree("$path/${e.name}") { return false }
+    }
+    c_path(path, 2, "") == 0
+}
+
+fn op_fs(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    let path = fs_path(h, req)?
+    if op == "fs_stat" {
+        let st = zero_stat()
+        if !stat_of(path, f_bool(req, "follow"), mut st) { fail oops("no such file or directory: $path") }
+        let kind = st_mode(st) & 0o170000
+        let name = if kind == 0o040000 { "dir" } else if kind == 0o120000 { "symlink" } else if kind == 0o100000 { "file" } else { "other" }
+        return "{\"type\":\"$name\",\"size\":${st_size(st)},\"mtime\":${st_mtime(st)}}"
+    }
+    if op == "fs_mkdir" {
+        if !f_bool(req, "exclusive") {
+            if !make_dirs(path) { fail oops("cannot make the folder $path") }
+            return "true"
+        }
+        let up = parent_of(path)
+        if !make_dirs(up) || c_path(path, 0, "") != 0 { fail oops("cannot make the folder $path") }
+        return "true"
+    }
+    if op == "fs_remove" {
+        let p: [u8] = path
+        let end = p.len()
+        while end > 0 && p[end - 1] == '/' { end -= 1 }
+        let entry = std.text.from_utf8_lossy(p[0..end])
+        let last = base_name(entry)
+        if last.len() == 0 || last == "." || last == ".." { fail oops("cannot remove ${f_str(req, "path")}") }
+        let st = zero_stat()
+        if !stat_of(entry, false, mut st) { fail oops("no such file or directory: $entry") }
+        let ok = if (st_mode(st) & 0o170000) != 0o040000 {
+            c_path(entry, 1, "") == 0
+        } else if f_bool(req, "recursive") {
+            remove_tree(entry)
+        } else {
+            c_path(entry, 2, "") == 0
+        }
+        if !ok { fail oops("cannot remove $entry") }
+        return "true"
+    }
+    if op == "fs_symlink" {
+        let target = f_str(req, "target")
+        if target.len() == 0 { fail oops("symlink takes a target and a path") }
+        if c_path(path, 5, expand(h, target)) != 0 { fail oops("cannot make the link $path") }
+        return "true"
+    }
+    if op == "fs_list" {
+        let found = list_dir(path)?
+        found.sort_by { (a: Entry, b: Entry) -> Ordering => std.bytes.cmp(a.name, b.name) }
+        let out = std.bytes.Bytes.new()
+        out.push_str("[")
+        let n: u64 = 0
+        for e in found {
+            if n > 0 { out.push_str(",") }
+            n += 1
+            let full = "$path/${e.name}"
+            let link = e.kind == 10
+            let dir = e.kind == 4 || ((link || e.kind == 0) && is_dir(full))
+            out.push_str("{\"name\":")
+            std.json.push_str(mut out, e.name)
+            out.push_str(",\"type\":\"${if link { "symlink" } else if dir { "dir" } else { "file" }}\",\"is_dir\":$dir}")
+        }
+        out.push_str("]")
+        return std.bytes.Bytes.into_str_lossy(move out)
+    }
+    if op == "fs_read" {
+        if !is_file(path) { fail oops("$path is not a regular file") }
+        let fd = c_path(path, 3, "")
+        if fd < 0 { fail oops("cannot open $path") }
+        let data = std.bytes.Bytes.new()
+        while data.len() <= 1048576 && fill(fd, mut data) {}
+        let _ = C.close(fd)
+        if data.len() > 1048576 { fail oops("file is larger than 1 MiB") }
+        return q(std.text.from_utf8_lossy(data.view_of()))
+    }
+    if op == "fs_write" {
+        let got = req.opt_str("data") catch { std.json.Bad { .. } => .None }
+        let .Some(data) = got else { fail oops("write takes a string") }
+        let st = zero_stat()
+        if stat_of(path, true, mut st) && (st_mode(st) & 0o170000) != 0o100000 { fail oops("$path is not a regular file") }
+        let fd = c_path(path, 4, "")
+        if fd < 0 { fail oops("cannot open $path") }
+        let _ = C.ftruncate(fd, 0)
+        let ok = write_all(fd, data)
+        let _ = C.close(fd)
+        if !ok { fail oops("cannot write $path") }
+        return "true"
+    }
     fail oops("$op is not ported to the blood host")
 }
 
-fn op_proc(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+fn signal_name(n: i32) -> str {
+    if n == 1 { return "SIGHUP" }
+    if n == 2 { return "SIGINT" }
+    if n == 3 { return "SIGQUIT" }
+    if n == 6 { return "SIGABRT" }
+    if n == 9 { return "SIGKILL" }
+    if n == 10 { return "SIGUSR1" }
+    if n == 11 { return "SIGSEGV" }
+    if n == 12 { return "SIGUSR2" }
+    if n == 13 { return "SIGPIPE" }
+    if n == 14 { return "SIGALRM" }
+    if n == 15 { return "SIGTERM" }
+    "$n"
+}
+
+fn signal_number(name: str) -> i32 {
+    let n = if name.starts_with("SIG") { name[3..].clone() } else { name.clone() }
+    for i in 1..32i32 {
+        if signal_name(i) == "SIG$n" { return i }
+    }
+    (std.num.parse_i64(name) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }).to_i32()
+}
+
+fn result_of(p: Proc) -> str {
+    let out = std.bytes.Bytes.new()
+    let sig = p.status & 127
+    let code = if !p.done { -1 } else if sig == 0 { (p.status >> 8) & 255 } else { -1 }
+    out.push_str("{\"code\":")
+    out.push_str(if p.done { "$code" } else { "null" })
+    out.push_str(",\"signal\":")
+    out.push_str(if p.done && sig != 0 { q(signal_name(sig)) } else { "null" })
+    out.push_str(",\"stdout\":")
+    std.json.push_str(mut out, std.text.from_utf8_lossy(p.out.view_of()))
+    out.push_str(",\"stderr\":")
+    std.json.push_str(mut out, std.text.from_utf8_lossy(p.err.view_of()))
+    out.push_str(",\"timed_out\":${p.timed_out},\"ok\":${p.done && sig == 0 && code == 0 && !p.timed_out}}")
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn errno_text(rc: i32) -> str {
+    if rc == 2 { return "No such file or directory" }
+    if rc == 13 { return "Permission denied" }
+    if rc == 8 { return "Exec format error" }
+    "error $rc"
+}
+
+// starts a command and returns its index in h.procs
+fn start_proc(mut h: Host, req: std.json.Cursor, streaming: bool) -> u64 needs { C, Lua } fails { Failure } {
+    let argv: Vec<str> = []
+    let list = req.opt_field("argv") catch { std.json.Bad { .. } => .None }
+    let bad = "expected a list with the program and its arguments"
+    let .Some(al) = list else { fail oops(bad) }
+    let it = al
+    loop {
+        let next = it.next_elem() catch { std.json.Bad { .. } => fail oops(bad) }
+        let .Some(a) = next else { break }
+        argv.push(a.as_str() catch { std.json.Bad { .. } => fail oops(bad) })
+    }
+    if argv.len() == 0 { fail oops(bad) }
+    let opts_raw = f_obj(req, "opts")
+    let opts = cur(opts_raw)
+    let env: Vec<(str, str)> = []
+    if !f_bool(opts, "clear_env") {
+        for pair in h.env {
+            if pair.0 != "DACTYL_LUA_IN" && pair.0 != "DACTYL_LUA_OUT" { env.push((pair.0.clone(), pair.1.clone())) }
+        }
+    }
+    let given_raw = f_obj(opts, "env")
+    let given = cur(given_raw)
+    loop {
+        let next = given.next_field() catch { std.json.Bad { .. } => .None }
+        let .Some(field) = next else { break }
+        let key = field.key_str() catch { std.json.Bad { .. } => "" }
+        let raw = f_raw(cur(given_raw), key)
+        let kept: Vec<(str, str)> = []
+        for pair in env {
+            if pair.0 != key { kept.push((pair.0.clone(), pair.1.clone())) }
+        }
+        env = kept
+        if raw == "false" { continue }
+        let value = if raw.starts_with("\"") { f_str(cur(given_raw), key) } else { raw }
+        env.push((key, value))
+    }
+    let running: u64 = 0
+    for p in h.procs { if !p.done { running += 1 } }
+    if running >= 256 { fail oops("256 commands are already running (processes)") }
+    let stdin_raw = f_raw(opts, "stdin")
+    let want_in = stdin_raw.starts_with("\"") || stdin_raw == "true"
+    let out_pipe = PipePair { read: -1, write: -1 }
+    let err_pipe = PipePair { read: -1, write: -1 }
+    let in_pipe = PipePair { read: -1, write: -1 }
+    let acts = Actions { words: [0; 12] }
+    let _ = C.actions_init(mut acts)
+    let cwd = f_str(opts, "cwd")
+    let detach = f_bool(opts, "detach")
+    let attrs = Attrs { words: [0; 42] }
+    let _ = C.attrs_init(mut attrs)
+    let set = SigSet { words: [0; 16] }
+    set.words[0] = 4096
+    let _ = C.attrs_sigdefault(mut attrs, set)
+    let _ = C.attrs_flags(mut attrs, if detach { 132 } else { 4 })
+    let pid = Pid { value: 0 }
+    let rc = provide { std.mem.Arena } {
+        if want_in {
+            let _ = C.pipe2(mut in_pipe, 524288)
+            let _ = C.actions_dup(mut acts, in_pipe.read, 0)
+        } else {
+            let _ = C.actions_open(mut acts, 0, c"/dev/null", 0, 0)
+        }
+        if f_raw(opts, "stdout") == "false" {
+            let _ = C.actions_open(mut acts, 1, c"/dev/null", 1, 0)
+        } else {
+            let _ = C.pipe2(mut out_pipe, 524288)
+            let _ = C.actions_dup(mut acts, out_pipe.write, 1)
+        }
+        if f_raw(opts, "stderr") == "false" {
+            let _ = C.actions_open(mut acts, 2, c"/dev/null", 1, 0)
+        } else {
+            let _ = C.pipe2(mut err_pipe, 524288)
+            let _ = C.actions_dup(mut acts, err_pipe.write, 2)
+        }
+        if cwd.len() > 0 {
+            let dir = std.ffi.CStr.from_str(expand(h, cwd)) catch { std.Malformed { .. } => c"." }
+            let _ = C.actions_dir(mut acts, dir)
+        }
+        let prog = std.ffi.CStr.from_str(argv[0]) catch { std.Malformed { .. } => c"" }
+        let av: Vec<u64> = []
+        for a in argv {
+            let item = std.ffi.CStr.from_str(a) catch { std.Malformed { .. } => c"" }
+            av.push(item.as_ptr())
+        }
+        av.push(0)
+        let ev: Vec<u64> = []
+        for pair in env {
+            let item = std.ffi.CStr.from_str("${pair.0}=${pair.1}") catch { std.Malformed { .. } => c"" }
+            ev.push(item.as_ptr())
+        }
+        ev.push(0)
+        C.spawn(mut pid, prog, .Some(acts), .Some(attrs), av, ev)
+    }
+    let _ = C.actions_destroy(mut acts)
+    if in_pipe.read >= 0 { let _ = C.close(in_pipe.read) }
+    if out_pipe.write >= 0 { let _ = C.close(out_pipe.write) }
+    if err_pipe.write >= 0 { let _ = C.close(err_pipe.write) }
+    if rc != 0 {
+        if in_pipe.write >= 0 { let _ = C.close(in_pipe.write) }
+        if out_pipe.read >= 0 { let _ = C.close(out_pipe.read) }
+        if err_pipe.read >= 0 { let _ = C.close(err_pipe.read) }
+        fail oops("${argv[0]}: ${errno_text(rc)}")
+    }
+    let timeout = f_num(opts, "timeout")
+    let p = Proc {
+        id: h.next_proc + 1, pid: pid.value, out_fd: out_pipe.read, err_fd: err_pipe.read, in_fd: in_pipe.write,
+        out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new(), done: false, status: 0,
+        deadline: if timeout is .Some(t) { now_ms() + (t * 1000.0).to_i64() } else { 0 }, kill_at: 0, timed_out: false,
+        detach, cb_out: -1, cb_err: -1,
+    }
+    if streaming {
+        let so = opts.opt_field("stdout") catch { std.json.Bad { .. } => .None }
+        if so is .Some(c) { if f_num(c, "callback") is .Some(id) { p.cb_out = id.to_i64() } }
+        let se = opts.opt_field("stderr") catch { std.json.Bad { .. } => .None }
+        if se is .Some(c) { if f_num(c, "callback") is .Some(id) { p.cb_err = id.to_i64() } }
+    }
+    if stdin_raw.starts_with("\"") {
+        let _ = write_all(p.in_fd, f_str(opts, "stdin"))
+        let _ = C.close(p.in_fd)
+        p.in_fd = -1
+    }
+    h.next_proc += 1
+    h.procs.push(p)
+    h.procs.len() - 1
+}
+
+fn proc_index(h: Host, req: std.json.Cursor) -> u64 fails { Failure } {
+    let id = ((f_num(req, "id")) ?? 0.0).to_u64()
+    for i in 0..h.procs.len() {
+        if h.procs[i].id == id { return i }
+    }
+    fail oops("no such command")
+}
+
+// false when the time ran out first
+fn wait_proc(mut h: Host, id: u64, seconds: Option<f64>) -> bool needs { C, Lua } {
+    let end = if seconds is .Some(s) { now_ms() + (s * 1000.0).to_i64() } else { -1 }
+    loop {
+        let found = false
+        let busy = false
+        for p in h.procs {
+            if p.id == id {
+                found = true
+                busy = !p.done || p.out_fd >= 0 || p.err_fd >= 0
+            }
+        }
+        if !found || !busy { break }
+        let left: i64 = 200
+        if end >= 0 {
+            left = end - now_ms()
+            if left <= 0 { return false }
+            left = std.num.min(left, 200)
+        }
+        h.pump(left)
+        flush_cbs(mut h)
+    }
+    flush_cbs(mut h)
+    true
+}
+
+fn drop_proc(mut h: Host, id: u64) needs { C, Lua } {
+    let kept: Vec<Proc> = []
+    for p in move std.mem.take(mut h.procs) {
+        if p.id == id {
+            if p.in_fd >= 0 { let _ = C.close(p.in_fd) }
+        } else {
+            kept.push(p)
+        }
+    }
+    h.procs = kept
+}
+
+fn run_exec(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    let i = start_proc(mut h, req, false)?
+    let id = h.procs[i].id
+    let detach = h.procs[i].detach
+    let _ = wait_proc(mut h, id, .None)
+    let at = proc_index_of(h, id)
+    let result = result_of(h.procs[at])
+    if !detach { drop_proc(mut h, id) }
+    result
+}
+
+fn proc_index_of(h: Host, id: u64) -> u64 {
+    for i in 0..h.procs.len() {
+        if h.procs[i].id == id { return i }
+    }
+    0
+}
+
+fn op_proc(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    if op == "exec" { return run_exec(mut h, req)? }
+    if op == "exec_start" {
+        let i = start_proc(mut h, req, true)?
+        return "{\"id\":${h.procs[i].id},\"pid\":${h.procs[i].pid}}"
+    }
+    if op == "login_path" {
+        let shell = env_of(h, "SHELL")
+        if shell.len() == 0 { shell = "/bin/sh" }
+        let ask = "{\"argv\":[${q(shell)},\"-lc\",\"printf \\\"\\\\n%s\\\" \\\"$$PATH\\\"\"],\"opts\":{\"timeout\":5}}"
+        let found = run_exec(mut h, cur(ask))?
+        if !f_bool(cur(found), "ok") { fail oops("the login shell $shell did not give its PATH") }
+        let text = f_str(cur(found), "stdout")
+        let cut = text.rfind("\n") catch { std.NotFound { .. } => return q(text) }
+        return q(text[cut + 1..])
+    }
+    let i = proc_index(h, req)?
+    let id = h.procs[i].id
+    if op == "proc_wait" {
+        if !wait_proc(mut h, id, f_num(req, "seconds")) { fail oops("timeout") }
+        return result_of(h.procs[proc_index_of(h, id)])
+    }
+    if op == "proc_write" {
+        if h.procs[i].in_fd < 0 || !write_all(h.procs[i].in_fd, f_str(req, "data")) { fail oops("standard input is closed") }
+        return "true"
+    }
+    if op == "proc_close_stdin" {
+        if h.procs[i].in_fd >= 0 {
+            let _ = C.close(h.procs[i].in_fd)
+            h.procs[i].in_fd = -1
+        }
+        return "null"
+    }
+    if op == "proc_kill" {
+        let raw = f_raw(req, "signal")
+        let sig = if raw == "null" { 15 } else if raw.starts_with("\"") { signal_number(f_str(req, "signal")) } else { ((f_num(req, "signal")) ?? 0.0).to_i32() }
+        if sig <= 0 { fail oops("unknown signal ${f_str(req, "signal")}") }
+        reap(mut h.procs[i])
+        if !h.procs[i].done { let _ = C.kill(h.procs[i].pid, sig) }
+        return "null"
+    }
+    if op == "proc_running" {
+        reap(mut h.procs[i])
+        return if h.procs[i].done { "false" } else { "true" }
+    }
     fail oops("$op is not ported to the blood host")
 }

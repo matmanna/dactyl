@@ -1,9 +1,9 @@
 namespace dlb
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env } {
     let argv = std.os.args()
     let env = std.sys.Env.vars()
-    provide { C, C2 } { run(argv, env) }
+    provide { C, C2, Lua } { run(argv, move env) }
 }
 
 fn usage() -> str {
@@ -235,65 +235,19 @@ fn abs_path(h: Host, path: str) -> str {
     "$cwd/$rel"
 }
 
-fn start_lua(mut h: Host, rex: str) needs { C } {
-    let to = PipePair { read: -1, write: -1 }
-    let back = PipePair { read: -1, write: -1 }
-    if C.pipe2(mut to, 524288) != 0 || C.pipe2(mut back, 524288) != 0 { die("cannot make a pipe", 1) }
-    let native = env_of(h, "DACTYL_LUA_NATIVE")
-    let env: Vec<str> = []
-    for pair in h.env {
-        if pair.0.starts_with("LUA_INIT") || pair.0.starts_with("DACTYL_LUA_IN") || pair.0.starts_with("DACTYL_LUA_OUT") || pair.0 == "DACTYL_LUA_NATIVE" || pair.0 == "DACTYL_LUA_HIDDEN" { continue }
-        env.push("${pair.0}=${pair.1}")
-    }
-    env.push("DACTYL_LUA_IN=/dev/fd/10")
-    env.push("DACTYL_LUA_OUT=/dev/fd/11")
-    env.push("DACTYL_LUA_NATIVE=${if native == "1" { "1" } else { "0" }}")
-    env.push("DACTYL_LUA_HIDDEN=")
-    let chosen = env_of(h, "DACTYL_LUA_BIN")
-    let names: Vec<str> = if chosen.len() > 0 { [chosen] } else { ["luajit", "lua5.1", "lua51"] }
-    let acts = Actions { words: [0; 12] }
-    let _ = C.actions_init(mut acts)
-    let _ = C.actions_dup(mut acts, to.read, 10)
-    let _ = C.actions_dup(mut acts, back.write, 11)
-    let pid = Pid { value: 0 }
-    let started = false
-    for name in names {
-        if started { continue }
-        let rc = provide { std.mem.Arena } {
-            let prog = std.ffi.CStr.from_str(name) catch { std.Malformed { .. } => c"" }
-            let script = std.ffi.CStr.from_str(rex) catch { std.Malformed { .. } => c"" }
-            let argv: Vec<u64> = [prog.as_ptr(), script.as_ptr(), 0]
-            let envp: Vec<u64> = []
-            for e in env {
-                let item = std.ffi.CStr.from_str(e) catch { std.Malformed { .. } => c"" }
-                envp.push(item.as_ptr())
-            }
-            envp.push(0)
-            C.spawn(mut pid, prog, .Some(acts), .None, argv, envp)
-        }
-        if rc == 0 { started = true }
-    }
-    let _ = C.actions_destroy(mut acts)
-    if !started { die("dactyl-lua needs luajit or lua 5.1 on PATH (or DACTYL_LUA_BIN)", 127) }
-    let _ = C.close(to.read)
-    let _ = C.close(back.write)
-    h.lua_pid = pid.value
-    h.lua_r = back.read
-    h.lua_w = to.write
-}
-
-fn run(argv: Vec<str>, move env: Vec<(str, str)>) -> u8 needs { C, C2 } {
+pub fn run(argv: Vec<str>, move env: Vec<(str, str)>) -> u8 needs { C, C2, Lua } {
     if argv.len() == 0 || argv[0] == "-h" || argv[0] == "--help" || argv[0] == "help" {
         let _ = write_all(1, usage())
         return 0
     }
     if argv[0] != "do" { die("the blood host only has the do command; see dactyl-lua-blood --help", 2) }
+    let _ = C.signal(13, 1)
     let o = parse_do(argv, 1)
     let h = Host {
         opts: o, env, socket: "", core: Conn.closed(), events_conn: Conn.closed(), subscribed: false, terms_ready: false,
         core_gone: false, terms: [], queue: [], seq: 0, handlers: [], timers: [], procs: [], next_proc: 0, cbq: [],
         sid: "", has_sid: false, pending: false, boot: "", lua_pid: 0, lua_r: -1, lua_w: -1,
-        lua_buf: std.bytes.Bytes.new(), deadline: 0, limit_at: 0, limit_text: "",
+        lua_buf: std.bytes.Bytes.new(), lua_state: 0, lua_reply: std.bytes.Bytes.new(), deadline: 0, limit_at: 0, limit_text: "",
     }
     h.socket = socket_path(h)
     if h.opts.span > 0.0 { h.deadline = now_ms() + (h.opts.span * 1000.0).to_i64() }
@@ -338,7 +292,7 @@ fn run(argv: Vec<str>, move env: Vec<(str, str)>) -> u8 needs { C, C2 } {
     h.boot = std.bytes.Bytes.into_str_lossy(move boot)
     let dir = env_of(h, "DACTYL_LUA_DIR")
     if dir.len() == 0 { dir = "${exe_dir()}/../../../compat/rex-lua" }
-    start_lua(mut h, "$dir/rex.lua")
+    lua_start(mut h, "$dir/rex.lua")
     h.subscribe()
     h.serve("")
     0

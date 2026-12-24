@@ -69,6 +69,8 @@ pub struct Host {
     lua_r: i32,
     lua_w: i32,
     lua_buf: std.bytes.Bytes,
+    lua_state: u64,
+    lua_reply: std.bytes.Bytes,
     deadline: i64,
     limit_at: i64,
     limit_text: str,
@@ -86,19 +88,19 @@ pub fn die(text: str, code: i32) needs { C } {
     C.exit_now(code)
 }
 
-pub fn Host.core_call(mut h: Host, method: str, params: str) -> str needs { C } fails { Failure } {
+pub fn Host.core_call(mut h: Host, method: str, params: str) -> str needs { C, Lua } fails { Failure } {
     h.ensure_core()?
     h.core.call(method, params)?
 }
 
-pub fn Host.ensure_core(mut h: Host) needs { C } fails { Failure } {
+pub fn Host.ensure_core(mut h: Host) needs { C, Lua } fails { Failure } {
     if h.core.fd < 0 {
         h.core = Conn.open(h.socket)
         if h.core.fd < 0 { fail oops("cannot reach dactyl-core at ${h.socket} (the blood host does not start it)") }
     }
 }
 
-pub fn new_id(prefix: str) -> str needs { C } {
+pub fn new_id(prefix: str) -> str needs { C, Lua } {
     let raw = std.bytes.Bytes.zeroed(16)
     let _ = C.getrandom(mut raw.slice_mut(0, 16), 0)
     let b = raw.slice_mut(0, 16)
@@ -121,7 +123,7 @@ pub fn current_block(h: Host) -> str {
     "block:$addr"
 }
 
-pub fn Host.home_session(mut h: Host) -> str needs { C } fails { Failure } {
+pub fn Host.home_session(mut h: Host) -> str needs { C, Lua } fails { Failure } {
     if h.has_sid { return h.sid.clone() }
     h.ensure_core()?
     let world = load_world(mut h.core)?
@@ -192,7 +194,7 @@ pub fn with_member(obj: str, key: str, raw: str) -> str {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-fn on_core_event(mut h: Host, p: std.json.Cursor) needs { C } {
+fn on_core_event(mut h: Host, p: std.json.Cursor) needs { C, Lua } {
     let kind = f_str(p, "type")
     let addr = f_str(p, "terminal")
     let data = f_obj(p, "data")
@@ -225,7 +227,7 @@ fn on_core_event(mut h: Host, p: std.json.Cursor) needs { C } {
     }
 }
 
-fn on_core_bytes(mut h: Host) needs { C } {
+fn on_core_bytes(mut h: Host) needs { C, Lua } {
     if !fill(h.events_conn.fd, mut h.events_conn.buf) {
         h.core_gone = true
         return
@@ -254,7 +256,7 @@ fn on_core_bytes(mut h: Host) needs { C } {
     }
 }
 
-pub fn Host.subscribe(mut h: Host) needs { C } {
+pub fn Host.subscribe(mut h: Host) needs { C, Lua } {
     if h.subscribed { return }
     h.subscribed = true
     h.events_conn = Conn.open(h.socket)
@@ -267,7 +269,7 @@ pub fn Host.subscribe(mut h: Host) needs { C } {
     while !h.terms_ready && now_ms() < end && !h.core_gone { h.pump(200) }
 }
 
-fn check_limit(mut h: Host) needs { C } {
+fn check_limit(mut h: Host) needs { C, Lua } {
     if h.limit_at > 0 && now_ms() >= h.limit_at {
         say("Error: ${h.limit_text}\n")
         if h.lua_pid > 0 { let _ = C.kill(h.lua_pid, 9) }
@@ -275,7 +277,7 @@ fn check_limit(mut h: Host) needs { C } {
     }
 }
 
-fn reap(mut p: Proc) needs { C } {
+fn reap(mut p: Proc) needs { C, Lua } {
     if p.done { return }
     let st = Status { value: 0 }
     if C.waitpid(p.pid, mut st, 1) == p.pid {
@@ -284,7 +286,7 @@ fn reap(mut p: Proc) needs { C } {
     }
 }
 
-fn read_pipe(mut h: Host, i: u64, err: bool) needs { C } {
+fn read_pipe(mut h: Host, i: u64, err: bool) needs { C, Lua } {
     let fd = if err { h.procs[i].err_fd } else { h.procs[i].out_fd }
     let chunk = std.bytes.Bytes.new()
     if !fill(fd, mut chunk) {
@@ -303,7 +305,7 @@ fn read_pipe(mut h: Host, i: u64, err: bool) needs { C } {
 }
 
 // waits up to timeout ms for input from lua, the core or a command; -1 waits until there is some
-pub fn Host.pump(mut h: Host, timeout: i64) needs { C } {
+pub fn Host.pump(mut h: Host, timeout: i64) needs { C, Lua } {
     let wait = timeout
     let now = now_ms()
     if h.limit_at > 0 {
@@ -376,14 +378,14 @@ pub fn Host.pump(mut h: Host, timeout: i64) needs { C } {
     }
 }
 
-fn stop_commands(mut h: Host) needs { C } {
+fn stop_commands(mut h: Host) needs { C, Lua } {
     for p in mut h.procs {
         reap(mut p)
         if !p.detach && !p.done { let _ = C.kill(p.pid, 15) }
     }
 }
 
-fn lua_ended(mut h: Host) needs { C } {
+fn lua_ended(mut h: Host) needs { C, Lua } {
     let st = Status { value: 0 }
     let code = 1
     if h.lua_pid > 0 && C.waitpid(h.lua_pid, mut st, 0) == h.lua_pid {
@@ -394,42 +396,13 @@ fn lua_ended(mut h: Host) needs { C } {
     h.shutdown(code)
 }
 
-pub fn Host.shutdown(mut h: Host, code: i32) needs { C } {
+pub fn Host.shutdown(mut h: Host, code: i32) needs { C, Lua } {
     stop_commands(mut h)
-    if h.lua_pid > 0 {
-        let _ = C.close(h.lua_w)
-        let fds: Vec<PollFd> = [PollFd { fd: h.lua_r, events: 1, revents: 0 }]
-        let end = now_ms() + 1000
-        loop {
-            let left = end - now_ms()
-            if left <= 0 {
-                let _ = C.kill(h.lua_pid, 15)
-                break
-            }
-            if C.poll(mut fds.view_of_mut(), left.to_i32()) > 0 {
-                let scratch = std.bytes.Bytes.new()
-                if !fill(h.lua_r, mut scratch) { break }
-            }
-        }
-        let st = Status { value: 0 }
-        let _ = C.waitpid(h.lua_pid, mut st, 0)
-    }
+    lua_stop(mut h)
     C.exit_now(code)
 }
 
-fn read_request(mut h: Host) -> std.bytes.Bytes needs { C } {
-    loop {
-        let got = take_line(mut h.lua_buf)
-        if got is .Some(line) { return line }
-        h.pump(1000)
-    }
-}
-
-fn write_lua(mut h: Host, text: [u8]) needs { C } {
-    if !write_all(h.lua_w, text) { h.shutdown(1) }
-}
-
-fn flush_cbs(mut h: Host) needs { C } {
+fn flush_cbs(mut h: Host) needs { C, Lua } {
     while h.cbq.len() > 0 {
         let first = h.cbq.remove(0) catch { std.NotFound { .. } => return }
         let msg = std.bytes.Bytes.new()
@@ -443,7 +416,7 @@ fn flush_cbs(mut h: Host) needs { C } {
     }
 }
 
-pub fn Host.serve(mut h: Host, until: str) needs { C } {
+pub fn Host.serve(mut h: Host, until: str) needs { C, Lua } {
     loop {
         let line = read_request(mut h)
         let req = cur(line.view_of())
@@ -468,7 +441,7 @@ pub fn Host.serve(mut h: Host, until: str) needs { C } {
     }
 }
 
-fn dispatch(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+fn dispatch(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
     if op == "call" { return op_call(mut h, req)? }
     if op == "init" { return h.boot.clone() }
     if op == "done" || op == "stop" {
@@ -539,7 +512,7 @@ fn dispatch(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C } fails
     fail oops("$op is not ported to the blood host")
 }
 
-fn op_limit(mut h: Host, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+fn op_limit(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
     let kind = f_str(req, "kind")
     if kind.len() == 0 {
         check_limit(mut h)
@@ -555,7 +528,7 @@ fn op_limit(mut h: Host, req: std.json.Cursor) -> str needs { C } fails { Failur
     "null"
 }
 
-fn op_timer(mut h: Host, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+fn op_timer(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
     let active: u64 = 0
     for t in h.timers { if t.active { active += 1 } }
     if active >= 1024 {
@@ -590,7 +563,7 @@ fn matches(e: Event, name: str, fields: str) -> bool {
     true
 }
 
-fn op_wait(mut h: Host, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+fn op_wait(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
     h.subscribe()
     let name = f_str(req, "event")
     let timeout = f_num(req, "timeout")
@@ -626,7 +599,7 @@ fn op_wait(mut h: Host, req: std.json.Cursor) -> str needs { C } fails { Failure
     }
 }
 
-fn op_next(mut h: Host, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+fn op_next(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
     if f_bool(req, "scope_end") { stop_commands(mut h) }
     if f_bool(req, "announce") {
         let timers: u64 = 0
@@ -696,7 +669,7 @@ fn op_next(mut h: Host, req: std.json.Cursor) -> str needs { C } fails { Failure
     }
 }
 
-fn op_call(mut h: Host, req: std.json.Cursor) -> str needs { C } fails { Failure } {
+fn op_call(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
     let method = f_str(req, "method")
     let args = f_obj(req, "args")
     let dot = method.find(".") catch { std.NotFound { .. } => method.len() }
