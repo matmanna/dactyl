@@ -14,10 +14,10 @@
 a desktop terminal for people who run several coding agents across a laptop and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source. it is a beta: [what works and is missing](https://dactyl.fly/feel).
 
 <p align="center">
-  <a href="https://youtu.be/zjUtcs4N2y8"><img src="brand/film-thumbnail.webp" width="100%" alt="the dactyl mascot asleep, drawn in glowing pixels, with a youtube play button"></a>
+  <a href="https://youtu.be/oC3T5oFub-k"><img src="brand/film-thumbnail.webp" width="100%" alt="the dactyl mascot asleep, drawn in glowing pixels, with a youtube play button"></a>
 </p>
 
-<p align="center"><a href="https://youtu.be/zjUtcs4N2y8">watch the 60 second film</a></p>
+<p align="center"><a href="https://youtu.be/oC3T5oFub-k">watch the 60 second film</a></p>
 
 ## install
 
