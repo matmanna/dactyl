@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "../shared/dactyl-nav.js";
 import { Grid, CopyMode, keyToken, move, search, findChar } from "../mods/dactyl-copy-mode/motions.js";
 import { scoreEntry } from "../shared/dactyl-match.js";
-import { shellQuote, splitTyped, parseLs, tilde, order } from "../mods/dactyl-go/paths.js";
+import { shellQuote, typable, splitTyped, parseLs, tilde, order } from "../mods/dactyl-go/paths.js";
 
 const here = new URL("..", import.meta.url);
 const text = (path) => readFileSync(new URL(path, here), "utf8");
@@ -186,6 +186,9 @@ eq("escape in a search prompt keeps copy mode", [s.mode.done, s.mode.typing], [n
 eq("plain path is not quoted", shellQuote("src/main.rs"), "src/main.rs");
 eq("path with a space is quoted", shellQuote("notes (draft).md"), "'notes (draft).md'");
 eq("quote inside a path", shellQuote("it's"), "'it'\\''s'");
+// quotes do not hold against a terminal's editing keys: ctrl-u here would drop the cd and run the rest
+eq("a path with control characters is never typed", ["a\x15touch x\n", "a\x03", "a\rb", "a\x1b[201~", "a\x7f", "a\x9b"].map(typable), [false, false, false, false, false, false]);
+eq("other paths are", ["notes (draft).md", "it's", "caf\u00e9/\u{1F995}"].map(typable), [true, true, true]);
 eq("absolute query", splitTyped("/usr/lo", "/home/u", "/w"), { dir: "/usr", rest: "lo" });
 eq("home query", splitTyped("~/pro", "/home/u", "/w"), { dir: "/home/u", rest: "pro" });
 eq("bare home", splitTyped("~", "/home/u", "/w"), { dir: "/home/u", rest: "" });
@@ -231,6 +234,9 @@ const repaired = installed(keys);
 eq("a home holding only dactyl's keys is repaired", defaults.filter((k) => !repaired.global[k]), []);
 const edited = installed({ global: { "ctrl-shift-t": "tab.new", "ctrl-alt-9": "space.new" } });
 eq("a home with its own shortcuts is left alone", [edited.global["ctrl-shift-w"], edited.global["ctrl-1"]], [undefined, undefined]);
+const zoomKeys = ["ctrl-=", "ctrl-+", "ctrl--", "ctrl-0"];
+eq("but still gets the zoom keys", zoomKeys.map((k) => edited.global[k]), ["app.zoom_in", "app.zoom_in", "app.zoom_out", "app.zoom_reset"]);
+eq("without taking a zoom key the person bound", installed({ global: { "ctrl-shift-t": "tab.new", "ctrl-0": "tab.select:1" } }).global["ctrl-0"], "tab.select:1");
 const withTopbar = readdirSync(new URL("layout", here)).filter((f) => text(`layout/${f}`).includes("dactyl-topbar")).map((f) => f.replace(".json", ""));
 const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "dactyl-topbar.close_tab" };
 eq("close keys spare the pane under a float in dactyl layouts", withTopbar.filter((n) => JSON.stringify(keys[`layout:${n}`]) !== JSON.stringify(closers)), []);

@@ -1,0 +1,151 @@
+name: arm
+
+# builds the linux aarch64 release files, then installs and runs them. publishes nothing
+on:
+  pull_request:
+    paths:
+      - core/**
+      - services/install/**
+      - clients/linux/setup/**
+      - .github/workflows/arm.yml
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.95.0
+  ZIG_VERSION: 0.16.0
+  TARGET: aarch64-unknown-linux-musl
+
+jobs:
+  linux-aarch64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Core tree
+        id: src
+        run: echo "core=$(git rev-parse HEAD:core)" >> "$GITHUB_OUTPUT"
+
+      - name: Cached dactyl-core
+        id: core-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/${{ env.TARGET }}/release/dactyl-core
+          key: dcore-arm-tree-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ env.TARGET }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+          key: arm-${{ env.TARGET }}
+          cache-bin: false
+
+      # the same commands as release.yml
+      - name: Build dactyl-core
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        working-directory: core
+        env:
+          CC_aarch64_unknown_linux_musl: ${{ github.workspace }}/core/scripts/zig-cc-cross.sh
+        run: |
+          sh scripts/fetch-ghostty.sh
+          cargo build --locked --release --target "$TARGET" -p dactyl-core
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/${{ env.TARGET }}/release/dactyl-core
+          key: dcore-arm-tree-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - name: Pack
+        working-directory: core
+        run: |
+          bin=target/$TARGET/release/dactyl-core
+          "$bin" --version
+          file "$bin" | grep -q static || { file "$bin"; echo "not static"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/built"
+          sh scripts/package "$bin" "$RUNNER_TEMP/built/dactyl-core-linux-aarch64.tar.gz"
+
+      - name: Install and update tests
+        run: bash services/install/test-update.sh
+
+      - name: Window and test packages
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xvfb x11-apps imagemagick \
+            mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libxcb-cursor0 fontconfig fonts-dejavu-core \
+            qemu-system-arm busybox-static cpio
+
+      - name: Assemble release files
+        run: |
+          RELEASES_URL=http://127.0.0.1:8737/releases sh services/install/build-dist.sh "$RUNNER_TEMP/built"
+          r=services/install/dist/releases
+          (cd "$r" && find . -type f | sort && cat core/latest.json app/beta.json)
+          python3 -I - "$r" <<'PY'
+          import json, sys
+          for name in ("core/latest.json", "app/beta.json"):
+              targets = list(json.load(open(f"{sys.argv[1]}/{name}"))["targets"])
+              assert targets == ["linux-aarch64"], f"{name} offers {targets}"
+          PY
+
+      - name: What the binaries need
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          tar -xJf services/install/dist/releases/app/*/herdr-app-linux-aarch64.tar.xz -C "$RUNNER_TEMP/app"
+          for bin in "core/target/$TARGET/release/dactyl-core" "$RUNNER_TEMP/app/herdr-app"; do
+            echo "== $bin"
+            readelf -lW "$bin" | awk '$1 == "LOAD" { print "load segment alignment", $NF }' | sort | uniq -c
+            for align in $(readelf -lW "$bin" | awk '$1 == "LOAD" { print $NF }'); do
+              [ $((align)) -ge 65536 ] || { echo "$bin cannot load on a 64K page kernel"; exit 1; }
+            done
+          done
+          echo "newest glibc symbol the window app asks for:"
+          objdump -T "$RUNNER_TEMP/app/herdr-app" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1
+          echo "libraries it links:"
+          readelf -dW "$RUNNER_TEMP/app/herdr-app" | grep NEEDED
+
+      - name: Install, run and uninstall
+        run: |
+          export VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
+          bash services/install/test-machine.sh services/install/dist/releases "$RUNNER_TEMP/shots"
+
+      # ubuntu's own 64K kernel, unpacked and booted, never installed
+      - name: 64K pages and the cortex-a72
+        run: |
+          pkg=$(apt-cache depends linux-image-generic-64k | awk '$1 == "Depends:" && $2 ~ /^linux-image-[0-9]/ { print $2; exit }')
+          mkdir -p "$RUNNER_TEMP/kernel"
+          (cd "$RUNNER_TEMP/kernel" && apt-get download "$pkg" && dpkg-deb -x ./*.deb root)
+          echo "$pkg"
+          bash services/install/test-pages.sh "$RUNNER_TEMP"/kernel/root/boot/vmlinuz-* \
+            "core/target/$TARGET/release/dactyl-core" "$RUNNER_TEMP/app/herdr-app"
+
+      - name: Window screenshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm-window
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 7

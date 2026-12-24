@@ -1,12 +1,13 @@
 'use client';
 
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { Deck } from './program-deck';
+import { Deck, type Program } from './program-deck';
 import { PROGRAMS } from './program-icons';
 import { type Divider, type Rect, type Side, type Tree, insert, leaves, move, place, remove, setRatio, zoneAt, zoneRect } from './window-layout';
 
 const LOOKS = [
   { id: 'dark', label: 'Dark', chrome: '#1E1F23', ground: '#17181B', ink: '#ECEDEF', accent: '#2F6FD6', glass: true },
+  { id: 'charcoal', label: 'Charcoal', chrome: '#181818', ground: '#101010', ink: '#F5F5F5', accent: '#EDEDED', glass: true },
   { id: 'night', label: 'Night', chrome: '#151B26', ground: '#0F141C', ink: '#E6EAF2', accent: '#58BBD8' },
   { id: 'mocha', label: 'Mocha', chrome: '#1E1E2E', ground: '#181825', ink: '#CDD6F4', accent: '#B4BEFE' },
   { id: 'light', label: 'Light', chrome: '#F3F3F5', ground: '#FFFFFF', ink: '#1B1C20', accent: '#2563D9', glass: true },
@@ -44,8 +45,16 @@ const START: State = {
 };
 const PORTS: Record<string, { port: number; name: string }> = { server: { port: 5173, name: 'node' }, remote: { port: 8080, name: 'serve' } };
 const MAX_PANES = 6;
+const PROGRAM: Record<Kind, Program> = { tests: 'pnpm', server: 'pnpm', git: 'git', agent: 'agent', notes: 'notes', shell: 'shell' };
 
 const pct = (r: Rect): CSSProperties => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
+// both layouts go out with the markup and css picks one, so a phone is stacked from the first paint
+const either = (wide: Rect, tall: Rect) =>
+  Object.fromEntries(
+    [wide, tall].flatMap((r, i) => [['l', r.x], ['t', r.y], ['w', r.w], ['h', r.h]].map(([k, v]) => [`--${i ? 'n' : ''}${k}`, `${(v as number) * 100}%`])),
+  ) as CSSProperties;
+const line = (d: Divider): Rect => (d.dir === 'row' ? { ...d, x: d.x + d.w * d.ratio, w: 0 } : { ...d, y: d.y + d.h * d.ratio, h: 0 });
+const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
 
 const GLYPHS = {
   sidebar: 'M3.5 2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM5.5 2v12',
@@ -93,7 +102,7 @@ function Eye({ dot }: { dot: boolean }) {
 function Logo({ kind }: { kind: Kind }) {
   return (
     <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
-      <path d={PROGRAMS[kind].d} />
+      <path d={PROGRAMS[PROGRAM[kind]].d} />
     </svg>
   );
 }
@@ -365,10 +374,10 @@ export function Looks() {
     .sort((a, b) => Number(Boolean(a.machine)) - Number(Boolean(b.machine)));
   const tabsOf = (id?: string) => state.tabs.filter((s) => s.session === id);
   // the selected pane comes first, then a program that needs you
-  const kindsOf = (...tabs: Tab[]) => {
+  const programsOf = (...tabs: Tab[]) => {
     const rank = (tab: Tab, id: string) => tab.id === state.active && tab.focus === id ? -1 : (state.panes[id]?.status === 'blocked' ? 0 : state.panes[id]?.status === 'done' ? 1 : tab.id === state.active ? 2 : 3) + (tab.focus === id ? 0 : 0.5);
     const ids = tabs.flatMap((tab) => leaves(tab.tree).map((id) => ({ id, at: rank(tab, id) })));
-    return [...new Set(ids.sort((a, b) => a.at - b.at).map(({ id }) => state.panes[id]?.kind ?? 'shell'))];
+    return [...new Set(ids.sort((a, b) => a.at - b.at).map(({ id }) => PROGRAM[state.panes[id]?.kind ?? 'shell']))];
   };
   const dotOf = (...tabs: Tab[]) => ({ blocked: 'var(--blocked)', done: 'var(--accent)', working: undefined })[statusOf(...tabs) ?? 'working'];
   const label = (s: Tab) => state.panes[s.focus]?.name ?? s.name;
@@ -378,7 +387,9 @@ export function Looks() {
   };
   const agents = state.tabs.flatMap((s) => leaves(s.tree).flatMap((id) => (state.panes[id]?.status && !state.panes[id]?.seen ? [{ id, tab: s, pane: state.panes[id]! }] : [])));
   const waiting = agents.filter((a) => a.pane.status === 'blocked').length;
-  const { panes: rects, dividers } = place(session?.tree ?? null, narrow);
+  const across = place(session?.tree ?? null);
+  const stacked = place(session?.tree ?? null, true);
+  const { panes: rects, dividers } = narrow ? stacked : across;
   const count = leaves(session?.tree ?? null).length;
 
   const pickLook = (id: string) => {
@@ -622,7 +633,7 @@ export function Looks() {
                   see(id);
                 }}
               >
-                <Deck size={24} programs={[pane.kind]} dot={{ blocked: 'var(--blocked)', done: 'var(--accent)', working: undefined }[key]} />
+                <Deck size={24} programs={[PROGRAM[pane.kind]]} dot={{ blocked: 'var(--blocked)', done: 'var(--accent)', working: undefined }[key]} />
                 <span>
                   {pane.name}
                   <small>{tab.name}</small>
@@ -735,7 +746,7 @@ export function Looks() {
                           </div>
                         )}
                         <button type="button" className="pg-row" data-session={here ? state.active : s.id} data-drop={!here && drag?.session === s.id} aria-current={here && tabs.length === 1} onClick={() => show(here ? state.active : s.id)}>
-                          <Deck stacked bounce size={24} programs={kindsOf(...tabs)} dot={dotOf(...tabs)} />
+                          <Deck stacked bounce size={24} programs={programsOf(...tabs)} dot={dotOf(...tabs)} />
                           <span>{s.name}</span>
                           {statusOf(...tabs) === 'blocked' ? <small className="pg-needs">Needs permission: run pnpm test</small> : <small>{s.path}</small>}
                           {statusOf(...tabs) === 'working' && <Mark status="working" />}
@@ -744,7 +755,7 @@ export function Looks() {
                           tabs.length > 1 &&
                           tabs.map((tab) => (
                             <button key={tab.id} type="button" className="pg-row pg-sub" data-session={tab.id} data-drop={drag?.session === tab.id} aria-current={tab.id === state.active} onClick={() => show(tab.id)}>
-                              <Deck stacked size={18} programs={kindsOf(tab)} dot={dotOf(tab)} />
+                              <Deck stacked size={18} programs={programsOf(tab)} dot={dotOf(tab)} />
                               <span>{label(tab)}</span>
                               {statusOf(tab) === 'working' && <Mark status="working" />}
                             </button>
@@ -782,7 +793,7 @@ export function Looks() {
                 tabsOf(session?.session).map((tab) => (
                   <div key={tab.id} className="pg-tab" data-session={tab.id} data-drop={drag?.session === tab.id} data-on={tab.id === state.active}>
                     <button type="button" aria-current={tab.id === state.active} onClick={() => show(tab.id)}>
-                      <Deck bounce size={20} programs={kindsOf(tab)} dot={dotOf(tab)} />
+                      <Deck bounce size={20} programs={programsOf(tab)} dot={dotOf(tab)} />
                       {label(tab)}
                       {statusOf(tab) === 'working' && <Mark status="working" />}
                     </button>
@@ -797,8 +808,8 @@ export function Looks() {
                 </button>
               )}
             </div>
-            {!sidebar && (
-              <>
+            {(!sidebar || side === null) && (
+              <span className="pg-away" data-auto={side === null}>
                 <button
                   type="button"
                   className="pg-icon"
@@ -811,7 +822,7 @@ export function Looks() {
                   <Eye dot={waiting > 0} />
                 </button>
                 {paletteButton}
-              </>
+              </span>
             )}
             <button type="button" className="pg-icon" data-popup aria-label="Ports" title="Ports" aria-expanded={popup === 'ports'} onClick={() => setPopup(popup === 'ports' ? null : 'ports')}>
               <Icon name="plug" />
@@ -830,11 +841,12 @@ export function Looks() {
               .sort()
               .map((id) => {
                 const pane = state.panes[id];
-                const rect = rects[id];
-                if (!pane || !rect) return null;
+                const wideRect = across.panes[id];
+                const tallRect = stacked.panes[id];
+                if (!pane || !wideRect || !tallRect) return null;
                 const own = zoomed === id;
                 return (
-                  <div key={id} className="pg-slot" data-hidden={Boolean(zoomed) && !own} data-drag={drag?.id === id} style={pct(own ? { x: 0, y: 0, w: 1, h: 1 } : rect)}>
+                  <div key={id} className="pg-slot" data-hidden={Boolean(zoomed) && !own} data-drag={drag?.id === id} style={own ? either(FULL, FULL) : either(wideRect, tallRect)}>
                     <section className="pg-pane" aria-label={pane.name} data-focus={session?.focus === id} onPointerDown={() => (focus(id), see(id))} onFocus={() => focus(id)}>
                       <header
                         onPointerDown={(e) => headDown(e, id)}
@@ -902,7 +914,7 @@ export function Looks() {
                 );
               })}
             {!zoomed &&
-              dividers.map((d) => (
+              dividers.map((d, i) => (
                 <div
                   key={d.path}
                   className="pg-divider"
@@ -914,7 +926,7 @@ export function Looks() {
                   aria-valuenow={Math.round(d.ratio * 100)}
                   aria-valuemin={15}
                   aria-valuemax={85}
-                  style={pct(d.dir === 'row' ? { ...d, x: d.x + d.w * d.ratio, w: 0 } : { ...d, y: d.y + d.h * d.ratio, h: 0 })}
+                  style={either(line(across.dividers[i]!), line(stacked.dividers[i]!))}
                   onPointerDown={(e) => {
                     e.currentTarget.setPointerCapture(e.pointerId);
                     setResizing(true);
@@ -959,7 +971,7 @@ export function Looks() {
                       .filter((s) => s.machine === machine)
                       .map((s) => (
                         <button key={s.session} type="button" role="menuitemradio" aria-checked={s.session === session?.session} onClick={() => show(s.session === session?.session ? state.active : s.id)}>
-                          <Deck stacked size={18} programs={kindsOf(...tabsOf(s.session))} dot={dotOf(...tabsOf(s.session))} />
+                          <Deck stacked size={18} programs={programsOf(...tabsOf(s.session))} dot={dotOf(...tabsOf(s.session))} />
                           <span>{s.name}</span>
                           {s.session === session?.session && <Icon name="check" size={14} />}
                         </button>

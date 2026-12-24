@@ -6,6 +6,7 @@ import { changeSettings, setOption } from "./dactyl-arrange.js";
 const LOOKS = [
   { id: "auto", label: "Auto", theme: "dactyl", other: "dactyl-light" },
   { id: "dark", label: "Dark", theme: "dactyl", glass: "dactyl-glass", appearance: "dark" },
+  { id: "charcoal", label: "Charcoal", theme: "dactyl-charcoal", glass: "dactyl-glass-charcoal", appearance: "dark" },
   { id: "night", label: "Night", theme: "dactyl-night", appearance: "dark" },
   { id: "mocha", label: "Mocha", theme: "dactyl-catppuccin-mocha", appearance: "dark" },
   { id: "light", label: "Light", theme: "dactyl-light", glass: "dactyl-glass-light", appearance: "light" },

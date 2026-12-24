@@ -64,8 +64,8 @@ cp -R "$HERE/icons" "$APP_HOME/dactyl/icons"
 cp "$HERE/assets/dactyl.png" "$APP_HOME/dactyl/icons/app.png"
 cp "$HERE/assets/sleep.svg" "$APP_HOME/dactyl/icons/sleep.svg"
 mkdir -p "$APP_HOME/dactyl/lua"
-cp "$HERE/../../compat/rex-lua/dactyl-lua" "$HERE/../../compat/rex-lua/rex.lua" "$APP_HOME/dactyl/lua/"
-chmod +x "$APP_HOME/dactyl/lua/dactyl-lua"
+cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,rex.lua} "$APP_HOME/dactyl/lua/"
+chmod +x "$APP_HOME"/dactyl/lua/{dactyl-lua,dactyl-block}
 [ -e "$APP_HOME/dactyl/sequences.json" ] || cp "$HERE/assets/sequences.json" "$APP_HOME/dactyl/sequences.json"
 OWN=--own-home
 [ "$APPLY" -eq 0 ] || OWN=

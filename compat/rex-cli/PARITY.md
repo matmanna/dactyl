@@ -161,11 +161,11 @@ flags
 | `rex window rename [WINDOW] LABEL` | `terminal.label`, and `tab.rename` when the window shows it | works | the label path ran; the window path is stand-in |
 | `rex window close WINDOW...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex block` | none | works | prints the group's commands |
-| `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | one flavor, `dev.dactyl.terminal.shell`, with options `argv`, `cwd`, `env`. placed like `rex split` |
+| `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | `dev.dactyl.terminal.shell`, with options `argv`, `cwd`, `env`, and the lua block types of the configuration file. placed like `rex split` |
 | `rex block ls` | `terminal.list` | works | |
 | `rex block inspect [BLOCK]` | `terminal.list` | works | lists four methods: `process`, `write`, `format`, `ports` |
 | `rex block focus [BLOCK]` | `pane.focus` | partial | stand-in |
-| `rex block types` | fixed list | partial | one type |
+| `rex block types` | fixed list, plus `dactyl-block types` | partial | the terminal and the lua block types of the configuration file |
 | `rex block send [TEXT]` | same as `rex send` | works | |
 | `rex block send-key KEY...` | same as `rex send-key` | partial | |
 | `rex block capture` | same as `rex capture` | partial | |
