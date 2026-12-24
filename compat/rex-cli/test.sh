@@ -330,6 +330,12 @@ eq "plugin creator" "$(R api call block_creator.list | J "[c['plugin'] for c in 
 BP="$(R block new -b logs --json test.ticker '{"n":7}' | J "d['block_ids'][0]")"
 sleep 1
 has "plugin block gets its options" "$(R block capture -b "$BP")" 'tag={"n": 7}'
+eq "a plugin block is labelled with its title" "$(R api call terminal.list | J "[t['labels'].get('dactyl.block') for t in d['terminals'] if t['address'] == '${BP#block:}']")" "['Ticker']"
+before="$(R block ls --all -q | wc -l)"
+eq "block new --print gives the program" "$(R block new --print test.ticker '{"n":8}' | J "(d['argv'][4], d['argv'][-1])")" "('test.ticker', '{\"n\": 8}')"
+eq "and starts nothing" "$(R block ls --all -q | wc -l)" "$before"
+code "block new --print of an unknown type" 3 R block new --print com.example.notes.page
+code "block new --print of a shell" 2 R block new --print com.superlogical.terminal.shell
 has "disabled plugin is unavailable" "$(R block new -b logs dactyl.plugin.off 2>&1)" "block_unavailable"
 has "restart of a disabled plugin" "$(R api call server.plugin_restart '{"name":"off"}' 2>&1)" "plugin_disabled"
 code "plugin restart of an unknown name" 3 R api call server.plugin_restart '{"name":"nobody"}'

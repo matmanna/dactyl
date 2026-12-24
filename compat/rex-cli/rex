@@ -1195,6 +1195,8 @@ def cmd_block_types(ctx, opts, pos, command):
 def cmd_block_new(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: block new takes FLAVOR [OPTIONS]")
+    if opts.get("print") and pos[0] in (FLAVOR, CREATOR_ALIAS + ".shell"):
+        raise Fail(USAGE, "rex: --print is for the block types of the configuration file")
     options = json_arg(pos[1] if len(pos) > 1 else None)
     if pos[0] not in (FLAVOR, CREATOR_ALIAS + ".shell"):
         if ctx.machine or opts.get("host"):
@@ -1211,6 +1213,8 @@ def cmd_block_new(ctx, opts, pos, command):
                 raise Fail(FAILED, "Error: " + str(e))
             if not argv:
                 raise Fail(NOT_FOUND, f'Error: block type "{pos[0]}" not found (see rex block types)')
+        if opts.get("print"):
+            return emit_json({"argv": argv})
         cmd_split(ctx, dict(opts, shell="none"), [], argv)
         return
     extra = set(options) - {"argv", "cwd", "env"}
@@ -2828,7 +2832,7 @@ COMMANDS = {
     ("window", "move"): (cmd_window_move, spec("--before= --after= --index= --to= --focus! -s|--session="), "[WINDOW] --index N", "reorder windows in a session"),
     ("window", "rename"): (cmd_window_rename, spec("-s|--session="), "[WINDOW] LABEL", "give a window a new label"),
     ("window", "close"): (cmd_window_close, spec("-s|--session="), "WINDOW...", "close windows and end their programs"),
-    ("block", "new"): (cmd_block_new, spec(PLACE, "-H|--host= --label= --focus! --json!"), "FLAVOR [OPTIONS]", "start a block of a type from block types"),
+    ("block", "new"): (cmd_block_new, spec(PLACE, "-H|--host= --label= --focus! --json! --print!"), "FLAVOR [OPTIONS]", "start a block of a type from block types"),
     ("block", "ls"): (cmd_block_ls, spec(SW, "-A|--all! -H|--host= --local!", LIST), "", "list blocks"),
     ("block", "inspect"): (cmd_block_inspect, spec(SW, "--json!"), "[BLOCK]", "show one block and its methods"),
     ("block", "focus"): (cmd_block_focus, spec(SW), "[BLOCK]", "focus a block in the dactyl window"),
