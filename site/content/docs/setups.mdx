@@ -87,7 +87,9 @@ your normal herdr-app, with one mod that switches its server between herdr-core 
 | a "Switch core" dialog in the palette | app updates: they call `hc update`, which would reach dactyl-core, so turn them off |
 
 ```sh
+mkdir -p ~/.config/herdr-app/mods
 cp -R clients/linux/mods/dactyl-core-switch ~/.config/herdr-app/mods/
+cp clients/linux/shared/*.js ~/.config/herdr-app/mods/dactyl-core-switch/
 install -m 755 compat/herdr-app/hc ~/.config/herdr-app/mods/dactyl-core-switch/hc
 ```
 
