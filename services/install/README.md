@@ -62,6 +62,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), runs `build-dist.sh`, deploys this worker and creates a GitHub release
+  - when `core/` and `release.yml` are the same as in the release before it, that release's dactyl-core builds are checked against its signature and used again instead of built
   - a tag with a `-` in it becomes a prerelease
   - it needs the `RELEASE_SIGNING_KEY` secret (the private half of `release-key.pub`, an ssh ed25519 key), the `RELEASE_GPG_KEY` secret (see [packaging](../../packaging/README.md)), the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable
   - without the Cloudflare pair it warns and skips the deploy; the files stay in the run's `releases` artifact
