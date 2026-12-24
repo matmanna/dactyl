@@ -14,7 +14,7 @@ syntax() {
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-cli/rexskill.py compat/survive/test.py services/bridge/*.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
@@ -28,6 +28,7 @@ mods() {
   node clients/linux/tools/test-menus.mjs
   node clients/linux/tools/test-motion.mjs
   node clients/linux/tools/test-settings.mjs
+  node clients/linux/tools/test-shortcuts.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-popup-rows.mjs
@@ -37,6 +38,7 @@ mods() {
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs
+  python3 clients/linux/tools/test_coreconfig.py
   node clients/linux/tools/test-glass.mjs
   python3 clients/linux/tools/test-import-theme.py
   node --check services/install/worker.js
@@ -44,6 +46,7 @@ mods() {
   python3 clients/linux/tools/test_migrate.py
   python3 clients/linux/tools/test_remote_input.py
   python3 clients/linux/tools/test_settings_keys.py
+  python3 -B agents/resume/test.py
 }
 
 bench() {

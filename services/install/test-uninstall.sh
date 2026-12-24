@@ -79,6 +79,31 @@ eq "nothing else is stopped" "$(grep -c -v -e dactyl-agent-resume -e daemon-relo
 eq "a spare backup is removed" "$(there "$H/.claude/settings.json.bak-dactyl")" no
 eq "no temporary file is left" "$(find "$H" -name '.dactyl-*' | wc -l | tr -d ' ')" 0
 
+# settings switches one agent off and on, and a later install leaves it off
+fresh switched
+printf '{\n  "model": "opus"\n}\n' >"$CLAUDE"
+cp "$CLAUDE" "$D/claude.before"
+add
+agents() { run python3 -I "$REPO/clients/linux/setup/agents.py" "$@"; }
+has "status says on" "$(agents status)" '"claude": {"present": true, "ready": true, "readable": true, "on": true'
+agents off claude >/dev/null
+eq "off puts claude settings back" "$(diff "$D/claude.before" "$CLAUDE" || true)" ""
+eq "off leaves bob" "$(there "$H/.bob/settings/settings.json")" yes
+add
+eq "an install leaves it off" "$(grep -c claude-resume-hook "$CLAUDE" || true)" 0
+agents on claude >/dev/null
+eq "on adds the hooks again" "$(grep -c claude-resume-hook "$CLAUDE")" 2
+: >"$D/systemctl.log"
+agents off reporter >/dev/null
+has "the reporter is disabled" "$(cat "$D/systemctl.log")" "disable --now dactyl-agent-resume.service"
+: >"$D/systemctl.log"
+add
+eq "an install does not start it again" "$(grep -c -e enable -e restart "$D/systemctl.log" || true)" 0
+printf 'not json' >"$CLAUDE"
+has "a file that is not json is not changed" "$(agents off claude || true)" "still has a hook"
+eq "and stays as it was" "$(cat "$CLAUDE")" "not json"
+remove >/dev/null
+
 fresh later
 printf '{\n    "model": "opus"\n}\n' >"$CLAUDE"
 add
@@ -130,6 +155,14 @@ mkdir -p "$SHARE"
 out="$(remove)"
 eq "no settings are made" "$(there "$H/.claude")$(there "$H/.bob")" nono
 eq "no service is touched without one" "$(cat "$D/systemctl.log")" ""
+
+fresh apps
+mkdir -p "$SHARE/client/compat"
+cp -R "$REPO/compat/rex-cli" "$REPO/compat/rex-lua" "$REPO/compat/rex-serve" "$SHARE/client/compat/"
+run python3 -B "$SHARE/client/compat/rex-cli/rex" rex-apps on >/dev/null
+eq "rex's apps are let in" "$(there "$H/state/dactyl/rex-apps.json")$(there "$H/.local/bin/rex")" yesyes
+remove >/dev/null
+eq "and uninstall ends that" "$(there "$H/state/dactyl/rex-apps.json")$(there "$H/.local/bin/rex")" nono
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

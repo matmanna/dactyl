@@ -24,6 +24,24 @@
         "name": "dactyl-pane-menu"
       }
     },
+    "ctrl-?": {
+      "command": "mod.open",
+      "args": {
+        "name": "dactyl-shortcuts"
+      }
+    },
+    "ctrl-shift-/": {
+      "command": "mod.open",
+      "args": {
+        "name": "dactyl-shortcuts"
+      }
+    },
+    "ctrl-shift-?": {
+      "command": "mod.open",
+      "args": {
+        "name": "dactyl-shortcuts"
+      }
+    },
     "ctrl-shift-d": "pane.split:right",
     "ctrl-alt-d": "pane.split:down",
     "ctrl-shift-enter": "pane.zoom",

@@ -1,10 +1,36 @@
 // what the settings screen shows, apart from how it draws it
 import { SECTIONS } from "./dactyl-open-settings.js";
 
+import { LOOKS, paletteOf } from "./dactyl-look.js";
+
 export { SECTIONS };
 
 // herdr-app's section names, for anything still asking with them
 const ALIASES = { look: "appearance", alerts: "notifications", updates: "about", privacy: "about" };
+
+// each section's icon in the sidebar, and the group it sits in: a new group starts after a gap
+const MARKS = {
+  appearance: ["sun", 0],
+  layout: ["panels", 0],
+  closing: ["close", 0],
+  terminal: ["terminal", 1],
+  keyboard: ["keyboard", 1],
+  notifications: ["bell", 1],
+  machines: ["server", 1],
+  agents: ["bot", 1],
+  server: ["plug", 1],
+  about: ["info", 2],
+};
+
+export function navItems(sections) {
+  let last;
+  return sections.map(([id, label], i) => {
+    const [icon, group = last] = MARKS[id] ?? ["dot"];
+    const gap = i > 0 && group !== last;
+    last = group;
+    return { id, label, icon, gap };
+  });
+}
 
 export function sectionId(name) {
   const id = ALIASES[name] ?? name;
@@ -43,24 +69,39 @@ export function turned(values, now, by, wrap = false) {
   return values[Math.max(0, Math.min(values.length - 1, at < 0 ? 0 : next))];
 }
 
-const GLASS = /^dactyl-(glass|frost)/;
-
 export function themeLabel(name) {
   if (!name.startsWith("dactyl")) return title(name);
-  const rest = name.replace(/^dactyl-?/, "").replace(/^(glass|frost)-?/, "").replace(/(^|-)light$/, "").replace(/^my-/, "");
+  const rest = name.replace(/^dactyl-?/, "").replace(/(^|-)light$/, "").replace(/^my-/, "");
   return rest ? title(rest) : "Dactyl";
 }
 
 const title = (s) => s.replace(/(^|[ -])([a-z])/g, (_m, a, b) => (a === "-" ? " " : a) + b.toUpperCase());
 
-// a glass layout only works with its own themes, and they only work with it
-export function themeChoices(all, layout, light) {
-  const look = layout === "dactyl-glass" ? "dactyl-glass" : layout === "dactyl-frost" ? "dactyl-frost" : null;
-  const ours = /^dactyl(-(glass|frost))?$/.test(layout ?? "");
-  return all
-    .filter((t) => Boolean(t.light) === light)
-    .filter((t) => (look ? t.name.startsWith(look) : !ours || (t.name.startsWith("dactyl") && !GLASS.test(t.name))))
-    .map((t) => ({ value: t.name, label: themeLabel(t.name) }));
+// every palette, whatever the look, under the halves that "Light or dark" can show
+export function themeGroups(all, layout, appearance, picked) {
+  const ours = LOOKS.includes(layout);
+  const list = all.filter((t) => paletteOf(t.name) === t.name && (!ours || t.name.startsWith("dactyl")));
+  return ["dark", "light"].filter((half) => appearance === half || appearance === "system").map((half) => ({
+    half,
+    title: half === "dark" ? "Dark theme" : "Light theme",
+    items: list.filter((t) => Boolean(t.light) === (half === "light"))
+      .map((t) => ({ name: t.name, label: themeLabel(t.name), colors: t.colors, current: paletteOf(picked[half] ?? "") === t.name }))
+      .sort((a, b) => (b.label === "Dactyl") - (a.label === "Dactyl") || a.label.localeCompare(b.label)),
+  })).filter((g) => g.items.length);
+}
+
+// the previews as list rows, so the keyboard and scrolling treat each line of them as a row
+export function themeRows(groups, query, columns) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return groups.flatMap(({ half, title, items }) => {
+    const named = items.filter((i) => words.every((w) => i.label.toLowerCase().includes(w)));
+    const shown = words.length && named.length ? named : items;
+    return Array.from({ length: Math.ceil(shown.length / columns) }, (_v, n) => ({
+      section: "appearance", id: `theme-${half}-${n}`, type: "themes", title: n ? "" : title,
+      items: shown.slice(n * columns, (n + 1) * columns),
+      words: `theme color colour scheme ${title} ${shown.map((i) => i.label).join(" ")}`,
+    }));
+  });
 }
 
 export function withPath(data, key, value) {

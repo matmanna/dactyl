@@ -12,6 +12,8 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { themeGroup, themeTitle, MORE, IMPORTED } from "./dactyl-themes.js";
+import { paletteOf, seeThrough } from "./dactyl-look.js";
+import { wear, shownTheme } from "./dactyl-wear.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
@@ -347,37 +349,32 @@ function screenEntries(list, bound) {
 }
 
 function lookEntries(list) {
-  const now = theme();
-  const isNow = (c) => c.chrome === now.chrome && c.background === now.background && c.foreground === now.foreground && c.accent === now.accent;
+  const shown = paletteOf(shownTheme() ?? "");
   const label = (n) => n.replace(/^dactyl-?/, "Dactyl ").trim().replace(/(^|[ -])([a-z])/g, (_m, a, b) => (a === "-" ? " " : a) + b.toUpperCase());
-  // a glass layout only works with its own translucent themes, and they only work with it
-  const look = /^dactyl-(glass|frost)/.exec(layout()?.theme?.dark ?? "")?.[0] ?? null;
-  const fits = (n) => (look ? n.startsWith(look) : n.startsWith("dactyl") && !/^dactyl-(glass|frost)/.test(n));
   for (const x of themes()) {
-    if (!fits(x.name)) continue;
+    if (!x.name.startsWith("dactyl") || paletteOf(x.name) !== x.name) continue;
     const group = themeGroup(x.name);
-    const short = look ? `Glass ${x.name.includes("charcoal") ? "charcoal " : ""}${x.light ? "light" : "dark"}` : label(x.name);
     list.push({
-      id: `theme:${x.name}`, scope: "look", group: group ?? "Look", extra: Boolean(group), title: `Theme: ${group ? themeTitle(x.name) : short}`, where: "look / theme",
-      topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: isNow(x.colors) ? "current" : "",
-      fn: async () => { run("app.theme", { name: x.name }); return setAppearance(x.light ? "light" : "dark"); },
+      id: `theme:${x.name}`, scope: "look", group: group ?? "Look", extra: Boolean(group), title: `Theme: ${group ? themeTitle(x.name) : label(x.name)}`, where: "look / theme",
+      topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: x.name === shown ? "current" : "",
+      fn: async () => { wear({ pick: x.name }); return setAppearance(x.light ? "light" : "dark"); },
     });
   }
   const shownLayout = shared("layout");
   const have = new Set(layouts());
   const OURS = ["dactyl", "dactyl-glass", "dactyl-frost"];
   if (OURS.every((n) => have.has(n))) {
-    const glassOn = shownLayout === "dactyl-glass" || shownLayout === "dactyl-frost";
+    const glassOn = (shownLayout === "dactyl-glass" || shownLayout === "dactyl-frost") && seeThrough(theme());
     const blurOn = glassOn ? shownLayout === "dactyl-glass" : shared("dactyl.glass.blur") !== false;
     list.push({
       id: "look:glass", scope: "look", group: "Look", title: "Toggle glass", where: "look / window", topics: ["layout", "theme"],
       words: ["glass", "translucent", "transparent", "see through", "frost"], value: glassOn ? "on" : "off",
-      steps: [["layout.switch", { name: glassOn ? "dactyl" : blurOn ? "dactyl-glass" : "dactyl-frost" }]],
+      fn: async () => wear({ look: glassOn ? "dactyl" : blurOn ? "dactyl-glass" : "dactyl-frost" }),
     });
     if (glassOn) list.push({
       id: "look:blur", scope: "look", group: "Look", title: "Toggle blur", where: "look / window", topics: ["layout", "theme"],
       words: ["blur", "glass", "frost", "background"], value: blurOn ? "on" : "off",
-      fn: async () => { setShared("dactyl.glass.blur", !blurOn); run("layout.switch", { name: blurOn ? "dactyl-frost" : "dactyl-glass" }); },
+      fn: async () => { setShared("dactyl.glass.blur", !blurOn); wear({ look: blurOn ? "dactyl-frost" : "dactyl-glass" }); },
     });
   }
   for (const name of layouts()) {

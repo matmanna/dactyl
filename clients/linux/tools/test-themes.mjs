@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { carryTheme, inLayout } from "../shared/dactyl-look.js";
+import { planLook, paletteOf, formOf, mismatched, seeThrough } from "../shared/dactyl-look.js";
 import { themeGroup, MORE } from "../shared/dactyl-themes.js";
 
 const dir = new URL("../theme/", import.meta.url);
@@ -65,22 +65,49 @@ for (const name of names) {
   const hues = load(name).ansi.slice(1, 7);
   check(`${name} ansi colours differ`, new Set(hues).size === 6 && hues.every((h) => !grey(h)));
 }
-const listed = readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(".json", ""))
-  .concat(["", "-glass", "-frost"].map((l) => `dactyl${l}-my-tide`))
-  .map((name) => ({ name, light: name.endsWith("-light") }));
-const carry = (family, from, to, theme) => carryTheme({ layout: from, family }, to, theme, listed);
-check("charcoal follows into glass", carry("-charcoal", "dactyl", "dactyl-glass", "dactyl-glass") === "dactyl-glass-charcoal");
-check("and into light frost", carry("-charcoal", "dactyl", "dactyl-frost", "dactyl-frost-light") === "dactyl-frost-charcoal-light");
-check("leaving charcoal in glass leaves it in solid", carry("", "dactyl-glass", "dactyl", "dactyl-charcoal") === "dactyl");
-check("a theme the person chose there stays", carry("-charcoal", "dactyl-glass", "dactyl", "dactyl-night") === null);
-check("a theme with no glass form is not undone", carry("", "dactyl-glass", "dactyl", "dactyl-night") === null);
-check("an imported theme follows into glass", carry("-my-tide", "dactyl", "dactyl-glass", "dactyl-glass") === "dactyl-glass-my-tide");
-check("and leaving it in glass leaves it in solid", carry("", "dactyl-glass", "dactyl", "dactyl-my-tide") === "dactyl");
-check("a dark theme is not put on the light half", carry("-my-tide", "dactyl", "dactyl-glass", "dactyl-glass-light") === null);
-check("nothing moves without a layout switch", carry("-charcoal", "dactyl", "dactyl", "dactyl") === null);
-check("every charcoal theme belongs to a layout", wanted.every((n) => ["dactyl", "dactyl-glass", "dactyl-frost"].some((l) => inLayout(l, n))));
 const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-for (const name of ["dactyl-charcoal", "dactyl-glass-charcoal"]) check(`the welcome offers ${name}`, text("mods/dactyl-welcome/main.js").includes(`"${name}"`));
+for (const name of ["dactyl-charcoal", "dactyl-catppuccin-mocha"]) check(`the welcome offers ${name}`, text("mods/dactyl-welcome/main.js").includes(`"${name}"`));
+
+// every look with every palette, picked and toggled
+const shipped = all.map((name) => ({ name, light: load(name).colors.background > "#8" }));
+const listed = shipped.concat(["", "-glass", "-frost"].map((l) => ({ name: `dactyl${l}-my-tide`, light: false })), { name: "dactyl-my-bare", light: false });
+const palettes = listed.filter((t) => paletteOf(t.name) === t.name);
+const lookOf = (name) => /^dactyl-(glass|frost)/.exec(name)?.[0] ?? "dactyl";
+const paired = (p) => ["light", "dark"].every((h) => lookOf(p.themes[h]) === p.layout && listed.some((t) => t.name === p.themes[h]));
+const pair = (look) => ({ light: look === "dactyl" ? "dactyl-light" : `${look}-light`, dark: look });
+const after = (now, want) => {
+  const half = now.half ?? "dark";
+  return { back: {}, ...planLook({ back: {}, ...now, half }, want, listed), half };
+};
+const looks = ["dactyl", "dactyl-glass", "dactyl-frost"];
+for (const look of looks) {
+  for (const { name, light } of palettes) {
+    const half = light ? "light" : "dark";
+    const picked = after({ layout: look, themes: pair(look), half }, { pick: name });
+    const form = formOf(name, look, listed);
+    check(`${look} pick ${name}: ${picked.layout} ${picked.themes[half]}`, paired(picked) && picked.layout === (form ? look : "dactyl") && picked.themes[half] === (form ?? name));
+    for (const to of looks) {
+      const there = after(picked, { look: to });
+      check(`${picked.layout} with ${name} to ${to}`, paired(there) && there.layout === to);
+      const home = after(there, { look: "dactyl" });
+      check(`${name} to ${to} and off: ${home.themes[half]}`, paired(home) && home.themes[half] === name);
+    }
+  }
+  for (const { name, light } of listed) {
+    const half = light ? "light" : "dark";
+    const mended = after({ layout: look, themes: { ...pair(look), [half]: name }, half }, {});
+    check(`${look} showing ${name} is put right: ${mended.layout} ${mended.themes[half]}`, paired(mended) && paletteOf(mended.themes[half]) === paletteOf(name));
+  }
+}
+const stuck = after({ layout: "dactyl-glass", themes: { light: "dactyl-glass-light", dark: "dactyl-catppuccin-mocha" } }, {});
+check("glass stuck on mocha turns glass off and keeps mocha", stuck.layout === "dactyl" && stuck.themes.dark === "dactyl-catppuccin-mocha");
+check("a solid charcoal under glass gets its glass form", after({ layout: "dactyl-glass", themes: { light: "dactyl-glass-light", dark: "dactyl-charcoal" } }, {}).themes.dark === "dactyl-glass-charcoal");
+const both = after({ layout: "dactyl", themes: { light: "dactyl-merino-light", dark: "dactyl-night" } }, { look: "dactyl-glass" });
+const off = after(after(both, { pick: "dactyl-charcoal" }), { look: "dactyl" });
+check("both halves come back, unless picked over in glass", off.themes.light === "dactyl-merino-light" && off.themes.dark === "dactyl-charcoal");
+check("an opaque window is a mismatch in glass", mismatched("dactyl-glass", load("dactyl-catppuccin-mocha").colors)
+  && !mismatched("dactyl-glass", load("dactyl-glass").colors) && mismatched("dactyl", load("dactyl-frost").colors) && !mismatched("main", load("dactyl-glass").colors));
+for (const look of ["glass", "frost"]) check(`${look} themes are see through`, all.filter((n) => n.startsWith(`dactyl-${look}`)).every((n) => seeThrough(load(n).colors)));
 
 console.log(`${checked} checks, ${failed} failed`);
 process.exit(failed ? 1 : 0);

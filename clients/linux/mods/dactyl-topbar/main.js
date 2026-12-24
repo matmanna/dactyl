@@ -4,8 +4,9 @@
 // "Desktop workspace" nav bar: 52px tall, 12px inline, 8px gap.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions, settings, themes } from "herdr";
-import { inLayout, familyOf, carryTheme } from "./dactyl-look.js";
+import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions, settings } from "herdr";
+import { mismatched } from "./dactyl-look.js";
+import { settle, wanted } from "./dactyl-wear.js";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
@@ -147,41 +148,28 @@ export default class DactylTopbar extends View {
     this.zoom = zoom;
   }
 
-  themeName() {
-    const t = theme();
+  keepLook(cx) {
     const layout = shared("layout");
-    return themes().find((x) => inLayout(layout, x.name) && x.colors.chrome === t.chrome && x.colors.foreground === t.foreground && x.colors.accent === t.accent)?.name;
-  }
-
-  keepTheme(cx) {
-    const name = shared("layout");
-    const now = this.themeName();
-    if (!now || checking()) return;
-    const before = shared("dactyl.look.seen");
-    const carry = carryTheme(before, name, now, themes());
-    if (carry) {
-      // a layout switch can drop the command, so nothing is saved until the theme shows
-      if (Date.now() - (this.carried ?? 0) > 500) {
-        this.carried = Date.now();
-        cx.spawn(async (cx) => {
-          await cx.sleep(700);
-          // a theme picked while waiting wins
-          if (this.themeName() !== now) return;
-          await run("app.theme", { name: carry });
-          await cx.sleep(600);
-          cx.notify();
-        });
+    const t = theme();
+    const seen = `${layout} ${t.background} ${t.chrome}`;
+    const broken = mismatched(layout, t) && this.mended !== seen;
+    if (this.settling || checking() || !(wanted() || broken)) return;
+    this.settling = true;
+    // a mismatch that could not be mended is not tried again and again
+    if (broken && !wanted()) this.mended = seen;
+    cx.spawn(async (cx) => {
+      try { await settle(cx); } finally {
+        this.settling = false;
+        if (!mismatched(shared("layout"), theme())) this.mended = null;
+        cx.notify();
       }
-      return;
-    }
-    const family = familyOf(now);
-    if (before?.layout !== name || before.family !== family) setShared("dactyl.look.seen", { layout: name, family });
+    });
   }
 
   render(cx) {
     const t = theme();
     this.showZoom(cx);
-    this.keepTheme(cx);
+    this.keepLook(cx);
     this.keys.observe();
     const options = JSON.stringify([shared("layout"), layoutOptions()]);
     if (options !== this.options && !checking()) {
