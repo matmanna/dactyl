@@ -10,7 +10,16 @@ local function random(n)
 end
 
 local function show(v)
-  if type(v) == "number" then return (string.format("%.17g", v)) end
+  if type(v) == "number" then
+    if v ~= v then return "nan" end
+    if v == 0 or v == 1 / 0 or v == -1 / 0 then return (string.format("%.0f", v)) end
+    local m, e = math.abs(v), 0
+    if m < 2 ^ 53 and m % 1 == 0 then return (string.format("%.0f", v)) end
+    -- %.17g rounds ties differently between luajit and libc, so print the exact bits
+    while m >= 2 do m, e = m / 2, e + 1 end
+    while m < 1 do m, e = m * 2, e - 1 end
+    return (string.format("%s%.0fp%d", v < 0 and "-" or "", (m - 1) * 2 ^ 52, e))
+  end
   if type(v) == "string" then return (v:gsub(".", function(c) return string.format("%02x", c:byte()) end)) end
   return tostring(v)
 end
