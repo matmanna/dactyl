@@ -34,6 +34,7 @@ mods() {
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-popup-rows.mjs
   node clients/linux/tools/test-ports-buttons.mjs
+  node clients/linux/tools/test-retry.mjs
   node clients/linux/tools/test-quicklook.mjs
   node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-palette-match.mjs

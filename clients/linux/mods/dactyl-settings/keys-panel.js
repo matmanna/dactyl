@@ -86,7 +86,13 @@ export class KeysPanel {
   }
 
   rows() {
-    return this.file ? model.rows(this.file, this.defaults, this.layout()) : [];
+    if (!this.file) return [];
+    const layout = this.layout();
+    const { file, defaults } = this.built ?? {};
+    if (file !== this.file || defaults !== this.defaults || this.built.layout !== layout) {
+      this.built = { file: this.file, defaults: this.defaults, layout, rows: model.rows(this.file, this.defaults, layout) };
+    }
+    return this.built.rows;
   }
 
   // what the arrows move through: the buttons above the list, each action, the sequences line
