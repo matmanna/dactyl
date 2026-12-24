@@ -74,16 +74,8 @@ nix profile install github:matmanna/dactyl
 <tr><td width="50%" valign="top"><b>glass.</b> the desktop shows through.</td><td width="50%" valign="top"><b>git worktrees.</b> a session per branch, made and removed from one list.</td></tr>
 <tr><td width="50%" valign="top"><img src="site/img/14-shortcuts.gif" width="100%" alt="opening the list of shortcuts from settings and filtering it for pane splits"></td><td width="50%" valign="top"><img src="site/img/13-custom-blocks.webp" width="100%" alt="a deploy board drawn by a lua script in a pane beside a terminal"></td></tr>
 <tr><td width="50%" valign="top"><b>keyboard shortcuts.</b> 71 of rex's 80 work from the start. settings lists them all and opens the file to change them.</td><td width="50%" valign="top"><b>custom blocks</b> [experimental]<b>.</b> panes drawn by your own lua scripts.</td></tr>
-</table>
-
-<table width="100%">
-<tr><td><img src="site/img/16-compat.webp" width="100%" alt="herdr mobile, rex mobile and the herdr app all show one terminal from dactyl-core, and the herdr app also shows sessions from a rex server"></td></tr>
-<tr><td><b>works with herdr and rex.</b> herdr mobile and the herdr app open the same live terminals from dactyl-core. the window can add a rex server's sessions beside them. rex mobile connects through a bridge [experimental].</td></tr>
-</table>
-
-<table width="100%">
-<tr><td><img src="site/img/15-rex-cli.webp" width="100%" alt="the dactyl command making a session, typing into it, reading its screen and waiting for a test run"></td></tr>
-<tr><td><b>rex-compatible cli</b> [experimental]<b>.</b> <code>dactyl</code> takes rex's commands: 136 of 206 work fully (<a href="https://dactyl.fly/compare">compare</a>).</td></tr>
+<tr><td width="50%" valign="top"><img src="site/img/16-compat.webp" width="100%" alt="phones and windows slide in and out: the dactyl window with herdr mobile, then rex mobile, the herdr app, a rex server beside dactyl-core, then all at once"></td><td width="50%" valign="top"><img src="site/img/15-rex-cli.webp" width="100%" alt="the dactyl command making a session, typing into it, reading its screen and waiting for a test run"></td></tr>
+<tr><td width="50%" valign="top"><b>works with herdr and rex.</b> mix the dactyl window, the herdr app, herdr mobile, dactyl-core and rex servers. rex mobile connects through a bridge [experimental].</td><td width="50%" valign="top"><b>rex-compatible cli</b> [experimental]<b>.</b> <code>dactyl</code> takes rex's commands: 136 of 206 work fully (<a href="https://dactyl.fly/compare">compare</a>).</td></tr>
 </table>
 
 ## benchmarks
