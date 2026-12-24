@@ -71,6 +71,12 @@ nix profile install github:matmanna/dactyl
 <tr><td valign="top"><b>panes.</b> drag a divider to resize, or a pane by its handle to swap.</td><td valign="top"><b>looks.</b> dark, charcoal, night, mocha and light. herdr's layouts, themes and mods work too.</td></tr>
 <tr><td valign="top"><img src="site/img/05-ports.webp" width="100%" alt="a list of the ports a session listens on"></td><td valign="top"><img src="site/img/04-glass.webp" width="100%" alt="a translucent window with the desktop showing through"></td></tr>
 <tr><td valign="top"><b>ports.</b> what a session listens on, to open, copy or forward.</td><td valign="top"><b>glass.</b> the desktop shows through.</td></tr>
+<tr><td valign="top"><img src="site/img/11-restart.gif" width="100%" alt="closing the dactyl window leaves terminals running; after the server stops, the agent resumes and a listed program starts again"></td><td valign="top"><img src="site/img/12-worktrees.gif" width="100%" alt="making a session for a new git branch from the worktree list, then removing it"></td></tr>
+<tr><td valign="top"><b>restarts.</b> terminals keep running when the window closes. after a server restart, agents resume and other programs relaunch, by rule.</td><td valign="top"><b>git worktrees.</b> a session per branch, made and removed from one list.</td></tr>
+<tr><td valign="top"><img src="site/img/14-shortcuts.gif" width="100%" alt="opening the list of shortcuts from settings and filtering it for pane splits"></td><td valign="top"><img src="site/img/13-custom-blocks.webp" width="100%" alt="a deploy board drawn by a lua script in a pane beside a terminal"></td></tr>
+<tr><td valign="top"><b>keyboard shortcuts.</b> 71 of rex's 80 work from the start. settings lists them all and opens the file to change them.</td><td valign="top"><b>custom blocks</b> [experimental]<b>.</b> panes drawn by your own lua scripts.</td></tr>
+<tr><td valign="top" colspan="2"><img src="site/img/15-rex-cli.webp" width="100%" alt="the dactyl command making a session, typing into it, reading its screen and waiting for a test run"></td></tr>
+<tr><td valign="top" colspan="2"><b>rex-compatible cli</b> [experimental]<b>.</b> <code>dactyl</code> takes rex's commands: 136 of 206 work fully (<a href="https://dactyl.fly/compare">compare</a>).</td></tr>
 </table>
 
 ## benchmarks
