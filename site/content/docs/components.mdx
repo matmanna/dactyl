@@ -217,6 +217,24 @@ dactyl theme glass "Merino Dark"
 - the window on the home page uses Simple Icons too. the [Git logo](https://git-scm.com/community/logos) is by Jason Long, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), redrawn in one color; the [Bash logo](https://github.com/odb/official-bash-logo) is MIT
 - a session's icons form a stack in the sidebar and a deck in its tab; a blocked program moves to the front with a blue dot
 
+## settings for agents, the server and this app
+
+open settings (<Keys>ctrl-,</Keys>).
+
+- agents
+  - which agents were found on this computer
+  - claude code and bob: a switch for Dactyl's hooks. it says what changes in the agent's settings file before changing it
+  - other agents: a switch for the background reporter that reopens them after a restart
+  - what is switched off stays off after an update
+- server
+  - which server runs, its version, uptime, sessions and running programs, and a button to change it
+- machines: rename and remove. a new address means removing the machine and adding it again
+- terminal: the folder for new worktrees (`worktrees.directory` in `settings.json`)
+- about
+  - copy version details, or debug details: versions, system and counts
+  - links to the source, the license and the issue tracker
+  - reset settings. the old file is kept as `settings.json.bak-<time>`; shortcuts, theme and server choice stay
+
 ## Claude Code hook
 
 `agents/claude-code/osc7577-hook.sh` reports `claude --resume <session id>` over `OSC 7577` when a session starts, and clears it when the session ends.

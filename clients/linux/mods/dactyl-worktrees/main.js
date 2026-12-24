@@ -1,8 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, notify, setShared, checking } from "herdr";
+import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, appHome, readTextFile, notify, setShared, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
-import { REMOVE, parseWorktrees, parseBranches, validBranch, folderFor, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError } from "./dactyl-worktrees.js";
+import { REMOVE, parseWorktrees, parseBranches, validBranch, folderFor, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
@@ -60,7 +60,7 @@ export default class DactylWorktrees extends View {
     }
     this.worktrees = parseWorktrees(trees.stdout);
     this.branches = parseBranches(refs.stdout);
-    this.base = base.stdout.trim();
+    this.base = base.stdout.trim() || settingBase(await readTextFile(`${appHome()}/settings.json`).catch(() => null), this.home);
     this.state = "";
     cx.notify();
     await Promise.all(this.worktrees.filter((w) => !w.bare && !w.missing).slice(0, 30).map(async (w) => {
