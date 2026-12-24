@@ -2,7 +2,7 @@
 
 _the same workload against three terminal-multiplexer servers for coding agents_
 
-a python 3 stdlib script that starts a throwaway server per run for dactyl-core, herdr-core and rex (superlogical's multiplexer, the server rex-rune attaches to), drives each through its own cli, and prints medians with min and max. written to compare dactyl-core with its upstream and with rex.
+a python 3 stdlib script that starts a throwaway server per run for dactyl-core, herdr-core and rex (superlogical's multiplexer), drives each through its own cli, and prints medians with min and max. written to compare dactyl-core with its upstream and with rex.
 
 ## what it does
 
@@ -35,7 +35,7 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
   - cpu of the same processes over 3 s with one idle terminal
 - each window is opened once untimed, then once per round with the others
 - dactyl and herdr run the same herdr-app; dactyl adds this repo's layout, theme and mods
-- rexia and rex-rune are both windows for the rex server, so they appear here and not in the server table
+- rexia and [rex-rune](https://github.com/shuv1337/rex-rune) are unofficial linux windows for the rex server, each by its own developer. both use the same rex server, so they appear here and not in the server table
 - dactyl's telemetry is off, and herdr-app's telemetry and updates are off
 - needs `Xvfb`, `xwd` and a vulkan driver that draws to a plain X server; `VK_DRIVER_FILES` picks one. `--shots DIR` saves a screenshot of each window and needs `import`
 
