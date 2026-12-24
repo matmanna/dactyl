@@ -164,15 +164,10 @@ start-up time
 
 ## how it differs from rex
 
-- a session is a space and a window is a tab, the same ones `compat/rex-cli/rex` and the dactyl window show
-  - layouts are written to the window's document `herdr-app`; an open window draws them
-- there are no floating layers or block owners
 - client events and `list_clients` name attached connections only by an id that lasts until dactyl-core restarts
 - `rex.text`, `rex.time` and `rex.lock` are missing: rex has not published their function names
 - on a dactyl-core without `terminal_write`, text is typed as a paste followed by enter, and without a final return only letters, digits, spaces and control keys can be pressed
-- the configuration file is loaded on each call, never by the server. running blocks load it again when it changes
-- prompts (`rex.ui.input`, `rex.ui.pick`) always answer `unsupported`
-- focus and zoom ran against a real window (`compat/rex-cli/window-test.py`); client actions only against a stand-in
+- the rest is in the state columns of [API.md](API.md)
 
 ## changed from earlier versions
 
@@ -292,7 +287,7 @@ start-up time
 
 ## code map
 
-- `dactyl-lua`: the host, python. arguments, the dactyl-core connection, events, timers, child processes, the rex-to-dactyl mapping
+- `luahost.py`: the host, python, started by `dactyl-lua`. arguments, the dactyl-core connection, events, timers, child processes, the rex-to-dactyl mapping
 - `sandbox.py`, `sandbox.lua`: the limits on the lua process and what is off inside it
 - `rexlayout.py`: sessions, windows and layouts, shared with `compat/rex-cli/rex`
 - `plugins.py`: block plugins, their states, and file watching
@@ -300,7 +295,8 @@ start-up time
 - `ext.lua`: what rex's lua has on top of 5.1
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
-- `dactyl-block`: the block host, python. the terminal, drawing, keys, saved state and the socket, on top of `dactyl-lua`'s host
+- `luablock.py`: the block host, python, started by `dactyl-block`. the terminal, drawing, keys, saved state and the socket, on top of `luahost.py`
   - a redraw writes only the rows that changed, inside synchronized output; a new screen or size writes them all
+- `blockapi.py`: what a running block shares with the programs that call it: how to reach its socket, and the checks on what goes in
 - `API.md`: the mapping table
 - `examples/`, `tests/`

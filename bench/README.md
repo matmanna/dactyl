@@ -109,11 +109,6 @@ same interface for each: start, stop, server pids, list, create, send, capture, 
   - restart: rex has no `server restart`. the adapter runs `server stop` then `server start`. the new server restores the session and its terminals from disk (the terminal count is the same afterwards) but starts each program again. the shell variable and shell pid set before are gone, so `survived` is 0 by this suite's definition. dactyl and herdr keep the terminals alive in a holder process, so their restart keeps the programs
   - `send` is one call here (text plus `\r`) and returns without waiting, so the input round trip is mostly polling `capture`
 
-## notes on each tool
-
-- dactyl and herdr: adapters ran every row
-- rex: every row except attach
-
 ## what skews the comparison
 
 - binaries: dcore is 24.5 MB dynamically linked, hc is 8.6 MB static-pie, rex is 52.6 MB (a Go binary with Tailscale built in, dynamically linked). the build flags of any of them are not known to the script
