@@ -2,6 +2,56 @@
   "id": "dactyl",
   "type": "row",
   "options": {
+    "padding": {
+      "kind": "choice",
+      "label": "Padding around terminal text",
+      "description": "Space between the text and the edge of its pane.",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "none",
+          "label": "None"
+        },
+        {
+          "value": "small",
+          "label": "Small"
+        },
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ],
+      "set": {
+        "none": {
+          "dactyl": {
+            "terminal_padding": [
+              0,
+              0
+            ]
+          }
+        },
+        "small": {
+          "dactyl": {
+            "terminal_padding": [
+              4,
+              8
+            ]
+          }
+        },
+        "large": {
+          "dactyl": {
+            "terminal_padding": [
+              14,
+              30
+            ]
+          }
+        }
+      }
+    },
     "sidebar": {
       "kind": "choice",
       "label": "Sidebar",

@@ -6,11 +6,11 @@ import { join } from "node:path";
 const here = new URL("..", import.meta.url).pathname;
 const out = mkdtempSync(join(tmpdir(), "settings-"));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
-writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys"]
+writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
 for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js"]) copy(`${here}shared/${f}`, f);
-copy(`${here}mods/dactyl-settings/model.js`, "model.js");
+for (const f of ["model.js", "rows-terminal.js"]) copy(`${here}mods/dactyl-settings/${f}`, f);
 
 let bad = 0;
 const check = (name, got, want) => {
@@ -54,6 +54,12 @@ check("another layout offers everything", offered("main", true), ["Dactyl", "Dac
 
 check("a write makes the parents it needs", m.withPath({ a: 1 }, "layouts.dactyl.bar", "top"), { a: 1, layouts: { dactyl: { bar: "top" } } });
 check("undefined takes the key out", m.withPath({ sounds: { enabled: false, done: "x" } }, "sounds.enabled", undefined), { sounds: { done: "x" } });
+
+const r = await import(join(out, "rows-terminal.js"));
+check("only what is off is kept", [r.withChoice({ done: false }, "needs", false), r.withChoice({ done: false }, "done", true)], [{ done: false, needs: false }, {}]);
+check("a chosen sound is listed by its file name", r.soundChoices("/a/bell.mp3", "/q.mp3").map((c) => c.label), ["Default", "Silent", "bell.mp3", "Choose an MP3 file"]);
+check("silent is not listed twice", r.soundChoices("/q.mp3", "/q.mp3").length, 3);
+check("a shell set by hand is still offered", r.shellChoices(["/bin/sh"], ["nu", "-l"]).map((c) => c.label), ["Your login shell", "/bin/sh", "nu -l"]);
 
 const opened = [];
 const closed = [];

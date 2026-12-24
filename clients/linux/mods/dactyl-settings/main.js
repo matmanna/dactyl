@@ -12,12 +12,12 @@ import { Elastic } from "./dactyl-scroll.js";
 import { onPopover } from "./dactyl-look.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
+import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeChoices, themeLabel, withPath } from "./model.js";
 
 const NARROW = 600;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
 const settingsFile = () => `${appHome()}/settings.json`;
-const coreConfig = () => `${home()}/.config/dactyl-core/config.toml`;
 const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
 
 export default class DactylSettings extends View {
@@ -35,7 +35,6 @@ export default class DactylSettings extends View {
     this.version = undefined;
     this.update = null;
     this.busy = null;
-    this.hasCoreConfig = false;
     this.writing = Promise.resolve();
     this.scroller = ScrollHandle.new();
     this.elastic = new Elastic(this.scroller);
@@ -59,7 +58,7 @@ export default class DactylSettings extends View {
     try { this.person = JSON.parse((await readTextFile(settingsFile())) ?? "{}") ?? {}; } catch { this.person = {}; }
     await this.readTheme();
     try { this.choice = await readChoice(); } catch {}
-    try { this.hasCoreConfig = (await readTextFile(coreConfig())) !== null; } catch {}
+    await loadTerminalRows(this);
   }
 
   // a picked theme is kept beside the layout, else in it, else in settings.json
@@ -186,7 +185,7 @@ export default class DactylSettings extends View {
 
     add("terminal", "line_height", "Line height", step(Number(this.live("terminal_line_height", 1)), range(0.8, 2, 0.1), (cx, v) => this.save(cx, "terminal_line_height", v), percent), { words: "spacing row" });
     add("terminal", "cell_width", "Letter spacing", step(Number(this.live("terminal_cell_width", 1)), range(0.8, 2, 0.05), (cx, v) => this.save(cx, "terminal_cell_width", v), percent), { words: "cell width column" });
-    add("terminal", "weight", "Font weight", step(Number(this.live("font_weight", 500)), range(100, 900, 100), (cx, v) => this.save(cx, "font_weight", v)), { words: "bold thin" });
+    add("terminal", "weight", "Font weight", step(Number(this.live("font_weight", 500)), range(100, 900, 100), (cx, v) => this.save(cx, "font_weight", v)), { note: "The default font has one weight", words: "bold thin" });
     add("terminal", "ligatures", "Font ligatures", toggle(this.live("font_ligatures", false), key("font_ligatures", false)));
     add("terminal", "contrast", "Minimum text contrast", seg(Number(this.live("minimum_contrast", 1)),
       [{ value: 1, label: "Off" }, ...[1.6, 3, 4.5, 7].map((v) => ({ value: v, label: String(v) }))], key("minimum_contrast", 1)), { words: "readability accessibility" });
@@ -194,12 +193,12 @@ export default class DactylSettings extends View {
     add("terminal", "scrollbars", "Scrollbar", toggle(this.live("pane_scrollbars", true), key("pane_scrollbars", true)), { words: "scrollback position" });
     add("terminal", "copy_on_select", "Copy when you select", toggle(this.read("copy_on_select", true), key("copy_on_select", true)), { words: "clipboard mouse" });
     add("terminal", "clipboard_write", "Programs can set the clipboard", toggle(this.read("clipboard_write", true), key("clipboard_write", true)), { words: "osc 52 copy permission" });
-    if (this.hasCoreConfig) add("terminal", "core_config", "Scrollback and restore", button("Edit file", (cx) => this.edit(cx, "dactyl-core config", coreConfig())),
-      { note: "How much history is kept, and what comes back after a restart", words: "resume relaunch history config" });
+    option("terminal", "padding", "inside space margin");
 
     add("notifications", "sounds", "Sounds", toggle(this.read("sounds.enabled", true), key("sounds.enabled", true)),
       { note: "When an agent needs you, or finishes while you are away", words: "alert mute audio bell" });
     add("notifications", "test_sound", "Test the sound", button("Play", () => playSound("blocked")), { words: "alert audio" });
+    terminalRows(this, add, { toggle, step, pick, button });
 
     add("keyboard", "keys", "All shortcuts", button("Show", (cx) => this.command(cx, "app.help")), { words: "keys bindings help" });
     add("keyboard", "edit_keys", "Change shortcuts", button("Edit file", (cx) => this.edit(cx, "keys", `${appHome()}/keys.json`)),
