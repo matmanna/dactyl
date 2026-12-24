@@ -27,6 +27,7 @@ run what covers your change.
 
 - `bash tools/check.sh`: the quick checks ci runs on every pull request and every push to `main`
 - `bash tools/check.sh compat`: the rex and mcp tests, and terminals surviving a `dactyl-core` update; ci runs it when `core/`, `compat/` or `services/bridge/` changes
+  - `compat-cli`, `compat-lua` and `compat-serve` each run one part of it; ci runs the three side by side
   - needs luajit, and builds `core/` unless `DACTYL_CORE=/path/to/dactyl-core` is set
   - the `rex` command line checks in `compat/rex-serve` are skipped unless `REX=/path/to/rex` is set
 - `bash tools/check.sh core`: format, clippy and tests of `dactyl-core`; ci runs it on pull requests that change `core/`

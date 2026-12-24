@@ -22,6 +22,10 @@ env:
 
 jobs:
   compat:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [cli, lua, serve]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -77,4 +81,4 @@ jobs:
       - name: Rex and MCP tests
         env:
           DACTYL_CORE: core/target/release/dactyl-core
-        run: bash tools/check.sh compat
+        run: bash tools/check.sh compat-${{ matrix.part }}

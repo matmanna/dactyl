@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # the checks ci runs: tools/check.sh [all | syntax | mods | bench | install | site | compat | core | window]...
 # with no name: all but compat, core and window. compat needs luajit and a dactyl-core (DACTYL_CORE=/path, or it builds core/)
+# compat-cli, compat-lua and compat-serve are the three parts of compat
 # core is dactyl-core's own format, lint and tests, and needs zig. window opens the real window and needs
 # Xvfb, DACTYL_HERDR_APP=/path and DACTYL_CORE=/path. neither is part of all
 set -euo pipefail
@@ -69,6 +70,7 @@ site() {
 
 # each test gets its own home and sockets, so none can reach a server in use
 compat() {
+  part=${1:-all}
   command -v luajit >/dev/null || { echo "compat needs luajit" >&2; exit 1; }
   core=${DACTYL_CORE:-}
   if [ -z "$core" ]; then
@@ -83,14 +85,23 @@ compat() {
   ln -s dactyl-core "$dir/bin/dcore"
   scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET
     PATH="$dir/bin:$PATH" HOME="$dir/h" XDG_RUNTIME_DIR="$dir/r" XDG_STATE_HOME="$dir/s" DC_SESSION=check)
-  "${scratch[@]}" python3 -B compat/rex-bridge/test.py
-  "${scratch[@]}" python3 -B services/bridge/test.py
-  "${scratch[@]}" bash compat/rex-cli/test.sh
-  "${scratch[@]}" sh compat/rex-lua/tests/smoke.sh
-  "${scratch[@]}" DACTYL_CORE="$dir/bin/dactyl-core" python3 -B bench/lua/bench.py --quick --only dactyl
-  "${scratch[@]}" sh compat/rex-serve/test.sh
-  "${scratch[@]}" DCORE="$dir/bin/dactyl-core" python3 -B compat/survive/test.py
+  if [ "$part" = all ] || [ "$part" = cli ]; then
+    "${scratch[@]}" bash compat/rex-cli/test.sh
+  fi
+  if [ "$part" = all ] || [ "$part" = lua ]; then
+    "${scratch[@]}" sh compat/rex-lua/tests/smoke.sh
+    "${scratch[@]}" DACTYL_CORE="$dir/bin/dactyl-core" python3 -B bench/lua/bench.py --quick --only dactyl
+  fi
+  if [ "$part" = all ] || [ "$part" = serve ]; then
+    "${scratch[@]}" python3 -B compat/rex-bridge/test.py
+    "${scratch[@]}" python3 -B services/bridge/test.py
+    "${scratch[@]}" sh compat/rex-serve/test.sh
+    "${scratch[@]}" DCORE="$dir/bin/dactyl-core" python3 -B compat/survive/test.py
+  fi
 }
+compat-cli() { compat cli; }
+compat-lua() { compat lua; }
+compat-serve() { compat serve; }
 
 core() {
   cd core
@@ -109,7 +120,7 @@ window() {
 [ $# -gt 0 ] || set -- syntax mods bench install site
 [ "$*" != all ] || set -- syntax mods bench install site compat
 for name in "$@"; do
-  case $name in syntax | mods | bench | install | site | compat | core | window) ;; *) echo "no check called $name" >&2; exit 2 ;; esac
+  case $name in syntax | mods | bench | install | site | compat | compat-cli | compat-lua | compat-serve | core | window) ;; *) echo "no check called $name" >&2; exit 2 ;; esac
 done
 for name in "$@"; do
   echo "== $name"
