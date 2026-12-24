@@ -1067,10 +1067,30 @@ def cmd_split(ctx, opts, pos, command):
     creation(ctx, opts, rec, anchor["window"]["id"], anchor["session"]["id"], anchor=anchor)
 
 
+def lua_block_types():
+    """Block types the dactyl-lua configuration file declares, through dactyl-block."""
+    runner = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "rex-lua", "dactyl-block")
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    paths = [os.environ.get("DACTYL_LUA_CONFIG"), os.environ.get("REX_CONFIG"),
+             os.path.join(base, "dactyl", "init.lua"), os.path.join(base, "rex", "init.lua")]
+    config = next((p for p in paths if p and os.path.isfile(p)), None)
+    if not config or not os.path.isfile(runner):
+        return runner, config, []
+    try:
+        r = subprocess.run([sys.executable, "-B", runner, "types", "--json", "--config", config],
+                           capture_output=True, text=True, timeout=30)
+        return runner, config, json.loads(r.stdout)["block_types"]
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
+        lines = (r.stderr.strip() if isinstance(e, (ValueError, KeyError)) else str(e)).splitlines()
+        sys.stderr.write(f"rex: could not read block types from {config}: {lines[-1] if lines else e}\n")
+        return runner, config, []
+
+
 def cmd_block_types(ctx, opts, pos, command):
     types = [{"flavor": FLAVOR, "creator_name": CREATOR, "description": "a terminal that runs a shell or a command",
               "options": {"argv": "list of strings, the program and its arguments", "cwd": "string",
                           "env": "object of strings"}}]
+    types += [{"flavor": t["flavor"], "description": t.get("description") or t["title"]} for t in lua_block_types()[2]]
     if opts.get("json"):
         return emit_json({"block_types": types})
     table(["FLAVOR", "DESCRIPTION"], [[t["flavor"], t["description"]] for t in types])
@@ -1079,9 +1099,17 @@ def cmd_block_types(ctx, opts, pos, command):
 def cmd_block_new(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: block new takes FLAVOR [OPTIONS]")
-    if pos[0] != FLAVOR:
-        raise Fail(NOT_FOUND, f'Error: block type "{pos[0]}" not found (see rex block types)')
     options = json_arg(pos[1] if len(pos) > 1 else None)
+    if pos[0] != FLAVOR:
+        if ctx.machine or opts.get("host"):
+            raise unsupported("a lua block on another machine")
+        runner, config, types = lua_block_types()
+        if pos[0] not in [t["flavor"] for t in types]:
+            raise Fail(NOT_FOUND, f'Error: block type "{pos[0]}" not found (see rex block types)')
+        ident = pos[0][:55] + "-" + os.urandom(4).hex()
+        argv = [runner, "run", pos[0], "--config", os.path.abspath(config), "--id", ident, "--options", json.dumps(options)]
+        cmd_split(ctx, dict(opts, shell="none"), [], argv)
+        return
     extra = set(options) - {"argv", "cwd", "env"}
     if extra:
         raise Fail(USAGE, f"rex: unknown option {sorted(extra)[0]}")

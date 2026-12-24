@@ -33,7 +33,8 @@ _terminals from a Rex server, shown in Dactyl panes_
 | a block has one owner, and the owner sets its size | every viewer has its own size | `attach` takes ownership, so a Rex app showing the same terminal is resized to this pane |
 | the stream opens with a snapshot in Ghostty's binary format | any terminal | the snapshot is skipped and the screen is redrawn from `terminal.format` as escape sequences. output in between can be drawn twice |
 | input is a JSON string | raw bytes | typed bytes are decoded as UTF-8. legacy mouse reports that are not UTF-8 are lost |
-| blocks that are not terminals (files, onboarding) | none | skipped |
+| blocks with no terminal (files, onboarding, tunnels) | none | skipped, and `open` says which |
+| custom (plugin) blocks with a terminal, from api revision 57 | a terminal | shown. typed text goes to the block's `input` method through `block.method`, one call at a time. mouse reports and most function keys are passed as text |
 | program status, resume records, ports, titles from the server | `OSC 7501`, `OSC 7577` read by dactyl-core | not carried: the Dactyl pane shows the bridge, not the agent's state |
 | new terminals, closes and renames on the Rex side | none | not followed. run `open` again |
 | lua actions, keymaps, the command palette, pairing, tailscale | Dactyl's own | not used |
@@ -47,7 +48,18 @@ against a throwaway Rex 1.0.1 server (api revision 31) on linux, in an isolated 
 - `attach` in a test pty: the earlier screen is drawn, a typed command runs, `tput cols` and `tput lines` report the pty's size and follow a resize, UTF-8 input arrives, and the snapshot and Rex's own messages do not reach the screen
 - `open --dry-run` prints the expected `dcore run` line
 
-not checked: a real ssh host, a mac, a Rex server at another api revision, `open` creating terminals in a running dactyl-core, a full-screen program such as vim, a long scrollback.
+`ls`, `open --dry-run` and `attach` were run again against a 1.0.1 server after the revision 57 changes.
+
+`python3 test.py` runs `ls`, `open --dry-run` and `attach` against a fake server that reports revision 31 or 57.
+
+revision 57:
+
+- the bridge asks for 57 and uses whatever the server answers. a 1.0.1 server answered 31
+- plugin blocks are recognised by `terminal` in their flavor's `ui` list from `block_creator.list`, and reached with `block.method`
+- sources: rex server 1.0.1's `rex api describe block.method`, and https://github.com/devlead/Devlead.Rex.Client/pull/22
+- never run against a 1.1 server. not confirmed: `data.connect` on a plugin block's `terminal`, `resize` on a plugin block, and blocks on another host
+
+not checked: a real ssh host, a mac, a real Rex server above revision 31, `open` creating terminals in a running dactyl-core, a full-screen program such as vim, a long scrollback.
 
 ## where the protocol comes from
 

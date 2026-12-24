@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { terminals, exec, checking, settings, layoutOptions } from "herdr";
+import { terminals, exec, checking, settings, layoutOptions, shared, setShared } from "herdr";
 
 let cache = { at: 0, map: new Map() };
 
@@ -103,10 +103,12 @@ export function thisComputer(cx) {
       const name = await out("hostname", []);
       const chassis = Number(await out("cat", ["/sys/class/dmi/id/chassis_type"]));
       host = { name: name || null, laptop: [8, 9, 10, 14, 31, 32].includes(chassis) };
+      setShared("dactyl.host", host);
       cx.notify();
     });
   }
-  return host ?? { name: null, laptop: false };
+  // the last answer stands in until this copy of the mod has its own
+  return host ?? shared("dactyl.host") ?? { name: null, laptop: false, pending: true };
 }
 
 // an empty list: the mascot asleep, z's drifting up, the label under it

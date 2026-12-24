@@ -16,7 +16,7 @@ description: the pieces of the recommended setup, and what survives closing the 
 <SurvivalDiagram />
 
 - "kept terminals" are the ones started with keep on (`dcore run --keep`). resume applies only to them. the relaunch rules are what dactyl-core adds. without a rule, a program that never reported gets a shell after a reboot, as in herdr-core
-- the old screen after a reboot needs `restore_screen = true` in `~/.config/dactyl-core/config.toml`. nothing in the repo writes that key for dactyl-core yet
+- the old screen after a reboot needs `restore_screen = true` in `~/.config/dactyl-core/config.toml`. the linux installer writes it when there is no config yet; an existing config is left as it is
 
 ## how the window finds the server
 
