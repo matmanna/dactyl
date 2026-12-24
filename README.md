@@ -112,8 +112,7 @@ dactyl/
 `-- tools/              the check script and the phone test setup
 ```
 
-- the window is the stock `herdr-app` binary with its own app home; there is no app fork yet
-- why it is built this way: [decisions](https://dactyl.fly/decisions)
+why it is built this way: [decisions](https://dactyl.fly/decisions)
 
 ## build from source
 
