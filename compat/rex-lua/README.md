@@ -107,6 +107,15 @@ a block is a program with your full permissions: it can read and write your file
 
 ## examples
 
+- [examples/tasks.lua](examples/tasks.lua): a custom block, a task board over made-up data: selection, done marks, filter, grouping by project, sort orders, and a timer that updates tasks
+
+  ```
+  $ ./dactyl-block run examples/tasks.lua --options '{"count": 4000}'
+  ```
+
+  - `count`: tasks to make (40). `every`: seconds between background updates (3, 0 for none)
+  - it uses dactyl's virtual list, and keeps the filtered and sorted rows until one of them changes
+  - timed by [bench/blocks.py](../../bench/blocks.py)
 - [examples/checks.lua](examples/checks.lua): runs shell lines in one window, waits for each, returns exit codes and the screen of any that failed
 
   ```
@@ -159,10 +168,10 @@ a block is a program with your full permissions: it can read and write your file
 ## tests
 
 - `sh tests/smoke.sh`
-  - checks `rexlayout.py` on documents alone (`tests/layout.py`)
+  - checks `rexlayout.py` on documents alone (`tests/layout.py`), and what `dactyl-block` draws (`tests/draw.py`)
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
-- last run: 146 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
+- last run: 166 script checks, 32 drawing checks and 79 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
 
 ## code map
 
@@ -171,5 +180,6 @@ a block is a program with your full permissions: it can read and write your file
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
 - `dactyl-block`: the block host, python. the terminal, drawing, keys, saved state and the socket, on top of `dactyl-lua`'s host
+  - a redraw writes only the rows that changed, inside synchronized output; a new screen or size writes them all
 - `API.md`: the mapping table
 - `examples/`, `tests/`

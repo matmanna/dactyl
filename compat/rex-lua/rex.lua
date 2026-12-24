@@ -429,7 +429,7 @@ function rex.tui.text(value, opts)
 end
 
 function rex.tui.list(t)
-  return { kind = "list", items = t.items or {}, selected = t.selected }
+  return { kind = "list", items = t.items or {}, selected = t.selected, count = t.count, row = t.row }
 end
 
 function rex.tui.input(t)
@@ -438,6 +438,41 @@ end
 
 function rex.tui.hints(list)
   return { kind = "hints", hints = list }
+end
+
+-- a list longer than this goes to the host without its rows, which then asks for the ones in view
+local LONG_LIST = 100
+
+local function without_rows(tree)
+  if type(tree) ~= "table" then return plain(tree), {} end
+  local rows = {}
+  local function cut(node, at)
+    if type(node) ~= "table" or node.kind ~= "list" then return plain(node) end
+    local items, row, total = node.items, node.row, node.count
+    if type(row) ~= "function" then
+      if type(items) ~= "table" or #items <= LONG_LIST then return plain(node) end
+      total, row = #items, function(i) return items[i] end
+    end
+    rows[at] = row
+    total = tonumber(total) or 0
+    return { kind = "list", selected = plain(node.selected), total = total >= 1 and total < math.huge and math.floor(total) or 0 }
+  end
+  if tree.kind then return cut(tree, 1), rows end
+  local out = {}
+  for k, node in pairs(tree) do out[k] = cut(node, k) end
+  return out, rows
+end
+
+local function add_rows(view, rows, want)
+  for _, w in ipairs(want) do
+    local items = {}
+    for i = w.from, w.to do
+      local item = rows[w.at](i)
+      items[#items + 1] = item == nil and "" or plain(item)
+    end
+    local node = view.kind and view or view[w.at]
+    node.first, node.items = w.from, items
+  end
 end
 
 local drawing = false
@@ -1094,12 +1129,25 @@ local function run_block()
   end
   request("block_start", { events = wanted, flavor = name, title = def.title })
 
+  local function failed(err) return rex.tui.text("draw failed: " .. tostring(err), { wrap = true }) end
+
+  local function show_tree(tree)
+    local view, rows = without_rows(tree)
+    local reply = request("block_draw", { tree = view, problem = problem, state = plain(self.state) })
+    local want = type(reply.v) == "table" and reply.v.want
+    if not want then return end
+    drawing = true
+    local ok, err = pcall(add_rows, view, rows, want)
+    drawing = false
+    request("block_draw", { tree = ok and view or failed(err), problem = problem, final = true })
+  end
+
   local function draw()
     drawing = true
     local ok, tree = pcall(def.draw, self)
     drawing = false
-    if not ok then tree = rex.tui.text("draw failed: " .. tostring(tree), { wrap = true }) end
-    local sent, why = pcall(request, "block_draw", { tree = plain(tree), problem = problem, state = plain(self.state) })
+    if not ok then tree = failed(tree) end
+    local sent, why = pcall(show_tree, tree)
     if not sent then
       local shown = rex.tui.text("cannot draw or save: " .. tostring(why), { wrap = true })
       request("block_draw", { tree = shown, problem = problem })

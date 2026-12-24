@@ -104,8 +104,11 @@ def strict_json(text):
 
 def fit(text, width):
     """The start of text that fits in width cells, with anything that could drive the terminal replaced."""
+    text = str(text)
+    if text.isascii() and text.isprintable():
+        return text[:max(0, width)]
     out, used = [], 0
-    for ch in str(text).replace("\t", "  "):
+    for ch in text.replace("\t", "  "):
         if unicodedata.category(ch)[0] == "C":
             ch = "?"
         used += cells(ch)
@@ -134,8 +137,10 @@ def paint(text, style):
     return "\x1b[%sm%s\x1b[0m" % (STYLES[style], text) if isinstance(style, str) and style in STYLES else text
 
 
-def render(tree, width, height, offsets):
-    """A widget tree as at most height lines. A list takes the rows the other widgets leave."""
+def render(tree, width, height, offsets, want=None):
+    """A widget tree as at most height lines. A list takes the rows the other widgets leave.
+
+    A list with a total holds only some of its rows, from first; rows in view that it lacks are added to want."""
     nodes = tree if isinstance(tree, list) else [tree] if tree else []
     parts, fixed, lists = [], 0, 0
     for node in nodes:
@@ -170,16 +175,24 @@ def render(tree, width, height, offsets):
         items = items if isinstance(items, list) else []
         chosen = part.get("selected")
         chosen = int(chosen) - 1 if isinstance(chosen, (int, float)) else -1
+        total, first = part.get("total"), 0
+        if isinstance(total, int):
+            first = part.get("first", 1) - 1
+        else:
+            total = len(items)
         top = offsets.get(i, 0)
         if chosen >= 0:
             top = min(top, chosen)
             top = max(top, chosen - rows + 1)
-        top = offsets[i] = max(0, min(top, len(items) - rows))
+        top = offsets[i] = max(0, min(top, total - rows))
+        end = min(total, top + rows)
+        if want is not None and top < end and not (first <= top and end <= first + len(items)):
+            want.append({"at": i + 1, "from": top + 1, "to": end})
         for n in range(top, top + rows):
-            if n >= len(items):
+            if n >= total or not 0 <= n - first < len(items):
                 out.append("")
                 continue
-            item = items[n]
+            item = items[n - first]
             text = item.get("text", "") if isinstance(item, dict) else item
             style = item.get("style") if isinstance(item, dict) else None
             line = fit(("> " if n == chosen else "  ") + str(text), width)
@@ -248,7 +261,8 @@ class Block(lua.Host):
         self.old_tty = None
         self.screen = False
         self.offsets = {}
-        self.frame = None
+        self.shown = None
+        self.shown_size = None
         self.give_up_at = None
         self.decode = codecs.getincrementaldecoder("utf-8")("replace")
 
@@ -389,7 +403,7 @@ class Block(lua.Host):
     def on_signal(self):
         for number in os.read(self.wake, 64):
             if number == signal.SIGWINCH:
-                self.frame = None
+                self.shown = None
                 width, height = self.size()
                 self.incoming.append({"kind": "size", "width": width, "height": height})
             elif number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
@@ -425,14 +439,26 @@ class Block(lua.Host):
         if "tree" not in req:
             return
         width, height = self.size()
-        lines = render(req["tree"], width, height - 1 if req.get("problem") else height, self.offsets)
+        want = None if req.get("final") else []
+        lines = render(req["tree"], width, height - 1 if req.get("problem") else height, self.offsets, want)
+        if want:
+            return {"want": want}
         lines += [""] * (height - len(lines))
         if req.get("problem"):
             lines[height - 1] = paint(fit(req["problem"], width), "reverse")
-        frame = "\x1b[H" + "\r\n".join(line + "\x1b[K" for line in lines[:height])
-        if frame != self.frame:
-            self.frame = frame
-            data = frame.encode("utf-8", "replace")
+        self.show(lines[:height], (width, height))
+
+    def show(self, lines, size):
+        """write the rows that changed, or all of them on a new screen or size"""
+        if self.shown is None or size != self.shown_size:
+            body = "\x1b[H" + "\r\n".join(line + "\x1b[K" for line in lines)
+        else:
+            body = "".join("\x1b[%d;1H%s\x1b[K" % (n + 1, line)
+                           for n, (line, old) in enumerate(zip(lines, self.shown)) if line != old)
+        self.shown, self.shown_size = lines, size
+        if body:
+            # synchronized output, so a terminal that has it never shows half a redraw
+            data = ("\x1b[?2026h" + body + "\x1b[?2026l").encode("utf-8", "replace")
             while data:
                 data = data[os.write(1, data):]
 

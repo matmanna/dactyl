@@ -219,6 +219,7 @@ states in this section:
 | --- | --- | --- |
 | `rex.block_type` | `rex.block_type{ name, title, description, init, draw, on_key, keys, methods, events }` | signature not confirmed |
 | `rex.tui` lists | `rex.tui.list{ items, selected }`, items are strings or `{ text, style }` | signature not confirmed |
+| none | `rex.tui.list{ count, row, selected }`, a virtual list: `row(i)` returns item `i` and is called during `draw`, only for the rows in view | a dactyl addition |
 | `rex.tui` text fields | `rex.tui.input{ label, value }`, shows a value, editing is the block's `on_key` | signature not confirmed |
 | `rex.tui` wrapped text | `rex.tui.text(value, { wrap, style })` | signature not confirmed |
 | `rex.tui` key hints | `rex.tui.hints{ { key, label }, ... }` | signature not confirmed |
