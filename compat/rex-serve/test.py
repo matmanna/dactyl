@@ -302,6 +302,7 @@ def rex_apps(link):
 
     # as an install from before the dactyl file left it
     old = os.path.join(os.path.dirname(cli), "rex")
+    os.unlink(link)
     os.symlink(old, link)
     got, st = apps("on")
     check("a link to the older name is accepted", st.get("on") and st.get("problem") is None and is_bridge(), got)
