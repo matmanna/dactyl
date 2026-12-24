@@ -15,85 +15,221 @@ local json = {}
 local ARRAY = {}
 local NULL = setmetatable({}, { __tostring = function() return "null" end })
 
+local byte, find, format, match, sub = string.byte, string.find, string.format, string.match, string.sub
+local create, resume = coroutine.create, coroutine.resume
+local math_type = math.type
+
+local MAX_DEPTH = 10000
+-- luajit runs out of stack before 10000 levels, so every so many levels get a new one
+local STACK_DEPTH = 2000
+local hopped = false
+
+local function on_new_stack(fn, ...)
+  hopped = true
+  local ok, a, b = resume(create(fn), ...)
+  if not ok then error(a, 0) end
+  return a, b
+end
+
 local escapes = { ['"'] = '\\"', ["\\"] = "\\\\", ["\b"] = "\\b", ["\f"] = "\\f", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+for i = 0, 31 do escapes[string.char(i)] = escapes[string.char(i)] or format("\\u%04x", i) end
+for _, c in ipairs({ "<", ">", "&" }) do escapes[c] = format("\\u%04x", byte(c)) end
+
+local REPLACEMENT = "\239\191\189"
+
+-- the length of the utf-8 sequence that starts with byte a at i, if there is a whole one
+local function sequence_at(s, i, a)
+  local b, c, d = byte(s, i + 1, i + 3)
+  if not b or b < 128 or b > 191 or a < 0xC2 or a > 0xF4 then return nil end
+  if a < 0xE0 then return 2 end
+  if (a == 0xE0 and b < 0xA0) or (a == 0xED and b > 0x9F) then return nil end
+  if (a == 0xF0 and b < 0x90) or (a == 0xF4 and b > 0x8F) then return nil end
+  if not c or c < 128 or c > 191 then return nil end
+  if a < 0xF0 then return 3 end
+  if not d or d < 128 or d > 191 then return nil end
+  return 4
+end
+
+-- the next byte from i on that is not ascii
+local function high_from(s, i)
+  return find(s, "[\128-\255]", i)
+end
+-- luajit compiles a byte loop but not a pattern
+if jit then
+  high_from = function(s, i)
+    for j = i, #s do
+      if byte(s, j) > 127 then return j end
+    end
+  end
+end
+
+-- every byte that is not part of a utf-8 sequence becomes U+FFFD
+local function valid_utf8(s)
+  local parts, from = nil, 1
+  local i = high_from(s, 1)
+  while i do
+    local a = byte(s, i)
+    while a and a > 127 do
+      local len
+      local b, c = byte(s, i + 1, i + 2)
+      -- most characters outside latin are three bytes with no special range
+      if a > 0xE0 and a < 0xED and c and b > 127 and b < 192 and c > 127 and c < 192 then
+        len = 3
+      else
+        len = sequence_at(s, i, a)
+      end
+      if not len then
+        parts = parts or {}
+        parts[#parts + 1] = sub(s, from, i - 1)
+        parts[#parts + 1] = REPLACEMENT
+        len, from = 1, i + 1
+      end
+      i = i + len
+      a = byte(s, i)
+    end
+    i = high_from(s, i)
+  end
+  if not parts then return s end
+  parts[#parts + 1] = sub(s, from)
+  return table.concat(parts)
+end
 
 local function quote(s)
-  if not s:find('[%c"\\]') then return '"' .. s .. '"' end
-  return '"' .. s:gsub('[%c"\\]', function(c)
-    return escapes[c] or string.format("\\u%04x", c:byte())
-  end) .. '"'
-end
-
-local function is_array(t)
-  local n = 0
-  for k in pairs(t) do
-    if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then return false end
-    n = n + 1
+  if not find(s, '[%c"\\<>&\128-\255]') then return '"' .. s .. '"' end
+  local high = high_from(s, 1)
+  if high then s = valid_utf8(s) end
+  if not high or find(s, '[%c"\\<>&]') then s = s:gsub('[%c"\\<>&]', escapes) end
+  if high and find(s, "\226\128", 1, true) then
+    s = s:gsub("\226\128\168", "\\u2028"):gsub("\226\128\169", "\\u2029")
   end
-  return (n > 0 or getmetatable(t) == ARRAY) and n == #t
+  return '"' .. s .. '"'
 end
 
-local function number_text(v)
-  if v ~= v or v == math.huge or v == -math.huge then error("cannot encode a number that is not finite", 0) end
-  if v % 1 == 0 and v > -1e15 and v < 1e15 then return string.format("%d", v) end
-  return string.format("%.14g", v)
+-- the number of items when the keys are exactly 1 to n
+local function array_length(t)
+  local n, top = 0, 0
+  for k in pairs(t) do
+    if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then return nil end
+    n = n + 1
+    if k > top then top = k end
+  end
+  if n == top and (n > 0 or getmetatable(t) == ARRAY) then return n end
 end
 
-local function by_text(a, b) return tostring(a) < tostring(b) end
+-- the fewest digits that read back as v, in %g's form
+local function shortest(v)
+  if v < 2.2250738585072014e-308 and v > -2.2250738585072014e-308 then
+    for digits = 1, 14 do
+      local s = format("%." .. digits .. "g", v)
+      if tonumber(s) == v then return s end
+    end
+  end
+  local s = format("%.15g", v)
+  if tonumber(s) == v then return s end
+  s = format("%.16g", v)
+  if tonumber(s) == v then return s end
+  -- below a power of two doubles are twice as close, so the nearest 16 digits can miss while the next ones up do not
+  local size = v < 0 and -v or v
+  if size == 2 ^ math.floor(math.log(size) / math.log(2) + 0.5) then
+    local head, last, tail = match(format("%.15e", v), "^(.-)(%d)(e.*)$")
+    local up = head .. (last + 1) .. tail
+    if last ~= "9" and tonumber(up) == v then return up end
+  end
+  return format("%.17g", v)
+end
+
+-- exponents only below 1e-6 and from 1e21, and never in a key
+local function number_text(v, key)
+  if v % 1 == 0 and v > -1e15 and v < 1e15 then
+    if v == 0 and 1 / v < 0 then return "-0" end
+    return format("%d", v)
+  end
+  if v ~= v or v == math.huge or v == -math.huge then
+    if key then return v > 0 and "+Inf" or "-Inf" end
+    error("cannot encode a number that is not finite", 0)
+  end
+  if math_type and math_type(v) == "integer" then return format("%d", v) end
+  local s = shortest(v)
+  if not find(s, "e", 1, true) then return s end
+  local sign, first, rest, exp = match(s, "^(%-?)(%d)%.?(%d*)e([+-]%d+)$")
+  local digits = first .. rest
+  -- 16 digits from %.15e can end in zeros, which %g never writes
+  digits = match(digits, "^(.-)0*$")
+  exp = tonumber(exp)
+  if not key and (exp < -6 or exp >= 21) then
+    local point = #digits > 1 and "." .. sub(digits, 2) or ""
+    return sign .. first .. point .. (exp < 0 and "e-" or "e+") .. math.abs(exp)
+  end
+  if exp < 0 then return sign .. "0." .. string.rep("0", -exp - 1) .. digits end
+  if #digits <= exp + 1 then return sign .. digits .. string.rep("0", exp + 1 - #digits) end
+  return sign .. sub(digits, 1, exp + 1) .. "." .. sub(digits, exp + 2)
+end
 
 -- appends the pieces of v after out[n] and returns the new length
 local function encode_value(v, out, n, depth, state)
   local kind = type(v)
-  n = n + 1
-  if v == nil or v == NULL then out[n] = "null" return n end
-  if kind == "string" then out[n] = quote(v) return n end
-  if kind == "number" then out[n] = number_text(v) return n end
-  if kind == "boolean" then out[n] = v and "true" or "false" return n end
+  if v == nil or v == NULL then n = n + 1 out[n] = "null" return n end
+  if kind == "string" then n = n + 1 out[n] = quote(v) return n end
+  if kind == "number" then n = n + 1 out[n] = number_text(v) return n end
+  if kind == "boolean" then n = n + 1 out[n] = v and "true" or "false" return n end
   if kind ~= "table" then error("cannot encode a " .. kind, 0) end
-  if getmetatable(v) == HANDLE then out[n] = quote(rawget(v, "id")) return n end
+  if getmetatable(v) == HANDLE then n = n + 1 out[n] = quote(rawget(v, "id")) return n end
   local seen = state.seen
   if seen[v] then error("cannot encode a table that contains itself", 0) end
+  if depth >= MAX_DEPTH then error("cannot encode tables nested more than " .. MAX_DEPTH .. " deep", 0) end
+  if depth % STACK_DEPTH == 0 and depth > 0 then
+    if not hopped then return (on_new_stack(encode_value, v, out, n, depth, state)) end
+    hopped = false
+  end
   seen[v] = true
+  n = n + 1
   local inner = state.indent and "\n" .. string.rep("  ", depth + 1)
-  if is_array(v) then
+  local length = array_length(v)
+  if length then
     out[n] = "["
-    if inner then n = n + 1 out[n] = inner end
-    for i = 1, #v do
-      if i > 1 then
-        n = n + 1
-        out[n] = ","
-        if inner then n = n + 1 out[n] = inner end
-      end
+    for i = 1, length do
+      if i > 1 then n = n + 1 out[n] = "," end
+      if inner then n = n + 1 out[n] = inner end
       n = encode_value(v[i], out, n, depth + 1, state)
     end
-    if inner then n = n + 1 out[n] = "\n" .. string.rep("  ", depth) end
+    if inner and length > 0 then n = n + 1 out[n] = "\n" .. string.rep("  ", depth) end
     n = n + 1
     out[n] = "]"
   else
-    local keys, mixed = {}, false
+    -- number keys are written as text, and a string key of the same text wins
+    local keys, numbered = {}, nil
     for k in pairs(v) do
-      if type(k) ~= "string" then
-        if type(k) ~= "number" then error("cannot encode a table key of type " .. type(k), 0) end
-        mixed = true
+      local of = type(k)
+      if of == "string" then
+        keys[#keys + 1] = k
+      elseif of == "number" then
+        local name = number_text(k, true)
+        if rawget(v, name) == nil then
+          numbered = numbered or {}
+          numbered[name] = k
+          keys[#keys + 1] = name
+        end
+      else
+        error("cannot encode a table key of type " .. of, 0)
       end
-      keys[#keys + 1] = k
     end
-    -- luajit cannot compile a sort that calls back into lua
-    table.sort(keys, mixed and by_text or nil)
+    table.sort(keys)
     out[n] = "{"
     local names = state.names
     for i = 1, #keys do
       local k = keys[i]
       local name = names[k]
       if not name then
-        name = quote(tostring(k)) .. (inner and ": " or ":")
+        name = quote(k) .. (inner and ": " or ":")
         names[k] = name
       end
       if i > 1 then n = n + 1 out[n] = "," end
       if inner then n = n + 1 out[n] = inner end
       n = n + 1
       out[n] = name
-      n = encode_value(v[k], out, n, depth + 1, state)
+      local item
+      if numbered and numbered[k] then item = v[numbered[k]] else item = v[k] end
+      n = encode_value(item, out, n, depth + 1, state)
     end
     if inner and #keys > 0 then n = n + 1 out[n] = "\n" .. string.rep("  ", depth) end
     n = n + 1
@@ -105,11 +241,13 @@ end
 
 local function encode_all(value, indent)
   local out = {}
+  hopped = false
   local n = encode_value(value, out, 0, 0, { indent = indent, seen = {}, names = {} })
   return table.concat(out, "", 1, n)
 end
 
 function json.encode(value, opts)
+  if opts ~= nil and type(opts) ~= "table" then return nil, "options must be a table, got " .. type(opts) end
   local ok, out = pcall(encode_all, value, opts and opts.indent)
   if ok then return out end
   return nil, out
@@ -125,49 +263,73 @@ local function utf8(n)
     0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
 end
 
-local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", ['"'] = '"', ["\\"] = "\\", ["/"] = "/" }
 
-local byte, find, sub = string.byte, string.find, string.sub
-
--- the next byte that is not a space, and where it is
+-- the next byte that is not json white space, and where it is
 local function skip(s, i)
   local b = byte(s, i)
   if b and b > 32 then return i, b end
-  i = find(s, "%S", i)
+  i = find(s, "[^ \t\r\n]", i)
   if i then return i, byte(s, i) end
   return nil
 end
 
--- i is at the opening quote
+-- luajit compiles a byte loop but not a pattern, so it reads short strings itself
+local LOOK = jit and 24 or 0
+
+-- i is at the opening quote. the set is every byte but printable ascii less '"', '\\' and ']', in the order luajit runs fastest
 local function string_at(s, i)
-  local first = find(s, '["\\]', i + 1)
+  for j = i + 1, i + LOOK do
+    local c = byte(s, j)
+    if c == 34 then return sub(s, i + 1, j - 1), j + 1 end
+    if not c or c < 32 or c == 92 or c > 127 then break end
+  end
+  local first = find(s, "[^^-~#-[ !]", i + 1)
   if first and byte(s, first) == 34 then return sub(s, i + 1, first - 1), first + 1 end
-  local parts = {}
+  local parts
   local j = i + 1
   while true do
-    local k = s:find('["\\]', j)
+    local k = find(s, '["\\]', j)
     if not k then error("unterminated string", 0) end
-    parts[#parts + 1] = s:sub(j, k - 1)
-    if s:sub(k, k) == '"' then return table.concat(parts), k + 1 end
-    local e = s:sub(k + 1, k + 1)
+    local chunk = sub(s, j, k - 1)
+    if chunk ~= "" and find(chunk, "[^\32-\127]") then
+      if find(chunk, "[^\32-\255]") then error("control character in the string at " .. i, 0) end
+      chunk = valid_utf8(chunk)
+    end
+    local ends = byte(s, k) == 34
+    if ends and not parts then return chunk, k + 1 end
+    parts = parts or {}
+    parts[#parts + 1] = chunk
+    if ends then return table.concat(parts), k + 1 end
+    local e = sub(s, k + 1, k + 1)
     if e == "u" then
-      local n = tonumber(s:sub(k + 2, k + 5), 16)
-      if not n then error("bad \\u escape at " .. k, 0) end
+      local hex = match(s, "^%x%x%x%x", k + 2)
+      if not hex then error("bad \\u escape at " .. k, 0) end
+      local n = tonumber(hex, 16)
       j = k + 6
-      if n >= 0xD800 and n < 0xDC00 and s:sub(j, j + 1) == "\\u" then
-        local low = tonumber(s:sub(j + 2, j + 5), 16)
+      if n >= 0xD800 and n < 0xE000 then
+        -- half of a surrogate pair on its own is U+FFFD
+        local low = n < 0xDC00 and match(s, "^\\u(%x%x%x%x)", j)
+        low = low and tonumber(low, 16)
         if low and low >= 0xDC00 and low < 0xE000 then
           n = 0x10000 + (n - 0xD800) * 0x400 + (low - 0xDC00)
           j = j + 6
+        else
+          n = 0xFFFD
         end
       end
       parts[#parts + 1] = utf8(n)
     else
-      parts[#parts + 1] = unescapes[e] or e
+      parts[#parts + 1] = unescapes[e] or error("bad escape at " .. k, 0)
       j = k + 2
     end
   end
 end
+
+local NEGATIVE_ZERO = tonumber("-0.0")
+-- python writes these words, so the host's lines may hold them
+local nonfinite = false
+local words = { NaN = 0 / 0, Infinity = math.huge, ["-Infinity"] = -math.huge }
 
 -- short whole numbers are added up here, everything else goes to tonumber
 local function number_at(s, i, b)
@@ -178,60 +340,88 @@ local function number_at(s, i, b)
   end
   if b and b >= 48 and b <= 57 then
     local n, stop = 0, j + 15
-    repeat
-      n = n * 10 + (b - 48)
+    if b == 48 then
       j = j + 1
       b = byte(s, j)
-    until not b or b < 48 or b > 57 or j == stop
-    -- not followed by . e E + - or a sixteenth digit
-    if j < stop and b ~= 46 and b ~= 101 and b ~= 69 and b ~= 43 and b ~= 45 then
-      if minus then n = -n end
+    else
+      repeat
+        n = n * 10 + (b - 48)
+        j = j + 1
+        b = byte(s, j)
+      until not b or b < 48 or b > 57 or j == stop
+    end
+    -- not followed by . e E or a sixteenth digit
+    if j < stop and b ~= 46 and b ~= 101 and b ~= 69 then
+      if minus then n = n == 0 and NEGATIVE_ZERO or -n end
       return n, j
     end
+    local last = match(s, "^-?%d+()", i)
+    if byte(s, last) == 46 then last = match(s, "^%d+()", last + 1) end
+    local power = last and match(s, "^[eE]()", last)
+    if power then last = match(s, "^[+-]?%d+()", power) end
+    if not last then error("bad number at " .. i, 0) end
+    local text = sub(s, i, last - 1)
+    local value = tonumber(text)
+    -- luajit gives up on an exponent of many digits
+    if not value then
+      local zero = find(text, "^[-0.]+[eE]") or find(text, "[eE]%-")
+      value = (zero and 0 or math.huge) * (minus and -1 or 1)
+      if value == 0 and minus then value = NEGATIVE_ZERO end
+    end
+    if math_type and math_type(value) == "integer" and (value > 2 ^ 53 or value < -2 ^ 53) then
+      -- the digits of a large float read back as that float, not as the integer they spell
+      local float = value + 0.0
+      if number_text(float) == text then value = float end
+    end
+    return value, last
   end
-  local num = s:match("^-?%d+%.?%d*[eE]?[+-]?%d*", i)
-  if not num or num == "" then error("unexpected character at " .. i, 0) end
-  return tonumber(num), i + #num
+  if nonfinite then
+    local word = match(s, "^-?%a+", i)
+    if word and words[word] then return words[word], i + #word end
+  end
+  error("unexpected character at " .. i, 0)
 end
 
-local function decode_at(s, i, keep)
+local function decode_at(s, i, keep, depth)
   local b
   i, b = skip(s, i)
   if not i then error("unexpected end of JSON", 0) end
   if b == 34 then return string_at(s, i) end
+  if b == 123 or b == 91 then
+    if depth >= MAX_DEPTH then error("nested more than " .. MAX_DEPTH .. " deep", 0) end
+    if depth % STACK_DEPTH == 0 and depth > 0 then
+      if not hopped then return on_new_stack(decode_at, s, i, keep, depth) end
+      hopped = false
+    end
+  end
   if b == 123 then
     local t = {}
     i, b = skip(s, i + 1)
-    -- a text cut short here has always failed inside sub, with this message
-    if not i then s:sub(i, i) end
     if b == 125 then return t, i + 1 end
     while true do
+      if b ~= 34 then error(i and "expected a string key at " .. i or "unexpected end of JSON", 0) end
       local k
-      if b == 34 then k, i = string_at(s, i) else k, i = decode_at(s, i, keep) end
-      if type(k) ~= "string" then error("expected a string key at " .. i, 0) end
+      k, i = string_at(s, i)
       i, b = skip(s, i)
-      if not i then s:sub(i, i) end
-      if b ~= 58 then error("expected ':' at " .. i, 0) end
-      t[k], i = decode_at(s, i + 1, keep)
+      if b ~= 58 then error(i and "expected ':' at " .. i or "unexpected end of JSON", 0) end
+      t[k], i = decode_at(s, i + 1, keep, depth + 1)
       i, b = skip(s, i)
-      if not i then s:sub(i, i) end
       if b == 125 then return t, i + 1 end
-      if b ~= 44 then error("expected ',' or '}' at " .. i, 0) end
+      if b ~= 44 then error(i and "expected ',' or '}' at " .. i or "unexpected end of JSON", 0) end
       i, b = skip(s, i + 1)
     end
   elseif b == 91 then
     local t = {}
     i, b = skip(s, i + 1)
-    if not i then s:sub(i, i) end
+    if not i then error("unexpected end of JSON", 0) end
     if b == 93 then return t, i + 1 end
     while true do
       local v
-      v, i = decode_at(s, i, keep)
+      v, i = decode_at(s, i, keep, depth + 1)
       if v ~= nil then t[#t + 1] = v end
       i, b = skip(s, i)
-      if not i then s:sub(i, i) end
       if b == 93 then return t, i + 1 end
-      if b ~= 44 then error("expected ',' or ']' at " .. i, 0) end
+      if b ~= 44 then error(i and "expected ',' or ']' at " .. i or "unexpected end of JSON", 0) end
       i = i + 1
     end
   elseif b == 116 and sub(s, i, i + 3) == "true" then
@@ -252,12 +442,25 @@ end
 
 json.null = NULL
 
+local function decode_text(text, keep)
+  hopped = false
+  local ok, value, at = pcall(decode_at, text, 1, keep, 0)
+  if not ok then return nil, value end
+  if find(text, "[^ \t\r\n]", at) then return nil, "trailing characters at " .. at end
+  return value
+end
+
 function json.decode(text, opts)
   if type(text) ~= "string" then return nil, "expected a string, got " .. type(text) end
-  local ok, value, at = pcall(decode_at, text, 1, opts and opts.keep_null)
-  if not ok then return nil, value end
-  if text:find("%S", at) then return nil, "trailing characters at " .. at end
-  return value
+  return decode_text(text, type(opts) == "table" and opts.keep_null)
+end
+
+-- a line from the host
+local function from_host(line)
+  nonfinite = true
+  local value, err = decode_text(line)
+  nonfinite = false
+  return value, err
 end
 
 local callbacks = {}
@@ -277,7 +480,7 @@ local function request(op, msg)
   while true do
     local line = IN:read("*l")
     if not line then os.exit(130) end
-    local reply = assert(json.decode(line))
+    local reply = assert(from_host(line))
     if reply.cb then
       local fn = callbacks[reply.cb]
       if fn then

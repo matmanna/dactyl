@@ -282,8 +282,8 @@ states in this section:
 | `rex.plugin` | [block plugins](#block-plugins-experimental) | partial: the declaration follows rex. a `command` plugin speaks dactyl's contract, not rex's |
 | `rex config reload` keeps a plugin's blocks | changed plugins and lua blocks restart in their panes | works |
 | `rex.profile.start`, `rex.profile.stop` | samples the lua lines on cpu time, returns the documented table | works |
-| `rex.json.array` | marks a table so that an empty one encodes as `[]` | signature not confirmed |
-| `rex.json.null`, `rex.json.decode(text, { keep_null })` | as named in rex's changelog | signature not confirmed |
+| `rex.json.array` | marks a table so that an empty one encodes as `[]` | works, [as observed](#rexjson) |
+| `rex.json.null`, `rex.json.decode(text, { keep_null })` | as named in rex's changelog | works, [as observed](#rexjson) |
 | `rex.text`, `rex.time`, `rex.lock` | none | missing: rex has not published their function names |
 | mouse, pictures, drag and drop | none | missing |
 
@@ -431,8 +431,31 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `cwd`, `block`, `timeout` (default 10) | same | works |
 | `env`, `max_bytes`, `interactive` | `env` and `max_bytes` applied | partial: `interactive` is ignored, and `env` cannot remove a variable |
 | `PAGER` and `GIT_PAGER` set to `cat` | same | works |
-| `rex.json.encode(value, opts)`, `rex.json.decode(text)` | same | works |
+| `rex.json.encode(value, opts)`, `rex.json.decode(text)` | same | works, [as observed](#rexjson) |
 | `rex.log(level, message)` | a line on stderr | works |
+
+## rex.json
+
+compared with rex 1.1.0-preview.4, run as a throwaway on this laptop: `tests/json.lua` printed the same lines in both, apart from the wording of errors. 300,000 made up numbers and 150,000 made up texts gave the same result in both too (a one off run, not in the tests).
+
+- failures
+  - `encode` and `decode` return nil and a message. `json.array` raises
+  - rex's `decode` message is the same for every bad text. dactyl's says what is wrong, and often where
+- numbers
+  - written with the fewest digits that read back as the same number. `1e-7` and `1e+21` are where exponents start, and `-0` keeps its sign
+  - nan and infinity are not encoded. `1e400` reads as infinity
+  - on the lua 5.4 and 5.5 fallback, a whole number outside 2^53 that fits 64 bits reads as an integer and is written back digit for digit (dactyl only, rex has no integer type)
+- strings
+  - bytes that are not utf-8 become U+FFFD, one a byte, both ways. a binary string does not survive `encode` then `decode` (the host already replaced such bytes before this)
+  - `<`, `>`, `&`, U+2028 and U+2029 are written as `\u` escapes
+- tables
+  - keys are sorted. number keys are written as text, and a string key of the same text wins
+  - `indent` is two spaces for any true value
+- `decode` accepts RFC 8259 and nothing more: no byte order mark, no comments, no trailing text
+- both stop at 10,000 nested tables
+- speed, on one laptop under luajit
+  - `bench/lua/programs/json.lua` (whole numbers and short ascii strings) was no slower
+  - in a one off run, encoding fractions that need 16 or 17 digits took about 5 times as long as before, and strings outside ascii about twice as long
 
 ## hosts, servers, settings
 
