@@ -1,0 +1,80 @@
+name: compat
+
+on:
+  pull_request:
+    paths:
+      - core/**
+      - compat/**
+      - services/bridge/**
+      - tools/check.sh
+      - .github/workflows/compat.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.95.0
+  ZIG_VERSION: 0.16.0
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Core tree
+        id: src
+        run: echo "core=$(git rev-parse HEAD:core)" >> "$GITHUB_OUTPUT"
+
+      - name: Cached dactyl-core
+        id: core-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/release/dactyl-core
+          key: dcore-tree-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+          shared-key: core-linux-x86_64
+          cache-bin: false
+          save-if: false
+
+      - name: Build dactyl-core
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        working-directory: core
+        run: |
+          sh scripts/fetch-ghostty.sh
+          cargo build --locked --release -p dactyl-core
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/release/dactyl-core
+          key: dcore-tree-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - name: Install luajit
+        run: sudo apt-get update && sudo apt-get install -y luajit
+
+      - name: Rex and MCP tests
+        env:
+          DACTYL_CORE: core/target/release/dactyl-core
+        run: bash tools/check.sh compat

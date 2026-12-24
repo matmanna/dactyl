@@ -23,7 +23,16 @@ _how to report, change and check things in dactyl_
 
 ## checks
 
-run what covers your change. ci runs them on every pull request.
+run what covers your change.
+
+- `bash tools/check.sh`: the checks ci runs on every pull request
+- `bash tools/check.sh compat`: the rex and mcp tests, which ci runs when `core/`, `compat/` or `services/bridge/` changes
+  - needs luajit, and builds `core/` unless `DACTYL_CORE=/path/to/dactyl-core` is set
+- `bench` and `arm` run on pull requests into `main` that change what they cover; the `bench` or `arm` label runs them on one into another branch
+- `[skip ci]` in the last commit message skips the cloud checks, for a commit you already checked here
+  - not on a pull request into `main`, and never on a release commit: it would stop the release too
+
+one at a time:
 
 - window mods
   - `node clients/linux/tools/test-extras.mjs`
