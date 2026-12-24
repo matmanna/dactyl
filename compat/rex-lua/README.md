@@ -133,15 +133,18 @@ change them
 
 start-up time
 
+- `dactyl-lua` and `dactyl-block` are small launchers for `luahost.py` and `luablock.py`, so python caches their bytecode in `__pycache__` beside them
+  - a folder that cannot be written runs without the cache
+  - the nix package compiles it at build time
 - `python3 tests/startup.py ./dactyl-lua /path/to/another/dactyl-lua`
-- one laptop, luajit, median of 40 runs, three times over
+- one laptop, luajit, no user systemd manager, median of 40 runs, five times over
 
-| | ms per run |
+| `config check` on a one line file | ms per run |
 | --- | --- |
-| before the limits | 46 to 49 |
-| limits, no user systemd manager | 52 to 59 |
-| limits and a scope | 70 to 72 |
+| compiled on every run | 55 to 57 |
+| cached bytecode | 27 to 28 |
 
+- with a user systemd manager, each run also starts `systemd-run` for the scope. that added roughly 10 to 20 ms when last measured, before the cache
 - `cgroup = off` drops the scope's share
 - the first run after login takes one more `systemd-run`
 
