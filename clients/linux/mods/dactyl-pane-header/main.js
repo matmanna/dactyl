@@ -1,11 +1,8 @@
-// Dactyl pane header — phase 0 prototype.
-// Program icon + name + dim path, status indicator, hover split/zoom/close,
-// and a "…" menu; replaces the stock `sheet-pane` header in the dactyl layout.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, openOverlay, layoutOptions } from "herdr";
 import { below } from "./dactyl-status.js";
-import { paneLabel } from "./dactyl-bar.js";
+import { paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
 import { askClose } from "./dactyl-close.js";
 import { wasDismissed } from "./dactyl-popup.js";
@@ -13,15 +10,7 @@ import { reduced } from "./dactyl-motion.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
 function icon(p, size, color) {
-  const path = p?.icon;
-  if (!path) return svg("mods/dactyl-pane-header/terminal.svg").size(size).flex_none().text_color(color);
-  return svg(path).size(size).flex_none().text_color(color);
-}
-
-function folder(cwd) {
-  if (!cwd) return "";
-  const h = home();
-  return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
+  return svg(p?.icon || "mods/dactyl-pane-header/terminal.svg").size(size).flex_none().text_color(color);
 }
 
 export default class DactylPaneHeader extends View {
@@ -47,7 +36,7 @@ export default class DactylPaneHeader extends View {
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const st = p.status;
-    const loc = folder(p.cwd);
+    const loc = tilde(p.cwd, home());
     const menu = () => {
       const b = this.menuAt;
       const at = below(b, 220, "right", 4);

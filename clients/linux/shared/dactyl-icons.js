@@ -146,11 +146,6 @@ export function resolve(program) {
   return hit ?? { kind: "letter", bg: letterColor(cmd) };
 }
 
-export function tileName(program) {
-  const r = resolve(program);
-  return r.kind === "tile" ? r.name : null;
-}
-
 // one entry per distinct icon, so lazygit and git share a slot
 export function identity(program) {
   const r = resolve(program);
@@ -240,36 +235,34 @@ function rect(x, y, w, h, r, color) {
 }
 
 // geometry of brand/tools/build_icons.py (wide-stack branch), in units of a 64 unit tall front tile:
-// box (fw + 12) x 84, front tile at (4, 16), sliver d at (4 + 5d, 16 - 8d), (fw - 10d) x 30, radius 10
-export function stackSize(h, wide = true) {
+// box (STACK_W + 12) x 84, front tile at (4, 16), sliver d at (4 + 5d, 16 - 8d), (STACK_W - 10d) x 30, radius 10
+const STACK_W = 82;
+
+export function stackSize(h) {
   const k = h / 64;
-  const fw = wide ? 82 : 64;
-  return { w: (fw + 12) * k, h: 84 * k, frontTop: 16 * k, frontCenter: 48 * k };
+  return { w: (STACK_W + 12) * k, h: 84 * k, frontTop: 16 * k, frontCenter: 48 * k };
 }
 
 // where the cards of a stack sit, on whole pixels so every ring keeps one thickness
-export function stackCards(count, h, wide = true) {
+export function stackCards(count, h) {
   const k = h / 64;
-  const fw = wide ? 82 : 64;
   const ring = Math.max(1, px(2 * k));
-  const front = { x: px(4 * k), y: px(16 * k), w: px(fw * k), h };
+  const front = { x: px(4 * k), y: px(16 * k), w: px(STACK_W * k), h };
   const behind = [];
   for (let d = Math.min(2, count - 1); d >= 1; d--) {
-    behind.push({ d, x: px((4 + 5 * d) * k), y: px((16 - 8 * d) * k), w: px((fw - 10 * d) * k), h: px(30 * k) });
+    behind.push({ d, x: px((4 + 5 * d) * k), y: px((16 - 8 * d) * k), w: px((STACK_W - 10 * d) * k), h: px(30 * k) });
   }
   return { ring, front, behind };
 }
 
 // front tile with up to 2 slivers above it; programs[0] is the front tile
 export function stack(programs, h, opts = {}) {
-  const wide = opts.wide ?? true;
   const chrome = theme()?.chrome ?? "#17181B";
   const ring = ringOf(opts.ring ?? chrome, chrome);
   const list = programs.slice(0, 3);
   const k = h / 64;
-  const fw = wide ? 82 : 64;
   const layers = [];
-  const cards = stackCards(list.length, h, wide);
+  const cards = stackCards(list.length, h);
   const r = cards.ring;
   for (const { d, x, y, w, h: tall } of cards.behind) {
     layers.push(rect(x - r, y - r, w + 2 * r, tall + 2 * r, 12 * k, ring.card));
@@ -278,10 +271,10 @@ export function stack(programs, h, opts = {}) {
     layers.push(sliver);
   }
   const f = cards.front;
-  if (list.length > 1) layers.push(rect(f.x - r, f.y - r, f.w + 2 * r, f.h + 2 * r, (wide ? 20.5 : 17.5) * k, ring.card));
-  layers.push(div().absolute().left(f.x).top(f.y).child(tile(list[0] ?? null, h, { wide })));
-  if (opts.attention) layers.push(cutout((fw - 2) * k, 13 * k, k, ring.dot, opts.attentionColor ?? ATTENTION));
-  const size = stackSize(h, wide);
+  if (list.length > 1) layers.push(rect(f.x - r, f.y - r, f.w + 2 * r, f.h + 2 * r, 20.5 * k, ring.card));
+  layers.push(div().absolute().left(f.x).top(f.y).child(tile(list[0] ?? null, h, { wide: true })));
+  if (opts.attention) layers.push(cutout((STACK_W - 2) * k, 13 * k, k, ring.dot, opts.attentionColor ?? ATTENTION));
+  const size = stackSize(h);
   let el = div().id(opts.id ?? "dactyl-stack").relative().w(size.w).h(size.h).flex_none().children(layers)
     .accessibility_label(describe(list, opts.attention));
   if (opts.tooltip !== false) el = el.tooltip(describe(programs, opts.attention));
@@ -335,7 +328,6 @@ export function deck(programs, h, opts = {}) {
     let one = div().id(opts.id ?? "dactyl-deck").relative().w(89 * k).h(71 * k).flex_none().children(flat)
       .accessibility_label(describe(list, opts.attention));
     if (opts.tooltip !== false) one = one.tooltip(describe(programs, opts.attention));
-    if (opts.dim) one = one.opacity(0.45);
     return one;
   }
   const L = deckLayout(n);
@@ -361,7 +353,6 @@ export function deck(programs, h, opts = {}) {
   let el = div().id(opts.id ?? "dactyl-deck").relative().w(L.w * k).h(L.h * k).flex_none().children(out)
     .accessibility_label(describe(list, opts.attention));
   if (opts.tooltip !== false) el = el.tooltip(describe(programs, opts.attention));
-  if (opts.dim) el = el.opacity(0.45);
   return el;
 }
 

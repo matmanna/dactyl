@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, layout, layouts, layoutOptions, settings, fonts, machines,
-  shared, setShared, appHome, home, readTextFile, exec, notify, playSound, updates, checking,
+  shared, setShared, appHome, readTextFile, exec, notify, playSound, updates, checking,
 } from "herdr";
 import { editJson } from "./dactyl-save.js";
 import { LAYOUTS } from "./dactyl-arrange.js";

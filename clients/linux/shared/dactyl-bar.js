@@ -31,3 +31,9 @@ export const blockTitle = (p) => p?.labels?.["dactyl.block"] || (p?.program?.key
 export function dismissedByThisPress(record, of, now) {
   return Boolean(record?.at) && now - record.at < 200 && (record.of ?? null) === (of ?? null);
 }
+
+export function tilde(path, home) {
+  if (!home || !path) return path ?? "";
+  if (path === home) return "~";
+  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}

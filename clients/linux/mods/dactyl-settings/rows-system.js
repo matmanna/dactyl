@@ -1,6 +1,6 @@
 // the Agents and Server sections, and the rows about machines, files and this app
 import {
-  run, exec, hc, home, appHome, shared, spaces, terminals, machines, updates, notify, pickFolder, knownAgents,
+  exec, hc, appHome, shared, spaces, terminals, machines, updates, notify, pickFolder, knownAgents,
   readTextFile, writeTextFile, checking,
 } from "herdr";
 import { count, uptime, versionText, debugText, resetSettings, hookText } from "./system.js";

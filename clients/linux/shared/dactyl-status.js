@@ -46,12 +46,6 @@ export function lineOf(state, report) {
   return "";
 }
 
-export function describeState(state, report) {
-  if (state === "done") return "Finished, not seen yet";
-  if (state === "working") return lineOf(state, report) || "Working";
-  return lineOf(state, report);
-}
-
 // three dots, the middle one pulsing against the outer two (loop has no phase offset)
 export function workingDots(t, gap = 3) {
   const still = reduced();

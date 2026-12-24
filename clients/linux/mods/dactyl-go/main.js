@@ -2,7 +2,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
-import { shellQuote, typable, tilde, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
+import { shellQuote, typable, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
+import { tilde } from "./dactyl-bar.js";
+import { titleWithHits } from "./dactyl-hits.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
@@ -197,24 +199,6 @@ export default class DactylGo extends View {
     this.list(cx);
   }
 
-  title(t, text, hits, selected) {
-    const base = selected ? (t.accent_foreground ?? "#FFFFFF") : t.foreground;
-    if (!hits?.length) return div().text_color(base).child(text);
-    const lit = new Set(hits);
-    const parts = [];
-    let cur = "";
-    let on = false;
-    [...text].forEach((ch, i) => {
-      const h = lit.has(i);
-      if (h !== on && cur) { parts.push([cur, on]); cur = ""; }
-      on = h;
-      cur += ch;
-    });
-    if (cur) parts.push([cur, on]);
-    return h_flex().children(parts.map(([s, h]) =>
-      div().text_color(h && !selected ? t.accent : base).when(h, (d) => d.font_semibold()).child(s.replace(/ /g, "\u00a0"))));
-  }
-
   render() {
     const t = onPopover(theme());
     const rows = this.rows();
@@ -233,7 +217,7 @@ export default class DactylGo extends View {
         .hover((h) => h.bg(selected ? selectedBg : t.hover)).cursor_pointer()
         .on_click((_e, cx) => this.runAt(i, cx))
         .child(h_flex().flex_1().min_w(0).items_center().overflow_hidden().whitespace_nowrap().text_size(13)
-          .child(this.title(t, r.e.title, r.hits, selected)))
+          .child(titleWithHits(t, r.e.title, r.hits, selected)))
         .when(Boolean(r.e.where), (x) => x.child(div().flex_none().text_size(12).text_color(selected ? onSelected : t.dim).child(r.e.where)));
     });
     const typed = this.typed();

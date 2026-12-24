@@ -23,6 +23,8 @@ import subprocess
 import sys
 import time
 
+from merge import save as save_json
+
 # the guess in core/crates/dactyl-core/src/secrets.rs: keep the two and their test cases alike
 NAMES = ("token", "secret", "passw", "passphrase", "credential", "apikey", "api-key", "api_key", "auth",
          "bearer", "private", "access-key", "access_key", "sshpass", "_pwd")
@@ -130,14 +132,6 @@ def load_json(path, default=None):
         return default
     with open(path) as f:
         return json.load(f)
-
-
-def save_json(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, path)
 
 
 class Window:
