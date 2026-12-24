@@ -1,4 +1,5 @@
 // the block types `dactyl block types --json` lists, shaped for menus
+import { fieldsOf } from "./dactyl-blockform.js";
 
 const SHELL = "com.superlogical.terminal.shell";
 const UNAVAILABLE = {
@@ -40,6 +41,7 @@ export function parseBlocks(text) {
       reason: state === "available" ? null : state.replace(/^unavailable:\s*/, ""),
       options,
       needs,
+      fields: fieldsOf(schema),
     });
   }
   return out;
@@ -47,40 +49,60 @@ export function parseBlocks(text) {
 
 export const shortReason = (block) => (block.reason ? UNAVAILABLE[block.reason]?.[0] ?? "Unavailable" : "");
 
-// the toast for a block that cannot be opened from the window, or null
+const RESTARTS = ["plugin_failed", "plugin_crashed"];
+export const restartable = (block) => Boolean(block.plugin) && RESTARTS.includes(block.reason);
+export const restartArgs = (block) => ["api", "call", "server.plugin_restart", JSON.stringify({ name: block.plugin })];
+
+// the toast for a block that cannot be opened or restarted from the window, or null
 export function refusal(block) {
-  // the toast shows two lines and copies its whole body, so a command goes there alone
-  if (block.reason === "plugin_failed" && block.plugin) {
-    return { title: `${block.title} kept crashing and was stopped`, body: `dactyl api call server.plugin_restart ${quoted(JSON.stringify({ name: block.plugin }))}` };
-  }
-  if (block.reason) return { title: `${block.title} is unavailable`, body: UNAVAILABLE[block.reason]?.[1] ?? "It cannot be opened right now." };
-  if (block.needs.length) {
-    const example = JSON.stringify({ ...block.options, ...Object.fromEntries(block.needs.map((n) => [n, "..."])) });
-    return { title: `${block.title} needs options to open`, body: `dactyl block new ${block.flavor} ${quoted(example)}` };
-  }
-  return null;
+  if (!block.reason || restartable(block)) return null;
+  return { title: `${block.title} is unavailable`, body: UNAVAILABLE[block.reason]?.[1] ?? "It cannot be opened right now." };
 }
+
+// what is wrong with init.lua, from `dactyl config check --json`: one line and the file
+export function parseProblem(text) {
+  let doc;
+  try { doc = JSON.parse(text); } catch { return null; }
+  const issue = Array.isArray(doc?.issues) ? doc.issues.find((i) => i?.level === "error") : null;
+  if (!issue || typeof doc.path !== "string") return null;
+  const file = doc.path.split("/").pop();
+  const said = String(issue.text ?? "").split("\n")[0].replace(/(?:[^\s:]*\/)+(?=[^\s/:]+\.lua)/g, "");
+  return { file, path: doc.path, line: /^[^\s:]+\.lua:\d+/.test(said) ? said : `${issue.at}: ${said}` };
+}
+
+export const editorArgs = (problem) => ({ name: problem.file, argv: ["sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$1"', "sh", problem.path] });
 
 const ROWS = 5;
 
 // a menu's Blocks group: nothing when there are none, and a way to the rest when there are many
-export function blockRows(list) {
+export function blockRows(list, problem, head = "Blocks") {
   const shown = list.length > ROWS ? list.slice(0, ROWS - 1) : list;
-  const rows = shown.map((block, i) => ({ block, label: block.title, note: shortReason(block), head: i === 0 ? "Blocks" : "" }));
+  const rows = shown.map((block) => ({ block, label: restartable(block) ? `Restart ${block.title}` : block.title, note: shortReason(block), head: "" }));
   if (shown.length < list.length) rows.push({ block: null, label: "More blocks...", note: String(list.length - shown.length), head: "" });
+  if (problem) rows.push({ block: null, problem, label: `${problem.file} has an error`, note: "", head: "" });
+  if (rows.length) rows[0].head = head;
   return rows;
 }
 
-export function blockArgs(block, terminal) {
-  const options = Object.keys(block.options).length ? [JSON.stringify(block.options)] : [];
-  return ["block", "new", block.flavor, ...options, "--block", terminal, "--json"];
+export function printArgs(block, options = block.options) {
+  const json = Object.keys(options).length ? [JSON.stringify(options)] : [];
+  return ["block", "new", block.flavor, ...json, "--print"];
 }
 
-// the pane a new block goes beside: the one asked for, else the shown tab's focused terminal
-export function anchorFor(panes, spaces, wanted) {
+export const PLACES = [["right", "Split right"], ["down", "Split down"], ["tab", "New tab"]];
+
+// where a block goes: beside the pane asked for, else the shown tab's focused one
+export function targetFor(panes, spaces, { pane: wanted, space: inSpace } = {}) {
   const asked = panes.find((p) => p.pane === wanted);
-  const space = spaces.find((s) => (asked ? s.tabs?.some((t) => t.id === asked.tab) : s.active)) ?? null;
+  const space = spaces.find((s) => (inSpace ? s.id === inSpace : asked ? s.tabs?.some((t) => t.id === asked.tab) : s.active)) ?? null;
   const tab = asked?.tab ?? space?.tabs?.find((t) => t.active)?.id;
-  const mine = panes.filter((p) => p.tab === tab && p.terminal);
-  return { space, pane: mine.find((p) => p.pane === wanted) ?? mine.find((p) => p.focused) ?? mine[0] ?? null };
+  const mine = panes.filter((p) => p.tab === tab);
+  return { space, pane: asked ?? mine.find((p) => p.focused) ?? mine[0] ?? null };
+}
+
+// the window starts the terminal itself, so it never has to take in a layout written by someone else
+export function placeCommand(place, argv, { space, pane }) {
+  if (!space) return ["space.new", { argv }];
+  if (place === "tab" || !pane) return ["tab.new", { space: space.id, argv }];
+  return ["pane.split", { direction: place, pane: pane.pane, argv }];
 }

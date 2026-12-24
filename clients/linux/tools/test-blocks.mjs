@@ -1,5 +1,6 @@
 // run: node clients/linux/tools/test-blocks.mjs
-import { parseBlocks, refusal, blockArgs, blockRows, anchorFor, shortReason } from "../shared/dactyl-blocks.js";
+import { parseBlocks, refusal, restartable, restartArgs, printArgs, blockRows, targetFor, placeCommand, parseProblem, editorArgs, shortReason } from "../shared/dactyl-blocks.js";
+import { fieldsOf, initialValues, checkValues, fullPath } from "../shared/dactyl-blockform.js";
 
 let failed = 0;
 const eq = (name, got, want) => {
@@ -18,23 +19,66 @@ eq("text that is not the list is null", [parseBlocks("nope"), parseBlocks("{}"),
 eq("titles, with one made from a bare flavor", listed([clock, files]).map((b) => b.title), ["Clock", "Files"]);
 eq("available has no reason", listed([clock])[0].reason, null);
 eq("and nothing to refuse", refusal(listed([clock])[0]), null);
-eq("open goes beside the pane, with no options", blockArgs(listed([clock])[0], "t3"), ["block", "new", "example.demo.clock", "--block", "t3", "--json"]);
+eq("the window asks for the program only", printArgs(listed([clock])[0]), ["block", "new", "example.demo.clock", "--print"]);
 
 for (const [reason, word] of [["plugin_crashed", "Crashed"], ["plugin_failed", "Stopped"], ["plugin_disabled", "Turned off"], ["other", "Unavailable"]]) {
   const b = listed([{ ...clock, state: `unavailable: ${reason}` }])[0];
-  const title = reason === "plugin_failed" ? "Clock kept crashing and was stopped" : "Clock is unavailable";
-  eq(`${reason} is shown as ${word}`, [b.reason, shortReason(b), refusal(b)?.title], [reason, word, title]);
+  const again = reason === "plugin_crashed" || reason === "plugin_failed";
+  eq(`${reason} is shown as ${word}`, [b.reason, shortReason(b), restartable(b), refusal(b)?.title ?? null], [reason, word, again, again ? null : "Clock is unavailable"]);
 }
-eq("a stopped plugin names the command that restarts it",
-  refusal(listed([{ ...clock, state: "unavailable: plugin_failed" }])[0]).body,
-  `dactyl api call server.plugin_restart '{"name":"clock"}'`);
+const stopped = listed([{ ...clock, state: "unavailable: plugin_failed" }])[0];
+eq("restart calls the server", restartArgs(stopped), ["api", "call", "server.plugin_restart", '{"name":"clock"}']);
+eq("and the row says so", blockRows([stopped]).map((r) => [r.label, r.note]), [["Restart Clock", "Stopped"]]);
 
 const schema = (s) => [{ flavors: [{ flavor: clock.flavor, options_schema: s }] }];
 const filled = listed([clock], schema({ required: ["city"], properties: { city: { default: "Oslo" } } }))[0];
-eq("a required option with a default is passed", blockArgs(filled, "t1"), ["block", "new", clock.flavor, '{"city":"Oslo"}', "--block", "t1", "--json"]);
+eq("a required option with a default is passed", printArgs(filled), ["block", "new", clock.flavor, '{"city":"Oslo"}', "--print"]);
 const stuck = listed([clock], schema({ required: ["path"], properties: { path: { type: "string" } } }))[0];
-eq("one without a default names the command", refusal(stuck), { title: "Clock needs options to open", body: `dactyl block new example.demo.clock '{"path":"..."}'` });
-eq("a schema of true asks for nothing", listed([clock], schema(true))[0].needs, []);
+eq("one without a default is asked for, not refused", [stuck.needs, refusal(stuck)], [["path"], null]);
+eq("a schema of true asks for nothing", [listed([clock], schema(true))[0].needs, listed([clock], schema(true))[0].fields], [[], []]);
+
+const all = fieldsOf({
+  required: ["name", "count"],
+  properties: {
+    color: { type: "string", enum: ["red", "green"], default: "green" },
+    count: { type: "integer", minimum: 1, description: "how many rows" },
+    folder: { type: "string", format: "path" },
+    loud: { type: "boolean", default: false },
+    name: { type: "string" },
+    ratio: { type: "number", title: "Share" },
+    tags: { type: "array" },
+  },
+});
+eq("required ones first, in their order", all.map((f) => f.name), ["name", "count", "color", "folder", "loud", "ratio", "tags"]);
+eq("a control for each type", all.map((f) => f.kind), ["text", "integer", "choice", "path", "boolean", "number", "json"]);
+eq("labels and descriptions", [all[0].label, all[5].label, all[1].about], ["Name", "Share", "how many rows"]);
+const start = initialValues(all);
+eq("defaults are filled in", [start.name, start.color, start.loud], ["", 1, false]);
+eq("a default lost on the way to null is still none", initialValues(all.map((f) => ({ ...f, fallback: f.fallback ?? null }))), start);
+eq("empty required fields are not ready", checkValues(all, start).ready, false);
+const done = { ...start, name: "a b", count: "3", folder: "~/x", ratio: "0.5", tags: '["a"]' };
+eq("what is sent", checkValues(all, done, { home: "/h/u", cwd: "/w" }), {
+  options: { name: "a b", count: 3, color: "green", folder: "/h/u/x", loud: false, ratio: 0.5, tags: ["a"] }, errors: {}, ready: true,
+});
+eq("empty optional fields are left out", Object.keys(checkValues(all, { ...start, name: "n", count: "1", color: -1 }).options), ["name", "count", "loud"]);
+eq("wrong types are named", checkValues(all, { ...done, count: "1.5", ratio: "x", tags: "{}" }).errors,
+  { count: "Not a whole number", ratio: "Not a number", tags: "Not a JSON list" });
+eq("and a minimum", checkValues(all, { ...done, count: "0" }).errors, { count: "1 or more" });
+eq("and hold the block back", checkValues(all, { ...done, ratio: "x" }).ready, false);
+eq("a switch with no default is sent once touched", [
+  checkValues(fieldsOf({ properties: { on: { type: "boolean" } } }), { on: null }).options,
+  checkValues(fieldsOf({ properties: { on: { type: "boolean" } } }), { on: false }).options,
+], [{}, { on: false }]);
+eq("paths are made whole", [fullPath("a/b", "/h", "/w"), fullPath("./a", "/h", "/w/"), fullPath("/etc", "/h", "/w"), fullPath("~", "/h", "/w")], ["/w/a/b", "/w/a", "/etc", "/h"]);
+
+const report = (issues) => JSON.stringify({ path: "/h/.config/dactyl/init.lua", exists: true, issues });
+eq("init.lua's first error, without folders", parseProblem(report([{ level: "warning", at: "a", text: "b" }, { level: "error", at: "init.lua", text: "/h/.config/dactyl/init.lua:29: '}' expected\nmore" }])),
+  { file: "init.lua", path: "/h/.config/dactyl/init.lua", line: "init.lua:29: '}' expected" });
+eq("one with no line number gets the place", parseProblem(report([{ level: "error", at: "init.lua:27", text: "bad name" }])).line, "init.lua:27: bad name");
+eq("no error, or not the report, is nothing", [parseProblem(report([])), parseProblem("nope")], [null, null]);
+const wrong = { file: "init.lua", path: "/h/init.lua", line: "x" };
+eq("it opens in the editor", editorArgs(wrong).argv.at(-1), "/h/init.lua");
+eq("a menu names it even with no blocks", blockRows([], wrong).map((r) => [r.label, r.head]), [["init.lua has an error", "Blocks"]]);
 
 const many = (n) => listed(Array.from({ length: n }, (_v, i) => ({ flavor: `a.b${i}`, title: `B${i}`, state: "available" })));
 eq("no blocks, no group", blockRows([]), []);
@@ -47,10 +91,18 @@ const panes = [
   { pane: "1", tab: "a", terminal: "t1" }, { pane: "2", tab: "a", terminal: "t2", focused: true }, { pane: "3", tab: "a", terminal: null, mod: "x" },
   { pane: "4", tab: "c", terminal: "vps/t1", focused: true },
 ];
-eq("beside the focused terminal of the shown tab", anchorFor(panes, spaces).pane.pane, "2");
-eq("or beside the pane that was asked for", anchorFor(panes, spaces, "1").pane.pane, "1");
-eq("a mod pane asked for falls back to a terminal", anchorFor(panes, spaces, "3").pane.pane, "2");
-eq("the asked pane's own session", anchorFor(panes, spaces, "4").space.machine, "vps");
-eq("no terminal, no anchor", anchorFor([], spaces).pane, null);
+eq("beside the focused pane of the shown tab", targetFor(panes, spaces).pane.pane, "2");
+eq("or beside the pane that was asked for", targetFor(panes, spaces, { pane: "1" }).pane.pane, "1");
+eq("a tab with only a mod pane still takes one beside it", targetFor([panes[2]], spaces).pane.pane, "3");
+eq("the asked pane's own session", targetFor(panes, spaces, { pane: "4" }).space.machine, "vps");
+eq("a session asked for", targetFor(panes, spaces, { space: "s2" }).space.id, "s2");
+eq("no pane, no anchor", targetFor([], spaces).pane, null);
+
+const to = targetFor(panes, spaces);
+eq("split right", placeCommand("right", ["x"], to), ["pane.split", { direction: "right", pane: "2", argv: ["x"] }]);
+eq("split down", placeCommand("down", ["x"], to), ["pane.split", { direction: "down", pane: "2", argv: ["x"] }]);
+eq("new tab", placeCommand("tab", ["x"], to), ["tab.new", { space: "s1", argv: ["x"] }]);
+eq("with no session, a new one", placeCommand("right", ["x"], targetFor([], [])), ["space.new", { argv: ["x"] }]);
+eq("a session with nothing to split gets a tab", placeCommand("right", ["x"], { space: { id: "s1" }, pane: null }), ["tab.new", { space: "s1", argv: ["x"] }]);
 
 process.exit(failed ? 1 : 0);

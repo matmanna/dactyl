@@ -89,6 +89,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
 | `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
 | `dactyl-confirm` | asks before closing the window, updating or relaunching; <Keys>enter</Keys> confirms, <Keys>esc</Keys> cancels | <S v="partial" /> |
+| `dactyl-block-form` | a block's options and where to open it; <Keys>enter</Keys> opens, <Keys>esc</Keys> cancels | <S v="partial" /> |
 | `dactyl-scripts` | lists and runs the actions of a lua `init.lua`; keys, filter and clicks, no wheel scrolling | <S v="works" /> |
 
 - palette: one list of app commands, `palette` entries from every mod's `mod.json`, sessions, tabs, panes, machines, themes, layouts and settings
@@ -97,7 +98,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - other words work too (`text size` finds zoom); the table is `SYNONYMS` in `clients/linux/mods/dactyl-palette/catalog.js`
   - recent entries are kept in `dactyl/palette-recent.json` in the app home
   - matcher test: `node clients/linux/tools/test-palette-match.mjs`
-  - custom blocks from `init.lua` are listed as `Open <title>`; see [lua scripts and blocks](#lua-scripts-and-blocks)
+  - custom blocks from `init.lua` are listed as `Open <title>`, with `Options` on the selected row; see [lua scripts and blocks](#lua-scripts-and-blocks)
 - shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
   - test: `node clients/linux/tools/test-keys.mjs`
 - tabs are listed in one place: under their session in the sidebar, or else in the top bar
@@ -160,7 +161,14 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 
 `dactyl-lua` and `dactyl-block` run lua in its own process, with limits. <S v="partial" />
 
-- open a block from the window: `Open <title>` in the command palette, or `Blocks` in a pane's `...` and right-click menus. it opens in a split to the right
+- open a block from the window
+  - `Open <title>` in the command palette, or `Blocks` in a pane's `...` and right-click menus: opens in a split to the right
+  - `New tab with` in a tab's menu: opens in a new tab
+  - `Options` on the selected row (<Keys>shift+enter</Keys> in the palette, <Keys>right</Keys> in a menu): a form for split right, split down or new tab, and for the options a plugin block declares in `options_schema`
+  - a block with a required option and no default opens the form first
+  - a plugin that crashed or was stopped is listed as `Restart <title>`
+  - when `init.lua` has an error, the blocks list says so and opens the file
+  - a block is not opened in a session on another machine
 - they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay

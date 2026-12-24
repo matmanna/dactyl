@@ -48,7 +48,8 @@ a block is a program with your full permissions: it can read and write your file
 - open one from your configuration: `dofile("/path/to/files.lua")` in `init.lua`, then
   - `rex.session.new_window{ layout = rex.layout.block{ flavor = "dactyl.files" } }`
   - or `rex block new dactyl.files`
-  - or, in the window, `Open Files` in the command palette or `Files` under `Blocks` in a pane's menu
+  - or, in the window, `Open Files` in the command palette or `Files` under `Blocks` in a pane's menu (split right), or under `New tab with` in a tab's menu
+  - `Options` on that row opens it as a split right, split down or new tab
 - drive a running block: `dactyl-block list`, `call`, `send`, `events`
   - over `$XDG_RUNTIME_DIR/dactyl-block/<id>.sock`, readable by you only, one json line per message
 - a block that stops answering is ended a second after `ctrl+c` or after its terminal closes
@@ -69,6 +70,7 @@ a block is a program with your full permissions: it can read and write your file
 - the declaration follows rex. the way dactyl talks to a `command` program is dactyl's own, because rex's is unpublished: a plugin binary built for rex will not run here
 - [API.md](API.md#block-plugins-experimental) has the fields, the environment, states and what differs
 - blocks and lua blocks restart in place when their files change
+- in the window: a flavor's `options_schema` becomes a form, and a crashed or stopped plugin is listed as `Restart <title>`
 - examples: [examples/plugins](examples/plugins)
   - `clock.sh` (posix shell): a world clock
   - `meter.py` (python): disk and memory
