@@ -1,0 +1,142 @@
+// readable names for whatever keys.json can bind
+
+export const GROUPS = ["Sessions", "Tabs", "Panes", "Agents", "Terminal", "Window", "Dactyl", "Other"];
+
+const DIRS = ["left", "right", "up", "down"];
+const each = (command, title) => Object.fromEntries(DIRS.map((d) => [`${command}:${d}`, title(d)]));
+const to = (d) => (d === "up" ? "above" : d === "down" ? "below" : `on the ${d}`);
+
+const NAMES = {
+  Sessions: {
+    "space.new": "New session", "space.close": "Close session", "space.rename": "Rename session",
+    "space.next": "Next session", "space.prev": "Previous session", "space.select": "Go to session",
+    "space.move": "Move session", "dactyl-topbar.host": "New session on host",
+    "dactyl-topbar.session_menu": "Session menu", "dactyl-topbar.group_menu": "Group menu",
+    "dactyl-topbar.worktrees": "Worktrees", "mod.open:dactyl-worktrees": "Worktrees", "dactyl-topbar.go": "Go to anything",
+    "dactyl-topbar.worktree_remove": "Remove worktree",
+    "dactyl-topbar.filter": "Filter the session list",
+  },
+  Tabs: {
+    "tab.new": "New tab", "tab.close": "Close tab", "tab.rename": "Rename tab", "tab.next": "Next tab",
+    "tab.prev": "Previous tab", "tab.select": "Go to tab", "tab.move": "Move tab",
+    "tab.move:-1": "Move tab up", "tab.move:1": "Move tab down", "tab.settle": "Put tab away",
+    "tab.unsettle": "Bring tab back", "dactyl-topbar.close_tab": "Close tab",
+    "dactyl-topbar.tab_menu": "Tab menu", "dactyl-topbar.unread": "Mark tab unread or read",
+  },
+  Panes: {
+    "pane.split": "Split pane", ...each("pane.split", (d) => `Split ${d}`),
+    "pane.go": "Focus another pane", ...each("pane.go", (d) => `Focus the pane ${to(d)}`),
+    "pane.swap": "Swap panes", ...each("pane.swap", (d) => `Swap with the pane ${to(d)}`),
+    ...each("pane.resize", (d) => `Resize pane ${d}`),
+    "pane.resize": "Resize pane", "pane.close": "Close pane", "pane.zoom": "Zoom pane", "pane.rename": "Rename pane", "pane.focus": "Focus pane",
+    "dactyl-topbar.close_pane": "Close pane",
+    "dactyl-topbar.split_left": "Split left", "dactyl-topbar.split_up": "Split up",
+    "dactyl-topbar.split_auto": "Split automatically",
+    "dactyl-topbar.pane_next": "Focus the next pane", "dactyl-topbar.pane_prev": "Focus the previous pane",
+    "dactyl-topbar.back": "Go back to the last pane", "dactyl-topbar.forward": "Go forward again",
+    "dactyl-topbar.go_dir": "Go to directory", "dactyl-topbar.insert_path": "Insert a file path",
+    "dactyl-topbar.quick_look": "Quick look", "mod.open:dactyl-quicklook": "Quick look",
+    "mod.open:dactyl-go": "Go to directory", "dactyl-topbar.float": "Float pane or dock it back",
+    "dactyl-topbar.float_min": "Minimize floating window",
+    "dactyl-topbar.float_min_all": "Minimize all floating windows",
+    "dactyl-topbar.undo_close": "Undo close",
+    "mod.open:dactyl-pane-menu": "Pane menu",
+  },
+  Agents: {
+    "agent.next": "Next agent", "agent.prev": "Previous agent", "agent.select": "Go to agent",
+    "agent.focus": "Focus agent", "dactyl-topbar.activity": "Agent activity",
+    "mod.open:dactyl-activity": "Agent activity",
+  },
+  Terminal: {
+    "terminal.copy": "Copy", "terminal.paste": "Paste", "terminal.paste_image": "Paste image",
+    "terminal.search": "Find in terminal", "terminal.open": "New terminal", "terminal.select_all": "Select all",
+    "terminal.clear_selection": "Clear selection", "terminal.pin": "Pin terminal", "terminal.kill": "End terminal",
+    "terminal.park": "Hide terminal and keep it running", "terminal.keep": "Bring a hidden terminal back",
+    "terminal.peek": "Peek at terminal", "terminal.show": "Show terminal", "terminal.right_click": "Right-click menu",
+    "terminal.select": "Select text", "terminal.adjust_selection": "Extend selection", "terminal.send_key": "Send a key",
+    "terminal.scroll": "Scroll", "terminal.scroll:-1": "Scroll up a page", "terminal.scroll:1": "Scroll down a page",
+    "terminal.scroll:top": "Scroll to top", "terminal.scroll:bottom": "Scroll to bottom",
+    "send:\u0017": "Delete the word before the cursor", "send:\u001bb": "Move back one word",
+    "send:\u001bf": "Move forward one word", "mod.open:dactyl-copy-mode": "Copy mode",
+  },
+  Window: {
+    "app.zoom_in": "Zoom in", "app.zoom_out": "Zoom out", "app.zoom_reset": "Reset zoom",
+    "window.close": "Close window", "window.minimize": "Minimize window", "window.maximize": "Maximize window",
+    "app.hide": "Hide app", "app.hide_others": "Hide other apps", "app.show_all": "Show all apps",
+    "app.restart": "Restart", "app.quit": "Quit",
+    "dactyl-topbar.fullscreen": "Full screen on or off", "dactyl-topbar.close_window": "Close window",
+    "dactyl-topbar.layout": "Show or hide the sidebar", "layout.toggle:sidebar": "Show or hide the sidebar",
+    "layout.toggle": "Show or hide part of the window", "layout.show": "Show part of the window",
+    "layout.hide": "Hide part of the window", "layout.resize": "Resize part of the window",
+    "layout.select": "Switch panel", "layout.switch": "Next layout", "layout.set": "Set layout",
+    "layout.reset": "Reset layout", "layout.clone": "Duplicate layout",
+  },
+  Dactyl: {
+    "mod.open:dactyl-palette": "Command palette", "app.palette": "Command palette",
+    "mod.open:dactyl-settings": "Settings", "app.settings": "Settings",
+    "mod.open:dactyl-shortcuts": "Keyboard shortcuts", "app.help": "Keyboard shortcuts",
+    "mod.open:dactyl-device-switcher": "Switch computer", "mod.open:picker": "Switch computer",
+    "mod.open:dactyl-ports": "Ports", "mod.open:dactyl-rex": "Connect to a Rex server",
+    "mod.open:dactyl-scripts": "Scripts", "mod.open:dactyl-leader": "Key sequences",
+    "mod.open:dactyl-diagnostics": "Diagnostics",
+    "mod.open:dactyl-welcome": "Welcome", "mod.open:dactyl-core-switch": "Switch core",
+    "mod.open:dactyl-telemetry": "Telemetry", "mod.open:machine-add": "Add a machine", "mod.open": "Open a panel",
+    "dactyl-topbar.leader": "Key sequences", "dactyl-topbar.diagnostics": "Diagnostics",
+    "dactyl-topbar.install_update": "Install update", "dactyl-topbar.relaunch_idle": "Restart when agents finish",
+    "dactyl-toast.dismiss": "Dismiss notification", "mod.clone": "Duplicate a mod", "overlay.close": "Close dialog",
+    "app.welcome": "Welcome", "app.whats_new": "What's new", "app.feedback": "Send feedback",
+    "app.check_updates": "Check for updates", "app.download_update": "Download update", "app.update": "Install update",
+    "app.update_core": "Update core", "app.reset": "Reset to the default screen", "app.theme": "Change theme",
+  },
+};
+
+const KNOWN = new Map();
+for (const [group, list] of Object.entries(NAMES)) for (const [id, title] of Object.entries(list)) KNOWN.set(id, { group, title });
+const ORDER = new Map([...KNOWN.keys()].map((id, i) => [id, i]));
+
+const sentence = (s) => {
+  const words = String(s).replace(/[-_.]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+// an action as keys() gives it: "pane.go:left", "send:..." or a command with args as JSON
+export function parts(action) {
+  if (action.startsWith("{")) {
+    try {
+      const { command, args = {} } = JSON.parse(action);
+      return { command, arg: args.name ?? args.direction ?? args.by ?? args.pages ?? args.to ?? args.index ?? args.id ?? null };
+    } catch {
+      return { command: action, arg: null };
+    }
+  }
+  const at = action.indexOf(":");
+  return at < 0 ? { command: action, arg: null } : { command: action.slice(0, at), arg: action.slice(at + 1) };
+}
+
+export function nameFor(action) {
+  const { command, arg } = parts(action);
+  const id = arg === null ? command : `${command}:${arg}`;
+  const exact = KNOWN.get(id);
+  if (exact) return { ...exact, order: ORDER.get(id) };
+  if (command === "send") return { group: "Terminal", title: `Type ${JSON.stringify(String(arg))}`, order: 900 };
+  if (command.startsWith("dactyl-topbar.leader_")) return { group: "Dactyl", title: `Key sequence ${command.slice(21)}`, order: 901 };
+  if (command === "mod.open") return { group: "Other", title: `Open ${sentence(arg).toLowerCase()}`, order: 902 };
+  const known = KNOWN.get(command);
+  if (known) return { group: known.group, title: `${known.title} ${arg}`, order: ORDER.get(command) + Number(arg) / 1000 || ORDER.get(command) };
+  // someone's own mod: its command read as words
+  const [mod, verb] = command.split(".");
+  return { group: "Other", title: verb ? `${sentence(verb)} (${sentence(mod).toLowerCase()})` : sentence(command), order: 903 };
+}
+
+// commands that need something pointed at, or only mean something from a script
+const UNLISTED = new Set([
+  "space.select", "space.move", "tab.select", "tab.move", "pane.split", "pane.go", "pane.swap", "pane.focus", "agent.select",
+  "agent.focus", "layout.toggle", "layout.show", "layout.hide", "layout.resize", "layout.select", "layout.set", "mod.open",
+  "mod.clone", "overlay.close", "app.theme", "app.hide", "app.hide_others", "app.show_all", "terminal.keep", "terminal.park",
+  "terminal.kill", "terminal.show", "terminal.peek", "terminal.right_click", "terminal.select", "terminal.adjust_selection",
+  "terminal.send_key", "terminal.scroll", "dactyl-topbar.worktree_remove", "mod.open:dactyl-go", "mod.open:picker",
+  "mod.open:dactyl-pane-menu",
+]);
+
+// every action that can be given a key even while it has none
+export const LISTED = [...KNOWN.keys()].filter((id) => !UNLISTED.has(id));

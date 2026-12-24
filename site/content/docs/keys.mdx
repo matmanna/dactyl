@@ -16,6 +16,7 @@ description: every shortcut in the recommended setup, and how to change them
 | command palette | <Keys>ctrl-shift-p</Keys> |  |
 | pane menu | <Keys>ctrl-shift-space</Keys> |  |
 | settings | <Keys>ctrl-,</Keys> |  |
+| keyboard shortcuts | <Keys>ctrl-shift-/</Keys> | settings > keyboard: see and change every key |
 | dismiss notice | <Keys>ctrl-alt-.</Keys> | closes the notifications on screen |
 | toggle full screen | <Keys>ctrl-alt-shift-f</Keys> | asks the window manager: niri, Hyprland, sway, or `wmctrl` on others |
 | diagnostics | <Keys>ctrl-shift-,</Keys> | errors, versions, dactyl-core machines and the end of the log |
@@ -267,6 +268,18 @@ description: every shortcut in the recommended setup, and how to change them
 
 ## change a key
 
+- open settings > keyboard, press <Keys>ctrl-shift-/</Keys>, or run "keyboard shortcuts" from the palette
+- it lists every action with its keys, the ones without a key too. search by name, or by a press such as `ctrl shift t`
+- choose a key to record a new one. the next press is taken, even one that is already bound. <Keys>esc</Keys> cancels
+- `+` adds a key. `x` or <Keys>delete</Keys> removes one. reset puts the default back, and reset all asks first
+- a key that another action has is only moved after you say so
+- keys a terminal needs are refused, such as bare letters, <Keys>enter</Keys> and <Keys>ctrl-c</Keys>, unless the file already binds them
+- do not press <Keys>ctrl-alt-shift-escape</Keys> while recording. it is herdr-app's recovery key and sets `keys.json` and the layout aside
+- a change made in one of the three dactyl layouts applies to all three
+- key sequences are not in the list. they are set in their own file, see above
+
+### the file
+
 - file: `keys.json` in the app home, `~/.herdr-app-dactyl/keys.json` in the recommended setup
 - two sections: `global` and `terminal`
 - a binding is a key and a command, with an optional argument after a colon
@@ -282,4 +295,5 @@ description: every shortcut in the recommended setup, and how to change them
 ```
 
 - list every command: `herdr-app commands`
-- `install.sh` merges keys and never removes one. a key deleted from the repo's `keys.json` stays in an existing app home until you remove it there
+- an update by `install.sh` keeps the keys you changed or removed
+- the file is strict json. herdr-app does not apply a file with comments or with fields that are not sections of keys, and the screen does not write over one it cannot read

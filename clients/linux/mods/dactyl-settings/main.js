@@ -12,6 +12,7 @@ import { Elastic } from "./dactyl-scroll.js";
 import { onPopover, seeThrough } from "./dactyl-look.js";
 import { wear, storedThemes } from "./dactyl-wear.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
+import { KeysPanel } from "./keys-panel.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
 import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { behaviorRows } from "./rows-behavior.js";
@@ -60,8 +61,9 @@ export default class DactylSettings extends View {
     this.input = InputState.new({ placeholder: "Search settings" });
     this.input.on("change", (_e, cx) => this.typed(cx));
     this.input.on("submit", (_e, cx) => this.enter(cx));
-    this.input.focus();
-    cx.timer.after(300, () => { if (this.sel < 0) this.input.focus(); });
+    this.keys = new KeysPanel(this, cx);
+    this.field().focus();
+    cx.timer.after(300, () => { if (this.sel < 0 && this.keys.sel < 0) this.field().focus(); });
     if (checking()) return;
     setShared("dactyl.settings.open", this.overlay);
     cx.spawn(async (cx) => {
@@ -74,6 +76,15 @@ export default class DactylSettings extends View {
       cx.notify();
       await loadSystem(this, cx);
     });
+  }
+
+  // the Keyboard section has its own list and search
+  keyboard() {
+    return this.section === "keyboard" && !this.pick;
+  }
+
+  field() {
+    return this.keyboard() ? this.keys.input : this.input;
   }
 
   async load() {
@@ -215,9 +226,7 @@ export default class DactylSettings extends View {
     add("notifications", "test_sound", "Test the sound", button("Play", () => playSound("blocked")), { words: "alert audio" });
     terminalRows(this, add, { toggle, step, pick, button });
 
-    add("keyboard", "keys", "All shortcuts", button("Show", (cx) => this.command(cx, "app.help")), { words: "keys bindings help" });
-    add("keyboard", "edit_keys", "Change shortcuts", button("Edit file", (cx) => this.edit(cx, "keys", `${appHome()}/keys.json`)),
-      { words: "keybindings rebind hotkeys" });
+    add("keyboard", "keys", "Keyboard shortcuts", button("Change", (cx) => this.go(cx, "keyboard")), { words: "keys bindings keybindings rebind hotkeys help" });
     add("keyboard", "sequences", "Key sequences", button("Edit file", (cx) => this.edit(cx, "key sequences", `${appHome()}/dactyl/sequences.json`)), { words: "leader chord prefix" });
 
     for (const m of machines()) {
@@ -321,13 +330,16 @@ export default class DactylSettings extends View {
     this.sel = -1;
     this.pick = null;
     this.clear();
-    this.input.focus();
+    this.keys.clearState();
+    this.field().focus();
     cx.notify();
   }
 
   clear() {
     this.query = "";
     this.input.set_value("");
+    this.keys.query = "";
+    this.keys.input.set_value("");
     this.reveal = true;
   }
 
@@ -400,6 +412,10 @@ export default class DactylSettings extends View {
   }
 
   key(e, cx) {
+    if (this.keyboard()) {
+      if (this.keys.key(e, cx)) return cx.stop_propagation();
+      if (e.key !== "pageup" && e.key !== "pagedown") return;
+    }
     const rows = this.shown();
     const k = e.key;
     const mods = e.modifiers ?? {};
@@ -525,13 +541,13 @@ export default class DactylSettings extends View {
           .child(svg(`mods/dactyl-settings/${icon}.svg`).size(14).text_color(on ? t.foreground : t.muted)))
         .child(label);
     });
-    if (this.reveal && rows.length) {
+    if (this.reveal && rows.length && !this.keyboard()) {
       this.reveal = false;
       this.scroller.scroll_to_item(Math.max(0, this.sel));
     }
     const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
-      .child(Input.new(this.input).flex_1().h_full().text_size(14).text_color(t.foreground))
+      .child(Input.new(this.field()).flex_1().h_full().text_size(14).text_color(t.foreground))
       .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
@@ -539,7 +555,7 @@ export default class DactylSettings extends View {
       .when(Boolean(this.pick), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.closePick(cx)).child("Back")));
     const said = this.pick?.row.message;
-    const list = this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
+    const list = this.keyboard() ? this.keys.render(t, cx) : this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
       .overflow_y_scroll())
       .children(rows.length ? this.elastic.rows(rows.map((r, i) => (r.type === "themes"
         ? this.previews(t, r, i, i < rows.length - 1 && !(rows[i + 1].type === "themes" && !rows[i + 1].title))
@@ -561,7 +577,7 @@ export default class DactylSettings extends View {
       })
       .child(side)
       .child(body);
-    return div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle)
+    return this.keys.capture(div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle), cx)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(card);
   }

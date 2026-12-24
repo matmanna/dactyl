@@ -3,6 +3,7 @@ import { h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, shared, setShared, spaces, terminals, checking } from "herdr";
 import { FLOATS, add, drop, patch, keepSteps } from "./dactyl-float.js";
 import { askClose } from "./dactyl-close.js";
+import { blockTitle } from "./dactyl-bar.js";
 
 function control(t, id, glyph, action) {
   return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
@@ -27,7 +28,7 @@ export default class DactylFloat extends View {
     const terminal = props()?.terminal;
     const info = terminals().find((x) => x.address === terminal);
     // info.cwd is where the terminal started and does not follow cd, so it is not used as a title
-    const label = info?.name || info?.program?.name || "terminal";
+    const label = info?.name || blockTitle(info) || info?.program?.name || "terminal";
     const dock = () => {
       closeOverlay(props()?.overlay);
       for (const [name, args] of keepSteps(terminal, spaces().length)) run(name, args);

@@ -3,6 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { appHome, readTextFile, checking, terminals, theme, shared } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
+import { blockTitle } from "./dactyl-bar.js";
 
 const BASE = "dactyl/icons";
 const HOLD_MS = 1000;
@@ -395,7 +396,7 @@ const cleanTitle = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").
 // a tab's name, or its agent's live title when nobody named the tab
 export function tabLabel(tab, lead) {
   const prog = lead?.program?.name;
-  const base = tab.named ? tab.name : prog ?? "Terminal";
+  const base = tab.named ? tab.name : blockTitle(lead) ?? prog ?? "Terminal";
   if (!lead?.program?.agent || shared("dactyl.tabs.task") === false) return base;
   const live = cleanTitle(lead.title);
   const path = /^[~/]/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));

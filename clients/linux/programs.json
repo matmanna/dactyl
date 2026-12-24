@@ -1,5 +1,12 @@
 {
   "programs": {
+    "dactyl-block": {
+      "name": "Lua block",
+      "icon": "dactyl/icons/marks/lua-block.svg",
+      "tint": true,
+      "tile": "#5B616E",
+      "color": "#FFFFFF"
+    },
     "droid": {
       "name": "Droid",
       "icon": "dactyl/icons/marks/droid.svg",

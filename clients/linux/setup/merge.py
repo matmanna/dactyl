@@ -117,10 +117,15 @@ def main(src, home, own):
     record = shipped_record(shipped)
     if record is None:
         print("could not read " + shipped + ", so only missing shortcuts were added")
-    written = merge_keys(keys, load(os.path.join(src, "keys.json")), herdr_defaults(), record)
+    ours = load(os.path.join(src, "keys.json"))
+    written = merge_keys(keys, ours, herdr_defaults(), record)
     save(os.path.join(home, "keys.json"), keys)
     os.makedirs(os.path.dirname(shipped), exist_ok=True)
     save(shipped, written)
+    # what the keyboard settings compare with and reset to
+    herdr = herdr_defaults()
+    save(os.path.join(home, "dactyl", "keys-default.json"),
+         {scope: {**herdr.get(scope, {}), **ours.get(scope, {})} for scope in {**herdr, **ours}})
 
     programs = load(os.path.join(home, "programs.json"))
     programs.setdefault("programs", {}).update(load(os.path.join(src, "programs.json")).get("programs", {}))
