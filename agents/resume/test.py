@@ -46,6 +46,20 @@ class Resume(unittest.TestCase):
         agent.stdin.flush()
         agent.stdout.readline()
 
+    def test_an_agent_is_the_program_not_a_word_after_it(self):
+        for line in ("vim /home/me/projects/crush", "man codex", "tail -f opencode", "ssh crush", "vim gemini", "node"):
+            self.assertEqual(reporter.agent(line.split()), (None, []), line)
+        for line, name, rest in (
+            ("codex resume abc", "codex", ["resume", "abc"]),
+            ("/usr/bin/opencode -s ses_1", "opencode", ["-s", "ses_1"]),
+            ("node /usr/bin/codex --yolo", "codex", ["--yolo"]),
+            ("node --no-warnings /usr/bin/codex", "codex", []),
+            ("bun run opencode", "opencode", []),
+            ("node /usr/bin/gemini --resume x", "gemini", ["--resume", "x"]),
+            ("python3 -m aider", "aider", []),
+        ):
+            self.assertEqual(reporter.agent(line.split()), (name, rest), line)
+
     def test_codex_takes_the_open_session_written_last(self):
         agent, p = self.agent()
         for at, name, source in ((1, "old", "cli"), (2, "new", "cli"), (3, "helper", {"subagent": "review"})):
@@ -104,6 +118,39 @@ class Resume(unittest.TestCase):
         os.close(fd)
         os.waitpid(pid, 0)
         return seen
+
+    def bob(self, event, folder, **env):
+        pid, fd = pty.fork()
+        if not pid:
+            subprocess.run(["sh", str(here.parent / "bob" / "dactyl-bob-hook.sh"), event], text=True,
+                           input=json.dumps({"session_id": "s1", "tool_name": "edit", "tool_use_id": "use1"}),
+                           env={"PATH": os.environ["PATH"], "HC_TERMINAL_ID": "t1", "DACTYL_CORE": "true",
+                                "TMPDIR": str(folder)})
+            os._exit(0)
+        try:
+            while os.read(fd, 4096):
+                pass
+        except OSError:
+            pass
+        os.close(fd)
+        os.waitpid(pid, 0)
+
+    def test_bob_marks_only_in_a_folder_of_its_own(self):
+        mark = self.root / "dactyl-bob" / "s1"
+        self.bob("pre", self.root)
+        self.assertEqual(mark.read_text(), "use1")
+        self.assertEqual(mark.parent.stat().st_mode & 0o777, 0o700)
+        self.bob("post", self.root)
+        self.assertFalse(mark.exists())
+
+        shared, other = self.root / "shared", self.root / "other"
+        shared.mkdir()
+        other.mkdir()
+        (shared / "dactyl-bob").symlink_to(other)
+        (other / "s1").write_text("kept")
+        self.bob("pre", shared)
+        self.bob("post", shared)
+        self.assertEqual((other / "s1").read_text(), "kept")
 
     def test_claude_keeps_the_report_when_killed(self):
         self.assertNotIn(b"7577", self.hook("other"))
