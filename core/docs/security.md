@@ -30,6 +30,14 @@ State files use the filesystem's directory permissions; core does not install a 
 
 Do not expose the socket or forward the raw API to people you would not trust with a shell on that machine.
 
+## What programs print
+
+A subscriber can ask to hear a terminal's bells, notifications, progress and
+clipboard writes. Clipboard text goes only to subscribers connected at that
+moment and is never stored or written to disk. Attached viewers already see the
+same bytes. Peer cores and network clients get none of these, and cannot list
+viewers or read resume commands.
+
 ## Sessions
 
 The default session is named default.

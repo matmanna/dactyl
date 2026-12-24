@@ -8,6 +8,9 @@ local HANDLE = {}
 local TERMINAL = "com.superlogical.terminal"
 
 local json = {}
+-- an empty table marked as a list, and the value that stands for json null
+local ARRAY = {}
+local NULL = setmetatable({}, { __tostring = function() return "null" end })
 
 local escapes = { ['"'] = '\\"', ["\\"] = "\\\\", ["\b"] = "\\b", ["\f"] = "\\f", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
@@ -23,12 +26,12 @@ local function is_array(t)
     if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then return false end
     n = n + 1
   end
-  return n > 0 and n == #t
+  return (n > 0 or getmetatable(t) == ARRAY) and n == #t
 end
 
 local function encode_value(v, indent, depth, seen)
   local kind = type(v)
-  if v == nil then return "null" end
+  if v == nil or v == NULL then return "null" end
   if kind == "boolean" then return v and "true" or "false" end
   if kind == "number" then
     if v ~= v or v == math.huge or v == -math.huge then error("cannot encode a number that is not finite", 0) end
@@ -86,7 +89,7 @@ end
 
 local unescapes = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
 
-local function decode_at(s, i)
+local function decode_at(s, i, keep)
   i = s:find("%S", i)
   if not i then error("unexpected end of JSON", 0) end
   local c = s:sub(i, i)
@@ -96,11 +99,11 @@ local function decode_at(s, i)
     if s:sub(i, i) == "}" then return t, i + 1 end
     while true do
       local k
-      k, i = decode_at(s, i)
+      k, i = decode_at(s, i, keep)
       if type(k) ~= "string" then error("expected a string key at " .. i, 0) end
       i = s:find("%S", i)
       if s:sub(i, i) ~= ":" then error("expected ':' at " .. i, 0) end
-      t[k], i = decode_at(s, i + 1)
+      t[k], i = decode_at(s, i + 1, keep)
       i = s:find("%S", i)
       local d = s:sub(i, i)
       if d == "}" then return t, i + 1 end
@@ -113,7 +116,7 @@ local function decode_at(s, i)
     if s:sub(i, i) == "]" then return t, i + 1 end
     while true do
       local v
-      v, i = decode_at(s, i)
+      v, i = decode_at(s, i, keep)
       if v ~= nil then t[#t + 1] = v end
       i = s:find("%S", i)
       local d = s:sub(i, i)
@@ -152,6 +155,7 @@ local function decode_at(s, i)
   elseif s:sub(i, i + 4) == "false" then
     return false, i + 5
   elseif s:sub(i, i + 3) == "null" then
+    if keep then return NULL, i + 4 end
     return nil, i + 4
   end
   local num = s:match("^-?%d+%.?%d*[eE]?[+-]?%d*", i)
@@ -159,9 +163,16 @@ local function decode_at(s, i)
   return tonumber(num), i + #num
 end
 
-function json.decode(text)
+function json.array(t)
+  if t ~= nil and type(t) ~= "table" then error("rex.json.array: expected a table, got " .. type(t), 2) end
+  return setmetatable(t or {}, ARRAY)
+end
+
+json.null = NULL
+
+function json.decode(text, opts)
   if type(text) ~= "string" then return nil, "expected a string, got " .. type(text) end
-  local ok, value, at = pcall(decode_at, text, 1)
+  local ok, value, at = pcall(decode_at, text, 1, opts and opts.keep_null)
   if not ok then return nil, value end
   if text:find("%S", at) then return nil, "trailing characters at " .. at end
   return value
@@ -171,7 +182,9 @@ local callbacks = {}
 local next_callback = 0
 
 local function send(msg)
-  OUT:write(assert(json.encode(msg)), "\n")
+  local text, err = json.encode(msg)
+  if not text then error(err, 0) end
+  OUT:write(text, "\n")
   OUT:flush()
 end
 
@@ -232,7 +245,7 @@ local function issue(level, text, at)
 end
 
 local function plain(value, seen)
-  if type(value) ~= "table" then return value end
+  if type(value) ~= "table" or value == NULL then return value end
   if getmetatable(value) == HANDLE then return rawget(value, "id") end
   seen = seen or {}
   if seen[value] then return nil end
@@ -242,6 +255,7 @@ local function plain(value, seen)
     if type(v) ~= "function" then out[k] = plain(v, seen) end
   end
   seen[value] = nil
+  if getmetatable(value) == ARRAY then setmetatable(out, ARRAY) end
   return out
 end
 
@@ -386,7 +400,139 @@ local settings = {}
 local hosts = {}
 local depth = 0
 
+local block_types = {}
+local block_order = {}
+
 local ARG_TYPES = { string = true, number = true, integer = true, boolean = true, object = true, array = true, any = true }
+
+function rex.block_type(def)
+  if not loading then error("rex.block_type only works while the file loads", 2) end
+  local at = where()
+  if type(def) ~= "table" then return issue("error", "rex.block_type: expected a table, got " .. type(def), at) end
+  local name = def.name
+  if type(name) ~= "string" or not name:match("^[a-z0-9_]+%.[a-z0-9_%.]+$") or name:match("^com%.superlogical%.terminal") then
+    return issue("error", "rex.block_type: name must be a dotted lowercase name such as example.notes", at)
+  end
+  if type(def.draw) ~= "function" then return issue("error", "rex.block_type: draw must be a function", at) end
+  for _, k in ipairs{ "keys", "methods", "events" } do
+    if def[k] ~= nil and type(def[k]) ~= "table" then return issue("error", "rex.block_type: " .. k .. " must be a table", at) end
+  end
+  if not block_types[name] then block_order[#block_order + 1] = name end
+  block_types[name] = { def = def, source = at }
+end
+
+rex.tui = {}
+
+function rex.tui.text(value, opts)
+  opts = opts or {}
+  return { kind = "text", text = tostring(value), wrap = opts.wrap, style = opts.style }
+end
+
+function rex.tui.list(t)
+  return { kind = "list", items = t.items or {}, selected = t.selected }
+end
+
+function rex.tui.input(t)
+  return { kind = "input", label = t.label, value = t.value }
+end
+
+function rex.tui.hints(list)
+  return { kind = "hints", hints = list }
+end
+
+local drawing = false
+
+local function fs(op, msg)
+  if drawing then error("rex.fs cannot be used in draw", 3) end
+  return answer(request("fs_" .. op, msg))
+end
+
+rex.fs = {
+  list = function(path) return fs("list", { path = path }) end,
+  stat = function(path, opts) return fs("stat", { path = path, follow = opts and opts.follow }) end,
+  read = function(path) return fs("read", { path = path }) end,
+  write = function(path, data) return fs("write", { path = path, data = data }) end,
+  mkdir = function(path, opts) return fs("mkdir", { path = path, exclusive = opts and opts.exclusive }) end,
+  remove = function(path, opts) return fs("remove", { path = path, recursive = opts and opts.recursive }) end,
+  symlink = function(target, path) return fs("symlink", { target = target, path = path }) end,
+}
+
+local profile
+
+local function sample()
+  local p = profile
+  if not p then return end
+  local count = math.floor((os.clock() - p.clock) / p.interval)
+  if count < 1 then return end
+  p.clock = p.clock + count * p.interval
+  local top, seen = nil, {}
+  for level = 2, 60 do
+    local info = debug.getinfo(level, "nSl")
+    if not info then break end
+    if info.source ~= SELF and info.what ~= "C" then
+      local key = info.short_src .. ":" .. (info.linedefined or 0)
+      local f = p.functions[key]
+      if not f then
+        f = { name = info.name or (info.what == "main" and "main" or "?"), source = info.short_src, line = info.linedefined,
+          self = 0, total = 0 }
+        p.functions[key] = f
+      end
+      if not top then
+        top = info
+        f.self = f.self + count
+      end
+      if not seen[key] then
+        seen[key] = true
+        f.total = f.total + count
+      end
+    end
+  end
+  if not top then return end
+  p.samples = p.samples + count
+  local key = top.short_src .. ":" .. top.currentline
+  local line = p.lines[key] or { source = top.short_src, line = top.currentline, samples = 0 }
+  line.samples = line.samples + count
+  p.lines[key] = line
+end
+
+local function sorted(found, field)
+  local out = {}
+  for _, v in pairs(found) do out[#out + 1] = v end
+  table.sort(out, function(a, b) return a[field] > b[field] end)
+  return out
+end
+
+rex.profile = {}
+
+function rex.profile.start(opts)
+  if profile then error("rex.profile.start: a profile is already running", 2) end
+  local interval = opts and opts.interval or 0.001
+  if type(interval) ~= "number" then error("rex.profile.start: interval is a number of seconds", 2) end
+  local started = request("now").v
+  -- compiled traces never call the hook
+  if jit then
+    jit.off()
+    jit.flush()
+  end
+  profile = { interval = math.max(interval, 0.0001), samples = 0, lines = {}, functions = {}, started = started,
+    clock = os.clock() }
+  debug.sethook(sample, "", 100)
+end
+
+function rex.profile.stop()
+  local p = profile
+  if not p then return nil end
+  debug.sethook()
+  profile = nil
+  if jit then jit.on() end
+  return { duration = request("now").v - p.started, interval = p.interval, samples = p.samples, dropped = 0,
+    lines = sorted(p.lines, "samples"), functions = sorted(p.functions, "self") }
+end
+
+function rex.plugin()
+  if not loading then error("rex.plugin only works while the file loads", 2) end
+  issue("warning", "rex.plugin is not run: dactyl has no block plugins", where())
+end
 
 function rex.action(def)
   if not loading then error("rex.action only works while the file loads", 2) end
@@ -688,6 +834,8 @@ rex.exec = setmetatable({
 function rex.log(level, message)
   if MODE == "config" then return end
   if message == nil then level, message = "info", level end
+  if type(message) == "table" then message = json.encode(message) or message end
+  if MODE == "block" then return request("block_log", { text = "[" .. tostring(level) .. "] " .. tostring(message) }) end
   io.stderr:write("[" .. tostring(level) .. "] " .. tostring(message) .. "\n")
 end
 
@@ -723,7 +871,7 @@ local function report(err)
   end
 end
 
-if MODE == "script" then
+if MODE == "script" or MODE == "block" then
   rex.args = boot.args or {}
   rex.session_id = boot.session_id
   rex.block_id = boot.block_id
@@ -845,7 +993,12 @@ local function summary()
     binds[#binds + 1] = { key = b.key, mode = b.mode, action = b.action, fn = b.fn and true or nil, args = b.args, source = b.source }
   end
   for _, m in pairs(modes) do ms[#ms + 1] = m end
-  return { actions = acts, bindings = binds, modes = ms, settings = settings, hosts = hosts, issues = issues, removals = removals }
+  local types = {}
+  for _, name in ipairs(block_order) do
+    local b = block_types[name]
+    types[#types + 1] = { flavor = name, title = b.def.title or name, description = b.def.description, source = b.source }
+  end
+  return { block_types = types, actions = acts, bindings = binds, modes = ms, settings = settings, hosts = hosts, issues = issues, removals = removals }
 end
 
 local function show(value)
@@ -901,8 +1054,117 @@ local function event_loop()
   end
 end
 
+local function run_block()
+  load_config()
+  loading = false
+  for _, i in ipairs(issues) do
+    if i.level == "error" then fail(i.at .. ": " .. i.text) end
+  end
+  local name = boot.flavor or (#block_order == 1 and block_order[1])
+  if not name then fail("the file declares " .. #block_order .. " block types, name one with --type") end
+  local found = block_types[name]
+  if not found then fail("no block type named " .. tostring(name)) end
+  local def = found.def
+  MODE = "block"
+
+  local closing = false
+  local self = { id = boot.id, options = boot.options or {}, state = boot.state or {}, width = boot.width, height = boot.height }
+  function self.close() closing = true end
+  function self.emit(_, event, payload) request("block_emit", { event = event, payload = plain(payload or {}) }) end
+
+  local problem
+  local function guard(fn, ...)
+    local ok, a, b = pcall(fn, ...)
+    if ok then return true, a, b end
+    problem = tostring(a)
+    request("block_log", { text = problem })
+    return false, problem
+  end
+
+  print = function(...)
+    local parts = {}
+    for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
+    rex.log(table.concat(parts, " "))
+  end
+
+  if def.init then guard(def.init, self, self.options) end
+  local wanted = {}
+  for event, fn in pairs(def.events or {}) do
+    if type(fn) == "function" then wanted[#wanted + 1] = event end
+  end
+  request("block_start", { events = wanted, flavor = name, title = def.title })
+
+  local function draw()
+    drawing = true
+    local ok, tree = pcall(def.draw, self)
+    drawing = false
+    if not ok then tree = rex.tui.text("draw failed: " .. tostring(tree), { wrap = true }) end
+    local sent, why = pcall(request, "block_draw", { tree = plain(tree), problem = problem, state = plain(self.state) })
+    if not sent then
+      local shown = rex.tui.text("cannot draw or save: " .. tostring(why), { wrap = true })
+      request("block_draw", { tree = shown, problem = problem })
+    end
+  end
+
+  local function press(key)
+    if def.on_key then
+      local ok, handled = guard(def.on_key, self, key)
+      if not ok or handled then return end
+    end
+    local bound = def.keys and def.keys[key]
+    if type(bound) == "string" then bound = def.methods and def.methods[bound] end
+    if type(bound) == "function" then
+      guard(bound, self, {})
+    elseif key == "ctrl+c" then
+      closing = true
+    end
+  end
+
+  while not closing do
+    draw()
+    local m = request("block_next").v or {}
+    if m.kind == "key" then
+      problem = nil
+      for _, key in ipairs(m.keys) do
+        if not closing then press(key) end
+      end
+    elseif m.kind == "call" then
+      local fn = def.methods and def.methods[m.method]
+      local ok, result, failure = false, "the block has no method named " .. tostring(m.method), nil
+      if type(fn) == "function" then ok, result, failure = pcall(fn, self, m.args or {}) end
+      if ok and failure then ok, result = false, failure end
+      local reply = { conn = m.conn, ok = ok, error = not ok and tostring(result) or nil }
+      if ok then reply.result = plain(result) end
+      local sent, why = pcall(request, "block_reply", reply)
+      if not sent then request("block_reply", { conn = m.conn, ok = false, error = "the result: " .. tostring(why) }) end
+    elseif m.kind == "event" then
+      for _, event in ipairs(m.names) do
+        local fn = def.events and def.events[event]
+        if type(fn) == "function" then guard(fn, self, m.ev) end
+      end
+    elseif m.kind == "timer" then
+      local t = timers[m.id]
+      if t and t._active then
+        if not t._every then
+          t._active = false
+          timers[t._id] = nil
+        end
+        guard(t._fn, { origin = "timer" })
+      end
+    elseif m.kind == "size" then
+      self.width, self.height = m.width, m.height
+    else
+      break
+    end
+  end
+  pcall(request, "block_draw", { state = plain(self.state) })
+  finish(0)
+end
+
 local function main()
-  if boot.kind == "script" then
+  if boot.kind == "block" then
+    run_block()
+  elseif boot.kind == "script" then
     local chunk, err = load_chunk(boot.source)
     if not chunk then fail(err) end
     if boot.source.file then add_path(boot.source.file:match("^(.*)/[^/]*$") or ".") end

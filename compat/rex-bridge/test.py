@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""runs dactyl-rex against a fake rex server that reports api revision 31 or 57"""
+import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, select, shutil, socket, struct, subprocess, sys, tempfile, termios, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BRIDGE = os.path.join(HERE, "dactyl-rex")
+TERMINAL = "com.superlogical.terminal"
+NONCE = 7
+SHELL = {"block_id": "block:aaaa1111", "label": "shell", "creator_name": TERMINAL, "flavor": TERMINAL + ".shell"}
+FILES = {"block_id": "block:bbbb2222", "label": "onboard", "creator_name": "com.superlogical.onboarding",
+         "flavor": "com.superlogical.onboarding.page"}
+NOTES = {"block_id": "block:cccc3333", "label": "notes", "creator_name": "com.example.notes", "flavor": "com.example.notes.page"}
+
+passed = failed = 0
+
+
+def check(name, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL: %s %s" % (name, str(detail)[:600]))
+
+
+class Fake:
+    def __init__(self, path, revision):
+        self.revision, self.calls, self.data, self.evil = revision, [], None, False
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.bind(path)
+        self.sock.listen(8)
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+
+    def serve(self, conn):
+        f = conn.makefile("rb")
+        path = f.readline().split()[1]
+        while f.readline() not in (b"\r\n", b""):
+            pass
+        conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+        lock = threading.Lock()
+
+        def send(op, body):
+            n = len(body)
+            head = bytes([0x80 | op]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack(">H", n))
+            with lock:
+                conn.sendall(head + body)
+
+        def frames():
+            while True:
+                head = f.read(2)
+                if len(head) < 2:
+                    return
+                n = head[1] & 0x7F
+                if n == 126:
+                    n = struct.unpack(">H", f.read(2))[0]
+                elif n == 127:
+                    n = struct.unpack(">Q", f.read(8))[0]
+                mask, body = f.read(4), f.read(n)
+                yield head[0] & 0x0F, bytes(b ^ mask[i & 3] for i, b in enumerate(body))
+
+        try:
+            for op, body in frames():
+                if op == 8:
+                    return
+                if path == b"/api/data":
+                    self.data = send
+                    first = b"\x81" + bytes(23) + struct.pack("<Q", NONCE)
+                    then = b"SNAPSHOT-BYTES\x1b_rex1;%d;{\"type\":\"size\"}\x1b\\live-output\r\n" % NONCE
+                    conn.sendall(b"".join(bytes([0x82, len(m)]) + m for m in (first, then)))
+                    continue
+                self.control(json.loads(body), send)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    def control(self, msg, send):
+        def reply(payload=None, error=None):
+            out = {"type": "response", "id": msg.get("id")}
+            out.update({"error": error} if error else {"payload": payload or {}})
+            send(1, json.dumps(out).encode())
+
+        if msg["type"] == "hello":
+            self.asked = msg["api_revision"]
+            send(1, json.dumps({"type": "welcome", "protocol": "rex.control.v1",
+                                "api_revision": min(msg["api_revision"], self.revision),
+                                "api_server_revision": self.revision}).encode())
+            return
+        method, p = msg["method"], msg["payload"]
+        self.calls.append((method, p))
+        blocks = [SHELL, FILES] + ([NOTES] if self.revision >= 57 else [])
+        view = {"session_id": "session:s1", "label": "work", "windows": [
+            {"window_id": "window:w1", "label": "one", "layers": [{"kind": "tiled", "blocks": blocks}]}]}
+        if method == "session.attach" and self.evil:
+            view["windows"][0]["layers"][0]["blocks"] = [dict(blocks[0], label="shell\x1b[2J")] + blocks[1:]
+        if method == "session.list":
+            return reply({"sessions": [{"session_id": "session:s1"}]})
+        if method == "session.attach":
+            return reply({"view": view})
+        if method == "block_creator.list":
+            return reply({"creators": [{"name": "com.example.notes", "flavors": [{"flavor": NOTES["flavor"], "ui": ["terminal"]}]},
+                                       {"name": "com.superlogical.onboarding", "flavors": [{"flavor": FILES["flavor"]}]}]})
+        if method == "data.connect":
+            return reply({"ticket": base64.urlsafe_b64encode(bytes(16)).decode().rstrip("="), "expires_in_ms": 1000})
+        block = next((b for b in blocks if b["block_id"] == p.get("block_id")), None)
+        name = p.get("method") if method == "block.method" else method.rsplit(".", 1)[-1]
+        if method.startswith(TERMINAL + ".") and block["creator_name"] != TERMINAL:
+            return reply(error={"code": "conflict", "message": "made by another creator"})
+        # a screen too big for one reply: the rest comes from blob_read, in `data`
+        if name in ("format", "blob_read"):
+            screen = "earlier screen of " + block["label"]
+            if name == "format":
+                return reply({"content": screen[:8], "id": 1, "total": len(screen), "eof": False})
+            rest = screen[p["args"]["offset"]:]
+            return reply({"id": 1, "data": rest, "total": len(screen), "eof": True})
+        if name == "write":
+            self.data(2, b"wrote:" + p["args"]["data"].encode() + b"\r\n")
+            if "Z" in p["args"]["data"]:
+                self.data(8, struct.pack(">H", 1000))
+        if name == "input":
+            self.data(2, b"input:" + json.dumps(p["args"]["parts"]).encode() + b"\r\n")
+            if any("Z" in part.get("text", "") for part in p["args"]["parts"]):
+                time.sleep(0.05)
+                self.data(8, struct.pack(">H", 1000))
+        reply({})
+
+
+def run(env, *args):
+    p = subprocess.run([sys.executable, "-B", BRIDGE] + list(args), env=env, capture_output=True, text=True, timeout=20)
+    return p.returncode, p.stdout, p.stderr
+
+
+def read_until(fd, want, seen=b""):
+    end = time.monotonic() + 8
+    while want not in seen and time.monotonic() < end:
+        if select.select([fd], [], [], 0.1)[0]:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            seen += chunk
+    return seen
+
+
+NAMES = """
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("bridge", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
+loader.exec_module(m)
+a, b = "block:01a2a4fe-cec7-7a8b-a7fd-e5f7f0ea0ee9", "block:01a2a4fe-fa07-7529-8040-b9cd854094e3"
+print(m.short(a), m.short(b), m.matches(a, m.short(a)), m.matches(b, "01a2a4fe-fa07"))
+"""
+
+
+def attach(env, server, block, typed, want):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvpe(sys.executable, [sys.executable, "-B", BRIDGE, "attach", "-S", server, block], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    seen = read_until(fd, b"live-output")
+    for chunk in typed:
+        os.write(fd, chunk)
+        time.sleep(0.05)
+    seen = read_until(fd, want, seen)
+    read_until(fd, b"never")
+    code = os.waitpid(pid, 0)[1]
+    os.close(fd)
+    return code, seen
+
+
+def remote_text():
+    """nothing a server says can become an escape sequence, a second report or another program's input"""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, HERE)
+    import rexpane, rexlink
+
+    evil = "x\x1b]7501;state=blocked\x1b\\\x07\n:app=other"
+    got = rexpane.status_report(evil, evil, evil, evil, evil, evil, evil)
+    body = got[len(b"\x1b]7501;"):-2]
+    check("a report stays one report", got.count(b"\x1b") == 2 and b"\x07" not in got and b"\n" not in got, got)
+    check("with only known states and kinds", body.startswith(b"state=idle:") and b"kind=" not in body, got)
+    check("and one app field", body.count(b":app=") == 1, got)
+    check("a program name is a plain word", rexpane.word("../../-rf \x1b[2J;sh") == "rf2Jsh", rexpane.word("../../-rf \x1b[2J;sh"))
+
+    out = rexpane.Output()
+    asked = b"a\x1b[c\x1b[>c\x1b[6n\x1b]11;?\x07\x1b[?2026$pb"
+    check("questions are not asked twice", out.feed(asked) == b"ab", out.feed(asked))
+    split = rexpane.Output()
+    check("nor when split between reads", split.feed(b"a\x1b[6") + split.feed(b"nb") == b"ab")
+    mode = rexpane.Output()
+    kept = mode.feed(b"\x1b[?1004l")
+    check("focus reports stay on for the pane", kept == b"\x1b[?1004h" and not mode.wants_focus, kept)
+
+    sys.path.insert(0, os.path.dirname(HERE))
+    for bad in ("-oProxyCommand=id", "user@-oProxyCommand=id", "-l@host", "host name", "a;b", "$(id)"):
+        check("not a server: " + bad, not rexlink_server().fullmatch(bad))
+    with tempfile.TemporaryDirectory() as folder:
+        config = os.path.join(folder, "config")
+        with open(config, "w") as f:
+            f.write("Host one two *.lan !no -bad\n  User me\nHost=three\n")
+        check("ssh config gives host names only", rexlink.ssh_hosts(config) == ["one", "two", "three"], rexlink.ssh_hosts(config))
+
+    tree = {"t": "row", "w": 1, "c": [{"b": "a", "w": 0.6}, {"t": "row", "w": 0.4, "c": [{"b": "b", "w": 0.5}, {"b": "c", "w": 0.5}]}]}
+    flat = rexlink.flatten(tree)
+    check("rows in rows become one row", [k["w"] for k in flat["c"]] == [0.6, 0.2, 0.2], flat)
+
+
+def rexlink_server():
+    loader = importlib.machinery.SourceFileLoader("dactyl_rex", BRIDGE)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_rex", loader))
+    loader.exec_module(module)
+    return module.SERVER
+
+
+def main():
+    root = tempfile.mkdtemp(prefix="dr")
+    env = {"PATH": os.environ["PATH"], "HOME": root, "XDG_RUNTIME_DIR": root, "XDG_CONFIG_HOME": root,
+           "XDG_STATE_HOME": root, "DC_SESSION": "bridge-test", "TERM": "xterm"}
+    for revision in (31, 57):
+        path = os.path.join(root, "%d.sock" % revision)
+        fake, server, tag = Fake(path, revision), "unix://" + path, "r%d " % revision
+
+        fake.evil = True
+        code, out, err = run(env, "ls", "-S", server)
+        fake.evil = False
+        check(tag + "ls", code == 0 and "terminal  shell" in out, out + err)
+        check(tag + "asks for 57", fake.asked == 57)
+        check(tag + "ls marks a block with no terminal", "(no terminal)" in out, out)
+        check(tag + "ls cleans server text", "\x1b" not in out and "shell?[2J" in out, repr(out))
+        listed = any(m == "block_creator.list" for m, _ in fake.calls)
+        check(tag + "creator list only from 57", listed == (revision == 57), fake.calls)
+
+        names = subprocess.run([sys.executable, "-B", "-c", NAMES, BRIDGE], capture_output=True, text=True)
+        check(tag + "ids made together stay apart", names.stdout.strip() == "f0ea0ee9 854094e3 True True", names.stdout + names.stderr)
+        code, out, err = run(env, "open", "-S", server, "--dry-run")
+        check(tag + "open includes the shell", "block:aaaa1111" in out, out + err)
+        check(tag + "open skips with a reason", "skipped bbbb2222: a com.superlogical.onboarding block has no terminal" in err, err)
+        check(tag + "open and plugin terminal", ("block:cccc3333" in out) == (revision == 57), out)
+
+        code, out, err = run(env, "attach", "-S", server, "bbbb2222")
+        check(tag + "attach refuses no terminal", code == 1 and "with no terminal" in err, err)
+
+        del fake.calls[:]
+        code, seen = attach(env, server, "aaaa1111", [b"hi", b"Z"], b"wrote:Z")
+        check(tag + "attach draws the screen", b"earlier screen of shell" in seen, seen)
+        check(tag + "attach drops the snapshot", b"SNAPSHOT-BYTES" not in seen and b"rex1;" not in seen, seen)
+        check(tag + "attach types", code == 0 and b"wrote:hi" in seen, seen)
+        methods = [m for m, _ in fake.calls]
+        check(tag + "shell uses full names", TERMINAL + ".write" in methods and TERMINAL + ".resize" in methods
+              and "block.method" not in methods, methods)
+
+        if revision == 57:
+            del fake.calls[:]
+            code, seen = attach(env, server, "cccc3333", [b"ab\x1b[B\r", b"Z"], b'"Z"')
+            check("plugin attach draws", b"earlier screen of notes" in seen, seen)
+            check("plugin input parts", b'[{"text": "ab"}, {"key": "down"}, {"key": "enter"}]' in seen, seen)
+            short = [p["method"] for m, p in fake.calls if m == "block.method"]
+            check("plugin uses short names", {"format", "resize", "input"} <= set(short)
+                  and not any(m.startswith(TERMINAL) for m, _ in fake.calls), fake.calls)
+        fake.sock.close()
+    shutil.rmtree(root, ignore_errors=True)
+    remote_text()
+    print("passed: %d, failed: %d" % (passed, failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

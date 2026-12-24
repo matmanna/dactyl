@@ -33,7 +33,7 @@ for i, id in ipairs(ids) do
   if entry.exit_code ~= 0 then
     failed = failed + 1
     local screen = rex.block(id):format{}
-    entry.output = screen and screen.text or nil
+    entry.output = screen and screen.content or nil
   end
   report[i] = entry
 end

@@ -7,6 +7,7 @@ import { type Divider, type Rect, type Side, type Tree, insert, leaves, move, pl
 
 const LOOKS = [
   { id: 'dark', label: 'Dark', chrome: '#1E1F23', ground: '#17181B', ink: '#ECEDEF', accent: '#2F6FD6', glass: true },
+  { id: 'charcoal', label: 'Charcoal', chrome: '#181818', ground: '#101010', ink: '#F5F5F5', accent: '#EDEDED', glass: true },
   { id: 'night', label: 'Night', chrome: '#151B26', ground: '#0F141C', ink: '#E6EAF2', accent: '#58BBD8' },
   { id: 'mocha', label: 'Mocha', chrome: '#1E1E2E', ground: '#181825', ink: '#CDD6F4', accent: '#B4BEFE' },
   { id: 'light', label: 'Light', chrome: '#F3F3F5', ground: '#FFFFFF', ink: '#1B1C20', accent: '#2563D9', glass: true },
@@ -336,8 +337,12 @@ export function Looks() {
     setSide(wide());
     const watch = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 999) < 560));
     if (root.current) watch.observe(root.current);
+    // the browser keeps restyling the bouncing tiles every frame after the window scrolls out of view
+    const seen = new IntersectionObserver(([entry]) => root.current?.toggleAttribute('data-away', !entry?.isIntersecting));
+    if (root.current) seen.observe(root.current);
     return () => {
       watch.disconnect();
+      seen.disconnect();
       clearTimeout(timer.current);
     };
   }, []);

@@ -43,7 +43,14 @@ trap 'rm -rf "$tmp" "$bin/dactyl-core.staged"' EXIT
 
 manifest="$releases/core/latest.json"
 [ -n "${DC_VERSION:-}" ] && manifest="$releases/core/$DC_VERSION/manifest.json"
-curl -fsSL "$manifest" -o "$tmp/manifest.json" || fail "cannot reach $manifest"
+# Dactyl's installer hands over the list it checked against the release signature
+if [ -n "${DC_MANIFEST:-}" ]; then
+  manifest=$DC_MANIFEST
+  cp "$manifest" "$tmp/manifest.json" || fail "cannot read $manifest"
+  unset DC_MANIFEST
+else
+  curl -fsSL "$manifest" -o "$tmp/manifest.json" || fail "cannot reach $manifest"
+fi
 # Read without jq: the manifest is flat enough for sed once spaces are gone.
 flat=$(tr -d '\n ' < "$tmp/manifest.json")
 entry=$(printf '%s' "$flat" | sed -n "s/.*\"$target\":{\([^}]*\)}.*/\1/p")

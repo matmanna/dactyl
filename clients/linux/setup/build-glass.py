@@ -12,15 +12,22 @@ LOOKS = {
     "glass": {"chrome": 0x9C, "well": 0x48, "popover": 0xE6},
     "frost": {"chrome": 0xB8, "well": 0xEB, "popover": 0xF5},
 }
+# charcoal's grey accents and muted ansi colours need a denser glass to stay at 4.5:1
+DENSER = {"-charcoal": {"glass": {"chrome": 0xB8, "well": 0x78}}}
 CLEAR = "#00000000"
+# per palette, the quiet text over an unknown backdrop: (dim, muted), dark then light
+QUIET = {
+    "": (("#B4B7BD", "#CDCFD4"), ("#4E515A", "#3C3F47")),
+    "-charcoal": (("#BABABA", "#D0D0D0"), ("#474747", "#333333")),
+}
 
 
 def alpha(color, a):
     return f"{color[:7]}{a:02X}"
 
 
-def theme(base, look, light):
-    a = LOOKS[look]
+def theme(base, look, light, quiet=""):
+    a = {**LOOKS[look], **DENSER.get(quiet, {}).get(look, {})}
     out = json.loads(json.dumps(base))
     c = out["colors"]
     ink = "#000000" if light else "#FFFFFF"
@@ -35,12 +42,13 @@ def theme(base, look, light):
     c["hover"] = alpha(ink, 0x0F if light else 0x14)
     c["selected"] = alpha(ink, 0x17 if light else 0x21)
     # quiet text one step stronger, since the backdrop is no longer fixed
-    c["dim"] = "#4E515A" if light else "#B4B7BD"
-    c["muted"] = "#3C3F47" if light else "#CDCFD4"
+    c["dim"], c["muted"] = QUIET[quiet][light]
     for k in ("idle", "unknown", "working"):
         c[k] = c["dim"]
     for k in ("border", "input", "hairline", "ring", "split", "grip"):
         c[k] = alpha(ink, 0x1F if light else 0x24)
+    if quiet == "-charcoal":
+        c["input"] = alpha(ink, 0x80 if light else 0x66)
     return out
 
 
@@ -75,12 +83,12 @@ def write(path, data):
 
 
 def main():
-    dark = json.loads((ROOT / "theme/dactyl.json").read_text())
-    light = json.loads((ROOT / "theme/dactyl-light.json").read_text())
     plain = json.loads((ROOT / "layout/dactyl.json").read_text())
     for look in LOOKS:
-        write(ROOT / f"theme/dactyl-{look}.json", theme(dark, look, False))
-        write(ROOT / f"theme/dactyl-{look}-light.json", theme(light, look, True))
+        for quiet in QUIET:
+            for end, base, is_light in (("", "", False), ("-light", "-light", True)):
+                source = json.loads((ROOT / f"theme/dactyl{quiet}{base}.json").read_text())
+                write(ROOT / f"theme/dactyl-{look}{quiet}{end}.json", theme(source, look, is_light, quiet))
         write(ROOT / f"layout/dactyl-{look}.json", layout(plain, look))
 
 

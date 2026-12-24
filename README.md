@@ -34,13 +34,14 @@ curl -fsSL https://get.dactyl.fly | sh
 <tr><td valign="top"><img src="site/img/07-sidebar.gif" width="100%" alt="the view moves in on a session in the sidebar as its agent asks for permission and its icons bounce, then the sidebar closes and the tabs move to the bar"></td><td valign="top"><img src="site/img/02-command-palette.gif" width="100%" alt="typing in the command palette narrows the list to zoom pane, which fills the window with one pane"></td></tr>
 <tr><td valign="top"><b>sidebar.</b> sessions from every machine, with their tabs. close it and the tabs move to the bar.</td><td valign="top"><b>command palette.</b> every command, session and setting from one field.</td></tr>
 <tr><td valign="top"><img src="site/img/01-panes.gif" width="100%" alt="a pane divider is dragged, then two panes swap places and swap back"></td><td valign="top"><img src="site/img/10-appearance.gif" width="100%" alt="the window changes from dark to light and back from the command palette"></td></tr>
-<tr><td valign="top"><b>panes.</b> drag a divider to resize, or a pane by its handle to swap.</td><td valign="top"><b>looks.</b> dark, night, mocha and light. herdr's layouts, themes and mods work too.</td></tr>
+<tr><td valign="top"><b>panes.</b> drag a divider to resize, or a pane by its handle to swap.</td><td valign="top"><b>looks.</b> dark, charcoal, night, mocha and light. herdr's layouts, themes and mods work too.</td></tr>
 <tr><td valign="top"><img src="site/img/05-ports.webp" width="100%" alt="a list of the ports a session listens on"></td><td valign="top"><img src="site/img/04-glass.webp" width="100%" alt="a translucent window with the desktop showing through"></td></tr>
 <tr><td valign="top"><b>ports.</b> what a session listens on, to open, copy or forward.</td><td valign="top"><b>glass.</b> the desktop shows through.</td></tr>
 </table>
 
 - terminals keep running when the window closes. after a server restart, agents resume and other programs relaunch, by rule
-- rex's habits carry over ([full list](https://dactyl.fly/compare)): 71 of its 80 shortcuts, 91 of 200 commands and 95 of 187 lua entries work fully
+- rex's habits carry over ([full list](https://dactyl.fly/compare)): 71 of its 80 shortcuts, 136 of 206 commands and 121 of 215 lua entries work fully. the window can connect to a rex server over ssh
+- git worktrees: a session per branch, made and removed from one list
 - runs beside herdr and leaves your herdr install alone
 - telemetry is off unless you turn it on
 - 50 terminals are ready in 0.33 s (rex 2.3 s) and use 34 MB (rex 78, herdr 18). rex is faster at raw output and at typing from its command line ([method](bench/README.md))
@@ -55,8 +56,8 @@ curl -fsSL https://get.dactyl.fly | sh
 | agent hooks | resume and status reports from coding agents | `agents/` |
 | bridge | mcp access for outside tools; early, talks to herdr-core | `services/bridge/` |
 | relay | not implemented | `services/relay/` |
-| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core | `compat/rex-cli/`, `compat/rex-lua/` |
-| rex bridge | shows terminals from a Rex server in Dactyl panes | `compat/rex-bridge/` |
+| rex cli and lua | Rex's command line and scripts, carried out on dactyl-core. custom blocks in lua are experimental | `compat/rex-cli/`, `compat/rex-lua/` |
+| rex bridge | shows a Rex server's sessions in the Dactyl window | `compat/rex-bridge/` |
 | installer | the one-line install and its release files | `services/install/` |
 | docs site | waku and fumadocs | `site/` |
 | benchmarks | dactyl-core against herdr-core and Rex | `bench/` |

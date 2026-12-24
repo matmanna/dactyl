@@ -225,6 +225,46 @@ gets `missed` with a fresh snapshot: drop events whose `seq` is not above
 it. `seq` restarts with each core process; take a fresh snapshot after
 reconnecting.
 
+### Extra notifications
+
+A subscriber that lists kinds in `events.subscribe {extras: [...]}` also gets
+`extra` notifications. One that lists none gets no new message. They carry no
+`seq`, are not replayed after `missed`, and are limited to 20 a second per
+terminal and kind. Ask only when `hello.features` has `extra_events`.
+
+```
+{"jsonrpc":"2.0","method":"extra","params":{"type":"bell","terminal":"t7","data":{}}}
+```
+
+| type | data |
+|---|---|
+| `bell` | `{}` |
+| `notification` | `{title, body}` from OSC 9 or 777, at most 256 and 4096 bytes |
+| `progress` | `{state, progress}` from OSC 9;4: `remove`, `set`, `error`, `indeterminate` or `pause` |
+| `clipboard` | `{location, text, bytes}` from OSC 52; `text` is null above 64 KiB. core keeps no copy |
+| `pwd` | `{pwd}`: the OSC 7 folder, as the program wrote it |
+| `status_removed` | `{ids, reason}`: `clear` or `exit` |
+| `resume` | `{records, reason}`: how many resume commands are saved; read them with `terminal.resume_records` |
+| `client` | `{change, client, new, gone}`: a connection attached to or detached from the terminal |
+
+A peer core or network client gets none.
+
+## Terminal and viewer methods
+
+Each group has a `hello.features` name: `terminal_write`, `terminal_modes`,
+`screen_control`, `read_formats`, `resume_records`, `viewer_list`. An older
+core answers the methods with "method not found" and ignores the new
+`terminal.read` params, so require `format` in the result before trusting it.
+
+- `terminal.write` types parts in order: `text` as written, `paste` bracketed when the program asked, `key` with `press`, `release` or `repeat`. text waits for a person's draft and refuses a blocked program unless `force`
+- `terminal.modes` gives the grid, cell size, alternate screen, OSC 7 folder and the DEC modes that are set
+- `terminal.reset`, `terminal.clear`, `terminal.set_theme` change the screen core holds and what viewers see. the program gets nothing
+- `terminal.resize` sets the grid of a terminal that no viewer leads
+- `terminal.read` takes `format` (`text`, `vt`, `html`) and `unwrap`. html keeps only http, https and mailto links
+- `terminal.resume_records` returns the saved resume command; one that looks like it holds a secret is withheld
+- `viewer.list` names the connections attached to terminals
+- `terminal.resume_records` and `viewer.list` are refused over the network and to a peer core
+
 ## Documents
 
 `doc.get {name, on?}` reads opaque JSON and its version. An unwritten name

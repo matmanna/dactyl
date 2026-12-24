@@ -4,7 +4,7 @@ local out = {}
 local function check(name, ok, detail) out[#out + 1] = (ok and "ok   " or "FAIL ") .. name .. (detail and (" -> " .. tostring(detail)) or "") end
 local function j(v) return rex.json.encode(v) end
 
-check("rex.session_id", rex.session_id == "session:rexlua", rex.session_id)
+check("rex.session_id before any session", rex.session_id:match("^session:sp%x+$") ~= nil, rex.session_id)
 check("rex.block_id nil outside a terminal", rex.block_id == nil)
 check("rex.args", rex.args.n == 2 and rex.args.name == "x", j(rex.args))
 
@@ -12,7 +12,13 @@ local w, err = rex.session.new_window{ window_label = "api", layout = rex.layout
   rex.layout.block{ flavor = S, label = "left" },
   rex.layout.vertical(0.5, rex.layout.block{ flavor = S, options = { command = { "sh" }, cwd = "/tmp", exit = { on_completion = false } } },
     rex.layout.block{ flavor = S, label = "sleeper", options = { command = { "sleep", "600" } } })) }
-check("new_window", w and #w.block_ids == 3 and w.window_id ~= nil, err or j(w))
+check("new_window", w and #w.block_ids == 3 and w.window_id:match("^window:tb") ~= nil and w.block_ids[1]:match("^block:t") ~= nil, err or j(w))
+local sessions = rex.call("session.list").sessions
+check("session.list", #sessions == 1 and sessions[1].session_id == rex.session_id, j(sessions))
+local doc = rex.call("doc.get", { name = "herdr-app" }).value
+local root = doc.spaces[1].tabs[1].root
+check("new_window draws the layout", root.type == "row" and root.children[1].size.weight == 0.3 and root.children[2].type == "column"
+  and root.children[2].children[1].size.weight == 0.5, j(root))
 local a, b, c = w.block_ids[1], w.block_ids[2], w.block_ids[3]
 
 local bad, e1 = rex.session.new_window{ layout = rex.layout.block{ flavor = "com.example.none" } }
@@ -24,11 +30,15 @@ local lb = rex.session.list_blocks{}
 check("list_blocks", #lb.blocks >= 3, #lb.blocks)
 check("list_clients", rex.session.list_clients{} ~= nil)
 local d = rex.session.describe_block{ block_id = c }
-check("describe_block", d.label == "sleeper" and d.window_id == w.window_id, j(d):sub(1, 160))
+check("describe_block", d.label == "sleeper" and d.window_id == w.window_id and d.placement == "placed", j(d):sub(1, 160))
+check("block ids without the prefix", rex.session.describe_block{ block_id = c:sub(7) }.block_id == c)
+check("session by label", rex.session.view{ session_id = rex.session.view{}.label }.session_id == rex.session_id)
+local nos, noe = rex.session.view{ session_id = "session:nothing-here" }
+check("unknown session nil, err", nos == nil and noe:find("session_not_found") ~= nil, noe)
 check("help", #rex.session.help{}.methods > 10)
 check("attach", rex.session.attach{} ~= nil)
 
-check("set_block_label", rex.session.set_block_label{ block_id = b, label = "mid one" } ~= nil)
+check("set_block_label", type(rex.session.set_block_label{ block_id = b, label = "mid one" }.revision) == "number")
 local h, he = rex.block("mid one")
 check("rex.block(label)", h and h.id == b and h.session_id == rex.session_id, he or h.id)
 local none, ne = rex.block("nothing here")
@@ -42,14 +52,45 @@ check("set_label", rex.session.set_label{ label = "work" } ~= nil and rex.sessio
 
 local nb = rex.session.new_block{ flavor = S, label = "loose", options = { command = { "sleep", "600" } } }
 check("new_block detached", nb and rex.session.describe_block{ block_id = nb.block_id }.placement == "detached", j(nb))
-check("move_block", rex.session.move_block{ block_id = nb.block_id, anchor_id = a, direction = "vertical", side = "after" } ~= nil
+local function weights(id)
+  local function find(node, parent)
+    if node.content and node.content.terminal == id:sub(7) then return node, parent end
+    for _, child in ipairs(node.children or {}) do
+      local n, p = find(child, node)
+      if n then return n, p end
+    end
+  end
+  for _, space in ipairs(rex.call("doc.get", { name = "herdr-app" }).value.spaces) do
+    for _, tab in ipairs(space.tabs) do
+      local n, p = find(tab.root)
+      if n then return n, p, tab end
+    end
+  end
+end
+check("move_block", rex.session.move_block{ block_id = nb.block_id, anchor_block_id = a, direction = "vertical", side = "after", ratio = 0.7 } ~= nil
   and rex.session.describe_block{ block_id = nb.block_id }.window_id == w.window_id)
+local node, parent = weights(nb.block_id)
+check("move_block places it under the anchor", parent.type == "column" and parent.children[1].content.terminal == a:sub(7)
+  and math.abs(node.size.weight - 0.3) < 1e-9, j(parent))
+check("resize_pane", rex.session.resize_pane{ direction = "vertical", before_block_id = a, after_block_id = nb.block_id, ratio = 0.6 } ~= nil
+  and math.abs(weights(a).size.weight - 0.6) < 1e-9 and math.abs(weights(nb.block_id).size.weight - 0.4) < 1e-9)
+local rz, rze = rex.session.resize_pane{ direction = "horizontal", before_block_id = a, after_block_id = nb.block_id, ratio = 0.6 }
+check("resize_pane wrong axis nil, err", rz == nil, rze)
 check("detach_block", rex.session.detach_block{ block_id = nb.block_id } ~= nil
-  and rex.session.describe_block{ block_id = nb.block_id }.placement == "detached")
+  and rex.session.describe_block{ block_id = nb.block_id }.placement == "detached" and weights(nb.block_id) == nil)
+local listed
+for _, one in ipairs(rex.session.list_blocks{}.blocks) do
+  if one.block_id == nb.block_id then listed = one end
+end
+check("list_blocks has the detached one", listed and listed.placement == "detached")
 
 local sp, se = rex.session.new_split{ anchor_id = a, direction = "horizontal", side = "after", ratio = 0.4,
   layout = rex.layout.block{ flavor = S, options = { command = { "sh", "-c", "sleep 1; exit 7" } } } }
-check("new_split", sp and #sp.block_ids == 1, se or j(sp))
+check("new_split", sp and #sp.block_ids == 1 and sp.anchor_block_id == a and sp.split_ids[1]:match("^split:") ~= nil and type(sp.revision) == "number", se or j(sp))
+local by_split = rex.session.new_split{ anchor_id = sp.split_ids[1], direction = "vertical", side = "before",
+  layout = rex.layout.block{ flavor = S, options = { command = { "sleep", "600" } } } }
+check("new_split beside a split", by_split and #by_split.block_ids == 1, by_split and j(by_split))
+if by_split then rex.block(by_split.block_ids[1]):close() end
 local ev, ctx = rex.wait("terminal.child_exited", { block_id = sp.block_ids[1] }, 20)
 check("wait child_exited table filter", ev and ev.exit_code == 7 and ev.type == "block_event" and ev.name == "child_exited"
   and ev.payload.exit_code == 7 and ctx.block_id == sp.block_ids[1] and ctx.origin == "event", j(ev))
@@ -62,7 +103,7 @@ check("wait timeout", nothing == nil and why == "timeout", why)
 check("write line", h:write{ data = "echo typed-$((40+2))\r" } ~= nil)
 rex.sleep(0.6)
 local scr = h:format{ area = { from = { tag = "active", x = 0, y = 0 } } }
-check("format", scr.text:find("typed%-42") ~= nil, scr.text)
+check("format", scr.content:find("typed%-42") ~= nil, scr.content)
 check("block.call input", rex.block.call(T, "input", { block_id = b, parts = { { paste = "cd /usr && echo moved" }, { key = "enter" } } }) ~= nil)
 rex.sleep(0.6)
 check("pwd", h:pwd{}.pwd ~= nil, h:pwd{}.pwd)
@@ -72,15 +113,50 @@ check("process", h:process{}.foreground ~= nil, j(h:process{}):sub(1, 120))
 check("program_status", h:program_status{}.records ~= nil)
 check("write keys", h:write{ data = "echo k1" } ~= nil and h:write{ data = "\r" } ~= nil)
 rex.sleep(0.5)
-check("write keys landed", h:format{}.text:find("\nk1") ~= nil)
-local wk, wke = h:write{ data = "a$b" }
-check("write unsupported char nil, err", wk == nil, wke)
-local pe, pm = h:ports{}
-check("ports returns nil, err", pe == nil and pm ~= nil, pm)
+check("write keys landed", h:format{}.content:find("\nk1") ~= nil)
+check("write any character", h:write{ data = "echo 'q$b'" } ~= nil and h:write{ data = "\r" } ~= nil)
+rex.sleep(0.5)
+check("write any character landed", h:format{}.content:find("\nq%$b") ~= nil)
+check("ports of a quiet terminal", #h:ports{}.ports == 0)
+local html, hm = h:format{ format = "html" }
+check("format html", html and html.format == "html" and html.content:find("<div") ~= nil, hm)
+check("format vt", h:format{ format = "vt" }.content:find("\r\n") ~= nil)
+check("modes", h:modes{}.alt_screen == false)
+check("set_theme", h:set_theme{ background = "#102030" } ~= nil)
+check("set_theme bad colour nil, err", h:set_theme{ background = "red" } == nil)
+check("resize", h:resize{ columns = 100, rows = 30 }.columns == 100 and h:size{}.rows == 30)
+h:resize{ columns = 200, rows = 120 }
+check("resume records", #h:program_resume_records{}.records == 0)
+check("clear", h:clear{} ~= nil and h:reset{} ~= nil)
 check("b:event paste", h:event{ type = "paste", text = "echo ev\r" } == true)
 check("rex.call block.event", rex.call("block.event", { session_id = rex.session_id, block_id = b, event = { type = "paste", payload = { text = "echo ev2\n" } } }) ~= nil)
 rex.sleep(0.5)
-check("format full", rex.block.call(T, "format", { block_id = b }).text:find("ev2") ~= nil)
+check("format full", rex.block.call(T, "format", { block_id = b }).content:find("ev2") ~= nil)
+for _, name in ipairs{ "terminal.desktop_notification", "terminal.progress_report", "terminal.clipboard_written" } do rex.wait(name, nil, 0.1) end
+h:write{ data = "printf '\\a\\033]9;built\\007\\033]9;4;1;40\\007\\033]52;c;aGVsbG8=\\007'\r" }
+check("event bell", rex.wait("terminal.bell", nil, 5) ~= nil)
+local note_ev = rex.wait("terminal.desktop_notification", nil, 5)
+check("event desktop_notification", note_ev and note_ev.payload.body == "built", j(note_ev))
+local prog = rex.wait("terminal.progress_report", nil, 5)
+check("event progress_report", prog and prog.payload.state == "set" and prog.payload.progress == 40, j(prog))
+local clip = rex.wait("terminal.clipboard_written", nil, 5)
+check("event clipboard_written", clip and clip.payload.text == "hello", j(clip))
+rex.wait("client_joined", nil, 0.1)
+local viewer = rex.exec.start({ "script", "-qc", "dcore attach " .. b:sub(7), "/dev/null" }, { timeout = 4 })
+check("event client_joined", rex.wait("client_joined", nil, 5) ~= nil)
+check("event client_connected", rex.wait("client_connected", nil, 5) ~= nil)
+local clients = rex.session.list_clients{}.clients
+check("list_clients names an attached client", #clients == 1 and clients[1].info.kind == "cli", j(clients))
+viewer:kill("SIGTERM")
+check("event client_disconnected", rex.wait("client_disconnected", nil, 5) ~= nil)
+check("event client_left", rex.wait("client_left", nil, 5) ~= nil)
+local ini = rex.session.new_block{ flavor = S, options = { command = { "sh" }, initial_input = "echo ini-$((6*7)) 'a$b'" } }
+rex.sleep(0.5)
+rex.block.call(T, "input", { block_id = ini.block_id, parts = { { key = "enter" } } })
+rex.sleep(0.5)
+local typed = rex.block.call(T, "format", { block_id = ini.block_id }).content
+check("initial_input with any character", typed:find("ini%-42 a%$b") ~= nil, typed)
+rex.call("block.close", { block_id = ini.block_id })
 check("rex.call terminal.list passthrough", #rex.call("terminal.list", {}).terminals >= 3)
 local un, ue = pcall(rex.call, "nope.method")
 check("rex.call unknown raises", un == false, ue)
@@ -88,8 +164,19 @@ check("b:close", rex.block(c):close() ~= nil)
 check("closed block gone", rex.block(c) == nil)
 local z, ze = rex.session.zoom_block{ block_id = a }
 check("zoom_block without window nil, err", z == nil, ze)
-local sw, swe = rex.session.swap_blocks{ block_id = a, other_block_id = b }
-check("swap_blocks nil, err", sw == nil, swe)
+local _, pa = weights(a)
+local before_a, before_b = j(select(1, weights(a)).size), j(select(1, weights(b)).size)
+check("swap_blocks", rex.session.swap_blocks{ block_id = a, other_block_id = b } ~= nil
+  and j(select(1, weights(b)).size) == before_a and j(select(1, weights(a)).size) == before_b)
+local two = rex.session.new_window{ window_label = "second", layout = rex.layout.block{ flavor = S, options = { command = { "sleep", "600" } } } }
+local function order()
+  local names = {}
+  for _, one in ipairs(rex.session.view{}.windows) do names[#names + 1] = one.window_id end
+  return names
+end
+check("move_window", rex.session.move_window{ window_id = two.window_id, before_window_id = w.window_id } ~= nil and order()[1] == two.window_id, j(order()))
+check("move_window to the end", rex.session.move_window{ window_id = two.window_id } ~= nil and order()[2] == two.window_id, j(order()))
+check("block.close a window", rex.call("block.close", { window_id = two.window_id }) ~= nil and #order() == 1, j(order()))
 check("client.queue raises without window", not pcall(rex.client.queue, "pane.zoom"))
 local cp, cpe = rex.client.perform{ action = "pane.zoom" }
 check("client.perform nil, err without window", cp == nil, cpe)

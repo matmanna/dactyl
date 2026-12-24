@@ -59,6 +59,7 @@
     "ctrl-alt-p": "dactyl-topbar.go",
     "ctrl-shift-g": "dactyl-topbar.go_dir",
     "ctrl-shift-i": "dactyl-topbar.insert_path",
+    "ctrl-alt-g": "dactyl-topbar.worktrees",
     "ctrl-alt-c": {
       "command": "mod.open",
       "args": {
@@ -108,14 +109,23 @@
   },
   "layout:dactyl": {
     "ctrl-shift-x": "dactyl-topbar.close_pane",
-    "ctrl-shift-w": "dactyl-topbar.close_tab"
+    "ctrl-shift-w": "dactyl-topbar.close_tab",
+    "ctrl-alt-w": "dactyl-topbar.close_tab",
+    "shift-f10": "dactyl-topbar.session_menu",
+    "menu": "dactyl-topbar.session_menu"
   },
   "layout:dactyl-frost": {
     "ctrl-shift-x": "dactyl-topbar.close_pane",
-    "ctrl-shift-w": "dactyl-topbar.close_tab"
+    "ctrl-shift-w": "dactyl-topbar.close_tab",
+    "ctrl-alt-w": "dactyl-topbar.close_tab",
+    "shift-f10": "dactyl-topbar.session_menu",
+    "menu": "dactyl-topbar.session_menu"
   },
   "layout:dactyl-glass": {
     "ctrl-shift-x": "dactyl-topbar.close_pane",
-    "ctrl-shift-w": "dactyl-topbar.close_tab"
+    "ctrl-shift-w": "dactyl-topbar.close_tab",
+    "ctrl-alt-w": "dactyl-topbar.close_tab",
+    "shift-f10": "dactyl-topbar.session_menu",
+    "menu": "dactyl-topbar.session_menu"
   }
 }
