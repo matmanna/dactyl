@@ -152,4 +152,5 @@ why it is built this way: [decisions](https://dactyl.fly/decisions)
 ## license
 
 - MIT, see `LICENSE`
+- the program logos in `brand/icons/` and `clients/linux/icons/` belong to their owners and are not covered by the MIT license
 - dactyl is not affiliated with herdr, Superlogical (Rex) or the makers of the programs it shows
