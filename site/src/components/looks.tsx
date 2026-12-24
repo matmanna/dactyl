@@ -37,10 +37,10 @@ const START: State = {
     git: { kind: 'git', name: 'Git', path: '~/code/api' },
     agent: { kind: 'agent', name: 'claude', path: '~/code/web', status: 'blocked' },
     server: { kind: 'server', name: 'pnpm dev', path: '~/code/web' },
-    webshell: { kind: 'shell', name: 'bash', path: '~/code/web', lines: [] },
+    webshell: { kind: 'shell', name: 'zsh', path: '~/code/web', lines: [] },
     notes: { kind: 'notes', name: 'today.md', path: '~/code/notes' },
-    shell: { kind: 'shell', name: 'bash', path: '~', lines: [] },
-    remote: { kind: 'shell', name: 'bash', path: '~/api', lines: [['./serve --port 8080 &', 'listening on port 8080']] },
+    shell: { kind: 'shell', name: 'zsh', path: '~', lines: [] },
+    remote: { kind: 'shell', name: 'zsh', path: '~/api', lines: [['./serve --port 8080 &', 'listening on port 8080']] },
   },
 };
 const PORTS: Record<string, { port: number; name: string }> = { server: { port: 5173, name: 'node' }, remote: { port: 8080, name: 'serve' } };
@@ -128,7 +128,7 @@ const T = ({ c, children }: { c: string; children: ReactNode }) => <span classNa
 function Tests() {
   return (
     <pre>
-      <T c="dim">$</T> pnpm test{'\n\n'}
+      <T c="dim">%</T> pnpm test{'\n\n'}
       {[['cart/total', 12], ['cart/coupon', 8], ['orders/create', 21], ['orders/refund', 9], ['auth/session', 14]].map(([f, n]) => (
         <span key={f}>
           <T c="green">✓</T> src/{f}.test.ts <T c="dim">({n} tests)</T>
@@ -144,12 +144,12 @@ function Tests() {
 function Git() {
   return (
     <pre>
-      <T c="dim">$</T> git log --oneline{'\n'}
+      <T c="dim">%</T> git log --oneline{'\n'}
       <T c="yellow">8f2c1ab</T> refund partial orders{'\n'}
       <T c="yellow">41d09ce</T> coupon stacking, with tests{'\n'}
       <T c="yellow">c7730e5</T> session cookies last 30 days{'\n'}
       <T c="yellow">0be91f4</T> move totals out of the cart view{'\n\n'}
-      <T c="dim">$</T> git status{'\n'}On branch <T c="green">refunds</T>
+      <T c="dim">%</T> git status{'\n'}On branch <T c="green">refunds</T>
       {'\n'}nothing to commit, working tree clean
     </pre>
   );
@@ -201,7 +201,7 @@ function Shell({ pane, enter }: { pane: Pane; enter: (line: string) => void }) {
       <pre>
         {pane.lines?.map(([line, out], i) => (
           <span key={i}>
-            <T c="dim">$</T> {line}
+            <T c="dim">%</T> {line}
             {'\n'}
             {out && `${out}\n`}
           </span>
@@ -215,7 +215,7 @@ function Shell({ pane, enter }: { pane: Pane; enter: (line: string) => void }) {
           setText('');
         }}
       >
-        <T c="dim">$</T>
+        <T c="dim">%</T>
         <input value={text} onChange={(e) => setText(e.target.value)} aria-label="Shell" placeholder={count ? '' : 'try help'} autoComplete="off" autoCapitalize="off" spellCheck={false} />
       </form>
     </>
@@ -227,7 +227,7 @@ const STATIC: Partial<Record<Kind, ReactNode>> = {
   git: <Git />,
   server: (
     <pre>
-      <T c="dim">$</T> pnpm dev{'\n\n'}
+      <T c="dim">%</T> pnpm dev{'\n\n'}
       <T c="green">ready</T> in 412 ms{'\n\n'}local <T c="cyan">http://localhost:5173/</T>
     </pre>
   ),
@@ -248,7 +248,7 @@ function run(line: string, pane: Pane) {
   if (cmd === 'pwd') return pane.path.replace('~', '/home/you');
   if (cmd === 'echo') return arg;
   if (line.trim() === 'git status') return pane.path === '~' ? 'fatal: not a git repository' : 'nothing to commit, working tree clean';
-  return `bash: ${cmd}: command not found`;
+  return `zsh: command not found: ${cmd}`;
 }
 
 function Palette({ commands, close }: { commands: [string, () => void][]; close: () => void }) {
@@ -430,7 +430,7 @@ export function Looks() {
       next: st.next + 1,
       active: id,
       tabs: [...st.tabs, { id, session: of, name, path, tree: id, focus: id, zoom: false, machine }],
-      panes: { ...st.panes, [id]: { kind: 'shell', name: 'bash', path, lines: [] } },
+      panes: { ...st.panes, [id]: { kind: 'shell', name: 'zsh', path, lines: [] } },
     };
   };
   const newSession = () => {
@@ -448,7 +448,7 @@ export function Looks() {
       return {
         ...st,
         next: st.next + 1,
-        panes: { ...st.panes, [id]: { kind: 'shell', name: 'bash', path: st.panes[target]?.path ?? '~', lines: [] } },
+        panes: { ...st.panes, [id]: { kind: 'shell', name: 'zsh', path: st.panes[target]?.path ?? '~', lines: [] } },
         tabs: st.tabs.map((s) => (s.id === st.active ? { ...s, tree: insert(s.tree, target, to, id), focus: id, zoom: false } : s)),
       };
     });
