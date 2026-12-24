@@ -24,6 +24,7 @@ mods() {
   node --experimental-strip-types site/src/components/window-layout.test.mjs
   node clients/linux/tools/test-keys.mjs
   node clients/linux/tools/test-motion.mjs
+  node clients/linux/tools/test-settings.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-palette-match.mjs
@@ -35,6 +36,7 @@ mods() {
   node services/telemetry/test.mjs
   python3 clients/linux/tools/test_migrate.py
   python3 clients/linux/tools/test_remote_input.py
+  python3 clients/linux/tools/test_settings_keys.py
 }
 
 bench() {

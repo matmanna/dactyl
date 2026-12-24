@@ -8,6 +8,9 @@ import sys
 
 DEFAULTS = {"telemetry": False}
 
+# keys Dactyl takes over from herdr-app: only where the key is still bound to herdr-app's own command
+TAKEOVERS = [("global", "ctrl-,", "app.settings", {"command": "mod.open", "args": {"name": "dactyl-settings"}})]
+
 
 def load(path):
     if not os.path.exists(path):
@@ -47,6 +50,13 @@ def seed_defaults(keys):
                 keys.setdefault(scope, {}).setdefault(key, command)
 
 
+def take_over(keys):
+    for scope, key, theirs, ours in TAKEOVERS:
+        binds = keys.setdefault(scope, {})
+        if binds.get(key, theirs) == theirs:
+            binds[key] = ours
+
+
 def layouts(src, dst):
     """copy the shipped layouts, keeping the theme picked in each: herdr-app stores it in the layout file or beside it"""
     for name in sorted(n for n in os.listdir(src) if n.endswith(".json")):
@@ -73,6 +83,7 @@ def main(src, home, own):
     seed_defaults(keys)
     for scope, binds in load(os.path.join(src, "keys.json")).items():
         keys.setdefault(scope, {}).update(binds)
+    take_over(keys)
     save(os.path.join(home, "keys.json"), keys)
 
     programs = load(os.path.join(home, "programs.json"))

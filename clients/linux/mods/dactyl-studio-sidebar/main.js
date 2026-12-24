@@ -451,7 +451,7 @@ export default class DactylStudioSidebar extends View {
     const footer = (
       h_flex().id("studio-footer").w_full().h(32).px(4).gap(4).items_center().flex_none().mt(6)
         .child(footBtn("f-theme", "theme", () => this.menu("theme", {}), false))
-        .child(footBtn("f-settings", "settings", () => run("app.settings"), false))
+        .child(footBtn("f-settings", "settings", () => run("mod.open", { name: "dactyl-settings" }), false))
         .child(div().flex_1())
         .child(footBtn("f-search", window()?.platform === "macos" ? "command" : "search", () => this.openPalette(), false))
         .child(footBtn("f-activity", "eye", () => setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"), blocked > 0, activity))

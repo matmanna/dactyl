@@ -1,0 +1,494 @@
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import {
+  theme, themes, run, closeOverlay, props, layout, layouts, layoutOptions, settings, fonts, machines,
+  shared, setShared, appHome, home, readTextFile, notify, playSound, updates, checking,
+} from "herdr";
+import { editJson } from "./dactyl-save.js";
+import { LAYOUTS } from "./dactyl-arrange.js";
+import { switchControl } from "./dactyl-switch.js";
+import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
+import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
+import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeChoices, themeLabel, withPath } from "./model.js";
+
+const NARROW = 600;
+const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
+const settingsFile = () => `${appHome()}/settings.json`;
+const coreConfig = () => `${home()}/.config/dactyl-core/config.toml`;
+const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
+
+// Dactyl's dark theme gives hover and selected the card's own color, which shows nothing on it
+const lifted = (t, color) => (color === t.popover ? t.border : color);
+
+export default class DactylSettings extends View {
+  init(_props, cx) {
+    this.overlay = props()?.overlay;
+    this.section = sectionId(props()?.section);
+    this.query = "";
+    this.sel = -1;
+    this.pick = null;
+    this.narrow = false;
+    this.person = {};
+    this.themeNow = {};
+    this.choice = null;
+    this.version = undefined;
+    this.update = null;
+    this.busy = null;
+    this.hasCoreConfig = false;
+    this.writing = Promise.resolve();
+    this.scroller = ScrollHandle.new();
+    this.handle = cx.focus_handle();
+    this.input = InputState.new({ placeholder: "Search settings" });
+    this.input.on("change", (_e, cx) => this.typed(cx));
+    this.input.on("submit", (_e, cx) => this.enter(cx));
+    this.input.focus();
+    cx.timer.after(300, () => { if (this.sel < 0) this.input.focus(); });
+    if (checking()) return;
+    setShared("dactyl.settings.open", this.overlay);
+    cx.spawn(async (cx) => {
+      await this.load();
+      cx.notify();
+      try { this.version = await installedVersion(); } catch { this.version = null; }
+      cx.notify();
+    });
+  }
+
+  async load() {
+    try { this.person = JSON.parse((await readTextFile(settingsFile())) ?? "{}") ?? {}; } catch { this.person = {}; }
+    await this.readTheme();
+    try { this.choice = await readChoice(); } catch {}
+    try { this.hasCoreConfig = (await readTextFile(coreConfig())) !== null; } catch {}
+  }
+
+  // a picked theme is kept beside the layout, else in it, else in settings.json
+  async readTheme() {
+    const name = shared("layout");
+    for (const file of [`${appHome()}/layouts/.state/${name}.json`, `${appHome()}/layouts/${name}.json`]) {
+      try {
+        const found = JSON.parse((await readTextFile(file)) ?? "{}").theme;
+        if (found && typeof found === "object") {
+          this.themeNow = { ...found };
+          return;
+        }
+      } catch {}
+    }
+    const mine = this.person.theme;
+    this.themeNow = mine && typeof mine === "object" ? { ...mine } : {};
+  }
+
+  // writes go one at a time, so quick presses do not overwrite each other
+  save(cx, key, value) {
+    this.person = withPath(this.person, key, value);
+    this.writing = this.writing
+      .then(() => editJson(settingsFile(), (data) => withPath(data, key, value)))
+      .catch((e) => notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }));
+    cx.notify();
+  }
+
+  setOption(cx, key, value) {
+    const now = shared("layout");
+    for (const name of LAYOUTS.includes(now) ? LAYOUTS : [now]) this.save(cx, `layouts.${name}.${key}`, value);
+  }
+
+  read(key, fallback) {
+    let v = this.person;
+    for (const part of key.split(".")) v = v?.[part];
+    return v ?? fallback;
+  }
+
+  // settings() is what the window runs with, which the layout may set for itself
+  live(key, fallback) {
+    return settings()?.[key] ?? this.read(key, fallback);
+  }
+
+  dismiss() {
+    closeOverlay(this.overlay);
+  }
+
+  close() {
+    if (!checking() && shared("dactyl.settings.open") === this.overlay) setShared("dactyl.settings.open", null);
+  }
+
+  // leaving for something else: let the last write land first
+  leave(cx, then) {
+    cx.spawn(async () => {
+      await this.writing;
+      this.dismiss();
+      then();
+    });
+  }
+
+  command(cx, name, args) {
+    this.leave(cx, () => run(name, args));
+  }
+
+  edit(cx, name, path) {
+    this.command(cx, "terminal.open", { name, argv: ["sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$1"', "sh", path] });
+  }
+
+  rows() {
+    const rows = [];
+    const add = (section, id, title, control, more = {}) => rows.push({ section, id, title, ...control, ...more });
+    const toggle = (on, set) => ({ type: "switch", value: Boolean(on), set });
+    const seg = (value, options, set) => ({ type: "seg", value, options, set });
+    const step = (value, values, set, label = String) => ({ type: "step", value, values, set, label });
+    const pick = (value, shown, options, set) => ({ type: "pick", value, shown, options, set });
+    const button = (label, press) => ({ type: "button", label, press });
+    const key = (name, fallback, k = name) => (cx, v) => this.save(cx, k, v === fallback ? undefined : v);
+
+    const name = shared("layout");
+    const options = layout()?.options ?? {};
+    const active = layoutOptions() ?? {};
+    const option = (section, id, words) => {
+      const spec = options[id];
+      if (spec?.kind !== "choice") return;
+      const list = spec.choices.map((c) => ({ value: c.value, label: OPTION_WORDS[c.value] ?? c.label }));
+      add(section, id, spec.label, seg(active[id], list, (cx, v) => this.setOption(cx, id, v)), { words });
+    };
+
+    add("appearance", "appearance", "Light or dark", seg(this.read("appearance", "system"),
+      [{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }],
+      (cx, v) => this.save(cx, "appearance", v === "system" ? undefined : v)), { words: "follow system appearance mode" });
+    for (const half of ["light", "dark"]) {
+      const list = themeChoices(themes(), name, half === "light");
+      const now = this.themeNow[half];
+      add("appearance", `theme-${half}`, `${half === "light" ? "Light" : "Dark"} theme`, pick(now, now ? themeLabel(now) : "Default", list, (cx, v) => {
+        this.themeNow = { ...this.themeNow, [half]: v };
+        run("app.theme", { name: v });
+        cx.notify();
+      }), { words: "color colour scheme charcoal" });
+    }
+    const have = layouts();
+    if (LAYOUTS.every((n) => have.includes(n))) {
+      const glass = name === "dactyl-glass" || name === "dactyl-frost";
+      const blur = glass ? name === "dactyl-glass" : shared("dactyl.glass.blur") !== false;
+      if (LAYOUTS.includes(name)) add("appearance", "glass", "Glass window", toggle(glass, (cx, on) => this.switchLayout(cx, on ? (blur ? "dactyl-glass" : "dactyl-frost") : "dactyl")), { words: "translucent transparent see through" });
+      if (glass) add("appearance", "blur", "Blur behind the glass", toggle(blur, (cx, on) => {
+        setShared("dactyl.glass.blur", on);
+        this.switchLayout(cx, on ? "dactyl-glass" : "dactyl-frost");
+      }), { words: "frost" });
+    }
+    add("appearance", "zoom", "Zoom", step(Number(this.live("zoom", 1)), range(0.5, 3, 0.1), (cx, v) => this.save(cx, "zoom", v), percent), { words: "size scale bigger smaller" });
+    const families = () => fonts().map((f) => ({ value: f, label: f }));
+    const font = (id, title, fallback) => add("appearance", id, title, pick(this.live(id, fallback), this.live(id, fallback),
+      () => [{ value: undefined, label: `Default (${fallback})` }, ...families()], (cx, v) => this.save(cx, id, v)), { words: "font typeface family" });
+    font("font", "Terminal font", "JetBrains Mono");
+    add("appearance", "font_size", "Terminal font size", step(Number(this.live("font_size", 14)), range(8, 32, 1), (cx, v) => this.save(cx, "font_size", v)), { words: "text bigger smaller" });
+    font("ui_font", "Interface font", "Geist");
+    option("appearance", "pane_gaps", "spacing split");
+    option("appearance", "reduce_motion", "animation");
+
+    option("layout", "sidebar", "side panel position hide");
+    option("layout", "bar", "tabs top bottom");
+    option("layout", "bar_tabs", "tabs sidebar");
+
+    add("terminal", "line_height", "Line height", step(Number(this.live("terminal_line_height", 1)), range(0.8, 2, 0.1), (cx, v) => this.save(cx, "terminal_line_height", v), percent), { words: "spacing row" });
+    add("terminal", "cell_width", "Letter spacing", step(Number(this.live("terminal_cell_width", 1)), range(0.8, 2, 0.05), (cx, v) => this.save(cx, "terminal_cell_width", v), percent), { words: "cell width column" });
+    add("terminal", "weight", "Font weight", step(Number(this.live("font_weight", 500)), range(100, 900, 100), (cx, v) => this.save(cx, "font_weight", v)), { words: "bold thin" });
+    add("terminal", "ligatures", "Font ligatures", toggle(this.live("font_ligatures", false), key("font_ligatures", false)));
+    add("terminal", "contrast", "Minimum text contrast", seg(Number(this.live("minimum_contrast", 1)),
+      [{ value: 1, label: "Off" }, ...[1.6, 3, 4.5, 7].map((v) => ({ value: v, label: String(v) }))], key("minimum_contrast", 1)), { words: "readability accessibility" });
+    add("terminal", "scroll_speed", "Scroll speed", step(Number(this.live("terminal_scroll_speed", 1)), SPEEDS, (cx, v) => this.save(cx, "terminal_scroll_speed", v), percent), { words: "wheel trackpad" });
+    add("terminal", "scrollbars", "Scrollbar", toggle(this.live("pane_scrollbars", true), key("pane_scrollbars", true)), { words: "scrollback position" });
+    add("terminal", "copy_on_select", "Copy when you select", toggle(this.read("copy_on_select", true), key("copy_on_select", true)), { words: "clipboard mouse" });
+    add("terminal", "clipboard_write", "Programs can set the clipboard", toggle(this.read("clipboard_write", true), key("clipboard_write", true)), { words: "osc 52 copy permission" });
+    if (this.hasCoreConfig) add("terminal", "core_config", "Scrollback and restore", button("Edit file", (cx) => this.edit(cx, "dactyl-core config", coreConfig())),
+      { note: "How much history is kept, and what comes back after a restart", words: "resume relaunch history config" });
+
+    add("notifications", "sounds", "Sounds", toggle(this.read("sounds.enabled", true), key("sounds.enabled", true)),
+      { note: "When an agent needs you, or finishes while you are away", words: "alert mute audio bell" });
+    add("notifications", "test_sound", "Test the sound", button("Play", () => playSound("blocked")), { words: "alert audio" });
+
+    add("keyboard", "keys", "All shortcuts", button("Show", (cx) => this.command(cx, "app.help")), { words: "keys bindings help" });
+    add("keyboard", "edit_keys", "Change shortcuts", button("Edit file", (cx) => this.edit(cx, "keys", `${appHome()}/keys.json`)),
+      { note: "An update puts Dactyl's own keys back", words: "keybindings rebind hotkeys" });
+    add("keyboard", "sequences", "Key sequences", button("Edit file", (cx) => this.edit(cx, "key sequences", `${appHome()}/dactyl/sequences.json`)), { words: "leader chord prefix" });
+
+    for (const m of machines()) {
+      add("machines", `machine-${m.name ?? ""}`, m.name ?? "This computer", {
+        type: "info", shown: { ready: "Connected", loading: "Connecting", unavailable: "Offline" }[m.layout] ?? "",
+      }, { words: "host remote ssh device" });
+    }
+    add("machines", "add_machine", "Add a machine over SSH", button("Add", (cx) => this.command(cx, "mod.open", { name: "machine-add" })), { words: "host remote" });
+    add("machines", "rex", "Connect to a Rex server", button("Connect", (cx) => this.command(cx, "mod.open", { name: "dactyl-rex" })), { words: "host remote" });
+    add("machines", "edit_machines", "Rename, update or remove", button("Open", (cx) => this.command(cx, "app.settings", { section: "machines" })),
+      { note: "In Herdr's settings", words: "manage machine delete" });
+
+    const info = this.update;
+    const newer = info?.available;
+    const version = this.version === undefined ? "" : this.version ? `Dactyl ${this.version}` : "Dactyl, built from source";
+    if (this.version) {
+      add("about", "version", version, button(this.busy ?? (newer ? `Install ${info.latest}` : "Check for updates"), (cx) => this.updateNow(cx)),
+        { note: info && !newer ? "Up to date" : undefined, words: "version upgrade" });
+      add("about", "auto_update", "Check for updates daily", toggle(this.read("updates", "auto") !== "off", (cx, on) => this.save(cx, "updates", on ? undefined : "off")), { words: "automatic" });
+    } else {
+      add("about", "version", version || "Dactyl", { type: "info", shown: updates()?.app?.version ? `herdr-app ${updates().app.version}` : "" }, { words: "version" });
+    }
+    if (this.choice) add("about", "telemetry", "Share anonymous usage data", toggle(this.choice.share, (cx, on) => {
+      this.choice = { ...this.choice, share: on };
+      cx.spawn(async (cx) => {
+        if (!(await choose(on))) {
+          this.choice = await readChoice();
+          notify({ title: "Not saved", level: "error" });
+          cx.notify();
+        }
+      });
+      cx.notify();
+    }), { words: "telemetry privacy analytics tracking" });
+    add("about", "shared_what", "What is shared", button("Open page", (cx) => cx.open_url(DETAILS_URL)), { words: "telemetry privacy" });
+    add("about", "server", "Terminal server", button("Change", (cx) => this.command(cx, "mod.open", { name: "dactyl-core-switch" })), { words: "core dactyl-core herdr-core backend" });
+    add("about", "diagnostics", "Diagnostics", button("Open", (cx) => this.command(cx, "mod.open", { name: "dactyl-diagnostics" })), { words: "logs errors troubleshooting" });
+    add("about", "herdr", "Herdr settings", button("Open", (cx) => this.command(cx, "app.settings")), { note: "Other layouts and everything not listed here", words: "advanced" });
+    return rows;
+  }
+
+  // the theme shown is kept per layout, so it is read again once the new one is up
+  switchLayout(cx, name) {
+    run("layout.switch", { name });
+    cx.spawn(async (cx) => {
+      await cx.sleep(1500);
+      await this.readTheme();
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  updateNow(cx) {
+    if (this.busy) return;
+    const install = this.update?.available;
+    this.busy = install ? "Installing" : "Checking";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        if (install) {
+          await installUpdate();
+          this.update = null;
+          this.version = await installedVersion();
+        } else this.update = await checkUpdate();
+      } catch (e) {
+        notify({ title: install ? "Not updated" : "Could not check", body: String(e?.message ?? e), level: "error" });
+      }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  typed(cx) {
+    this.query = this.input.value();
+    this.sel = this.query ? 0 : -1;
+    this.reveal = true;
+    cx.notify();
+  }
+
+  // the rows on screen: a setting's choices while one is being picked
+  shown() {
+    if (this.pick) {
+      const q = this.query.toLowerCase();
+      return this.pick.options.filter((o) => o.label.toLowerCase().includes(q))
+        .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: o.value === this.pick.row.value }));
+    }
+    return filterRows(this.rows(), this.query.trim(), this.section);
+  }
+
+  go(cx, section) {
+    this.section = section;
+    this.sel = -1;
+    this.pick = null;
+    this.clear();
+    this.input.focus();
+    cx.notify();
+  }
+
+  clear() {
+    this.query = "";
+    this.input.set_value("");
+    this.reveal = true;
+  }
+
+  openPick(cx, row) {
+    const options = typeof row.options === "function" ? row.options() : row.options;
+    this.pick = { row, options, back: { query: this.query, sel: this.sel } };
+    this.clear();
+    this.sel = Math.max(0, options.findIndex((o) => o.value === row.value));
+    this.reveal = true;
+    this.input.focus();
+    cx.notify();
+  }
+
+  closePick(cx) {
+    const { back } = this.pick;
+    this.pick = null;
+    this.query = back.query;
+    this.input.set_value(back.query);
+    this.sel = back.sel;
+    this.reveal = true;
+    this.input.focus();
+    cx.notify();
+  }
+
+  act(cx, row) {
+    if (!row) return;
+    if (row.type === "switch") row.set(cx, !row.value);
+    else if (row.type === "seg") row.set(cx, turned(row.options.map((o) => o.value), row.value, 1, true));
+    else if (row.type === "button") row.press(cx);
+    else if (row.type === "pick") this.openPick(cx, row);
+    else if (row.type === "choice") {
+      this.pick.row.set(cx, row.option.value);
+      this.closePick(cx);
+    }
+  }
+
+  nudge(cx, row, by) {
+    if (row.type === "switch") { if (row.value !== by > 0) row.set(cx, by > 0); }
+    else if (row.type === "seg") {
+      const next = turned(row.options.map((o) => o.value), row.value, by);
+      if (!same(next, row.value)) row.set(cx, next);
+    } else if (row.type === "step") {
+      const next = stepped(row.values, row.value, by);
+      if (next !== row.value) row.set(cx, next);
+    } else if (row.type === "pick" && by > 0) this.openPick(cx, row);
+  }
+
+  enter(cx) {
+    this.act(cx, this.shown()[Math.max(0, this.sel)]);
+  }
+
+  // the arrows leave the search box for the rows, where left, right and space change them
+  select(cx, at, count) {
+    this.sel = Math.max(-1, Math.min(count - 1, at));
+    if (this.sel < 0) this.input.focus();
+    else this.handle.focus();
+    this.reveal = true;
+    cx.notify();
+  }
+
+  key(e, cx) {
+    const rows = this.shown();
+    const k = e.key;
+    const mods = e.modifiers ?? {};
+    if (mods.control || mods.alt || mods.platform) return;
+    if (k === "escape") {
+      if (this.pick) this.closePick(cx);
+      else if (this.query) { this.clear(); this.sel = -1; this.input.focus(); cx.notify(); }
+      else this.dismiss();
+    } else if (k === "down") this.select(cx, this.sel + 1, rows.length);
+    else if (k === "up") this.select(cx, this.sel - 1, rows.length);
+    else if (k === "tab") this.select(cx, this.sel + (mods.shift ? -1 : 1), rows.length);
+    else if ((k === "pageup" || k === "pagedown") && !this.pick) {
+      this.go(cx, turned(SECTIONS.map(([id]) => id), this.section, k === "pageup" ? -1 : 1, true));
+    } else if (this.sel >= 0 && this.handle.is_focused() && (k === "left" || k === "right")) {
+      if (rows[this.sel]) this.nudge(cx, rows[this.sel], k === "right" ? 1 : -1);
+    } else if (this.sel >= 0 && this.handle.is_focused() && (k === "enter" || k === "space")) this.act(cx, rows[this.sel]);
+    else if (this.handle.is_focused() && (e.key_char || k === "backspace")) {
+      const next = k === "backspace" ? this.query.slice(0, -1) : this.query + e.key_char;
+      this.input.set_value(next);
+      this.input.set_selected_range({ start: next.length, end: next.length });
+      this.input.focus();
+      this.query = next;
+      this.sel = next ? 0 : -1;
+      cx.notify();
+    } else return;
+    cx.stop_propagation();
+  }
+
+  control(t, row) {
+    const id = `set-${row.id}`;
+    if (row.type === "switch") return switchControl({ id, on: row.value, label: row.title, onChange: (next, cx) => {
+      row.set(cx, next);
+      // the switch keeps the keyboard after a click, and typing should still search
+      (this.sel < 0 ? this.input : this.handle).focus();
+      cx.notify();
+    } });
+    if (row.type === "seg") {
+      return h_flex().flex_none().flex_wrap().justify_end().gap(2).children(row.options.map((o, i) => {
+        const on = same(o.value, row.value);
+        return div().id(`${id}-${i}`).h(28).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(13)
+          .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(lifted(t, t.selected)).font_medium())
+          .hover((s) => s.bg(on ? lifted(t, t.selected) : lifted(t, t.hover)).text_color(t.foreground))
+          .on_click((_e, cx) => { if (!on) row.set(cx, o.value); })
+          .child(o.label);
+      }));
+    }
+    const small = (bid, text, press) => div().id(bid).h(28).min_w(28).px(10).flex().flex_none().items_center().justify_center().rounded(7)
+      .cursor_pointer().text_size(13).text_color(t.foreground).border(1).border_color(t.border)
+      .hover((s) => s.bg(lifted(t, t.hover))).active((s) => s.opacity(0.8)).on_click(press).child(text);
+    if (row.type === "step") {
+      return h_flex().flex_none().gap(4).items_center()
+        .child(small(`${id}-less`, "-", (_e, cx) => this.nudge(cx, row, -1)))
+        .child(div().w(54).flex().justify_center().text_size(13).text_color(t.foreground).child(row.label(row.value)))
+        .child(small(`${id}-more`, "+", (_e, cx) => this.nudge(cx, row, 1)));
+    }
+    if (row.type === "button") return small(id, row.label, (_e, cx) => row.press(cx));
+    if (row.type === "pick") {
+      return div().id(id).h(28).max_w(220).px(10).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(13)
+        .text_color(t.foreground).border(1).border_color(t.border).hover((s) => s.bg(lifted(t, t.hover)))
+        .on_click((_e, cx) => this.openPick(cx, row)).child(div().truncate().child(String(row.shown ?? "")));
+    }
+    if (row.type === "choice") return div().flex_none().text_size(12).text_color(t.muted).child(row.current ? "Current" : "");
+    return div().flex_none().text_size(13).text_color(t.muted).child(row.shown ?? "");
+  }
+
+  line(t, row, i, last) {
+    const choice = row.type === "choice";
+    const chosen = this.sel === i;
+    // the rule is inside the row, so each setting is one child for scroll_to_item
+    return v_flex().id(`row-${row.id}`).flex_none().w_full().px(12)
+      .child(h_flex().id(`hit-${row.id}`).w_full().min_h(choice ? 34 : 52).py(choice ? 4 : 10).px(12).gap(16).items_center().flex_wrap().rounded(8)
+        .when(chosen, (e) => e.bg(lifted(t, t.hover)))
+        .when(choice, (e) => e.cursor_pointer().hover((s) => s.bg(lifted(t, t.hover))).on_click((_e, cx) => this.act(cx, row)))
+        .child(v_flex().flex_1().min_w(150).gap(2)
+          .child(div().text_size(14).text_color(t.foreground).child(row.title))
+          .when(Boolean(row.note), (e) => e.child(div().text_size(12).text_color(t.muted).child(row.note))))
+        .child(this.control(t, row)))
+      .when(!last && !choice, (e) => e.child(div().mx(12).h(1).flex_none().bg(t.border)));
+  }
+
+  render(cx) {
+    const t = theme();
+    const rows = this.shown();
+    this.sel = Math.min(this.sel, rows.length - 1);
+    const searching = Boolean(this.query.trim()) && !this.pick;
+    const heading = this.pick ? this.pick.row.title : searching ? "Results" : SECTIONS.find(([id]) => id === this.section)[1];
+    const nav = SECTIONS.map(([id, label]) => {
+      const on = id === this.section && !searching;
+      return div().id(`nav-${id}`).h(30).px(10).flex().flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
+        .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(lifted(t, t.selected)).font_medium())
+        .hover((s) => s.bg(on ? lifted(t, t.selected) : lifted(t, t.hover)).text_color(t.foreground))
+        .on_click((_e, cx) => this.go(cx, id)).child(label);
+    });
+    if (this.reveal && rows.length) {
+      this.reveal = false;
+      this.scroller.scroll_to_item(Math.max(0, this.sel));
+    }
+    const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
+      .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
+      .child(Input.new(this.input).flex_1().h_full().text_size(14).text_color(t.foreground))
+      .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.muted)
+        .hover((s) => s.bg(lifted(t, t.hover)).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
+    const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
+      .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
+      .when(Boolean(this.pick), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.closePick(cx)).child("Back")));
+    const list = div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
+      .overflow_y_scroll().track_scroll(this.scroller)
+      .children(rows.length ? rows.map((r, i) => this.line(t, r, i, i === rows.length - 1))
+        : [div().px(24).py(12).text_size(13).text_color(t.muted).child("No matching settings")]);
+    const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title).child(list);
+    const side = this.narrow
+      ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
+      : v_flex().id("set-nav").flex_none().w(172).h_full().p(10).gap(2).overflow_y_scroll().border_r(1).border_color(t.border).children(nav);
+    // the mod covers the window and draws its own card, which shrinks to fit at any size or zoom
+    const card = (this.narrow ? v_flex() : h_flex()).id("set-card").w(760).h(580).max_w_full().max_h_full().bg(t.popover).rounded(12)
+      .border(1).border_color(t.border).shadow_xl().overflow_hidden()
+      .on_mouse_down_out(() => this.dismiss())
+      .on_size_change((size, cx) => {
+        const narrow = size.width < NARROW;
+        if (narrow !== this.narrow) { this.narrow = narrow; cx.notify(); }
+      })
+      .child(side)
+      .child(body);
+    return div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle)
+      .on_key_down((e, cx) => this.key(e, cx))
+      .child(card);
+  }
+}

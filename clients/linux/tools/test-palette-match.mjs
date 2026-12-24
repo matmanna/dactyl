@@ -1,6 +1,6 @@
 // run: node clients/linux/tools/test-palette-match.mjs
 import { rank, scoreText } from "../mods/dactyl-palette/match.js";
-import { COMMANDS, SETTINGS, aliasesFor, topicsIn } from "../mods/dactyl-palette/catalog.js";
+import { COMMANDS, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn } from "../mods/dactyl-palette/catalog.js";
 
 const entries = [];
 const add = (e) => entries.push({ ...e, aliases: aliasesFor(e.topics, e.words) });
@@ -13,6 +13,10 @@ add({ id: "tab:t2", scope: "place", title: "dactyl / claude", where: "sessions /
 add({ id: "machine:buildbox", scope: "place", title: "New session on buildbox", where: "machines", topics: ["machine", "session"], words: [] });
 for (const [name, args, title, where, topics, words, boost = 0] of COMMANDS) {
   add({ id: `cmd:${name}:${JSON.stringify(args)}`, scope: "command", title, where: `commands / ${where}`, topics, words: words.split(","), boost });
+}
+add({ id: "settings:open", scope: "command", title: "Open settings", where: "commands / app", topics: ["settings"], words: ["preferences"] });
+for (const section of ["appearance", "layout", "terminal", "notifications", "keyboard", "machines", "about"]) {
+  add({ id: `settings:${section}`, scope: "command", title: `Settings: ${section}`, where: "commands / app", topics: ["settings", ...(SECTION_TOPICS[section] ?? [])], words: [section], boost: -20 });
 }
 add({ id: "cmd:layout.toggle:sidebar", scope: "command", title: "Toggle sidebar", where: "commands / layout", topics: ["sidebar"], words: ["hide", "show"] });
 for (const [mod, title, words] of [
@@ -47,15 +51,15 @@ const cases = [
   ["colour", ["Appearance", "Theme: Dactyl"], ["Theme: Dactyl Light"]],
   ["color", ["Appearance", "Theme: Dactyl"], []],
   ["dark", ["Appearance", "Theme: Dactyl"], ["Theme: Dactyl Night"]],
-  ["telemetry", "Telemetry: turn on or off", ["Herdr usage data", "Settings: privacy"]],
-  ["privacy", "Settings: privacy", ["Telemetry: turn on or off", "Herdr usage data"]],
+  ["telemetry", "Telemetry: turn on or off", ["Herdr usage data", "Settings: about"]],
+  ["privacy", "Telemetry: turn on or off", ["Herdr usage data", "Settings: about"]],
   ["resume", "Resume rules: open config file", ["Restart Dactyl"]],
   ["restart", "Restart Dactyl", ["Restart to update", "Resume rules: open config file"]],
   ["relaunch", ["Restart Dactyl", "Resume rules: open config file"], ["Restart Dactyl"]],
-  ["notifications", ["Alert sounds", "Settings: alerts"], ["Alert sounds", "Settings: alerts"]],
-  ["toast", ["Alert sounds", "Settings: alerts"], []],
+  ["notifications", ["Alert sounds", "Settings: notifications"], ["Alert sounds", "Settings: notifications"]],
+  ["toast", ["Alert sounds", "Settings: notifications"], []],
   ["ligatures", "Font ligatures"],
-  ["setings", "Open settings", ["Settings: look"]],
+  ["setings", "Open settings", []],
   ["telemtry", "Telemetry: turn on or off"],
   ["sidbar", ["Toggle sidebar", "Sidebar activity view"], ["Toggle sidebar"]],
   ["website", "website"],
