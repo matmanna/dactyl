@@ -1226,7 +1226,11 @@ local function run_block()
   for event, fn in pairs(def.events or {}) do
     if type(fn) == "function" then wanted[#wanted + 1] = event end
   end
-  request("block_start", { events = wanted, flavor = name, title = def.title, files = files() })
+  local watch = true
+  for _, s in ipairs(settings) do
+    if s.key == "dactyl.watch" then watch = s.value ~= false end
+  end
+  request("block_start", { events = wanted, flavor = name, title = def.title, files = files(), watch = watch })
 
   local function draw()
     drawing = true

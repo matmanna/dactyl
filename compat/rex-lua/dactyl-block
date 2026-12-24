@@ -401,9 +401,8 @@ class Block(lua.Host):
                 self.incoming.append({"kind": "end"})
 
     def watch_files(self, req):
-        found = plugins.report(self.boot["config"])
         files = plugins.watched(self.boot["config"], {"files": req.get("files") or []})
-        self.watch = plugins.Watch(files, plugins.setting(found, "dactyl.watch", True) is not False)
+        self.watch = plugins.Watch(files, req.get("watch") is not False)
         self.loaded = [plugins.digest(f) for f in files]
         self.flavor = req["flavor"]
         if os.environ.pop("DACTYL_BLOCK_RELOADED", None):
@@ -422,6 +421,7 @@ class Block(lua.Host):
             broken = self.flavor + " is no longer declared"
         if broken:
             self.notice, self.notice_until = "Still running the old version. " + broken, None
+            self.op_block_log({"text": self.notice})
             return True
         self.reload()
 

@@ -15,6 +15,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import select
 import signal
 import struct
@@ -78,7 +79,11 @@ def report(config):
 
 
 def error_of(found):
-    return next(("%s: %s" % (i["at"], i["text"]) for i in found["issues"] if i["level"] == "error"), None)
+    """the first error, short enough for one line of a block"""
+    for i in found["issues"]:
+        if i["level"] == "error":
+            text = re.sub(r"(?:[^\s:]*/)+(?=[^\s/:]+\.lua)", "", i["text"])
+            return text if re.match(r"[^\s:]+\.lua:\d+", text) else "%s: %s" % (i["at"], text)
 
 
 def setting(found, key, default):

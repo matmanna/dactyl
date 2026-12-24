@@ -32,7 +32,7 @@ def rows(options):
 
 def draw(options):
     width = shutil.get_terminal_size().columns
-    bar = max(10, min(40, width - 36))
+    bar = max(6, min(40, width - 34))
     lines = ["\x1b[1mDisk and memory\x1b[0m", ""]
     for name, used, total in rows(options):
         if not total:
@@ -41,7 +41,7 @@ def draw(options):
         share = used / total
         filled = round(share * bar)
         colour = "31" if share > 0.9 else "36"
-        lines.append("  %-10s \x1b[%sm%s\x1b[0m%s %3d%%  %.0f of %.0f GiB" % (
+        lines.append("  %-10s \x1b[%sm%s\x1b[0m%s %3d%%  %.0f/%.0f GiB" % (
             name[:10], colour, "#" * filled, "-" * (bar - filled), round(share * 100), used / GIB, total / GIB))
     lines += ["", "\x1b[2mq quit\x1b[0m"]
     sys.stdout.write("\x1b[H" + "".join(line + "\x1b[K\r\n" for line in lines) + "\x1b[J")

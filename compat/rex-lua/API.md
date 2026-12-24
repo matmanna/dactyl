@@ -65,8 +65,8 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `require` loads files beside the script or config | same | works |
 | config at `~/.config/rex/init.lua` | read when `~/.config/dactyl/init.lua` is absent | works |
 | `REX_CONFIG` | read, after `DACTYL_LUA_CONFIG` | works |
-| `rex config reload` | none needed, each call loads the file | partial: nothing stays loaded, so key bindings reach the window only through the export below |
-| `rex config check [PATH]` | `dactyl-lua config check [PATH]` | partial: prints path, exists, bindings, removals, modes, actions, settings, hosts and each mistake. no resume rule count. `--json` prints counts and issues |
+| `rex config reload` | `rex config reload`, `dactyl-lua config reload [--json]` | partial: running blocks read the file again. prints a generation and diagnostics. key bindings still reach the window only through the export below |
+| `rex config check [PATH]` | `dactyl-lua config check [PATH]` | partial: prints path, exists, bindings, removals, modes, actions, settings, hosts, plugins and each mistake. no resume rule count. `--json` prints counts, plugins and issues |
 | `rex actions` | `dactyl-lua actions [--json]` | works |
 | `rex keymap` | `dactyl-lua keymap [--json]` | partial: lists the file's bindings and the dactyl command each maps to. it does not ask the window |
 | a script folder | `~/.config/dactyl/scripts`, run with `dactyl-lua run NAME` | works: a dactyl addition, rex takes paths only |
@@ -238,13 +238,73 @@ states in this section:
 | `rex.fs.mkdir(path, { exclusive })` | creates parents. `exclusive` refuses an existing folder | signature not confirmed |
 | `rex.fs.remove(path, { recursive })` | a link is removed, never followed. a folder with contents needs `recursive` | signature not confirmed |
 | `rex.fs.symlink(target, path)` | the order `ln -s` takes. never replaces | signature not confirmed |
-| `rex.plugin` (a block in any language) | accepted so a shared `init.lua` loads, with a warning. nothing is run | not possible yet: dactyl has no block plugins, and rex has not documented their protocol |
-| `rex config reload` keeps a plugin's blocks | none: end the block and run it again, state is kept by id | missing |
+| `rex.plugin` | [block plugins](#block-plugins-experimental) | partial: the declaration follows rex. a `command` plugin speaks dactyl's contract, not rex's |
+| `rex config reload` keeps a plugin's blocks | changed plugins and lua blocks restart in their panes | works |
 | `rex.profile.start`, `rex.profile.stop` | samples the lua lines on cpu time, returns the documented table | works |
 | `rex.json.array` | marks a table so that an empty one encodes as `[]` | signature not confirmed |
 | `rex.json.null`, `rex.json.decode(text, { keep_null })` | as named in rex's changelog | signature not confirmed |
 | `rex.text`, `rex.time`, `rex.lock` | none | missing: rex has not published their function names |
 | mouse, pictures, drag and drop | none | missing |
+
+## block plugins (experimental)
+
+rex publishes no plugin protocol. "from" says where a behaviour comes from: rex's docs (read 2026-12-24), rex 1.1.0-preview.4 run as a throwaway on this laptop, or dactyl.
+
+| what | in dactyl | from |
+| --- | --- | --- |
+| fields | `name`, `command` or `module`, `env`, `settings`, `enabled`. an entry with any other field or a mistake is left out with a warning | rex preview.4 |
+| `name` | lowercase letters, digits, `.` `-` `_`, up to 64. the first use of a name wins | rex preview.4 |
+| `command` | a list: the program's absolute path, then arguments. no `PATH` search, no `~` | rex preview.4 |
+| `module` | a lua file beside the configuration file. its `rex.block_type` calls are the plugin's blocks | rex preview.4 |
+| `flavors` | for `command` only: names, or `{ flavor, title, description, options_schema }`. without it, `dactyl.plugin.<name>`. rex leaves out an entry that has it | dactyl |
+| creators | a flavor is its creator's name plus one label (`example.demo.clock`) | rex preview.4 |
+| listing | `rex block types`, `rex api call block_creator.list` with `plugin` and `availability` | docs, rex preview.4 |
+| availability | `plugin_crashed`, `plugin_failed` (gave up), `plugin_disabled`. creating then fails with `block_unavailable` | docs, rex preview.4 |
+| back-off | 1, 2, 4, 8 and 16 seconds, then it gives up | rex preview.4 |
+| `server.status` | `plugins` with `name`, `availability`, `restarts`, `last_error`, `creators` | rex preview.4 |
+| restart | `rex api call server.plugin_restart '{"name":"x"}'`. errors `plugin_not_found`, `plugin_disabled` | docs, rex preview.4 |
+| events | `plugins_changed`, `block_creators_changed`, with `generation`. scripts and `rex events` hear them | docs. the `plugins_changed` payload is dactyl's |
+
+the contract for a `command` program is dactyl's own:
+
+- each block is one run of the program in the block's terminal. it draws with terminal output and reads keys from its terminal
+- environment, besides `env` from the entry:
+
+  | variable | value |
+  | --- | --- |
+  | `DACTYL_PLUGIN` | the entry's name |
+  | `DACTYL_BLOCK_FLAVOR` | the flavor asked for |
+  | `DACTYL_BLOCK_ID` | `block:<address>` |
+  | `DACTYL_SESSION_ID` | `session:<space id>` |
+  | `DACTYL_BLOCK_OPTIONS` | the block's options, as json |
+  | `DACTYL_PLUGIN_SETTINGS` | the entry's `settings`, as json |
+  | `DACTYL_BLOCK_STATE` | a file path the block may save to. it stays the same when the program is restarted |
+
+- an argument that is exactly `{flavor}`, `{id}`, `{session}` or `{options}` is replaced by that value
+- exit status 0, `ctrl+c` and closing the pane end the block. any other exit is a crash
+- a restart sends `SIGTERM` to the program's process group, then `SIGKILL` 2 seconds later
+- the crash count is shared by the plugin's blocks, and cleared after a run of 60 seconds or a restart
+- a plugin program is not sandboxed: it has your full permissions
+
+where it differs from rex:
+
+- a program written for rex's protocol does not run here, and a `command` program written for dactyl does not run on rex: rex preview.4 starts it once for the server, with no terminal (stdin is not a terminal, stdout and stderr are pipes to the log), with `REX_SERVER` and `REX_PLUGIN_PIPES=3,4`, and expects its protocol on those pipes
+- a `module` file is the form both read, as far as its `rex.block_type` code runs on both (see [custom blocks](#custom-blocks))
+- rex runs one process per plugin and treats any exit as a crash. dactyl runs one per block
+- there is no server process here: each block watches the files itself. a plugin with no open block restarts nothing
+- a removed or disabled plugin's blocks keep their panes and say so. dactyl has no `plugin_removed` state
+- a disabled `module` plugin's flavors are not listed
+- `env` and `settings` are not passed to a `module` plugin
+
+## reload
+
+- `rex config reload` (or `dactyl config reload`): a plugin block restarts when its entry, program or a file named in `command` changed. a lua block restarts when a file it was loaded from changed. others keep running
+  - rex's docs say a new version of a program waits for a restart. dactyl restarts it on reload
+- files are also watched: saving `init.lua`, or a `.lua` file a lua block was loaded with (`dofile`, `require`, the block's own file), does the same without a command. program files are not watched
+  - `rex.set("dactyl.watch", false)` turns watching off
+  - rex's docs describe no file watching
+- a lua block keeps its id, options and `self.state`, and `init` runs again. connections to `dactyl-block events` end
+- a file with an error keeps the old version running, and the block shows the error
 
 ## events
 
@@ -273,7 +333,7 @@ states in this section:
 | `session_label_changed` | a change of `rex.session` | works |
 | `session_view_changed` | after created, removed and label changes | partial: `revision` counts from the script's start |
 | `client_connected`, `client_disconnected`, `client_connection_changed` | a viewer attaching to or detaching from a terminal | partial: `client_id` only, no principal. no `client_connection_changed` |
-| `creator_changed` | none | not possible yet: one kind of block |
+| `creator_changed` | none, see `block_creators_changed` under [block plugins](#block-plugins-experimental) | not possible yet |
 | `terminal.child_exited` | core `finished`, with `exit_code` and `error` | works |
 | `terminal.pwd_changed` | the foreground program's folder, and core `pwd` (OSC 7) | partial: fires on a program change, and on each OSC 7 report a shell sends. `pwd` is a `file://` url, no `owner` |
 | `terminal.title_changed` | core `title` | partial: no `owner` |

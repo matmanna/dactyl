@@ -52,15 +52,28 @@ a block is a program with your full permissions: it can read and write your file
 - saved state: `$XDG_STATE_HOME/dactyl/blocks/<id>.json`, with errors and `rex.log` lines in `<id>.log` beside it
   - `--id` picks the state. the default is the type's name
 
+## block plugins (experimental)
+
+`rex.plugin` in `init.lua` adds blocks written in any language. each block runs the program in its terminal, so a shell script, python, go or rust program that draws a terminal ui works.
+
+- the declaration follows rex. the way dactyl talks to a `command` program is dactyl's own, because rex's is unpublished: a plugin binary built for rex will not run here
+- [API.md](API.md#block-plugins-experimental) has the fields, the environment, states and what differs
+- blocks and lua blocks restart in place when their files change
+- examples: [examples/plugins](examples/plugins)
+  - `clock.sh` (posix shell): a world clock
+  - `meter.py` (python): disk and memory
+  - `logtail.go` (go): follow and filter a log. build it first: `go build -o logtail logtail.go`
+  - add `dofile("/full/path/to/examples/plugins/init.lua")` to your `init.lua`, then `rex block new example.demo.clock` from a dactyl terminal
+
 ## how it differs from rex
 
 - a session is a space and a window is a tab, the same ones `compat/rex-cli/rex` and the dactyl window show
   - layouts are written to the window's document `herdr-app`; an open window draws them
-- there are no floating layers, block owners or block plugins
+- there are no floating layers or block owners
 - client events and `list_clients` name attached connections only by an id that lasts until dactyl-core restarts
 - `rex.text`, `rex.time` and `rex.lock` are missing: rex has not published their function names
 - on a dactyl-core without `terminal_write`, text is typed as a paste followed by enter, and without a final return only letters, digits, spaces and control keys can be pressed
-- the configuration file is loaded on each call, never by the server
+- the configuration file is loaded on each call, never by the server. running blocks load it again when it changes
 - prompts (`rex.ui.input`, `rex.ui.pick`) always answer `unsupported`
 - focus and zoom ran against a real window (`compat/rex-cli/window-test.py`); client actions only against a stand-in
 
@@ -160,7 +173,7 @@ a block is a program with your full permissions: it can read and write your file
 
 - `sh tests/smoke.sh`
   - checks `rexlayout.py` on documents alone (`tests/layout.py`)
-  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua` and `tests/blocks.py`, then stops that server by pid
+  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua`, `tests/blocks.py` and `tests/plugin_blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
 - last run: 146 script checks and 70 block checks passed, on luajit 2.1, lua 5.1 and lua 5.5
 
@@ -168,6 +181,7 @@ a block is a program with your full permissions: it can read and write your file
 
 - `dactyl-lua`: the host, python. arguments, the dactyl-core connection, events, timers, child processes, the rex-to-dactyl mapping
 - `rexlayout.py`: sessions, windows and layouts, shared with `compat/rex-cli/rex`
+- `plugins.py`: block plugins, their states, and file watching
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
 - `dactyl-block`: the block host, python. the terminal, drawing, keys, saved state and the socket, on top of `dactyl-lua`'s host
