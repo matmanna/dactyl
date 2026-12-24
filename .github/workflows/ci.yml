@@ -49,6 +49,7 @@ jobs:
           node clients/linux/tools/test-notify.mjs
           node clients/linux/tools/test-palette-match.mjs
           node clients/linux/tools/test-window.mjs
+          node clients/linux/tools/test-glass.mjs
           node --check services/install/worker.js
           node services/telemetry/test.mjs
           python3 clients/linux/tools/test_migrate.py
