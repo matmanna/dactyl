@@ -12,6 +12,7 @@ const ALIASES = { look: "appearance", alerts: "notifications", updates: "about",
 const MARKS = {
   appearance: ["sun", 0],
   layout: ["panels", 0],
+  closing: ["close", 0],
   terminal: ["terminal", 1],
   keyboard: ["keyboard", 1],
   notifications: ["bell", 1],
