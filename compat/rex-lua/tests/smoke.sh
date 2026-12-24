@@ -124,6 +124,7 @@ limited() {
 limited "a busy action is stopped" 1 "Error: timeout: action busy ran longer than 1 s" do busy
 limited "the wait counts" 1 "action sleeps ran longer than 1 s" do sleeps
 limited "a command counts" 1 "action runs ran longer than 1 s" do runs
+limited "a command that does not read its input counts" 1 "action feeds ran longer than 1 s" do feeds
 limited "a quick action has time left" 0 "in time" do quick
 limited "a busy key function is stopped" 1 "timeout: the function bound to ctrl+b ran longer than 0.5 s" do --key key-ctrl-b
 limited "a key function that waits is stopped" 1 "the function bound to ctrl+s ran longer than 0.5 s" do --key key-ctrl-s
