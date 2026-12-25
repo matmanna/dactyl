@@ -101,7 +101,7 @@ Dactyl is an operate-mode product: the person opens the window to continue work,
 
 The world is a neutral dark window with one accent for selection and status color only on the thing that needs a person. Chrome is small: a 272px Studio sidebar, a 52px top bar, tabs, and near-opaque dark panes. Ambient motion means work is in flight; other motion only answers something the person did, or announces once that something needs them: tabs and rows take 160ms ease out, an icon hops three times and rests, and the Reduce motion setting removes all of it. Popups and dialogs fade in while rising a few px (150ms, menus 120ms) and close at once; the sidebar slides into its column and out of it. There are no decorative badges, glows, gradients in the UI, or nested cards. The logo's gradient lives in the app icon only.
 
-**Sources of truth (owner decision, 2026-12-18):** the **Paper live tokens** are canonical — `window #1E1F23`, `well #17181B`, `menu #2A2C31`, `hairline #34363C`, `ink #ECEDEF`, `ink-2 #A4A7AE`, `ink-3 #8A8E96`, `select #2F6FD6`, `needs #FF7A59`, `done #6FCF97`; Inter + JetBrains Mono; text 12/13/15/17; spacing 4/8/12/16/24; radii control 8 / menu 12. The Style guide artboard's older values (`#17181C` window, `#1B1C21` sidebar, `#0F1013` terminal, `#2B2D33` selected, `#26282D` hairline, 28/20px type) are visual reference only and should not be used as tokens. `failed #F2615A` is pending its own Paper live token.
+**Sources of truth (owner decision, 2026-12-18):** the **Paper live tokens** are canonical: `window #1E1F23`, `well #17181B`, `menu #2A2C31`, `hairline #34363C`, `ink #ECEDEF`, `ink-2 #A4A7AE`, `ink-3 #8A8E96`, `select #2F6FD6`, `needs #FF7A59`, `done #6FCF97`; Inter + JetBrains Mono; text 12/13/15/17; spacing 4/8/12/16/24; radii control 8 / menu 12. The Style guide artboard's older values (`#17181C` window, `#1B1C21` sidebar, `#0F1013` terminal, `#2B2D33` selected, `#26282D` hairline, 28/20px type) are visual reference only and should not be used as tokens. `failed #F2615A` is pending its own Paper live token.
 
 **Key Characteristics:**
 - Dark neutral ground (`window #1E1F23`), recessed `well #17181B` for terminal panes/sidebar, raised `menu #2A2C31` for menus and selected rows, `hairline #34363C` for 1px separators.
@@ -116,7 +116,7 @@ The world is a neutral dark window with one accent for selection and status colo
 
 ### Live tokens
 - **Window** (`--color-window`, `#1E1F23`): app window ground and settings window.
-- **Well** (`--color-well`, `#17181B`): recessed surfaces — terminal panes and sidebar/settings rail.
+- **Well** (`--color-well`, `#17181B`): recessed surfaces (terminal panes and sidebar/settings rail).
 - **Menu** (`--color-menu`, `#2A2C31`): popovers, menus, raised surfaces and selected rows.
 - **Hairline** (`--color-hairline`, `#34363C`): 1px pane borders, dividers and separators.
 - **Ink** (`--color-ink`, `#ECEDEF`): primary text.
@@ -143,12 +143,12 @@ The world is a neutral dark window with one accent for selection and status colo
 **UI / Terminal Fonts:** Inter (`--font-ui`) for all interface text; JetBrains Mono (`--font-term`) for terminal text only.
 
 ### Hierarchy
-- **Title** (Inter, 600, 17px — `--text-title`): screen and panel titles.
-- **Lead** (Inter, 500, 15px — `--text-lead`): emphasized rows and secondary headings.
-- **Body** (Inter, 500, 13px — `--text-body`): sidebar, tabs, buttons, form labels, phone input.
-- **Small** (Inter, 400, 12px — `--text-small`): paths and status detail, row subtitles, timestamps, phone nav labels.
+- **Title** (Inter, 600, 17px, `--text-title`): screen and panel titles.
+- **Lead** (Inter, 500, 15px, `--text-lead`): emphasized rows and secondary headings.
+- **Body** (Inter, 500, 13px, `--text-body`): sidebar, tabs, buttons, form labels, phone input.
+- **Small** (Inter, 400, 12px, `--text-small`): paths and status detail, row subtitles, timestamps, phone nav labels.
 - **Terminal** (JetBrains Mono, 400, 13px / 21px line height): terminal output; pane headers may use mono for program names and paths.
-- Weights are not tokenized; keep heavy/semibold display against medium/regular labels for hierarchy. Never ship UI text below 12px except phone bottom-nav labels at 11–12px.
+- Weights are not tokenized; keep heavy/semibold display against medium/regular labels for hierarchy. Never ship UI text below 12px except phone bottom-nav labels at 11 to 12px.
 
 ## Layout
 
@@ -157,7 +157,7 @@ The world is a neutral dark window with one accent for selection and status colo
 - Top bar: 52px tall, 12px inline padding, 8px gap; sidebar toggle, device switcher pill ("api / This laptop"), tabs, activity control, "+" button; window controls at the right on Linux.
 - Pane area fills the rest; panes are rounded dark cards divided by a hairline; pane headers show program icon, name, path and a "..." menu.
 - Settings window: 920×640 in mockups; navigation rail 208px with 14px/10px padding and 2px gap; content area 28px vertical / 36px horizontal padding.
-- Activity sidebar: same 272px width, grouped Blocked / Working / Done; rows about 90–134px tall with a detail line; ages at the right edge.
+- Activity sidebar: same 272px width, grouped Blocked / Working / Done; rows about 90 to 134px tall with a detail line; ages at the right edge.
 
 **Phone reference: 390×844 artboard (deferred until the Android phase).**
 - Status bar area 62px (use Android edge-to-edge insets instead of drawing a fake status bar).
@@ -189,29 +189,29 @@ Glass ships as two optional layouts, glass and frost. The window uses the compos
 
 ## Components
 
-**Window** — `window` ground, 1px `hairline` edge, `radius-menu` corners; window controls are plain small glyph buttons at the top right on Linux (min/max/close). The left sidebar and top bar are the only permanent chrome.
+**Window**: `window` ground, 1px `hairline` edge, `radius-menu` corners; window controls are plain small glyph buttons at the top right on Linux (min/max/close). The left sidebar and top bar are the only permanent chrome.
 
-**Studio sidebar** — `well` ground, machines as bold headers, lowercase project groups under them, session rows with a 24–28px rounded app icon tile, name, dim `ink-2` path, and a right-aligned status label (Blocked `needs`, Done `done`, Working dots, Failed `failed`). Deploys is an ordinary project group. Footer holds small icon buttons (theme, search, activity/eye).
+**Studio sidebar**: `well` ground, machines as bold headers, lowercase project groups under them, session rows with a 24 to 28px rounded app icon tile, name, dim `ink-2` path, and a right-aligned status label (Blocked `needs`, Done `done`, Working dots, Failed `failed`). Deploys is an ordinary project group. Footer holds small icon buttons (theme, search, activity/eye).
 
-**Activity sidebar** — same width and styling, grouped Blocked / Working / Done. Rows show app icon tile, title (`lead` 15px), status/detail line (`small` `ink-3`), age at right, and small status pills ("Waiting for permission", "Editing Pricing.svelte", "Running 14 tests", "Generating routes"). Collapsing headers and a quiet empty state.
+**Activity sidebar**: same width and styling, grouped Blocked / Working / Done. Rows show app icon tile, title (`lead` 15px), status/detail line (`small` `ink-3`), age at right, and small status pills ("Waiting for permission", "Editing Pricing.svelte", "Running 14 tests", "Generating routes"). Collapsing headers and a quiet empty state.
 
-**Device switcher** — a 300px `menu` popover from the top-bar pill: filter/create field at top, machine headers ("This laptop", "Build box", "Cloud VM"), session rows with checkmark for current and shortcuts (Alt+1..6) right-aligned, divider, then "New session" (Ctrl+Shift+N) and "Add remote host".
+**Device switcher**: a 300px `menu` popover from the top-bar pill: filter/create field at top, machine headers ("This laptop", "Build box", "Cloud VM"), session rows with checkmark for current and shortcuts (Alt+1..6) right-aligned, divider, then "New session" (Ctrl+Shift+N) and "Add remote host".
 
-**Command palette** — 620px `menu` floating panel centered near the top: search field with magnifier, grouped results (Sessions, Resume, Machines, Extensions), selected row filled `select` with white text, shortcut hints right-aligned. Power features live here, not on the main screen.
+**Command palette**: 620px `menu` floating panel centered near the top: search field with magnifier, grouped results (Sessions, Resume, Machines, Extensions), selected row filled `select` with white text, shortcut hints right-aligned. Power features live here, not on the main screen.
 
-**Settings window** — 920×640 in mockups with a 208px `well` navigation rail (General, Appearance, Resume, Agents, Machines, Phone, Extensions, Keyboard) and `window` content column. Toggles use `select`; rows have a title, `small` `ink-3` description and a control on the right (toggle, value field, chevron). Resume page groups: Restore sessions after a restart, Relaunch programs, Ask before relaunching on a remote machine, Scrollback kept per pane (10,000 lines), Rules list with Add rule and per-row action menu.
+**Settings window**: 920×640 in mockups with a 208px `well` navigation rail (General, Appearance, Resume, Agents, Machines, Phone, Extensions, Keyboard) and `window` content column. Toggles use `select`; rows have a title, `small` `ink-3` description and a control on the right (toggle, value field, chevron). Resume page groups: Restore sessions after a restart, Relaunch programs, Ask before relaunching on a remote machine, Scrollback kept per pane (10,000 lines), Rules list with Add rule and per-row action menu.
 
-**Pane header** — small icon + program name + dim `ink-2` path, overflow "..." button; active/inactive states quiet; a divider line marks "Resumed after restart, 9:12 AM".
+**Pane header**: small icon + program name + dim `ink-2` path, overflow "..." button; active/inactive states quiet; a divider line marks "Resumed after restart, 9:12 AM".
 
-**Permission prompt (terminal)** — terminal-inline card with `needs` border, exact command in mono, numbered "1. Yes" / "2. No" affordances; on phone the same card becomes two large buttons. Yes fills `needs`, No fills `menu`. Never auto-approve.
+**Permission prompt (terminal)**: terminal-inline card with `needs` border, exact command in mono, numbered "1. Yes" / "2. No" affordances; on phone the same card becomes two large buttons. Yes fills `needs`, No fills `menu`. Never auto-approve.
 
-**Phone bottom navigation** — three tabs: Studio, Activity, Machines; 26px icons with 11–12px labels; active tab uses `select`, inactive `ink-3`.
+**Phone bottom navigation**: three tabs (Studio, Activity, Machines); 26px icons with 11 to 12px labels; active tab uses `select`, inactive `ink-3`.
 
-**Phone terminal** — nav with back button, title and machine/session subtitle, overflow menu; JetBrains Mono terminal content; permission card; key row (esc, tab, ctrl, spacer, up, down); input bar with "Message or command" and round `select` send button.
+**Phone terminal**: nav with back button, title and machine/session subtitle, overflow menu; JetBrains Mono terminal content; permission card; key row (esc, tab, ctrl, spacer, up, down); input bar with "Message or command" and round `select` send button.
 
 **Welcome** (`dactyl-welcome`): the first start of a new install, once. App icon, one line of greeting, then five looks and the window's layout (sidebar, tab bar, glass, pane gaps). Every pick changes the real window behind the card at once: the old colors fade out over the new ones, and the mascot hops with its eyes shut. It wakes, bounces and waves once when the card opens. The sidebar starts hidden. One button opens a terminal. The layout choices are the same options Settings lists. Nothing else asks for attention during that start: the telemetry question waits for the second one. This and the empty sidebar are the only places the mascot appears in the window.
 
-**Status indicators** — six fixed forms: Working (three dots with brightness steps), Blocked (`needs` dot), Done (`done` check), Failed (`failed` x), Resuming (teal spinner/ring), Offline (gray dot). Each has a short muted description in the style guide.
+**Status indicators**: six fixed forms: Working (three dots with brightness steps), Blocked (`needs` dot), Done (`done` check), Failed (`failed` x), Resuming (teal spinner/ring), Offline (gray dot). Each has a short muted description in the style guide.
 
 ## Do's and Don'ts
 
@@ -224,7 +224,6 @@ Glass ships as two optional layouts, glass and frost. The window uses the compos
 - **Do** use 44px minimum touch targets on Android and the same vocabulary as desktop.
 
 ### Don't:
-- **Don't** use the older Style guide artboard values (`#17181C`, `#1B1C21`, `#0F1013`, `#2B2D33`, `#26282D`) or its 28/20px type sizes as tokens; they are reference only.
 - **Don't** add eyebrows, decorative badges, glows, gradient blobs or nested cards to UI chrome.
 - **Don't** use the selection blue as decoration or re-theme status colors to a system accent.
 - **Don't** put brand rows or logos inside the working window. The welcome and the empty sidebar are the two exceptions.
