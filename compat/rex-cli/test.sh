@@ -627,6 +627,23 @@ R cp link :docs/linked
 eq "cp follows a link that is a source" "$([ -L "$D/home/docs/linked" ] || cat "$D/home/docs/linked")" "a"
 R cp -r odd/new :docs/
 eq "cp keeps links inside and skips a fifo" "$(readlink "$D/home/docs/new/ln") $(ls "$D/home/docs/new" | tr '\n' ' ')" "n ln n "
+# two copies of `in` in a row: links first, then a folder or files where the links are
+mkdir -p "$D/out" "$D/work/two/links/in" "$D/work/two/folder/in/sub" "$D/work/two/files/in"
+echo kept >"$D/out/f"
+ln -s "$D/out" "$D/work/two/links/in/sub"; ln -s "$D/out/f" "$D/work/two/links/in/f"; ln -s "$D/out/none" "$D/work/two/links/in/none"
+echo new >"$D/work/two/folder/in/sub/f"; echo new >"$D/work/two/folder/in/sub/g"
+for f in sub f none; do echo new >"$D/work/two/files/in/$f"; done
+# NAME FROM TO FOLDER: FROM holds links, folder and files, and FOLDER is where TO is on this disk
+two() {
+  R cp -r "$2/links/in" "$3/"
+  eq "$1: links are copied" "$(readlink "$4/in/sub")" "$D/out"
+  has "$1: a folder does not replace a link" "$(R cp -r "$2/folder/in" "$3/" 2>&1)" "in/sub: a directory cannot replace a link"
+  eq "$1: the link stays" "$(readlink "$4/in/sub")" "$D/out"
+  R cp -r "$2/files/in" "$3/"
+  eq "$1: a file replaces a link" "$(for f in sub f none; do [ -L "$4/in/$f" ] || cat "$4/in/$f"; done | tr '\n' ' ')" "new new new "
+  eq "$1: nothing outside the destination changed" "$(ls "$D/out") $(cat "$D/out/f")" "f kept"
+}
+two "cp twice" two :two "$D/home/two"
 eq "cp leaves no hidden folder" "$(hidden)" ""
 
 # forwards
@@ -827,6 +844,10 @@ code "cp from a machine, directory needs -r" 1 R cp box:far/renamed "$D/work/got
 R cp -r box:far/renamed "$D/work/got/"
 eq "cp -r from a machine" "$(readlink "$D/work/got/renamed/ln") $(cat "$D/work/got/renamed/n")" "n n"
 code "cp from a machine, missing" 1 R cp 'box:far/none*' "$D/work/got"
+two "cp twice to a machine" two box:far/two "$D/home/far/two"
+R cp -r two box:far/from
+mkdir "$D/work/got/two"
+two "cp twice from a machine" box:far/from "$D/work/got/two" "$D/work/got/two"
 R cp "box:far/in/\$(touch owned)*" "$D/work/got" 2>/dev/null
 [ -e "$D/work/owned" ] || [ -e "$D/home/owned" ] && bad "a name was run by a shell" || ok
 eq "cp with machines leaves no hidden folder" "$(hidden)" ""
