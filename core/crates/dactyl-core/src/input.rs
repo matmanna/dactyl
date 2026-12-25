@@ -677,14 +677,19 @@ impl Core {
 
     /// The process group in the foreground of terminal `id`, or -1.
     pub(crate) async fn foreground(&self, id: u32) -> i32 {
+        self.ask_foreground(id).await
+    }
+
+    /// Asks the holder now; the answer is awaited apart, so several can be on their way at once.
+    pub(crate) fn ask_foreground(&self, id: u32) -> impl Future<Output = i32> + use<> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        {
-            let mut st = self.lock();
+        let mut st = self.lock();
+        let asked = st.link(id).map(|link| link.send(&proto::frame(proto::FOREGROUND, id, &[]))).is_some();
+        if asked {
             st.foreground.entry(id).or_default().push(tx);
-            let Some(link) = st.link(id) else { return -1 };
-            link.send(&proto::frame(proto::FOREGROUND, id, &[]));
         }
-        tokio::time::timeout(Duration::from_secs(1), rx).await.ok().and_then(Result::ok).unwrap_or(-1)
+        let answer = tokio::time::timeout(Duration::from_secs(1), rx);
+        async move { if asked { answer.await.ok().and_then(Result::ok).unwrap_or(-1) } else { -1 } }
     }
 }
 
