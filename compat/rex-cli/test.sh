@@ -420,6 +420,7 @@ has "block inspect lists them all" "$(R block inspect logs --json)" "program_res
 code "block call unknown method" 1 R block call -b logs nope
 NAMED="$(R new "$(printf 'a\033]0;b\007c')" --json -- sleep 600 | J "d['session_id']")"
 eq "control characters in a name are written out" "$(R session inspect "$NAMED" | sed -n 's/^label  *//p')" 'a\x1b]0;b\x07c'
+eq "and in ls" "$(R ls | grep -cF 'a\x1b]0;b\x07c')" 1
 lacks "and in a table" "$(R window ls -A; R block ls -A)" "$(printf '\033')"
 R kill "$NAMED"
 has "actions" "$(R actions --json)" "com.superlogical.terminal.write"

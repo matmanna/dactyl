@@ -28,7 +28,6 @@ sys.path.insert(0, LUA_HOME)
 import rexlayout
 
 sys.path.insert(1, HERE)
-import machinecp
 import rexapps
 import rexskill
 from rexlayout import EXTRA_EVENTS, L_BLOCK, L_KEEP, L_SESSION, L_WINDOW, SPACE, TAB, LayoutError, new_id
@@ -71,8 +70,8 @@ def shown(text, keep=""):
     return re.sub(r"[\x00-\x1f\x7f-\x9f]", lambda m: m[0] if m[0] in keep else ascii(m[0])[1:-1], str(text))
 
 
-def table(headers, rows, clean=shown):
-    rows = [[("" if c is None else clean(c)) for c in r] for r in rows]
+def table(headers, rows):
+    rows = [[("" if c is None else shown(c)) for c in r] for r in rows]
     widths = [len(h) for h in headers]
     for r in rows:
         for i, c in enumerate(r):
@@ -759,7 +758,7 @@ def cmd_session_ls(ctx, opts, pos, command):
             emit(s["id"])
         return
     table(["ID", "LABEL", "WINDOWS", "BLOCKS"],
-          [[show_id(s["id"], opts), s["label"], len(s["windows"]), len(s["blocks"])] for s in sessions], clean=str)
+          [[show_id(s["id"], opts), s["label"], len(s["windows"]), len(s["blocks"])] for s in sessions])
 
 
 def cmd_session_inspect(ctx, opts, pos, command):
@@ -2552,6 +2551,7 @@ def server_path(path):
 
 
 def cmd_cp(ctx, opts, pos, command):
+    import machinecp
     if len(pos) < 2:
         raise Fail(USAGE, "rex: cp takes SOURCE... DEST")
     # like scp: label:path is on that machine, unless a slash comes first
