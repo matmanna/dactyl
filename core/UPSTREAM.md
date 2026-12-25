@@ -114,6 +114,15 @@ fixes:
 - `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.8's, and the last tag's schema and version are checked when the checkout has tags
 - `distribution/macos-signing.md`, `docs/security.md`: say what Dactyl's releases do
 
+- `crates/dactyl-core/src/holder.rs`, `client.rs`: a new holder waits for its first core as long as that core tries (15 s), where it left after `DC_HOLDER_GRACE_MS`. test in `tests/holder_output.rs`
+- `crates/dactyl-core/src/resume/rules.rs`: a kept program whose command line is already gone, because it is being ended, stays kept
+
+speed (what clients and programs get is unchanged):
+
+- `crates/dactyl-core/src/relay.rs`, `relay/graphics.rs`, `resume/protocol.rs`: text, plain sequences and image data are passed over in runs, not looked at one byte at a time
+- `crates/dactyl-core/src/wire.rs`, `viewers.rs`: queued output is copied in slices, newlines are counted in blocks
+- `crates/dactyl-core/src/foreground.rs`, `input.rs`, `holder.rs`: fewer wakeups while idle
+
 reporting:
 
 - `SECURITY.md`: vulnerability reports go to dactyl's repository, not herdr's
