@@ -121,6 +121,9 @@ fixes:
 
 - `crates/dactyl-core/src/holder.rs`, `client.rs`: a new holder waits for its first core as long as that core tries (15 s), where it left after `DC_HOLDER_GRACE_MS`. test in `tests/holder_output.rs`
 - `crates/dactyl-core/src/resume/rules.rs`: a kept program whose command line is already gone, because it is being ended, stays kept
+- `crates/dactyl-core/src/input.rs`: pasted text never carries the end-of-paste marker, also when taking one out would join the text around it into another
+- `crates/dactyl-core/src/remote.rs`, `machines.rs`: the limits on what a machine has mirrored here apply to machines over ssh too, with higher values, and a line before the hello is at most 64 KiB. test in `tests/machines.rs`
+- `docs/security.md`: says what a machine may do with the local terminal a program there was started from
 
 speed (what clients and programs get is unchanged):
 
