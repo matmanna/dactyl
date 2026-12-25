@@ -851,6 +851,7 @@ class Link:
                 pending = self.ctl.events or getattr(self.ctl.ws, "held", None)
                 wait = 0 if pending else max(0.0, min(due or sweep, sweep) - now)
                 ready = select.select(watch, [], [], min(wait, 1))[0]
+                now = time.monotonic()
                 if self.wake in ready:
                     os.read(self.wake, 64)
                     due = due or now

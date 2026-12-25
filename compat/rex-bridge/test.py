@@ -248,6 +248,39 @@ def core_lines():
         core.close()
 
 
+def changes_settle():
+    """a change that ends a wait still gets its quarter second, so a pane closed in two steps is seen whole"""
+    import rexlink
+    with tempfile.TemporaryDirectory() as folder:
+        fake = os.path.join(folder, "core")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\nsleep 0.6\nprintf '%s\\n' '{\"params\":{\"type\":\"doc\"}}'\nread -r line\nread -r line\n")
+        os.chmod(fake, 0o755)
+        link = rexlink.Link(None, folder, "s1")
+        link.core = rexlink.Core(fake)
+        quiet, end = os.pipe()
+        link.wake, wake = os.pipe()
+        ws = type("Ws", (), {"fileno": lambda self: quiet, "held": [], "closed": False})()
+        link.ctl = type("Ctl", (), {"ws": ws, "events": []})()
+        link.wanted = lambda: None
+        synced = []
+
+        def sync():
+            synced.append(time.monotonic())
+            if len(synced) == 2:
+                raise rexlink.Stop()
+
+        link.sync = sync
+        try:
+            link.follow()
+        except rexlink.Stop:
+            pass
+        for fd in (quiet, end, link.wake, wake):
+            os.close(fd)
+        gap = synced[1] - synced[0]
+        check("a change settles before it is synced", 0.8 < gap < 4, gap)
+
+
 def moved_shells(root):
     """only a shell with nothing running in it is moved to the server"""
     import rexlink
@@ -358,6 +391,7 @@ def main():
         fake.sock.close()
     remote_text()
     core_lines()
+    changes_settle()
     moved_shells(root)
     shutil.rmtree(root, ignore_errors=True)
     print("passed: %d, failed: %d" % (passed, failed))
