@@ -8,4 +8,9 @@ export DACTYL_CORE REX_APP
 cli=$prefix/share/dactyl/client/compat/rex-cli
 # releases up to beta.7 have no dactyl file there
 [ -f "$cli/dactyl" ] || exec @python@/bin/python3 "$cli/rex" "$@"
-exec @python@/bin/python3 "$cli/dactyl" "$@"
+read -r first <"$cli/dactyl"
+# beta.8's is only python
+[ "$first" = '#!/bin/sh' ] || exec @python@/bin/python3 "$cli/dactyl" "$@"
+DACTYL_CLI_PYTHON=@python@/bin/python3
+export DACTYL_CLI_PYTHON
+exec /bin/sh "$cli/dactyl" "$@"

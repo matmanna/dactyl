@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
 import blockapi
+import coreconn
 import rexlayout
 import sandbox
 from rexlayout import EXTRA_EVENTS
@@ -264,62 +265,14 @@ class Failure(Exception):
         self.raise_in_lua = raise_in_lua
 
 
-def core_socket():
-    """the path `dcore connect` would open, or None when only dcore can tell"""
-    if os.environ.get("DACTYL_LUA_DCORE"):
-        return None
-    path = os.environ.get("DC_SOCKET")
-    if path:
-        return path
-    session = os.environ.get("DC_SESSION") or "default"
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if not runtime or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", session):
-        return None
-    try:
-        with open(os.path.join(config_home(), "dactyl-core", "config.toml"), errors="replace") as f:
-            if re.search(r"""(?m)^\s*["']?socket\b""", f.read()):
-                return None
-    except FileNotFoundError:
-        pass
-    except OSError:
-        return None
-    return os.path.join(runtime, "dactyl-core", session + ".sock")
-
-
-class Direct:
-    """a socket in the shape of the `dcore connect` child, which only copied bytes to it"""
-
-    def __init__(self, path):
-        # a socket someone else made is left for dcore to judge
-        if os.stat(path).st_uid != os.getuid():
-            raise OSError("not our socket")
-        self.sock = socket.socket(socket.AF_UNIX)
-        try:
-            self.sock.connect(path)
-        except OSError:
-            self.sock.close()
-            raise
-        self.stdin = self.sock.makefile("wb")
-        self.stdout = self.sock.makefile("rb")
-
-    def terminate(self):
-        self.stdout.close()
-        self.sock.close()
-
-
 class Conn:
     def __init__(self, dcore):
-        self.proc = None
         self.next_id = 0
         self.buf = b""
-        path = core_socket()
-        if path:
-            try:
-                self.proc = Direct(path)
-                return
-            except OSError:
-                pass
-        # no socket yet: dcore starts the server and says what is wrong
+        # a chosen dcore is always asked. without one the core can be running with no dcore on PATH
+        self.proc = None if os.environ.get("DACTYL_LUA_DCORE") else coreconn.direct()
+        if self.proc:
+            return
         try:
             self.proc = subprocess.Popen([dcore, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         except OSError as e:

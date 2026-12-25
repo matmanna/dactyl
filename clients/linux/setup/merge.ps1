@@ -1,0 +1,188 @@
+# merge.py for Windows: Dactyl's layouts, keys, programs and first-run settings go into an app home,
+# and what the person changed there is kept. The rules are the ones in merge.py: change both.
+#
+#   merge.ps1 <clients\linux folder> <app home>
+$ErrorActionPreference = "Stop"
+$src, $appHome = $args
+
+# not ConvertFrom-Json: it refuses two keys that differ only in case. not Add-Type: its module can fail to load
+# when PowerShell 7 started this one
+[Reflection.Assembly]::LoadWithPartialName("System.Web.Extensions") | Out-Null
+$json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+$json.MaxJsonLength = [int]::MaxValue
+$invariant = [Globalization.CultureInfo]::InvariantCulture
+
+function New-Map { return New-Object "System.Collections.Generic.Dictionary[string,object]" }
+
+# EARLIER in merge.py, as "<scope> <key>" = @(values)
+$earlier = New-Map
+
+function Read-Json($path) {
+    if (-not [IO.File]::Exists($path)) { return New-Map }
+    $text = [IO.File]::ReadAllText($path)
+    if (-not $text.Trim()) { return New-Map }
+    try { $value = $json.DeserializeObject($text) } catch { $value = $null }
+    if ($value -isnot [Collections.IDictionary]) { throw "dactyl: $path is not valid json. it was left as it is: fix or remove it and run this again" }
+    return $value
+}
+
+function Format-Text([string]$s) {
+    $s = $s.Replace("\", "\\").Replace('"', '\"')
+    return '"' + [regex]::Replace($s, "[\x00-\x1f]", { param($m) "\u{0:x4}" -f [int][char]$m.Value }) + '"'
+}
+function Format-Json($value, [string]$pad, [bool]$sorted) {
+    if ($null -eq $value) { return "null" }
+    if ($value -is [string]) { return Format-Text $value }
+    if ($value -is [bool]) { if ($value) { return "true" } else { return "false" } }
+    $lines = New-Object "System.Collections.Generic.List[string]"
+    if ($value -is [Collections.IDictionary]) {
+        $names = New-Object "System.Collections.Generic.List[string]"
+        foreach ($e in $value.GetEnumerator()) { $names.Add($e.Key) }
+        if ($names.Count -eq 0) { return "{}" }
+        if ($sorted) { $names.Sort([StringComparer]::Ordinal) }
+        foreach ($name in $names) { $lines.Add($pad + "  " + (Format-Text $name) + ": " + (Format-Json $value[$name] ($pad + "  ") $sorted)) }
+        return "{`n" + ($lines -join ",`n") + "`n" + $pad + "}"
+    }
+    if ($value -is [array]) {
+        if ($value.Length -eq 0) { return "[]" }
+        foreach ($item in $value) { $lines.Add($pad + "  " + (Format-Json $item ($pad + "  ") $sorted)) }
+        return "[`n" + ($lines -join ",`n") + "`n" + $pad + "]"
+    }
+    if ($value -is [double]) { return $value.ToString("R", $invariant) }
+    return [Convert]::ToString($value, $invariant)
+}
+function Test-Same($a, $b) { return (Format-Json $a "" $true) -ceq (Format-Json $b "" $true) }
+
+function Write-Json($path, $value) {
+    $new = "$path.tmp"
+    [IO.File]::WriteAllText($new, (Format-Json $value "" $false) + "`n", (New-Object System.Text.UTF8Encoding $false))
+    if ([IO.File]::Exists($path)) { [IO.File]::Replace($new, $path, [NullString]::Value) } else { [IO.File]::Move($new, $path) }
+}
+
+# what earlier installs wrote: empty when there is no record yet, null when it cannot be read
+function Read-Record($path) {
+    try { $record = Read-Json $path } catch { return $null }
+    foreach ($e in $record.GetEnumerator()) { if ($e.Value -isnot [Collections.IDictionary]) { return $null } }
+    return $record
+}
+
+# herdr-app writes its own shortcuts only when a home has no keys.json, and ours is made first.
+# zoom keys are added to every home
+function Get-Seeds($keys, $herdr) {
+    $own = $false
+    if ($keys.ContainsKey("global")) {
+        foreach ($e in $keys["global"].GetEnumerator()) { if ("tab.new" -ceq $e.Value -or "space.new" -ceq $e.Value) { $own = $true } }
+    }
+    $seeds = New-Map
+    foreach ($s in $herdr.GetEnumerator()) {
+        $binds = New-Map
+        foreach ($e in $s.Value.GetEnumerator()) {
+            if (-not $own -or ([string]$e.Value).StartsWith("app.zoom_", [StringComparison]::Ordinal)) { $binds[$e.Key] = $e.Value }
+        }
+        $seeds[$s.Key] = $binds
+    }
+    return $seeds
+}
+# a new map holding the entries of both, the second one's where both have a key
+function Join-Scopes($first, $second) {
+    $all = New-Map
+    foreach ($map in $first, $second) {
+        if ($null -eq $map) { continue }
+        foreach ($s in $map.GetEnumerator()) {
+            if (-not $all.ContainsKey($s.Key)) { $all[$s.Key] = New-Map }
+            foreach ($e in $s.Value.GetEnumerator()) { $all[$s.Key][$e.Key] = $e.Value }
+        }
+    }
+    return $all
+}
+
+# writes a key, or a program's entry, only where it is new, or still holds what was shipped. returns the new record
+function Merge-Keys($keys, $ours, $herdr, $record) {
+    $wanted = Join-Scopes (Get-Seeds $keys $herdr) $ours
+    $written = Join-Scopes $record $wanted
+    foreach ($s in $wanted.GetEnumerator()) {
+        $scope = $s.Key
+        foreach ($e in $s.Value.GetEnumerator()) {
+            $key = $e.Key
+            if (-not $keys.ContainsKey($scope)) { $keys[$scope] = New-Map }
+            $have = $keys[$scope]
+            $was = $null
+            if ($null -ne $record -and $record.ContainsKey($scope) -and $record[$scope].ContainsKey($key)) { $was = $record[$scope] }
+            if (-not $have.ContainsKey($key)) {
+                # a key that was written once and is gone was removed by the person
+                if ($null -eq $was) { $have[$key] = $e.Value }
+                continue
+            }
+            if ($null -eq $record) { continue }
+            $untouched = $false
+            if ($null -ne $was) {
+                $untouched = Test-Same $have[$key] $was[$key]
+            } elseif ($null -ne $have[$key]) {
+                if ($herdr.ContainsKey($scope) -and $herdr[$scope].ContainsKey($key)) { $untouched = Test-Same $have[$key] $herdr[$scope][$key] }
+                if ($earlier.ContainsKey("$scope $key")) {
+                    foreach ($old in $earlier["$scope $key"]) { if (Test-Same $have[$key] $old) { $untouched = $true } }
+                }
+            }
+            if ($untouched) { $have[$key] = $e.Value }
+        }
+    }
+    return $written
+}
+
+# the theme picked in a layout: herdr-app stores it in the layout file or beside it
+function Get-PickedTheme($name) {
+    foreach ($path in "$appHome\layouts\.state\$name", "$appHome\layouts\$name") {
+        try { $layout = Read-Json $path } catch { continue }
+        if (-not $layout.ContainsKey("theme")) { continue }
+        $theme = $layout["theme"]
+        if ($theme -isnot [Collections.IDictionary]) { continue }
+        $usable = $false
+        foreach ($e in $theme.GetEnumerator()) {
+            $usable = $e.Value -is [string]
+            if (-not $usable) { break }
+        }
+        if ($usable) { return $theme }
+    }
+    return $null
+}
+
+New-Item -ItemType Directory -Force "$appHome\layouts", "$appHome\dactyl" | Out-Null
+foreach ($file in [IO.Directory]::GetFiles("$src\layout", "*.json")) {
+    $name = [IO.Path]::GetFileName($file)
+    $shipped = Read-Json $file
+    $picked = Get-PickedTheme $name
+    if ($null -ne $picked -and -not (Test-Same $picked $shipped["theme"])) {
+        $shipped["theme"] = $picked
+        Write-Json "$appHome\layouts\$name" $shipped
+    } else {
+        [IO.File]::Copy($file, "$appHome\layouts\$name", $true)
+    }
+}
+
+$herdr = Read-Json "$src\setup\herdr-keys.json"
+$ours = Read-Json "$src\keys.json"
+$keys = Read-Json "$appHome\keys.json"
+$record = Read-Record "$appHome\dactyl\keys-shipped.json"
+if ($null -eq $record) { Write-Host "could not read $appHome\dactyl\keys-shipped.json, so only missing shortcuts were added" }
+$written = Merge-Keys $keys $ours $herdr $record
+Write-Json "$appHome\keys.json" $keys
+Write-Json "$appHome\dactyl\keys-shipped.json" $written
+# what the keyboard settings compare with and reset to
+Write-Json "$appHome\dactyl\keys-default.json" (Join-Scopes $herdr $ours)
+
+$entries = New-Map
+$entries["programs"] = New-Map
+$shipped = Read-Json "$src\programs.json"
+if ($shipped.ContainsKey("programs")) { $entries["programs"] = $shipped["programs"] }
+$programs = Read-Json "$appHome\programs.json"
+$record = Read-Record "$appHome\dactyl\programs-shipped.json"
+if ($null -eq $record) { Write-Host "could not read $appHome\dactyl\programs-shipped.json, so only missing programs were added" }
+$written = Merge-Keys $programs $entries (New-Map) $record
+Write-Json "$appHome\programs.json" $programs
+Write-Json "$appHome\dactyl\programs-shipped.json" $written
+
+$settings = Read-Json "$appHome\settings.json"
+if (-not $settings.ContainsKey("telemetry")) {
+    $settings["telemetry"] = $false
+    Write-Json "$appHome\settings.json" $settings
+}

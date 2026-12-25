@@ -222,6 +222,9 @@ fn reported_directory(report: &str, hostname: &str) -> Option<String> {
     (!path.starts_with("//") && !path.chars().any(char::is_control)).then_some(path)
 }
 
+/// Terminals asked about at once: few enough that the last answer is still fresh when used.
+const BATCH: usize = 32;
+
 impl Core {
     /// Keeps every live terminal's `foreground` current, with an event on each change.
     pub async fn watch_foreground(self: Arc<Self>) {
@@ -233,9 +236,23 @@ impl Core {
                 self.lock().reg.terminals.values().filter(|t| t.is_live()).map(|t| (t.id(), t.keep)).collect();
             // A config being edited keeps what the rules already kept.
             let rules = crate::config::load(&self.paths.config).ok().map(|settings| settings.resume.rule);
-            for (id, keep) in live {
+            let mut answers = Vec::new().into_iter();
+            for (at, &(id, keep)) in live.iter().enumerate() {
+                if at % BATCH == 0 {
+                    // asked together, so the holder wakes once for all of them
+                    answers =
+                        live[at..].iter().take(BATCH).map(|t| self.ask_foreground(t.0)).collect::<Vec<_>>().into_iter();
+                }
                 self.reconcile_resume(id);
-                let pgid = self.foreground(id).await;
+                let mut pgid = answers.next().expect("asked above").await;
+                // a shell in front clears the status below: an answer from before an
+                // agent started must not clear what the agent has reported since
+                let clears = |t: &crate::terminals::Terminal| {
+                    t.pid == Some(pgid as u32) && (t.status.is_some() || !t.records.is_empty())
+                };
+                if self.lock().reg.terminals.get(&id).is_some_and(clears) {
+                    pgid = self.foreground(id).await;
+                }
                 let now = (pgid > 0).then_some(pgid).and_then(|pid| {
                     about(pid, || {
                         let st = self.lock();

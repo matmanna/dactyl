@@ -148,7 +148,7 @@ try:
 
     # as the nix package does it: a read-only folder compiled when it was built
     fresh()
-    for name in ("rex-cli/rex", "rex-cli/rexapps.py", "rex-cli/rexskill.py", "rex-lua/rexlayout.py"):
+    for name in ("rex-cli/rex", "rex-cli/rexapps.py", "rex-cli/rexskill.py", "rex-lua/rexlayout.py", "rex-lua/coreconn.py"):
         made = py_compile.compile(f"{COPY}/{name}", doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
         if name.endswith("rex"):
             beside = made

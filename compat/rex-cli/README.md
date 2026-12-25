@@ -2,7 +2,7 @@
 
 _rex's command line, carried out on dactyl-core_
 
-one python file, `rex`, that takes `rex` commands and flags and turns each into calls on dactyl-core (through `dcore connect`), edits of the window's layout document and, for focus and zoom, commands to the dactyl window (through `herdr-app do`). it is for scripts and habits written against rex's cli. the command names, flags, json shapes and exit statuses follow rex's public cli reference; the code and help text are dactyl's own.
+a python program, `rex`, that takes `rex` commands and flags and turns each into calls on dactyl-core (over its socket, or through `dcore connect`), edits of the window's layout document and, for focus and zoom, commands to the dactyl window (through `herdr-app do`). it is for scripts and habits written against rex's cli. the command names, flags, json shapes and exit statuses follow rex's public cli reference; the code and help text are dactyl's own.
 
 ## what it does
 
@@ -81,6 +81,12 @@ rex ls --json
   - a file there is used only if you own it, nobody else can write to it, and it was made from the current source. otherwise the code is compiled again
   - nothing is written under `python3 -B` or `PYTHONDONTWRITEBYTECODE`, or into a folder that belongs to another user
   - uninstalling with `uninstall.sh` removes it. removing a system package leaves it in each home folder
+- dactyl-core answers `ls`, `send`, `wait` and `capture` itself, without python (`core/crates/dactyl-core/src/dactyl_cli.rs`)
+  - `dactyl` is a shell script and a python program in one file. the shell part asks `dcore dactyl-cli check 1` and uses python when the answer is not `yes`, as with an older dactyl-core
+  - for `send` and `capture` with `-b`, `wait` on a block, and `ls`. also with `-s`, `--for`, `--submit`, `--trim`, `--unwrap`, `--format`, `--json` and `-q`
+  - everything else goes to python: other flags, `-S`, errors about a target, a window or session to wait for, and a core that is not running
+  - when you change what these commands print, raise the number in `dactyl` and `EDITION` in `dactyl_cli.rs`, and change both sides
+  - `rex` run directly is always python
 
 ## needs
 
@@ -94,6 +100,8 @@ rex ls --json
 | --- | --- |
 | `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`, `REX_CLIENT` | defaults, as in rex. `DC_TERMINAL_ID` stands in for `REX_BLOCK` inside a dactyl terminal |
 | `REX_DCORE` | the dcore program to run (default `dcore`) |
+| `DACTYL_CLI_FAST` | `0` always uses python |
+| `DACTYL_CLI_PYTHON` | the python that `dactyl` starts (default `python3`) |
 | `REX_HERDR_APP` | the window program to run (default `herdr-app`) |
 | `HERDR_APP_HOME`, `DACTYL_APP_HOME` | the window's home (default `~/.herdr-app-dactyl`) |
 | `REX_LUA` | the lua runner (default `../rex-lua/dactyl-lua`, then `dactyl-lua` on `PATH`) |
@@ -111,5 +119,7 @@ rex ls --json
   - stops that server by its pid at the end
 - `REX_TEST_DIR=/some/dir compat/rex-cli/test.sh` puts the folders there
   - keep the path short: a unix socket path is limited to 107 bytes
+- `compat/rex-cli/test_fast.py` runs `ls`, `send`, `wait` and `capture` with and without python and compares output, errors, exit status and typed bytes
+  - needs a `dcore` built from this tree. `test_fast.py bench` times both
 - the dactyl window is replaced by a stand-in that records the commands it is sent
 - another machine is a second throwaway core reached through a stand-in `ssh`

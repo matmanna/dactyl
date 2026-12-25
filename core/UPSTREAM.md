@@ -107,12 +107,26 @@ additions for rex compatibility (additive only; herdr clients see no change unle
 - `tests/data/herdr-core-0.1.23.openrpc.json` is the output of `herdr-core schema` from the 0.1.23 release (Apache-2.0). `tests/compat.rs` fails if a herdr-core method, param or result field stops being served as that snapshot says
 - docs: `schema/README.md`, `docs/security.md`
 
+dactyl's command line:
+
+- `crates/dactyl-core/src/dactyl_cli.rs` (new, unix only): `ls`, `send`, `wait` and `capture` of `compat/rex-cli` without starting python. unusual input goes to the python
+- small edits: `lib.rs` (the module) and `cli.rs` (one arm in `main`, before clap: `dcore dactyl-cli`, hidden, only for dactyl's launcher)
+
 fixes:
 
 - `crates/dactyl-core/src/machines.rs`: scp gets `scp://host:port/` for a windows machine with a port, and a refused release list is shown as it is. `tests/machines.rs` checks the address
 - `scripts/upgrade-test.sh`: works in `core/`, fetches ghostty with `fetch-ghostty.sh`, removes its worktree, and keeps the old build in the user's cache folder
 - `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.8's, and the last tag's schema and version are checked when the checkout has tags
 - `distribution/macos-signing.md`, `docs/security.md`: say what Dactyl's releases do
+
+- `crates/dactyl-core/src/holder.rs`, `client.rs`: a new holder waits for its first core as long as that core tries (15 s), where it left after `DC_HOLDER_GRACE_MS`. test in `tests/holder_output.rs`
+- `crates/dactyl-core/src/resume/rules.rs`: a kept program whose command line is already gone, because it is being ended, stays kept
+
+speed (what clients and programs get is unchanged):
+
+- `crates/dactyl-core/src/relay.rs`, `relay/graphics.rs`, `resume/protocol.rs`: text, plain sequences and image data are passed over in runs, not looked at one byte at a time
+- `crates/dactyl-core/src/wire.rs`, `viewers.rs`: queued output is copied in slices, newlines are counted in blocks
+- `crates/dactyl-core/src/foreground.rs`, `input.rs`, `holder.rs`: fewer wakeups while idle
 
 reporting:
 

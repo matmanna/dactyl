@@ -25,6 +25,7 @@ LUA_HOME = os.path.join(HERE, "..", "rex-lua")
 sys.dont_write_bytecode = True
 sys.path.insert(0, LUA_HOME)
 
+import coreconn
 import rexlayout
 
 sys.path.insert(1, HERE)
@@ -209,7 +210,7 @@ def json_arg(text):
 
 
 class Core:
-    """one json-rpc connection to dactyl-core through `dcore connect`"""
+    """one json-rpc connection to dactyl-core"""
 
     def __init__(self, ctx, framed=False):
         self.ctx = ctx
@@ -218,9 +219,7 @@ class Core:
         self.next_id = 0
         self.pending = []
         try:
-            self.proc = subprocess.Popen(
-                [ctx.dcore, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, env=ctx.core_env())
+            self.proc = coreconn.connect(ctx.dcore, ctx.core_env(), stderr=subprocess.PIPE)
         except OSError as e:
             raise Fail(UNREACHABLE, f"rex: cannot run {ctx.dcore}: {e.strerror}")
         self.fd = self.proc.stdout.fileno()
@@ -245,7 +244,10 @@ class Core:
         ready, _, _ = select.select([self.fd], [], [], timeout)
         if not ready:
             return False
-        chunk = os.read(self.fd, 65536)
+        try:
+            chunk = os.read(self.fd, 65536)
+        except ConnectionError:
+            chunk = b""
         if not chunk:
             err = self.proc.stderr.read().decode(errors="replace").strip()
             raise Fail(UNREACHABLE, "rex: dactyl-core closed the connection" + (f": {err}" if err else ""))

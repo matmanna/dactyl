@@ -502,10 +502,17 @@ impl Holder {
 
     /// Starts a core when the last one crashed and none came back in time.
     fn supervise(&self) {
+        // the core that started this holder may be slow to reach it, and gives up after this long
+        let first = self.grace.max(crate::client::START_WAIT);
+        let mut connected = false;
         loop {
-            std::thread::sleep(self.grace.min(Duration::from_millis(100)));
+            let poll = self.grace.min(Duration::from_millis(100));
+            // a core that leaves gets `grace` to come back, so noticing within a third of it is soon enough
+            std::thread::sleep(if connected { poll.max((self.grace / 3).min(Duration::from_secs(1))) } else { poll });
             let mut st = self.lock();
-            if st.stopping || st.core.is_some() || st.handover.is_some() || st.core_left.elapsed() < self.grace {
+            connected = st.core.is_some();
+            let grace = if st.generation == 0 { first } else { self.grace };
+            if st.stopping || connected || st.handover.is_some() || st.core_left.elapsed() < grace {
                 continue;
             }
             if st.terms.is_empty() {

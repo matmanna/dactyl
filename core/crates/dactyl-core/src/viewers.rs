@@ -199,7 +199,9 @@ impl Core {
         *st.output_seq.entry(id).or_default() += 1;
         let mut terminal = st.reg.terminals.get_mut(&id);
         if let Some(t) = &mut terminal {
-            t.printed += bytes.iter().filter(|b| **b == b'\n').count() as u64;
+            // chunks that fit a u8 count: the compiler can then compare many bytes at once
+            t.printed +=
+                bytes.chunks(255).map(|c| c.iter().map(|b| u8::from(*b == b'\n')).sum::<u8>() as u64).sum::<u64>();
         }
         // While a read scrolls the app, its frames are ours alone: viewers get one repaint after.
         let scrolling = st.stitching.contains(&id);

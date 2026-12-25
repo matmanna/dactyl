@@ -19,6 +19,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 for folder in ("rex-lua", "lua"):
     sys.path.insert(0, os.path.join(HERE, "..", folder))
+import coreconn  # noqa: E402
 import rexlayout  # noqa: E402
 import sandbox  # noqa: E402
 
@@ -134,7 +135,7 @@ def control_path(state, ident):
     return path
 
 
-# ---- dactyl-core, or herdr-core, through `connect`
+# ---- dactyl-core, or herdr-core
 
 class Core:
     def __init__(self, binary):
@@ -143,8 +144,7 @@ class Core:
     def open(self):
         if not self.proc or self.proc.poll() is not None:
             self.close()
-            self.proc = subprocess.Popen([self.binary, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL, bufsize=0)
+            self.proc = coreconn.connect(self.binary, stderr=subprocess.DEVNULL, bufsize=0)
 
     def lines(self, timeout):
         end = time.monotonic() + timeout

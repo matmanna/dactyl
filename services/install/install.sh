@@ -5,6 +5,7 @@
 #
 # DACTYL_RELEASES_URL points at another release host. DACTYL_CHANNEL picks beta (default) or stable.
 # DACTYL_UNSIGNED=1 skips the signature check, for a release host of your own.
+# DACTYL_ALLOW_OLDER=1 installs a release that is older than the installed one.
 set -eu
 
 releases=${DACTYL_RELEASES_URL:-https://get.dactyl.fly/releases}
@@ -82,8 +83,20 @@ swap() {
 # recorded <key>: what the last install wrote down, or nothing
 recorded() { field "$share/release.json" "$1" 2>/dev/null || true; }
 had=$(recorded version)
+# is_older <version> <version>: whether the first comes before the second, false when either cannot be read
+is_older() { python3 -I -c 'import re, sys
+def order(version):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", version) or sys.exit(1)
+    parts = [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in m[4].split(".")] if m[4] else []
+    return [int(m[i]) for i in (1, 2, 3)], not m[4], parts
+sys.exit(not order(sys.argv[1]) < order(sys.argv[2]))' "$1" "$2"; }
 
 # everything is downloaded and checked before anything installed is replaced
+get "client/$channel.json" client.json
+version=$(field "$tmp/client.json" version)
+if [ "${DACTYL_ALLOW_OLDER:-}" != 1 ] && is_older "$version" "$had"; then
+  fail "dactyl $had is installed and this release is $version, which is older. nothing was changed. DACTYL_ALLOW_OLDER=1 installs it anyway"
+fi
 get core/latest.json core.json
 field "$tmp/core.json" targets "$target" url >/dev/null 2>&1 || fail "no dactyl-core build for $target in this release"
 get core/install.sh core-install.sh
@@ -101,20 +114,21 @@ if [ -n "$new_app" ]; then
   "$share/app.new/herdr-app" --version >/dev/null 2>&1 || fail "the window app does not run on this machine"
 fi
 
-get "client/$channel.json" client.json
 curl -fsSL "$(field "$tmp/client.json" url)" -o "$tmp/client.tar.gz" || fail "cannot download Dactyl's files"
 [ "$(sha256 "$tmp/client.tar.gz")" = "$(field "$tmp/client.json" sha256)" ] || fail "the download of Dactyl's files does not match its checksum"
 stage client.tar.gz "$share/client"
 
-# the core installer restarts a running core, so an unchanged core is left alone
+# the core installer restarts a running core, so an unchanged core is left alone. it refuses an older one
 core_sum=$(field "$tmp/core.json" targets "$target" sha256)
 core_have=$("${DC_INSTALL_DIR:-$bin}/dactyl-core" --version 2>/dev/null || true)
-if [ "$(recorded core_sha256)" != "$core_sum" ] || [ "$core_have" != "dcore $(field "$tmp/core.json" version)" ]; then
+core_version=$(field "$tmp/core.json" version)
+if is_older "$core_version" "${core_have#dcore }"; then
+  say "kept $core_have: this release has $core_version, which is older"
+elif [ "$(recorded core_sha256)" != "$core_sum" ] || [ "$core_have" != "dcore $core_version" ]; then
   DACTYL_RELEASES_URL=$releases DC_MANIFEST=$tmp/core.json sh "$tmp/core-install.sh"
 fi
 [ -z "$new_app" ] || swap "$share/app"
 swap "$share/client"
-version=$(field "$tmp/client.json" version)
 say "dactyl $version, window app $(field "$tmp/app.json" version)"
 
 # the window app is used from its own folder: a herdr-app already on this machine is left alone
