@@ -339,7 +339,7 @@ class Pane:
             else:
                 self.send("write", {"data": text})
             if "\r" in text:
-                # no event tells of a cd in a shell that does not report its folder
+                # rex sends process_changed for a cd, dactyl-rexd sends nothing
                 self.next_look = min(self.next_look, time.monotonic() + POLL)
 
     def run_connected(self):
