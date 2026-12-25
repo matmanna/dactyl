@@ -13,8 +13,13 @@ impl Drop for RawHolder {
 }
 
 pub fn raw_holder(s: &Session, name: &str) -> (RawHolder, std::path::PathBuf) {
+    raw_holder_with_grace(s, name, 60_000)
+}
+
+pub fn raw_holder_with_grace(s: &Session, name: &str, grace_ms: u32) -> (RawHolder, std::path::PathBuf) {
     let socket = s.root.join(format!("run/{name}.sock"));
-    let holder = s.cmd().env("DC_HOLDER_GRACE_MS", "60000").arg("hold").arg("--socket").arg(&socket).spawn().unwrap();
+    let grace = grace_ms.to_string();
+    let holder = s.cmd().env("DC_HOLDER_GRACE_MS", grace).arg("hold").arg("--socket").arg(&socket).spawn().unwrap();
     wait_until("holder listening", || std::os::unix::net::UnixStream::connect(&socket).is_ok());
     (RawHolder(holder), socket)
 }

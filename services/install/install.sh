@@ -5,6 +5,7 @@
 #
 # DACTYL_RELEASES_URL points at another release host. DACTYL_CHANNEL picks beta (default) or stable.
 # DACTYL_UNSIGNED=1 skips the signature check, for a release host of your own.
+# DACTYL_ALLOW_OLDER=1 installs a release that is older than the installed one.
 set -eu
 
 releases=${DACTYL_RELEASES_URL:-https://get.dactyl.fly/releases}
@@ -19,14 +20,25 @@ fail() { say "dactyl: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "needs $1"; }
 need curl
 need tar
-need xz
+[ "$(uname -s)" = Darwin ] || need xz
 need python3
 need bash
 
-[ "$(uname -s)" = Linux ] || fail "linux only for now"
+os=linux
+case "$(uname -s)" in
+  Linux) ;;
+  Darwin)
+    os=macos
+    [ "${DACTYL_MACOS:-}" = 1 ] || [ -f "$share/release.json" ] || fail "macos is not supported yet. DACTYL_MACOS=1 tries it anyway, on apple silicon"
+    [ "$(uname -m)" = arm64 ] || fail "no macos build for $(uname -m): dactyl needs apple silicon, and a terminal that does not run under rosetta"
+    # apple's python3 is a stand-in that opens a dialog until the command line tools are there
+    [ "$(command -v python3)" != /usr/bin/python3 ] || xcode-select -p >/dev/null 2>&1 || fail "needs python3: install apple's command line tools with xcode-select --install"
+    ;;
+  *) fail "linux only for now" ;;
+esac
 case "$(uname -m)" in
   x86_64 | amd64) target=linux-x86_64 ;;
-  aarch64 | arm64) target=linux-aarch64 ;;
+  aarch64 | arm64) target=$os-aarch64 ;;
   arm*) fail "no build for 32-bit arm ($(uname -m)): dactyl needs 64-bit arm (aarch64)" ;;
   *) fail "no build for $(uname -m) yet" ;;
 esac
@@ -69,6 +81,16 @@ get() {
   want=$(awk -v p="$1" '$2 == p { print $1 }' "$tmp/SHA256SUMS")
   [ -n "$want" ] && [ "$(sha256 "$tmp/$2")" = "$want" ] || fail "$1 does not match the signed checksum list"
 }
+# mac_app <folder>: in a folder called Herdr.app the window app would take over ~/.local/bin/herdr-app.
+# the folder's name is not part of its signature
+mac_app() {
+  mv "$1/Herdr.app" "$1/Dactyl.app"
+  cat > "$1/herdr-app" <<'EOF'
+#!/bin/sh
+exec "${0%/*}/Dactyl.app/Contents/MacOS/Herdr" "$@"
+EOF
+  chmod 755 "$1/herdr-app"
+}
 # stage <archive name> <folder>: unpacks beside the folder
 stage() {
   rm -rf "$2.new"
@@ -82,8 +104,20 @@ swap() {
 # recorded <key>: what the last install wrote down, or nothing
 recorded() { field "$share/release.json" "$1" 2>/dev/null || true; }
 had=$(recorded version)
+# is_older <version> <version>: whether the first comes before the second, false when either cannot be read
+is_older() { python3 -I -c 'import re, sys
+def order(version):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", version) or sys.exit(1)
+    parts = [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in m[4].split(".")] if m[4] else []
+    return [int(m[i]) for i in (1, 2, 3)], not m[4], parts
+sys.exit(not order(sys.argv[1]) < order(sys.argv[2]))' "$1" "$2"; }
 
 # everything is downloaded and checked before anything installed is replaced
+get "client/$channel.json" client.json
+version=$(field "$tmp/client.json" version)
+if [ "${DACTYL_ALLOW_OLDER:-}" != 1 ] && is_older "$version" "$had"; then
+  fail "dactyl $had is installed and this release is $version, which is older. nothing was changed. DACTYL_ALLOW_OLDER=1 installs it anyway"
+fi
 get core/latest.json core.json
 field "$tmp/core.json" targets "$target" url >/dev/null 2>&1 || fail "no dactyl-core build for $target in this release"
 get core/install.sh core-install.sh
@@ -98,23 +132,25 @@ if [ -n "$new_app" ]; then
   curl -fsSL "$(field "$tmp/app.json" targets "$target" url)" -o "$tmp/app.tar.xz" || fail "cannot download the window app"
   [ "$(sha256 "$tmp/app.tar.xz")" = "$app_sum" ] || fail "the window app download does not match its checksum"
   stage app.tar.xz "$share/app"
+  [ "$os" = linux ] || mac_app "$share/app.new"
   "$share/app.new/herdr-app" --version >/dev/null 2>&1 || fail "the window app does not run on this machine"
 fi
 
-get "client/$channel.json" client.json
 curl -fsSL "$(field "$tmp/client.json" url)" -o "$tmp/client.tar.gz" || fail "cannot download Dactyl's files"
 [ "$(sha256 "$tmp/client.tar.gz")" = "$(field "$tmp/client.json" sha256)" ] || fail "the download of Dactyl's files does not match its checksum"
 stage client.tar.gz "$share/client"
 
-# the core installer restarts a running core, so an unchanged core is left alone
+# the core installer restarts a running core, so an unchanged core is left alone. it refuses an older one
 core_sum=$(field "$tmp/core.json" targets "$target" sha256)
 core_have=$("${DC_INSTALL_DIR:-$bin}/dactyl-core" --version 2>/dev/null || true)
-if [ "$(recorded core_sha256)" != "$core_sum" ] || [ "$core_have" != "dcore $(field "$tmp/core.json" version)" ]; then
+core_version=$(field "$tmp/core.json" version)
+if is_older "$core_version" "${core_have#dcore }"; then
+  say "kept $core_have: this release has $core_version, which is older"
+elif [ "$(recorded core_sha256)" != "$core_sum" ] || [ "$core_have" != "dcore $core_version" ]; then
   DACTYL_RELEASES_URL=$releases DC_MANIFEST=$tmp/core.json sh "$tmp/core-install.sh"
 fi
 [ -z "$new_app" ] || swap "$share/app"
 swap "$share/client"
-version=$(field "$tmp/client.json" version)
 say "dactyl $version, window app $(field "$tmp/app.json" version)"
 
 # the window app is used from its own folder: a herdr-app already on this machine is left alone
@@ -131,7 +167,7 @@ get uninstall.sh uninstall.sh
 cp "$tmp/uninstall.sh" "$share/uninstall.sh"
 
 apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
-if [ ! -e "$apps/dactyl.desktop" ]; then
+if [ "$os" = linux ] && [ ! -e "$apps/dactyl.desktop" ]; then
   mkdir -p "$apps"
   cat > "$apps/dactyl.desktop" <<EOF
 [Desktop Entry]
@@ -149,7 +185,7 @@ fi
 # the window app draws with vulkan and has no other renderer
 found=
 for icd in /usr/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json; do [ -e "$icd" ] && found=1; done
-[ -n "$found" ] || say "no vulkan driver found on this machine: the window may not start until one is installed (mesa's vulkan drivers, or your gpu vendor's)"
+[ -n "$found" ] || [ "$os" = macos ] || say "no vulkan driver found on this machine: the window may not start until one is installed (mesa's vulkan drivers, or your gpu vendor's)"
 
 # written last: an install that stopped halfway still counts as the old version
 python3 -I - "$share/release.json" "$version" "$channel" "$releases" "$core_sum" "$app_sum" <<'EOF'
@@ -163,7 +199,8 @@ EOF
 if [ -n "$had" ]; then
   say "updated from $had. close the Dactyl window and open it again to use the new one: terminals keep running"
 else
-  say "installed. open Dactyl from the app menu, or run: $bin/dactyl-app"
+  if [ "$os" = macos ]; then say "installed. to open Dactyl, run: $bin/dactyl-app"
+  else say "installed. open Dactyl from the app menu, or run: $bin/dactyl-app"; fi
   say "to update it: $bin/dactyl update"
   say "to remove it: sh $share/uninstall.sh"
 fi

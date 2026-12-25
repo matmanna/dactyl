@@ -194,7 +194,12 @@ if [ "$all" -eq 1 ]; then
     "$bin/dactyl-core" server stop >/dev/null 2>&1 || true
     gone "$bin/dactyl-core"
   fi
-  if [ -L "$bin/dcore" ] && [ "$(readlink "$bin/dcore")" = dactyl-core ]; then gone "$bin/dcore"; fi
+  # on macos both are links into an app bundle that dactyl-core's installer keeps
+  cores=$HOME/.local/share/dactyl-core
+  if [ -L "$bin/dcore" ]; then
+    case "$(readlink "$bin/dcore")" in dactyl-core | */dactyl-core/current/Contents/MacOS/dactyl-core) gone "$bin/dcore" ;; esac
+  fi
+  if [ -d "$cores/active/Dactyl Core.app" ]; then gone "$cores"; fi
   gone "$home"
 fi
 gone "$share"

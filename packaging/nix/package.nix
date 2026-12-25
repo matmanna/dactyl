@@ -18,6 +18,8 @@
   util-linux,
   vulkan-loader,
   wayland,
+  # a dactyl-core to use in place of the release's
+  sourceCore ? null,
 }:
 let
   release = lib.importJSON ./release.json;
@@ -90,8 +92,7 @@ stdenv.mkDerivation (finalAttrs: {
 
     share=$out/share/dactyl
     licenses=$out/share/licenses/dactyl
-    mkdir -p core app "$share/client" "$out/lib/dactyl" "$out/bin"
-    tar -xzf ${core} -C core
+    mkdir -p app "$share/client" "$licenses" "$out/lib/dactyl" "$out/bin"
     tar -xzf ${app} -C app
     tar -xzf ${client} -C "$share/client" --no-same-owner
     chmod -R go-w "$share/client"
@@ -101,7 +102,20 @@ stdenv.mkDerivation (finalAttrs: {
     ${python3}/bin/python3 -c 'import py_compile, sys; py_compile.compile(sys.argv[1], doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)' "$share/client/compat/rex-cli/rex"
     printf 'dactyl-nix %s %s\n' "$version" "$out" >"$share/package"
 
-    install -m755 core/dactyl-core "$out/bin/dactyl-core"
+    ${
+      if sourceCore == null then
+        ''
+          mkdir core
+          tar -xzf ${core} -C core
+          install -m755 core/dactyl-core "$out/bin/dactyl-core"
+          install -Dm644 -t "$licenses/dactyl-core" core/LICENSE core/THIRD-PARTY-NOTICES
+        ''
+      else
+        ''
+          ln -s ${sourceCore}/bin/dactyl-core "$out/bin/dactyl-core"
+          ln -s ${sourceCore}/share/licenses/dactyl-core "$licenses/dactyl-core"
+        ''
+    }
     install -m755 app/herdr-app/herdr-app "$out/lib/dactyl/herdr-app"
     ln -s ../../bin/dactyl-core "$out/lib/dactyl/dcore"
     for name in dactyl dactyl-app; do
@@ -127,8 +141,6 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm644 "$assets/dactyl.svg" "$out/share/icons/hicolor/scalable/apps/dactyl.svg"
 
     install -Dm644 "$share/client/LICENSE" "$licenses/LICENSE"
-    install -Dm644 core/LICENSE "$licenses/dactyl-core/LICENSE"
-    install -Dm644 core/THIRD-PARTY-NOTICES "$licenses/dactyl-core/THIRD-PARTY-NOTICES"
     install -Dm644 app/herdr-app/LICENSE "$licenses/herdr-app/LICENSE"
     install -Dm644 app/herdr-app/THIRD-PARTY-NOTICES "$licenses/herdr-app/THIRD-PARTY-NOTICES"
 
@@ -156,7 +168,11 @@ stdenv.mkDerivation (finalAttrs: {
       mit
       asl20
     ];
-    sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+    # herdr-app is always its publisher's binary, dactyl-core unless sourceCore is set. the rest is scripts
+    sourceProvenance = with lib.sourceTypes; [
+      fromSource
+      binaryNativeCode
+    ];
     platforms = builtins.attrNames release.systems;
     mainProgram = "dactyl-app";
   };

@@ -44,7 +44,7 @@ install_assets() {
   cp "$HERE/assets/sleep.svg" "$DEMO_HOME/dactyl/icons/sleep.svg"
   cp "$HERE/setup/agents.py" "$DEMO_HOME/dactyl/agents.py"
   mkdir -p "$DEMO_HOME"/dactyl/{lua,rex}
-  cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,luahost.py,luablock.py,rex.lua,ext.lua,sandbox.lua,rexlayout.py,sandbox.py,plugins.py,blockapi.py,rexplugin.py} "$DEMO_HOME/dactyl/lua/"
+  cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,luahost.py,luablock.py,rex.lua,ext.lua,sandbox.lua,rexlayout.py,sandbox.py,plugins.py,blockapi.py,rexplugin.py,coreconn.py} "$DEMO_HOME/dactyl/lua/"
   chmod +x "$DEMO_HOME"/dactyl/lua/{dactyl-lua,dactyl-block}
   cp "$HERE"/../../compat/rex-bridge/{dactyl-rex,rexlink.py,rexpane.py} "$DEMO_HOME/dactyl/rex/"
   chmod +x "$DEMO_HOME/dactyl/rex/dactyl-rex"
@@ -65,9 +65,13 @@ use_groups_for_core() {
   echo "$CORE_KIND" >"$dir/core"
 }
 
+# macos has no setsid command
+DETACH=(setsid)
+command -v setsid >/dev/null 2>&1 || DETACH=(python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
+
 start_window() {
   if [ "$CORE_KIND" = herdr ]; then
-    HERDR_APP_HOME="$DEMO_HOME" setsid herdr-app >"$DEMO_HOME/app.log" 2>&1 &
+    HERDR_APP_HOME="$DEMO_HOME" "${DETACH[@]}" herdr-app >"$DEMO_HOME/app.log" 2>&1 &
     return
   fi
   local core="${DACTYL_CORE:-$(command -v dactyl-core || true)}"
@@ -79,7 +83,7 @@ start_window() {
   env -u HC_SCOPE -u HC_RUNTIME -u HC_TERMINAL_ID -u HC_TERMINAL_SOCKET -u HC_SOCKET \
       -u DC_SCOPE -u DC_RUNTIME -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET \
       HERDR_APP_HOME="$DEMO_HOME" HERDR_CORE_DIRS="$SHIM_DIR" HERDR_APP_NO_UPDATE=1 DACTYL_CORE="$core" \
-      setsid herdr-app >"$DEMO_HOME/app.log" 2>&1 &
+      "${DETACH[@]}" herdr-app >"$DEMO_HOME/app.log" 2>&1 &
 }
 
 install_assets

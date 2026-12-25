@@ -1,4 +1,5 @@
 // tab, row and icon motion, and the reduce motion choice
+import { div } from "gpui-kit";
 import { layoutOptions, shared, setShared, exec, checking, window, layout, run } from "herdr";
 
 export const MS = 160;
@@ -11,6 +12,16 @@ const HOP = 3;
 export const reducedBy = (option, system) => option === "on" || (option !== "off" && system === true);
 export const reduced = () => reducedBy(layoutOptions().reduce_motion, shared("dactyl.motion.system"));
 export const hidden = () => window()?.visible === false;
+// the app draws the mods again when the window gains or loses focus
+export const resting = () => reduced() || hidden() || window()?.active === false;
+
+// loop() and spin() redraw the window about 30 times a second. frames() redraws once a step, and all users of one STEP share the redraw
+export const STEP = 180;
+export const STEPS = 6;
+
+// a box size px square in the steps where on(step) is true and nothing wide in the others: frames() swaps text, a space or none
+export const during = (size, on) => div().h(size).max_w(size).overflow_hidden()
+  .frames(Array.from({ length: STEPS }, (_, i) => (on(i) ? "\u2003" : "")), STEP);
 
 // the portal answers "(<uint32 1>,)"; gsettings answers "false" when the desktop has animations off
 export function systemReduced(portal, gnome) {

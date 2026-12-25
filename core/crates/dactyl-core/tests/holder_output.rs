@@ -3,7 +3,7 @@
 mod common;
 
 use common::framed::Viewer;
-use common::holder::{raw_hello, raw_holder, raw_send, raw_spawn};
+use common::holder::{raw_hello, raw_holder, raw_holder_with_grace, raw_send, raw_spawn};
 use common::{Session, get, pid_alive, text, wait_until};
 use dactyl_core::{holder_proto as proto, wire};
 use serde_json::json;
@@ -25,6 +25,18 @@ fn wait_text(s: &Session, terminal: &str, needle: &str) {
 
 fn run(s: &Session, argv: &[&str]) -> String {
     s.json(&[&["run", "--bg", "--"][..], argv].concat())["address"].as_str().unwrap().into()
+}
+
+#[test]
+fn a_new_holder_waits_for_a_slow_first_core() {
+    let s = Session::new();
+    let (_holder, socket) = raw_holder_with_grace(&s, "slow", 100);
+    std::thread::sleep(Duration::from_secs(1));
+    let (core, welcome) = raw_hello(&socket);
+    assert!(welcome.terminals.is_empty());
+    // after its first core, one with no terminals leaves within the grace
+    core.shutdown(std::net::Shutdown::Both).unwrap();
+    wait_until("the empty holder left", || !socket.exists());
 }
 
 #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Merge Dactyl's keys, programs and first-run settings into an app home."""
+"""Merge Dactyl's keys, programs and first-run settings into an app home. merge.ps1 is this for windows: change both."""
 import json
 import os
 import shutil
@@ -42,7 +42,9 @@ def first_run(home):
 
 
 def herdr_defaults():
-    return load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "herdr-keys.json"))
+    # the macos file opens Dactyl's settings, palette, switcher and shortcuts where herdr-app's own opens its
+    name = "herdr-keys.macos.json" if sys.platform == "darwin" else "herdr-keys.json"
+    return load(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
 
 
 def seeds(keys, herdr):

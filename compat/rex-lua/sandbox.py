@@ -152,7 +152,11 @@ def stop_commands(procs):
 def terminals_in(request):
     """how many terminals a call opens: the blocks of its layout, or one"""
     args = request.get("args")
-    todo, blocks = [args.get("layout") if isinstance(args, dict) else None], 0
+    args = args if isinstance(args, dict) else {}
+    windows = args.get("initial_windows")
+    todo = [w.get("layout") for w in windows if isinstance(w, dict)] if isinstance(windows, list) else []
+    todo.append(args.get("layout"))
+    blocks = 0
     while todo:
         node = todo.pop()
         if isinstance(node, dict):

@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(HERE, "..", "rex-lua"))
 sys.path.insert(0, HERE)
+import coreconn  # noqa: E402
 import rexlayout  # noqa: E402
 import snapshot  # noqa: E402
 
@@ -52,14 +53,13 @@ def stamp(ms):
     return datetime.fromtimestamp((ms or 0) / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-# ---- dactyl-core, always through `dcore connect` so it applies its own access rules
+# ---- dactyl-core
 
 class Line:
-    """one `dcore connect` process: json lines at first, frames after framed()"""
+    """one connection: json lines at first, frames after framed()"""
 
     def __init__(self, dcore):
-        self.proc = subprocess.Popen([dcore, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, bufsize=0)
+        self.proc = coreconn.connect(dcore, stderr=subprocess.DEVNULL, bufsize=0)
         self.buf, self.lock, self.n = bytearray(), threading.Lock(), 0
 
     def _fill(self):
@@ -287,38 +287,6 @@ class Keyboard:
 
 # ---- sessions, windows and blocks, rebuilt from the layout document and the terminal list
 
-def tree(node, rect, blocks, uid):
-    """dactyl's rows and columns of any width, as rex's two-way splits"""
-    term = rexlayout.terminal_of(node)
-    if term:
-        return {"rect": rect, "block_id": blocks[term]} if term in blocks else None
-    kids = [c for c in node.get("children") or [] if any(t in blocks for t in rexlayout.leaves(c))]
-    if not kids:
-        return None
-    if len(kids) == 1:
-        return tree(kids[0], rect, blocks, uid)
-    weights = [(c.get("size") or {}).get("weight", 1) for c in kids]
-    ratio = weights[0] / (sum(weights) or 1)
-    across = node.get("type") != "column"
-    x, y, w, h = rect
-    first = [x, y, w * ratio, h] if across else [x, y, w, h * ratio]
-    second = [x + w * ratio, y, w * (1 - ratio), h] if across else [x, y + h * ratio, w, h * (1 - ratio)]
-    rest = {"id": node.get("id"), "type": node.get("type"), "children": kids[1:]}
-    return {"rect": rect, "split": {
-        "split_id": uid("split", "%s/%d" % (node.get("id"), len(kids))),
-        "direction": "horizontal" if across else "vertical", "ratio": round(ratio, 6),
-        "before": tree(kids[0], first, blocks, uid), "after": tree(rest, second, blocks, uid)}}
-
-
-def order_of(layout, out):
-    if layout.get("block_id"):
-        out.append(layout["block_id"])
-    else:
-        order_of(layout["split"]["before"], out)
-        order_of(layout["split"]["after"], out)
-    return out
-
-
 class Model:
     def __init__(self, server):
         self.server, self.core = server, server.core
@@ -407,9 +375,9 @@ class Model:
         extra = [{"type": "block", "content": {"terminal": b["addr"]}} for b in blocks if b["addr"] not in listed]
         if extra:
             root = {"id": raw, "type": "row", "children": ([root] if root else []) + extra}
-        layout = tree(root, [0, 0, 1, 1], ids, self.uid) if blocks else None
+        layout = rexlayout.tree(root, ids, lambda node, n, _: self.uid("split", "%s/%d" % (node, n))) if blocks else None
         if layout:
-            rank = {bid: i for i, bid in enumerate(order_of(layout, []))}
+            rank = {bid: i for i, bid in enumerate(rexlayout.order_of(layout))}
             blocks.sort(key=lambda b: rank.get(b["id"], len(rank)))
         wid_label = label or "Window " + wid[-8:]
         return {"id": wid, "raw": raw, "label": wid_label, "layout": layout, "blocks": blocks}
