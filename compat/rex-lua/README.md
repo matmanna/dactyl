@@ -282,6 +282,7 @@ start-up time
 
 - `sh tests/smoke.sh`
   - checks `rexlayout.py` on documents alone (`tests/layout.py`), and what `dactyl-block` draws (`tests/draw.py`)
+  - checks how a command is waited for, with and without `pidfd_open` (`tests/waiting.py`)
   - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua`, `tests/blocks.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
