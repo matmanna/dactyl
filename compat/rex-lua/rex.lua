@@ -544,6 +544,29 @@ local function plain(value, seen)
   return out
 end
 
+-- whether plain(value, seen) would give copy again
+local function same(value, copy, seen)
+  if type(value) ~= "table" or value == NULL then
+    return type(value) == type(copy) and value == copy and (value ~= 0 or 1 / value == 1 / copy)
+  end
+  if getmetatable(value) == HANDLE then return rawget(value, "id") == copy end
+  if type(copy) ~= "table" or getmetatable(copy) ~= (getmetatable(value) == ARRAY and ARRAY or nil) then return false end
+  seen[value] = true
+  local left = 0
+  for k, v in pairs(value) do
+    if type(v) ~= "function" and not seen[v] then
+      if not same(v, copy[k], seen) then
+        seen[value] = nil
+        return false
+      end
+      left = left + 1
+    end
+  end
+  seen[value] = nil
+  for _ in pairs(copy) do left = left - 1 end
+  return left == 0
+end
+
 local function filled(args)
   if args ~= nil and type(args) ~= "table" then error("expected a table of arguments, got " .. type(args), 3) end
   local out = plain(args or {})
@@ -2324,9 +2347,54 @@ local function run_block()
 
   local function failed(err) return rex.tui.text("draw failed: " .. tostring(err), { wrap = true }) end
 
-  local function show_tree(tree)
+  -- what the host has of self.state, when that is a table with only string keys
+  local kept
+  -- adds to msg what changed in self.state since the last time, by top level key
+  local function with_state(msg)
+    local state = self.state
+    local named = type(state) == "table" and state ~= NULL and getmetatable(state) == nil
+    for k in pairs(named and state or {}) do named = named and type(k) == "string" end
+    if not named or not kept then
+      msg.state = plain(state)
+      return named and msg.state or nil
+    end
+    local now, seen = {}, { [state] = true }
+    for k, v in pairs(state) do
+      if type(v) ~= "function" and v ~= state then
+        local ok, unchanged = pcall(same, v, kept[k], seen)
+        if not ok then seen = { [state] = true } end
+        if ok and unchanged then
+          now[k] = kept[k]
+        else
+          now[k] = plain(v, seen)
+          msg.changed = msg.changed or {}
+          msg.changed[k] = now[k]
+        end
+      end
+    end
+    for k in pairs(kept) do
+      if now[k] == nil then
+        msg.removed = msg.removed or {}
+        msg.removed[#msg.removed + 1] = k
+      end
+    end
+    return now
+  end
+
+  local function request_with_state(op, msg)
+    kept = with_state(msg)
+    local sent, reply = pcall(request, op, msg)
+    if sent then return reply end
+    kept = nil
+    error(reply, 0)
+  end
+
+  local unsaved = false
+  local function show_tree(tree, saving)
     local view, rows = without_rows(tree)
-    local reply = request("block_draw", { tree = view, problem = problem, state = plain(self.state) })
+    local msg = { tree = view, problem = problem }
+    local reply = (saving and request_with_state or request)("block_draw", msg)
+    if saving then unsaved = false end
     local want = type(reply.v) == "table" and reply.v.want
     if not want then return end
     drawing = true
@@ -2335,8 +2403,13 @@ local function run_block()
     request("block_draw", { tree = ok and view or failed(err), problem = problem, final = true })
   end
 
+  local function cannot(why)
+    local shown = rex.tui.text("cannot draw or save: " .. tostring(why), { wrap = true })
+    request("block_draw", { tree = shown, problem = problem })
+  end
+
   local scrolls = {}
-  local function draw()
+  local function draw(saving)
     local ops = {}
     local frame = new_frame(ops, scrolls, 0, self.width, self.height)
     drawing = true
@@ -2348,11 +2421,21 @@ local function run_block()
       ops.used = nil
       tree = { kind = "frame", ops = setmetatable(ops, ARRAY) }
     end
-    local sent, why = pcall(show_tree, tree)
+    local sent, why = pcall(show_tree, tree, saving or unsaved)
+    if not sent then cannot(why) end
+  end
+
+  -- the state goes with the request for the next event: after the drawing is out, and before a callback can hang
+  local function draw_and_wait(msg)
+    draw()
+    local sent, reply = pcall(request_with_state, "block_next", msg)
     if not sent then
-      local shown = rex.tui.text("cannot draw or save: " .. tostring(why), { wrap = true })
-      request("block_draw", { tree = shown, problem = problem })
+      unsaved = true
+      cannot(reply)
+      return request("block_next", { input = msg.input }).v or {}
     end
+    unsaved = false
+    return reply.v or {}
   end
 
   local queue, handle = {}, nil
@@ -2362,7 +2445,7 @@ local function run_block()
   -- the host calls this while a callback waits on a sleep or a command, so the screen keeps up
   local function waiting(size)
     if size then self.width, self.height = size.width, size.height end
-    if not drawing and not closing then draw() end
+    if not drawing and not closing then draw(true) end
   end
 
   start = function()
@@ -2396,8 +2479,7 @@ local function run_block()
     queue = {}
     request("block_prompt", { id = id, title = tostring(opts.title or ""), typed = setmetatable(typed, ARRAY) })
     while not closing do
-      draw()
-      local m = request("block_next", { input = true }).v or {}
+      local m = draw_and_wait({ input = true })
       if m.kind == "input" and m.id == id then return m.value end
       handle(m)
     end
@@ -2497,12 +2579,9 @@ local function run_block()
   start()
   for _, i in ipairs(issues) do request("block_log", { text = i.at .. ": " .. i.text }) end
 
-  while not closing do
-    draw()
-    handle(request("block_next").v or {})
-  end
+  while not closing do handle(draw_and_wait({})) end
   if def.close then guard(def.close, self) end
-  pcall(request, "block_draw", { state = plain(self.state) })
+  pcall(request_with_state, "block_draw", {})
   finish(0)
 end
 
