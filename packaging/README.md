@@ -30,7 +30,7 @@ _where dactyl can be installed from, and what each place needs_
 - the label `nix` on a pull request runs `.github/workflows/nix-vm.yml`: that build, then a nixos machine with the module on, once per core
 - a release tag runs `nix/update.sh`, builds the result and commits `release.json` to `main`. by hand: `sh packaging/nix/update.sh v<version>`
 - the commit a tag points at still names the release before it, so use `main`, not a tag
-- not tried: nixos itself, and a real graphics card
+- tried in a nixos virtual machine on x86_64, with software rendering. not tried: a real graphics card, and arm
 
 ## not planned
 
