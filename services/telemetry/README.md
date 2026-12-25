@@ -8,6 +8,7 @@ a cloudflare worker for `telemetry.dactyl.fly`. it takes one report a day from e
 
 - `POST /v2`: checks the report, then adds 1 to a total for each field
   - one table: day, name, value, count. fields of one report are not kept together
+  - a day keeps the first 50 versions it sees of dactyl and of the window app, and counts later ones as `other`
   - a report with any unknown field or value is refused whole
 - no install id, no address, no user agent and no logs are stored
   - the caller's address is only the key of a rate limit, 10 requests a minute
