@@ -1,5 +1,6 @@
 // Rex servers the window is connected to, as compat/rex-bridge keeps them in dactyl/rex/state
-import { exec, appHome, readTextFile, checking } from "herdr";
+import { exec, appHome, readTextFile, checking, shared, setShared } from "herdr";
+import { repeat } from "./dactyl-repeat.js";
 
 export const rex = (...args) => exec("python3", ["-B", `${appHome()}/dactyl/rex/dactyl-rex`, ...args], { timeout: 30000 });
 export const serverIdOf = (space) => /^rx([0-9a-f]{8})-/.exec(space?.id ?? "")?.[1] ?? null;
@@ -9,36 +10,36 @@ export const STATE_WORDS = {
   failed: "Not connected", disconnected: "Disconnected",
 };
 
-let list = [];
-let seen = "[]";
+const KEY = "dactyl.rex.servers";
 let resumed = false;
 
-export const servers = () => list;
+// the top bar keeps this current for every mod, see watchServers
+export const servers = () => (Array.isArray(shared(KEY)) ? shared(KEY) : []);
 export const serverOf = (space) => {
   const id = serverIdOf(space);
-  return id ? list.find((s) => s.id === id) ?? { id, name: "Rex server", state: "disconnected" } : null;
+  return id ? servers().find((s) => s.id === id) ?? { id, name: "Rex server", state: "disconnected" } : null;
 };
-export const serverName = (id) => list.find((s) => s.id === id)?.name ?? "Rex server";
+export const serverName = (id) => servers().find((s) => s.id === id)?.name ?? "Rex server";
 
 const json = async (path) => {
   try { return JSON.parse((await readTextFile(path)) ?? "null"); } catch { return null; }
 };
+
+// a shared value comes back with its keys in another order
+const print = (list) => JSON.stringify(list.map((s) => [s.id, s.name, s.target, s.want, s.state, s.reason]));
 
 let dir = null;
 
 export async function loadServers() {
   // asked once, and only of a window that has the bridge installed
   dir ??= (await rex("state-dir")).stdout.trim() || null;
-  if (!dir) return false;
-  const found = (await json(`${dir}/servers.json`))?.servers ?? [];
+  const found = (dir && (await json(`${dir}/servers.json`))?.servers) || [];
   const out = await Promise.all(found.map(async (s) => {
     const status = (await json(`${dir}/${s.id}.status.json`)) ?? {};
     return { id: s.id, name: s.name, target: s.target, want: s.want, state: status.state ?? "disconnected", reason: status.reason ?? "" };
   }));
-  const now = JSON.stringify(out);
-  if (now === seen) return false;
-  seen = now;
-  list = out;
+  if (print(out) === print(servers())) return false;
+  setShared(KEY, out);
   return true;
 }
 
@@ -57,23 +58,15 @@ export async function rexPorts(terminals) {
   return rows;
 }
 
-// keeps servers() current for as long as the mod lives, and restarts the bridges a new window expects
+// keeps servers() current for as long as the mod lives, and restarts the bridges a new window expects.
+// one mod runs it: a changed shared value draws every mod again
 export function watchServers(cx, every = 2000) {
   if (checking()) return;
-  cx.spawn(async (cx) => {
-    let shown = "[]";
-    for (;;) {
-      try { await loadServers(); } catch {}
-      // a popup may have loaded the change already, so each view compares what it drew
-      if (JSON.stringify(list) !== shown) {
-        shown = JSON.stringify(list);
-        cx.notify();
-      }
-      if (!resumed && list.some((s) => s.want)) {
-        resumed = true;
-        rex("resume").catch(() => {});
-      }
-      await cx.sleep(every);
+  repeat(cx, every, async () => {
+    try { await loadServers(); } catch {}
+    if (!resumed && servers().some((s) => s.want)) {
+      resumed = true;
+      rex("resume").catch(() => {});
     }
   });
 }

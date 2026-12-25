@@ -2,6 +2,7 @@
 import { exec, run, panes, spaces, shared, setShared, notify, appHome, home, readTextFile, checking } from "herdr";
 import { parseBlocks, parseProblem, refusal, restartable, restartArgs, stoppedSince, printArgs, targetFor, placeCommand, editorArgs } from "./dactyl-blocks.js";
 import { STARTING } from "./dactyl-icons.js";
+import { repeat } from "./dactyl-repeat.js";
 
 const KEY = "dactyl.blocks";
 const PROBLEM = "dactyl.blocks.problem";
@@ -123,14 +124,13 @@ export function watchBlocks(cx) {
     }
     const read = async () => (await readTextFile(file).catch(() => null)) ?? "";
     let seen = await read();
-    for (;;) {
-      await cx.sleep(POLL_MS);
+    repeat(cx, POLL_MS, async (cx) => {
       const now = await read();
       // a crashed plugin comes back with time alone, which nothing counts
-      if (now === seen && !blocks().some((b) => b.reason === "plugin_crashed")) continue;
+      if (now === seen && !blocks().some((b) => b.reason === "plugin_crashed")) return;
       seen = now;
       if (await loadBlocks()) cx.notify();
-    }
+    });
   });
 }
 

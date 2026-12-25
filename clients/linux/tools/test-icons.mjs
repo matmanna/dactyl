@@ -16,7 +16,7 @@ const make = () => { const el = new Proxy({}, { get: (_t, name) => (name === "th
 export const div = make, svg = make;
 export const image = (path) => { globalThis.drawn.push(path); return make(); };
 export const settings = () => ({ zoom: globalThis.zoom });
-export const theme = () => ({ chrome: "#17181B" }), terminals = () => [], shared = () => null, checking = () => true, appHome = () => "", readTextFile = async () => null;
+export const theme = () => ({ chrome: "#17181B" }), terminals = () => [], shared = () => null, checking = () => true, window = () => null, appHome = () => "", readTextFile = async () => null;
 `);
 cpSync(join(client, "icons"), join(out, "dactyl/icons"), { recursive: true });
 execFileSync("python3", ["-I", join(client, "setup/small-icons.py"), join(out, "dactyl/icons")]);

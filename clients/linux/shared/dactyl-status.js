@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { terminals, exec, checking, settings, layoutOptions, shared, setShared } from "herdr";
-import { reduced, resting, during, STEPS } from "./dactyl-motion.js";
+import { resting, during, duringSlow, STEPS } from "./dactyl-motion.js";
 
 let cache = { at: 0, map: new Map() };
 
@@ -144,18 +144,26 @@ function pixels(rows, p, color) {
   return el;
 }
 
+// the marks at each px of the bob: where they are, how bright each one is, and the steps that show it
+const BOB = [
+  { top: 2, small: 0.9, big: 0.2, steps: [0] },
+  { top: 1, small: 0.55, big: 0.55, steps: [1, 7] },
+  { top: 0, small: 0.2, big: 0.9, steps: [2, 6] },
+  { top: -1, small: 0.55, big: 0.55, steps: [3, 5] },
+  { top: -2, small: 0.9, big: 0.2, steps: [4] },
+];
+
 export function asleep(t, label) {
-  const still = reduced();
-  const z = (p, left, top, from, to) => {
-    const el = div().absolute().left(left).top(top).child(pixels(ZED, p, t.dim));
-    return still ? el.opacity(to) : el.loop("opacity", { from, to, period: 1600, easing: "ease-in-out" });
-  };
+  const still = resting();
+  const zeds = ({ top, small, big }) => div().absolute().left(0).top(0).w(30).h(30)
+    .child(div().absolute().left(0).top(16 + top).opacity(small).child(pixels(ZED, 2, t.dim)))
+    .child(div().absolute().left(12).top(2 + top).opacity(big).child(pixels(ZED, 3, t.dim)));
+  const marks = still ? [zeds(BOB[2])] : BOB.map((at) => div().absolute().left(0).top(0).h(30).overflow_hidden()
+    .child(duringSlow(30, 30, (step) => at.steps.includes(step))).child(zeds(at)));
   return v_flex().w_full().items_center().gap(10).py(20)
     .child(div().relative().w(112).h(62).flex_none()
       .child(div().absolute().left(0).top(25).child(pixels(SLEEPER, 3, t.dim)))
-      .child(div().absolute().left(78).top(0).w(30).h(26)
-        .when(!still, (e) => e.loop("top", { from: 2, to: -2, period: 3200, easing: "ease-in-out" }))
-        .child(z(2, 0, 14, 0.9, 0.2)).child(z(3, 12, 0, 0.2, 0.9))))
+      .child(div().absolute().left(78).top(-2).w(30).h(30).children(marks)))
     .child(div().w_full().px(12).text_center().text_size(12).text_color(t.dim).child(label));
 }
 
