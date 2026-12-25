@@ -1,7 +1,7 @@
 // Dactyl pane menu — the "…" menu from the pane header (popup).
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, closeOverlay, props, shared, setShared } from "herdr";
+import { theme, run, closeOverlay, props, setShared } from "herdr";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { askClose } from "./dactyl-close.js";

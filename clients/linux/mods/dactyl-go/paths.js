@@ -11,12 +11,6 @@ export function typable(path) {
   return !/[\x00-\x1f\x7f-\x9f]/.test(path);
 }
 
-export function tilde(path, home) {
-  if (!home || !path) return path ?? "";
-  if (path === home) return "~";
-  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
-}
-
 export function joinPath(dir, name) {
   return dir.endsWith("/") ? dir + name : `${dir}/${name}`;
 }

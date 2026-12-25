@@ -1,5 +1,5 @@
 // the rows for dactyl-core's config, sounds, notifications and terminal text
-import { exec, appHome, home, readTextFile, notify, playSound, pickFiles, shared, setShared, run } from "herdr";
+import { exec, appHome, readTextFile, notify, playSound, pickFiles, shared, setShared } from "herdr";
 import { range } from "./model.js";
 
 const HISTORY = [1, 5, 10, 25, 50, 100];

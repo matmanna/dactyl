@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "../shared/dactyl-nav.js";
 import { Grid, CopyMode, keyToken, move, search, findChar } from "../mods/dactyl-copy-mode/motions.js";
 import { scoreEntry } from "../shared/dactyl-match.js";
-import { shellQuote, typable, splitTyped, parseLs, tilde, order } from "../mods/dactyl-go/paths.js";
+import { tilde } from "../shared/dactyl-bar.js";
+import { shellQuote, typable, splitTyped, parseLs, order } from "../mods/dactyl-go/paths.js";
 
 const here = new URL("..", import.meta.url);
 const text = (path) => readFileSync(new URL(path, here), "utf8");

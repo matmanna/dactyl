@@ -5,8 +5,6 @@ import { LOOKS, paletteOf } from "./dactyl-look.js";
 
 export { SECTIONS };
 
-// herdr-app's section names, for anything still asking with them
-const ALIASES = { look: "appearance", alerts: "notifications", updates: "about", privacy: "about" };
 
 // each section's icon in the sidebar, and the group it sits in: a new group starts after a gap
 const MARKS = {
@@ -33,8 +31,7 @@ export function navItems(sections) {
 }
 
 export function sectionId(name) {
-  const id = ALIASES[name] ?? name;
-  return SECTIONS.some(([s]) => s === id) ? id : SECTIONS[0][0];
+  return SECTIONS.some(([s]) => s === name) ? name : SECTIONS[0][0];
 }
 
 export function filterRows(rows, query, section) {

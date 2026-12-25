@@ -1,10 +1,9 @@
-// Dactyl Studio sidebar — phase 0 prototype (visual pass 3, matching Paper).
 // Single-line rows: 22px icon tile, title, right-aligned status or dim path.
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, layout, window, machines, home as userHome, appHome, readTextFile, writeTextFile, exec, checking, layoutOptions } from "herdr";
-import { stack, stackSize, identity, paneProgram, asBlock, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
+import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions } from "herdr";
+import { stack, stackSize, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { markState } from "./dactyl-unread.js";
@@ -13,14 +12,13 @@ import { unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, watchServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
-import { agentStates, mostUrgent, lineOf, describeState, indicator, rowMark, deckMark, workingDots, badged, thisComputer, asleep } from "./dactyl-status.js";
+import { agentStates, mostUrgent, lineOf, indicator, rowMark, deckMark, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
 const ROW_H = 36;
 const TAB_TILE = 18;
 const TAB_H = 30;
 
-const STATUS_RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
 const MOTION = 160;
 
 function pathLabel(space) {
@@ -28,28 +26,6 @@ function pathLabel(space) {
   const home = userHome();
   if (space.folder === home) return "~";
   return space.folder.startsWith(home + "/") ? "~" + space.folder.slice(home.length) : space.folder;
-}
-
-function projectOf(space) {
-  const folder = space.folder ?? "";
-  if (!folder) return space.name ?? "sessions";
-  const parts = folder.split("/").filter(Boolean);
-  return parts[parts.length - 1] || space.name || "sessions";
-}
-
-function leadProgram(space, allPanes) {
-  const tabIds = new Set((space.tabs ?? []).map((t) => t.id));
-  const p = allPanes.find((x) => tabIds.has(x.tab));
-  return asBlock(p)?.program ?? null;
-}
-
-// Light or dark ink over a tile color.
-function inkOn(hex) {
-  if (!hex || hex.length < 7) return "#FFFFFF";
-  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const L = 0.2126 * lin(v[0]) + 0.7152 * lin(v[1]) + 0.0722 * lin(v[2]);
-  return L > 0.45 ? "#17181B" : "#FFFFFF";
 }
 
 import { nextCommand } from "herdr";
@@ -127,7 +103,7 @@ export default class DactylStudioSidebar extends View {
       .child(this.hops.place(div().absolute().left(0), space.id, Math.round(ROW_H / 2 - size.frontCenter), tucked || reduced()).child(el));
   }
 
-  renderRow(space, status, program, allPanes, t, section = "", leaving = false, tucked = false) {
+  renderRow(space, status, allPanes, t, section = "", leaving = false, tucked = false) {
     // with its tabs listed below, the shown tab carries the selection
     const active = space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space));
     const name = space.name ?? pathLabel(space) ?? "session";
@@ -332,10 +308,6 @@ export default class DactylStudioSidebar extends View {
     if (!checking() && (shared("dactyl.sidebar.unlisted") ?? null) !== id) setShared("dactyl.sidebar.unlisted", id);
   }
 
-  openPalette() {
-    run("mod.open", { name: "dactyl-palette" });
-  }
-
   render(cx) {
     const t = theme();
     const mode = shared("dactyl.sidebar.mode") ?? "studio";
@@ -434,7 +406,7 @@ export default class DactylStudioSidebar extends View {
           id: s.id,
           size: this.blockHeight(s),
           data: (leaving) => div().w_full().children([
-            this.renderRow(s, summaries.get(s.id), leadProgram(s, allPanes), allPanes, t, k, leaving, folded),
+            this.renderRow(s, summaries.get(s.id), allPanes, t, k, leaving, folded),
             ...this.tabRows(s, allPanes, t, cx, leaving, folded),
           ]),
         }));
@@ -458,7 +430,7 @@ export default class DactylStudioSidebar extends View {
         .child(footBtn("f-theme", "theme", () => this.menu("theme", {}), false))
         .child(footBtn("f-settings", "settings", () => run("mod.open", { name: "dactyl-settings" }), false))
         .child(div().flex_1())
-        .child(footBtn("f-search", window()?.platform === "macos" ? "command" : "search", () => this.openPalette(), false))
+        .child(footBtn("f-search", window()?.platform === "macos" ? "command" : "search", () => run("mod.open", { name: "dactyl-palette" }), false))
         .child(footBtn("f-activity", "eye", () => setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"), blocked > 0, activity))
     );
     this.recency.schedule(cx);

@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const here = new URL("..", import.meta.url).pathname;
-const src = readFileSync(`${here}shared/dactyl-arrange.js`, "utf8").replace(/^import (.*) from "herdr";$/m,
-  (_m, names) => names.slice(1, -1).split(",").map((n) => `const ${n.trim()} = (...a) => globalThis.H.${n.trim()}(...a);`).join("\n"));
-const file = join(mkdtempSync(join(tmpdir(), "arrange-")), "arrange.mjs");
-writeFileSync(file, src);
-const { arranged, followOptions, LAYOUTS } = await import(file);
+const out = mkdtempSync(join(tmpdir(), "arrange-"));
+writeFileSync(join(out, "package.json"), '{"type":"module"}');
+for (const f of ["dactyl-arrange.js", "dactyl-save.js"]) {
+  writeFileSync(join(out, f), readFileSync(`${here}shared/${f}`, "utf8").replace(/^import (.*) from "herdr";$/m,
+    (_m, names) => names.slice(1, -1).split(",").map((n) => `const ${n.trim()} = (...a) => globalThis.H.${n.trim()}(...a);`).join("\n")));
+}
+const { arranged, followOptions, LAYOUTS } = await import(join(out, "dactyl-arrange.js"));
 
 let bad = 0;
 const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };

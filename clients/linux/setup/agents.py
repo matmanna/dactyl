@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The agent hooks and the resume service: add, remove and report them.
 
-agents.py status | on ID | off ID | uninstall SHARE
+agents.py status | on ID | off ID
 """
 import json
 import os
@@ -109,7 +109,7 @@ def write(path, text):
             os.unlink(new)
 
 
-def remove_hooks(share, path, script, events, why="which is being removed"):
+def remove_hooks(share, path, script, events, why):
     if not path.is_file():
         return
     try:
@@ -204,11 +204,7 @@ def switch(share, key, on):
 
 
 def main(argv):
-    if argv[:1] == ["uninstall"] and len(argv) == 2:
-        share = argv[1]
-        for _, rel, script, events in AGENTS.values():
-            remove_hooks(share, Path.home() / rel, script, events)
-    elif argv == ["status"]:
+    if argv == ["status"]:
         print(json.dumps(status(share_dir())))
     elif len(argv) == 2 and argv[0] in ("on", "off") and argv[1] in (*AGENTS, "reporter"):
         switch(share_dir(), argv[1], argv[0] == "on")

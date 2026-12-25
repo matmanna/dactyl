@@ -1,10 +1,6 @@
-// Dactyl top bar — phase 0 prototype.
-// Sidebar toggle, device switcher pill (machine + current space/tab), tabs,
-// "+" new tab, and Linux window controls at the right. Matches the Paper
-// "Desktop workspace" nav bar: 52px tall, 12px inline, 8px gap.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, props, nextCommand, checking, layoutOptions, settings } from "herdr";
+import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, layoutOptions, settings } from "herdr";
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
@@ -234,7 +230,6 @@ export default class DactylTopbar extends View {
       .on_click((_e, cx) => toggleSidebar(cx))
       .child(svg(`mods/dactyl-topbar/${right ? "sidebar-right" : "sidebar"}.svg`).size(16));
     if (!right) parts.push(toggle);
-    // Device switcher pill
     parts.push(
       soft(h_flex().id("tb-device").h(36).px(10).gap(9).items_center()).border(1).border_color("#00000000")
         .when(switcherOpen(), (e) => glass() ? e.bg(t.raised).border_color(t.border) : e.bg(t.hover))
@@ -259,7 +254,6 @@ export default class DactylTopbar extends View {
         )
         .child(svg("mods/dactyl-topbar/chevron-down.svg").size(12).text_color(t.dim))
     );
-    // Tabs
     const tabEls = [];
     const agentList = inBar ? agents() : [];
     const still = reduced() || hidden();
