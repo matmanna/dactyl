@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 for folder in ("rex-lua", "lua"):
     sys.path.insert(0, os.path.join(HERE, "..", folder))
 import rexlayout  # noqa: E402
+import sandbox  # noqa: E402
 
 # the window names its core session HC_SESSION; compat/herdr-app/hc renames it the same way
 if os.environ.get("HC_SESSION") and not os.environ.get("DC_SESSION"):
@@ -151,8 +152,8 @@ class Core:
             while b"\n" in self.buf:
                 line, self.buf = self.buf.split(b"\n", 1)
                 yield json.loads(line)
-            left = end - time.monotonic()
-            if left < 0 or not select.select([self.proc.stdout], [], [], left)[0]:
+            left = max(0.0, end - time.monotonic())
+            if not select.select([self.proc.stdout], [], [], left)[0]:
                 return
             chunk = os.read(self.proc.stdout.fileno(), 65536)
             if not chunk:
@@ -582,7 +583,7 @@ class Link:
             for tab in space.get("tabs") or []:
                 for address in rexlayout.leaves(tab.get("root") or {}):
                     t = records.get(address)
-                    if not t or address in panes or not self.plain_shell(t):
+                    if not t or address in panes or not self.plain_shell(t) or not self.idle(t):
                         continue
                     sent |= self.adopt(sid, windows.get(tab.get("id")), space["id"], tab, address, panes)
         return sent
@@ -593,6 +594,12 @@ class Link:
         return (t.get("state") == "live" and L_SERVER not in labels and not t.get("parent") and bool(argv)
                 and os.path.basename(argv[0]).lstrip("-") in SHELLS
                 and all(a in ("-l", "-i", "--login") for a in argv[1:]))
+
+    def idle(self, t):
+        """nothing runs in this shell. one too new to have been looked at waits for the next sync"""
+        front = t.get("foreground") or {}
+        return (bool(t.get("pid")) and front.get("pid") == t["pid"] and front.get("name", "").lstrip("-") in SHELLS
+                and not sandbox.descendants(t["pid"]))
 
     def adopt(self, sid, wid, space, tab, address, panes):
         spec = {"block": {"flavor": self.rx.SHELL_FLAVOR, "options": {}}}
@@ -633,7 +640,12 @@ class Link:
         # ending the old terminal before the window has seen the change closes the pane, and
         # with it the tab the person is looking at
         time.sleep(0.6)
-        self.end(address)
+        old = self.records().get(address)
+        if old and self.idle(old):
+            self.end(address)
+        elif old and old.get("state") == "live":
+            # something was started in it during the move: it stays, beside the new one
+            rexlayout.edit(self.core.call, lambda doc: rexlayout.insert(doc, new, address, "right"))
         panes[new] = block
         for _ in range(5):
             if self.app("pane.focus", "--terminal", new):

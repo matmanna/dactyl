@@ -12,6 +12,13 @@ rex.action{ name = "quick", title = "Quick", run = function()
   return left > 0.5 and left <= 1 and rex.time_left() < left and "in time" or "wrong time left"
 end }
 
+rex.action{ name = "feeds", title = "Feeds", run = function()
+  rex.exec({ "sleep", "30" }, { stdin = string.rep("x", 1000000) })
+end }
+rex.action{ name = "lists", title = "Lists", args = { items = "array" }, run = function(_, args)
+  return "got " .. #args.items
+end }
+
 rex.bind("ctrl+b", spin)
 rex.bind("ctrl+s", function() rex.sleep(30) end)
 rex.bind("ctrl+q", "quick")

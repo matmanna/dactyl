@@ -63,4 +63,8 @@ for key, (name, rel, script, events) in AGENTS.items():
     if key in off:
         print(f"{name} hook is switched off, not added")
     else:
-        add_hooks(name, home / rel, share / script, events)
+        try:
+            add_hooks(name, home / rel, share / script, events)
+        except (OSError, ValueError, AttributeError, TypeError):
+            print(f"left {home / rel} alone: it could not be read as settings, or not written. "
+                  f"fix it, then turn {name} on in Dactyl's settings")
