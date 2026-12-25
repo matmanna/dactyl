@@ -69,7 +69,7 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 ## ci
 
 - `.github/workflows/bench.yml` runs the suite on a github-hosted `ubuntu-latest` runner
-- triggers: manual (`mode` input, quick or full, default full), weekly on monday 05:17 utc (full), a push to main that changes `bench/**`, `core/**` or the workflow (quick, dactyl only), and pull requests into `main` or with the `bench` label (quick, dactyl only, 5 runs when the server changed)
+- triggers: manual (`mode` input, quick or full, default full), weekly on monday 05:17 utc (full), and adding the `bench` label to a pull request (quick, dactyl only, 5 runs when the server changed)
 - binaries
   - dcore: built from `core/` with `cargo build --locked --release -p dactyl-core` (rust 1.95.0, zig 0.16.0), cached by the git tree of `core/`
   - herdr-app: the version in `services/install/app.lock`; rexia 0.12.0 and rex-rune 0.23.1 from their github releases, sha256 checked

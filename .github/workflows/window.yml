@@ -9,6 +9,7 @@ on:
       - compat/herdr-app/**
       - services/install/app.lock
       - .github/workflows/window.yml
+      - "!**/*.md"
 
 permissions:
   contents: read

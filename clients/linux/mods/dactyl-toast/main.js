@@ -16,6 +16,9 @@ function desktop(args, action) {
   return exec("sh", [`${appHome()}/mods/dactyl-toast/notify.sh`, key, action.name, JSON.stringify(action.args ?? {}), ...args]);
 }
 
+// notification bodies may hold markup: a link or an image url in a terminal's text must stay text
+const plain = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 // what the agent itself said, when the notification points at one
 function said(p) {
   const address = p.action?.args?.terminal;
@@ -70,7 +73,7 @@ export default class DactylToast extends View {
       `--urgency=${URGENCY[p.level] ?? "normal"}`,
       "--",
       p.title ?? "Dactyl",
-      body,
+      plain(body),
     ], p.action).catch(() => {});
     closeOverlay(p.overlay);
   }

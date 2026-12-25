@@ -25,9 +25,9 @@ _how to report, change and check things in dactyl_
 
 run what covers your change.
 
-- `bash tools/check.sh`: the quick checks ci runs on every pull request and every push to `main`
+- `bash tools/check.sh`: the quick checks ci runs on pull requests, except ones that only change root `*.md` files, `brand/` or `site/img/`
 - `bash tools/check.sh compat`: the rex and mcp tests, and terminals surviving a `dactyl-core` update; ci runs it when `core/`, `compat/` or `services/bridge/` changes
-  - `compat-cli`, `compat-lua` and `compat-serve` each run one part of it; ci runs the three side by side
+  - `compat-cli`, `compat-lua` and `compat-serve` each run one part of it
   - needs luajit, and builds `core/` unless `DACTYL_CORE=/path/to/dactyl-core` is set
   - the `rex` command line checks in `compat/rex-serve` are skipped unless `REX=/path/to/rex` is set
 - `bash tools/check.sh core`: format, clippy and tests of `dactyl-core`; ci runs it on pull requests that change `core/`
@@ -36,7 +36,9 @@ run what covers your change.
   - needs Xvfb, xwd, imagemagick and a vulkan driver
   - set `DACTYL_HERDR_APP=/path/to/herdr-app` and `DACTYL_CORE=/path/to/dactyl-core`, both are copied to a scratch folder first
 - the `installer` workflow runs the public installer and uninstaller once a week
-- `bench` and `arm` run on pull requests into `main` that change what they cover; the `bench` or `arm` label runs them on one into another branch
+- `bench` and `arm` run when their label is added to a pull request, and by hand. remove and add the label for another run
+  - add `arm` before a release that changes `core/`, `services/install/` or `clients/linux/setup/`
+- actions minutes cost money: run the checks here first, push once, and put related changes in one pull request
 - `[skip ci]` in the last commit message skips the cloud checks, for a commit you already checked here
   - not on a pull request into `main`, and never on a release commit: it would stop the release too
 

@@ -19,17 +19,74 @@ env:
   ZIG_VERSION: 0.16.0
 
 jobs:
+  # a tag whose core/ and release.yml are the same as in the release before it ships that release's signed builds again.
+  # anything missing or different, and every manual run, builds from source
+  reuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Tag matches VERSION
+        if: github.ref_type == 'tag'
+        run: |
+          want="v$(tr -d ' \r\n' < VERSION)"
+          [ "$want" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but VERSION says $want"; exit 1; }
+
+      - name: Builds of the last release
+        id: find
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build() { echo "$1: building from source"; exit 0; }
+          last=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null) || build "no release before this one"
+          for path in core .github/workflows/release.yml; do
+            [ "$(git rev-parse "HEAD:$path")" = "$(git rev-parse "$last:$path")" ] || build "$path changed since $last"
+          done
+          mkdir got built
+          gh release download "$last" --dir got --pattern 'SHA256SUMS*' --pattern 'dactyl-core-*' || build "no files from $last"
+          ssh-keygen -Y verify -q -f services/install/release-key.pub -I dactyl-release -n dactyl-release \
+            -s got/SHA256SUMS.sig < got/SHA256SUMS || build "the signature of $last does not verify"
+          # so an older release's signed list cannot stand in for it
+          grep -q "  client/dactyl-client-${last#v}.tar.gz$" got/SHA256SUMS || build "SHA256SUMS is not the one of $last"
+          for name in linux-x86_64.tar.gz linux-aarch64.tar.gz macos-aarch64.tar.gz windows-x86_64.zip; do
+            file=dactyl-core-$name
+            [ -f "got/$file" ] || build "$last has no $file"
+            want=$(awk -v f="$file" '{ n = $2; sub(".*/", "", n) } $2 ~ /^core\// && n == f { print $1 }' got/SHA256SUMS)
+            [ "$(sha256sum "got/$file" | cut -d' ' -f1)" = "$want" ] || build "$file does not match SHA256SUMS of $last"
+            cp "got/$file" built/
+          done
+          echo "core/ is the same as in $last: using its builds"
+          echo "tag=$last" >> "$GITHUB_OUTPUT"
+
+      - if: steps.find.outputs.tag != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dactyl-core-reused
+          path: built/dactyl-core-*
+          if-no-files-found: error
+          retention-days: 7
+
   core:
+    needs: reuse
+    if: needs.reuse.outputs.tag == ''
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x86_64, target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
-          - { name: linux-aarch64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
-          - { name: macos-aarch64, target: aarch64-apple-darwin, runner: macos-15 }
-          - { name: windows-x86_64, target: x86_64-pc-windows-msvc, runner: windows-2022 }
+          - { name: linux-x86_64, target: x86_64-unknown-linux-musl, runner: ubuntu-latest, minutes: 25 }
+          - { name: linux-aarch64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, minutes: 25 }
+          - { name: macos-aarch64, target: aarch64-apple-darwin, runner: macos-15, minutes: 10 }
+          - { name: windows-x86_64, target: x86_64-pc-windows-msvc, runner: windows-2022, minutes: 30 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    # a macos minute costs ten linux ones, and that build takes about five
+    timeout-minutes: ${{ matrix.minutes }}
     defaults:
       run:
         shell: bash
@@ -120,9 +177,9 @@ jobs:
           retention-days: 7
 
   dist:
-    needs: core
+    needs: [reuse, core]
     # linux x86_64 is required. another platform that failed is left out of the release
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.reuse.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -193,7 +250,7 @@ jobs:
             echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: get.dactyl.fly was not deployed"
             exit 0
           fi
-          npx --yes wrangler@4 deploy
+          npx --yes wrangler@4.176.0 deploy
 
       - name: GitHub release
         if: github.event_name == 'push' && github.ref_type == 'tag'

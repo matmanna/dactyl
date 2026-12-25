@@ -2,14 +2,9 @@ name: arm
 
 # builds the linux aarch64 release files, then installs and runs them. publishes nothing
 on:
+  workflow_dispatch:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
-    paths:
-      - core/**
-      - services/install/**
-      - clients/linux/setup/**
-      - .github/workflows/arm.yml
-      - .github/workflows/release.yml
+    types: [labeled]
 
 permissions:
   contents: read
@@ -21,10 +16,8 @@ env:
 
 jobs:
   linux-aarch64:
-    # pull requests into main, and any with the arm label
-    if: >-
-      (github.event.action == 'labeled' && github.event.label.name == 'arm') ||
-      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'arm')))
+    # when the arm label is added. add it again for another run
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'arm'
     concurrency:
       group: arm-${{ github.ref }}
       cancel-in-progress: true
