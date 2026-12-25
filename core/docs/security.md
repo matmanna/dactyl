@@ -81,7 +81,8 @@ It catches:
 
 - an option or variable with a value, whose name contains `token`, `secret`, `passw`, `passphrase`, `credential`, `apikey`, `api-key`, `api_key`, `auth`, `bearer`, `private`, `access-key`, `access_key`, `sshpass` or `_pwd`, and the options named exactly pass or pwd
 - the headers `Authorization`, `Proxy-Authorization`, `X-Api-Key`, `X-Auth-Token`, `Api-Key` and `Cookie`
-- `-p` for the mysql and mariadb tools, `sshpass` and `login` (docker, podman), `redis-cli -a`, and `curl -u user:password`
+- the same headers in one argument with their option: wget's and curl's header options with an `=`, or `-HCookie: ...`
+- `-p` for the mysql and mariadb tools, `sshpass` and `login` (docker, podman), `redis-cli -a`, and curl's `-u` and `-U` with `user:password`, also joined to other one-letter options (`-su`). A program name may end in `.exe`
 - URLs with `user:password@`, a known key as the user, or a secret in the query
 - words starting like a known key (`sk-`, `sk_live_`, `rk_live_`, `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `glpat-`, `xoxb-`, `xoxp-`, `xoxa-`, `xoxs-`, `eyJ`, `AKIA`, a PEM header)
 - words of 32 or more letters, digits and `_ + = -` with both letters and digits (a UUID, alone or with a word in front, is exempt)
@@ -137,21 +138,21 @@ The version form means at least that version, not an exact downgrade.
 Updates restart the core while holders keep the terminals running.
 An update may also restart an older running core when the installed binary is already current.
 
-Release installers and updates download a manifest and check the archive's SHA-256 against it.
-There is no default release service: `dcore update` without `--from` is refused unless `DACTYL_RELEASES_URL` is set, and nothing ever downloads herdr-core.
-This trusts the release service and HTTPS; a checksum is not an independently signed release manifest.
-The manifest is not verified with a separate signing key.
+Releases come from `https://get.dactyl.fly/releases`, or from `DACTYL_RELEASES_URL` when it is set. Nothing ever downloads herdr-core.
+`dcore update`, and `dcore machine add --install` or `dcore machine update` for another OS or CPU, download a manifest, the release's `SHA256SUMS` and its signature.
+They refuse the release unless `ssh-keygen` verifies the signature against Dactyl's release key, which is built into dcore, and the manifest matches the signed list. The archive's SHA-256 is then checked against the manifest.
+Without `ssh-keygen` (OpenSSH) they refuse. `DACTYL_UNSIGNED=1` skips the signature check, for a release host of your own.
+Dactyl's own installer checks the same signature. `distribution/install.sh` and `install.ps1` run on their own do not: they trust the release host and HTTPS.
+A signature does not show that a release is the newest one.
 
-Windows release signing is conditional in the release workflow.
-When the signing profile is configured, the workflow signs and verifies the executable with Azure Artifact Signing.
-If the profile is unset, it publishes unsigned builds. Windows may block those builds.
-Do not assume every downloaded build is signed.
+Windows builds are not code signed, and Windows may block them. macOS builds are ad hoc signed and not notarized.
 
 `dcore update --from /path/to/dactyl-core` installs a local build instead of downloading one.
 Only use a build you trust. The updater's compatibility checks are not a review of its code.
 
 On macOS, a release that ships `Dactyl Core.app` installs as that bundle when dcore is installed under your home folder and not as root.
-With the default release service, the installer and `dcore update` refuse the bundle unless `codesign` finds it signed by Herdr's Apple team (`2W9652Q7QR`) with identifier `dev.dactyl.core`.
+The installer and `dcore update` refuse the bundle unless `codesign` finds the identifier `dev.dactyl.core` and either an ad hoc signature or one by Herdr's Apple team (`2W9652Q7QR`).
+Dactyl's own builds are ad hoc signed, and anyone can make such a signature: it does not show who made the bundle. The release signature above does.
 Once dcore runs from the bundle, an update will not replace it with a bare executable.
-As root or outside your home folder, they install the plain `dactyl-core` executable, checked only by its SHA-256.
-With another `DACTYL_RELEASES_URL`, or `dcore update --from` a bundle, an ad-hoc signature with that identifier is enough, so that service or file is trusted as it is.
+As root or outside your home folder, they install the plain `dactyl-core` executable, with no `codesign` check.
+`dcore update --from` a bundle checks only `codesign`, so that file is trusted as it is.

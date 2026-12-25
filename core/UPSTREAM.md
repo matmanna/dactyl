@@ -38,7 +38,7 @@ diff -ru /tmp/hc-renamed . -x target -x vendor -x Cargo.lock -x .git
 | --- | --- | --- |
 | binary, package, crate folder | `herdr-core`, `crates/herdr-core` | `dactyl-core`, `crates/dactyl-core` |
 | library crate | `herdr_core` | `dactyl_core` |
-| short command | `hc` | `dcore` (`dc` is the unix calculator). `--version` prints `dcore 0.1.23` |
+| short command | `hc` | `dcore` (`dc` is the unix calculator). `--version` prints `dcore <version>` |
 | config folder | `~/.config/herdr-core/` | `~/.config/dactyl-core/` |
 | state folder (lock files, logs, `terminals.json`, launch files) | `~/.local/state/herdr-core/<session>/` | `~/.local/state/dactyl-core/<session>/` |
 | socket folder | `$XDG_RUNTIME_DIR/herdr-core/` | `$XDG_RUNTIME_DIR/dactyl-core/` |
@@ -58,7 +58,7 @@ diff -ru /tmp/hc-renamed . -x target -x vendor -x Cargo.lock -x .git
 
 ## kept as upstream has it, on purpose
 
-- the wire protocol: json-rpc methods, framing, `schema/hc.openrpc.json` (file name, and every upstream method as upstream has it), protocol generation 1, version `0.1.23`
+- the wire protocol: json-rpc methods, framing, `schema/hc.openrpc.json` (file name, and every upstream method as upstream has it), protocol generation 1
 - `OSC 7501` and `OSC 7577` formats, and the `OSC7577_TOKEN` variable
 - `<hc>` and `[hc]` tags in text typed to agents, and the `hc-tcp1` endpoint line: clients and agents may read them
 - the peer protocol name `herdr-core/1` (ALPN) in `network/net.rs`
@@ -66,7 +66,7 @@ diff -ru /tmp/hc-renamed . -x target -x vendor -x Cargo.lock -x .git
 - links to `github.com/herdrdev/herdr-core`
 - temp file prefixes `.hc-put-`, `.hc-link-`, `.hc-backup-` and `.hc-ep.`: they live inside the state folder, the socket folder or beside the install target, which are already separate, and carry a random or pid suffix
 - network defaults `cloud.herdr.dev` and `relay-*.herdr.dev`: unchanged and untested here. `dcore network` would use herdr's hosted service. this needs an owner decision before anyone uses it
-- macos release verification still expects herdr's developer id. nothing reaches it while there are no releases. macos and windows builds of the fork were not built or tested
+- macos release verification still expects herdr's developer id. ad hoc signed bundles with the right identifier pass too, which is how Dactyl signs its own. macos and windows builds of the fork were not built or tested
 - `.github/workflows/release.yml`: renamed only and not run (github reads workflows from the repo root, where Dactyl's own `.github/workflows/release.yml` builds and publishes). a macos test reads this copy, so it was not deleted
 
 ## changed by hand
@@ -75,6 +75,9 @@ independence from herdr-core:
 
 - `crates/dactyl-core/src/releases.rs`: the default release host is `https://get.dactyl.fly/releases`, never herdr's. `DACTYL_RELEASES_URL` overrides it. `dcore update --from <binary>` still works and only accepts a binary whose `--version` starts with `dcore `
 - `distribution/install.sh`, `distribution/install.ps1`: same default host. `scripts/manifest` still needs `RELEASES_URL`. `DC_MANIFEST` names a release list already checked by Dactyl's installer
+- `crates/dactyl-core/src/releases.rs`: a release list is used only when it matches `SHA256SUMS` and Dactyl's release key signed that file (`ssh-keygen -Y verify`). `DACTYL_UNSIGNED=1` skips it
+- `crates/dactyl-core/Cargo.toml`, `Cargo.lock`: the fork has its own version since `0.1.24` (forked at `0.1.23`), raised when core changes, so `dcore update` can tell releases apart. it is not upstream's `0.1.24`
+- `crates/dactyl-core/tests/distribution.rs`, `tests/update.rs`, `tests/machines.rs`: the fake release hosts set `DACTYL_UNSIGNED=1`
 - `crates/dactyl-core/src/sweep.rs`, `client.rs`, `api/run.rs`, `exec.rs`: a core started inside a herdr-core terminal drops herdr's `HC_SCOPE`, `HC_RUNTIME`, `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` from itself and from programs it starts
 - `crates/dactyl-core/src/api/run.rs`: programs in a terminal also get `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` (this core's socket), for tools written for herdr-core. herdr's own `hc` ignores the id because the socket is not its core's (upstream `client.rs`, `terminal_id`)
 
@@ -103,6 +106,13 @@ additions for rex compatibility (additive only; herdr clients see no change unle
 - `schema/hc.openrpc.json` is regenerated, so it now differs from upstream's beyond the rename
 - `tests/data/herdr-core-0.1.23.openrpc.json` is the output of `herdr-core schema` from the 0.1.23 release (Apache-2.0). `tests/compat.rs` fails if a herdr-core method, param or result field stops being served as that snapshot says
 - docs: `schema/README.md`, `docs/security.md`
+
+fixes:
+
+- `crates/dactyl-core/src/machines.rs`: scp gets `scp://host:port/` for a windows machine with a port, and a refused release list is shown as it is. `tests/machines.rs` checks the address
+- `scripts/upgrade-test.sh`: works in `core/`, fetches ghostty with `fetch-ghostty.sh`, removes its worktree, and keeps the old build in the user's cache folder
+- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.7's, and the last tag's schema and version are checked when the checkout has tags
+- `distribution/macos-signing.md`, `docs/security.md`: say what Dactyl's releases do
 
 reporting:
 

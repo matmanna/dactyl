@@ -18,6 +18,7 @@ fn an_up_to_date_binary_restarts_only_an_older_running_core() {
     )
     .unwrap();
     s.env.push(("DACTYL_RELEASES_URL".into(), format!("file://{}", s.root.display())));
+    s.env.push(("DACTYL_UNSIGNED".into(), "1".into()));
     let args = ["update", "--version", version];
     assert_eq!(s.json(&args)["updated"], false);
     assert!(!s.connect_ok(), "checking an absent core must not start one");

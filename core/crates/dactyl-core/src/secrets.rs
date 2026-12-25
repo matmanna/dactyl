@@ -100,7 +100,10 @@ pub(crate) fn secret(argv: &[String]) -> bool {
             || key(if bare { word.text } else { value.unwrap_or_default() })
             || header(&words[i..])
             || programs.iter().any(|program| option(program, word.text, next.map(|next| next.text)));
-        programs.push(word.text.rsplit(['/', '\\']).next().unwrap_or(word.text));
+        let program = word.text.rsplit(['/', '\\']).next().unwrap_or(word.text);
+        let stem = program.len().saturating_sub(4);
+        let exe = program.get(stem..).is_some_and(|end| end.eq_ignore_ascii_case(".exe"));
+        programs.push(if exe { &program[..stem] } else { program });
         found
     })
 }
@@ -110,9 +113,12 @@ fn secret_var(name: &str, value: &str) -> bool {
     (!value.is_empty() && secret_name(name)) || secret(&[value.into()])
 }
 
-/// `Authorization: Bearer x`, as one argument or as words of a shell line.
+/// `Authorization: Bearer x`, as one argument or as words of a shell line,
+/// alone or attached to its option (`--header=Authorization: Bearer x`).
 fn header(words: &[Word]) -> bool {
     let Some((name, rest)) = words[0].text.split_once(':') else { return false };
+    let attached = ["--header=", "--proxy-header=", "-H"].iter().find_map(|option| name.strip_prefix(option));
+    let name = attached.unwrap_or(name).trim_start_matches(['"', '\'']);
     if !HEADERS.iter().any(|header| name.eq_ignore_ascii_case(header)) {
         return false;
     }
@@ -134,9 +140,22 @@ fn option(program: &str, word: &str, next: Option<&str>) -> bool {
         "sshpass" => value("-p").is_some(),
         "redis-cli" => value("-a").is_some(),
         "login" => value("-p").is_some(),
-        "curl" => value("-u").or_else(|| value("--user")).is_some_and(|login| login.contains(':')),
+        "curl" => {
+            let login = match word.strip_prefix('-').filter(|rest| !rest.starts_with('-')) {
+                Some(letters) => curl_user(letters).and_then(|rest| if rest.is_empty() { next } else { Some(rest) }),
+                None => value("--user").or_else(|| value("--proxy-user")),
+            };
+            login.is_some_and(|login| login.contains(':'))
+        }
         _ => false,
     }
+}
+
+/// What follows `u` or `U` in curl's joined one-letter options (`su` in `-su me:x`).
+/// The first letter that takes a value takes the rest of the word.
+fn curl_user(letters: &str) -> Option<&str> {
+    let at = letters.find(|c| "AbcCdDeEFhHKmoPQrtTuUwxXyYz".contains(c))?;
+    letters[at..].strip_prefix(['u', 'U'])
 }
 
 /// `scheme://user:password@host`, a key as the user, or a secret in the query.
@@ -236,6 +255,14 @@ mod tests {
             "docker login -u me -p hunter2",
             "redis-cli -a hunter2 ping",
             "curl -u me:hunter2 https://example.com",
+            "curl -su me:hunter2 https://example.com",
+            "curl -fsSLume:hunter2 https://example.com",
+            "curl -U me:hunter2 -x proxy https://example.com",
+            "curl --proxy-user me:hunter2 https://example.com",
+            "C:\\mysql\\bin\\mysql.exe -phunter2 shop",
+            "curl.EXE -u me:hunter2 https://example.com",
+            "sshpass.exe -p hunter2 ssh me@box",
+            "redis-cli.exe -a hunter2 ping",
             "tool --pass hunter2",
             "env MYSQL_PWD=hunter2 mysql",
             "psql postgres://me:hunter2@db/prod",
@@ -253,6 +280,11 @@ mod tests {
         for argv in [
             vec!["curl", "-H", "Authorization: Bearer abc", "https://example.com"],
             vec!["curl", "-H", "X-Api-Key:abc"],
+            vec!["wget", "--header=Authorization: Bearer abc", "https://example.com"],
+            vec!["curl", "-HCookie: id=abc", "https://example.com"],
+            vec!["curl", "--proxy-header=Proxy-Authorization: Basic abc", "https://example.com"],
+            vec!["sh", "-c", "wget --header='Authorization: Bearer abc' https://example.com"],
+            vec!["C:\\Program Files\\MySQL\\mysql.exe", "-phunter2"],
             vec!["sh", "-c", "PGPASSWORD=hunter2 psql -h db"],
             vec!["sh", "-c", "curl -H 'Authorization: token abc' https://example.com"],
             vec!["zsh", "-c", "cd /srv; mysql -phunter2"],
@@ -270,6 +302,12 @@ mod tests {
             "git clone https://example.com/a/b.git",
             "curl https://me@example.com/",
             "curl -u me https://example.com/",
+            "curl -su me https://example.com/",
+            "curl -sofu https://example.com/",
+            "curl -fsSL https://example.com/",
+            "wget --header=Accept:text/html https://example.com/",
+            "mysql.exe -u root -p shop",
+            ".exe -phunter2",
             "curl https://example.com/x?page=2",
             "tool --no-auth",
             "tool --token-file /run/secrets/t",
@@ -283,6 +321,7 @@ mod tests {
         }
         for text in [
             "curl -H \"Authorization: Bearer $TOKEN\" https://example.com",
+            "wget --header=\"Authorization: Bearer $TOKEN\" https://example.com",
             "GITHUB_TOKEN=$(gh auth token) ./run",
             "export API_KEY=\"${KEY}\"; ./run",
             "fix the auth tests",
