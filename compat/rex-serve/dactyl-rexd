@@ -1282,7 +1282,8 @@ class Socket:
             if op == 9:
                 self.send(10, payload)
             elif op in (0, 1, 2):
-                parts.append(payload)
+                if payload:
+                    parts.append(payload)
                 first = first or op
                 if b0 & 0x80:
                     data = b"".join(parts)
