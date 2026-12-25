@@ -25,7 +25,7 @@ tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `
 
 - `dactyl apps add NAME` prints a token once. put it in the app's settings for this server as `DACTYL_APP_TOKEN`
 - `--allow` says what it may do:
-  - `read` (the default): list and read terminals, wait for them, read its own lines of the audit log
+  - `read` (the default): list and read terminals, wait for them, list prompts, read its own lines of the audit log
   - `type`: the same, and send text, press keys and interrupt. anything typed into a shell runs as you
   - `full`: everything, with starting and ending terminals, running programs, and reading and writing files
 - `--session S` and `--folder DIR` keep an app with `read` or `type` to those sessions and folders. give either more than once
@@ -46,10 +46,20 @@ tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `
 - `dactyl apps revoke --without-token` ends it. `dactyl apps change --without-token --allow read` narrows it
 - a wrong token gets nothing, whatever apps without one may do
 
+### prompts
+
+- `dactyl_prompt_list` gives an app what each waiting agent asks. no app can answer: `dactyl_approve_prompt` is always refused
+- sending text, pressing keys and interrupting are refused while a terminal waits for a person
+- you answer in a terminal with `dactyl prompts approve TERMINAL` or `dactyl prompts deny TERMINAL`, or in the window's activity list
+  - `dactyl prompts ls` lists them and `dactyl prompts show TERMINAL` prints one
+  - in a terminal you read the prompt, then type the number shown under it
+  - if the prompt changed since you read it, nothing is sent
+  - no answer is ever sent for you, and none after a timeout
+- only claude code's prompts to run a command, create a file or edit a file can be answered this way, when all of the prompt fits on the screen
+- for anything else, go to its pane. codex, opencode and crush do not report that they wait, so their prompts are found by what is on the screen
+
 ### safety
 
-- typing into a terminal that waits for a person is refused
-- approval prompts are answered by a person in Dactyl; `dactyl_approve_prompt` is a v1 stub and never auto-approves
 - kill switch: `~/.config/dactyl/bridge.OFF` (or `$DACTYL_BRIDGE_OFF`) stops new work and ends a call in progress
 - audit log: `~/.local/state/dactyl/bridge-audit.jsonl` (or `$DACTYL_STATE`)
   - one line per call: time, app, tool, arguments, ok, error or refused, and the message of an error
@@ -61,5 +71,5 @@ tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `
 - the same tokens over the **herdr-mobile-compatible** transport
 - remote MCP path (herdr-mobile transport/relay) + OAuth for cloud connectors
 - Dactyl UI: "Connect an app" palette entry + settings page, bot inbox/notifications
-- signed, prompt-bound approvals and replay protection
+- answering prompts of agents other than claude code
 - docs and a verified test with a real external MCP client (Claude Duet/Grok/dots/muse)

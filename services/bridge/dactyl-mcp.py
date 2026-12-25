@@ -10,7 +10,8 @@ Safety:
   - audit log: ~/.local/state/dactyl/bridge-audit.jsonl (each call + app + args + result status,
     and the message of an error). Results, file contents, sent text and pressed keys are left
     out; command lines are kept. At 5 MB it moves to bridge-audit.jsonl.1, replacing the last one
-  - typing into a terminal that waits for a person is refused
+  - prompts: a tool can list and read what an agent waits for. No tool answers one, and typing
+    into a terminal that waits for a person is refused
 """
 import base64
 import fcntl
@@ -27,6 +28,7 @@ COMPAT = Path(__file__).resolve().parents[2] / "compat"
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(COMPAT / "rex-cli"), str(COMPAT / "rex-lua")]
 
+import agentprompts
 import appaccess
 import rexlayout
 
@@ -311,7 +313,9 @@ TOOLS = [
     ("dactyl_read_audit", "Read the last N audit log entries.", {
         "limit": {"type": "integer", "default": 50},
     }, []),
-    ("dactyl_prompt_list", "List pending approval prompts (stub; v1 surfaces prompts for a human).", {}, []),
+    ("dactyl_prompt_list", "List agents that wait for a person, with what each one asks. Only the user can answer, in Dactyl.", {
+        "terminal": {"type": "string", "description": "Only this terminal."},
+    }, []),
     ("dactyl_approve_prompt", "Always refused: only the user can approve or deny a prompt, in Dactyl.", {
         "prompt_id": {"type": "string"},
         "approve": {"type": "boolean"},
@@ -369,7 +373,7 @@ def reach(app, terminal):
 
 def waits(link, address):
     rec = link("terminal.get", {"terminal": address})
-    return (rec.get("status") or {}).get("state") == "blocked"
+    return bool(agentprompts.report(rec) or agentprompts.look(link, address))
 
 
 def write(link, address, parts, why=PERSON):
@@ -441,7 +445,14 @@ def run_tool(app, name, args):
         }
 
     if name == "dactyl_prompt_list":
-        return {"pending": [], "note": "dactyl-core reports status=blocked for agents waiting on input; a person answers them in Dactyl"}
+        with Link() as link:
+            if args.get("terminal"):
+                records = [link("terminal.get", {"terminal": args["terminal"]})]
+            else:
+                records = visible(app, link).values()
+            found = agentprompts.waiting(link, records)
+        return {"pending": [{k: v for k, v in p.items() if k not in ("yes", "no")} for p in found],
+                "note": "only the user can answer these, in Dactyl"}
 
     if name == "dactyl_approve_prompt":
         return {"error": "only the user can approve or deny a prompt, in Dactyl"}
@@ -491,7 +502,7 @@ def run_tool(app, name, args):
                 raise Refused(PERSON)
             rec = link("terminal.get", {"terminal": args["terminal"]})
         status = rec.get("status")
-        if status and status["state"] == "working":
+        if status["state"] == "working" if status else agentprompts.runs_agent(rec):
             return send_in_two(args["terminal"], rec, args["text"], args.get("wait"), timeout)
         if args.get("wait"):
             a += ["--wait", f"--timeout={timeout}"]

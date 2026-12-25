@@ -314,5 +314,6 @@ open settings (<Keys>ctrl-,</Keys>).
 - `services/bridge/dactyl-mcp.py`: an MCP server over stdio with tools to list, read, start, send to and stop terminals, plus a kill switch file and an audit log
   - it runs `dactyl-core`, so an app you let in can use your Dactyl terminals. `DACTYL_CORE=hc` points it at herdr-core instead
   - `dactyl apps add NAME` gives an app its own token: read only, read and type, or everything, and optionally only some sessions or folders. `dactyl apps ls`, `change` and `revoke` manage them
-  - not built: a remote path, a "Connect an app" screen. approving a prompt is a stub that never approves
+  - apps can read what a waiting agent asks, but only you can answer: with `dactyl prompts approve` and `deny`, or in the window's activity list. this works for claude code; other agents are answered in their pane
+  - not built: a remote path, a "Connect an app" screen
 - `services/relay/`: a placeholder README. nothing is implemented
