@@ -602,7 +602,20 @@ has "cp --progress" "$(R cp --progress a.txt :docs/again.txt 2>&1)" "a.txt -> $D
 code "cp directory needs -r" 2 R cp site :other/
 code "cp both sides local" 2 R cp a.txt b.txt
 code "cp missing source" 1 R cp ':docs/none*' .
-code "cp to a named host" 1 R cp a.txt web:/var/www/
+code "cp to an unknown host" 3 R cp a.txt web:/var/www/
+hidden() { find "$D/home" "$D/work" /tmp -maxdepth 4 -name '.rex-cp.*' -user "$(id -un)" 2>/dev/null; }
+echo c >"$D/home/docs/site/css/kept.css"; echo b2 >"$D/work/site/css/x.css"
+R cp -r site :docs/
+eq "cp -r merges into a folder" "$(cat "$D/home/docs/site/css/x.css" "$D/home/docs/site/css/kept.css" | tr '\n' ' ')" "b2 c "
+mkdir -p "$D/work/odd/site" "$D/work/odd/new"; echo f >"$D/work/odd/site/css"; echo n >"$D/work/odd/new/n"
+code "cp of a file over a directory" 1 R cp -r odd/new odd/site :docs/
+[ -e "$D/home/docs/new" ] && bad "a refused cp left something" || ok
+ln -s a.txt "$D/work/link"; mkfifo "$D/work/odd/new/pipe"; ln -s n "$D/work/odd/new/ln"
+R cp link :docs/linked
+eq "cp follows a link that is a source" "$([ -L "$D/home/docs/linked" ] || cat "$D/home/docs/linked")" "a"
+R cp -r odd/new :docs/
+eq "cp keeps links inside and skips a fifo" "$(readlink "$D/home/docs/new/ln") $(ls "$D/home/docs/new" | tr '\n' ' ')" "n ln n "
+eq "cp leaves no hidden folder" "$(hidden)" ""
 
 # forwards
 python3 -m http.server 0 --bind 127.0.0.1 --directory "$D/work" >"$D/http.log" 2>&1 &
@@ -774,6 +787,32 @@ sleep 0.6
 eq "capture on another machine" "$(R capture -b "$BF" --trim)" "on-box"
 eq "-S machine lists its sessions only" "$(R -S box ls --json | J "[s['label'] for s in d['sessions']]")" "['far']"
 has "-S machine starts there" "$(R -S box new far2 --json -- sleep 600 | J "d['block_ids'][0]")" "block:box/t"
+# cp there and back. the stand-in's home is the same folder
+printf 'x%.0s' $(seq 9000) >"$D/work/big"; for _ in 1 2 3 4 5 6 7 8 9 10; do cat "$D/work/big" "$D/work/big" >"$D/work/big2"; mv "$D/work/big2" "$D/work/big"; done
+echo '; touch owned' >"$D/work/q'\"; \$(touch owned) z"; chmod 750 "$D/work/a.txt"
+R cp a.txt big "q'\"; \$(touch owned) z" box:far/in/
+eq "cp to a machine" "$(cat "$D/home/far/in/a.txt")" "a"
+eq "cp to a machine keeps the mode" "$(stat -c %a "$D/home/far/in/a.txt")" "750"
+cmp -s "$D/work/big" "$D/home/far/in/big" && ok || bad "cp of 9 MB to a machine"
+eq "cp to a machine, awkward name" "$(cat "$D/home/far/in/q'\"; \$(touch owned) z")" "; touch owned"
+R -S box cp -r odd/new :far/renamed
+eq "cp -r with -S to a new name" "$(readlink "$D/home/far/renamed/ln") $(cat "$D/home/far/renamed/n")" "n n"
+code "cp to a machine, file over a directory" 1 R cp -r odd/new a.txt box:far/renamed/n/
+mkdir -p "$D/home/far/m/site"; echo old >"$D/home/far/m/site/css"
+code "cp to a machine, directory over a file" 1 R cp -r odd/new site box:far/m/
+[ -e "$D/home/far/m/new" ] && bad "a refused cp to a machine left something" || ok
+code "cp to a machine, two sources to a name" 1 R cp a.txt big box:far/one
+mkdir "$D/work/got"
+R cp 'box:far/in/*' "$D/work/got"
+eq "cp from a machine, pattern" "$(ls "$D/work/got" | wc -l) $(cat "$D/work/got/a.txt")" "3 a"
+cmp -s "$D/work/big" "$D/work/got/big" && ok || bad "cp of 9 MB from a machine"
+code "cp from a machine, directory needs -r" 1 R cp box:far/renamed "$D/work/got"
+R cp -r box:far/renamed "$D/work/got/"
+eq "cp -r from a machine" "$(readlink "$D/work/got/renamed/ln") $(cat "$D/work/got/renamed/n")" "n n"
+code "cp from a machine, missing" 1 R cp 'box:far/none*' "$D/work/got"
+R cp "box:far/in/\$(touch owned)*" "$D/work/got" 2>/dev/null
+[ -e "$D/work/owned" ] || [ -e "$D/home/owned" ] && bad "a name was run by a shell" || ok
+eq "cp with machines leaves no hidden folder" "$(hidden)" ""
 R hosts edit box --label box2
 eq "hosts check" "$(R hosts check box2 --json | J "d['hosts'][0]['status']")" "reachable"
 code "hosts check unknown" 3 R hosts check nothere

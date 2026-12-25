@@ -28,6 +28,7 @@ sys.path.insert(0, LUA_HOME)
 import rexlayout
 
 sys.path.insert(1, HERE)
+import machinecp
 import rexapps
 import rexskill
 from rexlayout import EXTRA_EVENTS, L_BLOCK, L_KEEP, L_SESSION, L_WINDOW, SPACE, TAB, LayoutError, new_id
@@ -268,13 +269,13 @@ class Core:
         self.proc.stdin.write(struct.pack("<IBI", channel, kind, len(payload)) + payload)
         self.proc.stdin.flush()
 
-    def call(self, method, params=None, quick=True, plain=False):
+    def call(self, method, params=None, quick=True, plain=False, limit=None):
         self.next_id += 1
         want = self.next_id
         message = {"jsonrpc": "2.0", "id": want, "method": method, "params": params or {}}
         data = json.dumps(message).encode()
         limited = quick or self.ctx.opts.get("timeout") or method != "machine.add"
-        deadline = time.monotonic() + self.ctx.timeout if limited else None
+        deadline = time.monotonic() + (limit if limit and not self.ctx.opts.get("timeout") else self.ctx.timeout) if limited else None
         try:
             if self.framed and not plain:
                 self.write_frame(0, 0, data)
@@ -2492,42 +2493,47 @@ def server_path(path):
 def cmd_cp(ctx, opts, pos, command):
     if len(pos) < 2:
         raise Fail(USAGE, "rex: cp takes SOURCE... DEST")
-    if ctx.machine or any(re.match(r"^[A-Za-z0-9_.-]+:", p) and not p.startswith(":") for p in pos):
-        raise unsupported("cp to or from another machine")
-    remote = [p.startswith(":") for p in pos]
+    # like scp: label:path is on that machine, unless a slash comes first
+    ends = [re.match(r"([A-Za-z0-9_.-]*):(.*)", p, re.S) for p in pos]
+    remote = [bool(m) for m in ends]
     if remote[-1] == any(remote[:-1]) or (any(remote[:-1]) and not all(remote[:-1])):
         raise Fail(USAGE, "rex: exactly one side is on the server: every SOURCE, or DEST")
-    sources = []
-    for p in pos[:-1]:
-        if p.startswith(":"):
-            found = sorted(glob.glob(server_path(p[1:])))
-            if not found:
-                raise Fail(FAILED, f"rex: {p}: no such file")
-            sources += found
-        else:
-            sources.append(p)
-    dest = server_path(pos[-1][1:]) if remote[-1] else pos[-1]
-    into = os.path.isdir(dest) or dest.endswith("/")
-    if not into and len(sources) > 1:
-        raise Fail(USAGE, "rex: with more than one SOURCE, DEST must be a directory")
-    plan = []
-    for src in sources:
-        if not os.path.lexists(src):
+    named = {m.group(1) for m in ends if m}
+    if len(named) > 1:
+        raise Fail(USAGE, "rex: every SOURCE must be on the same machine")
+    label = named.pop() or ctx.machine
+    paths = [m.group(2) if m else p for m, p in zip(ends, pos)]
+    if label and not any(h["label"] == label for h in hosts(ctx)):
+        raise Fail(NOT_FOUND, f'Error: host "{label}" not found')
+    here = paths[:-1] if remote[-1] or not label else []
+    if remote[0] and not label:
+        here = [f for p in paths[:-1] for f in sorted(glob.glob(server_path(p))) or [server_path(p)]]
+    for src in here:
+        if not os.path.exists(src):
             raise Fail(FAILED, f"rex: {src}: no such file")
         if os.path.isdir(src) and not opts.get("recursive"):
             raise Fail(USAGE, f"rex: {src} is a directory (use -r)")
-        target = os.path.join(dest, os.path.basename(src.rstrip("/"))) if into else dest
-        if os.path.lexists(target) and os.path.isdir(src) != os.path.isdir(target):
-            raise Fail(FAILED, f"rex: {target}: a file and a directory cannot replace each other")
-        plan.append((src, target))
-    for src, target in plan:
-        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+        if not machinecp.is_plain(src):
+            raise Fail(FAILED, f"rex: {src} is not a file or a directory")
+
+    def progress(text):
         if opts.get("progress"):
-            sys.stderr.write(f"{src} -> {target}\n")
-        if os.path.isdir(src):
-            shutil.copytree(src, target, symlinks=True, dirs_exist_ok=True)
+            sys.stderr.write(text + "\n")
+
+    machine = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=600), label)
+    try:
+        if label and remote[-1]:
+            made = machinecp.upload(machine, here, paths[-1], progress)
+        elif label:
+            made = machinecp.download(machine, paths[:-1], paths[-1], opts.get("recursive"), progress)
         else:
-            shutil.copy2(src, target)
+            made = machinecp.local(here, server_path(paths[-1]) if remote[-1] else paths[-1])
+    except machinecp.CopyError as e:
+        raise Fail(FAILED, f"rex: {e}")
+    except OSError as e:
+        raise Fail(FAILED, f"rex: {e.filename or 'cp'}: {e.strerror}")
+    for i, target in enumerate(made):
+        progress(f"{here[i]} -> {target}" if here else f"-> {target}")
 
 
 # ---- forwards
@@ -2936,7 +2942,7 @@ COMMANDS = {
     ("keymap",): (cmd_keymap, spec("--request= --json!"), "", "list the dactyl window's key bindings"),
     ("open",): (cmd_open, {}, "URL|FILE...", "open urls and files with this machine's default apps"),
     ("app",): (cmd_app, {}, "[FOLDER]", "open the dactyl window"),
-    ("cp",): (cmd_cp, spec("-r|--recursive! --progress! -s|--session="), "[-r] SOURCE... DEST", "copy files to or from the server's machine (:path is there)"),
+    ("cp",): (cmd_cp, spec("-r|--recursive! --progress! -s|--session="), "[-r] SOURCE... DEST", "copy files to or from the server's machine (:path is there) or another one (label:path)"),
     ("forward", "new"): (cmd_forward_new, spec("-L|--local=* -R|--remote=* -s|--session="), "(-L|-R) port:host:hostport...", "forward ports and sockets until interrupted"),
     ("forward", "open"): (cmd_forward_open, spec("-b|--bind= -p|--port= -s|--session= --url-only!"), "URL|[host:]port|BLOCK", "forward a port and open it"),
     ("forward", "share"): (cmd_forward_share, spec("-b|--bind= -p|--port= -s|--session="), "URL|[host:]port", "listen on the server's machine for a target here"),
