@@ -89,6 +89,10 @@ impl Resume {
     /// Follows a kept terminal's foreground program: one a `relaunch` rule
     /// fits is kept, and dropped when the rule no longer fits it.
     pub(crate) fn observe(&mut self, front: &Foreground, owner: Identity, idle: bool, rules: &[Rule]) -> bool {
+        // a program being ended loses its command line first, and a stop must not forget what to start again
+        if front.argv.is_empty() {
+            return false;
+        }
         let argv = command(&front.argv);
         if !idle && action(rules, &argv) == Some(Action::Relaunch) {
             let argv = if secret(&argv) { Vec::new() } else { argv };
@@ -177,5 +181,19 @@ mod tests {
         assert_eq!(command(&["npm run dev".into()]), words("npm run dev"));
         assert_eq!(command(&["/opt/my app/run".into()]), ["/opt/my app/run"]);
         assert_eq!(command(&["tool".into(), "two words".into()]), ["tool", "two words"]);
+    }
+
+    #[test]
+    fn a_program_on_its_way_out_keeps_its_command_until_the_exit_grace_decides() {
+        let owner = Identity { pid: 7, start: 1 };
+        let set = rules(&[("npm *", Action::Relaunch)]);
+        let front = |argv: &str| Foreground { pid: 7, name: "npm".into(), argv: words(argv), cwd: "/".into() };
+        let mut resume = Resume::for_test();
+        assert!(resume.observe(&front("npm start"), owner, false, &set));
+        let dying = Foreground { argv: Vec::new(), ..front("") };
+        assert!(!resume.observe(&dying, owner, false, &set));
+        assert_eq!(resume.chosen(&set).ok().unwrap().argv, words("npm start"));
+        assert!(resume.observe(&front("vi"), owner, false, &set), "it became another program");
+        assert!(resume.seen.is_none());
     }
 }
