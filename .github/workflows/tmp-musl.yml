@@ -1,0 +1,117 @@
+name: tmp musl
+
+# temporary: where the static musl build loses time. removed before the pull request is final
+on:
+  push:
+    branches: [t-musl]
+    paths: [.github/workflows/tmp-musl.yml]
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: 1.95.0
+  ZIG_VERSION: 0.16.0
+  T: x86_64-unknown-linux-musl
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Tree of main
+        id: src
+        run: echo "core=$(git rev-parse origin/main:core)" >> "$GITHUB_OUTPUT"
+
+      # the glibc build of main that core-cache.yml made, for reference
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: core/target/release/dactyl-core
+          key: dcore-tree-Linux-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+      - name: Keep it
+        run: |
+          mkdir -p "$RUNNER_TEMP/b"
+          if [ -f core/target/release/dactyl-core ]; then mv core/target/release/dactyl-core "$RUNNER_TEMP/b/glibc"; else echo "no cached glibc build"; fi
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ env.T }}
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+          shared-key: tmp-musl
+          cache-bin: false
+          save-if: true
+
+      - name: Build
+        working-directory: core
+        env:
+          CC_x86_64_unknown_linux_musl: ${{ github.workspace }}/core/scripts/zig-cc-cross.sh
+          CARGO_PROFILE_RELEASE_STRIP: "false"
+        run: |
+          sh scripts/fetch-ghostty.sh
+          build() {
+            name=$1; shift
+            echo "::group::$name"
+            cargo build --locked --release --target "$T" -p dactyl-core "$@" || { echo "::error::$name did not build"; return 0; }
+            cp "target/$T/release/dactyl-core" "$RUNNER_TEMP/b/$name.sym"
+            strip -o "$RUNNER_TEMP/b/$name" "$RUNNER_TEMP/b/$name.sym"
+            file "$RUNNER_TEMP/b/$name"; "$RUNNER_TEMP/b/$name" --version
+            echo "::endgroup::"
+          }
+          build musl
+          build mi3rust --features mi
+          build mi3all --features mi-override
+          build mi2all --features mi-override,mi-v2
+          ls -l "$RUNNER_TEMP/b"
+
+      - name: Machine
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)'; free -m | head -2
+          cat /sys/kernel/mm/transparent_hugepage/enabled
+
+      - name: Speed
+        if: ${{ !cancelled() }}
+        run: |
+          a=""; for n in musl glibc mi3rust mi3all mi2all; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
+          python3 .github/tmp-musl/measure.py rate $a
+
+      - name: Start and size
+        if: ${{ !cancelled() }}
+        run: |
+          a=""; for n in musl glibc mi3rust mi3all mi2all; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
+          python3 .github/tmp-musl/measure.py start $a
+
+      - name: Memory
+        if: ${{ !cancelled() }}
+        run: |
+          a=""; for n in musl mi3rust mi3all mi2all; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
+          python3 .github/tmp-musl/measure.py mem $a
+
+      - name: Profile
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q strace "linux-tools-$(uname -r)" >/dev/null || true
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+          python3 .github/tmp-musl/measure.py prof musl="$RUNNER_TEMP/b/musl.sym" mi3all="$RUNNER_TEMP/b/mi3all.sym"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: tmp-musl-builds
+          path: ${{ runner.temp }}/b
+          retention-days: 3
