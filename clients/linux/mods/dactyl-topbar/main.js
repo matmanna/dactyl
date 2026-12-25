@@ -304,6 +304,10 @@ export default class DactylTopbar extends View {
           .on_mouse_move((e, cx) => this.drag.move(tab.id, e.pressed_button, tab.active ? null : open, cx))
           .on_drop((_e, cx) => { this.drag.stop(cx); open(); })
           .on_hover((h, cx) => { if (h) this.drag.leave(tab.id, cx); this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
+          .on_mouse_down("right", (_e, cx) => {
+            cx.stop_propagation();
+            openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "tab", target: { id: tab.id, space: active.id } } });
+          })
           .on_click(() => run("tab.select", { id: tab.id }));
       }
       // the space between tabs belongs to the slot, so a closed one leaves nothing behind
