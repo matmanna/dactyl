@@ -1,0 +1,804 @@
+namespace dlb
+
+pub struct Ticket { token: str, block: str, protocol: str, peer: u64, expires: i64 }
+
+// a viewer used only to type. it joins with the terminal's own size, so typing resizes nothing
+pub struct Keys {
+    addr: str,
+    cols: i64,
+    rows: i64,
+    used: i64,
+    dead: bool,
+    painted: bool,
+    bracketed: bool,
+    tail: std.bytes.Bytes,
+    line: Line,
+    channel: u32,
+    reply: str,
+    reply_id: u64,
+}
+
+pub struct Server {
+    way: Way,
+    me: Me,
+    history: u64,
+    path: str,
+    instance_id: str,
+    started_at: str,
+    identity: str,
+    base: u64,
+    core: Line,
+    extras: bool,
+    sessions: Vec<Ses>,
+    revisions: Map<str, u64>,
+    focus: Map<str, str>,
+    active: Map<str, str>,
+    events: Line,
+    retry_at: i64,
+    dirty_at: i64,
+    keys: Vec<Keys>,
+    paints: Vec<Paint>,
+    formats: bool,
+    modes_known: bool,
+    tickets: Vec<Ticket>,
+    peers: Vec<Peer>,
+    next_id: u64,
+    scratch: std.bytes.Bytes,
+}
+
+pub fn log(text: str) needs { C } { say("dactyl-rexd: $text\n") }
+
+fn safe_again(method: str) -> bool {
+    method == "terminal.list" || method == "terminal.get" || method == "doc.get" || method == "server.status" || method == "hello"
+}
+
+pub fn Server.ask(mut s: Server, method: str, params: str) -> str needs { C, N } fails { Refused } {
+    if s.core.r < 0 { s.core = Line.open(s.way) }
+    let again = false
+    let got = s.core.call(method, params, mut s.scratch) catch { Refused { kind, text } => {
+        if !(kind is .Internal) { fail Refused { kind, text } }
+        s.core.close()
+        if !safe_again(method) { fail Refused { kind, text } }
+        again = true
+        ""
+    } }
+    if !again { return got }
+    s.core = Line.open(s.way)
+    s.core.call(method, params, mut s.scratch)?
+}
+
+// ---- the session model
+
+pub fn find_session(s: Server, sid: str) -> u64 fails { Refused } {
+    for i in 0..s.sessions.len() { if s.sessions[i].id == sid { return i } }
+    fail no(.NoSession, "session not found")
+}
+
+pub fn block_in(sessions: Vec<Ses>, bid: str) -> Option<(u64, u64, u64)> {
+    for i in 0..sessions.len() {
+        for w in 0..sessions[i].windows.len() {
+            for b in 0..sessions[i].windows[w].blocks.len() {
+                if sessions[i].windows[w].blocks[b].id == bid { return .Some((i, w, b)) }
+            }
+        }
+    }
+    .None
+}
+
+fn window_in(s: Ses, wid: str) -> Option<u64> {
+    for i in 0..s.windows.len() { if s.windows[i].id == wid { return .Some(i) } }
+    .None
+}
+
+fn session_in(sessions: Vec<Ses>, sid: str) -> Option<u64> {
+    for i in 0..sessions.len() { if sessions[i].id == sid { return .Some(i) } }
+    .None
+}
+
+pub fn Server.refresh(mut s: Server) needs { C, N } fails { Refused } {
+    let listing = s.ask("terminal.list", "{\"all\":true}")?
+    let doc = s.ask("doc.get", "{\"name\":\"herdr-app\"}") catch { Refused { .. } => "{}" }
+    let now = read_world(listing, doc, s.identity)
+    for i in 0..now.len() {
+        make_view(mut now[i], s.focus, s.active, s.me, s.identity)
+        let revision = s.revisions.lookup(now[i].id) ?? s.base
+        if session_in(s.sessions, now[i].id) is .Some(old) {
+            if s.sessions[old].view != now[i].view { revision += 1 }
+        }
+        s.revisions.insert(now[i].id.clone(), revision)
+        now[i].revision = revision
+    }
+    let before = std.mem.take(mut s.sessions)
+    if s.peers.len() > 0 { changes(mut s, before, now) }
+    s.sessions = now
+}
+
+fn server_event(mut s: Server, kind: str, payload: str, sid: str) {
+    let body = "{\"type\":\"$kind\",\"payload\":$payload}"
+    for i in 0..s.peers.len() {
+        if s.peers[i].kind != 1 || !s.peers[i].greeted { continue }
+        if s.peers[i].scope.len() > 0 || (sid.len() > 0 && s.peers[i].attached.contains(sid)) { s.peers[i].event(body) }
+    }
+}
+
+fn session_event(mut s: Server, sid: str, kind: str, payload: str, block: bool) {
+    let body = "{\"type\":\"session_event\",\"payload\":{\"session_id\":${q(sid)},\"event\":{\"type\":\"$kind\",\"payload\":$payload}}}"
+    for i in 0..s.peers.len() {
+        if s.peers[i].kind != 1 || !s.peers[i].greeted { continue }
+        let wide = if block { s.peers[i].scope == "all" } else { s.peers[i].scope.len() > 0 }
+        if wide || s.peers[i].attached.contains(sid) { s.peers[i].event(body) }
+    }
+}
+
+fn block_event(mut s: Server, b: Blk, name: str, payload: str) {
+    let body = "{\"block_id\":${q(b.id)},\"creator_name\":\"com.superlogical.terminal\",\"name\":\"$name\",\"payload\":$payload}"
+    session_event(mut s, b.session, "block_event", body, true)
+}
+
+fn changes(mut s: Server, old: Vec<Ses>, now: Vec<Ses>) needs { C } {
+    let listening = false
+    for i in 0..s.peers.len() {
+        if s.peers[i].kind == 1 && s.peers[i].greeted { listening = true }
+        if s.peers[i].kind == 2 && s.peers[i].phase >= 3 && block_in(now, s.peers[i].block) is .None {
+            s.peers[i].close(4000, "block closed")
+            s.peers[i].line.close()
+        }
+    }
+    if !listening { return }
+    for n in now {
+        if session_in(old, n.id) is .None {
+            server_event(mut s, "session_created", "{\"session\":{\"session_id\":${q(n.id)},\"label\":${q(n.label)}}}", "")
+        }
+    }
+    for o in old {
+        if session_in(now, o.id) is .None { server_event(mut s, "session_destroyed", "{\"session_id\":${q(o.id)}}", o.id) }
+    }
+    for n in now { for w in n.windows { for b in w.blocks {
+        if block_in(old, b.id) is .None { session_event(mut s, n.id, "block_created", "{\"block_id\":${q(b.id)}}", false) }
+    } } }
+    for o in old { for w in o.windows { for b in w.blocks {
+        if block_in(now, b.id) is .None { session_event(mut s, o.id, "block_closed", "{\"block_id\":${q(b.id)}}", false) }
+    } } }
+    for n in now {
+        let .Some(oi) = session_in(old, n.id) else { continue }
+        let o = old[oi]
+        if o.revision == n.revision { continue }
+        if o.label != n.label { session_event(mut s, n.id, "session_label_changed", "{\"label\":${q(n.label)}}", false) }
+        for w in n.windows {
+            let named = "{\"window_id\":${q(w.id)},\"label\":${q(w.label)}}"
+            if window_in(o, w.id) is .Some(wi) {
+                if o.windows[wi].label != w.label { session_event(mut s, n.id, "window_label_changed", named, false) }
+            } else {
+                session_event(mut s, n.id, "window_created", named, false)
+            }
+        }
+        for w in o.windows {
+            if window_in(n, w.id) is .None { session_event(mut s, n.id, "window_closed", "{\"window_id\":${q(w.id)}}", false) }
+        }
+        if o.active != n.active { session_event(mut s, n.id, "active_window_changed", "{\"window_id\":${q(n.active)}}", false) }
+        session_event(mut s, n.id, "session_view_changed", "{\"revision\":${n.revision}}", false)
+    }
+    let me = s.me.clone()
+    for n in now { for w in n.windows { for b in w.blocks {
+        let .Some(at) = block_in(old, b.id) else { continue }
+        let before = old[at.0].windows[at.1].blocks[at.2].rec.clone()
+        if before == b.rec { continue }
+        let a = cur(before)
+        let z = cur(b.rec)
+        let title = f_str(z, "title")
+        if f_str(a, "title") != title { block_event(mut s, b, "title_changed", "{\"title\":${q(title)}}") }
+        if num_u64(cur(f_obj(a, "foreground")), "pid") != num_u64(cur(f_obj(z, "foreground")), "pid") {
+            block_event(mut s, b, "process_changed", "{\"generation\":${wall_us() / 1000000},\"foreground\":${foreground_of(z, me)}}")
+        }
+        if f_raw(a, "status") != f_raw(z, "status") || f_raw(a, "records") != f_raw(z, "records") || f_raw(a, "status_ms") != f_raw(z, "status_ms") {
+            let records = status_records(z, me)
+            if records.len() == 0 { records.push(("", "{\"state\":\"idle\",\"updated_at\":${q(stamp_us(wall_us()))}}")) }
+            for r in records {
+                block_event(mut s, b, "program_status_changed", "{\"id\":${q(r.0)},\"record\":${r.1},\"reason\":\"report\"}")
+            }
+        }
+    } } }
+}
+
+fn Server.follow(mut s: Server) needs { C, N } {
+    s.events = Line.open(s.way)
+    let params = if s.extras { "{\"extras\":[\"status_removed\",\"pwd\"]}" } else { "{}" }
+    let failed = false
+    let _ = s.events.call("events.subscribe", params, mut s.scratch) catch { Refused { .. } => {
+        failed = true
+        ""
+    } }
+    if failed {
+        s.events.close()
+        s.retry_at = now_ms() + 1000
+        return
+    }
+    s.retry_at = 0
+    s.dirty_at = now_ms() + 50
+}
+
+fn Server.on_events(mut s: Server) needs { C } {
+    if !s.events.fill(mut s.scratch) {
+        s.events.close()
+        s.retry_at = now_ms() + 1000
+        return
+    }
+    loop {
+        let got = s.events.next_line()
+        let .Some(line) = got else { break }
+        if f_str(cur(line.view_of()), "method") != "heartbeat" && s.dirty_at == 0 { s.dirty_at = now_ms() + 50 }
+    }
+}
+
+// ---- typing
+
+fn mode_scan(mut k: Keys, payload: [u8]) {
+    let text = std.mem.take(mut k.tail)
+    text.push_bytes(payload)
+    let d = text.view_of()
+    let at: u64 = 0
+    while at < d.len() {
+        at = d.find_byte(at, d.len(), 27)
+        if at + 3 >= d.len() { break }
+        if d[at + 1] != '[' || d[at + 2] != '?' {
+            at += 1
+            continue
+        }
+        let i = at + 3
+        let mode: u64 = 0
+        let hit = false
+        let win32 = false
+        while i < d.len() && ((d[i] >= '0' && d[i] <= '9') || d[i] == ';') {
+            if d[i] == ';' {
+                if mode == 2004 { hit = true }
+                mode = 0
+            } else if mode < 100000 {
+                mode = mode * 10 + (d[i] - 48).to_u64()
+            }
+            i += 1
+        }
+        if mode == 2004 { hit = true }
+        if mode == 9001 { win32 = true }
+        if i < d.len() && (d[i] == 'h' || d[i] == 'l') {
+            if hit { k.bracketed = d[i] == 'h' }
+            // every first paint ends with this mode, on or off
+            if win32 { k.painted = true }
+        }
+        at = i
+    }
+    if k.bracketed { k.painted = true }
+    let keep = std.num.min(32, d.len())
+    let tail = std.bytes.Bytes.with_capacity(keep)
+    tail.push_bytes(d[d.len() - keep..])
+    k.tail = tail
+}
+
+fn Keys.end(mut k: Keys) {
+    k.dead = true
+    k.painted = true
+}
+
+// one read from the keyboard's stream: paint is dropped, replies are kept
+fn Keys.read(mut k: Keys, mut scratch: std.bytes.Bytes) needs { C } {
+    if !k.line.fill(mut scratch) {
+        k.end()
+        return
+    }
+    let buf = std.mem.take(mut k.line.buf)
+    let at: u64 = 0
+    let used: u64 = 0
+    loop {
+        let .Some(h) = frame_at(buf.view_of(), at) else { break }
+        at = h.end
+        if h.channel == 0 {
+            if h.kind != 0 { continue }
+            let line = buf.view_range(h.start, h.end)
+            k.reply_id = num_u64(cur(line), "id")
+            k.reply = std.text.from_utf8_lossy(line)
+        } else {
+            k.channel = h.channel
+            if h.kind == 0 {
+                mode_scan(mut k, buf.view_range(h.start, h.end))
+                used += h.end - h.start
+            } else if h.kind == 2 {
+                k.end()
+            }
+        }
+    }
+    buf.consume(at)
+    k.line.buf = buf
+    if used > 0 { let _ = k.line.credit(k.channel, used) }
+}
+
+fn Keys.answer(mut k: Keys, mut scratch: std.bytes.Bytes) -> str needs { C } fails { Refused } {
+    let until = now_ms() + 10000
+    while k.reply_id != k.line.n {
+        let left = until - now_ms()
+        if k.dead || left <= 0 || !wait_readable(k.line.r, left) { fail no(.Internal, "dactyl-core did not answer") }
+        k.read(mut scratch)
+    }
+    let reply = std.mem.take(mut k.reply)
+    result_of(reply)?
+}
+
+pub fn attach_params(addr: str, cols: i64, rows: i64, history: u64, observe: bool) -> str {
+    "{\"terminal\":${q(addr)},\"cols\":$cols,\"rows\":$rows,\"history\":$history,${if observe { "\"observe\":true,\"resize_notifications\":true" } else { "\"resumed\":true" }}}"
+}
+
+fn open_keys(way: Way, addr: str, cols: i64, rows: i64, mut scratch: std.bytes.Bytes) -> Keys needs { C, N } fails { Refused } {
+    let k = Keys {
+        addr: addr.clone(), cols, rows, used: now_ms(), dead: false, painted: false, bracketed: false, tail: std.bytes.Bytes.new(),
+        line: Line.open(way), channel: 0, reply: "", reply_id: 0,
+    }
+    let _ = k.line.call("hello", "{\"framed\":true}", mut scratch)?
+    let msg = k.line.request("terminal.attach", attach_params(addr, cols, rows, 0, false))
+    let _ = k.line.frame(0, 0, msg.view_of())
+    let got = k.answer(mut scratch) catch { Refused { kind, text } => {
+        k.line.close()
+        fail Refused { kind, text }
+    } }
+    k.channel = num_u64(cur(got), "channel").to_u32()
+    k
+}
+
+fn Server.keyboard(mut s: Server, addr: str) -> u64 needs { C, N } fails { Refused } {
+    let fresh = s.ask("terminal.get", "{\"terminal\":${q(addr)}}")?
+    let c = cur(fresh)
+    if f_str(c, "state") != "live" { fail no(.Conflict, "the program has ended") }
+    let cols = num_i64(c, "cols")
+    let rows = num_i64(c, "rows")
+    for i in 0..s.keys.len() {
+        if s.keys[i].addr != addr || s.keys[i].dead { continue }
+        if s.keys[i].cols != cols || s.keys[i].rows != rows {
+            s.keys[i].cols = cols
+            s.keys[i].rows = rows
+            let channel = s.keys[i].channel
+            let _ = s.keys[i].line.frame(channel, 5, "{\"size\":{\"cols\":$cols,\"rows\":$rows}}")
+        }
+        return i
+    }
+    let made = open_keys(s.way, addr, cols, rows, mut s.scratch)?
+    s.keys.push(made)
+    s.keys.len() - 1
+}
+
+pub fn Server.type_into(mut s: Server, addr: str, how: str, value: str) needs { C, N } fails { Refused } {
+    let i = s.keyboard(addr)?
+    s.keys[i].used = now_ms()
+    let channel = s.keys[i].channel
+    if how == "keys" {
+        let msg = s.keys[i].line.request("terminal.keys", "{\"terminal\":${q(addr)},\"keys\":[${q(value)}]}")
+        let _ = s.keys[i].line.frame(0, 0, msg.view_of())
+        let _ = s.keys[i].answer(mut s.scratch)?
+        return
+    }
+    let data = std.bytes.Bytes.with_capacity(value.len() + 12)
+    if how == "paste" {
+        // the first paint sets the bracketed paste flag
+        let until = now_ms() + 1000
+        while !s.keys[i].painted {
+            let left = until - now_ms()
+            if left <= 0 || !wait_readable(s.keys[i].line.r, left) { s.keys[i].painted = true } else { s.keys[i].read(mut s.scratch) }
+        }
+        if s.keys[i].dead { fail no(.Internal, "cannot type into the terminal: the connection closed") }
+        let wrap = s.keys[i].bracketed
+        if wrap { data.push_str("\x1b[200~") }
+        let v: [u8] = value
+        for at in 0..v.len() {
+            if v[at] == 27 || (v[at] == '\r' && at + 1 < v.len() && v[at + 1] == '\n') { continue }
+            data.push_byte(if v[at] == '\n' { '\r' } else { v[at] })
+        }
+        if wrap { data.push_str("\x1b[201~") }
+    } else {
+        data.push_str(value)
+    }
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.num.min(at + 65536, data.len())
+        if !s.keys[i].line.frame(channel, 0, data.view_range(at, end)) { fail no(.Internal, "cannot type into the terminal") }
+        at = end
+    }
+}
+
+// ---- terminal streams
+
+fn Peer.reject(mut p: Peer, reason: u8) {
+    let body: Vec<u8> = [0x82, reason]
+    p.send(2, body)
+    p.close(1008, "data handshake rejected")
+}
+
+fn Peer.output(mut p: Peer, data: [u8]) {
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.num.min(at + 65536, data.len())
+        p.send(2, data[at..end])
+        at = end
+    }
+}
+
+fn Peer.note(mut p: Peer, text: str) {
+    let line = "\x1b_rex1;${p.nonce};$text\x1b\\"
+    p.output(line)
+}
+
+fn Peer.resized(mut p: Peer, owner: str) {
+    p.note("{\"type\":\"resize\",\"cols\":${p.cols},\"rows\":${p.rows},\"cell_width_px\":0,\"cell_height_px\":0,\"owner\":${q(owner)}}")
+}
+
+fn Server.start_stream(mut s: Server, i: u64, op: u8, hello: std.bytes.Bytes) needs { C, N } {
+    s.peers[i].greeted = true
+    s.peers[i].deadline = 0
+    if op != 2 || hello.len() < 17 || (hello.byte(0) != 1 && hello.byte(0) != 2) { return s.peers[i].reject(5) }
+    if hello.byte(0) == 2 { return s.peers[i].reject(1) }
+    let token = b64(hello.view_range(1, 17), .UrlNoPad)
+    let found: Option<u64> = .None
+    for t in 0..s.tickets.len() { if s.tickets[t].token == token { found = .Some(t) } }
+    let .Some(t) = found else { return s.peers[i].reject(1) }
+    let ticket = s.tickets[t].clone()
+    s.tickets[t].expires = 0
+    if ticket.expires <= now_ms() { return s.peers[i].reject(1) }
+    if ticket.protocol.len() > 0 && ticket.protocol != "rex.data.terminal.v1" { return s.peers[i].reject(7) }
+    let .Some(at) = block_in(s.sessions, ticket.block) else { return s.peers[i].reject(3) }
+    let b = s.sessions[at.0].windows[at.1].blocks[at.2].clone()
+    s.peers[i].block = b.id.clone()
+    s.peers[i].addr = b.addr.clone()
+    s.peers[i].cols = b.cols
+    s.peers[i].rows = b.rows
+    s.peers[i].line = Line.open(s.way)
+    if s.peers[i].line.r < 0 || !s.peers[i].line.ask("hello", "{\"framed\":true}") { return s.peers[i].reject(3) }
+    s.peers[i].phase = 1
+}
+
+fn Peer.ready(mut p: Peer, owner: str, empty: std.bytes.Bytes) needs { C } {
+    let raw = random_bytes(24)
+    p.nonce = 0
+    for i in 16..24u64 { p.nonce = (p.nonce << 8) | raw.byte(i).to_u64() }
+    p.nonce = (p.nonce >> 1) | 1
+    let body = std.bytes.Bytes.with_capacity(32)
+    body.push_byte(0x81)
+    body.push_bytes(raw.view_range(0, 16))
+    body.push_bytes("\0\0\0")
+    body.push_u32_le(0)
+    body.push_u64_le(p.nonce)
+    p.send(2, body.view_of())
+    p.output(empty.view_of())
+    p.resized(owner)
+    p.phase = 3
+}
+
+fn Peer.take_frame(mut p: Peer, kind: u8, payload: [u8], owner: str) {
+    if kind == 0 {
+        p.output(payload)
+        p.owed += payload.len()
+    } else if kind == 3 && payload.len() >= 4 {
+        let cols = payload[0].to_i64() | (payload[1].to_i64() << 8)
+        let rows = payload[2].to_i64() | (payload[3].to_i64() << 8)
+        if cols != p.cols || rows != p.rows {
+            p.cols = cols
+            p.rows = rows
+            p.resized(owner)
+        }
+    } else if kind == 2 {
+        let c = cur(payload)
+        let reason = f_str(c, "reason")
+        if reason == "exited" || reason == "killed" || reason == "signaled" {
+            p.note("{\"type\":\"child_exited\",\"exit_code\":${num_i64(c, "exit_code")}}")
+        }
+        // rex keeps the stream open after the program ends, until the block closes
+        p.phase = 4
+    }
+}
+
+fn Server.on_stream(mut s: Server, i: u64, empty: std.bytes.Bytes) needs { C } {
+    if !s.peers[i].line.fill(mut s.scratch) {
+        s.peers[i].line.close()
+        if s.peers[i].phase < 3 { s.peers[i].reject(3) } else { s.peers[i].close(1000, "") }
+        return
+    }
+    if s.peers[i].phase == 1 {
+        let got = s.peers[i].line.next_line()
+        let .Some(line) = got else { return }
+        if num_u64(cur(line.view_of()), "id") != 1 { return }
+        let params = attach_params(s.peers[i].addr, s.peers[i].cols, s.peers[i].rows, s.history, true)
+        let msg = s.peers[i].line.request("terminal.attach", params)
+        let _ = s.peers[i].line.frame(0, 0, msg.view_of())
+        s.peers[i].phase = 2
+    }
+    let buf = std.mem.take(mut s.peers[i].line.buf)
+    let at: u64 = 0
+    loop {
+        let .Some(h) = frame_at(buf.view_of(), at) else { break }
+        at = h.end
+        if s.peers[i].closing || s.peers[i].phase == 4 { break }
+        if h.channel == 0 {
+            if s.peers[i].phase != 2 || h.kind != 0 { continue }
+            let line = buf.view_range(h.start, h.end)
+            if num_u64(cur(line), "id") != 2 { continue }
+            let failed = false
+            let got = result_of(line) catch { Refused { .. } => {
+                failed = true
+                ""
+            } }
+            if failed {
+                s.peers[i].reject(3)
+                break
+            }
+            s.peers[i].channel = num_u64(cur(got), "channel").to_u32()
+            s.peers[i].ready(s.me.owner, empty)
+            for e in std.mem.take(mut s.peers[i].early) { s.peers[i].take_frame(e.0, e.1.view_of(), s.me.owner) }
+        } else if s.peers[i].phase == 2 {
+            let kept = std.bytes.Bytes.with_capacity(h.end - h.start)
+            kept.push_bytes(buf.view_range(h.start, h.end))
+            s.peers[i].early.push((h.kind, kept))
+        } else {
+            s.peers[i].take_frame(h.kind, buf.view_range(h.start, h.end), s.me.owner)
+        }
+    }
+    buf.consume(at)
+    s.peers[i].line.buf = buf
+    if s.peers[i].phase == 4 || s.peers[i].closing { s.peers[i].line.close() }
+}
+
+// ---- control connections
+
+fn valid(src: [u8]) -> bool {
+    let c = cur(src)
+    c.skip_value() catch { std.json.Bad { .. } => return false }
+    c.at_end()
+}
+
+fn Server.hello(mut s: Server, i: u64, op: u8, raw: std.bytes.Bytes) needs { C } {
+    let c = cur(raw.view_of())
+    if !valid(raw.view_of()) || raw.view_of().find_byte(0, raw.len(), '{') == raw.len() {
+        s.peers[i].dead = true
+        return
+    }
+    if op != 1 || f_str(c, "type") != "hello" { return s.peers[i].close(1002, "protocol error") }
+    if (f_has(c, "api_revision") && f_num(c, "api_revision") is .None) || (f_has(c, "api_min_revision") && f_num(c, "api_min_revision") is .None) {
+        s.peers[i].dead = true
+        return
+    }
+    let revision = std.num.min(num_u64(c, "api_revision"), 31)
+    if revision < num_u64(c, "api_min_revision") { return s.peers[i].close(1008, "no common API revision: update dactyl-rexd") }
+    s.peers[i].greeted = true
+    s.peers[i].deadline = 0
+    let who = f_obj(c, "client")
+    let names: Vec<str> = ["kind", "platform", "name", "version", "label"]
+    for n in names {
+        let v = f_str(cur(who), n)
+        if v.len() > 0 { s.peers[i].info.push((n.clone(), clip(v, 256))) }
+    }
+    let text = "{\"type\":\"welcome\",\"protocol\":\"rex.control.v1\",\"limits\":{\"max_message_bytes\":1048576},\"client\":{\"id\":${q(s.peers[i].client_id)},\"reconnect_token\":${q(b64(random_bytes(32).view_of(), .UrlNoPad))},\"resumed\":false},\"api_revision\":$revision,\"api_server_revision\":31}"
+    s.peers[i].send(1, text)
+}
+
+fn code_of(kind: Bad) -> (str, u64) {
+    match kind {
+        .Request => ("bad_request", 400),
+        .NotFound => ("not_found", 404),
+        .NoMethod => ("method_not_found", 404),
+        .NoSession => ("session_not_found", 404),
+        .Conflict => ("conflict", 409),
+        .Internal => ("internal", 500),
+        .NotSupported => ("not_supported", 400),
+        .TooLarge => ("too_large", 413),
+    }
+}
+
+fn Server.control(mut s: Server, i: u64, op: u8, raw: std.bytes.Bytes) needs { C, N } {
+    if !s.peers[i].greeted { return s.hello(i, op, raw) }
+    if op != 1 { return s.peers[i].close(1003, "protocol error") }
+    if !valid(raw.view_of()) {
+        s.peers[i].dead = true
+        return
+    }
+    let c = cur(raw.view_of())
+    let kind = f_str(c, "type")
+    if kind.len() == 0 { return s.peers[i].close(1002, "protocol error") }
+    if kind != "request" { return }
+    let id = f_str(c, "id")
+    let method = f_str(c, "method")
+    if id.len() == 0 || method.len() == 0 { return s.peers[i].close(1002, "protocol error") }
+    let payload = f_raw(c, "payload")
+    if payload == "null" { payload = "{}" }
+    let head = "{\"type\":\"response\",\"id\":${q(id)},\"seq\":${s.peers[i].seq},"
+    let got = try s.api(i, method, payload)
+    if s.peers[i].held {
+        let last = s.paints.len() - 1
+        s.paints[last].head = head
+        return
+    }
+    s.reply(i, head, got)
+}
+
+pub fn Server.reply(mut s: Server, i: u64, move head: str, move got: Result<str, Refused>) {
+    match got {
+        .Ok(body) => {
+            if body.len() + head.len() > 1048576 {
+                s.peers[i].send(1, "$head\"error\":{\"code\":\"too_large\",\"message\":\"the result is too large\",\"status\":413}}")
+                return
+            }
+            head.push("\"payload\":")
+            head.push(body)
+            head.push("}")
+            s.peers[i].send(1, head)
+        }
+        .Err(e) => {
+            let code = code_of(e.kind)
+            s.peers[i].send(1, "$head\"error\":{\"code\":\"${code.0}\",\"message\":${q(e.text)},\"status\":${code.1}}}")
+        }
+    }
+}
+
+fn Server.on_peer(mut s: Server, i: u64) needs { C, N } {
+    let n = C.read(s.peers[i].fd, mut s.scratch.slice_mut(0, s.scratch.len()))
+    if n <= 0 {
+        s.peers[i].dead = true
+        return
+    }
+    s.peers[i].buf.push_bytes(s.scratch.view_range(0, n.to_u64()))
+    if s.peers[i].kind == 0 {
+        let got = s.peers[i].request()
+        let .Some(asked) = got else { return }
+        if asked.method != "GET" { return s.peers[i].respond("405 Method Not Allowed", "{}") }
+        if asked.path == "/api/control" {
+            s.peers[i].kind = 1
+            s.peers[i].upgrade(asked, "rex.control.v1")
+        } else if asked.path == "/api/data" {
+            s.peers[i].kind = 2
+            s.peers[i].upgrade(asked, "rex.data.terminal.v1")
+        } else if asked.path == "/dactyl/status" {
+            let status = s.status()
+            let body = "${status[..status.len() - 1]},\"endpoint\":${q("unix://${s.path}")},\"rex_version\":\"1.0.1+dactyl-rexd\"}"
+            return s.peers[i].respond("200 OK", body)
+        } else {
+            return s.peers[i].respond("404 Not Found", "{\"error\": \"not found\"}")
+        }
+    }
+    s.messages(i)
+}
+
+pub fn Server.messages(mut s: Server, i: u64) needs { C, N } {
+    loop {
+        if s.peers[i].held { return }
+        let got = s.peers[i].message()
+        let .Some(m) = got else { return }
+        if s.peers[i].kind == 1 {
+            s.control(i, m.0, m.1)
+        } else if !s.peers[i].greeted {
+            s.start_stream(i, m.0, m.1)
+        }
+    }
+}
+
+fn Server.accept(mut s: Server, listener: i32) needs { C, N } {
+    let fd = N.accept4(listener, 0, 0, 526336)
+    if fd < 0 { return }
+    let cred = Cred { pid: 0, uid: -1, gid: 0 }
+    let len = Len { value: 12 }
+    let _ = N.getsockopt(fd, 1, 17, mut cred, mut len)
+    if cred.uid != s.me.uid.to_i32() || s.peers.len() >= 64 {
+        let _ = C.close(fd)
+        return
+    }
+    s.next_id += 1
+    s.peers.push(Peer.new(s.next_id, fd, cred))
+}
+
+fn soonest(a: i64, b: i64) -> i64 { if b == 0 { a } else if a == 0 { b } else { std.num.min(a, b) } }
+
+pub fn Server.serve(mut s: Server, listener: i32, signals: i32) needs { C, N } {
+    let bytes = std.enc.base64_decode_vec(EMPTY, .Standard) catch { std.Malformed { .. } => [] }
+    let empty = std.bytes.Bytes.from_vec(bytes)
+    s.refresh() catch { Refused { text, .. } => log("refresh failed: $text") }
+    s.follow()
+    let fds: Vec<PollFd> = []
+    let owners: Vec<(u8, u64)> = []
+    loop {
+        fds.clear()
+        owners.clear()
+        fds.push(PollFd { fd: listener, events: 1, revents: 0 })
+        owners.push((0, 0))
+        fds.push(PollFd { fd: signals, events: 1, revents: 0 })
+        owners.push((1, 0))
+        let due = soonest(s.retry_at, s.dirty_at)
+        if s.events.r >= 0 {
+            fds.push(PollFd { fd: s.events.r, events: 1, revents: 0 })
+            owners.push((2, 0))
+        }
+        for i in 0..s.keys.len() {
+            fds.push(PollFd { fd: s.keys[i].line.r, events: 1, revents: 0 })
+            owners.push((3, i))
+            due = soonest(due, s.keys[i].used + 5001)
+        }
+        for i in 0..s.paints.len() {
+            if s.paints[i].line.r >= 0 {
+                fds.push(PollFd { fd: s.paints[i].line.r, events: 1, revents: 0 })
+                owners.push((6, i))
+            }
+            due = soonest(due, std.num.max(1, s.paints[i].due))
+        }
+        for i in 0..s.peers.len() {
+            let waiting = s.peers[i].pending() > 0
+            let want: i16 = if s.peers[i].closing || s.peers[i].held { 0 } else { 1 }
+            fds.push(PollFd { fd: s.peers[i].fd, events: if waiting { want | 4 } else { want }, revents: 0 })
+            owners.push((4, i))
+            // a client that reads slowly holds back its own terminal and nothing else
+            if s.peers[i].line.r >= 0 && s.peers[i].pending() < 1048576 {
+                fds.push(PollFd { fd: s.peers[i].line.r, events: 1, revents: 0 })
+                owners.push((5, i))
+            }
+            due = soonest(due, s.peers[i].deadline)
+        }
+        let wait = if due == 0 { -1i64 } else { std.num.max(0, due - now_ms()) }
+        let _ = C.poll(mut fds.view_of_mut(), wait.to_i32())
+        for f in 0..fds.len() {
+            let got = fds[f].revents
+            if got == 0 { continue }
+            let what = owners[f].0
+            let i = owners[f].1
+            if what == 0 {
+                s.accept(listener)
+            } else if what == 1 {
+                return
+            } else if what == 2 {
+                s.on_events()
+            } else if what == 3 {
+                s.keys[i].read(mut s.scratch)
+            } else if what == 6 {
+                s.paints[i].read(mut s.scratch)
+            } else if what == 4 {
+                if (got & 1) != 0 && !s.peers[i].closing {
+                    s.on_peer(i)
+                } else if (got & 56) != 0 {
+                    s.peers[i].dead = true
+                }
+            } else if s.peers[i].line.r >= 0 && !s.peers[i].dead {
+                s.on_stream(i, empty)
+            }
+        }
+        let now = now_ms()
+        if s.retry_at > 0 && now >= s.retry_at { s.follow() }
+        if s.dirty_at > 0 && now >= s.dirty_at {
+            s.dirty_at = 0
+            s.refresh() catch { Refused { text, .. } => log("refresh failed: $text") }
+        }
+        s.painted(now)
+        s.sweep(now)
+    }
+}
+
+fn Server.sweep(mut s: Server, now: i64) needs { C, N } {
+    let gone = false
+    for k in mut s.keys {
+        if k.dead || now - k.used > 5000 {
+            k.line.close()
+            k.dead = true
+            gone = true
+        }
+    }
+    if gone { s.keys.retain { k => !k.dead } }
+    gone = false
+    for p in mut s.peers {
+        if !p.dead && p.pending() > 0 { p.flush() }
+        if p.deadline > 0 && now >= p.deadline { p.dead = true }
+        if p.closing {
+            if p.pending() == 0 { p.dead = true } else if p.deadline == 0 { p.deadline = now + 1000 }
+        }
+        if p.dead {
+            p.line.close()
+            let _ = N.shutdown(p.fd, 2)
+            let _ = C.close(p.fd)
+            gone = true
+        }
+    }
+    if gone {
+        for p in s.peers { if p.dead && p.kind == 1 {
+            let id = p.id
+            for t in mut s.tickets { if t.peer == id { t.expires = 0 } }
+        } }
+        s.peers.retain { p => !p.dead }
+    }
+    if s.tickets.len() > 0 { s.tickets.retain { t => t.expires > now } }
+}

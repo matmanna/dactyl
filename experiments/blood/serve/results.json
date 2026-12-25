@@ -1,0 +1,459 @@
+{
+ "date": "2026-12-24",
+ "blood": "0.0.22",
+ "python": "3.14.7",
+ "dactyl_core": "0.1.23",
+ "server": {
+  "load": [
+   [
+    2.02490234375,
+    1.455078125,
+    1.94091796875
+   ],
+   [
+    2.1240234375,
+    1.64501953125,
+    1.96728515625
+   ]
+  ],
+  "rounds": 7,
+  "mb": 32,
+  "rows": [
+   {
+    "name": "start to first answered request",
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 63.219,
+      "min": 58.897,
+      "max": 64.374
+     },
+     "blood": {
+      "median": 5.207,
+      "min": 4.195,
+      "max": 6.296
+     },
+     "blood-direct": {
+      "median": 1.843,
+      "min": 1.778,
+      "max": 2.614
+     }
+    }
+   },
+   {
+    "name": "attach to first screen",
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 2.755,
+      "min": 2.555,
+      "max": 3.39
+     },
+     "blood": {
+      "median": 2.272,
+      "min": 2.179,
+      "max": 2.34
+     },
+     "blood-direct": {
+      "median": 0.678,
+      "min": 0.663,
+      "max": 0.715
+     },
+     "no bridge": {
+      "median": 0.512,
+      "min": 0.375,
+      "max": 1.031
+     }
+    }
+   },
+   {
+    "name": "first key press to echo",
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 2.737,
+      "min": 2.614,
+      "max": 4.021
+     },
+     "blood": {
+      "median": 2.572,
+      "min": 2.107,
+      "max": 3.236
+     },
+     "blood-direct": {
+      "median": 0.773,
+      "min": 0.626,
+      "max": 1.119
+     }
+    }
+   },
+   {
+    "name": "later key press to echo",
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 0.439,
+      "min": 0.389,
+      "max": 0.527
+     },
+     "blood": {
+      "median": 0.335,
+      "min": 0.318,
+      "max": 0.349
+     },
+     "blood-direct": {
+      "median": 0.307,
+      "min": 0.291,
+      "max": 0.38
+     }
+    }
+   },
+   {
+    "name": "output of a busy terminal",
+    "unit": "mb/s",
+    "values": {
+     "python": {
+      "median": 63.043,
+      "min": 61.082,
+      "max": 67.584
+     },
+     "blood": {
+      "median": 65.859,
+      "min": 64.6,
+      "max": 67.694
+     },
+     "blood-direct": {
+      "median": 69.444,
+      "min": 67.835,
+      "max": 72.218
+     },
+     "no bridge": {
+      "median": 53.633,
+      "min": 52.161,
+      "max": 54.66
+     }
+    }
+   },
+   {
+    "name": "bytes received for each byte printed",
+    "unit": "",
+    "values": {
+     "python": {
+      "median": 1.012,
+      "min": 1.012,
+      "max": 1.012
+     },
+     "blood": {
+      "median": 1.012,
+      "min": 1.012,
+      "max": 1.012
+     },
+     "blood-direct": {
+      "median": 1.012,
+      "min": 1.012,
+      "max": 1.012
+     },
+     "no bridge": {
+      "median": 1.01,
+      "min": 1.01,
+      "max": 1.01
+     }
+    }
+   },
+   {
+    "name": "cpu per mb relayed, bridge",
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 9.373,
+      "min": 8.371,
+      "max": 9.842
+     },
+     "blood": {
+      "median": 3.767,
+      "min": 3.741,
+      "max": 3.869
+     },
+     "blood-direct": {
+      "median": 4.122,
+      "min": 3.97,
+      "max": 4.315
+     }
+    }
+   },
+   {
+    "name": "cpu per mb relayed, bridge and its dcore children",
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 12.945,
+      "min": 11.624,
+      "max": 13.485
+     },
+     "blood": {
+      "median": 6.987,
+      "min": 6.914,
+      "max": 7.205
+     },
+     "blood-direct": {
+      "median": 4.122,
+      "min": 3.97,
+      "max": 4.315
+     }
+    }
+   },
+   {
+    "name": "memory, 1 attached client",
+    "unit": "mb",
+    "values": {
+     "python": {
+      "median": 32.305,
+      "min": 32.195,
+      "max": 32.332
+     },
+     "blood": {
+      "median": 4.961,
+      "min": 4.953,
+      "max": 4.965
+     },
+     "blood-direct": {
+      "median": 4.957,
+      "min": 4.941,
+      "max": 4.965
+     }
+    }
+   },
+   {
+    "name": "memory with dcore children (pss), 1 attached client",
+    "unit": "mb",
+    "values": {
+     "python": {
+      "median": 27.743,
+      "min": 25.826,
+      "max": 27.776
+     },
+     "blood": {
+      "median": 11.848,
+      "min": 11.844,
+      "max": 11.855
+     },
+     "blood-direct": {
+      "median": 3.051,
+      "min": 3.039,
+      "max": 3.059
+     }
+    }
+   },
+   {
+    "name": "processes, 1 attached client",
+    "unit": "",
+    "values": {
+     "python": {
+      "median": 4,
+      "min": 4,
+      "max": 4
+     },
+     "blood": {
+      "median": 4,
+      "min": 4,
+      "max": 4
+     },
+     "blood-direct": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+     }
+    }
+   },
+   {
+    "name": "memory, 20 attached clients",
+    "unit": "mb",
+    "values": {
+     "python": {
+      "median": 34.863,
+      "min": 34.758,
+      "max": 34.906
+     },
+     "blood": {
+      "median": 5.191,
+      "min": 5.176,
+      "max": 5.211
+     },
+     "blood-direct": {
+      "median": 5.188,
+      "min": 5.168,
+      "max": 5.195
+     }
+    }
+   },
+   {
+    "name": "memory with dcore children (pss), 20 attached clients",
+    "unit": "mb",
+    "values": {
+     "python": {
+      "median": 79.871,
+      "min": 77.939,
+      "max": 79.884
+     },
+     "blood": {
+      "median": 59.715,
+      "min": 57.77,
+      "max": 61.641
+     },
+     "blood-direct": {
+      "median": 3.285,
+      "min": 3.266,
+      "max": 3.289
+     }
+    }
+   },
+   {
+    "name": "processes, 20 attached clients",
+    "unit": "",
+    "values": {
+     "python": {
+      "median": 23,
+      "min": 23,
+      "max": 23
+     },
+     "blood": {
+      "median": 23,
+      "min": 23,
+      "max": 23
+     },
+     "blood-direct": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+     }
+    }
+   },
+   {
+    "name": "idle, one attached client: cpu per minute, bridge",
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 1.699,
+      "min": 1.407,
+      "max": 3.172
+     },
+     "blood": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.974
+     },
+     "blood-direct": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.82
+     }
+    }
+   },
+   {
+    "name": "idle, one attached client: cpu per minute, bridge and its dcore children",
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 1.699,
+      "min": 1.407,
+      "max": 3.643
+     },
+     "blood": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 1.601
+     },
+     "blood-direct": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.82
+     }
+    }
+   }
+  ]
+ },
+ "messages": {
+  "load": [
+   [
+    2.1240234375,
+    1.64501953125,
+    1.96728515625
+   ],
+   [
+    2.626953125,
+    1.7978515625,
+    2.0107421875
+   ]
+  ],
+  "rounds": 7,
+  "rows": [
+   {
+    "name": "one model of 12 sessions",
+    "mb": 0.08,
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 56.58,
+      "min": 55.53,
+      "max": 61.62
+     },
+     "blood": {
+      "median": 1.76,
+      "min": 1.4,
+      "max": 2.59
+     }
+    }
+   },
+   {
+    "name": "400 models of 12 sessions",
+    "mb": 32.66,
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 613.67,
+      "min": 597.98,
+      "max": 860.75
+     },
+     "blood": {
+      "median": 183.71,
+      "min": 177.01,
+      "max": 211.44
+     }
+    }
+   },
+   {
+    "name": "60 models of 64 sessions",
+    "mb": 24.19,
+    "unit": "ms",
+    "values": {
+     "python": {
+      "median": 573.19,
+      "min": 546.93,
+      "max": 810.13
+     },
+     "blood": {
+      "median": 139.16,
+      "min": 136.5,
+      "max": 142.52
+     }
+    }
+   }
+  ]
+ },
+ "sizes": {
+  "dactyl-rexd-blood": 761064,
+  "rexlink-blood": 289432
+ },
+ "clean_build_s": {
+  "dactyl-rexd-blood": [
+   0.89,
+   0.85,
+   0.85
+  ]
+ },
+ "lines": {
+  "dactyl-rexd (python)": 1567,
+  "dactyl-rexd-blood, without sys.blood and json.blood": 2381,
+  "link/src/main.blood": 285
+ }
+}

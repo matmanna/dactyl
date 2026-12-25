@@ -1,0 +1,473 @@
+namespace dlb
+
+pub struct Me { uid: u32, gid: u32, user: str, home: str, host_id: str, owner: str }
+
+pub struct Blk {
+    id: str,
+    addr: str,
+    label: str,
+    session: str,
+    window: str,
+    rec: str,
+    cols: i64,
+    rows: i64,
+    space: str,
+    tab: str,
+    order: u64,
+    created: i64,
+    visible: bool,
+}
+
+pub struct Win { id: str, raw: str, label: str, layout: str, focused: str, blocks: Vec<Blk> }
+
+// view is the session's view without its closing revision, so two views compare as text
+pub struct Ses { id: str, raw: str, label: str, windows: Vec<Win>, active: str, view: str, revision: u64 }
+
+struct Node { id: str, column: bool, term: str, weight: f64, kids: Vec<Node> }
+
+struct Tab { id: str, name: str, space: str, root: Node, rooted: bool }
+
+struct Space { id: str, name: str }
+
+fn sub(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    c.opt_field(key) catch { std.json.Bad { .. } => .None }
+}
+
+pub fn elems(c: std.json.Cursor) -> Vec<str> {
+    let out: Vec<str> = []
+    let it = c
+    loop {
+        let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+        let .Some(v) = next else { break }
+        let raw = v.raw() catch { std.json.Bad { .. } => break }
+        out.push(std.text.from_utf8_lossy(raw))
+    }
+    out
+}
+
+fn node_of(c: std.json.Cursor) -> Node {
+    let node = Node { id: "None", column: f_str(c, "type") == "column", term: "", weight: 1.0, kids: [] }
+    let id = f_str(c, "id")
+    if id.len() > 0 { node.id = id }
+    if sub(c, "content") is .Some(content) { node.term = f_str(content, "terminal") }
+    if sub(c, "size") is .Some(size) { node.weight = f_num(size, "weight") ?? 1.0 }
+    if sub(c, "children") is .Some(list) {
+        let it = list
+        loop {
+            let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(child) = next else { break }
+            node.kids.push(node_of(child))
+        }
+    }
+    node
+}
+
+fn leaves(n: Node, mut out: Vec<str>) {
+    if n.term.len() > 0 { out.push(n.term.clone()) }
+    for k in n.kids { leaves(k, mut out) }
+}
+
+fn index_of(blocks: Vec<Blk>, addr: str) -> Option<u64> {
+    for i in 0..blocks.len() {
+        if blocks[i].addr == addr { return .Some(i) }
+    }
+    .None
+}
+
+fn holds(n: Node, blocks: Vec<Blk>) -> bool {
+    if n.term.len() > 0 && index_of(blocks, n.term) is .Some(_) { return true }
+    for k in n.kids { if holds(k, blocks) { return true } }
+    false
+}
+
+// rounds as python's round() does: by the exact value of x, ties to even
+fn round_to(x: f64, scale: f64) -> f64 {
+    let p = x * scale
+    let c = x * 134217729.0
+    let hi = c - (c - x)
+    let err = (hi * scale - p) + (x - hi) * scale
+    let n = p.to_i64()
+    let past = (p - n.to_f64() - 0.5) + err
+    if past > 0.0 || (past == 0.0 && (n & 1) == 1) { n += 1 }
+    n.to_f64() / scale
+}
+
+// adds as python's sum() does since 3.12: with the rounding errors carried along
+struct Sum { so_far: f64, lost: f64 }
+fn Sum.add(mut s: Sum, x: f64) {
+    let t = s.so_far + x
+    let big = if s.so_far < 0.0 { -s.so_far } else { s.so_far }
+    s.lost += if big >= (if x < 0.0 { -x } else { x }) { (s.so_far - t) + x } else { (x - t) + s.so_far }
+    s.so_far = t
+}
+fn Sum.total(s: Sum) -> f64 {
+    let all = s.so_far + s.lost
+    if all == 0.0 { 1.0 } else { all }
+}
+
+fn put_rect(mut out: str, x: f64, y: f64, w: f64, h: f64) {
+    out.push("\"rect\":[${num(x)},${num(y)},${num(w)},${num(h)}]")
+}
+
+// rows and columns of any width as two-way splits; `order` collects the blocks as they are met
+fn tree(n: Node, x: f64, y: f64, w: f64, h: f64, blocks: Vec<Blk>, identity: str, mut order: Vec<str>, mut out: str) {
+    if n.term.len() > 0 {
+        let .Some(i) = index_of(blocks, n.term) else {
+            out.push("null")
+            return
+        }
+        out.push("{")
+        put_rect(mut out, x, y, w, h)
+        out.push(",\"block_id\":${q(blocks[i].id)}}")
+        order.push(blocks[i].id.clone())
+        return
+    }
+    let kids: Vec<u64> = []
+    for i in 0..n.kids.len() { if holds(n.kids[i], blocks) { kids.push(i) } }
+    split(n, kids, 0, x, y, w, h, blocks, identity, mut order, mut out)
+}
+
+fn split(n: Node, kids: Vec<u64>, at: u64, x: f64, y: f64, w: f64, h: f64, blocks: Vec<Blk>, identity: str, mut order: Vec<str>, mut out: str) {
+    let left = kids.len() - at
+    if left == 0 {
+        out.push("null")
+        return
+    }
+    if left == 1 {
+        tree(n.kids[kids[at]], x, y, w, h, blocks, identity, mut order, mut out)
+        return
+    }
+    let sum = Sum { so_far: 0.0, lost: 0.0 }
+    for i in at..kids.len() { sum.add(n.kids[kids[i]].weight) }
+    let ratio = n.kids[kids[at]].weight / sum.total()
+    out.push("{")
+    put_rect(mut out, x, y, w, h)
+    out.push(",\"split\":{\"split_id\":${q(uid(identity, "split", "${n.id}/$left"))},\"direction\":\"${if n.column { "vertical" } else { "horizontal" }}\",\"ratio\":${num(round_to(ratio, 1000000.0))},\"before\":")
+    if n.column {
+        tree(n.kids[kids[at]], x, y, w, h * ratio, blocks, identity, mut order, mut out)
+        out.push(",\"after\":")
+        split(n, kids, at + 1, x, y + h * ratio, w, h * (1.0 - ratio), blocks, identity, mut order, mut out)
+    } else {
+        tree(n.kids[kids[at]], x, y, w * ratio, h, blocks, identity, mut order, mut out)
+        out.push(",\"after\":")
+        split(n, kids, at + 1, x + w * ratio, y, w * (1.0 - ratio), h, blocks, identity, mut order, mut out)
+    }
+    out.push("}}")
+}
+
+pub fn uid(identity: str, kind: str, raw: str) -> str { "$kind:${uuid5("$identity/$kind/$raw")}" }
+
+fn label_in(blocks: Vec<Blk>, key: str) -> str {
+    for b in blocks {
+        if sub(cur(b.rec), "labels") is .Some(l) {
+            let got = f_str(l, key)
+            if got.len() > 0 { return got }
+        }
+    }
+    ""
+}
+
+fn window_of(identity: str, sid: str, raw: str, label: str, root: Option<view Node>, move found: Vec<Blk>) -> Win {
+    let wid = uid(identity, "window", raw)
+    for b in mut found {
+        b.id = uid(identity, "block", b.addr)
+        if b.label.len() == 0 { b.label = "shell" }
+        b.session = sid.clone()
+        b.window = wid.clone()
+    }
+    let listed: Vec<str> = []
+    if root is .Some(r) { leaves(r, mut listed) }
+    let extra: Vec<Node> = []
+    for b in found {
+        if !listed.contains(b.addr) { extra.push(Node { id: "None", column: false, term: b.addr.clone(), weight: 1.0, kids: [] }) }
+    }
+    let order: Vec<str> = []
+    let layout = ""
+    if extra.len() > 0 {
+        let kids: Vec<Node> = []
+        if root is .Some(r) { kids.push(r.to_owned()) }
+        for e in move extra { kids.push(e) }
+        let whole = Node { id: raw.clone(), column: false, term: "", weight: 1.0, kids }
+        tree(whole, 0.0, 0.0, 1.0, 1.0, found, identity, mut order, mut layout)
+    } else if root is .Some(r) {
+        tree(r, 0.0, 0.0, 1.0, 1.0, found, identity, mut order, mut layout)
+    }
+    for b in mut found {
+        b.order = order.len()
+        for i in 0..order.len() { if order[i] == b.id { b.order = i } }
+    }
+    found.sort_by { (a: Blk, b: Blk) -> Ordering => a.order.cmp(b.order) }
+    let shown = if label.len() > 0 { label.clone() } else { "Window ${wid[wid.len() - 8..]}" }
+    Win { id: wid, raw: raw.clone(), label: shown, layout: if layout.len() > 0 { layout } else { "null" }, focused: "", blocks: found }
+}
+
+struct Group { raw: str, rank: u64, created: i64, blocks: Vec<Blk> }
+
+fn add_to(mut groups: Vec<Group>, raw: str, rank: u64, move b: Blk) {
+    for g in mut groups {
+        if g.raw == raw {
+            g.blocks.push(b)
+            return
+        }
+    }
+    let created = b.created
+    groups.push(Group { raw: raw.clone(), rank, created, blocks: [b] })
+}
+
+fn by_rank(a: Group, b: Group) -> Ordering { if a.rank != b.rank { a.rank.cmp(b.rank) } else { a.created.cmp(b.created) } }
+
+const FAR: u64 = 1073741824
+
+pub fn read_world(listing: str, doc: str, identity: str) -> Vec<Ses> {
+    let spaces: Vec<Space> = []
+    let tabs: Vec<Tab> = []
+    if sub(cur(doc), "value") is .Some(value) {
+        if sub(value, "spaces") is .Some(list) {
+            let it = list
+            loop {
+                let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+                let .Some(s) = next else { break }
+                let sid = f_str(s, "id")
+                spaces.push(Space { id: sid.clone(), name: f_str(s, "name") })
+                let .Some(tl) = sub(s, "tabs") else { continue }
+                let ti = tl
+                loop {
+                    let nt = ti.next_elem() catch { std.json.Bad { .. } => .None }
+                    let .Some(t) = nt else { break }
+                    let root = sub(t, "root")
+                    let rooted = root is .Some(_)
+                    let node = if root is .Some(r) { node_of(r) } else { node_of(cur("{}")) }
+                    tabs.push(Tab { id: f_str(t, "id"), name: f_str(t, "name"), space: sid.clone(), root: node, rooted })
+                }
+            }
+        }
+    }
+    let places: Map<str, (u64, u64)> = Map.new<str, (u64, u64)>()
+    for i in 0..tabs.len() {
+        let found: Vec<str> = []
+        leaves(tabs[i].root, mut found)
+        for k in 0..found.len() { places.insert(found[k].clone(), (i, k)) }
+    }
+    let all: Vec<Blk> = []
+    if sub(cur(listing), "terminals") is .Some(list) {
+        let it = list
+        loop {
+            let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(t) = next else { break }
+            let raw = t.raw() catch { std.json.Bad { .. } => break }
+            let addr = f_str(t, "address")
+            let space = ""
+            let tab = ""
+            let label = ""
+            let keep = ""
+            if sub(t, "labels") is .Some(l) {
+                space = f_str(l, "herdr.space")
+                tab = f_str(l, "herdr.tab")
+                label = f_str(l, "rex.label")
+                keep = f_str(l, "rex.keep_open")
+            }
+            let order = FAR
+            if places.lookup(addr) is .Some(at) {
+                space = tabs[at.0].space.clone()
+                tab = tabs[at.0].id.clone()
+                order = at.1
+            }
+            if label.len() == 0 { label = f_str(t, "name") }
+            all.push(Blk {
+                id: "", addr, label, session: "", window: "", rec: std.text.from_utf8_lossy(raw),
+                cols: num_i64(t, "cols"), rows: num_i64(t, "rows"), space, tab, order, created: num_i64(t, "created_ms"),
+                visible: f_str(t, "state") == "live" || keep == "1",
+            })
+        }
+    }
+    all.sort_by { (a: Blk, b: Blk) -> Ordering => a.created.cmp(b.created) }
+    let groups: Vec<Group> = []
+    let loose: Vec<Blk> = []
+    for b in move all {
+        if !b.visible { continue }
+        if b.space.len() == 0 {
+            loose.push(b)
+            continue
+        }
+        let raw = b.space.clone()
+        let rank = FAR
+        for i in 0..spaces.len() { if spaces[i].id == raw { rank = i } }
+        add_to(mut groups, raw, rank, b)
+    }
+    groups.sort_by { (a: Group, b: Group) -> Ordering => by_rank(a, b) }
+    let out: Vec<Ses> = []
+    for g in move groups {
+        let sid = uid(identity, "session", g.raw)
+        let label = if g.rank < FAR { spaces[g.rank].name.clone() } else { "" }
+        if label.len() == 0 { label = label_in(g.blocks, "rex.session") }
+        if label.len() == 0 { label = base_name(f_str(cur(g.blocks[0].rec), "cwd")) }
+        if label.len() == 0 { label = "~" }
+        let parts: Vec<Group> = []
+        for b in move g.blocks {
+            let raw = if b.tab.len() > 0 { b.tab.clone() } else { b.space.clone() }
+            let rank = FAR
+            for i in 0..tabs.len() { if tabs[i].id == raw { rank = i } }
+            add_to(mut parts, raw, rank, b)
+        }
+        parts.sort_by { (a: Group, b: Group) -> Ordering => by_rank(a, b) }
+        let windows: Vec<Win> = []
+        for p in move parts {
+            let name = if p.rank < FAR { tabs[p.rank].name.clone() } else { "" }
+            if name.len() == 0 { name = label_in(p.blocks, "rex.window.label") }
+            if name.len() == 0 { name = label_in(p.blocks, "rex.window") }
+            let found = std.mem.take(mut p.blocks)
+            found.sort_by { (a: Blk, b: Blk) -> Ordering => a.order.cmp(b.order) }
+            if p.rank < FAR && tabs[p.rank].rooted {
+                windows.push(window_of(identity, sid, p.raw, name, .Some(tabs[p.rank].root), found))
+            } else {
+                windows.push(window_of(identity, sid, p.raw, name, .None, found))
+            }
+        }
+        out.push(Ses { id: sid, raw: g.raw.clone(), label, windows, active: "", view: "", revision: 0 })
+    }
+    if loose.len() > 0 {
+        let sid = uid(identity, "session", "dactyl-unplaced")
+        let windows: Vec<Win> = []
+        for b in move loose {
+            let raw = b.addr.clone()
+            let name = if b.label.len() > 0 { b.label.clone() } else { raw.clone() }
+            windows.push(window_of(identity, sid, raw, name, .None, [b]))
+        }
+        out.push(Ses { id: sid, raw: "dactyl-unplaced", label: "terminals", windows, active: "", view: "", revision: 0 })
+    }
+    out
+}
+
+pub fn base_name(path: str) -> str {
+    let p: [u8] = path
+    let end = p.len()
+    while end > 0 && p[end - 1] == '/' { end -= 1 }
+    let start = end
+    while start > 0 && p[start - 1] != '/' { start -= 1 }
+    std.text.from_utf8_lossy(p[start..end])
+}
+
+pub fn public_of(b: Blk, me: Me) -> str {
+    "{\"block_id\":${q(b.id)},\"label\":${q(b.label)},\"creator_name\":\"com.superlogical.terminal\",\"flavor\":\"com.superlogical.terminal.shell\",\"host_id\":${q(me.host_id)},\"owner\":${q(me.owner)}"
+}
+
+fn focused_in(w: Win, focus: Map<str, str>) -> str {
+    let kept = focus.lookup(w.id) ?? ""
+    for b in w.blocks { if b.id == kept { return kept } }
+    w.blocks[0].id.clone()
+}
+
+// fills in the focused block, the active window and the view text
+pub fn make_view(mut s: Ses, focus: Map<str, str>, active: Map<str, str>, me: Me, identity: str) {
+    let out = "{\"session_id\":${q(s.id)},\"label\":${q(s.label)},\"windows\":["
+    let wanted = active.lookup(s.id) ?? ""
+    let current = s.windows[0].id.clone()
+    let first = true
+    for i in 0..s.windows.len() {
+        let focused = focused_in(s.windows[i], focus)
+        if s.windows[i].id == wanted { current = wanted.clone() }
+        s.windows[i].focused = focused.clone()
+        let w = s.windows[i]
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"window_id\":${q(w.id)},\"label\":${q(w.label)},\"focused_block_id\":${q(w.focused)},\"layers\":[{\"layer_id\":${q(uid(identity, "layer", w.raw))},\"kind\":\"tiled\",\"bounds\":[0,0,1,1],\"layout\":")
+        out.push(w.layout)
+        out.push(",\"blocks\":[")
+        for k in 0..w.blocks.len() {
+            if k > 0 { out.push(",") }
+            out.push(public_of(w.blocks[k], me))
+            out.push("}")
+        }
+        out.push("]}]}")
+    }
+    out.push("],\"active_window_id\":${q(current)}")
+    s.active = current
+    s.view = out
+}
+
+// what a terminal reports, in rex's shapes
+
+fn interpreter(name: str) -> bool {
+    name == "node" || name == "bun" || name == "deno" || name == "python" || name == "python3" || name == "ruby" || name == "perl" || name == "sh" || name == "bash"
+}
+
+fn list_of(c: std.json.Cursor, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(list) = sub(c, key) else { return out }
+    let it = list
+    loop {
+        let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+        let .Some(v) = next else { break }
+        out.push(v.as_str() catch { std.json.Bad { .. } => "" })
+    }
+    out
+}
+
+pub fn process_of(rec: std.json.Cursor, over: std.json.Cursor, me: Me) -> str {
+    let argv = list_of(over, "argv")
+    if argv.len() == 0 { argv = list_of(rec, "argv") }
+    let name = f_str(over, "name")
+    if name.len() == 0 { name = base_name(if argv.len() > 0 { argv[0] } else { "sh" }) }
+    let pid = num_u64(over, "pid")
+    if pid == 0 { pid = num_u64(rec, "pid") }
+    let cwd = f_str(over, "cwd")
+    if cwd.len() == 0 { cwd = f_str(rec, "cwd") }
+    let argv0 = clip(if argv.len() > 0 { argv[0] } else { name }, 256)
+    let out = "{\"pid\":$pid,\"user_id\":${me.uid},\"user\":${q(me.user)},\"name\":${q(name)},\"argv0\":${q(argv0)},\"cwd\":${q(cwd)}"
+    if interpreter(base_name(argv0)) && argv.len() > 1 && argv[1].starts_with("/") { out.push(",\"script\":${q(argv[1])}") }
+    out.push("}")
+    out
+}
+
+pub fn clip(s: str, limit: u64) -> str {
+    if s.len() <= limit { s.clone() } else { s[..s.floor_char_boundary(limit)].clone() }
+}
+
+pub fn foreground_of(rec: std.json.Cursor, me: Me) -> str {
+    if !f_has(rec, "foreground") { return "null" }
+    let .Some(f) = sub(rec, "foreground") else { return "null" }
+    process_of(rec, f, me)
+}
+
+fn status_record(rec: std.json.Cursor, st: std.json.Cursor, key: str, me: Me) -> str {
+    let out = "{\"state\":${if f_has(st, "state") { f_raw(st, "state") } else { "\"idle\"" }}"
+    let names: Vec<str> = ["kind", "progress", "app", "title", "msg"]
+    for k in names { if f_has(st, k) { out.push(",\"$k\":${f_raw(st, k)}") } }
+    if key.len() > 0 { out.push(",\"id\":${q(key)}") }
+    let app = f_str(st, "app")
+    if app.len() == 0 { if sub(rec, "status") is .Some(main) { app = f_str(main, "app") } }
+    if app.len() > 0 { out.push(",\"effective_app\":${q(app)}") }
+    out.push(",\"updated_at\":${q(stamp_us(num_i64(rec, "status_ms") * 1000))}")
+    if f_has(rec, "foreground") {
+        let fg = foreground_of(rec, me)
+        let c = cur(fg)
+        out.push(",\"owner\":{\"pid\":${f_raw(c, "pid")},\"name\":${f_raw(c, "name")}}")
+    }
+    out.push("}")
+    out
+}
+
+// pairs of record id and record
+pub fn status_records(rec: std.json.Cursor, me: Me) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if f_has(rec, "status") {
+        if sub(rec, "status") is .Some(st) { out.push(("", status_record(rec, st, "", me))) }
+    }
+    let more: Vec<(str, str)> = []
+    if f_has(rec, "records") {
+        if sub(rec, "records") is .Some(list) {
+            let it = list
+            loop {
+                let next = it.next_field() catch { std.json.Bad { .. } => .None }
+                let .Some(f) = next else { break }
+                if is_null(f.value) { continue }
+                let key = f.key_str() catch { std.json.Bad { .. } => "" }
+                let record = status_record(rec, f.value, key, me)
+                more.push((key, record))
+            }
+        }
+    }
+    more.sort_by { (a: (str, str), b: (str, str)) -> Ordering => a.0.cmp(b.0) }
+    for m in move more { out.push(m) }
+    out
+}

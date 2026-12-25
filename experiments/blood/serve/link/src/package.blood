@@ -1,0 +1,6 @@
+Package {
+    name: "dlb"
+    version: "0.1.0"
+    entry: "dlb.main"
+    ffi: Ffi { symbols: ["open", "read", "write", "close"] }
+}
