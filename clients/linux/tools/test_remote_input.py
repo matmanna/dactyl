@@ -80,8 +80,19 @@ class Bridge(unittest.TestCase):
     def bridge(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        with mock.patch.dict(os.environ, {"DACTYL_STATE": tmp.name, "DACTYL_BRIDGE_OFF": tmp.name + "/off"}):
-            return load("dactyl_mcp", "services/bridge/dactyl-mcp.py")
+        env = mock.patch.dict(os.environ, {"HOME": tmp.name, "DACTYL_STATE": tmp.name, "DACTYL_BRIDGE_OFF": tmp.name + "/off"})
+        env.start()
+        self.addCleanup(env.stop)
+        apps = Path(tmp.name) / ".config/dactyl/apps.json"
+        apps.parent.mkdir(parents=True)
+        apps.write_text('{"without_token": "full", "apps": []}')
+        apps.chmod(0o600)
+        bridge = load("dactyl_mcp", "services/bridge/dactyl-mcp.py")
+        link = mock.MagicMock()
+        link.__enter__.return_value.side_effect = lambda method, params=None: (
+            {"terminals": []} if method == "terminal.list" else {"address": (params or {}).get("terminal"), "state": "live", "status": {"state": "idle"}})
+        bridge.Link = lambda: link
+        return bridge
 
     def call(self, bridge, tool, **args):
         with contextlib.redirect_stdout(io.StringIO()):

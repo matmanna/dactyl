@@ -1,30 +1,37 @@
 #!/usr/bin/env python3
 """dactyl-mcp: MCP stdio server exposing dactyl-core terminals and agents.
 
-Read+write tools over the local dactyl-core command. DACTYL_CORE names another
-one: a path, or `hc` for herdr-core. There are no per-app grants yet: whoever
-starts this server gets read+write access.
+Tools over the local dactyl-core command. DACTYL_CORE names another one: a path,
+or `hc` for herdr-core. DACTYL_APP_TOKEN says which app this is, and `dactyl apps`
+says what that app may do. The list is read again for every call.
 
 Safety:
   - kill switch: ~/.config/dactyl/bridge.OFF stops new work
-  - audit log: ~/.local/state/dactyl/bridge-audit.jsonl (each call + args + result status,
+  - audit log: ~/.local/state/dactyl/bridge-audit.jsonl (each call + app + args + result status,
     and the message of an error). Results, file contents, sent text and pressed keys are left
     out; command lines are kept. At 5 MB it moves to bridge-audit.jsonl.1, replacing the last one
-  - approval prompts: `dactyl_prompt` shows a pending prompt; approval requires a
-    human/bound reply (stub in v1; never auto-approves)
+  - typing into a terminal that waits for a person is refused
 """
 import base64
 import fcntl
 import json
 import os
+import select
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+COMPAT = Path(__file__).resolve().parents[2] / "compat"
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(COMPAT / "rex-cli"), str(COMPAT / "rex-lua")]
+
+import appaccess
+import rexlayout
+
 SERVER_NAME = "dactyl-mcp"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "0.2.0"
 PROTOCOL = "2025-06-18"
 
 STATE = Path(os.environ.get("DACTYL_STATE", Path.home() / ".local/state/dactyl"))
@@ -32,10 +39,13 @@ AUDIT = STATE / "bridge-audit.jsonl"
 AUDIT_OLD = STATE / "bridge-audit.jsonl.1"
 AUDIT_MAX = 5_000_000
 LEFT_OUT = ("content", "text", "keys")
+# not passed on: the first call can start dactyl-core, which keeps its environment
+APP_TOKEN = os.environ.pop(appaccess.TOKEN, None)
 KILL = Path(os.environ.get("DACTYL_BRIDGE_OFF", Path.home() / ".config/dactyl/bridge.OFF"))
 
 
 def audit(tool, args, status, error=None):
+    who = {"app": APP["name"], "app_id": APP["id"]}
     if isinstance(args, dict):
         args = {k: "(left out)" if k in LEFT_OUT else v for k, v in args.items()}
     try:
@@ -52,7 +62,7 @@ def audit(tool, args, status, error=None):
             os.fchmod(fd, 0o600)
             with os.fdopen(fd, "a") as f:
                 f.write(json.dumps({
-                    "ts": time.time(), "tool": tool, "args": args,
+                    "ts": time.time(), **who, "tool": tool, "args": args,
                     "status": status, "error": error and str(error)[:300],
                 }, default=str) + "\n")
         finally:
@@ -63,6 +73,60 @@ def audit(tool, args, status, error=None):
 
 def killed():
     return KILL.exists()
+
+
+# --- what this app may do ----------------------------------------------------
+
+READ = {"dactyl_list_machines", "dactyl_list_terminals", "dactyl_get_terminal", "dactyl_read_output",
+        "dactyl_wait_terminal", "dactyl_bridge_status", "dactyl_read_audit", "dactyl_prompt_list",
+        "dactyl_approve_prompt"}
+TYPE = READ | {"dactyl_send_text", "dactyl_send_keys", "dactyl_interrupt"}
+# the last app the token belonged to, for the audit log
+APP = {"name": None, "id": None}
+
+
+class Refused(Exception):
+    pass
+
+
+def access():
+    """this app's entry in the list as it is now, or Refused"""
+    try:
+        saved = appaccess.load()
+    except appaccess.AccessError as e:
+        raise Refused(str(e))
+    if APP_TOKEN is None:
+        APP.update(name=appaccess.NO_TOKEN, id="-")
+        level = appaccess.without_token(saved, appaccess.used_before(AUDIT))
+        if level == "off":
+            raise Refused("this app has no token. the user can add it with: dactyl apps add NAME")
+        return {"name": APP["name"], "id": "-", "allow": level, "sessions": [], "folders": []}
+    app = appaccess.find(saved, APP_TOKEN)
+    if not app:
+        raise Refused("the user has not let this app in, or took its access away")
+    APP.update(name=app["name"], id=app["id"])
+    return app
+
+
+def may(app, tool):
+    return app["allow"] == "full" or tool in (TYPE if app["allow"] == "type" else READ)
+
+
+def limits(app):
+    return [app[k] for k in ("allow", "sessions", "folders")]
+
+
+# what access was when the call in progress began
+HELD = {"limits": None}
+
+
+def still_allowed():
+    if HELD["limits"] is None:
+        return
+    if killed():
+        raise Refused("bridge kill switch is on (~/.config/dactyl/bridge.OFF)")
+    if limits(access()) != HELD["limits"]:
+        raise Refused("the user changed what this app may do during the call")
 
 
 def find_core():
@@ -82,15 +146,77 @@ CORE = find_core()
 
 
 def core(*args, timeout=60, input_text=None):
-    """Run the core's command and return (exit_code, stdout, stderr)."""
+    """Run the core's command and return (exit_code, stdout, stderr). Ends it when access goes away."""
     try:
-        given = {"stdin": subprocess.DEVNULL} if input_text is None else {"input": input_text}
-        p = subprocess.run([CORE, *args], capture_output=True, text=True, timeout=timeout, **given)
-        return p.returncode, p.stdout, p.stderr
+        p = subprocess.Popen([CORE, *args], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             stdin=subprocess.DEVNULL if input_text is None else subprocess.PIPE)
     except FileNotFoundError:
         return 127, "", f"{CORE} not found: install dactyl-core, or set DACTYL_CORE to its path"
-    except subprocess.TimeoutExpired:
-        return 124, "", f"{CORE} timeout after {timeout}s"
+    end = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                out, err = p.communicate(input_text, timeout=0.5)
+                return p.returncode, out, err
+            except subprocess.TimeoutExpired:
+                input_text = None
+                still_allowed()
+                if time.monotonic() > end:
+                    return 124, "", f"{CORE} timeout after {timeout}s"
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.communicate()
+
+
+class CallError(Exception):
+    def __init__(self, error):
+        super().__init__(error.get("message") or "the call failed")
+        self.kind = (error.get("data") or {}).get("kind")
+        self.code = error.get("code")
+
+
+class Link:
+    """dactyl-core's API through `connect`, for what its commands cannot do"""
+
+    def __enter__(self):
+        try:
+            self.p = subprocess.Popen([CORE, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL)
+        except FileNotFoundError:
+            raise CallError({"message": f"{CORE} not found: install dactyl-core, or set DACTYL_CORE to its path"})
+        self.n, self.buf = 0, b""
+        return self
+
+    def __exit__(self, *_):
+        self.p.kill()
+        self.p.communicate()
+
+    def __call__(self, method, params=None, timeout=90):
+        self.n += 1
+        try:
+            self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or {}}).encode() + b"\n")
+            self.p.stdin.flush()
+        except OSError:
+            raise CallError({"message": "cannot reach dactyl-core"})
+        end = time.monotonic() + timeout
+        while True:
+            while b"\n" not in self.buf:
+                if select.select([self.p.stdout], [], [], 0.5)[0]:
+                    more = os.read(self.p.stdout.fileno(), 65536)
+                    if not more:
+                        raise CallError({"message": "dactyl-core closed the connection"})
+                    self.buf += more
+                else:
+                    still_allowed()
+                    if time.monotonic() > end:
+                        raise CallError({"message": f"{method} timed out"})
+            line, self.buf = self.buf.split(b"\n", 1)
+            got = json.loads(line)
+            if got.get("id") == self.n:
+                if "error" in got:
+                    raise CallError(got["error"])
+                return got.get("result")
 
 
 def core_json(*args, timeout=60, input_text=None):
@@ -134,14 +260,13 @@ TOOLS = [
         "keep": {"type": "boolean", "description": "Recover on loss (OSC 7577 / shell)."},
         "bg": {"type": "boolean", "default": True},
     }, []),
-    ("dactyl_send_text", "Send text to a terminal, followed by Enter.", {
+    ("dactyl_send_text", "Send text to a terminal, followed by Enter. Refused while it waits for a person.", {
         "terminal": {"type": "string"},
         "text": {"type": "string"},
         "wait": {"type": "boolean", "description": "Wait for the turn this send started."},
         "timeout": {"type": "integer", "description": "Seconds for wait.", "default": 180},
-        "force": {"type": "boolean", "description": "Type even if the program is blocked (may answer its dialog)."},
     }, ["terminal", "text"]),
-    ("dactyl_send_keys", "Press named keys in a terminal (enter, esc, tab, up, ctrl+c, alt+x, f5, a...).", {
+    ("dactyl_send_keys", "Press named keys in a terminal (enter, esc, tab, up, ctrl+c, alt+x, f5, a...). Refused while it waits for a person.", {
         "terminal": {"type": "string"},
         "keys": {"type": "array", "items": {"type": "string"}},
     }, ["terminal", "keys"]),
@@ -187,7 +312,7 @@ TOOLS = [
         "limit": {"type": "integer", "default": 50},
     }, []),
     ("dactyl_prompt_list", "List pending approval prompts (stub; v1 surfaces prompts for a human).", {}, []),
-    ("dactyl_approve_prompt", "Approve/deny a pending prompt. Requires a bound signed reply (stub in v1).", {
+    ("dactyl_approve_prompt", "Always refused: only the user can approve or deny a prompt, in Dactyl.", {
         "prompt_id": {"type": "string"},
         "approve": {"type": "boolean"},
     }, ["prompt_id", "approve"]),
@@ -196,7 +321,13 @@ TOOLS = [
 
 def tool_schemas():
     out = []
+    try:
+        app = access()
+    except Refused:
+        app = {"allow": "read"}
     for name, desc, props, required in TOOLS:
+        if not may(app, name):
+            continue
         out.append({
             "name": name, "description": desc,
             "inputSchema": {"type": "object", "properties": props, "required": required},
@@ -214,16 +345,109 @@ def command(args):
     return ["sh", "-c", args["line"]] if args.get("line") else list(args.get("argv") or [])
 
 
+PERSON = "it waits for a person, so nothing was typed. only the user can answer it, in Dactyl"
+HALFWAY = "it began to wait for a person after the text was typed, so enter was not pressed"
+
+
+def visible(app, link):
+    """the live and finished terminals this app may see, by address"""
+    if not app["sessions"]:
+        listed = link("terminal.list", {"all": True})["terminals"]
+        return {t["address"]: t for t in listed if appaccess.reaches(app, t, None)}
+    world = rexlayout.World(link)
+    return {b["addr"]: b["rec"] for b in world.blocks if appaccess.reaches(app, b["rec"], b["space"])}
+
+
+def reach(app, terminal):
+    """the address of a terminal this app may see: a name could move to another one between two calls"""
+    with Link() as link:
+        address = link("terminal.get", {"terminal": terminal})["address"]
+        if (app["sessions"] or app["folders"]) and address not in visible(app, link):
+            raise Refused("this app may not use that terminal")
+    return address
+
+
+def waits(link, address):
+    rec = link("terminal.get", {"terminal": address})
+    return (rec.get("status") or {}).get("state") == "blocked"
+
+
+def write(link, address, parts, why=PERSON):
+    # an empty text part makes core itself refuse a program that waits, in the same step as the write
+    if waits(link, address):
+        raise Refused(why)
+    try:
+        return link("terminal.write", {"terminal": address, "parts": [{"text": ""}, *parts]})
+    except CallError as e:
+        if e.kind == "blocked":
+            raise Refused(why)
+        if e.code == -32601:
+            raise Refused("this needs a newer dactyl-core")
+        raise
+
+
+def press(address, keys):
+    with Link() as link:
+        for key in keys:
+            done = write(link, address, [{"key": key}])
+            time.sleep(0.03)
+    return done if keys else {"error": "give at least one key"}
+
+
+def send_in_two(address, rec, message, wait, timeout):
+    """paste and enter as two writes: a prompt that opens between them must not get the enter"""
+    with Link() as link:
+        done = write(link, address, [{"paste": message}])
+        time.sleep((rec.get("paste_gap_ms") or 200) / 1000)
+        write(link, address, [{"key": rec.get("submit") or "enter"}], HALFWAY)
+    if wait:
+        done["wait"] = core_json("wait", f"--timeout={timeout}", "--", address, timeout=timeout + 20)
+    return done
+
+
 def call_tool(name, args):
-    if killed() and name not in ("dactyl_bridge_status",):
+    HELD["limits"] = app = None
+    try:
+        app = access()
+    except Refused as e:
+        if name == "dactyl_bridge_status":
+            return {"kill_switch": killed(), "access": "none", "note": str(e)}
+        if not killed():
+            raise
+    if killed() and name != "dactyl_bridge_status":
         return {"error": "bridge kill switch is on (~/.config/dactyl/bridge.OFF)"}
+    if name not in {t[0] for t in TOOLS}:
+        return {"error": f"unknown tool: {name}"}
+    if not may(app, name):
+        raise Refused(f"the user lets this app {appaccess.LEVELS[app['allow']]}, and {name} needs more")
+    if killed():
+        return run_tool(app, name, args)
+    HELD["limits"] = limits(app)
+    if args.get("terminal"):
+        args = {**args, "terminal": reach(app, args["terminal"])}
+    result = run_tool(app, name, args)
+    still_allowed()
+    return result
+
+
+def run_tool(app, name, args):
+    limited = bool(app["sessions"] or app["folders"])
 
     if name == "dactyl_bridge_status":
         return {
             "kill_switch": killed(), "kill_switch_path": str(KILL),
             "audit": str(AUDIT), "command": CORE, "core": core_json("server", "status", timeout=15),
-            "note": "per-app grants over herdr-mobile transport are M2b; this server is the local read+write path",
+            "app": app["name"], "access": app["allow"], "sessions": [s["label"] for s in app["sessions"]], "folders": app["folders"],
         }
+
+    if name == "dactyl_prompt_list":
+        return {"pending": [], "note": "dactyl-core reports status=blocked for agents waiting on input; a person answers them in Dactyl"}
+
+    if name == "dactyl_approve_prompt":
+        return {"error": "only the user can approve or deny a prompt, in Dactyl"}
+
+    if limited and name == "dactyl_list_machines":
+        raise Refused("this app is kept to some sessions or folders on this computer")
 
     if name == "dactyl_list_machines":
         return core_json("machine", "ls")
@@ -234,7 +458,12 @@ def call_tool(name, args):
             a.append("--all")
         for k, v in (args.get("labels") or {}).items():
             a.append(f"--label={k}={v}")
-        return core_json(*a)
+        got = core_json(*a)
+        if limited and "terminals" in got:
+            with Link() as link:
+                seen = visible(app, link)
+            return {"terminals": [t for t in got["terminals"] if t["address"] in seen]}
+        return got
 
     if name == "dactyl_get_terminal":
         return core_json("get", "--", args["terminal"])
@@ -257,20 +486,31 @@ def call_tool(name, args):
     if name == "dactyl_send_text":
         a = ["send"]
         timeout = args.get("timeout") or 180
-        if args.get("force"):
-            a.append("--force")
+        with Link() as link:
+            if waits(link, args["terminal"]):
+                raise Refused(PERSON)
+            rec = link("terminal.get", {"terminal": args["terminal"]})
+        status = rec.get("status")
+        if status and status["state"] == "working":
+            return send_in_two(args["terminal"], rec, args["text"], args.get("wait"), timeout)
         if args.get("wait"):
             a += ["--wait", f"--timeout={timeout}"]
-        return core_json(*a, "--", args["terminal"], args["text"], timeout=timeout + 20 if args.get("wait") else 60)
+        got = core_json(*a, "--", args["terminal"], args["text"], timeout=timeout + 20 if args.get("wait") else 60)
+        if '"kind":"blocked"' in str(got.get("error")).replace(" ", ""):
+            raise Refused(PERSON)
+        return got
 
     if name == "dactyl_send_keys":
-        return core_json("keys", "--", args["terminal"], *args["keys"])
+        return press(args["terminal"], args["keys"])
 
     if name == "dactyl_wait_terminal":
         timeout = args.get("timeout") or 180
         return core_json("wait", f"--timeout={timeout}", *options(args, "output"), "--", args["terminal"], timeout=timeout + 20)
 
     if name == "dactyl_interrupt":
+        with Link() as link:
+            if waits(link, args["terminal"]):
+                raise Refused(PERSON)
         return core_json("interrupt", "--", args["terminal"])
 
     if name == "dactyl_kill_terminal":
@@ -306,15 +546,10 @@ def call_tool(name, args):
         return core_json("file", "write", *options(args, "on"), "--", args["path"], input_text=args["content"])
 
     if name == "dactyl_read_audit":
-        lines = [x for log in (AUDIT_OLD, AUDIT) if log.exists() for x in log.read_text().splitlines()]
-        lim = int(args.get("limit", 50))
-        return {"entries": [json.loads(x) for x in lines[-lim:]]}
-
-    if name == "dactyl_prompt_list":
-        return {"pending": [], "note": "dactyl-core reports status=blocked for agents waiting on input; human approval prompts are surfaced in Dactyl (M2b signed replies)"}
-
-    if name == "dactyl_approve_prompt":
-        return {"error": "approval is bound to a human-signed prompt reply; not available via this local MCP path in v1"}
+        rows = [json.loads(x) for log in (AUDIT_OLD, AUDIT) if log.exists() for x in log.read_text().splitlines()]
+        if app["allow"] != "full":
+            rows = [r for r in rows if r.get("app_id") == app["id"]]
+        return {"entries": rows[-int(args.get("limit", 50)):]}
 
     return {"error": f"unknown tool: {name}"}
 
@@ -350,6 +585,11 @@ def handle(msg):
             return send({"jsonrpc": "2.0", "id": rid, "result": {
                 "content": text(result), "isError": is_err,
             }})
+        except Refused as e:
+            audit(name, args, "refused", str(e))
+            return send({"jsonrpc": "2.0", "id": rid, "result": {
+                "content": text({"error": str(e)}), "isError": True,
+            }})
         except Exception as e:
             audit(name, args, "exception", str(e))
             return send({"jsonrpc": "2.0", "id": rid, "result": {
@@ -362,6 +602,10 @@ def handle(msg):
 
 
 def main():
+    try:
+        appaccess.settle(appaccess.used_before(AUDIT))
+    except (OSError, appaccess.AccessError) as e:
+        print(f"dactyl-mcp: {e}", file=sys.stderr)
     for line in sys.stdin:
         line = line.strip()
         if not line:
