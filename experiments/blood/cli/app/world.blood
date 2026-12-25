@@ -1,0 +1,158 @@
+namespace dlb
+
+pub struct Block {
+    id: str, addr: str, label: str, space: str, tab: str, order: u64, live: bool, visible: bool, created: i64,
+    cwd: str, l_session: str, l_window: str, l_window_label: str, session: str, window: str,
+}
+
+pub struct Window { id: str, raw: str, label: str, session: str, rank: u64, created: i64, blocks: Vec<u64> }
+
+pub struct Session { id: str, raw: str, label: str, rank: u64, created: i64, blocks: Vec<u64>, windows: Vec<Window> }
+
+pub struct World { blocks: Vec<Block>, sessions: Vec<Session> }
+
+struct Named { rank: u64, name: str }
+struct Place { space: str, tab: str, order: u64 }
+
+fn members(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let got = c.opt_field(key) catch { std.json.Bad { .. } => .None }
+    let .Some(v) = got else { return .None }
+    if is_null(v) { .None } else { .Some(v) }
+}
+
+fn leaves(node: std.json.Cursor, space: str, tab: str, mut n: u64, mut out: Map<str, Place>) {
+    if members(node, "content") is .Some(c) {
+        let term = f_str(c, "terminal")
+        if term.len() > 0 {
+            out.insert(term, Place { space: space.clone(), tab: tab.clone(), order: n })
+            n += 1
+        }
+    }
+    let .Some(it) = members(node, "children") else { return }
+    loop {
+        let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+        let .Some(child) = next else { break }
+        leaves(child, space, tab, mut n, mut out)
+    }
+}
+
+fn name_it(mut all: Map<str, Named>, id: str, name: str) {
+    let rank = if all.get_view(id) is .Some(old) { old.rank } else { all.len() }
+    all.insert(id.clone(), Named { rank, name: name.clone() })
+}
+
+const LAST: u64 = 1073741824
+
+pub fn World.read(listing: str, doc: str) -> World {
+    let spaces = Map.new<str, Named>()
+    let tabs = Map.new<str, Named>()
+    let placed = Map.new<str, Place>()
+    if members(cur(doc), "value") is .Some(v) {
+        if members(v, "spaces") is .Some(list) {
+            let it = list
+            loop {
+                let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+                let .Some(s) = next else { break }
+                let sid = f_str(s, "id")
+                name_it(mut spaces, sid, f_str(s, "name"))
+                let .Some(ti) = members(s, "tabs") else { continue }
+                loop {
+                    let nt = ti.next_elem() catch { std.json.Bad { .. } => .None }
+                    let .Some(t) = nt else { break }
+                    let tid = f_str(t, "id")
+                    name_it(mut tabs, tid, f_str(t, "name"))
+                    let n: u64 = 0
+                    if members(t, "root") is .Some(root) { leaves(root, sid, tid, mut n, mut placed) }
+                }
+            }
+        }
+    }
+    let blocks: Vec<Block> = []
+    if members(cur(listing), "terminals") is .Some(list) {
+        let it = list
+        loop {
+            let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(t) = next else { break }
+            let addr = f_str(t, "address")
+            let b = Block {
+                id: "block:$addr", addr: addr.clone(), label: "", space: "", tab: "", order: LAST, live: f_str(t, "state") == "live",
+                visible: false, created: (t.opt_i64("created_ms") catch { std.json.Bad { .. } => .None }) ?? 0, cwd: f_str(t, "cwd"),
+                l_session: "", l_window: "", l_window_label: "", session: "", window: "",
+            }
+            b.visible = b.live
+            if members(t, "labels") is .Some(l) {
+                b.label = f_str(l, "rex.label")
+                b.space = f_str(l, "herdr.space")
+                b.tab = f_str(l, "herdr.tab")
+                b.l_session = f_str(l, "rex.session")
+                b.l_window = f_str(l, "rex.window")
+                b.l_window_label = f_str(l, "rex.window.label")
+                if f_str(l, "rex.keep_open") == "1" { b.visible = true }
+            }
+            if b.label.len() == 0 { b.label = f_str(t, "name") }
+            if placed.get_view(addr) is .Some(p) {
+                b.space = p.space.clone()
+                b.tab = p.tab.clone()
+                b.order = p.order
+            }
+            blocks.push(b)
+        }
+    }
+    blocks.sort_by { (a: Block, b: Block) -> Ordering => a.created.cmp(b.created) }
+
+    let sessions: Vec<Session> = []
+    let index = Map.new<str, u64>()
+    for i in 0..blocks.len() {
+        if !blocks[i].visible || blocks[i].space.len() == 0 { continue }
+        let raw = blocks[i].space.clone()
+        let tab = if blocks[i].tab.len() > 0 { blocks[i].tab.clone() } else { raw.clone() }
+        let created = blocks[i].created
+        let at = if index.lookup(raw) is .Some(n) { n } else { sessions.len() }
+        if at == sessions.len() {
+            index.insert(raw.clone(), at)
+            let rank = if spaces.get_view(raw) is .Some(n) { n.rank } else { LAST }
+            sessions.push(Session { id: "session:$raw", raw: raw.clone(), label: "", rank, created, blocks: [], windows: [] })
+        }
+        sessions[at].blocks.push(i)
+        let wat = sessions[at].windows.len()
+        for j in 0..sessions[at].windows.len() { if sessions[at].windows[j].raw == tab { wat = j } }
+        if wat == sessions[at].windows.len() {
+            let rank = if tabs.get_view(tab) is .Some(n) { n.rank } else { LAST }
+            sessions[at].windows.push(Window { id: "window:$tab", raw: tab.clone(), label: "", session: raw.clone(), rank, created, blocks: [] })
+        }
+        sessions[at].windows[wat].blocks.push(i)
+        blocks[i].session = raw
+        blocks[i].window = tab
+    }
+    for i in 0..sessions.len() {
+        let label = if spaces.get_view(sessions[i].raw) is .Some(n) { n.name.clone() } else { "" }
+        for b in sessions[i].blocks { if label.len() == 0 { label = blocks[b].l_session.clone() } }
+        if label.len() == 0 { label = base_name(blocks[sessions[i].blocks[0]].cwd) }
+        sessions[i].label = if label.len() > 0 { label } else { "~" }
+        for j in 0..sessions[i].windows.len() {
+            let name = if tabs.get_view(sessions[i].windows[j].raw) is .Some(n) { n.name.clone() } else { "" }
+            for b in sessions[i].windows[j].blocks { if name.len() == 0 { name = blocks[b].l_window_label.clone() } }
+            for b in sessions[i].windows[j].blocks { if name.len() == 0 { name = blocks[b].l_window.clone() } }
+            sessions[i].windows[j].label = name
+            sessions[i].windows[j].blocks.sort_by { (a: u64, b: u64) -> Ordering =>
+                if blocks[a].order != blocks[b].order { blocks[a].order.cmp(blocks[b].order) } else { blocks[a].created.cmp(blocks[b].created) }
+            }
+        }
+        sessions[i].windows.sort_by { (a: Window, b: Window) -> Ordering =>
+            if a.rank != b.rank { a.rank.cmp(b.rank) } else { a.created.cmp(b.created) }
+        }
+    }
+    sessions.sort_by { (a: Session, b: Session) -> Ordering =>
+        if a.rank != b.rank { a.rank.cmp(b.rank) } else { a.created.cmp(b.created) }
+    }
+    World { blocks, sessions }
+}
+
+pub fn base_name(path: str) -> str {
+    let p: [u8] = path
+    let end = p.len()
+    while end > 0 && p[end - 1] == '/' { end -= 1 }
+    let start = end
+    while start > 0 && p[start - 1] != '/' { start -= 1 }
+    std.text.from_utf8_lossy(p[start..end])
+}

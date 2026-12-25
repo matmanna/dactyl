@@ -1,0 +1,200 @@
+namespace dlb
+
+@derive(Copy, Eq)
+pub enum Kind { Text, Yes, Count }
+
+pub struct Flag { name: str, dest: str, kind: Kind }
+
+pub struct Command { path: str, usage: str, about: str, flags: Vec<Flag> }
+
+pub struct Opts { text: Vec<(str, str)>, yes: Vec<(str, bool)>, pos: Vec<str>, tail: bool }
+
+pub fn Opts.get(o: Opts, dest: str) -> Option<str> {
+    let found: Option<str> = .None
+    for p in o.text { if p.0 == dest { found = .Some(p.1.clone()) } }
+    found
+}
+
+pub fn Opts.on(o: Opts, dest: str) -> Option<bool> {
+    let found: Option<bool> = .None
+    for p in o.yes { if p.0 == dest { found = .Some(p.1) } }
+    found
+}
+
+// the notation of the python cli: `-s|--session=` takes a value, `--json!` is on or off, `-v|--verbose+` counts
+fn flags_of(spec: str) -> Vec<Flag> {
+    let out: Vec<Flag> = []
+    for token in spec.split(" ") {
+        let last = token.byte(token.len() - 1)
+        let kind = if last == '!' { Kind.Yes } else if last == '+' { Kind.Count } else { Kind.Text }
+        let body: str = token[0..token.len() - 1].clone()
+        let names = body.split("|")
+        let dest: str = names[names.len() - 1][2..].clone()
+        for n in names { out.push(Flag { name: n.clone(), dest: dest.clone(), kind }) }
+    }
+    out
+}
+
+pub fn global() -> Vec<Flag> {
+    flags_of("--autostart! -C|--client= --color= -S|--server= --timeout= -v|--verbose+ -h|--help!")
+}
+
+fn made(path: str, usage: str, about: str, spec: str) -> Command {
+    Command { path: path.clone(), usage: usage.clone(), about: about.clone(), flags: flags_of(spec) }
+}
+
+pub fn command(path: str) -> Command {
+    if path == "session ls" { return made(path, "", "list sessions", "--json! -q|--quiet! --short!") }
+    if path == "block send" { return made(path, "[TEXT]", "type text into a terminal (stdin without TEXT)", "-b|--block= --submit! -s|--session= -w|--window=") }
+    if path == "block capture" { return made(path, "", "print a terminal's screen and scrollback", "-b|--block= --format= --trim! --unwrap! -s|--session= -w|--window=") }
+    if path == "wait" { return made(path, "TARGET", "wait for a block, window or session to end", "-s|--session= -w|--window= --for= --json!") }
+    made(path, "", "print version information", "--json!")
+}
+
+pub fn ported(path: str) -> bool {
+    path == "session ls" || path == "block send" || path == "block capture" || path == "wait" || path == "version"
+}
+
+fn lookup(flags: Vec<Flag>, name: str) -> Option<Flag> {
+    for f in flags { if f.name == name { return .Some(f.clone()) } }
+    .None
+}
+
+// how many bytes the dash and the one character after it take
+fn head_len(a: str) -> u64 {
+    if a.len() < 2 { return a.len() }
+    let end: u64 = 2
+    while end < a.len() && !a.is_char_boundary(end) { end += 1 }
+    end
+}
+
+pub fn boolean(text: str) -> bool fails { Fail } {
+    let t = std.text.lower(text)
+    if t == "true" || t == "1" || t == "yes" || t == "on" { return true }
+    if t == "false" || t == "0" || t == "no" || t == "off" { return false }
+    fail no(2, "rex: bad boolean ${repr(text)}")
+}
+
+// python's repr of ordinary text
+pub fn repr(text: str) -> str {
+    let quote = if text.contains("'") && !text.contains("\"") { "\"" } else { "'" }
+    let out = std.bytes.Bytes.new()
+    out.push_str(quote)
+    let p: [u8] = text
+    for i in 0..p.len() {
+        let c = p[i]
+        if c == '\\' { out.push_str("\\\\") }
+        else if c == '\n' { out.push_str("\\n") }
+        else if c == '\t' { out.push_str("\\t") }
+        else if c == '\r' { out.push_str("\\r") }
+        else if c == '\'' && quote == "'" { out.push_str("\\'") }
+        else { out.push_byte(c) }
+    }
+    out.push_str(quote)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn parse(argv: Vec<str>, own: Vec<Flag>) -> Opts fails { Fail } {
+    let flags = global()
+    for f in own { flags.push(f.clone()) }
+    let o = Opts { text: [], yes: [], pos: [], tail: false }
+    let args: Vec<str> = []
+    for a in argv { args.push(a.clone()) }
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--" {
+            o.tail = true
+            break
+        }
+        if a == "-" || !a.starts_with("-") {
+            o.pos.push(a)
+            continue
+        }
+        let name = a.clone()
+        let value: Option<str> = .None
+        let two = head_len(a)
+        if a.starts_with("--") {
+            let eq = a.find("=") catch { std.NotFound { .. } => a.len() }
+            if eq < a.len() {
+                name = a[0..eq].clone()
+                value = .Some(a[eq + 1..].clone())
+            }
+        } else if a.len() > two {
+            name = a[0..two].clone()
+            let plain = if lookup(flags, name) is .Some(f) { f.kind != Kind.Text } else { false }
+            if a.byte(two) == '=' {
+                value = .Some(a[two + 1..].clone())
+            } else if plain {
+                let rest: Vec<str> = []
+                let at = two
+                while at < a.len() {
+                    let end = at + 1
+                    while end < a.len() && !a.is_char_boundary(end) { end += 1 }
+                    rest.push("-${a[at..end]}")
+                    at = end
+                }
+                for j in i..args.len() { rest.push(args[j].clone()) }
+                args = rest
+                i = 0
+            } else {
+                value = .Some(a[two..].clone())
+            }
+        }
+        let .Some(f) = lookup(flags, name) else { fail no(2, "rex: unknown flag $name") }
+        if f.kind == Kind.Yes {
+            o.yes.push((f.dest.clone(), if value is .Some(v) { boolean(v)? } else { true }))
+        } else if f.kind == Kind.Text {
+            let v = ""
+            if value is .Some(given) {
+                v = given.clone()
+            } else {
+                if i >= args.len() { fail no(2, "rex: flag $name needs a value") }
+                v = args[i].clone()
+                i += 1
+            }
+            o.text.push((f.dest.clone(), v))
+        }
+    }
+    o
+}
+
+pub fn duration(text: str) -> i64 fails { Fail } {
+    let bad = no(2, "rex: bad duration ${repr(text)} (try 30s, 10m, 1h)")
+    let p: [u8] = text
+    let total: f64 = 0.0
+    let i: u64 = 0
+    let parts: u64 = 0
+    while i < p.len() {
+        let start = i
+        while i < p.len() && p[i] >= '0' && p[i] <= '9' { i += 1 }
+        if i == start { fail bad }
+        if i + 1 < p.len() && p[i] == '.' && p[i + 1] >= '0' && p[i + 1] <= '9' {
+            i += 1
+            while i < p.len() && p[i] >= '0' && p[i] <= '9' { i += 1 }
+        }
+        let n = std.num.parse_f64(text[start..i]) catch { std.Malformed { .. } => fail bad }
+        parts += 1
+        if i == p.len() {
+            if parts > 1 { fail bad }
+            total = n
+        } else if p[i] == 'm' && i + 1 < p.len() && p[i + 1] == 's' {
+            total += n * 0.001
+            i += 2
+        } else if p[i] == 's' {
+            total += n
+            i += 1
+        } else if p[i] == 'm' {
+            total += n * 60.0
+            i += 1
+        } else if p[i] == 'h' {
+            total += n * 3600.0
+            i += 1
+        } else {
+            fail bad
+        }
+    }
+    if parts == 0 { fail bad }
+    (total * 1000.0).to_i64()
+}

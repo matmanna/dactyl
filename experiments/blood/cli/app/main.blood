@@ -1,0 +1,694 @@
+namespace dlb
+
+struct Focus { asked: bool, space: str, tab: str, addr: str }
+
+struct Ctx {
+    opts: Opts, env: Vec<(str, str)>, out: std.bytes.Bytes, limit: i64, server: str, machine: str, socket: str, core: Core, focus: Focus,
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let argv = std.os.args()
+    let env = std.sys.Env.vars()
+    provide { C, K } { start(argv, move env) }
+}
+
+fn start(argv: Vec<str>, move env: Vec<(str, str)>) -> u8 needs { C, K } {
+    let _ = C.signal(13, 1)
+    let x = Ctx {
+        opts: Opts { text: [], yes: [], pos: [], tail: false }, env, out: std.bytes.Bytes.new(), limit: 10000, server: "", machine: "",
+        socket: "", core: Core.none(), focus: Focus { asked: false, space: "", tab: "", addr: "" },
+    }
+    let code = run(mut x, argv) catch { Fail { code, text } => {
+        if text.len() > 0 { say("$text\n") }
+        code
+    } }
+    if x.out.len() > 0 && !write_all(1, x.out.view_of()) { code = 0 }
+    x.core.close()
+    code
+}
+
+fn env_of(x: Ctx, key: str) -> str {
+    for p in x.env { if p.0 == key { return p.1.clone() } }
+    ""
+}
+
+fn run(mut x: Ctx, argv: Vec<str>) -> u8 needs { C, K } fails { Fail } {
+    let known = global()
+    let head: Vec<str> = []
+    let i: u64 = 0
+    while i < argv.len() {
+        let a = argv[i].clone()
+        if a == "--" || a == "-" || !a.starts_with("-") { break }
+        let long = a.starts_with("--")
+        let name = a.clone()
+        if long {
+            let eq = a.find("=") catch { std.NotFound { .. } => a.len() }
+            name = a[0..eq].clone()
+        } else {
+            name = a[0..head_len(a)].clone()
+        }
+        head.push(a.clone())
+        let .Some(f) = lookup(known, name) else { fail no(2, "rex: unknown flag $name before the command") }
+        if f.kind == Kind.Text && !a.contains("=") && (long || a.len() == name.len()) {
+            i += 1
+            if i < argv.len() { head.push(argv[i].clone()) }
+        }
+        i += 1
+    }
+    let one = if i < argv.len() { argv[i].clone() } else { "" }
+    let two = if i + 1 < argv.len() { "$one ${argv[i + 1]}" } else { "" }
+    let path = ""
+    if ported(two) {
+        path = two.clone()
+        i += 2
+    } else {
+        path = if one == "ls" { "session ls" } else if one == "send" { "block send" } else if one == "capture" { "block capture" } else { one.clone() }
+        if !ported(path) || one.contains(" ") {
+            fail no(1, "rex: the command '${if two.len() > 0 { two } else { one }}' is not ported to the blood cli (it has version, ls, send, wait and capture)")
+        }
+        i += 1
+    }
+    for j in i..argv.len() { head.push(argv[j].clone()) }
+    let c = command(path)
+    x.opts = parse(head, c.flags)?
+    if x.opts.on("help") ?? false {
+        help(mut x, c)
+        return 0
+    }
+    let color = x.opts.get("color") ?? "auto"
+    if color != "auto" && color != "always" && color != "never" { fail no(2, "rex: --color takes auto, always or never") }
+    if c.usage.len() == 0 && x.opts.pos.len() > 0 { fail no(2, "rex: $path takes no arguments") }
+    if x.opts.get("timeout") is .Some(t) {
+        let ms = duration(t)?
+        if ms > 0 { x.limit = ms }
+    }
+    x.server = x.opts.get("server") ?? ""
+    if x.server.len() == 0 { x.server = env_of(x, "REX_SERVER") }
+    if x.server.len() > 0 {
+        let s = if x.server.starts_with("unix://") { x.server[7..].clone() } else { x.server.clone() }
+        if s.contains("/") {
+            x.socket = if s.starts_with("~/") { "${env_of(x, "HOME")}${s[1..]}" } else { s }
+        } else {
+            x.machine = s
+        }
+    }
+    if x.opts.tail { fail no(2, "rex: $path takes no -- COMMAND") }
+    if path == "version" { return version(mut x) }
+    if path == "session ls" { return session_ls(mut x)? }
+    if path == "block send" { return send(mut x)? }
+    if path == "block capture" { return capture(mut x)? }
+    wait(mut x)?
+}
+
+fn help(mut x: Ctx, c: Command) {
+    x.out.push_str(if c.usage.len() > 0 { "rex ${c.path} ${c.usage}\n" } else { "rex ${c.path}\n" })
+    x.out.push_str("  ${c.about}\n  flags:")
+    let names: Vec<str> = []
+    for f in c.flags { if f.name.starts_with("--") { names.push(f.name.clone()) } }
+    names.sort()
+    for n in names { x.out.push_str(" $n") }
+    x.out.push_str("\n")
+}
+
+fn on_path(x: Ctx, name: str) -> bool needs { C } {
+    let all = env_of(x, "PATH")
+    for dir in all.split(":") {
+        let st = zero_stat()
+        if stat_of("$dir/$name", true, mut st) && (st_mode(st) & 0o170000) == 0o100000 && (st_mode(st) & 0o111) != 0 { return true }
+    }
+    false
+}
+
+fn dcore(x: Ctx) -> str needs { C } {
+    let given = env_of(x, "REX_DCORE")
+    if given.len() > 0 { return given }
+    if !on_path(x, "dcore") && on_path(x, "dactyl-core") { return "dactyl-core" }
+    "dcore"
+}
+
+fn with(x: Ctx, key: str, value: str) -> Vec<(str, str)> {
+    let env: Vec<(str, str)> = []
+    for p in x.env { if p.0 != key || value.len() == 0 { env.push((p.0.clone(), p.1.clone())) } }
+    if value.len() > 0 { env.push((key.clone(), value.clone())) }
+    env
+}
+
+// `socket = "..."` above the first table of dactyl-core's config.toml
+fn config_socket(x: Ctx) -> str needs { C } {
+    let dir = env_of(x, "XDG_CONFIG_HOME")
+    if dir.len() == 0 { dir = "${env_of(x, "HOME")}/.config" }
+    let fd = provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str("$dir/dactyl-core/config.toml") catch { std.Malformed { .. } => return "" }
+        C.open(p, 0, 0)
+    }
+    if fd < 0 { return "" }
+    let data = std.bytes.Bytes.new()
+    while fill(fd, mut data) {}
+    let _ = C.close(fd)
+    let text = std.bytes.Bytes.into_str_lossy(move data)
+    for whole in text.lines() {
+        let line = whole.trim()
+        if line.starts_with("[") { return "" }
+        let eq = line.find("=") catch { std.NotFound { .. } => continue }
+        let key = line[0..eq].trim()
+        if key != "socket" && key != "\"socket\"" && key != "'socket'" { continue }
+        let value = line[eq + 1..].trim()
+        if value.len() < 2 { return "" }
+        let quote = value.byte(0)
+        if quote != '"' && quote != '\'' { return "" }
+        let v: [u8] = value
+        let end = v.find_byte(1, v.len(), quote)
+        if end >= v.len() { return "" }
+        return value[1..end].clone()
+    }
+    ""
+}
+
+fn socket_path(x: Ctx) -> str needs { C } {
+    if x.socket.len() > 0 { return x.socket.clone() }
+    let path = env_of(x, "DC_SOCKET")
+    if path.len() == 0 { path = config_socket(x) }
+    if path.len() > 0 { return path }
+    let session = env_of(x, "DC_SESSION").trim()
+    if session.len() == 0 { session = "default" }
+    let dir = env_of(x, "XDG_RUNTIME_DIR")
+    if dir.len() > 0 { return "$dir/dactyl-core/$session.sock" }
+    dir = "/run/user/${C.getuid()}"
+    let st = zero_stat()
+    if stat_of(dir, true, mut st) { return "$dir/dactyl-core/$session.sock" }
+    let state = env_of(x, "XDG_STATE_HOME")
+    if state.len() == 0 { state = "${env_of(x, "HOME")}/.local/state" }
+    "$state/dactyl-core/$session/$session.sock"
+}
+
+fn open_core(x: Ctx) -> Core needs { C, K } fails { Fail } {
+    let c = Core.none()
+    c.limit = x.limit
+    if env_of(x, "DACTYL_BLOOD_CONNECT").len() == 0 {
+        c.r = unix_connect(socket_path(x))
+        c.w = c.r
+        if c.r >= 0 { return c }
+    }
+    let argv: Vec<str> = [dcore(x), "connect"]
+    let child = spawn(argv, with(x, "DC_SOCKET", x.socket), true)?
+    c.r = child.out_fd
+    c.w = child.in_fd
+    c.child = child
+    c
+}
+
+fn call(mut x: Ctx, method: str, params: str) -> str needs { C, K } fails { Fail } {
+    if x.core.r < 0 {
+        if x.machine.len() > 0 { fail no(1, "rex: -S MACHINE is not ported to the blood cli") }
+        if !(x.opts.on("autostart") ?? true) {
+            let path = socket_path(x)
+            let st = zero_stat()
+            if !stat_of(path, true, mut st) { fail no(4, "rex: no dactyl-core is running and --autostart=false was given") }
+        }
+        x.core = open_core(x)?
+    }
+    x.core.call(method, params)?
+}
+
+fn world(mut x: Ctx) -> World needs { C, K } fails { Fail } {
+    let listing = call(mut x, "terminal.list", "{\"all\":true}")?
+    let doc = call(mut x, "doc.get", "{\"name\":\"herdr-app\"}") catch { Fail { .. } => "{}" }
+    World.read(listing, doc)
+}
+
+fn short(id: str) -> str {
+    let at = id.find(":") catch { std.NotFound { .. } => return id.clone() }
+    let raw: str = id[at + 1..].clone()
+    let n = std.text.char_count(raw)
+    if n <= 8 { return raw }
+    tail_of(raw, n - 6)
+}
+
+fn tail_of(s: str, skip: u64) -> str {
+    let i: u64 = 0
+    let n = skip
+    while n > 0 {
+        i += 1
+        while i < s.len() && !s.is_char_boundary(i) { i += 1 }
+        n -= 1
+    }
+    s[i..].clone()
+}
+
+struct Item { id: str, label: str }
+
+// full id, then label, then position, then id suffix
+fn match_one(kind: str, text: str, items: Vec<Item>, positional: bool) -> Option<u64> fails { Fail } {
+    let prefix = "$kind:"
+    let named = text.starts_with(prefix)
+    let full = if named { text.clone() } else { "$prefix$text" }
+    let hits: Vec<u64> = []
+    for i in 0..items.len() { if items[i].id == full { hits.push(i) } }
+    if hits.len() == 0 && !named {
+        let want = std.text.lower(text)
+        for i in 0..items.len() { if items[i].label.len() > 0 && std.text.lower(items[i].label) == want { hits.push(i) } }
+        if hits.len() == 0 && positional {
+            let n = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+            if n >= 1 && n <= items.len() { hits.push(n - 1) }
+        }
+        if hits.len() == 0 && std.text.char_count(text) >= 4 {
+            for i in 0..items.len() { if items[i].id.ends_with(text) { hits.push(i) } }
+        }
+    }
+    if hits.len() > 1 {
+        let why = "Error: $kind target \"$text\" is ambiguous"
+        for i in hits { why.push("\n  ${if items[i].label.len() > 0 { items[i].label.clone() } else { "-" }}  ${short(items[i].id)}") }
+        fail no(3, why)
+    }
+    if hits.len() == 1 { .Some(hits[0]) } else { .None }
+}
+
+fn session_items(w: World) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for s in w.sessions { out.push(Item { id: s.id.clone(), label: s.label.clone() }) }
+    out
+}
+
+struct Spot { session: u64, window: u64 }
+
+fn all_windows(w: World) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    for i in 0..w.sessions.len() { for j in 0..w.sessions[i].windows.len() { out.push(Spot { session: i, window: j }) } }
+    out
+}
+
+fn window_items(w: World, spots: Vec<Spot>) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for p in spots {
+        let v = w.sessions[p.session].windows[p.window]
+        out.push(Item { id: v.id.clone(), label: v.label.clone() })
+    }
+    out
+}
+
+fn visible(w: World) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..w.blocks.len() { if w.blocks[i].visible { out.push(i) } }
+    out
+}
+
+fn match_block(w: World, text: str, pool: Vec<u64>) -> Option<u64> fails { Fail } {
+    let items: Vec<Item> = []
+    for i in pool { items.push(Item { id: w.blocks[i].id.clone(), label: w.blocks[i].label.clone() }) }
+    let got = match_one("block", text, items, false)?
+    if got is .Some(n) { .Some(pool[n]) } else { .None }
+}
+
+fn session_at(w: World, raw: str) -> Option<u64> {
+    if raw.len() == 0 { return .None }
+    for i in 0..w.sessions.len() { if w.sessions[i].raw == raw { return .Some(i) } }
+    .None
+}
+
+fn env_block(x: Ctx, w: World) -> Option<u64> {
+    let name = env_of(x, "REX_BLOCK")
+    if name.len() == 0 && x.socket.len() == 0 && x.machine.len() == 0 && env_of(x, "DC_SESSION").len() == 0 { name = env_of(x, "DC_TERMINAL_ID") }
+    if name.len() == 0 { return .None }
+    let at = name.find(":") catch { std.NotFound { .. } => name.len() }
+    let raw: str = if at < name.len() { name[at + 1..].clone() } else { name.clone() }
+    for i in 0..w.blocks.len() { if w.blocks[i].addr == raw && w.blocks[i].live { return .Some(i) } }
+    .None
+}
+
+fn app(x: Ctx, verb: str) -> str needs { C } {
+    let home = env_of(x, "HERDR_APP_HOME")
+    if home.len() == 0 { home = env_of(x, "DACTYL_APP_HOME") }
+    if home.len() == 0 { home = "${env_of(x, "HOME")}/.herdr-app-dactyl" }
+    let prog = "herdr-app"
+    for p in x.env { if p.0 == "REX_HERDR_APP" { prog = p.1.clone() } }
+    let argv: Vec<str> = [prog, verb.clone()]
+    output_of(argv, with(x, "HERDR_APP_HOME", home), x.limit) ?? ""
+}
+
+fn look_at_window(mut x: Ctx) needs { C } {
+    if x.focus.asked { return }
+    x.focus.asked = true
+    let status = app(x, "status")
+    if status.trim().len() == 0 { return }
+    x.focus.space = f_str(cur(status), "space")
+    x.focus.tab = f_str(cur(status), "tab")
+    let pane = f_raw(cur(status), "focused_pane")
+    let listing = app(x, "ls")
+    let .Some(spaces) = members(cur(listing), "spaces") else { return }
+    loop {
+        let ns = spaces.next_elem() catch { std.json.Bad { .. } => .None }
+        let .Some(s) = ns else { break }
+        let .Some(tabs) = members(s, "tabs") else { continue }
+        loop {
+            let nt = tabs.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(t) = nt else { break }
+            let .Some(terms) = members(t, "terminals") else { continue }
+            loop {
+                let ne = terms.next_elem() catch { std.json.Bad { .. } => .None }
+                let .Some(e) = ne else { break }
+                if f_raw(e, "pane") == pane { x.focus.addr = f_str(e, "terminal") }
+            }
+        }
+    }
+}
+
+fn pick_session(mut x: Ctx, w: World) -> u64 needs { C } fails { Fail } {
+    if x.opts.get("session") is .Some(text) {
+        if match_one("session", text, session_items(w), false)? is .Some(i) { return i }
+        if match_block(w, text, visible(w))? is .Some(b) {
+            if session_at(w, w.blocks[b].session) is .Some(i) { return i }
+        }
+        fail no(3, "Error: session \"$text\" not found")
+    }
+    if env_block(x, w) is .Some(b) {
+        if session_at(w, w.blocks[b].session) is .Some(i) { return i }
+    }
+    let named = env_of(x, "REX_SESSION")
+    if named.len() > 0 {
+        if match_one("session", named, session_items(w), false)? is .Some(i) { return i }
+        fail no(3, "Error: session \"$named\" not found")
+    }
+    look_at_window(mut x)
+    if session_at(w, x.focus.space) is .Some(i) { return i }
+    if w.sessions.len() == 1 { return 0 }
+    fail no(3, if w.sessions.len() == 0 { "Error: there are no sessions" } else { "Error: more than one session, name one with -s" })
+}
+
+fn pick_window(mut x: Ctx, w: World) -> Spot needs { C } fails { Fail } {
+    let scoped = x.opts.get("session").is_some()
+    if x.opts.get("window") is .Some(text) {
+        if !scoped {
+            let spots = all_windows(w)
+            if match_one("window", text, window_items(w, spots), false)? is .Some(i) { return Spot { ..spots[i] } }
+        }
+        let s = pick_session(mut x, w)?
+        let spots: Vec<Spot> = []
+        for j in 0..w.sessions[s].windows.len() { spots.push(Spot { session: s, window: j }) }
+        if match_one("window", text, window_items(w, spots), true)? is .Some(j) { return Spot { session: s, window: j } }
+        fail no(3, "Error: window \"$text\" not found")
+    }
+    if !scoped {
+        if env_block(x, w) is .Some(b) {
+            if session_at(w, w.blocks[b].session) is .Some(s) {
+                for j in 0..w.sessions[s].windows.len() {
+                    if w.sessions[s].windows[j].raw == w.blocks[b].window { return Spot { session: s, window: j } }
+                }
+            }
+        }
+    }
+    let s = pick_session(mut x, w)?
+    look_at_window(mut x)
+    for j in 0..w.sessions[s].windows.len() {
+        if w.sessions[s].windows[j].raw == x.focus.tab { return Spot { session: s, window: j } }
+    }
+    Spot { session: s, window: 0 }
+}
+
+fn pick_block(mut x: Ctx, w: World) -> str needs { C } fails { Fail } {
+    let pool = visible(w)
+    let by_window = x.opts.get("window").is_some()
+    let by_session = x.opts.get("session").is_some()
+    if x.opts.get("block") is .Some(text) {
+        if pool.len() > 0 && (by_window || by_session) {
+            let scope: Vec<u64> = []
+            if by_window {
+                let p = pick_window(mut x, w)?
+                for i in pool { if w.blocks[i].session == w.sessions[p.session].raw && w.blocks[i].window == w.sessions[p.session].windows[p.window].raw { scope.push(i) } }
+            } else {
+                let s = pick_session(mut x, w)?
+                for i in pool { if w.blocks[i].session == w.sessions[s].raw { scope.push(i) } }
+            }
+            pool = scope
+        }
+        if match_block(w, text, pool)? is .Some(i) { return w.blocks[i].addr.clone() }
+        fail no(3, "Error: block \"$text\" not found")
+    }
+    if by_window || by_session {
+        let p = pick_window(mut x, w)?
+        return w.blocks[w.sessions[p.session].windows[p.window].blocks[0]].addr.clone()
+    }
+    if env_block(x, w) is .Some(i) { return w.blocks[i].addr.clone() }
+    look_at_window(mut x)
+    for i in pool { if w.blocks[i].addr == x.focus.addr { return x.focus.addr.clone() } }
+    if pool.len() == 1 { return w.blocks[pool[0]].addr.clone() }
+    fail no(3, "Error: no block to act on, name one with -b")
+}
+
+fn ascii(mut out: std.bytes.Bytes, text: str) {
+    std.json.push_str_with(mut out, text, std.json.PutStrOptions { escape_del: true, escape_non_ascii: true })
+}
+
+fn emit_json(mut x: Ctx, move line: std.bytes.Bytes) needs { K } {
+    let text = std.bytes.Bytes.into_str_lossy(move line)
+    if K.isatty(1) == 1 { text = std.json.format_pretty(text) catch { std.json.Bad { .. } => "" } }
+    x.out.push_str(text)
+    x.out.push_str("\n")
+}
+
+fn version(mut x: Ctx) -> u8 needs { C, K } {
+    let argv: Vec<str> = [dcore(x), "--version"]
+    let said = (output_of(argv, with(x, "DC_SOCKET", x.socket), -1) ?? "").trim()
+    let at = said.len()
+    let p: [u8] = said
+    while at > 0 && p[at - 1] > ' ' { at -= 1 }
+    let core: str = said[at..].clone()
+    if x.opts.on("json") ?? false {
+        let line = std.bytes.Bytes.new()
+        line.push_str("{\"name\":\"dactyl rex-cli\",\"version\":\"0.1.0\",\"major\":0,\"minor\":1,\"patch\":0,\"dcore_version\":")
+        if core.len() > 0 { ascii(mut line, core) } else { line.push_str("null") }
+        line.push_str("}")
+        emit_json(mut x, move line)
+    } else {
+        x.out.push_str("rex 0.1.0 (dactyl rex-cli, dcore ${if core.len() > 0 { core } else { "not found" }})\n")
+    }
+    0
+}
+
+fn session_ls(mut x: Ctx) -> u8 needs { C, K } fails { Fail } {
+    let w = world(mut x)?
+    if x.opts.on("json") ?? false {
+        let line = std.bytes.Bytes.new()
+        line.push_str("{\"sessions\":[")
+        for i in 0..w.sessions.len() {
+            line.push_str(if i > 0 { ",{\"session_id\":" } else { "{\"session_id\":" })
+            ascii(mut line, w.sessions[i].id)
+            line.push_str(",\"label\":")
+            ascii(mut line, w.sessions[i].label)
+            line.push_str("}")
+        }
+        line.push_str("]}")
+        emit_json(mut x, move line)
+        return 0
+    }
+    if x.opts.on("quiet") ?? false {
+        for s in w.sessions { x.out.push_str("${s.id}\n") }
+        return 0
+    }
+    let rows: Vec<Vec<str>> = [["ID", "LABEL", "WINDOWS", "BLOCKS"]]
+    for s in w.sessions {
+        rows.push([if x.opts.on("short") ?? true { short(s.id) } else { s.id.clone() }, s.label.clone(), "${s.windows.len()}", "${s.blocks.len()}"])
+    }
+    let widths: [u64; 4] = [0; 4]
+    for r in rows { for i in 0..4u64 { widths[i] = std.num.max(widths[i], std.text.char_count(r[i])) } }
+    for r in rows {
+        let line = ""
+        for i in 0..4u64 {
+            if i > 0 { line.push("  ") }
+            line.push(r[i])
+            for _ in std.text.char_count(r[i])..widths[i] { line.push(" ") }
+        }
+        x.out.push_str(line.trim_end())
+        x.out.push_str("\n")
+    }
+    0
+}
+
+fn stdin_text() -> str needs { C } fails { Fail } {
+    let raw = std.bytes.Bytes.new()
+    while fill(0, mut raw) {}
+    raw.to_str() catch { std.Malformed { .. } => fail no(1, "rex: the text is not utf-8") }
+}
+
+fn send(mut x: Ctx) -> u8 needs { C, K } fails { Fail } {
+    if x.opts.pos.len() > 1 { fail no(2, "rex: send takes one TEXT (quote it)") }
+    let w = world(mut x)?
+    let addr = pick_block(mut x, w)?
+    let text = if x.opts.pos.len() > 0 { x.opts.pos[0].clone() } else { stdin_text()? }
+    let who = "{\"terminal\":${q(addr)}"
+    if x.opts.on("submit") ?? false {
+        if text.ends_with("\n") { text = text[0..text.len() - 1].clone() }
+        let _ = call(mut x, "terminal.send", "$who,\"text\":${q(text)}}")?
+        return 0
+    }
+    let rec = call(mut x, "terminal.get", "$who}")?
+    let link = open_core(x)?
+    let done = try type_in(mut link, who, cur(rec), text)
+    link.close()
+    done?
+    0
+}
+
+fn type_in(mut link: Core, who: str, rec: std.json.Cursor, text: str) needs { C, K } fails { Fail } {
+    let hello = link.call("hello", "{\"framed\":true,\"features\":[\"automatic_input\"]}")?
+    if !f_bool(cur(hello), "framed") { fail no(1, "rex: this dactyl-core has no framed mode") }
+    link.framed = true
+    let cols = (rec.opt_u64("cols") catch { std.json.Bad { .. } => .None }) ?? 0
+    let rows = (rec.opt_u64("rows") catch { std.json.Bad { .. } => .None }) ?? 0
+    if cols == 0 { cols = 80 }
+    if rows == 0 { rows = 24 }
+    let reply = link.call("terminal.attach", "$who,\"cols\":$cols,\"rows\":$rows,\"resumed\":true}")?
+    let channel = (cur(reply).opt_u64("channel") catch { std.json.Bad { .. } => .None }) ?? 0
+    let kind: u8 = if f_bool(cur(reply), "automatic_input") && f_raw(cur(hello), "features").contains("\"automatic_input\"") { 6 } else { 0 }
+    let data: [u8] = text
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.num.min(at + 16384, data.len())
+        link.frame(channel, kind, data[at..end])?
+        at = end
+    }
+    // frames are handled in order: an answer means the input is in, even if it ended the terminal
+    let _ = link.call("terminal.get", "$who}") catch { Fail { code, text } => {
+        if code != 3 { fail no(code, "$text; the text may still have been typed") }
+        ""
+    } }
+    link.frame(channel, 2, "")?
+}
+
+fn capture(mut x: Ctx) -> u8 needs { C, K } fails { Fail } {
+    let format = x.opts.get("format") ?? "text"
+    if format != "text" && format != "vt" && format != "html" { fail no(2, "rex: --format is text, html or vt") }
+    let w = world(mut x)?
+    let addr = pick_block(mut x, w)?
+    let hello = call(mut x, "hello", "{}")?
+    if !f_raw(cur(hello), "features").contains("\"read_formats\"") { fail no(1, "rex: the blood cli needs a dactyl-core with read_formats") }
+    let unwrap = x.opts.on("unwrap") ?? false
+    let reply = call(mut x, "terminal.read", "{\"terminal\":${q(addr)},\"lines\":1000000,\"format\":\"$format\",\"unwrap\":$unwrap}")?
+    let text = f_str(cur(reply), "text")
+    let p: [u8] = text
+    let end = p.len()
+    if x.opts.on("trim") ?? false { while end > 0 && (p[end - 1] == '\n' || p[end - 1] == ' ') { end -= 1 } }
+    x.out.push_bytes(p[0..end])
+    if end == 0 || p[end - 1] != '\n' { x.out.push_str("\n") }
+    0
+}
+
+fn listen(mut c: Core) needs { K } {
+    let set = SigSet { words: [0; 16] }
+    set.words[0] = 2
+    let _ = K.sigprocmask(0, set, .None)
+    c.signals = K.signalfd(-1, set, 524288)
+}
+
+fn status_of(rec: std.json.Cursor) -> i64 {
+    let code = (rec.opt_i64("exit_code") catch { std.json.Bad { .. } => .None }) ?? 1
+    ((code % 256) + 256) % 256
+}
+
+fn wait_block(mut x: Ctx, addr: str, deadline: i64) -> u8 needs { C, K } fails { Fail } {
+    let json = x.opts.on("json") ?? false
+    let stream = open_core(x)?
+    listen(mut stream)
+    let who = "{\"terminal\":${q(addr)}}"
+    let snap = stream.call("events.subscribe", who)?
+    let rec = ""
+    if members(cur(snap), "terminals") is .Some(list) {
+        let it = list
+        loop {
+            let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(t) = next else { break }
+            if f_str(t, "address") == addr && rec.len() == 0 { rec = std.text.from_utf8_lossy(t.raw() catch { std.json.Bad { .. } => "" }) }
+        }
+    }
+    if rec.len() == 0 { rec = call(mut x, "terminal.get", who)? }
+    if f_str(cur(rec), "state") != "live" {
+        let code = status_of(cur(rec))
+        if json { x.out.push_str("{\"exit_code\":$code}\n") }
+        return code.to_u8()
+    }
+    loop {
+        let got = stream.line(deadline)?
+        let .Some(line) = got else { return 1 }
+        let m = cur(line.view_of())
+        if f_str(m, "method") != "event" { continue }
+        let .Some(p) = members(m, "params") else { continue }
+        if f_str(p, "terminal") != addr { continue }
+        let kind = f_str(p, "type")
+        if kind == "finished" || kind == "lost" {
+            let code = status_of(cur(f_obj(p, "data")))
+            if json { x.out.push_str(if code != 0 { "{\"exit_code\":$code,\"error\":\"exit status $code\"}\n" } else { "{\"exit_code\":0}\n" }) }
+            return code.to_u8()
+        }
+        if kind == "removed" {
+            if json { x.out.push_str("{\"exit_code\":1}\n") }
+            return 1
+        }
+    }
+}
+
+fn wait(mut x: Ctx) -> u8 needs { C, K } fails { Fail } {
+    if x.opts.pos.len() != 1 { fail no(2, "rex: wait takes one TARGET") }
+    let target = x.opts.pos[0].clone()
+    let deadline: i64 = if x.opts.get("for") is .Some(t) { now_ms() + duration(t)? } else { -1 }
+    let w = world(mut x)?
+    let scoped = x.opts.get("session").is_some()
+    let scope = if scoped { pick_session(mut x, w)? } else { 0 }
+    let pool: Vec<u64> = []
+    for i in visible(w) { if !scoped || w.blocks[i].session == w.sessions[scope].raw { pool.push(i) } }
+    if match_block(w, target, pool)? is .Some(b) { return wait_block(mut x, w.blocks[b].addr, deadline)? }
+    let spots: Vec<Spot> = []
+    for p in all_windows(w) { if !scoped || p.session == scope { spots.push(Spot { ..p }) } }
+    let id = ""
+    let kind = "window"
+    if match_one("window", target, window_items(w, spots), scoped)? is .Some(i) {
+        id = w.sessions[spots[i].session].windows[spots[i].window].id.clone()
+    } else if match_one("session", target, session_items(w), false)? is .Some(i) {
+        id = w.sessions[i].id.clone()
+        kind = "session"
+    } else {
+        fail no(3, "Error: target \"$target\" not found")
+    }
+    let stream = open_core(x)?
+    listen(mut stream)
+    let _ = stream.call("events.subscribe", "{}")?
+    loop {
+        let fresh = world(mut x)?
+        let found = false
+        let inside: Vec<str> = []
+        for s in fresh.sessions {
+            if s.id == id {
+                found = true
+                for b in s.blocks { inside.push(fresh.blocks[b].addr.clone()) }
+            }
+            for v in s.windows {
+                if v.id == id && !found {
+                    found = true
+                    for b in v.blocks { inside.push(fresh.blocks[b].addr.clone()) }
+                }
+            }
+        }
+        if !found {
+            if x.opts.on("json") ?? false {
+                let line = std.bytes.Bytes.new()
+                line.push_str("{\"${kind}_id\":")
+                ascii(mut line, id)
+                line.push_str("}\n")
+                x.out.push_bytes(line.view_of())
+            }
+            return 0
+        }
+        let now = now_ms()
+        if deadline >= 0 && now >= deadline { return 1 }
+        let poll = now + 5000
+        if deadline >= 0 { poll = std.num.min(poll, deadline) }
+        while now_ms() < poll {
+            let got = stream.line(poll)?
+            let .Some(line) = got else { break }
+            let m = cur(line.view_of())
+            if f_str(m, "method") == "missed" { break }
+            let .Some(p) = members(m, "params") else { continue }
+            let what = f_str(p, "type")
+            if (what == "finished" || what == "lost" || what == "removed" || what == "labels") && inside.contains(f_str(p, "terminal")) { break }
+            if what == "doc" && f_str(cur(f_obj(p, "data")), "name") == "herdr-app" { poll = std.num.min(poll, now + 500) }
+        }
+    }
+}
