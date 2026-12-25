@@ -142,21 +142,48 @@ impl Relay {
 
     fn feed_pty(&mut self, screen: &mut Screen, input: &[u8], conpty: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(input.len());
-        let mut run = 0;
-        for (i, &b) in input.iter().enumerate() {
+        // input[run..] is not passed on yet; `held` began at `start`, or in an earlier read.
+        let (mut run, mut start, mut i) = (0, None, 0);
+        while i < input.len() {
+            if self.held.is_empty() && self.graphics.waits_for_escape() {
+                let rest = &input[i..];
+                let text = rest.iter().position(|b| *b == ESC).unwrap_or(rest.len());
+                self.graphics.skip(&rest[..text]);
+                i += text;
+                if let Some(len) = plain_csi(&rest[text..]).filter(|_| self.graphics.idle()) {
+                    i += len;
+                    continue;
+                }
+                if i == input.len() {
+                    break;
+                }
+            }
+            let b = input[i];
             let image = self.graphics.push(b);
+            i += 1;
             if self.held.is_empty() {
                 if b == ESC {
-                    pass(screen, &mut out, &input[run..i]);
                     self.held.push(b);
+                    start = Some(i - 1);
                 }
                 continue;
             }
             self.held.push(b);
-            if let Seq::Done { maybe_query } = self.judge() {
-                let seq = std::mem::take(&mut self.held);
+            let Seq::Done { maybe_query } = self.judge() else { continue };
+            let mut seq = std::mem::take(&mut self.held);
+            let ends_apc = seq == b"\x1b\\" && self.apc.is_some();
+            if let Some(on) = win32_input(&seq).filter(|_| !maybe_query) {
+                self.win32_input = on;
+            }
+            // Most sequences go on with the text around them. These need the screen
+            // to have everything before them, or are not in `input` whole.
+            if maybe_query || ends_apc || seq == b"\x1b_" || start.is_none() {
+                if let Some(start) = start {
+                    pass(screen, &mut out, &input[run..start]);
+                }
+                run = i;
+                let before = screen.pending_responses();
                 if maybe_query {
-                    let before = screen.pending_responses();
                     screen.write(&seq);
                     if conpty && seq == b"\x1b[?9001$p" {
                         // Ghostty doesn't track this mode. Keep the reply in its original position.
@@ -167,40 +194,39 @@ impl Relay {
                         out.extend_from_slice(&seq); // not answered here: the viewer may
                     }
                 } else {
-                    if let Some(on) = win32_input(&seq) {
-                        self.win32_input = on;
-                    }
                     if seq == b"\x1b_" {
-                        self.apc = Some(screen.pending_responses());
+                        self.apc = Some(before);
                     }
                     pass(screen, &mut out, &seq);
-                    // An APC ends with ST; whatever the screen answered to it goes,
-                    // and an answer means a viewer that shows images answers too.
-                    if seq == b"\x1b\\"
-                        && let Some(keep) = self.apc.take()
-                    {
-                        if screen.pending_responses() > keep
-                            && let Some(image) = image.filter(|s| graphics::expects_answer(s))
-                            && let Some(key) = graphics::key(&image)
-                        {
-                            self.query += 1;
-                            self.queries.push((key, graphics::Query::new(self.query)));
-                            self.unanswered.push(self.query);
-                            if !self.waiting {
-                                self.waiting = true;
-                                self.wait += 1;
-                                self.wait_started = true;
-                                self.behind_from = Some(keep);
-                            }
-                        }
-                        screen.drop_responses_after(keep);
-                    }
                 }
-                run = i + 1;
+                // An APC ends with ST; whatever the screen answered to it goes,
+                // and an answer means a viewer that shows images answers too.
+                if ends_apc && let Some(keep) = self.apc.take() {
+                    if screen.pending_responses() > keep
+                        && let Some(image) = image.filter(|s| graphics::expects_answer(s))
+                        && let Some(key) = graphics::key(&image)
+                    {
+                        self.query += 1;
+                        self.queries.push((key, graphics::Query::new(self.query)));
+                        self.unanswered.push(self.query);
+                        if !self.waiting {
+                            self.waiting = true;
+                            self.wait += 1;
+                            self.wait_started = true;
+                            self.behind_from = Some(keep);
+                        }
+                    }
+                    screen.drop_responses_after(keep);
+                }
             }
+            seq.clear();
+            self.held = seq;
+            start = None;
         }
         if self.held.is_empty() {
             pass(screen, &mut out, &input[run..]);
+        } else if let Some(start) = start {
+            pass(screen, &mut out, &input[run..start]);
         }
         out
     }
@@ -260,6 +286,14 @@ impl Relay {
             Some(_) => Seq::Done { maybe_query: false },
         }
     }
+}
+
+/// The length of a whole short CSI sequence at the start of `bytes` that is only
+/// passed on: no query, no mode (win32 input) and no key (a paste mark).
+fn plain_csi(bytes: &[u8]) -> Option<usize> {
+    let body = bytes.strip_prefix(b"\x1b[")?;
+    let last = body.iter().take(MAX_CSI / 2).position(|b| (0x40..=0x7e).contains(b))?;
+    (!b"cnpqtuhl~".contains(&body[last])).then_some(last + 3)
 }
 
 /// The replies programs read up to after a query: DA1, or DSR's `0n`.
@@ -360,6 +394,73 @@ mod tests {
             let replies = String::from_utf8_lossy(&screen.take_responses()).into_owned();
             assert!(replies.starts_with("\x1b[?62;22c\x1b]11;rgb:") && replies.ends_with("R"), "{replies:?}");
             assert_eq!(screen.title(), "title");
+        }
+    }
+
+    #[test]
+    fn output_means_the_same_however_the_reads_are_cut() {
+        let pieces: [&[u8]; 25] = [
+            b"plain text ",
+            b"\r\n",
+            b"\xe2\x9c\x8d\xef\xb8\x8f",
+            b"\x1b[31m",
+            b"\x1b[38;2;1;2;3m",
+            b"\x1b[H",
+            b"\x1b(B",
+            b"\x1b7",
+            b"\x1b\x1b[1m",
+            b"\x1b[c",
+            b"\x1b[6n",
+            b"\x1b[?2026$p",
+            b"\x1b[?9001h",
+            b"\x1b[?9001$p",
+            b"\x1b[?9001l",
+            b"\x1b]11;?\x07",
+            b"\x1b]2;title\x1b\\",
+            b"\x1bP+q544e\x1b\\",
+            b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
+            b"\x1b_Gi=7,m=1;",
+            &[b'A'; 300],
+            b"\x1b\\",
+            b"\x1b[200~",
+            b"\x1b[201~",
+            b"\x1b[111111111122222222223333333333444444444455555555556666666666777777",
+        ];
+        let mut seed = 1u32;
+        let mut random = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        for round in 0..300 {
+            let input: Vec<u8> = (0..random(40)).flat_map(|_| pieces[random(pieces.len())]).copied().collect();
+            let run = |cuts: &mut dyn FnMut() -> usize| {
+                let mut screen = Screen::new(40, 10, 1 << 20);
+                let mut relay = Relay::default();
+                let (mut out, mut rest) = (Vec::new(), &input[..]);
+                while !rest.is_empty() {
+                    let (now, later) = rest.split_at(cuts().min(rest.len()));
+                    out.extend(relay.feed_pty(&mut screen, now, true));
+                    rest = later;
+                }
+                let facts = (relay.held.clone(), relay.win32_input, relay.waiting, relay.unanswered.clone());
+                let replies = screen.take_responses();
+                (String::from_utf8_lossy(&out).into_owned(), replies, facts, screen.plain_text(), screen.continuation())
+            };
+            let whole = run(&mut || usize::MAX);
+            assert_eq!(run(&mut || 1), whole, "round {round}: one byte at a time");
+            assert_eq!(run(&mut || 1 + random(30)), whole, "round {round}: cut anywhere");
+        }
+    }
+
+    #[test]
+    fn a_doubled_escape_still_ends_an_image() {
+        for tail in [&b"\x1b\x1b\\"[..], b"\x1b\x1b\\text"] {
+            let mut screen = Screen::new(80, 24, 1 << 20);
+            let mut relay = Relay::default();
+            relay.feed_pty(&mut screen, &[b"\x1b_Gi=7,m=1;AAAA", tail].concat(), false);
+            assert!(relay.graphics.idle());
         }
     }
 

@@ -362,12 +362,9 @@ impl Core {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use protocol::{Action, Report};
-
-    fn state() -> Resume {
-        Resume {
+impl Resume {
+    fn for_test() -> Self {
+        Self {
             token: "private-token".into(),
             user: "user".into(),
             root: None,
@@ -377,6 +374,16 @@ mod tests {
             rearmed: false,
             seen: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::{Action, Report};
+
+    fn state() -> Resume {
+        Resume::for_test()
     }
 
     fn owner(pid: u32, start: u64) -> Identity {

@@ -267,7 +267,7 @@ pub(crate) fn spawn_service(mut cmd: Command, log: &std::path::Path, clean: bool
 /// How long a starting core or holder may take to answer. A busy machine (or
 /// one right after an update) can need well over 5 s; giving up early reports
 /// a failure while the program is still coming up.
-const START_WAIT: Duration = Duration::from_secs(15);
+pub(crate) const START_WAIT: Duration = Duration::from_secs(15);
 
 pub fn wait_for_socket(path: &std::path::Path, what: &str) -> Result<Stream, String> {
     wait_for_startup(path, what, || None)

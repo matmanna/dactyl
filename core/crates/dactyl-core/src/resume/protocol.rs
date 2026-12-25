@@ -62,6 +62,41 @@ mod tests {
     }
 
     #[test]
+    fn reports_are_the_same_however_the_reads_are_cut() {
+        let report = [OPEN, CLEAR, b"\x07"].concat();
+        let pieces: [&[u8]; 14] = [
+            b"text\r\n",
+            b"\x1b[31m",
+            b"\x1b(B",
+            b"\x1b\x1b",
+            b"\x1b]0;title",
+            b"\x1b]75",
+            b"\x1b_Gm=1;AAAAAAAAAAAA",
+            b"\x1bPq",
+            b"\x1b\\",
+            b"\x07",
+            b"\x18",
+            b"\x1a",
+            &report,
+            &[b'a'; LIMIT],
+        ];
+        let mut seed = 1u32;
+        let mut random = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        for round in 0..300 {
+            let input: Vec<u8> = (0..random(30)).flat_map(|_| pieces[random(pieces.len())]).copied().collect();
+            let (mut whole, mut bytewise) = (Stream::default(), Stream::default());
+            let reports = whole.feed(&input);
+            assert_eq!(reports, input.iter().flat_map(|b| bytewise.feed(&[*b])).collect::<Vec<_>>(), "round {round}");
+            assert!(whole.offset == bytewise.offset && whole.frame == bytewise.frame, "round {round}");
+        }
+    }
+
+    #[test]
     fn authenticated_malformed_reports_reject_but_untrusted_ones_are_ignored() {
         let parse = |fields| {
             let body = format!("pid=5:time={TIME}:{fields}");
@@ -138,7 +173,21 @@ impl Stream {
         let mut reports = Vec::new();
         loop {
             if matches!(self.frame, Frame::Ground) {
-                let skip = bytes.iter().position(|&byte| byte == 0x1b).unwrap_or(bytes.len());
+                let mut skip = 0;
+                loop {
+                    skip += bytes[skip..].iter().position(|&byte| byte == 0x1b).unwrap_or(bytes.len() - skip);
+                    // an escape that opens no string (a color, a cursor move) is passed over with the text
+                    match bytes.get(skip + 1) {
+                        Some(next) if !b"\x1b]PX^_".contains(next) => skip += 2,
+                        _ => break,
+                    }
+                }
+                self.offset += skip as u64;
+                bytes = &bytes[skip..];
+            } else if matches!(self.frame, Frame::Discard { .. }) {
+                // an image's data, say: only these can end it
+                let ends = |byte: &u8| matches!(byte, 7 | 0x18 | 0x1a | 0x1b);
+                let skip = bytes.iter().position(ends).unwrap_or(bytes.len());
                 self.offset += skip as u64;
                 bytes = &bytes[skip..];
             }
