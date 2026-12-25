@@ -1,35 +1,8 @@
 // run: node clients/linux/tools/test-ports-buttons.mjs
 // presses forward and stop with a cx that stops working once its call returns, as in the app
-import { readFileSync, writeFileSync, readdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { check, fakeHost, finish } from "./harness.mjs";
 
-const here = new URL("..", import.meta.url).pathname;
-const out = mkdtempSync(join(tmpdir(), "ports-"));
-writeFileSync(join(out, "package.json"), '{"type":"module"}');
-const HERDR = new Set();
-const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/^import \{([^}]*)\} from "herdr";/gm, (_m, names) => {
-  for (const n of names.split(",")) HERDR.add(n.trim().split(/\s+as\s+/)[0]);
-  return `import {${names}} from "./host.js";`;
-}).replace(/from "gpui-(kit|base)"/g, 'from "./host.js"'));
-for (const f of readdirSync(`${here}shared`)) copy(`${here}shared/${f}`, f);
-for (const f of ["main.js", "ports.js"]) copy(`${here}mods/dactyl-ports/${f}`, f);
-writeFileSync(join(out, "host.js"), `
-const make = () => {
-  const node = { calls: [] };
-  const el = new Proxy(node, { get(t, name) {
-    if (name in t) return t[name];
-    if (name === "then" || typeof name === "symbol") return undefined;
-    return (...a) => { if (name === "when") { if (a[0]) a[1](el); } else t.calls.push([name, ...a]); return el; };
-  } });
-  return el;
-};
-export const div = make, h_flex = make, v_flex = make, svg = make;
-export class View {}
-export const ScrollHandle = { new: () => ({}) };
-export const InputState = { new: () => ({}) }, Input = { new: make };
-${[...HERDR].filter(Boolean).map((n) => `export const ${n} = (...a) => globalThis.H.${n}?.(...a);`).join("\n")}
-`);
+const load = fakeHost({ "main.js": "mods/dactyl-ports/main.js", "ports.js": "mods/dactyl-ports/ports.js" });
 
 const kept = { "dactyl.ports.forwards": [] };
 globalThis.H = {
@@ -53,9 +26,7 @@ const context = () => {
   return cx;
 };
 
-const Ports = (await import(join(out, "main.js"))).default;
-let bad = 0;
-const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
+const Ports = (await load("main.js")).default;
 
 const view = new Ports();
 view.init({}, context());
@@ -78,4 +49,4 @@ view.forwardRow({}, record);
 const dropped = await press({ calls: [["on_click", (_e, cx) => pressed.rm(cx)]] }).catch((e) => e);
 check("dismiss removes it and redraws", Array.isArray(dropped) && dropped[0].notified === 1 && kept["dactyl.ports.forwards"].length === 0);
 
-process.exit(bad ? 1 : 0);
+finish();

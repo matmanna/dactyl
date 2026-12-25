@@ -87,7 +87,7 @@ install_assets
 # Already running? Focus/print status instead of starting a second instance.
 if HERDR_APP_HOME="$DEMO_HOME" herdr-app status >/dev/null 2>&1; then
   echo "Dactyl window is already running (home: $DEMO_HOME, core: $(cat "$DEMO_HOME/dactyl/core" 2>/dev/null || echo herdr))"
-  HERDR_APP_HOME="$DEMO_HOME" herdr-app status | head -12
+  HERDR_APP_HOME="$DEMO_HOME" herdr-app status | sed -n 1,12p
   exit 0
 fi
 
@@ -107,6 +107,6 @@ if ! HERDR_APP_HOME="$DEMO_HOME" herdr-app status >/dev/null 2>&1; then
 fi
 # keep a dactyl layout the person chose (glass or plain); only switch from another one
 python3 "$HERE/setup/rebrand.py" "$DEMO_HOME" >/dev/null 2>&1 || true
-HERDR_APP_HOME="$DEMO_HOME" herdr-app status | grep -q '"layout": *"dactyl' \
+HERDR_APP_HOME="$DEMO_HOME" herdr-app status | grep '"layout": *"dactyl' >/dev/null \
   || HERDR_APP_HOME="$DEMO_HOME" herdr-app do layout.switch --name dactyl >/dev/null 2>&1 || true
-HERDR_APP_HOME="$DEMO_HOME" herdr-app status | head -12
+HERDR_APP_HOME="$DEMO_HOME" herdr-app status | sed -n 1,12p

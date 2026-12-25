@@ -108,6 +108,7 @@ check("defaults are what the window did before", made.map((r) => r.value), ["alw
 made[1].set({}, true);
 check("a row writes its option", sets, [["tab_numbers", true]]);
 const main = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
-check("fade's default is the layout's own veil", main.children[1].children[1].children[1].children[0].content.pane.veil, 0.15);
+const own = main.children[1].children[1].children[1].children[0];
+check("pane fade off, light and strong", ["off", "light", "strong"].map((v) => (specs.pane_fade.set[v]?.[own.id] ?? own).content.pane.veil), [0, 0.15, 0.4]);
 
 if (bad) process.exit(1);

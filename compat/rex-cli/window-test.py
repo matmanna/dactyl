@@ -393,7 +393,6 @@ try:
     rex("focus", "block:" + A)
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         for round_ in range(3):
-            count = len(live())
             got = list(pool.map(lambda d: made("split", "-b", "block:" + A, "--split=" + d, "--focus=false"),
                                 ("right", "below")))
             check("two splits at once, round %d" % (round_ + 1), wait(lambda: set(got) <= set(flat(layout()))), (got, layout()))

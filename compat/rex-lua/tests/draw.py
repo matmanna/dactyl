@@ -8,18 +8,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(HERE, ".."))
 import luablock as block
+from harness import check, finish
 from screen import Screen
-
-passed = failed = 0
-
-
-def check(name, ok, detail=""):
-    global passed, failed
-    if ok:
-        passed += 1
-    else:
-        failed += 1
-        print("FAIL: %s %s" % (name, str(detail)[-700:]))
 
 
 def drawn(data, cols, rows, screen=None):
@@ -161,5 +151,4 @@ prompt = block.Prompt(2, "Name")
 prompt.paste("a\nb\tc\x1b")
 check("a paste into a prompt drops control characters", "".join(prompt.text) == "abc", prompt.text)
 
-print("draw passed: %d, failed: %d" % (passed, failed))
-sys.exit(1 if failed else 0)
+finish("draw")

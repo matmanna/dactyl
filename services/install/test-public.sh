@@ -8,27 +8,14 @@ D="$(mktemp -d "${TMPDIR:-/tmp}/dpt.XXXXXX")"
 D="$(cd "$D" && pwd -P)"
 H="$D/home"
 
-# processes running a binary from the scratch folder, and nothing else
-mine() {
-  local p exe
-  for p in /proc/[0-9]*; do
-    exe="$(readlink "$p/exe" 2>/dev/null || true)"
-    case "$exe" in "$D"/*) echo "${p#/proc/}" ;; esac
-  done
-}
+. "$(dirname "${BASH_SOURCE[0]}")/test-lib.sh"
 finish() {
   status=$?
-  local pids
-  pids="$(mine)"
-  # shellcheck disable=SC2086
-  [ -z "$pids" ] || kill $pids 2>/dev/null || true
+  stop_mine
   rm -rf "$D"
   exit "$status"
 }
 trap finish EXIT
-
-step() { printf '== %s\n' "$*"; }
-fail() { echo "FAIL: $*" >&2; exit 1; }
 
 mkdir -p "$D/stub" "$D/run" "$H/.claude"
 chmod 700 "$D/run"

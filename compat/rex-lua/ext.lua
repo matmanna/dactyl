@@ -55,6 +55,13 @@ if not table.move or table.move(setmetatable({}, { __index = function() return 1
   end
 end
 
+local function even(x)
+  local low = floor(x)
+  local d = x - low
+  if d > 0.5 or (d == 0.5 and low % 2 == 1) then return low + 1 end
+  return low
+end
+
 -- bit, as luajit has it
 if not rawget(_G, "bit") then
   local WORD, HALF = 4294967296, 2147483648
@@ -63,12 +70,7 @@ if not rawget(_G, "bit") then
   -- luajit rounds half to even before it takes the low 32 bits
   local function word(v, n, name)
     if type(v) ~= "number" then v = number(v, n, name, 3) end
-    if v % 1 ~= 0 then
-      local low = floor(v)
-      local d = v - low
-      if d > 0.5 or (d == 0.5 and low % 2 == 1) then low = low + 1 end
-      v = low
-    end
+    if v % 1 ~= 0 then v = even(v) end
     if v ~= v or v == math.huge or v == -math.huge then return 0 end
     return floor(v % WORD)
   end
@@ -448,13 +450,6 @@ if not string.pack then
   end
 
   local frexp, ldexp = math.frexp, math.ldexp
-
-  local function even(x)
-    local low = floor(x)
-    local d = x - low
-    if d > 0.5 or (d == 0.5 and low % 2 == 1) then return low + 1 end
-    return low
-  end
 
   local function split_float(v, bias, bits, top)
     local sign = 0

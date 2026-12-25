@@ -1,10 +1,5 @@
 -- prints what rex.json does with each case, one line a case. json.out is what it must print
 -- the same file runs under rex with `rex do`. rex 1.1.0-preview.4 differs only in the wording of errors
--- changed on purpose from the earlier pinned output: numbers are written with the fewest digits that read
--- back (no exponent from 1e-6 up to 1e21, and -0 keeps its sign), an empty list indents as [], < > & and
--- U+2028/9 are escaped and DEL is not, bytes that are not utf-8 become U+FFFD both ways, decode refuses
--- what RFC 8259 refuses, half a surrogate pair is U+FFFD, nesting stops at 10000 and a cut off text no
--- longer reports a line of rex.lua
 local json = rex.json
 local NULL, huge = json.null, math.huge
 

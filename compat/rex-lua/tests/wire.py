@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """awkward values through a real dactyl-lua run, python to lua and back"""
 import json
-import math
 import os
 import subprocess
 import sys
@@ -33,7 +32,6 @@ def main():
         assert out["read"] and out["ran"], (out["read"], out["ran"])
         back = out["back"]
         assert back == [1e-07, 10 ** 15, 1e21, 0.1 + 0.2, 5e-324, 2 ** 53, 1 / 3, 0, sys.float_info.max], back
-        assert math.isfinite(back[-1])
         with open(path, "rb") as f:
             assert f.read().endswith("\ufffd\ufffd|".encode())
 

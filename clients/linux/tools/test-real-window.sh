@@ -25,14 +25,7 @@ if [ -z "$VK" ]; then
   for f in /usr/share/vulkan/icd.d/lvp_icd*.json; do [ ! -e "$f" ] || VK="$f"; done
 fi
 
-# processes running a binary from the scratch folder, and nothing else
-mine() {
-  local p exe
-  for p in /proc/[0-9]*; do
-    exe="$(readlink "$p/exe" 2>/dev/null || true)"
-    case "$exe" in "$D"/*) echo "${p#/proc/}" ;; esac
-  done
-}
+. "$REPO/services/install/test-lib.sh"
 finish() {
   status=$?
   if [ "$status" -ne 0 ]; then
@@ -43,22 +36,12 @@ finish() {
     fi
   fi
   [ ! -x "$D/bin/dactyl-core" ] || run timeout 20 dactyl-core server stop >/dev/null 2>&1 || true
-  local pids
-  pids="$(mine)"
-  # shellcheck disable=SC2086
-  [ -z "$pids" ] || kill $pids 2>/dev/null || true
-  for _ in $(seq 50); do [ -z "$(mine)" ] && break; sleep 0.1; done
-  pids="$(mine)"
-  # shellcheck disable=SC2086
-  [ -z "$pids" ] || kill -9 $pids 2>/dev/null || true
+  stop_mine
   [ -z "$XVFB" ] || kill "$XVFB" 2>/dev/null || true
   rm -rf "$D"
   exit "$status"
 }
 trap finish EXIT
-
-step() { printf '== %s\n' "$*"; }
-fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # nothing from this shell reaches the window: no HOME, DC_* or XDG_* of a real user
 run() {

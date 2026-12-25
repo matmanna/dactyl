@@ -2,6 +2,7 @@
 """rex-compatible command line for dactyl-core"""
 
 import glob
+import importlib
 import json
 import os
 import pwd
@@ -29,7 +30,7 @@ import rexlayout
 sys.path.insert(1, HERE)
 import rexapps
 import rexskill
-from rexlayout import L_BLOCK, L_KEEP, L_SESSION, L_WINDOW, SPACE, TAB, LayoutError, new_id
+from rexlayout import EXTRA_EVENTS, L_BLOCK, L_KEEP, L_SESSION, L_WINDOW, SPACE, TAB, LayoutError, new_id
 
 VERSION = "0.1.0"
 OK, FAILED, USAGE, NOT_FOUND, UNREACHABLE, INTERRUPTED = 0, 1, 2, 3, 4, 130
@@ -472,13 +473,6 @@ class Ctx:
 def short(ident):
     raw = ident.split(":", 1)[-1]
     return raw if len(raw) <= 8 else raw[-6:]
-
-
-def home_short(path):
-    home = os.path.expanduser("~").rstrip("/")
-    if path and home and (path == home or path.startswith(home + "/")):
-        return "~" + path[len(home):]
-    return path
 
 
 def show_id(ident, opts):
@@ -928,7 +922,7 @@ def cmd_worktree_ls(ctx, opts, pos, command):
             emit(r["path"])
         return
     table(["BRANCH", "PATH", "SESSIONS"],
-          [[r["branch"] or "-", home_short(r["path"]), " ".join(show_id(i, opts) for i in r["session_ids"]) or "-"] for r in rows])
+          [[r["branch"] or "-", rexapps.short(r["path"]), " ".join(show_id(i, opts) for i in r["session_ids"]) or "-"] for r in rows])
 
 
 def cmd_worktree_new(ctx, opts, pos, command):
@@ -1182,37 +1176,22 @@ def lua_block_types():
         return runner, config, []
 
 
-def blockapi():
-    """compat/rex-lua/blockapi.py, or None in a copy of rex without it"""
-    if not os.path.isfile(os.path.join(LUA_HOME, "blockapi.py")):
+def sibling(name):
+    """a module of compat/rex-lua, or None in a copy of rex without it"""
+    if not os.path.isfile(os.path.join(LUA_HOME, name + ".py")):
         return None
-    if LUA_HOME not in sys.path:
-        sys.path.append(LUA_HOME)
-    sys.dont_write_bytecode = True
-    import blockapi as module
-    return module
+    return importlib.import_module(name)
 
 
 def lua_block(ctx, b):
     """(socket, what it says it is) for a lua block in that terminal, else (None, None)"""
-    module = blockapi()
+    module = sibling("blockapi")
     if not module:
         return None, None
     if ctx.socket:
         os.environ["DC_SOCKET"] = ctx.socket
     path, found = module.find(b["addr"])
     return (path, found) if found and found.get("api") else (None, None)
-
-
-def plugins():
-    """compat/rex-lua/plugins.py, or None in a copy of rex without it"""
-    if not os.path.isfile(os.path.join(LUA_HOME, "plugins.py")):
-        return None
-    if LUA_HOME not in sys.path:
-        sys.path.append(LUA_HOME)
-    sys.dont_write_bytecode = True
-    import plugins as module
-    return module
 
 
 def cmd_block_types(ctx, opts, pos, command):
@@ -1224,7 +1203,7 @@ def cmd_block_types(ctx, opts, pos, command):
     types += [{"flavor": t["flavor"], "description": t.get("description") or t["title"], "title": t["title"],
                "state": "available", "keys": t.get("keys") or [],
                **({"options_schema": t["options_schema"]} if t.get("options_schema") else {})} for t in lua_types]
-    module = plugins()
+    module = sibling("plugins")
     found = module.report(config) if module and config else None
     if found:
         for flavor, (decl, entry) in module.flavors(found).items():
@@ -1256,13 +1235,13 @@ def cmd_block_new(ctx, opts, pos, command):
         declared = next((t for t in types if t["flavor"] == pos[0]), None)
         if declared:
             schema = declared.get("options_schema")
-            bad = schema and blockapi().mismatch(options, schema)
+            bad = schema and sibling("blockapi").mismatch(options, schema)
             if bad:
                 raise Fail(FAILED, "Error: bad_request: options: " + bad)
             ident = pos[0][:55] + "-" + os.urandom(4).hex()
             argv = [runner, "run", pos[0], "--config", os.path.abspath(config), "--id", ident, "--options", json.dumps(options)]
         else:
-            module = plugins() if config else None
+            module = sibling("plugins") if config else None
             try:
                 argv = module and module.command(module.report(config), config, pos[0], options)
             except module.Error as e:
@@ -1303,7 +1282,7 @@ def cmd_block_ls(ctx, opts, pos, command):
         return
     def folder(b):
         path = (b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd")
-        return path if ctx.machine or "/" in b["addr"] else home_short(path)
+        return path if ctx.machine or "/" in b["addr"] else rexapps.short(path)
 
     table(["ID", "LABEL", "WINDOW", "STATE", "PROGRAM", "CWD"],
           [[show_id(b["id"], opts), b["label"], show_id(b["window"]["id"], opts) if b["window"] else "-",
@@ -1340,7 +1319,7 @@ def cmd_block_inspect(ctx, opts, pos, command):
     own = found["api"].get("methods") or {} if found else {}
     if found:
         info["flavor"] = found["flavor"]
-        info["api"] = plugins().block_api(found["api"])
+        info["api"] = sibling("plugins").block_api(found["api"])
         info["methods"] = [{"name": k, "description": m.get("description") or m.get("title") or ""}
                            for k, m in sorted(own.items())] + [m for m in info["methods"] if m["name"] not in own]
     if opts.get("json"):
@@ -1463,13 +1442,6 @@ def capture_vt(ctx, addr):
     return out
 
 
-def read_text(ctx, addr, trim):
-    text = ctx.core.call("terminal.read", {"terminal": addr, "lines": 1000000}).get("text", "")
-    if trim:
-        text = text.rstrip("\n ")
-    return text
-
-
 def cmd_capture(ctx, opts, pos, command):
     fmt = opts.get("format", "text")
     if fmt not in ("text", "vt", "html"):
@@ -1492,7 +1464,8 @@ def cmd_capture(ctx, opts, pos, command):
         return sys.stdout.buffer.flush()
     if fmt == "html":
         ctx.need_feature("read_formats", "capture --format html")
-    emit(read_text(ctx, b["addr"], opts.get("trim")))
+    text = ctx.core.call("terminal.read", {"terminal": b["addr"], "lines": 1000000}).get("text", "")
+    emit(text.rstrip("\n ") if opts.get("trim") else text)
 
 
 def zoomed_pane(ctx, tab):
@@ -1629,7 +1602,7 @@ def lua_call(ctx, method, args):
 
 def call_lua_method(ctx, path, name, args):
     try:
-        reply = blockapi().ask(path, {"method": name, "args": args}, ctx.timeout)
+        reply = sibling("blockapi").ask(path, {"method": name, "args": args}, ctx.timeout)
     except OSError:
         raise Fail(FAILED, f"Error: the block did not answer within {ctx.timeout:g}s, it may be waiting for input. "
                            "--timeout waits longer")
@@ -1769,8 +1742,7 @@ def typed(value):
 
 
 def find_lua():
-    here = os.path.dirname(os.path.realpath(__file__))
-    for candidate in (os.environ.get("REX_LUA"), os.path.join(here, "..", "rex-lua", "dactyl-lua"),
+    for candidate in (os.environ.get("REX_LUA"), os.path.join(LUA_HOME, "dactyl-lua"),
                       shutil.which("dactyl-lua")):
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
@@ -1868,7 +1840,7 @@ def cmd_keymap(ctx, opts, pos, command):
 
 def block_bindings():
     """rex.bind in the configuration file on a lua block's method"""
-    module = plugins()
+    module = sibling("plugins")
     config = module.lua().config_file() if module else None
     if not config:
         return []
@@ -1940,22 +1912,11 @@ def cmd_wait(ctx, opts, pos, command):
         stream.close()
 
 
-# dactyl-core's extra notifications, as rex's terminal events and their fields
-EXTRA_EVENTS = {
-    "bell": ("bell", ()),
-    "notification": ("desktop_notification", ("title", "body")),
-    "progress": ("progress_report", ("state", "progress")),
-    "clipboard": ("clipboard_written", ("text",)),
-    "status_removed": ("program_status_removed", ("ids", "reason")),
-    "resume": ("program_resume_changed", ("records", "reason")),
-}
-
-
 def plugin_events(as_json, scope):
-    seen = plugins().changes()
+    seen = sibling("plugins").changes()
     while True:
         time.sleep(0.25)
-        found = plugins().changes()
+        found = sibling("plugins").changes()
         for name, number in found.items():
             if number != seen[name] and scope is None:
                 line = json.dumps({"type": name, "payload": {"generation": number}}, separators=(",", ":"))
@@ -1968,7 +1929,7 @@ def cmd_events(ctx, opts, pos, command):
     everything = bool(opts.get("all"))
     stream = Core(ctx)
     wanted = {}
-    if plugins():
+    if sibling("plugins"):
         threading.Thread(target=plugin_events, args=(bool(opts.get("json")), scope), daemon=True).start()
     if "extra_events" in ctx.features:
         wanted = {"extras": list(EXTRA_EVENTS) + ["pwd", "client"]}
@@ -2132,12 +2093,8 @@ def cmd_api_call(ctx, opts, pos, command):
     emit_json(lua_call(ctx, method, args))
 
 
-def discover(ctx):
-    return ctx.core.call("rpc.discover")
-
-
 def cmd_api_list(ctx, opts, pos, command):
-    doc = discover(ctx)
+    doc = ctx.core.call("rpc.discover")
     if opts.get("json"):
         return emit_json(doc)
     if opts.get("quiet"):
@@ -2151,7 +2108,7 @@ def cmd_api_list(ctx, opts, pos, command):
 def cmd_api_describe(ctx, opts, pos, command):
     if len(pos) != 1:
         raise Fail(USAGE, "rex: api describe takes one METHOD")
-    entry = next((m for m in discover(ctx)["methods"] if m["name"] == pos[0]), None)
+    entry = next((m for m in ctx.core.call("rpc.discover")["methods"] if m["name"] == pos[0]), None)
     if entry is None:
         raise Fail(NOT_FOUND, f'Error: method "{pos[0]}" not found')
     if opts.get("json"):
@@ -2187,7 +2144,7 @@ def print_server(info, opts):
     for key in ("address", "pid", "version", "instance_id", "name", "blocks"):
         emit(f"{key.ljust(12)}{info[key]}")
     if info.get("plugins"):
-        for line in plugins().status_lines(info["plugins"]):
+        for line in sibling("plugins").status_lines(info["plugins"]):
             emit(line)
 
 
@@ -2211,7 +2168,7 @@ def cmd_server_start(ctx, opts, pos, command):
 def cmd_server_status(ctx, opts, pos, command):
     info = server_info(ctx.core.call("server.status"), ctx)
     info["sessions"] = len(ctx.world.sessions)
-    module = plugins()
+    module = sibling("plugins")
     if module:
         found = module.report(module.lua().config_file())
         if found["plugins"]:
@@ -2380,15 +2337,18 @@ def cmd_version(ctx, opts, pos, command):
     emit(f"rex {VERSION} (dactyl rex-cli, dcore {core or 'not found'})")
 
 
-def cmd_update(ctx, opts, pos, command):
-    here = os.path.dirname(os.path.realpath(__file__))
-    script = os.path.join(here, "..", "..", "clients", "linux", "setup", "update.py")
+def run_setup(name, what, *args):
+    script = os.path.join(HERE, "..", "..", "clients", "linux", "setup", name)
     if not os.path.isfile(script):
-        raise Fail(FAILED, "rex: Dactyl's updater is not beside this command")
-    flags = [f"--{k}" for k in ("check", "installed", "json") if opts.get(k)]
-    done = subprocess.run([sys.executable, "-I", script, *flags])
+        raise Fail(FAILED, f"rex: Dactyl's {what} is not beside this command")
+    done = subprocess.run([sys.executable, "-I", script, *args])
     if done.returncode != 0:
         sys.exit(done.returncode)
+
+
+def cmd_update(ctx, opts, pos, command):
+    flags = [f"--{k}" for k in ("check", "installed", "json") if opts.get(k)]
+    run_setup("update.py", "updater", *flags)
 
 
 def cmd_rex_apps(verb):
@@ -2422,29 +2382,17 @@ def guide():
 
 
 def cmd_theme_import(ctx, opts, pos, command):
-    here = os.path.dirname(os.path.realpath(__file__))
-    script = os.path.join(here, "..", "..", "clients", "linux", "setup", "import-theme.py")
-    if not os.path.isfile(script):
-        raise Fail(FAILED, "rex: Dactyl's theme importer is not beside this command")
     if not pos:
         raise Fail(USAGE, "rex: theme import takes one or more Ghostty theme files")
     flags = (["--name", opts["name"]] if opts.get("name") else []) + [f"--{k}" for k in ("replace", "glass") if opts.get(k)]
-    done = subprocess.run([sys.executable, "-I", script, *flags, "--", *pos])
-    if done.returncode != 0:
-        sys.exit(done.returncode)
+    run_setup("import-theme.py", "theme importer", *flags, "--", *pos)
 
 
 def cmd_theme_glass(ctx, opts, pos, command):
-    here = os.path.dirname(os.path.realpath(__file__))
-    script = os.path.join(here, "..", "..", "clients", "linux", "setup", "import-theme.py")
-    if not os.path.isfile(script):
-        raise Fail(FAILED, "rex: Dactyl's theme importer is not beside this command")
     if not pos:
         raise Fail(USAGE, "rex: theme glass takes the name of a theme")
     flags = ["--replace"] if opts.get("replace") else []
-    done = subprocess.run([sys.executable, "-I", script, f"--glass-of={' '.join(pos)}", *flags])
-    if done.returncode != 0:
-        sys.exit(done.returncode)
+    run_setup("import-theme.py", "theme importer", f"--glass-of={' '.join(pos)}", *flags)
 
 
 def cmd_skill_show(ctx, opts, pos, command):
@@ -2513,8 +2461,7 @@ def cmd_app(ctx, opts, pos, command):
         return
     launcher = os.environ.get("REX_APP")
     if not launcher:
-        here = os.path.dirname(os.path.realpath(__file__))
-        launcher = os.path.join(here, "..", "..", "clients", "linux", "setup", "run-dactyl.sh")
+        launcher = os.path.join(HERE, "..", "..", "clients", "linux", "setup", "run-dactyl.sh")
     if not os.path.isfile(launcher):
         raise Fail(FAILED, "rex: no dactyl window launcher found (set REX_APP to its path)")
     ctx.note(f"starting {launcher}")
@@ -2921,7 +2868,6 @@ def cmd_help(ctx, opts, pos, command):
     emit("exit status: 0 ok, 1 failed, 2 bad command line, 3 target not found, 4 server unreachable")
 
 
-TERMINAL_FLAGS = spec(TERM, "--json!")
 SEND = spec("-b|--block= --submit!", SW)
 KEYS = spec("-b|--block= --action=", SW)
 CAPTURE = spec("-b|--block= --format= --trim! --unwrap!", SW)

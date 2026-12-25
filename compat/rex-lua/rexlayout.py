@@ -15,6 +15,15 @@ SPACE, TAB = "herdr.space", "herdr.tab"
 L_BLOCK, L_SESSION, L_WINDOW, L_KEEP = "rex.label", "rex.session", "rex.window", "rex.keep_open"
 L_WINDOW_LABEL = "rex.window.label"
 L_DETACHED = "rex.detached"
+# dactyl-core's extra notifications, as rex's terminal events and their fields
+EXTRA_EVENTS = {
+    "bell": ("bell", ()),
+    "notification": ("desktop_notification", ("title", "body")),
+    "progress": ("progress_report", ("state", "progress")),
+    "clipboard": ("clipboard_written", ("text",)),
+    "status_removed": ("program_status_removed", ("ids", "reason")),
+    "resume": ("program_resume_changed", ("records", "reason")),
+}
 AXIS = {"right": ("row", False), "left": ("row", True), "below": ("column", False), "above": ("column", True)}
 
 
@@ -52,7 +61,6 @@ class World:
         except Exception:
             got = {}
         doc = got.get("value") if isinstance(got.get("value"), dict) else {}
-        self.doc, self.version = doc, got.get("version") or 0
         self.doc_spaces = {s.get("id"): s for s in doc.get("spaces") or [] if isinstance(s, dict)}
         self.doc_tabs, placed = {}, {}
         for sid, s in self.doc_spaces.items():
@@ -383,24 +391,8 @@ def neighbor(root, addr, direction, wrap=False):
 
 
 def listening_ports(pid):
-    family = {pid}
-    grew = True
-    children = {}
-    for entry in os.listdir("/proc"):
-        if entry.isdigit():
-            try:
-                with open(f"/proc/{entry}/stat") as f:
-                    parent = int(f.read().rsplit(")", 1)[1].split()[1])
-                children.setdefault(parent, []).append(int(entry))
-            except (OSError, ValueError, IndexError):
-                pass
-    while grew:
-        grew = False
-        for p in list(family):
-            for c in children.get(p, []):
-                if c not in family:
-                    family.add(c)
-                    grew = True
+    from sandbox import descendants
+    family = {pid, *descendants(pid)}
     try:
         out = subprocess.run(["ss", "-Hltnp"], capture_output=True, text=True).stdout
     except OSError:

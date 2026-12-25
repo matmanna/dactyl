@@ -1,14 +1,9 @@
 // run: node clients/linux/tools/test-popup-rows.mjs
 // every shipped theme: a hovered and a selected popup row can be told from the popup itself
-import { readFileSync, readdirSync, writeFileSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { onPopover, standsOut } from "../shared/dactyl-look.js";
 
 const here = new URL("..", import.meta.url).pathname;
-const out = mkdtempSync(join(tmpdir(), "rows-"));
-writeFileSync(join(out, "package.json"), '{"type":"module"}');
-writeFileSync(join(out, "look.js"), readFileSync(`${here}shared/dactyl-look.js`, "utf8"));
-const { onPopover, standsOut } = await import(join(out, "look.js"));
 
 let bad = 0;
 const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };

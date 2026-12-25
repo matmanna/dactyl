@@ -1,12 +1,6 @@
 // run: node clients/linux/tools/test-hold.mjs
 // drives the hold that opens a tab under a drag from another program, with a hand-cranked clock
-import { copyFileSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-const to = join(mkdtempSync(join(tmpdir(), "hold-")), "hold.mjs");
-copyFileSync(new URL("../shared/dactyl-hold.js", import.meta.url), to);
-const { DragHold, HOLD, openHeld } = await import(to);
+import { DragHold, HOLD, openHeld } from "../shared/dactyl-hold.js";
 
 let bad = 0;
 const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };

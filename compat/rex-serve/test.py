@@ -3,7 +3,7 @@
 
   DCORE=path REX=path python3 -B test.py
 """
-import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, re, select, shutil, signal, socket, stat
+import fcntl, importlib.machinery, importlib.util, json, os, pty, re, select, shutil, signal, socket, stat
 import struct, subprocess, sys, tempfile, termios, time, zlib
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -124,9 +124,9 @@ def inner(e):
     return (e.get("payload") or {}).get("event") or {} if e.get("type") == "session_event" else {}
 
 
-def raw_hello(extra, then=None):
+def raw_hello(extra, then=None, hello=None):
     ws = client.WS(client.Pipe("unix://" + SOCK), "/api/control", client.CONTROL)
-    ws.send(1, json.dumps(dict({"type": "hello", "client": {"kind": "cli"}}, **extra)).encode())
+    ws.send(1, json.dumps(hello or dict({"type": "hello", "client": {"kind": "cli"}}, **extra)).encode())
     try:
         op, raw = ws.next()
         if then is not None:
@@ -554,11 +554,12 @@ try:
     check("a newer client gets 31", raw_hello({"api_revision": 90}).get("api_revision") == 31)
     check("no common revision closes", "closed" in raw_hello({"api_revision": 90, "api_min_revision": 80}))
     check("unknown method", "method_not_found" in ctl.fails("session.teleport"))
-    check("unknown block method", "method_not_found" in ctl.fails("block.method", {"method": "launch"}) or "bad_request" in ctl.fails("block.method", {"method": "launch"}))
     check("wrong payload type", "bad_request" in ctl.fails("session.view", {"session_id": 5}))
     check("not json closes", "closed" in raw_hello({"api_revision": 31}, b"{nope"))
-    check("an oversized message closes", "closed" in raw_hello({"api_revision": 31}, b" " * (1 << 20 | 1)))
-    check("a hello that is not an object closes", "closed" in raw_hello({"api_revision": "x"}))
+    big = {"type": "request", "id": "1", "method": "server.status", "payload": {"pad": "x" * (1 << 20)}}
+    check("an oversized message closes", "closed" in raw_hello({"api_revision": 31}, json.dumps(big).encode()))
+    check("a revision that is not a number closes", "closed" in raw_hello({"api_revision": "x"}))
+    check("a hello that is not an object closes", "closed" in raw_hello({}, hello=["hello"]))
     check("still serving", ctl.call("server.status")["api_revision"] == 31)
 
     print("# sessions, windows, splits")
@@ -579,6 +580,7 @@ try:
     owner = windows[0]["layers"][0]["blocks"][0]["owner"]
     check("the dactyl window owns every block", desktop and owner == desktop[0]["client_id"], clients)
     at = lambda name, **kw: dict({"session_id": sid, "block_id": blocks[name]}, **kw)
+    check("unknown block method", "method_not_found" in ctl.fails("block.method", at("one", method="launch")))
     check("describe block", ctl.call("session.describe_block", at("one"))["block"]["window_id"] == windows[0]["window_id"])
     got = ctl.call("target.resolve", {"kinds": ["block"], "queries": ["two", "nothing", blocks["one"][-6:]]})["results"]
     check("target.resolve", [r["status"] for r in got] == ["resolved", "not_found", "resolved"], got)
@@ -638,9 +640,24 @@ try:
 
     stuck = Control()
     stuck.call("session.attach", {"session_id": sid})
-    for _ in range(200):
-        stuck.request("com.superlogical.terminal.format", at("one", args={"format": "text"}))
+    # an id comes back in its reply, so long ids fill the socket and then the 8 MB backlog
+    def pile(count):
+        try:
+            for _ in range(count):
+                stuck.send({"type": "request", "id": "x" * 500000, "method": "server.version"})
+        except (client.Fail, OSError):
+            pass
+
+    pile(10)
     check("a client that stops reading does not stall the others", ctl.call("session.list")["sessions"])
+    pile(10)
+    try:
+        for _ in range(20):
+            stuck.ws.next()
+        dropped = False
+    except (client.Fail, OSError):
+        dropped = True
+    check("and is dropped once its backlog is full", dropped)
     compression(sid, proc.pid)
     print("# events and agent status")
     ctl.events.clear()

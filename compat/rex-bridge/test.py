@@ -305,16 +305,6 @@ def read_until(fd, want, seen=b""):
     return seen
 
 
-NAMES = """
-import importlib.machinery, importlib.util, sys
-loader = importlib.machinery.SourceFileLoader("bridge", sys.argv[1])
-m = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
-loader.exec_module(m)
-a, b = "block:01a2a4fe-cec7-7a8b-a7fd-e5f7f0ea0ee9", "block:01a2a4fe-fa07-7529-8040-b9cd854094e3"
-print(m.short(a), m.short(b), m.matches(a, m.short(a)), m.matches(b, "01a2a4fe-fa07"))
-"""
-
-
 def attach(env, server, block, typed, want):
     pid, fd = pty.fork()
     if pid == 0:
@@ -391,9 +381,12 @@ def remote_text():
     kept = mode.feed(b"\x1b[?1004l")
     check("focus reports stay on for the pane", kept == b"\x1b[?1004h" and not mode.wants_focus, kept)
 
-    sys.path.insert(0, os.path.dirname(HERE))
+    bridge = load_bridge()
+    a, b = "block:01a2a4fe-cec7-7a8b-a7fd-e5f7f0ea0ee9", "block:01a2a4fe-fa07-7529-8040-b9cd854094e3"
+    got = (bridge.short(a), bridge.short(b), bridge.matches(a, bridge.short(a)), bridge.matches(b, "01a2a4fe-fa07"))
+    check("ids made together stay apart", got == ("f0ea0ee9", "854094e3", True, True), got)
     for bad in ("-oProxyCommand=id", "user@-oProxyCommand=id", "-l@host", "host name", "a;b", "$(id)"):
-        check("not a server: " + bad, not rexlink_server().fullmatch(bad))
+        check("not a server: " + bad, not bridge.SERVER.fullmatch(bad))
     with tempfile.TemporaryDirectory() as folder:
         config = os.path.join(folder, "config")
         with open(config, "w") as f:
@@ -405,11 +398,11 @@ def remote_text():
     check("rows in rows become one row", [k["w"] for k in flat["c"]] == [0.6, 0.2, 0.2], flat)
 
 
-def rexlink_server():
+def load_bridge():
     loader = importlib.machinery.SourceFileLoader("dactyl_rex", BRIDGE)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_rex", loader))
     loader.exec_module(module)
-    return module.SERVER
+    return module
 
 
 def core_lines():
@@ -552,8 +545,6 @@ def main():
         listed = any(m == "block_creator.list" for m, _ in fake.calls)
         check(tag + "creator list only from 57", listed == (revision == 57), fake.calls)
 
-        names = subprocess.run([sys.executable, "-B", "-c", NAMES, BRIDGE], capture_output=True, text=True)
-        check(tag + "ids made together stay apart", names.stdout.strip() == "f0ea0ee9 854094e3 True True", names.stdout + names.stderr)
         code, out, err = run(env, "open", "-S", server, "--dry-run")
         check(tag + "open includes the shell", "block:aaaa1111" in out, out + err)
         check(tag + "open skips with a reason", "skipped bbbb2222: a com.superlogical.onboarding block has no terminal" in err, err)

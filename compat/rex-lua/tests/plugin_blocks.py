@@ -2,6 +2,8 @@
 """block plugins and reloading, in a pty and in dactyl-core terminals. run by smoke.sh, which sets up the throwaway server"""
 import fcntl, json, os, pty, select, shutil, signal, struct, subprocess, sys, termios, time
 
+from harness import check, finish, run, until
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.join(HERE, "..")
 PLUGINS = os.path.join(TOP, "plugins.py")
@@ -11,22 +13,6 @@ REX = os.path.join(TOP, "..", "rex-cli", "rex")
 EXAMPLES = os.path.abspath(os.path.join(TOP, "examples", "plugins"))
 if os.environ.get("DC_SESSION") != "rexlua" or os.environ["XDG_RUNTIME_DIR"].startswith("/run/"):
     sys.exit("run this through smoke.sh")
-
-passed = failed = 0
-
-
-def check(name, ok, detail=""):
-    global passed, failed
-    if ok:
-        passed += 1
-    else:
-        failed += 1
-        print("FAIL: %s %s" % (name, str(detail)[-900:]))
-
-
-def run(*argv):
-    p = subprocess.run(list(argv), capture_output=True, text=True, timeout=60)
-    return p.returncode, p.stdout, p.stderr
 
 
 def rex(*argv):
@@ -39,15 +25,6 @@ def rexj(*argv):
         return json.loads(out)
     except ValueError:
         return {"code": code, "out": out, "err": err}
-
-
-def until(test, seconds=10):
-    end = time.monotonic() + seconds
-    while True:
-        value = test()
-        if value or time.monotonic() > end:
-            return value
-        time.sleep(0.1)
 
 
 class Term:
@@ -508,7 +485,4 @@ else:
     print("skipped: the go example, no go on PATH")
 
 os.unlink(config)
-if failed:
-    print("FAIL: %d of %d plugin checks" % (failed, passed + failed))
-    sys.exit(1)
-print("ok   %d plugin checks" % passed)
+finish("plugin blocks")
