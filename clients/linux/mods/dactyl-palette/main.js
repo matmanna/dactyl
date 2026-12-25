@@ -6,7 +6,7 @@ import {
   notify, checking,
 } from "herdr";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
-import { rank, parseQuery } from "./match.js";
+import { rank, parseQuery } from "./dactyl-match.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";

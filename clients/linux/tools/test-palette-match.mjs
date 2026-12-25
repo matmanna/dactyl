@@ -1,5 +1,5 @@
 // run: node clients/linux/tools/test-palette-match.mjs
-import { rank, scoreText } from "../mods/dactyl-palette/match.js";
+import { rank, scoreText } from "../shared/dactyl-match.js";
 import { COMMANDS, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn } from "../mods/dactyl-palette/catalog.js";
 
 const entries = [];

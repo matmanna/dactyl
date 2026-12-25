@@ -204,7 +204,6 @@ eq("a query starting with @ is not a scope", order("@types", files, scoreEntry)[
 eq("empty query keeps the order", order("", files, scoreEntry).map((r) => r.e.title), files.map((f) => f.title));
 
 // files
-eq("shared matcher is the palette's", text("shared/dactyl-match.js") === text("mods/dactyl-palette/match.js"), true);
 const keys = JSON.parse(text("keys.json"));
 const palette = JSON.parse(text("mods/dactyl-topbar/mod.json")).palette.map((p) => p.command);
 const bound = Object.values(keys.global).filter((a) => typeof a === "string" && a.startsWith("dactyl-topbar."));
