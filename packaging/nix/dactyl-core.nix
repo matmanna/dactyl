@@ -102,6 +102,8 @@ rustPlatform.buildRustPackage {
   dontUseZigInstall = true;
   preBuild = ''
     export ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig-cache
+    # nixpkgs asks for its own aws-lc. the release builds the crate's copy
+    unset AWS_LC_SYS_USE_SYSTEM
   '';
 
   cargoBuildFlags = [
