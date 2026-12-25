@@ -143,6 +143,23 @@ SECOND_PID="$("${SECOND[@]}" "$REX" server start --env MARK=1 --json | J "d['pid
 "${SECOND[@]}" "$REX" server stop; sleep 1
 kill -0 "$SECOND_PID" 2>/dev/null && { bad "server stop left the server running"; kill "$SECOND_PID"; } || ok
 
+# a socket set in dactyl-core's own configuration
+mkdir -p "$D/c3/dactyl-core"
+printf 'socket = "%s/r/own.sock"\n[resume]\n' "$D" >"$D/c3/dactyl-core/config.toml"
+THIRD=("${NOAPP[@]}" DC_SESSION=s3 XDG_CONFIG_HOME="$D/c3")
+THIRD_PID="$("${THIRD[@]}" "$REX" server start --json | J "d['pid']")"
+[ -S "$D/r/own.sock" ] && ok || bad "the third server is not at the configured socket"
+eq "server status with a configured socket" "$("${THIRD[@]}" "$REX" server status --json | J "d['address']")" "unix://$D/r/own.sock"
+code "autostart off with a configured socket" 0 "${THIRD[@]}" "$REX" --autostart=false ls
+"${THIRD[@]}" "$REX" server stop; eq "server stop with a configured socket" "$?" "0"; sleep 1
+kill -0 "$THIRD_PID" 2>/dev/null && { bad "server stop left the server at a configured socket running"; kill "$THIRD_PID"; } || ok
+FOURTH=("${NOAPP[@]}" DC_SESSION= XDG_CONFIG_HOME="$D/config")
+out="$("${FOURTH[@]}" "$REX" server start --json)"
+FOURTH_PID="$(echo "$out" | J "d['pid']")"
+eq "an empty DC_SESSION is the default one" "$(echo "$out" | J "d['address']")" "unix://$D/r/dactyl-core/default.sock"
+"${FOURTH[@]}" "$REX" server stop; sleep 1
+kill -0 "$FOURTH_PID" 2>/dev/null && { bad "server stop left the default server running"; kill "$FOURTH_PID"; } || ok
+
 has "a group name lists its commands" "$(R forward)" "rex forward share"
 has "session group" "$(R session)" "rex session move"
 
@@ -356,6 +373,16 @@ sleep 0.5
 has "block call write and format" "$(echo '{"trim":true}' | R block call -b "$B1" format - | J "d['content']")" "called-10"
 eq "do terminal method" "$(R do com.superlogical.terminal.process -b logs | J "d['foreground']['name']")" "sleep"
 eq "do terminal method, old prefix" "$(R do dev.dactyl.terminal.size -b logs | J "d['columns'] > 0")" "True"
+for m in reset clear; do
+  eq "block call $m" "$(R block call -b logs $m)" "{}"
+done
+eq "do terminal method reset" "$(R do com.superlogical.terminal.reset -b logs)" "{}"
+eq "block call resize" "$(R block call -b logs resize '{"columns":90,"rows":30}' | J "(d['columns'], d['rows'])")" "(90, 30)"
+eq "block call set_theme" "$(R block call -b logs set_theme '{"foreground":"#ffffff"}')" "{}"
+eq "block call modes" "$(R block call -b logs modes | J "d['alt_screen']")" "False"
+eq "block call program_resume_records" "$(R block call -b logs program_resume_records | J "d['records']")" "[]"
+has "block inspect lists them all" "$(R block inspect logs --json)" "program_resume_records"
+code "block call unknown method" 1 R block call -b logs nope
 has "actions" "$(R actions --json)" "com.superlogical.terminal.write"
 has "api list" "$(R api list -q)" "terminal.list"
 has "api describe" "$(R api describe terminal.kill)" "Method: terminal.kill"
@@ -602,6 +629,17 @@ if [ -n "$PORT" ]; then
   eq "forward ls shows an orphan" "$(R forward ls --json | J "[f['state'] for f in d['forwards'] if f['forward_id'].endswith('deadbeef')]")" "['orphaned']"
   R forward close --orphaned
   eq "forward close --orphaned" "$(R forward ls -q | grep -c deadbeef)" "0"
+  echo keep >"$D/work/plain.txt"
+  python3 -c "import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" "$D/work/old.sock"
+  code "forward new -L on a file" 1 timeout 5 "${NOAPP[@]}" "$REX" forward new -L "$D/work/plain.txt:127.0.0.1:$PORT"
+  code "forward new -R on a file" 1 timeout 5 "${NOAPP[@]}" "$REX" forward new -R "$D/work/plain.txt:127.0.0.1:$PORT"
+  eq "the file is kept" "$(cat "$D/work/plain.txt")" "keep"
+  "${NOAPP[@]}" "$REX" forward new -L "$D/work/old.sock:127.0.0.1:$PORT" &
+  FW=$!
+  BG+=($FW)
+  sleep 0.8
+  eq "forward new replaces a socket nobody listens on" "$(curl -s --unix-socket "$D/work/old.sock" http://x/a.txt)" "a"
+  kill "$FW"
   code "forward new needs -L or -R" 2 R forward new
   code "bad forward spec" 2 R forward new -L nonsense
 else

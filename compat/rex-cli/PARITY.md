@@ -36,7 +36,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
-| `--autostart` | dcore starts a missing server by itself | partial | `--autostart=false` refuses when the socket file is missing. the path comes from `DC_SOCKET`, `XDG_RUNTIME_DIR` and `DC_SESSION`; a socket set in `config.toml` is not seen |
+| `--autostart` | dcore starts a missing server by itself | partial | `--autostart=false` refuses when the socket file is missing. the path comes from `DC_SOCKET`, `socket` in dactyl-core's `config.toml`, or `XDG_RUNTIME_DIR` and `DC_SESSION` |
 | `-C, --client` | the window | partial | one client exists. `dactyl`, `app`, `window` or its id name it; any other value exits 3 on every command that reaches the window |
 | `--color` | none | partial | the value is checked; output is never colored |
 | `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path or a machine name. a machine name limits lists and new terminals to that machine (ran against a second throwaway core reached through a stand-in ssh). host:port and https addresses are not possible: dactyl-core has no such listener |
@@ -71,7 +71,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `rex app [FOLDER]` | `clients/linux/setup/run-dactyl.sh`, or `tab.new` when the window is open | partial | starting the window was not run. with the window open, FOLDER is sent as `tab.new` (stand-in). `REX_APP` names another launcher |
 | `rex cp [-r] SOURCE... DEST` | a local copy | partial | only when the server is this machine: `:path` is a path under your home. a host label before the colon and `-S machine` are refused. copies in place, not all-or-nothing |
 | `rex forward` | none | works | prints the group's commands |
-| `rex forward new (-L\|-R) ...` | a tcp relay inside the rex process | partial | only when the server is this machine, where `-L` and `-R` are the same thing. tcp ports and unix sockets both ran. no reconnect and no takeover of a killed forward's block |
+| `rex forward new (-L\|-R) ...` | a tcp relay inside the rex process | partial | only when the server is this machine, where `-L` and `-R` are the same thing. tcp ports and unix sockets both ran. a listen path that exists and is not a socket is refused. no reconnect and no takeover of a killed forward's block |
 | `rex forward open [flags] (URL \| [host:]port \| BLOCK)` | the same relay | partial | same limit. BLOCK finds the port with `ss` among the terminal's processes. opening the url was run with `--url-only` only |
 | `rex forward share [flags] (URL \| [host:]port)` | the same relay | partial | same limit |
 | `rex forward ssh-agent` | none | not possible yet | needs a per-terminal `SSH_AUTH_SOCK` owned by dactyl-core that can be pointed at another agent. flags `--agent`, `-s` |

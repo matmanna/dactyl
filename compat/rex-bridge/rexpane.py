@@ -189,16 +189,21 @@ class Pane:
 
     def redraw(self):
         """the whole screen and scrollback, once. output that arrived while it was
-        being read is in it already, so the read is repeated until the terminal held still"""
+        being read is in it already, so the read is repeated until the terminal held still.
+        the fifth read is drawn even so, and the output goes on from there"""
         early = list(getattr(self.data, "held", []))
         self.data.held = []
         for attempt in range(5):
             screen = self.rx.screen(self.ctl, self.session, self.block, self.kind == "plugin")
+            if attempt == 4:
+                break
             moved = bool(early)
             for op, raw in early:
                 self.stream.feed(raw)
             early = []
-            while select.select([self.data], [], [], 0.03)[0]:
+            time.sleep(0.05 * attempt)
+            end = time.monotonic() + 0.2
+            while time.monotonic() < end and select.select([self.data], [], [], 0.03)[0]:
                 moved = True
                 for op, raw in self.data.pump():
                     self.stream.feed(raw)
@@ -206,7 +211,6 @@ class Pane:
                     raise Lost()
             if not moved:
                 break
-            time.sleep(0.05 * attempt)
         self.out(self.filter.feed(screen) + b"\x1b[?1004h")
 
     def take(self):
