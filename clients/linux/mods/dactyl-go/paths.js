@@ -1,4 +1,5 @@
-const SAFE = /^[A-Za-z0-9_\/.\-+@:,%=]+$/;
+// zsh reads =name as the path of a command
+const SAFE = /^(?!=)[A-Za-z0-9_\/.\-+@:,%=]+$/;
 
 export function shellQuote(path) {
   const text = String(path);
