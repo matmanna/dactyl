@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # the checks ci runs: tools/check.sh [all | syntax | mods | bench | install | site | compat | core | window]...
 # with no name: all but compat, core and window. compat needs luajit and a dactyl-core (DACTYL_CORE=/path, or it builds core/)
-# compat-cli, compat-lua and compat-serve are the three parts of compat
+# compat-cli, compat-fast, compat-lua and compat-serve are the four parts of compat
 # core is dactyl-core's own format, lint and tests, and needs zig. window opens the real window and needs
 # Xvfb, DACTYL_HERDR_APP=/path and DACTYL_CORE=/path. neither is part of all
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 syntax() {
-  for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh core/distribution/install.sh; do
+  for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh tools/zig-cache.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh core/distribution/install.sh; do
     sh -n "$f"
   done
   for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh clients/linux/tools/test-setup.sh services/install/test-public.sh; do
@@ -101,6 +101,8 @@ compat() {
   if [ "$part" = all ] || [ "$part" = cli ]; then
     "${scratch[@]}" bash compat/rex-cli/test.sh
     "${scratch[@]}" DACTYL_CLI_FAST=0 bash compat/rex-cli/test.sh
+  fi
+  if [ "$part" = all ] || [ "$part" = fast ]; then
     "${scratch[@]}" python3 -B compat/rex-cli/test_fast.py
   fi
   if [ "$part" = all ] || [ "$part" = lua ]; then
@@ -115,6 +117,7 @@ compat() {
   fi
 }
 compat-cli() { compat cli; }
+compat-fast() { compat fast; }
 compat-lua() { compat lua; }
 compat-serve() { compat serve; }
 
@@ -124,8 +127,14 @@ core() {
   cargo fmt --all -- --check
   cargo clippy --locked --all-targets -- -D warnings
   [ -n "${DC_OLD_BIN:-}" ] || echo "the update tests in tests/upgrade.rs skip themselves: set DC_OLD_BIN to the last release's dactyl-core to run them"
-  env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET -u DC_SESSION \
-    cargo test --locked --no-fail-fast
+  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET -u DC_SESSION)
+  if command -v cargo-nextest >/dev/null; then
+    # nextest runs every test but the ones in doc comments
+    "${scratch[@]}" cargo test --locked --doc
+    "${scratch[@]}" cargo nextest run --locked --no-fail-fast
+  else
+    "${scratch[@]}" cargo test --locked --no-fail-fast
+  fi
 }
 
 window() {
@@ -136,7 +145,7 @@ window() {
 [ $# -gt 0 ] || set -- syntax mods bench install site
 [ "$*" != all ] || set -- syntax mods bench install site compat
 for name in "$@"; do
-  case $name in syntax | mods | bench | install | site | compat | compat-cli | compat-lua | compat-serve | core | window) ;; *) echo "no check called $name" >&2; exit 2 ;; esac
+  case $name in syntax | mods | bench | install | site | compat | compat-cli | compat-fast | compat-lua | compat-serve | core | window) ;; *) echo "no check called $name" >&2; exit 2 ;; esac
 done
 for name in "$@"; do
   echo "== $name"

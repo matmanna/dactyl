@@ -21,6 +21,7 @@ concurrency:
 env:
   RUST_TOOLCHAIN: 1.95.0
   ZIG_VERSION: 0.16.0
+  ZIG: ${{ github.workspace }}/tools/zig-cache.sh
 
 jobs:
   window:
@@ -51,6 +52,13 @@ jobs:
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .zig-cache
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/scripts/fetch-ghostty.sh', 'core/crates/ghostty-vt/**') }}
 
       - if: steps.core-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
