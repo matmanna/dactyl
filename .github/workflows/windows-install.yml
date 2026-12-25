@@ -1,0 +1,36 @@
+name: windows-install
+
+# the windows installer, updater and uninstaller in a scratch profile, from a local release folder with stand-in
+# programs. a windows minute costs two linux ones, so it runs only when their files change
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - services/install/*.ps1
+      - services/install/test-windows.py
+      - clients/linux/setup/merge.ps1
+      - core/distribution/install.ps1
+      - .github/workflows/windows-install.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      # releases are made on linux
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install, update, refuse, uninstall
+        run: python -X utf8 services/install/test-windows.py

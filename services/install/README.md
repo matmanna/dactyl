@@ -16,6 +16,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - nothing about the caller is stored: no address, no user agent
 - `GET /install.ps1`: the windows installer (dactyl-core, window app, Dactyl's files), counted when the user agent says powershell
 - `GET /uninstall.ps1`: the windows uninstaller
+- `/releases/update.ps1`: the windows updater, which the installer puts beside the uninstaller
 - `GET /uninstall`: the uninstall script
 - `GET /count`: `{"total": n, "today": n}`
 - `GET /releases/...`: the files in `dist/releases/`, served as static assets
@@ -54,7 +55,11 @@ curl -fsSL https://get.dactyl.fly | sh
 - the window looks once a day and shows a notice; a click asks, then updates. `"updates": "off"` in the window's settings stops the daily look
 - a source checkout, a nix store copy or a pacman, apt or dnf package is refused, with what to do instead
 - `uninstall.sh` refuses when only a pacman, apt or dnf package is installed
-- windows has no update command yet: run the install command again
+- on windows `dactyl update` runs `update.ps1`, with the same options and rules
+  - it needs one more run of the install command first, on an install from 0.1.0-beta.8 or before
+  - the window has to be closed when the window app or the hc shim changed: it stops before changing anything and says so
+  - the window does not look for updates by itself there
+- an update keeps what you changed: shortcuts, programs, settings, the theme picked in a layout, and layouts, mods and themes of your own. Dactyl's own mods, themes and the rest of its layouts are replaced. `setup/merge.py` does this on linux and `setup/merge.ps1` on windows
 
 ## publish a release
 
@@ -78,6 +83,7 @@ curl -fsSL https://get.dactyl.fly | sh
 ## limits
 
 - `install.sh` finishes on linux x86_64 and aarch64 only; the macos dactyl-core build is published, but this script does not install it
+- on windows the `dactyl` command has only `update`. the command line in `compat/rex-cli` needs unix sockets, `pwd` and `os.getuid`, which python on windows does not have
 - on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
 - the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature
@@ -96,6 +102,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
 - `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
+- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, kept edits, refused files and uninstall in a scratch profile, with stand-ins for dactyl-core and the window app
 - not checked: running the macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
 
 ## linux arm (aarch64)
