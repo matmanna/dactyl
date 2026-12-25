@@ -8,7 +8,7 @@ if [ -e "$out" ]; then
     exit 1
 fi
 mkdir -p "$out/app" "$out/bin"
-cp "$here/dactyl-rexd" "$here/rex" "$here/snapshot.py" "$here/../rex-lua/rexlayout.py" "$out/app/"
+cp "$here/dactyl-rexd" "$here/rex" "$here/snapshot.py" "$here/../rex-lua/rexlayout.py" "$here/../rex-lua/coreconn.py" "$out/app/"
 for name in rex dactyl-rexd; do
     printf '#!/bin/sh\nexec /usr/bin/python3 -B /opt/bridge/app/%s "$@"\n' "$name" > "$out/bin/$name"
 done

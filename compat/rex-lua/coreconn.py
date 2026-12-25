@@ -1,0 +1,181 @@
+"""one connection to dactyl-core: its unix socket when that is plainly the user's own, else `dcore connect`"""
+import io
+import os
+import re
+import socket
+import stat
+import struct
+import subprocess
+import sys
+
+PIPE = subprocess.PIPE
+# the longest unix socket path on linux, less what dcore adds to it for a holder
+MAX_PATH = 107 - len(".holder.sock") - 9
+
+
+def is_dcore(binary, env):
+    """only the program itself chooses its socket as socket_path does; a script by its name can do anything"""
+    # slow to import, and the lua host starts without it
+    import shutil
+    found = shutil.which(binary, path=env.get("PATH"))
+    try:
+        found = os.path.realpath(found or "")
+        with open(found, "rb") as f:
+            return os.path.basename(found) in ("dcore", "dactyl-core") and f.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
+def names_socket(env):
+    """whether config.toml may set `socket`. dcore ignores a broken file, so only dcore can say"""
+    base = env.get("XDG_CONFIG_HOME") or env.get("HOME") and os.path.join(env["HOME"], ".config")
+    if not base:
+        return True
+    try:
+        with open(os.path.join(base, "dactyl-core", "config.toml"), "rb") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return any(b"socket" in line or b"\\" in line for line in lines if not line.lstrip().startswith(b"#"))
+
+
+def socket_path(env):
+    """the path `dcore connect` opens (core's paths.rs), or None when that is for dcore to say"""
+    session = env.get("DC_SESSION", "").strip(" \t\r\n") or "default"
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", session):
+        return None
+    path = env.get("DC_SOCKET")
+    if not path:
+        if names_socket(env):
+            return None
+        run = env.get("XDG_RUNTIME_DIR")
+        if not run:
+            run = "/run/user/%d" % os.getuid()
+            if not os.path.isdir(run):
+                return None
+        path = os.path.join(run, "dactyl-core", session + ".sock")
+    return path if os.path.isabs(path) and len(os.fsencode(path)) <= MAX_PATH else None
+
+
+def ours(path):
+    """a socket of this user, in a folder nobody else can write to"""
+    me = os.geteuid()
+    folder, sock = os.lstat(os.path.dirname(path)), os.lstat(path)
+    return (stat.S_ISDIR(folder.st_mode) and folder.st_uid == me and not folder.st_mode & 0o022
+            and stat.S_ISSOCK(sock.st_mode) and sock.st_uid == me)
+
+
+class Input:
+    def __init__(self, sock):
+        self.sock = sock
+
+    def write(self, data):
+        self.sock.sendall(data)
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def close(self):
+        try:
+            self.sock.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+class Output(io.RawIOBase):
+    def __init__(self, sock):
+        self.sock = sock
+
+    def readable(self):
+        return True
+
+    def fileno(self):
+        return self.sock.fileno()
+
+    def readinto(self, buf):
+        try:
+            return self.sock.recv_into(buf)
+        except ConnectionError:
+            return 0
+
+
+class Direct:
+    """an open socket in the shape of the `dcore connect` child, which only copies bytes"""
+
+    def __init__(self, sock, bufsize):
+        self.sock, self.returncode = sock, None
+        self.stdin, self.stdout, self.stderr = Input(sock), Output(sock), io.BytesIO()
+        if bufsize:
+            self.stdout = io.BufferedReader(self.stdout)
+
+    def poll(self):
+        if self.returncode is None:
+            try:
+                if not self.sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT):
+                    self.kill()
+            except BlockingIOError:
+                pass
+            except OSError:
+                self.kill()
+        return self.returncode
+
+    def wait(self, timeout=None):
+        """until the core has ended its side, as the child does"""
+        if self.returncode is None:
+            self.sock.settimeout(timeout)
+            try:
+                while self.sock.recv(65536):
+                    pass
+            except TimeoutError:
+                raise subprocess.TimeoutExpired("dactyl-core", timeout)
+            except OSError:
+                pass
+            self.kill()
+        return self.returncode
+
+    def kill(self):
+        if self.returncode is None:
+            self.returncode = 0
+            # another thread may be reading
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            self.stdout.close()
+            self.sock.close()
+
+    terminate = kill
+
+
+def direct(env=None, bufsize=-1):
+    """a Direct, or None when `dcore connect` has to start the core, choose the socket or say what is wrong"""
+    if sys.platform != "linux":
+        return None
+    path = socket_path(os.environ if env is None else env)
+    if not path:
+        return None
+    sock = None
+    try:
+        if ours(path):
+            sock = socket.socket(socket.AF_UNIX)
+            sock.connect(path)
+            peer = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            if peer[1] == os.geteuid():
+                return Direct(sock, bufsize)
+    except (OSError, ValueError):
+        pass
+    if sock:
+        sock.close()
+    return None
+
+
+def connect(binary, env=None, bufsize=-1, **options):
+    """raises OSError when the binary cannot be run"""
+    if is_dcore(binary, os.environ if env is None else env):
+        found = direct(env, bufsize)
+        if found:
+            return found
+    return subprocess.Popen([binary, "connect"], stdin=PIPE, stdout=PIPE, env=env, bufsize=bufsize, **options)

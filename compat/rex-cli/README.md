@@ -2,7 +2,7 @@
 
 _rex's command line, carried out on dactyl-core_
 
-one python file, `rex`, that takes `rex` commands and flags and turns each into calls on dactyl-core (through `dcore connect`), edits of the window's layout document and, for focus and zoom, commands to the dactyl window (through `herdr-app do`). it is for scripts and habits written against rex's cli. the command names, flags, json shapes and exit statuses follow rex's public cli reference; the code and help text are dactyl's own.
+one python file, `rex`, that takes `rex` commands and flags and turns each into calls on dactyl-core (over its socket, or through `dcore connect`), edits of the window's layout document and, for focus and zoom, commands to the dactyl window (through `herdr-app do`). it is for scripts and habits written against rex's cli. the command names, flags, json shapes and exit statuses follow rex's public cli reference; the code and help text are dactyl's own.
 
 ## what it does
 

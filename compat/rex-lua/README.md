@@ -281,7 +281,7 @@ start-up time
 ## tests
 
 - `sh tests/smoke.sh`
-  - checks `rexlayout.py` on documents alone (`tests/layout.py`), and what `dactyl-block` draws (`tests/draw.py`)
+  - checks `rexlayout.py` on documents alone (`tests/layout.py`), what `dactyl-block` draws (`tests/draw.py`), and which way `coreconn.py` takes to a core (`tests/connect.py`)
   - checks how a command is waited for, with and without `pidfd_open` (`tests/waiting.py`)
   - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua`, `tests/blocks.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
@@ -299,6 +299,9 @@ start-up time
   - the two talk over a pair of pipes, one json line per request
 - `luablock.py`: the block host, python, started by `dactyl-block`. the terminal, drawing, keys, saved state and the socket, on top of `luahost.py`
   - a redraw writes only the rows that changed, inside synchronized output; a new screen or size writes them all
+- `coreconn.py`: the connection to dactyl-core, shared with `compat/rex-cli`, `compat/rex-serve` and `compat/rex-bridge`
+  - opens the socket `dcore connect` would open, on linux, when the socket, its folder and the program behind it belong to the user and no one else can write to the folder
+  - everything else runs `dcore connect`: no core yet, `socket` in `config.toml`, a `dcore` that is a script
 - `blockapi.py`: what a running block shares with the programs that call it: how to reach its socket, and the checks on what goes in
 - `API.md`: the mapping table
 - `examples/`, `tests/`

@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(HERE, "..", "rex-lua"))
 sys.path.insert(0, HERE)
+import coreconn  # noqa: E402
 import rexlayout  # noqa: E402
 import snapshot  # noqa: E402
 
@@ -52,14 +53,13 @@ def stamp(ms):
     return datetime.fromtimestamp((ms or 0) / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-# ---- dactyl-core, always through `dcore connect` so it applies its own access rules
+# ---- dactyl-core
 
 class Line:
-    """one `dcore connect` process: json lines at first, frames after framed()"""
+    """one connection: json lines at first, frames after framed()"""
 
     def __init__(self, dcore):
-        self.proc = subprocess.Popen([dcore, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, bufsize=0)
+        self.proc = coreconn.connect(dcore, stderr=subprocess.DEVNULL, bufsize=0)
         self.buf, self.lock, self.n = bytearray(), threading.Lock(), 0
 
     def _fill(self):

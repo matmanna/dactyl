@@ -790,7 +790,7 @@ try:
     out = ROOT + "/slot"
     got = run(HERE + "/phone-slot.sh", out)
     check("phone slot is written", got.returncode == 0 and os.access(out + "/start", os.X_OK)
-          and sorted(os.listdir(out + "/app")) == ["dactyl-rexd", "rex", "rexlayout.py", "snapshot.py"], got)
+          and sorted(os.listdir(out + "/app")) == ["coreconn.py", "dactyl-rexd", "rex", "rexlayout.py", "snapshot.py"], got)
     got = run(sys.executable, "-B", out + "/app/dactyl-rexd", "--version")
     check("its copy of the bridge runs on its own", got.returncode == 0, got)
     print("# the rex command line")

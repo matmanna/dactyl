@@ -30,7 +30,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 
 | rex | dactyl | note |
 | --- | --- | --- |
-| server | one dactyl-core | reached with `dcore connect` |
+| server | one dactyl-core | reached over its socket, or with `dcore connect` |
 | session | a space: terminals that share a `herdr.space` label | as the command line. id is `session:<space id>` |
 | window | a tab: terminals that share a `herdr.tab` label | id is `window:<tab id>` |
 | block | a terminal | id is `block:<address>`, such as `block:t7`. a bare address is accepted |
