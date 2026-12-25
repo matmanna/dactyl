@@ -2,7 +2,7 @@
 
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Deck, type Program } from './program-deck';
-import { PROGRAMS } from './program-icons';
+import { PROGRAMS, drawn } from './program-icons';
 import { type Divider, type Rect, type Side, type Tree, insert, leaves, move, place, remove, setRatio, zoneAt, zoneRect } from './window-layout';
 
 const LOOKS = [
@@ -102,7 +102,7 @@ function Eye({ dot }: { dot: boolean }) {
 function Logo({ kind }: { kind: Kind }) {
   return (
     <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
-      <path d={PROGRAMS[PROGRAM[kind]].d} />
+      <path {...drawn(PROGRAMS[PROGRAM[kind]], 'currentColor')} />
     </svg>
   );
 }
