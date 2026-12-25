@@ -159,11 +159,10 @@ class Pane:
     def connect(self):
         rx, args = self.rx, self.args
         self.ctl = rx.Control(args.server, args.rex)
-        views = rx.survey(self.ctl)
-        hits = [(v, b) for v in views for _, _, b in rx.blocks_of(v) if b["block_id"] == self.want]
-        if not hits:
+        hit = rx.locate(self.ctl, self.want)
+        if not hit:
             raise Closed()
-        view, blk = hits[0]
+        view, blk = hit
         self.kind = self.ctl.kind(blk)
         self.session, self.block = view["session_id"], blk["block_id"]
         self.ctl.events.clear()
