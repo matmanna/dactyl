@@ -64,6 +64,8 @@ class Term:
                 self.seen += os.read(self.fd, 65536)
             except OSError:
                 time.sleep(seconds)
+                return False
+        return True
 
     def has(self, want, seconds=10):
         end = time.monotonic() + seconds
@@ -75,8 +77,8 @@ class Term:
         os.write(self.fd, text.encode())
 
     def clear(self):
-        while select.select([self.fd], [], [], 0)[0]:
-            self.pump(0)
+        while select.select([self.fd], [], [], 0)[0] and self.pump(0):
+            pass
         self.seen = b""
 
     def wait(self, seconds=10):
@@ -163,6 +165,17 @@ check("block_creator.list", found["test.probe"]["plugin"] == "probe" and "availa
       and found["test.mod"]["plugin"] == "lua" and found["test.mod"]["flavors"][0]["name"] == "hello"
       and found["dactyl.plugin"]["availability"]["reason"] == "plugin_disabled"
       and "plugin" not in found["com.superlogical.terminal"], found)
+said = "print(\"a line\") io.write(\"half a line\")\n"
+with open(config) as f:
+    before = f.read()
+put(config, said + before)
+check("a file that prints still loads", sorted(creators()) == sorted(found), creators())
+for argv in (["config", "check", "--json"], ["actions", "--json"], ["keymap", "--json"]):
+    code, out, err = run(LUA, *argv)
+    check("and %s prints json alone" % argv[0], out[:1] in "[{" and json.loads(out) is not None and "half a line" in err, (out, err))
+code, out, err = run(BLOCK, "types", "--json")
+check("and dactyl-block types", "test.mod.hello" in out and out[:1] == "{" and "a line" in err, (out, err))
+put(config, before)
 t = Term(BLOCK, "run", "test.mod.hello", "--config", config, "--id", "mod")
 check("a lua module plugin's block runs", t.has("from a module"), t.seen)
 t.press("\x03")
@@ -219,6 +232,20 @@ os.unlink(root + "/break")
 t.clear()
 t.press("r")
 check("r tries again", t.has("up pid="), t.seen)
+put(root + "/break", "")
+t.press("fail\r")
+check("it gives up again", t.has("gave up after 3 crashes"), t.seen)
+os.unlink(root + "/break")
+put(config, "rex.plugin{ name = \n")
+t.has("init.lua:")
+t.clear()
+t.press("r")
+check("r with a broken configuration file keeps the block and says why", t.has("The configuration was not loaded. init.lua:"), t.seen)
+configure()
+time.sleep(1)
+t.clear()
+t.press("r")
+check("and works once the file is right", t.has("up pid="), t.seen)
 check("and clears the count", until(lambda: "availability" not in rexj("server", "status", "--json")["plugins"][0]))
 t.press("\r")
 check("status 0 ends the block", t.wait() == 0, t.seen)
@@ -371,6 +398,8 @@ check("a rex plugin offers the creators it names", made_by.get("plugin") == "wir
       and made_by["flavors"][0]["options_schema"]["properties"]["from"] == {"type": "integer"}
       and (made_by["title"], made_by["description"]) == ("Wire", "counts, over rex's plugin pipes")
       and sorted(made_by["api"]["methods"]) == ["add", "leave", "refuse"], found)
+check("and their schemas as it wrote them", {k: m.get("input_schema") for k, m in made_by["api"]["methods"].items()}
+      == {"add": {"type": "object"}, "refuse": {"properties": {}}, "leave": {}}, made_by)
 check("a program that says nothing keeps dactyl's flavor", found.get("dactyl.plugin", {}).get("plugin") == "plain", found)
 creators()
 check("and it was asked once", open(ran).read() == "x\n", open(ran).read())

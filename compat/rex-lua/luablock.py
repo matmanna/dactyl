@@ -907,6 +907,15 @@ class Block(lua.Host):
         finally:
             self.idle = False
 
+    def next_block_event(self):
+        for e in self.events:
+            if not e.get("consumed"):
+                e["consumed"] = True
+                names = [n for n in e["names"] if n in self.handlers]
+                if names:
+                    return {"kind": "event", "names": names, "ev": e["ev"]}
+        return None
+
     def next_message(self, asking=False):
         """the next thing for the block to do. while a callback waits for an answer, only what belongs to the prompt,
         the size and the end are given, and the rest stays queued in its order"""
@@ -934,19 +943,23 @@ class Block(lua.Host):
                     continue
                 return message
             timers = {} if asking else self.timers
+            # as in op_next: a timer that is always due must not keep the events out
+            event = self.next_block_event() if self.timer_ran and not asking else None
+            if not asking:
+                self.timer_ran = False
+            if event:
+                return event
             for i, t in timers.items():
                 if t["active"] and t["due"] <= now:
+                    self.timer_ran = True
                     if t["interval"]:
                         t["due"] = now + t["interval"]
                     else:
                         t["active"] = False
                     return {"kind": "timer", "id": i}
-            for e in [] if asking else self.events:
-                if not e.get("consumed"):
-                    e["consumed"] = True
-                    names = [n for n in e["names"] if n in self.handlers]
-                    if names:
-                        return {"kind": "event", "names": names, "ev": e["ev"]}
+            event = None if asking else self.next_block_event()
+            if event:
+                return event
             if not asking:
                 self.events = []
             due = [t["due"] for t in timers.values() if t["active"]] + ([self.save_at] if self.save_at else [])

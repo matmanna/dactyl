@@ -99,10 +99,43 @@ def descendants(pid):
     return found
 
 
+def holders(procs):
+    """(pid, whether it is in the command's group) of the processes that have the output of these commands open"""
+    pipes = {"pipe:[%d]" % os.fstat(f.fileno()).st_ino for p in procs for f in (p.popen.stdout, p.popen.stderr)
+             if f and not f.closed}
+    groups = {p.group for p in procs}
+    found = []
+    for entry in os.listdir("/proc") if pipes and os.path.isdir("/proc") else []:
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        folder = "/proc/%s/fd/" % entry
+        try:
+            if any(os.readlink(folder + fd) in pipes for fd in os.listdir(folder)):
+                found.append((int(entry), os.getpgid(int(entry)) in groups))
+        except OSError:
+            continue
+    return found
+
+
+def signal_holders(found, sig):
+    """a daemon has a group of its own and is left"""
+    for pid, ours in found:
+        if ours:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+
+
 def stop_commands(procs):
     """end the commands a script started, and what those started. detached ones are left"""
+    left = []
     for p in procs:
-        if p.detach or p.popen.poll() is not None:
+        if p.detach:
+            continue
+        if p.popen.poll() is not None:
+            if p.open:
+                left.append(p)
             continue
         under = descendants(p.popen.pid)
         try:
@@ -114,6 +147,21 @@ def stop_commands(procs):
                 os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
+    signal_holders(holders(left), signal.SIGTERM)
+
+
+def terminals_in(request):
+    """how many terminals a call opens: the blocks of its layout, or one"""
+    args = request.get("args")
+    todo, blocks = [args.get("layout") if isinstance(args, dict) else None], 0
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            blocks += "block" in node
+            split = node.get("split")
+            if isinstance(split, dict):
+                todo += [split.get("before"), split.get("after")]
+    return max(1, blocks)
 
 
 def scope(conf):
@@ -268,9 +316,9 @@ class Box:
         if self.conf["calls"] and self.calls > self.conf["calls"]:
             self.end(host, "it made more than %d calls in 10 seconds (calls)" % self.conf["calls"])
         if request.get("op") == "call" and request.get("method") in OPENS:
-            self.opens += 1
+            self.opens += terminals_in(request)
             if self.conf["opens"] and self.opens > self.conf["opens"]:
-                self.end(host, "it opened more than %d terminals in 10 seconds (opens)" % self.conf["opens"])
+                self.end(host, "it asked for more than %d terminals in 10 seconds (opens)" % self.conf["opens"])
 
     def too_many(self, procs):
         limit = self.conf["processes"]
