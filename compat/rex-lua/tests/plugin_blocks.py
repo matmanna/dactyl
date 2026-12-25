@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """block plugins and reloading, in a pty and in dactyl-core terminals. run by smoke.sh, which sets up the throwaway server"""
-import fcntl, json, os, pty, select, shutil, signal, struct, subprocess, sys, termios, time
+import fcntl, json, os, pty, select, shutil, signal, stat, struct, subprocess, sys, termios, time
 
 from harness import check, finish, run, until
 
@@ -424,6 +424,9 @@ out = rex("config", "check")[1]
 check("a wrong probe is noted", "quiet: probe is true or false" in out and "lua: probe is for a command" in out, out)
 put(config, WIRED)
 open(log, "w").close()
+sockets = os.path.join(os.environ["XDG_RUNTIME_DIR"], "dactyl-block")
+os.makedirs(sockets, exist_ok=True)
+os.chmod(sockets, 0o755)
 base = rexj("new", "wire", "--json", "--", "sleep", "600")["block_ids"][0]
 code, out, err = rex("block", "new", "-b", base, "example.wire.counter", '{"from": 5}', "--json")
 made = json.loads(out)["block_ids"][0] if code == 0 else ""
@@ -437,6 +440,8 @@ def call(*argv):
 check("the pane shows what it prints", until(lambda: "counter from 5" in screen()), screen())
 check("a method answers", until(lambda: call("add", '{"n": 2}')[1].strip() == '{"count":7}'), call("add", '{"n": 0}'))
 code, out, err = call("refuse")
+check("only this account can reach its socket", stat.S_IMODE(os.stat(sockets).st_mode) == 0o700
+      and {stat.S_IMODE(e.stat().st_mode) for e in os.scandir(sockets)} == {0o600}, [oct(e.stat().st_mode) for e in os.scandir(sockets)])
 check("a method's error is shown", code == 1 and "bad_request: not this time" in err, err)
 code, out, err = call("nosuch")
 check("an unknown method", code == 1 and "nosuch" in err, err)
