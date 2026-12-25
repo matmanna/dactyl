@@ -423,7 +423,7 @@ export default class DactylStudioSidebar extends View {
     }
     if (!list.length) rows.push(asleep(t, needle ? "No matches" : "No sessions yet"));
     // activity replaces the list with one card per reporting agent, grouped by state
-    if (activity) rows.splice(0, rows.length, ...activityCards(t, this));
+    if (activity) rows.splice(0, rows.length, ...activityCards(t, this, undefined, undefined, cx));
     // Footer: theme, spacer, search, activity
     const blocked = agentList.filter((a) => a.status === "blocked").length;
     const footBtn = (id, icon, action, badge, on) =>
