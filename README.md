@@ -54,7 +54,16 @@ sudo dnf install dactyl
 nix profile install github:matmanna/dactyl
 ```
 
+on nixos or with home-manager, add `github:matmanna/dactyl` as the flake input `dactyl`, then:
+
+```nix
+imports = [ inputs.dactyl.nixosModules.default ]; # homeModules.default for home-manager
+programs.dactyl.enable = true;
+```
+
 - needs flakes turned on
+- the module only installs the package (and on nixos turns on `hardware.graphics`). it writes none of your settings
+- `programs.dactyl.package` picks another build: `dactyl-source-core` in the flake's packages has dactyl-core built from source. the window app is always its publisher's binary
 - meant for nixos. elsewhere the window does not find your graphics driver, so use one of the others
 
 </details>
