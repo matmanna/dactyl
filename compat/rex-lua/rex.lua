@@ -1685,7 +1685,8 @@ end
 
 local function check_args(action, args)
   local spec = action.args
-  if type(spec) ~= "table" or spec.type ~= nil then return end
+  if type(spec) ~= "table" then return end
+  if spec.type ~= nil then return request("check_args", { args = plain(args), schema = plain(spec) }).v end
   local names = {}
   for k, v in pairs(spec) do names[#names + 1] = k .. (v:match("%?$") and "?" or "") end
   table.sort(names)
@@ -1701,6 +1702,25 @@ local function check_args(action, args)
   for k, v in pairs(spec) do
     if not v:match("%?$") and args[k] == nil then return string.format('argument "%s" is required', k) end
   end
+end
+
+-- KEY=VALUE from a command line, read as the action's schema says: "7" stays text for a string argument
+local function shaped(action, args, raw)
+  local spec = action.args
+  if type(spec) ~= "table" or type(raw) ~= "table" then return args end
+  local props = spec.type ~= nil and (type(spec.properties) == "table" and spec.properties or {}) or spec
+  for k, text in pairs(raw) do
+    local want = props[k]
+    if type(want) == "table" then want = want.type end
+    if type(want) == "string" then want = want:gsub("%?$", "") end
+    if want == "string" then
+      args[k] = text
+    elseif want == "array" or want == "object" then
+      local ok, value = pcall(json.decode, text)
+      if ok and type(value) == "table" then args[k] = value end
+    end
+  end
+  return args
 end
 
 local load_config
@@ -2580,7 +2600,7 @@ local function main()
     if boot.action then
       local action = actions[boot.action]
       if not action then fail("the file defines no action named " .. boot.action) end
-      local result, failure = run_action(action, boot.args, boot.origin)
+      local result, failure = run_action(action, shaped(action, boot.args, boot.raw), boot.origin)
       if failure then fail(failure) end
       local ok, problem = pcall(show, result)
       if not ok then fail(problem) end
@@ -2609,7 +2629,7 @@ local function main()
         finish(0)
       end
       boot.action = found.action
-      boot.args = found.args or {}
+      boot.args, boot.raw = found.args or {}, nil
     end
     local action = actions[boot.action]
     if not action and not tostring(boot.action):find(".", 1, true) then fail("no action named " .. tostring(boot.action)) end
@@ -2619,7 +2639,7 @@ local function main()
       finish(0)
     end
     request("limit", { kind = "action", what = boot.action })
-    local result, failure = run_action(action, boot.args, boot.origin)
+    local result, failure = run_action(action, shaped(action, boot.args, boot.raw), boot.origin)
     request("limit")
     if failure then fail(failure) end
     local ok, problem = pcall(show, result)

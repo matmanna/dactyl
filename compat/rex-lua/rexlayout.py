@@ -36,6 +36,33 @@ def new_id(prefix):
     return prefix + uuid.uuid4().hex
 
 
+def shell_argv(command, shell=None, interactive=False, remote=False):
+    """the argv that starts command in a login shell's environment, as rex does, and whether the shell can do that"""
+    command = list(command or [])
+    if shell == "none" or not (command or shell or interactive):
+        return command, True
+    if not shell:
+        import pwd
+        shell = "sh" if remote else os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell or "sh"
+    flags = ["-l"] + (["-i"] if interactive else [])
+    kind = os.path.basename(shell)
+    if not command:
+        return [shell] + flags, True
+    if kind == "fish":
+        return [shell] + flags + ["-c", "exec $argv"] + command, True
+    if kind in ("sh", "bash", "zsh", "dash", "ksh"):
+        return [shell] + flags + ["-c", 'exec "$@"', shell] + command, True
+    return command, False
+
+
+def unwrapped(argv):
+    """the command shell_argv was given, for an argv it made"""
+    for run, skip in (('exec "$@"', 2), ("exec $argv", 1)):
+        if argv and argv[1:2] == ["-l"] and run in argv[2:5]:
+            return argv[argv.index(run) + skip:]
+    return argv
+
+
 def terminal_of(node):
     return (node.get("content") or {}).get("terminal") if isinstance(node, dict) else None
 
@@ -359,6 +386,35 @@ def rects(node, x=0.0, y=0.0, w=1.0, h=1.0, out=None):
             rects(c, x + offset * w, y, w * part, h, out)
         offset += part
     return out
+
+
+def tree(node, blocks, split_id, rect=(0, 0, 1, 1), nested=False):
+    """rows and columns of any width as rex's two-way splits. blocks maps terminals to block ids, the rest are left out"""
+    term = terminal_of(node)
+    if term:
+        return {"rect": list(rect), "block_id": blocks[term]} if term in blocks else None
+    kids = [c for c in node.get("children") or [] if any(t in blocks for t in leaves(c))]
+    if not kids:
+        return None
+    if len(kids) == 1:
+        return tree(kids[0], blocks, split_id, rect)
+    weights = [_weight(c) for c in kids]
+    ratio = weights[0] / (sum(weights) or 1)
+    across = node.get("type") != "column"
+    x, y, w, h = rect
+    first = (x, y, w * ratio, h) if across else (x, y, w, h * ratio)
+    second = (x + w * ratio, y, w * (1 - ratio), h) if across else (x, y + h * ratio, w, h * (1 - ratio))
+    rest = {"id": node.get("id"), "type": node.get("type"), "children": kids[1:]}
+    return {"rect": list(rect), "split": {
+        "split_id": split_id(node.get("id"), len(kids), nested),
+        "direction": "horizontal" if across else "vertical", "ratio": round(ratio, 6),
+        "before": tree(kids[0], blocks, split_id, first), "after": tree(rest, blocks, split_id, second, True)}}
+
+
+def order_of(layout):
+    if layout.get("block_id"):
+        return [layout["block_id"]]
+    return order_of(layout["split"]["before"]) + order_of(layout["split"]["after"])
 
 
 def neighbor(root, addr, direction, wrap=False):

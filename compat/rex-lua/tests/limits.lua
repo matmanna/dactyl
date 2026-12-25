@@ -19,6 +19,12 @@ rex.action{ name = "lists", title = "Lists", args = { items = "array" }, run = f
   return "got " .. #args.items
 end }
 
+rex.action{ name = "typed", title = "Typed", args = { branch = "string", n = "integer?", on = "boolean?", list = "array?" },
+  run = function(_, a) return type(a.branch) .. " " .. a.branch .. " " .. type(a.n) .. " " .. type(a.on) .. " " .. type(a.list) end }
+rex.action{ name = "schema", title = "Schema", args = { type = "object", required = { "to" }, additionalProperties = false,
+  properties = { to = { type = "string", enum = { "1", "2" } }, n = { type = "integer", maximum = 5 } } },
+  run = function(_, a) return type(a.to) .. " " .. a.to end }
+
 rex.bind("ctrl+b", spin)
 rex.bind("ctrl+s", function() rex.sleep(30) end)
 rex.bind("ctrl+q", "quick")

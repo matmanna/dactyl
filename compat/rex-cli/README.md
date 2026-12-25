@@ -27,7 +27,8 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - only for repositories on this machine
 - targets as in rex: a full id, a label, a window position, or the end of an id
 - exit statuses as in rex: 0 ok, 1 failed, 2 bad command line, 3 target not found, 4 server unreachable
-- forwards, file copy and `rex open` when the server is this machine
+- file copy to and from this machine or another one that dactyl-core knows
+- forwards and `rex open` when the server is this machine
 - a command that is not built exits 1 with one line: `rex: the command 'terminfo status' is not supported yet`
 
 ## what is covered
@@ -37,11 +38,16 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - focus and zoom need the dactyl window open
   - `rex skill setup` installs hooks for claude and codex only
   - `rex do` takes rex's client action names that have a window command, and dactyl's own window commands
-  - `rex api list` and `describe` show dactyl-core's methods, not rex's
+  - `rex api list` shows rex's methods that work here, then dactyl-core's own
   - lua scripts, custom actions and rex's api methods are run by `compat/rex-lua/dactyl-lua`
 
 ## changed from earlier versions
 
+- an unknown command exits 2, where it exited 1
+- `cp` moves its files into place after all of them are copied, and `label:path` reaches another machine
+- `api describe` of a name that rex and dactyl-core share shows rex's, and `api list --json` starts with rex's methods
+- `server stop --if-idle` also counts sessions without a live terminal and attached clients
+- text output writes control characters in names, titles and folders as `\x1b`. `rex ls` and json are as before
 - `block inspect`, `block types` and `actions` name the terminal `com.superlogical.terminal`. `dev.dactyl.terminal` is still accepted as input
 - `block call process` returns `{child, foreground}`, where it returned the foreground program alone
 - `block call format` returns `content`, where it returned `text`

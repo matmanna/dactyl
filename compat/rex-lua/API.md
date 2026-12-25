@@ -48,7 +48,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `rex do - < FILE` | `dactyl-lua do - < FILE` | works |
 | `rex do ACTION` | `dactyl-lua do ACTION` | works |
 | `rex do ACTION` with a dotted client action | `dactyl-lua do pane.split direction=right --window` | partial: 50 action names are mapped to window commands, the rest are refused |
-| `KEY=VALUE` arguments, typed by how they are written | same | works |
+| `KEY=VALUE` arguments | typed by what the action declares, else by how they are written | works |
 | `--args JSON`, `--args @FILE`, `--args -` | same | works |
 | `-s SESSION` | the label or id of the session calls default to | works |
 | `-b BLOCK` | address, terminal name or `rex.label` | works |
@@ -99,8 +99,13 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `rex.session.<method>(args)` returns a table, or nil and a message | same | works |
 | an unknown `rex.session` name raises with a suggestion | same | works |
 | `session_id` is filled in | same | works |
-| `rex.call(method, args)` | rex names below, plus every dactyl-core method (`terminal.list`, `doc.get`, `server.status`, ...) | partial: rex methods outside this page (`hosts.*`, `server.*`, `client.*` but `perform`) raise as unknown |
+| `rex.call(method, args)` | rex names below, plus every dactyl-core method (`terminal.list`, `doc.get`, `server.status`, ...) | partial: rex methods outside this page (other `hosts.*`, `server.*` and `client.*` names) raise as unknown |
 | `rex.call("session.list")` | every space with terminals | works |
+| `rex.call("session.create", ...)` | a space with one tab for each of `initial_windows` | partial: at least one window, since a space without terminals does not last. `focus` as in `new_window` |
+| `rex.call("session.move", ...)` | the order of spaces in the window's document | works |
+| `rex.call("client.list")` | as `list_clients` | partial: same limits |
+| `rex.call("hosts.list")` | `machine.list`, as `{ hosts }` | partial: the fields are dactyl's |
+| `rex.call("server.whoami")` | the user of this process | partial: `principal` is the user, `account` is that user's name |
 | `rex.call("block.close", ...)` | `terminal.kill` then `terminal.rm` | works |
 | `rex.call("block.event", ...)` | `paste` and `key` events | partial: no `mouse`, `wheel`, `focus` |
 | `rex.call("block.method", ...)` | the terminal methods below | works |
@@ -118,8 +123,8 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `rex.layout.horizontal`, `rex.layout.vertical` | build the table | works |
 | flavor `com.superlogical.terminal.shell` | a dactyl-core terminal | works |
 | any other flavor | a block type the configuration file declares opens in a terminal running `dactyl-block`, others are refused with `not_found` | partial: see custom blocks. `initial_input` is not sent to one |
-| option `command` | the terminal's argv | partial: started directly, never through the login shell |
-| option `shell` | ignored | not possible yet: dactyl-core picks the shell from its config |
+| option `command` | a list of strings, run through a login shell. a plain string is refused | works |
+| option `shell` | `sh`, `bash`, `zsh`, `fish` or a path. `none` starts `command` itself | works |
 | option `cwd` | same. default is where `dactyl-lua` runs | works |
 | option `initial_input` | typed once the terminal starts; a line ending in return is pasted and submitted | works |
 | option `exit = { on_completion = false }` | the finished terminal stays (`rm` off) | works |
@@ -129,10 +134,10 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `view` | session id, label, revision, windows with their blocks | partial: each window has `block_ids` and `blocks`, no layout tree. revision counts only what this run saw |
+| `view` | session id, label, revision, windows with `block_ids`, `blocks` and one tiled layer that holds the layout tree | partial: a `split_id` can be an anchor of `new_split`. revision counts only what this run saw |
 | `list_blocks` | every terminal, `placed` or `detached` | works |
 | `list_clients` | the window, with `--window`, and the connections attached to terminals | partial: ids and fields are dactyl's own, no label or program name |
-| `describe_block` | label, placement, window. for a lua block, `api.methods`, `api.keys` and `api.events` | partial: a terminal block's `api` holds method names only |
+| `describe_block` | label, placement, window, and `block` with the same fields. for a lua block, `api.methods`, `api.keys` and `api.events` | partial: a terminal block's `api` holds method names only |
 | `new_window` | starts the layout's terminals and draws them as a new tab. in a session the window is not showing, only `focus = true` switches to it | works |
 | `new_split` | starts terminals beside a block or a split and draws them | works |
 | `new_block` | a terminal with no window label | works |
@@ -161,7 +166,7 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | rex | dactyl | state |
 | --- | --- | --- |
 | `format` | `terminal.read`, as `{ content, format }`, with `format` (`text`, `html`, `vt`), `trim` and `unwrap` | partial: `area` is not read as a range. with `area` the screen, without it the screen and 2000 lines of history |
-| `process` | `{ child = { pid, argv }, foreground = { name, cwd, pid, argv } }` | partial: field names are dactyl-core's |
+| `process` | `{ child = { pid, argv }, foreground = { name, cwd, pid, argv } }` | partial: field names are dactyl-core's. `argv` leaves out the login shell around a command |
 | `pwd` | the foreground program's folder | partial: a plain path |
 | `title` | same | works |
 | `size` | `columns` and `rows` | partial: no pixel sizes |
@@ -191,7 +196,7 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | --- | --- | --- |
 | `rex.action{ name, title, run, description, category, keywords, args, repeats }` | kept per load | works |
 | argument types and the `?` suffix | checked before `run` | works |
-| `args` as a json schema | accepted, not checked | partial |
+| `args` as a json schema | checked before `run`: `type`, `enum`, `minimum`, `maximum`, `required`, `properties`, `additionalProperties` and `items` | partial: other keywords are not checked |
 | `ctx.session_id`, `ctx.block_id`, `ctx.origin` | same | works |
 | `ctx.client_id`, `ctx.server` | `client_id` is `window` with `--window` | partial |
 | an action's result is printed, nil and true print nothing | same | works |
