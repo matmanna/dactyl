@@ -1,0 +1,578 @@
+{
+  "meta": {
+    "date": "2026-12-24",
+    "machine": "AMD Ryzen 7 7840HS, 16 threads, Linux 7.2.9",
+    "blood": "0.0.22, --opt 3 --lto full",
+    "python": "3.14.7",
+    "luajit": "2.1",
+    "dactyl_core": "0.1.23 (installed release build)",
+    "python_side": "beta8-fixes at 26fc532",
+    "method": "whole command, tools taking turns, 7 rounds, median with min and max of every run",
+    "load_average_1m": {
+      "commands": [
+        0.78,
+        0.83
+      ],
+      "loop": [
+        2.43,
+        3.01
+      ],
+      "submit": [
+        5.28,
+        3.44
+      ],
+      "block": [
+        4.56,
+        4.16
+      ]
+    },
+    "columns": {
+      "python": "compat/rex-cli/dactyl (or rex-lua/dactyl-block), bytecode cached",
+      "blood": "dactyl-blood (or dactyl-block-blood), straight to the core's socket",
+      "blood, dcore connect": "dactyl-blood reaching the core through a dcore connect child, as the python does",
+      "dcore": "the nearest rust command; not the same work"
+    }
+  },
+  "rows": [
+    {
+      "name": "version, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 28.618,
+          "min": 27.43,
+          "max": 33.517,
+          "runs": 70
+        },
+        "blood": {
+          "median": 1.885,
+          "min": 1.454,
+          "max": 2.319,
+          "runs": 70
+        },
+        "dcore": {
+          "median": 1.087,
+          "min": 0.793,
+          "max": 1.297,
+          "runs": 70
+        }
+      }
+    },
+    {
+      "name": "ls --json, 4 sessions, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 30.734,
+          "min": 29.418,
+          "max": 33.955,
+          "runs": 70
+        },
+        "blood": {
+          "median": 0.857,
+          "min": 0.558,
+          "max": 1.268,
+          "runs": 70
+        },
+        "blood, dcore connect": {
+          "median": 2.376,
+          "min": 1.843,
+          "max": 3.384,
+          "runs": 70
+        },
+        "dcore": {
+          "median": 1.472,
+          "min": 1.082,
+          "max": 2.934,
+          "runs": 70
+        }
+      }
+    },
+    {
+      "name": "send TEXT, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 38.342,
+          "min": 33.959,
+          "max": 44.973,
+          "runs": 70
+        },
+        "blood": {
+          "median": 1.195,
+          "min": 0.887,
+          "max": 1.854,
+          "runs": 70
+        },
+        "blood, dcore connect": {
+          "median": 4.571,
+          "min": 3.756,
+          "max": 7.036,
+          "runs": 70
+        }
+      }
+    },
+    {
+      "name": "send --submit TEXT, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 233.777,
+          "min": 232.627,
+          "max": 239.376,
+          "runs": 14
+        },
+        "blood": {
+          "median": 202.768,
+          "min": 201.815,
+          "max": 203.702,
+          "runs": 14
+        },
+        "blood, dcore connect": {
+          "median": 204.239,
+          "min": 203.409,
+          "max": 205.223,
+          "runs": 14
+        },
+        "dcore": {
+          "median": 203.047,
+          "min": 202.084,
+          "max": 203.844,
+          "runs": 14
+        }
+      }
+    },
+    {
+      "name": "wait for a program that has ended, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 35.922,
+          "min": 33.202,
+          "max": 40.694,
+          "runs": 70
+        },
+        "blood": {
+          "median": 0.995,
+          "min": 0.677,
+          "max": 1.461,
+          "runs": 70
+        },
+        "blood, dcore connect": {
+          "median": 3.907,
+          "min": 3.355,
+          "max": 5.724,
+          "runs": 70
+        },
+        "dcore": {
+          "median": 1.316,
+          "min": 0.914,
+          "max": 1.562,
+          "runs": 70
+        }
+      }
+    },
+    {
+      "name": "capture, 2000 lines, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 31.561,
+          "min": 30.06,
+          "max": 36.157,
+          "runs": 70
+        },
+        "blood": {
+          "median": 1.279,
+          "min": 0.964,
+          "max": 1.859,
+          "runs": 70
+        },
+        "blood, dcore connect": {
+          "median": 3.064,
+          "min": 2.608,
+          "max": 3.332,
+          "runs": 70
+        },
+        "dcore": {
+          "median": 1.729,
+          "min": 1.287,
+          "max": 3.72,
+          "runs": 70
+        }
+      }
+    },
+    {
+      "name": "version, peak memory of its largest process, mb",
+      "unit": "mb",
+      "values": {
+        "python": {
+          "median": 17.719,
+          "min": 17.684,
+          "max": 17.852,
+          "runs": 3
+        },
+        "blood": {
+          "median": 4.453,
+          "min": 4.363,
+          "max": 4.457,
+          "runs": 3
+        },
+        "dcore": {
+          "median": 3.93,
+          "min": 3.812,
+          "max": 3.93,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "name": "ls --json, 4 sessions, peak memory of its largest process, mb",
+      "unit": "mb",
+      "values": {
+        "python": {
+          "median": 17.75,
+          "min": 17.402,
+          "max": 17.859,
+          "runs": 3
+        },
+        "blood": {
+          "median": 4.586,
+          "min": 4.582,
+          "max": 4.59,
+          "runs": 3
+        },
+        "blood, dcore connect": {
+          "median": 6.566,
+          "min": 6.562,
+          "max": 6.566,
+          "runs": 3
+        },
+        "dcore": {
+          "median": 5.18,
+          "min": 5.18,
+          "max": 5.184,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "name": "send TEXT, peak memory of its largest process, mb",
+      "unit": "mb",
+      "values": {
+        "python": {
+          "median": 17.68,
+          "min": 17.578,
+          "max": 17.844,
+          "runs": 3
+        },
+        "blood": {
+          "median": 4.719,
+          "min": 4.48,
+          "max": 4.719,
+          "runs": 3
+        },
+        "blood, dcore connect": {
+          "median": 6.566,
+          "min": 6.562,
+          "max": 6.582,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "name": "send --submit TEXT, peak memory of its largest process, mb",
+      "unit": "mb",
+      "values": {
+        "python": {
+          "median": 17.59,
+          "min": 17.535,
+          "max": 17.727,
+          "runs": 3
+        },
+        "blood": {
+          "median": 4.586,
+          "min": 4.516,
+          "max": 4.59,
+          "runs": 3
+        },
+        "blood, dcore connect": {
+          "median": 6.562,
+          "min": 6.535,
+          "max": 6.562,
+          "runs": 3
+        },
+        "dcore": {
+          "median": 4.688,
+          "min": 4.664,
+          "max": 4.812,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "name": "wait for a program that has ended, peak memory of its largest process, mb",
+      "unit": "mb",
+      "values": {
+        "python": {
+          "median": 17.777,
+          "min": 17.625,
+          "max": 17.887,
+          "runs": 3
+        },
+        "blood": {
+          "median": 4.715,
+          "min": 4.496,
+          "max": 4.715,
+          "runs": 3
+        },
+        "blood, dcore connect": {
+          "median": 6.562,
+          "min": 6.562,
+          "max": 6.566,
+          "runs": 3
+        },
+        "dcore": {
+          "median": 4.926,
+          "min": 4.719,
+          "max": 4.93,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "name": "capture, 2000 lines, peak memory of its largest process, mb",
+      "unit": "mb",
+      "values": {
+        "python": {
+          "median": 17.719,
+          "min": 17.598,
+          "max": 17.777,
+          "runs": 3
+        },
+        "blood": {
+          "median": 4.59,
+          "min": 4.59,
+          "max": 4.598,
+          "runs": 3
+        },
+        "blood, dcore connect": {
+          "median": 6.566,
+          "min": 6.562,
+          "max": 6.566,
+          "runs": 3
+        },
+        "dcore": {
+          "median": 4.809,
+          "min": 4.805,
+          "max": 4.809,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "name": "memory held while waiting, all its processes (pss), mb",
+      "unit": "mb",
+      "values": {
+        "python": {
+          "median": 13.848,
+          "min": 13.808,
+          "max": 13.849,
+          "runs": 3
+        },
+        "blood": {
+          "median": 2.839,
+          "min": 2.835,
+          "max": 2.839,
+          "runs": 3
+        },
+        "blood, dcore connect": {
+          "median": 8.354,
+          "min": 6.425,
+          "max": 8.358,
+          "runs": 3
+        },
+        "dcore": {
+          "median": 0.91,
+          "min": 0.91,
+          "max": 0.914,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "name": "wait: from the program's last act to the command's exit, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 9.662,
+          "min": 9.326,
+          "max": 10.353,
+          "runs": 7
+        },
+        "blood": {
+          "median": 0.946,
+          "min": 0.828,
+          "max": 1.05,
+          "runs": 7
+        },
+        "blood, dcore connect": {
+          "median": 2.797,
+          "min": 2.192,
+          "max": 3.127,
+          "runs": 7
+        },
+        "dcore": {
+          "median": 3.045,
+          "min": 2.897,
+          "max": 3.396,
+          "runs": 7
+        }
+      }
+    },
+    {
+      "name": "ls --json, 100 sessions, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 34.899,
+          "min": 33.196,
+          "max": 40.237,
+          "runs": 70
+        },
+        "blood": {
+          "median": 4.053,
+          "min": 3.695,
+          "max": 4.807,
+          "runs": 70
+        },
+        "blood, dcore connect": {
+          "median": 5.905,
+          "min": 5.256,
+          "max": 6.453,
+          "runs": 70
+        },
+        "dcore": {
+          "median": 5.744,
+          "min": 4.923,
+          "max": 7.735,
+          "runs": 70
+        }
+      }
+    },
+    {
+      "name": "for scale, ms",
+      "unit": "ms",
+      "values": {
+        "/usr/bin/true": {
+          "median": 0.351,
+          "min": 0.238,
+          "max": 0.437,
+          "runs": 70
+        }
+      }
+    },
+    {
+      "name": "50 rounds of send, wait, capture (150 commands), ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 7123.527,
+          "min": 6681.42,
+          "max": 8386.453,
+          "runs": 7
+        },
+        "blood": {
+          "median": 542.182,
+          "min": 520.076,
+          "max": 746.293,
+          "runs": 7
+        },
+        "blood, dcore connect": {
+          "median": 1066.404,
+          "min": 1058.555,
+          "max": 1199.475,
+          "runs": 7
+        }
+      }
+    },
+    {
+      "name": "10 rounds of send --submit, wait, capture (30 commands), ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 3707.852,
+          "min": 3683.265,
+          "max": 3806.272,
+          "runs": 7
+        },
+        "blood": {
+          "median": 2593.855,
+          "min": 2589.469,
+          "max": 2600.181,
+          "runs": 7
+        },
+        "dcore": {
+          "median": 2590.628,
+          "min": 2589.782,
+          "max": 2600.128,
+          "runs": 7
+        }
+      }
+    },
+    {
+      "name": "files.lua, start to first drawing, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 52.012,
+          "min": 47.658,
+          "max": 155.004,
+          "runs": 35
+        },
+        "blood": {
+          "median": 7.854,
+          "min": 6.877,
+          "max": 13.383,
+          "runs": 35
+        }
+      }
+    },
+    {
+      "name": "files.lua, key to redraw, ms",
+      "unit": "ms",
+      "values": {
+        "python": {
+          "median": 0.396,
+          "min": 0.18,
+          "max": 2.894,
+          "runs": 700
+        },
+        "blood": {
+          "median": 0.322,
+          "min": 0.13,
+          "max": 7.846,
+          "runs": 700
+        }
+      }
+    },
+    {
+      "name": "files.lua, memory of the host and lua (pss), mb",
+      "unit": "mb",
+      "values": {
+        "python": {
+          "median": 13.835,
+          "min": 13.815,
+          "max": 13.959,
+          "runs": 7
+        },
+        "blood": {
+          "median": 5.052,
+          "min": 4.927,
+          "max": 5.054,
+          "runs": 7
+        }
+      }
+    }
+  ]
+}

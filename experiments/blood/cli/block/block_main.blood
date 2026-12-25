@@ -1,0 +1,436 @@
+namespace dlb
+
+@derive(Copy)
+@repr(C)
+pub struct WinSize { rows: u16, cols: u16, x: u16, y: u16 }
+
+@derive(Copy)
+@repr(C)
+pub struct Termios { words: [u32; 15] }
+
+pub extern service T {
+    fn winsize(fd: i32, request: u64, mut size: WinSize) -> i32 = "ioctl";
+    fn tcgetattr(fd: i32, mut t: Termios) -> i32 = "tcgetattr";
+    fn tcsetattr(fd: i32, how: i32, t: Termios) -> i32 = "tcsetattr";
+    fn cfmakeraw(mut t: Termios) = "cfmakeraw";
+    fn sigprocmask(how: i32, set: SigSet, old: Option<SigSet>) -> i32 = "sigprocmask";
+    fn signalfd(fd: i32, set: SigSet, flags: i32) -> i32 = "signalfd";
+    fn isatty(fd: i32) -> i32 = "isatty";
+}
+
+struct Screen {
+    old: Termios, on: bool, signals: i32, incoming: Vec<str>, offsets: Vec<i64>, shown: Vec<str>, drawn: bool, width: u64, height: u64,
+    typed: std.bytes.Bytes, ended: bool,
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let argv = std.os.args()
+    let env = std.sys.Env.vars()
+    provide { C, C2, Lua, T } { block_run(argv, move env) }
+}
+
+fn block_run(argv: Vec<str>, move env: Vec<(str, str)>) -> u8 needs { C, C2, Lua, T } {
+    if argv.len() != 2 || argv[0] != "run" || !is_file(argv[1]) { die("usage: dactyl-block-blood run FILE", 2) }
+    if T.isatty(0) != 1 || T.isatty(1) != 1 { die("dactyl-block run needs a terminal", 1) }
+    let _ = C.signal(13, 1)
+    let o = parse_do(["do", "-e", ""], 1)
+    let h = Host {
+        opts: o, env, socket: "", core: Conn.closed(), events_conn: Conn.closed(), subscribed: false, terms_ready: false,
+        core_gone: false, terms: [], queue: [], seq: 0, handlers: [], timers: [], procs: [], next_proc: 0, cbq: [],
+        sid: "", has_sid: false, pending: false, boot: "", lua_pid: 0, lua_r: -1, lua_w: -1,
+        lua_buf: std.bytes.Bytes.new(), lua_state: 0, lua_reply: std.bytes.Bytes.new(), deadline: 0, limit_at: 0, limit_text: "", revision: 0, features: "",
+    }
+    h.socket = socket_path(h)
+    let sid = h.home_session() catch { Failure { text, .. } => {
+        die(text, 1)
+        ""
+    } }
+    let s = Screen {
+        old: Termios { words: [0; 15] }, on: false, signals: -1, incoming: [], offsets: [], shown: [], drawn: false, width: 0, height: 0,
+        typed: std.bytes.Bytes.new(), ended: false,
+    }
+    measure(mut s)
+    let name = base_name(argv[1])
+    let ident = if name.ends_with(".lua") { name[0..name.len() - 4].clone() } else { name }
+    let block = current_block(h)
+    h.boot = "{\"mode\":\"block\",\"kind\":\"block\",\"config\":${q(abs_path(argv[1]))},\"flavor\":null,\"id\":${q(ident)},\"options\":{},\"state\":{},\"width\":${s.width},\"height\":${s.height},\"session_id\":${q("session:$sid")},\"block_id\":${if block.len() > 0 { q(block) } else { "null" }},\"origin\":\"block\",\"user_files\":[]}"
+    let dir = env_of(h, "DACTYL_LUA_DIR")
+    if dir.len() == 0 { dir = "${exe_dir()}/../../../compat/rex-lua" }
+    lua_start(mut h, "$dir/rex.lua")
+    loop {
+        let line = read_request(mut h)
+        let req = cur(line.view_of())
+        let op = f_str(req, "op")
+        if op == "done" || op == "stop" { restore(mut s) }
+        let got = try block_op(mut h, mut s, op, req)
+        let reply = std.bytes.Bytes.new()
+        match got {
+            .Ok(v) => reply.push_str("{\"ok\":true,\"v\":$v}\n"),
+            .Err(e) => reply.push_str("{\"ok\":false,\"err\":${q(e.text)},\"raise\":${e.raise}}\n"),
+        }
+        write_lua(mut h, reply.view_of())
+        if s.ended && !s.on { break }
+    }
+    0
+}
+
+fn measure(mut s: Screen) needs { T } {
+    let w = WinSize { rows: 0, cols: 0, x: 0, y: 0 }
+    let _ = T.winsize(1, 21523, mut w)
+    s.width = if w.cols > 0 { w.cols.to_u64() } else { 80 }
+    s.height = if w.rows > 0 { w.rows.to_u64() } else { 24 }
+}
+
+fn restore(mut s: Screen) needs { C, T } {
+    if !s.on { return }
+    s.on = false
+    let _ = write_all(1, "\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1004l\x1b[?2004l\x1b[?2031l\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l")
+    let _ = T.tcsetattr(0, 1, s.old)
+}
+
+fn block_op(mut h: Host, mut s: Screen, op: str, req: std.json.Cursor) -> str needs { C, Lua, T } fails { Failure } {
+    if op == "block_start" { return start_screen(mut s, req) }
+    if op == "block_draw" { return draw(mut s, req)? }
+    if op == "block_next" { return next_message(mut h, mut s, req)? }
+    if op == "block_title" {
+        let _ = write_all(1, "\x1b]2;${fit(f_str(req, "title"), 80)}\x07")
+        return "null"
+    }
+    // nothing listens to a block here: there is no socket for `dactyl-block events` and no log file
+    if op == "block_emit" || op == "block_log" { return "null" }
+    if op.starts_with("block_") { fail oops("$op is not ported to the blood block host") }
+    dispatch(mut h, op, req)?
+}
+
+fn start_screen(mut s: Screen, req: std.json.Cursor) -> str needs { C, T } {
+    let set = SigSet { words: [0; 16] }
+    set.words[0] = 1 | 2 | 16384 | 134217728
+    let _ = T.sigprocmask(0, set, .None)
+    s.signals = T.signalfd(-1, set, 524288)
+    let _ = T.tcgetattr(0, mut s.old)
+    let raw = s.old
+    T.cfmakeraw(mut raw)
+    let _ = T.tcsetattr(0, 2, raw)
+    let title = f_str(req, "title")
+    if title.len() == 0 { title = f_str(req, "flavor") }
+    let _ = write_all(1, "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?2004h\x1b[?2031h\x1b]11;?\x1b\\\x1b]2;${fit(title, 80)}\x07")
+    s.on = true
+    "null"
+}
+
+fn wide(c: u32) -> bool {
+    (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff)
+        || (c >= 0xfe30 && c <= 0xfe6f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0x1f300 && c <= 0x1f64f) || (c >= 0x1f900 && c <= 0x1f9ff) || (c >= 0x20000 && c <= 0x3fffd)
+}
+
+// the start of the text that fits; control characters become ?
+fn fit(text: str, width: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let p: [u8] = text
+    let used: u64 = 0
+    let i: u64 = 0
+    while i < p.len() {
+        let end = i + 1
+        while end < p.len() && (p[end] & 192) == 128 { end += 1 }
+        let c = p[i]
+        if c == '\t' {
+            for _ in 0..2u64 {
+                used += 1
+                if used <= width { out.push_byte(' ') }
+            }
+        } else if c < 32 || c == 127 {
+            used += 1
+            if used <= width { out.push_byte('?') }
+        } else if c < 128 {
+            used += 1
+            if used <= width { out.push_byte(c) }
+        } else {
+            let code = std.text.decode_char(text, i).c
+            let mark = code >= 0x300 && code <= 0x36f
+            used += if mark { 0 } else if wide(code) { 2 } else { 1 }
+            if used <= width {
+                if code < 0xa0 { out.push_byte('?') } else { out.push_bytes(p[i..end]) }
+            }
+        }
+        if used > width { break }
+        i = end
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn wrapped(text: str, width: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in text.replace("\t", "  ").split("\n") {
+        let line = part.clone()
+        loop {
+            let head = fit(line, width)
+            if head.len() >= line.len() || head.len() == 0 {
+                out.push(head)
+                break
+            }
+            let h: [u8] = head
+            let cut = head.len()
+            let at = head.len()
+            while at > 0 {
+                at -= 1
+                if h[at] == ' ' {
+                    if at > 0 { cut = at }
+                    break
+                }
+            }
+            out.push(head[0..cut].clone())
+            while cut < line.len() && line.byte(cut) == ' ' { cut += 1 }
+            line = line[cut..].clone()
+        }
+    }
+    out
+}
+
+fn sgr_of(node: std.json.Cursor) -> str {
+    let raw = f_raw(node, "style")
+    if raw.starts_with("{") {
+        let sgr = f_str(cur(raw), "sgr")
+        return if sgr.contains("{") || sgr.contains("~") { "" } else { sgr }
+    }
+    let name = f_str(node, "style")
+    if name == "bold" { "1" } else if name == "dim" { "2" } else if name == "reverse" { "7" } else if name == "accent" { "36" } else { "" }
+}
+
+fn paint(text: str, sgr: str) -> str {
+    if sgr.len() > 0 { "\x1b[${sgr}m$text\x1b[0m" } else { text.clone() }
+}
+
+struct Row { text: str, sgr: str }
+struct Part { lines: Vec<str>, list: str }
+
+fn text_of(node: std.json.Cursor, key: str) -> str {
+    let raw = f_raw(node, key)
+    if raw == "null" { "" } else if raw.starts_with("\"") { f_str(node, key) } else { raw }
+}
+
+fn lay(node: std.json.Cursor, width: u64) -> Part fails { Failure } {
+    let kind = f_str(node, "kind")
+    let lines: Vec<str> = []
+    if kind == "list" { return Part { lines, list: std.text.from_utf8_lossy(node.raw() catch { std.json.Bad { .. } => "{}" }) } }
+    if kind == "frame" { fail oops("frames are not ported to the blood block host") }
+    if kind == "input" {
+        lines.push(fit("${text_of(node, "label")}${text_of(node, "value")}_", width))
+    } else if kind == "hints" {
+        let text = ""
+        let hints = node.opt_field("hints") catch { std.json.Bad { .. } => .None }
+        if hints is .Some(all) {
+            let it = all
+            loop {
+                let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+                let .Some(one) = next else { break }
+                if text.len() > 0 { text.push("  ") }
+                text.push("${text_of(one, "key")} ${text_of(one, "label")}")
+            }
+        }
+        for line in wrapped(text, width) { lines.push(paint(line, "2")) }
+    } else {
+        let text = text_of(node, "text")
+        let sgr = sgr_of(node)
+        if f_bool(node, "wrap") {
+            for line in wrapped(text, width) { lines.push(paint(line, sgr)) }
+        } else {
+            for line in text.split("\n") { lines.push(paint(fit(line, width), sgr)) }
+        }
+    }
+    Part { lines, list: "" }
+}
+
+fn draw(mut s: Screen, req: std.json.Cursor) -> str needs { C, T } fails { Failure } {
+    let raw = f_raw(req, "tree")
+    if raw == "null" { return "null" }
+    measure(mut s)
+    let problem = f_str(req, "problem")
+    let height = if problem.len() > 0 { s.height - 1 } else { s.height }
+    let parts: Vec<Part> = []
+    if raw.starts_with("[") {
+        let it = cur(raw)
+        loop {
+            let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(node) = next else { break }
+            parts.push(lay(node, s.width)?)
+        }
+    } else {
+        parts.push(lay(cur(raw), s.width)?)
+    }
+    let fixed: u64 = 0
+    let lists: u64 = 0
+    for p in parts { if p.list.len() > 0 { lists += 1 } else { fixed += p.lines.len() } }
+    let room = if height > fixed { height - fixed } else { 0 }
+    while s.offsets.len() < parts.len() { s.offsets.push(0) }
+    let out: Vec<str> = []
+    let want = ""
+    for i in 0..parts.len() {
+        if parts[i].list.len() == 0 {
+            for l in parts[i].lines { out.push(l.clone()) }
+            continue
+        }
+        let rows = (room / lists).to_i64()
+        lists -= 1
+        room -= rows.to_u64()
+        let node = cur(parts[i].list)
+        let items: Vec<Row> = []
+        let got = node.opt_field("items") catch { std.json.Bad { .. } => .None }
+        if got is .Some(all) {
+            let it = all
+            loop {
+                let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+                let .Some(one) = next else { break }
+                items.push(Row { text: one.as_str() catch { std.json.Bad { .. } => text_of(one, "text") }, sgr: sgr_of(one) })
+            }
+        }
+        let chosen = (f_num(node, "selected") ?? 0.0).to_i64() - 1
+        let total = items.len().to_i64()
+        let first: i64 = 0
+        if f_num(node, "total") is .Some(n) {
+            total = n.to_i64()
+            first = (f_num(node, "first") ?? 1.0).to_i64() - 1
+        }
+        let top = s.offsets[i]
+        if chosen >= 0 { top = std.num.max(std.num.min(top, chosen), chosen - rows + 1) }
+        top = std.num.max(0, std.num.min(top, total - rows))
+        s.offsets[i] = top
+        let end = std.num.min(total, top + rows)
+        if !f_bool(req, "final") && top < end && !(first <= top && end <= first + items.len().to_i64()) {
+            if want.len() > 0 { want.push(",") }
+            want.push("{\"at\":${i + 1},\"from\":${top + 1},\"to\":$end}")
+        }
+        for n in top..top + rows {
+            if n >= total || n < first || n - first >= items.len().to_i64() {
+                out.push("")
+                continue
+            }
+            let item = items[(n - first).to_u64()]
+            let line = fit("${if n == chosen { "> " } else { "  " }}${item.text}", s.width)
+            out.push(paint(line, if n == chosen { "7" } else { item.sgr.clone() }))
+        }
+    }
+    if want.len() > 0 { return "{\"want\":[$want]}" }
+    out.truncate(height)
+    while out.len() < s.height { out.push("") }
+    if problem.len() > 0 { out[s.height - 1] = paint(fit(problem, s.width), "7") }
+    let body = std.bytes.Bytes.new()
+    for i in 0..out.len() {
+        if !s.drawn {
+            body.push_str(if i == 0 { "\x1b[H" } else { "\r\n" })
+        } else if out[i] == s.shown[i] {
+            continue
+        } else {
+            body.push_str("\x1b[${i + 1};1H")
+        }
+        body.push_str(out[i])
+        body.push_str("\x1b[K")
+    }
+    s.shown = out
+    s.drawn = true
+    if body.len() > 0 {
+        let data = std.bytes.Bytes.with_capacity(body.len() + 16)
+        data.push_str("\x1b[?2026h")
+        data.push_bytes(body.view_of())
+        data.push_str("\x1b[?2026l")
+        let _ = write_all(1, data.view_of())
+    }
+    "null"
+}
+
+fn sequence(name: str) -> str {
+    let table: [(str, str); 24] = [
+        ("[A", "up"), ("[B", "down"), ("[C", "right"), ("[D", "left"), ("OA", "up"), ("OB", "down"), ("OC", "right"), ("OD", "left"),
+        ("[H", "home"), ("[F", "end"), ("OH", "home"), ("OF", "end"), ("[1~", "home"), ("[4~", "end"), ("[3~", "delete"),
+        ("[5~", "pageup"), ("[6~", "pagedown"), ("[Z", "shift+tab"), ("OP", "f1"), ("OQ", "f2"), ("OR", "f3"), ("OS", "f4"), ("[15~", "f5"), ("[17~", "f6"),
+    ]
+    for pair in table { if pair.0 == name { return pair.1.clone() } }
+    ""
+}
+
+fn keys_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let p: [u8] = text
+    let i: u64 = 0
+    while i < p.len() {
+        let c = p[i]
+        let end = i + 1
+        while end < p.len() && (p[end] & 192) == 128 { end += 1 }
+        if c == 27 && end < p.len() && (p[end] == '[' || p[end] == 'O') {
+            let at = end + 1
+            while at < p.len() && p[at] < 64 { at += 1 }
+            if at < p.len() {
+                let name = sequence(text[end..at + 1])
+                if name.len() > 0 { out.push(name) }
+                i = at + 1
+                continue
+            }
+            out.push("esc")
+        } else if c == 27 && end < p.len() && p[end] == ']' {
+            // the answer to the question about the background colour
+            while end < p.len() && p[end] != 7 && p[end] != '\\' { end += 1 }
+            i = std.num.min(end + 1, p.len())
+            continue
+        } else if c == 27 {
+            out.push("esc")
+        } else if c == '\r' || c == '\n' {
+            out.push("enter")
+        } else if c == '\t' {
+            out.push("tab")
+        } else if c == 127 || c == 8 {
+            out.push("backspace")
+        } else if c == ' ' {
+            out.push("space")
+        } else if c >= 1 && c <= 26 {
+            let letter: [u8] = "abcdefghijklmnopqrstuvwxyz"
+            out.push("ctrl+${std.text.from_utf8_lossy(letter[(c - 1).to_u64()..c.to_u64()])}")
+        } else if c >= 32 {
+            out.push(text[i..end].clone())
+        }
+        i = end
+    }
+    out
+}
+
+fn next_message(mut h: Host, mut s: Screen, req: std.json.Cursor) -> str needs { C, Lua, T } fails { Failure } {
+    if f_bool(req, "input") { fail oops("self:input is not ported to the blood block host") }
+    loop {
+        if s.incoming.len() > 0 { return s.incoming.remove(0) catch { std.NotFound { .. } => "null" } }
+        let now = now_ms()
+        let wait: i64 = -1
+        for t in mut h.timers {
+            if !t.active { continue }
+            if t.due <= now {
+                if t.interval > 0 { t.due = now + t.interval } else { t.active = false }
+                return "{\"kind\":\"timer\",\"id\":${t.id}}"
+            }
+            wait = if wait < 0 { t.due - now } else { std.num.min(wait, t.due - now) }
+        }
+        let fds = [PollFd { fd: if s.ended { -1 } else { 0 }, events: 1, revents: 0 }, PollFd { fd: s.signals, events: 1, revents: 0 }]
+        let _ = C.poll(mut fds, wait.to_i32())
+        if fds[1].revents != 0 {
+            let info = std.bytes.Bytes.zeroed(128)
+            let _ = C.read(s.signals, mut info.slice_mut(0, 128))
+            if info.view_of()[0] == 28 {
+                measure(mut s)
+                s.drawn = false
+                s.incoming.push("{\"kind\":\"size\",\"width\":${s.width},\"height\":${s.height}}")
+            } else {
+                s.incoming.push("{\"kind\":\"end\"}")
+            }
+        }
+        if fds[0].revents != 0 {
+            if !fill(0, mut s.typed) {
+                s.ended = true
+                s.incoming.push("{\"kind\":\"end\"}")
+                continue
+            }
+            let keys = keys_of(std.text.from_utf8_lossy(s.typed.view_of()))
+            s.typed.clear()
+            if keys.len() == 0 { continue }
+            let line = "{\"kind\":\"key\",\"keys\":["
+            for i in 0..keys.len() { line.push("${if i > 0 { "," } else { "" }}${q(keys[i])}") }
+            line.push("]}")
+            s.incoming.push(line)
+        }
+    }
+}
