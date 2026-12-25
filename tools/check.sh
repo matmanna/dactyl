@@ -15,7 +15,7 @@ syntax() {
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/luahost.py compat/rex-lua/luablock.py compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-lua/plugins.py compat/rex-lua/rexplugin.py compat/rex-lua/blockapi.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/luahost.py compat/rex-lua/luablock.py compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-lua/plugins.py compat/rex-lua/rexplugin.py compat/rex-lua/blockapi.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/test_cache.py compat/rex-cli/test_fast.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
@@ -98,6 +98,8 @@ compat() {
     PATH="$dir/bin:$PATH" HOME="$dir/h" XDG_RUNTIME_DIR="$dir/r" XDG_STATE_HOME="$dir/s" DC_SESSION=check)
   if [ "$part" = all ] || [ "$part" = cli ]; then
     "${scratch[@]}" bash compat/rex-cli/test.sh
+    "${scratch[@]}" DACTYL_CLI_FAST=0 bash compat/rex-cli/test.sh
+    "${scratch[@]}" python3 -B compat/rex-cli/test_fast.py
   fi
   if [ "$part" = all ] || [ "$part" = lua ]; then
     "${scratch[@]}" sh compat/rex-lua/tests/smoke.sh

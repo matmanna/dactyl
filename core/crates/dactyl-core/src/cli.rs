@@ -194,6 +194,8 @@ pub fn main() -> i32 {
             print!("{}", include_str!("../THIRD-PARTY-NOTICES"));
             return 0;
         }
+        #[cfg(unix)]
+        [Some("dactyl-cli"), ..] => return crate::dactyl_cli::main(&args[1..]),
         [Some("__resume"), Some(file)] => return crate::resume::helper(std::path::Path::new(file), false),
         [Some("__resume"), Some(file), Some("--first")] => {
             return crate::resume::helper(std::path::Path::new(file), true);
