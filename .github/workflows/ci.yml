@@ -1,9 +1,12 @@
 name: ci
 
 on:
+  workflow_dispatch:
   pull_request:
-  push:
-    branches: [main]
+    paths-ignore:
+      - "*.md"
+      - brand/**
+      - site/img/**
 
 permissions:
   contents: read
@@ -30,8 +33,15 @@ jobs:
       - name: Benchmark comparison
         run: bash tools/check.sh bench
 
-      - name: Install and update
-        run: bash tools/check.sh install
-
-      - name: Docs site types
-        run: bash tools/check.sh site
+      # the site check mostly waits on the network, so it runs beside the install tests
+      - name: Install and update, docs site types
+        run: |
+          bash tools/check.sh site > "$RUNNER_TEMP/site.log" 2>&1 &
+          site=$!
+          failed=
+          bash tools/check.sh install || failed="$failed install"
+          wait "$site" || failed="$failed site"
+          echo "::group::docs site types"
+          cat "$RUNNER_TEMP/site.log"
+          echo "::endgroup::"
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }

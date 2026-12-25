@@ -3,6 +3,7 @@
 #   services/install/build-dist.sh <folder holding dactyl-core-<os>-<arch>.tar.gz and .zip>
 # RELEASE_SIGNING_KEY_FILE: an ssh private key. With it, SHA256SUMS is signed.
 # RELEASE_GPG_KEY_FILE: an armored gpg private key. With it, the apt and dnf repositories are made.
+# PACKAGE_XZ_LEVEL: 0 to 9, for test builds: see packaging/linux/build.sh.
 # DACTYL_APP_CACHE: a folder of already downloaded window app archives.
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: build-dist.sh <folder with dactyl-core archives>" >&2; exit 2; }
@@ -106,6 +107,7 @@ else
 fi
 
 for f in $(find "$out" -type f); do
+    case ${PACKAGE_XZ_LEVEL:-9}:$f in [0-8]:"$out"/apt/* | [0-8]:"$out"/rpm/*) continue ;; esac
     [ "$(wc -c < "$f")" -le "$cap" ] || fail "$f is over the 25 MiB asset cap"
 done
 

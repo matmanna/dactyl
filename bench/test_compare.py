@@ -43,6 +43,21 @@ class Compare(unittest.TestCase):
         self.assertIn("| server cold start, ms | 100 | 100 | +0% |\n", alone)
         self.assertNotIn("not measured here", alone)
 
+    def test_lost_row(self):
+        server = report(dactyl_main={"restart_back_ms": s(56), "rss_idle_mb": s(10)}, dactyl={"restart_back_ms": None, "rss_idle_mb": s(10)})
+        self.assertEqual(verdict("restart_back_ms", "ms", s(56), None), "lost")
+        text = render(server, {})
+        self.assertIn("## benchmarks: 1 without a result, 0 worse, 0 better than main", text)
+        self.assertIn("- no result in this pr: server restart", text)
+        self.assertIn("| 56.0 | n/a | **not measured** |", text)
+
+    def test_unfinished_run_is_not_no_change(self):
+        server = report(dactyl_main={"rss_idle_mb": s(10)}, dactyl={"rss_idle_mb": s(10)})
+        server["tools"]["dactyl"]["status"] = "aborted: x"
+        text = render(server, {})
+        self.assertNotIn("no change beyond noise", text)
+        self.assertIn("did not finish: dactyl", text)
+
     def test_untrusted(self):
         bad = {"median": "@everyone", "min": 1, "max": 1}
         report_ = {"tools": {"dactyl": {"status": "[x](http://x)", "summary": {"cold_start_ms": bad, "rss_idle_mb": s(float("nan"))}},

@@ -17,9 +17,15 @@ import termios
 import time
 import fcntl
 
+import record
+
 CLK = os.sysconf("SC_CLK_TCK")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ACTIVE = []
+SMALL_LINES = 20
+# few enough that every tool still holds all of them: 200 column rows at history_mb = 50 keep about 30,000
+HISTORY_LINES = 20_000
+HISTORY_MB = 50
 
 
 def now():
@@ -87,6 +93,7 @@ class Server:
             raise Unsafe(f"temp dir too long for a unix socket path: {self.root}")
         self.pids = set()
         self.started = False
+        self.calls = 0
         ACTIVE.append(self)
 
     def env(self):
@@ -104,7 +111,11 @@ class Server:
     def extra_env(self):
         return {}
 
+    def version(self):
+        return record.binary(self.binary, env=self.env())
+
     def cli(self, args, timeout=60, check=True, stdin=None):
+        self.calls += 1
         p = subprocess.run(
             [self.binary] + args,
             env=self.env(),
@@ -178,9 +189,6 @@ class Server:
         self.refresh_pids()
         return sum(proc_rss_mb(p) for p in self.server_pids() if alive(p))
 
-    def ticks(self):
-        return sum(proc_ticks(p) for p in self.server_pids() if alive(p))
-
 
 class HerdrLike(Server):
     cfgname = ""
@@ -189,10 +197,9 @@ class HerdrLike(Server):
         d = os.path.join(self.xdg["XDG_CONFIG_HOME"], self.cfgname)
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "config.toml"), "w") as f:
-            f.write("history_mb = 50\n")
+            f.write(f"history_mb = {HISTORY_MB}\n")
         out = self.cli(["server", "start", "--json"], timeout=30)
         self.started = True
-        self.refresh_pids()
         return out
 
     def server_pids(self):
@@ -231,7 +238,6 @@ class HerdrLike(Server):
 
     def restart(self):
         self.cli(["server", "restart", "--json"], timeout=60)
-        self.refresh_pids()
 
     def attach_first_paint_ms(self, t, marker=b"BENCH-DONE"):
         master, slave = pty.openpty()
@@ -243,6 +249,7 @@ class HerdrLike(Server):
             (b"\x1b[16t", b"\x1b[6;16;8t"),
             (b"\x1b[c", b"\x1b[?62;c"),
         )
+        self.calls += 1
         t0 = now()
         p = subprocess.Popen(
             [self.binary, "attach", t],
@@ -341,13 +348,15 @@ class Rex(Server):
         self.sid = None
         super().__init__(base, cfg)
 
+    def version(self):
+        return record.binary(self.binary, ("version",), self.env())
+
     def extra_env(self):
         return {"REX_RUNTIME_DIR": self.xdg["XDG_RUNTIME_DIR"], "REX_AUTOSTART": "0"}
 
     def start(self):
         out = self.cli(["server", "start"], timeout=30)
         self.started = True
-        self.refresh_pids()
         return out
 
     def server_pids(self):
@@ -381,11 +390,13 @@ class Rex(Server):
         self.cli(["send", "-b", t, text + "\r"], timeout=30)
 
     def capture(self, t, lines=0):
-        return self.cli(["capture", "-b", t], timeout=60)
+        # no line limit: always the screen and all scrollback
+        return self.cli(["capture", "-b", t, "--trim"], timeout=60)
 
     def wait_finished(self, t, timeout=300):
         end = now() + timeout
         while now() < end:
+            self.calls += 1
             p = subprocess.run(
                 [self.binary, "wait", t, "--json", "--for", "60s"],
                 env=self.env(), cwd=self.home, stdin=subprocess.DEVNULL,
@@ -408,22 +419,23 @@ TOOLS = {"dactyl-main": DactylMain, "dactyl": Dactyl, "herdr": Herdr, "rex": Rex
 METRICS = [
     ("cold_start_ms", "server cold start", "ms"),
     ("cli_floor_ms", "cli call floor (ls, idle)", "ms"),
-    ("create_1_ms", "create 1 terminal, ready", "ms"),
-    ("create_10_ms", "create 10 terminals, ready", "ms"),
-    ("create_50_ms", "create 50 terminals, ready", "ms"),
-    ("throughput_s", "output of N bytes, until finished", "s"),
-    ("throughput_mb_s", "output rate", "MB/s"),
+    ("create_1_ms", "create 1 terminal, one cli start each, ready", "ms"),
+    ("create_10_ms", "create 10 terminals, one cli start each, last one ready", "ms"),
+    ("create_50_ms", "create 50 terminals, one cli start each, last one ready", "ms"),
+    ("throughput_s", "output of N bytes, from create to finished", "s"),
+    ("throughput_mb_s", "output rate, cli starts included", "MB/s"),
     ("roundtrip_ms", "input round trip (median of samples)", "ms"),
-    ("capture_screen_ms", "capture screen only", "ms"),
-    ("capture_history_ms", "capture, 100000 lines of history", "ms"),
-    ("capture_history_kb", "bytes returned by that capture", "KB"),
+    ("capture_small_ms", f"capture a terminal holding {SMALL_LINES} lines, no history", "ms"),
+    ("capture_small_kb", "bytes returned by that capture", "KB"),
+    ("capture_lines_ms", f"capture a terminal holding {HISTORY_LINES:,} lines, all of them", "ms"),
+    ("capture_lines_kb", "bytes returned by that capture", "KB"),
     ("attach_first_paint_ms", "attach, time until screen painted", "ms"),
     ("rss_idle_mb", "rss idle, 0 terminals", "MB"),
     ("rss_10_mb", "rss with 10 terminals", "MB"),
     ("rss_50_mb", "rss with 50 terminals", "MB"),
-    ("rss_after_tp_mb", "rss after output test", "MB"),
+    ("rss_history_mb", f"rss with 51 terminals, one holding {HISTORY_LINES:,} lines", "MB"),
     ("cpu_idle_50_pct", "cpu idle, 50 terminals (1 core = 100)", "%"),
-    ("restart_back_ms", "server restart until list answers", "ms"),
+    ("restart_back_ms", "server restart until list answers (rex: stop, then start)", "ms"),
     ("restart_survived", "terminals and programs survived restart", "ratio"),
     ("restart_count_kept", "terminal count unchanged after restart", "ratio"),
 ]
@@ -445,19 +457,46 @@ def probe_ready(srv, t, n):
     raise TimeoutError("terminal never showed a prompt")
 
 
+def check_lines(text, count):
+    """a capture row only counts when the tool returned every line the terminal printed"""
+    got = [line.strip() for line in text.splitlines()]
+    want = [str(n) for n in range(1, count + 1)]
+    at = got.index("1") if "1" in got else 0
+    if got[at:at + count] != want:
+        raise RuntimeError(f"capture did not return all {count} lines")
+
+
 def cpu_window(srv, seconds):
-    srv.refresh_pids()
-    a = srv.ticks()
-    t0 = now()
+    # looked up once: asking for the pids is itself work for the server
+    pids = srv.server_pids()
+    t0, a = now(), sum(proc_ticks(p) for p in pids)
     time.sleep(seconds)
-    b = srv.ticks()
+    b = sum(proc_ticks(p) for p in pids)
     return (b - a) / CLK / (now() - t0) * 100.0
 
 
-def one_run(cls, base, cfg, log):
+def one_run(cls, base, cfg, log, versions=None):
     srv = cls(base, cfg)
-    r = {}
+    r = {"cli_calls": {}}
     errors = {}
+
+    def timed(key, fn):
+        """ms that fn takes, and how many times it started the tool's cli"""
+        calls, t0 = srv.calls, now()
+        fn()
+        dt = ms(t0, now())
+        r["cli_calls"][key] = r["cli_calls"].get(key, 0) + srv.calls - calls
+        return dt
+
+    def answers(fn, limit, pause):
+        end = now() + limit
+        while True:
+            try:
+                return fn()
+            except Exception:
+                if now() > end:
+                    raise
+                time.sleep(pause)
 
     def step(key, fn):
         try:
@@ -475,23 +514,16 @@ def one_run(cls, base, cfg, log):
             log(f"    {key}: {errors[key]}")
 
     try:
-        def cold():
-            t0 = now()
-            srv.start()
-            while True:
-                try:
-                    srv.list()
-                    break
-                except Exception:
-                    if now() - t0 > 30:
-                        raise
-                    time.sleep(0.002)
-            dt = ms(t0, now())
-            srv.verify_throwaway()
-            return dt
+        if versions is not None and srv.name not in versions:
+            versions[srv.name] = srv.version()
 
-        cold_ms = cold()
-        r["cold_start_ms"] = cold_ms
+        def cold():
+            srv.start()
+            answers(srv.list, 30, 0.002)
+
+        r["cold_start_ms"] = timed("cold_start_ms", cold)
+        srv.refresh_pids()
+        srv.verify_throwaway()
         time.sleep(1.0)
 
         def floor():
@@ -506,28 +538,66 @@ def one_run(cls, base, cfg, log):
         step("rss_idle_mb", srv.rss_mb)
 
         terms = []
-        acc = {"t": 0.0}
+        acc = {"t": 0.0, "calls": 0, "failed": None}
 
-        def grow(to):
-            t0 = now()
-            while len(terms) < to:
-                terms.append(srv.create())
+        def grow(key, to):
+            # the rows add up, so one is only right when every batch before it was
+            if acc["failed"]:
+                raise RuntimeError(f"not measured: {acc['failed']} failed")
+
+            def batch():
+                while len(terms) < to:
+                    terms.append(srv.create())
+                probe_ready(srv, terms[-1], len(terms))
+
+            try:
+                acc["t"] += timed(key, batch)
+            except Exception:
+                acc["failed"] = key
+                raise
             srv.expected_live = len(terms)
-            probe_ready(srv, terms[-1], len(terms))
-            acc["t"] += ms(t0, now())
+            acc["calls"] += r["cli_calls"][key]
+            r["cli_calls"][key] = acc["calls"]
             return acc["t"]
 
-        step("create_1_ms", lambda: grow(1))
-        step("create_10_ms", lambda: grow(10))
-        step("rss_10_mb", lambda: (time.sleep(0.5), srv.rss_mb())[1])
-        step("create_50_ms", lambda: grow(50))
-        step("rss_50_mb", lambda: (time.sleep(0.5), srv.rss_mb())[1])
+        def need(count):
+            if len(terms) != count:
+                raise RuntimeError(f"not measured: {len(terms)} of {count} terminals")
+
+        def rss(count):
+            need(count)
+            time.sleep(0.5)
+            return srv.rss_mb()
+
+        step("create_1_ms", lambda: grow("create_1_ms", 1))
+        step("create_10_ms", lambda: grow("create_10_ms", 10))
+        step("rss_10_mb", lambda: rss(10))
+        step("create_50_ms", lambda: grow("create_50_ms", 50))
+        step("rss_50_mb", lambda: rss(50))
 
         def idle_cpu():
+            need(50)
             time.sleep(1.0)
             return cpu_window(srv, cfg["cpu_window"])
 
         step("cpu_idle_50_pct", idle_cpu)
+
+        hist = {}
+
+        def history():
+            # a file says when it is done, so no capture runs before the memory is read
+            done = os.path.join(srv.home, "history-done")
+            hist["t"] = srv.create(["sh", "-c", f"seq 1 {HISTORY_LINES}; echo BENCH-DONE; : > '{done}'; exec sleep 3600"])
+            end = now() + 60
+            while not os.path.exists(done):
+                if now() > end:
+                    raise TimeoutError("the history terminal did not finish printing")
+                time.sleep(0.05)
+            time.sleep(1.0)
+            need(50)
+            return srv.rss_mb()
+
+        step("rss_history_mb", history)
 
         def roundtrip():
             t = terms[0]
@@ -542,49 +612,32 @@ def one_run(cls, base, cfg, log):
 
         step("roundtrip_ms", roundtrip)
 
-
         def throughput():
             nbytes = cfg["bytes"]
             script = f"yes 0123456789abcdef | head -c {nbytes}; echo; echo BENCH-DONE"
-            t0 = now()
-            t = srv.create(["sh", "-c", script])
-            srv.wait_finished(t)
-            dt = now() - t0
+            dt = timed("throughput_s", lambda: srv.wait_finished(srv.create(["sh", "-c", script]))) / 1000
             return {"throughput_s": dt, "throughput_mb_s": nbytes / 1e6 / dt}
 
         step("throughput_s", throughput)
-        step("rss_after_tp_mb", srv.rss_mb)
 
-        hist = {}
+        def small():
+            script = f"seq 1 {SMALL_LINES}; echo BENCH-DONE; exec sleep 3600"
+            hist["small"] = srv.create(["sh", "-c", script])
 
-        def scrollback_terminal():
-            script = "seq 1 500000; echo BENCH-DONE; exec sleep 3600"
-            t = srv.create(["sh", "-c", script])
+        step("small_terminal", small)
+
+        def capture(name, t, count, lines):
             poll_marker(srv, t, "BENCH-DONE", timeout=60)
-            hist["t"] = t
-
-        step("scrollback", scrollback_terminal)
-
-        def cap_screen():
             xs = []
             for _ in range(cfg["cap_samples"]):
                 t0 = now()
-                srv.capture(hist["t"], 0)
+                out = srv.capture(t, lines)
                 xs.append(ms(t0, now()))
-            return statistics.median(xs)
+                check_lines(out, count)
+            return {f"{name}_ms": statistics.median(xs), f"{name}_kb": len(out.encode()) / 1024.0}
 
-        def cap_hist():
-            xs = []
-            size = 0
-            for _ in range(cfg["cap_samples"]):
-                t0 = now()
-                out = srv.capture(hist["t"], 100_000)
-                xs.append(ms(t0, now()))
-                size = len(out.encode())
-            return {"capture_history_ms": statistics.median(xs), "capture_history_kb": size / 1024.0}
-
-        step("capture_screen_ms", cap_screen)
-        step("capture_history_ms", cap_hist)
+        step("capture_small_ms", lambda: capture("capture_small", hist["small"], SMALL_LINES, 0))
+        step("capture_lines_ms", lambda: capture("capture_lines", hist["t"], HISTORY_LINES, HISTORY_LINES + 1))
 
         def attach():
             xs = [srv.attach_first_paint_ms(hist["t"]) for _ in range(cfg["cap_samples"])]
@@ -607,17 +660,15 @@ def one_run(cls, base, cfg, log):
             time.sleep(0.2)
             before = srv.count_live()
             srv.expected_live = before
-            t0 = now()
-            srv.restart()
-            while True:
-                try:
-                    after = srv.count_live()
-                    break
-                except Exception:
-                    if now() - t0 > 60:
-                        raise
-                    time.sleep(0.005)
-            back = ms(t0, now())
+            counted = {}
+
+            def back_up():
+                srv.restart()
+                counted["after"] = answers(srv.count_live, 60, 0.005)
+
+            back = timed("restart_back_ms", back_up)
+            after = counted["after"]
+            srv.refresh_pids()
             srv.expected_live = after
             srv.verify_throwaway()
             ok_prog = False
@@ -714,16 +765,12 @@ def main():
     def log(msg):
         print(msg, file=sys.stderr, flush=True)
 
-    out = a.out or os.path.join(ROOT, "results", time.strftime("%Y%m%d-%H%M%S") + ("-quick" if a.quick else "") + ".json")
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-
-    report = {
-        "mode": "quick" if a.quick else "full",
-        "config": cfg,
-        "host": {"cpus": os.cpu_count(), "kernel": os.uname().release},
-        "native_floor_s": None,
-        "tools": {},
-    }
+    report = record.start("server", "quick" if a.quick or cfg["runs"] < 5 else "full", {
+        **cfg, "small_lines": SMALL_LINES, "history_lines": HISTORY_LINES,
+        "history": {"dactyl": f"history_mb = {HISTORY_MB}, default 5", "herdr": f"history_mb = {HISTORY_MB}, default 5",
+                    "rex": "its default, about 64 MiB per terminal by its own help"},
+    })
+    report.update(native_floor_s=None, tools={})
     try:
         report["native_floor_s"] = native_floor(cfg["bytes"])
     except Exception:
@@ -740,7 +787,7 @@ def main():
                 continue
             log(f"[{name}] run {i + 1}/{cfg['runs']}")
             try:
-                r, errs = one_run(TOOLS[name], a.base, cfg, log)
+                r, errs = one_run(TOOLS[name], a.base, cfg, log, report["versions"])
                 entry["runs"].append(r)
                 entry["errors"].append(errs)
             except Skip as e:
@@ -755,8 +802,12 @@ def main():
             key: summarize([r.get(key) for r in entry["runs"]]) for key, _, _ in METRICS
         }
 
-    with open(out, "w") as f:
-        json.dump(report, f, indent=2)
+        calls = {}
+        for r in entry["runs"]:
+            for key, n in r["cli_calls"].items():
+                calls.setdefault(key, []).append(n)
+        entry["cli_calls"] = {key: statistics.median(ns) for key, ns in calls.items()}
+    out = record.write(report, a.out)
 
     cols = names
     lines = [
@@ -776,6 +827,13 @@ def main():
         lines.append(f"| {label} ({unit}) | " + " | ".join(cells) + " |")
     lines.append("")
     lines.append("cells: median (min-max) over runs")
+    counted = [(key, label) for key, label, _ in METRICS if any(key in report["tools"][c]["cli_calls"] for c in cols)]
+    if counted:
+        lines += ["", "| cli starts inside the time above | " + " | ".join(cols) + " |", "| --- |" + " --- |" * len(cols)]
+        for key, label in counted:
+            cells = [f"{report['tools'][c]['cli_calls'][key]:g}" if key in report["tools"][c]["cli_calls"] else "n/a" for c in cols]
+            lines.append(f"| {label} | " + " | ".join(cells) + " |")
+        lines.append("")
     for c in cols:
         errs = {}
         for er in report["tools"][c]["errors"]:

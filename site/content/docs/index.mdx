@@ -144,7 +144,7 @@ partly.
 - scripting: `dactyl` takes rex's commands. of 206 commands and flags, 136 work fully and 54 partly
 - lua: of 249 api entries, 154 work fully and 60 partly. it needs `luajit` or `lua5.1`
 - skills: `dactyl skill setup` installs dactyl's version. rex's own skill files are left alone, and they call `rex`
-- mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. others that run `rex` or talk to a rex server have not been tried. dactyl's own mcp server is early and drives herdr-core, not dactyl-core
+- mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. others that run `rex` or talk to a rex server have not been tried. dactyl's own mcp server is early. it drives dactyl-core, so an app connected to it can read and write your terminals
 - the full counts are in [compare](/compare)
 
 the installer already links `dactyl` as `rex` when no other `rex` is on your `PATH`. if you have both, a shell alias is not enough: it only works where you type, while scripts, skills and mcp servers run a program called `rex`. give them one:
@@ -277,7 +277,7 @@ partly. a script makes them again as empty shells with the same names, folders, 
 python3 ~/.local/share/dactyl/client/clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md
 ```
 
-`notes.md` records what ran in each pane, leaving out command lines that look like they hold a secret.
+`notes.md` records what ran in each pane, leaving out command lines that look like they hold a secret. `--scrollback` also prints each original terminal's history into its new pane.
 
 </Accordion>
 

@@ -36,6 +36,10 @@ console.log(`${"a title starting with - is not an option".padEnd(62)}${ok ? "yes
 const { kindOf, wanted } = await import("../shared/dactyl-notice.js");
 let bad = ok ? 0 : 1;
 const check = (name, got) => { console.log(`${name.padEnd(62)}${got ? "yes" : "NO"}`); if (!got) bad++; };
+globalThis.ran = [];
+globalThis.shown = { title: "a", body: '<img src="http://x.test/a"> &amp; <b>b</b>', level: "info" };
+new Toast().init({}, {});
+check("markup in a body is shown as text", globalThis.ran[0][1].at(-1) === '&lt;img src="http://x.test/a"&gt; &amp;amp; &lt;b&gt;b&lt;/b&gt;');
 const focus = { name: "agent.focus", args: { terminal: "t1" } };
 check("an agent's notice says what happened", [
   kindOf({ action: focus, level: "error" }, { state: "blocked" }), kindOf({ action: focus, level: "info" }, { state: "done" }),

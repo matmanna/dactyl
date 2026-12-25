@@ -40,7 +40,10 @@ jobs:
             | grep -E '^(client/dactyl-client-[^/]+\.tar\.gz|core/[^/]+/dactyl-core-linux-[^/]+\.tar\.gz|app/[^/]+/herdr-app-linux-[^/]+\.tar\.xz)$' \
             | while read -r f; do curl -fsSL --retry 3 --create-dirs "$base/$f" -o "release/$f"; done
 
+      # nothing here is published, so these skip the slow compression a release uses
       - name: Build with a throwaway key
+        env:
+          PACKAGE_XZ_LEVEL: 0
         run: |
           export GNUPGHOME="$RUNNER_TEMP/gnupg"
           mkdir -m 700 "$GNUPGHOME"
