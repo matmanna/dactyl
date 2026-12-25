@@ -193,7 +193,7 @@ jobs:
             echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: get.dactyl.fly was not deployed"
             exit 0
           fi
-          npx --yes wrangler@4 deploy
+          npx --yes wrangler@4.176.0 deploy
 
       - name: GitHub release
         if: github.event_name == 'push' && github.ref_type == 'tag'

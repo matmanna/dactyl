@@ -28,7 +28,10 @@ static int find_core(wchar_t *out, DWORD n) {
             if (GetFileAttributesW(out) != INVALID_FILE_ATTRIBUTES) return 1;
         }
     }
-    return SearchPathW(NULL, L"dactyl-core.exe", NULL, n, out, NULL) > 0;
+    // with no path given windows also looks in the current folder, which can be any repository
+    static wchar_t path[32768];
+    len = GetEnvironmentVariableW(L"PATH", path, 32768);
+    return len > 0 && len < 32768 && SearchPathW(path, L"dactyl-core.exe", NULL, n, out, NULL) > 0;
 }
 
 int wmain(void) {
