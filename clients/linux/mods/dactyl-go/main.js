@@ -12,6 +12,8 @@ const WIDTH = 620;
 const SHOWN = 10;
 const ROW_H = 32;
 const MAX_FILES = 5000;
+// find prints its own folder first, so one more line than is kept
+const FIND = `find . -maxdepth 4 '(' -name .git -o -name node_modules ')' -prune -o -print | head -n ${MAX_FILES + 1}`;
 const PLACEHOLDER = { host: "New session on host", dir: "Go to directory", path: "Insert path" };
 // the clipboard tools keep a child running; without the redirects exec would wait for it
 const CLIP = 'if [ -n "$WAYLAND_DISPLAY" ] && command -v wl-copy >/dev/null 2>&1; then wl-copy -- "$1" </dev/null >/dev/null 2>&1; '
@@ -105,7 +107,7 @@ export default class DactylGo extends View {
       } catch {}
       if (!found.length) {
         try {
-          const r = await exec("find", [".", "-maxdepth", "4", "(", "-name", ".git", "-o", "-name", "node_modules", ")", "-prune", "-o", "-print"], opts);
+          const r = await exec("sh", ["-c", FIND], opts);
           found = lines(r.stdout).map((p) => p.replace(/^\.\//, "")).filter((p) => p !== ".");
         } catch {}
       }
