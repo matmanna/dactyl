@@ -10,6 +10,7 @@ a stdio MCP server over the local `dactyl-core` command. each app you add gets i
 python3 services/bridge/dactyl-mcp.py
 ```
 
+- an install has it at `~/.local/share/dactyl/client/services/bridge/dactyl-mcp.py`, and `dactyl apps add` prints the command with that path
 - it runs `dactyl-core` or `dcore` from `PATH` or `~/.local/bin`
 - `DACTYL_CORE` names another one: a path, or `hc` to use herdr-core instead
 - `dactyl_bridge_status` shows which command is in use

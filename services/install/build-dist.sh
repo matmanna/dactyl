@@ -37,7 +37,7 @@ cp "$out/core/$core/manifest.json" "$out/core/latest.json"
 cp "$root/core/distribution/install.sh" "$root/core/distribution/install.ps1" "$out/core/"
 
 client=dactyl-client-$version.tar.gz
-git -C "$root" archive --format=tar.gz -o "$out/client/$client" HEAD clients/linux agents compat LICENSE
+git -C "$root" archive --format=tar.gz -o "$out/client/$client" HEAD clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE
 printf '{"version": "%s", "url": "%s", "sha256": "%s"}\n' "$version" "$base/client/$client" "$(sum "$out/client/$client")" > "$out/client/$channel.json"
 
 # the window app comes from herdr's release host, checked against app.lock. linux archives are

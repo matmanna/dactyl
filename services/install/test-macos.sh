@@ -160,7 +160,7 @@ EOF
   cp "$w/core/dactyl-core" "$w/core/Dactyl Core.app/Contents/MacOS/"
   tar -C "$w/core" -czf "$DIST/core/core.tar.gz" dactyl-core "Dactyl Core.app"
   tar -C "$w/app" -cJf "$DIST/app/app.tar.xz" Herdr.app
-  (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat LICENSE | tar -czf "$DIST/client/client.tar.gz" -T -)
+  (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE | tar -czf "$DIST/client/client.tar.gz" -T -)
   python3 -I - "$DIST" "$@" <<'EOF'
 import hashlib, json, sys
 dist, core, app = sys.argv[1:]
