@@ -21,6 +21,8 @@ CONTROL = "rex.control.v1"
 TERMINAL = "rex.data.terminal.v1"
 TERMINAL_CREATOR = "com.superlogical.terminal"
 SHELL_FLAVOR = TERMINAL_CREATOR + ".shell"
+# rex 1.0.1 sends at most 1 MiB in a message; a newer server may allow more
+MAX_MESSAGE, MAX_HEAD, MAX_NOTE, MAX_SCREEN = 8 << 20, 16384, 1 << 20, 64 << 20
 
 
 class Fail(Exception):
@@ -127,18 +129,24 @@ class Pipe:
                 self.proc.wait(2)
         except (OSError, subprocess.TimeoutExpired):
             pass
+        # the numbers can belong to other files from here on
+        self.rfd = self.wfd = -1
 
 
 # ---- websocket client (RFC 6455), no extensions, over a Pipe
 
 class WS:
     def __init__(self, pipe, path, protocol):
-        self.pipe, self.buf, self.parts, self.closed = pipe, b"", [], None
+        self.pipe, self.buf, self.closed = pipe, bytearray(), None
+        self.op, self.parts = None, bytearray()
         key = base64.b64encode(os.urandom(16)).decode()
         pipe.write(("GET %s HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                     "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n\r\n"
                     % (path, key, protocol)).encode())
-        while b"\r\n\r\n" not in self.buf:
+        while b"\r\n\r\n" not in self.buf[:MAX_HEAD]:
+            if len(self.buf) >= MAX_HEAD:
+                pipe.close()
+                raise Fail("the Rex server's first reply is longer than %d bytes" % MAX_HEAD)
             chunk = pipe.read()
             if not chunk:
                 raise Fail(pipe.why())
@@ -189,20 +197,26 @@ class WS:
                 if len(self.buf) < 10:
                     break
                 n, at = struct.unpack(">Q", self.buf[2:10])[0], 10
+            op = b0 & 0x0F
+            if n > MAX_MESSAGE or (op < 8 and len(self.parts) + n > MAX_MESSAGE):
+                self.close(1009)
+                self.closed = (1009, "the Rex server sent a message longer than %d bytes" % MAX_MESSAGE)
+                raise Fail(self.closed[1])
             if len(self.buf) < at + n:
                 break
-            payload, self.buf = self.buf[at:at + n], self.buf[at + n:]
-            op = b0 & 0x0F
+            payload = bytes(self.buf[at:at + n])
+            del self.buf[:at + n]
             if op == 9:
                 self.send(10, payload)
             elif op == 8:
                 code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else 1005
                 self.closed = (code, payload[2:].decode("utf-8", "replace"))
             elif op in (0, 1, 2):
-                self.parts.append((op, payload))
+                self.op = op if self.op is None else self.op
+                self.parts += payload
                 if b0 & 0x80:
-                    out.append((self.parts[0][0], b"".join(p for _, p in self.parts)))
-                    self.parts = []
+                    out.append((self.op, bytes(self.parts)))
+                    self.op, self.parts = None, bytearray()
         return out
 
     def next(self):
@@ -425,6 +439,8 @@ class Stream:
                 continue
             end = rest.find(b"\x1b\\")
             if end < 0:
+                if len(rest) > MAX_NOTE:
+                    raise Fail("the Rex server sent a terminal message longer than %d bytes" % MAX_NOTE)
                 self.hold = rest
                 break
             try:
@@ -458,6 +474,8 @@ def screen(ctl, session, block, plugin=False):
         if not more.get("data"):
             break
         text += more["data"]
+        if len(text) > MAX_SCREEN:
+            raise Fail("the terminal's screen is longer than %d characters" % MAX_SCREEN)
         if more.get("eof"):
             break
     return b"\x1b[H\x1b[2J\x1b[3J" + text.encode()

@@ -109,6 +109,7 @@ class Fake:
             return
         method, p = msg["method"], msg["payload"]
         self.calls.append((method, p))
+        self.tell = send
         blocks = [SHELL, FILES] + ([NOTES] if self.revision >= 57 else [])
         view = {"session_id": "session:s1", "label": "work", "windows": [
             {"window_id": "window:w1", "label": "one", "layers": [{"kind": "tiled", "blocks": blocks}]}]}
@@ -405,6 +406,170 @@ def load_bridge():
     return module
 
 
+def refusal(rx, ask):
+    try:
+        ask()
+    except rx.Fail as e:
+        return str(e)
+
+
+def size_limits():
+    """a connection is closed when one of the size limits is passed, and what fits still arrives"""
+    rx = load_bridge()
+
+    def frame(first, n, body=b""):
+        return bytes([first, 127]) + struct.pack(">Q", n) + body
+
+    def talk(*sent, head=b"HTTP/1.1 101 Switching Protocols\r\n\r\n"):
+        """(messages, error, whether the pipe was closed, the close code sent) for a server that sends these bytes"""
+        class Pipe:
+            rfd, wrote, shut = -1, b"", False
+            left = [head] + [part[i:i + 65536] for part in sent for i in range(0, len(part), 65536)]
+
+            def write(self, data):
+                self.wrote += data
+
+            def read(self):
+                return self.left.pop(0) if self.left else b""
+
+            def close(self):
+                self.shut = True
+
+        pipe, got = Pipe(), []
+
+        def go():
+            ws = rx.WS(pipe, "/", "x")
+            pipe.wrote = b""
+            while pipe.left:
+                got.extend(ws.pump())
+
+        error = refusal(rx, go)
+        code = None
+        if pipe.wrote[:1] == b"\x88":
+            code = struct.unpack(">H", bytes(b ^ pipe.wrote[2 + i] for i, b in enumerate(pipe.wrote[6:8])))[0]
+        return got, error, pipe.shut, code
+
+    most = rx.MAX_MESSAGE
+    got, error, shut, _ = talk(frame(0x82, most, bytes(most)))
+    check("a message of exactly the limit arrives", [(op, len(raw)) for op, raw in got] == [(2, most)] and not error and not shut, error)
+    got, error, shut, _ = talk(b"\x01\x02ab\x89\x01p\x00\x00\x80\x01c\x81\x01d")
+    check("a message in parts arrives", got == [(1, b"abc"), (1, b"d")] and not error, (got, error))
+    got, error, shut, code = talk(frame(0x82, most + 1))
+    check("a longer frame closes the connection before it is read", error and str(most) in error and shut and code == 1009, (error, shut, code))
+    half = most // 2 + 1
+    got, error, shut, code = talk(frame(0x02, half, bytes(half)), frame(0x80, half))
+    check("so do parts that are longer together", error and str(most) in error and shut and code == 1009, (error, shut, code))
+    got, error, shut, code = talk(frame(0x89, most + 1))
+    check("and a longer ping", error and shut and code == 1009, (error, shut, code))
+    got, error, shut, _ = talk(head=b"HTTP/1.1 101 x\r\n" + b"a: b\r\n" * rx.MAX_HEAD)
+    check("a first reply longer than the limit closes the connection", error and str(rx.MAX_HEAD) in error and shut, (error, shut))
+
+    stream = rx.Stream(NONCE)
+    mark = b"\x1b_rex1;%d;" % NONCE
+    stream.feed(mark + b"{}\x1b\\")
+    check("a note that is not finished is held", stream.feed(b"a" + mark + b'{"type":') == (b"a", [])
+          and stream.feed(b'"theme"}\x1b\\b') == (b"b", [{"type": "theme"}]))
+    error = refusal(rx, lambda: [stream.feed(part) for part in [mark] + [bytes(65536)] * (rx.MAX_NOTE // 65536 + 1)])
+    check("one longer than the limit is an error", error and str(rx.MAX_NOTE) in error, error)
+
+    rx.MAX_SCREEN = 1000
+    ctl = type("Ctl", (), {"block": lambda self, *a: {"id": 1, "content": "x" * 300, "data": "x" * 300}})()
+    error = refusal(rx, lambda: rx.screen(ctl, "s", "b"))
+    check("a screen that never ends is an error", error and "1000" in error, error)
+
+
+def private_folders(root):
+    """the folder of the shared ssh connection is this user's own"""
+    import rexlink
+    before = os.environ.get("XDG_RUNTIME_DIR")
+    folder = os.path.join(root, "own")
+    os.mkdir(folder)
+    os.environ["XDG_RUNTIME_DIR"] = folder
+    base = os.path.join(folder, "dactyl-rex")
+    said, sys.stderr = sys.stderr, open(os.devnull, "w")
+    try:
+        path = rexlink.control_path(root, "s1")
+        check("the folder is made for this user only", os.path.dirname(path) == base and os.stat(base).st_mode & 0o777 == 0o700, path)
+        os.chmod(base, 0o755)
+        rexlink.control_path(root, "s1")
+        check("and is closed to others when it was open", os.stat(base).st_mode & 0o777 == 0o700)
+        owner = os.getuid
+        os.getuid = lambda: owner() + 1
+        try:
+            check("a folder of another user is not used", rexlink.control_path(root, "s1") == "")
+        finally:
+            os.getuid = owner
+        os.rename(base, base + ".real")
+        os.symlink(base + ".real", base)
+        check("nor is a link", rexlink.control_path(root, "s1") == "")
+        os.unlink(base)
+        open(base, "w").close()
+        check("nor is a file", rexlink.control_path(root, "s1") == "")
+    finally:
+        sys.stderr.close()
+        sys.stderr = said
+        os.environ.pop("XDG_RUNTIME_DIR")
+        if before is not None:
+            os.environ["XDG_RUNTIME_DIR"] = before
+
+
+def looks(root):
+    """how often a pane asks what runs in its terminal"""
+    import rexpane
+    kept = rexpane.POLL, rexpane.SLOW_POLL, rexpane.Identity
+    rexpane.POLL, rexpane.SLOW_POLL = 0.3, 60
+    rexpane.Identity = type("Identity", (), {"set": lambda *a: None})
+    rx = load_bridge()
+
+    def watch(revision, events, typed=b""):
+        """how many looks in the 1.5 seconds after the events, and after typing when something is typed"""
+        path = os.path.join(root, "looks.sock")
+        fake = Fake(path, revision)
+        args = type("Args", (), {"block": SHELL["block_id"], "server": "unix://" + path, "rex": "rex", "watch": False,
+                                 "state": root, "server_id": "s1"})()
+        pane = rexpane.Pane(rx, args)
+        (pane.fd_in, keys), pane.fd_out = os.pipe(), os.open(os.devnull, os.O_WRONLY)
+        pane.connect()
+        thread = threading.Thread(target=pane.run_connected, daemon=True)
+        thread.start()
+        count = lambda: tuple(sum(m == TERMINAL + "." + name for m, _ in fake.calls) for name in ("process", "ports"))
+        for name in events:
+            fake.tell(1, json.dumps({"type": "event", "payload": {"type": "session_event", "payload": {
+                "session_id": "session:s1", "event": {"type": "block_event", "payload": {
+                    "block_id": SHELL["block_id"], "name": name}}}}}).encode())
+        time.sleep(0.5)
+        first = count()
+        if typed:
+            os.write(keys, typed)
+        time.sleep(1.5)
+        got = tuple(b - a for a, b in zip(first, count()))
+        os.write(pane.wake_w, b"q")
+        thread.join(5)
+        pane.drop()
+        for fd in (pane.fd_in, keys, pane.fd_out, pane.wake_r, pane.wake_w):
+            os.close(fd)
+        fake.sock.close()
+        os.unlink(path)
+        return first, got
+
+    try:
+        first, got = watch(31, [])
+        check("a server that sends no events is asked on the short timer", min(got) >= 3, got)
+        for name in ("process_changed", "ports_changed"):
+            first, got = watch(31, [name])
+            check("%s is followed by a look, then the long timer" % name, min(first) >= 2 and got == (0, 0), (first, got))
+        first, got = watch(31, ["pwd_changed", "title_changed"])
+        check("another event leaves the short timer", min(got) >= 3, got)
+        first, got = watch(15, ["process_changed"])
+        check("so does a server too old to tell of ports", min(got) >= 3, got)
+        first, got = watch(31, ["process_changed"], b"cd /\r")
+        check("a line typed here is followed by one look", got == (1, 1), got)
+        first, got = watch(31, ["process_changed"], b"cd /")
+        check("a line not finished is not", got == (0, 0), got)
+    finally:
+        rexpane.POLL, rexpane.SLOW_POLL, rexpane.Identity = kept
+
+
 def core_lines():
     """what the core sends is read without waiting, and a lost core is noticed"""
     import rexlink
@@ -573,6 +738,9 @@ def main():
                   and not any(m.startswith(TERMINAL) for m, _ in fake.calls), fake.calls)
         fake.sock.close()
     remote_text()
+    size_limits()
+    private_folders(root)
+    looks(root)
     core_lines()
     changes_settle()
     moved_shells(root)

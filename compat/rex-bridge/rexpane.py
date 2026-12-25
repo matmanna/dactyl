@@ -19,7 +19,8 @@ import tty
 from urllib.parse import quote
 
 BACKOFF = (1, 2, 4, 8, 15, 30)
-POLL = 1.5
+POLL, SLOW_POLL = 1.5, 15
+PORT_EVENTS_REVISION = 16  # an older server tells of programs but not of ports
 STATES = ("idle", "working", "done", "blocked", "error")
 KINDS = ("permission", "question", "auth")
 APPS = {"claude-code": "claude", "gemini-cli": "gemini"}
@@ -314,8 +315,10 @@ class Pane:
                 name = str(body.get("name"))
                 if name.startswith("program_status"):
                     self.dirty_records = True
-                elif name in ("process_changed", "ports_changed"):
+                elif name in ("process_changed", "ports_changed", "pwd_changed"):
                     self.dirty_look = True
+                    if name != "pwd_changed" and self.ctl.revision >= PORT_EVENTS_REVISION:
+                        self.poll = SLOW_POLL
         self.ctl.events.clear()
 
     # ---- the pane
@@ -335,11 +338,15 @@ class Pane:
                 self.send("input", {"parts": self.rx.input_parts(text)})
             else:
                 self.send("write", {"data": text})
+            if "\r" in text:
+                # no event tells of a cd in a shell that does not report its folder
+                self.next_look = min(self.next_look, time.monotonic() + POLL)
 
     def run_connected(self):
         self.decode = codecs.getincrementaldecoder("utf-8")("replace")
         self.dirty_records = self.dirty_look = False
-        next_look = time.monotonic() + POLL
+        self.poll = POLL
+        self.next_look = time.monotonic() + self.poll
         while True:
             for op, raw in getattr(self.ctl.ws, "held", []):
                 self.ctl.take(raw)
@@ -349,8 +356,8 @@ class Pane:
                 self.dirty_records = False
                 self.records()
                 continue
-            if self.dirty_look or time.monotonic() >= next_look:
-                self.dirty_look, next_look = False, time.monotonic() + POLL
+            if self.dirty_look or time.monotonic() >= self.next_look:
+                self.dirty_look, self.next_look = False, time.monotonic() + self.poll
                 self.look()
                 continue
             ready, _, _ = select.select([self.data, self.ctl.ws, self.fd_in, self.wake_r], [], [], 0.3)

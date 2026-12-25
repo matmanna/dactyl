@@ -42,6 +42,8 @@ _a Rex server's sessions in the Dactyl window_
 - the server's process holds one ssh connection that panes share
   - a pane opens two ssh channels, and OpenSSH's default allows ten per connection
   - past that, ssh opens another connection for each channel
+- a pane looks at the program, folder and ports every 1.5 seconds. once the server has sent an event about the program or its ports, that is every 15 seconds, after each such event, and 1.5 seconds after Enter
+- a connection is closed when the server sends more than 8 MiB in one message, 16 KiB before the first message, or 1 MiB in one of the stream's own notes. rex 1.0.1 sends at most 1 MiB in a message
 - needs dactyl-core. a window on herdr-core is not supported
 - `uninstall.sh` stops the background processes
 
