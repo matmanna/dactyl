@@ -455,6 +455,16 @@ mod tests {
     }
 
     #[test]
+    fn a_doubled_escape_still_ends_an_image() {
+        for tail in [&b"\x1b\x1b\\"[..], b"\x1b\x1b\\text"] {
+            let mut screen = Screen::new(80, 24, 1 << 20);
+            let mut relay = Relay::default();
+            relay.feed_pty(&mut screen, &[b"\x1b_Gi=7,m=1;AAAA", tail].concat(), false);
+            assert!(relay.graphics.idle());
+        }
+    }
+
+    #[test]
     fn resize_reports_are_dropped_but_query_answers_are_kept() {
         let mut screen = Screen::new(80, 24, 1 << 20);
         let mut relay = Relay::default();

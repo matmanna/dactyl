@@ -63,7 +63,8 @@ impl Parser {
 
     /// Between sequences or in an image's data: `skip` takes the bytes up to the next ESC.
     pub(super) fn waits_for_escape(&self) -> bool {
-        matches!(self.state, 0 | 2)
+        // after an ESC in the data, a backslash ends it: `push` has to see that one
+        self.state == 0 || self.state == 2 && self.previous != 0x1b
     }
 
     /// `push` for each of `bytes`, none of them an ESC.
