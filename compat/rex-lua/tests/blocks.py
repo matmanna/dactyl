@@ -192,6 +192,18 @@ check("a failing method answers", "boom" in str(call("probe", "boom")))
 t.press("\x03")
 check("ctrl+c quits", t.wait() == 0)
 
+eager = os.path.abspath("eager.lua")
+with open(eager, "w") as f:
+    f.write('rex.block_type{ name = "test.eager", init = function() rex.every(0.000001, function() end) end,\n'
+            '  events = { block_created = function(self) self.created = "heard one" end },\n'
+            '  draw = function(self) return rex.tui.text(self.created or "ready") end }\n')
+t = Term(eager, "--id", "eager")
+t.expect("ready")
+run("dcore", "run", "--bg", "--no-parent", "--", "sleep", "1")
+check("a timer that is always due does not keep events out", t.expect("heard one"), t.frame())
+t.press("\x03")
+t.wait()
+
 stuck = os.path.join(os.environ["XDG_CONFIG_HOME"], "stuck.lua")
 with open(stuck, "w") as f:
     f.write('rex.block_type{ name = "test.stuck", draw = function() return rex.tui.text("ready") end,\n'

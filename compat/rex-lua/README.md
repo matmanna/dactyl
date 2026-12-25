@@ -91,7 +91,7 @@ what a script can still do
   - `rex.exec` runs any command as you, with your whole environment and none of the limits below
   - `io` and `rex.fs` read and write your files, `lua.conf` and `/proc` included
   - `rex.session` and `rex.block` open terminals and type into them
-- whatever a bug in the interpreter allows. `debug` stays, apart from `debug.getregistry`
+- whatever a bug in the interpreter allows. `debug` stays, apart from `debug.getregistry` and the upvalues of the loaders below, so a script that sets out to get past this list may manage it
 
 off inside lua
 
@@ -113,7 +113,8 @@ the lua process
   - skipped without a scope when `DACTYL_LUA_BIN` is a `#!` script, which has to fork to start lua
 - its own process group, unless stdin is a terminal (a script that reads from one would be stopped)
 - commands the script started get `SIGTERM` when it ends, and so do the processes under them
-  - detached ones are left. one that ignores `SIGTERM` stays
+  - of a command that has exited already: the processes that still hold its output
+  - detached ones and daemons (a process group of their own) are left. one that ignores `SIGTERM` stays
 
 limits, and what happens at each
 
@@ -122,7 +123,7 @@ limits, and what happens at each
 | `memory_mb` | 1024 | lua raises `not enough memory`, or the scope kills it |
 | `cpu_seconds` | 60 | ended: cpu time without a call to the host. sleeping and waiting do not count |
 | `calls` | 200000 | ended: host calls within 10 seconds |
-| `opens` | 200 | ended: terminals opened within 10 seconds |
+| `opens` | 200 | ended: terminals asked for within 10 seconds. each block of a layout counts, and a layout that would pass the limit opens none |
 | `processes` | 256 | `rex.exec.start` returns nil and a message while this many commands run |
 | `file_mb` | 4096 | ended: writing a file past this size |
 | `tasks` | 16 | the scope's `TasksMax`. 0 also allows forking |

@@ -15,3 +15,7 @@ end }
 rex.bind("ctrl+b", spin)
 rex.bind("ctrl+s", function() rex.sleep(30) end)
 rex.bind("ctrl+q", "quick")
+
+rex.log("info", "while the file loads")
+rex.action{ name = "logs", title = "Logs", run = function() rex.log("warn", "from the action") end }
+rex.bind("ctrl+l", function() rex.log("from the key") end)

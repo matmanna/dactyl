@@ -30,8 +30,8 @@ def handle(message):
                          "options_schema": {"type": "object", "properties": {"from": {"type": "integer"}}}}],
             "api": {"methods": {
                 "add": {"description": "add to the number", "input_schema": {"type": "object"}},
-                "refuse": {"description": "answer with an error", "input_schema": {"type": "object"}},
-                "leave": {"description": "end the program", "input_schema": {"type": "object"}}}}}])
+                "refuse": {"description": "answer with an error", "input_schema": {"properties": {}}},
+                "leave": {"description": "end the program", "input_schema": {}}}}}])
     elif kind == "ping":
         reply(message)
     elif kind == "block.create":

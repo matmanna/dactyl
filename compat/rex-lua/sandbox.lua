@@ -24,6 +24,13 @@ local function refuse(what)
   return function() error(what .. " is off in dactyl lua" .. why, 2) end
 end
 
+-- functions that hold an unchecked loader. debug sees no upvalues in them, as in the c functions they replace
+local closed = {}
+local function close(fn)
+  closed[fn] = true
+  return fn
+end
+
 local BYTECODE = "loading precompiled lua is off in dactyl lua" .. why
 
 local function compiled(chunk)
@@ -46,8 +53,8 @@ local function checked(loader)
   end
 end
 
-load = checked(real_load)
-if loadstring then loadstring = checked(real_loadstring) end
+load = close(checked(real_load))
+if loadstring then loadstring = close(checked(real_loadstring)) end
 
 function loadfile(path, ...)
   local text
@@ -66,7 +73,7 @@ function loadfile(path, ...)
   return real_loadstring(text, path and "@" .. path or "=stdin", ...)
 end
 
-local safe_loadfile = loadfile
+local safe_loadfile = close(loadfile)
 
 function dofile(path)
   local chunk, err = safe_loadfile(path)
@@ -97,6 +104,17 @@ for i = #searchers, 2, -1 do searchers[i] = nil end
 searchers[2] = lua_file
 package.cpath = ""
 package.loadlib = refuse("package.loadlib")
+close(dofile)
+close(lua_file)
+for _, name in ipairs({ "getupvalue", "setupvalue", "upvaluejoin" }) do
+  local real = debug and debug[name]
+  if real then
+    debug[name] = close(function(fn, n, value, ...)
+      if closed[fn] or name == "upvaluejoin" and closed[value] then return nil end
+      return real(fn, n, value, ...)
+    end)
+  end
+end
 if debug and debug.getregistry then debug.getregistry = refuse("debug.getregistry") end
 
 if jit then

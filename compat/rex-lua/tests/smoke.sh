@@ -128,6 +128,11 @@ limited "a quick action has time left" 0 "in time" do quick
 limited "a busy key function is stopped" 1 "timeout: the function bound to ctrl+b ran longer than 0.5 s" do --key key-ctrl-b
 limited "a key function that waits is stopped" 1 "the function bound to ctrl+s ran longer than 0.5 s" do --key key-ctrl-s
 limited "a key bound to an action has the action limit" 0 "in time" do --key key-ctrl-q
+limited "rex.log in an action" 0 "[warn] from the action" do logs
+limited "rex.log in a key function" 0 "[info] from the key" do --key key-ctrl-l
+limited "rex.log in an action of a file" 0 "[warn] from the action" do "$here/limits.lua" --action logs
+"$lua" do logs 2>&1 | grep -q "while the file loads" && echo "FAIL rex.log while the configuration loads" >> more.out ||
+  echo "ok   rex.log is quiet while the configuration loads" >> more.out
 limited "a script has no limit" 0 "inf" do -e 'rex.sleep(1.2) return tostring(rex.time_left())'
 limited "login_path" 0 "/" do -e 'return rex.exec.login_path()'
 rm "$dir/config/dactyl/init.lua"
