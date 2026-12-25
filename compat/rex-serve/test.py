@@ -742,8 +742,23 @@ try:
 
     first_input()
 
-    print("# ids and the end of a program")
+    print("# a stop right after the start")
     stop(proc)
+    late = []
+    for _ in range(15):
+        fresh = bridge()
+        fresh.terminate()
+        try:
+            fresh.wait(5)
+        except subprocess.TimeoutExpired:
+            late.append("still running")
+            fresh.kill()
+            fresh.wait()
+        if os.path.exists(SOCK):
+            late.append("left its socket")
+    check("a server stopped as it starts ends at once and removes its socket", not late, late)
+
+    print("# ids and the end of a program")
     proc = bridge()
     again = Control()
     view = again.call("session.attach", {"session_id": sid})["view"]
