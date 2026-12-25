@@ -131,7 +131,7 @@ core() {
   if command -v cargo-nextest >/dev/null; then
     # nextest runs every test but the ones in doc comments
     "${scratch[@]}" cargo test --locked --doc
-    "${scratch[@]}" cargo nextest run --locked --no-fail-fast
+    "${scratch[@]}" cargo nextest run --locked --no-fail-fast --config-file ../tools/nextest.toml
   else
     "${scratch[@]}" cargo test --locked --no-fail-fast
   fi
