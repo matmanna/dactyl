@@ -7,7 +7,7 @@ on:
     paths:
       - core/**
       - .github/workflows/core.yml
-      - tools/zig-cache.sh
+      - tools/zig-once.sh
       - tools/nextest.toml
       - "!**/*.md"
 
@@ -21,7 +21,7 @@ concurrency:
 env:
   RUST_TOOLCHAIN: 1.95.0
   ZIG_VERSION: 0.16.0
-  ZIG: ${{ github.workspace }}/tools/zig-cache.sh
+  ZIG: ${{ github.workspace }}/tools/zig-once.sh
   NEXTEST_VERSION: 0.9.154
   NEXTEST_SHA256: 4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31
   # most tests wait on terminals, so more run at once than the runner has cpus
@@ -46,17 +46,18 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy, rustfmt
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ env.ZIG_VERSION }}
-          use-cache: false
-
       - name: Cached libghostty-vt
         id: ghostty
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .zig-cache
-          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/scripts/fetch-ghostty.sh', 'core/crates/ghostty-vt/**') }}
+          path: ~/.cache/libghostty-vt
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/scripts/fetch-ghostty.sh', 'core/crates/ghostty-vt/**', 'tools/zig-once.sh') }}
+
+      - if: steps.ghostty.outputs.cache-hit != 'true'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -74,8 +75,8 @@ jobs:
       - if: steps.ghostty.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .zig-cache
-          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/scripts/fetch-ghostty.sh', 'core/crates/ghostty-vt/**') }}
+          path: ~/.cache/libghostty-vt
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/scripts/fetch-ghostty.sh', 'core/crates/ghostty-vt/**', 'tools/zig-once.sh') }}
 
       - name: cargo-nextest
         run: |
