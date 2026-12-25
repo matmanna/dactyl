@@ -31,6 +31,7 @@ run what covers your change.
   - needs luajit, and builds `core/` unless `DACTYL_CORE=/path/to/dactyl-core` is set
   - the `rex` command line checks in `compat/rex-serve` are skipped unless `REX=/path/to/rex` is set
 - `bash tools/check.sh core`: format, clippy and tests of `dactyl-core`; ci runs it on pull requests that change `core/`
+  - runs the tests with `cargo nextest` when it is installed, as ci does, and with `cargo test` when it is not
   - needs zig and rust 1.95.0, newer clippy reports lints in upstream code
 - `bash tools/check.sh window`: every mod and overlay in the real window; ci runs it on pull requests that change `clients/`, `compat/herdr-app/` or `services/install/app.lock`
   - needs Xvfb, xwd, imagemagick and a vulkan driver
