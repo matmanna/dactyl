@@ -131,7 +131,11 @@ def control_path(state, ident):
     # ssh adds a suffix, and a unix socket path has to stay short
     if len(path) > 85:
         return ""
-    os.makedirs(base, mode=0o700, exist_ok=True)
+    try:
+        coreconn.private_dir(base)
+    except OSError as e:
+        sys.stderr.write("each pane makes its own ssh connection: %s\n" % e)
+        return ""
     return path
 
 
