@@ -4,7 +4,7 @@ Read+write MCP access to dactyl-core for external apps (muse/chatgpt, Claude Due
 
 ## Local MCP server (`dactyl-mcp.py`)
 
-A stdio MCP server over the local `dactyl-core` command. One connected app gets read+write access to terminals and agents.
+a stdio MCP server over the local `dactyl-core` command. each app you add gets its own token and does only what you allow.
 
 ```
 python3 services/bridge/dactyl-mcp.py
@@ -15,24 +15,61 @@ python3 services/bridge/dactyl-mcp.py
 - `dactyl_bridge_status` shows which command is in use
 - tests: `services/bridge/test.py` runs every tool on a throwaway dactyl-core
 
-Tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `dactyl_read_output`,
+tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `dactyl_read_output`,
 `dactyl_start_terminal`, `dactyl_send_text`, `dactyl_send_keys`, `dactyl_wait_terminal`, `dactyl_interrupt`,
 `dactyl_kill_terminal`, `dactyl_remove_terminal`, `dactyl_keep_terminal`, `dactyl_list_templates`,
 `dactyl_machine_exec`, `dactyl_read_file`, `dactyl_write_file`, `dactyl_bridge_status`, `dactyl_read_audit`,
-`dactyl_prompt_list`, `dactyl_approve_prompt`.
+`dactyl_prompt_list`, `dactyl_approve_prompt`. an app is shown only the ones it may use.
 
-Safety:
-- kill switch: `~/.config/dactyl/bridge.OFF` (or `$DACTYL_BRIDGE_OFF`) stops new work
+### let an app in
+
+- `dactyl apps add NAME` prints a token once. put it in the app's settings for this server as `DACTYL_APP_TOKEN`
+- `--allow` says what it may do:
+  - `read` (the default): list and read terminals, wait for them, list prompts, read its own lines of the audit log
+  - `type`: the same, and send text, press keys and interrupt. anything typed into a shell runs as you
+  - `full`: everything, with starting and ending terminals, running programs, and reading and writing files
+- `--session S` and `--folder DIR` keep an app with `read` or `type` to those sessions and folders. give either more than once
+  - a terminal is in a folder when it started there and its program is there now
+  - terminals on other machines are left out
+- `dactyl apps ls` shows each app and what it may do
+- `dactyl apps change NAME --allow type` changes it. `--anywhere` drops the sessions and folders
+- `dactyl apps revoke NAME` takes access away
+- a change counts from the next call, also in a server that is running. a call in progress ends within about a second
+- the list is `~/.config/dactyl/apps.json`, readable only by you. it holds a sha-256 of each token, not the token
+- if that file is damaged, or another user can change it, no app is let in
+
+### apps without a token
+
+- if you used this server before there were tokens, apps without one keep full access
+- otherwise they get nothing
+- this is settled the first time the new server starts, and `dactyl apps ls` shows it
+- `dactyl apps revoke --without-token` ends it. `dactyl apps change --without-token --allow read` narrows it
+- a wrong token gets nothing, whatever apps without one may do
+
+### prompts
+
+- `dactyl_prompt_list` gives an app what each waiting agent asks. no app can answer: `dactyl_approve_prompt` is always refused
+- sending text, pressing keys and interrupting are refused while a terminal waits for a person
+- you answer in a terminal with `dactyl prompts approve TERMINAL` or `dactyl prompts deny TERMINAL`, or in the window's activity list
+  - `dactyl prompts ls` lists them and `dactyl prompts show TERMINAL` prints one
+  - in a terminal you read the prompt, then type the number shown under it
+  - if the prompt changed since you read it, nothing is sent
+  - no answer is ever sent for you, and none after a timeout
+- only claude code's prompts to run a command, create a file or edit a file can be answered this way, when all of the prompt fits on the screen
+- for anything else, go to its pane. codex, opencode and crush do not report that they wait, so their prompts are found by what is on the screen
+
+### safety
+
+- kill switch: `~/.config/dactyl/bridge.OFF` (or `$DACTYL_BRIDGE_OFF`) stops new work and ends a call in progress
 - audit log: `~/.local/state/dactyl/bridge-audit.jsonl` (or `$DACTYL_STATE`)
-  - one line per call: time, tool, arguments, ok or error, and the message of an error
+  - one line per call: time, app, tool, arguments, ok, error or refused, and the message of an error
   - left out: results, the content of written files, sent text and pressed keys. command lines are kept
   - at 5 MB it moves to `bridge-audit.jsonl.1`, replacing the one before
-- approval prompts are surfaced for a human in Dactyl; `dactyl_approve_prompt` is a v1 stub and never auto-approves
 
 ## Still to build (M2b)
 
-- per-app grants and tokens over the **herdr-mobile-compatible** transport (issue/list/revoke/scope; read+write per granted app)
+- the same tokens over the **herdr-mobile-compatible** transport
 - remote MCP path (herdr-mobile transport/relay) + OAuth for cloud connectors
 - Dactyl UI: "Connect an app" palette entry + settings page, bot inbox/notifications
-- signed, prompt-bound approvals and replay protection
+- answering prompts of agents other than claude code
 - docs and a verified test with a real external MCP client (Claude Duet/Grok/dots/muse)

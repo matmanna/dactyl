@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
-"""runs every dactyl-mcp tool against a throwaway dactyl-core: its own home, runtime folder and session name
+"""runs every dactyl-mcp tool, `dactyl apps` and `dactyl prompts` against a throwaway dactyl-core: its own home,
+runtime folder and session name
+
+screens.json holds what real agents drew while they waited: claude code 2.1.358, codex 0.147.0, opencode 1.18.35, crush 0.87.0
 
   test.py        DCORE=path picks the core
 """
 import json
 import os
+import pty
+import re
+import select
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -17,6 +25,12 @@ DCORE = os.environ.get("DCORE") or shutil.which("dactyl-core") or shutil.which("
 if not DCORE:
     sys.exit("needs dactyl-core on PATH, or DCORE=path")
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE.parents[1] / "compat/rex-cli"))
+import agentprompts
+
+SCREENS = {x["label"]: x for x in json.loads((HERE / "screens.json").read_text())}
+CLI = str(HERE.parents[1] / "compat/rex-cli/dactyl")
 passed = failed = 0
 
 
@@ -65,6 +79,31 @@ def until(test, seconds=10):
     return False
 
 
+# draws a saved screen, says it is blocked, and writes down each key it gets. the file it is given names the next screen
+AGENT = r'''#!/usr/bin/env python3
+import json, os, select, sys, tty
+screens = {x["label"]: x for x in json.load(open(sys.argv[2]))}
+box, seen = sys.argv[1], None
+tty.setraw(0)
+while True:
+    want = open(box).read().strip()
+    if want != seen:
+        seen = want
+        label = want.split("#")[0]
+        s = screens.get(label) or {"screen": "at work", "status": {"state": label}}
+        said = s["status"]
+        if said:
+            fields = "".join(":%s=%s" % (k, said[k]) for k in ("kind", "app") if k in said)
+            os.write(1, ("\x1b]7501;state=%s%s\x1b\\" % (said["state"], fields)).encode())
+        os.write(1, ("\x1b[2J\x1b[H" + s["screen"].strip("\n").replace("\n", "\r\n")).encode())
+    if select.select([0], [], [], 0.05)[0]:
+        got = os.read(0, 100)
+        open(box + ".keys", "a").write("%s:%s\n" % (seen, got.decode()))
+        if got in (b"1", b"3", b"4", b"\r"):
+            open(box, "w").write("idle")
+'''
+
+
 tmp = Path(tempfile.mkdtemp(prefix="mcp"))
 env = {k: v for k, v in os.environ.items() if not k.startswith(("DC_", "HC_", "DACTYL_", "HERDR_", "XDG_"))}
 env.update(HOME=str(tmp / "home"), XDG_RUNTIME_DIR=str(tmp / "run"), DC_SESSION="mcptest", SHELL="/bin/sh",
@@ -76,6 +115,68 @@ for folder in ("home/.local/bin", "run", "bin"):
 # herdr-core's command, which must stay unused
 (tmp / "bin/hc").write_text(f'#!/bin/sh\necho "$@" >> {tmp}/hc.log\nexit 1\n')
 (tmp / "bin/hc").chmod(0o755)
+
+for agent in ("claude", "codex", "opencode", "crush"):
+    (tmp / "home/.local/bin" / agent).write_text(AGENT)
+    (tmp / "home/.local/bin" / agent).chmod(0o755)
+(tmp / "bin/dcore").symlink_to(os.path.realpath(DCORE))
+
+
+def dactyl(*args):
+    """(exit status, what it printed)"""
+    r = subprocess.run([sys.executable, "-B", CLI, *args], env=env, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    return r.returncode, r.stdout + r.stderr
+
+
+def person(*args, answer=lambda number: number):
+    """dactyl in a terminal of its own, with someone who types what `answer` makes of the number on the screen"""
+    pid, fd = pty.fork()
+    if not pid:
+        os.execve(sys.executable, [sys.executable, "-B", CLI, *args], env)
+    said, typed, end = "", False, time.monotonic() + 30
+    while time.monotonic() < end:
+        if not select.select([fd], [], [], 0.2)[0]:
+            continue
+        try:
+            said += os.read(fd, 65536).decode(errors="replace")
+        except OSError:
+            break
+        number = re.search(r"Type (\d+) to", said)
+        if number and not typed:
+            typed = True
+            os.write(fd, (answer(number[1]) + "\r").encode())
+    os.close(fd)
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), said
+
+
+def rpc(method, **params):
+    p = subprocess.Popen([DCORE, "connect"], env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n")
+    p.stdin.flush()
+    got = json.loads(p.stdout.readline())
+    p.kill()
+    p.communicate()
+    return got.get("result")
+
+
+def agent(name, program, shows):
+    """a stand-in agent in a terminal the size the screens were saved at; returns show(label) and keys()"""
+    box = tmp / name
+    box.write_text(shows)
+    Path(f"{box}.keys").touch()
+    made = rpc("terminal.run", argv=[str(tmp / "home/.local/bin" / program), str(box), str(HERE / "screens.json")],
+               name=name, cwd=str(tmp), size={"cols": 90, "rows": 34}, no_parent=True)
+
+    def show(label):
+        box.write_text(label)
+        time.sleep(0.4)
+    time.sleep(0.6)
+    return made["address"], show, lambda: Path(f"{box}.keys").read_text()
+
+
+# used before there were tokens, so a server without one keeps working
+(tmp / "home/.local/state/dactyl").mkdir(parents=True)
+(tmp / "home/.local/state/dactyl/bridge-audit.jsonl").write_text('{"ts": 1, "tool": "dactyl_list_terminals", "args": {}, "status": "ok", "error": null}\n')
 
 mcp = Server(env)
 try:
@@ -144,6 +245,236 @@ try:
     off.touch()
     check("kill switch", not mcp.call("list_terminals")[0] and mcp.call("bridge_status")[1]["kill_switch"])
     off.unlink()
+
+    apps = tmp / "home/.config/dactyl/apps.json"
+    check("a used server without a token keeps full access", json.loads(apps.read_text())["without_token"] == "full", apps.read_text())
+
+    # ---- what each app may do
+    def add(name, *flags):
+        code, said = dactyl("apps", "add", name, "--json", *flags)
+        check(f"add {name}", code == 0, said)
+        return Server(dict(env, DACTYL_APP_TOKEN=json.loads(said)["token"])), json.loads(said)["token"]
+
+    ok, base = mcp.call("start_terminal", argv=["cat"], name="desk", cwd=str(tmp / "home"))
+    (tmp / "work/sub").mkdir(parents=True)
+    ok, base = mcp.call("start_terminal", argv=["cat"], name="job", cwd=str(tmp / "work/sub"))
+    reader, token = add("reader")
+    check("the token is not on disk", token not in apps.read_text() and stat.S_IMODE(apps.stat().st_mode) == 0o600)
+    (tmp / "bin/tells").write_text(f"#!/bin/sh\nenv > {tmp}/told\n")
+    (tmp / "bin/tells").chmod(0o755)
+    told = Server(dict(env, DACTYL_APP_TOKEN=token, DACTYL_CORE=str(tmp / "bin/tells")))
+    told.call("list_terminals")
+    told.stop()
+    check("the token is not passed on", "PATH=" in (tmp / "told").read_text() and token not in (tmp / "told").read_text())
+    check("an app is read only unless told otherwise", reader.call("bridge_status")[1]["access"] == "read")
+    check("read: sees terminals", "desk" in json.dumps(reader.call("list_terminals")[1]))
+    check("read: reads output", reader.call("read_output", terminal="desk")[0])
+    for tool, args in (("send_text", {"terminal": "desk", "text": "typed-by-reader"}), ("send_keys", {"terminal": "desk", "keys": ["z"]}),
+                       ("interrupt", {"terminal": "desk"}), ("kill_terminal", {"terminal": "desk"}), ("remove_terminal", {"terminal": "desk"}),
+                       ("keep_terminal", {"terminal": "desk"}), ("start_terminal", {"argv": ["true"]}), ("list_templates", {}),
+                       ("machine_exec", {"argv": ["touch", str(tmp / "ran")]}), ("read_file", {"path": "/etc/hostname"}),
+                       ("write_file", {"path": str(tmp / "ran"), "content": "x"})):
+        ok, r = reader.call(tool, **args)
+        check(f"read: {tool} is refused", not ok and "needs more" in r["error"], r)
+    check("read: nothing happened", not (tmp / "ran").exists() and "typed-by-reader" not in str(mcp.call("read_output", terminal="desk")[1]))
+    listed = {t["name"] for t in reader.ask("tools/list")["tools"]}
+    check("read: only its tools are listed", "dactyl_read_output" in listed and "dactyl_send_text" not in listed, listed)
+    mine = reader.call("read_audit", limit=500)[1]["entries"]
+    check("read: sees only its own calls in the log", mine and all(r["app"] == "reader" for r in mine), mine[:2])
+
+    typer, _ = add("typer", "--allow", "type")
+    check("type: types", typer.call("send_text", terminal="desk", text="from-typer")[0]
+          and until(lambda: "from-typer" in str(reader.call("read_output", terminal="desk")[1])))
+    check("type: presses keys", typer.call("send_keys", terminal="desk", keys=["q", "enter"])[0])
+    check("type: cannot run or write", not typer.call("machine_exec", argv=["true"])[0] and not typer.call("write_file", path=str(tmp / "ran"), content="x")[0]
+          and not typer.call("start_terminal", argv=["true"])[0] and not typer.call("kill_terminal", terminal="desk")[0])
+
+    full, _ = add("Full app", "--allow=full")
+    check("full: runs", full.call("machine_exec", argv=["true"])[0] and full.call("read_file", path=str(tmp / "count"))[0])
+
+    near, _ = add("near", "--allow", "type", "--folder", str(tmp / "work"))
+    ok, r = near.call("list_terminals")
+    check("folder: sees only what is in it", ok and "job" in json.dumps(r) and "desk" not in json.dumps(r), r)
+    check("folder: types there", near.call("send_text", terminal="job", text="hi")[0])
+    for tool, args in (("read_output", {}), ("get_terminal", {}), ("send_text", {"text": "x"}), ("send_keys", {"keys": ["x"]}), ("wait_terminal", {"timeout": 1}), ("prompt_list", {})):
+        ok, r = near.call(tool, terminal="desk", **args)
+        check(f"folder: {tool} elsewhere is refused", not ok and "may not use" in r["error"], r)
+    check("folder: a longer name is not inside", not near.call("list_machines")[0] and not dactyl("apps", "change", "near", "--folder", str(tmp / "wor"))[0] == 0)
+    moved = mcp.call("start_terminal", line=f"cd {tmp}/home && exec cat", name="mover", cwd=str(tmp / "work"))
+    time.sleep(0.5)
+    check("folder: a program that left it is out of reach", not near.call("read_output", terminal="mover")[0], moved)
+
+    code, said = dactyl("new", "alpha", "--json", "--", "cat")
+    alpha = next((t["address"] for t in rpc("terminal.list")["terminals"] if "alpha" in (t.get("labels") or {}).values()), said)
+    inside, _ = add("inside", "--session", "alpha")
+    ok, r = inside.call("list_terminals")
+    check("session: sees only its terminals", ok and [t["address"] for t in r["terminals"]] == [alpha], r)
+    check("session: elsewhere is refused", inside.call("read_output", terminal=alpha)[0] and not inside.call("read_output", terminal="desk")[0])
+    check("session: a missing one is an error", dactyl("apps", "add", "x", "--session", "nope")[0] == 3)
+    check("everything cannot be kept to a folder", dactyl("apps", "add", "x", "--allow", "full", "--folder", str(tmp))[0] == 1)
+    check("a wrong level is an error", dactyl("apps", "add", "x", "--allow", "admin")[0] == 1 and '"x"' not in apps.read_text())
+    check("a name is used once", dactyl("apps", "add", "READER")[0] == 1)
+    check("a name has no control characters", dactyl("apps", "add", "a\x1b[2J")[0] == 1)
+    code, said = dactyl("apps", "ls")
+    check("the list shows each app", code == 0 and "read and type" in said and "session alpha" in said and str(tmp / "work") in said and token not in said, said)
+
+    # ---- changes reach a server that runs
+    check("change", dactyl("apps", "change", "reader", "--allow", "type")[0] == 0 and reader.call("send_keys", terminal="desk", keys=["a"])[0])
+    check("change back", dactyl("apps", "change", "reader", "--allow", "read")[0] == 0 and not reader.call("send_keys", terminal="desk", keys=["a"])[0])
+    result = []
+    held = threading.Thread(target=lambda: result.append((time.monotonic(), typer.call("wait_terminal", terminal="desk", output="never", timeout=20))))
+    held.start()
+    time.sleep(1)
+    gone = time.monotonic()
+    check("revoke", dactyl("apps", "revoke", "typer")[0] == 0)
+    held.join(15)
+    took = time.monotonic() - gone
+    check("a call in progress ends when access is revoked", result and not result[0][1][0] and "changed" in result[0][1][1]["error"] or
+          result and "took its access away" in str(result[0][1][1]), result)
+    check("within two seconds", took < 2, took)
+    for tool, args in (("list_terminals", {}), ("read_output", {"terminal": "desk"}), ("send_text", {"terminal": "desk", "text": "x"}), ("read_audit", {}), ("prompt_list", {})):
+        ok, r = typer.call(tool, **args)
+        check(f"revoked: {tool} is refused", not ok and "took its access away" in r["error"], r)
+    check("a revoked app says so in its status", typer.call("bridge_status")[1]["access"] == "none")
+    wrong = Server(dict(env, DACTYL_APP_TOKEN="dactyl_wrong"))
+    check("a wrong token gets nothing, though no token gets in", not wrong.call("list_terminals")[0] and mcp.call("list_terminals")[0])
+    empty = Server(dict(env, DACTYL_APP_TOKEN=""))
+    check("an empty token gets nothing", not empty.call("list_terminals")[0])
+    rows = [json.loads(x) for x in (tmp / "home/.local/state/dactyl/bridge-audit.jsonl").read_text().splitlines()[1:]]
+    check("the log names the app", {"reader", "typer", "Full app", "near", "apps without a token"} <= {r["app"] for r in rows}, {r["app"] for r in rows})
+    check("and names a revoked one", rows[-1]["app"] is None and any(r["app"] == "typer" and r["status"] == "refused" and r["tool"] == "dactyl_read_audit" for r in rows))
+    check("no token is in the log", "dactyl_wrong" not in json.dumps(rows) and token not in json.dumps(rows))
+
+    apps.chmod(0o666)
+    check("a list others can write lets no app in", not reader.call("list_terminals")[0] and not mcp.call("list_terminals")[0])
+    apps.chmod(0o600)
+    good = apps.read_text()
+    apps.write_text(good[:-20])
+    check("a damaged list lets no app in", not reader.call("list_terminals")[0] and not mcp.call("list_terminals")[0] and dactyl("apps", "ls")[0] == 1)
+    apps.write_text(good)
+    check("a good one does again", reader.call("list_terminals")[0])
+
+    # ---- prompts
+    for label, want in (("claude bash", "4"), ("claude lines", "4"), ("claude write", "3"), ("claude edit", "3"), ("claude rule in command", "4"),
+                        ("claude too tall", None), ("claude question", None), ("claude amending", None), ("codex", None), ("opencode", None), ("crush", None)):
+        found = agentprompts.parse(SCREENS[label]["screen"])
+        check(f"reads the {label} screen", (found and found[1:]) == (want and ("1", want)), found)
+        check(f"sees that {label} waits", agentprompts.shows_prompt(SCREENS[label]["screen"]))
+    bash = SCREENS["claude bash"]["screen"]
+    check("shows the whole command", "rm -rf /tmp/x; echo" in agentprompts.parse(SCREENS["claude rule in command"]["screen"])[0])
+    for what, screen in (("a value cut short", bash.replace(" touch zero\n\u254c", " (value cannot be shown in full)\n\u254c")),
+                         ("options in another order", bash.replace("4. No", "4. Yes").replace("1. Yes", "1. No")),
+                         ("another first option", bash.replace("1. Yes", "1. Yes, always")),
+                         ("a hidden direction mark", bash.replace("touch zero\n\u254c", "touch \u202ezero\n\u254c")),
+                         ("a title it does not know", bash.replace("Bash command", "Web command")),
+                         ("text under the prompt", bash + "\nmore")):
+        check(f"does not answer {what}", screen != bash and agentprompts.parse(screen) is None)
+
+    who, show, keys = agent("ada", "claude", "claude bash")
+    ok, r = reader.call("prompt_list")
+    one = (r.get("pending") or [{}])[0]
+    check("an app lists and reads a prompt", ok and len(r["pending"]) == 1 and one["can_answer"] and "touch zero" in one["text"], r)
+    check("and not how it is answered", "yes" not in one and "no" not in one, one)
+    check("an app kept elsewhere does not see it", inside.call("prompt_list")[1]["pending"] == [])
+    for server in (mcp, full, reader):
+        for yes in (True, False):
+            ok, r = server.call("approve_prompt", prompt_id=one.get("id"), approve=yes)
+            check("no app can answer", not ok and "only the user" in r["error"], r)
+    for tool, args in (("send_keys", {"keys": ["1"]}), ("send_keys", {"keys": ["enter"]}), ("send_text", {"text": "1"}), ("send_text", {"text": "1", "force": True}), ("interrupt", {})):
+        for server in (mcp, full):
+            ok, r = server.call(tool, terminal="ada", **args)
+            check(f"{tool} cannot answer it", not ok and "waits for a person" in r["error"], r)
+    check("nothing reached the agent", keys() == "", keys())
+
+    code, said = dactyl("prompts", "ls")
+    check("prompts ls", code == 0 and "ada" in said and "yes" in said, said)
+    code, said = dactyl("prompts", "show", "ada")
+    check("prompts show", code == 0 and "touch zero" in said, said)
+    code, said = dactyl("prompts", "approve", "ada")
+    check("approving needs a person at a terminal", code == 1 and "only a person" in said and keys() == "", said)
+    code, said = person("prompts", "approve", "ada", answer=lambda n: "")
+    check("just enter approves nothing", code == 1 and "nothing was sent" in said and keys() == "", said)
+    code, said = person("prompts", "approve", "ada", answer=lambda n: "y")
+    check("nor does y", code == 1 and keys() == "", said)
+
+    def swap(label):
+        def change(number):
+            show(label)
+            return number
+        return change
+    code, said = person("prompts", "approve", "ada", answer=swap("claude rule in command"))
+    check("a prompt that changed is not approved", code == 1 and "the prompt changed" in said and keys() == "", said)
+    code, said = person("prompts", "approve", "ada", answer=swap("claude rule in command#again"))
+    check("the same words asked again without a pause are the same prompt", code == 0, said)
+    show("claude bash")
+    before = keys()
+
+    def twice(number):
+        show("working")
+        show("claude bash#2")
+        return number
+    code, said = person("prompts", "approve", "ada", answer=twice)
+    check("nor is the same question asked a second time", code == 1 and "the prompt changed" in said and keys() == before, said)
+    code, said = person("prompts", "approve", "ada", answer=swap("idle"))
+    check("nor one that is gone", code == 1 and keys() == before, said)
+    show("claude bash#3")
+    code, said = person("prompts", "approve", "ada")
+    check("a person approves", code == 0 and "approved" in said and keys()[len(before):] == "claude bash#3:1\n", (said, keys()))
+    for label, key in (("claude bash#4", "4"), ("claude edit", "3")):
+        show(label)
+        before = keys()
+        code, said = person("prompts", "deny", "ada")
+        check("a person denies", code == 0 and keys()[len(before):] == f"{label}:{key}\n", (said, keys()))
+    check("a program that does not wait has no prompt", person("prompts", "approve", "ada")[0] == 3)
+    for label in ("claude too tall", "claude question", "claude amending"):
+        show(label)
+        before = keys()
+        code, said = person("prompts", "approve", "ada")
+        check(f"{label}: only its pane", code == 1 and "in its pane" in said and keys() == before, said)
+
+    # agents that do not say they wait
+    for program in ("codex", "opencode", "crush"):
+        _, show, keys = agent(program + "-a", program, program)
+        ok, r = reader.call("prompt_list", terminal=program + "-a")
+        check(f"{program}: seen from its screen", ok and len(r["pending"]) == 1 and not r["pending"][0]["can_answer"], r)
+        check(f"{program}: no app can answer", not mcp.call("send_text", terminal=program + "-a", text="x")[0]
+              and not mcp.call("send_keys", terminal=program + "-a", keys=["enter"])[0] and keys() == "", keys())
+        check(f"{program}: only its pane", "in its pane" in person("prompts", "approve", program + "-a")[1])
+
+    # a prompt that opens while an app types
+    _, show, keys = agent("bea", "claude", "working")
+    threading.Timer(0.1, show, ["claude bash"]).start()
+    ok, r = mcp.call("send_keys", terminal="bea", keys=["z"] * 20 + ["1"])
+    check("keys stop when a prompt opens", not ok and "claude bash:" not in keys(), (r, keys()))
+    show("working#2")
+    ok, r = mcp.call("send_text", terminal="bea", text="next")
+    check("text goes to a working agent", ok and until(lambda: keys().count("working#2:") == 2 and "next" in keys()), (r, keys()))
+
+    # the question `dactyl` asks is closed to apps as well
+    show("claude bash#5")
+    before = keys()
+    mcp.call("start_terminal", argv=[sys.executable, "-B", CLI, "prompts", "approve", "bea"], name="asker")
+    check("asks inside a terminal too", until(lambda: "Type " in str(mcp.call("read_output", terminal="asker")[1])))
+    number = re.search(r"Type (\d+)", str(mcp.call("read_output", terminal="asker")[1]))
+    ok, r = mcp.call("send_text", terminal="asker", text=number[1] if number else "")
+    check("an app cannot type the number", not ok and "waits for a person" in r["error"] and keys() == before, r)
+
+    # ---- without a token
+    check("read only without a token", dactyl("apps", "change", "--without-token", "--allow", "read")[0] == 0 and mcp.call("list_terminals")[0] and not mcp.call("machine_exec", argv=["true"])[0])
+    check("nothing without a token", dactyl("apps", "revoke", "--without-token")[0] == 0 and not mcp.call("list_terminals")[0] and reader.call("list_terminals")[0])
+    check("and back", dactyl("apps", "change", "--without-token", "--allow", "full")[0] == 0 and mcp.call("machine_exec", argv=["true"])[0])
+    fresh = Server(dict(env, HOME=str(tmp / "new-home"), DACTYL_CORE=DCORE))
+    ok, r = fresh.call("list_terminals")
+    check("a new server without a token gets nothing", not ok and "dactyl apps add" in r["error"], r)
+    fresh.stop()
+    fresh = Server(dict(env, HOME=str(tmp / "new-home"), DACTYL_CORE=DCORE))
+    check("also after it wrote its log", not fresh.call("list_terminals")[0] and (tmp / "new-home/.local/state/dactyl/bridge-audit.jsonl").exists())
+    fresh.stop()
+    (tmp / "new-home/.config/dactyl/apps.json").unlink()
+    fresh = Server(dict(env, HOME=str(tmp / "new-home"), DACTYL_CORE=DCORE))
+    check("nor when the list is deleted", not fresh.call("list_terminals")[0])
+    for server in (reader, typer, full, near, inside, wrong, empty, fresh):
+        server.stop()
 
     other = Server(dict(env, DACTYL_CORE="hc"))
     other.call("list_terminals")

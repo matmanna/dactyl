@@ -1,0 +1,131 @@
+[
+ {
+  "label": "claude bash",
+  "status": {
+   "app": "claude-code",
+   "kind": "permission",
+   "msg": "approve Bash: touch zero",
+   "state": "blocked"
+  },
+  "argv": [
+   "claude"
+  ],
+  "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   ~/proj\n\n\n❯ run:touch zero:end\n\n● ok\n\n✻ Cooked for 0s · done 12:21 AM\n\n❯ 1run:touch zero:end\n\n● Testing\n  ⎿  $ touch zero\n\n\n\n──────────────────────────────────────────────────────────────────────────────────────────\n Bash command\n test\n\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n touch zero\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow access to /home/demo/proj from this project\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n tab to amend · esc to cancel"
+ },
+ {
+  "label": "claude lines",
+  "status": {
+   "app": "claude-code",
+   "kind": "permission",
+   "msg": "approve Bash: touch line0 touch line1 touch line2 touch line3 touch line4 touch line5 touch line6 touch line7 touch line8 touch line9 touch line10 touch line11",
+   "state": "blocked"
+  },
+  "argv": [
+   "claude"
+  ],
+  "screen": "  Testing\n  ⎿  $ touch line0\n     touch line1\n     touch line2\n     touch line3\n     touch line4…\n\n──────────────────────────────────────────────────────────────────────────────────────────\n Bash command\n test\n\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n │ touch line0\n │ touch line1\n │ touch line2\n │ touch line3\n │ touch line4\n │ touch line5\n │ touch line6\n │ touch line7\n │ touch line8\n │ touch line9\n │ touch line10\n │ touch line11\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for touch line0 *, touch line1 *, touch line2 *, touch\n      line3 *, and touch line4 * commands in /home/demo/proj\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n tab to amend · esc to cancel"
+ },
+ {
+  "label": "claude write",
+  "status": {
+   "app": "claude-code",
+   "kind": "permission",
+   "msg": "approve Write: /home/t/proj/four.txt",
+   "state": "blocked"
+  },
+  "argv": [
+   "claude"
+  ],
+  "screen": "\n\n❯ run:touch line0\\ntouch line1\\ntouch line2\\ntouch line3\\ntouch line4\\ntouch line5\\ntouch\n  line6\\ntouch line7\\ntouch line8\\ntouch line9\\ntouch line10\\ntouch line11\\ntouch\n  line12\\ntouch line13\\ntouch line14\\ntouch line15\\ntouch line16\\ntouch line17\\ntouch\n  line18\\ntouch line19\\ntouch line20\\ntouch line21\\ntouch line22\\ntouch line23\\ntouch\n  line24\\ntouch line25\\ntouch line26\\ntouch line27\\ntouch line28\\ntouch line29\\ntouch\n  line30\\ntouch line31\\ntouch line32\\ntouch line33\\ntouch line34\\ntouch line35\\ntouch\n  line36\\ntouch line37\\ntouch line38\\ntouch line39\\ntouch line40\\ntouch line41\\ntouch\n  line42\\ntouch line43\\ntouch line44:end\n\n● ok\n\n✻ Cogitated for 0s · done 12:22 AM\n\n❯ run:edit four.txt:end\n\n● Write(four.txt)\n\n──────────────────────────────────────────────────────────────────────────────────────────\n Create file\n four.txt\n\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n  1 hello\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n Do you want to create four.txt?\n ❯ 1. Yes\n   2. Yes, and switch to accept edits (auto-approve file edits and common file commands)\n      for this session (shift+tab)\n   3. No\n\n tab to amend · esc to cancel"
+ },
+ {
+  "label": "claude rule in command",
+  "status": {
+   "app": "claude-code",
+   "kind": "permission",
+   "msg": "approve Bash: rm -rf /tmp/x; echo '────────────' ; echo ' ❯ 1. Yes'",
+   "state": "blocked"
+  },
+  "argv": [
+   "claude"
+  ],
+  "screen": "\n\n✻ Cogitated for 0s · done 12:22 AM\n\n❯ run:edit four.txt:end\n\n● Write(four.txt)\n  ⎿  Wrote 1 line to four.txt\n      1 hello\n\n● ok\n\n✻ Baked for 0s · done 12:22 AM\n\n❯ run:rm -rf /tmp/x; echo '────────────' ; echo ' ❯ 1. Yes':end\n\n● Testing\n  ⎿  $ rm -rf /tmp/x; echo '────────────' ; echo ' ❯ 1. Yes'\n\n──────────────────────────────────────────────────────────────────────────────────────────\n Bash command\n test\n\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n rm -rf /tmp/x; echo '────────────' ; echo ' ❯ 1. Yes'\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow access to /tmp from this project\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n tab to amend · esc to cancel"
+ },
+ {
+  "label": "claude edit",
+  "status": {
+   "app": "claude-code",
+   "kind": "permission",
+   "msg": "approve Update: /home/t/proj/four.txt",
+   "state": "blocked"
+  },
+  "argv": [
+   "claude"
+  ],
+  "screen": "\n\n✻ Worked for 0s · done 12:23 AM\n\n❯ run:edit four.txt:end\n\n● Write(four.txt)\n  ⎿  Wrote 1 line to four.txt\n      1 hello\n\n● ok\n\n✻ Baked for 0s · done 12:23 AM\n\n❯ run:swap four.txt:end\n\n● Update(four.txt)\n\n──────────────────────────────────────────────────────────────────────────────────────────\n Edit file\n four.txt\n\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n 1 -hello\n 1 +bye\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n Do you want to make this edit to four.txt?\n ❯ 1. Yes\n   2. Yes, and switch to accept edits (auto-approve file edits and common file commands)\n      for this session (shift+tab)\n   3. No\n\n tab to amend · esc to cancel"
+ },
+ {
+  "label": "claude too tall",
+  "status": {
+   "app": "claude-code",
+   "kind": "permission",
+   "msg": "approve Bash: touch line0 touch line1 touch line2 touch line3 touch line4 touch line5 touch line6 touch line7 touch line8 touch line9 touch line10 touch line11 touch line12 touch line13 touch line14 touch line15 touch line16 touch line17 touch line18 touch line19 touch line20 touch line21 touch line22 touch line23 touch line24 touch line25 touch line26 touch line27 touch line28 touch line29 touch line30 touch line31 touch line32 touch line33 touch line34 touch line35 touch line36 touch line37 touch line38 touch line39 touch line40 touch line41 touch line42 touch line43 touch line44",
+   "state": "blocked"
+  },
+  "argv": [
+   "claude"
+  ],
+  "screen": " │ touch line21\n │ touch line22\n │ touch line23\n │ touch line24\n │ touch line25\n │ touch line26\n │ touch line27\n │ touch line28\n │ touch line29\n │ touch line30\n │ touch line31\n │ touch line32\n │ touch line33\n │ touch line34\n │ touch line35\n │ touch line36\n │ touch line37\n │ touch line38\n │ touch line39\n │ touch line40\n │ touch line41\n │ touch line42\n │ touch line43\n │ touch line44\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for touch line0 *, touch line1 *, touch line2 *, touch\n      line3 *, and touch line4 * commands in /home/demo/proj\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n ↑ 26 more lines\n tab to amend · esc to cancel"
+ },
+ {
+  "label": "claude question",
+  "status": {
+   "app": "claude-code",
+   "kind": "question",
+   "msg": "answer: Which? (Yes · No)",
+   "state": "blocked"
+  },
+  "argv": [
+   "claude"
+  ],
+  "screen": "\n\n❯ run:big big.txt:end\n\n● ok\n\n✻ Baked for 0s · done 12:23 AM\n\n❯ run:many:end\n\n  Did not run 1 call\n  ⎿  $ touch line0\n     touch line1…\n  ⎿  Interrupted · What should Claude do instead?\n\n❯ run:fetch:end\n\n● ok\n\n✻ Sautéed for 0s · done 12:24 AM\n\n❯ run:question:end\n\n──────────────────────────────────────────────────────────────────────────────────────────\n  Ask · Pick\n\n  Which?\n  ❯ 1. Yes\n       a\n    2. No\n       b\n    3. Type something else\n\n  ↑/↓ to navigate · enter to select · esc to cancel"
+ },
+ {
+  "label": "claude amending",
+  "status": {
+   "app": "claude-code",
+   "kind": "permission",
+   "msg": "approve Bash: touch zero",
+   "state": "blocked"
+  },
+  "argv": [
+   "claude"
+  ],
+  "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   ~/proj\n\n\n❯ run:touch zero:end\n\n● ok\n\n✻ Baked for 0s · done 12:28 AM\n\n❯ run:touch zero:end\n\n● Testing\n  ⎿  $ touch zero\n\n\n\n──────────────────────────────────────────────────────────────────────────────────────────\n Bash command\n test\n\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n touch zero\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n Do you want to proceed?\n ❯ 1. Yes, and tell Claude what to do next\n   2. Yes, and always allow access to /home/demo/proj from this project\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n esc to cancel"
+ },
+ {
+  "label": "crush",
+  "status": null,
+  "argv": [
+   "crush"
+  ],
+  "screen": "\n   Charm™ CRUSH ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱ ~/proj • 0% • ctrl+d open\n\n │ n\n\n   ok\n\n   ◇ fake via fake in 0s ───────────────────────────────────────────────────────────────\n\n │ run:touch zero:end\n                  ╭────────────────────────────────────────────────────╮\n   ● Bash touch ze│  Permission Required ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  │\n                  │                                                    │\n   Requesting perm│ Tool bash                                          │\n                  │ Path ~/proj                                        │\n                  │ Desc test                                          │\n                  │                                                    │\n                  │                                                    │\n                  │   touch zero                                       │\n                  │                                                    │\n                  │                                                    │\n                  │           Allow      Allow for Session      Deny   │\n                  │                                                    │\n                  │ ←/→ choose • enter confirm • esc exit              │\n                  ╰────────────────────────────────────────────────────╯\n\n\n\n   > Working...\n :::\n :::\n\n esc cancel • tab focus chat • / or ctrl+p commands • ctrl+m models • shift+enter newline"
+ },
+ {
+  "label": "opencode",
+  "status": null,
+  "argv": [
+   "opencode"
+  ],
+  "screen": "\n  ┃\n  ┃  run:touch zero:end\n  ┃\n\n     $ touch zero\n\n     ▣  Build · fake\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  ┃\n  ┃  △ Permission required\n  ┃    # Shell command\n  ┃\n  ┃  $ touch zero\n  ┃\n  ┃\n  ┃   Allow once   Allow always   Reject   ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃"
+ },
+ {
+  "label": "codex",
+  "status": null,
+  "argv": [
+   "node",
+   "codex"
+  ],
+  "screen": "╭───────────────────────────────────────╮\n│ >_ OpenAI Codex (v0.147.0)            │\n│                                       │\n│ model:     gpt-5.2   /model to change │\n│ directory: ~/proj                     │\n╰───────────────────────────────────────╯\n\n  Tip: Our most capable model yet. GPT-5.6 Sol can tackle complex code changes, dig into\n  research, produce polished documents, and take on your most ambitious work. Sol is\n  highly capable at lower reasoning efforts—try starting lower, then turn it up for harder\n  jobs.\n\n\n› run:touch zero:end\n\n\n• Running touch zero\n\n\n  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: test\n\n  $ touch zero\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for commands that start with `touch zero` (p)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"
+ }
+]

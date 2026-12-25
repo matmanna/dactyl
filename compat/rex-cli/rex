@@ -1358,12 +1358,14 @@ def cmd_block_focus(ctx, opts, pos, command):
 
 
 def raw_input(ctx, addr, data):
+    """data: bytes, or a function that is given the open connection and returns them"""
     rec = ctx.core.call("terminal.get", {"terminal": addr})
     link = Core(ctx, framed=True)
     try:
         reply = link.call("terminal.attach", {"terminal": addr, "cols": rec.get("cols") or 80,
                                               "rows": rec.get("rows") or 24, "resumed": True})
         kind = 6 if reply.get("automatic_input") and "automatic_input" in link.features else 0
+        data = data(link.call) if callable(data) else data
         for i in range(0, len(data), 16384):
             link.write_frame(reply["channel"], kind, data[i:i + 16384])
         # frames are handled in order: an answer means the input is in, even if it ended the terminal
@@ -2449,6 +2451,12 @@ def cmd_rex_apps(verb):
     return run
 
 
+def cmd_in(name, verb):
+    def run(ctx, opts, pos, command):
+        importlib.import_module(name).command(sys.modules[__name__], verb, ctx, opts, pos)
+    return run
+
+
 def guide():
     try:
         with open(os.path.join(HERE, "SKILL.md")) as f:
@@ -3074,6 +3082,14 @@ COMMANDS = {
     ("rex-apps", "on"): (cmd_rex_apps("on"), spec("--json!"), "", "let rex's apps reach these terminals over ssh (experimental)"),
     ("rex-apps", "off"): (cmd_rex_apps("off"), spec("--json!"), "", "stop letting rex's apps in, and end the bridge"),
     ("rex-apps", "status"): (cmd_rex_apps("status"), spec("--json!"), "", "say whether rex's apps can connect"),
+    ("apps", "ls"): (cmd_in("appaccess", "ls"), spec("--json!"), "", "list the apps that may use dactyl's mcp server, and for what"),
+    ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and print its token once"),
+    ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
+    ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
+    ("prompts", "ls"): (cmd_in("agentprompts", "ls"), spec("--json!"), "", "list agents that wait for your permission"),
+    ("prompts", "show"): (cmd_in("agentprompts", "show"), {}, "TERMINAL", "print what an agent asks"),
+    ("prompts", "approve"): (cmd_in("agentprompts", "approve"), {}, "TERMINAL", "read what an agent asks and say yes once (claude code)"),
+    ("prompts", "deny"): (cmd_in("agentprompts", "deny"), {}, "TERMINAL", "read what an agent asks and say no (claude code)"),
     ("help",): (cmd_help, {}, "[COMMAND]", "list commands, or describe one"),
 }
 

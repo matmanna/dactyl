@@ -19,7 +19,7 @@ state words: <S v="works" /> ran and did its job, <S v="partial" /> built with k
 | keybindings | Rex-like shortcuts on linux | `clients/linux/keys.json` | <S v="partial" /> |
 | Claude Code hook | reports how to resume a Claude Code session | `agents/claude-code/` | <S v="partial" /> |
 | Bob hook | reports what IBM Bob Shell is doing: working, blocked, done | `agents/bob/` | <S v="partial" /> |
-| bridge (`dactyl-mcp`) | lets an MCP client read and drive terminals | `services/bridge/` | <S v="partial" /> |
+| bridge (`dactyl-mcp`) | lets the MCP clients you add read or drive terminals | `services/bridge/` | <S v="partial" /> |
 | relay | remote path for the bridge | `services/relay/` | <S v="planned" /> |
 | setup scripts | install, start, migrate | `clients/linux/setup/` | <S v="works" /> |
 
@@ -313,6 +313,8 @@ open settings (<Keys>ctrl-,</Keys>).
 ## bridge and relay
 
 - `services/bridge/dactyl-mcp.py`: an MCP server over stdio with tools to list, read, start, send to and stop terminals, plus a kill switch file and an audit log
-  - it runs `dactyl-core`, so a connected app can read and write your Dactyl terminals. `DACTYL_CORE=hc` points it at herdr-core instead
-  - not built: per-app grants and tokens, a remote path, a "Connect an app" screen. approving a prompt is a stub that never approves
+  - it runs `dactyl-core`, so an app you let in can use your Dactyl terminals. `DACTYL_CORE=hc` points it at herdr-core instead
+  - `dactyl apps add NAME` gives an app its own token: read only, read and type, or everything, and optionally only some sessions or folders. `dactyl apps ls`, `change` and `revoke` manage them
+  - apps can read what a waiting agent asks, but only you can answer: with `dactyl prompts approve` and `deny`, or in the window's activity list. this works for claude code; other agents are answered in their pane
+  - not built: a remote path, a "Connect an app" screen
 - `services/relay/`: a placeholder README. nothing is implemented
