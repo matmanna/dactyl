@@ -25,7 +25,8 @@ if ($All -and -not $Yes) {
     Write-Host "  $share"
     Write-Host "  $appHome"
     Write-Host "  dactyl-core's own files in $coreDir (any other file there stays)"
-    if ((Read-Host "Continue? [y/N]") -notmatch "^[yY]") { Write-Host "nothing removed"; exit 0 }
+    # with its input closed Read-Host gives nothing at all, which -notmatch does not count as a no
+    if (-not ((Read-Host "Continue? [y/N]") -match "^[yY]")) { Write-Host "nothing removed"; exit 0 }
 }
 
 function Sha256($path) {
