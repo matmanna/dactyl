@@ -102,7 +102,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
 - `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
-- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, kept edits, refused files and uninstall in a scratch profile, with stand-ins for dactyl-core and the window app. it has not run yet
+- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, kept edits, refused files and uninstall in a scratch profile, with stand-ins for dactyl-core and the window app
 - not checked: running the macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
 
 ## linux arm (aarch64)
