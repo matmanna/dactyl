@@ -573,6 +573,9 @@ fn ls(opts: &Opts) -> Got<i32> {
         format!("{{\"sessions\":[{}]}}\n", views.collect::<Vec<_>>().join(","))
     } else if opts.on("quiet") {
         sessions.iter().map(|s| format!("session:{}\n", s.raw)).collect()
+    } else if sessions.iter().any(|s| s.label.contains(char::is_control)) {
+        // the python writes them out for a terminal
+        return Err(Python);
     } else {
         let short = |raw: &str| {
             let length = raw.chars().count();
