@@ -2373,6 +2373,12 @@ def cmd_rex_apps(verb):
     return run
 
 
+def cmd_in(name, verb):
+    def run(ctx, opts, pos, command):
+        importlib.import_module(name).command(sys.modules[__name__], verb, ctx, opts, pos)
+    return run
+
+
 def guide():
     try:
         with open(os.path.join(HERE, "SKILL.md")) as f:
@@ -2954,6 +2960,10 @@ COMMANDS = {
     ("rex-apps", "on"): (cmd_rex_apps("on"), spec("--json!"), "", "let rex's apps reach these terminals over ssh (experimental)"),
     ("rex-apps", "off"): (cmd_rex_apps("off"), spec("--json!"), "", "stop letting rex's apps in, and end the bridge"),
     ("rex-apps", "status"): (cmd_rex_apps("status"), spec("--json!"), "", "say whether rex's apps can connect"),
+    ("apps", "ls"): (cmd_in("appaccess", "ls"), spec("--json!"), "", "list the apps that may use dactyl's mcp server, and for what"),
+    ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and print its token once"),
+    ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
+    ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
     ("help",): (cmd_help, {}, "[COMMAND]", "list commands, or describe one"),
 }
 
