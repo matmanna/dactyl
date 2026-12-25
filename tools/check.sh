@@ -50,7 +50,7 @@ mods() {
   python3 clients/linux/tools/test_coreconfig.py
   node clients/linux/tools/test-glass.mjs
   python3 clients/linux/tools/test-import-theme.py
-  node --check services/install/worker.js
+  node services/install/test-worker.mjs
   node services/telemetry/test.mjs
   python3 clients/linux/tools/test_migrate.py
   python3 clients/linux/tools/test_remote_input.py

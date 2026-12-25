@@ -13,6 +13,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - `GET /` (also `/install.sh` and `/install`): the script
   - counted only when the user agent starts with `curl/` or `wget/`
   - two numbers are kept in workers kv: `total` and `day:<yyyy-mm-dd>`
+  - at most 10 a minute are counted for one address, which is only the key of that limit. the script is served either way
   - nothing about the caller is stored: no address, no user agent
 - `GET /install.ps1`: the windows installer (dactyl-core, window app, Dactyl's files), counted when the user agent says powershell
 - `GET /uninstall.ps1`: the windows uninstaller
@@ -41,6 +42,10 @@ curl -fsSL https://get.dactyl.fly | sh
 - the installed version is written to `~/.local/share/dactyl/release.json`, last
 - `DACTYL_RELEASES_URL` picks another release host
 - `DACTYL_CHANNEL=stable` reads `client/stable.json`
+- a release older than the version in `release.json` is refused before anything is replaced
+  - `curl -fsSL https://get.dactyl.fly | DACTYL_ALLOW_OLDER=1 sh` installs it anyway
+  - a dactyl-core newer than the release's is kept, as its own updater refuses an older one
+  - the same version installs again, and a missing or unreadable `release.json` counts as nothing installed
 - `uninstall.sh` removes the window app, Dactyl's files, the launcher and its links, the resume service and the hooks the install added to claude code's and bob's settings
   - a settings file that is not valid json is not touched
   - a copy of the settings from before the install (`settings.json.bak-dactyl`) is removed when the result matches it, and kept when it does not
@@ -97,7 +102,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 - `test-update.sh`: install, check, update, tampered files and refusals against a local server, with stand-ins for dactyl-core and the window app
 - `test-uninstall.sh`: adds the hooks and the service in a scratch `HOME`, uninstalls and compares the settings files, with a stand-in `systemctl`
-- `sh -n` on the scripts, `node --check worker.js`
+- `sh -n` on the scripts, `test-worker.mjs`: what is counted, and that the script is served when the limit is reached or fails
 - `build-dist.sh` with the 0.1.23 archive and the signing key: builds the file set, signs it, verifies the signature
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
