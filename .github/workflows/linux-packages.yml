@@ -58,6 +58,17 @@ jobs:
           sh packaging/linux/build.sh old x86_64
           test ! -e old/apt/dists
 
+      # sign.sh corrects the metadata made before the signatures. createrepo_c on the signed packages is the reference
+      - name: Repository metadata matches the signed packages
+        run: |
+          for dir in release/rpm/x86_64 release/rpm/aarch64; do
+            mkdir -p "$RUNNER_TEMP/$dir"
+            createrepo_c --quiet --no-database --outputdir "$RUNNER_TEMP/$dir" "$dir"
+            for kind in primary filelists other; do
+              cmp <(zstd -dc "$dir"/repodata/*-$kind.xml.zst) <(zstd -dc "$RUNNER_TEMP/$dir"/repodata/*-$kind.xml.zst)
+            done
+          done
+
       - name: Version order and arm64 metadata
         run: |
           dpkg --compare-versions '0.1.0~beta.5-1' lt '0.1.0-1'
@@ -96,7 +107,10 @@ jobs:
       - name: Install, upgrade and remove in each distribution
         run: |
           python3 -m http.server 8000 --bind 127.0.0.1 --directory site/release > server.log 2>&1 &
-          images='debian:12 ubuntu:24.04 fedora:latest'
+          # debian:12, ubuntu:24.04 and fedora:latest on 2026-12-25
+          images='debian@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+            ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+            fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c'
           pids=
           for image in $images; do
             docker run --rm --network host -v "$PWD/packaging/linux:/test:ro" -v "$PWD/site/old:/old:ro" \

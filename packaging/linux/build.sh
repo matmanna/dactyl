@@ -1,7 +1,8 @@
 #!/bin/sh
-# deb and rpm packages from a release folder, and signed apt and dnf repositories inside it
+# deb and rpm packages from a release folder, and apt and dnf repositories inside it
 #   packaging/linux/build.sh <release folder> [x86_64|aarch64...]
-# RELEASE_GPG_KEY_FILE: an armored gpg private key with no passphrase. without it, packages only
+# PACKAGE_REPOSITORY=1: also make the repositories, unsigned. without it or a key, packages only
+# RELEASE_GPG_KEY_FILE: an armored gpg private key with no passphrase. makes the repositories and runs sign.sh
 # RELEASES_URL: the address the release folder is served at
 # PACKAGE_XZ_LEVEL: 0 to 9, for test builds. below 9 the packages are larger and the size cap is not checked
 set -eu
@@ -18,6 +19,8 @@ shift
 base=${RELEASES_URL:-https://get.dactyl.fly/releases}
 base=${base%/}
 key=${RELEASE_GPG_KEY_FILE:-}
+repository=${PACKAGE_REPOSITORY:-}
+[ -z "$key" ] || repository=1
 maintainer='Dactyl release <release@dactyl.fly>'
 pkgrel=1
 # worker assets refuse a larger file
@@ -30,8 +33,9 @@ need() { for tool in "$@"; do command -v "$tool" >/dev/null 2>&1 || fail "$tool 
 need dpkg-deb rpmbuild readelf
 if [ -n "$key" ]; then
   [ -f "$key" ] || fail "no key file at $key"
-  need gpg rpmsign apt-ftparchive createrepo_c
+  need gpg rpmsign
 fi
+[ -z "$repository" ] || need apt-ftparchive createrepo_c
 
 # only <what> <glob matches>: the one file there is
 only() {
@@ -58,23 +62,11 @@ check_sum() {
 check_sum "$client"
 
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/dactyl-linux.XXXXXX")
-cleanup() {
-  [ ! -d "$work/gnupg" ] || gpgconf --homedir "$work/gnupg" --kill all >/dev/null 2>&1 || true
-  rm -rf "$work"
-}
-trap cleanup EXIT
+trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-# rpm and gpg must not read the caller's own settings
-mkdir -p "$work/home" "$work/gnupg"
-chmod 700 "$work/gnupg"
-export HOME="$work/home" GNUPGHOME="$work/gnupg"
-
-fpr=
-if [ -n "$key" ]; then
-  gpg --batch --quiet --import "$key" || fail "cannot import $key"
-  fpr=$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
-  [ -n "$fpr" ] || fail "$key holds no private key"
-fi
+# rpm must not read the caller's own settings
+mkdir "$work/home"
+export HOME="$work/home"
 
 # ~ sorts 0.1.0-beta.5 before 0.1.0 in both formats
 pkgver=$(printf '%s' "$version" | sed 's/-/~/; s/-/./g')
@@ -245,23 +237,17 @@ Suggests: /usr/bin/notify-send
 Suggests: luajit" "$summary" 'MIT AND Apache-2.0'
 done
 
-check_cap() {
-  [ "$xz" = 9 ] || return 0
+if [ "$xz" = 9 ]; then
   find "$rel/apt" "$rel/rpm" -type f >"$work/out.files"
   while IFS= read -r f; do
     [ "$(wc -c <"$f")" -le "$cap" ] || fail "$f is over the 25 MiB asset cap"
   done <"$work/out.files"
-}
-check_cap
+fi
 
-if [ -z "$key" ]; then
+if [ -z "$repository" ]; then
   echo "build.sh: RELEASE_GPG_KEY_FILE is not set: packages built in $rel/apt and $rel/rpm, no repository"
   exit 0
 fi
-
-sign() { gpg --batch --yes --local-user "$fpr" --digest-algo SHA256 "$@"; }
-gpg --batch --armor --export "$fpr" >"$rel/dactyl.asc"
-gpg --batch --export "$fpr" >"$rel/dactyl.gpg"
 
 debarches=
 for arch in "$@"; do
@@ -271,12 +257,7 @@ for arch in "$@"; do
   mkdir -p "$dir"
   (cd "$rel/apt" && apt-ftparchive --arch "$debarch" packages pool/main) >"$dir/Packages"
   gzip -9nc "$dir/Packages" >"$dir/Packages.gz"
-
-  rpmsign --define "_gpg_name $fpr" --define "_openpgp_sign_id $fpr" --define "_gpg_path $GNUPGHOME" \
-    --define "_gpg_digest_algo sha256" --addsign "$rel/rpm/$arch"/*.rpm >"$work/rpmsign.log" 2>&1 \
-    || { cat "$work/rpmsign.log" >&2; fail "rpmsign failed for $arch"; }
   createrepo_c --quiet --no-database "$rel/rpm/$arch"
-  sign --armor --detach-sign -o "$rel/rpm/$arch/repodata/repomd.xml.asc" "$rel/rpm/$arch/repodata/repomd.xml"
 done
 
 apt-ftparchive \
@@ -285,25 +266,6 @@ apt-ftparchive \
   -o APT::FTPArchive::Release::Components=main -o "APT::FTPArchive::Release::Architectures=$debarches" \
   release "$rel/apt/dists/stable" >"$work/Release"
 cp "$work/Release" "$rel/apt/dists/stable/Release"
-sign --clearsign -o "$rel/apt/dists/stable/InRelease" "$work/Release"
-sign --armor --detach-sign -o "$rel/apt/dists/stable/Release.gpg" "$work/Release"
 
-# the key is inside the file, so adding the repository is one download
-{
-  printf 'Types: deb\nURIs: %s/apt\nSuites: stable\nComponents: main\n' "$base"
-  printf 'Architectures: %s\nSigned-By:\n' "$debarches"
-  sed 's/^$/./; s/^/ /' "$rel/dactyl.asc"
-} >"$rel/apt/dactyl.sources"
-
-cat >"$rel/rpm/dactyl.repo" <<REPO
-[dactyl]
-name=Dactyl
-baseurl=$base/rpm/\$basearch
-enabled=1
-gpgcheck=1
-repo_gpgcheck=1
-gpgkey=$base/dactyl.asc
-REPO
-check_cap
-
-echo "dactyl $pkgver-$pkgrel for $*, signed by $fpr -> $rel/apt and $rel/rpm"
+echo "dactyl $pkgver-$pkgrel for $*, not signed -> $rel/apt and $rel/rpm"
+[ -z "$key" ] || RELEASES_URL=$base sh "$here/sign.sh" "$rel"

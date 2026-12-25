@@ -13,7 +13,7 @@ _where dactyl can be installed from, and what each place needs_
 
 ## deb and rpm
 
-- [linux/build.sh](linux/build.sh) makes them from the release files, and the apt and dnf repositories around them
+- [linux/build.sh](linux/build.sh) makes them from the release files, and the apt and dnf repositories around them. [linux/sign.sh](linux/sign.sh) signs both, in a job of its own on a release tag
 - a release tag stops without `RELEASE_GPG_KEY`: a deploy replaces every file, so it would take the repositories away
 - make the key once, for this alone:
   1. `export GNUPGHOME=$(mktemp -d)`
@@ -41,4 +41,4 @@ _where dactyl can be installed from, and what each place needs_
 ## adding another
 
 - `get.dactyl.fly` keeps only the newest release. winget and homebrew need old versions too: use the files of the github release
-- each new place gets its own workflow called from `release.yml` after `dist`, like `aur.yml`: build and install in a clean container first, publish second, and only warn when its secret is missing
+- each new place gets its own workflow called from `release.yml` after `publish`, like `aur.yml`: build and install in a clean container first, publish second, and only warn when its secret is missing
