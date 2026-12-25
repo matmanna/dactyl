@@ -1312,7 +1312,7 @@ class Connection:
             self.server.log("%s failed: %s" % (method[:64], type(e).__name__))
             reply["error"] = {"code": "internal", "message": "the request failed", "status": 500}
         self.record(method, payload, reply.get("error"))
-        text = json.dumps(reply).encode()
+        text = json.dumps(reply, ensure_ascii=False).encode("utf-8", "replace")
         if len(text) > MAX_MESSAGE:
             del reply["payload"]
             reply["error"] = {"code": "too_large", "message": "the result is too large", "status": 413}

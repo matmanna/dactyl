@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """runs dactyl-rex against a fake rex server that reports api revision 31 or 57"""
-import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, select, shutil, socket, struct, subprocess, sys, tempfile, termios, threading, time
+import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, termios, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRIDGE = os.path.join(HERE, "dactyl-rex")
@@ -26,6 +26,7 @@ def check(name, ok, detail=""):
 class Fake:
     def __init__(self, path, revision):
         self.revision, self.calls, self.data, self.evil = revision, [], None, False
+        self.flood = False
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.bind(path)
         self.sock.listen(8)
@@ -75,12 +76,24 @@ class Fake:
                     first = b"\x81" + bytes(23) + struct.pack("<Q", NONCE)
                     then = b"SNAPSHOT-BYTES\x1b_rex1;%d;{\"type\":\"size\"}\x1b\\live-output\r\n" % NONCE
                     conn.sendall(b"".join(bytes([0x82, len(m)]) + m for m in (first, then)))
+                    if self.flood:
+                        threading.Thread(target=self.pour, args=(send,), daemon=True).start()
                     continue
                 self.control(json.loads(body), send)
         except OSError:
             pass
         finally:
             conn.close()
+
+    def pour(self, send):
+        n = 0
+        try:
+            while self.flood:
+                n += 1
+                send(2, b"line %d\r\n" % n)
+                time.sleep(0.005)
+        except OSError:
+            pass
 
     def control(self, msg, send):
         def reply(payload=None, error=None):
@@ -318,6 +331,43 @@ def attach(env, server, block, typed, want):
     return code, seen
 
 
+def follow_busy(env, server, fake):
+    """a terminal that never stops printing is still drawn, typed into and closed"""
+    fake.flood = True
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvpe(sys.executable, [sys.executable, "-B", BRIDGE, "attach", "--follow", "-S", server, SHELL["block_id"]], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    seen = read_until(fd, b"earlier screen of shell")
+    check("a busy terminal is drawn", b"earlier screen of shell" in seen, seen[-300:])
+    os.write(fd, b"hi")
+    seen = read_until(fd, b"wrote:hi", seen)
+    check("and typed into", b"wrote:hi" in seen, seen[-300:])
+    last = max(map(int, re.findall(rb"line (\d+)\r\n", seen)), default=0) + 50
+    seen = read_until(fd, b"line %d\r\n" % last, seen)
+    rows = [int(n) for n in re.findall(rb"line (\d+)\r\n", seen)]
+    check("with no output missing", len(rows) >= 50 and rows == list(range(rows[0], rows[0] + len(rows))), rows[:50])
+    os.kill(pid, signal.SIGTERM)
+    end, done = time.monotonic() + 5, 0
+    while not done and time.monotonic() < end:
+        drain(fd)
+        done = os.waitpid(pid, os.WNOHANG)[0]
+    check("and closed", done == pid)
+    if not done:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+    os.close(fd)
+    fake.flood = False
+
+
+def drain(fd):
+    try:
+        if select.select([fd], [], [], 0.05)[0]:
+            os.read(fd, 65536)
+    except OSError:
+        time.sleep(0.05)
+
+
 def remote_text():
     """nothing a server says can become an escape sequence, a second report or another program's input"""
     sys.dont_write_bytecode = True
@@ -489,6 +539,7 @@ def main():
               and "block.method" not in methods, methods)
 
         if revision == 57:
+            follow_busy(env, server, fake)
             del fake.calls[:]
             code, seen = attach(env, server, "cccc3333", [b"ab\x1b[B\r", b"Z"], b'"Z"')
             check("plugin attach draws", b"earlier screen of notes" in seen, seen)

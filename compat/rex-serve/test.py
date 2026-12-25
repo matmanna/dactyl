@@ -413,6 +413,14 @@ try:
     got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "text", "max_bytes": 64}))
     rest = ctl.call("com.superlogical.terminal.blob_read", at("one", args={"id": got["id"], "offset": len(got["content"].encode())}))
     check("large results are paged", not got["eof"] and rest["data"] and rest["total"] == got["total"], (got, rest))
+    dcore("send", loose, "python3 -c \"print(('\\u2500' * 190 + '\\n') * 1500 + 'boxes-' + 'drawn')\"")
+    check("a screen of box drawing", screen_has(loose, "boxes-drawn"))
+    far = ctl.call("session.attach", {"session_id": by_label["terminals"]})["view"]
+    box = {"session_id": by_label["terminals"], "block_id": far["windows"][0]["layers"][0]["blocks"][0]["block_id"]}
+    got = ctl.call("com.superlogical.terminal.format", dict(box, args={"format": "text"}))["content"]
+    check("it fits in one reply", got.count("\u2500") >= 190 * 1400, len(got))
+    got = client.screen(ctl, box["session_id"], box["block_id"]).decode()
+    check("and is read whole as pages", got.count("\u2500") >= 190 * 1400 and "boxes-drawn" in got, len(got))
     newer = "read_formats" in (rpc("hello", {}).get("features") or [])
     if newer:
         got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "html"}))
