@@ -1,0 +1,120 @@
+namespace dcb.wire_cli
+
+// runs a script of outbox calls. with "check" it writes every frame and answer, else only a total
+
+struct Op { name: str, a: u64, b: u64, c: u64 }
+
+fn number(parts: Vec<str>, i: u64) -> u64 {
+    if i >= parts.len() { return 0 }
+    std.num.parse_u64(parts[i]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}
+
+fn pool(n: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(n)
+    let x: u32 = 1
+    for _ in 0..n {
+        x = x.wrapping_mul(1103515245).wrapping_add(12345)
+        let b = ((x >> 16) & 127).to_u8()
+        out.push_byte(if b < 24 { 10 } else { b })
+    }
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let text = try { std.sys.Fs.read_text(args[0])? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        let mode = args[1].clone()
+        let repeats: u64 = if mode == "check" { 1 } else { number(args, 1) }
+        let ops: Vec<Op> = []
+        for line in text.lines() {
+            let p = line.split(" ")
+            ops.push(Op { name: p[0].clone(), a: number(p, 1), b: number(p, 2), c: number(p, 3) })
+        }
+        let bytes = pool(5 << 20)
+        let out = std.bytes.Bytes.new()
+        let total: u64 = 0
+        for _ in 0..repeats {
+            total += run(ops, bytes.view_of(), mode == "check", mut out)
+        }
+        out.push_str("total ")
+        out.push_u64(total)
+        out.push_byte('\n')
+        std.sys.Stdio.write_out(out.view_of()) catch { std.sys.IoError { .. } => () }
+        0
+    }
+}
+
+fn word(mut out: std.bytes.Bytes, check: bool, name: str, n: u64) {
+    if !check { return }
+    out.push_str(name)
+    out.push_byte(' ')
+    out.push_u64(n)
+    out.push_byte('\n')
+}
+
+fn run(ops: Vec<Op>, pool: [u8], check: bool, mut out: std.bytes.Bytes) -> u64 {
+    let o = dcb.Outbox.new()
+    let total: u64 = 0
+    for op in ops {
+        let ch = op.a.to_u32()
+        if op.name == "data" {
+            let ok = o.data(ch, pool[op.c..op.c + op.b])
+            word(mut out, check, "data", if ok { 1 } else { 0 })
+        } else if op.name == "drain" {
+            for _ in 0..op.a {
+                let next = o.next_frame()
+                let .Some(f) = next else { break }
+                total += f.len() + f.view_of()[f.len() - 1].to_u64()
+                if check { out.push_bytes(f.view_of()) }
+            }
+        } else if op.name == "credit" {
+            o.credit(ch, op.b)
+        } else if op.name == "control" {
+            o.control(dcb.encode(0, dcb.DATA, pool[op.b..op.b + op.a]))
+        } else if op.name == "open" {
+            o.open(ch)
+        } else if op.name == "openp" {
+            o.open_paused(ch)
+        } else if op.name == "resume" {
+            o.resume(ch)
+        } else if op.name == "lines" {
+            let ok = o.data_lines(ch, pool[op.c..op.c + op.b])
+            word(mut out, check, "lines", if ok { 1 } else { 0 })
+        } else if op.name == "repaint" {
+            o.repaint(ch, op.b.to_u8(), pool[op.c..op.c + 5])
+        } else if op.name == "marker" {
+            o.size_marker(ch, op.b.to_u8(), pool[op.c..op.c + 5])
+        } else if op.name == "close" {
+            o.close(ch, pool[op.c..op.c + op.b])
+        } else if op.name == "finish" {
+            o.finish(ch, pool[op.c..op.c + op.b])
+        } else if op.name == "relayed" {
+            o.set_relayed(ch, op.b == 1)
+        } else if op.name == "ask" {
+            word(mut out, check, "queued", o.queued(ch))
+            word(mut out, check, "can", if o.can_send(ch) { 1 } else { 0 })
+            word(mut out, check, "relayed", if o.is_relayed(ch) { 1 } else { 0 })
+            word(mut out, check, "over", if o.overflowed { 1 } else { 0 })
+        } else if op.name == "header" {
+            let h = dcb.decode_header(pool[op.a..op.a + 9]) catch { dcb.TooBig { len } => {
+                if check { out.push_str("frame of $len bytes exceeds ${dcb.MAX_PAYLOAD}\n") }
+                continue
+            } }
+            word(mut out, check, "channel", h.channel.to_u64())
+            word(mut out, check, "kind", h.kind.to_u64())
+            word(mut out, check, "len", h.len)
+        } else if op.name == "rawheader" {
+            let raw = std.bytes.Bytes.new()
+            raw.push_u32_le(op.a.to_u32())
+            raw.push_byte(op.b.to_u8())
+            raw.push_u32_le(op.c.to_u32())
+            let h = dcb.decode_header(raw.view_of()) catch { dcb.TooBig { len } => {
+                if check { out.push_str("frame of $len bytes exceeds ${dcb.MAX_PAYLOAD}\n") }
+                continue
+            } }
+            word(mut out, check, "len", h.len)
+        }
+    }
+    total
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "dcb"
+    version: "0.1.0"
+    entry: "dcb.wire_cli.main"
+}
