@@ -24,7 +24,9 @@ tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `
 
 ### let an app in
 
-- `dactyl apps add NAME` prints a token once. put it in the app's settings for this server as `DACTYL_APP_TOKEN`
+- `dactyl apps add NAME` gives a token once. put it in the app's settings for this server as `DACTYL_APP_TOKEN`
+  - in a terminal it goes to a new file only you can read, in `~/.config/dactyl/new-tokens/`, and the path is printed. delete the file after you read it
+  - in a pipe or a script it is printed. with `--json` it is `token`, or `token_file` in a terminal
 - `--allow` says what it may do:
   - `read` (the default): list and read terminals, wait for them, list prompts, read its own lines of the audit log
   - `type`: the same, and send text, press keys and interrupt. anything typed into a shell runs as you

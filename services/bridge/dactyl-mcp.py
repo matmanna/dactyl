@@ -30,6 +30,7 @@ sys.path[:0] = [str(COMPAT / "rex-cli"), str(COMPAT / "rex-lua")]
 
 import agentprompts
 import appaccess
+import coreconn
 import rexlayout
 
 SERVER_NAME = "dactyl-mcp"
@@ -175,6 +176,7 @@ class CallError(Exception):
     def __init__(self, error):
         super().__init__(error.get("message") or "the call failed")
         self.kind = (error.get("data") or {}).get("kind")
+        self.hint = (error.get("data") or {}).get("hint")
         self.code = error.get("code")
 
 
@@ -215,7 +217,8 @@ class Link:
                         raise CallError({"message": f"{method} timed out"})
             line, self.buf = self.buf.split(b"\n", 1)
             got = json.loads(line)
-            if got.get("id") == self.n:
+            # a request the core cannot parse is answered without its id
+            if got.get("id") == self.n or got.get("id") is None and "error" in got:
                 if "error" in got:
                     raise CallError(got["error"])
                 return got.get("result")
@@ -398,6 +401,14 @@ def press(address, keys):
     return done if keys else {"error": "give at least one key"}
 
 
+def caller():
+    """who dactyl-core's own commands say is asking when this server runs them"""
+    terminal, sock = os.environ.get("DC_TERMINAL_ID"), os.environ.get("DC_TERMINAL_SOCKET")
+    if terminal and (sock is None or coreconn.socket_path(os.environ) in (None, sock)):
+        return terminal
+    return f"ppid:{os.getpid()}"
+
+
 def send_in_two(address, rec, message, wait, timeout):
     """paste and enter as two writes: a prompt that opens between them must not get the enter"""
     with Link() as link:
@@ -427,7 +438,9 @@ def call_tool(name, args):
     if killed():
         return run_tool(app, name, args)
     HELD["limits"] = limits(app)
-    if args.get("terminal"):
+    if "terminal" in args:
+        if not isinstance(args["terminal"], str) or not args["terminal"].strip():
+            return {"error": "terminal must be an address such as t7, or a name"}
         args = {**args, "terminal": reach(app, args["terminal"])}
     result = run_tool(app, name, args)
     still_allowed()
@@ -446,7 +459,7 @@ def run_tool(app, name, args):
 
     if name == "dactyl_prompt_list":
         with Link() as link:
-            if args.get("terminal"):
+            if "terminal" in args:
                 records = [link("terminal.get", {"terminal": args["terminal"]})]
             else:
                 records = visible(app, link).values()
@@ -495,21 +508,23 @@ def run_tool(app, name, args):
         return core_json(*a, "--", *command(args), timeout=60 if args.get("bg", True) else 200)
 
     if name == "dactyl_send_text":
-        a = ["send"]
         timeout = args.get("timeout") or 180
         with Link() as link:
             if waits(link, args["terminal"]):
                 raise Refused(PERSON)
             rec = link("terminal.get", {"terminal": args["terminal"]})
-        status = rec.get("status")
-        if status["state"] == "working" if status else agentprompts.runs_agent(rec):
-            return send_in_two(args["terminal"], rec, args["text"], args.get("wait"), timeout)
-        if args.get("wait"):
-            a += ["--wait", f"--timeout={timeout}"]
-        got = core_json(*a, "--", args["terminal"], args["text"], timeout=timeout + 20 if args.get("wait") else 60)
-        if '"kind":"blocked"' in str(got.get("error")).replace(" ", ""):
-            raise Refused(PERSON)
-        return got
+            status = rec.get("status")
+            if not (status["state"] == "working" if status else agentprompts.runs_agent(rec)):
+                said = {"terminal": args["terminal"], "text": args["text"], "caller": caller()}
+                if args.get("wait"):
+                    said.update(wait=True, timeout=timeout)
+                try:
+                    return link("terminal.send", said, timeout=timeout + 20 if args.get("wait") else 60)
+                except CallError as e:
+                    if e.kind == "blocked":
+                        raise Refused(PERSON)
+                    return {"error": f"{e}: {e.hint}" if e.hint else str(e)}
+        return send_in_two(args["terminal"], rec, args["text"], args.get("wait"), timeout)
 
     if name == "dactyl_send_keys":
         return press(args["terminal"], args["keys"])

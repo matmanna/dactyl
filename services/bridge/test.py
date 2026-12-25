@@ -318,6 +318,28 @@ try:
     code, said = dactyl("apps", "ls")
     check("the list shows each app", code == 0 and "read and type" in said and "session alpha" in said and str(tmp / "work") in said and token not in said, said)
 
+    code, said = person("apps", "add", "seen")
+    path = re.search(r"its token is in (\S+)", said)
+    kept = Path(path[1]) if path else tmp / "none"
+    line = kept.read_text() if kept.exists() else ""
+    check("in a terminal the token goes to a file", code == 0 and re.fullmatch(r"DACTYL_APP_TOKEN=dactyl_\S+\n", line), said)
+    check("and is not shown", "dactyl_" not in said and "delete the file" in said, said)
+    check("the file and its folder are private", line and stat.S_IMODE(kept.stat().st_mode) == 0o600 and stat.S_IMODE(kept.parent.stat().st_mode) == 0o700)
+    seen = Server(dict(env, DACTYL_APP_TOKEN=line.strip().partition("=")[2]))
+    check("and the token works", seen.call("list_terminals")[0])
+    seen.stop()
+    code, said = person("apps", "add", "seen too", "--json")
+    check("--json in a terminal names the file", code == 0 and "dactyl_" not in said and "token_file" in said, said)
+    code, said = dactyl("apps", "add", "piped")
+    check("in a pipe it is printed", code == 0 and re.search(r"^DACTYL_APP_TOKEN=dactyl_\S+$", said, re.M), said)
+    check("a refused add leaves no file", person("apps", "add", "seen")[0] == 1 and len(list(kept.parent.iterdir())) == 2)
+
+    for tool, args in (("read_output", {}), ("get_terminal", {}), ("send_text", {"text": "x"}), ("wait_terminal", {"timeout": 1}), ("prompt_list", {})):
+        for value in ("", " ", None, 7, ["desk"]):
+            for server in (mcp, near):
+                ok, r = server.call(tool, terminal=value, **args)
+                check(f"{tool} refuses {value!r} as a terminal", not ok and r["error"].startswith("terminal must be"), r)
+
     # ---- changes reach a server that runs
     check("change", dactyl("apps", "change", "reader", "--allow", "type")[0] == 0 and reader.call("send_keys", terminal="desk", keys=["a"])[0])
     check("change back", dactyl("apps", "change", "reader", "--allow", "read")[0] == 0 and not reader.call("send_keys", terminal="desk", keys=["a"])[0])
@@ -449,6 +471,23 @@ try:
     show("working#2")
     ok, r = mcp.call("send_text", terminal="bea", text="next")
     check("text goes to a working agent", ok and until(lambda: keys().count("working#2:") == 2 and "next" in keys()), (r, keys()))
+
+    # a wrapper that writes down each command the server runs
+    (tmp / "bin/notes").write_text(f'#!/bin/sh\necho "$@" >> {tmp}/ran-with\nexec {tmp}/home/.local/bin/dactyl-core "$@"\n')
+    (tmp / "bin/notes").chmod(0o755)
+    noted = Server(dict(env, DACTYL_CORE=str(tmp / "bin/notes")))
+    ok, r = noted.call("send_text", terminal="desk", text="--sent $HOME")
+    check("text goes to a program that is not working", ok and "turn" in r
+          and until(lambda: "--sent $HOME" in str(mcp.call("read_output", terminal="desk")[1])), r)
+    show("idle")
+    ok, r = noted.call("send_text", terminal="bea", text="and-wait", wait=True, timeout=1)
+    check("a send can wait", ok and "wait" in r and until(lambda: "and-wait" in keys()), (r, keys()[-200:]))
+    ran = (tmp / "ran-with").read_text()
+    check("sent text is not a command's argument", "connect" in ran and "--sent" not in ran and "and-wait" not in ran, ran)
+    ok, r = noted.call("send_text", terminal="desk", text="\ud800")
+    check("text that cannot be sent is an error", not ok, r)
+    check("and the server goes on", noted.call("list_terminals")[0])
+    noted.stop()
 
     # the question `dactyl` asks is closed to apps as well
     show("claude bash#5")
