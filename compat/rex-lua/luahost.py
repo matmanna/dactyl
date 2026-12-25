@@ -37,6 +37,65 @@ SESSION_METHODS = [
     "create", "destroy", "move", "transfer_window", "attach_all", "bootstrap",
 ]
 
+# rex's api methods answered here: what each does and its arguments, for `rex api list` and `describe`
+SESSION = {"session_id": "string"}
+LAYOUT = {"layout": "object"}
+SPLIT = {"direction": "string", "side": "string", "ratio": "number?"}
+API = {
+    "session.list": ("list the sessions", {}),
+    "session.create": ("start a session with the windows given", {"label": "string?", "initial_windows": "array", "focus": "boolean?"}),
+    "session.move": ("put a session before another, or last", {**SESSION, "before_session_id": "string?"}),
+    "session.destroy": ("end a session and its programs", SESSION),
+    "session.view": ("a session's windows, their layout and blocks", SESSION),
+    "session.set_label": ("rename a session", {**SESSION, "label": "string"}),
+    "session.list_blocks": ("list a session's blocks, those outside a window too", SESSION),
+    "session.list_clients": ("list the window and the connections attached to terminals", SESSION),
+    "session.describe_block": ("one block, its place and its methods", {**SESSION, "block_id": "string"}),
+    "session.new_window": ("start a layout's blocks in a new window",
+                           {**SESSION, **LAYOUT, "window_label": "string?", "focus": "boolean?"}),
+    "session.new_split": ("start a layout's blocks beside a block or a split",
+                          {**SESSION, **LAYOUT, **SPLIT, "anchor_id": "string?", "window_id": "string?", "focus": "boolean?"}),
+    "session.new_block": ("start a block that is in no window",
+                          {**SESSION, "flavor": "string", "options": "object?", "label": "string?"}),
+    "session.close_window": ("end a window's programs", {**SESSION, "window_id": "string?"}),
+    "session.move_window": ("put a window before another, or last", {**SESSION, "window_id": "string", "before_window_id": "string?"}),
+    "session.set_window_label": ("rename a window", {**SESSION, "window_id": "string", "label": "string"}),
+    "session.move_block": ("move a block beside another", {**SESSION, "block_id": "string", "anchor_block_id": "string",
+                                                           "direction": "string?", "side": "string?", "ratio": "number?"}),
+    "session.swap_blocks": ("swap the places of two blocks", {**SESSION, "block_id": "string", "other_block_id": "string"}),
+    "session.detach_block": ("take a block out of its window and keep it running", {**SESSION, "block_id": "string"}),
+    "session.set_block_label": ("rename a block", {**SESSION, "block_id": "string", "label": "string"}),
+    "session.resize_pane": ("move the border between two blocks", {**SESSION, "before_block_id": "string", "after_block_id": "string",
+                                                                   "direction": "string", "ratio": "number"}),
+    "session.focus_block": ("focus a block in the window", {**SESSION, "block_id": "string"}),
+    "session.focus_window": ("show a window", {**SESSION, "window_id": "string"}),
+    "session.focus_direction": ("focus the block to one side", {**SESSION, "direction": "string", "wrap": "boolean?"}),
+    "session.focus_next_pane": ("focus the next block", {**SESSION, "wrap": "boolean?"}),
+    "session.focus_previous_pane": ("focus the block before", {**SESSION, "wrap": "boolean?"}),
+    "session.focus_next_window": ("show the next window", {**SESSION, "wrap": "boolean?"}),
+    "session.focus_previous_window": ("show the window before", {**SESSION, "wrap": "boolean?"}),
+    "session.zoom_block": ("make a block fill its window, or undo it",
+                           {**SESSION, "block_id": "string?", "window_id": "string?", "zoom": "boolean?"}),
+    "block.method": ("call a block's own method", {**SESSION, "block_id": "string", "method": "string", "args": "object?"}),
+    "block.event": ("send a paste or a key to a block", {**SESSION, "block_id": "string", "event": "object"}),
+    "block.close": ("end a block, or a window's blocks", {**SESSION, "block_id": "string?", "window_id": "string?"}),
+    "block_creator.list": ("list what provides block types, and their methods", {}),
+    "client.list": ("list the window and the connections attached to terminals", {}),
+    "client.perform": ("run one of the window's actions", {"action": "string", "args": "object?"}),
+    "hosts.list": ("list the machines dactyl-core knows", {}),
+    "server.plugin_restart": ("start a plugin again", {"name": "string"}),
+    "server.status": ("the running server and its plugins", {}),
+    "server.whoami": ("the user this connection is", {}),
+}
+
+
+def args_schema(args):
+    """name -> type, with ? on an optional one, as a json schema. a session_id may always be left out"""
+    out = {"type": "object", "properties": {k: {"type": v.rstrip("?")} for k, v in args.items()}}
+    need = sorted(k for k, v in args.items() if not v.endswith("?") and k != "session_id")
+    return {**out, **({"required": need} if need else {})}
+
+
 TERMINAL_METHODS = [
     "format", "process", "pwd", "title", "size", "write", "input", "reset", "clear", "resize", "set_theme",
     "program_status", "program_resume_records", "list_dir", "ports", "modes", "input_mode",
@@ -71,7 +130,6 @@ NOT_YET = {
     "new_layer": "floating layers", "close_layer": "floating layers", "float_block": "floating layers",
     "resize_layer": "floating layers", "set_layer_state": "floating layers", "raise_layer": "floating layers",
     "lower_layer": "floating layers", "own_block": "block owners", "disown_block": "block owners",
-    "create": "session without a window", "move": "way to reorder sessions here (use rex session move)",
     "transfer_window": "call for this yet (use rex window move --to)", "attach_all": "attached clients",
     "bootstrap": "attached clients",
 }
@@ -635,6 +693,9 @@ class Host:
 
     def op_time_left(self, req):
         return max(0.0, self.limit[0] - time.monotonic()) if self.limit else None
+
+    def op_check_args(self, req):
+        return blockapi.mismatch(req.get("args") or {}, req.get("schema"), empty=True)
 
     def pump(self, timeout):
         if self.plugin_changes is not None:
@@ -1252,6 +1313,16 @@ class Host:
             addr = self.resolve(args.get("block"))
             home = self.space_of(self.core.call("terminal.get", {"terminal": addr}))
             return {"block_id": "block:" + addr, "session_id": "session:" + home if home else self.session_id}
+        if method == "client.list":
+            return self.session_list_clients(args)
+        if method == "hosts.list":
+            return {"hosts": [{"id": m.get("id"), "label": m.get("name"), "state": m.get("state"),
+                               "endpoints": [e for e in (m.get("target"), m.get("via")) if e]}
+                              for m in (self.core.call("machine.list") or {}).get("machines") or []]}
+        if method == "server.whoami":
+            import pwd
+            name = pwd.getpwuid(os.getuid()).pw_name
+            return {"principal": {"kind": "peer", "uid": os.getuid(), "gid": os.getgid(), "pid": os.getpid()}, "account": name}
         if method == "client.perform" or method == "client.action":
             return self.client_perform(args)
         if group == "client":
@@ -1398,7 +1469,16 @@ class Host:
     def window_view(self, world, w):
         blocks = [self.placed_info(b) for b in w["blocks"]]
         ids = [b["block_id"] for b in blocks]
-        return {"window_id": w["id"], "label": w["label"], "blocks": blocks, "block_ids": ids, "focused_block_id": ids[0]}
+        root = (world.doc_tabs.get(w["raw"]) or {}).get("root") or {}
+        listed = set(rexlayout.leaves(root))
+        extra = [{"type": "block", "content": {"terminal": b["addr"]}} for b in w["blocks"] if b["addr"] not in listed]
+        if extra:
+            root = {"id": w["raw"], "type": "row", "children": ([root] if listed else []) + extra}
+        layout = rexlayout.tree(root, {b["addr"]: b["id"] for b in w["blocks"]},
+                                lambda node, n, nested: "split:%s/%d" % (node, n) if nested else "split:%s" % node)
+        layer = {"layer_id": "layer:" + w["raw"], "kind": "tiled", "bounds": [0, 0, 1, 1], "layout": layout, "blocks": blocks}
+        return {"window_id": w["id"], "label": w["label"], "blocks": blocks, "block_ids": ids, "focused_block_id": ids[0],
+                "layers": [layer]}
 
     def shown(self):
         """what the window shows now, when this run may drive it"""
@@ -1447,6 +1527,7 @@ class Host:
         addr = self.resolve(args.get("block_id"))
         block = next((b for b in self.world().blocks if b["addr"] == addr), None)
         info = self.placed_info(block) if block else self.block_info(self.core.call("terminal.get", {"terminal": addr}))
+        info["block"] = dict(info)
         _, found = blockapi.find(addr)
         if found and found.get("api"):
             import plugins
@@ -1490,7 +1571,13 @@ class Host:
                     raise Failure(str(e))
                 if not argv:
                     raise Failure("not_found: no creator provides the flavor " + flavor)
-            options = {"command": argv, "cwd": options.get("cwd"), "env": options.get("env"), "exit": options.get("exit")}
+            options = {"command": argv, "cwd": options.get("cwd"), "env": options.get("env"), "exit": options.get("exit"),
+                       "shell": "none"}
+        command, shell = options.get("command") or [], options.get("shell")
+        if not isinstance(command, list) or not all(isinstance(c, str) for c in command):
+            raise Failure("bad_request: options: command is a list of strings, the program and its arguments")
+        if shell is not None and not isinstance(shell, str):
+            raise Failure("bad_request: options: shell is the name of a shell, or none")
         labels = dict(labels)
         if block.get("label"):
             labels["rex.label"] = str(block["label"])
@@ -1498,7 +1585,7 @@ class Host:
         if keep_open:
             labels["rex.keep_open"] = "1"
         params = {
-            "argv": options.get("command") or [], "cwd": os.path.expanduser(options.get("cwd") or os.getcwd()),
+            "argv": rexlayout.shell_argv(command, shell)[0], "cwd": os.path.expanduser(options.get("cwd") or os.getcwd()),
             "labels": labels, "no_parent": True, "rm": not keep_open,
         }
         if isinstance(options.get("env"), dict):
@@ -1543,12 +1630,6 @@ class Host:
                     pass
             raise
 
-    def session_labels(self, raw, session):
-        labels = {"herdr.space": raw}
-        if not session and self.new_label:
-            labels["rex.session"] = self.new_label
-        return labels
-
     def focus_made(self, addr):
         try:
             self.pane_of(addr)
@@ -1560,8 +1641,13 @@ class Host:
         if not args.get("layout"):
             raise Failure("bad_request: a layout is required")
         _, raw, session = self.target(args)
+        return self.open_window(raw, session, self.new_label, args)
+
+    def open_window(self, raw, session, session_label, args):
         tab = rexlayout.new_id("tb")
-        labels = dict(self.session_labels(raw, session), **{"herdr.tab": tab})
+        labels = {"herdr.space": raw, "herdr.tab": tab}
+        if not session and session_label:
+            labels["rex.session"] = session_label
         name = str(args.get("window_label") or "")
         if name:
             labels["rex.window.label"] = name
@@ -1578,7 +1664,7 @@ class Host:
                 rexlayout.remove(doc, addr)
             space = rexlayout.find_space(doc, raw)
             if space is None:
-                space = {"id": raw, "name": session["label"] if session else self.new_label or "",
+                space = {"id": raw, "name": session["label"] if session else session_label or "",
                          "folder": folder, "machine": None, "tabs": []}
                 doc["spaces"].append(space)
             space["tabs"].append({"id": tab, "name": name, "root": root})
@@ -1589,6 +1675,55 @@ class Host:
             if args.get("focus") or self.shown().get("space") in (None, raw):
                 self.focus_made(made[0])
         return {"window_id": "window:" + tab, "block_ids": ["block:" + a for a in made]}
+
+    def session_create(self, args):
+        label = str(args.get("label") or "").strip()
+        if len(label) > 128:
+            raise Failure("bad_request: a label has at most 128 characters")
+        windows = args.get("initial_windows") or []
+        if not isinstance(windows, list) or not all(isinstance(w, dict) and w.get("layout") for w in windows):
+            raise Failure("bad_request: initial_windows is a list of windows, each with a layout")
+        if not windows:
+            raise Failure("not_supported: dactyl has no session without a window, so give initial_windows with a layout")
+        raw, made = rexlayout.new_id("sp"), []
+        try:
+            for i, w in enumerate(windows):
+                session = next((s for s in self.world().sessions if s["raw"] == raw), None)
+                last = i == len(windows) - 1
+                made.append(self.open_window(raw, session, label, {**w, "focus": bool(args.get("focus")) and last}))
+        except Failure:
+            for w in made:
+                for ident in w["block_ids"]:
+                    self.close_block(ident[6:])
+            raise
+        session = next((s for s in self.world().sessions if s["raw"] == raw), None)
+        return {"session_id": "session:" + raw, "label": session["label"] if session else label, "initial_windows": made}
+
+    def session_move(self, args):
+        if not args.get("session_id"):
+            raise Failure("bad_request: session_id is required")
+        world, raw, session = self.target(args)
+        if not session:
+            raise Failure("session_not_found: no session " + str(args["session_id"]))
+        before = args.get("before_session_id")
+        order = [s["raw"] for s in world.sessions if s is not session]
+        at = len(order)
+        if before:
+            other = self.match_session(world, before)
+            if not other:
+                raise Failure("session_not_found: no session " + str(before))
+            if other is session:
+                raise Failure("bad_request: a session cannot be moved before itself")
+            at = order.index(other["raw"])
+        order.insert(at, raw)
+
+        def change(doc):
+            for s in world.sessions:
+                rexlayout.materialize(doc, s)
+            doc["spaces"].sort(key=lambda s: order.index(s["id"]) if s.get("id") in order else len(order))
+
+        self.edit(change)
+        return {}
 
     def session_new_split(self, args):
         direction, side = args.get("direction"), args.get("side")
@@ -1998,7 +2133,7 @@ class Host:
             except rexlayout.LayoutError as e:
                 raise Failure(str(e))
         if name == "process":
-            return {"child": {"pid": t.get("pid"), "argv": t.get("argv")}, "foreground": fg or None}
+            return {"child": {"pid": t.get("pid"), "argv": rexlayout.unwrapped(t.get("argv"))}, "foreground": fg or None}
         if name == "pwd":
             return {"pwd": fg.get("cwd") or t.get("cwd")}
         if name == "title":
@@ -2209,7 +2344,7 @@ folders:
 
 
 def parse_do(argv):
-    o = {"args": {}, "pairs": [], "target": None, "code": None, "action": None, "origin": "cli", "block": None,
+    o = {"args": {}, "pairs": [], "raw": {}, "target": None, "code": None, "action": None, "origin": "cli", "block": None,
          "session": None, "all": False, "for": None, "fail_fast": False, "pretty": False, "key": None,
          "window": os.environ.get("DACTYL_LUA_WINDOW") == "1"}
     i = 0
@@ -2263,6 +2398,7 @@ def parse_do(argv):
         elif "=" in a:
             k, v = a.split("=", 1)
             o["pairs"].append((k, typed(v)))
+            o["raw"][k] = v
         else:
             die("unexpected argument " + a)
         i += 1
@@ -2281,7 +2417,7 @@ def run_do(argv, by_name=False):
     except Failure as e:
         die(str(e))
     boot = {
-        "mode": "script", "kind": "script", "args": o["args"], "session_id": session_id,
+        "mode": "script", "kind": "script", "args": o["args"], "raw": o["raw"], "session_id": session_id,
         "fail_fast": o["fail_fast"], "pretty": o["pretty"], "origin": o["origin"], "config": config_file(),
         "client_id": os.environ.get("DACTYL_LUA_CLIENT") or ("window" if o["window"] else None),
     }

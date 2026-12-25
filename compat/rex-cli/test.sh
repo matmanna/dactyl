@@ -164,8 +164,16 @@ has "a group name lists its commands" "$(R forward)" "rex forward share"
 has "session group" "$(R session)" "rex session move"
 
 # exit statuses
-code "unknown command" 1 R terminfo status
-has "unknown command line" "$(R config init 2>&1)" "rex: the command 'config init' is not supported yet"
+code "a rex command that is not built (status)" 1 R terminfo status
+has "a rex command that is not built" "$(R terminfo status 2>&1)" "rex: the command 'terminfo status' is not supported yet"
+has "unknown command line" "$(R config init 2>&1)" "rex: there is no command 'config init'"
+code "unknown command status" 2 R config init
+code "unknown word" 2 R sessions
+eq "list" "$(R list --json)" "$(R ls --json)"
+for g in session window block client forward; do eq "$g list" "$(R "$g" list --json 2>&1)" "$(R "$g" ls --json 2>&1)"; done
+eq "fwd" "$(R fwd ls --json)" '{"forwards":[]}'
+eq "api ls" "$(R api ls -q)" "$(R api list -q)"
+has "help fwd" "$(R help fwd)" "rex forward new"
 has "config check without a file" "$(R config check)" "exists: no"
 eq "config check --json without a file" "$(R config check --json | J "d['exists']")" "False"
 code "unknown subcommand" 1 R block stream x
@@ -407,6 +415,11 @@ has "block inspect lists them all" "$(R block inspect logs --json)" "program_res
 code "block call unknown method" 1 R block call -b logs nope
 has "actions" "$(R actions --json)" "com.superlogical.terminal.write"
 has "api list" "$(R api list -q)" "terminal.list"
+has "api list has rex's methods" "$(R api list -q)" "session.new_window"
+eq "api list names a method once" "$(R api list -q | sort | uniq -d)" ""
+eq "every rex method listed has a type for each field" "$(R api list --json | J "[m['name'] for m in d['methods'] if 'args_schema' in m and any(p['type'] not in ('string','number','boolean','object','array') for p in m['args_schema']['properties'].values())]")" "[]"
+has "api describe a rex method" "$(R api describe session.new_split)" "anchor_id"
+eq "api describe a rex method, json" "$(R api describe session.move_window --json | J "d['args_schema']['required']")" "['window_id']"
 has "api describe" "$(R api describe terminal.kill)" "Method: terminal.kill"
 eq "api describe json" "$(R api describe terminal.kill --json | J "d['name']")" "terminal.kill"
 code "api describe unknown" 3 R api describe nope.nope
@@ -841,6 +854,24 @@ code "-C on a window command" 3 RA -C studio zoom -b "$LA"
 eq "api call session method" "$(R api call -s lay session.view | J "d['label']")" "lay"
 eq "api call session.list" "$(R api call session.list | J "'lay' in [s['label'] for s in d['sessions']]")" "True"
 eq "api call block method" "$(R api call com.superlogical.terminal.size "{\"block_id\":\"$LA\"}" 2>/dev/null | J "d['columns'] > 0")" "True"
+eq "api call client.list" "$(R api call client.list | J "type(d['clients']).__name__")" "list"
+eq "api call hosts.list" "$(R api call hosts.list)" '{"hosts":[]}'
+eq "api call server.whoami" "$(R api call server.whoami | J "d['principal']['uid']")" "$(id -u)"
+LYT='{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["sleep","600"]}}}'
+out="$(R api call session.create "{\"label\":\"made\",\"initial_windows\":[$LYT,\"window_label\":\"one\"},$LYT}]}")"
+MADE="$(echo "$out" | J "d['session_id']")"
+eq "session.create windows" "$(R window ls -s made --json | J "[(w['window_id'], w['label']) for w in d['windows']]")" "$(echo "$out" | J "[(w['window_id'], l) for w, l in zip(d['initial_windows'], ['one', ''])]")"
+has "session.create without windows says so" "$(R api call session.create '{"label":"x"}' 2>&1)" "no session without a window"
+n="$(R block ls -A -q | wc -l)"
+code "session.create with a bad window" 3 R api call session.create "{\"initial_windows\":[$LYT},{\"layout\":{\"block\":{\"flavor\":\"no.such\"}}}]}"
+sleep 0.3
+eq "a failed session.create leaves nothing" "$(R block ls -A -q | wc -l)" "$n"
+R api call session.move "{\"session_id\":\"$MADE\",\"before_session_id\":\"$(R ls -q | head -1)\"}" >/dev/null
+eq "session.move first" "$(R ls -q | head -1)" "$MADE"
+R api call session.move "{\"session_id\":\"$MADE\"}" >/dev/null
+eq "session.move last" "$(R ls -q | tail -1)" "$MADE"
+code "session.move unknown" 3 R api call session.move "{\"session_id\":\"$MADE\",\"before_session_id\":\"session:nothere\"}"
+R kill made
 code "api call another session id" 1 R api call -s lay session.view '{"session_id":"session:sp0"}'
 out="$(R block inspect "$LA" --json | J "d['address']")"
 eq "block call pwd" "$(R block call -b "$LA" pwd | J "d['pwd'].endswith('/work')")" "True"

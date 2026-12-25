@@ -131,6 +131,13 @@ limited "a command that does not read its input counts" 1 "action feeds ran long
 limited "an array argument" 0 "got 2" do lists --args '{"items":[1,2]}'
 limited "an empty array argument" 0 "got 0" do lists --args '{"items":[]}'
 limited "an object is not an array" 1 'argument "items" must be a array' do lists --args '{"items":{"a":1}}'
+limited "arguments typed as the action declares them" 0 "string 007 number boolean table" do typed branch=007 n=2 on=true 'list=[1,2]'
+limited "a wrong type is still refused" 1 'argument "n" must be a integer' do typed branch=x n=two
+limited "a json schema's string argument" 0 "string 1" do schema to=1
+limited "a json schema's enum" 1 'argument "to" must be one of' do schema to=3
+limited "a json schema's limit" 1 'argument "n" must be at most 5' do schema to=1 n=9
+limited "a json schema's required argument" 1 'argument "to" is required' do schema
+limited "a json schema refuses other names" 1 'no argument named "x"' do schema to=1 x=2
 limited "a quick action has time left" 0 "in time" do quick
 limited "a busy key function is stopped" 1 "timeout: the function bound to ctrl+b ran longer than 0.5 s" do --key key-ctrl-b
 limited "a key function that waits is stopped" 1 "the function bound to ctrl+s ran longer than 0.5 s" do --key key-ctrl-s

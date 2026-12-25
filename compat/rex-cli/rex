@@ -614,21 +614,9 @@ def spawn(ctx, opts, command, space, tab, session_label=None, window_label=None,
         labels[L_KEEP] = "1"
     params = {"labels": labels, "keep": True, "no_parent": True}
     host = opts.get("host") or ctx.machine
-    shell = opts.get("shell")
-    argv = list(command or [])
-    if shell != "none" and (argv or shell or opts.get("interactive")):
-        if not shell:
-            shell = "sh" if host else os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell or "sh"
-        flags = ["-l"] + (["-i"] if opts.get("interactive") else [])
-        kind = os.path.basename(shell)
-        if not argv:
-            argv = [shell] + flags
-        elif kind == "fish":
-            argv = [shell] + flags + ["-c", "exec $argv"] + argv
-        elif kind in ("sh", "bash", "zsh", "dash", "ksh"):
-            argv = [shell] + flags + ["-c", 'exec "$@"', shell] + argv
-        else:
-            ctx.note(f"{shell} is not a shell this program can wrap a command in; starting the command directly")
+    argv, wrapped = rexlayout.shell_argv(command, opts.get("shell"), opts.get("interactive"), remote=bool(host))
+    if not wrapped:
+        ctx.note("this program cannot wrap a command in that shell; starting the command directly")
     if argv:
         params["argv"] = argv
     if host:
@@ -2083,7 +2071,8 @@ def cmd_api_call(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: api call takes METHOD [ARGS]")
     method, args = pos[0], json_arg(pos[1] if len(pos) > 1 else None)
-    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", CREATOR + ".")
+    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", "server.whoami",
+            "client.", "hosts.", CREATOR + ".")
     if not method.startswith(ours):
         return emit_json(ctx.core.call(method, args))
     if opts.get("session") is not None:
@@ -2093,22 +2082,43 @@ def cmd_api_call(ctx, opts, pos, command):
     emit_json(lua_call(ctx, method, args))
 
 
-def cmd_api_list(ctx, opts, pos, command):
+def rex_methods(ctx):
+    """rex's own api names, as the lua runner answers them"""
+    if not os.path.isfile(os.path.join(LUA_HOME, "luahost.py")):
+        return []
+    module = lua(ctx)
+    return [{"name": name, "description": text, "args_schema": module.args_schema(args)}
+            for name, (text, args) in module.API.items()]
+
+
+def api_methods(ctx):
+    """rex's methods, then dactyl-core's own that have another name"""
+    ours = rex_methods(ctx)
+    names = {m["name"] for m in ours}
     doc = ctx.core.call("rpc.discover")
+    return doc, ours, [m for m in doc["methods"] if m["name"] not in names]
+
+
+def cmd_api_list(ctx, opts, pos, command):
+    doc, ours, core = api_methods(ctx)
     if opts.get("json"):
-        return emit_json(doc)
+        return emit_json({**doc, "methods": ours + core})
     if opts.get("quiet"):
-        for m in doc["methods"]:
+        for m in ours + core:
             emit(m["name"])
         return
-    table(["METHOD", "DESCRIPTION"],
-          [[m["name"], (m.get("summary") or m.get("description") or "").split("\n")[0][:90]] for m in doc["methods"]])
+    if ours:
+        table(["METHOD", "DESCRIPTION"], [[m["name"], m["description"]] for m in ours])
+        emit()
+    table(["DACTYL-CORE METHOD", "DESCRIPTION"],
+          [[m["name"], (m.get("summary") or m.get("description") or "").split("\n")[0][:90]] for m in core])
 
 
 def cmd_api_describe(ctx, opts, pos, command):
     if len(pos) != 1:
         raise Fail(USAGE, "rex: api describe takes one METHOD")
-    entry = next((m for m in ctx.core.call("rpc.discover")["methods"] if m["name"] == pos[0]), None)
+    _, ours, core = api_methods(ctx)
+    entry = next((m for m in ours + core if m["name"] == pos[0]), None)
     if entry is None:
         raise Fail(NOT_FOUND, f'Error: method "{pos[0]}" not found')
     if opts.get("json"):
@@ -2116,6 +2126,11 @@ def cmd_api_describe(ctx, opts, pos, command):
     emit(f"Method: {entry['name']}")
     emit()
     emit(entry.get("description") or entry.get("summary") or "")
+    schema = entry.get("args_schema") or {}
+    if schema.get("properties"):
+        emit()
+        table(["FIELD", "REQUIRED", "TYPE"],
+              [[k, "yes" if k in schema.get("required", []) else "", v["type"]] for k, v in schema["properties"].items()])
     if entry.get("params"):
         emit()
         table(["FIELD", "REQUIRED", "DESCRIPTION"],
@@ -2843,7 +2858,7 @@ def cmd_completion(shell):
 
 def cmd_help(ctx, opts, pos, command):
     if pos:
-        path = tuple(pos)
+        path = tuple(canonical(pos))
         path = ALIASES.get(path, path)
         entries = [(p, e) for p, e in COMMANDS.items() if p[:len(path)] == path]
         if not entries:
@@ -2862,6 +2877,7 @@ def cmd_help(ctx, opts, pos, command):
     for p, (_, _, usage, about) in COMMANDS.items():
         emit(f"  {(' '.join(p) + ' ' + usage).strip().ljust(46)}  {about}")
     emit()
+    emit("other names: list for ls, fwd for forward")
     emit("short forms: new, ls, kill (session); send, send-key, capture, move, zoom, swap (block); hosts (hosts list)")
     emit("global flags: -S --server, -C --client, --timeout, --autostart, --color, -v --verbose")
     emit("targets: a full id, a label, a window position, or the last four or more characters of an id")
@@ -2913,9 +2929,9 @@ COMMANDS = {
     ("client", "inspect"): (cmd_client_inspect, spec("--json!"), "[CLIENT]", "show the dactyl window and its commands"),
     ("events",): (cmd_events, spec("-s|--session= --all! --json! --clipboard-text!"), "", "print events as they happen"),
     ("wait",): (cmd_wait, spec(SW, "--for= --json!"), "TARGET", "wait for a block, window or session to end"),
-    ("api", "call"): (cmd_api_call, spec("-s|--session="), "METHOD [ARGS]", "call a dactyl-core api method"),
-    ("api", "list"): (cmd_api_list, spec("-q|--quiet! --json!"), "", "list dactyl-core api methods"),
-    ("api", "describe"): (cmd_api_describe, spec("--json!"), "METHOD", "describe one dactyl-core api method"),
+    ("api", "call"): (cmd_api_call, spec("-s|--session="), "METHOD [ARGS]", "call an api method"),
+    ("api", "list"): (cmd_api_list, spec("-q|--quiet! --json!"), "", "list api methods: rex's, then dactyl-core's"),
+    ("api", "describe"): (cmd_api_describe, spec("--json!"), "METHOD", "describe one api method"),
     ("actions",): (cmd_actions, spec("--json!"), "", "list terminal methods, or window commands with -C"),
     ("keymap",): (cmd_keymap, spec("--request= --json!"), "", "list the dactyl window's key bindings"),
     ("open",): (cmd_open, {}, "URL|FILE...", "open urls and files with this machine's default apps"),
@@ -2963,6 +2979,26 @@ ALIASES = {
     ("move",): ("block", "move"), ("zoom",): ("block", "zoom"), ("swap",): ("block", "swap"), ("hosts",): ("hosts", "list"),
 }
 
+# rex commands that are not built here. anything else unknown is a bad command line
+UNBUILT = {"resize", "login-server", "terminfo", "microphone", "speaker", "block stream", "forward ssh-agent",
+           "server run", "server tailscale", "server install", "server uninstall", "server device-policy"}
+
+
+def canonical(words):
+    """rex's other names for a command: list for ls, fwd for forward, api ls for api list"""
+    words = list(words)
+    groups = {p[0] for p in COMMANDS if len(p) > 1}
+    if words and words[0] == "fwd":
+        words[0] = "forward"
+    if words and words[0] == "list":
+        words[0] = "ls"
+    if len(words) > 1 and words[0] in groups and tuple(words[:2]) not in COMMANDS:
+        other = {"list": "ls", "ls": "list"}.get(words[1])
+        if other and (words[0], other) in COMMANDS and words[0] != "hosts":
+            words[1] = other
+    return words
+
+
 def route(argv):
     """split argv into the command path and everything else"""
     head, i = [], 0
@@ -2988,6 +3024,7 @@ def route(argv):
         if a.startswith("-"):
             break
         words.append(a)
+    words = canonical(words)
     for size in (3, 2, 1):
         path = tuple(words[:size])
         if len(path) == size and path in COMMANDS:
@@ -3010,8 +3047,10 @@ def main(argv):
         if not rest:
             cmd_help(None, {}, [], None)
             return OK
-        sys.stderr.write(f"rex: the command '{' '.join(rest[:2])}' is not supported yet\n")
-        return FAILED
+        name = " ".join(rest[:2])
+        if name in UNBUILT or rest[0] in UNBUILT:
+            raise unsupported(f"the command '{name}'")
+        raise Fail(USAGE, f"rex: there is no command '{name}' (see rex help)")
     handler, flags, usage, about = COMMANDS[path]
     opts, pos, command = parse(list(rest), flags)
     if opts.get("help"):

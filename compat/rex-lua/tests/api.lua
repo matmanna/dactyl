@@ -26,6 +26,11 @@ check("new_window unknown flavor returns nil, err", bad == nil and e1 ~= nil, e1
 
 local view = rex.session.view{}
 check("view", view.windows[1] and #view.windows[1].block_ids == 3 and view.windows[1].label == "api", j(view):sub(1, 200))
+local tiled = view.windows[1].layers[1]
+local tree = tiled.layout.split
+check("view has the layout tree", tiled.kind == "tiled" and #tiled.blocks == 3 and tree.direction == "horizontal" and tree.ratio == 0.3
+  and tree.before.block_id == a and tree.after.split.before.block_id == b and tree.after.split.direction == "vertical", j(tiled.layout))
+check("a split of the view can be an anchor", tree.split_id:find("^split:") ~= nil and tree.after.split.split_id:find("^split:") ~= nil, tree.split_id)
 local lb = rex.session.list_blocks{}
 check("list_blocks", #lb.blocks >= 3, #lb.blocks)
 check("list_clients", rex.session.list_clients{} ~= nil)
@@ -44,6 +49,16 @@ check("rex.block(label)", h and h.id == b and h.session_id == rex.session_id, he
 local none, ne = rex.block("nothing here")
 check("rex.block(unknown) nil, err", none == nil and ne ~= nil, ne)
 check("handle dot call raises", not pcall(function() return h.title{} end))
+check("describe_block has the block by itself", rex.session.describe_block{ block_id = b }.block.block_id == b)
+check("a command is reported without the shell around it", h:process{}.child.argv[1] == "sleep" or h:process{}.child.argv[1] == "sh", j(h:process{}.child))
+local bad_command, bce = rex.session.new_block{ flavor = S, options = { command = "htop" } }
+check("command as a string is refused", bad_command == nil and bce:find("list of strings") ~= nil, bce)
+local plain = rex.session.new_block{ flavor = S, options = { command = { "sleep", "600" }, shell = "none" } }
+check("shell = none starts the command itself", rex.call("terminal.get", { terminal = plain.block_id }).argv[1] == "sleep")
+rex.block(plain.block_id):close()
+local shelled = rex.session.new_block{ flavor = S, options = { command = { "sleep", "600" }, shell = "sh" } }
+check("a command runs through a login shell", rex.call("terminal.get", { terminal = shelled.block_id }).argv[2] == "-l")
+rex.block(shelled.block_id):close()
 check("handle as block_id", rex.session.describe_block{ block_id = h }.block_id == b)
 
 check("set_window_label", rex.session.set_window_label{ window_id = w.window_id, label = "renamed" } ~= nil)
