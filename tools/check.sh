@@ -59,9 +59,9 @@ bench() {
 }
 
 install() {
+  python3 -B compat/rex-cli/test_cache.py
   bash services/install/test-update.sh
   bash services/install/test-uninstall.sh
-  python3 -B compat/rex-cli/test_cache.py
 }
 
 site() {
