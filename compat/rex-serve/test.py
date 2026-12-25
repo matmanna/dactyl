@@ -3,7 +3,7 @@
 
   DCORE=path REX=path python3 -B test.py
 """
-import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, select, shutil, signal, socket, stat
+import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, re, select, shutil, signal, socket, stat
 import struct, subprocess, sys, tempfile, termios, time, zlib
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -200,7 +200,12 @@ class Raw:
                 return struct.unpack(">H", data[:2])[0]
 
 
-def compression(sid):
+def peak(pid):
+    """the most memory the process has held since the last reset, in MB"""
+    return int(re.search(r"VmHWM:\s+(\d+)", open("/proc/%d/status" % pid).read()).group(1)) / 1024
+
+
+def compression(sid, pid):
     print("# compression")
     both = "permessage-deflate; client_no_context_takeover; server_no_context_takeover"
     ask = lambda i, pad=0: json.dumps({"type": "request", "id": i, "method": "server.status", "payload": {"x": "a" * pad}}).encode()
@@ -245,6 +250,8 @@ def compression(sid):
         kept.frame(0xC1, data)
         ids.append(json.loads(kept.next()[2])["id"])
     check("a client that keeps its window between messages", ids == ["k0", "k1", "k2"] and sizes[2] < sizes[0] / 2, (ids, sizes))
+    open("/proc/%d/clear_refs" % pid, "w").write("5")
+    held = peak(pid)
     for name, first, data, code in (
             ("too large once inflated", 0xC1, ws.packed(b" " * (64 << 20)), 1009), ("not deflate", 0xC1, b"\xff" * 40, 1007),
             ("cut short", 0xC1, ws.packed(ask("c", 500) + os.urandom(300))[:-60], 1007),
@@ -254,6 +261,7 @@ def compression(sid):
         bad.frame(first, data)
         got = bad.ended()
         check("%s closes with %d" % (name, code), got == code, got)
+    check("64 MB in a small message is not held in memory", peak(pid) - held < 16, (held, peak(pid)))
     bad = Raw()
     bad.hello()
     bad.frame(0xC1, ws.packed(ask("u")))
@@ -527,7 +535,7 @@ try:
     for _ in range(200):
         stuck.request("com.superlogical.terminal.format", at("one", args={"format": "text"}))
     check("a client that stops reading does not stall the others", ctl.call("session.list")["sessions"])
-    compression(sid)
+    compression(sid, proc.pid)
     print("# events and agent status")
     ctl.events.clear()
     dcore("send", one, "printf '\\033]7501;state=blocked:kind=permission:app=testagent:msg=%s\\033\\\\' $(printf 'may I' | base64)")
