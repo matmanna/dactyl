@@ -245,10 +245,11 @@ exit /b 0
     Copy-Item -Force "$tmp\update.ps1" "$share\update.ps1"
 
     # beside dactyl-core, which is on PATH. one line, as an update rewrites this file while cmd reads it.
+    # exit /b with no number loses the updater's exit code under cmd /c.
     # powershell by its full path: cmd looks in the current folder first
     $command = @"
 @echo off
-if /i "%~1"=="update" ("%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\dactyl\update.ps1" %2 %3 %4 & exit /b)
+if /i "%~1"=="update" ("%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\dactyl\update.ps1" %2 %3 %4 && exit /b 0 || exit /b 1)
 echo dactyl: only "dactyl update" works on Windows so far. for terminals, use dcore 1>&2
 exit /b 2
 "@

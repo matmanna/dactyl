@@ -92,12 +92,19 @@ class Release:
         shutil.rmtree(self.site, ignore_errors=True)
         for folder in "core", "app", "client":
             (self.site / folder).mkdir(parents=True)
-        with zipfile.ZipFile(self.site / "core/core.zip", "w") as z:
-            z.write(self.exe(f"dcore {core}"), "dactyl-core.exe")
-            z.writestr("conpty/conpty.dll", "stand-in")
-            z.writestr("THIRD-PARTY-NOTICES/dactyl-core.txt", "stand-in")
-        with tarfile.open(self.site / "app/app.tar.gz", "w:gz") as t:
-            t.add(self.exe(f"herdr-app {app}"), "herdr-app/herdr-app.exe")
+        # packed once: an archive holds the time it was made, and one version has one checksum
+        packed = self.work / f"core-{core}.zip"
+        if not packed.exists():
+            with zipfile.ZipFile(packed, "w") as z:
+                z.write(self.exe(f"dcore {core}"), "dactyl-core.exe")
+                z.writestr("conpty/conpty.dll", "stand-in")
+                z.writestr("THIRD-PARTY-NOTICES/dactyl-core.txt", "stand-in")
+        shutil.copy(packed, self.site / "core/core.zip")
+        packed = self.work / f"app-{app}.tar.gz"
+        if not packed.exists():
+            with tarfile.open(packed, "w:gz") as t:
+                t.add(self.exe(f"herdr-app {app}"), "herdr-app/herdr-app.exe")
+        shutil.copy(packed, self.site / "app/app.tar.gz")
         shutil.copy(self.exe("hc 1"), self.site / "app/hc.exe")
         shutil.copy(self.work / "client.tar.gz", self.site / "client/client.tar.gz")
         target = "windows-x86_64"
@@ -262,6 +269,7 @@ def main(d):
     eq("the shortcut is there", p.shortcut.exists(), True)
     eq("--installed", p.dactyl("update", "--installed"), (0, "0.1.0-beta.9\r\n"))
     has("nothing newer", p.dactyl("update")[1], "is the latest")
+    eq("update.ps1 itself fails on an unknown option", p.script(p.share / "update.ps1", "--chekc")[0], 1)
     eq("an unknown option fails", p.dactyl("update", "--chekc")[0], 1)
     eq("other commands are refused", p.dactyl("panes")[0], 2)
 
@@ -333,8 +341,11 @@ def main(d):
     eq("the picked theme is kept", p.read("layouts/dactyl.json"), {**layout, "theme": theme})
     eq("the person's own files are kept", {n: (p.home / n).read_text() for n in own}, own)
 
+    record = lambda: {k: v for k, v in json.loads((p.share / "release.json").read_text()).items() if k.endswith("sha256")}
+    before = record()
     release.make("0.1.0", "0.1.2", "0.1.2")
     code, out = p.dactyl("update")
+    eq("the same core and window app keep their recorded checksums", record(), before)
     has("a final release follows a beta", out, "updated from 0.1.0-beta.10")
     eq("an unchanged core is left alone", (p.core / "updates").read_text(), "x")
     eq("an unchanged window app is not downloaded", "downloading the window app" in out, False)
