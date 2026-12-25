@@ -8,7 +8,6 @@ import subprocess
 import sys
 import time
 
-HERE = os.path.dirname(os.path.realpath(__file__))
 # 0 turns a limit off
 LIMITS = {
     "memory_mb": 1024, "cpu_seconds": 60, "file_mb": 4096, "tasks": 16, "cpu_percent": 0,

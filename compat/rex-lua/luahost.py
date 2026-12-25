@@ -18,11 +18,11 @@ sys.path.insert(0, HERE)
 import blockapi
 import rexlayout
 import sandbox
+from rexlayout import EXTRA_EVENTS
 from sandbox import which
 
 TERMINAL = "com.superlogical.terminal"
 SHELL = TERMINAL + ".shell"
-DOC = "rex-lua"
 MAX_TIMERS = 1024
 # seconds rex gives an action, and a function bound to a key
 LIMITS = {"action": ("DACTYL_LUA_ACTION_LIMIT", 30), "key": ("DACTYL_LUA_KEY_LIMIT", 5)}
@@ -42,16 +42,6 @@ TERMINAL_METHODS = [
     "program_status", "program_resume_records", "list_dir", "ports", "modes", "input_mode",
     "clipboard_read", "blob_read", "upload_begin", "download_begin",
 ]
-
-# dactyl-core's extra notifications, as rex's terminal events and their fields
-EXTRA_EVENTS = {
-    "bell": ("bell", ()),
-    "notification": ("desktop_notification", ("title", "body")),
-    "progress": ("progress_report", ("state", "progress")),
-    "clipboard": ("clipboard_written", ("text",)),
-    "status_removed": ("program_status_removed", ("ids", "reason")),
-    "resume": ("program_resume_changed", ("records", "reason")),
-}
 
 EXTRA_BY_NAME = {name: kind for kind, (name, _) in EXTRA_EVENTS.items()}
 EXTRA_BY_NAME.update(pwd_changed="pwd", client_connected="client", client_disconnected="client",
@@ -138,6 +128,9 @@ CLIENT_ACTIONS = {
     "session.rename": ("space.rename", {"name": "name"}),
     "session.close": ("space.close", {}),
 }
+
+WHERE = {("horizontal", "after"): "right", ("horizontal", "before"): "left",
+         ("vertical", "after"): "below", ("vertical", "before"): "above"}
 
 CONTROL_KEYS = {"\r": "enter", "\n": "enter", "\t": "tab", "\x1b": "esc", "\x7f": "backspace", " ": "space"}
 
@@ -260,6 +253,7 @@ class Conn:
     def __init__(self, dcore):
         self.proc = None
         self.next_id = 0
+        self.buf = b""
         path = core_socket()
         if path:
             try:
@@ -355,7 +349,6 @@ class Host:
         self.plugin_changes = None
         self.extra_conns = []
         self.extra_kinds = set()
-        self.events_buf = b""
         self.core_gone = False
         self.lua = None
         self.lua_buf = b""
@@ -390,7 +383,7 @@ class Host:
             return
         self.extra_kinds |= kinds
         conn = Conn(self.dcore)
-        conn.buf, conn.ready = b"", False
+        conn.ready = False
         conn.send("events.subscribe", {"extras": sorted(kinds)})
         fd = conn.proc.stdout.fileno()
         os.set_blocking(fd, False)
@@ -400,7 +393,7 @@ class Host:
         while not conn.ready and time.monotonic() < end and not self.core_gone:
             self.pump(0.2)
 
-    def on_extra_bytes(self, conn):
+    def messages(self, conn):
         fd = conn.proc.stdout.fileno()
         try:
             data = os.read(fd, 65536)
@@ -419,6 +412,10 @@ class Host:
                 msg = json.loads(line)
             except ValueError:
                 continue
+            yield msg
+
+    def on_extra_bytes(self, conn):
+        for msg in self.messages(conn):
             if "result" in msg:
                 conn.ready = True
             elif msg.get("method") == "extra":
@@ -437,23 +434,7 @@ class Host:
             self.pump(0.2)
 
     def on_core_bytes(self):
-        fd = self.events_conn.proc.stdout.fileno()
-        try:
-            data = os.read(fd, 65536)
-        except BlockingIOError:
-            return
-        except ConnectionError:
-            data = b""
-        if not data:
-            self.sel.unregister(fd)
-            self.core_gone = True
-            return
-        *lines, self.events_buf = (self.events_buf + data).split(b"\n")
-        for line in lines:
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
+        for msg in self.messages(self.events_conn):
             if "result" in msg and isinstance(msg["result"], dict) and "terminals" in msg["result"]:
                 for t in msg["result"]["terminals"]:
                     self.terms[t["address"]] = t
@@ -802,15 +783,13 @@ class Host:
     def op_done(self, req):
         self.shutdown(int(req.get("code") or 0))
 
-    def op_stop(self, req):
-        self.shutdown(int(req.get("code") or 0))
+    op_stop = op_done
 
     def op_scope_end(self, req):
         sandbox.stop_commands(self.procs.values())
 
     def op_report(self, req):
-        self.report = req.get("summary") or {}
-        self.opts["on_report"](self.report)
+        self.opts["on_report"](req.get("summary") or {})
 
     def op_on(self, req):
         self.subscribe([req["event"]])
@@ -1651,8 +1630,7 @@ class Host:
             raise Failure("conflict: the anchor is not in a window")
         session, window = anchor["session"], anchor["window"]
         tree, made = self.create(args.get("layout"), {"herdr.space": session["raw"], "herdr.tab": window["raw"]})
-        where = {("horizontal", "after"): "right", ("horizontal", "before"): "left",
-                 ("vertical", "after"): "below", ("vertical", "before"): "above"}[(direction, side)]
+        where = WHERE[direction, side]
         fresh = next(s for s in self.world().sessions if s["raw"] == session["raw"])
 
         def change(doc):
@@ -1797,8 +1775,7 @@ class Host:
         if not anchor["window"]:
             raise Failure("conflict: the anchor is not in a window")
         ratio = self.ratio(args.get("ratio"))
-        where = {("horizontal", "after"): "right", ("horizontal", "before"): "left",
-                 ("vertical", "after"): "below", ("vertical", "before"): "above"}[(direction, side)]
+        where = WHERE[direction, side]
         session, window = anchor["session"], anchor["window"]
 
         def change(doc):
@@ -2187,18 +2164,6 @@ def window_label(labels):
     return labels.get("rex.window.label") or labels.get("rex.window") or ""
 
 
-def block_types(path):
-    """The block types a configuration file declares."""
-    if not path or not os.path.isfile(path):
-        return []
-    r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "dactyl-block"), "types", "--json", "--config", path],
-                       capture_output=True, text=True, timeout=30)
-    try:
-        return json.loads(r.stdout)["block_types"]
-    except (ValueError, KeyError):
-        raise Failure("could not read block types: " + r.stderr.strip())
-
-
 def binding_id(binding):
     text = (binding.get("mode") + "/" if binding.get("mode") else "") + binding["key"]
     return "key-" + re.sub(r"[^A-Za-z0-9]", "-", text)
@@ -2209,11 +2174,7 @@ def current_block():
     sock = os.environ.get("DC_TERMINAL_SOCKET")
     if not addr or not sock:
         return None
-    ours = os.environ.get("DC_SOCKET")
-    if not ours:
-        runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
-        ours = os.path.join(runtime, "dactyl-core", (os.environ.get("DC_SESSION") or "default") + ".sock")
-    return "block:" + addr if os.path.realpath(sock) == os.path.realpath(ours) else None
+    return "block:" + addr if os.path.realpath(sock) == blockapi.core_path() else None
 
 
 USAGE = """dactyl-lua - run lua scripts written for rex against dactyl-core
@@ -2447,12 +2408,9 @@ def main():
             return
         return run_report(path, show)
     if cmd in ("actions", "keymap", "palette"):
-        if not path:
-            if "--json" in rest or cmd == "palette":
-                path = None
-            else:
-                print("no configuration file found")
-                return
+        if not path and cmd != "palette" and "--json" not in rest:
+            print("no configuration file found")
+            return
 
         def show(s):
             actions = s.get("actions") or []

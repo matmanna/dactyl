@@ -225,7 +225,6 @@ class Block(plugins.Block):
     def __init__(self, *args):
         super().__init__(*args)
         self.pipes = self.server = self.log = None
-        self.offer = plugins.flavors(self.found)[self.flavor][1]
         self.saved = os.path.join(self.folder, self.ident + ".snapshot")
         self.ready = self.closed_by_key = False
 
