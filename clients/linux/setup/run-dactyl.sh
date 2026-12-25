@@ -43,6 +43,12 @@ install_assets() {
   cp "$HERE/assets/dactyl.png" "$DEMO_HOME/dactyl/icons/app.png"
   cp "$HERE/assets/sleep.svg" "$DEMO_HOME/dactyl/icons/sleep.svg"
   cp "$HERE/setup/agents.py" "$DEMO_HOME/dactyl/agents.py"
+  mkdir -p "$DEMO_HOME"/dactyl/{lua,rex}
+  cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,luahost.py,luablock.py,rex.lua,ext.lua,sandbox.lua,rexlayout.py,sandbox.py,plugins.py,blockapi.py,rexplugin.py} "$DEMO_HOME/dactyl/lua/"
+  chmod +x "$DEMO_HOME"/dactyl/lua/{dactyl-lua,dactyl-block}
+  cp "$HERE"/../../compat/rex-bridge/{dactyl-rex,rexlink.py,rexpane.py} "$DEMO_HOME/dactyl/rex/"
+  chmod +x "$DEMO_HOME/dactyl/rex/dactyl-rex"
+  [ -e "$DEMO_HOME/dactyl/sequences.json" ] || cp "$HERE/assets/sequences.json" "$DEMO_HOME/dactyl/sequences.json"
   printf '%s\n' "$HERE/setup/update.py" >"$DEMO_HOME/dactyl/updater"
   python3 -I "$HERE/setup/merge.py" "$HERE" "$DEMO_HOME" --own-home
   python3 -I "$HERE/setup/import-herdr-folders.py" "$DEMO_HOME"

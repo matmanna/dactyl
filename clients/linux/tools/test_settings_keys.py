@@ -22,7 +22,7 @@ SETTINGS = {"command": "mod.open", "args": {"name": "dactyl-settings"}}
 SPLIT = "pane.split:right"
 
 
-class Keys(unittest.TestCase):
+class Home(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
@@ -42,6 +42,8 @@ class Keys(unittest.TestCase):
     def keys(self):
         return json.loads((self.home / "keys.json").read_text())
 
+
+class Keys(Home):
     def write(self, keys):
         (self.home / "keys.json").write_text(json.dumps(keys))
 
@@ -175,6 +177,62 @@ class Keys(unittest.TestCase):
         self.install()
         self.assertEqual((self.home / "keys.json").read_bytes(), first)
         self.assertEqual((self.home / "dactyl/keys-shipped.json").read_bytes(), record)
+
+
+class Programs(Home):
+    """the program entries follow the same rules as the keys"""
+    def programs(self):
+        return json.loads((self.home / "programs.json").read_text())
+
+    def change(self, name, entry):
+        data = self.programs()
+        data["programs"][name] = entry
+        (self.home / "programs.json").write_text(json.dumps(data))
+
+    def ship_program(self, name, entry):
+        data = json.loads((self.src / "programs.json").read_text())
+        data["programs"][name] = entry
+        (self.src / "programs.json").write_text(json.dumps(data))
+
+    def test_a_changed_entry_stays(self):
+        self.install()
+        self.change("btop", {"name": "Mine"})
+        self.change("mytool", {"name": "Tool"})
+        self.install()
+        self.ship_program("btop", {"name": "newer"})
+        self.install()
+        after = self.programs()["programs"]
+        self.assertEqual(after["btop"], {"name": "Mine"})
+        self.assertEqual(after["mytool"], {"name": "Tool"})
+
+    def test_an_untouched_entry_follows_the_shipped_one(self):
+        self.install()
+        self.change("btop", {"name": "Mine"})
+        self.ship_program("k9s", {"name": "newer"})
+        self.ship_program("added", {"name": "added"})
+        self.install()
+        after = self.programs()["programs"]
+        self.assertEqual(after["k9s"], {"name": "newer"})
+        self.assertEqual(after["added"], {"name": "added"})
+
+    def test_a_home_from_before_the_record(self):
+        self.install()
+        self.change("btop", {"name": "Mine"})
+        (self.home / "dactyl/programs-shipped.json").unlink()
+        self.install()
+        self.ship_program("k9s", {"name": "newer"})
+        self.install()
+        after = self.programs()["programs"]
+        self.assertEqual(after["btop"], {"name": "Mine"})
+        self.assertEqual(after["k9s"], {"name": "newer"})
+
+    def test_a_removed_entry_stays_removed(self):
+        self.install()
+        data = self.programs()
+        del data["programs"]["btop"]
+        (self.home / "programs.json").write_text(json.dumps(data))
+        self.install()
+        self.assertNotIn("btop", self.programs()["programs"])
 
 
 if __name__ == "__main__":
