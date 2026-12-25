@@ -296,10 +296,16 @@ def tty_until(fd, got, needle, seconds=8):
     return needle in got
 
 
+def answers():
+    """the socket's file is there a moment before the server listens"""
+    with socket.socket(socket.AF_UNIX) as probe:
+        return probe.connect_ex(SOCK) == 0
+
+
 def bridge(*extra):
     log = open(ROOT + "/rexd.log", "ab")
     proc = subprocess.Popen([sys.executable, "-B", HERE + "/dactyl-rexd", "-v", *extra], env=ENV, stderr=log, stdout=log)
-    wait(lambda: os.path.exists(SOCK))
+    wait(answers)
     return proc
 
 
