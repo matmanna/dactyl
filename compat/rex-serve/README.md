@@ -12,6 +12,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 - events for new, closed and renamed things, titles, foreground programs and agent status
 - create, split, close and rename, written back so the Dactyl window follows
 - a `rex` stand-in for clients that arrive over ssh
+- compressed messages for a client that offers `permessage-deflate`; one that does not gets them plain
 
 ## what differs from a Rex server
 
@@ -52,7 +53,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
   - `./dactyl-rexd` listens on `$XDG_RUNTIME_DIR/dactyl-rexd/server.sock`
   - `rex -S unix://$XDG_RUNTIME_DIR/dactyl-rexd/server.sock ls`
   - `--dcore PATH` when `dcore` is not on `PATH`
-  - `-v` logs each client's name, version and revision, the methods it uses and which were refused; never what was typed or shown
+  - `-v` logs each client's name, version and revision, whether it gets compressed messages, the methods it uses and which were refused; never what was typed or shown
 - the stand-in, `rex` in this folder
   - `dactyl rex-apps on` is the way to use it; no link to it is needed
   - it answers `[-S SOCKET] server status --json`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
@@ -62,7 +63,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 
 ## phones
 
-nothing here has been tried on a phone.
+nothing here has been tried on a phone. it is not known whether the phone apps offer compression; `-v` shows it.
 
 - [Heeler](https://docs.heelerapp.com/rex) (iOS, third party) is the likelier one
   - it looks for a socket in fixed places and forwards it over ssh; it does not run `rex`

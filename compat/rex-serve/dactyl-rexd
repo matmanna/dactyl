@@ -6,7 +6,7 @@
 listens on unix sockets only. default socket: $XDG_RUNTIME_DIR/dactyl-rexd/server.sock
 """
 import argparse, base64, hashlib, itertools, json, os, platform, pwd, queue, re, secrets, shutil, socket, stat, struct, subprocess, sys
-import threading, time, uuid
+import threading, time, uuid, zlib
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -25,6 +25,7 @@ FLAVOR = CREATOR + ".shell"
 NAMESPACE = uuid.UUID("7d3f1c0a-5b2e-4f6e-9a57-2d5a1b9e0c41")
 MAX_MESSAGE, MAX_CONNECTIONS, MAX_TICKETS, MAX_BACKLOG = 1 << 20, 64, 256, 8 << 20
 MAX_BLOBS, MAX_PAGE = 16, 983040
+DEFLATE_FROM = 256
 UNPLACED = "dactyl-unplaced"
 
 # dactyl-core frame kinds
@@ -1110,11 +1111,35 @@ def page(data, offset, limit):
 
 # ---- websockets
 
+def deflate_offer(header):
+    """the first permessage-deflate offer that can be met, as {parameter: value}, or None (rfc 7692)"""
+    for offer in header.split(","):
+        name, *params = [p.strip() for p in offer.split(";")]
+        if name.lower() != "permessage-deflate":
+            continue
+        got = {}
+        for param in params:
+            key, eq, value = (x.strip() for x in param.partition("="))
+            key, value = key.lower(), value.strip('"')
+            bits = value.isascii() and value.isdigit() and value[0] != "0" and 8 <= int(value[:3]) <= 15
+            # zlib cannot write raw deflate with a window of 8 bits
+            fine = {"client_no_context_takeover": not eq, "server_no_context_takeover": not eq,
+                    "client_max_window_bits": not eq or bits, "server_max_window_bits": bits and value != "8"}
+            if key in got or not fine.get(key):
+                break
+            got[key] = value
+        else:
+            return got
+    return None
+
+
 class Socket:
-    """one accepted connection: the http upgrade, then rfc 6455 frames without extensions"""
+    """one accepted connection: the http upgrade, then rfc 6455 frames, deflated (rfc 7692) for a client that offers it"""
 
     def __init__(self, sock):
         self.sock, self.buf, self.lock, self.closed = sock, bytearray(), threading.Lock(), False
+        # wbits is None without deflate; window is None when each client message stands alone
+        self.wbits, self.window = None, None
 
     def read(self, n):
         while len(self.buf) < n:
@@ -1138,7 +1163,10 @@ class Socket:
         self.buf = bytearray(rest)
         lines = head.decode("latin1").split("\r\n")
         method, path = lines[0].split(" ")[:2]
-        headers = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:])}
+        headers = {}
+        for k, _, v in (line.partition(":") for line in lines[1:]):
+            k, v = k.strip().lower(), v.strip()
+            headers[k] = headers[k] + ", " + v if k == "sec-websocket-extensions" and k in headers else v
         return method, path, headers
 
     def respond(self, status, body, kind="application/json"):
@@ -1155,10 +1183,22 @@ class Socket:
         reply = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n" % accept
         if protocol in offered:
             reply += "Sec-WebSocket-Protocol: %s\r\n" % protocol
+        deflate = deflate_offer(headers.get("sec-websocket-extensions", ""))
+        if deflate is not None:
+            deflate.pop("client_max_window_bits", None)
+            reply += "Sec-WebSocket-Extensions: %s\r\n" % "; ".join(
+                ["permessage-deflate"] + [k + "=" + v if v else k for k, v in deflate.items()])
+            self.wbits = -int(deflate.get("server_max_window_bits", 15))
+            self.window = None if "client_no_context_takeover" in deflate else b""
         self.sock.sendall((reply + "\r\n").encode())
         return protocol in offered
 
     def send(self, opcode, payload=b""):
+        if self.wbits and opcode < 8 and len(payload) >= DEFLATE_FROM:
+            z = zlib.compressobj(1, zlib.DEFLATED, self.wbits)
+            small = (z.compress(payload) + z.flush(zlib.Z_SYNC_FLUSH))[:-4]
+            if len(small) < len(payload):
+                opcode, payload = opcode | 0x40, small
         n = len(payload)
         head = bytes([0x80 | opcode]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack(">H", n) if n < 65536
                                          else bytes([127]) + struct.pack(">Q", n))
@@ -1185,12 +1225,39 @@ class Socket:
         except OSError:
             pass
 
+    def inflate(self, data):
+        # the four bytes the sender cut off, then a last block: zlib reaches its end only if the message is whole
+        data, out = data + b"\0\0\xff\xff\3\0", b""
+        # a sender may end its stream inside a message and start another, but not without limit
+        for _ in range(8):
+            z = zlib.decompressobj(-15, zdict=((self.window or b"") + out)[-32768:])
+            try:
+                out += z.decompress(data, MAX_MESSAGE + 1 - len(out))
+            except zlib.error:
+                break
+            if len(out) > MAX_MESSAGE:
+                self.close(1009, "read limited at %d bytes" % MAX_MESSAGE)
+                raise Gone("too large")
+            if not z.eof:
+                break
+            data = z.unused_data
+            if not data:
+                if self.window is not None:
+                    self.window = (self.window + out)[-32768:]
+                return out
+        self.close(1007, "bad compressed data")
+        raise Gone("bad compressed data")
+
     def message(self):
         """the next text (1) or binary (2) message; answers pings; raises Gone on close"""
-        parts, first, total = [], None, 0
+        parts, first, total, deflated = [], None, 0, False
         while True:
             b0, b1 = self.read(2)
             n, op = b1 & 0x7F, b0 & 0x0F
+            if b0 & 0x70 and not (b0 & 0x70 == 0x40 and self.wbits and op in (1, 2) and first is None):
+                self.close(1002, "protocol error")
+                raise Gone("unexpected reserved bits")
+            deflated = deflated or b0 & 0x70 != 0
             if n == 126:
                 n = struct.unpack(">H", self.read(2))[0]
             elif n == 127:
@@ -1213,7 +1280,8 @@ class Socket:
                 parts.append(payload)
                 first = first or op
                 if b0 & 0x80:
-                    return first, b"".join(parts)
+                    data = b"".join(parts)
+                    return first, self.inflate(data) if deflated else data
 
 
 class Connection:
@@ -1269,8 +1337,9 @@ class Connection:
         revision = min(int(newest), REVISION)
         client = hello.get("client") or {}
         # not the label, which is often the device's own name
-        self.server.note("%s connected: %s revision %s..%s" % (self.name, " ".join(
-            str(client.get(k) or "?")[:32] for k in ("kind", "platform", "name", "version")), int(oldest), int(newest)))
+        self.server.note("%s connected: %s revision %s..%s%s" % (self.name, " ".join(
+            str(client.get(k) or "?")[:32] for k in ("kind", "platform", "name", "version")), int(oldest), int(newest),
+            " compressed" if self.ws.wbits else ""))
         if revision < int(oldest):
             self.server.note("%s refused: no common API revision" % self.name)
             return self.ws.close(1008, "no common API revision: update dactyl-rexd")
