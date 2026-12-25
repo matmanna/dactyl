@@ -1,4 +1,13 @@
 const MAX_BYTES = 2048;
+// a day keeps this many different values of one name, and counts the rest as "other"
+export const MAX_VALUES = 50;
+const ADD = `INSERT INTO totals (day, name, value, n)
+  SELECT ?1, ?2, CASE
+    WHEN EXISTS (SELECT 1 FROM totals WHERE day = ?1 AND name = ?2 AND value = ?3)
+      OR (SELECT COUNT(*) FROM totals WHERE day = ?1 AND name = ?2) < ${MAX_VALUES} THEN ?3
+    ELSE 'other' END, 1
+  WHERE true
+  ON CONFLICT (day, name, value) DO UPDATE SET n = n + 1`;
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(-[0-9a-z.]{1,20})?$/;
 const BUCKETS = ["0", "1", "2-5", "6-20", "21+"];
 const COUNTS = ["sessions", "panes", "agents", "machines"];
@@ -43,7 +52,7 @@ export default {
     } catch {}
     if (!rows) return reply(400);
     const day = new Date().toISOString().slice(0, 10);
-    const add = env.DB.prepare("INSERT INTO totals (day, name, value, n) VALUES (?, ?, ?, 1) ON CONFLICT (day, name, value) DO UPDATE SET n = n + 1");
+    const add = env.DB.prepare(ADD);
     await env.DB.batch(rows.map(([name, value]) => add.bind(day, name, value)));
     return reply(204);
   },

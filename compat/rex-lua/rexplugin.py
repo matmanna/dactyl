@@ -347,13 +347,21 @@ class Block(plugins.Block):
     def listen(self):
         if self.server:
             return
-        os.makedirs(blockapi.socket_dir(), mode=0o700, exist_ok=True)
-        self.path = os.path.join(blockapi.socket_dir(), self.ident + ".sock")
+        folder = blockapi.socket_dir()
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        if os.path.islink(folder) or os.lstat(folder).st_uid != os.getuid():
+            self.line("Its methods cannot be called: %s is not a folder of yours" % folder)
+            return
+        os.chmod(folder, 0o700)
+        self.path = os.path.join(folder, self.ident + ".sock")
         with contextlib.suppress(OSError):
             os.unlink(self.path)
         self.server = socket.socket(socket.AF_UNIX)
-        self.server.bind(self.path)
-        os.chmod(self.path, 0o600)
+        old = os.umask(0o177)
+        try:
+            self.server.bind(self.path)
+        finally:
+            os.umask(old)
         self.server.listen(8)
         self.callers = {}
 
