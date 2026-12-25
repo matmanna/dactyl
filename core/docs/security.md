@@ -64,6 +64,12 @@ Machine installation or update copies executable code there and restarts that se
 Forgetting a machine removes the connection here, not its remote programs or state.
 See [machines](machines.md).
 
+A program started on a machine from inside a local terminal (`dcore run --on <machine> ...`) has that terminal as its parent by default, and core records the machine on that terminal.
+From then on the machine may send input to that terminal, read its screen and history, and wait on it. Over the same connection it cannot reach local terminals without the record.
+A network member that is not allowed to reach this machine may only send input, without `--force`.
+The record stays after the remote program ends.
+Add only machines you trust with your local terminals. `--no-parent` starts the program without making the record; it does not remove an earlier one.
+
 ## Saved command lines
 
 `terminals.json` holds each terminal's command line, its current foreground command line, the environment variables a caller added to it, its title and status text, and the commands kept for a relaunch.
