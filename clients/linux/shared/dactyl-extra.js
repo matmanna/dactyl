@@ -5,6 +5,7 @@ import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-syste
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
 import { REMOVE, parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
+import { git } from "./dactyl-git.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
@@ -220,9 +221,9 @@ export class ExtraCommands {
     const w = shared(REMOVE);
     if (!w || Date.now() - w.at > 60000) return;
     setShared(REMOVE, null);
-    const git = (args) => exec("git", args, { cwd: w.main, on: w.machine, timeout: 120000 });
-    const all = parseWorktrees((await git(["worktree", "list", "--porcelain"])).stdout);
-    const done = await git(["worktree", "remove", "--", w.path]);
+    const at = { cwd: w.main, on: w.machine, timeout: 120000 };
+    const all = parseWorktrees((await git(["worktree", "list", "--porcelain"], at)).stdout);
+    const done = await git(["worktree", "remove", "--", w.path], at);
     if (done.code !== 0) return say("Worktree not removed", gitError(done), "error");
     for (const s of sessionsIn(all, w.path, spaces(), w.machine)) run("space.close", { id: s.id, confirmed: true });
   }

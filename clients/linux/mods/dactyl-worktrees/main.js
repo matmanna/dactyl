@@ -3,6 +3,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, appHome, readTextFile, notify, setShared, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
 import { REMOVE, parseWorktrees, parseBranches, validBranch, folderFor, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
+import { git } from "./dactyl-git.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
@@ -43,7 +44,7 @@ export default class DactylWorktrees extends View {
   }
 
   git(args, options = {}) {
-    return exec("git", args, { cwd: this.cwd, on: this.machine, timeout: 8000, ...options });
+    return git(args, { cwd: this.cwd, on: this.machine, timeout: 8000, ...options });
   }
 
   async load(cx) {

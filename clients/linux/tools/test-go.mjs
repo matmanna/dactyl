@@ -1,6 +1,6 @@
 // run: node clients/linux/tools/test-go.mjs
 // lists real folders for "insert path" with the mod's own command
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, mkdtempSync, chmodSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, mkdtempSync, chmodSync, rmSync, existsSync, utimesSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,6 +70,33 @@ check("on another machine it runs there", calls.at(-1).on === "box");
 const edge = folder("edge", Array.from({ length: 5000 }, (_, i) => `${i}`));
 check("exactly 5000 entries are all kept", (await list(edge)).length === 5000);
 check("an empty folder has none", (await list(folder("empty", []))).length === 0);
+
+// git calls from the window ignore programs named in a folder's own config
+{
+  const repo = folder("repo", ["one.txt", "two.txt"]);
+  const at = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+  const ran = join(out, "ran");
+  const program = join(out, "program.sh");
+  writeFileSync(program, `#!/bin/sh\necho >>"${ran}"\n`);
+  chmodSync(program, 0o755);
+  at("init", "-q");
+  at("add", "one.txt");
+  mkdirSync(join(repo, ".git/hooks"), { recursive: true });
+  writeFileSync(join(repo, ".git/hooks/post-index-change"), readFileSync(program), { mode: 0o755 });
+  at("config", "core.fsmonitor", program);
+  const started = (call) => { rmSync(ran, { force: true }); utimesSync(join(repo, "one.txt"), new Date(), new Date(Date.now() - 5000)); const r = call(); return [existsSync(ran), r]; };
+  check("plain git starts the program", started(() => at("status", "--porcelain"))[0]);
+  const { git } = await import(join(mod, "dactyl-git.js"));
+  for (const args of [["status", "--porcelain"], ["ls-files", "--cached", "--others"], ["worktree", "list", "--porcelain"], ["for-each-ref"]]) {
+    const [seen, r] = started(() => git(args, { cwd: repo }));
+    check(`the window's git ${args[0]} does not`, (await r).code === 0 && !seen);
+  }
+  const [seen, names] = started(() => list(repo));
+  check("nor does insert path, which lists the repository", same((await names).sort(), ["one.txt", "two.txt"]) && !seen);
+  const direct = [...readdirSync(`${here}shared`).filter((f) => f !== "dactyl-git.js").map((f) => `shared/${f}`), ...readdirSync(`${here}mods`).flatMap((m) => readdirSync(`${here}mods/${m}`).map((f) => `mods/${m}/${f}`))]
+    .filter((f) => f.endsWith(".js") && /exec\("git"/.test(readFileSync(here + f, "utf8")));
+  check("every mod goes through that one helper", direct.length === 0);
+}
 
 const shut = folder("shut", ["closed/x", "open/y"]);
 chmodSync(join(shut, "closed"), 0);
