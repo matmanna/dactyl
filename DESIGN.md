@@ -175,9 +175,9 @@ The world is a neutral dark window with one accent for selection and status colo
 
 Flat, tonal layering. Depth comes from ground (`window` / `well` / `menu`), 1px `hairline` borders and rounded containers, not shadows. Popovers, menus (device switcher, command palette, settings) use `menu` with a 1px `hairline` border and `radius-menu` 12px; the command palette is centered over the terminals.
 
-Glass is a post-v1 direction: chrome can become translucent/blurred on supported compositors, terminals stay opaque, and text on glass must keep 4.5:1 contrast. Do not draw glass or translucency in v1 unless the owner reverses the decision.
+Glass ships as two optional layouts, glass and frost. The window uses the compositor's behind-window blur, chrome and terminals are translucent, and text on glass must keep 4.5:1 contrast. Both layouts and their themes are generated from the plain ones by `clients/linux/setup/build-glass.py`: change the plain files or that script, never the generated files. The plain layout stays opaque.
 
-**Shadow Vocabulary:** none in v1 product chrome. (If glass lands later, shadows are part of the shared glass shader only.)
+**Shadow Vocabulary:** none in product chrome, glass and frost included.
 
 ## Shapes
 
@@ -229,5 +229,5 @@ Glass is a post-v1 direction: chrome can become translucent/blurred on supported
 - **Don't** use the selection blue as decoration or re-theme status colors to a system accent.
 - **Don't** put brand rows or logos inside the working window. The welcome and the empty sidebar are the two exceptions.
 - **Don't** add a persistent second sidebar or move power features (extensions, resume rules) onto the main screen.
-- **Don't** use shadows or glass in v1 chrome; glass is a later, opt-in direction.
+- **Don't** use shadows in chrome, or add translucency to the plain layout. Glass belongs to the glass and frost layouts.
 - **Don't** ship placeholder service icons as official logos; swap them for licensed assets before release.
