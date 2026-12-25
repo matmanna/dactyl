@@ -1,0 +1,54 @@
+name: nix-vm
+
+# builds dactyl-core from source with nix, then opens the window on a nixos virtual machine. publishes nothing
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  nixos:
+    # when the nix label is added. add it again for another run
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'nix'
+    concurrency:
+      group: nix-vm-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # it also adds the udev rule that opens /dev/kvm to everyone
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: KVM
+        run: |
+          sudo udevadm settle
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] || { ls -l /dev/kvm; echo "::error::no access to /dev/kvm"; exit 1; }
+
+      - name: Window on NixOS, the release's dactyl-core
+        run: nix build -L -o "$RUNNER_TEMP/release" .#vm-test
+
+      - name: Build dactyl-core from source
+        run: |
+          nix build -L -o "$RUNNER_TEMP/core" .#dactyl-core
+          "$RUNNER_TEMP/core/bin/dactyl-core" --version
+
+      - name: Window on NixOS, dactyl-core from source
+        run: nix build -L -o "$RUNNER_TEMP/source" .#vm-test-source-core
+
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nixos-window
+          path: |
+            ${{ runner.temp }}/release/window.png
+            ${{ runner.temp }}/source/window.png
+          if-no-files-found: ignore
+          retention-days: 7
