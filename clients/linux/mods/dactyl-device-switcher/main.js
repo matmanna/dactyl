@@ -1,6 +1,3 @@
-// Dactyl device switcher — phase 0 prototype.
-// 300px popover from the top bar pill: filter/create field, machine headers,
-// session rows with shortcuts, divider, New session, Add remote host.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, panes, theme, run, closeOverlay, props, setShared, agents } from "herdr";

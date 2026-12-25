@@ -42,11 +42,6 @@ rm -f "$3"
 exit 0
 `;
 
-export function localId(address) {
-  const s = String(address ?? "");
-  return s.includes("/") ? s.slice(s.lastIndexOf("/") + 1) : s;
-}
-
 function splitAddress(local) {
   const i = local.lastIndexOf(":");
   if (i < 0) return null;

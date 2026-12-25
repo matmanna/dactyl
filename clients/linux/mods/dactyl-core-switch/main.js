@@ -1,7 +1,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme, exec, hc, home, appHome, checking, readTextFile, writeTextFile } from "herdr";
-import { SHIM, chosen, withCore, serverName, tilde } from "./core-setting.js";
+import { SHIM, chosen, withCore, serverName } from "./core-setting.js";
+import { tilde } from "./dactyl-bar.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
