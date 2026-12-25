@@ -29,6 +29,11 @@ KEY="$(cut -d' ' -f2 "$D/key.pub")"
 REAL="$(cut -d' ' -f3 "$HERE/release-key.pub")"
 eq "install.sh has the release key" "$(grep -c "$REAL" "$HERE/install.sh")" 1
 eq "update.py has the release key" "$(grep -c "$REAL" "$REPO/clients/linux/setup/update.py")" 1
+for name in install update; do
+  eq "$name.ps1 has the release key" "$(grep -c "$REAL" "$HERE/$name.ps1")" 1
+done
+# windows powershell reads a script without a byte order mark in the machine's own code page
+eq "the windows scripts are ascii" "$(LC_ALL=C grep -l '[^ -~]' "$HERE"/*.ps1 "$REPO/clients/linux/setup/merge.ps1" || true)" ""
 
 launcher="$(sed -n '/\$launcher = @"/,/^"@/p' "$HERE/install.ps1")"
 has "the windows launcher finds the window app through the profile" "$launcher" '"%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe"'
