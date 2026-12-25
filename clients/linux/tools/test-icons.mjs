@@ -20,7 +20,7 @@ export const theme = () => ({ chrome: "#17181B" }), terminals = () => [], shared
 `);
 cpSync(join(client, "icons"), join(out, "dactyl/icons"), { recursive: true });
 execFileSync("python3", ["-I", join(client, "setup/small-icons.py"), join(out, "dactyl/icons")]);
-const { tile, deck, stack } = await import(join(out, "dactyl-icons.js"));
+const { tile, deck, stack, Recency } = await import(join(out, "dactyl-icons.js"));
 
 let failed = 0;
 const eq = (name, got, want) => {
@@ -59,4 +59,23 @@ for (let z = 5; z < 10; z++) {
 }
 eq("every copy a zoomed-out window asks for exists", missing, []);
 eq("and is two to three times the size it is drawn at", wrong, []);
+// a program that was just focused waits a moment before it moves to the front
+const recency = new Recency();
+const timers = [];
+const cx = { timer: { after: (_ms, fn) => timers.push(fn) }, notify() {} };
+const shell = { key: "shell", shell: true };
+const focusOn = (program) => [claude, shell].map((p) => ({ program: p, focused: p === program }));
+const drawTabs = (tabs, now) => { for (const [id, on] of tabs) recency.order(id, focusOn(on), now); recency.schedule(cx); };
+const fire = () => timers.splice(0).forEach((fn) => fn(cx));
+drawTabs([["a", claude], ["b", claude]], 0);
+eq("nothing waits at first", timers.length, 0);
+drawTabs([["a", shell], ["b", claude]], 10);
+eq("a newly focused program is drawn again after the hold", timers.length, 1);
+fire();
+eq("and is in front then", recency.order("a", focusOn(shell), 2000).programs[0].key, "shell");
+drawTabs([["a", shell], ["b", shell]], 2010);
+fire();
+drawTabs([["a", shell]], 4000);
+eq("a tab closed during the hold stops the redraws", timers.length, 0);
+
 if (failed) process.exit(1);
