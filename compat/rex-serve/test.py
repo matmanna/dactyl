@@ -182,11 +182,16 @@ class Raw:
         return (self.z.compress(data) + self.z.flush(zlib.Z_SYNC_FLUSH))[:-4]
 
     def next(self):
-        """(first byte, payload on the wire, payload)"""
-        first, n = self.file.read(2)
-        n = struct.unpack(">H", self.file.read(2))[0] if n == 126 else struct.unpack(">Q", self.file.read(8))[0] if n == 127 else n
-        data = self.file.read(n)
-        return first, data, zlib.decompressobj(-15).decompress(data + b"\0\0\xff\xff") if first & 0x40 else data
+        """(first byte, payload on the wire, payload) of the next frame that is not an event"""
+        while True:
+            first, n = self.file.read(2)
+            n = struct.unpack(">H", self.file.read(2))[0] if n == 126 else struct.unpack(">Q", self.file.read(8))[0] if n == 127 else n
+            data = self.file.read(n)
+            whole = zlib.decompressobj(-15).decompress(data + b"\0\0\xff\xff") if first & 0x40 else data
+            # an attached session can report a change at any time
+            if first & 15 != 1 or json.loads(whole).get("type") != "event":
+                return first, data, whole
+            print("     passed over an event: %s" % json.loads(whole)["payload"].get("type"))
 
     def hello(self):
         self.frame(0x81, b'{"type":"hello","api_revision":31,"client":{"kind":"cli"}}')
