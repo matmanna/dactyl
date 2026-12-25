@@ -71,10 +71,12 @@ jobs:
             file "$RUNNER_TEMP/b/$name"; "$RUNNER_TEMP/b/$name" --version
             echo "::endgroup::"
           }
+          build fix
+          (cd .. && git checkout -q origin/main -- core/crates core/Cargo.lock)
           build musl
-          build mi3rust --features mi
-          build mi3all --features mi-override
-          build mi2all --features mi-override,mi-v2
+          (cd .. && git checkout -q HEAD -- core/crates core/Cargo.lock)
+          cargo build --locked --release -p dactyl-core
+          strip -o "$RUNNER_TEMP/b/glibcfix" target/release/dactyl-core
           ls -l "$RUNNER_TEMP/b"
 
       - name: Machine
@@ -85,19 +87,19 @@ jobs:
       - name: Speed
         if: ${{ !cancelled() }}
         run: |
-          a=""; for n in musl glibc mi3rust mi3all mi2all; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
-          python3 .github/tmp-musl/measure.py rate $a
+          a=""; for n in musl fix glibc glibcfix; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
+          ROUNDS=8 python3 .github/tmp-musl/measure.py rate $a
 
       - name: Start and size
         if: ${{ !cancelled() }}
         run: |
-          a=""; for n in musl glibc mi3rust mi3all mi2all; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
+          a=""; for n in musl fix glibc glibcfix; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
           python3 .github/tmp-musl/measure.py start $a
 
       - name: Memory
         if: ${{ !cancelled() }}
         run: |
-          a=""; for n in musl mi3rust mi3all mi2all; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
+          a=""; for n in musl fix; do if [ -f "$RUNNER_TEMP/b/$n" ]; then a="$a $n=$RUNNER_TEMP/b/$n"; fi; done
           python3 .github/tmp-musl/measure.py mem $a
 
       - name: Profile
@@ -107,7 +109,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q strace "linux-tools-$(uname -r)" >/dev/null || true
           sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           perf --version
-          python3 .github/tmp-musl/measure.py prof musl="$RUNNER_TEMP/b/musl.sym" mi3all="$RUNNER_TEMP/b/mi3all.sym"
+          python3 .github/tmp-musl/measure.py prof musl="$RUNNER_TEMP/b/musl.sym" fix="$RUNNER_TEMP/b/fix.sym"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
