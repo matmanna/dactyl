@@ -700,6 +700,31 @@ if [ -n "$PORT" ]; then
   sleep 0.8
   eq "forward new replaces a socket nobody listens on" "$(curl -s --unix-socket "$D/work/old.sock" http://x/a.txt)" "a"
   kill "$FW"
+  chmod 755 "$D/state/dactyl-rex/forwards"
+  for how in "share $FREE -b *" "open $FREE --url-only -b *" "new -L *:0:127.0.0.1:$FREE" "new -L :0:127.0.0.1:$FREE" "share $FREE"; do
+    set -f
+    # shellcheck disable=SC2086
+    "${NOAPP[@]}" "$REX" forward $how >/dev/null 2>"$D/fi.err" &
+    FW=$!
+    set +f
+    BG+=($FW)
+    sleep 0.8
+    case "$how" in
+      "share $FREE") eq "forward $how says nothing" "$(cat "$D/fi.err")" "" ;;
+      *) has "forward $how says so" "$(cat "$D/fi.err")" "listens on every network interface, not only this computer" ;;
+    esac
+    eq "forward state is this user's only" "$(stat -c %a "$D/state/dactyl-rex/forwards" "$D"/state/dactyl-rex/forwards/*.json | tr '\n' ' ')" "700 600 "
+    kill "$FW"; wait "$FW"
+  done
+  "${NOAPP[@]}" "$REX" -v forward new -L "$D/work/o"$'\033'"dd.sock:127.0.0.1:$FREE" 2>"$D/fi.err" &
+  FW=$!
+  BG+=($FW)
+  sleep 0.8
+  has "-v notes write control characters out" "$(cat "$D/fi.err")" "/work/o\\x1bdd.sock -> "
+  kill "$FW"; wait "$FW"
+  mv "$D/state/dactyl-rex/forwards" "$D/state/elsewhere"; ln -s "$D/state/elsewhere" "$D/state/dactyl-rex/forwards"
+  has "forward state is not kept through a link" "$(R forward ls 2>&1)" "not a folder of yours"
+  rm "$D/state/dactyl-rex/forwards"
   code "forward new needs -L or -R" 2 R forward new
   code "bad forward spec" 2 R forward new -L nonsense
 else
@@ -1156,6 +1181,14 @@ has "worktree ls shortens home" "$(cd "$WD/shop" && "${NOAPP[@]}" HOME="$WD" "$R
 has "block ls shortens home" "$("${NOAPP[@]}" HOME="$WD" "$REX" block ls -A)" " ~/shop.worktrees/feat-cart"
 has "block ls --json keeps the path" "$("${NOAPP[@]}" HOME="$WD" "$REX" block ls -A --json)" "\"$WD/shop.worktrees/feat-cart\""
 code "worktree rm with terminals" 1 RW rm feat/cart
+ODD="$WD/odd"$'\033'"tree"
+G -C "$WD/shop" worktree add -q --detach "$ODD"
+has "worktree ls -q gives a script the path as it is" "$(RW ls -q)" "$ODD"
+if command -v script >/dev/null; then
+  OUT="$(cd "$WD/shop" && "${NOAPP[@]}" script -qec "'$REX' worktree ls -q" /dev/null </dev/null)"
+  has "worktree ls -q writes control characters out on a terminal" "$OUT" "$WD/odd\\x1btree"
+fi
+G -C "$WD/shop" worktree remove "$ODD"
 for s in $(RW ls --json | J "' '.join(d['worktrees'][1]['session_ids'])"); do R kill "$s"; done
 touch "$WD/shop.worktrees/feat-cart/new.txt"
 code "worktree rm with changes" 1 RW rm feat/cart
