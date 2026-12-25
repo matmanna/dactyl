@@ -391,7 +391,9 @@ export default class DactylTopbar extends View {
       parts.push(div().absolute().left(0).right(0).top(0).bottom(0).flex().items_center().justify_center()
         .child(div().id("tb-zoom").text_size(12).font_semibold().text_color(t.foreground).child(this.zoomNote)));
     }
-    return h_flex().id("dactyl-topbar").size_full().h(52).px(12).gap(8).items_center().bg(t.chrome)
+    // macos draws its window buttons over the window's top left corner
+    const lights = window()?.platform === "macos" && (right || !sidebarShown());
+    return h_flex().id("dactyl-topbar").size_full().h(52).pl(lights ? 76 : 12).pr(12).gap(8).items_center().bg(t.chrome)
       .on_size_change((size, cx) => {
         if (size.width === this.barWidth) return;
         this.barWidth = size.width;
