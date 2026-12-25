@@ -1,0 +1,744 @@
+namespace dcb
+
+const QUIET: u64 = 3000
+const DRAFT: u64 = 60000
+
+// a call that answers later
+enum Kind { Wait, RunWait, Send, Keys, Kill, Stop }
+
+struct Job {
+    conn: u64,
+    id: Option<str>,
+    kind: Kind,
+    term: u64,
+    phase: u8,
+    due: i64,
+    limit: i64,
+    steps: Vec<std.bytes.Bytes>,
+    pause: i64,
+    text: str,
+    names: Vec<str>,
+    then_wait: bool,
+    head: str,
+    rest: str,
+    rm: bool,
+    done: bool,
+}
+
+fn job(conn: u64, move id: Option<str>, move kind: Kind, term: u64) -> Job {
+    Job {
+        conn, id, kind, term, phase: 0, due: 0, limit: 0, steps: [], pause: 0, text: "", names: [], then_wait: false,
+        head: "", rest: "", rm: false, done: false,
+    }
+}
+
+pub struct Server {
+    socket: str,
+    env: Vec<Pair>,
+    home: str,
+    core: str,
+    started: i64,
+    terms: Vec<Terminal>,
+    conns: Vec<Conn>,
+    jobs: Vec<Job>,
+    next_term: u64,
+    next_conn: u64,
+    stopping: bool,
+    scratch: std.bytes.Bytes,
+}
+
+pub fn Server.new(socket: str, env: Vec<Pair>, cwd: str) -> Server needs { C } {
+    let host = host_name()
+    let name = std.text.ascii_lower_str(host.split(".")[0])
+    Server {
+        socket: socket.clone(), env: env.clone(), home: cwd.clone(), core: "{\"id\":\"${random_hex()}\",\"name\":${q(name)}}", started: now_ms(),
+        terms: [], conns: [], jobs: [], next_term: 1, next_conn: 1, stopping: false, scratch: std.bytes.Bytes.zeroed(65536),
+    }
+}
+
+fn Server.at(s: Server, id: u64) -> u64 {
+    for i in 0..s.terms.len() { if s.terms[i].id == id { return i } }
+    s.terms.len()
+}
+
+fn Server.resolve(s: Server, p: std.json.Cursor) -> u64 fails { Rpc } {
+    let local = need_text(p, "terminal")?
+    if parse_id(local) is .Some(id) {
+        let i = s.at(id)
+        if i < s.terms.len() { return i }
+    } else {
+        for i in 0..s.terms.len() { if s.terms[i].live && s.terms[i].called(local) { return i } }
+        let i = s.terms.len()
+        while i > 0 {
+            i -= 1
+            if s.terms[i].called(local) { return i }
+        }
+    }
+    fail no("not_found", "no terminal ${q(local)}", "see `dcore ls --all`")
+}
+
+fn finished(t: Terminal) -> Rpc { no("finished", "${address(t.id)} has finished", "dcore read ${address(t.id)}") }
+
+const METHODS: str = "[\"hello\",\"server.status\",\"server.stop\",\"terminal.run\",\"terminal.list\",\"terminal.get\",\"terminal.kill\",\"terminal.rm\",\"terminal.read\",\"terminal.attach\",\"terminal.send\",\"terminal.wait\",\"terminal.keys\"]"
+
+pub fn answer(id: str, result: str) -> str { "{\"id\":$id,\"jsonrpc\":\"2.0\",\"result\":$result}" }
+
+pub fn refusal(id: str, e: Rpc) -> str {
+    "{\"error\":{\"code\":${e.code},\"data\":{\"hint\":${q(e.hint)},\"kind\":${q(e.kind)}},\"message\":${q(e.message)}},\"id\":$id,\"jsonrpc\":\"2.0\"}"
+}
+
+fn Server.tell(mut s: Server, conn: u64, id: Option<str>, text: str) {
+    let c = conn_at(s.conns, conn)
+    if c < s.conns.len() { if id is .Some(raw) { s.conns[c].reply(answer(raw, text)) } }
+}
+
+fn Server.tell_no(mut s: Server, conn: u64, id: Option<str>, e: Rpc) {
+    let c = conn_at(s.conns, conn)
+    if c < s.conns.len() { if id is .Some(raw) { s.conns[c].reply(refusal(raw, e)) } }
+}
+
+fn Server.message(mut s: Server, conn: u64, raw: [u8], now: i64) needs { C, G } {
+    let m = cur(raw)
+    let whole = m
+    let bad = ""
+    whole.skip_value() catch { std.json.Bad { .. } => bad = "not json" }
+    if bad == "" && !whole.at_end() { bad = "trailing characters" }
+    if bad != "" {
+        s.tell_no(conn, .Some("null"), Rpc { code: -32700, kind: "parse_error", message: bad, hint: "see `dcore schema`" })
+        return
+    }
+    let id = raw_of(m, "id")
+    let text_id = opt_text(m, "id") catch { Rpc { .. } => .None }
+    if text_id is .Some(text) { id = .Some(q(text)) }
+    let method = opt_text(m, "method") catch { Rpc { .. } => .None }
+    let .Some(name) = method else {
+        s.tell_no(conn, .Some(id ?? "null"), Rpc { code: -32600, kind: "invalid_request", message: "missing method", hint: "see `dcore schema`" })
+        return
+    }
+    let given = part(m, "params") ?? cur(b"{}")
+    let got = s.call(conn, id, name, given, now) catch { Rpc { code, kind, message, hint } => {
+        s.tell_no(conn, id, Rpc { code, kind, message, hint })
+        return
+    } }
+    if got is .Some(result) { s.tell(conn, id, result) }
+    if name == "hello" && flag(given, "framed") {
+        let c = conn_at(s.conns, conn)
+        if c < s.conns.len() { s.conns[c].framed = true }
+    }
+}
+
+// the result, or nothing when a job will answer or the answer is already queued
+fn Server.call(mut s: Server, conn: u64, id: Option<str>, name: str, p: std.json.Cursor, now: i64) -> Option<str> needs { C, G } fails { Rpc } {
+    if name == "hello" {
+        return .Some("{\"core\":${s.core},\"features\":[\"framed\",\"attach\",\"automatic_input\"],\"framed\":${flag(p, "framed")},\"generation\":1,\"keeps_running_after_logout\":null,\"logout_linger_user\":null,\"methods\":$METHODS,\"version\":\"$VERSION\"}")
+    }
+    if name == "server.status" {
+        let live: u64 = 0
+        for t in s.terms { if t.live { live += 1 } }
+        return .Some("{\"core\":${s.core},\"finished\":${s.terms.len() - live},\"holder\":null,\"holders\":[],\"installed_by\":null,\"keeps_running_after_logout\":null,\"live\":$live,\"logout_linger_user\":null,\"pid\":${C.getpid()},\"uptime_ms\":${now - s.started},\"version\":\"$VERSION\"}")
+    }
+    if name == "server.stop" {
+        s.jobs.push(job(conn, id.clone(), .Stop, 0))
+        return .None
+    }
+    if name == "terminal.run" { return s.run(conn, id, p, now)? }
+    if name == "terminal.list" { return .Some(s.list(p)?) }
+    if name == "terminal.get" { return .Some(s.terms[s.resolve(p)?].json()) }
+    if name == "terminal.read" {
+        let i = s.resolve(p)?
+        if part(p, "format").is_some() || part(p, "unwrap").is_some() { fail invalid("only plain text can be read here") }
+        return .Some(s.terms[i].read_json(count(p, "lines")?))
+    }
+    if name == "terminal.rm" {
+        let i = s.resolve(p)?
+        let where_ = address(s.terms[i].id)
+        if s.terms[i].live { fail no("live", "${where_} is still running", "kill it first: dcore kill ${where_}") }
+        let _ = s.terms.try_remove(i)
+        return .Some("{\"removed\":${q(where_)}}")
+    }
+    if name == "terminal.kill" {
+        let i = s.resolve(p)?
+        if !s.terms[i].live { return .Some(s.terms[i].json()) }
+        s.jobs.push(job(conn, id.clone(), .Kill, s.terms[i].id))
+        return .None
+    }
+    if name == "terminal.wait" {
+        let limit = millis(p, "timeout", 180000)?
+        if part(p, "terminal").is_none() || part(p, "children").is_some() || part(p, "output").is_some() {
+            fail invalid("only a wait on one terminal's end works here")
+        }
+        let j = job(conn, id.clone(), .Wait, s.terms[s.resolve(p)?].id)
+        j.due = now + limit
+        s.jobs.push(move j)
+        return .None
+    }
+    if name == "terminal.send" {
+        let limit = millis(p, "timeout", 180000)?
+        let i = s.resolve(p)?
+        let j = job(conn, id.clone(), .Send, s.terms[i].id)
+        j.text = need_text(p, "text")?
+        j.limit = limit
+        j.then_wait = flag(p, "wait")
+        j.due = now + 5000
+        if !s.terms[i].live { fail finished(s.terms[i]) }
+        if opt_text(p, "if")? is .Some(want) { fail no("status_mismatch", "${address(s.terms[i].id)} is silent, not $want", "nothing was typed") }
+        s.jobs.push(move j)
+        return .None
+    }
+    if name == "terminal.keys" {
+        let i = s.resolve(p)?
+        let j = job(conn, id.clone(), .Keys, s.terms[i].id)
+        j.names = texts(p, "keys")?
+        j.phase = 1
+        if !s.terms[i].live { fail finished(s.terms[i]) }
+        s.jobs.push(move j)
+        return .None
+    }
+    if name == "terminal.attach" {
+        s.attach(conn, id, p)?
+        return .None
+    }
+    fail Rpc { code: -32601, kind: "unknown_method", message: "unknown method ${q(name)}", hint: "see `dcore schema`" }
+}
+
+fn Server.list(s: Server, p: std.json.Cursor) -> str fails { Rpc } {
+    let all = flag(p, "all")
+    let labels = pairs(p, "labels")?
+    let shown: Vec<str> = []
+    let hidden: u64 = 0
+    for t in s.terms {
+        let fits = true
+        for want in labels {
+            let has = false
+            for l in t.labels { if l.key == want.key && l.value == want.value { has = true } }
+            if !has { fits = false }
+        }
+        if !fits { continue }
+        if all || t.live { shown.push(t.json()) } else { hidden += 1 }
+    }
+    "{\"hidden_finished\":$hidden,\"machines\":[],\"terminals\":[${listed(shown)}]}"
+}
+
+fn small(n: u64) -> u16 { std.num.min(n, 65535).to_u16() }
+
+fn Server.run(mut s: Server, conn: u64, id: Option<str>, p: std.json.Cursor, now: i64) -> Option<str> needs { C, G } fails { Rpc } {
+    let argv = texts(p, "argv")?
+    let line = opt_text(p, "line")?
+    if line is .Some(text) {
+        if argv.len() > 0 { fail invalid("give argv or line, not both") }
+        argv = ["sh", "-c", text.clone()]
+    }
+    if argv.len() == 0 {
+        let shell = "/bin/sh"
+        for e in s.env { if e.key == "SHELL" { shell = e.value.clone() } }
+        argv.push(shell)
+    }
+    let waits = flag(p, "wait")
+    let limit = millis(p, "timeout", 180000)?
+    let name = opt_text(p, "name")?
+    if name is .Some(n) {
+        check_name(n)?
+        for t in s.terms {
+            if t.live && t.called(n) {
+                fail no("name_taken", "a live terminal is already named ${q(n)}", "pick another name, or kill the one holding it")
+            }
+        }
+    }
+    let cols: u16 = 200
+    let rows: u16 = 120
+    let sized = false
+    if part(p, "size") is .Some(size) {
+        cols = small(count(size, "cols")?)
+        rows = small(count(size, "rows")?)
+        sized = true
+        if cols == 0 || rows == 0 { fail invalid("size.cols and size.rows must be at least 1") }
+    }
+    let cwd = opt_text(p, "cwd")? ?? s.home.clone()
+    if !cwd.starts_with("/") { cwd = "${s.home}/$cwd" }
+    let env = s.env.clone()
+    set_pair(mut env, "TERM", "xterm-256color")
+    set_pair(mut env, "COLORTERM", "truecolor")
+    set_pair(mut env, "TERM_PROGRAM", "ghostty")
+    set_pair(mut env, "TERM_PROGRAM_VERSION", "1.3.2-dev")
+    for e in pairs(p, "env")? { set_pair(mut env, e.key, e.value) }
+    if waits { for pager in ["PAGER", "GIT_PAGER", "GH_PAGER"] { set_pair(mut env, pager, "cat") } }
+    let number = s.next_term
+    set_pair(mut env, "DC_TERMINAL_ID", address(number))
+    set_pair(mut env, "DC_TERMINAL_SOCKET", s.socket)
+    set_pair(mut env, "HC_TERMINAL_ID", address(number))
+    set_pair(mut env, "HC_TERMINAL_SOCKET", s.socket)
+    set_pair(mut env, "PWD", cwd)
+    let vars: Vec<str> = []
+    for e in env { vars.push("${e.key}=${e.value}") }
+    let pty = spawn_pty(argv, vars, cwd, cols, rows) catch { NoSpawn { code } => {
+        s.next_term += 1
+        fail no("spawn_failed", "cannot start ${q(argv[0])}: ${error_text(code)} (os error $code)", "check the program name and cwd")
+    } }
+    s.next_term += 1
+    let screen = Screen.new(cols, rows, HISTORY, IDENTITY)
+    screen.set_display(display_part(p, "display"))
+    let t = Terminal {
+        id: number, name, labels: pairs(p, "labels")?, argv, cwd, notify: !flag(p, "no_notify"), rm: flag(p, "rm"), live: true, pty,
+        ended: .None, ended_at: 0, exit_code: .None, signal: .None, reason: .None, created: wall_ms(), finished: .None, cols, rows, sized,
+        title: "", printed: 0, full_screen: false, left: "", closed: false, screen, relay: Relay.new(), gate: Gate.new(), viewers: [],
+        typing: Backlog.new(), started_at: now, last_output: now, answer_wait: 0, answer_due: 0, killing: 0, kill_due: 0,
+    }
+    let shown = t.json()
+    if waits {
+        let j = job(conn, id.clone(), .RunWait, number)
+        j.head = t.json_head()
+        j.rest = t.json_rest()
+        j.due = now + limit
+        j.rm = t.rm
+        s.jobs.push(move j)
+    }
+    s.terms.push(move t)
+    if waits { .None } else { .Some(shown) }
+}
+
+fn Server.attach(mut s: Server, conn: u64, id: Option<str>, p: std.json.Cursor) needs { C, G } fails { Rpc } {
+    if part(p, "cols").is_none() { fail invalid("missing field `cols`") }
+    if part(p, "rows").is_none() { fail invalid("missing field `rows`") }
+    let cols = small(count(p, "cols")?)
+    let rows = small(count(p, "rows")?)
+    let history = count(p, "history")?
+    let c = conn_at(s.conns, conn)
+    if c == s.conns.len() || !s.conns[c].framed {
+        fail no("needs_framed", "attach needs a framed connection", "send hello with framed: true first, or use `dcore attach`")
+    }
+    let i = s.resolve(p)?
+    if !s.terms[i].live {
+        fail no("finished", "${address(s.terms[i].id)} has finished", "read what it left: dcore read ${address(s.terms[i].id)}")
+    }
+    let observe = flag(p, "observe")
+    let led = false
+    for v in s.terms[i].viewers { if v.leads { led = true } }
+    let same_size = s.terms[i].cols == cols && s.terms[i].rows == rows
+    let claim = !observe && (!flag(p, "resumed") || (!led && ((!s.terms[i].sized && cols > 0 && rows > 0) || same_size)))
+    s.conns[c].channels += 1
+    let channel = s.conns[c].channels
+    s.terms[i].viewers.push(Viewer {
+        conn, channel, observe, leads: false, cols, rows, display: display_part(p, "display"),
+        recovering: s.terms[i].screen.continuation().is_none(), answers: Answers.new(),
+    })
+    if claim { s.terms[i].apply_size(s.terms[i].viewers.len() - 1) }
+    let paint = s.terms[i].first_paint(history)
+    s.conns[c].out.open_paused(channel)
+    let _ = s.conns[c].out.data(channel, paint.view_of())
+    s.tell(conn, id, "{\"automatic_input\":true,\"channel\":$channel,\"resize_notifications\":false,\"size_control\":false,\"terminal\":${s.terms[i].json()}}")
+    s.conns[c].out.resume(channel)
+}
+
+fn Server.frame(mut s: Server, c: u64, channel: u32, kind: u8, payload: [u8], now: i64) needs { C, G } {
+    let conn = s.conns[c].id
+    if channel == 0 {
+        if kind != DATA { return }
+        let m = cur(payload)
+        let method = opt_text(m, "method") catch { Rpc { .. } => .None }
+        if method == .Some("$/cancelRequest") {
+            if part(m, "params") is .Some(p) { s.cancel(conn, raw_of(p, "id")) }
+            return
+        }
+        s.message(conn, payload, now)
+        return
+    }
+    if kind == CREDIT && payload.len() == 4 {
+        s.conns[c].out.credit(channel, std.bytes.load_u32_le(payload, 0).to_u64())
+        return
+    }
+    if kind == CLOSE {
+        for i in 0..s.terms.len() { if s.terms[i].live { s.terms[i].detach(conn, .Some(channel)) } }
+        s.conns[c].out.close(channel, b"")
+        return
+    }
+    for i in 0..s.terms.len() {
+        if s.terms[i].viewer_at(conn, channel) is .Some(v) {
+            if kind == DATA || kind == AUTOMATIC_INPUT {
+                s.terms[i].viewer_input(v, payload, kind == AUTOMATIC_INPUT, now)
+            } else if s.terms[i].viewers[v].observe {
+                return
+            } else if kind == RESIZE && payload.len() == 4 {
+                let cols = std.bytes.load_u16_le(payload, 0)
+                let rows = std.bytes.load_u16_le(payload, 2)
+                if cols > 0 && rows > 0 {
+                    s.terms[i].viewers[v].cols = cols
+                    s.terms[i].viewers[v].rows = rows
+                    s.terms[i].apply_size(v)
+                }
+            } else if kind == FOCUS {
+                let focused = payload.len() > 0 && payload[0] == 1
+                if focused { s.terms[i].apply_size(v) }
+                if s.terms[i].screen.dec_mode(1004) { s.terms[i].type(if focused { b"\x1b[I" } else { b"\x1b[O" }) }
+            } else if kind == FACTS {
+                s.terms[i].viewers[v].display = later(s.terms[i].viewers[v].display, display_of(cur(payload)))
+                if s.terms[i].viewers[v].leads { s.terms[i].apply_size(v) }
+            }
+            return
+        }
+    }
+}
+
+// a send that has begun to type finishes. a waiting one goes quietly
+fn Server.cancel(mut s: Server, conn: u64, id: Option<str>) {
+    for j in mut s.jobs {
+        if j.conn != conn || (id.is_some() && j.id != id) { continue }
+        match j.kind {
+            .Wait => j.done = true,
+            .RunWait => j.id = .None,
+            .Send => if j.phase < 2 { j.done = true } else { j.then_wait = false },
+            _ => (),
+        }
+    }
+}
+
+fn Server.busy(s: Server, conn: u64) -> bool {
+    for j in s.jobs { if j.conn == conn && !j.done { return true } }
+    false
+}
+
+fn Server.take_input(mut s: Server, c: u64, now: i64) needs { C, G } {
+    let conn = s.conns[c].id
+    loop {
+        let have = s.conns[c].input.len()
+        if s.conns[c].framed {
+            if have < HEADER { return }
+            let head = decode_header(s.conns[c].input.view(HEADER)) catch { TooBig { .. } => {
+                s.conns[c].dead = true
+                return
+            } }
+            if have < HEADER + head.len { return }
+            let payload = owned(s.conns[c].input.view(HEADER + head.len)[HEADER..])
+            s.conns[c].input.drop(HEADER + head.len)
+            s.frame(c, head.channel, head.kind, payload.view_of(), now)
+            continue
+        }
+        // one call at a time on a plain connection
+        if have == 0 || s.busy(conn) { return }
+        let end = s.conns[c].input.view(have).find_byte(0, have, '\n')
+        if end == have && !s.conns[c].ended { return }
+        let line = owned(s.conns[c].input.view(end))
+        s.conns[c].input.drop(std.num.min(end + 1, have))
+        // the real core reads lines as text, so other bytes end the connection
+        if !std.bytes.is_valid_utf8(line.view_of()) {
+            s.conns[c].dead = true
+            return
+        }
+        if std.bytes.trim_ascii(line.view_of()).len() > 0 { s.message(conn, line.view_of(), now) }
+    }
+}
+
+fn Server.first_typing(s: Server, k: u64) -> bool {
+    for i in 0..k {
+        let j = s.jobs[i]
+        if j.done || j.term != s.jobs[k].term { continue }
+        if j.kind is .Send { if j.phase > 0 { return false } }
+        if j.kind is .Keys { return false }
+    }
+    true
+}
+
+fn Server.fail_job(mut s: Server, k: u64, e: Rpc) {
+    s.jobs[k].done = true
+    s.tell_no(s.jobs[k].conn, s.jobs[k].id, e)
+}
+
+fn Server.end_job(mut s: Server, k: u64, result: str) {
+    s.jobs[k].done = true
+    s.tell(s.jobs[k].conn, s.jobs[k].id, result)
+}
+
+// moves job k along. gives when to look again, 0 when only an event can move it
+fn Server.step(mut s: Server, k: u64, now: i64) -> i64 needs { C, G } {
+    if s.jobs[k].kind is .Stop {
+        s.stopping = true
+        let left = false
+        for t in mut s.terms { if t.live {
+            left = true
+            escalate(mut t, now)
+        } }
+        if !left { s.end_job(k, "{\"stopped\":true}") }
+        return if left { now + 50 } else { 0 }
+    }
+    let i = s.at(s.jobs[k].term)
+    if i == s.terms.len() {
+        s.fail_job(k, no("not_found", "${address(s.jobs[k].term)} was removed", "see `dcore ls --all`"))
+        return 0
+    }
+    match s.jobs[k].kind {
+        .Kill => {
+            if !s.terms[i].live {
+                s.end_job(k, s.terms[i].json())
+                return 0
+            }
+            escalate(mut s.terms[i], now)
+            s.terms[i].kill_due
+        },
+        .Wait => s.step_wait(k, i, now),
+        .RunWait => s.step_wait(k, i, now),
+        _ => s.step_typing(k, i, now),
+    }
+}
+
+fn escalate(mut t: Terminal, now: i64) needs { C } {
+    if t.killing > 0 && now < t.kill_due { return }
+    if t.killing < 3 { t.killing += 1 }
+    t.pty.signal(if t.killing == 1 { 1 } else if t.killing == 2 { 15 } else { 9 })
+    t.kill_due = now + 500
+}
+
+fn Server.step_wait(mut s: Server, k: u64, i: u64, now: i64) -> i64 needs { C, G } {
+    if s.terms[i].live && now < s.jobs[k].due { return s.jobs[k].due }
+    let ended = !s.terms[i].live
+    let result = s.terms[i].wait_json(ended, if ended { "exit" } else { "timeout" })
+    if s.jobs[k].kind is .RunWait {
+        let screen_only = s.terms[i].live && s.terms[i].screen.alt_screen()
+        let text = tail(s.terms[i].read_text(if screen_only { 0 } else { 1000 }).text, s.jobs[k].term)
+        result = "${s.jobs[k].head}\"output\":${q(text)},${s.jobs[k].rest},\"wait\":$result}"
+    } else if s.jobs[k].then_wait {
+        result = "{\"started\":null,\"status\":null,\"turn\":0,\"wait\":$result}"
+    }
+    let forget = s.jobs[k].rm && ended
+    s.end_job(k, result)
+    if forget { let _ = s.terms.try_remove(i) }
+    0
+}
+
+fn tail(text: str, id: u64) -> str {
+    if text.len() <= 50000 { return text.clone() }
+    let d: [u8] = text
+    let from = d.len() - 50000
+    while d[from] & 0xc0 == 0x80 { from += 1 }
+    let next = d.find_byte(from, d.len(), '\n')
+    if next < d.len() { from = next + 1 }
+    "[hc] earlier output cut: dcore read ${address(id)} --lines 1000\n${std.text.from_utf8_lossy(d[from..])}"
+}
+
+fn Server.step_typing(mut s: Server, k: u64, i: u64, now: i64) -> i64 needs { C, G } {
+    let sends = s.jobs[k].kind is .Send
+    // a key that ended the program was still typed
+    let typed = s.jobs[k].phase == 2 && s.jobs[k].steps.is_empty()
+    if !s.terms[i].live && !typed {
+        s.fail_job(k, finished(s.terms[i]))
+        return 0
+    }
+    if s.jobs[k].phase == 0 {
+        let age = now - s.terms[i].started_at
+        let still = now - s.terms[i].last_output
+        if age < 10000 && still < 800 {
+            if now >= s.jobs[k].due {
+                let name = address(s.terms[i].id)
+                s.fail_job(k, no("unavailable", "$name is still starting: its output has not settled", "nothing was typed; check dcore read $name, then retry"))
+                return 0
+            }
+            return std.num.min(now + 800 - still, s.jobs[k].due)
+        }
+        s.jobs[k].phase = 1
+    }
+    if s.jobs[k].phase == 1 {
+        if !s.first_typing(k) { return now + 25 }
+        let left = s.terms[i].gate.wait(QUIET, sends, DRAFT, now.to_u64())
+        if left > 0 { return now + left.to_i64() }
+        let steps = s.prepare(k, i) catch { Rpc { code, kind, message, hint } => {
+            s.fail_job(k, Rpc { code, kind, message, hint })
+            return 0
+        } }
+        s.jobs[k].steps = move steps
+        s.jobs[k].pause = if sends { 200 } else { 30 }
+        let _ = s.terms[i].gate.set_busy(true)
+        s.jobs[k].phase = 2
+        s.jobs[k].due = now
+    }
+    if now < s.jobs[k].due { return s.jobs[k].due }
+    let next = s.jobs[k].steps.try_remove(0) ?? std.bytes.Bytes.new()
+    s.terms[i].type(next.view_of())
+    if s.jobs[k].steps.len() > 0 || (!sends && !next.is_empty()) {
+        s.jobs[k].due = now + s.jobs[k].pause
+        return s.jobs[k].due
+    }
+    let held = s.terms[i].gate.set_busy(false)
+    s.terms[i].type(held.view_of())
+    if s.jobs[k].then_wait {
+        s.jobs[k].kind = .Wait
+        s.jobs[k].due = now + s.jobs[k].limit
+        return s.jobs[k].due
+    }
+    s.end_job(k, if sends { "{\"started\":null,\"status\":null,\"turn\":0}" } else { "{\"status\":null,\"turn\":0}" })
+    0
+}
+
+fn Server.prepare(mut s: Server, k: u64, i: u64) -> Vec<std.bytes.Bytes> needs { G } fails { Rpc } {
+    let steps: Vec<std.bytes.Bytes> = []
+    let ends = false
+    if s.jobs[k].kind is .Send {
+        let text = s.jobs[k].text.replace("\x1b[201~", "")
+        steps.push(owned(if s.terms[i].screen.dec_mode(2004) { "\x1b[200~$text\x1b[201~" } else { text }))
+        steps.push(owned(b"\r"))
+        s.terms[i].gate.draft = 0
+        s.terms[i].gate.reply = .None
+        return steps
+    }
+    for name in s.jobs[k].names {
+        let bytes = encode_key(s.terms[i].screen, name)?
+        if ends_draft(bytes.view_of()) { ends = true }
+        steps.push(move bytes)
+    }
+    if ends {
+        s.terms[i].gate.draft = 0
+        s.terms[i].gate.reply = .None
+        s.terms[i].gate.draft_ended = true
+    }
+    steps
+}
+
+// 64 KiB a turn at most, so one loud program cannot hold up the rest
+fn Server.drain(mut s: Server, i: u64, hung_up: bool, now: i64) needs { C, G } {
+    let used: u64 = 0
+    while used + 8192 <= 65536 {
+        let n = C.read(s.terms[i].pty.fd, mut s.scratch.slice_mut(used, used + 8192))
+        if n <= 0 {
+            if hung_up { s.terms[i].closed = true }
+            break
+        }
+        used += n.to_u64()
+    }
+    if used > 0 { s.terms[i].output(s.scratch.view_range(0, used), mut s.conns, now) }
+}
+
+fn Server.reap(mut s: Server, now: i64) needs { C } {
+    loop {
+        let status = Pid { value: 0 }
+        let pid = C.waitpid(-1, mut status, 1)
+        if pid <= 0 { return }
+        for t in mut s.terms {
+            if t.live && t.pty.pid == pid && t.ended.is_none() {
+                t.ended = .Some(status.value)
+                t.ended_at = now
+            }
+        }
+    }
+}
+
+fn Server.finish_ended(mut s: Server, now: i64) needs { C, G } {
+    let i: u64 = 0
+    while i < s.terms.len() {
+        let t_live = s.terms[i].live
+        if t_live {
+            if s.terms[i].ended is .Some(status) {
+                if s.terms[i].closed || now >= s.terms[i].ended_at + 200 {
+                    if !s.terms[i].closed {
+                        s.terms[i].pty.signal(1)
+                        s.terms[i].pty.signal(18)
+                    }
+                    s.terms[i].finish(status, mut s.conns)
+                    if s.terms[i].rm && !s.waited(s.terms[i].id) {
+                        let _ = s.terms.try_remove(i)
+                        continue
+                    }
+                }
+            }
+        }
+        i += 1
+    }
+}
+
+fn Server.waited(s: Server, id: u64) -> bool {
+    for j in s.jobs { if !j.done && j.term == id { return true } }
+    false
+}
+
+fn sooner(a: i64, b: i64) -> i64 { if a == 0 { b } else if b == 0 { a } else { std.num.min(a, b) } }
+
+@derive(Copy)
+struct Watched { what: u8, index: u64 }
+
+pub fn Server.serve(mut s: Server, listener: i32, signals: i32) needs { C, G } {
+    let fds: Vec<PollFd> = []
+    let owners: Vec<Watched> = []
+    let siginfo = std.bytes.Bytes.zeroed(1280)
+    loop {
+        let now = now_ms()
+        s.finish_ended(now)
+        let due: i64 = 0
+        for k in 0..s.jobs.len() { if !s.jobs[k].done { due = sooner(due, s.step(k, now)) } }
+        s.jobs.retain { j => !j.done }
+        for c in 0..s.conns.len() { s.take_input(c, now) }
+        for i in 0..s.terms.len() {
+            if s.terms[i].answer_due > 0 {
+                if now >= s.terms[i].answer_due {
+                    s.terms[i].answer_due = 0
+                    let late = s.terms[i].relay.expire(s.terms[i].answer_wait)
+                    let now_out = s.terms[i].gate.viewer_from(late.view_of(), false, .None, 0)
+                    s.terms[i].type(now_out.view_of())
+                }
+                due = sooner(due, s.terms[i].answer_due)
+            }
+            if s.terms[i].live && s.terms[i].ended.is_some() { due = sooner(due, s.terms[i].ended_at + 200) }
+        }
+        for k in 0..s.jobs.len() { if s.jobs[k].due == 0 || s.jobs[k].phase == 0 { due = sooner(due, s.step(k, now)) } }
+        for c in mut s.conns { c.flush() }
+        s.sweep()
+        if s.stopping && s.jobs.is_empty() { return }
+        fds.clear()
+        owners.clear()
+        fds.push(PollFd { fd: listener, events: 1, revents: 0 })
+        owners.push(Watched { what: 0, index: 0 })
+        fds.push(PollFd { fd: signals, events: 1, revents: 0 })
+        owners.push(Watched { what: 1, index: 0 })
+        for i in 0..s.conns.len() {
+            let want: i16 = if s.conns[i].ended { 0 } else { 1 }
+            if s.conns[i].wire.len() > 0 { want |= 4 }
+            fds.push(PollFd { fd: s.conns[i].fd, events: want, revents: 0 })
+            owners.push(Watched { what: 2, index: i })
+        }
+        for i in 0..s.terms.len() {
+            if !s.terms[i].live || s.terms[i].closed { continue }
+            fds.push(PollFd { fd: s.terms[i].pty.fd, events: if s.terms[i].typing.len() > 0 { 5 } else { 1 }, revents: 0 })
+            owners.push(Watched { what: 3, index: i })
+        }
+        let pause = if due == 0 { -1i64 } else { std.num.max(0, due - now_ms()) }
+        let _ = C.poll(mut fds.view_of_mut(), std.num.min(pause, 3600000).to_i32())
+        let then = now_ms()
+        for f in 0..fds.len() {
+            let got = fds[f].revents
+            if got == 0 { continue }
+            let i = owners[f].index
+            if owners[f].what == 0 {
+                loop {
+                    let fd = C.accept4(listener, 0, 0, 0x80800)
+                    if fd < 0 { break }
+                    s.conns.push(Conn.new(s.next_conn, fd))
+                    s.next_conn += 1
+                }
+            } else if owners[f].what == 1 {
+                let n = C.read(signals, mut siginfo.slice_mut(0, 1280))
+                let at: i64 = 0
+                while at < n {
+                    if std.bytes.load_u32_le(siginfo.view_of(), at.to_u64()) != 17 { return }
+                    at += 128
+                }
+                s.reap(then)
+            } else if owners[f].what == 2 {
+                if got & 1 != 0 { s.conns[i].fill(mut s.scratch) } else if got & 24 != 0 { s.conns[i].dead = true }
+            } else {
+                if got & 4 != 0 { s.terms[i].type_more() }
+                if got & 17 != 0 { s.drain(i, got & 16 != 0, then) }
+            }
+        }
+    }
+}
+
+fn Server.sweep(mut s: Server) needs { C, G } {
+    let c: u64 = 0
+    while c < s.conns.len() {
+        let over = s.conns[c].ended && (s.conns[c].framed || (s.conns[c].wire.len() == 0 && s.conns[c].input.len() == 0 && !s.busy(s.conns[c].id)))
+        if s.conns[c].dead || over {
+            let conn = s.conns[c].id
+            s.cancel(conn, .None)
+            for i in 0..s.terms.len() { if s.terms[i].live { s.terms[i].detach(conn, .None) } }
+            let _ = C.close(s.conns[c].fd)
+            let _ = s.conns.try_remove(c)
+        } else {
+            c += 1
+        }
+    }
+}

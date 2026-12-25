@@ -1,0 +1,329 @@
+{
+  "server": {
+    "rounds": 9,
+    "load_before": 1.35,
+    "load_after": 1.68,
+    "output_mb": 22.0,
+    "rows": {
+      "start to first answer, ms": {
+        "rust": {
+          "median": 3.398,
+          "min": 2.608,
+          "max": 5.029
+        },
+        "blood": {
+          "median": 1.298,
+          "min": 1.23,
+          "max": 1.874
+        }
+      },
+      "terminal.get, us": {
+        "rust": {
+          "median": 17.466,
+          "min": 16.518,
+          "max": 19.272
+        },
+        "blood": {
+          "median": 10.404,
+          "min": 10.216,
+          "max": 12.147
+        }
+      },
+      "run true and wait, ms": {
+        "rust": {
+          "median": 2.873,
+          "min": 2.65,
+          "max": 3.145
+        },
+        "blood": {
+          "median": 0.658,
+          "min": 0.618,
+          "max": 0.743
+        }
+      },
+      "attach to first screen, ms": {
+        "rust": {
+          "median": 0.148,
+          "min": 0.123,
+          "max": 0.205
+        },
+        "blood": {
+          "median": 0.064,
+          "min": 0.055,
+          "max": 0.102
+        }
+      },
+      "key press to echo, us": {
+        "rust": {
+          "median": 45.686,
+          "min": 43.567,
+          "max": 49.448
+        },
+        "blood": {
+          "median": 23.013,
+          "min": 21.565,
+          "max": 24.055
+        }
+      },
+      "watched output, mb/s": {
+        "rust": {
+          "median": 81.132,
+          "min": 76.059,
+          "max": 84.697
+        },
+        "blood": {
+          "median": 96.004,
+          "min": 90.578,
+          "max": 98.414
+        }
+      },
+      "watched output, cpu ms per mb": {
+        "rust": {
+          "median": 20.436,
+          "min": 19.073,
+          "max": 21.798
+        },
+        "blood": {
+          "median": 9.537,
+          "min": 9.083,
+          "max": 10.445
+        }
+      },
+      "unwatched output, mb/s": {
+        "rust": {
+          "median": 89.548,
+          "min": 69.43,
+          "max": 96.131
+        },
+        "blood": {
+          "median": 100.966,
+          "min": 93.928,
+          "max": 104.096
+        }
+      },
+      "unwatched output, cpu ms per mb": {
+        "rust": {
+          "median": 14.986,
+          "min": 14.532,
+          "max": 18.165
+        },
+        "blood": {
+          "median": 9.537,
+          "min": 9.083,
+          "max": 9.991
+        }
+      },
+      "memory with 20 terminals, mb": {
+        "rust": {
+          "median": 9.394,
+          "min": 9.382,
+          "max": 9.44
+        },
+        "blood": {
+          "median": 5.136,
+          "min": 5.007,
+          "max": 5.206
+        }
+      },
+      "idle cpu with 20 terminals, ms per minute": {
+        "rust": {
+          "median": 152.593,
+          "min": 144.089,
+          "max": 190.282
+        },
+        "blood": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "processes": {
+        "rust": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "blood": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        }
+      }
+    }
+  },
+  "pieces": {
+    "rounds": 9,
+    "load_before": 3.91,
+    "work": {
+      "wire bulk": {
+        "input_bytes": 1573763,
+        "repeats": 10,
+        "ms": {
+          "rust": {
+            "median": 808.8,
+            "min": 794.6,
+            "max": 849.9
+          },
+          "rust-slices": {
+            "median": 85.6,
+            "min": 81.9,
+            "max": 96.8
+          },
+          "blood": {
+            "median": 84.7,
+            "min": 73.5,
+            "max": 91.3
+          }
+        },
+        "cpu_ms": {
+          "rust": 803.5,
+          "rust-slices": 84.9,
+          "blood": 83.8
+        }
+      },
+      "wire echo": {
+        "input_bytes": 3534139,
+        "repeats": 10,
+        "ms": {
+          "rust": {
+            "median": 92.7,
+            "min": 90.1,
+            "max": 99.8
+          },
+          "rust-slices": {
+            "median": 86.6,
+            "min": 81.3,
+            "max": 94.8
+          },
+          "blood": {
+            "median": 58.5,
+            "min": 55.3,
+            "max": 72.0
+          }
+        },
+        "cpu_ms": {
+          "rust": 91.9,
+          "rust-slices": 85.6,
+          "blood": 57.8
+        }
+      },
+      "relay build log": {
+        "input_bytes": 8388636,
+        "repeats": 20,
+        "ms": {
+          "rust": {
+            "median": 402.7,
+            "min": 398.7,
+            "max": 409.7
+          },
+          "rust-hint": {
+            "median": 217.8,
+            "min": 215.4,
+            "max": 223.1
+          },
+          "blood-plain": {
+            "median": 958.4,
+            "min": 950.1,
+            "max": 964.1
+          },
+          "blood": {
+            "median": 355.4,
+            "min": 339.9,
+            "max": 365.5
+          }
+        },
+        "cpu_ms": {
+          "rust": 400.2,
+          "rust-hint": 216.6,
+          "blood-plain": 953.1,
+          "blood": 353.2
+        }
+      },
+      "relay full-screen repaint": {
+        "input_bytes": 8393006,
+        "repeats": 20,
+        "ms": {
+          "rust": {
+            "median": 1002.9,
+            "min": 987.8,
+            "max": 1041.3
+          },
+          "rust-hint": {
+            "median": 887.6,
+            "min": 873.1,
+            "max": 913.3
+          },
+          "blood-plain": {
+            "median": 1171.3,
+            "min": 1156.0,
+            "max": 1195.5
+          },
+          "blood": {
+            "median": 713.7,
+            "min": 692.9,
+            "max": 716.9
+          }
+        },
+        "cpu_ms": {
+          "rust": 997.4,
+          "rust-hint": 883.0,
+          "blood-plain": 1164.5,
+          "blood": 709.3
+        }
+      },
+      "relay images": {
+        "input_bytes": 8219700,
+        "repeats": 20,
+        "ms": {
+          "rust": {
+            "median": 352.9,
+            "min": 337.9,
+            "max": 363.2
+          },
+          "rust-hint": {
+            "median": 228.9,
+            "min": 225.9,
+            "max": 239.9
+          },
+          "blood-plain": {
+            "median": 956.9,
+            "min": 927.7,
+            "max": 1022.5
+          },
+          "blood": {
+            "median": 373.6,
+            "min": 364.4,
+            "max": 379.9
+          }
+        },
+        "cpu_ms": {
+          "rust": 350.3,
+          "rust-hint": 227.7,
+          "blood-plain": 951.9,
+          "blood": 371.4
+        }
+      },
+      "gate typing": {
+        "input_bytes": 6562530,
+        "repeats": 40,
+        "ms": {
+          "rust": {
+            "median": 475.6,
+            "min": 460.4,
+            "max": 502.4
+          },
+          "blood": {
+            "median": 507.3,
+            "min": 490.5,
+            "max": 534.6
+          }
+        },
+        "cpu_ms": {
+          "rust": 473.5,
+          "blood": 504.6
+        }
+      }
+    },
+    "load_after": 2.96
+  }
+}

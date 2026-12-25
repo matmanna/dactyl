@@ -1,0 +1,276 @@
+namespace dcb
+
+// core/crates/dactyl-core/src/wire.rs: encode, decode_header and Outbox, in the same order
+
+pub const HEADER: u64 = 9
+pub const MAX_PAYLOAD: u64 = 16777216
+pub const DATA: u8 = 0
+pub const CREDIT: u8 = 1
+pub const CLOSE: u8 = 2
+pub const RESIZE: u8 = 3
+pub const FOCUS: u8 = 4
+pub const FACTS: u8 = 5
+pub const AUTOMATIC_INPUT: u8 = 6
+pub const SIZE_CONTROL: u8 = 7
+pub const WINDOW: u64 = 262144
+pub const MAX_PENDING: u64 = 4194304
+pub const MAX_CONTROL: u64 = 67108864
+const CHUNK: u64 = 16384
+
+pub fn encode(channel: u32, kind: u8, payload: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(HEADER + payload.len())
+    out.push_u32_le(channel)
+    out.push_byte(kind)
+    out.push_u32_le(payload.len().to_u32())
+    out.push_bytes(payload)
+    out
+}
+
+@derive(Copy)
+pub struct Head { channel: u32, kind: u8, len: u64 }
+
+pub struct TooBig { len: u64 }
+
+pub fn decode_header(h: [u8]) -> Head fails { TooBig } {
+    let len = std.bytes.load_u32_le(h, 5).to_u64()
+    if len > MAX_PAYLOAD { fail TooBig { len } }
+    Head { channel: std.bytes.load_u32_le(h, 0), kind: h[4], len }
+}
+
+// bytes taken from the front as they are sent. the rust side is a VecDeque<u8>
+pub struct Backlog { buf: std.bytes.Bytes, from: u64 }
+
+pub fn Backlog.new() -> Backlog { Backlog { buf: std.bytes.Bytes.new(), from: 0 } }
+
+pub fn Backlog.len(b: Backlog) -> u64 { b.buf.len() - b.from }
+
+pub fn Backlog.view(b: Backlog, n: u64) -> [u8] { b.buf.view_range(b.from, b.from + n) }
+
+pub fn Backlog.clear(mut b: Backlog) {
+    b.buf.clear()
+    b.from = 0
+}
+
+pub fn Backlog.push(mut b: Backlog, bytes: [u8]) { b.buf.push_bytes(bytes) }
+
+pub fn Backlog.drop(mut b: Backlog, n: u64) {
+    b.from += n
+    if b.from == b.buf.len() {
+        b.clear()
+    } else if b.from >= 65536 && b.from * 2 >= b.buf.len() {
+        b.buf.consume(b.from)
+        b.from = 0
+    }
+}
+
+pub fn Backlog.truncate(mut b: Backlog, n: u64) { b.buf.truncate(b.from + n) }
+
+struct Marker { at: u64, kind: u8, size: std.bytes.Bytes }
+
+struct Stream {
+    channel: u32,
+    pending: Backlog,
+    markers: Vec<Marker>,
+    paused: bool,
+    credit: u64,
+    ending: Option<std.bytes.Bytes>,
+    relayed: bool,
+}
+
+// streams stay sorted by channel
+pub struct Outbox {
+    control: std.VecDeque<std.bytes.Bytes>,
+    control_bytes: u64,
+    overflowed: bool,
+    streams: Vec<Stream>,
+    turn: u32,
+}
+
+fn owned(data: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(data.len())
+    out.push_bytes(data)
+    out
+}
+
+pub fn Outbox.new() -> Outbox {
+    Outbox { control: std.VecDeque.new(), control_bytes: 0, overflowed: false, streams: [], turn: 0 }
+}
+
+fn Outbox.at(o: Outbox, channel: u32) -> u64 {
+    for i in 0..o.streams.len() {
+        if o.streams[i].channel == channel { return i }
+    }
+    o.streams.len()
+}
+
+pub fn Outbox.control(mut o: Outbox, move frame: std.bytes.Bytes) {
+    if o.overflowed { return }
+    o.control_bytes += frame.len()
+    if o.control_bytes > MAX_CONTROL {
+        o = Outbox.new()
+        o.overflowed = true
+        return
+    }
+    o.control.push_back(move frame)
+}
+
+pub fn Outbox.open(mut o: Outbox, channel: u32) {
+    o.remove(channel)
+    let i: u64 = 0
+    while i < o.streams.len() && o.streams[i].channel < channel { i += 1 }
+    let fresh = Stream { channel, pending: Backlog.new(), markers: [], paused: false, credit: WINDOW, ending: .None, relayed: false }
+    o.streams.insert(i, move fresh) catch { std.NotFound { .. } => () }
+}
+
+fn Outbox.remove(mut o: Outbox, channel: u32) {
+    let i = o.at(channel)
+    if i < o.streams.len() { let _ = o.streams.try_remove(i) }
+}
+
+pub fn Outbox.set_relayed(mut o: Outbox, channel: u32, relayed: bool) {
+    let i = o.at(channel)
+    if i < o.streams.len() { o.streams[i].relayed = relayed }
+}
+
+pub fn Outbox.is_relayed(o: Outbox, channel: u32) -> bool {
+    let i = o.at(channel)
+    i < o.streams.len() && o.streams[i].relayed
+}
+
+pub fn Outbox.open_paused(mut o: Outbox, channel: u32) {
+    o.open(channel)
+    let i = o.at(channel)
+    o.streams[i].paused = true
+}
+
+pub fn Outbox.resume(mut o: Outbox, channel: u32) {
+    let i = o.at(channel)
+    if i < o.streams.len() { o.streams[i].paused = false }
+}
+
+pub fn Outbox.can_send(o: Outbox, channel: u32) -> bool {
+    let i = o.at(channel)
+    i < o.streams.len() && !o.streams[i].paused && o.streams[i].credit > 0
+}
+
+pub fn Outbox.repaint(mut o: Outbox, channel: u32, kind: u8, size: [u8]) {
+    let i = o.at(channel)
+    if i == o.streams.len() { return }
+    o.streams[i].pending.clear()
+    o.streams[i].markers.clear()
+    o.streams[i].markers.push(Marker { at: 0, kind, size: owned(size) })
+}
+
+pub fn Outbox.size_marker(mut o: Outbox, channel: u32, kind: u8, size: [u8]) {
+    let i = o.at(channel)
+    if i == o.streams.len() { return }
+    let at = o.streams[i].pending.len()
+    o.streams[i].markers.push(Marker { at, kind, size: owned(size) })
+}
+
+pub fn Outbox.close(mut o: Outbox, channel: u32, reason: [u8]) {
+    o.remove(channel)
+    o.control(encode(channel, CLOSE, reason))
+}
+
+pub fn Outbox.finish(mut o: Outbox, channel: u32, reason: [u8]) {
+    let i = o.at(channel)
+    if i == o.streams.len() {
+        o.control(encode(channel, CLOSE, reason))
+        return
+    }
+    o.streams[i].relayed = false
+    o.streams[i].ending = .Some(owned(reason))
+}
+
+pub fn Outbox.data(mut o: Outbox, channel: u32, bytes: [u8]) -> bool {
+    let i = o.at(channel)
+    if i == o.streams.len() { return true }
+    if o.streams[i].pending.len() + bytes.len() > MAX_PENDING {
+        o.streams[i].pending.clear()
+        let latest = o.streams[i].markers.try_pop()
+        o.streams[i].markers.clear()
+        if move latest is .Some(m) {
+            m.at = 0
+            o.streams[i].markers.push(move m)
+        }
+        return false
+    }
+    o.streams[i].pending.push(bytes)
+    true
+}
+
+pub fn Outbox.data_lines(mut o: Outbox, channel: u32, bytes: [u8]) -> bool {
+    let i = o.at(channel)
+    if i == o.streams.len() { return true }
+    let have = o.streams[i].pending.len()
+    if have + bytes.len() > MAX_PENDING {
+        let end = o.streams[i].pending.view(have).find_byte(0, have, '\n')
+        o.streams[i].pending.truncate(if end == have { have } else { end + 1 })
+        return false
+    }
+    o.streams[i].pending.push(bytes)
+    true
+}
+
+pub fn Outbox.queued(o: Outbox, channel: u32) -> u64 {
+    let i = o.at(channel)
+    if i == o.streams.len() { 0 } else { o.streams[i].pending.len() }
+}
+
+pub fn Outbox.credit(mut o: Outbox, channel: u32, bytes: u64) {
+    let i = o.at(channel)
+    if i == o.streams.len() { return }
+    let had = o.streams[i].credit
+    o.streams[i].credit = if had > 0xffffffffffffffff - bytes { 0xffffffffffffffff } else { had + bytes }
+}
+
+fn Stream.size_first(s: Stream) -> bool { s.markers.len() > 0 && s.markers[0].kind == SIZE_CONTROL }
+
+fn Stream.ready(s: Stream) -> bool {
+    !s.paused && ((s.credit > 0 && s.pending.len() > 0) || (s.size_first() && s.markers[0].at == 0))
+}
+
+pub fn Outbox.next_frame(mut o: Outbox) -> Option<std.bytes.Bytes> {
+    if o.control.pop_front() is .Some(frame) {
+        o.control_bytes -= frame.len()
+        return .Some(frame)
+    }
+    let count = o.streams.len()
+    let first = count
+    let after = count
+    for i in 0..count {
+        let s = o.streams[i]
+        if !s.paused && s.ending.is_some() && s.pending.len() == 0 && !s.size_first() {
+            let channel = s.channel
+            let gone = o.streams.try_remove(i)
+            if move gone is .Some(g) {
+                if g.ending is .Some(reason) { return .Some(encode(channel, CLOSE, reason.view_of())) }
+            }
+            return .None
+        }
+    }
+    for i in 0..count {
+        if !o.streams[i].ready() { continue }
+        if first == count { first = i }
+        if o.streams[i].channel > o.turn {
+            after = i
+            break
+        }
+    }
+    let i = if after < count { after } else { first }
+    if i == count { return .None }
+    let channel = o.streams[i].channel
+    o.turn = channel
+    if o.streams[i].markers.len() > 0 && o.streams[i].markers[0].at == 0 {
+        let taken = o.streams[i].markers.try_remove(0)
+        if move taken is .Some(m) { return .Some(encode(channel, m.kind, m.size.view_of())) }
+    }
+    let n = std.num.min(std.num.min(o.streams[i].pending.len(), o.streams[i].credit), CHUNK)
+    if o.streams[i].markers.len() > 0 { n = std.num.min(n, o.streams[i].markers[0].at) }
+    for k in 0..o.streams[i].markers.len() { o.streams[i].markers[k].at = o.streams[i].markers[k].at.wrapping_sub(n) }
+    o.streams[i].credit -= n
+    let frame = encode(channel, DATA, o.streams[i].pending.view(n))
+    o.streams[i].pending.drop(n)
+    .Some(frame)
+}

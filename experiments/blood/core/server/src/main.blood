@@ -1,0 +1,39 @@
+namespace dcb.main
+
+// usage: dcb-core SOCKET. everything it knows lives in this process and ends with it
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { dcb.C, dcb.G } {
+            let args = std.os.args()
+            if args.len() != 1 {
+                let _ = dcb.C.write(2, b"usage: dcb-core SOCKET\n")
+                return 2
+            }
+            let env: Vec<dcb.Pair> = []
+            for raw in std.os.environ_bytes() {
+                let e = std.text.from_utf8_lossy(raw.view_of())
+                let d: [u8] = e
+                let eq = d.find_byte(0, d.len(), '=')
+                if eq < d.len() && !e.starts_with("DC_TERMINAL") && !e.starts_with("HERDR") { dcb.set_pair(mut env, e[..eq].clone(), e[eq + 1..].clone()) }
+            }
+            let cwd = "/"
+            for e in env { if e.key == "PWD" { cwd = e.value.clone() } }
+            let listener = dcb.listen_on(args[0])
+            if listener < 0 {
+                let _ = dcb.C.write(2, b"cannot listen on that path\n")
+                return 1
+            }
+            // interrupt, terminate and child exits arrive on a descriptor. a closed pipe is a failed write
+            let set = dcb.SigSet { words: [0; 16] }
+            set.words[0] = 0x14002
+            let _ = dcb.C.sigprocmask(0, set, 0)
+            let signals = dcb.C.signalfd(-1, set, 0x80800)
+            set.words[0] = 0x1000
+            let _ = dcb.C.sigprocmask(0, set, 0)
+            let s = dcb.Server.new(args[0], env, cwd)
+            s.serve(listener, signals)
+            dcb.unlink(args[0])
+            0
+        }
+    }
+}

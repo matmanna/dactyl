@@ -1,0 +1,104 @@
+namespace dcb.relay_cli
+
+// check: runs a script of relay calls and prints every answer. else feeds a file in 8 KiB reads, N times
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let empty: Vec<u8> = []
+        let raw = std.sys.Fs.read(args[0]) catch { std.sys.IoError { .. } => empty }
+        let out = std.bytes.Bytes.new()
+        if args[1] == "check" {
+            check(raw, mut out)
+        } else {
+            let repeats = std.num.parse_u64(args[1]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 }
+            let total: u64 = 0
+            for _ in 0..repeats { total += feed_all(raw) }
+            out.push_u64(total)
+            out.push_byte('\n')
+        }
+        std.sys.Stdio.write_out(out.view_of()) catch { std.sys.IoError { .. } => () }
+        0
+    }
+}
+
+fn feed_all(data: [u8]) -> u64 {
+    let screen = dcb.Screen.stub(false)
+    let relay = dcb.Relay.new()
+    let total: u64 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.num.min(at + 8192, data.len())
+        let got = relay.feed(mut screen, data[at..end])
+        total += got.len()
+        let replies = relay.take_replies(mut screen, false, false)
+        total += replies.now.len()
+        at = end
+    }
+    total + screen.n
+}
+
+fn show(mut out: std.bytes.Bytes, name: str, data: [u8]) {
+    out.push_str(name)
+    out.push_byte(' ')
+    out.push_u64(data.len())
+    out.push_byte(' ')
+    out.push_bytes(data)
+    out.push_byte('\n')
+}
+
+fn check(data: [u8], mut out: std.bytes.Bytes) {
+    let screen = dcb.Screen.stub(true)
+    let relay = dcb.Relay.new()
+    let viewers: Vec<dcb.Answers> = [dcb.Answers.new(), dcb.Answers.new()]
+    let answering = true
+    let geometry = false
+    let wait: u64 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        // op, one digit, length as u16 le, bytes
+        let op = data[at]
+        let arg = data[at + 1] - 48
+        let n = std.bytes.load_u16_le(data, at + 2).to_u64()
+        let body = data[at + 4..at + 4 + n]
+        at += 4 + n
+        if op == 'F' {
+            let got = relay.feed(mut screen, body)
+            show(mut out, "out", got.view_of())
+        } else if op == 'R' {
+            let got = relay.feed_to_ground(mut screen, body, arg & 1 == 1, arg & 2 == 2)
+            show(mut out, "out", got.out.view_of())
+            if got.at is .Some(n) { show(mut out, "ground $n", b"") }
+            if got.plain is .Some(p) { show(mut out, "plain", p.view_of()) }
+            if got.reflow is .Some(p) { show(mut out, "reflow", p.view_of()) }
+        } else if op == 'S' {
+            answering = arg & 1 == 1
+            geometry = arg & 2 == 2
+        } else if op == 'I' {
+            let answered: Vec<dcb.Answered> = []
+            let got = viewers[(arg & 1).to_u64()].input(body, arg & 2 == 2, mut relay.shared, mut answered)
+            show(mut out, "input", got.view_of())
+            for a in answered { show(mut out, "answered ${a.at} ${a.number}", b"") }
+            let late = relay.answered(answered)
+            show(mut out, "released", late.view_of())
+        } else if op == 'X' {
+            let late = relay.expire(wait)
+            show(mut out, "expired", late.view_of())
+        } else if op == 'L' {
+            relay.flush(mut screen)
+        }
+        if op == 'F' || op == 'R' {
+            if answering { for i in 0..viewers.len() { relay.expect_answers(mut viewers[i]) } }
+            relay.expected()
+            let got = relay.take_replies(mut screen, answering, geometry)
+            show(mut out, "replies", got.now.view_of())
+            if got.started is .Some(w) {
+                wait = w
+                show(mut out, "wait $w", b"")
+            }
+        }
+        out.push_str(if relay.win32_input { "win32 " } else { "" })
+        out.push_str(if relay.geometry_owed { "owed\n" } else { "\n" })
+    }
+    show(mut out, "screen", screen.log.view_of())
+}
