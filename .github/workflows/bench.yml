@@ -10,22 +10,8 @@ on:
         default: full
   schedule:
     - cron: "17 5 * * 1"
-  push:
-    branches: [main]
-    paths:
-      - bench/**
-      - core/**
-      - .github/workflows/bench.yml
-
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
-    paths:
-      - bench/**
-      - core/**
-      - clients/linux/**
-      - compat/**
-      - services/install/app.lock
-      - .github/workflows/bench.yml
+    types: [labeled]
 
 permissions:
   contents: read
@@ -44,14 +30,11 @@ env:
 
 jobs:
   bench:
-    # pull requests into main, and any with the bench label
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'bench') ||
-      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'bench')))
+    # when the bench label is added. add it again for another run
+    if: github.event_name != 'pull_request' || github.event.label.name == 'bench'
     concurrency:
       group: bench-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -70,14 +53,14 @@ jobs:
           INPUT_MODE: ${{ inputs.mode }}
         run: |
           case "$EVENT" in
-            push | pull_request) mode=quick ;;
+            pull_request) mode=quick ;;
             workflow_dispatch) mode=${INPUT_MODE:-full} ;;
             *) mode=full ;;
           esac
           [ "$mode" = quick ] && flag=--quick || flag=
           # the other tools only change with their pinned versions, so weekly and manual runs measure them
           case "$EVENT" in
-            push | pull_request) only="--only dactyl-main --only dactyl" ;;
+            pull_request) only="--only dactyl-main --only dactyl" ;;
             *) only= ;;
           esac
           echo "only=$only" >> "$GITHUB_OUTPUT"

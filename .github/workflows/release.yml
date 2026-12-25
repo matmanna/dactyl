@@ -80,12 +80,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x86_64, target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
-          - { name: linux-aarch64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
-          - { name: macos-aarch64, target: aarch64-apple-darwin, runner: macos-15 }
-          - { name: windows-x86_64, target: x86_64-pc-windows-msvc, runner: windows-2022 }
+          - { name: linux-x86_64, target: x86_64-unknown-linux-musl, runner: ubuntu-latest, minutes: 25 }
+          - { name: linux-aarch64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, minutes: 25 }
+          - { name: macos-aarch64, target: aarch64-apple-darwin, runner: macos-15, minutes: 10 }
+          - { name: windows-x86_64, target: x86_64-pc-windows-msvc, runner: windows-2022, minutes: 30 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    # a macos minute costs ten linux ones, and that build takes about five
+    timeout-minutes: ${{ matrix.minutes }}
     defaults:
       run:
         shell: bash
