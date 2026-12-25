@@ -5,7 +5,7 @@
 
 listens on unix sockets only. default socket: $XDG_RUNTIME_DIR/dactyl-rexd/server.sock
 """
-import argparse, base64, hashlib, itertools, json, os, platform, pwd, queue, re, secrets, shutil, signal, socket, stat, struct, subprocess, sys
+import argparse, base64, hashlib, itertools, json, os, platform, pwd, queue, re, secrets, shutil, socket, stat, struct, subprocess, sys
 import threading, time, uuid, zlib
 from datetime import datetime, timezone
 
@@ -1773,12 +1773,8 @@ def main():
     for listener in listeners:
         threading.Thread(target=server.accept, args=(listener,), daemon=True).start()
     server.log("listening on %s" % ", ".join(server.paths))
-    # a signal just before a lock wait does not end the wait, but its byte here stays readable
-    woken, wake = socket.socketpair()
-    wake.setblocking(False)
-    signal.set_wakeup_fd(wake.fileno())
     try:
-        woken.recv(1)
+        threading.Event().wait()
     except KeyboardInterrupt:
         pass
     finally:
@@ -1790,5 +1786,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import signal
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     main()
