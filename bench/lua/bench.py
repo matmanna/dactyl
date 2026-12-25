@@ -5,11 +5,11 @@ import json
 import os
 import shutil
 import signal
-import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from statistics import median
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -196,10 +196,6 @@ def check(name, out):
 
 def program(name):
     return os.path.join(HERE, "programs", name + ".lua")
-
-
-def median(values):
-    return statistics.median(values)
 
 
 def table(results, runtimes):

@@ -396,7 +396,6 @@ export function Looks() {
     setLook(id);
     if (!hasGlass(id)) setGlass(false);
   };
-  // only dark and light have a glass version, in the app too
   const toggleGlass = (on: boolean) => {
     if (on && !hasGlass(look)) setLook('dark');
     setGlass(on);

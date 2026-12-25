@@ -20,7 +20,6 @@ import fcntl
 import record
 
 CLK = os.sysconf("SC_CLK_TCK")
-PAGE_KB = os.sysconf("SC_PAGE_SIZE") // 1024
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ACTIVE = []
 SMALL_LINES = 20
@@ -73,7 +72,6 @@ def environ_of(pid):
 
 
 class Server:
-    pfx = ""
     name = ""
     binary = ""
 
@@ -294,9 +292,7 @@ class HerdrLike(Server):
 
 class Dactyl(HerdrLike):
     name = "dactyl"
-    pfx = "DC"
     cfgname = "dactyl-core"
-    notes = "dcore from ~/.local/bin"
 
     def __init__(self, base, cfg):
         self.binary = shutil.which("dcore") or ""
@@ -319,7 +315,6 @@ class DactylMain(Dactyl):
 
 class Herdr(HerdrLike):
     name = "herdr"
-    pfx = "HC"
     cfgname = "herdr-core"
 
     def __init__(self, base, cfg):
@@ -345,7 +340,6 @@ def find_rex():
 
 class Rex(Server):
     name = "rex"
-    pfx = "REX"
 
     def __init__(self, base, cfg):
         self.binary = find_rex()

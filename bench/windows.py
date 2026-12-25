@@ -124,9 +124,6 @@ class WindowMixin:
                 e[k] = os.environ[k]
         return e
 
-    def prepare(self):
-        pass
-
     def first_start(self):
         pass
 
