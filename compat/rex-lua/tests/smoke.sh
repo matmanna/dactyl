@@ -33,12 +33,13 @@ if [ "$(dcore ls --all --json)" != '{"hidden_finished":0,"terminals":[]}' ]; the
 fi
 
 cd "$dir"
-"$lua" do "$here/api.lua" n=2 name=x > api.out 2> api.err
+"$lua" do --fail-fast "$here/api.lua" n=2 name=x > api.out 2> api.err || echo "FAIL api.lua: $(cat api.err)" >> api.out
 cat api.out
-"$lua" do "$here/events.lua" 2> events.err
-"$lua" do "$here/more.lua" > more.out 2> more.err
-"$lua" do "$here/clipboard.lua" >> more.out 2>> more.err
-"$lua" do "$here/clipboard.lua" ask=yes >> more.out 2>> more.err
+"$lua" do "$here/events.lua" > events.out 2> events.err
+cat events.out
+"$lua" do --fail-fast "$here/more.lua" > more.out 2> more.err || echo "FAIL more.lua: $(cat more.err)" >> more.out
+"$lua" do --fail-fast "$here/clipboard.lua" >> more.out 2>> more.err || echo "FAIL clipboard.lua" >> more.out
+"$lua" do --fail-fast "$here/clipboard.lua" ask=yes >> more.out 2>> more.err || echo "FAIL clipboard.lua ask=yes" >> more.out
 cat more.out
 # -s picks the session calls default to, and --all hears the others
 dcore server status >/dev/null
@@ -61,7 +62,8 @@ done
 
 mkdir -p "$dir/app"
 DC_SESSION=rexlua DACTYL_LUA_HERDR_APP="$here/herdr-stub.py" DACTYL_LUA_WINDOW=1 \
-  "$lua" do "$here/window.lua" log="$dir/app/calls.log" focus="$dir/app/focus" > window.out 2> window.err
+  "$lua" do --fail-fast "$here/window.lua" log="$dir/app/calls.log" focus="$dir/app/focus" > window.out 2> window.err ||
+  echo "FAIL window.lua: $(cat window.err)" >> window.out
 cat window.out
 "$lua" run "$here/../examples/checks.lua"
 # the example that watches exits, hearing every session
@@ -135,5 +137,6 @@ rm "$dir/config/dactyl/init.lua"
 python3 -B "$here/blocks.py"
 python3 -B "$here/plugin_blocks.py"
 python3 -B "$here/sandbox.py"
-if grep -h '^FAIL' api.out more.out window.out; then exit 1; fi
-echo "passed: $(cat api.out more.out window.out | grep -c '^ok') checks"
+for f in api events more window; do grep -q '^ok' $f.out || echo "FAIL $f.lua printed no results" >> $f.out; done
+if grep -h '^FAIL' api.out events.out more.out window.out; then exit 1; fi
+echo "passed: $(cat api.out events.out more.out window.out | grep -c '^ok') checks"

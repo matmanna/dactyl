@@ -1,13 +1,7 @@
 // run: node clients/linux/tools/test-window.mjs
 import { tabsInBar, unlistedSession, dismissedByThisPress, paneLabel } from "../shared/dactyl-bar.js";
 import { noticeOf } from "../shared/dactyl-notice.js";
-
-let failed = 0;
-const eq = (name, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${name.padEnd(62)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
-};
+import { eq, finish } from "./harness.mjs";
 
 const bar = (extra) => tabsInBar({ always: false, shown: true, activity: false, session: "s", unlisted: null, ...extra });
 eq("an open sidebar lists the tabs, so the bar does not", bar({}), false);
@@ -46,4 +40,4 @@ eq("an error with nowhere to go can be copied", noticeOf({ title: "t", body: "bo
 eq("an error that goes somewhere cannot", noticeOf({ title: "t", body: "boom", level: "error", action: { name: "a" } }, null).copy, null);
 eq("a machine login offers the command", noticeOf({ body: "box needs login; run hc machine login box" }, null).copy, "hc machine login box");
 
-process.exit(failed ? 1 : 0);
+finish();

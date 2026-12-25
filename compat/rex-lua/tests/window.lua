@@ -35,10 +35,10 @@ check("focus_direction bad direction", bad == nil and why:find("bad_request") ~=
 
 rex.session.focus_next_window{}
 check("focus_next_window", last() == 'do tab.select {"id": "' .. second.window_id:sub(8) .. '"}', last())
+rex.session.focus_window{ window_id = first.window_id }
+check("focus_window", last() == 'do tab.select {"id": "' .. first.window_id:sub(8) .. '"}', last())
 rex.session.focus_previous_window{ wrap = true }
 check("focus_previous_window wrap", last() == 'do tab.select {"id": "' .. second.window_id:sub(8) .. '"}', last())
-rex.session.focus_window{ window_id = second.window_id }
-check("focus_window", last() == 'do tab.select {"id": "' .. second.window_id:sub(8) .. '"}', last())
 rex.session.zoom_block{ block_id = b }
 check("zoom_block", last() == 'do pane.zoom {"pane": "p:' .. addr(b) .. '"}', last())
 rex.session.zoom_block{ window_id = first.window_id }

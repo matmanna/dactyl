@@ -4,24 +4,14 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
+
+from harness import check, finish
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 TOP = os.path.dirname(HERE)
 with open(os.path.join(TOP, "..", "..", "clients", "linux", "setup", "install.sh")) as f:
     NAMES = re.search(r'compat/rex-lua/\{([^}]*)\}', f.read()).group(1).split(",")
-
-passed = failed = 0
-
-
-def check(name, ok, detail=""):
-    global passed, failed
-    if ok:
-        passed += 1
-    else:
-        failed += 1
-        print("FAIL: %s %s" % (name, str(detail)[-700:]))
 
 
 with tempfile.TemporaryDirectory() as base:
@@ -68,5 +58,4 @@ with tempfile.TemporaryDirectory() as base:
     finally:
         os.chmod(frozen, 0o700)
 
-print("launch: %d passed, %d failed" % (passed, failed))
-sys.exit(1 if failed else 0)
+finish("launch")

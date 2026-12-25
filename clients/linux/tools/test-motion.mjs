@@ -1,56 +1,12 @@
 // run: node clients/linux/tools/test-motion.mjs
 // draws the real top bar and sidebar against stand-ins for herdr-app, then reads back what they asked for
-import { readFileSync, writeFileSync, readdirSync, mkdtempSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { check, fakeClock, fakeHost, finish } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
-const out = mkdtempSync(join(tmpdir(), "motion-"));
-writeFileSync(join(out, "package.json"), '{"type":"module"}');
-
-const HERDR = new Set();
-const copy = (from, to) => {
-  const src = readFileSync(from, "utf8").replace(/^import \{([^}]*)\} from "herdr";/gm, (_m, names) => {
-    for (const n of names.split(",")) HERDR.add(n.trim().split(/\s+as\s+/)[0]);
-    return `import {${names}} from "./herdr.js";`;
-  }).replace(/from "gpui-(kit|base)"/g, 'from "./gpui.js"');
-  writeFileSync(to, src);
-};
-for (const f of readdirSync(`${here}shared`)) copy(`${here}shared/${f}`, join(out, f));
-copy(`${here}mods/dactyl-topbar/main.js`, join(out, "topbar.js"));
-copy(`${here}mods/dactyl-studio-sidebar/main.js`, join(out, "sidebar.js"));
-copy(`${here}mods/dactyl-welcome/main.js`, join(out, "welcome.js"));
-writeFileSync(join(out, "herdr.js"), [...HERDR].filter(Boolean).map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
-writeFileSync(join(out, "gpui.js"), `
-const used = new WeakSet();
-const make = (kind, args) => {
-  const node = { kind, args, calls: [], kids: [] };
-  const el = new Proxy(node, { get(t, name) {
-    if (name in t) return t[name];
-    if (name === "then" || typeof name === "symbol") return undefined;
-    return (...a) => {
-      if (name === "when") { if (a[0]) a[1](el); return el; }
-      if (name === "child" || name === "children") {
-        for (const kid of [a[0]].flat()) {
-          if (kid?.calls) { if (used.has(kid)) throw new Error("element was already added to a parent"); used.add(kid); }
-          t.kids.push(kid);
-        }
-      } else t.calls.push([name, ...a]);
-      return el;
-    };
-  } });
-  return el;
-};
-export const div = (...a) => make("div", a), h_flex = (...a) => make("h_flex", a), v_flex = (...a) => make("v_flex", a);
-export const svg = (...a) => make("svg", a), image = (...a) => make("image", a);
-export class View {}
-export const Input = { new: (...a) => make("input", a) };
-export const InputState = { new: () => ({ on() {}, value: () => "", focus() {}, blur() {}, set_value() {} }) };
-export const ScrollHandle = { new: () => ({ offset: () => ({ x: 0, y: 0 }) }) };
-`);
-
-let bad = 0;
-const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
+const load = fakeHost({
+  "topbar.js": "mods/dactyl-topbar/main.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js", "welcome.js": "mods/dactyl-welcome/main.js",
+});
 
 const theme = { chrome: "#101010", raised: "#202020", hover: "#303030", selected: "#404040", background: "#000000", foreground: "#ffffff", muted: "#999999", dim: "#777777", needs: "#ff7a59", failed: "#f2615a", done: "#6fcf97", accent: "#2f6fd6", border: "#333333" };
 const program = { key: "claude", name: "Claude Code", agent: true };
@@ -66,26 +22,11 @@ globalThis.H = {
   run: () => {}, openOverlay: () => "", closeOverlay: () => {}, notify: () => {}, fetch: async () => null,
 };
 
-let clock = 1000000;
-Date.now = () => clock;
-const timers = [];
-const cx = {
-  notify() {}, spawn() {}, focus_handle: () => ({ focus() {} }),
-  timer: { after: (ms, fn) => timers.push({ at: clock + ms, fn }), every: () => {} },
-};
-const pass = (ms) => {
-  const until = clock + ms;
-  for (;;) {
-    timers.sort((a, b) => a.at - b.at);
-    if (!timers.length || timers[0].at > until) break;
-    const t = timers.shift();
-    clock = t.at;
-    t.fn(cx);
-  }
-  clock = until;
-};
+const clock = fakeClock();
+const { timers } = clock;
+const cx = { notify() {}, spawn() {}, focus_handle: () => ({ focus() {} }), timer: { after: clock.after, every: () => {} } };
+const pass = (ms) => clock.pass(ms, cx);
 
-const load = (f) => import(join(out, f));
 const motion = await load("dactyl-motion.js");
 const icons = await load("dactyl-icons.js");
 const bar = await load("dactyl-bar.js");
@@ -143,7 +84,7 @@ check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program]
   check("before the block labels itself it reads as its arguments say", icons.asBlock(fresh).program.name === "Flaky" && icons.tabLabel({ named: false }, fresh) === "Flaky");
   check("a name the person gave still wins", bar.paneLabel(icons.asBlock({ ...fresh, name: "mine" })) === "mine");
   world.terminals = [{ address: "tn", argv, labels: { "dactyl.block": "Renamed" } }];
-  clock += 200;
+  clock.now += 200;
   check("the label wins over the arguments", icons.asBlock(fresh).program.name === "Renamed");
   const early = { terminal: "tq", title: "tq", program: { key: "shell", name: "Shell", shell: true } };
   world.shared["dactyl.blocks.starting"] = { title: "Flaky", at: Date.now(), before: ["ts"] };
@@ -162,7 +103,7 @@ check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program]
   const phases = () => s.list.map((e) => `${e.id}:${e.phase}`).join(" ");
   s.update("a", items("x", "y"), cx);
   check("nothing moves on window start", phases() === "x:live y:live");
-  clock += 5000;
+  clock.now += 5000;
   for (const id of ["x", "y"]) s.measured(id, 100, cx);
   s.update("a", items("x", "y", "z"), cx);
   check("a new tab starts with no width", phases() === "x:live y:live z:enter");
@@ -192,7 +133,7 @@ check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program]
 // the hop settles
 {
   const h = new motion.Hops();
-  clock += 5000;
+  clock.now += 5000;
   h.see("t", "blocked", cx);
   check("no hop for what was already there", timers.length === 0);
   h.see("t", "working", cx);
@@ -224,7 +165,7 @@ world.options = { bar_tabs: "always", reduce_motion: "off" };
 world.agents = [agent("one", "s1", "working"), agent("two", "s1", "idle"), agent("three", "s2", "idle")];
 const views = { bar: draw(Topbar), side: draw(Sidebar) };
 for (const v of Object.values(views)) v();
-clock += 5000;
+clock.now += 5000;
 world.agents = [agent("one", "s1", "working"), agent("two", "s1", "blocked"), agent("three", "s2", "blocked")];
 for (const v of Object.values(views)) v();
 check("with motion on, something moves", moving(views.bar()).length > 0 && moving(views.side()).length > 0);
@@ -302,10 +243,10 @@ world.shared = {};
   pass(30);
   check("then slides in", left() === 0);
   ran.length = 0;
-  for (let i = 0; i < 6; i++) { motion.toggleSide(true, cx); clock += 5; }
+  for (let i = 0; i < 6; i++) { motion.toggleSide(true, cx); clock.now += 5; }
   pass(1000);
   check("an even run of quick toggles leaves it shown", ran.length === 0 && left() === 0);
-  for (let i = 0; i < 5; i++) { motion.toggleSide(true, cx); clock += 5; }
+  for (let i = 0; i < 5; i++) { motion.toggleSide(true, cx); clock.now += 5; }
   pass(1000);
   check("an odd run hides it once", ran.join() === "layout.hide");
   ran.length = 0;
@@ -319,4 +260,4 @@ world.shared = {};
   check("reduce motion: hidden at once, nothing pending", ran.join() === "layout.hide" && timers.length === 0 && side.on(div(), cx).calls.length === 0);
 }
 
-process.exit(bad ? 1 : 0);
+finish();

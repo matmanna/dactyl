@@ -54,6 +54,7 @@ ok() { PASS=$((PASS + 1)); }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
 eq() { if [ "$2" = "$3" ]; then ok; else bad "$1: got '$2', want '$3'"; fi; }
 has() { case "$2" in *"$3"*) ok ;; *) bad "$1: '$3' not in '$(printf %s "$2" | head -c 300)'" ;; esac; }
+unfocused() { if [ -n "$FN" ]; then lacks "$1" "$(last)" "\"${FN#block:}\""; else bad "$1: no block was made"; fi; }
 lacks() { case "$2" in *"$3"*) bad "$1: '$3' found" ;; *) ok ;; esac; }
 code() { local name="$1" want="$2"; shift 2; "$@" >/dev/null 2>&1; eq "$name (exit status)" "$?" "$want"; }
 
@@ -72,7 +73,6 @@ finish() {
     kill -0 "$SERVER_PID" 2>/dev/null && kill "$SERVER_PID"
   fi
   echo "passed $PASS, failed $FAIL (folders: $D)"
-  [ "$FAIL" -eq 0 ]
 }
 trap finish EXIT
 
@@ -267,7 +267,7 @@ eq "run goes through the login shell" "$(R block inspect "$(echo "$out" | J "d['
 out="$(R run -s work --interactive --keep-open --json -- sh -c 'echo flags-$-')"
 eq "run --interactive argv" "$(R block inspect "$(echo "$out" | J "d['block_ids'][0]")" --json | J "d['command'][:3]")" "['/bin/sh', '-l', '-i']"
 for sh in zsh fish bash; do
-  command -v "$sh" >/dev/null || continue
+  command -v "$sh" >/dev/null || { echo "note: $sh not found, run --shell $sh is not checked"; continue; }
   BS="$(R run -s work --shell "$sh" --keep-open --json -- sh -c 'echo "via $1"; exit 6' x "$sh" | J "d['block_ids'][0]")"
   sleep 1.2
   has "run --shell $sh" "$(R capture -b "$BS")" "via $sh"
@@ -451,7 +451,6 @@ RA window focus next; eq "window focus next" "$(last)" "do tab.select {\"id\": \
 RA window focus -s work second; eq "window focus" "$(last)" "do tab.select {\"id\": \"${W2#window:}\"}"
 RA zoom -b logs; eq "zoom" "$(last)" 'do pane.zoom {"pane": "p2"}'
 RA zoom "$B1" --off; eq "zoom --off when zoomed" "$(last)" 'do pane.zoom {"pane": "p1"}'
-before="$(wc -l <"$D/app/calls.log")"
 RA zoom "$B1" --on
 eq "zoom --on when already zoomed sends nothing" "$(grep -c 'do pane.zoom' "$D/app/calls.log")" "2"
 RA swap "$B1" logs; eq "swap" "$(last)" 'do pane.swap {"pane": "p1", "target": "p2"}'
@@ -487,7 +486,8 @@ RA session rename "$SID" again; eq "rename goes to the window" "$(last)" "do spa
 RA window rename "$W2" t2; eq "window rename goes to the window" "$(last)" "do tab.rename {\"id\": \"${W2#window:}\", \"name\": \"t2\"}"
 RA session move "$SID" --index 1; eq "session move" "$(last)" "do space.move {\"id\": \"${SID#session:}\", \"index\": 1}"
 RA window move "$W2" --after "$WID"; eq "window move --after" "$(last)" "do tab.move {\"id\": \"${W2#window:}\", \"index\": 2}"
-RA window move "$WID" --index 99 >/dev/null 2>&1; has "window move --index past the end" "$(last)" "\"index\": "
+RA window move "$WID" --index 99; eq "window move --index past the end works" "$?" "0"
+eq "window move --index past the end" "$(last)" "do tab.move {\"id\": \"${WID#window:}\", \"index\": $(R window ls -s "$SID" -q | wc -l)}"
 code "window move needs one place" 2 RA window move "$W2" --index 1 --before "$WID"
 code "rename of a window session without the window" 0 R session rename "$SID" again
 eq "it renames the space in the document" "$(R api call doc.get '{"name":"herdr-app"}' | J "[s['name'] for s in d['value']['spaces'] if s['id'] == '${SID#session:}'][0]")" "again"
@@ -611,8 +611,8 @@ fi
 # completion
 R completion bash >"$D/c.bash"; bash -n "$D/c.bash" && ok || bad "bash completion does not parse"
 has "bash completion words" "$(cat "$D/c.bash")" "forward"
-if command -v zsh >/dev/null; then R completion zsh >"$D/_rex"; zsh -n "$D/_rex" && ok || bad "zsh completion does not parse"; fi
-if command -v fish >/dev/null; then R completion fish >"$D/rex.fish"; "${BASE[@]}" fish -n "$D/rex.fish" && ok || bad "fish completion does not parse"; fi
+if command -v zsh >/dev/null; then R completion zsh >"$D/_rex"; zsh -n "$D/_rex" && ok || bad "zsh completion does not parse"; else echo "note: zsh not found, its completion script is not syntax checked"; fi
+if command -v fish >/dev/null; then R completion fish >"$D/rex.fish"; "${BASE[@]}" fish -n "$D/rex.fish" && ok || bad "fish completion does not parse"; else echo "note: fish not found, its completion script is not syntax checked"; fi
 has "completion nu" "$(R completion nu)" 'export extern "rex session" [command?: string@"nu-complete rex session"'
 has "completion powershell" "$(R completion powershell)" "Register-ArgumentCompleter -Native -CommandName rex"
 command -v nu >/dev/null || echo "note: nu not found, its completion script is not syntax checked"
@@ -895,10 +895,10 @@ cp "$D/app/status.json" "$D/app/status.saved"
 shown "$SID"
 for verb in split run "window new"; do
   FN="$(RA $verb -s lay --json -- sleep 600 | J "d['block_ids'][0]")"
-  lacks "$verb in another session" "$(last)" "\"${FN#block:}\""
+  unfocused "$verb in another session"
 done
 FN="$(RA block new -b "$LA" --json com.superlogical.terminal.shell '{"argv":["sleep","600"]}' | J "d['block_ids'][0]")"
-lacks "block new in another session" "$(last)" "\"${FN#block:}\""
+unfocused "block new in another session"
 FN="$(RA split -b "$LA" --focus --json -- sleep 600 | J "d['block_ids'][0]")"
 eq "--focus in another session" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
 shown "$LAY"
@@ -907,7 +907,7 @@ eq "split focuses the new block" "$(last)" "do pane.focus {\"terminal\": \"${FN#
 FN="$(RA window new -s lay focused --json -- sleep 600 | J "d['block_ids'][0]")"
 eq "window new focuses" "$(last)" "do pane.focus {\"terminal\": \"${FN#block:}\"}"
 FN="$(RA split -b "$LA" --focus=false --json -- sleep 600 | J "d['block_ids'][0]")"
-lacks "--focus=false" "$(last)" "\"${FN#block:}\""
+unfocused "--focus=false"
 RA window move -s lay focused --index 1 --focus
 has "window move --focus" "$(last)" "do tab.select"
 cp "$D/app/ls.saved" "$D/app/ls.json"

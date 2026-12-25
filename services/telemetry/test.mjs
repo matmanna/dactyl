@@ -1,13 +1,7 @@
 // run: node services/telemetry/test.mjs
 import worker, { totals } from "./worker.js";
 import { bucket, firsts, buildReport } from "../../clients/linux/shared/dactyl-usage.js";
-
-let failed = 0;
-const eq = (name, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${name.padEnd(62)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
-};
+import { eq, finish } from "../../clients/linux/tools/harness.mjs";
 
 eq("counts become ranges", [0, 1, 2, 5, 6, 20, 21, undefined].map(bucket), ["0", "1", "2-5", "2-5", "6-20", "6-20", "21+", "0"]);
 eq("first report ever", firsts(null, "2026-12-22"), ["ever", "month", "week"]);
@@ -50,4 +44,4 @@ eq("get", await send(undefined, { method: "GET" }), 405);
 eq("another path", await send("{}", { path: "/" }), 404);
 eq("refused reports store nothing", written.length, 13);
 
-process.exit(failed ? 1 : 0);
+finish();

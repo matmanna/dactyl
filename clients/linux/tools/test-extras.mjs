@@ -8,13 +8,7 @@ import { parseWorktrees, parseBranches, validBranch, folderFor, settingBase, add
 import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
 import { rowText, screenText, candidates, resolve, selectedText, isBinary } from "../mods/dactyl-quicklook/scan.js";
 import { strip, tail, errorsOf, sections } from "../mods/dactyl-diagnostics/report.js";
-
-let failed = 0;
-const eq = (name, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${name.padEnd(62)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
-};
+import { eq, fakeHost, finish } from "./harness.mjs";
 
 // undo close
 const pane = (id, tab, extra = {}) => ({ pane: id, terminal: `t-${id}`, tab, cwd: `/w/${id}`, name: null, program: { shell: true }, ...extra });
@@ -223,12 +217,27 @@ eq("sections are in order", sections({ status: '{"errors":[]}', versions: ["v"],
 const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const keys = JSON.parse(text("keys.json")).global;
 const bound = Object.values(keys).filter((a) => typeof a === "string" && a.startsWith("dactyl-topbar.")).map((a) => a.split(".")[1]);
-const extra = text("shared/dactyl-extra.js");
 const wanted = ["undo_close", "unread", "fullscreen", "close_window", "install_update", "relaunch_idle", "float", "float_min", "float_min_all", "diagnostics", "quick_look", "leader"];
 eq("the new keys are bound", wanted.filter((c) => !bound.includes(c)), []);
-eq("each new key is handled", wanted.filter((c) => !new RegExp(`"${c}"`).test(extra)), []);
-eq("the confirm dialog goes first for close and update", [/askClose\("window\.close", \{\}, true\)/.test(extra), /confirm\(\{ title: "Install update"/.test(extra), /confirm\(\{ title: "Relaunch when idle"/.test(extra)], [true, true, true]);
+
+// the confirm dialog
+const kept = {};
+const opened = [];
+globalThis.H = {
+  shared: (k) => kept[k] ?? null, setShared: (k, v) => { kept[k] = v; }, run: (name, args) => opened.push([name, args]), notify: () => {},
+  exec: async () => ({ code: 1, stdout: "", stderr: "" }), readTextFile: async () => null, updates: () => ({ app: { ready: "2.0" } }),
+  layoutOptions: () => ({}), appHome: () => "/a", home: () => "/h", spaces: () => [], panes: () => [], terminals: () => [], focused: () => null,
+};
+const { ExtraCommands } = await fakeHost()("dactyl-extra.js");
+for (const [command, title, then] of [["close_window", "Close window?", "window.close"], ["install_update", "Install update", "app.update"], ["relaunch_idle", "Relaunch when idle", "dactyl-topbar.relaunch_go"]]) {
+  opened.length = 0;
+  delete kept["dactyl.confirm"];
+  new ExtraCommands().run(command, {});
+  for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  eq(`${command} asks first`, [opened, kept["dactyl.confirm"]?.title, kept["dactyl.confirm"]?.command], [[["mod.open", { name: "dactyl-confirm" }]], title, then]);
+}
+
 eq("sequences default file has none bound", JSON.parse(text("assets/sequences.json")), { sequences: {}, modes: {} });
 eq("no key is taken from a plain ctrl letter", Object.keys(keys).filter((k) => /^ctrl-[a-z]$/.test(k)), []);
 
-process.exit(failed ? 1 : 0);
+finish();

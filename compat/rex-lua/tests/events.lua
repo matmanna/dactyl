@@ -20,6 +20,27 @@ rex.after(0.1, function()
   rex.session.set_window_label{ window_id = w.window_id, label = "ev2" }
 end)
 rex.after(3, function()
-  print(table.concat(seen, "\n")); print("views", views, "block events", blocks)
+  local all = table.concat(seen, "\n")
+  -- each word has to be in the same event
+  local function check(name, ...)
+    for _, line in ipairs(seen) do
+      local ok = line:sub(1, #name + 1) == name .. " "
+      for _, word in ipairs{ ... } do ok = ok and line:find(word, 1, true) ~= nil end
+      if ok then return print("ok   " .. name) end
+    end
+    print("FAIL " .. name .. " -> " .. (all:gsub("\n", " | ")))
+  end
+  check("block_created", '"label":"shell"')
+  check("block_closed", '"reason":"exit"')
+  check("window_created", '"window_id":"w"')
+  check("window_closed", '"window_id":"w"')
+  check("window_label_changed", '"label":"ev2"')
+  check("terminal.child_exited", '"exit_code":0')
+  check("com.superlogical.terminal.title_changed", '"title":"hello title"')
+  check("terminal.pwd_changed", '/usr"')
+  check("terminal.process_changed", '"fg":"sleep"')
+  check("dactyl.finished", '"exit_code":0')
+  print((views > 0 and "ok   " or "FAIL ") .. "session_view_changed")
+  print((blocks > 0 and "ok   " or "FAIL ") .. "block_event")
   rex.stop(0)
 end)

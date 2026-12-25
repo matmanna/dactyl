@@ -71,8 +71,8 @@ jobs:
           path: core/target/release/dactyl-core
           key: dcore-tree-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
 
-      - name: Install luajit
-        run: sudo apt-get update && sudo apt-get install -y luajit lua5.1 lua5.4
+      - name: Install luajit and the shells the tests use
+        run: sudo apt-get update && sudo apt-get install -y luajit lua5.1 lua5.4 zsh fish
 
       - name: Rex and MCP tests
         env:

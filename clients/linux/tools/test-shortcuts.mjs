@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq, finish } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
 const out = mkdtempSync(join(tmpdir(), "shortcuts-"));
@@ -25,13 +26,6 @@ const { nameFor, LISTED } = await load("keys-names.js");
 const m = await load("keys-model.js");
 const { KeysPanel } = await load("keys-panel.js");
 const { COMMANDS, HIDDEN } = await load("catalog.js");
-
-let failed = 0;
-const eq = (name, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${name.padEnd(62)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
-};
 
 const json = (path) => JSON.parse(readFileSync(here + path, "utf8"));
 const ours = json("keys.json");
@@ -78,7 +72,7 @@ eq("all of an action's keys are on one row", find("Command palette").keys, ["ctr
 eq("an action with no key is listed", find("Rename pane").keys, []);
 eq("filter by name", m.filterRows(list(defaults), "split auto").map((r) => r.title), ["Split automatically"]);
 eq("filter by key", m.filterRows(list(defaults), "ctrl+alt+enter")[0].title, "Split automatically");
-eq("a key search is one press", m.filterRows(list(defaults), "ctrl shift t").every((r) => r.keys.some((k) => /^ctrl-(alt-)?shift-t$/.test(k))), true);
+eq("a key search is one press", m.filterRows(list(defaults), "ctrl shift t").map((r) => r.title), ["New tab", "Undo close"]);
 
 // changes, each checked against what the window would then do
 const run = (file, chord, layout = "dactyl") => {
@@ -172,4 +166,4 @@ p.save(cx, () => ({}));
 await screen.writing;
 eq("a file with errors is not written over", disk["/h/keys.json"], "{ // mine\n}");
 
-process.exit(failed ? 1 : 0);
+finish();

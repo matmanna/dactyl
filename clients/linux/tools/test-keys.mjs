@@ -8,16 +8,10 @@ import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "../shared/dac
 import { Grid, CopyMode, keyToken, move, search, findChar } from "../mods/dactyl-copy-mode/motions.js";
 import { scoreEntry } from "../shared/dactyl-match.js";
 import { shellQuote, typable, splitTyped, parseLs, tilde, order } from "../mods/dactyl-go/paths.js";
+import { eq, fakeHost, finish } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url);
 const text = (path) => readFileSync(new URL(path, here), "utf8");
-
-let failed = 0;
-const eq = (name, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${name.padEnd(58)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
-};
 
 // panes
 eq("next pane wraps", cyclePane(["a", "b", "c"], "c", 1), "a");
@@ -209,8 +203,12 @@ const keys = JSON.parse(text("keys.json"));
 const palette = JSON.parse(text("mods/dactyl-topbar/mod.json")).palette.map((p) => p.command);
 const bound = Object.values(keys.global).filter((a) => typeof a === "string" && a.startsWith("dactyl-topbar."));
 eq("every top bar key has a palette entry", bound.filter((a) => !["dactyl-topbar.activity", "dactyl-topbar.layout"].includes(a) && !palette.includes(a)), []);
-const handled = text("shared/dactyl-keys.js") + text("shared/dactyl-extra.js") + text("mods/dactyl-topbar/main.js");
-eq("every top bar command is handled", [...new Set([...bound, ...palette])].filter((a) => !new RegExp(`["' ]${a.split(".")[1]}["':]`).test(handled)), []);
+const bar = [...text("mods/dactyl-topbar/main.js").matchAll(/if \(c === "(\w+)"\)/g)].map((m) => m[1]);
+globalThis.H = new Proxy({ spaces: () => [], panes: () => [], terminals: () => [], agents: () => [], layoutOptions: () => ({}), exec: async () => ({ code: 1, stdout: "", stderr: "" }) }, { get: (t, k) => t[k] ?? (() => null) });
+const { KeyCommands } = await fakeHost()("dactyl-keys.js");
+const handles = (command) => bar.includes(command) || new KeyCommands().run(command, { spawn() {}, notify() {} });
+eq("a command nobody knows is not handled", handles("nonsense"), false);
+eq("every top bar command is handled", [...new Set([...bound, ...palette])].filter((a) => !handles(a.split(".")[1])), []);
 eq("no key is bound twice across spellings", Object.keys(keys.global).length, new Set(Object.keys(keys.global).map((k) => k.toLowerCase())).size);
 
 // the keys.json an install leaves in an app home
@@ -242,4 +240,4 @@ const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "d
 eq("close and sidebar keys go through the top bar in dactyl layouts", withTopbar.filter((n) => JSON.stringify(keys[`layout:${n}`]) !== JSON.stringify(closers)), []);
 eq("and stay herdr-app's own elsewhere", [fresh.global["ctrl-shift-x"], fresh.global["ctrl-shift-w"]], ["pane.close", "tab.close"]);
 
-process.exit(failed ? 1 : 0);
+finish();
