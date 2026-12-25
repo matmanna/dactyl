@@ -252,6 +252,21 @@ world.spaces = spaces;
 redraws();
 pass(2000);
 
+// the window stops a draw that takes too long, and each spaces() is a copy of the whole list
+{
+  const asked = (n) => {
+    world.spaces = Array.from({ length: n }, (_v, i) => ({ ...spaces[1], id: `m${i}`, index: i, active: i === 0, tabs: [tab(`m${i}a`, 0), tab(`m${i}b`, 1)] }));
+    const { spaces: list } = globalThis.H;
+    let calls = 0;
+    globalThis.H.spaces = () => { calls++; return list(); };
+    draw(Sidebar)();
+    globalThis.H.spaces = list;
+    return calls;
+  };
+  check("more sessions do not ask for the session list more often", asked(40) === asked(4));
+  world.spaces = spaces;
+}
+
 world.options = { bar_tabs: "always", reduce_motion: "on" };
 world.agents = [agent("one", "s1", "working"), agent("two", "s1", "idle"), agent("three", "s2", "idle")];
 for (const v of Object.values(views)) v();
