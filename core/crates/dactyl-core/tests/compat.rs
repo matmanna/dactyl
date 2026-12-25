@@ -1,6 +1,7 @@
 //! The API only grows. `schema/released.openrpc.json` is the API as last
 //! released; the code's must accept every request that one accepted and
-//! give every answer field that one gave. Refreshed at each release.
+//! give every answer field that one gave. Refreshed at each release; in a
+//! checkout with Dactyl's tags the last tag's schema is checked too.
 
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -130,6 +131,30 @@ fn the_api_only_grows_since_the_last_release() {
     let now = dactyl_core::api::openrpc();
     let broken = breaks(&released, &now);
     assert!(broken.is_empty(), "these changes break clients of the released API:\n{}", broken.join("\n"));
+}
+
+fn git(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git").args(args).current_dir(env!("CARGO_MANIFEST_DIR")).output().ok()?;
+    out.status.success().then(|| String::from_utf8(out.stdout).unwrap())
+}
+
+#[test]
+fn a_core_that_changed_since_the_last_tag_has_a_new_version_and_the_same_api() {
+    let Some(tag) = git(&["describe", "--tags", "--abbrev=0", "--match", "v*"]) else {
+        eprintln!("skipped: no Dactyl release tag in this checkout");
+        return;
+    };
+    let tag = tag.trim();
+    let schema = git(&["show", &format!("{tag}:core/schema/hc.openrpc.json")]).unwrap();
+    let broken = breaks(&serde_json::from_str(&schema).unwrap(), &dactyl_core::api::openrpc());
+    assert!(broken.is_empty(), "these changes break clients of {tag}:\n{}", broken.join("\n"));
+    let manifest = git(&["show", &format!("{tag}:core/crates/dactyl-core/Cargo.toml")]).unwrap();
+    let same_version = manifest.contains(concat!("version = \"", env!("CARGO_PKG_VERSION"), "\""));
+    let same_code = git(&["diff", "--quiet", tag, "--", "src", "../ghostty-vt/src"]).is_some();
+    assert!(
+        !same_version || same_code,
+        "core changed since {tag}: raise the version in Cargo.toml, or dcore update skips it"
+    );
 }
 
 #[test]

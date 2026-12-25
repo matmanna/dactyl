@@ -329,6 +329,7 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
         local.bin = installed.with_file_name("dcore");
         assert!(local.bin.is_symlink());
         local.env.push(("DACTYL_RELEASES_URL".into(), r.url.clone()));
+        local.env.push(("DACTYL_UNSIGNED".into(), "1".into()));
         local.env.push(fake_ssh(&local, &[("bare", &remote)]));
         if cross_arch {
             // Force the released-build branch regardless of the test host CPU.
@@ -381,6 +382,7 @@ fn a_root_remote_gets_the_independently_signed_standalone_release() {
     std::fs::create_dir_all(local.bin.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&source, &local.bin).unwrap();
     local.env.push(("DACTYL_RELEASES_URL".into(), r.url.clone()));
+    local.env.push(("DACTYL_UNSIGNED".into(), "1".into()));
     local.env.push(fake_ssh(&local, &[("root", &remote)]));
     local.json(&["machine", "add", "root", "--install"]);
     for update in [false, true] {
@@ -538,6 +540,7 @@ fn an_explicit_bundle_upgrade_restarts_before_its_first_new_holder() {
     std::fs::copy(BIN, bin.join("dactyl-core")).unwrap();
     s.bin = bin.join("dactyl-core");
     s.env.push(("DACTYL_RELEASES_URL".into(), r.url.clone()));
+    s.env.push(("DACTYL_UNSIGNED".into(), "1".into()));
     let pid = s.json(&["server", "status"])["pid"].clone();
     s.json(&["update", "--from", s.root.join("Dactyl Core.app").to_str().unwrap()]);
     assert!(s.bin.is_symlink());
@@ -630,7 +633,13 @@ fn hc_update_downloads_checks_and_swaps() {
     s.bin = dir.join("dactyl-core");
     s.env.push(("PATH".into(), "/usr/bin:/bin".into()));
     s.env.push(("DACTYL_RELEASES_URL".into(), r.url.clone()));
+    s.env.push(("DACTYL_UNSIGNED".into(), "1".into()));
     let pid = s.json(&["server", "status"])["pid"].clone();
+
+    let out = s.cmd().env_remove("DACTYL_UNSIGNED").args(["--json", "update"]).output().unwrap();
+    let e: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(e["error"]["kind"], "refused", "an unsigned release: {e}");
+    assert_eq!(s.json(&["server", "status"])["pid"], pid, "nothing was changed");
 
     let up = s.json(&["update"]);
     assert_eq!((up["restarted"].as_bool(), up["release"].as_str()), (Some(true), Some(NEWER)), "{up}");
@@ -653,6 +662,7 @@ fn hc_update_to_a_version_takes_at_least_that_one() {
     s.bin = dir.join("dactyl-core");
     s.env.push(("PATH".into(), "/usr/bin:/bin".into()));
     s.env.push(("DACTYL_RELEASES_URL".into(), r.url.clone()));
+    s.env.push(("DACTYL_UNSIGNED".into(), "1".into()));
     s.json(&["server", "status"]);
 
     let up = s.json(&["update", "--version", NEWER]);
@@ -680,6 +690,7 @@ fn hc_update_never_takes_a_release_of_another_generation() {
     s.bin = dir.join("dactyl-core");
     s.env.push(("PATH".into(), "/usr/bin:/bin".into()));
     s.env.push(("DACTYL_RELEASES_URL".into(), r.url.clone()));
+    s.env.push(("DACTYL_UNSIGNED".into(), "1".into()));
     let (_, e) = s.err(&["--json", "update"]);
     assert_eq!(e["error"]["kind"], "refused", "apps built for this generation must keep working: {e}");
     assert!(e["error"]["message"].as_str().unwrap().contains("generation"), "{e}");
@@ -703,7 +714,8 @@ fn a_machine_of_another_cpu_gets_the_released_build_for_it() {
     let r = Releases::new(&s, THIS, &[&target]);
     s.env.push(fake_ssh(&s, &[("odd", &odd)]));
     s.env.push(("DACTYL_RELEASES_URL".into(), r.url.clone()));
-    let t = run(&s, &["sh", "-c", &format!("{BIN} machine add odd; echo added-$?; sleep 100")]);
+    // set here: a core does not pass it on to its terminals
+    let t = run(&s, &["sh", "-c", &format!("DACTYL_UNSIGNED=1 {BIN} machine add odd; echo added-$?; sleep 100")]);
     wait_until("the offer", || text(&s, &t).contains("[Y/n]"));
     s.json(&["send", &t, "y"]);
     wait_until("added", || text(&s, &t).contains("added-0"));

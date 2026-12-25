@@ -8,10 +8,10 @@ herdr-app does not open a socket. it finds a core binary, checks `--version`, an
 
 read in herdr-app source at commit `11ca88ff` (2026-12-16):
 
-- `src/core_bin.rs`: a candidate counts only if `--version` exits 0 and prints text starting with `hc `. dactyl-core prints `dcore 0.1.23`, on purpose, so herdr-core's updater and installer never take it for herdr-core
+- `src/core_bin.rs`: a candidate counts only if `--version` exits 0 and prints text starting with `hc `. dactyl-core prints `dcore <version>`, on purpose, so herdr-core's updater and installer never take it for herdr-core
 - `src/core_bin.rs`: when `HERDR_CORE_DIRS` is set it replaces every other search place. in each folder the app tries `herdr-core`, then `hc`
 - the app passes its environment to the core unchanged. it does not read `HC_SOCKET` or compute a socket path. `HC_SESSION` only reaches the core through that environment
-- `src/hc.rs`: the handshake needs protocol generation 1, version 0.1.11 or newer and nine methods. dactyl-core reports generation 1 and version 0.1.23, same as its upstream base. there is no name check
+- `src/hc.rs`: the handshake needs protocol generation 1, version 0.1.11 or newer and nine methods. dactyl-core reports generation 1 and its own version, 0.1.24 (its upstream base is 0.1.23). there is no name check
 
 ## what the shim does
 

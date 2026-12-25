@@ -296,6 +296,7 @@ for arg do
   esac
 done
 [ "$zip:$script" = yes:yes ] || exit 1
+[ "$arg" = 'scp://can@windows-msys:2222/' ] || exit 1
 touch '{root}/copied'
 "#,
                 root = s.root.display()
@@ -308,9 +309,10 @@ touch '{root}/copied'
         s.env.push(("PATH".into(), format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())));
         s.env.push(("DC_SSH".into(), wrapper.display().to_string()));
         s.env.push(("DACTYL_RELEASES_URL".into(), format!("file://{}", s.root.join("releases").display())));
-        let (_, missing) = s.err(&["--json", "machine", "add", "windows-msys"]);
+        s.env.push(("DACTYL_UNSIGNED".into(), "1".into()));
+        let (_, missing) = s.err(&["--json", "machine", "add", "can@windows-msys:2222"]);
         assert_eq!(missing["error"]["kind"], "hc_missing", "{missing}");
-        let added = s.json(&["machine", "add", "windows-msys", "--install"]);
+        let added = s.json(&["machine", "add", "can@windows-msys:2222", "--install"]);
         assert_eq!(added["id"], rohan.json(&["server", "status"])["core"]["id"], "{added}");
         assert!(s.root.join("installed").exists(), "the native installer ran");
         s.json(&["machine", "rm", "windows-msys"]);

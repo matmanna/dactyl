@@ -131,6 +131,14 @@ pub fn ssh_target(target: String) -> String {
     }
 }
 
+/// The home folder on `target` as scp takes it: scp has its own form for a port.
+fn scp_home(target: &str) -> String {
+    match target.strip_prefix("ssh://") {
+        Some(rest) => format!("scp://{}/", rest.trim_end_matches('/')),
+        None => format!("{target}:"),
+    }
+}
+
 /// A free name from the target's host: `can@rohan.lan` -> `rohan`; IPs stay whole.
 pub fn default_name(target: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
     let t = target.strip_prefix("ssh://").unwrap_or(target);
@@ -538,7 +546,10 @@ pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) ->
         current
     } else {
         let version = env!("CARGO_PKG_VERSION");
-        let not_released = |_| {
+        let not_released = |e: RpcError| {
+            if e.kind == "refused" {
+                return e;
+            }
             RpcError::new(
                 "install_failed",
                 format!("{target} is {there}, and dcore {version} has no release to download"),
@@ -609,7 +620,10 @@ fn install_payload(bin: &Path, scratch: &Path) -> Result<(Vec<u8>, bool), RpcErr
 fn install_windows(paths: &crate::paths::Paths, target: &str, session: Option<&str>) -> Result<String, RpcError> {
     let scratch = crate::releases::Scratch::new()?;
     let version = env!("CARGO_PKG_VERSION");
-    let m = crate::releases::manifest(Some(version), &scratch.0).map_err(|_| {
+    let m = crate::releases::manifest(Some(version), &scratch.0).map_err(|e| {
+        if e.kind == "refused" {
+            return e;
+        }
         RpcError::new(
             "install_failed",
             format!("{target} runs Windows, and dcore {version} has no release to download"),
@@ -628,7 +642,7 @@ fn install_windows(paths: &crate::paths::Paths, target: &str, session: Option<&s
         .arg(format!("ControlPath={}", control_path(paths, target).display()))
         .args(["-o", "ControlMaster=no"]);
     scp.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]);
-    scp.arg(scratch.0.join("dcore-install.zip")).arg(&script).arg(format!("{target}:"));
+    scp.arg(scratch.0.join("dcore-install.zip")).arg(&script).arg(scp_home(target));
     let to = Reach { target, via: false };
     let out = scp.output().map_err(|e| unreachable(to, &format!("cannot run scp: {e}")))?;
     if !out.status.success() {
@@ -664,6 +678,9 @@ mod tests {
         for unchanged in ["rohan", "can@rohan", "ssh://can@rohan:2222", "can@fe80::1", "[::1]:22x", "can@rohan:"] {
             assert_eq!(ssh_target(unchanged.into()), unchanged);
         }
+        assert_eq!(scp_home("can@rohan"), "can@rohan:");
+        assert_eq!(scp_home("ssh://can@rohan:2222"), "scp://can@rohan:2222/");
+        assert_eq!(scp_home("ssh://rohan/"), "scp://rohan/");
         assert_eq!(default_name("root@10.0.0.7").as_deref(), Some("10.0.0.7"));
         assert_eq!(default_name("[::1]"), None);
         assert_eq!(default_name(&format!("{}-extra.example.com", "a".repeat(31))), Some("a".repeat(31)));

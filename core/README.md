@@ -19,7 +19,7 @@ cargo build --locked --release -p dactyl-core
 
 The binary is `target/release/dactyl-core`. `scripts/install-local.sh` builds it, copies it to `~/.local/bin/dactyl-core`, adds a `dcore` link beside it and restarts a running dactyl-core.
 
-`dcore update --from <binary>` swaps in a build you made; running terminals keep running. Plain `dcore update` installs the latest release from the release host.
+`dcore update --from <binary>` swaps in a build you made; running terminals keep running. Plain `dcore update` installs the latest release from the release host, after checking its signature with `ssh-keygen`.
 When a command or app starts a stopped core, Linux and macOS load exports from
 your non-interactive login shell, including macOS `.zprofile` settings. Login
 PATH takes precedence. Directories available only in the calling shell are

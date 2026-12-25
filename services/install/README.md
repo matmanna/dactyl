@@ -59,6 +59,8 @@ curl -fsSL https://get.dactyl.fly | sh
 ## publish a release
 
 - `VERSION` at the repo root holds the dactyl version; `core/crates/dactyl-core/Cargo.toml` holds dactyl-core's
+- when `core/` changed since the last tag, raise dactyl-core's version (and `core/Cargo.lock`), or `dcore update` says it is up to date. `tools/check.sh core` fails until then
+- copy `core/schema/hc.openrpc.json` over `core/schema/released.openrpc.json`
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), runs `build-dist.sh`, deploys this worker and creates a GitHub release

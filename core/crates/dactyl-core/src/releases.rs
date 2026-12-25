@@ -1,7 +1,9 @@
 //! Released builds on `DACTYL_RELEASES_URL` (default: `DEFAULT_RELEASES_URL`): the list (`core/latest.json`, or
 //! `core/<version>/manifest.json` for one version) and its checked
-//! downloads. curl, sha256sum/shasum (Windows: its own crypto) and tar do
-//! the work: no HTTP or crypto code in dcore for something run this rarely.
+//! downloads. The list itself is checked against `SHA256SUMS`, which Dactyl's
+//! release key signs. curl, ssh-keygen, sha256sum/shasum (Windows: its own
+//! crypto) and tar do the work: no HTTP or crypto code in dcore for something
+//! run this rarely.
 
 use crate::rpc::RpcError;
 use serde::Deserialize;
@@ -24,6 +26,9 @@ pub struct Target {
 
 /// Dactyl's own release host. herdr-core's must never be installed over this fork.
 const DEFAULT_RELEASES_URL: &str = "https://get.dactyl.fly/releases";
+
+/// services/install/release-key.pub: the installers check the same signature.
+const SIGNER: &str = "dactyl-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOWete7jYfCfoctBsogzyeAr9Si/BL26/N/eXeho2FIc";
 
 fn base() -> Result<String, RpcError> {
     match std::env::var("DACTYL_RELEASES_URL") {
@@ -52,14 +57,54 @@ fn curl(url: &str, to: &Path) -> Result<(), RpcError> {
 
 /// The latest release's list, or one version's.
 pub fn manifest(version: Option<&str>, scratch: &Path) -> Result<Manifest, RpcError> {
-    let url = match version {
-        Some(v) => format!("{}/core/{v}/manifest.json", base()?),
-        None => format!("{}/core/latest.json", base()?),
+    let base = base()?;
+    let path = match version {
+        Some(v) => format!("core/{v}/manifest.json"),
+        None => "core/latest.json".into(),
     };
+    let url = format!("{base}/{path}");
     let file = scratch.join("manifest.json");
     curl(&url, &file)?;
+    if std::env::var("DACTYL_UNSIGNED").as_deref() != Ok("1") {
+        check_signed(&base, &path, &file, scratch, SIGNER)?;
+    }
     let bytes = std::fs::read(&file).map_err(|e| unavailable(e.to_string()))?;
     serde_json::from_slice(&bytes).map_err(|e| unavailable(format!("{url} is not a release list: {e}")))
+}
+
+/// `file`, downloaded from `path`, is what the signed `SHA256SUMS` says it is.
+fn check_signed(base: &str, path: &str, file: &Path, scratch: &Path, signer: &str) -> Result<(), RpcError> {
+    let refused = |why: String| {
+        RpcError::new("refused", why, "nothing was changed; for a release host of your own, set DACTYL_UNSIGNED=1")
+    };
+    let [sums, sig, signers] = ["SHA256SUMS", "SHA256SUMS.sig", "signers"].map(|name| scratch.join(name));
+    let unsigned = |_| refused(format!("cannot get a signed checksum list from {base}"));
+    curl(&format!("{base}/SHA256SUMS"), &sums).map_err(unsigned)?;
+    curl(&format!("{base}/SHA256SUMS.sig"), &sig).map_err(unsigned)?;
+    std::fs::write(&signers, format!("{signer}\n")).map_err(|e| RpcError::internal(e.to_string()))?;
+    let list = std::fs::read(&sums).map_err(|e| RpcError::internal(e.to_string()))?;
+    let signed = std::fs::File::open(&sums).map_err(|e| RpcError::internal(e.to_string()))?;
+    let verified = Command::new("ssh-keygen")
+        .args(["-Y", "verify", "-q", "-I", "dactyl-release", "-n", "dactyl-release", "-f"])
+        .arg(&signers)
+        .arg("-s")
+        .arg(&sig)
+        .stdin(signed)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| refused(format!("cannot run ssh-keygen (openssh) to check the release signature: {e}")))?;
+    if !verified.success() {
+        return Err(refused("the release signature does not verify".into()));
+    }
+    let listed = String::from_utf8_lossy(&list).lines().find_map(|line| {
+        let (sum, name) = line.split_once("  ")?;
+        (name == path).then(|| sum.to_string())
+    });
+    if listed.is_none() || listed != sha256(file) {
+        return Err(refused(format!("{path} does not match the signed checksum list")));
+    }
+    Ok(())
 }
 
 /// Windows' own tar opens zips; Git Bash's GNU tar, often first on PATH there, can't.
@@ -155,4 +200,78 @@ impl Drop for Scratch {
 /// This machine as release targets name it: `linux-x86_64`, `macos-aarch64`.
 pub fn this_target() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn keygen(args: &[&std::ffi::OsStr]) {
+        assert!(Command::new("ssh-keygen").args(args).output().unwrap().status.success());
+    }
+
+    #[test]
+    fn a_release_list_needs_the_release_keys_signature() {
+        let dir = Scratch::new().unwrap();
+        let site = dir.0.join("site");
+        std::fs::create_dir_all(site.join("core")).unwrap();
+        let key = |name: &str| {
+            let key = dir.0.join(name);
+            keygen(&[
+                "-q".as_ref(),
+                "-t".as_ref(),
+                "ed25519".as_ref(),
+                "-N".as_ref(),
+                "".as_ref(),
+                "-f".as_ref(),
+                key.as_ref(),
+            ]);
+            let public = std::fs::read_to_string(key.with_extension("pub")).unwrap();
+            (key, format!("dactyl-release {}", public.trim()))
+        };
+        let ((ours, signer), (theirs, _)) = (key("ours"), key("theirs"));
+        let latest = site.join("core/latest.json");
+        let sums = site.join("SHA256SUMS");
+        let sign = |key: &Path| {
+            let _ = std::fs::remove_file(site.join("SHA256SUMS.sig"));
+            keygen(&[
+                "-Y".as_ref(),
+                "sign".as_ref(),
+                "-q".as_ref(),
+                "-f".as_ref(),
+                key.as_ref(),
+                "-n".as_ref(),
+                "dactyl-release".as_ref(),
+                sums.as_ref(),
+            ]);
+        };
+        let check = |path: &str| {
+            let base = format!("file://{}", site.display());
+            check_signed(&base, path, &latest, &dir.0, &signer).map_err(|e| (e.kind, e.message))
+        };
+        let refused = |path: &str, why: &str| {
+            let (kind, message) = check(path).unwrap_err();
+            assert!(kind == "refused" && message.contains(why), "{kind}: {message}");
+        };
+        std::fs::write(&latest, "one").unwrap();
+        refused("core/latest.json", "signed checksum list from");
+        std::fs::write(&sums, format!("{}  core/latest.json\n", sha256(&latest).unwrap())).unwrap();
+        refused("core/latest.json", "signed checksum list from");
+        sign(&ours);
+        assert_eq!(check("core/latest.json"), Ok(()));
+        refused("core/0.0.1/manifest.json", "does not match");
+        std::fs::write(&latest, "two").unwrap();
+        refused("core/latest.json", "does not match");
+        std::fs::write(&sums, format!("{}  core/latest.json\n", sha256(&latest).unwrap())).unwrap();
+        refused("core/latest.json", "does not verify");
+        sign(&theirs);
+        refused("core/latest.json", "does not verify");
+    }
+
+    #[test]
+    fn the_key_is_the_one_the_installers_check() {
+        let public = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services/install/release-key.pub");
+        let public = std::fs::read_to_string(public).unwrap();
+        assert!(public.contains(SIGNER.strip_prefix("dactyl-release ").unwrap()), "{public}");
+    }
 }
