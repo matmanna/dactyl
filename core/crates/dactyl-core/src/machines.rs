@@ -342,6 +342,9 @@ pub async fn dial(
     }
 }
 
+/// The longest line read before the hello is in, the same as for a network member.
+const MAX_HELLO: usize = 64 * 1024;
+
 async fn dial_once(
     paths: &crate::paths::Paths,
     to: Reach<'_>,
@@ -362,23 +365,28 @@ async fn dial_once(
     // A login may print a banner first: the reply is the first line that is one.
     let mut lines = BufReader::new(Box::new(stdout) as Reader);
     let reply = async {
-        let mut line = String::new();
+        let mut line = Vec::new();
         loop {
             line.clear();
-            match lines.read_line(&mut line).await {
-                Ok(1..) => match serde_json::from_str::<Value>(&line) {
-                    Ok(reply) if reply["id"] == 1 => return Some(reply),
+            match (&mut lines).take(MAX_HELLO as u64).read_until(b'\n', &mut line).await {
+                Ok(MAX_HELLO) if !line.ends_with(b"\n") => {
+                    let why = format!("it sent a line longer than {} KiB instead of a hello", MAX_HELLO >> 10);
+                    return Err(unreachable(to, &why));
+                }
+                Ok(1..) => match serde_json::from_slice::<Value>(&line) {
+                    Ok(reply) if reply["id"] == 1 => return Ok(Some(reply)),
                     _ => continue,
                 },
-                _ => return None,
+                _ => return Ok(None),
             }
         }
     };
     let reply = tokio::time::timeout(Duration::from_secs(20), reply).await;
     let reply = match reply {
         Err(_) => return Err(unreachable(to, "no answer within 20 s")),
-        Ok(Some(reply)) => reply,
-        Ok(None) => {
+        Ok(Err(e)) => return Err(e),
+        Ok(Ok(Some(reply))) => reply,
+        Ok(Ok(None)) => {
             // Bounded: something it started may hold stderr open, and a dial
             // that never ends leaves the machine "connecting" for good.
             let mut err = String::new();

@@ -494,6 +494,24 @@ fn a_login_banner_does_not_get_in_the_way() {
 }
 
 #[test]
+fn a_line_too_long_for_a_hello_ends_the_dial() {
+    let mut s = Session::new();
+    let wrapper = s.root.join("long-line-ssh");
+    let calls = s.root.join("calls");
+    let script = format!(
+        "#!/bin/sh\necho call >> '{}'\nhead -c 100000 /dev/zero | tr '\\0' x\nexec cat >/dev/null\n",
+        calls.display()
+    );
+    std::fs::write(&wrapper, script).unwrap();
+    std::fs::set_permissions(&wrapper, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    s.env.push(("DC_SSH".into(), wrapper.display().to_string()));
+    let (_, error) = s.err(&["--json", "machine", "add", "long-line"]);
+    assert_eq!(error["error"]["kind"], "unreachable", "{error}");
+    assert!(error["error"]["message"].as_str().unwrap().contains("longer than 64 KiB"), "{error}");
+    assert_eq!(std::fs::read_to_string(calls).unwrap(), "call\n");
+}
+
+#[test]
 fn adding_says_what_went_wrong_and_saves_nothing() {
     let rohan = Session::new();
     let mut s = Session::new();

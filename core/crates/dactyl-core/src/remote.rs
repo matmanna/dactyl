@@ -701,9 +701,23 @@ fn lost_notice(machine: &str, cols: u64) -> String {
     format!("\x18\r\x1b[0m\x1b[2K{text}")
 }
 
-const MAX_MIRROR_TERMINALS: usize = 1024;
-const MAX_MIRROR_LINE_BYTES: usize = 1024 * 1024;
-const MAX_MIRROR_TOTAL_BYTES: usize = 4 * 1024 * 1024;
+/// The most a machine may have mirrored here.
+struct MirrorLimits {
+    terminals: usize,
+    line_bytes: usize,
+    total_bytes: usize,
+}
+
+const NETWORK_MIRROR: MirrorLimits =
+    MirrorLimits { terminals: 1024, line_bytes: 1024 * 1024, total_bytes: 4 * 1024 * 1024 };
+// twice what a core can send: a list is one frame, an event line at most `MAX_PENDING`
+const SSH_MIRROR: MirrorLimits =
+    MirrorLimits { terminals: 16 * 1024, line_bytes: 2 * wire::MAX_PENDING, total_bytes: 2 * wire::MAX_PAYLOAD };
+
+fn mirror_limits(m: &Machine) -> &'static MirrorLimits {
+    if m.is_network() { &NETWORK_MIRROR } else { &SSH_MIRROR }
+}
+
 const MAX_CALLBACK_TASKS: usize = 16;
 const MAX_AFAR_NOTES_PER_PARENT: usize = 32;
 pub(crate) const MAX_AFAR_NOTE_BYTES: usize = 4096;
@@ -741,10 +755,11 @@ fn json_bytes(v: &Value) -> usize {
 fn mirror_replace(core: &Core, m: &Machine, terminals: Vec<Value>) {
     let mut st = core.lock();
     let Some(name) = st.machines.iter().find(|current| current.id == m.id).map(|m| m.name.clone()) else { return };
+    let limits = mirror_limits(m);
     let mut fresh = std::collections::BTreeMap::new();
     let mut total_bytes = 0usize;
     for t in terminals {
-        if m.is_network() && fresh.len() >= MAX_MIRROR_TERMINALS {
+        if fresh.len() >= limits.terminals {
             break;
         }
         if !t.is_object() {
@@ -759,7 +774,7 @@ fn mirror_replace(core: &Core, m: &Machine, terminals: Vec<Value>) {
         let mut t = localize_in(core, &st, &name, &[], t);
         t["address"] = address.clone().into();
         let entry_bytes = json_bytes(&t);
-        if m.is_network() && total_bytes.saturating_add(entry_bytes) > MAX_MIRROR_TOTAL_BYTES {
+        if total_bytes.saturating_add(entry_bytes) > limits.total_bytes {
             break;
         }
         total_bytes += entry_bytes;
@@ -805,7 +820,7 @@ pub fn rename_mirror(core: &Core, st: &mut State, id: &str, old: &str, new: &str
 fn mirror_events(core: &Core, m: &Machine, line: &Line, payload: &[u8]) -> bool {
     let lines: Vec<Vec<u8>> = {
         let mut mirror = lock(&line.mirror);
-        if m.is_network() && mirror.2.len().saturating_add(payload.len()) > MAX_MIRROR_LINE_BYTES {
+        if mirror.2.len().saturating_add(payload.len()) > mirror_limits(m).line_bytes {
             mirror.2.clear();
             return false;
         }
@@ -849,6 +864,7 @@ fn mirror_event(core: &Core, m: &Machine, p: Value) {
     let address = format!("{name}/{raw}");
     let p = localize_in(core, &st, &name, &[], p);
     let mut data = p["data"].clone();
+    let limits = mirror_limits(m);
     let used_bytes = st.mirror_bytes.get(&m.id).copied().unwrap_or(0);
     let (record, was, next_bytes) = {
         let mirror = st.mirrors.entry(m.id.clone()).or_default();
@@ -857,14 +873,14 @@ fn mirror_event(core: &Core, m: &Machine, p: Value) {
                 if !data.is_object() {
                     return;
                 }
-                if m.is_network() && !mirror.contains_key(&address) && mirror.len() >= MAX_MIRROR_TERMINALS {
+                if !mirror.contains_key(&address) && mirror.len() >= limits.terminals {
                     return;
                 }
                 data["address"] = address.clone().into();
                 let prev_bytes = mirror.get(&address).map_or(0, json_bytes);
                 let add_bytes = json_bytes(&data);
                 let next = used_bytes.saturating_sub(prev_bytes).saturating_add(add_bytes);
-                if m.is_network() && next > MAX_MIRROR_TOTAL_BYTES {
+                if next > limits.total_bytes {
                     return;
                 }
                 mirror.insert(address.clone(), data.clone());
@@ -887,7 +903,7 @@ fn mirror_event(core: &Core, m: &Machine, p: Value) {
                 let mut updated = was.clone();
                 apply(&mut updated, &kind, &data);
                 let next = used_bytes.saturating_sub(prev_bytes).saturating_add(json_bytes(&updated));
-                if m.is_network() && next > MAX_MIRROR_TOTAL_BYTES {
+                if next > limits.total_bytes {
                     return;
                 }
                 *record = updated.clone();

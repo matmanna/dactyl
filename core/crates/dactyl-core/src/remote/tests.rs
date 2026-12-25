@@ -894,9 +894,9 @@ async fn outbound_off_callbacks_mirror_caps_key_grants_and_ssh_peer_protection()
             json!({"type": "created", "terminal": format!("t{i}"), "data": {"address": format!("t{i}"), "title": big_title}}),
         );
     }
-    assert!(core.lock().mirror_bytes[&sandbox.id] <= MAX_MIRROR_TOTAL_BYTES);
+    assert!(core.lock().mirror_bytes[&sandbox.id] <= NETWORK_MIRROR.total_bytes);
     assert!(core.lock().mirrors[&sandbox.id].len() < 10, "retained mirror byte budget must reject excess records");
-    let huge = vec![b'x'; MAX_MIRROR_LINE_BYTES + 1];
+    let huge = vec![b'x'; NETWORK_MIRROR.line_bytes + 1];
     assert!(!mirror_events(&core, &sandbox, &line, &huge), "oversized newline-free mirror buffer must close line");
 
     let ssh_conn = Arc::new(Conn::default());
@@ -927,6 +927,62 @@ async fn outbound_off_callbacks_mirror_caps_key_grants_and_ssh_peer_protection()
         st.reg.finish(child_id, Some(0), None, "exited", 2);
     }
     assert!(peer_joined(&core, &net_conn, &peer_hello), "SSH peer with no line, outbox, or live children can migrate");
+
+    drop(core);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn mirror_size_limits_apply_to_a_machine_over_ssh() {
+    let root = crate::test_tmp().join(format!("dcore-ssh-mirror-{}", crate::platform::random_hex()));
+    let paths = Paths {
+        socket: root.join("core.sock"),
+        holder_socket: root.join("holder.sock"),
+        state: root.clone(),
+        config: root.join("config.toml"),
+    };
+    paths.create_dirs().unwrap();
+    let core = Core::start(paths, crate::api::CoreInfo { id: "here".into(), name: "here".into() }).unwrap();
+    let machine: Machine = serde_json::from_value(json!({
+        "name": "away", "target": "away", "id": "away", "host": "away", "version": "test"
+    }))
+    .unwrap();
+    core.lock().machines.push(machine.clone());
+    let count = || core.lock().mirrors[&machine.id].len();
+    let bytes = || core.lock().mirror_bytes[&machine.id];
+    let created = |id: usize, title: &str| {
+        let address = format!("t{id}");
+        let data = json!({"address": address, "title": title});
+        mirror_event(&core, &machine, json!({"type": "created", "terminal": address, "data": data}));
+    };
+
+    let list = |n: usize| (1..=n).map(|i| json!({"address": format!("t{i}")})).collect::<Vec<_>>();
+    mirror_replace(&core, &machine, list(NETWORK_MIRROR.terminals + 1));
+    assert_eq!(count(), NETWORK_MIRROR.terminals + 1, "more than a network member may have");
+    mirror_replace(&core, &machine, list(SSH_MIRROR.terminals + 1));
+    assert_eq!(count(), SSH_MIRROR.terminals);
+    created(SSH_MIRROR.terminals + 1, "");
+    assert_eq!(count(), SSH_MIRROR.terminals);
+
+    let title = "x".repeat(NETWORK_MIRROR.total_bytes);
+    let big = |i: usize| json!({"address": format!("t{i}"), "title": title});
+    let fits = SSH_MIRROR.total_bytes / title.len() - 1;
+    mirror_replace(&core, &machine, (1..=fits + 2).map(big).collect());
+    assert_eq!(count(), fits);
+    created(fits + 1, &title);
+    assert_eq!(count(), fits);
+    created(fits + 1, "small");
+    assert_eq!(count(), fits + 1);
+    let title_event = json!({"type": "title", "terminal": format!("t{}", fits + 1), "data": {"title": title}});
+    mirror_event(&core, &machine, title_event);
+    assert_eq!(core.lock().mirrors[&machine.id][&format!("away/t{}", fits + 1)]["title"], "small");
+    assert!(bytes() <= SSH_MIRROR.total_bytes);
+
+    let (frames, _rx) = mpsc::unbounded_channel();
+    let line = Line::new(frames, &json!({}), None);
+    assert!(mirror_events(&core, &machine, &line, &vec![b'x'; wire::MAX_PENDING]), "the longest line a core sends");
+    assert!(mirror_events(&core, &machine, &line, b"\n"));
+    assert!(!mirror_events(&core, &machine, &line, &vec![b'x'; SSH_MIRROR.line_bytes + 1]));
 
     drop(core);
     let _ = std::fs::remove_dir_all(root);
