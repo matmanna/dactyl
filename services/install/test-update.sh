@@ -66,7 +66,7 @@ esac
 EOF
   printf '#!/bin/sh\necho "herdr-app %s"\n' "$3" >"$w/app/herdr-app"
   chmod +x "$w/core/dactyl-core" "$w/app/herdr-app"
-  (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat LICENSE | tar -cf - -T -) | tar -xf - -C "$w/client"
+  (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE | tar -cf - -T -) | tar -xf - -C "$w/client"
   sed -i "s#$REAL#$KEY#" "$w/client/clients/linux/setup/update.py"
   tar -C "$w/core" -czf "$SITE/core/core.tar.gz" dactyl-core
   tar -C "$w/app" -cJf "$SITE/app/app.tar.xz" herdr-app
@@ -105,6 +105,7 @@ eq "--installed" "$(dactyl update --installed)" 0.1.0-beta.1
 has "nothing newer" "$(dactyl update)" "is the latest"
 CLI="$SHARE/client/compat/rex-cli"
 eq "the commands start the cached cli" "$(readlink "$H/.local/bin/dactyl") $(readlink "$H/.local/bin/rex")" "$CLI/dactyl $CLI/dactyl"
+has "dactyl apps add names the installed mcp server" "$(dactyl apps add probe)" "python3 $SHARE/client/services/bridge/dactyl-mcp.py"
 # as an install from before the dactyl file left them
 ln -sfn "$CLI/rex" "$H/.local/bin/dactyl"
 ln -sfn "$CLI/rex" "$H/.local/bin/rex"

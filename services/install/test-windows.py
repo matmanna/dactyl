@@ -70,7 +70,7 @@ class Release:
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", str(self.key)], check=True)
         self.public = (self.work / "key.pub").read_text().split()[1]
         subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar.gz", "-o", str(self.work / "client.tar.gz"),
-                        "HEAD", "clients/linux", "agents", "compat", "LICENSE"], check=True)
+                        "HEAD", "clients/linux", "agents", "compat", "services/bridge/dactyl-mcp.py", "LICENSE"], check=True)
 
     def exe(self, says):
         path = self.work / (says.replace(" ", "-") + ".exe")
