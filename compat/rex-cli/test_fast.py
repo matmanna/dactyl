@@ -151,7 +151,7 @@ def compare():
     both("send", "x")
     both("wait", "nothing")
     work = new("new", "work", "--window", "main", "--", "sh", "-c", "echo one; echo two; exec sleep 600")
-    new("new", "w\u00f6rk \u00e9 \U0001f600 \"q\" \\ \x7f", "--", "sleep", "600")
+    new("new", "w\u00f6rk \u00e9 \U0001f600 \"q\" \\ \u200b", "--", "sleep", "600")
     dup = [new("new", "dup", "--", "sleep", "600") for _ in range(2)]
     second = json.loads(py("window", "new", "-s", "work", "extra", "--json", "--", "sleep", "600"))
     third = json.loads(py("split", "-s", "work", "-w", "1", "--label", "logs", "--json", "--", "sh", "-c", "printf 'log  \\n\\n'; exec sleep 600"))
@@ -191,6 +191,9 @@ def compare():
         document(value)
         for argv in (["ls"], ["ls", "--json"], ["capture", "-s", "from window", "-b", "logs"], ["capture", "-s", "work", "-b", "logs"], ["capture", "-s", "moved", "-b", "logs"]):
             both(*argv, fast=fast if argv[0] == "ls" else None, name=f"with a document, {name}: " + " ".join(argv))
+    document({"spaces": [{"id": sid[8:], "name": "a\x1b]0;b\x07", "tabs": []}]})
+    both("ls", fast=False, name="ls with a control character in a name")
+    both("ls", "--json", fast=True, name="ls --json with a control character in a name")
     document(None)
 
     # typing: a program that prints what it reads, byte for byte
