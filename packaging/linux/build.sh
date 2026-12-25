@@ -3,6 +3,7 @@
 #   packaging/linux/build.sh <release folder> [x86_64|aarch64...]
 # RELEASE_GPG_KEY_FILE: an armored gpg private key with no passphrase. without it, packages only
 # RELEASES_URL: the address the release folder is served at
+# PACKAGE_XZ_LEVEL: 0 to 9, for test builds. below 9 the packages are larger and the size cap is not checked
 set -eu
 export LC_ALL=C
 umask 022
@@ -21,6 +22,9 @@ maintainer='Dactyl release <release@dactyl.fly>'
 pkgrel=1
 # worker assets refuse a larger file
 cap=26214400
+xz=${PACKAGE_XZ_LEVEL:-9}
+
+case $xz in [0-9]) ;; *) fail "PACKAGE_XZ_LEVEL is 0 to 9, not $xz" ;; esac
 
 need() { for tool in "$@"; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done; }
 need dpkg-deb rpmbuild readelf
@@ -102,7 +106,7 @@ Homepage: https://dactyl.fly
 $5
 Description: $6
 CONTROL
-  dpkg-deb --root-owner-group -Zxz -z9 --build "$tree" "$rel/apt/pool/main/$1_$(fname "$2")_$3.deb" >/dev/null
+  dpkg-deb --root-owner-group -Zxz -z"$xz" --build "$tree" "$rel/apt/pool/main/$1_$(fname "$2")_$3.deb" >/dev/null
 }
 
 # rpm <name> <version> <arch> <stage> <tag lines> <summary> <license>
@@ -135,7 +139,7 @@ cp -a "$4/." %{buildroot}/
 %files -f $list
 SPEC
   rpmbuild -bb --target "$3-linux" --define "_topdir $work/rpmbuild" --define "_rpmdir $work/rpms" \
-    --define "_tmppath $work" --define "_buildhost dactyl.fly" --define "_binary_payload w9.xzdio" \
+    --define "_tmppath $work" --define "_buildhost dactyl.fly" --define "_binary_payload w$xz.xzdio" \
     "$work/$1-$3.spec" >"$work/rpmbuild.log" 2>&1 || { cat "$work/rpmbuild.log" >&2; fail "rpmbuild failed for $1 $3"; }
   mkdir -p "$rel/rpm/$3"
   cp "$work/rpms/$3/$1-$2-$pkgrel.$3.rpm" "$rel/rpm/$3/$1-$(fname "$2")-$pkgrel.$3.rpm"
@@ -242,6 +246,7 @@ Suggests: luajit" "$summary" 'MIT AND Apache-2.0'
 done
 
 check_cap() {
+  [ "$xz" = 9 ] || return 0
   find "$rel/apt" "$rel/rpm" -type f >"$work/out.files"
   while IFS= read -r f; do
     [ "$(wc -c <"$f")" -le "$cap" ] || fail "$f is over the 25 MiB asset cap"

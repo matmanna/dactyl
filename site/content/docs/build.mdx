@@ -68,8 +68,6 @@ clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
 
 - go back to Herdr's terminals in the same window: close it, then `DACTYL_CORE_KIND=herdr clients/linux/setup/run-dactyl.sh`
 - dactyl-core keeps running after you switch. `dcore server stop` parks its terminals
-- bring your Herdr spaces over as empty shells with the same names, folders, tabs and splits: `python3 clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md`
-  - programs do not move between servers. `--notes` writes what ran in each original pane, leaving out command lines that look like they hold a secret
-  - `--scrollback` also prints each original terminal's history into its new pane
+- [bring your Herdr spaces over](/#herdr-sessions) as empty shells: `python3 clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md`
 - launcher entry: `clients/linux/setup/dactyl.desktop`. replace `/path/to/dactyl` in its `Exec` and `Icon` lines before copying it to `~/.local/share/applications/`
 - let Claude Code report how to resume itself: [the hook](/components#claude-code-hook)

@@ -199,7 +199,7 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `rex.invoke(name, args)` in the config | same, 16 deep at most | works |
 | `rex.invoke` from a script reaches config actions | the config file is loaded on first need | works |
 | the 30 second limit on an action, waits included | `do NAME`, and a key bound to an action. the run ends with `Error: timeout: action NAME ran longer than 30 s` and its commands get `SIGTERM`. `--action` on a file and scripts have no limit | works |
-| actions in the command palette | the `dactyl-scripts` mod lists them and runs `dactyl-lua do` | partial: the mod passed `herdr-app check` and was never opened in a window |
+| actions in the command palette | the `dactyl-scripts` mod lists them and runs `dactyl-lua do` | partial: the mod passed `herdr-app check` and ran in a window with a test `init.lua`: listing, filtering, running and failing actions |
 | `rex.bind(key, action, args)` | kept per load. `dactyl-lua keymap --keys-json` prints a `keys.json` fragment | partial: the fragment was printed, never loaded by the window. `cmd` is written `super`, sequences as two chords |
 | `rex.bind(key, fn)` | `dactyl-lua do --key ID` runs it with `ctx.origin = "key"` and `ev.keybinding` | partial: run from the command line. `ev.prefix` is not set, and the return value is ignored. stopped after 5 seconds, waits included |
 | `rex.unbind(key, target)`, `rex.unbind{ mode }`, `rex.unbind(binding)` | change this load's list, and the default keys of [lua blocks](#custom-blocks) | partial: client defaults are not touched |
@@ -207,7 +207,6 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `rex.bindings(filter)`, `rex.modes()` | same | works |
 | `repeats` | recorded | not possible yet: nothing repeats a held key |
 | binding to a client action | mapped as in the client table | partial: one argument is carried into the fragment |
-
 | `rex.time_left()` in an action | seconds left, `math.huge` where nothing limits the run | works |
 | `rex.sleep` in an action | pauses the action, the wait counts toward its limit | works |
 

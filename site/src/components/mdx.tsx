@@ -3,7 +3,7 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import type { MDXComponents } from 'mdx/types';
 import { ArchitectureDiagram, Key, ResumeDiagram, SetupsDiagram, SurvivalDiagram } from './diagrams';
-import { Hero, S, Unverified } from './bits';
+import { Hero, S } from './bits';
 import { Faq } from './faq';
 import { InstallBlock } from './install-block';
 import { Keys } from './keys';
@@ -20,7 +20,6 @@ export function getMDXComponents(components?: MDXComponents) {
     Keys,
     Hero,
     S,
-    Unverified,
     InstallBlock,
     Looks,
     Accordion,
@@ -30,8 +29,6 @@ export function getMDXComponents(components?: MDXComponents) {
     ...components,
   } satisfies MDXComponents;
 }
-
-export const useMDXComponents = getMDXComponents;
 
 declare global {
   type MDXProvidedComponents = ReturnType<typeof getMDXComponents>;

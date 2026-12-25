@@ -73,11 +73,11 @@ export function Node({
   );
 }
 
-export function Edge({ d, fig, dash, both }: { d: string; fig: string; dash?: boolean; both?: boolean }) {
+export function Edge({ d, fig, both }: { d: string; fig: string; both?: boolean }) {
   return (
     <path
       d={d}
-      className={`dx-edge${dash ? ' dx-dash' : ''}`}
+      className="dx-edge"
       markerEnd={`url(#${fig}-a)`}
       markerStart={both ? `url(#${fig}-a)` : undefined}
     />
