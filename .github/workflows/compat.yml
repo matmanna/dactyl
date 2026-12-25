@@ -88,10 +88,11 @@ jobs:
           DACTYL_CORE: core/target/release/dactyl-core
         # each part has its own core and folders, and mostly waits
         run: |
-          parts=("compat-cli" "compat-fast" "compat-lua compat-serve")
+          parts=("compat-cli" "compat-fast compat-serve" "compat-lua")
           pids=()
           for i in "${!parts[@]}"; do
-            bash tools/check.sh ${parts[i]} > "$RUNNER_TEMP/compat-$i.log" 2>&1 &
+            # bash starts a background command with ctrl+c ignored, and the tests press it
+            env --default-signal=INT,QUIT bash tools/check.sh ${parts[i]} > "$RUNNER_TEMP/compat-$i.log" 2>&1 &
             pids+=($!)
           done
           failed=
