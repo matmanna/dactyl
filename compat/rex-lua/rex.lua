@@ -1665,7 +1665,7 @@ local function type_ok(value, want)
   if want == "number" then return type(value) == "number" end
   if want == "integer" then return type(value) == "number" and value % 1 == 0 end
   if want == "boolean" then return type(value) == "boolean" end
-  if want == "array" then return type(value) == "table" and (next(value) == nil or is_array(value)) end
+  if want == "array" then return type(value) == "table" and (next(value) == nil or array_length(value) ~= nil) end
   if want == "object" then return type(value) == "table" end
   return true
 end

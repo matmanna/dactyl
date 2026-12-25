@@ -11,6 +11,7 @@ import select
 import shutil
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -161,6 +162,27 @@ def parse(argv, flags):
             else:
                 opts[dest] = value
     return opts, pos, command
+
+
+def config_socket():
+    """`socket` in dactyl-core's config.toml"""
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    try:
+        with open(os.path.join(base, "dactyl-core", "config.toml"), encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, ValueError):
+        return None
+    try:
+        import tomllib
+    except ImportError:  # python before 3.11
+        top = re.split(r"(?m)^[ \t]*\[", text)[0]
+        found = re.search(r"""(?m)^[ \t]*(["']?)socket\1[ \t]*=[ \t]*(["'])(.*?)\2""", top)
+        return found.group(3) if found else None
+    try:
+        path = tomllib.loads(text).get("socket")
+    except ValueError:
+        return None
+    return path if isinstance(path, str) else None
 
 
 def json_arg(text):
@@ -333,14 +355,20 @@ class Ctx:
     def socket_path(self):
         if self.socket or os.environ.get("DC_SOCKET"):
             return self.socket or os.environ["DC_SOCKET"]
+        configured = config_socket()
+        if configured:
+            return configured
         if os.environ.get("DC_TERMINAL_SOCKET") and not os.environ.get("DC_SESSION"):
             return os.environ["DC_TERMINAL_SOCKET"]
+        session = os.environ.get("DC_SESSION", "").strip() or "default"
         run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-        return os.path.join(run, "dactyl-core", os.environ.get("DC_SESSION", "default") + ".sock")
+        if not os.environ.get("XDG_RUNTIME_DIR") and not os.path.isdir(run):
+            return os.path.join(self.state_dir(), session + ".sock")
+        return os.path.join(run, "dactyl-core", session + ".sock")
 
     def state_dir(self):
         base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-        return os.path.join(base, "dactyl-core", os.environ.get("DC_SESSION", "default"))
+        return os.path.join(base, "dactyl-core", os.environ.get("DC_SESSION", "").strip() or "default")
 
     @property
     def core(self):
@@ -1294,6 +1322,12 @@ METHODS = {
     "input": "type parts: {\"parts\": [{\"text\": \"ls\"}, {\"key\": \"enter\"}]}",
     "program_status": "the status the program reports",
     "ports": "tcp ports the terminal's programs listen on",
+    "reset": "put the terminal back in its starting state",
+    "clear": "clear the screen and scrollback",
+    "resize": "set columns and rows: {\"columns\": 120, \"rows\": 40}",
+    "set_theme": "set colors: {\"foreground\": \"#rrggbb\"}, also background and cursor",
+    "modes": "the terminal modes that are set",
+    "program_resume_records": "how the terminal's program says it can be started again",
 }
 
 
@@ -1333,9 +1367,12 @@ def raw_input(ctx, addr, data):
         kind = 6 if reply.get("automatic_input") and "automatic_input" in link.features else 0
         for i in range(0, len(data), 16384):
             link.write_frame(reply["channel"], kind, data[i:i + 16384])
-        deadline = time.monotonic() + 0.15
-        while link.frame(deadline) is not None:
-            pass
+        # frames are handled in order: an answer means the input is in, even if it ended the terminal
+        try:
+            link.call("terminal.get", {"terminal": addr})
+        except Fail as e:
+            if e.code != NOT_FOUND:
+                raise Fail(e.code, e.message + "; the text may still have been typed")
         link.write_frame(reply["channel"], 2, b"")
     finally:
         link.close()
@@ -1872,16 +1909,35 @@ def cmd_wait(ctx, opts, pos, command):
         target, kind = match("session", pos[0], w.sessions), "session"
     if target is None:
         raise Fail(NOT_FOUND, f'Error: target "{pos[0]}" not found')
-    while True:
-        fresh = ctx.refresh()
-        items = fresh.windows() if kind == "window" else fresh.sessions
-        if not any(x["id"] == target["id"] for x in items):
-            if opts.get("json"):
-                emit(json.dumps({kind + "_id": target["id"]}, separators=(",", ":")))
-            return
-        if deadline is not None and time.monotonic() >= deadline:
-            raise SystemExit(FAILED)
-        time.sleep(0.5)
+    stream = Core(ctx)
+    try:
+        stream.call("events.subscribe")
+        while True:
+            fresh = ctx.refresh()
+            items = fresh.windows() if kind == "window" else fresh.sessions
+            found = next((x for x in items if x["id"] == target["id"]), None)
+            if not found:
+                if opts.get("json"):
+                    emit(json.dumps({kind + "_id": target["id"]}, separators=(",", ":")))
+                return
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                raise SystemExit(FAILED)
+            poll = now + (0.5 if ctx.machine else 5)
+            if deadline is not None:
+                poll = min(poll, deadline)
+            while time.monotonic() < poll:
+                message = stream._line(poll) or {}
+                event = message.get("params") or {}
+                if message.get("method") == "missed" or (
+                        event.get("type") in ("finished", "lost", "removed", "labels")
+                        and any(b["addr"] == event.get("terminal") for b in found["blocks"])):
+                    break
+                # a window saves its document often while it is in use
+                if event.get("type") == "doc" and event["data"]["name"] == rexlayout.DOC:
+                    poll = min(poll, now + 0.5)
+    finally:
+        stream.close()
 
 
 # dactyl-core's extra notifications, as rex's terminal events and their fields
@@ -2595,13 +2651,17 @@ def run_forwards(ctx, opts, entries, announce=None):
     try:
         for direction, listen, connect in entries:
             if "socket" in listen:
-                if os.path.exists(listen["socket"]):
+                if os.path.lexists(listen["socket"]):
+                    if not stat.S_ISSOCK(os.lstat(listen["socket"]).st_mode):
+                        raise Fail(FAILED, f"rex: {listen['socket']} exists and is not a socket")
                     probe = socket.socket(socket.AF_UNIX)
                     try:
                         probe.connect(listen["socket"])
                         raise Fail(FAILED, f"rex: {listen['socket']} is in use")
-                    except OSError:
+                    except ConnectionRefusedError:
                         os.unlink(listen["socket"])
+                    except OSError as e:
+                        raise Fail(FAILED, f"rex: cannot listen on {listen['socket']}: {e.strerror}")
                     finally:
                         probe.close()
                 os.makedirs(os.path.dirname(os.path.abspath(listen["socket"])), exist_ok=True)

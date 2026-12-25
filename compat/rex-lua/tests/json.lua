@@ -217,6 +217,9 @@ local function record(v)
   local out = json.encode(v)
   total = total + 1
   if json.decode(out) ~= v then wrong = wrong + 1 end
+  -- luajit builds differ on which way 17 or 18 digits that end in 5 lose the last one
+  local exact = string.format("%.40g", v):gsub("e.*", ""):gsub("%D", ""):gsub("^0+", "")
+  if (#exact == 17 or #exact == 18) and exact:sub(-1) == "5" then return out end
   for i = 1, #out do sum = (sum * 31 + out:byte(i)) % 1000000007 end
   return out
 end

@@ -10,7 +10,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-CLI = os.path.join(HERE, "rex")
+CLI = os.path.join(HERE, "dactyl")
 STANDIN = os.path.join(HERE, "..", "rex-serve", "rex")
 # what a client that arrives over ssh runs, beside `version`
 CALLS = (["server", "status"], ["server", "start"], ["__internal", "dial-stdio"], ["__internal", "autostart-status"])
@@ -55,11 +55,17 @@ def same(a, b):
 
 def made_by_us(path):
     made = (saved() or {}).get("made")
-    return bool(made) and os.path.islink(path) and os.readlink(path) == made
+    # by folder: an update can point the link at another file in it
+    return bool(made) and os.path.islink(path) and os.path.dirname(os.readlink(path)) == os.path.dirname(made)
+
+
+def runs_cli(path):
+    # links made before `dactyl` was a file here lead to `rex`
+    return same(path, CLI) or same(path, os.path.join(HERE, "rex"))
 
 
 def ours(path):
-    return same(path, CLI) or same(path, STANDIN)
+    return runs_cli(path) or same(path, STANDIN)
 
 
 def problem():
@@ -158,7 +164,7 @@ def installed_path():
     """the path to link to: through the `dactyl` on PATH if it leads here, as that one survives a nix upgrade"""
     found = shutil.which("dactyl")
     if found:
-        path = os.path.join(os.path.dirname(os.path.dirname(found)), "share", "dactyl", "client", "compat", "rex-cli", "rex")
+        path = os.path.join(os.path.dirname(os.path.dirname(found)), "share", "dactyl", "client", "compat", "rex-cli", "dactyl")
         if same(path, CLI):
             return path
     return CLI
@@ -174,7 +180,7 @@ def turn_on():
     if why:
         return why
     link, made = link_path(), (saved() or {}).get("made")
-    if not same(link, CLI):
+    if not runs_cli(link):
         # missing, a link to the stand-in made by hand, or one of ours gone stale
         if not os.path.lexists(link) or made_by_us(link):
             made = installed_path()
@@ -203,7 +209,7 @@ def turn_off():
 def status():
     on = saved() is not None
     why = problem()
-    if on and not why and not same(link_path(), CLI):
+    if on and not why and not runs_cli(link_path()):
         why = f"{short(link_path())} is missing. Turn this off and on again"
     running = any(listener(p) for p in [default_socket()] + [p for _, p in started()])
     return {"on": on, "problem": why, "link": link_path(), "running": running}

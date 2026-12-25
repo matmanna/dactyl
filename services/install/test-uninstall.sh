@@ -149,6 +149,25 @@ remove >/dev/null
 eq "a linked settings file stays a link" "$([ -L "$CLAUDE" ] && echo yes || echo no)" yes
 eq "and is cleaned" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])))' "$D/dotfiles.json")" "{'a': 1}"
 
+# a settings file that cannot be used does not stop the install, and is left as it is
+broken() {
+  fresh "broken-$1"
+  printf '%s' "$2" >"$CLAUDE"
+  echo '{}' >"$BOB"
+  [ "$1" != readonly ] || chmod 444 "$CLAUDE"
+  status=0
+  out="$(run python3 "$REPO/clients/linux/setup/resume.py")" || status=$?
+  eq "$1: the install goes on" "$status" 0
+  has "$1: and says so" "$out" "left $CLAUDE alone"
+  eq "$1: the file is as it was" "$(cat "$CLAUDE")" "$2"
+  eq "$1: the other agent gets its hook" "$(grep -c dactyl-bob-hook "$BOB")" 6
+}
+broken empty ""
+broken comment '{ "model": "opus", } // mine'
+broken null '{"hooks": null}'
+broken list '[]'
+[ "$(id -u)" = 0 ] || broken readonly '{"model": "opus"}'
+
 fresh none
 rmdir "$H/.claude" "$H/.bob/settings" "$H/.bob"
 mkdir -p "$SHARE"
@@ -160,9 +179,12 @@ fresh apps
 mkdir -p "$SHARE/client/compat"
 cp -R "$REPO/compat/rex-cli" "$REPO/compat/rex-lua" "$REPO/compat/rex-serve" "$SHARE/client/compat/"
 run python3 -B "$SHARE/client/compat/rex-cli/rex" rex-apps on >/dev/null
+run "$SHARE/client/compat/rex-cli/dactyl" version >/dev/null
+eq "the command keeps its compiled code" "$(ls "$H/.cache/dactyl/cli" | grep -c -- '-rexcpython')" 1
 eq "rex's apps are let in" "$(there "$H/state/dactyl/rex-apps.json")$(there "$H/.local/bin/rex")" yesyes
 remove >/dev/null
 eq "and uninstall ends that" "$(there "$H/state/dactyl/rex-apps.json")$(there "$H/.local/bin/rex")" nono
+eq "and the compiled code goes" "$(there "$H/.cache/dactyl")" no
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

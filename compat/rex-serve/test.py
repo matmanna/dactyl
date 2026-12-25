@@ -3,8 +3,8 @@
 
   DCORE=path REX=path python3 -B test.py
 """
-import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, select, shutil, signal, socket, stat
-import struct, subprocess, sys, tempfile, termios, time
+import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, re, select, shutil, signal, socket, stat
+import struct, subprocess, sys, tempfile, termios, time, zlib
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 DCORE = os.environ.get("DCORE") or shutil.which("dcore") or os.path.expanduser("~/.local/bin/dcore")
@@ -154,6 +154,120 @@ def read_until(data, got, needle, seconds=5):
     return needle in got
 
 
+class Raw:
+    """a websocket on /api/control that shows its frames, to look at compression"""
+
+    def __init__(self, *offers):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(5)
+        self.sock.connect(SOCK)
+        self.file = self.sock.makefile("rb")
+        lines = ["GET /api/control HTTP/1.1", "Host: x", "Upgrade: websocket", "Connection: Upgrade",
+                 "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==", "Sec-WebSocket-Protocol: " + client.CONTROL]
+        lines += ["Sec-WebSocket-Extensions: " + o for o in offers]
+        self.sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        self.answer, self.z = None, zlib.compressobj(9, zlib.DEFLATED, -15)
+        while (line := self.file.readline().strip()):
+            if line.lower().startswith(b"sec-websocket-extensions:"):
+                self.answer = line.split(b":", 1)[1].strip().decode()
+
+    def frame(self, first, data):
+        n = len(data)
+        size = bytes([0x80 | n]) if n < 126 else b"\xfe" + struct.pack(">H", n) if n < 65536 else b"\xff" + struct.pack(">Q", n)
+        self.sock.sendall(bytes([first]) + size + bytes(4) + data)
+
+    def packed(self, data, fresh=True):
+        if fresh:
+            self.z = zlib.compressobj(9, zlib.DEFLATED, -15)
+        return (self.z.compress(data) + self.z.flush(zlib.Z_SYNC_FLUSH))[:-4]
+
+    def next(self):
+        """(first byte, payload on the wire, payload)"""
+        first, n = self.file.read(2)
+        n = struct.unpack(">H", self.file.read(2))[0] if n == 126 else struct.unpack(">Q", self.file.read(8))[0] if n == 127 else n
+        data = self.file.read(n)
+        return first, data, zlib.decompressobj(-15).decompress(data + b"\0\0\xff\xff") if first & 0x40 else data
+
+    def hello(self):
+        self.frame(0x81, b'{"type":"hello","api_revision":31,"client":{"kind":"cli"}}')
+        return self.next()
+
+    def ended(self):
+        """the close code"""
+        while True:
+            first, data, _ = self.next()
+            if first == 0x88:
+                return struct.unpack(">H", data[:2])[0]
+
+
+def peak(pid):
+    """the most memory the process has held since the last reset, in MB"""
+    return int(re.search(r"VmHWM:\s+(\d+)", open("/proc/%d/status" % pid).read()).group(1)) / 1024
+
+
+def compression(sid, pid):
+    print("# compression")
+    both = "permessage-deflate; client_no_context_takeover; server_no_context_takeover"
+    ask = lambda i, pad=0: json.dumps({"type": "request", "id": i, "method": "server.status", "payload": {"x": "a" * pad}}).encode()
+    for offers, answer in (((), None), ((both,), both), (("permessage-deflate",), "permessage-deflate"),
+                           (("permessage-deflate; client_max_window_bits",), "permessage-deflate"),
+                           (("permessage-deflate; server_max_window_bits=10",), "permessage-deflate; server_max_window_bits=10"),
+                           (("permessage-deflate; server_max_window_bits=8, permessage-deflate",), "permessage-deflate"),
+                           (("x-other", both), both), (("x-other",), None), (("permessage-deflate; level=9",), None),
+                           (("permessage-deflate; server_max_window_bits=16",), None),
+                           (("permessage-deflate; server_no_context_takeover; server_no_context_takeover",), None)):
+        got = Raw(*offers).answer
+        check("offer %s" % (", ".join(offers) or "nothing"), got == answer, got)
+    plain, ws = Raw(), Raw(both)
+    for one in (plain, ws):
+        one.hello()
+        one.frame(0x81, json.dumps({"type": "request", "id": "l", "method": "session.attach", "payload": {"session_id": sid}}).encode())
+    (first, wire, whole), (first2, wire2, whole2) = plain.next(), ws.next()
+    check("no offer, no compression", first == 0x81 and wire == whole and len(whole) > 256, (first, len(whole)))
+    check("a large answer is compressed", first2 == 0xC1 and len(wire2) < len(whole2) * 0.7
+          and json.loads(whole2)["payload"]["view"]["windows"], (first2, len(wire2), len(whole2)))
+    ws.frame(0x81, b'{"type":"request","id":"s","method":"nope"}')
+    first, wire, whole = ws.next()
+    check("a small one is not", first == 0x81 and json.loads(whole)["id"] == "s", (first, whole))
+    data = ws.packed(ask("f", 5000))
+    ws.frame(0x41, data[:9])
+    ws.frame(0x89, b"hi")
+    ws.frame(0x00, data[9:20])
+    ws.frame(0x80, data[20:])
+    check("a ping inside a compressed message in parts", ws.next()[:2] == (0x8A, b"hi") and json.loads(ws.next()[2])["id"] == "f")
+    z = zlib.compressobj(9, zlib.DEFLATED, -15)
+    ws.frame(0xC1, z.compress(ask("e")) + z.flush() + b"\0")
+    check("a compressed message with an end mark", json.loads(ws.next()[2])["id"] == "e")
+    room = (1 << 20) - len(ask("m"))
+    ws.frame(0xC1, ws.packed(ask("m", room)))
+    check("a message of exactly the limit", json.loads(ws.next()[2])["id"] == "m")
+    kept = Raw("permessage-deflate")
+    kept.hello()
+    sizes, ids = [], []
+    for i in range(3):
+        data = kept.packed(ask("k%d" % i, 40) + b" " * 9, fresh=False)
+        sizes.append(len(data))
+        kept.frame(0xC1, data)
+        ids.append(json.loads(kept.next()[2])["id"])
+    check("a client that keeps its window between messages", ids == ["k0", "k1", "k2"] and sizes[2] < sizes[0] / 2, (ids, sizes))
+    open("/proc/%d/clear_refs" % pid, "w").write("5")
+    held = peak(pid)
+    for name, first, data, code in (
+            ("too large once inflated", 0xC1, ws.packed(b" " * (64 << 20)), 1009), ("not deflate", 0xC1, b"\xff" * 40, 1007),
+            ("cut short", 0xC1, ws.packed(ask("c", 500) + os.urandom(300))[:-60], 1007),
+            ("endless small streams", 0xC1, b"\3\0" * 1000, 1007), ("a compressed ping", 0xC9, b"x", 1002)):
+        bad = Raw(both)
+        bad.hello()
+        bad.frame(first, data)
+        got = bad.ended()
+        check("%s closes with %d" % (name, code), got == code, got)
+    check("64 MB in a small message is not held in memory", peak(pid) - held < 16, (held, peak(pid)))
+    bad = Raw()
+    bad.hello()
+    bad.frame(0xC1, ws.packed(ask("u")))
+    check("compressed without an offer closes with 1002", bad.ended() == 1002)
+
+
 def tty(argv, env=ENV):
     """a command on its own terminal, 90 by 30"""
     pid, fd = pty.fork()
@@ -243,9 +357,93 @@ while True:
     threading.Thread(target=pipe, args=(far, near), daemon=True).start()
 '''
 
+# stands in for a slow way to dactyl-core: what a terminal prints arrives late
+SLOW_CORE = r'''#!/usr/bin/env python3
+import os, struct, subprocess, sys, threading, time
+core = subprocess.Popen([os.environ["DACTYL_CORE"], *sys.argv[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+framed = False
+
+
+def up():
+    global framed
+    while data := os.read(0, 65536):
+        framed = framed or b'"framed": true' in data
+        core.stdin.write(data)
+    core.kill()
+    os._exit(0)
+
+
+threading.Thread(target=up, daemon=True).start()
+got = os.fdopen(core.stdout.fileno(), "rb", closefd=False)
+while line := got.readline():
+    os.write(1, line)
+    if framed:
+        break
+while len(head := got.read(9)) == 9:
+    channel, kind, n = struct.unpack("<IBI", head)
+    if channel and kind == 0:
+        time.sleep(0.3)
+    data = head + got.read(n)
+    while data:
+        data = data[os.write(1, data):]
+'''
+
+
+# prints the bytes it is given, with escape as E
+SHOW_INPUT = r'''stty raw -echo; printf '\033[?2004hready:'; while :; do dd bs=4096 count=1 2>/dev/null | tr '\033\r' 'E.'; done'''
+
+
+def first_input():
+    print("# the first input into a terminal")
+    global proc
+    stop(proc)
+    slow = BIN + "/slow-core"
+    with open(slow, "w") as f:
+        f.write(SLOW_CORE)
+    os.chmod(slow, 0o755)
+    made = {}
+    for name in ["show-%d" % i for i in range(7)]:
+        made[name] = rpc("terminal.run", {"name": name, "argv": ["sh", "-c", SHOW_INPUT], "cwd": HOME, "keep": False,
+                                          "no_parent": True, "labels": {"herdr.space": "s9", "herdr.tab": name}})["address"]
+        screen_has(made[name], "ready:")
+
+    def join():
+        ctl = Control()
+        ctl.call("session.attach_all", {"event_scope": "all"})
+        at = {}
+        for s in ctl.call("session.list")["sessions"]:
+            for w in ctl.call("session.view", {"session_id": s["session_id"]})["windows"]:
+                for b in w["layers"][0]["blocks"]:
+                    at[b["label"]] = {"session_id": s["session_id"], "block_id": b["block_id"]}
+        return ctl, at
+
+    proc = bridge()
+    ctl, at = join()
+    took = []
+    for i in range(5):
+        start = time.monotonic()
+        ctl.call("com.superlogical.terminal.write", dict(at["show-%d" % i], args={"data": "k"}))
+        took.append(time.monotonic() - start)
+    check("a first key does not wait for the screen", min(took) < 0.045, took)
+    check("first keys arrive once", all(screen_has(made["show-%d" % i], "ready:k") for i in range(5)))
+    ctl.call("block.event", dict(at["show-5"], event={"type": "paste", "payload": {"text": "a\nb"}}))
+    check("a first paste is bracketed", screen_has(made["show-5"], "ready:E[200~a.bE[201~"))
+    stop(proc)
+    proc = bridge("--dcore", slow)
+    ctl, at = join()
+    ctl.call("block.event", dict(at["show-6"], event={"type": "paste", "payload": {"text": "a\nb"}}))
+    ctl.call("com.superlogical.terminal.write", dict(at["show-6"], args={"data": "c"}))
+    check("also when the screen comes late", screen_has(made["show-6"], "ready:E[200~a.bE[201~c"),
+          rpc("terminal.read", {"terminal": made["show-6"], "lines": 5}))
+    stop(proc)
+    for addr in made.values():
+        dcore("kill", addr)
+    proc = bridge()
+
+
 def rex_apps(link):
     print("# dactyl rex-apps: the linked cli hands rex's apps to the bridge")
-    cli = os.path.realpath(HERE + "/../rex-cli/rex")
+    cli = os.path.realpath(HERE + "/../rex-cli/dactyl")
     dactyl = BIN + "/dactyl"
     os.symlink(cli, dactyl)
     env = dict(ENV, PATH=BIN + ":" + HOME + "/.local/bin:/usr/bin:/bin", REX_DCORE=DCORE)
@@ -299,6 +497,20 @@ def rex_apps(link):
     got, st = apps("on")
     check("a hand-made link to the stand-in moves to the cli", st.get("on") and os.path.realpath(link) == cli, got)
     apps("off")
+
+    # as an install from before the dactyl file left it
+    old = os.path.join(os.path.dirname(cli), "rex")
+    os.unlink(link)
+    os.symlink(old, link)
+    got, st = apps("on")
+    check("a link to the older name is accepted", st.get("on") and st.get("problem") is None and is_bridge(), got)
+    flag = os.path.join(env["XDG_STATE_HOME"], "dactyl", "rex-apps.json")
+    with open(flag, "w") as f:
+        json.dump({"made": old}, f)
+    os.unlink(link)
+    os.symlink(cli, link)
+    apps("off")
+    check("off removes a link it made that an update moved", not os.path.lexists(link))
 
     mine = "#!/bin/sh\necho someone else's rex\n"
     for where in (link, BIN + "/rex"):
@@ -399,6 +611,14 @@ try:
     got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "text", "max_bytes": 64}))
     rest = ctl.call("com.superlogical.terminal.blob_read", at("one", args={"id": got["id"], "offset": len(got["content"].encode())}))
     check("large results are paged", not got["eof"] and rest["data"] and rest["total"] == got["total"], (got, rest))
+    dcore("send", loose, "python3 -c \"print(('\\u2500' * 190 + '\\n') * 1500 + 'boxes-' + 'drawn')\"")
+    check("a screen of box drawing", screen_has(loose, "boxes-drawn"))
+    far = ctl.call("session.attach", {"session_id": by_label["terminals"]})["view"]
+    box = {"session_id": by_label["terminals"], "block_id": far["windows"][0]["layers"][0]["blocks"][0]["block_id"]}
+    got = ctl.call("com.superlogical.terminal.format", dict(box, args={"format": "text"}))["content"]
+    check("it fits in one reply", got.count("\u2500") >= 190 * 1400, len(got))
+    got = client.screen(ctl, box["session_id"], box["block_id"]).decode()
+    check("and is read whole as pages", got.count("\u2500") >= 190 * 1400 and "boxes-drawn" in got, len(got))
     newer = "read_formats" in (rpc("hello", {}).get("features") or [])
     if newer:
         got = ctl.call("com.superlogical.terminal.format", at("one", args={"format": "html"}))
@@ -421,6 +641,7 @@ try:
     for _ in range(200):
         stuck.request("com.superlogical.terminal.format", at("one", args={"format": "text"}))
     check("a client that stops reading does not stall the others", ctl.call("session.list")["sessions"])
+    compression(sid, proc.pid)
     print("# events and agent status")
     ctl.events.clear()
     dcore("send", one, "printf '\\033]7501;state=blocked:kind=permission:app=testagent:msg=%s\\033\\\\' $(printf 'may I' | base64)")
@@ -490,6 +711,8 @@ try:
     made = ctl.call("session.create", {"label": "doomed", "initial_windows": [{"layout": shell}]})
     ctl.call("session.destroy", {"session_id": made["session_id"]})
     check("--allow-destroy destroys", "doomed" not in labels())
+
+    first_input()
 
     print("# ids and the end of a program")
     stop(proc)
@@ -590,6 +813,7 @@ try:
     log = open(ROOT + "/rexd.log").read()
     check("the log says what was used and what was refused", "session.teleport refused method_not_found" in log
           and "session.destroy refused refused" in log and " connected: cli" in log, log[-800:])
+    check("and which clients get compressed messages", "revision 0..31 compressed" in log and "revision 0..31\n" in log, log[:800])
     check("no traceback in the log", "Traceback" not in log, log[-800:])
     check("no typed text in the log", "written-" not in log and "pasted-" not in log)
 finally:

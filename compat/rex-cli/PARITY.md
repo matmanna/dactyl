@@ -36,7 +36,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
-| `--autostart` | dcore starts a missing server by itself | partial | `--autostart=false` refuses when the socket file is missing. the path comes from `DC_SOCKET`, `XDG_RUNTIME_DIR` and `DC_SESSION`; a socket set in `config.toml` is not seen |
+| `--autostart` | dcore starts a missing server by itself | partial | `--autostart=false` refuses when the socket file is missing. the path comes from `DC_SOCKET`, `socket` in dactyl-core's `config.toml`, or `XDG_RUNTIME_DIR` and `DC_SESSION` |
 | `-C, --client` | the window | partial | one client exists. `dactyl`, `app`, `window` or its id name it; any other value exits 3 on every command that reaches the window |
 | `--color` | none | partial | the value is checked; output is never colored |
 | `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path or a machine name. a machine name limits lists and new terminals to that machine (ran against a second throwaway core reached through a stand-in ssh). host:port and https addresses are not possible: dactyl-core has no such listener |
@@ -71,7 +71,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `rex app [FOLDER]` | `clients/linux/setup/run-dactyl.sh`, or `tab.new` when the window is open | partial | starting the window was not run. with the window open, FOLDER is sent as `tab.new` (stand-in). `REX_APP` names another launcher |
 | `rex cp [-r] SOURCE... DEST` | a local copy | partial | only when the server is this machine: `:path` is a path under your home. a host label before the colon and `-S machine` are refused. copies in place, not all-or-nothing |
 | `rex forward` | none | works | prints the group's commands |
-| `rex forward new (-L\|-R) ...` | a tcp relay inside the rex process | partial | only when the server is this machine, where `-L` and `-R` are the same thing. tcp ports and unix sockets both ran. no reconnect and no takeover of a killed forward's block |
+| `rex forward new (-L\|-R) ...` | a tcp relay inside the rex process | partial | only when the server is this machine, where `-L` and `-R` are the same thing. tcp ports and unix sockets both ran. a listen path that exists and is not a socket is refused. no reconnect and no takeover of a killed forward's block |
 | `rex forward open [flags] (URL \| [host:]port \| BLOCK)` | the same relay | partial | same limit. BLOCK finds the port with `ss` among the terminal's processes. opening the url was run with `--url-only` only |
 | `rex forward share [flags] (URL \| [host:]port)` | the same relay | partial | same limit |
 | `rex forward ssh-agent` | none | not possible yet | needs a per-terminal `SSH_AUTH_SOCK` owned by dactyl-core that can be pointed at another agent. flags `--agent`, `-s` |
@@ -223,7 +223,7 @@ flags
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
 | `rex events` | `events.subscribe`, translated | partial | json lines have rex's `type` and `payload` wrapping. seen in a run: session, window and block created and closed, session and window label changes, client joined, connected, disconnected and left, and terminal events `child_exited`, `process_changed`, `pwd_changed`, `title_changed`, `size_changed`, `bell`, `desktop_notification`, `progress_report`, `clipboard_written`. `clipboard_written` is printed with an empty payload, unlike rex, unless dactyl's own `--clipboard-text` is given. `program_status_changed`, `program_status_removed` and `program_resume_changed` are translated and not seen in a run. window focus events do not exist |
-| `rex wait TARGET` | `events.subscribe` for a block, polling for a window or session | works | a block's exit status is returned; a block that already closed exits 3 |
+| `rex wait TARGET` | `events.subscribe`; a window or session is also checked every 5 s, or every 0.5 s with `-S MACHINE` | works | a block's exit status is returned; a block that already closed exits 3 |
 | `rex api` | none | works | prints the group's commands |
 | `rex api call METHOD [ARGS]` | the lua runner, or the same call on dactyl-core | partial | rex's `session.*`, `block.*` and terminal methods go through the lua runner, others are dactyl-core's. methods the lua api lacks are refused |
 | `rex api list` | `rpc.discover` | partial | dactyl-core's methods; one table |
