@@ -46,25 +46,22 @@ try {
     if ($env:DACTYL_UNSIGNED -eq "1") {
         Write-Host "signature check skipped (DACTYL_UNSIGNED=1)"
     } else {
-        curl.exe -fsSL "$releases/SHA256SUMS" -o "$tmp\SHA256SUMS"
-        if ($LASTEXITCODE) { Fail "cannot download the checksum list from $releases" }
-        curl.exe -fsSL "$releases/SHA256SUMS.sig" -o "$tmp\SHA256SUMS.sig"
-        if ($LASTEXITCODE) { Fail "this release is not signed" }
-        $keygen = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue
+        # dactyl update passes on the list it already checked, so both work from the same one
+        if ($env:DACTYL_SUMS_DIR) {
+            Copy-Item "$env:DACTYL_SUMS_DIR\SHA256SUMS", "$env:DACTYL_SUMS_DIR\SHA256SUMS.sig" $tmp
+        } else {
+            curl.exe -fsSL "$releases/SHA256SUMS" -o "$tmp\SHA256SUMS"
+            if ($LASTEXITCODE) { Fail "cannot download the checksum list from $releases" }
+            curl.exe -fsSL "$releases/SHA256SUMS.sig" -o "$tmp\SHA256SUMS.sig"
+            if ($LASTEXITCODE) { Fail "this release is not signed" }
+        }
+        $keygen = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $keygen) { Fail "needs ssh-keygen (Windows OpenSSH client) to check the release signature. DACTYL_UNSIGNED=1 installs without the check" }
         [IO.File]::WriteAllText("$tmp\signers", "$signer`n")
-        $psi = New-Object Diagnostics.ProcessStartInfo
-        $psi.FileName = $keygen.Source
-        $psi.Arguments = "-Y verify -q -f `"$tmp\signers`" -I dactyl-release -n dactyl-release -s `"$tmp\SHA256SUMS.sig`""
-        $psi.RedirectStandardInput = $true
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $p = [Diagnostics.Process]::Start($psi)
-        $bytes = [IO.File]::ReadAllBytes("$tmp\SHA256SUMS")
-        $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-        $p.StandardInput.Close()
-        $p.WaitForExit()
-        if ($p.ExitCode) { Fail "the release signature does not verify" }
+        # not Process.StandardInput: with a UTF-8 console, 5.1 writes a byte order mark into it and the check fails
+        $check = Start-Process -FilePath $keygen.Source -NoNewWindow -Wait -PassThru -RedirectStandardInput "$tmp\SHA256SUMS" `
+            -ArgumentList "-Y verify -q -f `"$tmp\signers`" -I dactyl-release -n dactyl-release -s `"$tmp\SHA256SUMS.sig`""
+        if ($check.ExitCode -ne 0) { Fail "the release signature does not verify" }
     }
 
     # Get-Release <path> <file name>: downloads releases/<path>, and checks it when a checksum list is in use
@@ -85,8 +82,8 @@ try {
         if ($LASTEXITCODE) { Fail "cannot download $url" }
         if ((Sha256 "$tmp\$name") -ne $sha) { Fail "$url does not match its checksum" }
     }
-    # Unpack <archive> <folder> <leading folders to drop>: replaces the folder only once the archive has unpacked
-    function Unpack($archive, $dest, $strip) {
+    # Expand-Beside <archive> <folder> <leading folders to drop>: unpacks beside the folder
+    function Expand-Beside($archive, $dest, $strip) {
         $new = "$dest.new"
         if (Test-Path $new) { Remove-Item -Recurse -Force $new }
         New-Item -ItemType Directory -Force $new | Out-Null
@@ -94,25 +91,26 @@ try {
         if ($strip) { $tarArgs += "--strip-components=$strip" }
         & $tar @tarArgs
         if ($LASTEXITCODE) { Fail "cannot unpack $archive" }
+    }
+    function Switch-Folder($dest) {
         try {
             if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
         } catch {
             Fail "cannot replace $dest; close the Dactyl window and run this again"
         }
-        Move-Item $new $dest
+        Move-Item "$dest.new" $dest
     }
+    function Test-File($path, $sha) { return (Test-Path $path) -and (Sha256 $path) -eq $sha }
 
+    $last = $null
+    try { $last = [IO.File]::ReadAllText("$share\release.json") | ConvertFrom-Json } catch { }
+
+    # everything but dactyl-core is downloaded and checked before anything installed is replaced
     Get-Release "core/latest.json" "core.json"
     $published = [IO.File]::ReadAllText("$tmp\core.json") | ConvertFrom-Json
-    if (-not $published.targets.$target.url) { Fail "there is no dactyl-core build for Windows yet, so nothing was installed" }
-
+    $core = $published.targets.$target
+    if (-not $core.url) { Fail "there is no dactyl-core build for Windows yet, so nothing was installed" }
     Get-Release "core/install.ps1" "core-install.ps1"
-    $env:DACTYL_RELEASES_URL = $releases
-    $env:DC_MANIFEST = "$tmp\core.json"
-    powershell -NoProfile -ExecutionPolicy Bypass -File "$tmp\core-install.ps1"
-    if ($LASTEXITCODE) { Fail "installing dactyl-core failed (see above)" }
-    $coreExe = Join-Path $coreDir "dactyl-core.exe"
-    if (-not (Test-Path $coreExe)) { Fail "dactyl-core.exe is not in $coreDir" }
 
     Get-Release "app/$channel.json" "app.json"
     $app = [IO.File]::ReadAllText("$tmp\app.json") | ConvertFrom-Json
@@ -120,83 +118,77 @@ try {
     $shim = $app.shims.$target
     if (-not $t.url -or -not $t.sha256) { Fail "no window app for $target in this release" }
     if (-not $shim.url -or -not $shim.sha256) { Fail "no hc shim for $target in this release" }
-    Write-Host "downloading the window app (25 MB)"
-    Get-File $t.url $t.sha256 "app.tar.gz"
+    $newApp = $last.app_sha256 -ne $t.sha256 -or -not (Test-Path "$share\app\herdr-app.exe")
+    $newShim = -not (Test-File "$share\shim\hc.exe" $shim.sha256)
+    if ($newApp -or $newShim) {
+        # Windows does not replace a program that is running
+        $open = Get-Process herdr-app -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$share\", [StringComparison]::OrdinalIgnoreCase) }
+        if ($open) { Fail "the Dactyl window is open; close it and run this again. terminals keep running" }
+    }
     New-Item -ItemType Directory -Force $share | Out-Null
-    Unpack "$tmp\app.tar.gz" "$share\app" 1
-    if (-not (Test-Path "$share\app\herdr-app.exe")) { Fail "the window app download holds no herdr-app.exe" }
-    New-Item -ItemType Directory -Force "$share\shim" | Out-Null
-    Get-File $shim.url $shim.sha256 "hc.exe"
-    Copy-Item -Force "$tmp\hc.exe" "$share\shim\hc.exe"
+    if ($newApp) {
+        Write-Host "downloading the window app (25 MB)"
+        Get-File $t.url $t.sha256 "app.tar.gz"
+        Expand-Beside "$tmp\app.tar.gz" "$share\app" 1
+        if (-not (Test-Path "$share\app.new\herdr-app.exe")) { Fail "the window app download holds no herdr-app.exe" }
+    }
+    if ($newShim) { Get-File $shim.url $shim.sha256 "hc.exe" }
 
     Get-Release "client/$channel.json" "client.json"
     $client = [IO.File]::ReadAllText("$tmp\client.json") | ConvertFrom-Json
     Get-File $client.url $client.sha256 "client.tar.gz"
-    Unpack "$tmp\client.tar.gz" "$share\client" 0
+    Expand-Beside "$tmp\client.tar.gz" "$share\client" 0
+    Get-Release "uninstall.ps1" "uninstall.ps1"
+    Get-Release "update.ps1" "update.ps1"
+
+    # an unchanged core is left alone
+    $coreExe = Join-Path $coreDir "dactyl-core.exe"
+    $sameCore = $last.core_sha256 -eq $core.sha256 -and (Test-Path $coreExe) -and (& $coreExe --version) -eq "dcore $($published.version)"
+    if (-not $sameCore) {
+        $env:DACTYL_RELEASES_URL = $releases
+        $env:DC_MANIFEST = "$tmp\core.json"
+        powershell -NoProfile -ExecutionPolicy Bypass -File "$tmp\core-install.ps1"
+        $failed = $LASTEXITCODE
+        $env:DC_MANIFEST = $null
+        if ($failed) { Fail "installing dactyl-core failed (see above)" }
+        if (-not (Test-Path $coreExe)) { Fail "dactyl-core.exe is not in $coreDir" }
+    }
+    if ($newApp) { Switch-Folder "$share\app" }
+    if ($newShim) {
+        New-Item -ItemType Directory -Force "$share\shim" | Out-Null
+        Copy-Item -Force "$tmp\hc.exe" "$share\shim\hc.exe"
+    }
+    Switch-Folder "$share\client"
     Write-Host "dactyl $($client.version), window app $($app.version)"
 
     # Dactyl's layout, themes and mods go into an app home of their own, so Herdr's is left alone.
     $src = Join-Path $share "client\clients\linux"
-    foreach ($d in "layouts", "mods", "themes", "dactyl") { New-Item -ItemType Directory -Force (Join-Path $appHome $d) | Out-Null }
+    foreach ($d in "mods", "themes", "dactyl") { New-Item -ItemType Directory -Force (Join-Path $appHome $d) | Out-Null }
     Copy-Item -Force "$src\theme\*.json" "$appHome\themes"
-    Copy-Item -Force "$src\layout\*.json" "$appHome\layouts"
     foreach ($mod in Get-ChildItem "$src\mods" -Directory) {
         $to = Join-Path $appHome "mods\$($mod.Name)"
         New-Item -ItemType Directory -Force $to | Out-Null
         Copy-Item -Recurse -Force "$($mod.FullName)\*" $to
         Copy-Item -Force "$src\shared\*.js" $to
     }
-    Copy-Item -Force "$share\shim\hc.exe" "$appHome\mods\dactyl-core-switch\hc.exe"
+    if (-not (Test-File "$appHome\mods\dactyl-core-switch\hc.exe" $shim.sha256)) {
+        Copy-Item -Force "$share\shim\hc.exe" "$appHome\mods\dactyl-core-switch\hc.exe"
+    }
     if (Test-Path "$appHome\dactyl\icons") { Remove-Item -Recurse -Force "$appHome\dactyl\icons" }
     Copy-Item -Recurse -Force "$src\icons" "$appHome\dactyl\icons"
     Copy-Item -Force "$src\assets\dactyl.png" "$appHome\dactyl\icons\app.png"
     Copy-Item -Force "$src\assets\sleep.svg" "$appHome\dactyl\icons\sleep.svg"
     if (-not (Test-Path "$appHome\dactyl\sequences.json")) { Copy-Item "$src\assets\sequences.json" "$appHome\dactyl\sequences.json" }
 
-    # keys, programs and first-run settings are merged into what the home already holds
-    function ConvertTo-Hash($o) {
-        if ($o -is [System.Management.Automation.PSCustomObject]) {
-            $h = [ordered]@{}
-            foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = ConvertTo-Hash $p.Value }
-            return $h
-        }
-        if ($o -is [array]) { return , @($o | ForEach-Object { ConvertTo-Hash $_ }) }
-        return $o
-    }
-    function Read-Json($path) {
-        if (Test-Path $path) {
-            $raw = [IO.File]::ReadAllText($path)
-            if ($raw.Trim()) { return ConvertTo-Hash ($raw | ConvertFrom-Json) }
-        }
-        return [ordered]@{}
-    }
-    function Write-Json($path, $o) {
-        [IO.File]::WriteAllText($path, (($o | ConvertTo-Json -Depth 30) + "`n"), (New-Object Text.UTF8Encoding $false))
-    }
-    $keys = Read-Json "$appHome\keys.json"
-    $ours = Read-Json "$src\keys.json"
-    foreach ($scope in @($ours.Keys)) {
-        if (-not $keys.Contains($scope)) { $keys[$scope] = [ordered]@{} }
-        foreach ($k in @($ours[$scope].Keys)) { $keys[$scope][$k] = $ours[$scope][$k] }
-    }
-    Write-Json "$appHome\keys.json" $keys
-    $programs = Read-Json "$appHome\programs.json"
-    $ourPrograms = Read-Json "$src\programs.json"
-    if (-not $programs.Contains("programs")) { $programs["programs"] = [ordered]@{} }
-    if ($ourPrograms.Contains("programs")) {
-        foreach ($k in @($ourPrograms["programs"].Keys)) { $programs["programs"][$k] = $ourPrograms["programs"][$k] }
-    }
-    Write-Json "$appHome\programs.json" $programs
-    $settings = Read-Json "$appHome\settings.json"
-    if (-not $settings.Contains("telemetry")) {
-        $settings["telemetry"] = $false
-        Write-Json "$appHome\settings.json" $settings
-    }
     # a new home opens in Dactyl's layout with its own welcome, not herdr-app's
     if (-not (Test-Path "$appHome\shared.json") -and -not (Test-Path "$appHome\view.json")) {
-        Write-Json "$appHome\shared.json" ([ordered]@{ "layout" = "dactyl"; "frame.welcomed" = "dactyl"; "dactyl.first_run" = $true })
-        Write-Json "$appHome\update-notes.json" ([ordered]@{ "last_run" = "$($app.version)"; "presented" = @() })
+        $utf8 = New-Object Text.UTF8Encoding $false
+        [IO.File]::WriteAllText("$appHome\shared.json", '{"layout": "dactyl", "frame.welcomed": "dactyl", "dactyl.first_run": true}' + "`n", $utf8)
+        [IO.File]::WriteAllText("$appHome\update-notes.json", '{"last_run": "' + $app.version + '", "presented": []}' + "`n", $utf8)
     }
+    # layouts, keys, programs and settings are merged into what the home already holds
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$src\setup\merge.ps1" $src $appHome
+    if ($LASTEXITCODE) { Fail "setting up $appHome failed (see above)" }
 
     # the launcher: the window gets its own home, and reaches dactyl-core through the hc shim
     # it is ascii, so the profile folder, which can have any letter in it, is left to cmd to fill in
@@ -249,11 +241,33 @@ exit /b 0
     $lnk.Description = "Terminal for coding agents"
     $lnk.Save()
 
-    Get-Release "uninstall.ps1" "uninstall.ps1"
     Copy-Item -Force "$tmp\uninstall.ps1" "$share\uninstall.ps1"
+    Copy-Item -Force "$tmp\update.ps1" "$share\update.ps1"
 
-    Write-Host "installed. open Dactyl from the Start menu, or run: $share\dactyl-app.cmd"
-    Write-Host "to remove it: powershell -ExecutionPolicy Bypass -File $share\uninstall.ps1"
+    # beside dactyl-core, which is on PATH. one line, as an update rewrites this file while cmd reads it.
+    # exit /b with no number loses the updater's exit code under cmd /c.
+    # powershell by its full path: cmd looks in the current folder first
+    $command = @"
+@echo off
+if /i "%~1"=="update" ("%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\dactyl\update.ps1" %2 %3 %4 && exit /b 0 || exit /b 1)
+echo dactyl: only "dactyl update" works on Windows so far. for terminals, use dcore 1>&2
+exit /b 2
+"@
+    [IO.File]::WriteAllText("$coreDir\dactyl.cmd", $command.Replace("`r`n", "`n").Replace("`n", "`r`n") + "`r`n", [Text.Encoding]::ASCII)
+
+    # written last: an install that stopped halfway still counts as the old version
+    $record = [ordered]@{ version = $client.version; channel = $channel; releases = $releases; core_sha256 = $core.sha256; app_sha256 = $t.sha256 }
+    if ($env:DC_INSTALL_DIR) { $record.core_dir = $coreDir }
+    [IO.File]::WriteAllText("$share\release.json.new", ($record | ConvertTo-Json) + "`n", (New-Object Text.UTF8Encoding $false))
+    Move-Item -Force "$share\release.json.new" "$share\release.json"
+
+    if ($last.version) {
+        Write-Host "updated from $($last.version). close the Dactyl window and open it again to use the new one: terminals keep running"
+    } else {
+        Write-Host "installed. open Dactyl from the Start menu, or run: $share\dactyl-app.cmd"
+        Write-Host "to update it, in a new terminal: dactyl update"
+        Write-Host "to remove it: powershell -ExecutionPolicy Bypass -File `"$share\uninstall.ps1`""
+    }
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

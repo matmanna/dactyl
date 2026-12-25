@@ -11,6 +11,9 @@ $ErrorActionPreference = "Stop"
 
 $share = Join-Path $env:LOCALAPPDATA "Programs\dactyl"
 $coreDir = if ($env:DC_INSTALL_DIR) { $env:DC_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\dactyl-core" }
+$record = $null
+try { $record = [IO.File]::ReadAllText("$share\release.json") | ConvertFrom-Json } catch { }
+if ($record.core_dir -and -not $env:DC_INSTALL_DIR) { $coreDir = $record.core_dir }
 $appHome = Join-Path $env:USERPROFILE ".herdr-app-dactyl"
 $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Dactyl.lnk"
 
@@ -23,12 +26,18 @@ if ($All -and -not $Yes) {
 }
 
 if (Test-Path $shortcut) { Remove-Item -Force $shortcut }
+if (Test-Path "$coreDir\dactyl.cmd") { Remove-Item -Force "$coreDir\dactyl.cmd" }
 if (Test-Path $share) { Remove-Item -Recurse -Force $share }
 Write-Host "removed the window app and Dactyl's files"
 
 if ($All) {
     $exe = Join-Path $coreDir "dactyl-core.exe"
-    if (Test-Path $exe) { & $exe server stop 2>&1 | Out-Null }
+    if (Test-Path $exe) {
+        # under "Stop", 5.1 turns a line on its error output into an error of its own
+        $ErrorActionPreference = "Continue"
+        & $exe server stop 2>&1 | Out-Null
+        $ErrorActionPreference = "Stop"
+    }
     if (Test-Path $coreDir) { Remove-Item -Recurse -Force $coreDir }
     if (Test-Path $appHome) { Remove-Item -Recurse -Force $appHome }
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)

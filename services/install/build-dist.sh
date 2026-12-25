@@ -97,7 +97,7 @@ for pair in os.environ.get("SHIMS", "").split():
 print(json.dumps({"version": version, "targets": targets, "shims": shims}, indent=2))
 PY
 
-cp "$here/install.sh" "$here/uninstall.sh" "$here/install.ps1" "$here/uninstall.ps1" "$out/"
+cp "$here/install.sh" "$here/uninstall.sh" "$here/install.ps1" "$here/uninstall.ps1" "$here/update.ps1" "$out/"
 
 # deb and rpm packages. the apt and dnf repositories need RELEASE_GPG_KEY_FILE
 if command -v dpkg-deb >/dev/null 2>&1 && command -v rpmbuild >/dev/null 2>&1; then

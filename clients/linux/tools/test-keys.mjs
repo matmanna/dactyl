@@ -181,6 +181,7 @@ eq("escape in a search prompt keeps copy mode", [s.mode.done, s.mode.typing], [n
 eq("plain path is not quoted", shellQuote("src/main.rs"), "src/main.rs");
 eq("path with a space is quoted", shellQuote("notes (draft).md"), "'notes (draft).md'");
 eq("quote inside a path", shellQuote("it's"), "'it'\\''s'");
+eq("a leading = is quoted, zsh expands it", [shellQuote("=ls"), shellQuote("a=b")], ["'=ls'", "a=b"]);
 // quotes do not hold against a terminal's editing keys: ctrl-u here would drop the cd and run the rest
 eq("a path with control characters is never typed", ["a\x15touch x\n", "a\x03", "a\rb", "a\x1b[201~", "a\x7f", "a\x9b"].map(typable), [false, false, false, false, false, false]);
 eq("other paths are", ["notes (draft).md", "it's", "caf\u00e9/\u{1F995}"].map(typable), [true, true, true]);

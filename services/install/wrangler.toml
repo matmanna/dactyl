@@ -16,6 +16,11 @@ binding = "ASSETS"
 binding = "INSTALLS"
 id = "cae60e1be3be4910a0a6c73b9a630c45"
 
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "7302"
+simple = { limit = 10, period = 60 }
+
 [[routes]]
 pattern = "get.dactyl.fly"
 custom_domain = true

@@ -8,11 +8,11 @@ export default {
     const agent = request.headers.get("user-agent") || "";
     if (pathname === "/install.sh" || pathname === "/install" || pathname === "/") {
       // curl and wget only: a browser opening the link is not an install
-      if (/^(curl|wget)\//i.test(agent)) ctx.waitUntil(count(env));
+      if (/^(curl|wget)\//i.test(agent)) ctx.waitUntil(count(request, env));
       return new Response(script, { headers: { "content-type": "text/x-shellscript; charset=utf-8", "cache-control": "no-store" } });
     }
     if (pathname === "/install.ps1") {
-      if (/powershell/i.test(agent)) ctx.waitUntil(count(env));
+      if (/powershell/i.test(agent)) ctx.waitUntil(count(request, env));
       return asset(request, env, "/releases/install.ps1");
     }
     if (pathname === "/dactyl.sources") return asset(request, env, "/releases/apt/dactyl.sources");
@@ -33,8 +33,13 @@ async function asset(request, env, path) {
 }
 
 // KV has no atomic increment: two fetches in the same instant can count as one
-async function count(env) {
-  for (const key of ["total", `day:${day()}`]) {
-    await env.INSTALLS.put(key, String(Number((await env.INSTALLS.get(key)) || 0) + 1));
-  }
+async function count(request, env) {
+  try {
+    // the address is only this short-lived limiter's key: it is never stored or logged
+    const { success } = await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "none" });
+    if (!success) return;
+    for (const key of ["total", `day:${day()}`]) {
+      await env.INSTALLS.put(key, String(Number((await env.INSTALLS.get(key)) || 0) + 1));
+    }
+  } catch {}
 }

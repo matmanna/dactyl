@@ -1,6 +1,6 @@
 the terminal colors of the themes below come from iTerm2-Color-Schemes
 https://github.com/mbadolato/iTerm2-Color-Schemes, commit cc19557c0e595df97717e9ef11f18dd45855183c
-the window colors, and the glass and frost forms, are worked out from them by Dactyl.
+the window colors, and the glass and frost forms, are worked out from them by Dactyl, unless a line below says otherwise.
 
 credit, theme by theme:
 
@@ -16,6 +16,7 @@ credit, theme by theme:
 - Saffron Nightfall: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
 - Static Noir: added by apcamargo in pull request 900, which describes it as a color scheme from the Rex terminal
 - Sonoran Dusk: in the collection; who added it is not recorded here
+- Gruvbox Dark, Gruvbox Light: from Gruvbox (https://github.com/morhetz/gruvbox) by Pavel Pertsev, MIT/X11. their window colors come from it too
 
 the license of the collection:
 
@@ -44,3 +45,9 @@ SOFTWARE.
 This license covers the iTerm-Color-Schemes repository collection of themes. 
 
 The copyright/license for each individual theme belongs to the author of that theme.
+
+Rose Pine, Rose Pine Dawn: terminal colors from https://github.com/rose-pine/ghostty,
+commit 0ed1d24ea1baba810dd3381eeee4648b1edb3720. their window colors are Rose Pine's own too,
+darker or lighter where text would be hard to read. its license is the MIT License above, with:
+
+Copyright (c) Rosé Pine

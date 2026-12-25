@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Merge Dactyl's keys, programs and first-run settings into an app home."""
+"""Merge Dactyl's keys, programs and first-run settings into an app home. merge.ps1 is this for windows: change both."""
 import json
 import os
 import shutil
