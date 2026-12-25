@@ -5,7 +5,8 @@
 
 listens on unix sockets only. default socket: $XDG_RUNTIME_DIR/dactyl-rexd/server.sock
 """
-import argparse, base64, hashlib, itertools, json, os, platform, pwd, queue, re, secrets, shutil, socket, stat, struct, subprocess, sys
+import argparse, base64, hashlib, itertools, json, os, platform, pwd, queue, re, secrets, shutil, signal, socket, stat, struct
+import subprocess, sys
 import threading, time, uuid, zlib
 from datetime import datetime, timezone
 
@@ -22,6 +23,7 @@ REVISION = 31
 REX_VERSION = "1.0.1+dactyl-rexd"
 CONTROL, DATA_PROTOCOL = "rex.control.v1", "rex.data.terminal.v1"
 CREATOR = "com.superlogical.terminal"
+STOP = {signal.SIGTERM, signal.SIGINT}
 FLAVOR = CREATOR + ".shell"
 NAMESPACE = uuid.UUID("7d3f1c0a-5b2e-4f6e-9a57-2d5a1b9e0c41")
 MAX_MESSAGE, MAX_CONNECTIONS, MAX_TICKETS, MAX_BACKLOG = 1 << 20, 64, 256, 8 << 20
@@ -1767,16 +1769,21 @@ def main():
         sys.exit("dactyl-rexd: %s" % e)
     server.allow_destroy = args.allow_destroy
     server.paths = [os.path.abspath(os.path.expanduser(p)) for p in paths]
-    listeners = [listen(p) for p in server.paths]
     server.model.start()
+    # a python handler can miss a sleeping main thread; the wakeup fd gets the signal's number regardless
+    stop, woken = socket.socketpair()
+    woken.setblocking(False)
+    signal.set_wakeup_fd(woken.fileno(), warn_on_full_buffer=False)
+    for sig in STOP:
+        signal.signal(sig, lambda *_: None)
+    listeners = [listen(p) for p in server.paths]
     threading.Thread(target=server.reap, daemon=True).start()
     for listener in listeners:
         threading.Thread(target=server.accept, args=(listener,), daemon=True).start()
     server.log("listening on %s" % ", ".join(server.paths))
     try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        pass
+        while not STOP & set(stop.recv(64)):
+            pass
     finally:
         for p in server.paths:
             try:
@@ -1786,6 +1793,4 @@ def main():
 
 
 if __name__ == "__main__":
-    import signal
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     main()
