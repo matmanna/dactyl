@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { terminals, exec, checking, settings, layoutOptions, shared, setShared } from "herdr";
-import { reduced } from "./dactyl-motion.js";
+import { reduced, resting, during, STEPS } from "./dactyl-motion.js";
 
 let cache = { at: 0, map: new Map() };
 
@@ -46,14 +46,18 @@ export function lineOf(state, report) {
   return "";
 }
 
-// three dots, the middle one pulsing against the outer two (loop has no phase offset)
+// one swing of a dot, from dim to bright and back; the middle dot is half a swing behind the outer two
+const SWING = [0.3, 0.47, 0.83, 1, 0.83, 0.47];
+
 export function workingDots(t, gap = 3) {
-  const still = reduced();
-  const dot = (from, to) => {
-    const el = div().size(4).rounded(2).flex_none().bg(t.muted);
-    return still ? el.opacity(to) : el.loop("opacity", { from, to, period: 1100 });
+  const still = resting();
+  const dot = (behind) => {
+    const at = (step) => SWING[(step + behind) % STEPS];
+    if (still) return div().size(4).rounded(2).flex_none().bg(t.muted).opacity(at(STEPS / 2));
+    return div().relative().size(4).flex_none().children([...new Set(SWING)].map((level) =>
+      during(4, (step) => at(step) === level).absolute().left(0).top(0).rounded(2).bg(t.muted).opacity(level)));
   };
-  return h_flex().flex_none().gap(gap).items_center().children([dot(0.3, 1), dot(1, 0.3), dot(0.3, 1)]);
+  return h_flex().flex_none().gap(gap).items_center().children([dot(0), dot(STEPS / 2), dot(0)]);
 }
 
 // the mark at the end of a row: dots while working; other states show as a dot in the deck's cutout

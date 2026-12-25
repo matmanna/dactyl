@@ -6,6 +6,7 @@ import { check, fakeClock, fakeHost, finish } from "./harness.mjs";
 const here = new URL("..", import.meta.url).pathname;
 const load = fakeHost({
   "topbar.js": "mods/dactyl-topbar/main.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js", "welcome.js": "mods/dactyl-welcome/main.js",
+  "header.js": "mods/dactyl-pane-header/main.js",
 });
 
 const theme = { chrome: "#101010", raised: "#202020", hover: "#303030", selected: "#404040", background: "#000000", foreground: "#ffffff", muted: "#999999", dim: "#777777", needs: "#ff7a59", failed: "#f2615a", done: "#6fcf97", accent: "#2f6fd6", border: "#333333" };
@@ -16,7 +17,7 @@ globalThis.H = {
   theme: () => theme, layoutOptions: () => world.options, layout: () => ({}), layouts: () => [], settings: () => ({}), themes: () => [],
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; },
   spaces: () => world.spaces, panes: () => world.panes, agents: () => world.agents, terminals: () => world.terminals ?? [], machines: () => [],
-  focused: () => null, window: () => ({ visible: true, platform: "linux", buttons: false }), checking: () => true,
+  focused: () => null, window: () => ({ visible: true, active: true, ...world.window, platform: "linux", buttons: false }), checking: () => true,
   home: () => "/h", appHome: () => "/a", props: () => ({}), updates: () => null,
   nextCommand: () => new Promise(() => {}), exec: async () => ({ code: 1, stdout: "", stderr: "" }), readTextFile: async () => null, writeTextFile: async () => {},
   run: () => {}, openOverlay: () => "", closeOverlay: () => {}, notify: () => {}, fetch: async () => null,
@@ -39,7 +40,8 @@ const walk = (node, seen = []) => {
 };
 const idOf = (n) => n.calls.find((c) => c[0] === "id")?.[1];
 const has = (n, name) => n.calls.some((c) => c[0] === name);
-const moving = (tree) => walk(tree).filter((n) => ["loop", "spin", "spring", "transition"].some((m) => has(n, m)));
+const moving = (tree) => walk(tree).filter((n) => ["loop", "spin", "frames", "spring", "transition"].some((m) => has(n, m)));
+const last = (el, name) => el.calls.filter((c) => c[0] === name).at(-1)?.[1];
 const byId = (tree, id) => walk(tree).find((n) => idOf(n) === id);
 
 // the pure parts
@@ -223,8 +225,41 @@ check("reduce motion: the welcome card and mascot are still, eyes open", moving(
 world.options = { reduce_motion: "off" };
 check("the welcome moves otherwise", moving(draw((await load("welcome.js")).default)()).length > 0);
 
+// working marks: each step redraws the window, so all of them step together, and only in a window in front
+{
+  const { workingDots } = await load("dactyl-status.js");
+  const Header = (await load("header.js")).default;
+  const was = { panes: world.panes, props: globalThis.H.props };
+  world.panes = [{ pane: "p1", status: "working", program, cwd: "/h", focused: true }];
+  globalThis.H.props = () => ({ pane: "p1" });
+  const header = draw(Header);
+  const marks = { dots: () => workingDots(theme), spinner: header };
+  const steps = (tree) => walk(tree).flatMap((n) => n.calls.filter((c) => c[0] === "frames"));
+  for (const [name, mark] of Object.entries(marks)) {
+    const seen = steps(mark());
+    check(`the ${name} move in shared steps, not 30 times a second`, seen.length > 0 && seen.every((c) => c[1].length === motion.STEPS && c[2] === motion.STEP)
+      && !walk(mark()).some((n) => has(n, "loop") || has(n, "spin")));
+  }
+  const levels = (dot) => Array.from({ length: motion.STEPS }, (_, i) => dot.kids.filter((k) => k.calls.find((c) => c[0] === "frames")[1][i]).map((k) => last(k, "opacity")));
+  const [first, middle, third] = workingDots(theme).kids.map(levels);
+  check("a dot shows one brightness in each step", [first, middle, third].every((d) => d.every((shown) => shown.length === 1)));
+  check("the middle dot is dim when the outer two are bright", first[3][0] === 1 && middle[3][0] === 0.3 && middle[0][0] === 1 && String(first) === String(third));
+  const turns = steps(header()).map((c) => c[1].map((text) => text !== ""));
+  check("the spinner shows one turn in each step", turns.length === motion.STEPS && turns[0].every((_, i) => turns.filter((t) => t[i]).length === 1));
+  for (const [state, change] of [["unfocused", { active: false }], ["hidden", { visible: false }]]) {
+    world.window = change;
+    check(`in a window that is ${state} they hold still and stay drawn`, moving(marks.dots()).length === 0 && marks.dots().kids.length === 3 && moving(header()).length === 0
+      && walk(header()).some((n) => n.kind === "svg" && String(n.args[0]).endsWith("spinner-0.svg")));
+  }
+  world.window = {};
+  world.options = { reduce_motion: "on" };
+  check("reduce motion: they hold still in front too", moving(marks.dots()).length === 0 && moving(header()).length === 0);
+  world.options = { reduce_motion: "off" };
+  world.panes = was.panes;
+  globalThis.H.props = was.props;
+}
+
 const { div } = await load("gpui.js");
-const last = (el, name) => el.calls.filter((c) => c[0] === name).at(-1)?.[1];
 const ran = [];
 globalThis.H.run = (name) => ran.push(name);
 timers.length = 0;
