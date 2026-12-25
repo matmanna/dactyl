@@ -52,7 +52,11 @@ release() {
 #!/bin/sh
 case "\$1" in
   --version) echo "dcore $2" ;;
-  update) echo "\$0" >>"$D/core-updates"; cp "\$3" "\$0.new" && mv "\$0.new" "\$0" ;;
+  update)
+    # as the real one does without --force
+    new=\$("\$3" --version)
+    [ "\$(printf '%s\n' "\$new" "dcore $2" | sort -V | tail -n 1)" = "\$new" ] || { echo "\$new is older" >&2; exit 1; }
+    echo "\$0" >>"$D/core-updates"; cp "\$3" "\$0.new" && mv "\$0.new" "\$0" ;;
 esac
 EOF
   printf '#!/bin/sh\necho "herdr-app %s"\n' "$3" >"$w/app/herdr-app"
@@ -151,6 +155,29 @@ eq "a changed window app is replaced" "$("$SHARE/app/herdr-app")" "herdr-app 0.1
 
 release 0.1.0-beta.9 0.1.23 0.1.21
 has "never to an older version" "$(dactyl update)" "0.1.0 is the latest"
+state() { (cd "$SHARE" && find . -type f -exec sha256sum {} + | LC_ALL=C sort | sha256sum; run "$H/.local/bin/dactyl-core" --version); }
+before="$(state)"
+has "the installer stops before an older release" "$(run sh "$SITE/install.sh" || true)" "0.1.0-beta.9, which is older. nothing was changed"
+eq "and changes nothing" "$(state)" "$before"
+out="$(run env DACTYL_ALLOW_OLDER=1 sh "$SITE/install.sh")"
+has "unless it is allowed" "$out" "updated from 0.1.0"
+eq "then the older version is recorded" "$(version)" 0.1.0-beta.9
+eq "with its window app" "$("$SHARE/app/herdr-app")" "herdr-app 0.1.21"
+has "and the newer core is kept" "$out" "kept dcore 0.1.24"
+eq "as it was" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
+has "the same version installs again" "$(run sh "$SITE/install.sh")" "updated from 0.1.0-beta.9"
+release 0.1.0-beta.10 0.1.24 0.1.22
+has "beta.10 comes after beta.9" "$(run sh "$SITE/install.sh")" "updated from 0.1.0-beta.9"
+release 0.0.9 0.1.24 0.1.22
+echo '{' >"$SHARE/release.json"
+has "an unreadable record does not stop an install" "$(run sh "$SITE/install.sh")" "installed. open Dactyl"
+echo '{"version": "local"}' >"$SHARE/release.json"
+has "nor does one with no usable version" "$(run sh "$SITE/install.sh")" "updated from local"
+rm "$SHARE/release.json"
+has "nor does a missing one" "$(run sh "$SITE/install.sh")" "installed. open Dactyl"
+release 0.1.0 0.1.24 0.1.22
+has "a newer release installs without the variable" "$(run sh "$SITE/install.sh")" "updated from 0.0.9"
+release 0.1.0-beta.9 0.1.23 0.1.21
 
 # a release host that answers one question two ways
 cat >"$H/bin/curl" <<EOF

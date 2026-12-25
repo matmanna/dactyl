@@ -40,6 +40,10 @@ curl -fsSL https://get.dactyl.fly | sh
 - the installed version is written to `~/.local/share/dactyl/release.json`, last
 - `DACTYL_RELEASES_URL` picks another release host
 - `DACTYL_CHANNEL=stable` reads `client/stable.json`
+- a release older than the version in `release.json` is refused before anything is replaced
+  - `curl -fsSL https://get.dactyl.fly | DACTYL_ALLOW_OLDER=1 sh` installs it anyway
+  - a dactyl-core newer than the release's is kept, as its own updater refuses an older one
+  - the same version installs again, and a missing or unreadable `release.json` counts as nothing installed
 - `uninstall.sh` removes the window app, Dactyl's files, the launcher and its links, the resume service and the hooks the install added to claude code's and bob's settings
   - a settings file that is not valid json is not touched
   - a copy of the settings from before the install (`settings.json.bak-dactyl`) is removed when the result matches it, and kept when it does not
