@@ -8,7 +8,6 @@ import argparse
 import fcntl
 import json
 import os
-import platform
 import pty
 import select
 import shutil
@@ -20,18 +19,58 @@ import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
+
+import record
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLOCK = os.path.join(ROOT, "compat", "rex-lua", "examples", "tasks.lua")
 FRAME_BLOCK = os.path.join(ROOT, "bench", "tasks_frame.lua")
 SYNC_START, SYNC_END = b"\x1b[?2026h", b"\x1b[?2026l"
 WORDS = ["ship", "the map", "seed", "tide", "paint", "night", "kite", "export", "orch", "label"]
-# the block host asks dactyl-core which session it is in; this answers in its place, so none is needed
+# the block host asks dactyl-core which session it is in. these answer in its place, so none is needed:
+# a socket held by this script, and for runtimes from before they used the socket, a program in place of dcore
 CORE = """import json, sys
 for line in sys.stdin:
     print(json.dumps({"id": json.loads(line)["id"], "result": {"terminals": []}}), flush=True)
 """
+
+
+def answer(conn):
+    with conn, conn.makefile("rwb") as f:
+        try:
+            for line in f:
+                f.write(json.dumps({"id": json.loads(line)["id"], "result": {"terminals": []}}).encode() + b"\n")
+                f.flush()
+        except OSError:
+            pass
+
+
+def stand_in(folder):
+    path = os.path.join(folder, "dactyl-core", "default.sock")
+    os.makedirs(os.path.dirname(path), mode=0o700)
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen()
+
+    def serve():
+        while True:
+            try:
+                conn = server.accept()[0]
+            except OSError:
+                return
+            threading.Thread(target=answer, args=(conn,), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    program = os.path.join(folder, "bin", "dcore")
+    os.makedirs(os.path.dirname(program))
+    with open(program, "w") as f:
+        f.write("#!%s\n%s" % (sys.executable, CORE))
+    os.chmod(program, 0o700)
+    return server
+
+
 ORDER = ["move the selection", "mark a task done", "type in the filter", "clear the filter",
          "group by project", "change the sort order", "background update",
          "background update, sorted by progress"]
@@ -41,12 +80,11 @@ class Block:
     def __init__(self, args, folder):
         self.cols, self.rows = args.cols, args.lines
         self.bytes = []
-        env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "DACTYL_LUA_BIN") if k in os.environ}
-        env.update(XDG_RUNTIME_DIR=folder, XDG_STATE_HOME=os.path.join(folder, "state"), XDG_CONFIG_HOME=folder,
-                   TERM="xterm-256color", DACTYL_LUA_DCORE=os.path.join(folder, "dcore"))
-        with open(env["DACTYL_LUA_DCORE"], "w") as f:
-            f.write("#!%s\n%s" % (sys.executable, CORE))
-        os.chmod(env["DACTYL_LUA_DCORE"], 0o700)
+        env = {k: os.environ[k] for k in ("LANG", "DACTYL_LUA_BIN") if k in os.environ}
+        self.stand_in = os.path.join(folder, "bin", "dcore")
+        env.update(PATH=os.path.dirname(self.stand_in) + ":" + os.environ.get("PATH", "/usr/bin:/bin"), HOME=folder,
+                   XDG_RUNTIME_DIR=folder, XDG_STATE_HOME=os.path.join(folder, "state"), XDG_CONFIG_HOME=folder,
+                   TERM="xterm-256color")
         shutil.rmtree(env["XDG_STATE_HOME"], ignore_errors=True)
         options = {"count": args.count, "every": 0, "all_rows": args.all_rows}
         command = [sys.executable, "-B", os.path.join(args.runtime, "dactyl-block"), "run", args.block, "--id", "bench",
@@ -102,8 +140,8 @@ class Block:
         finally:
             s.close()
 
-    def memory(self):
-        """proportional set size of the block and what it started, in MB"""
+    def processes(self):
+        """the block and what it started, without the stand-in for dcore"""
         parents = {}
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
@@ -114,8 +152,17 @@ class Block:
         found = [self.pid]
         for pid in found:
             found += [child for child, parent in parents.items() if parent == pid]
-        total = 0
+        kept = []
         for pid in found:
+            with open("/proc/%d/cmdline" % pid, "rb") as f:
+                if self.stand_in.encode() not in f.read().split(b"\0"):
+                    kept.append(pid)
+        return kept
+
+    def memory(self):
+        """proportional set size of those processes, in MB"""
+        total = 0
+        for pid in self.processes():
             with open("/proc/%d/smaps_rollup" % pid) as f:
                 total += next(int(line.split()[1]) for line in f if line.startswith("Pss:"))
         return total / 1024
@@ -184,7 +231,7 @@ def main():
     ap.add_argument("--times", type=int, default=300, help="measured presses of each action in a run")
     ap.add_argument("--warmup", type=int, default=30)
     ap.add_argument("--starts", type=int, default=10, help="starts timed for the first draw, 1 or more")
-    ap.add_argument("--out", help="also write the numbers as json")
+    ap.add_argument("--out", help="json path (default: bench/results/<time>-blocks-<mode>.json)")
     args = ap.parse_args()
     args.runtime, args.block = os.path.abspath(args.runtime), os.path.abspath(args.block)
 
@@ -197,6 +244,12 @@ def main():
             f.write(source.read().replace("@TASKS@", BLOCK))
     found = {name: {"median": [], "p95": [], "bytes": []} for name in ORDER}
     memory, starts = [], []
+    report = record.start("blocks", "full" if args.runs >= 3 and args.times >= 300 and args.starts >= 10 else "quick", {
+        "block": os.path.basename(args.block), "count": args.count, "size": [args.cols, args.lines], "runs": args.runs,
+        "times": args.times, "warmup": args.warmup, "starts": args.starts, "all_rows": args.all_rows})
+    lua = shutil.which(os.environ.get("DACTYL_LUA_BIN") or "luajit") or shutil.which("lua5.1")
+    report["versions"] = {"runtime": record.scripts(args.runtime), "lua": record.binary(lua, ("-v",)) if lua else None}
+    server = stand_in(folder)
     try:
         for _ in range(args.starts):
             block = Block(args, folder)
@@ -216,11 +269,10 @@ def main():
             finally:
                 block.close()
     finally:
+        server.close()
         shutil.rmtree(folder, ignore_errors=True)
 
     result = {
-        "count": args.count, "size": [args.cols, args.lines], "runs": args.runs, "times": args.times,
-        "python": platform.python_version(), "all_rows": args.all_rows,
         "first_draw_ms": statistics.median(starts), "memory_mb": statistics.median(memory),
         "actions": {name: {k: statistics.median(v) for k, v in values.items()} for name, values in found.items()},
     }
@@ -229,9 +281,8 @@ def main():
         print("| %s | %.2f | %.2f | %d |" % (name, row["median"], row["p95"], row["bytes"]))
     print("| first draw | %.0f | | |" % result["first_draw_ms"])
     print("| memory, MB | %.0f | | |" % result["memory_mb"])
-    if args.out:
-        with open(args.out, "w") as f:
-            json.dump(result, f, indent=1)
+    report.update(result)
+    print("json: " + record.write(report, args.out))
 
 
 if __name__ == "__main__":

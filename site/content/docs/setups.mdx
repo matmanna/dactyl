@@ -73,7 +73,18 @@ clients/linux/setup/install.sh --apply
 - `--apply` installs into `~/.config/herdr-app` (or `$HERDR_APP_HOME`)
 - it also appends `restore_screen = true` to `~/.config/herdr-core/config.toml` when that key is missing, and reloads herdr-core's config
 - it merges Dactyl's `keys.json` and `programs.json` into the app's own, and sets `telemetry` to false if unset
-- back: pick another layout in herdr-app's settings. the installed files stay in the app home
+- like the plain install, it also changes things outside the app home:
+  - writes `~/.config/dactyl-core/config.toml` when there is none
+  - puts the hook scripts in `~/.local/share/dactyl` and adds them to Claude Code's and Bob's settings, when those exist
+  - starts a user service, `dactyl-agent-resume.service`
+  - links `dactyl` in `~/.local/bin`, and `rex` when no other `rex` is installed. `DACTYL_NO_LINKS=1` skips the links
+- back: pick another layout in herdr-app's settings. the installed files stay in the app home. for the rest:
+
+```sh
+for id in claude bob reporter; do python3 clients/linux/setup/agents.py off $id; done
+```
+
+- that removes the hooks and stops the service, and a later install leaves them off. delete the `dactyl` and `rex` links, the dactyl-core config and the `restore_screen` line by hand if you do not want them
 
 ## dactyl-core as a drop-in
 

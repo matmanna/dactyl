@@ -1,2 +1,3 @@
-results/
+results/*
+!results/*-full.json
 __pycache__/

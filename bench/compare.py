@@ -16,7 +16,7 @@ NOISE = 0.20
 # differences smaller than this are ignored whatever their percentage
 FLOOR = {"ms": 1.0, "MB": 2.0, "%": 0.5, "s": 0.05, "MB/s": 1.0, "ratio": 0.0}
 HIGHER = {"throughput_mb_s", "restart_survived", "restart_count_kept"}
-NEUTRAL = {"capture_history_kb"}
+NEUTRAL = {"capture_small_kb", "capture_lines_kb"}
 REPEATS = {"throughput_s"}
 
 
@@ -34,7 +34,9 @@ def ran(report, tool):
 
 
 def verdict(key, unit, old, new):
-    """better, worse or same: past the noise limit, and with no overlap between the two sets of runs"""
+    """better, worse or same: past the noise limit, and with no overlap between the two sets of runs. lost when only main has it"""
+    if old and not new:
+        return "lost"
     if not old or not new or key in NEUTRAL:
         return "same"
     d = new["median"] - old["median"]
@@ -58,6 +60,8 @@ def number(s, unit):
 
 
 def change(key, unit, old, new):
+    if old and not new:
+        return "**not measured**"
     if not old or not new:
         return ""
     v = verdict(key, unit, old, new)
@@ -81,7 +85,9 @@ def table(report, metrics, others, source):
         if base:
             cells = [number(old, unit), number(new, unit), change(key, unit, old, new)]
             v = verdict(key, unit, old, new)
-            if v != "same":
+            if v == "lost":
+                moved.append((v, f"- no result in this pr: {label}, {number(old, unit)} on main"))
+            elif v != "same":
                 moved.append((v, f"- {v}: {label}, {number(old, unit)} -> {number(new, unit)}" + ("" if unit == "ratio" else f" {unit}")))
         cells += [number(stat(source, t, key), unit) for t in others]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
@@ -100,6 +106,7 @@ def render(server, window, commit="", run_url="", ref_server=None, ref_window=No
     parts, moved = [], []
     compared = False
     borrowed = False
+    broken = False
     for title, report, ref, metrics, others, note in (
         ("server", server, ref_server, bench.METRICS, ["herdr", "rex"], "the background servers."),
         ("window", window, ref_window, windows.METRICS, ["herdr", "rexia", "rex-rune"],
@@ -116,17 +123,20 @@ def render(server, window, commit="", run_url="", ref_server=None, ref_window=No
         base = ran(report, "dactyl-main")
         compared = compared or base
         parts += [f"### {title}", "", note + ("" if base else " this pr changes nothing here, so there is no main column."), "", *lines, ""]
-        bad = failures(report, ["dactyl-main", "dactyl"]) + failures(source, others)
+        ours = failures(report, ["dactyl-main", "dactyl"])
+        broken = broken or bool(ours)
+        bad = ours + failures(source, others)
         if bad:
             parts += [f"did not finish: {', '.join(bad)}", ""]
     worse = [t for v, t in moved if v == "worse"]
     better = [t for v, t in moved if v == "better"]
+    lost = [t for v, t in moved if v == "lost"]
     if not compared:
         head = "no comparison with main in this run"
     elif not moved:
-        head = "no change beyond noise"
+        head = "a run did not finish" if broken else "no change beyond noise"
     else:
-        head = f"{len(worse)} worse, {len(better)} better than main"
+        head = (f"{len(lost)} without a result, " if lost else "") + f"{len(worse)} worse, {len(better)} better than main"
     foot = f"medians. a change counts when it is over {NOISE:.0%} and the runs do not overlap. this check never blocks a merge."
     if borrowed:
         when = f" of {ref_date}" if re.fullmatch(r"\d{4}-\d\d-\d\d", ref_date) else ""
@@ -135,7 +145,7 @@ def render(server, window, commit="", run_url="", ref_server=None, ref_window=No
         foot += f" commit {commit[:7]}."
     if re.fullmatch(r"https://github\.com/[\w./-]+", run_url):
         foot += f" [run]({run_url})"
-    return "\n".join([MARK, f"## benchmarks: {head}", "", *worse, *better, *([""] if moved else []), *parts, foot, ""])
+    return "\n".join([MARK, f"## benchmarks: {head}", "", *lost, *worse, *better, *([""] if moved else []), *parts, foot, ""])
 
 
 def load(path):
