@@ -1009,6 +1009,7 @@ class Host:
 
     def wait_proc(self, p, seconds=None):
         end = time.monotonic() + float(seconds) if seconds is not None else None
+        nap = 0.0005
         while p.popen.poll() is None or p.open > 0:
             left = 0.2
             if end is not None:
@@ -1016,10 +1017,30 @@ class Host:
                 if left <= 0:
                     return None
                 left = min(left, 0.2)
-            self.pump(left)
+            if p.open > 0:
+                self.pump(left)
+            else:
+                nap = min(nap * 2, 0.2)
+                self.pump_to_exit(p, left, nap)
             self.flush_cbs()
         self.flush_cbs()
         return p.result()
+
+    def pump_to_exit(self, p, timeout, nap):
+        """pump, back as soon as p exits. nap is how long to wait where the system cannot say when that is"""
+        fd = None
+        try:
+            fd = os.pidfd_open(p.popen.pid)
+            self.sel.register(fd, selectors.EVENT_READ, lambda: None)
+        except (AttributeError, OSError):
+            if fd is not None:
+                os.close(fd)
+            return self.pump(min(timeout, nap))
+        try:
+            self.pump(timeout)
+        finally:
+            self.sel.unregister(fd)
+            os.close(fd)
 
     def op_exec(self, req):
         i, p = self.start_proc(req.get("argv"), req.get("opts") or {}, False)
