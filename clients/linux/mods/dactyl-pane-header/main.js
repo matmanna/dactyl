@@ -6,11 +6,21 @@ import { paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
 import { askClose } from "./dactyl-close.js";
 import { wasDismissed } from "./dactyl-popup.js";
-import { reduced } from "./dactyl-motion.js";
+import { resting, during, STEPS } from "./dactyl-motion.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
 function icon(p, size, color) {
   return svg(p?.icon || "mods/dactyl-pane-header/terminal.svg").size(size).flex_none().text_color(color);
+}
+
+// spinner-<n>.svg is spinner-0.svg turned by n sixths
+function spinner(t) {
+  const turn = (n) => svg(`mods/dactyl-pane-header/spinner-${n}.svg`).size(12).flex_none().text_color(t.working);
+  if (resting()) return turn(0);
+  return div().relative().size(12).flex_none().children(Array.from({ length: STEPS }, (_, n) =>
+    div().absolute().left(0).top(0).h(12).overflow_hidden()
+      .child(during(12, (step) => step === n))
+      .child(turn(n).absolute().left(0).top(0))));
 }
 
 export default class DactylPaneHeader extends View {
@@ -57,7 +67,7 @@ export default class DactylPaneHeader extends View {
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .child(div().flex_1().truncate().text_color(t.dim).child(loc ? `${loc}${p.branch ? " · " + p.branch : ""}` : ""))
-      .when(st === "working", (el) => el.child(svg("mods/dactyl-pane-header/spinner.svg").size(12).flex_none().text_color(t.working).when(!reduced(), (s) => s.spin(900))))
+      .when(st === "working", (el) => el.child(spinner(t)))
       .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(st === "failed", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.failed)))
