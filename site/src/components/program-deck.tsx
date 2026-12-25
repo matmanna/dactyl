@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { PROGRAMS } from './program-icons';
+import { PROGRAMS, drawn } from './program-icons';
 
 export type Program = keyof typeof PROGRAMS;
 type Box = { x: number; y: number; w: number; h: number; r: number };
@@ -98,17 +98,17 @@ export function Deck({ programs, size, stacked = false, bounce = false, dot }: {
       </defs>
       {layers
         .map(({ program, box, turn, plain }, i) => {
-          const { bg, ink, d } = PROGRAMS[program];
+          const icon = PROGRAMS[program];
           return (
             <g key={program} mask={`url(#${id}m${i})`}>
               <g transform={turn || undefined}>
-                <rect {...rect(box)} fill={bg} />
+                <rect {...rect(box)} fill={icon.bg} />
                 {plain ? (
                   <rect {...rect(box)} fill="#000" opacity={0.1 * i} />
                 ) : (
                   <>
                     <rect {...rect(box)} fill={`url(#${id}l)`} />
-                    <path d={d} fill={ink} transform={`translate(${box.x + (box.w - 37.5) / 2} ${box.y + 13.25}) scale(1.5625)`} />
+                    <path {...drawn(icon, icon.ink)} transform={`translate(${box.x + (box.w - 37.5) / 2} ${box.y + 13.25}) scale(1.5625)`} />
                   </>
                 )}
                 <rect {...rect({ x: box.x + 0.75, y: box.y + 0.75, w: box.w - 1.5, h: box.h - 1.5, r: box.r - 0.75 })} fill="none" stroke="#fff" strokeOpacity=".16" strokeWidth="1.5" />
