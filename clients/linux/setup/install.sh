@@ -46,35 +46,11 @@ if ! command -v herdr-app >/dev/null 2>&1; then
   exit 1
 fi
 
-mkdir -p "$APP_HOME"/{layouts,mods,themes}
 echo "Installing Dactyl theme/layout/mods into $APP_HOME"
-cp "$HERE"/theme/*.json "$APP_HOME/themes/"
-python3 -I "$HERE/setup/merge.py" --layouts "$HERE/layout" "$APP_HOME/layouts"
-for dir in "$HERE"/mods/*/; do
-  mod="$(basename "$dir")"
-  mkdir -p "$APP_HOME/mods/$mod"
-  cp -R "$dir." "$APP_HOME/mods/$mod/"
-  cp "$HERE"/shared/*.js "$APP_HOME/mods/$mod/"
-done
-install -m 755 "$HERE/../../compat/herdr-app/hc" "$APP_HOME/mods/dactyl-core-switch/hc"
-python3 "$HERE/setup/rebrand.py" "$APP_HOME"
-rm -rf "$APP_HOME/dactyl/icons"
-mkdir -p "$APP_HOME/dactyl"
-cp -R "$HERE/icons" "$APP_HOME/dactyl/icons"
-python3 -I "$HERE/setup/small-icons.py" "$APP_HOME/dactyl/icons"
-cp "$HERE/assets/dactyl.png" "$APP_HOME/dactyl/icons/app.png"
-cp "$HERE/assets/sleep.svg" "$APP_HOME/dactyl/icons/sleep.svg"
-cp "$HERE/setup/agents.py" "$APP_HOME/dactyl/agents.py"
-mkdir -p "$APP_HOME/dactyl/lua"
-cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,luahost.py,luablock.py,rex.lua,ext.lua,sandbox.lua,rexlayout.py,sandbox.py,plugins.py,blockapi.py,rexplugin.py,coreconn.py} "$APP_HOME/dactyl/lua/"
-chmod +x "$APP_HOME"/dactyl/lua/{dactyl-lua,dactyl-block}
-mkdir -p "$APP_HOME/dactyl/rex"
-cp "$HERE"/../../compat/rex-bridge/{dactyl-rex,rexlink.py,rexpane.py} "$APP_HOME/dactyl/rex/"
-chmod +x "$APP_HOME/dactyl/rex/dactyl-rex"
-[ -e "$APP_HOME/dactyl/sequences.json" ] || cp "$HERE/assets/sequences.json" "$APP_HOME/dactyl/sequences.json"
 OWN=--own-home
 [ "$APPLY" -eq 0 ] || OWN=
-python3 -I "$HERE/setup/merge.py" "$HERE" "$APP_HOME" $OWN
+python3 -I "$HERE/setup/assets.py" "$APP_HOME" $OWN
+python3 "$HERE/setup/rebrand.py" "$APP_HOME"
 
 # Only the real home touches herdr-core config (restore_screen = true, D10).
 if [ "$APPLY" -eq 1 ] && command -v hc >/dev/null 2>&1; then
