@@ -112,14 +112,12 @@ RUNTIMES = ("node", "bun", "deno", "python")
 
 
 def agent(argv):
-    names = [Path(a).name for a in argv[:3]]
-    for name in ("codex", "opencode", "crush"):
-        if name in names:
-            return name, argv[names.index(name) + 1:]
-    at = 1 if names[0].startswith(RUNTIMES) and len(names) > 1 else 0
-    if names[at] in RESUME:
-        return names[at], argv[at + 1:]
-    return None, []
+    at = 0
+    if Path(argv[0]).name.startswith(RUNTIMES):
+        words = (i for i, a in enumerate(argv) if i and not a.startswith("-") and a not in ("run", "x"))
+        at = next(words, 0)
+    name = Path(argv[at]).name
+    return (name, argv[at + 1:]) if name in FIND or name in RESUME else (None, [])
 
 
 def resume(name, rest):
