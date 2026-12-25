@@ -176,11 +176,31 @@ def upload(machine, sources, dest, progress):
     return [os.path.join(folder, n) for n in names]
 
 
-def inside(member, path):
-    """what may leave a machine's archive: no absolute names, none that lead out of the folder, no devices"""
-    if not (member.isreg() or member.isdir() or member.issym() or member.islnk()):
-        return None
-    return tarfile.tar_filter(member, path).replace(mode=member.mode & 0o777, deep=False)
+def inside():
+    """what may leave a machine's archive: each name once and below the folder, nothing through a link, no devices"""
+    kinds = {}
+
+    def check(member, path):
+        name = os.path.normpath(member.name)
+        above = [name[:i] for i, c in enumerate(name) if c == "/"]
+        if os.path.isabs(member.name) or ".." in member.name.split("/") or any(kinds.get(a, "dir") != "dir" for a in above):
+            raise CopyError(f"{member.name} leads out of the folder")
+        if member.issym():
+            kind = "link"
+        elif member.isdir():
+            kind = "dir"
+        elif member.isreg() or member.islnk():
+            kind = "file"
+        else:
+            return None
+        if name in kinds and (kind, kinds[name]) != ("dir", "dir"):
+            raise CopyError(f"{member.name} is there twice")
+        if member.islnk() and kinds.get(os.path.normpath(member.linkname)) != "file":
+            raise CopyError(f"{member.name} is a link to something else")
+        kinds[name] = kind
+        return tarfile.tar_filter(member, path).replace(mode=member.mode & 0o777, deep=False)
+
+    return check
 
 
 def download(machine, patterns, dest, recursive, progress):
@@ -208,7 +228,7 @@ def download(machine, patterns, dest, recursive, progress):
                 folder = to if kind == "d" else to + ".d"
                 os.mkdir(folder)
                 with tarfile.open(fileobj=held) as tar:
-                    tar.extractall(folder, filter=inside)
+                    tar.extractall(folder, filter=inside())
                 if kind == "f":
                     got = os.path.join(folder, name)
                     if not os.path.isfile(got) or os.path.islink(got):

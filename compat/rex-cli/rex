@@ -66,8 +66,13 @@ def emit_json(value):
         emit(json.dumps(value, separators=(",", ":")))
 
 
-def table(headers, rows):
-    rows = [[("" if c is None else str(c)) for c in r] for r in rows]
+def shown(text, keep=""):
+    """text for a terminal, with control characters written out"""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", lambda m: m[0] if m[0] in keep else ascii(m[0])[1:-1], str(text))
+
+
+def table(headers, rows, clean=shown):
+    rows = [[("" if c is None else clean(c)) for c in r] for r in rows]
     widths = [len(h) for h in headers]
     for r in rows:
         for i, c in enumerate(r):
@@ -663,7 +668,7 @@ def focus_new(ctx, opts, addr, space):
     try:
         ctx.check_client()
     except Fail as e:
-        sys.stderr.write(e.message + "\n")
+        sys.stderr.write(shown(e.message, "\n\t") + "\n")
         return
     ctx._app_ls = None
     try:
@@ -754,7 +759,7 @@ def cmd_session_ls(ctx, opts, pos, command):
             emit(s["id"])
         return
     table(["ID", "LABEL", "WINDOWS", "BLOCKS"],
-          [[show_id(s["id"], opts), s["label"], len(s["windows"]), len(s["blocks"])] for s in sessions])
+          [[show_id(s["id"], opts), s["label"], len(s["windows"]), len(s["blocks"])] for s in sessions], clean=str)
 
 
 def cmd_session_inspect(ctx, opts, pos, command):
@@ -764,9 +769,9 @@ def cmd_session_inspect(ctx, opts, pos, command):
     if opts.get("json"):
         return emit_json(info)
     emit(f"session  {s['id']}")
-    emit(f"label    {s['label']}")
+    emit(f"label    {shown(s['label'])}")
     for w in s["windows"]:
-        emit(f"window   {w['id']}  {w['label'] or '-'}  {len(w['blocks'])} blocks")
+        emit(f"window   {w['id']}  {shown(w['label'] or '-')}  {len(w['blocks'])} blocks")
 
 
 def set_labels(ctx, blocks, key, value):
@@ -803,7 +808,9 @@ def place(opts, items, me, kind):
         if not opts["index"].isdigit() or int(opts["index"]) < 1:
             raise Fail(USAGE, "rex: --index counts from one")
         return min(int(opts["index"]), len(items))
-    anchor = need(kind, opts[given[0]], others)
+    anchor = need(kind, opts[given[0]], items, positional=kind == "window")
+    if anchor is me:
+        return items.index(me) + 1
     return others.index(anchor) + (1 if given[0] == "before" else 2)
 
 
@@ -937,7 +944,7 @@ def cmd_worktree_new(ctx, opts, pos, command):
         if made.returncode != 0 and not any(t["path"] == path for t in worktrees(ctx)):
             raise Fail(FAILED, "rex: " + made.stderr.strip())
         if made.returncode != 0:
-            sys.stderr.write("rex: the worktree was made, but its checkout hook failed: " + made.stderr.strip() + "\n")
+            sys.stderr.write("rex: the worktree was made, but its checkout hook failed: " + shown(made.stderr.strip(), "\n\t") + "\n")
     space, tab = new_id("sp"), new_id("tb")
     rec = spawn(ctx, {**opts, "cwd": path}, command, space, tab, session_label=branch)
     name_in_window(ctx, "space.rename", space, branch)
@@ -1020,10 +1027,10 @@ def cmd_window_inspect(ctx, opts, pos, command):
     if opts.get("json"):
         return emit_json(info)
     emit(f"window   {w['id']}")
-    emit(f"label    {w['label'] or '-'}")
+    emit(f"label    {shown(w['label'] or '-')}")
     emit(f"session  {w['session']['id']}")
     for b in w["blocks"]:
-        emit(f"block    {b['id']}  {b['label'] or '-'}")
+        emit(f"block    {b['id']}  {shown(b['label'] or '-')}")
 
 
 def cmd_window_focus(ctx, opts, pos, command):
@@ -1048,14 +1055,17 @@ def cmd_window_move(ctx, opts, pos, command):
     w = pick_window(ctx, opts, pos[0] if pos else None)
     session = w["session"]
     if opts.get("to") is not None:
-        if any(opts.get(k) is not None for k in ("before", "after", "index")):
-            raise Fail(USAGE, "rex: give --to or a position, not both")
         target = need("session", opts["to"], ctx.world.sessions)
+        placed = any(opts.get(k) is not None for k in ("before", "after", "index"))
+        if target is session and placed:
+            return cmd_window_move(ctx, {**opts, "to": None}, [w["id"]], command)
         if target is not session:
+            index = place(opts, target["windows"] + [w], w, "window") - 1 if placed else None
+
             def change(doc):
                 rexlayout.materialize(doc, session)
                 rexlayout.materialize(doc, target)
-                rexlayout.move_tab(doc, w["raw"], target["raw"])
+                rexlayout.move_tab(doc, w["raw"], target["raw"], index)
 
             ctx.relayout(change)
             for b in w["blocks"]:
@@ -1299,6 +1309,26 @@ METHODS = {
 }
 
 
+METHOD_ARGS = {
+    "format": "format? trim? unwrap?", "write": "data", "input": "parts", "resize": "columns rows",
+    "set_theme": "foreground? background? cursor?",
+}
+
+
+def arg_list(text):
+    return [{"name": a.rstrip("?"), "required": not a.endswith("?")} for a in text.split()]
+
+
+def block_creators():
+    """what the configuration file adds: a creator's name and its methods"""
+    module = sibling("plugins")
+    config = module.lua().config_file() if module else None
+    if not config:
+        return {}
+    return {c["name"]: (c.get("api") or {}).get("methods") or {} for c in module.creators(module.report(config))
+            if c["name"] != CREATOR}
+
+
 def cmd_block_inspect(ctx, opts, pos, command):
     b = pick_block(ctx, opts, pos[0] if pos else None)
     info = {**block_view(b), "methods": [{"name": k, "description": v} for k, v in METHODS.items()],
@@ -1314,8 +1344,8 @@ def cmd_block_inspect(ctx, opts, pos, command):
     if opts.get("json"):
         return emit_json(info)
     for key in ("block_id", "label", "session_id", "window_id", "state", "cwd", "title"):
-        emit(f"{key.ljust(11)}{info[key] if info[key] not in (None, '') else '-'}")
-    emit("command    " + " ".join(info["command"] or []))
+        emit(f"{key.ljust(11)}{shown(info[key]) if info[key] not in (None, '') else '-'}")
+    emit("command    " + shown(" ".join(info["command"] or [])))
     emit("methods    " + " ".join(m["name"] for m in info["methods"]))
     for name, m in sorted(own.items()):
         emit(f"  {name.ljust(14)}{m.get('description') or m.get('title') or ''}".rstrip())
@@ -1503,7 +1533,7 @@ def cmd_move(ctx, opts, pos, command):
         raise Fail(USAGE, "rex: DIRECTION is right, left, above or below")
     check_split(opts)
     anchor = pick_block(ctx, opts, pos[-1])
-    block = pick_block(ctx, {}, pos[0]) if len(pos) == 3 else pick_block(ctx, {})
+    block = pick_block(ctx, {"session": opts.get("session")}, pos[0]) if len(pos) == 3 else pick_block(ctx, {})
     if block is anchor:
         raise Fail(FAILED, "rex: a block cannot be moved next to itself")
     if block["session"] is not anchor["session"] or not anchor["window"] or not block["window"]:
@@ -1547,8 +1577,13 @@ def cmd_focus(ctx, opts, pos, command):
     w = ctx.world
     scope = pick_session(ctx, opts) if opts.get("session") is not None else None
     blocks = scope["blocks"] if scope else w.visible_blocks()
+    if opts.get("window") is not None:
+        blocks = pick_window(ctx, opts)["blocks"]
     block = match("block", target, blocks)
     if block:
+        # a label or the end of an id may name a window too, and a full id or address may not
+        if target.split(":", 1)[-1] != block["addr"] and match("window", target, scope["windows"] if scope else w.windows()):
+            raise Fail(NOT_FOUND, f'Error: target "{target}" is ambiguous: it names a block and a window. use a full id')
         return ctx.app_do("pane.focus", {"terminal": block["addr"]})
     windows = (scope or pick_session(ctx, opts))["windows"]
     ctx.app_do("tab.select", {"id": need("window", target, windows, positional=True)["raw"]})
@@ -1715,7 +1750,14 @@ def cmd_actions(ctx, opts, pos, command):
         actions = window_actions(ctx)
     else:
         actions = config_actions()
-        actions += [{"name": f"{CREATOR}.{k}", "description": v, "args": []} for k, v in METHODS.items()]
+        actions += [{"name": f"{CREATOR}.{k}", "description": v, "args": arg_list(METHOD_ARGS.get(k, ""))}
+                    for k, v in METHODS.items()]
+        for creator, methods in sorted(block_creators().items()):
+            for name, m in sorted(methods.items()):
+                schema = m.get("args") or m.get("input_schema") or {}
+                actions.append({"name": f"{creator}.{name}", "description": m.get("description") or m.get("title") or "",
+                                "args": [{"name": k, "required": k in (schema.get("required") or [])}
+                                         for k in sorted(schema.get("properties") or {})]})
     if opts.get("json"):
         return emit_json({"actions": actions})
     table(["ACTION", "ARGS", "DESCRIPTION"],
@@ -1762,8 +1804,12 @@ def cmd_do(ctx, opts, pos, command, original=()):
         args[k] = typed(v)
     if name.startswith((CREATOR + ".", CREATOR_ALIAS + ".")):
         return cmd_block_call(ctx, opts, [name, json.dumps(args)], None)
-    ctx.check_client()
     mapped = lua(ctx).CLIENT_ACTIONS.get(name)
+    if not mapped:
+        for creator in block_creators():
+            if name.startswith(creator + "."):
+                return cmd_block_call(ctx, opts, [name[len(creator) + 1:], json.dumps(args)], None)
+    ctx.check_client()
     if mapped:
         command_name, spec = mapped
         given, args = args, {}
@@ -1857,6 +1903,9 @@ def cmd_wait(ctx, opts, pos, command):
     w = ctx.world
     scope = pick_session(ctx, opts) if opts.get("session") is not None else None
     pool = [b for b in w.visible_blocks() if scope is None or b["session"] is scope]
+    if opts.get("window") is not None:
+        inside = pick_window(ctx, opts)
+        pool = [b for b in pool if b["window"] is inside]
     block = match("block", pos[0], pool)
     if block:
         payload, code = wait_exit(ctx, block["addr"], deadline)
@@ -1946,7 +1995,7 @@ def cmd_events(ctx, opts, pos, command):
             emit(json.dumps(event, separators=(",", ":")))
         else:
             where = f"  session {short('session:' + space)}" if space and kind.startswith("block") else ""
-            emit(f"{time.strftime('%H:%M:%S')}  {kind.ljust(20)}  {ident.ljust(8)}{where}  {detail}".rstrip())
+            emit(f"{time.strftime('%H:%M:%S')}  {kind.ljust(20)}  {ident.ljust(8)}{where}  {shown(detail)}".rstrip())
 
     def term(addr, name, payload, space):
         body = {"block_id": "block:" + addr, "creator_name": CREATOR, "name": name, "payload": payload}
@@ -2196,11 +2245,21 @@ def cmd_server_stop(ctx, opts, pos, command):
     if ctx.machine:
         raise Fail(FAILED, "rex: server stop only stops a server on this machine")
     if not os.path.exists(ctx.socket_path()):
+        if opts.get("discard"):
+            raise Fail(FAILED, "rex: no server is running, and only a running one can delete its saved terminals")
         return
     if opts.get("if_idle"):
-        status = ctx.core.call("server.status")
-        if status.get("live"):
-            raise Fail(FAILED, f"rex: the server still has {status['live']} live terminals")
+        sessions, live = len(ctx.world.sessions), ctx.core.call("server.status").get("live")
+        attached = len(ctx.core.call("viewer.list").get("clients", [])) if "viewer_list" in ctx.features else 0
+        busy = [f"{n} {what}{'' if n == 1 else 's'}" for n, what in
+                ((sessions, "session"), (live, "live terminal"), (attached, "attached client")) if n]
+        if busy:
+            raise Fail(FAILED, "rex: the server is in use, so it still runs: " + ", ".join(busy))
+    if opts.get("discard"):
+        end_blocks(ctx, [b for b in ctx.world.blocks if "/" not in b["addr"]])
+        left = [b["id"] for b in ctx.refresh().blocks if "/" not in b["addr"]]
+        if left:
+            raise Fail(FAILED, "rex: the server still runs, these could not be deleted: " + " ".join(left))
     ctx.core.call("server.stop")
 
 
@@ -2214,11 +2273,11 @@ def cmd_server_logs(ctx, opts, pos, command):
             lines = f.read().splitlines()
             keep = lines if opts.get("all") else lines[-int(opts.get("lines", 200)):]
             for line in keep:
-                emit(line)
+                emit(shown(line, "\t"))
             while opts.get("follow"):
                 line = f.readline()
                 if line:
-                    emit(line.rstrip("\n"))
+                    emit(shown(line.rstrip("\n"), "\t"))
                 else:
                     time.sleep(0.3)
     except OSError as e:
@@ -2337,7 +2396,7 @@ def cmd_whoami(ctx, opts, pos, command):
     emit(f"server   {info['server']['address']}")
     emit(f"core     {info['server']['name']} {info['server']['version']}")
     for key in ("session_id", "window_id", "block_id"):
-        emit(f"{key.split('_')[0].ljust(9)}{info['location'][key] or '-'}")
+        emit(f"{key.split('_')[0].ljust(9)}{shown(info['location'][key] or '-')}")
 
 
 def cmd_version(ctx, opts, pos, command):
@@ -2461,6 +2520,8 @@ def cmd_open(ctx, opts, pos, command):
     if not opener:
         raise Fail(FAILED, "rex: no xdg-open on this machine")
     for item in pos:
+        if item.startswith("-") and not os.path.exists(item):
+            raise Fail(USAGE, f"rex: {item} is not a URL or a file")
         target = os.path.abspath(item) if os.path.exists(item) else item
         ctx.note(f"opening {target} with {opener}")
         if subprocess.run([opener, target]).returncode != 0:
@@ -2518,7 +2579,7 @@ def cmd_cp(ctx, opts, pos, command):
 
     def progress(text):
         if opts.get("progress"):
-            sys.stderr.write(text + "\n")
+            sys.stderr.write(shown(text) + "\n")
 
     machine = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=600), label)
     try:
@@ -2806,34 +2867,62 @@ def completion_words():
     return sorted(top), {k: sorted(v) for k, v in subs.items()}
 
 
+def completion_flags():
+    """command path -> its flags"""
+    found = {}
+    for path, entry in {**COMMANDS, **{a: COMMANDS[p] for a, p in ALIASES.items()}}.items():
+        found[" ".join(path)] = " ".join(sorted(n for n in entry[1] if n.startswith("--")) + ["--help"])
+    return found
+
+
 def cmd_completion(shell):
     def run(ctx, opts, pos, command):
         top, subs = completion_words()
+        flags = completion_flags()
         if shell == "bash":
             emit("_rex() {")
-            emit('  local cur="${COMP_WORDS[COMP_CWORD]}" words')
+            emit('  local cur="${COMP_WORDS[COMP_CWORD]}" words flags=""')
             emit('  case "${COMP_WORDS[1]}" in')
             for k, v in subs.items():
                 emit(f'    {k}) words="{" ".join(v)}" ;;')
             emit(f'    *) words="" ;;')
             emit("  esac")
-            emit(f'  [ "$COMP_CWORD" -eq 1 ] && words="{" ".join(top)}"')
+            for test in ('${COMP_WORDS[1]}', '${COMP_WORDS[1]} ${COMP_WORDS[2]}'):
+                emit(f'  case "{test}" in')
+                for k, v in flags.items():
+                    if (" " in k) == (" " in test):
+                        emit(f'    "{k}") flags="{v}" ;;')
+                emit("  esac")
+            emit('  [ "$COMP_CWORD" -gt 2 ] && words=""')
+            emit(f'  [ "$COMP_CWORD" -eq 1 ] && words="{" ".join(top)}" flags=""')
+            emit('  [ "${cur#-}" = "$cur" ] || words="$flags"')
             emit('  COMPREPLY=($(compgen -W "$words" -- "$cur"))')
             emit("}")
-            emit("complete -o default -F _rex rex")
+            emit("complete -o default -F _rex rex dactyl")
         elif shell == "zsh":
-            emit("#compdef rex")
+            emit("#compdef rex dactyl")
             emit("_rex() {")
             emit("  if (( CURRENT == 2 )); then")
             emit(f"    compadd {' '.join(top)}")
             emit("    return")
             emit("  fi")
+            emit('  if [[ "$words[CURRENT]" == -* ]]; then')
+            for test, size in (("$words[2] $words[3]", 2), ("$words[2]", 1)):
+                emit(f'    case "{test}" in')
+                for k, v in flags.items():
+                    if len(k.split()) == size:
+                        emit(f'      "{k}") compadd -- {v}; return ;;')
+                emit("    esac")
+            emit("    return")
+            emit("  fi")
             emit('  case "$words[2]" in')
             for k, v in subs.items():
                 emit(f"    {k}) (( CURRENT == 3 )) && compadd {' '.join(v)} ;;")
+            emit("    *) _files; return ;;")
             emit("  esac")
+            emit("  (( CURRENT > 3 )) && _files")
             emit("}")
-            emit('if [ "$funcstack[1]" = "_rex" ]; then _rex "$@"; else compdef _rex rex; fi')
+            emit('if [ "$funcstack[1]" = "_rex" ]; then _rex "$@"; else compdef _rex rex dactyl; fi')
         elif shell == "nu":
             for name, words in [("rex", top)] + [(f"rex {k}", v) for k, v in subs.items()]:
                 complete = f"nu-complete {name}"
@@ -2855,10 +2944,17 @@ def cmd_completion(shell):
             emit("  }")
             emit("}")
         else:
-            emit("complete -c rex -f")
-            emit(f"complete -c rex -n __fish_use_subcommand -a '{' '.join(top)}'")
-            for k, v in subs.items():
-                emit(f"complete -c rex -n '__fish_seen_subcommand_from {k}' -a '{' '.join(v)}'")
+            for name in ("rex", "dactyl"):
+                emit(f"complete -c {name} -f")
+                emit(f"complete -c {name} -n __fish_use_subcommand -a '{' '.join(top)}'")
+                for k, v in subs.items():
+                    words = " ".join(v)
+                    emit(f"complete -c {name} -n '__fish_seen_subcommand_from {k}; "
+                         f"and not __fish_seen_subcommand_from {words}' -a '{words}'")
+                for k, v in flags.items():
+                    first, _, second = k.partition(" ")
+                    test = f"__fish_seen_subcommand_from {first}" + (f"; and __fish_seen_subcommand_from {second}" if second else "")
+                    emit(f"complete -c {name} -n '{test}' " + " ".join(f"-l {x[2:]}" for x in v.split()))
     return run
 
 
@@ -2950,7 +3046,7 @@ COMMANDS = {
     ("forward", "close"): (cmd_forward_close, spec("-s|--session= --orphaned! --all!"), "[FORWARD...]", "close forwards"),
     ("server", "start"): (cmd_server_start, spec("--env=* --json!"), "", "start dactyl-core if it is not running"),
     ("server", "status"): (cmd_server_status, spec("--json!"), "", "show the running dactyl-core"),
-    ("server", "stop"): (cmd_server_stop, spec("--if-idle!"), "", "stop dactyl-core"),
+    ("server", "stop"): (cmd_server_stop, spec("--if-idle! --discard!"), "", "stop dactyl-core; --discard deletes its terminals first"),
     ("server", "logs"): (cmd_server_logs, spec("--follow! --state-dir= -n|--lines= --all!"), "", "print the dactyl-core log"),
     ("config", "check"): (cmd_config_check, spec("--json!"), "[PATH]", "load a configuration file and report on it"),
     ("config", "reload"): (cmd_config_reload, spec("--json!"), "", "have running blocks and plugins read the configuration again"),
@@ -3084,7 +3180,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except Fail as e:
-        sys.stderr.write(e.message + "\n")
+        sys.stderr.write(shown(e.message, "\n\t") + "\n")
         sys.exit(e.code)
     except KeyboardInterrupt:
         sys.exit(INTERRUPTED)

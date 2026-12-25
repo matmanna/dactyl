@@ -176,6 +176,7 @@ start-up time
 - block ids are `block:t7`, as in the command line. a bare `t7` is still accepted
 - windows made with the earlier `rex.window` label are not listed; windows are the window's tabs
 - `format` returns `{ content, format }`, where it returned `text`
+- a `command` runs through a login shell, where it was started directly. `shell = "none"` starts it directly
 - the creator name is `com.superlogical.terminal`
 
 ## speed

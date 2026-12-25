@@ -140,8 +140,13 @@ SECOND=("${NOAPP[@]}" DC_SESSION=s2)
 SECOND_PID="$("${SECOND[@]}" "$REX" server start --env MARK=1 --json | J "d['pid']")"
 [ "$SECOND_PID" != "$SERVER_PID" ] && ok || bad "server start did not start a second server"
 "${SECOND[@]}" "$REX" run --shell=none --wait -- sh -c 'test "$MARK" = 1' >/dev/null; eq "server start --env reaches programs" "$?" "0"
-"${SECOND[@]}" "$REX" server stop; sleep 1
+"${SECOND[@]}" "$REX" new gone -- sleep 600 >/dev/null
+"${SECOND[@]}" "$REX" server stop --discard; sleep 1
 kill -0 "$SECOND_PID" 2>/dev/null && { bad "server stop left the server running"; kill "$SECOND_PID"; } || ok
+code "server stop --discard with no server" 1 "${SECOND[@]}" "$REX" server stop --discard
+"${SECOND[@]}" "$REX" server start >/dev/null
+eq "server stop --discard leaves no terminals" "$("${SECOND[@]}" dcore ls --all --json | J "len(d['terminals'])")" "0"
+"${SECOND[@]}" "$REX" server stop --if-idle; sleep 1
 
 # a socket set in dactyl-core's own configuration
 mkdir -p "$D/c3/dactyl-core"
@@ -413,7 +418,12 @@ eq "block call modes" "$(R block call -b logs modes | J "d['alt_screen']")" "Fal
 eq "block call program_resume_records" "$(R block call -b logs program_resume_records | J "d['records']")" "[]"
 has "block inspect lists them all" "$(R block inspect logs --json)" "program_resume_records"
 code "block call unknown method" 1 R block call -b logs nope
+NAMED="$(R new "$(printf 'a\033]0;b\007c')" --json -- sleep 600 | J "d['session_id']")"
+eq "control characters in a name are written out" "$(R session inspect "$NAMED" | sed -n 's/^label  *//p')" 'a\x1b]0;b\x07c'
+lacks "and in a table" "$(R window ls -A; R block ls -A)" "$(printf '\033')"
+R kill "$NAMED"
 has "actions" "$(R actions --json)" "com.superlogical.terminal.write"
+eq "actions list arguments" "$(R actions --json | J "[a['args'] for a in d['actions'] if a['name'].endswith('terminal.resize')][0][0]")" "{'name': 'columns', 'required': True}"
 has "api list" "$(R api list -q)" "terminal.list"
 has "api list has rex's methods" "$(R api list -q)" "session.new_window"
 eq "api list names a method once" "$(R api list -q | sort | uniq -d)" ""
@@ -573,6 +583,7 @@ rex.block_type{ name = "test.pad.page", draw = function() end,
 rex.bind("n", "test.pad.page.rename")
 EOF
 has "keymap block column" "$(R keymap)" "BLOCK TYPE"
+eq "actions list a block type's methods" "$(R actions --json | J "[a['args'] for a in d['actions'] if a['name'].endswith('.rename')]")" "[[{'name': 'name', 'required': True}]]"
 eq "keymap block binding" "$(R keymap --json | J "[(b['keys'], b['action']) for b in d['bindings'] if b.get('block_type') == 'test.pad.page']")" "[(['n'], 'rename')]"
 eq "block types lists default keys" "$(R block types --json | J "[(k['key'], k['action'], k['title']) for t in d['block_types'] if t['flavor'] == 'test.pad.page' for k in t['keys']]")" "[('r', 'rename', 'Rename')]"
 eq "block creator lists default keys" "$(R api call block_creator.list | J "[c['api']['keys'][0]['key'] for c in d['creators'] if c['name'] == 'test.pad']")" "['r']"
@@ -699,6 +710,11 @@ R completion bash >"$D/c.bash"; bash -n "$D/c.bash" && ok || bad "bash completio
 has "bash completion words" "$(cat "$D/c.bash")" "forward"
 if command -v zsh >/dev/null; then R completion zsh >"$D/_rex"; zsh -n "$D/_rex" && ok || bad "zsh completion does not parse"; else echo "note: zsh not found, its completion script is not syntax checked"; fi
 if command -v fish >/dev/null; then R completion fish >"$D/rex.fish"; "${BASE[@]}" fish -n "$D/rex.fish" && ok || bad "fish completion does not parse"; else echo "note: fish not found, its completion script is not syntax checked"; fi
+comp() { bash -c '. "$1"; shift; COMP_WORDS=("$@"); COMP_CWORD=$(($# - 1)); _rex; echo "${COMPREPLY[*]}"' x "$D/c.bash" "$@"; }
+eq "bash completes a flag" "$(comp rex run --sp)" "--split"
+eq "bash completes a flag of a subcommand, for dactyl too" "$(comp dactyl session move --b)" "--before"
+eq "bash completes a subcommand" "$(comp rex session mo)" "move"
+if command -v fish >/dev/null; then eq "fish completes a flag" "$("${BASE[@]}" fish -N -c "source $D/rex.fish; complete -C 'rex run --sp'")" "--split"; fi
 has "completion nu" "$(R completion nu)" 'export extern "rex session" [command?: string@"nu-complete rex session"'
 has "completion powershell" "$(R completion powershell)" "Register-ArgumentCompleter -Native -CommandName rex"
 command -v nu >/dev/null || echo "note: nu not found, its completion script is not syntax checked"
@@ -813,6 +829,42 @@ code "cp from a machine, missing" 1 R cp 'box:far/none*' "$D/work/got"
 R cp "box:far/in/\$(touch owned)*" "$D/work/got" 2>/dev/null
 [ -e "$D/work/owned" ] || [ -e "$D/home/owned" ] && bad "a name was run by a shell" || ok
 eq "cp with machines leaves no hidden folder" "$(hidden)" ""
+eq "cp checks an archive's names" "$(cd "$D/work" && python3 -B - "$(dirname "$REX")" <<'EOF'
+import io, os, sys, tarfile, tempfile
+sys.path.insert(0, sys.argv[1])
+import machinecp
+FILE, SYM, HARD, DIR = tarfile.REGTYPE, tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.DIRTYPE
+
+
+def run(*members):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w") as tar:
+        for name, kind, link in members:
+            m = tarfile.TarInfo(name)
+            m.type, m.linkname, m.size, m.mode = kind, link, 3 if kind == FILE else 0, 0o755
+            tar.addfile(m, io.BytesIO(b"new"))
+    data.seek(0)
+    with tempfile.TemporaryDirectory() as top:
+        victim = os.path.join(top, "victim")
+        with open(victim, "w") as f:
+            f.write("old")
+        os.mkdir(top + "/to")
+        try:
+            with tarfile.open(fileobj=data) as tar:
+                tar.extractall(top + "/to", filter=machinecp.inside())
+            said = "ok"
+        except machinecp.CopyError:
+            said = "no"
+        with open(victim) as f:
+            return said if f.read() == "old" and sorted(os.listdir(top)) == ["to", "victim"] else "WROTE"
+
+
+print(run((".", DIR, ""), ("a", FILE, ""), ("b", HARD, "a"), ("c", SYM, "/etc"), ("d", DIR, ""), ("d/e", FILE, "")),
+      run(("../victim", FILE, "")), run(("/tmp/rex-cp-x", FILE, "")), run(("l", SYM, ".."), ("l/victim", FILE, "")),
+      run(("l", HARD, "../victim"), ("l", FILE, "")), run(("l", SYM, "../victim"), ("l", FILE, "")),
+      run(("l", SYM, "../victim"), ("h", HARD, "l"), ("h", FILE, "")), run(("a", FILE, ""), ("a", FILE, "")))
+EOF
+)" "ok no no no no no no no"
 R hosts edit box --label box2
 eq "hosts check" "$(R hosts check box2 --json | J "d['hosts'][0]['status']")" "reachable"
 code "hosts check unknown" 3 R hosts check nothere
@@ -877,7 +929,16 @@ R new other --json -- sleep 600 >/dev/null
 R window move -s lay three --to other
 eq "window move --to" "$(R window ls -s other --json | J "[w['label'] for w in d['windows']]")" "['', 'three']"
 eq "window move --to takes its blocks" "$(R block inspect "$LE" --json | J "d['session_id']")" "$(R session inspect other --json | J "d['session_id']")"
-code "window move --to and a position" 2 R window move -s other three --to lay --index 1
+R window move -s other three --to lay --before one
+eq "window move --to and a position" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']][:2]")" "['three', 'one']"
+R window move -s lay three --to other --after 1
+eq "window move --to after a position" "$(R window ls -s other --json | J "[w['label'] for w in d['windows']]")" "['', 'three']"
+code "window move takes one position" 2 R window move -s other three --to lay --index 1 --before one
+R window move -s lay 1 --after 1
+eq "a window is moved after itself" "$(R window ls -s lay --json | J "d['windows'][0]['label']")" "one"
+R block rename "$LA" one
+has "focus on a name of a block and a window" "$(R focus -s lay one 2>&1)" "ambiguous"
+code "wait -w looks in that window only" 3 R wait --for 1s -s lay -w one "$LE"
 R session move other --before lay
 eq "session move without a window" "$(R ls --json | J "[s['label'] for s in d['sessions'] if s['label'] in ('lay', 'other')]")" "['other', 'lay']"
 code "session move needs one place" 2 R session move lay
@@ -943,6 +1004,7 @@ if command -v luajit >/dev/null; then
   R block call -b "$NB" input '{"parts":[{"key":"enter"}]}' >/dev/null
   has "block inspect lists them" "$(R block inspect "$NB")" "selects a note by its number"
   eq "block inspect --json" "$(R block inspect "$NB" --json | J "d['api']['methods']['go']['input_schema']['required']")" "['n']"
+  eq "do a block type's method" "$(R do -b "$NB" "$(R block inspect "$NB" --json | J "d['flavor'].rsplit('.', 1)[0]").count" | J "d['notes']")" "2"
   eq "api call block.method" "$(R api call block.method "{\"block_id\":\"${NB#block:}\",\"method\":\"count\"}" | J "d['notes']")" "2"
   eq "describe_block" "$(R api call session.describe_block "{\"block_id\":\"${NB#block:}\"}" | J "(sorted(d['api']['methods']), list(d['api']['events']))")" "(['add', 'ask', 'count', 'go'], ['added'])"
   R block close "$NB"
@@ -1121,6 +1183,7 @@ R kill "$SID"
 wait "$WP"; eq "wait for a session" "$?" "0"
 lacks "kill" "$(R ls -q)" "$SID"
 code "server stop --if-idle with live terminals" 1 R server stop --if-idle
+has "server stop --if-idle says why" "$(R server stop --if-idle 2>&1)" "live terminal"
 for s in $(R ls -q); do R session kill "$s"; done
 eq "all sessions gone" "$(R ls --json)" '{"sessions":[]}'
 has "run with no session starts one" "$(R run --json -- sleep 600 | J "d['session_id']")" "session:sp"
