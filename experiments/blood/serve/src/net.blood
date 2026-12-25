@@ -1,0 +1,331 @@
+namespace dlb
+
+@derive(Copy)
+@repr(C)
+pub struct Cred { pid: i32, uid: i32, gid: i32 }
+
+@derive(Copy)
+@repr(C)
+pub struct Len { value: u32 }
+
+pub extern service N {
+    fn bind(fd: i32, addr: [u8]) -> i32 = "bind";
+    fn listen(fd: i32, backlog: i32) -> i32 = "listen";
+    fn accept4(fd: i32, addr: u64, len: u64, flags: i32) -> i32 = "accept4";
+    fn chmod(path: std.ffi.CStr, mode: u32) -> i32 = "chmod";
+    fn umask(mode: u32) -> u32 = "umask";
+    fn getsockopt(fd: i32, level: i32, name: i32, mut value: Cred, mut len: Len) -> i32 = "getsockopt";
+    fn shutdown(fd: i32, how: i32) -> i32 = "shutdown";
+    fn sigprocmask(how: i32, set: SigSet, old: u64) -> i32 = "sigprocmask";
+    fn signalfd(fd: i32, set: SigSet, flags: i32) -> i32 = "signalfd";
+    fn getpid() -> i32 = "getpid";
+    fn getgid() -> u32 = "getgid";
+}
+
+@derive(Copy)
+pub enum Bad {
+    Request,
+    NotFound,
+    NoMethod,
+    NoSession,
+    Conflict,
+    Internal,
+    NotSupported,
+    TooLarge,
+}
+
+pub struct Refused { kind: Bad, text: str }
+
+pub fn no(kind: Bad, text: str) -> Refused { Refused { kind, text: text.clone() } }
+
+// one way to dactyl-core: a `dcore connect` child on two pipes, or its socket with --direct
+pub struct Line { r: i32, w: i32, pid: i32, buf: std.bytes.Bytes, n: u64 }
+
+pub fn Line.none() -> Line { Line { r: -1, w: -1, pid: 0, buf: std.bytes.Bytes.new(), n: 0 } }
+
+pub fn Line.open(way: Way) -> Line needs { C, N } {
+    if way.direct.len() > 0 {
+        let fd = unix_connect(way.direct)
+        return Line { r: fd, w: fd, pid: 0, buf: std.bytes.Bytes.new(), n: 0 }
+    }
+    let to = PipePair { read: -1, write: -1 }
+    let back = PipePair { read: -1, write: -1 }
+    if C.pipe2(mut to, 524288) != 0 { return Line.none() }
+    if C.pipe2(mut back, 524288) != 0 {
+        let _ = C.close(to.read)
+        let _ = C.close(to.write)
+        return Line.none()
+    }
+    let acts = Actions { words: [0; 12] }
+    let _ = C.actions_init(mut acts)
+    let _ = C.actions_dup(mut acts, to.read, 0)
+    let _ = C.actions_dup(mut acts, back.write, 1)
+    let attrs = Attrs { words: [0; 42] }
+    let _ = C.attrs_init(mut attrs)
+    let pipe_signal = SigSet { words: [0; 16] }
+    pipe_signal.words[0] = 4096
+    let _ = C.attrs_sigdefault(mut attrs, pipe_signal)
+    // 4: default signals, 8: signal mask, which is empty as attrs starts out
+    let _ = C.attrs_flags(mut attrs, 12)
+    let pid = Pid { value: 0 }
+    let rc = provide { std.mem.Arena } {
+        let prog = std.ffi.CStr.from_str(way.dcore) catch { std.Malformed { .. } => c"" }
+        let _ = C.actions_open(mut acts, 2, c"/dev/null", 1, 0)
+        let argv: Vec<u64> = [prog.as_ptr(), c"connect".as_ptr(), 0]
+        let envp: Vec<u64> = []
+        for e in way.env {
+            let item = std.ffi.CStr.from_str(e) catch { std.Malformed { .. } => c"" }
+            envp.push(item.as_ptr())
+        }
+        envp.push(0)
+        C.spawn(mut pid, prog, .Some(acts), .Some(attrs), argv, envp)
+    }
+    let _ = C.actions_destroy(mut acts)
+    let _ = C.close(to.read)
+    let _ = C.close(back.write)
+    if rc != 0 {
+        let _ = C.close(to.write)
+        let _ = C.close(back.read)
+        return Line.none()
+    }
+    Line { r: back.read, w: to.write, pid: pid.value, buf: std.bytes.Bytes.new(), n: 0 }
+}
+
+pub struct Way { dcore: str, direct: str, env: Vec<str> }
+
+pub fn Line.close(mut l: Line) needs { C } {
+    if l.r < 0 { return }
+    let _ = C.close(l.r)
+    if l.w != l.r { let _ = C.close(l.w) }
+    l.r = -1
+    l.w = -1
+    if l.pid > 0 {
+        let _ = C.kill(l.pid, 9)
+        let st = Status { value: 0 }
+        let _ = C.waitpid(l.pid, mut st, 0)
+        l.pid = 0
+    }
+    l.buf = std.bytes.Bytes.new()
+}
+
+// one read into the line's buffer, through a shared scratch so idle lines stay small
+pub fn Line.fill(mut l: Line, mut scratch: std.bytes.Bytes) -> bool needs { C } {
+    let n = C.read(l.r, mut scratch.slice_mut(0, scratch.len()))
+    if n <= 0 { return false }
+    l.buf.push_bytes(scratch.view_range(0, n.to_u64()))
+    true
+}
+
+pub fn Line.next_line(mut l: Line) -> Option<std.bytes.Bytes> {
+    let d = l.buf.view_of()
+    let end = d.find_byte(0, d.len(), '\n')
+    if end >= d.len() { return .None }
+    let line = std.bytes.Bytes.with_capacity(end)
+    line.push_bytes(d[0..end])
+    l.buf.consume(end + 1)
+    .Some(line)
+}
+
+pub fn Line.request(mut l: Line, method: str, params: str) -> std.bytes.Bytes {
+    l.n += 1
+    let out = std.bytes.Bytes.with_capacity(64 + method.len() + params.len())
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    out.push_u64(l.n)
+    out.push_str(",\"method\":")
+    std.json.push_str(mut out, method)
+    out.push_str(",\"params\":")
+    out.push_str(params)
+    out.push_str("}")
+    out
+}
+
+pub fn Line.ask(mut l: Line, method: str, params: str) -> bool needs { C } {
+    let msg = l.request(method, params)
+    msg.push_byte('\n')
+    write_all(l.w, msg.view_of())
+}
+
+pub fn Line.frame(mut l: Line, channel: u32, kind: u8, payload: [u8]) -> bool needs { C } {
+    let out = std.bytes.Bytes.with_capacity(9 + payload.len())
+    out.push_u32_le(channel)
+    out.push_byte(kind)
+    out.push_u32_le(payload.len().to_u32())
+    out.push_bytes(payload)
+    write_all(l.w, out.view_of())
+}
+
+pub fn Line.credit(mut l: Line, channel: u32, n: u64) -> bool needs { C } {
+    let out = std.bytes.Bytes.with_capacity(4)
+    out.push_u32_le(n.to_u32())
+    l.frame(channel, 1, out.view_of())
+}
+
+pub fn le32(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@derive(Copy)
+pub struct Head { channel: u32, kind: u8, start: u64, end: u64 }
+
+// the frame that starts at `at`, if all of it has arrived
+pub fn frame_at(d: [u8], at: u64) -> Option<Head> {
+    if d.len() < at + 9 { return .None }
+    let n = le32(d, at + 5).to_u64()
+    if d.len() < at + 9 + n { return .None }
+    .Some(Head { channel: le32(d, at), kind: d[at + 4], start: at + 9, end: at + 9 + n })
+}
+
+// the result of a reply, or why there is none
+pub fn result_of(line: [u8]) -> str fails { Refused } {
+    let m = cur(line)
+    if f_has(m, "error") {
+        let e = m.opt_field("error") catch { std.json.Bad { .. } => .None }
+        let .Some(ec) = e else { fail no(.Conflict, "dactyl-core: error") }
+        let data = f_obj(ec, "data")
+        let kind = f_str(cur(data), "kind")
+        fail no(if kind == "not_found" { Bad.NotFound } else { Bad.Conflict }, "dactyl-core: ${f_str(ec, "message")}")
+    }
+    f_obj(m, "result")
+}
+
+pub fn wait_readable(fd: i32, ms: i64) -> bool needs { C } {
+    let one: Vec<PollFd> = [PollFd { fd, events: 1, revents: 0 }]
+    C.poll(mut one.view_of_mut(), ms.to_i32()) > 0
+}
+
+// a json-line call that waits for its answer
+pub fn Line.call(mut l: Line, method: str, params: str, mut scratch: std.bytes.Bytes) -> str needs { C } fails { Refused } {
+    if l.r < 0 || !l.ask(method, params) { fail no(.Internal, "dactyl-core is not reachable") }
+    loop {
+        let got = l.next_line()
+        let .Some(line) = got else {
+            if !l.fill(mut scratch) { fail no(.Internal, "dactyl-core is not reachable") }
+            continue
+        }
+        if num_u64(cur(line.view_of()), "id") != l.n { continue }
+        return result_of(line.view_of())?
+    }
+}
+
+pub fn num_u64(c: std.json.Cursor, key: str) -> u64 {
+    let got = c.opt_u64(key) catch { std.json.Bad { .. } => .None }
+    got ?? 0
+}
+
+pub fn num_i64(c: std.json.Cursor, key: str) -> i64 {
+    let got = c.opt_i64(key) catch { std.json.Bad { .. } => .None }
+    got ?? 0
+}
+
+pub fn listen_on(path: str) -> i32 needs { C, N } {
+    let p: [u8] = path
+    if p.len() > 107 { return -1 }
+    let addr = std.bytes.Bytes.zeroed(110)
+    let a = addr.slice_mut(0, 110)
+    a[0] = 1
+    for i in 0..p.len() { a[i + 2] = p[i] }
+    let fd = C.socket(1, 526337, 0)
+    if fd < 0 { return -1 }
+    let old = N.umask(0o177)
+    let rc = N.bind(fd, addr.view_of())
+    let _ = N.umask(old)
+    if rc != 0 || N.listen(fd, 16) != 0 {
+        let _ = C.close(fd)
+        return -1
+    }
+    fd
+}
+
+pub fn random_bytes(n: u64) -> std.bytes.Bytes needs { C } {
+    let raw = std.bytes.Bytes.zeroed(n)
+    let _ = C.getrandom(mut raw.slice_mut(0, n), 0)
+    raw
+}
+
+pub fn b64(data: [u8], alphabet: std.enc.Base64) -> str {
+    let n = std.enc.base64_encoded_len(data.len(), alphabet)
+    let out = std.bytes.Bytes.zeroed(n)
+    let used = std.enc.base64_encode_into(data, alphabet, mut out.slice_mut(0, n))
+    out.truncate(used)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn uuid_text(b: [u8]) -> str {
+    let hex: [u8] = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(36)
+    for i in 0..16u64 {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push_byte('-') }
+        out.push_byte(hex[(b[i] >> 4).to_u64()])
+        out.push_byte(hex[(b[i] & 15).to_u64()])
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn uuid4() -> str needs { C } {
+    let raw = random_bytes(16)
+    let b = raw.slice_mut(0, 16)
+    b[6] = (b[6] & 15) | 64
+    b[8] = (b[8] & 63) | 128
+    uuid_text(raw.view_of())
+}
+
+// version 5 under the bridge's own namespace, so ids match the python server's
+pub fn uuid5(name: str) -> str {
+    let src = std.bytes.Bytes.with_capacity(16 + name.len())
+    let space: [u8; 16] = [0x7d, 0x3f, 0x1c, 0x0a, 0x5b, 0x2e, 0x4f, 0x6e, 0x9a, 0x57, 0x2d, 0x5a, 0x1b, 0x9e, 0x0c, 0x41]
+    for i in 0..16u64 { src.push_byte(space[i]) }
+    src.push_str(name)
+    let digest = std.crypto.sha1(src.view_of())
+    let raw = std.bytes.Bytes.with_capacity(16)
+    for i in 0..16u64 { raw.push_byte(digest[i]) }
+    let b = raw.slice_mut(0, 16)
+    b[6] = (b[6] & 15) | 80
+    b[8] = (b[8] & 63) | 128
+    uuid_text(raw.view_of())
+}
+
+fn pad(mut out: std.bytes.Bytes, n: i64, width: u64) {
+    let div: i64 = 1
+    for _ in 1..width { div *= 10 }
+    while div > 0 {
+        out.push_byte((48 + (n / div) % 10).to_u8())
+        div /= 10
+    }
+}
+
+pub fn stamp_us(us: i64) -> str {
+    let secs = us / 1000000
+    let days = secs / 86400
+    let rest = secs % 86400
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
+    let out = std.bytes.Bytes.with_capacity(28)
+    pad(mut out, year, 4)
+    out.push_byte('-')
+    pad(mut out, month, 2)
+    out.push_byte('-')
+    pad(mut out, day, 2)
+    out.push_byte('T')
+    pad(mut out, rest / 3600, 2)
+    out.push_byte(':')
+    pad(mut out, (rest / 60) % 60, 2)
+    out.push_byte(':')
+    pad(mut out, rest % 60, 2)
+    out.push_byte('.')
+    pad(mut out, us % 1000000, 6)
+    out.push_byte('Z')
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn wall_us() -> i64 needs { C } {
+    let ts = Timespec { sec: 0, nsec: 0 }
+    let _ = C.clock_gettime(0, mut ts)
+    ts.sec * 1000000 + ts.nsec / 1000
+}

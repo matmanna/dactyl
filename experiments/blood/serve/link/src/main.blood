@@ -1,0 +1,316 @@
+namespace dlb
+
+// the message half of compat/rex-bridge/rexlink.py: websocket frames and json in, the session model out
+
+extern service C {
+    fn open(path: std.ffi.CStr, flags: i32, mode: u32) -> i32 = "open";
+    fn read(fd: i32, mut buf: [u8]) -> i64 = "read";
+    fn write(fd: i32, data: [u8]) -> i64 = "write";
+}
+
+struct Tree { block: str, column: bool, weight: f64, kids: Vec<Tree> }
+
+struct Reader { fd: i32, buf: std.bytes.Bytes, at: u64, parts: std.bytes.Bytes, scratch: std.bytes.Bytes, ended: bool }
+
+fn sub(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let got = c.opt_field(key) catch { std.json.Bad { .. } => .None }
+    if got is .Some(v) { if is_null(v) { .None } else { .Some(v) } } else { .None }
+}
+
+fn elem(mut it: std.json.Cursor) -> Option<std.json.Cursor> { it.next_elem() catch { std.json.Bad { .. } => .None } }
+
+fn put(data: [u8]) needs { C } {
+    let at: u64 = 0
+    while at < data.len() {
+        let n = C.write(1, data[at..])
+        if n <= 0 { return }
+        at += n.to_u64()
+    }
+}
+
+fn Reader.more(mut r: Reader) -> bool needs { C } {
+    let n = C.read(r.fd, mut r.scratch.slice_mut(0, 65536))
+    if n <= 0 {
+        r.ended = true
+        return false
+    }
+    if r.at > 0 {
+        r.buf.consume(r.at)
+        r.at = 0
+    }
+    r.buf.push_bytes(r.scratch.view_range(0, n.to_u64()))
+    true
+}
+
+// the next whole text message
+fn Reader.next(mut r: Reader) -> Option<std.bytes.Bytes> needs { C } {
+    loop {
+        let have = r.buf.len() - r.at
+        let n: u64 = 0
+        let head: u64 = 2
+        let whole = have >= 2
+        if whole {
+            n = (r.buf.byte(r.at + 1) & 127).to_u64()
+            let wide: u64 = if n == 126 { 2 } else if n == 127 { 8 } else { 0 }
+            head = 2 + wide
+            if have < head { whole = false } else if wide > 0 {
+                n = 0
+                for i in 0..wide { n = (n << 8) | r.buf.byte(r.at + 2 + i).to_u64() }
+            }
+        }
+        if !whole || have < head + n {
+            if !r.more() { return .None }
+            continue
+        }
+        let b0 = r.buf.byte(r.at)
+        let start = r.at + head
+        r.at = start + n
+        let op = b0 & 15
+        if op == 8 { return .None }
+        if op > 2 { continue }
+        if (b0 & 128) != 0 && r.parts.len() == 0 {
+            let body = std.bytes.Bytes.with_capacity(n)
+            body.push_bytes(r.buf.view_range(start, start + n))
+            return .Some(body)
+        }
+        r.parts.push_bytes(r.buf.view_range(start, start + n))
+        if (b0 & 128) != 0 { return .Some(std.mem.take(mut r.parts)) }
+    }
+}
+
+fn valid(src: [u8]) -> bool {
+    let c = cur(src)
+    c.skip_value() catch { std.json.Bad { .. } => return false }
+    c.at_end()
+}
+
+// rounds as python's round() does: by the exact value of x, ties to even
+fn round_to(x: f64, scale: f64) -> f64 {
+    let p = x * scale
+    let c = x * 134217729.0
+    let hi = c - (c - x)
+    let err = (hi * scale - p) + (x - hi) * scale
+    let n = p.to_i64()
+    let past = (p - n.to_f64() - 0.5) + err
+    if past > 0.0 || (past == 0.0 && (n & 1) == 1) { n += 1 }
+    n.to_f64() / scale
+}
+
+// adds as python's sum() does since 3.12: with the rounding errors carried along
+struct Sum { so_far: f64, lost: f64 }
+fn Sum.add(mut s: Sum, x: f64) {
+    let t = s.so_far + x
+    let big = if s.so_far < 0.0 { -s.so_far } else { s.so_far }
+    s.lost += if big >= (if x < 0.0 { -x } else { x }) { (s.so_far - t) + x } else { (x - t) + s.so_far }
+    s.so_far = t
+}
+fn Sum.total(s: Sum) -> f64 {
+    let all = s.so_far + s.lost
+    if all == 0.0 { 1.0 } else { all }
+}
+
+// rex's two-way splits, without the blocks that have no terminal
+fn from_layout(node: std.json.Cursor, keep: Vec<str>, weight: f64) -> Option<Tree> {
+    let id = f_str(node, "block_id")
+    if id.len() > 0 {
+        return if keep.contains(id) { .Some(Tree { block: id, column: false, weight, kids: [] }) } else { .None }
+    }
+    let .Some(split) = sub(node, "split") else { return .None }
+    let ratio = f_num(split, "ratio") ?? 0.0
+    if ratio == 0.0 { ratio = 0.5 }
+    let kids: Vec<Tree> = []
+    if sub(split, "before") is .Some(n) { if from_layout(n, keep, ratio) is .Some(t) { kids.push(t) } }
+    if sub(split, "after") is .Some(n) { if from_layout(n, keep, 1.0 - ratio) is .Some(t) { kids.push(t) } }
+    if kids.len() == 0 { return .None }
+    if kids.len() == 1 {
+        kids[0].weight = weight
+        return .Some(kids.pop() catch { _ => return .None })
+    }
+    .Some(Tree { block: "", column: f_str(split, "direction") == "vertical", weight, kids })
+}
+
+// rows inside rows become one row; weights add up to 1 at every level
+fn flatten(move node: Tree) -> Tree {
+    if node.block.len() > 0 { return node }
+    let kids: Vec<Tree> = []
+    for child in move node.kids {
+        let flat = flatten(child)
+        if flat.block.len() == 0 && flat.column == node.column {
+            let outer = flat.weight
+            for g in move flat.kids {
+                g.weight = g.weight * outer
+                kids.push(g)
+            }
+        } else {
+            kids.push(flat)
+        }
+    }
+    if kids.len() == 1 {
+        kids[0].weight = node.weight
+        return kids.pop() catch { _ => Tree { block: "", column: false, weight: 1.0, kids: [] } }
+    }
+    let sum = Sum { so_far: 0.0, lost: 0.0 }
+    for k in kids { sum.add(k.weight) }
+    let total = sum.total()
+    for k in mut kids { k.weight = round_to(k.weight / total, 10000.0) }
+    Tree { block: "", column: node.column, weight: node.weight, kids }
+}
+
+fn put_tree(t: Tree, mut out: std.bytes.Bytes) {
+    if t.block.len() > 0 {
+        out.push_str("{\"b\":")
+        std.json.push_str(mut out, t.block)
+    } else {
+        out.push_str(if t.column { "{\"t\":\"column\",\"c\":[" } else { "{\"t\":\"row\",\"c\":[" })
+        for i in 0..t.kids.len() {
+            if i > 0 { out.push_str(",") }
+            put_tree(t.kids[i], mut out)
+        }
+        out.push_str("]")
+    }
+    out.push_str(",\"w\":")
+    out.push_str(num(t.weight))
+    out.push_str("}")
+}
+
+// anything that could drive a terminal becomes ?. covers controls and common format characters, not every unicode table
+fn clean(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for c in text.chars() {
+        let bad = c < 32 || (c >= 127 && c <= 160) || c == 173 || (c >= 0x2000 && c <= 0x200f) || (c >= 0x2028 && c <= 0x202f) || (c >= 0x205f && c <= 0x206f) || c == 0xfeff
+        if bad { out.push_byte('?') } else { let _ = out.push_scalar(c) }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+// the name rex gives a window that has none
+fn made_up(label: str) -> bool {
+    if label.len() != 15 || !label.starts_with("Window ") { return false }
+    let d: [u8] = label
+    for i in 7..15u64 { if !((d[i] >= '0' && d[i] <= '9') || (d[i] >= 'a' && d[i] <= 'f')) { return false } }
+    true
+}
+
+fn put_view(sid: str, view: std.json.Cursor, mut out: std.bytes.Bytes) {
+    std.json.push_str(mut out, sid)
+    out.push_str(":{\"label\":")
+    std.json.push_str(mut out, clean(f_str(view, "label")))
+    out.push_str(",\"windows\":[")
+    let first = true
+    if sub(view, "windows") is .Some(list) {
+        let it = list
+        loop {
+            let .Some(w) = elem(mut it) else { break }
+            let trees: Vec<Tree> = []
+            let layout = "null"
+            let seen = false
+            if sub(w, "layers") is .Some(layers) {
+                let li = layers
+                loop {
+                    let .Some(layer) = elem(mut li) else { break }
+                    if !seen { layout = f_raw(layer, "layout") }
+                    seen = true
+                    let keep: Vec<str> = []
+                    if sub(layer, "blocks") is .Some(blocks) {
+                        let bi = blocks
+                        loop {
+                            let .Some(b) = elem(mut bi) else { break }
+                            if f_str(b, "creator_name") == "com.superlogical.terminal" || f_str(b, "flavor") == "com.superlogical.terminal.shell" {
+                                keep.push(f_str(b, "block_id"))
+                            }
+                        }
+                    }
+                    if sub(layer, "layout") is .Some(node) {
+                        if from_layout(node, keep, 1.0) is .Some(t) { trees.push(t) }
+                    }
+                }
+            }
+            if trees.len() == 0 { continue }
+            // floating layers have no place in a tab: they sit beside the tiled blocks
+            let whole = if trees.len() == 1 { trees.pop() catch { _ => continue } } else {
+                let rest = (trees.len() - 1).to_f64()
+                for i in 0..trees.len() { trees[i].weight = if i == 0 { 0.7 } else { 0.3 / rest } }
+                Tree { block: "", column: false, weight: 1.0, kids: std.mem.take(mut trees) }
+            }
+            let label = clean(f_str(w, "label"))
+            if made_up(label) { label = "" }
+            if !first { out.push_str(",") }
+            first = false
+            out.push_str("{\"id\":")
+            std.json.push_str(mut out, f_str(w, "window_id"))
+            out.push_str(",\"label\":")
+            std.json.push_str(mut out, label)
+            out.push_str(",\"tree\":")
+            put_tree(flatten(whole), mut out)
+            out.push_str(",\"layout\":")
+            out.push_str(layout)
+            out.push_str("}")
+        }
+    }
+    out.push_str("]}")
+}
+
+// one answer to `id`; events that come first are parsed and kept as the bridge keeps them
+fn answer(mut r: Reader, id: u64, mut events: Vec<str>) -> Option<std.bytes.Bytes> needs { C } {
+    let want = "$id"
+    loop {
+        let got = r.next()
+        let .Some(raw) = got else { return .None }
+        if !valid(raw.view_of()) { return .None }
+        let kind = f_str(cur(raw.view_of()), "type")
+        if kind == "event" { events.push(f_raw(cur(raw.view_of()), "payload")) }
+        if kind == "response" && f_str(cur(raw.view_of()), "id") == want { return .Some(raw) }
+    }
+}
+
+fn run(path: str) -> u8 needs { C } {
+    let fd = provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => c"" }
+        C.open(p, 524288, 0)
+    }
+    if fd < 0 { return 1 }
+    let r = Reader { fd, buf: std.bytes.Bytes.new(), at: 0, parts: std.bytes.Bytes.new(), scratch: std.bytes.Bytes.zeroed(65536), ended: false }
+    if !r.more() { return 1 }
+    let head = std.text.from_utf8_lossy(r.buf.view_range(0, std.num.min(r.buf.len(), 1024)))
+    r.at = (head.find("\r\n\r\n") catch { std.NotFound { .. } => return 1 }) + 4
+    let events: Vec<str> = []
+    if r.next() is .None { return 1 }
+    if answer(mut r, 1, mut events) is .None { return 1 }
+    let id: u64 = 1
+    let out = std.bytes.Bytes.new()
+    loop {
+        id += 1
+        let got = answer(mut r, id, mut events)
+        let .Some(listing) = got else { return 0 }
+        let ids: Vec<str> = []
+        if sub(cur(listing.view_of()), "payload") is .Some(p) { if sub(p, "sessions") is .Some(list) {
+            let it = list
+            loop {
+                let .Some(s) = elem(mut it) else { break }
+                ids.push(f_str(s, "session_id"))
+            }
+        } }
+        let views: Vec<std.bytes.Bytes> = []
+        for _ in ids {
+            id += 1
+            let one = answer(mut r, id, mut events)
+            let .Some(raw) = one else { return 1 }
+            views.push(raw)
+        }
+        out.clear()
+        out.push_str("{")
+        for i in 0..ids.len() {
+            if i > 0 { out.push_str(",") }
+            if sub(cur(views[i].view_of()), "payload") is .Some(v) { put_view(ids[i], v, mut out) }
+        }
+        out.push_str("}\n")
+        put(out.view_of())
+        events.clear()
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let args = std.os.args()
+    if args.len() != 1 { return 2 }
+    provide { C } { run(args[0]) }
+}

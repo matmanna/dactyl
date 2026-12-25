@@ -1,0 +1,5 @@
+bin/
+.blood/
+src/sys.blood
+src/json.blood
+link/src/json.blood

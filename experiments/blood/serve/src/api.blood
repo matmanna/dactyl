@@ -1,0 +1,394 @@
+namespace dlb
+
+fn need(p: std.json.Cursor, name: str) -> str fails { Refused } {
+    let got = p.opt_field(name) catch { std.json.Bad { .. } => .None }
+    if got is .Some(v) {
+        let ok = true
+        let text = v.as_str() catch { std.json.Bad { .. } => {
+            ok = false
+            ""
+        } }
+        if ok { return text }
+    }
+    fail no(.Request, "$name is missing or has the wrong type")
+}
+
+fn Server.joined(s: Server, i: u64, p: std.json.Cursor, only_attach: bool) -> u64 fails { Refused } {
+    let sid = need(p, "session_id")?
+    let at = find_session(s, sid)?
+    if !s.peers[i].attached.contains(sid) && (only_attach || s.peers[i].scope.len() == 0) {
+        fail no(.Conflict, "the connection is not attached to the session")
+    }
+    at
+}
+
+fn Server.block(s: Server, si: u64, bid: str) -> (u64, u64) fails { Refused } {
+    let .Some(at) = block_in(s.sessions, bid) else { fail no(.NotFound, "block not found") }
+    if at.0 != si { fail no(.NotFound, "block not found") }
+    (at.1, at.2)
+}
+
+fn view_text(x: Ses) -> str { "${x.view},\"revision\":${x.revision}}" }
+
+pub fn Server.status(s: Server) -> str needs { N } {
+    "{\"pid\":${N.getpid()},\"instance_id\":${q(s.instance_id)},\"host_id\":${q(s.me.host_id)},\"started_at\":${q(s.started_at)},\"exit_empty\":false,\"session_count\":${s.sessions.len()},\"api_revision\":31,\"config\":{\"generation\":1,\"hash\":\"\"},\"listeners\":[{\"endpoint\":${q("unix://${s.path}")},\"addresses\":[${q(s.path)}],\"transport\":\"unix\",\"admission\":\"peer_credentials\",\"primary\":true}]}"
+}
+
+fn quoted(move ids: Vec<str>) -> str {
+    ids.sort()
+    let out = "["
+    for i in 0..ids.len() {
+        if i > 0 { out.push(",") }
+        out.push(q(ids[i]))
+    }
+    out.push("]")
+    out
+}
+
+fn principal(p: Peer, uid: u32) -> str {
+    "{\"kind\":\"peer\",\"transport\":\"unix\",\"display\":\"uid $uid\",\"uid\":$uid,\"gid\":${p.gid},\"pid\":${p.pid}}"
+}
+
+fn Server.clients(s: Server, sid: str) -> str {
+    let every: Vec<str> = []
+    for x in s.sessions { every.push(x.id.clone()) }
+    let me = s.me
+    let out = "["
+    if sid.len() == 0 || every.contains(sid) {
+        out.push("{\"client_id\":${q(me.owner)},\"info\":{\"kind\":\"app\",\"platform\":\"linux\",\"name\":\"Dactyl\",\"version\":\"0.1.0\"},\"principal\":{\"kind\":\"peer\",\"transport\":\"unix\",\"display\":\"uid ${me.uid}\",\"uid\":${me.uid},\"gid\":${me.gid}},\"connected_at\":${q(s.started_at)},\"connection_state\":\"connected\",\"session_ids\":${quoted(every)}}")
+    }
+    for p in s.peers {
+        if p.kind != 1 || !p.greeted || p.closing || (sid.len() > 0 && !p.attached.contains(sid)) { continue }
+        if out.len() > 1 { out.push(",") }
+        out.push("{\"client_id\":${q(p.client_id)},\"info\":{")
+        for i in 0..p.info.len() {
+            if i > 0 { out.push(",") }
+            out.push("${q(p.info[i].0)}:${q(p.info[i].1)}")
+        }
+        out.push("},\"principal\":${principal(p, me.uid)},\"connected_at\":${q(p.connected_at)},\"connection_state\":\"connected\"")
+        if p.attached.len() > 0 { out.push(",\"session_ids\":${quoted(p.attached.clone())}") }
+        out.push("}")
+    }
+    out.push("]")
+    "{\"clients\":$out}"
+}
+
+const METHODS: str = "{\"blob_read\":{\"description\":\"Read the rest of a large result.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"format\":{\"description\":\"Get the screen and scrollback as text or escape sequences.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"modes\":{\"description\":\"List terminal modes.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"process\":{\"description\":\"Get the processes running in the terminal.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"program_status\":{\"description\":\"List the status that programs have reported.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"pwd\":{\"description\":\"Get the working directory.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"resize\":{\"description\":\"Request a size. The size stays the Dactyl window's.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"size\":{\"description\":\"Get the terminal's size.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"title\":{\"description\":\"Get the terminal's title.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}},\"write\":{\"description\":\"Type text into the terminal.\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\"}}}"
+
+fn Server.listing(s: Server) -> str {
+    let out = "{\"sessions\":["
+    for i in 0..s.sessions.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"session_id\":${q(s.sessions[i].id)},\"label\":${q(s.sessions[i].label)}}")
+    }
+    out.push("]}")
+    out
+}
+
+fn Server.attach_all(mut s: Server, i: u64, p: std.json.Cursor) -> str fails { Refused } {
+    let scope = f_str(p, "event_scope")
+    if scope != "session" && scope != "all" { fail no(.Request, "event_scope must be session or all") }
+    s.peers[i].scope = scope
+    s.listing()
+}
+
+fn Server.ticket(mut s: Server, i: u64, bid: str, protocol: str) -> str needs { C } {
+    let token = b64(random_bytes(16).view_of(), .UrlNoPad)
+    if s.tickets.len() >= 256 {
+        let kept = s.tickets.slice(1, s.tickets.len())
+        s.tickets = kept
+    }
+    s.tickets.push(Ticket { token: token.clone(), block: bid.clone(), protocol: protocol.clone(), peer: s.peers[i].id, expires: now_ms() + 60000 })
+    token
+}
+
+fn Server.bootstrap(mut s: Server, i: u64, p: std.json.Cursor) -> str needs { C, N } fails { Refused } {
+    let listing = s.attach_all(i, p)?
+    let out = "{\"client_id\":${q(s.peers[i].client_id)},\"server_status\":${s.status()},\"attach_all\":$listing"
+    let picks: Vec<u64> = []
+    let several = f_has(p, "attach_session_ids")
+    if several {
+        for one in elems(cur(f_raw(p, "attach_session_ids"))) {
+            let sid = cur(one).as_str() catch { std.json.Bad { .. } => "" }
+            for k in 0..s.sessions.len() { if s.sessions[k].id == sid && !picks.contains(k) { picks.push(k) } }
+        }
+    } else if s.sessions.len() > 0 {
+        let preferred = f_str(p, "preferred_session_id")
+        let pick: u64 = 0
+        for k in 0..s.sessions.len() { if s.sessions[k].id == preferred { pick = k } }
+        picks.push(pick)
+    }
+    let joined = ""
+    for k in picks {
+        let sid = s.sessions[k].id.clone()
+        if joined.len() > 0 { joined.push(",") }
+        joined.push("{\"session\":{\"session_id\":${q(sid)},\"label\":${q(s.sessions[k].label)}},\"view\":${view_text(s.sessions[k])}}")
+        if !s.peers[i].attached.contains(sid) { s.peers[i].attached.push(sid) }
+    }
+    if several {
+        out.push(",\"selected_session\":null,\"attached_sessions\":[$joined]")
+    } else {
+        out.push(",\"selected_session\":${if joined.len() > 0 { joined } else { "null" }}")
+    }
+    out.push(",\"data_tickets\":[")
+    let first = true
+    let specs: Vec<str> = if f_has(p, "data_tickets") { elems(cur(f_raw(p, "data_tickets"))) } else { [] }
+    for n in 0..std.num.min(specs.len(), 8) {
+        let spec = cur(specs[n])
+        if f_str(spec, "creator_name") != "com.superlogical.terminal" { continue }
+        if picks.len() > 0 && f_str(spec, "data_ref_id") != "terminal" { fail no(.NotFound, "the block has no such data") }
+        let protocol = f_str(spec, "subprotocol")
+        for k in picks {
+            let ids: Vec<str> = []
+            for w in s.sessions[k].windows { for b in w.blocks { ids.push(b.id.clone()) } }
+            for bid in ids {
+                let token = s.ticket(i, bid, protocol)
+                if !first { out.push(",") }
+                first = false
+                out.push("{\"ticket\":${q(token)},\"expires_in_ms\":60000,\"session_id\":${q(s.sessions[k].id)},\"block_id\":${q(bid)},\"data_ref_id\":\"terminal\",\"subprotocol\":${f_raw(spec, "subprotocol")}}")
+            }
+        }
+    }
+    out.push("]}")
+    out
+}
+
+fn key_name(k: str) -> str {
+    let pairs: Vec<(str, str)> = [
+        ("enter", "enter"), ("numpad_enter", "enter"), ("tab", "tab"), ("backspace", "backspace"), ("escape", "esc"),
+        ("arrow_up", "up"), ("arrow_down", "down"), ("arrow_left", "left"), ("arrow_right", "right"), ("home", "home"),
+        ("end", "end"), ("page_up", "pageup"), ("page_down", "pagedown"), ("delete", "delete"), ("insert", "insert"), ("space", "space"),
+    ]
+    for p in pairs { if p.0 == k { return p.1.clone() } }
+    for n in 1..13u64 { if k == "f$n" { return k.clone() } }
+    ""
+}
+
+// a rex key event as how to type it and what
+fn key_input(raw: str) -> Option<(str, str)> {
+    if raw.len() == 0 || raw.byte(0) != '{' { return .None }
+    let key = cur(raw)
+    if f_str(key, "action") == "release" { return .None }
+    let mods = ""
+    let strong = false
+    for m in f_str(key, "mods").split("+") {
+        if m == "ctrl" || m == "alt" || m == "shift" {
+            mods.push(m)
+            mods.push("+")
+            if m != "shift" { strong = true }
+        }
+    }
+    let text = f_str(key, "text")
+    let name = key_name(f_str(key, "key"))
+    if text.len() > 0 && !strong && (name.len() == 0 || name == "space") { return .Some(("text", text)) }
+    if name.len() == 0 {
+        let point = num_u64(key, "unshifted_codepoint")
+        if point <= 32 || point >= 127 { return if text.len() > 0 { .Some(("text", text)) } else { .None } }
+        let one = std.bytes.Bytes.new()
+        one.push_byte(point.to_u8())
+        name = std.bytes.Bytes.into_str_lossy(move one)
+    }
+    mods.push(name)
+    .Some(("keys", mods))
+}
+
+fn Server.press(mut s: Server, addr: str, raw: str) needs { C, N } fails { Refused } {
+    if key_input(raw) is .Some(got) { s.type_into(addr, got.0, got.1)? }
+}
+
+fn Server.terminal(mut s: Server, i: u64, name: str, p: std.json.Cursor) -> str needs { C, N } fails { Refused } {
+    let si = s.joined(i, p, false)?
+    let at = s.block(si, need(p, "block_id")?)?
+    let known = name == "write" || name == "title" || name == "process" || name == "program_status" || name == "pwd" || name == "size" || name == "resize" || name == "format" || name == "modes" || name == "blob_read"
+    let raw_args = f_raw(p, "args")
+    if !known || (raw_args != "null" && raw_args.byte(0) != '{') { fail no(.NoMethod, "method not found: ${clip(name, 128)}") }
+    let args = cur(if raw_args == "null" { "{}" } else { raw_args })
+    let b = s.sessions[si].windows[at.0].blocks[at.1].clone()
+    if name == "write" {
+        let data = need(args, "data")?
+        s.type_into(b.addr, "text", data)?
+        return "{\"bytes_written\":${data.len()}}"
+    }
+    let rec = cur(b.rec)
+    if name == "title" {
+        let out = "{\"title\":${q(f_str(rec, "title"))}"
+        if f_str(rec, "title").len() > 0 && f_has(rec, "foreground") {
+            let fg = foreground_of(rec, s.me)
+            out.push(",\"owner\":{\"pid\":${f_raw(cur(fg), "pid")},\"name\":${f_raw(cur(fg), "name")}}")
+        }
+        out.push("}")
+        return out
+    }
+    if name == "process" {
+        let last = if f_str(rec, "state") == "live" { "null" } else { "{\"exit_code\":${num_i64(rec, "exit_code")}}" }
+        return "{\"last_exit\":$last,\"child\":${process_of(rec, cur("{}"), s.me)},\"foreground\":${foreground_of(rec, s.me)},\"home\":${q(s.me.home)}}"
+    }
+    if name == "program_status" {
+        let out = "{\"records\":["
+        let records = status_records(rec, s.me)
+        for k in 0..records.len() {
+            if k > 0 { out.push(",") }
+            out.push(records[k].1)
+        }
+        out.push("]}")
+        return out
+    }
+    if name == "pwd" {
+        let cwd = f_str(cur(f_obj(rec, "foreground")), "cwd")
+        if cwd.len() == 0 { cwd = f_str(rec, "cwd") }
+        return if cwd.len() > 0 { "{\"pwd\":${q(cwd)}}" } else { "{}" }
+    }
+    if name == "size" {
+        return "{\"columns\":${b.cols},\"rows\":${b.rows},\"cell_width_px\":8,\"cell_height_px\":16,\"owner\":${q(s.me.owner)},\"desired\":[]}"
+    }
+    if name == "format" { return s.format(i, b, args)? }
+    if name == "modes" { return s.modes(b)? }
+    if name == "blob_read" { return s.blob_read(i, args)? }
+    let names: Vec<str> = ["columns", "rows"]
+    for k in names {
+        let n = num_u64(args, k)
+        if n == 0 || n > 65535 { fail no(.Request, "$k must be from 1 to 65535") }
+    }
+    "{}"
+}
+
+fn Server.focus_on(mut s: Server, sid: str) -> str needs { C, N } fails { Refused } {
+    s.refresh()?
+    "{\"revision\":${s.revisions.lookup(sid) ?? 0}}"
+}
+
+pub fn Server.api(mut s: Server, i: u64, method: str, payload: str) -> str needs { C, N } fails { Refused } {
+    if payload.byte(0) != '{' { fail no(.Request, "payload must be an object") }
+    let p = cur(payload)
+    if method == "block.method" { return s.terminal(i, f_str(p, "method"), p)? }
+    if method.starts_with("com.superlogical.terminal.") { return s.terminal(i, method[26..].clone(), p)? }
+    if method == "client.key" {
+        let si = s.joined(i, p, false)?
+        let bid = f_str(p, "block_id")
+        if bid.len() == 0 { for w in s.sessions[si].windows { if w.id == s.sessions[si].active { bid = w.focused.clone() } } }
+        let at = s.block(si, bid)?
+        let addr = s.sessions[si].windows[at.0].blocks[at.1].addr.clone()
+        s.press(addr, f_raw(p, "key"))?
+        return "{\"handled\":false}"
+    }
+    if method == "block.event" {
+        let si = s.joined(i, p, false)?
+        let at = s.block(si, need(p, "block_id")?)?
+        let addr = s.sessions[si].windows[at.0].blocks[at.1].addr.clone()
+        let raw = f_raw(p, "event")
+        if raw.byte(0) != '{' { fail no(.Request, "event is missing or has the wrong type") }
+        let kind = f_str(cur(raw), "type")
+        let body = f_raw(cur(raw), "payload")
+        if kind == "paste" {
+            let text = need(cur(if body == "null" { "{}" } else { body }), "text")?
+            s.type_into(addr, "paste", text)?
+        } else if kind == "key" {
+            s.press(addr, body)?
+        } else if kind != "focus" && kind != "mouse" && kind != "wheel" {
+            fail no(.Request, "unknown event type")
+        }
+        return "{}"
+    }
+    if method == "session.list" { return s.listing() }
+    if method == "session.view" {
+        let si = s.joined(i, p, false)?
+        return view_text(s.sessions[si])
+    }
+    if method == "session.attach" {
+        let sid = need(p, "session_id")?
+        let si = find_session(s, sid)?
+        if !s.peers[i].attached.contains(sid) { s.peers[i].attached.push(sid) }
+        return "{\"client_id\":${q(s.peers[i].client_id)},\"view\":${view_text(s.sessions[si])}}"
+    }
+    if method == "session.attach_all" { return s.attach_all(i, p)? }
+    if method == "session.detach" {
+        let sid = need(p, "session_id")?
+        s.peers[i].attached.retain { x => x != sid }
+        return "{}"
+    }
+    if method == "session.bootstrap" { return s.bootstrap(i, p)? }
+    if method == "data.connect" {
+        let si = s.joined(i, p, true)?
+        let bid = need(p, "block_id")?
+        let _ = s.block(si, bid)?
+        if f_str(p, "data_ref_id") != "terminal" { fail no(.NotFound, "the block has no such data") }
+        return "{\"ticket\":${q(s.ticket(i, bid, f_str(p, "subprotocol")))},\"expires_in_ms\":60000}"
+    }
+    if method == "session.list_blocks" || method == "session.describe_block" {
+        let si = s.joined(i, p, false)?
+        let one = method == "session.describe_block"
+        let only = if one { need(p, "block_id")? } else { "" }
+        if one { let _ = s.block(si, only)? }
+        let found: Vec<(str, str)> = []
+        for w in s.sessions[si].windows { for b in w.blocks {
+            if !one || b.id == only { found.push((b.id.clone(), "${public_of(b, s.me)},\"placement\":\"placed\",\"window_id\":${q(w.id)}}")) }
+        } }
+        if one { return "{\"block\":${found[0].1},\"api\":{\"methods\":$METHODS,\"events\":{}}}" }
+        found.sort_by { (a: (str, str), b: (str, str)) -> Ordering => a.0.cmp(b.0) }
+        let out = "{\"blocks\":["
+        for k in 0..found.len() {
+            if k > 0 { out.push(",") }
+            out.push(found[k].1)
+        }
+        out.push("]}")
+        return out
+    }
+    if method == "session.list_clients" {
+        let si = s.joined(i, p, false)?
+        return s.clients(s.sessions[si].id)
+    }
+    if method == "session.own_block" || method == "session.disown_block" {
+        let si = s.joined(i, p, true)?
+        let wanted: Vec<str> = []
+        for one in elems(cur(f_raw(p, "block_ids"))) {
+            let bid = cur(one).as_str() catch { std.json.Bad { .. } => "" }
+            let _ = s.block(si, bid)?
+            if !wanted.contains(bid) { wanted.push(bid) }
+        }
+        if wanted.len() == 0 { for w in s.sessions[si].windows { for b in w.blocks { wanted.push(b.id.clone()) } } }
+        let out = "{\"blocks\":["
+        for k in 0..wanted.len() {
+            if k > 0 { out.push(",") }
+            out.push("{\"block_id\":${q(wanted[k])},\"owner\":${q(s.me.owner)}}")
+        }
+        out.push("]}")
+        return out
+    }
+    if method == "session.focus_block" {
+        let si = s.joined(i, p, false)?
+        let bid = need(p, "block_id")?
+        let at = s.block(si, bid)?
+        let wid = s.sessions[si].windows[at.0].id.clone()
+        let sid = s.sessions[si].id.clone()
+        s.focus.insert(wid.clone(), bid)
+        s.active.insert(sid.clone(), wid)
+        return s.focus_on(sid)?
+    }
+    if method == "session.focus_window" {
+        let si = s.joined(i, p, false)?
+        let wid = need(p, "window_id")?
+        let known = false
+        for w in s.sessions[si].windows { if w.id == wid { known = true } }
+        if !known { fail no(.NotFound, "window not found") }
+        let sid = s.sessions[si].id.clone()
+        s.active.insert(sid.clone(), wid)
+        return s.focus_on(sid)?
+    }
+    if method == "server.status" { return s.status() }
+    if method == "server.version" {
+        return "{\"rex_version\":\"1.0.1+dactyl-rexd\",\"platform\":\"linux_amd64\",\"dirty\":false,\"api_revision\":31,\"api_min_revision\":0}"
+    }
+    if method == "server.whoami" { return "{\"principal\":${principal(s.peers[i], s.me.uid)},\"account\":${q(s.me.user)}}" }
+    if method == "hosts.list" { return "{\"hosts\":[]}" }
+    if method == "client.list" { return s.clients("") }
+    if method == "client.set_label" {
+        let label = clip(f_str(p, "label"), 128)
+        s.peers[i].info.retain { x => x.0 != "label" }
+        s.peers[i].info.push(("label", label))
+        return "{}"
+    }
+    if method == "block.creator_list" {
+        return "{\"creators\":[{\"name\":\"com.superlogical.terminal\",\"title\":\"Terminal\",\"description\":\"A terminal in dactyl-core.\",\"host_id\":${q(s.me.host_id)},\"flavors\":[{\"name\":\"shell\",\"flavor\":\"com.superlogical.terminal.shell\",\"title\":\"Shell\",\"description\":\"A shell.\",\"options_schema\":{\"type\":\"object\"}}],\"api\":{\"methods\":$METHODS,\"events\":{}}}]}"
+    }
+    fail no(.NoMethod, "method not found: ${clip(method, 128)}")
+}
