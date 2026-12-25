@@ -1,6 +1,6 @@
 [package]
 name = "dactyl-core"
-version = "0.1.25"
+version = "0.1.26"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -37,15 +37,6 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", 
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(target_env = "musl")'.dependencies]
-libmimalloc-sys = { version = "=0.1.49", default-features = false, optional = true }
-mimalloc = { version = "=0.1.52", default-features = false, optional = true }
-
-[features]
-mi = ["dep:mimalloc", "dep:libmimalloc-sys"]
-mi-override = ["mi", "mimalloc/override"]
-mi-v2 = ["mi", "mimalloc/v2"]
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

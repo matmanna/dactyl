@@ -206,12 +206,13 @@ impl Core {
         // While a read scrolls the app, its frames are ours alone: viewers get one repaint after.
         let scrolling = st.stitching.contains(&id);
         let instance = terminal.as_ref().and_then(|t| t.holder.as_ref());
-        let State { screens, relays, viewers, holders, output_watch, gates, .. } = st;
+        let State { screens, relays, viewers, holders, output_watch, gates, spare, .. } = st;
         let holder = holders.iter().find(|l| Some(&l.instance) == instance);
         let Some(screen) = screens.get_mut(&id) else { return };
         screen.watch_clipboard(clipboard);
         let relay = relays.entry(id).or_default();
         relay.win32_input = terminal.as_ref().is_some_and(|t| t.win32_input);
+        relay.spare = std::mem::take(spare);
         let mut recovery_formats = [false; 2];
         for viewer in viewers.get(&id).into_iter().flatten().filter(|v| v.recovering) {
             recovery_formats[viewer.paint_slot()] = true;
@@ -269,6 +270,9 @@ impl Core {
                     behind.push(index);
                 }
             });
+        }
+        if out.capacity() <= crate::holder_proto::REUSE {
+            st.spare = out;
         }
         if !behind.is_empty() {
             let paints = recovery_paints(st, id, behind.iter().map(|&index| &st.viewers[&id][index]));

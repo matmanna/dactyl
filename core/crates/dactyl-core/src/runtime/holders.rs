@@ -450,7 +450,8 @@ impl Core {
 
     /// Handles the holder's frames until it says goodbye (true) or the link ends (false).
     fn holder_frames(self: &Arc<Self>, reader: &mut BufReader<UnixStream>, instance: &str) -> io::Result<bool> {
-        while let Some((kind, id, payload)) = proto::read(reader)? {
+        let mut payload = Vec::new();
+        while let Some((kind, id)) = proto::read_into(reader, &mut payload)? {
             let mut st = self.lock();
             match kind {
                 proto::OUTPUT => self.output(&mut st, id, &payload),
