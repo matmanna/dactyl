@@ -17,6 +17,7 @@ an experiment, kept on the `x-blood` branch. nothing here ships and nothing in d
 - `pieces/stitch/`: the row-matching functions of `core/crates/dactyl-core/src/stitch.rs` (rust) in blood
 - `pieces/get/`: `dcore get TERMINAL` (rust) in blood, for a whole-command comparison
 - `cli/`: `version`, `ls`, `send`, `wait` and `capture` of the `dactyl` command, and a small block host. see [cli/RESULTS.md](cli/RESULTS.md)
+- `core/`: message framing, the output relay and the input gate of `dactyl-core` (rust), and a small server the real `dcore` can use. see [core/RESULTS.md](core/RESULTS.md)
 - `serve/`: the part of the rex server bridge a client uses to look at and type into a terminal, and the message half of the bridge to a rex server. see [serve/RESULTS.md](serve/RESULTS.md)
 - `bench/`: a copy of `bench/lua/bench.py` with two more columns, `dactyl-blood` and `dactyl-blood-embed`
 - `tests/`: scripts that must print the same under the python host and both blood hosts
