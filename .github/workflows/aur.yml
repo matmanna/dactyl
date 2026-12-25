@@ -57,7 +57,8 @@ jobs:
           useradd -m builder
           chown -R builder .
           [ -n "$TAG" ] || TAG=v$(curl -fsSL https://get.dactyl.fly/releases/client/beta.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
-          printf '%s' "$TAG" | grep -Eqx 'v[0-9A-Za-z.-]+' || { echo "not a release tag: $TAG"; exit 1; }
+          case $TAG in v?*) ;; *) echo "not a release tag: $TAG"; exit 1 ;; esac
+          case $TAG in *[!0-9A-Za-z.-]*) echo "not a release tag: $TAG"; exit 1 ;; esac
           cat > /tmp/build.sh <<'SH'
           set -eu
           sh packaging/aur/update.sh "$1"
@@ -65,7 +66,7 @@ jobs:
           makepkg -f --noconfirm
           namcap PKGBUILD ./*.pkg.tar.zst
           SH
-          su builder -c "sh /tmp/build.sh '$TAG'"
+          su builder -c 'sh /tmp/build.sh "$1"' -- sh "$TAG"
 
       - name: Install, set up a user, remove
         run: |

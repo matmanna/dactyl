@@ -77,6 +77,46 @@ class Bridge(unittest.TestCase):
         finally:
             os.umask(old)
 
+    def bridge(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.dict(os.environ, {"DACTYL_STATE": tmp.name, "DACTYL_BRIDGE_OFF": tmp.name + "/off"}):
+            return load("dactyl_mcp", "services/bridge/dactyl-mcp.py")
+
+    def call(self, bridge, tool, **args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            bridge.handle({"id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}})
+
+    def test_the_audit_log_leaves_out_contents_and_results(self):
+        bridge = self.bridge()
+        with mock.patch.object(bridge, "core", return_value=(0, '{"text": "secret-output"}', "")):
+            self.call(bridge, "dactyl_write_file", path="/tmp/notes", content="secret-content")
+            self.call(bridge, "dactyl_send_text", terminal="t7", text="secret-text")
+            self.call(bridge, "dactyl_send_keys", terminal="t7", keys=["secret-key"])
+            self.call(bridge, "dactyl_read_file", path="/tmp/notes")
+        with mock.patch.object(bridge, "core", return_value=(1, "", "no terminal t8")):
+            self.call(bridge, "dactyl_get_terminal", terminal="t8")
+        said = bridge.AUDIT.read_text()
+        self.assertNotIn("secret", said)
+        rows = [json.loads(x) for x in said.splitlines()]
+        self.assertEqual([r["status"] for r in rows], ["ok"] * 4 + ["error"])
+        self.assertEqual((rows[0]["args"]["path"], rows[4]["error"]), ("/tmp/notes", "no terminal t8"))
+
+    def test_reading_the_audit_log_does_not_grow_it_by_what_was_read(self):
+        bridge = self.bridge()
+        for _ in range(20):
+            self.call(bridge, "dactyl_read_audit")
+        self.assertLess(bridge.AUDIT.stat().st_size, 20 * 200)
+
+    def test_a_full_audit_log_moves_aside(self):
+        bridge = self.bridge()
+        self.call(bridge, "dactyl_prompt_list")
+        with mock.patch.object(bridge, "AUDIT_MAX", 1):
+            self.call(bridge, "dactyl_prompt_list")
+        self.assertEqual(len(bridge.AUDIT.read_text().splitlines()), 1)
+        self.assertEqual(stat.S_IMODE(bridge.AUDIT_OLD.stat().st_mode), 0o600)
+        self.assertEqual(len(bridge.call_tool("dactyl_read_audit", {})["entries"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

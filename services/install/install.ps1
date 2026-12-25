@@ -19,6 +19,7 @@ $releases = if ($env:DACTYL_RELEASES_URL) { $env:DACTYL_RELEASES_URL.TrimEnd("/"
 $channel = if ($env:DACTYL_CHANNEL) { $env:DACTYL_CHANNEL } else { "beta" }
 $share = Join-Path $env:LOCALAPPDATA "Programs\dactyl"
 $coreDir = if ($env:DC_INSTALL_DIR) { $env:DC_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\dactyl-core" }
+if ($env:DC_INSTALL_DIR -match '[^\x00-\x7F]') { Fail "DC_INSTALL_DIR can have only ASCII characters in it" }
 $appHome = Join-Path $env:USERPROFILE ".herdr-app-dactyl"
 $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
 $signer = "dactyl-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOWete7jYfCfoctBsogzyeAr9Si/BL26/N/eXeho2FIc"
@@ -198,13 +199,15 @@ try {
     }
 
     # the launcher: the window gets its own home, and reaches dactyl-core through the hc shim
+    # it is ascii, so the profile folder, which can have any letter in it, is left to cmd to fill in
+    $coreCmd = if ($env:DC_INSTALL_DIR) { $coreExe } else { "%LOCALAPPDATA%\Programs\dactyl-core\dactyl-core.exe" }
     $launcher = @"
 @echo off
 setlocal
-set "HERDR_APP_HOME=$appHome"
-set "HERDR_CORE_DIRS=$share\shim"
+set "HERDR_APP_HOME=%USERPROFILE%\.herdr-app-dactyl"
+set "HERDR_CORE_DIRS=%LOCALAPPDATA%\Programs\dactyl\shim"
 set "HERDR_APP_NO_UPDATE=1"
-set "DACTYL_CORE=$coreExe"
+set "DACTYL_CORE=$coreCmd"
 set "HC_SCOPE="
 set "HC_RUNTIME="
 set "HC_TERMINAL_ID="
@@ -214,14 +217,14 @@ set "DC_SCOPE="
 set "DC_RUNTIME="
 set "DC_TERMINAL_ID="
 set "DC_TERMINAL_SOCKET="
-"$share\app\herdr-app.exe" status >nul 2>&1
+"%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" status >nul 2>&1
 if not errorlevel 1 (
   echo Dactyl is already running
   exit /b 0
 )
-start "" "$share\app\herdr-app.exe"
+start "" "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe"
 timeout /t 4 /nobreak >nul
-"$share\app\herdr-app.exe" status 2>nul | findstr /r /c:"layout.*dactyl" >nul || "$share\app\herdr-app.exe" do layout.switch --name dactyl >nul 2>&1
+"%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" status 2>nul | findstr /r /c:"layout.*dactyl" >nul || "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" do layout.switch --name dactyl >nul 2>&1
 exit /b 0
 "@
     [IO.File]::WriteAllText("$share\dactyl-app.cmd", $launcher.Replace("`r`n", "`n").Replace("`n", "`r`n"), [Text.Encoding]::ASCII)

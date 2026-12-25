@@ -49,5 +49,23 @@ jobs:
           shared-key: core-test-linux-x86_64
           cache-bin: false
 
+      # tests/upgrade.rs moves terminals from it to this tree, and skips itself without it
+      - name: The last release's dactyl-core
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          last=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          mkdir "$RUNNER_TEMP/last"
+          gh release download "$last" --dir "$RUNNER_TEMP/last" --pattern 'SHA256SUMS*' --pattern dactyl-core-linux-x86_64.tar.gz
+          key=$PWD/services/install/release-key.pub
+          cd "$RUNNER_TEMP/last"
+          ssh-keygen -Y verify -q -f "$key" -I dactyl-release -n dactyl-release -s SHA256SUMS.sig < SHA256SUMS
+          want=$(awk '$2 ~ /^core\/[^\/]+\/dactyl-core-linux-x86_64\.tar\.gz$/ { print $1 }' SHA256SUMS)
+          echo "$want  dactyl-core-linux-x86_64.tar.gz" | sha256sum --check
+          tar -xzf dactyl-core-linux-x86_64.tar.gz dactyl-core
+          ./dactyl-core --version
+          echo "DC_OLD_BIN=$RUNNER_TEMP/last/dactyl-core" >> "$GITHUB_ENV"
+
       - name: Format, lint and test dactyl-core
         run: bash tools/check.sh core

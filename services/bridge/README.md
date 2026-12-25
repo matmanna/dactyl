@@ -24,6 +24,9 @@ Tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `
 Safety:
 - kill switch: `~/.config/dactyl/bridge.OFF` (or `$DACTYL_BRIDGE_OFF`) stops new work
 - audit log: `~/.local/state/dactyl/bridge-audit.jsonl` (or `$DACTYL_STATE`)
+  - one line per call: time, tool, arguments, ok or error, and the message of an error
+  - left out: results, the content of written files, sent text and pressed keys. command lines are kept
+  - at 5 MB it moves to `bridge-audit.jsonl.1`, replacing the one before
 - approval prompts are surfaced for a human in Dactyl; `dactyl_approve_prompt` is a v1 stub and never auto-approves
 
 ## Still to build (M2b)

@@ -35,7 +35,7 @@ export default {
     // the address is only this short-lived limiter's key: it is never stored or logged
     const { success } = await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "none" });
     if (!success) return reply(429);
-    if (!(Number(request.headers.get("content-length")) <= MAX_BYTES)) return reply(413);
+    if (!(Number(request.headers.get("content-length") ?? NaN) <= MAX_BYTES)) return reply(413);
     let rows = null;
     try {
       const text = await request.text();

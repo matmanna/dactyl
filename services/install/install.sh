@@ -38,7 +38,7 @@ sha256() {
   else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 # field <json file> <key>...: one value, by path
-field() { python3 -c 'import json,sys
+field() { python3 -I -c 'import json,sys
 v = json.load(open(sys.argv[1]))
 for k in sys.argv[2:]: v = v[k]
 print(v)' "$@"; }
@@ -152,7 +152,7 @@ for icd in /usr/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json; do [ -e "$ic
 [ -n "$found" ] || say "no vulkan driver found on this machine: the window may not start until one is installed (mesa's vulkan drivers, or your gpu vendor's)"
 
 # written last: an install that stopped halfway still counts as the old version
-python3 - "$share/release.json" "$version" "$channel" "$releases" "$core_sum" "$app_sum" <<'EOF'
+python3 -I - "$share/release.json" "$version" "$channel" "$releases" "$core_sum" "$app_sum" <<'EOF'
 import json, os, sys
 path, *values = sys.argv[1:]
 with open(path + ".new", "w") as f:
