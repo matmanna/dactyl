@@ -335,7 +335,7 @@ class Link:
         self.ctl = None
         self.sync_path = os.path.join(state, ident + ".sync.json")
         self.known = read_json(self.sync_path, {})
-        self.respawns, self.attached = {}, set()
+        self.respawns = {}
 
     # names in the layout document, all traceable to this server
 
@@ -353,18 +353,10 @@ class Link:
     def connect(self):
         self.ctl = self.rx.Control(self.entry["target"], self.entry.get("rex") or "rex")
         self.ctl.call("session.attach_all", {"event_scope": "session"})
-        self.attached = set()
 
     def remote(self):
         out = {}
-        for s in self.ctl.call("session.list").get("sessions") or []:
-            sid = s["session_id"]
-            if sid not in self.attached:
-                view = self.ctl.call("session.attach", {"session_id": sid}).get("view")
-                self.attached.add(sid)
-            else:
-                view = None
-            view = view or self.ctl.call("session.view", {"session_id": sid})
+        for sid, view in self.rx.views_of(self.ctl).items():
             windows = []
             for w in view.get("windows") or []:
                 trees, names = [], {}

@@ -24,7 +24,9 @@ SHELL_FLAVOR = TERMINAL_CREATOR + ".shell"
 
 
 class Fail(Exception):
-    pass
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
 
 
 def clean(text):
@@ -252,16 +254,31 @@ class Control:
         return msg if msg.get("type") == "response" else None
 
     def call(self, method, payload=None):
-        rid = self.request(method, payload)
-        while True:
-            held = getattr(self.ws, "held", [])
-            op, raw = held.pop(0) if held else self.ws.next()
-            msg = self.take(raw)
-            if msg and msg.get("id") == rid:
+        got = self.call_all(method, [payload])[0]
+        if isinstance(got, Fail):
+            raise got
+        return got
+
+    def call_all(self, method, payloads):
+        """One request per payload, sent together. Answers in the order asked; a refused one is a Fail."""
+        answers = {}
+        # 64 is the most sessions rex 1.0.1 keeps. more at once could fill the pipe both ways
+        for at in range(0, len(payloads), 64):
+            waiting = {self.request(method, p) for p in payloads[at:at + 64]}
+            while waiting:
+                held = getattr(self.ws, "held", [])
+                op, raw = held.pop(0) if held else self.ws.next()
+                msg = self.take(raw)
+                if not msg or msg.get("id") not in waiting:
+                    continue
+                waiting.remove(msg["id"])
                 if "error" in msg:
                     e = msg["error"]
-                    raise Fail("%s: %s (%s)" % (method, e.get("message"), e.get("code")))
-                return msg.get("payload") or {}
+                    got = Fail("%s: %s (%s)" % (method, e.get("message"), e.get("code")), e.get("code"))
+                else:
+                    got = msg.get("payload") or {}
+                answers[int(msg["id"])] = got
+        return [answers[i] for i in sorted(answers)]
 
     def terminal_flavors(self):
         """Flavors other than the shell whose blocks have a terminal. Only revision 57 and later has any."""
@@ -296,13 +313,48 @@ def blocks_of(view):
                 yield w, layer, b
 
 
-def survey(ctl):
-    """Every session's view. Attaches to each session on the way, which later calls need."""
-    out = []
-    for s in ctl.call("session.list").get("sessions") or []:
-        out.append(ctl.call("session.attach", {"session_id": s["session_id"]}).get("view") or
-                   ctl.call("session.view", {"session_id": s["session_id"]}))
+def views_of(ctl):
+    """Every session's view by id, without a session that ended after it was listed. Needs session.attach_all."""
+    ids = [s["session_id"] for s in ctl.call("session.list").get("sessions") or []]
+    out = {}
+    for sid, got in zip(ids, ctl.call_all("session.view", [{"session_id": sid} for sid in ids])):
+        if not isinstance(got, Fail):
+            out[sid] = got
+        elif got.code != "session_not_found":
+            raise got
     return out
+
+
+def survey(ctl):
+    """Every session's view. Later calls can name any session; streams and owning a block need `join`."""
+    ctl.call("session.attach_all", {"event_scope": "session"})
+    return list(views_of(ctl).values())
+
+
+def join(ctl, session):
+    """Attaches to one session and returns its view."""
+    return ctl.call("session.attach", {"session_id": session}).get("view") or ctl.call("session.view", {"session_id": session})
+
+
+def locate(ctl, block):
+    """(view, block) for a whole block id, attached to its session. None when no window has it."""
+    def held_by(views):
+        return next(((v, b) for v in views for _, _, b in blocks_of(v) if b["block_id"] == block), None)
+
+    try:
+        found = (ctl.call("target.resolve", {"kinds": ["block"], "queries": [block]}).get("results") or [{}])[0]
+        if found.get("status") == "resolved":
+            hit = held_by([join(ctl, found["target"]["session_id"])])
+            if hit:
+                return hit
+    except Fail:
+        if ctl.ws.closed:
+            raise
+    # an older server, or the block moved or closed in between
+    hit = held_by(survey(ctl))
+    if hit:
+        join(ctl, hit[0]["session_id"])
+    return hit
 
 
 def short(ident):
@@ -419,6 +471,7 @@ def attach(args):
         raise Fail("%s is a %s block with no terminal; only terminals can be shown" % (short(blk["block_id"]), name_of(blk)))
     plugin = kind == "plugin"
     session, block = view["session_id"], blk["block_id"]
+    join(ctl, session)
     fd_in, fd_out = sys.stdin.fileno(), sys.stdout.fileno()
     interactive = os.isatty(fd_in)
 
