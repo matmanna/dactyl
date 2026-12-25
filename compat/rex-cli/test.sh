@@ -18,7 +18,7 @@ command -v dcore >/dev/null || { echo "dcore not found in PATH" >&2; exit 1; }
 
 BASE=(env -i HOME="$D/home" PATH="$D/bin:$PATH" TERM=xterm-256color SHELL=/bin/sh
   XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state" XDG_RUNTIME_DIR="$D/r"
-  DC_SESSION="$SESSION" HERDR_APP_HOME="$D/app" STUB_DIR="$D/app" REX_OPENER="$D/bin/opener")
+  DACTYL_CLI_FAST="${DACTYL_CLI_FAST:-1}" DC_SESSION="$SESSION" HERDR_APP_HOME="$D/app" STUB_DIR="$D/app" REX_OPENER="$D/bin/opener")
 NOAPP=("${BASE[@]}" REX_HERDR_APP="$D/bin/no-such-herdr-app")
 APP=("${BASE[@]}" REX_HERDR_APP="$D/bin/herdr-app")
 R() { "${NOAPP[@]}" "$REX" "$@"; }

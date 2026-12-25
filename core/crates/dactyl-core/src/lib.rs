@@ -4,6 +4,8 @@ pub mod attach;
 pub mod cli;
 pub mod client;
 pub mod config;
+#[cfg(unix)]
+mod dactyl_cli;
 pub mod events;
 pub mod exec;
 mod extras;

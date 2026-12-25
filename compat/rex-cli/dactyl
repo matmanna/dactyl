@@ -1,5 +1,22 @@
-#!/usr/bin/env python3
-"""runs rex from bytecode kept in the user's cache folder, as python keeps none for a script"""
+#!/bin/sh
+""":"
+# sh reads this part and python sees a string. dactyl-core answers four commands itself, if it knows this
+# edition of them, and hands anything it does not cover back to the python below
+python=${DACTYL_CLI_PYTHON:-python3}
+unset DACTYL_CLI_PYTHON
+case "${0##*/} ${1:-} ${2:-}" in
+  "rex-open "*) ;;
+  *" ls "* | *" send "* | *" wait "* | *" capture "* | *" session ls" | *" block send" | *" block capture")
+    core=${REX_DCORE:-dcore}
+    [ -n "${REX_DCORE:-}" ] || command -v dcore >/dev/null 2>&1 || core=dactyl-core
+    if [ "${DACTYL_CLI_FAST:-1}" != 0 ] && [ "$("$core" dactyl-cli check 1 2>/dev/null </dev/null)" = yes ]; then
+      exec "$core" dactyl-cli 1 "$python" "$0" "$@"
+    fi
+    ;;
+esac
+exec "$python" "$0" "$@"
+":"""
+# runs rex from bytecode kept in the user's cache folder, as python keeps none for a script
 import importlib.machinery
 import importlib.util
 import marshal
