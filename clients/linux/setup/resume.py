@@ -66,4 +66,5 @@ for key, (name, rel, script, events) in AGENTS.items():
         try:
             add_hooks(name, home / rel, share / script, events)
         except (OSError, ValueError, AttributeError, TypeError):
-            print(f"could not change {home / rel}, so the {name} hook was not added")
+            print(f"left {home / rel} alone: it could not be read as settings, or not written. "
+                  f"fix it, then turn {name} on in Dactyl's settings")

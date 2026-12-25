@@ -20,7 +20,7 @@ _a Rex server's sessions in the Dactyl window_
 - each pane shows the program, folder, title, agent status and ports that the server reports
 - changes on either side follow to the other
   - from the server: sessions, windows and splits that are created, closed, renamed, moved or resized
-  - from Dactyl: new tabs and splits (a new shell is moved to the server), tab and session names, split sizes, swaps, closing
+  - from Dactyl: new tabs and splits (a new shell is moved to the server once nothing runs in it), tab and session names, split sizes, swaps, closing
 - closing a pane ends that terminal in Rex. Dactyl does not ask before closing one pane, here or anywhere else; it asks when a whole session would close
 - disconnecting takes the panes out of the window and ends nothing on the server
 - a dropped connection keeps the pane and its last screen, says so on the bottom row, and retries after 1, 2, 4, 8, 15 and then every 30 seconds. Enter retries now
@@ -76,7 +76,7 @@ _a Rex server's sessions in the Dactyl window_
 
 against throwaway Rex 1.0.1 servers (api revision 31) on linux.
 
-- `python3 test.py`: `ls`, `open --dry-run` and `attach` against a fake server that reports revision 31 or 57, and how text from a server is cleaned
+- `python3 test.py`: `ls`, `open --dry-run` and `attach` against a fake server that reports revision 31 or 57, and how text from a server is cleaned. with dactyl-core, which local shells are moved to the server
 - `python3 real-test.py`: real openssh into the `tools/phone-test` sandbox. connecting and its failures, splits and tabs, agent status, killed connections, a dactyl-core restart, disconnect and reconnect, a stopped server. skipped without the Rex binary
 - by hand, in a window on a hidden display: the popup, sidebar, splits, status, renames, new tabs and splits, closing, 3000 lines of output, ssh killed during output, a server restart, a second client taking a terminal, a second window, light and dark
 

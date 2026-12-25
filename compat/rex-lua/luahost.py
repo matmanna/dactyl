@@ -979,15 +979,38 @@ class Host:
             os.set_blocking(pipe.fileno(), False)
             p.open += 1
             self.sel.register(pipe.fileno(), selectors.EVENT_READ, self.reader(p, name, pipe, sink))
-        if isinstance(stdin, str):
-            try:
-                popen.stdin.write(stdin.encode())
-                popen.stdin.close()
-            except OSError:
-                pass
         self.next_proc += 1
-        self.procs[self.next_proc] = p
-        return self.next_proc, p
+        i = self.next_proc
+        self.procs[i] = p
+        if isinstance(stdin, str):
+            self.feed(p, stdin.encode())
+            popen.stdin.close()
+        return i, p
+
+    def feed(self, p, data):
+        """write to a command while its output, the timers and the limits go on. false when it stopped reading"""
+        fd = p.popen.stdin.fileno()
+        os.set_blocking(fd, False)
+        left, closed = memoryview(data), False
+
+        def write():
+            nonlocal left, closed
+            try:
+                left = left[os.write(fd, left):]
+            except BlockingIOError:
+                pass
+            except OSError:
+                closed = True
+
+        write()
+        if left and not closed:
+            self.sel.register(fd, selectors.EVENT_WRITE, write)
+            try:
+                while left and not closed and p.popen.poll() is None:
+                    self.pump(0.2)
+            finally:
+                self.sel.unregister(fd)
+        return not left
 
     def reader(self, p, name, pipe, sink):
         def read():
@@ -1050,9 +1073,10 @@ class Host:
     def op_proc_write(self, req):
         p = self.procs[req["id"]]
         try:
-            p.popen.stdin.write(str(req.get("data") or "").encode())
-            p.popen.stdin.flush()
-        except (OSError, ValueError, AttributeError):
+            done = self.feed(p, str(req.get("data") or "").encode())
+        except (ValueError, AttributeError):
+            done = False
+        if not done:
             raise Failure("standard input is closed")
         return True
 

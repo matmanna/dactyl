@@ -362,6 +362,94 @@ def rexlink_server():
     return module.SERVER
 
 
+def core_lines():
+    """what the core sends is read without waiting, and a lost core is noticed"""
+    import rexlink
+    with tempfile.TemporaryDirectory() as folder:
+        fake = os.path.join(folder, "core")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\nprintf '%s\\n' '{\"id\":1}' '{\"params\":{\"type\":\"doc\"}}'\nread -r line\n")
+        os.chmod(fake, 0o755)
+        core = rexlink.Core(fake)
+        core.open()
+        select.select([core.proc.stdout], [], [], 5)
+        time.sleep(0.1)
+        got = list(core.lines(0))
+        check("events are read when they arrive", [(g.get("params") or {}).get("type") for g in got] == [None, "doc"], got)
+        began = time.monotonic()
+        check("and nothing is waited for", list(core.lines(0)) == [] and time.monotonic() - began < 1)
+        core.proc.stdin.write(b"\n")
+        select.select([core.proc.stdout], [], [], 5)
+        try:
+            lost = list(core.lines(0))
+        except OSError:
+            lost = "lost"
+        check("a closed core is noticed", lost == "lost", lost)
+        core.close()
+
+
+def moved_shells(root):
+    """only a shell with nothing running in it is moved to the server"""
+    import rexlink
+    binary = rexlink.core_binary("")
+    if not binary:
+        return print("skipped: moved shells need dactyl-core")
+    drop = ("DC_", "HC_", "DACTYL_", "HERDR_")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
+    env.update(HOME=root, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root, XDG_STATE_HOME=root, DC_SESSION="bridge-moved",
+               DC_FOREGROUND_MS="100", PS1="$ ")
+    before = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(env)
+    core = None
+    try:
+        subprocess.run([binary, "server", "start"], capture_output=True, timeout=30, check=True)
+        link = rexlink.Link(None, root, "s1")
+        core = link.core = rexlink.Core(binary)
+        run = lambda: core.call("terminal.run", {"argv": ["sh", "-i"], "no_parent": True, "cwd": root})["address"]
+        shells = {name: run() for name in ("idle", "front", "back", "exec")}
+        for name, typed in (("front", "sleep 300"), ("back", "sleep 300 &"), ("exec", "exec sleep 300")):
+            subprocess.run([binary, "send", shells[name], typed], capture_output=True, timeout=30, check=True)
+        moved = []
+        link.adopt = lambda sid, wid, space, tab, address, panes: moved.append(address) or True
+        doc = {"spaces": [{"id": "rxs1-a", "tabs": [
+            {"id": "t", "root": {"type": "row", "children": [{"content": {"terminal": a}} for a in shells.values()]}}]}]}
+        remote = {"session:a": {"label": "a", "windows": []}}
+        end = time.monotonic() + 10
+        names = {}
+        while time.monotonic() < end:
+            names = {n: (link.records()[a].get("foreground") or {}).get("name") for n, a in shells.items()}
+            if names["front"] == names["exec"] == "sleep" and names["idle"] and names["back"] and names["back"] != "sleep":
+                break
+            time.sleep(0.1)
+        link.push_new(remote, doc, link.records())
+        check("only the idle shell is moved", moved == [shells["idle"]], (moved, shells, names))
+        fresh = dict(link.records()[shells["idle"]], foreground=None)
+        check("a shell not looked at yet waits", not link.idle(fresh))
+
+        late = shells["front"]
+        tab = {"id": "t", "name": "", "root": {"id": "t", "type": "row", "children": [
+            {"id": "p", "type": "block", "content": {"terminal": late}}]}}
+        rexlink.rexlayout.edit(core.call, lambda d: d["spaces"].append({"id": "rxs1-a", "tabs": [tab]}))
+        link.rx = type("Rx", (), {"SHELL_FLAVOR": "shell"})
+        link.rex = lambda method, payload: {"window_id": "window:w", "block_ids": ["block:b"]}
+        link.app = lambda *args: True
+        new = shells["remote"] = run()
+        link.spawn = lambda *args: new
+        rexlink.Link.adopt(link, "session:a", None, "rxs1-a", tab, late, {})
+        placed = rexlink.rexlayout.leaves(link.document()["spaces"][0]["tabs"][0]["root"])
+        check("a job started during the move goes on beside the new shell",
+              link.records()[late]["state"] == "live" and placed == [new, late], (placed, new, late))
+        for address in shells.values():
+            core.call("terminal.kill", {"terminal": address})
+    finally:
+        if core:
+            core.close()
+        subprocess.run([binary, "server", "stop"], capture_output=True, timeout=30)
+        os.environ.clear()
+        os.environ.update(before)
+
+
 def main():
     root = tempfile.mkdtemp(prefix="dr")
     env = {"PATH": os.environ["PATH"], "HOME": root, "XDG_RUNTIME_DIR": root, "XDG_CONFIG_HOME": root,
@@ -409,8 +497,10 @@ def main():
             check("plugin uses short names", {"format", "resize", "input"} <= set(short)
                   and not any(m.startswith(TERMINAL) for m, _ in fake.calls), fake.calls)
         fake.sock.close()
-    shutil.rmtree(root, ignore_errors=True)
     remote_text()
+    core_lines()
+    moved_shells(root)
+    shutil.rmtree(root, ignore_errors=True)
     print("passed: %d, failed: %d" % (passed, failed))
     return 1 if failed else 0
 
