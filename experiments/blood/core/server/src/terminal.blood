@@ -1,0 +1,311 @@
+namespace dcb
+
+pub const VERSION: str = "0.1.23"
+pub const IDENTITY: str = "ghostty 1.3.2-dev"
+const HISTORY: u64 = 5242880
+
+pub struct Viewer {
+    conn: u64,
+    channel: u32,
+    observe: bool,
+    leads: bool,
+    cols: u16,
+    rows: u16,
+    display: Display,
+    recovering: bool,
+    answers: Answers,
+}
+
+pub struct Terminal {
+    id: u64,
+    name: Option<str>,
+    labels: Vec<Pair>,
+    argv: Vec<str>,
+    cwd: str,
+    notify: bool,
+    rm: bool,
+    live: bool,
+    pty: Pty,
+    // set when the program is gone but its last output may still be in the pty
+    ended: Option<i32>,
+    ended_at: i64,
+    exit_code: Option<i64>,
+    signal: Option<i64>,
+    reason: Option<str>,
+    created: i64,
+    finished: Option<i64>,
+    cols: u16,
+    rows: u16,
+    sized: bool,
+    title: str,
+    printed: u64,
+    full_screen: bool,
+    // what a finished program left. its screen is gone by then
+    left: str,
+    closed: bool,
+    screen: Screen,
+    relay: Relay,
+    gate: Gate,
+    viewers: Vec<Viewer>,
+    typing: Backlog,
+    started_at: i64,
+    last_output: i64,
+    answer_wait: u64,
+    answer_due: i64,
+    killing: u8,
+    kill_due: i64,
+}
+
+pub fn Terminal.called(t: Terminal, name: str) -> bool { if t.name is .Some(n) { n == name } else { false } }
+
+pub fn Terminal.json(t: Terminal) -> str { "${t.json_head()}${t.json_rest()}}" }
+
+// split where a waited run puts its output. the caller adds the closing brace
+pub fn Terminal.json_head(t: Terminal) -> str {
+    let labels: Vec<str> = []
+    for p in t.labels { labels.push("${q(p.key)}:${q(p.value)}") }
+    let argv: Vec<str> = []
+    for a in t.argv { argv.push(q(a)) }
+    "{\"address\":${q(address(t.id))},\"argv\":[${listed(argv)}],\"cols\":${t.cols},\"created_ms\":${t.created},\"cwd\":${q(t.cwd)},\"die_with_parent\":false,\"exit_code\":${maybe_num(t.exit_code)},\"finished_ms\":${maybe_num(t.finished)},\"identity\":${q(IDENTITY)},\"keep\":false,\"labels\":{${listed(labels)}},\"name\":${maybe(t.name)},\"notify\":${t.notify},"
+}
+
+pub fn Terminal.json_rest(t: Terminal) -> str {
+    let state = if t.live { "live" } else { "finished" }
+    "\"parent\":null,\"pid\":${t.pty.pid},\"reason\":${maybe(t.reason)},\"reported\":false,\"rm\":${t.rm},\"rows\":${t.rows},\"screen\":\"exact\",\"signal\":${maybe_num(t.signal)},\"state\":\"$state\",\"status\":null,\"status_ms\":null,\"template\":null,\"title\":${q(t.title)},\"turn\":0"
+}
+
+pub fn Terminal.wait_json(t: Terminal, ended: bool, reason: str) -> str {
+    "{\"children\":[],\"ended\":$ended,\"exit_code\":${maybe_num(t.exit_code)},\"reason\":\"$reason\",\"signal\":${maybe_num(t.signal)},\"status\":null,\"terminal\":${q(address(t.id))},\"turn\":0}"
+}
+
+pub fn Terminal.read_json(t: Terminal, asked: u64) -> str needs { G } {
+    let r = t.read_text(asked)
+    let how = if asked == 0 { "screen" } else { "history" }
+    "{\"complete\":${r.complete},\"how\":\"$how\",\"text\":${q(r.text)}}"
+}
+
+pub struct ReadText { text: str, complete: bool }
+
+pub fn Terminal.read_text(t: Terminal, asked: u64) -> ReadText needs { G } {
+    let lines = if t.live { asked } else { std.num.min(asked, 1000) }
+    let rows = t.rows.to_u64()
+    let text = if t.live { t.screen.plain_text() } else { t.left.clone() }
+    let d: [u8] = text
+    let end = d.len()
+    while end > 0 && d[end - 1] == '\n' { end -= 1 }
+    // back over the lines asked for, counting the rest
+    let all: u64 = if end == 0 { 0 } else { 1 }
+    for b in d[..end] { if b == '\n' { all += 1 } }
+    let start = if all > rows + lines { all - rows - lines } else { 0 }
+    let from: u64 = 0
+    for _ in 0..start { from = d.find_byte(from, end, '\n') + 1 }
+    let kept = std.num.min(if all > rows { all - rows } else { 0 }, lines)
+    let complete = !(asked > kept && t.printed > kept + rows) && !(asked > 0 && !t.live && t.full_screen)
+    ReadText { text: std.text.from_utf8_lossy(d[from..end]), complete }
+}
+
+pub fn Terminal.type(mut t: Terminal, bytes: [u8]) needs { C } {
+    if bytes.len() == 0 || !t.live { return }
+    t.typing.push(bytes)
+    t.type_more()
+}
+
+pub fn Terminal.type_more(mut t: Terminal) needs { C } {
+    while t.typing.len() > 0 {
+        let n = C.write(t.pty.fd, t.typing.view(std.num.min(t.typing.len(), 65536)))
+        if n <= 0 { return }
+        t.typing.drop(n.to_u64())
+    }
+}
+
+fn Terminal.answering(t: Terminal) -> bool {
+    for v in t.viewers { if !v.observe { return true } }
+    false
+}
+
+fn Terminal.owns_size_reports(t: Terminal) -> bool {
+    for v in t.viewers { if v.leads { return false } }
+    t.answering()
+}
+
+// DA1 and image replies stay behind queued viewer answers
+fn Terminal.ordered(mut t: Terminal, replies: [u8]) -> std.bytes.Bytes {
+    let queued = t.gate.has_queued_image_answer()
+    let now = std.bytes.Bytes.with_capacity(replies.len())
+    let i: u64 = 0
+    while i < replies.len() {
+        let n = if queued { end_marker_len(replies[i..]) } else { da1_len(replies[i..]) }
+        if n > 0 {
+            now.push_bytes(t.gate.viewer_from(replies[i..i + n], false, .None, 0).view_of())
+            i += n
+        } else {
+            now.push_byte(replies[i])
+            i += 1
+        }
+    }
+    now
+}
+
+pub fn Terminal.first_paint(t: Terminal, history: u64) -> std.bytes.Bytes needs { G } {
+    let paint = t.paint_state(t.screen.paint_with_reflow(history, false).view_of())
+    if t.screen.continuation() is .Some(half) { paint.push_bytes(half.view_of()) }
+    paint
+}
+
+fn Terminal.paint_state(t: Terminal, screen: [u8]) -> std.bytes.Bytes {
+    let paint = std.bytes.Bytes.with_capacity(screen.len() + 16)
+    paint.push_byte(0x18)
+    paint.push_bytes(screen)
+    paint.push_str(if t.relay.win32_input { "\x1b[?9001h" } else { "\x1b[?9001l" })
+    paint
+}
+
+pub fn Terminal.output(mut t: Terminal, bytes: [u8], mut conns: Vec<Conn>, now: i64) needs { C, G } {
+    t.last_output = now
+    for b in bytes { if b == '\n' { t.printed += 1 } }
+    let recovering = false
+    for v in t.viewers { if v.recovering { recovering = true } }
+    let out = std.bytes.Bytes.new()
+    let caught_up: Option<std.bytes.Bytes> = .None
+    if recovering {
+        let g = t.relay.feed_to_ground(mut t.screen, bytes, true, false)
+        if g.at is .Some(n) {
+            if g.plain is .Some(p) {
+                let paint = t.paint_state(p.view_of())
+                paint.push_bytes(g.out.view_of()[n..])
+                caught_up = .Some(move paint)
+            }
+        }
+        out.push_bytes(g.out.view_of())
+    } else {
+        out = t.relay.feed(mut t.screen, bytes)
+    }
+    let answering = t.answering()
+    for i in 0..t.viewers.len() {
+        if !t.viewers[i].observe { t.relay.expect_answers(mut t.viewers[i].answers) }
+    }
+    t.relay.expected()
+    let replies = t.relay.take_replies(mut t.screen, answering, t.owns_size_reports())
+    let ordered = t.ordered(replies.now.view_of())
+    t.type(ordered.view_of())
+    if replies.started is .Some(w) {
+        t.answer_wait = w
+        t.answer_due = now + 100
+    }
+    if t.screen.take_title_changed() { t.title = t.screen.title() }
+    if t.screen.alt_screen() { t.full_screen = true }
+    for i in 0..t.viewers.len() {
+        let c = conn_at(conns, t.viewers[i].conn)
+        if c == conns.len() { continue }
+        let channel = t.viewers[i].channel
+        let fits = if t.viewers[i].recovering {
+            if caught_up is .Some(paint) {
+                t.viewers[i].recovering = false
+                conns[c].out.data(channel, paint.view_of())
+            } else { true }
+        } else {
+            conns[c].out.data(channel, out.view_of())
+        }
+        if !fits {
+            let paint = t.first_paint(0)
+            t.viewers[i].recovering = t.screen.continuation().is_none()
+            let _ = conns[c].out.data(channel, paint.view_of())
+        }
+    }
+}
+
+pub fn Terminal.viewer_at(t: Terminal, conn: u64, channel: u32) -> Option<u64> {
+    for i in 0..t.viewers.len() { if t.viewers[i].conn == conn && t.viewers[i].channel == channel { return .Some(i) } }
+    .None
+}
+
+pub fn Terminal.apply_size(mut t: Terminal, leader: u64) needs { C, G } {
+    let cols = t.viewers[leader].cols
+    let rows = t.viewers[leader].rows
+    let valid = cols > 0 && rows > 0
+    t.screen.set_display(t.viewers[leader].display)
+    t.relay.geometry_owed = false
+    for i in 0..t.viewers.len() { t.viewers[i].leads = i == leader }
+    if valid {
+        t.sized = true
+        t.set_size(cols, rows)
+    }
+    t.display_changed()
+}
+
+fn Terminal.set_size(mut t: Terminal, cols: u16, rows: u16) needs { C, G } {
+    if t.screen.cols() == cols && t.screen.rows() == rows { return }
+    t.screen.resize(cols, rows)
+    t.cols = cols
+    t.rows = rows
+    t.pty.resize(cols, rows)
+}
+
+pub fn Terminal.display_changed(mut t: Terminal) needs { C, G } {
+    let answering = t.answering()
+    let now = std.bytes.Bytes.new()
+    if !answering { now = t.gate.viewer_from(t.relay.end_wait().view_of(), false, .None, 0) }
+    let replies = t.relay.take_replies(mut t.screen, answering, false)
+    now.push_bytes(t.ordered(replies.now.view_of()).view_of())
+    t.type(now.view_of())
+}
+
+pub fn Terminal.viewer_input(mut t: Terminal, i: u64, given: [u8], automatic: bool, now: i64) needs { C, G } {
+    if t.viewers[i].observe || given.len() == 0 { return }
+    let from = Source { conn: t.viewers[i].conn, channel: t.viewers[i].channel }
+    let answered: Vec<Answered> = []
+    let kept = if automatic && t.owns_size_reports() { without_resize_reports(given) } else { owned(given) }
+    if kept.is_empty() { return }
+    let bytes = t.viewers[i].answers.input(kept.view_of(), automatic, mut t.relay.shared, mut answered)
+    if !automatic { t.apply_size(i) }
+    let out = std.bytes.Bytes.new()
+    let start: u64 = 0
+    let at_ms = now.to_u64()
+    for k in 0..answered.len() {
+        let end = answered[k].at
+        out.push_bytes(t.gate.image_answer(bytes.view_range(start, end), !automatic, .Some(from), at_ms).view_of())
+        let waited = t.relay.answered(answered.view_of()[k..k + 1])
+        out.push_bytes(t.gate.viewer_from(waited.view_of(), false, .None, at_ms).view_of())
+        start = end
+    }
+    out.push_bytes(t.gate.viewer_from(bytes.view_range(start, bytes.len()), !automatic, .Some(from), at_ms).view_of())
+    t.type(out.view_of())
+}
+
+// true: an answering viewer left
+pub fn Terminal.detach(mut t: Terminal, conn: u64, channel: Option<u32>) needs { C, G } {
+    let left = false
+    let i: u64 = 0
+    while i < t.viewers.len() {
+        let same_channel = if channel is .Some(c) { c == t.viewers[i].channel } else { true }
+        if t.viewers[i].conn == conn && same_channel {
+            if !t.viewers[i].observe { left = true }
+            t.viewers[i].answers.release(mut t.relay.shared)
+            let _ = t.viewers.try_remove(i)
+        } else {
+            i += 1
+        }
+    }
+    if left { t.display_changed() }
+}
+
+pub fn Terminal.finish(mut t: Terminal, status: i32, mut conns: Vec<Conn>) needs { C, G } {
+    let sig = status & 127
+    if sig == 0 { t.exit_code = .Some(((status >> 8) & 255).to_i64()) } else { t.signal = .Some(sig.to_i64()) }
+    let reason = if t.killing > 0 { "killed" } else { "exited" }
+    t.reason = .Some(reason.clone())
+    t.finished = .Some(wall_ms())
+    t.live = false
+    t.relay.flush(mut t.screen)
+    t.left = t.screen.plain_text()
+    t.screen.close()
+    let end = "{\"exit_code\":${maybe_num(t.exit_code)},\"finished_ms\":${maybe_num(t.finished)},\"reason\":\"$reason\",\"signal\":${maybe_num(t.signal)}}"
+    for v in t.viewers {
+        let c = conn_at(conns, v.conn)
+        if c < conns.len() { conns[c].out.finish(v.channel, end) }
+    }
+    t.viewers.clear()
+    t.typing.clear()
+    let _ = C.close(t.pty.fd)
+    t.pty.fd = -1
+}

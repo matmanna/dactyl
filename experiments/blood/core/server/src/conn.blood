@@ -1,0 +1,53 @@
+namespace dcb
+
+pub struct Conn {
+    id: u64,
+    fd: i32,
+    framed: bool,
+    input: Backlog,
+    out: Outbox,
+    // encoded and on its way to the socket
+    wire: Backlog,
+    channels: u32,
+    ended: bool,
+    dead: bool,
+}
+
+pub fn Conn.new(id: u64, fd: i32) -> Conn {
+    Conn { id, fd, framed: false, input: Backlog.new(), out: Outbox.new(), wire: Backlog.new(), channels: 0, ended: false, dead: false }
+}
+
+pub fn conn_at(conns: Vec<Conn>, id: u64) -> u64 {
+    for i in 0..conns.len() { if conns[i].id == id { return i } }
+    conns.len()
+}
+
+pub fn Conn.reply(mut c: Conn, json: str) {
+    if c.framed {
+        c.out.control(encode(0, DATA, json))
+        return
+    }
+    c.wire.push(json)
+    c.wire.push(b"\n")
+}
+
+pub fn Conn.fill(mut c: Conn, mut scratch: std.bytes.Bytes) needs { C } {
+    let n = C.read(c.fd, mut scratch.slice_mut(0, scratch.len()))
+    if n > 0 { c.input.push(scratch.view_range(0, n.to_u64())) } else if n == 0 { c.ended = true }
+}
+
+// up to 64 KiB of frames goes out in one write
+pub fn Conn.flush(mut c: Conn) needs { C } {
+    loop {
+        while c.wire.len() < 65536 {
+            let next = c.out.next_frame()
+            let .Some(frame) = next else { break }
+            c.wire.push(frame.view_of())
+        }
+        if c.out.overflowed { c.dead = true }
+        if c.wire.len() == 0 { return }
+        let n = C.write(c.fd, c.wire.view(c.wire.len()))
+        if n <= 0 { return }
+        c.wire.drop(n.to_u64())
+    }
+}

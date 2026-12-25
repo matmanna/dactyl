@@ -1,0 +1,193 @@
+namespace dcb
+
+@derive(Copy)
+@repr(C)
+pub struct Pid { value: i32 }
+
+@derive(Copy)
+@repr(C)
+pub struct Actions { words: [u64; 12] }
+
+@derive(Copy)
+@repr(C)
+pub struct Attrs { words: [u64; 42] }
+
+@derive(Copy)
+@repr(C)
+pub struct PollFd { fd: i32, events: i16, revents: i16 }
+
+@derive(Copy)
+@repr(C)
+pub struct SigSet { words: [u64; 16] }
+
+@derive(Copy)
+@repr(C)
+pub struct Winsize { rows: u16, cols: u16, x: u16, y: u16 }
+
+@derive(Copy)
+@repr(C)
+pub struct Timespec { sec: i64, nsec: i64 }
+
+pub extern service C {
+    fn socket(domain: i32, kind: i32, proto: i32) -> i32 = "socket";
+    fn bind(fd: i32, addr: [u8]) -> i32 = "bind";
+    fn listen(fd: i32, backlog: i32) -> i32 = "listen";
+    fn accept4(fd: i32, addr: u64, len: u64, flags: i32) -> i32 = "accept4";
+    fn umask(mode: u32) -> u32 = "umask";
+    fn read(fd: i32, mut buf: [u8]) -> i64 = "read";
+    fn write(fd: i32, buf: [u8]) -> i64 = "write";
+    fn close(fd: i32) -> i32 = "close";
+    fn unlink(path: std.ffi.CStr) -> i32 = "unlink";
+    fn poll(mut fds: [PollFd], timeout: i32) -> i32 = "poll";
+    fn signalfd(fd: i32, set: SigSet, flags: i32) -> i32 = "signalfd";
+    fn sigprocmask(how: i32, set: SigSet, old: u64) -> i32 = "sigprocmask";
+    fn getpid() -> i32 = "getpid";
+    fn gethostname(mut buf: [u8]) -> i32 = "gethostname";
+    fn getrandom(mut buf: [u8], flags: u32) -> i64 = "getrandom";
+    fn waitpid(pid: i32, mut status: Pid, options: i32) -> i32 = "waitpid";
+    fn kill(pid: i32, sig: i32) -> i32 = "kill";
+    fn openpt(flags: i32) -> i32 = "posix_openpt";
+    fn unlockpt(fd: i32) -> i32 = "unlockpt";
+    fn ptsname(fd: i32, mut buf: [u8]) -> i32 = "ptsname_r";
+    fn winsize(fd: i32, request: u64, size: Winsize) -> i32 = "ioctl";
+    fn getpgrp(fd: i32, request: u64, mut pid: Pid) -> i32 = "ioctl";
+    fn actions_init(mut a: Actions) -> i32 = "posix_spawn_file_actions_init";
+    fn actions_destroy(mut a: Actions) -> i32 = "posix_spawn_file_actions_destroy";
+    fn actions_dup(mut a: Actions, r#from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2";
+    fn actions_open(mut a: Actions, fd: i32, path: std.ffi.CStr, flags: i32, mode: u32) -> i32 = "posix_spawn_file_actions_addopen";
+    fn actions_dir(mut a: Actions, path: std.ffi.CStr) -> i32 = "posix_spawn_file_actions_addchdir_np";
+    fn attrs_init(mut a: Attrs) -> i32 = "posix_spawnattr_init";
+    fn attrs_flags(mut a: Attrs, flags: i16) -> i32 = "posix_spawnattr_setflags";
+    fn attrs_sigdefault(mut a: Attrs, set: SigSet) -> i32 = "posix_spawnattr_setsigdefault";
+    fn spawn(mut pid: Pid, path: std.ffi.CStr, actions: Option<Actions>, attrs: Option<Attrs>, @ptr argv: [u64], @ptr envp: [u64]) -> i32 = "posix_spawnp";
+    fn clock_gettime(clock: i32, mut ts: Timespec) -> i32 = "clock_gettime";
+    fn strerror(n: i32, mut buf: [u8]) -> i32 = "__xpg_strerror_r";
+}
+
+const TIOCSWINSZ: u64 = 0x5414
+const TIOCGPGRP: u64 = 0x540f
+
+fn clock(which: i32) -> i64 needs { C } {
+    let ts = Timespec { sec: 0, nsec: 0 }
+    let _ = C.clock_gettime(which, mut ts)
+    ts.sec * 1000 + ts.nsec / 1000000
+}
+
+pub fn now_ms() -> i64 needs { C } { clock(1) }
+
+pub fn wall_ms() -> i64 needs { C } { clock(0) }
+
+fn c_text(buf: std.bytes.Bytes) -> str {
+    let d = buf.view_of()
+    std.text.from_utf8_lossy(d[..d.find_byte(0, d.len(), 0)])
+}
+
+pub fn host_name() -> str needs { C } {
+    let buf = std.bytes.Bytes.zeroed(256)
+    let _ = C.gethostname(mut buf.slice_mut(0, 255))
+    c_text(buf)
+}
+
+pub fn error_text(n: i32) -> str needs { C } {
+    let buf = std.bytes.Bytes.zeroed(256)
+    let _ = C.strerror(n, mut buf.slice_mut(0, 255))
+    c_text(buf)
+}
+
+pub fn random_hex() -> str needs { C } {
+    let raw = std.bytes.Bytes.zeroed(16)
+    let _ = C.getrandom(mut raw.slice_mut(0, 16), 0)
+    let out = std.bytes.Bytes.new()
+    for b in raw.view_of() { out.push_hex(b.to_u64(), 2, .Lower) }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn listen_on(path: str) -> i32 needs { C } {
+    let p: [u8] = path
+    if p.len() > 107 { return -1 }
+    let addr = std.bytes.Bytes.zeroed(110)
+    let a = addr.slice_mut(0, 110)
+    a[0] = 1
+    for i in 0..p.len() { a[i + 2] = p[i] }
+    let fd = C.socket(1, 526337, 0)
+    if fd < 0 { return -1 }
+    let old = C.umask(0o177)
+    let rc = C.bind(fd, addr.view_of())
+    let _ = C.umask(old)
+    if rc != 0 || C.listen(fd, 128) != 0 {
+        let _ = C.close(fd)
+        return -1
+    }
+    fd
+}
+
+pub fn unlink(path: str) needs { C } {
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return }
+        let _ = C.unlink(p)
+    }
+}
+
+pub struct NoSpawn { code: i32 }
+
+pub struct Pty { fd: i32, pid: i32 }
+
+// a new session whose first open of the slave makes it the controlling terminal
+pub fn spawn_pty(argv: Vec<str>, env: Vec<str>, cwd: str, cols: u16, rows: u16) -> Pty needs { C } fails { NoSpawn } {
+    let fd = C.openpt(0x80902)
+    if fd < 0 { fail NoSpawn { code: 24 } }
+    let _ = C.unlockpt(fd)
+    let _ = C.winsize(fd, TIOCSWINSZ, Winsize { rows, cols, x: 0, y: 0 })
+    let name = std.bytes.Bytes.zeroed(64)
+    let _ = C.ptsname(fd, mut name.slice_mut(0, 63))
+    let pid = Pid { value: 0 }
+    let rc = provide { std.mem.Arena } {
+        let slave = std.ffi.CStr.from_str(c_text(name)) catch { std.Malformed { .. } => c"" }
+        let dir = std.ffi.CStr.from_str(cwd) catch { std.Malformed { .. } => c"" }
+        let acts = Actions { words: [0; 12] }
+        let _ = C.actions_init(mut acts)
+        let _ = C.actions_open(mut acts, 0, slave, 2, 0)
+        let _ = C.actions_dup(mut acts, 0, 1)
+        let _ = C.actions_dup(mut acts, 0, 2)
+        let _ = C.actions_dir(mut acts, dir)
+        let attrs = Attrs { words: [0; 42] }
+        let _ = C.attrs_init(mut attrs)
+        let pipe_signal = SigSet { words: [0; 16] }
+        pipe_signal.words[0] = 4096
+        let _ = C.attrs_sigdefault(mut attrs, pipe_signal)
+        // default signals, an empty signal mask, a new session
+        let _ = C.attrs_flags(mut attrs, 0x8c)
+        let args: Vec<u64> = []
+        let vars: Vec<u64> = []
+        let prog = std.ffi.CStr.from_str(argv[0]) catch { std.Malformed { .. } => c"" }
+        for a in argv {
+            let item = std.ffi.CStr.from_str(a) catch { std.Malformed { .. } => c"" }
+            args.push(item.as_ptr())
+        }
+        args.push(0)
+        for e in env {
+            let item = std.ffi.CStr.from_str(e) catch { std.Malformed { .. } => c"" }
+            vars.push(item.as_ptr())
+        }
+        vars.push(0)
+        let rc = C.spawn(mut pid, prog, .Some(acts), .Some(attrs), args, vars)
+        let _ = C.actions_destroy(mut acts)
+        rc
+    }
+    if rc != 0 {
+        let _ = C.close(fd)
+        fail NoSpawn { code: rc }
+    }
+    Pty { fd, pid: pid.value }
+}
+
+pub fn Pty.resize(p: Pty, cols: u16, rows: u16) needs { C } {
+    let _ = C.winsize(p.fd, TIOCSWINSZ, Winsize { rows, cols, x: 0, y: 0 })
+}
+
+pub fn Pty.signal(p: Pty, sig: i32) needs { C } {
+    let fg = Pid { value: 0 }
+    let _ = C.getpgrp(p.fd, TIOCGPGRP, mut fg)
+    let _ = C.kill(-p.pid, sig)
+    if fg.value > 0 && fg.value != p.pid { let _ = C.kill(-fg.value, sig) }
+}

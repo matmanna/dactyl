@@ -62,3 +62,14 @@ if want gate; then
   program -o "$bin/gate-rust" "$bin/gate.rs"
   blood gate_cli gate-blood
 fi
+
+if want server; then
+  # libghostty-vt.a is what core/'s own build makes from vendor/ghostty. GHOSTTY_LIB names its folder
+  : "${GHOSTTY_LIB:?set GHOSTTY_LIB to the folder that holds libghostty-vt.a}"
+  mkdir -p "$here/server/src/lib"
+  cp "$GHOSTTY_LIB/libghostty-vt.a" "$here/server/src/lib/"
+  cp "$here/src/wire.blood" "$here/src/gate.blood" "$here/server/src/"
+  # the same file, except that here the screen calls into c
+  sed 's/^\(\(pub \)\{0,1\}fn .*Screen.*\) {$/\1 needs { G } {/' "$here/src/relay.blood" > "$here/server/src/relay.blood"
+  (cd "$here/server/src" && "$BLOOD" build --opt 3 --lto full -o "$bin/dcb-core")
+fi
