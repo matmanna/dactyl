@@ -373,8 +373,16 @@ fn state_word(t: &Terminal) -> Option<String> {
 
 /// A paste the way a terminal sends one: bracketed when the program asked.
 pub fn paste(bracketed: bool, text: &str) -> Vec<u8> {
-    let text = text.replace("\x1b[201~", "");
-    if bracketed { format!("\x1b[200~{text}\x1b[201~").into_bytes() } else { text.into_bytes() }
+    const END: &str = "\x1b[201~";
+    let mut clean = String::with_capacity(text.len());
+    for c in text.chars() {
+        clean.push(c);
+        // checked at each end: taking one out can join the text around it into another
+        if clean.ends_with(END) {
+            clean.truncate(clean.len() - END.len());
+        }
+    }
+    if bracketed { format!("\x1b[200~{clean}{END}").into_bytes() } else { clean.into_bytes() }
 }
 
 pub struct Sent {
