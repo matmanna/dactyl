@@ -56,6 +56,28 @@ impl Parser {
         }
     }
 
+    /// Between sequences.
+    pub(super) fn idle(&self) -> bool {
+        self.state == 0
+    }
+
+    /// Between sequences or in an image's data: `skip` takes the bytes up to the next ESC.
+    pub(super) fn waits_for_escape(&self) -> bool {
+        matches!(self.state, 0 | 2)
+    }
+
+    /// `push` for each of `bytes`, none of them an ESC.
+    pub(super) fn skip(&mut self, bytes: &[u8]) {
+        if self.state == 2
+            && let Some(&last) = bytes.last()
+        {
+            let kept = bytes.len().min(512 - self.bytes.len());
+            self.bytes.extend_from_slice(&bytes[..kept]);
+            self.overflow |= kept < bytes.len();
+            self.previous = last;
+        }
+    }
+
     pub(super) fn push(&mut self, byte: u8) -> Option<Vec<u8>> {
         match self.state {
             0 => {
