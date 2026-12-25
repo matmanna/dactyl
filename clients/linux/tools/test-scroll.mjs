@@ -1,43 +1,20 @@
 // run: node clients/linux/tools/test-scroll.mjs
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { check, fakeClock, fakeHost, finish } from "./harness.mjs";
 
-const shared = new URL("../shared/", import.meta.url).pathname;
-const out = mkdtempSync(join(tmpdir(), "scroll-"));
-writeFileSync(join(out, "package.json"), '{"type":"module"}');
-for (const f of ["dactyl-scroll.js", "dactyl-motion.js"]) {
-  writeFileSync(join(out, f), readFileSync(shared + f, "utf8").replace(/from "(herdr|gpui-base)"/g, 'from "./host.js"'));
-}
-writeFileSync(join(out, "host.js"), `
-export const ScrollHandle = { new: () => ({}) };
-export const layoutOptions = () => globalThis.world.options;
-export const window = () => ({ visible: globalThis.world.visible }), layout = {}, run = () => {};
-export const shared = () => null, setShared = () => {}, exec = async () => {}, checking = () => true;
-`);
-globalThis.world = { options: { reduce_motion: "off" }, visible: true };
-
-let clock = 1000000;
-Date.now = () => clock;
-const timers = [];
-let drawn = 0;
-const cx = { notify() { drawn++; }, timer: { after: (ms, fn) => timers.push({ at: clock + ms, fn }) } };
-const pass = (ms) => {
-  const until = clock + ms;
-  for (;;) {
-    timers.sort((a, b) => a.at - b.at);
-    if (!timers.length || timers[0].at > until) break;
-    const t = timers.shift();
-    clock = t.at;
-    t.fn(cx);
-  }
-  clock = until;
+const load = fakeHost();
+const world = { options: { reduce_motion: "off" }, visible: true };
+globalThis.H = {
+  layoutOptions: () => world.options, window: () => ({ visible: world.visible }), run: () => {},
+  shared: () => null, setShared: () => {}, exec: async () => {}, checking: () => true,
 };
 
-const { Elastic, give, pushed, notched, CAP, WHEEL_CAP, QUIET, HOLD, BACK } = await import(join(out, "dactyl-scroll.js"));
+const clock = fakeClock();
+const { timers } = clock;
+let drawn = 0;
+const cx = { notify() { drawn++; }, timer: { after: clock.after } };
+const pass = (ms) => clock.pass(ms, cx);
 
-let bad = 0;
-const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
+const { Elastic, give, pushed, notched, CAP, WHEEL_CAP, QUIET, HOLD, BACK } = await load("dactyl-scroll.js");
 
 check("no push, no give", give(0, CAP) === 0 && give(-5, CAP) === 0);
 const steps = [50, 100, 150, 200].map((x) => give(x, CAP));
@@ -56,7 +33,7 @@ check("a wheel notch is told from a trackpad", notched(lines(3)) && !notched(pix
 
 const top = { ...long, top: 0 };
 const bottom = { ...long, top: 400 };
-const fresh = () => { timers.length = 0; drawn = 0; clock += 5000; return new Elastic(null); };
+const fresh = () => { timers.length = 0; drawn = 0; clock.now += 5000; return new Elastic(null); };
 const row = () => {
   const calls = [];
   const el = new Proxy({ calls }, { get: (t, n) => (n in t ? t[n] : (...a) => { calls.push([n, ...a]); return el; }) });
@@ -85,7 +62,7 @@ const row = () => {
 {
   const e = fresh();
   const seen = [];
-  for (let i = 0; i < 6; i++) { e.push(pixels(-20), bottom, cx); seen.push(e.pull); clock += 16; }
+  for (let i = 0; i < 6; i++) { e.push(pixels(-20), bottom, cx); seen.push(e.pull); clock.now += 16; }
   check("a trackpad stretches it further with every event", seen.every((v, i) => v < 0 && (i === 0 || v < seen[i - 1])) && -seen[5] <= CAP);
   check("with one timer, not one an event", timers.length === 1);
 }
@@ -128,4 +105,4 @@ const row = () => {
   check("turned off mid bounce, it is at rest at once", e.phase === "rest" && e.pull === 0 && timers.length === 0);
 }
 
-process.exit(bad ? 1 : 0);
+finish();

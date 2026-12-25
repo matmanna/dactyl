@@ -5,19 +5,17 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { eq, finish } from "./harness.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-let failed = 0;
-const eq = (name, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${name.padEnd(62)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
-};
 
 const app = {};
 const reset = (more = {}) => Object.assign(app, { closed: false, files: {}, ran: [], notices: [], shared: {}, props: {}, spaces: [], panes: [], terminals: [], refuse: false, options: {}, ...more });
 const later = (value) => new Promise((done, fail) => setImmediate(() => { if (app.closed) return; try { done(value()); } catch (e) { fail(e); } }));
-const chain = () => new Proxy(function () {}, { get: (_t, k) => (k === "then" ? undefined : chain()), apply: () => chain() });
+const chain = (name) => new Proxy(function () {}, {
+  get: (_t, k) => (k === "then" ? undefined : chain(k)),
+  apply: (_t, _self, args) => { if (name === "on_key_down") app.keyed = args[0]; return chain(); },
+});
 
 const herdr = {
   run: (name, args) => app.ran.push([name, args]),
@@ -110,12 +108,12 @@ await settle();
 eq("renaming a group is saved", json(GROUPS)?.list[0].name, "office");
 
 view = menu({ kind: "group", target: { id: "g1" } }, grouped());
-view.save(cx, async () => {
-  const { editJson } = await import(load("shared/dactyl-save.js"));
-  await editJson(GROUPS, (g) => ({ ...g, list: g.list.filter((x) => x.id !== "g1") }));
-});
+view.mode = "delete";
+view.appear = { on: (el) => el };
+view.render(cx);
+app.keyed({ key: "enter" }, cx);
 await settle();
-eq("deleting a group is saved", json(GROUPS)?.list.map((g) => g.id), ["g2"]);
+eq("deleting a group is saved, with its sessions moved out", [json(GROUPS)?.list.map((g) => g.id), json(GROUPS)?.of], [["g2"], {}]);
 
 await pick(menu({ kind: "theme", target: {} }), "Dactyl Light");
 eq("picking a theme saves its appearance", json(SETTINGS)?.appearance, "light");
@@ -128,7 +126,6 @@ eq("a failed write says so", app.notices.map((n) => n.title), ["Not saved"]);
 const { default: Welcome } = await import(load("mods/dactyl-welcome/main.js"));
 reset();
 const welcome = new Welcome();
-welcome.pick = Welcome.prototype.pick;
 welcome.hop = () => {};
 welcome.pick("sidebar", "left", cx);
 welcome.start(cx);
@@ -234,4 +231,4 @@ app.shared["dactyl.blocks.problem"] = { file: "init.lua", path: "/h/init.lua", l
 await pick(view, "init.lua has an error");
 eq("a broken init.lua opens from the menu", app.ran.map((r) => [r[0], r[1].argv?.at(-1)]), [["terminal.open", "/h/init.lua"]]);
 rmSync(dir, { recursive: true, force: true });
-process.exit(failed ? 1 : 0);
+finish();

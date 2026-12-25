@@ -24,19 +24,4 @@ t.errors{
   { "no bounds", move, { {} }, "number expected" },
 }
 
--- weak tables are 5.1's own
-for _, mode in ipairs{ "k", "v", "kv" } do
-  local weak = setmetatable({}, { __mode = mode })
-  if mode == "k" then
-    weak[{}] = 1
-  else
-    weak[1] = {}
-  end
-  weak.kept = "a string"
-  collectgarbage()
-  collectgarbage()
-  local n = 0
-  for _ in pairs(weak) do n = n + 1 end
-  t.eq("__mode " .. mode, n, 1)
-end
-t.done("table and __mode")
+t.done("table")

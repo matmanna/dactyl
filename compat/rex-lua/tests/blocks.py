@@ -11,35 +11,11 @@ TASKS = os.path.abspath(os.path.join(HERE, "..", "examples", "tasks.lua"))
 READING = os.path.abspath(os.path.join(HERE, "..", "examples", "reading.lua"))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
+from harness import check, finish, run, until
 from screen import Screen
 RUNTIME, STATE = os.environ["XDG_RUNTIME_DIR"], os.environ["XDG_STATE_HOME"]
 if os.environ.get("DC_SESSION") != "rexlua" or RUNTIME.startswith("/run/"):
     sys.exit("run this through smoke.sh")
-
-passed = failed = 0
-
-
-def check(name, ok, detail=""):
-    global passed, failed
-    if ok:
-        passed += 1
-    else:
-        failed += 1
-        print("FAIL: %s %s" % (name, str(detail)[-700:]))
-
-
-def run(*argv):
-    p = subprocess.run(list(argv), capture_output=True, text=True, timeout=30)
-    return p.returncode, p.stdout, p.stderr
-
-
-def until(test, seconds=8):
-    end = time.monotonic() + seconds
-    while True:
-        value = test()
-        if value or time.monotonic() > end:
-            return value
-        time.sleep(0.05)
 
 
 class Term:
@@ -49,7 +25,7 @@ class Term:
             os.execv(sys.executable, [sys.executable, "-B", BLOCK, "run"] + list(argv))
         self.screen = Screen(60, 16)
         self.resize(60, 16)
-        self.seen, self.status = b"", None
+        self.seen = b""
 
     def resize(self, cols, rows):
         self.screen.resize(cols, rows)
@@ -217,7 +193,8 @@ for how in ("ctrl+c", signal.SIGTERM, signal.SIGHUP):
         t.press("\x03")
     else:
         os.kill(t.pid, how)
-    check("a stuck block stops on %s" % how, drew and t.wait() == 1, t.status)
+    status = t.wait()
+    check("a stuck block stops on %s" % how, drew and status == 1, "status %s" % status)
     check("and removes its socket", not run(BLOCK, "list")[1].strip())
 
 def lua_file(name, text):
@@ -873,5 +850,4 @@ check("on.resize", t.expect("resize 50x16"), t.frame())
 os.kill(t.pid, signal.SIGTERM)
 t.wait()
 
-print("blocks passed: %d, failed: %d" % (passed, failed))
-sys.exit(1 if failed else 0)
+finish("blocks")

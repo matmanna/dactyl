@@ -1,4 +1,5 @@
 // run: node clients/linux/tools/test-palette-match.mjs
+import { readFileSync } from "node:fs";
 import { rank, scoreText } from "../shared/dactyl-match.js";
 import { COMMANDS, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn } from "../mods/dactyl-palette/catalog.js";
 
@@ -19,12 +20,10 @@ for (const section of ["appearance", "layout", "terminal", "notifications", "key
   add({ id: `settings:${section}`, scope: "command", title: `Settings: ${section}`, where: "commands / app", topics: ["settings", ...(SECTION_TOPICS[section] ?? [])], words: [section], boost: -20 });
 }
 add({ id: "cmd:layout.toggle:sidebar", scope: "command", title: "Toggle sidebar", where: "commands / layout", topics: ["sidebar"], words: ["hide", "show"] });
-for (const [mod, title, words] of [
-  ["dactyl-telemetry", "Telemetry: turn on or off", "usage data share privacy analytics"],
-  ["dactyl-core-switch", "Switch core", "herdr-core dactyl-core hc backend server"],
-  ["dactyl-ports", "Forward a port", "tunnel localhost"],
-]) {
-  add({ id: `cmd:mod.open:${mod}`, scope: "command", title, where: `mods / ${mod}`, topics: topicsIn(`${title} ${words}`), words: [...words.split(" "), mod] });
+for (const mod of ["dactyl-telemetry", "dactyl-core-switch", "dactyl-ports"]) {
+  for (const { title, words } of JSON.parse(readFileSync(new URL(`../mods/${mod}/mod.json`, import.meta.url), "utf8")).palette) {
+    add({ id: `cmd:mod.open:${mod}`, scope: "command", title, where: `mods / ${mod}`, topics: topicsIn(`${title} ${words}`), words: [...words.split(" "), mod] });
+  }
 }
 for (const s of SETTINGS) {
   add({ id: `set:${s.key}`, scope: "setting", scopes: s.where === "look" ? ["setting", "look"] : ["setting"], title: s.title, where: `settings / ${s.where}`, topics: s.topics ?? [], words: (s.words ?? "").split(",") });
@@ -69,8 +68,8 @@ const cases = [
   ["#font", "Font ligatures", ["Terminal font", "Interface font", "Terminal font size"]],
   [":night", "Theme: Dactyl Night"],
   [":glass", "Toggle glass"],
-  ["port", "Forward a port"],
-  ["tunnel", "Forward a port"],
+  ["port", "Ports"],
+  ["tunnel", "Ports"],
   ["buildbox", "New session on buildbox"],
   ["ssh", ["Switch session or machine", "Add remote host", "New session on buildbox", "Settings: machines"], []],
   ["gaps", "Pane gaps"],
@@ -104,8 +103,4 @@ for (const [name, ok] of checks) {
   console.log(`${pad(name, 50)}${ok ? "yes" : "NO"}`);
 }
 
-const many = Array.from({ length: 20 }, () => entries).flat();
-const t0 = performance.now();
-for (const q of ["s", "se", "set", "sett", "setti", "settin", "setting", "settings"]) rank(q, many);
-console.log(`8 keystrokes over ${many.length} entries: ${(performance.now() - t0).toFixed(1)} ms (index here: ${entries.length} entries)`);
 process.exit(failed ? 1 : 0);

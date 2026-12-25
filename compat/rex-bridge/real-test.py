@@ -56,10 +56,10 @@ def kit(*argv, env=None):
 
 if not os.access(REX, os.X_OK) or not CORE:
     print("skipped: needs the rex program (REX=path) and dactyl-core")
-    sys.exit(0)
+    sys.exit(77)
 if kit("status").stdout.strip() != "down":
     print("skipped: phone-test is already up; run phone-test down first")
-    sys.exit(0)
+    sys.exit(77)
 
 (Path.home() / ".cache").mkdir(exist_ok=True)
 scratch = Path(tempfile.mkdtemp(prefix="rl", dir=Path.home() / ".cache"))
@@ -120,24 +120,10 @@ def live():
     return {a: t for a, t in terminals().items() if t.get("state") == "live"}
 
 
-def shape(node):
+def panes_of(node):
     if node.get("content"):
-        return node["content"].get("terminal")
-    return [node.get("type")] + [shape(c) for c in node.get("children") or []]
-
-
-def panes_of(tab):
-    out = []
-
-    def walk(n):
-        if isinstance(n, str):
-            out.append(n)
-        else:
-            for c in n[1:]:
-                walk(c)
-
-    walk(shape(tab["root"]))
-    return out
+        return [node["content"].get("terminal")]
+    return [a for child in node.get("children") or [] for a in panes_of(child)]
 
 
 def screen(address):
@@ -181,7 +167,9 @@ try:
         got = until(lambda: next(s for s in servers() if s["id"] == ident and s["state"] == "failed"), 30)
         check(name, got and words in got["reason"], got or servers())
         rex("forget", ident)
-    check("an option is not a host", rex("connect", "--", "-oProxyCommand=id").returncode != 0)
+    got = subprocess.run([sys.executable, "-B", str(CLIENT), "connect", "--state", state, "--", "-oProxyCommand=id"], env=env,
+                         capture_output=True, text=True, timeout=60)
+    check("an option is not a host", got.returncode != 0 and "not an ssh host" in got.stderr, got)
     check("nothing is remembered of them", servers() == [], servers())
 
     print("# connect")
@@ -189,7 +177,7 @@ try:
     check("connected", until(lambda: servers()[0]["state"] == "connected", 30), servers())
     work = until(lambda: next(s for s in spaces() if s["name"] == "work"))
     check("the session is a space", work and len(work["tabs"]) == 1, spaces())
-    first = panes_of(work["tabs"][0])[0]
+    first = panes_of(work["tabs"][0]["root"])[0]
     got = until(lambda: (live()[first].get("foreground") or {}).get("name") == "bash" and live()[first])
     check("the pane is named after the remote program", got, live().get(first))
     check("and is in the remote folder", until(lambda: live()[first]["foreground"]["cwd"] == "/home/guest/lantern-api"),
@@ -208,12 +196,12 @@ try:
                                             "side": "after", "ratio": 0.7, "layout": spec, "focus": True})["block_ids"][0]
     ctl.call("session.set_window_label", {"session_id": sid, "window_id": window["window_id"], "label": "api"})
     ctl.call("session.new_window", {"session_id": sid, "window_label": "logs", "layout": spec})
-    tabs = until(lambda: (lambda t: len(t) == 2 and t[0]["name"] == "api" and len(panes_of(t[0])) == 2 and t)(spaces()[0]["tabs"]))
+    tabs = until(lambda: (lambda t: len(t) == 2 and t[0]["name"] == "api" and len(panes_of(t[0]["root"])) == 2 and t)(spaces()[0]["tabs"]))
     check("splits and windows appear", tabs, spaces())
     weights = [c["size"]["weight"] for c in tabs[0]["root"]["children"]]
     check("with the same ratio", abs(weights[0] - 0.7) < 0.02, weights)
     check("tabs carry the window labels", [t["name"] for t in tabs] == ["api", "logs"], tabs)
-    other = panes_of(tabs[0])[1]
+    other = panes_of(tabs[0]["root"])[1]
 
     print("# agent status")
     ctl.call("com.superlogical.terminal.write", {"session_id": sid, "block_id": second,

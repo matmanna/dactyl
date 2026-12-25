@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
+import { ratio } from "./harness.mjs";
 
 const load = (path) => JSON.parse(readFileSync(new URL(`../${path}.json`, import.meta.url), "utf8"));
 let failed = 0, checked = 0;
@@ -22,12 +23,6 @@ const alpha = (hex) => (hex.length > 7 ? parseInt(hex.slice(7, 9), 16) / 255 : 1
 const stacked = (hexes) => 1 - hexes.reduce((clear, hex) => clear * (1 - alpha(hex)), 1);
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const over = (hex, under) => rgb(hex).map((v, i) => v * alpha(hex) + under[i] * (1 - alpha(hex)));
-const luminance = (colour) => colour.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-const ratio = (a, b) => {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
 
 const themes = readdirSync(new URL("../theme/", import.meta.url)).map((f) => f.replace(".json", ""));
 for (const look of ["glass", "frost"]) {

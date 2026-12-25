@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
+import { fakeHost, ratio as contrast } from "./harness.mjs";
 import { planLook, paletteOf, formOf, mismatched, seeThrough } from "../shared/dactyl-look.js";
 import { themeGroup, MORE } from "../shared/dactyl-themes.js";
 
@@ -11,12 +12,7 @@ const over = (top, under) => {
   const [r, g, b, a] = rgba(top), u = rgba(under);
   return "#" + [r, g, b].map((v, i) => Math.round(v * a + u[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
 };
-const luminance = (h) => rgba(h).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-const ratio = (a, b) => {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
+const ratio = (a, b) => contrast(rgba(a), rgba(b));
 
 const all = readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(".json", "")).sort();
 const names = all.filter((n) => n.includes("charcoal"));
@@ -81,8 +77,20 @@ for (const name of names) {
   const hues = load(name).ansi.slice(1, 7);
   check(`${name} ansi colours differ`, new Set(hues).size === 6 && hues.every((h) => !grey(h)));
 }
-const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-for (const name of ["dactyl-charcoal", "dactyl-catppuccin-mocha"]) check(`the welcome offers ${name}`, text("mods/dactyl-welcome/main.js").includes(`"${name}"`));
+// clicks each look in the welcome, outside a dactyl layout, where a pick goes straight to the app
+const picks = [];
+globalThis.H = new Proxy({ run: (name, args) => picks.push(args.name), shared: () => "main", readTextFile: async () => null, writeTextFile: async () => {} }, { get: (t, k) => t[k] ?? (() => []) });
+const Welcome = (await fakeHost({ "welcome.js": "mods/dactyl-welcome/main.js" })("welcome.js")).default;
+const welcome = Object.assign(new Welcome(), { elastic: { attach: (el) => el, rows: (r) => r }, hop() {}, dissolve: (_cx, change) => change() });
+const click = (node) => {
+  if (!node?.calls) return;
+  const said = (name) => node.calls.find((c) => c[0] === name)?.[1];
+  if (said("id")?.startsWith("welcome-look-")) said("on_click")({}, {});
+  node.kids.forEach(click);
+};
+click(welcome.sheet(load("dactyl").colors, { all: [], at: 0, glass: false, side: "left", bar: "top", gaps: "8" }));
+check(`the welcome's themes all ship: ${picks}`, picks.length > 0 && picks.every((n) => all.includes(n)));
+for (const name of ["dactyl-charcoal", "dactyl-catppuccin-mocha"]) check(`the welcome offers ${name}`, picks.includes(name));
 
 // every look with every palette, picked and toggled
 const shipped = all.map((name) => ({ name, light: load(name).colors.background > "#8" }));

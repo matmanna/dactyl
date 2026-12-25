@@ -1,13 +1,7 @@
 // run: node clients/linux/tools/test-blocks.mjs
 import { parseBlocks, refusal, restartable, restartArgs, printArgs, blockRows, targetFor, placeCommand, parseProblem, editorArgs, shortReason } from "../shared/dactyl-blocks.js";
 import { fieldsOf, initialValues, checkValues, fullPath } from "../shared/dactyl-blockform.js";
-
-let failed = 0;
-const eq = (name, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${name.padEnd(62)}${ok ? "yes" : `NO  got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`);
-};
+import { eq, finish } from "./harness.mjs";
 
 const shell = { flavor: "com.superlogical.terminal.shell", title: "Shell", state: "available" };
 const listed = (types, creators) => parseBlocks(JSON.stringify({ block_types: [shell, ...types], creators }));
@@ -105,4 +99,4 @@ eq("new tab", placeCommand("tab", ["x"], to), ["tab.new", { space: "s1", argv: [
 eq("with no session, a new one", placeCommand("right", ["x"], targetFor([], [])), ["space.new", { argv: ["x"] }]);
 eq("a session with nothing to split gets a tab", placeCommand("right", ["x"], { space: { id: "s1" }, pane: null }), ["tab.new", { space: "s1", argv: ["x"] }]);
 
-process.exit(failed ? 1 : 0);
+finish();

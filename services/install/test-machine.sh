@@ -17,23 +17,7 @@ URL=http://127.0.0.1:8737/releases
 SERVER=""
 XVFB=""
 
-# processes running a binary from the scratch folder, and nothing else
-mine() {
-  local p exe
-  for p in /proc/[0-9]*; do
-    exe="$(readlink "$p/exe" 2>/dev/null || true)"
-    case "$exe" in "$D"/*) echo "${p#/proc/}" ;; esac
-  done
-}
-stop_mine() {
-  local pids
-  pids="$(mine)"
-  # shellcheck disable=SC2086
-  [ -z "$pids" ] || kill $pids 2>/dev/null || true
-  for _ in $(seq 50); do [ -z "$(mine)" ] && return 0; sleep 0.1; done
-  # shellcheck disable=SC2046
-  kill -9 $(mine) 2>/dev/null || true
-}
+. "$REPO/services/install/test-lib.sh"
 finish() {
   status=$?
   [ "$status" -eq 0 ] || tail -n 40 "$H/.herdr-app-dactyl/app.log" 2>/dev/null || true
@@ -44,9 +28,6 @@ finish() {
   exit "$status"
 }
 trap finish EXIT
-
-step() { printf '\n== %s\n' "$*"; }
-fail() { echo "FAIL: $*" >&2; exit 1; }
 
 mkdir -p "$D/stub" "$D/run" "$D/site" "$H/.claude"
 chmod 700 "$D/run"

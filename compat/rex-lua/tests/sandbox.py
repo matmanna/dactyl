@@ -2,25 +2,17 @@
 """escapes are refused and runaway scripts are ended. run by smoke.sh, which sets up the throwaway server"""
 import json, os, pty, shutil, signal, subprocess, sys, time
 
+from harness import check, finish
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 LUA = os.path.join(HERE, "..", "dactyl-lua")
 BLOCK = os.path.join(HERE, "..", "dactyl-block")
 if os.environ.get("DC_SESSION") != "rexlua" or os.environ["XDG_RUNTIME_DIR"].startswith("/run/"):
     sys.exit("run this through smoke.sh")
 
-passed = failed = 0
 WORK = os.path.abspath("sandbox")
 os.makedirs(WORK)
 os.chdir(WORK)
-
-
-def check(name, ok, detail=""):
-    global passed, failed
-    if ok:
-        passed += 1
-    else:
-        failed += 1
-        print("FAIL: %s %s" % (name, str(detail)[-700:]))
 
 
 def write(name, text, mode="w"):
@@ -383,5 +375,4 @@ if status is None:
 check("a stuck block is ended by name", status == 1 and b"stuck.lua was ended" in seen, (status, seen[-400:]))
 check("its screen is restored before the message", 0 <= seen.find(b"\x1b[?1049l") < seen.find(b"was ended"), seen[-400:])
 
-print("sandbox passed: %d, failed: %d" % (passed, failed))
-sys.exit(1 if failed else 0)
+finish("sandbox")
