@@ -361,10 +361,12 @@ export class Recency {
   constructor() {
     this.lists = new Map();
     this.pending = new Map();
+    this.drawn = new Set();
   }
 
   // panes: the session's panes; returns programs front first, plus whether one is blocked
   order(id, panesOfSession, now = Date.now()) {
+    this.drawn.add(id);
     const byId = new Map();
     let focusedId = null;
     let blockedId = null;
@@ -401,6 +403,9 @@ export class Recency {
 
   // re-render once the hold has passed so a held program can move to the front
   schedule(cx) {
+    // a tab or session that was closed or is not shown is never ordered again
+    for (const id of this.pending.keys()) if (!this.drawn.has(id)) this.pending.delete(id);
+    this.drawn.clear();
     if (!this.waiting() || this.timer || !cx?.timer?.after) return;
     this.timer = true;
     cx.timer.after(HOLD_MS + 50, (cx2) => { this.timer = false; cx2.notify(); });

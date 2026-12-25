@@ -11,7 +11,7 @@ syntax() {
   for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh core/distribution/install.sh; do
     sh -n "$f"
   done
-  for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh services/install/test-public.sh; do
+  for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh clients/linux/tools/test-setup.sh services/install/test-public.sh; do
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
@@ -65,6 +65,7 @@ bench() {
 install() {
   bash services/install/test-update.sh
   bash services/install/test-uninstall.sh
+  bash clients/linux/tools/test-setup.sh
 }
 
 site() {

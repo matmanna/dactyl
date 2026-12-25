@@ -8,16 +8,17 @@ import { join } from "node:path";
 
 const shared = new URL("../shared/", import.meta.url).href;
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
-const herdr = `export const props = () => globalThis.shown, window = () => ({ active: false, visible: false }),
-  exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); }, appHome = () => "/app", checking = () => false,
-  closeOverlay = () => {}, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => [],
-  settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = () => globalThis.prefs, setShared = () => {}, layoutOptions = () => ({});`;
+const herdr = `export const props = () => globalThis.shown, window = () => ({ active: globalThis.front === true, visible: globalThis.front === true }),
+  exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: 0 }; }, appHome = () => "/app", checking = () => false,
+  closeOverlay = () => { globalThis.closed = (globalThis.closed ?? 0) + 1; }, notify = (n) => { globalThis.told.push(n); }, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => [],
+  settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = (k) => (k === "dactyl.notify" ? globalThis.prefs : globalThis.kept[k]), setShared = (k, v) => { globalThis.kept[k] = v; }, layoutOptions = () => ({});`;
 const stubs = {
   herdr: stub(herdr),
   "gpui-kit": stub("export class View {} export const div = () => {}, image = () => {}, svg = () => {};"),
   "gpui-base": stub("export const v_flex = () => {}, h_flex = () => {};"),
   "./dactyl-status.js": `${shared}dactyl-status.js`,
   "./dactyl-notice.js": `${shared}dactyl-notice.js`,
+  "./dactyl-missed.js": `${shared}dactyl-missed.js`,
   "./dactyl-look.js": `${shared}dactyl-look.js`,
   "./dactyl-icons.js": stub("export const deck = () => {}, paneProgram = () => {}, tabLabel = () => {}, watchUserPrograms = () => {};"),
 };
@@ -25,6 +26,8 @@ register(stub(`const stubs = ${JSON.stringify(stubs)};
 export const resolve = (name, context, next) => (stubs[name] ? { url: stubs[name], shortCircuit: true } : next(name, context));`));
 
 const { default: Toast } = await import("../mods/dactyl-toast/main.js");
+globalThis.told = [];
+globalThis.kept = {};
 globalThis.ran = [];
 globalThis.shown = { title: "--icon=/etc/passwd", body: "-h", level: "info" };
 new Toast().init({}, {});
@@ -54,6 +57,34 @@ new Toast().init({}, {});
 const [shell, argv] = globalThis.ran[0];
 check("a notice that leads somewhere waits for the click", shell === "sh" && argv.slice(0, 4).join() === `/app/mods/dactyl-toast/notify.sh,t1,agent.focus,{"terminal":"t1"}`
   && argv.indexOf("--") > 3);
+
+// a computer without notify-send
+const { findDesktop, noDesktop, showMissed } = await import("../shared/dactyl-missed.js");
+const missed = () => globalThis.kept["dactyl.notices.missed"] ?? [];
+await findDesktop();
+check("a notice the desktop can show is not kept", !noDesktop() && missed().length === 0);
+globalThis.missing = true;
+await findDesktop();
+globalThis.ran = [];
+globalThis.closed = 0;
+const post = (notice) => { globalThis.shown = notice; new Toast().init({}, {}); };
+post({ title: "First", level: "info" });
+post({ title: "Old", level: "info", action: focus });
+post({ title: "New", level: "error", action: focus });
+check("without one it is kept, the newest of each agent", missed().map((n) => n.title).join() === "First,New" && globalThis.closed === 3 && !globalThis.ran.length);
+globalThis.prefs = { window: false };
+post({ title: "Off", level: "error", action: { name: "agent.focus", args: { terminal: "t2" } } });
+check("unless notices in the window are off", !missed().some((n) => n.title === "Off"));
+showMissed();
+check("they wait while the window is in the back", globalThis.told.length === 0 && missed().length === 2);
+globalThis.front = true;
+showMissed();
+showMissed();
+check("and are shown once when it is in front", globalThis.told.map((n) => n.title).join() === "First,New" && missed().length === 0
+  && globalThis.told[1].action.name === "agent.focus");
+globalThis.missing = false;
+await findDesktop();
+check("installing notify-send is noticed at the next start", !noDesktop());
 
 // notify.sh itself, with stand-ins for notify-send and herdr-app
 const home = mkdtempSync(join(tmpdir(), "dn-"));

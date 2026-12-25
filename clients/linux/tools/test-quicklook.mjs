@@ -15,10 +15,18 @@ export const div = () => null, h_flex = div, v_flex = div;
 export class View {}
 export const revealed = [];
 export const ScrollHandle = { new: () => ({ scroll_to_item: (i) => revealed.push(i) }) };
-export const readTextFile = async (path) => "text of " + path;
-export const checking = () => true;
-export const theme = () => ({}), exec = async () => ({ stdout: "" }), home = () => "/h", settings = () => ({}), focused = () => null;
-export const panes = () => [], terminalRows = () => null, closeOverlay = () => {}, props = () => ({});
+export const at = { checking: true, space: null, ran: [], fail: false };
+export const readTextFile = async (path, o) => { at.ran.push(["read", path, o?.on ?? null]); return "text of " + path; };
+export const checking = () => at.checking, appHome = () => "/app";
+export const theme = () => ({}), home = () => "/h", settings = () => ({});
+export const exec = async (cmd, args, o) => {
+  at.ran.push([cmd, args.at(-1), o?.on ?? null, o?.cwd ?? null]);
+  if (at.fail) throw new Error("unreachable");
+  return { stdout: args[1]?.startsWith("printf") ? "/remote" : args.slice(3).map(() => "f").join("\\n") };
+};
+const text = "see ~/notes.txt and https://example.com/x";
+export const spaces = () => (at.space ? [at.space] : []), focused = () => (at.space ? { space: at.space.id, terminal: "t", pane: "p", cwd: "/srv" } : null);
+export const panes = () => [], terminalRows = () => ({ total: 1, rows: [{ cells: [...text].map((c, col) => ({ col, text: c, width: 1 })) }] }), closeOverlay = () => {}, props = () => ({});
 export const layoutOptions = () => ({ reduce_motion: "on" }), shared = () => null, setShared = () => {}, window = () => null, layout = {}, run = () => {};
 `);
 
@@ -37,7 +45,7 @@ const context = () => {
 };
 
 const Quicklook = (await import(join(out, "main.js"))).default;
-const { revealed } = await import(join(out, "host.js"));
+const { revealed, at } = await import(join(out, "host.js"));
 let bad = 0;
 const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
 
@@ -55,5 +63,32 @@ press(1);
 press(1);
 await Promise.all(tasks);
 check("it wraps, and a slow earlier file does not replace the preview", view.at === 0 && view.preview === "text of /h/a");
+
+at.checking = false;
+const look = async (space, fail = false) => {
+  Object.assign(at, { space, fail, ran: [] });
+  const v = new Quicklook();
+  const n = tasks.length;
+  v.init({}, { ...context(), timer: { after() {} } });
+  await Promise.all(tasks.slice(n));
+  return v;
+};
+const machines = () => [...new Set(at.ran.map((r) => r[2]))].join();
+const targets = (v) => v.items.map((i) => i.target).sort().join();
+let v = await look({ id: "s1", machine: null });
+check("a local session's files are read here", machines() === "" && targets(v) === "/h/notes.txt,https://example.com/x");
+v = await look({ id: "s2", machine: "box" });
+check("a remote session's files are checked and read on its machine", machines() === "box" && targets(v) === "/remote/notes.txt,https://example.com/x");
+at.ran = [];
+v.at = v.items.findIndex((i) => i.kind === "file");
+v.open();
+check("a remote file is not opened on this computer", at.ran.length === 0);
+v.at = v.items.findIndex((i) => i.kind === "url");
+v.open();
+check("a link still is", at.ran[0]?.[0] === "xdg-open");
+v = await look({ id: "s2", machine: "box" }, true);
+check("a machine that does not answer is named", v.problem === "Could not reach box" && targets(v) === "https://example.com/x");
+v = await look({ id: "rx0123abcd-1", machine: null });
+check("a Rex session's paths are not looked up here", !at.ran.length && v.problem !== null && targets(v) === "https://example.com/x");
 
 process.exit(bad ? 1 : 0);
