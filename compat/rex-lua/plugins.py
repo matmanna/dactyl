@@ -307,7 +307,9 @@ def block_api(entry):
         if method.get("description"):
             shown["description"] = method["description"]
         args = method.get("args")
-        if isinstance(args, dict):
+        if isinstance(method.get("input_schema"), dict):
+            shown["input_schema"] = method["input_schema"]
+        elif isinstance(args, dict):
             if "type" in args:
                 shown["input_schema"] = args
             else:
@@ -618,7 +620,7 @@ class Block:
         found = report(self.config)
         broken = error_of(found) or (self.decl["name"] in found["broken"] and "the entry for %s has a mistake" % self.decl["name"])
         if broken:
-            self.note("Still running the old version. " + broken)
+            self.note(("Still running the old version. " if self.child else "The configuration was not loaded. ") + broken)
             return
         self.found = found
         self.watch.files = watched(self.config, found)
@@ -672,7 +674,10 @@ class Block:
                     if not data or b"q" in data or b"\x03" in data:
                         break
                     if b"r" in data and state_of(self.decl)["state"] in ("gave_up", "crashed"):
-                        restart(self.config, self.decl["name"])
+                        try:
+                            restart(self.config, self.decl["name"])
+                        except Error:
+                            self.look("reload")
                 why = self.watch.poll()
                 if why:
                     self.look(why)

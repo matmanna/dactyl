@@ -3,6 +3,7 @@ import json
 import os
 import pwd
 import re
+import select
 import selectors
 import signal
 import socket
@@ -312,7 +313,8 @@ class Proc:
         self.detach = bool(opts.get("detach"))
         self.deadline = None
         self.kill_at = None
-        self.timed_out = False
+        self.timed_out = self.killed = False
+        self.group = popen.pid if self.detach else os.getpgrp()
         self.open = 0
 
     def result(self):
@@ -663,7 +665,7 @@ class Host:
             timeout = left if timeout is None else min(timeout, left)
         for p in self.procs.values():
             for at in (p.deadline, p.kill_at):
-                if at is not None and p.popen.returncode is None:
+                if at is not None and (p.popen.returncode is None or p.open):
                     left = max(0.0, at - now)
                     timeout = left if timeout is None else min(timeout, left)
         for key, _ in self.sel.select(timeout):
@@ -671,16 +673,40 @@ class Host:
         self.check_limit()
         now = time.monotonic()
         for p in self.procs.values():
-            if p.popen.poll() is not None:
+            exited = p.popen.poll() is not None
+            if exited and not p.open:
                 continue
             if p.deadline is not None and now >= p.deadline:
+                left = sandbox.holders([p])
+                # it ended in time and only the reading is late
+                if exited and not left and self.unread(p):
+                    continue
                 p.deadline = None
                 p.timed_out = True
                 p.kill_at = now + 2
+                sandbox.signal_holders(left, signal.SIGTERM)
                 self.signal_proc(p, signal.SIGTERM)
+                if exited and not any(ours for _, ours in left):
+                    self.drop_output(p)
             elif p.kill_at is not None and now >= p.kill_at:
-                p.kill_at = None
-                self.signal_proc(p, signal.SIGKILL)
+                if p.killed:
+                    p.kill_at = None
+                    self.drop_output(p)
+                else:
+                    p.killed, p.kill_at = True, now + 1
+                    sandbox.signal_holders(sandbox.holders([p]), signal.SIGKILL)
+                    self.signal_proc(p, signal.SIGKILL)
+
+    def unread(self, p):
+        pipes = [f for f in (p.popen.stdout, p.popen.stderr) if f and not f.closed]
+        return bool(select.select(pipes, [], [], 0)[0])
+
+    def drop_output(self, p):
+        for pipe in (p.popen.stdout, p.popen.stderr):
+            if pipe and not pipe.closed:
+                self.sel.unregister(pipe.fileno())
+                pipe.close()
+                p.open -= 1
 
     def signal_proc(self, p, sig):
         try:
@@ -849,6 +875,16 @@ class Host:
         if t:
             t["active"] = False
 
+    timer_ran = False
+
+    def next_event(self):
+        while self.events:
+            e = self.events.pop(0)
+            names = [] if e.get("consumed") else [n for n in e["names"] if n in self.handlers]
+            if names:
+                return {"kind": "event", "names": names, "ev": e["ev"], "ctx": e["ctx"]}
+        return None
+
     def op_next(self, req):
         if req.get("scope_end"):
             self.op_scope_end(req)
@@ -869,21 +905,23 @@ class Host:
                 sys.stderr.write("Error: dactyl-core went away\n")
                 return {"kind": "end", "code": 1}
             active = [(t["due"], i) for i, t in self.timers.items() if t["active"]]
+            # after a timer an event that waits goes first, or a timer that is always due keeps them all out
+            event = self.next_event() if self.timer_ran else None
+            self.timer_ran = False
+            if event:
+                return event
             for due, i in sorted(active):
                 if due <= now:
+                    self.timer_ran = True
                     t = self.timers[i]
                     if t["interval"]:
                         t["due"] = now + t["interval"]
                     else:
                         t["active"] = False
                     return {"kind": "timer", "id": i}
-            while self.events:
-                e = self.events.pop(0)
-                if e.get("consumed"):
-                    continue
-                names = [n for n in e["names"] if n in self.handlers]
-                if names:
-                    return {"kind": "event", "names": names, "ev": e["ev"], "ctx": e["ctx"]}
+            event = self.next_event()
+            if event:
+                return event
             if not self.handlers and not active:
                 return {"kind": "end", "code": 0}
             wait = 1.0
@@ -2294,7 +2332,13 @@ def run_do(argv, by_name=False):
 
 
 def run_report(path, show):
+    # what the file prints goes to stderr, stdout is for what the command says
+    sys.stdout.flush()
+    stdout = os.dup(1)
+    os.dup2(2, 1)
+
     def on_report(summary):
+        os.dup2(stdout, 1)
         show(summary)
 
     host = Host({"on_report": on_report})
