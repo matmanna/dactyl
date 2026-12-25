@@ -440,7 +440,9 @@ export default class DactylStudioSidebar extends View {
     );
     this.recency.schedule(cx);
     // the layout pads the sidebar by 10, so a 32 px header centres on the 52 px top bar
-    const panel = v_flex().id("dactyl-studio").size_full().pt(10).px(12).pb(12).gap(0)
+    // macos draws its window buttons over the window's top left corner
+    const lights = window()?.platform === "macos" && layoutOptions().sidebar !== "right";
+    const panel = v_flex().id("dactyl-studio").size_full().pt(lights ? 44 : 10).px(12).pb(12).gap(0)
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
       // nothing is inside a zero sized box, so every press in the window reaches it
       .child(div().id("studio-presses").absolute().size(0)
