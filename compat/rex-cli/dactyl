@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""runs rex from bytecode kept in the user's cache folder, as python keeps none for a script"""
+import importlib.machinery
+import importlib.util
+import marshal
+import os
+import sys
+import types
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+WRITE = not sys.dont_write_bytecode
+KEEP = 40
+digest = importlib.util.source_hash
+
+
+def cache_folder():
+    base = os.environ.get("XDG_CACHE_HOME", "")
+    return os.path.join(base if os.path.isabs(base) else os.path.expanduser("~/.cache"), "dactyl", "cli")
+
+
+def head(source):
+    # a python .pyc that names its source by hash, as compileall writes with unchecked-hash
+    return importlib.util.MAGIC_NUMBER + b"\1\0\0\0" + digest(source)
+
+
+def read(path, source, owners, sealed):
+    def safe(st):
+        return st.st_uid in owners and not st.st_mode & 0o022
+
+    try:
+        if not safe(os.stat(os.path.dirname(path))):
+            return None
+        with open(path, "rb") as f:
+            if not safe(os.fstat(f.fileno())):
+                return None
+            data = f.read()
+        body = data[16:]
+        if sealed:
+            body, seal = body[:-8], body[-8:]
+            if digest(body) != seal:
+                return None
+        return marshal.loads(body) if data[:16] == head(source) else None
+    except (OSError, EOFError, ValueError, TypeError):
+        return None
+
+
+def write(path, source, code):
+    import tempfile
+    folder = near = os.path.dirname(path)
+    new = None
+    try:
+        while not os.path.lexists(near):
+            near = os.path.dirname(near)
+        # under sudo the home can be another user's
+        if os.stat(near).st_uid != os.geteuid():
+            return
+        os.makedirs(folder, 0o700, exist_ok=True)
+        st = os.stat(folder)
+        if st.st_uid != os.geteuid() or st.st_mode & 0o022:
+            return
+        body = marshal.dumps(code)
+        fd, new = tempfile.mkstemp(dir=folder)
+        with os.fdopen(fd, "wb") as f:
+            f.write(head(source) + body + digest(body))
+        os.replace(new, path)
+        new = None
+        files = sorted(os.scandir(folder), key=lambda e: e.stat().st_mtime, reverse=True)
+        for old in files[KEEP:]:
+            os.unlink(old.path)
+    except OSError:
+        pass
+    finally:
+        if new:
+            try:
+                os.unlink(new)
+            except OSError:
+                pass
+
+
+class Cached(importlib.machinery.SourceFileLoader):
+    def get_code(self, name):
+        source, me = self.get_data(self.path), os.geteuid()
+        beside = importlib.util.cache_from_source(self.path)
+        mine = os.path.join(cache_folder(), digest(os.fsencode(self.path)).hex() + "-" + os.path.basename(beside))
+        usable = os.path.isabs(mine)
+        code = read(beside, source, (0, me), False) or usable and read(mine, source, (me,), True)
+        if not code:
+            code = self.source_to_code(source, self.path)
+            if WRITE and usable:
+                write(mine, source, code)
+        return code
+
+
+if __name__ == "__main__":
+    lua = os.path.join(HERE, "..", "rex-lua")
+    for folder in (HERE, lua, os.path.realpath(lua)):
+        sys.path_importer_cache[folder] = importlib.machinery.FileFinder(folder, (Cached, [".py"]))
+    path = os.path.join(HERE, "rex")
+    code = Cached("__main__", path).get_code("__main__")
+    main = sys.modules["__main__"] = types.ModuleType("__main__")
+    main.__file__ = path
+    exec(code, main.__dict__)

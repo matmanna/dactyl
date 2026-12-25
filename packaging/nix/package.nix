@@ -96,7 +96,9 @@ stdenv.mkDerivation (finalAttrs: {
     tar -xzf ${client} -C "$share/client" --no-same-owner
     chmod -R go-w "$share/client"
     # python cannot cache bytecode in the store later
-    ${python3}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$share"/client/compat/rex-lua/*.py
+    ${python3}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$share"/client/compat/{rex-lua,rex-cli}/*.py
+    # compileall skips rex, which has no .py in its name
+    ${python3}/bin/python3 -c 'import py_compile, sys; py_compile.compile(sys.argv[1], doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)' "$share/client/compat/rex-cli/rex"
     printf 'dactyl-nix %s %s\n' "$version" "$out" >"$share/package"
 
     install -m755 core/dactyl-core "$out/bin/dactyl-core"

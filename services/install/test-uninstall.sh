@@ -179,9 +179,12 @@ fresh apps
 mkdir -p "$SHARE/client/compat"
 cp -R "$REPO/compat/rex-cli" "$REPO/compat/rex-lua" "$REPO/compat/rex-serve" "$SHARE/client/compat/"
 run python3 -B "$SHARE/client/compat/rex-cli/rex" rex-apps on >/dev/null
+run "$SHARE/client/compat/rex-cli/dactyl" version >/dev/null
+eq "the command keeps its compiled code" "$(ls "$H/.cache/dactyl/cli" | grep -c -- '-rexcpython')" 1
 eq "rex's apps are let in" "$(there "$H/state/dactyl/rex-apps.json")$(there "$H/.local/bin/rex")" yesyes
 remove >/dev/null
 eq "and uninstall ends that" "$(there "$H/state/dactyl/rex-apps.json")$(there "$H/.local/bin/rex")" nono
+eq "and the compiled code goes" "$(there "$H/.cache/dactyl")" no
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

@@ -245,7 +245,7 @@ while True:
 
 def rex_apps(link):
     print("# dactyl rex-apps: the linked cli hands rex's apps to the bridge")
-    cli = os.path.realpath(HERE + "/../rex-cli/rex")
+    cli = os.path.realpath(HERE + "/../rex-cli/dactyl")
     dactyl = BIN + "/dactyl"
     os.symlink(cli, dactyl)
     env = dict(ENV, PATH=BIN + ":" + HOME + "/.local/bin:/usr/bin:/bin", REX_DCORE=DCORE)
@@ -299,6 +299,20 @@ def rex_apps(link):
     got, st = apps("on")
     check("a hand-made link to the stand-in moves to the cli", st.get("on") and os.path.realpath(link) == cli, got)
     apps("off")
+
+    # as an install from before the dactyl file left it
+    old = os.path.join(os.path.dirname(cli), "rex")
+    os.unlink(link)
+    os.symlink(old, link)
+    got, st = apps("on")
+    check("a link to the older name is accepted", st.get("on") and st.get("problem") is None and is_bridge(), got)
+    flag = os.path.join(env["XDG_STATE_HOME"], "dactyl", "rex-apps.json")
+    with open(flag, "w") as f:
+        json.dump({"made": old}, f)
+    os.unlink(link)
+    os.symlink(cli, link)
+    apps("off")
+    check("off removes a link it made that an update moved", not os.path.lexists(link))
 
     mine = "#!/bin/sh\necho someone else's rex\n"
     for where in (link, BIN + "/rex"):
