@@ -108,3 +108,23 @@ curl -fsSL https://get.dactyl.fly | sh
   - `test-machine.sh`: install into a scratch `HOME`, start, run, attach, restart, stop, draw a terminal on Xvfb with mesa's software vulkan, uninstall
   - `test-pages.sh`: ubuntu's 64K page kernel on an emulated cortex-a72 in qemu; runs the server, and only `--version` of the window app
 - not run on a raspberry pi, on asahi linux, on a 16K page kernel, with a gpu, or under wayland
+
+## macos (apple silicon)
+
+- not supported yet: nothing here has run on a mac. `install.sh` stops there and says so
+- `DACTYL_MACOS=1` in front of `sh` goes on anyway. the same rules apply as on linux: the signature first, then every checksum, never an older version, and what you changed is kept
+- needs
+  - an apple silicon mac, and a terminal that does not run under rosetta
+  - python3, from `xcode-select --install` or another place
+- what it installs
+  - dactyl-core as an app bundle in `~/.local/share/dactyl-core`, with `dactyl-core` and `dcore` in `~/.local/bin` as links into it
+  - the window app, as its maker signed it, as `Dactyl.app` in `~/.local/share/dactyl/app`. in a folder called `Herdr.app` it would point `~/.local/bin/herdr-app` at itself
+  - the `dactyl` and `rex` commands and `dactyl-app`, which opens the window
+- what is missing there
+  - an icon in applications and the dock: the window is opened with `dactyl-app`, and macos calls it Herdr
+  - the resume service: it reads `/proc`. claude code and bob report through their hooks
+  - the ports list, desktop notifications, opening links from ports and quick look, clearing a program's colors, and rex's apps: they use `/proc`, `notify-send`, `xdg-open` or linux sockets
+  - lua blocks and plugins when `XDG_RUNTIME_DIR` is not set, as it is not on macos
+- `test-macos.sh` runs on linux with stand-ins for macos, dactyl-core and the window app
+- `.github/workflows/macos.yml` runs the same script with real files on a github mac when a pull request gets the `macos` label, and by hand
+- dactyl-core is ad hoc signed and not notarized. the installer removes no quarantine mark: files that curl downloads do not get one, so macos does not check them the way it checks a browser's downloads

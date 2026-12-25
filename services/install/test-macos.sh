@@ -1,0 +1,383 @@
+#!/usr/bin/env bash
+# installs, updates, runs and removes Dactyl as macos does it, in a scratch HOME from a local server
+#   test-macos.sh                               on linux, with stand-ins for macos, dactyl-core and the window app
+#   test-macos.sh <releases folder> [out]       on a mac, with real files from build-dist.sh. out gets a screenshot and logs
+# macos has bash 3.2 and no timeout, setsid, sed -i or /proc like linux's, so this uses none of them
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+DIST=""
+OUT=""
+if [ $# -gt 0 ]; then
+  [ "$(uname -s)" = Darwin ] || { echo "real release files need a mac" >&2; exit 2; }
+  DIST="$(cd "$1" && pwd)"
+  [ $# -lt 2 ] || { mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; }
+  # short, for unix socket paths
+  D="$(mktemp -d /tmp/dsm.XXXXXX)"
+else
+  D="$(mktemp -d "${TMPDIR:-/tmp}/dsm.XXXXXX")"
+fi
+D="$(cd "$D" && pwd -P)"
+SITE="$D/site/releases"
+H="$D/h"
+BIN="$H/.local/bin"
+SHARE="$H/.local/share/dactyl"
+A="$H/.herdr-app-dactyl"
+PASS=0
+SERVER=""
+
+step() { printf '\n== %s\n' "$*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+eq() { [ "$2" = "$3" ] || fail "$1: got '$2', want '$3'"; PASS=$((PASS + 1)); }
+has() { case "$2" in *"$3"*) PASS=$((PASS + 1)) ;; *) fail "$1: '$3' not in '$2'" ;; esac; }
+hasnt() { case "$2" in *"$3"*) fail "$1: '$3' in '$2'" ;; *) PASS=$((PASS + 1)) ;; esac; }
+there() { if [ -e "$1" ] || [ -L "$1" ]; then echo yes; else echo no; fi; }
+# processes started from the scratch folder, and nothing else
+mine() { ps -ax -o pid= -o args= | D="$D/h/" awk 'index($0, ENVIRON["D"]) && $2 != "awk" { print $1 }'; }
+finish() {
+  status=$?
+  if [ -n "$OUT" ]; then
+    cp "$A/app.log" "$OUT/" 2>/dev/null || true
+    cp "$H"/.local/state/dactyl-core/mt/*.log "$OUT/" 2>/dev/null || true
+  fi
+  [ "$status" -eq 0 ] || tail -n 40 "$A/app.log" 2>/dev/null || true
+  pids="$(mine)"
+  # shellcheck disable=SC2086
+  [ -z "$pids" ] || kill $pids 2>/dev/null || true
+  [ -z "$SERVER" ] || kill "$SERVER" 2>/dev/null || true
+  sleep 1
+  rm -rf "$D"
+  exit "$status"
+}
+trap finish EXIT
+
+mkdir -p "$H/.claude" "$D/site" "$D/tmp"
+echo '{"model": "opus"}' >"$H/.claude/settings.json"
+cp "$H/.claude/settings.json" "$D/claude.before"
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$D/key"
+# a terminal filled with one color, so a drawn one can be told from a blank window
+cat >"$D/paint.sh" <<'EOF'
+#!/bin/bash
+for word do case "$word" in -*c) exec /bin/bash "$@" ;; esac; done
+while :; do printf '\033[48;2;255;0;170m\033[2J\033[H'; sleep 1; done
+EOF
+chmod +x "$D/paint.sh"
+# how much of a png has that color, in percent
+cat >"$D/pink.py" <<'EOF'
+import struct, sys, zlib
+data = open(sys.argv[1], "rb").read()
+at, body = 8, b""
+while at < len(data):
+    size, kind = struct.unpack(">I4s", data[at:at + 8])
+    chunk = data[at + 8:at + 8 + size]
+    if kind == b"IHDR":
+        width, height, depth, color = struct.unpack(">IIBB", chunk[:10])
+    elif kind == b"IDAT":
+        body += chunk
+    at += size + 12
+assert color in (2, 6), color
+step = (3 if color == 2 else 4) * depth // 8
+raw, line, seen = zlib.decompress(body), bytearray(width * step), 0
+for y in range(height):
+    start = y * (width * step + 1)
+    how, new = raw[start], bytearray(raw[start + 1:start + 1 + width * step])
+    for i in range(len(new)):
+        a = new[i - step] if i >= step else 0
+        b = line[i]
+        c = line[i - step] if i >= step else 0
+        near = min((a, b, c), key=lambda v: abs(a + b - c - v))
+        new[i] = (new[i] + (0, a, b, (a + b) // 2, near)[how]) & 255
+    line = new
+    for x in range(0, len(line), step):
+        r, g, b = line[x], line[x + depth // 8], line[x + 2 * (depth // 8)]
+        seen += r > 180 and g < 90 and 100 < b < 220
+print(seen * 100 // (width * height))
+EOF
+
+if [ -n "$DIST" ]; then
+  TOOLS=/usr/bin:/bin:/usr/sbin:/sbin
+else
+  # only what macos has, by name. its sh is bash
+  TOOLS="$D/mac"
+  mkdir -p "$TOOLS" "$D/made/core/Dactyl Core.app/Contents/MacOS" "$D/made/app/Herdr.app/Contents/MacOS" "$D/made/client"
+  for tool in awk base64 basename bash cat chmod cp curl cut date dirname env find getconf grep head id install kill ln ls mkdir \
+    mktemp mv ps python3 readlink rm rmdir sed seq shasum sleep sort ssh-keygen stat tail touch tr wc; do
+    path="$(command -v "$tool")" || { echo "needs $tool" >&2; exit 2; }
+    ln -s "$path" "$TOOLS/$tool"
+  done
+  printf '#!/bin/bash\nexec /bin/bash --posix "$@"\n' >"$TOOLS/sh"
+  # unpacks xz without an xz command, as macos does
+  tar="$(command -v bsdtar || command -v tar)"
+  printf '#!/bin/bash\nPATH=/usr/bin:/bin exec %s "$@"\n' "$tar" >"$TOOLS/tar"
+  cat >"$TOOLS/uname" <<'EOF'
+#!/bin/bash
+case "${1:-}" in -m) cat "${0%/*}/../machine" ;; *) echo Darwin ;; esac
+EOF
+  echo arm64 >"$D/machine"
+  chmod +x "$TOOLS/sh" "$TOOLS/tar" "$TOOLS/uname"
+  DIST="$D/dist"
+  mkdir -p "$DIST/core" "$DIST/app" "$DIST/client"
+fi
+
+run() {
+  env -i HOME="$H" USER="${USER:-}" LOGNAME="${LOGNAME:-}" PATH="$BIN:$TOOLS" TMPDIR="$D/tmp" DC_SESSION=mt LANG=en_US.UTF-8 \
+    TERM=xterm-256color SHELL="$D/paint.sh" DACTYL_RELEASES_URL="$URL" "$@" 2>&1
+}
+dactyl() { run "$BIN/dactyl" "$@"; }
+app() { run env HERDR_APP_HOME="$A" "$SHARE/app/herdr-app" "$@"; }
+recorded() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SHARE/release.json" "$1"; }
+
+# standins <core version> <app version>: release files in the form build-dist.sh gives them
+standins() {
+  local w="$D/made"
+  cat >"$w/core/dactyl-core" <<EOF
+#!/bin/bash
+base=\$HOME/.local/share/dactyl-core
+case "\${1:-}" in
+  --version) echo "dcore $1" ;;
+  --hc-install-bundle)
+    echo "\$*" >>"$D/bundles"
+    rm -rf "\$base"
+    mkdir -p "\$base/active"
+    cp -R "\${2%/Contents/*}" "\$base/active/"
+    ln -s "\$base/active/Dactyl Core.app" "\$base/current"
+    ln -sfn "\$base/current/Contents/MacOS/dactyl-core" "\$3"
+    ln -sfn "\$base/current/Contents/MacOS/dactyl-core" "\${3%/*}/dcore" ;;
+esac
+EOF
+  cat >"$w/app/Herdr.app/Contents/MacOS/Herdr" <<EOF
+#!/bin/bash
+open=\${HERDR_APP_HOME:-}/open
+case "\${1:-}" in
+  --version) echo "herdr-app $2" ;;
+  status) [ -f "\$open" ] && echo '{"layout": "dactyl", "errors": []}' ;;
+  do) [ "\$2" != app.quit ] || rm -f "\$open" ;;
+  "") echo "\$\$ \$(ps -o sid= -p \$\$) \$HERDR_CORE_DIRS" >"\$open"; while [ -f "\$open" ]; do sleep 0.1; done ;;
+esac
+EOF
+  chmod +x "$w/core/dactyl-core" "$w/app/Herdr.app/Contents/MacOS/Herdr"
+  cp "$w/core/dactyl-core" "$w/core/Dactyl Core.app/Contents/MacOS/"
+  tar -C "$w/core" -czf "$DIST/core/core.tar.gz" dactyl-core "Dactyl Core.app"
+  tar -C "$w/app" -cJf "$DIST/app/app.tar.xz" Herdr.app
+  (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat LICENSE | tar -czf "$DIST/client/client.tar.gz" -T -)
+  python3 -I - "$DIST" "$@" <<'EOF'
+import hashlib, json, sys
+dist, core, app = sys.argv[1:]
+def entry(name):
+    return {"url": "http://x/releases/" + name, "sha256": hashlib.sha256(open(f"{dist}/{name}", "rb").read()).hexdigest()}
+json.dump({"version": core, "targets": {"macos-aarch64": entry("core/core.tar.gz")}}, open(dist + "/core/latest.json", "w"))
+json.dump({"version": app, "targets": {"macos-aarch64": entry("app/app.tar.xz")}}, open(dist + "/app/beta.json", "w"))
+json.dump({"version": "0", **entry("client/client.tar.gz")}, open(dist + "/client/beta.json", "w"))
+EOF
+  cp "$REPO/core/distribution/install.sh" "$DIST/core/"
+  cp "$HERE/install.sh" "$HERE/uninstall.sh" "$DIST/"
+}
+
+sign() {
+  rm -f "$SITE/SHA256SUMS" "$SITE/SHA256SUMS.sig"
+  python3 -I - "$SITE" <<'EOF'
+import hashlib, pathlib, sys
+site = pathlib.Path(sys.argv[1])
+lines = [f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(site)}\n" for f in sorted(site.rglob("*")) if f.is_file()]
+(site / "SHA256SUMS").write_text("".join(lines))
+EOF
+  ssh-keygen -Y sign -q -f "$D/key" -n dactyl-release "$SITE/SHA256SUMS"
+}
+# publish <dactyl version>: serves the files as that version, signed with a key made here
+publish() {
+  rm -rf "$SITE"
+  cp -R "$DIST" "$SITE"
+  python3 -I - "$SITE" "$URL" "$1" "$(cut -d' ' -f3 "$HERE/release-key.pub")" "$(cut -d' ' -f2 "$D/key.pub")" <<'EOF'
+import hashlib, io, json, pathlib, sys, tarfile
+site, url, version, real, key = sys.argv[1:]
+site = pathlib.Path(site)
+real, key = real.encode(), key.encode()
+def local(entry):
+    entry["url"] = url + "/" + entry["url"].split("/releases/", 1)[1]
+    return site / entry["url"][len(url) + 1:]
+for name in ("core/latest.json", "app/beta.json"):
+    data = json.loads((site / name).read_text())
+    for entry in [*data["targets"].values(), *data.get("shims", {}).values()]:
+        local(entry)
+    (site / name).write_text(json.dumps(data))
+client = json.loads((site / "client/beta.json").read_text())
+path, made, swapped = local(client), io.BytesIO(), 0
+with tarfile.open(path) as old, tarfile.open(fileobj=made, mode="w:gz") as new:
+    for m in old:
+        body = old.extractfile(m).read() if m.isfile() else None
+        if m.name.endswith("clients/linux/setup/update.py"):
+            swapped += body.count(real)
+            body = body.replace(real, key)
+            m.size = len(body)
+        new.addfile(m, io.BytesIO(body) if body is not None else None)
+path.write_bytes(made.getvalue())
+client.update(version=version, sha256=hashlib.sha256(made.getvalue()).hexdigest())
+(site / "client/beta.json").write_text(json.dumps(client))
+script = (site / "install.sh").read_bytes()
+assert swapped == 1 and script.count(real) == 1, "the release key was not found"
+(site / "install.sh").write_bytes(script.replace(real, key))
+EOF
+  sign
+}
+
+PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+URL="http://127.0.0.1:$PORT/releases"
+MAC=yes
+if [ "$TOOLS" = "$D/mac" ]; then MAC=; standins 0.1.23 0.1.21; fi
+(cd "$D/site" && exec python3 -I -m http.server "$PORT" --bind 127.0.0.1) >"$D/http.log" 2>&1 &
+SERVER=$!
+publish 0.9.1
+for _ in $(seq 50); do curl -fs "$URL/install.sh" -o /dev/null && break; sleep 0.1; done
+
+step "refusals"
+has "it says macos is not supported" "$(run sh "$SITE/install.sh" || true)" "macos is not supported yet"
+if [ -z "$MAC" ]; then
+  echo x86_64 >"$D/machine"
+  has "an intel mac is refused" "$(run env DACTYL_MACOS=1 sh "$SITE/install.sh" || true)" "no macos build for x86_64"
+  echo arm64 >"$D/machine"
+  printf '#!/bin/bash\nexit 2\n' >"$TOOLS/xcode-select"
+  chmod +x "$TOOLS/xcode-select"
+  # as apple's stand-in for python3 is found
+  cat >"$D/nopython.sh" <<'EOF'
+command() { if [ "$*" = "-v python3" ]; then echo /usr/bin/python3; else builtin command "$@"; fi; }
+. "$1"
+EOF
+  has "a mac with no python3 is refused" "$(run env DACTYL_MACOS=1 bash "$D/nopython.sh" "$SITE/install.sh" || true)" "xcode-select --install"
+  rm "$TOOLS/xcode-select"
+fi
+echo x >>"$SITE/SHA256SUMS"
+has "a bad signature is refused" "$(run env DACTYL_MACOS=1 sh "$SITE/install.sh" || true)" "signature does not verify"
+sign
+echo >>"$SITE/app/beta.json"
+has "a changed file is refused" "$(run env DACTYL_MACOS=1 sh "$SITE/install.sh" || true)" "app/beta.json does not match the signed checksum list"
+eq "a refused install leaves nothing" "$(there "$SHARE/release.json")$(there "$BIN/dactyl")$(there "$BIN/dactyl-core")" nonono
+
+step "install"
+publish 0.9.1
+out="$(run env DACTYL_MACOS=1 sh "$SITE/install.sh")" || { echo "$out"; fail "the install stopped"; }
+echo "$out"
+has "it says how to open it" "$out" "to open Dactyl, run: $BIN/dactyl-app"
+hasnt "nothing about vulkan" "$out" vulkan
+eq "the version is recorded" "$(recorded version)" 0.9.1
+eq "no linux app menu entry" "$(there "$H/.local/share/applications")" no
+eq "no systemd folder" "$(there "$H/.config/systemd")" no
+eq "dactyl-core is the app bundle" "$(there "$H/.local/share/dactyl-core/active/Dactyl Core.app")" yes
+has "dactyl-core runs" "$(run "$BIN/dactyl-core" --version)" "dcore "
+has "and dcore" "$(run "$BIN/dcore" --version)" "dcore "
+has "the window app runs" "$(app --version)" "herdr-app "
+eq "it is not in a folder called Herdr.app" "$(there "$SHARE/app/Dactyl.app")$(there "$SHARE/app/Herdr.app")" yesno
+has "the dactyl command runs" "$(dactyl version)" "rex "
+eq "and is linked twice" "$(readlink "$BIN/dactyl")" "$(readlink "$BIN/rex")"
+has "it knows how it was installed" "$(dactyl update)" "0.9.1 is the latest"
+has "claude code has its hook" "$(cat "$H/.claude/settings.json")" claude-resume-hook
+
+if [ -n "$MAC" ]; then
+  step "signatures"
+  for bundle in "$SHARE/app/Dactyl.app" "$H/.local/share/dactyl-core/active/Dactyl Core.app"; do
+    codesign --verify --deep --strict "$bundle" || fail "the signature of $bundle does not verify"
+    codesign -dvv "$bundle" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Signature)' || true
+    eq "no quarantine mark on ${bundle##*/}" "$(xattr -r "$bundle" | grep -c com.apple.quarantine || true)" 0
+    # only told, not checked: whether gatekeeper would open it had a browser downloaded it
+    spctl --assess --type execute --verbose=2 "$bundle" 2>&1 || true
+  done
+
+  step "server: start, run, restart"
+  dcore() { run "$BIN/dactyl-core" "$@"; }
+  dcore server start
+  dcore run --bg 'echo marker-$((6*7)); exec sleep 600'
+  sleep 2
+  has "the program's output is on its screen" "$(dcore read t1)" marker-42
+  dcore server restart
+  has "the terminal lives through a restart" "$(dcore ls)" '"state":"live"'
+  has "and so does its screen" "$(dcore read t1)" marker-42
+  dactyl --autostart=false session ls || fail "the dactyl command does not find the server"
+fi
+
+step "update"
+python3 -I - "$A/keys.json" <<'EOF'
+import json, sys
+keys = json.load(open(sys.argv[1]))
+keys["global"]["cmd-j"] = "tab.new"
+keys["global"]["f2"] = "space.new"
+json.dump(keys, open(sys.argv[1], "w"))
+EOF
+echo '# mine' >>"$H/.config/dactyl-core/config.toml"
+before="$(cat "$D/bundles" 2>/dev/null || true)"
+publish 0.9.2
+has "--check finds it" "$(dactyl update --check)" "0.9.2 is available"
+echo x >>"$SITE/install.sh"
+has "a changed installer is refused" "$(dactyl update || true)" "does not match"
+eq "and nothing changed" "$(recorded version)" 0.9.1
+publish 0.9.2
+out="$(dactyl update)" || { echo "$out"; fail "the update stopped"; }
+has "it finishes" "$out" "updated from 0.9.1"
+hasnt "an unchanged window app is not downloaded" "$out" "downloading the window app"
+eq "an unchanged dactyl-core is left alone" "$(cat "$D/bundles" 2>/dev/null || true)" "$before"
+eq "the new version is recorded" "$(recorded version)" 0.9.2
+eq "edited shortcuts are kept" "$(python3 -c 'import json, sys; k = json.load(open(sys.argv[1]))["global"]; print(k["cmd-j"], k["f2"])' "$A/keys.json")" "tab.new space.new"
+eq "and dactyl-core's settings" "$(tail -n 1 "$H/.config/dactyl-core/config.toml")" "# mine"
+publish 0.9.1
+has "never to an older version" "$(dactyl update)" "0.9.2 is the latest"
+if [ -n "$MAC" ]; then
+  has "the terminal lived through the update" "$(dcore read t1)" marker-42
+  has "command shortcuts are there" "$(cat "$A/keys.json")" '"cmd-c": "terminal.copy"'
+  dcore server stop
+else
+  standins 0.1.24 0.1.22
+  publish 0.9.3
+  dactyl update >/dev/null
+  eq "a changed dactyl-core is replaced" "$(run "$BIN/dactyl-core" --version)" "dcore 0.1.24"
+  eq "and a changed window app" "$(app --version)" "herdr-app 0.1.22"
+  # the same script told that it is on macos, on a new home and then again on that home
+  mkdir "$D/keys"
+  for _ in 1 2; do
+    run python3 -c 'import runpy, sys; sys.platform = "darwin"; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' \
+      "$REPO/clients/linux/setup/merge.py" "$REPO/clients/linux" "$D/keys" --own-home >/dev/null
+  done
+  eq "a mac gets command shortcuts, and Dactyl's own" "$(python3 -c 'import json, sys
+k = json.load(open(sys.argv[1]))
+print(k["terminal"]["cmd-c"], k["global"]["cmd-,"], k["global"]["ctrl-shift-d"], "ctrl-shift-c" in k["terminal"])' "$D/keys/keys.json")" \
+    "terminal.copy mod.open:dactyl-settings pane.split:right False"
+fi
+
+step "window"
+out="$(run "$BIN/dactyl-app")" || { echo "$out"; fail "the window did not start"; }
+echo "$out"
+app status >"$D/status" || fail "the window does not answer"
+eq "it has Dactyl's layout and no errors" "$(python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); print(s["layout"], s["errors"])' "$D/status")" "dactyl []"
+eq "a herdr-app command was not made" "$(there "$BIN/herdr-app")" no
+if [ -z "$MAC" ]; then
+  read -r pid sid dirs <"$A/open"
+  eq "it is detached from the terminal it was opened in" "$pid" "$sid"
+  eq "it looks for its core in Dactyl's files" "$(there "$dirs/hc")" yes
+else
+  app do space.new >/dev/null
+  pink=0
+  for _ in $(seq 20); do
+    sleep 1
+    app shot "$D/window.png" >/dev/null || continue
+    [ -z "$OUT" ] || cp "$D/window.png" "$OUT/"
+    sips -Z 320 "$D/window.png" --out "$D/small.png" >/dev/null
+    pink="$(python3 -I "$D/pink.py" "$D/small.png")"
+    [ "$pink" -lt 10 ] || break
+  done
+  [ "$pink" -ge 10 ] || fail "the terminal was not drawn (${pink}% of the window)"
+  echo "terminal drawn: ${pink}% of the window"
+fi
+
+step "uninstall"
+has "it stops while the window is open" "$(run sh "$SHARE/uninstall.sh" --all --yes || true)" "the Dactyl window is open"
+app do app.quit >/dev/null || true
+for _ in $(seq 50); do app status >/dev/null || break; sleep 0.2; done
+out="$(run sh "$SHARE/uninstall.sh" --all --yes)" || { echo "$out"; fail "the uninstall stopped"; }
+echo "$out"
+eq "claude code's settings are as before" "$(cat "$H/.claude/settings.json")" "$(cat "$D/claude.before")"
+# macos keeps its own notes about an app in Library
+left="$(cd "$H" && find . ! -type d ! -path './.config/dactyl-core/*' ! -path './.local/state/dactyl-core/*' ! -path './.claude/settings.json' ! -path './Library/*')"
+eq "nothing else is left" "$left" ""
+for _ in $(seq 50); do [ -z "$(mine)" ] && break; sleep 0.2; done
+eq "and nothing is running" "$(mine)" ""
+
+echo
+echo "passed $PASS"

@@ -68,6 +68,7 @@ bench() {
 install() {
   python3 -B compat/rex-cli/test_cache.py
   bash services/install/test-update.sh
+  bash services/install/test-macos.sh
   bash services/install/test-uninstall.sh
   bash clients/linux/tools/test-setup.sh
 }

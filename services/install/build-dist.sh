@@ -46,7 +46,7 @@ app=$(lock version)
 source=$(lock source)
 mkdir -p "$out/app/$app"
 targets=
-for target in linux-x86_64 linux-aarch64 windows-x86_64; do
+for target in linux-x86_64 linux-aarch64 macos-aarch64 windows-x86_64; do
     want=$(lock "$target")
     [ -n "$want" ] || continue
     # no window app is offered for a platform whose dactyl-core did not build
@@ -65,6 +65,10 @@ for target in linux-x86_64 linux-aarch64 windows-x86_64; do
             mkdir "$work/$target"
             tar -xzf "$got" -C "$work/$target"
             tar -C "$work/$target/herdr-app" -cf - herdr-app herdr-app.svg LICENSE THIRD-PARTY-NOTICES | xz -6 > "$out/app/$app/$file" ;;
+        macos-*)
+            # the same tar, so the app keeps its maker's signature
+            file=herdr-app-$target.tar.xz
+            gzip -dc "$got" | xz -6 > "$out/app/$app/$file" ;;
         *)
             file=$name
             cp "$got" "$out/app/$app/$file" ;;
@@ -100,7 +104,9 @@ PY
 cp "$here/install.sh" "$here/uninstall.sh" "$here/install.ps1" "$here/uninstall.ps1" "$out/"
 
 # deb and rpm packages. the apt and dnf repositories need RELEASE_GPG_KEY_FILE
-if command -v dpkg-deb >/dev/null 2>&1 && command -v rpmbuild >/dev/null 2>&1; then
+if ! ls "$out"/core/*/dactyl-core-linux-* >/dev/null 2>&1; then
+    echo "build-dist: no linux dactyl-core, so no deb and rpm packages" >&2
+elif command -v dpkg-deb >/dev/null 2>&1 && command -v rpmbuild >/dev/null 2>&1; then
     RELEASES_URL=$base sh "$root/packaging/linux/build.sh" "$out"
 else
     echo "build-dist: no dpkg-deb or rpmbuild, so no deb and rpm packages" >&2
