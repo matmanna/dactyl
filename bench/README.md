@@ -13,7 +13,7 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
   - checks the server pid carries the temp runtime dir and that the server starts empty before any terminal is created
 - stops only what it started: `server stop`, then a sweep of pids whose environment carries that run's runtime dir
   - the sweep also runs on exit and on ctrl-c
-- writes json plus a markdown table
+- prints a markdown table and writes a json file with the date, the machine, the settings, the suite's commit, and each tool's version, size and sha256
 
 ## run it
 
@@ -22,14 +22,21 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 - `--only dactyl|herdr|rex`: one tool, repeat for more
 - `--main-dcore PATH`: a second dcore, measured as `dactyl-main`
 - `--rex-bin PATH`: rex binary. otherwise `$REX_BIN`, then `~/.local/opt/rex/1.0.1/rex` if it exists, then `rex` on `PATH`
-- `--out FILE`: json path (default `bench/results/<time>.json`, git-ignored)
-- `--runs N`: override the run count
+- `--out FILE`: json path (default `bench/results/<time>-server-full.json`, or `-quick.json`)
+- `--runs N`: override the run count. under 5 the file is named quick
+
+## result files
+
+- `windows.py`, `blocks.py` and `lua/` write the same kind of file: `<time>-windows-full.json`, `-blocks-full.json`, `-lua-full.json`
+- git tracks `bench/results/*-full.json` and ignores the rest, so a quick check does not end up in a commit
+- commit the file of a full run on a quiet machine beside any number it is quoted for. `load_before` and `load_after` in it are the machine's load averages
+- it holds no host name, user name or paths, except what a tool prints in an error
 - needs `dcore` and `hc` on `PATH`. rex does not have to be on `PATH`: `REX_BIN=/path/to/rex bench/run.sh --quick`
 - temp dirs live under `/tmp/dbench-<uid>/` and are removed at the end
 
 ## windows
 
-- `bench/windows.py --out FILE` starts each desktop window on a virtual display (Xvfb) and measures it
+- `bench/windows.py` starts each desktop window on a virtual display (Xvfb) and measures it
   - time from start until 10% of the display shows the color its terminal prints, checked about every 20 ms
   - memory: proportional set size of the window's processes, without its server, 3 s later
   - cpu of the same processes over 3 s with one idle terminal
@@ -46,8 +53,8 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
   - a redraw ends at the end of its synchronized output, or, on a runtime without it, once every row of a full repaint is in. nothing waits on a timer
   - 3 runs of 300 samples per action after 30 thrown away. the table holds the median of each run's median and p95
   - "background update" is a method call over the block's socket, standing in for the timer, which is off
-  - first draw is from start until the first whole redraw, over 10 starts. memory is the proportional set size of the block's processes
-- needs `luajit` or lua 5.1. no dactyl-core is started: a stand-in answers the one question the block host asks it
+  - first draw is from start until the first whole redraw, over 10 starts. memory is the proportional set size of the block's processes, without the stand-in below
+- needs `luajit` or lua 5.1. no dactyl-core is started: a socket held by the script answers the one question the block host asks it. a runtime from before the host used the socket starts a stand-in for `dcore connect`, and that process is left out of its memory
 - `python3 bench/blocks.py`: about a minute
 - `--frame`: the same board drawn with `frame:print` and `frame:list` (`bench/tasks_frame.lua`)
 - `--all-rows`: the block hands over all 4,000 rows on each draw, as a block without the virtual list does
@@ -60,11 +67,11 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 - a pull request that changes the server, the linux client, `compat/`, `app.lock` or the suite gets one comment, updated on every push
 - it shows this change against main, both measured on the same runner in the same job
 - herdr, rex, rexia and rex-rune are not measured on pull requests. their columns come from the last successful weekly or manual run on main, with its date
-  - run the workflow by hand after changing one of their pinned versions
+  - run the workflow by hand after changing one of their pinned versions, or what a row measures
   - that run is on another runner and is full by default, so read those columns as context
-- a change is marked better or worse when the median moved over 20% and the runs do not overlap. nothing blocks a merge
+- a change is marked better or worse when the median moved over 20% and the runs do not overlap. a row main has and the change does not is listed first. nothing blocks a merge
 - `bench.yml` runs the pull request's code with a read-only token. `bench-comment.yml` runs main's `bench/compare.py` on the resulting numbers and posts the comment
-- `python3 bench/test_compare.py` tests the comparison
+- `python3 bench/test_compare.py` tests the comparison, `python3 bench/test_bench.py` the suite
 
 ## ci
 
@@ -81,16 +88,17 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 
 ## what is measured
 
-each run is one fresh server, in this order. times are wall clock from the script, so every number from dactyl and herdr includes one cli process start.
+each run is one fresh server, in this order. times are wall clock from the script and every step goes through the tool's cli, so each includes at least one cli process start. a second table lists how many starts are inside each row.
 
 - server cold start: `server start` until the first successful `ls`
-- cli call floor: median of 15 `ls` calls on the idle server. subtract it from the cli-driven numbers to see server time
-- create 1, 10, 50 terminals: sequential `run --bg` calls until the last one shows any screen text. cumulative, so the 50 figure includes the first 10
-- output: a terminal runs `yes 0123456789abcdef | head -c N` and the clock stops when `wait` reports it ended. the table header gives the native pipe time for the same command as a floor
+- cli call floor: median of 15 `ls` calls on the idle server. multiply it by the starts in the second table for a rough idea of what is not the server
+- create 1, 10, 50 terminals: sequential `run --bg` calls until the last one shows any screen text. one cli start per terminal, plus the calls that look for the text. cumulative, so the 50 figure includes the first 10. when a batch fails, the later ones are not measured
+- memory holding history: one more terminal prints `seq 1 20000` and stays open; read 1 s after it is done, before anything captures it
+- output: a terminal runs `yes 0123456789abcdef | head -c N` and the clock runs from the create call until `wait` reports it ended. the table header gives the native pipe time for the same command as a floor
 - input round trip: `send <t> 'echo RT$((n+1))'` until a `read` shows the result. `send` is the agent-facing call and waits a short quiet period by design, so most of the figure is that delay
-- capture: `read` of the screen, then `read --lines 100000`, on a terminal that printed `seq 1 500000`. the bytes returned are reported because the server caps what it returns
+- capture: a terminal holding 20 lines and no history, then the one holding 20,000 lines. a row fails unless every line comes back, so each tool returns the same text. the bytes are reported to show it
 - attach: `attach` on a pty, answering the terminal queries it sends, until the last printed line is on screen
-- memory: `VmRSS` from `/proc/<pid>/status`, summed over the core and its holder process (the holder owns the terminals). shells and their children are not counted. taken idle, at 10 terminals, at 50 and after the output test
+- memory: `VmRSS` from `/proc/<pid>/status`, summed over the core and its holder process (the holder owns the terminals). shells and their children are not counted. taken idle, at 10 terminals, at 50 and with the history terminal
 - cpu: utime plus stime of the same pids from `/proc/<pid>/stat` over a fixed window at 50 idle terminals, as percent of one core
 - restart: with 50 terminals, `server restart`, then time until `ls` answers. survived is 1 when the live count is unchanged and a shell variable set before the restart is still set in the same shell pid
 
@@ -101,11 +109,11 @@ same interface for each: start, stop, server pids, list, create, send, capture, 
 - dactyl: `dcore`, session `bench`. ran all of the above
 - herdr: `hc`, session `bench`. ran all of the above
 - rex: rex 1.0.1 for linux (one binary is server and cli), `--rex-bin` or `REX_BIN`
-  - commands used: `server start`, `server status --json` (pid), `server stop`, `new --json --shell=none -- /bin/bash` (first terminal, creates the session), `run --json -s SESSION --shell=none -- COMMAND` (later terminals, one window each), `block ls -s SESSION --json` (list), `send -b BLOCK 'TEXT\r'`, `capture -b BLOCK`, `wait BLOCK --json --for 60s`
+  - commands used: `server start`, `server status --json` (pid), `server stop`, `new --json --shell=none -- /bin/bash` (first terminal, creates the session), `run --json -s SESSION --shell=none -- COMMAND` (later terminals, one window each), `block ls -s SESSION --json` (list), `send -b BLOCK 'TEXT\r'`, `capture -b BLOCK --trim`, `wait BLOCK --json --for 60s`
   - terminals that run a command are started with `--keep-open` so `wait` can still report their exit
   - the rex server caps one server at 64 windows by default (`--max-windows`); the suite stays under it (about 53)
   - no attach: `rex --help` lists no attach command and a bare `rex` prints help, so the attach row stays empty
-  - no line limit on capture: `capture` always returns screen plus scrollback, so the screen-only and history rows run the same command
+  - no line limit on capture: `capture` always returns screen plus scrollback, so there is no screen-only row. the small terminal has nothing but its 20 lines, and both rows ask every tool for all of it
   - restart: rex has no `server restart`. the adapter runs `server stop` then `server start`. the new server restores the session and its terminals from disk (the terminal count is the same afterwards) but starts each program again. the shell variable and shell pid set before are gone, so `survived` is 0 by this suite's definition. dactyl and herdr keep the terminals alive in a holder process, so their restart keeps the programs
   - `send` is one call here (text plus `\r`) and returns without waiting, so the input round trip is mostly polling `capture`
 
@@ -114,9 +122,9 @@ same interface for each: start, stop, server pids, list, create, send, capture, 
 - binaries: dcore is 24.5 MB dynamically linked, hc is 8.6 MB static-pie, rex is 52.6 MB (a Go binary with Tailscale built in, dynamically linked). the build flags of any of them are not known to the script
 - cli start cost differs: dcore and hc are small rust binaries (about 1.3 to 1.8 ms per `ls`), rex is a Go binary that opens a websocket to its server per call (about 20 ms per `ls`). every cli-driven rex row carries that floor, so create, capture and round trip rows mostly measure it
 - rex holds terminal children inside its single server process, with no separate holder, so its rss is one process. dcore and hc rss is core plus holder. shells and their children are not counted for any of them
-- rex capture returned about 656 KB for `seq 1 500000` (about 100000 lines); dcore and hc return 207 KB. the three caps differ, so the capture byte counts are not the same amount of history
+- the tools keep different amounts of history: rex about 64 MiB per terminal by its own help, dcore and hc `history_mb`. the history terminal prints 20,000 lines because all three keep that many here
 - rex `send` does not add a quiet-period wait; dcore and hc `send` waits by design, which is most of their 460 ms round trip
-- both throwaway configs set `history_mb = 50` so the scrollback tests have something to read. the default is 5
+- dcore and hc run with `history_mb = 50`, ten times their default of 5, which would not hold 20,000 lines. rex runs at its default
 - dactyl-core is a fork of herdr-core 0.1.23 at the same protocol version, so most rows measure the same code. differences come from build, link type and the fork's changes
 - the machine is a normal desktop with other work running, so treat differences under about 20 percent as noise
 - numbers come from the cli, not from the socket api. a client that holds a connection open would see lower latencies
@@ -127,11 +135,14 @@ same interface for each: start, stop, server pids, list, create, send, capture, 
 
 - `bench/lua/run.sh`: 5 runs of each program under every runtime found, turns taken. a few minutes, most of it rex
 - `bench/lua/run.sh --quick`: one round of each, checks the answers only, no timing. rex is left out unless named. `tools/check.sh` runs this
-- `--only luajit|lua5.1|dactyl|rex|rex-preview` (repeat for more), `--runs N`, `--out FILE` (json), `--no-calls`
+- `--only luajit|lua5.1|dactyl|rex|rex-preview` (repeat for more), `--runs N`, `--out FILE` (json, default in `bench/results/`), `--no-calls`
 - `--rex-bin PATH` and `--rex-preview-bin PATH`, else `~/.local/opt/rex/<version>/rex`. a missing one is skipped
 - `--before PATH`: an older `dactyl-lua`, measured beside this one. get one with `git archive <commit> compat/rex-lua | tar -x -C <folder>`
 - each program in `lua/programs/` times a fixed number of rounds and prints the seconds and a checksum. a wrong checksum stops the run
 - times in the table are wall clock of the whole command, so they include starting the runtime. the json also has the time each program measured inside itself
 - `lua/calls.lua`: the cost of calls from a script to the host and to dactyl-core, and events handled per second. dactyl only
 - memory is the peak resident size of the processes one script run adds, summed. the rex server itself is not counted
+  - one row is a script that only sleeps, which is the cost of being started
+  - the other is the highest of the 19 programs, read every 2 ms while each runs, in runs of its own. a peak in a program's last 2 ms can be missed. the json has every program
+- dactyl runs with an empty runtime folder, so `dactyl-lua` finds no systemd user manager and skips the scope it puts around lua in a login session. its times leave that out, and the json says `login_scope: false`
 - every core and server is started in a temp folder and stopped at the end. set `TMPDIR` to a short path if the socket path gets too long

@@ -15,12 +15,12 @@ medians of 3 runs on an AMD Ryzen 7 7840HS laptop (16 threads, linux 7.2.9-arch1
 | create 10 terminals | 53 ms | 50 ms | 307 ms |
 | create 50 terminals | 224 ms | 212 ms | 1344 ms |
 | output rate, 20 MB | 51 MB/s | 44 MB/s | 51 MB/s |
-| capture the screen | 7 ms | 7 ms | 58 ms |
-| capture 100,000 lines of history | 9 ms | 9 ms | 57 ms |
+| capture: one screen from Dactyl and Herdr, everything kept from Rex | 7 ms | 7 ms | 58 ms |
+| capture everything kept: about 30,000 lines from Dactyl and Herdr, 96,000 from Rex | 9 ms | 9 ms | 57 ms |
 | attach until the screen shows | 1.8 ms | 22.7 ms | n/a |
 | memory, idle | 10 MB | 7 MB | 59 MB |
 | memory, 50 terminals | 23 MB | 16 MB | 83 MB |
-| memory, after the output test | 24 MB | 16 MB | 140 MB |
+| memory, after the output test (Rex still holds that terminal) | 24 MB | 16 MB | 140 MB |
 | cpu, idle with 50 terminals | 0.7% | 0.7% | 1.3% |
 | restart until it answers | 56 ms | 70 ms | 237 ms |
 | programs keep running through a restart | yes | yes | no |
@@ -33,26 +33,36 @@ medians of 3 runs on an AMD Ryzen 7 7840HS laptop (16 threads, linux 7.2.9-arch1
 - so those rows compare the servers as used through their clis, and a cli that starts slowly adds to each call. the servers' own share was not measured
 - memory is the server's own processes: Rex runs as one, Dactyl and Herdr as a core plus a holder. shells are not counted
 - Rex has no attach command and no restart command. its restart row is stop then start: Rex brings the terminals back and starts each program again, while Dactyl and Herdr keep the programs running in the holder
-- captures return different amounts: Rex returns all history (656 KB in this test), Dactyl and Herdr cap it at 207 KB
+- the two capture rows do not compare the servers. Rex's `capture` has no line limit, so both of its cells are the same command returning 656 KB. Dactyl and Herdr returned one screen in the first row and the 207 KB they had kept in the second. the line counts are worked out from those sizes
+- history: Dactyl and Herdr ran with `history_mb = 50`, and their default is 5. Rex ran at its default, about 64 MiB per terminal by its own help
+- after the output test Rex still held the finished terminal and its history, while Dactyl drops a finished terminal's screen from memory, so that row does not compare the same thing
 - binaries: dcore 24.5 MB dynamic, hc 8.6 MB static, rex 52.6 MB dynamic with Tailscale built in
 - the machine was running a normal desktop. runs on the same machine moved by up to 2x between days, so read gaps under 20 percent as noise
 
 ## what is measured
 
-- cold start: launch the server until the first list call answers
-- create: start 1, 10 or 50 terminals and wait until each one is ready
-- output rate: one terminal prints 20 MB, timed until the server reports it finished
-- capture: read the screen, and read a terminal holding 100,000 lines of history
+how the table above was made:
+
+- cold start: launch the server until the first list call answers. a status call by the suite was inside the time
+- create: start 1, 10 or 50 terminals one after another and wait until the last one shows a prompt. the rows add up: 50 includes the first 10
+- output rate: one terminal prints 20 MB, timed from creating it until the server reports it finished
+- capture: read a terminal that had printed 500,000 numbered lines, once for its screen and once for all it kept
 - attach: open a terminal over a pty and wait until its screen is drawn
 - memory and cpu: resident memory of the server processes, and cpu use over a fixed window with 50 idle terminals
-- restart: restart the server, time until it answers, then check the terminals and their programs
+- restart: restart the server, time until it answers, then check the terminals and their programs. a status call by the suite was inside the time
+
+the suite has changed since, and the table has not been measured again:
+
+- the status calls are outside the time, and the output lists how many times each row started the cli
+- the capture rows read a terminal holding 20 lines, then one holding 20,000 lines, and fail unless every line comes back
+- memory is read while each server holds those 20,000 lines in a running terminal, in place of the reading after the output test
 
 input round trip is measured too but left out above: `send` in Dactyl and Herdr waits for the terminal to go quiet on purpose, and Rex's `send` returns at once, so the numbers do not compare.
 
 ## run them yourself
 
 - `bench/run.sh --quick` runs all three in about two minutes; drop `--quick` for 5 runs and 100 MB of output
-- `bench/run.sh --only dactyl` runs one tool; `--out results.json` saves the numbers
+- `bench/run.sh --only dactyl` runs one tool. each run writes the numbers, tool versions, date, machine and settings to `bench/results/`; `--out FILE` picks another place
 - point the Rex adapter at a binary with `--rex-bin PATH` or `REX_BIN`
 - each server runs in its own temp folder and is stopped when the run ends, so servers you already have running are left alone
 - CI runs the suite on a GitHub-hosted linux runner every Monday, on demand, and on pushes to main that change `bench/` or `core/`. the table lands in the run's summary and the json in its `bench-results` artifact
@@ -84,13 +94,14 @@ input round trip is measured too but left out above: `send` in Dactyl and Herdr 
 | word count | 96 | 197 | 141 | 124 | 723 | 335 |
 | all 19 | 1533 | 3604 | 2524 | 2001 | 17007 | 4141 |
 | empty script | 1.0 | 1.0 | 46.7 | 25.9 | 17.8 | 12.3 |
-| peak memory, MB | 3 | 3 | 37 | 18 | 51 | 38 |
+| memory of a script that only sleeps, MB | 3 | 3 | 37 | 18 | 51 | 38 |
 
 - Dactyl is `dactyl-lua do FILE`, which runs the script on LuaJIT. Rex is `rex do FILE` against a server that is already running. the luajit and lua5.1 columns are the interpreters alone
 - every column comes from one run. the 0.1.0-beta.7 column is that release's `dactyl-lua`
 - Rex 1.1.0-preview.4 is ahead on catching errors, JSON, lists of numbers, string patterns and an empty script
 - the `json` program calls `rex.json` under Dactyl and Rex, and a small encoder of its own under the plain interpreters
-- memory is the peak of the processes one run adds, without the dactyl-core or Rex server
+- memory is the peak of the processes one run adds, without the dactyl-core or Rex server. it was read from a script that only sleeps, so it says nothing about what the 19 programs use
+- Dactyl ran without the systemd scope that `dactyl-lua` puts around lua in a normal login session, so starting that scope is missing from its times
 
 calls from a script, on Dactyl only, microseconds per call except the last row:
 
@@ -136,6 +147,7 @@ how long a lua block takes to handle one key and redraw. the block is a task boa
 - a redraw now writes only the rows that changed: moving the selection writes about 0.2 KB, down from 3.6 KB
 - the block keeps its sorted order until a task it sorts by changes, so changing the order does not sort again. the last action sorts all 4,000 tasks on every update
 - on lua 5.1 without a jit, the virtual list column is 0.3 to 4.0 ms
+- memory includes a small python program that stood in for dactyl-core. a block does not start one now, so its own memory is lower than the last two columns say. the suite has since left it out
 - not measured: the time a terminal takes to draw the bytes
 - no Rex column: Rex 1.1.0-preview.4 on the same laptop has no `rex.block_type`, and the public docs index listed no page on writing its blocks (read 2026-12-24), so there is no same block to run
 

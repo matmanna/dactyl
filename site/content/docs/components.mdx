@@ -312,6 +312,6 @@ open settings (<Keys>ctrl-,</Keys>).
 ## bridge and relay
 
 - `services/bridge/dactyl-mcp.py`: an MCP server over stdio with tools to list, read, start, send to and stop terminals, plus a kill switch file and an audit log
-  - it runs `hc`, so today it drives herdr-core, not dactyl-core
+  - it runs `dactyl-core`, so a connected app can read and write your Dactyl terminals. `DACTYL_CORE=hc` points it at herdr-core instead
   - not built: per-app grants and tokens, a remote path, a "Connect an app" screen. approving a prompt is a stub that never approves
 - `services/relay/`: a placeholder README. nothing is implemented
