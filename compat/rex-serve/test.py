@@ -182,11 +182,16 @@ class Raw:
         return (self.z.compress(data) + self.z.flush(zlib.Z_SYNC_FLUSH))[:-4]
 
     def next(self):
-        """(first byte, payload on the wire, payload)"""
-        first, n = self.file.read(2)
-        n = struct.unpack(">H", self.file.read(2))[0] if n == 126 else struct.unpack(">Q", self.file.read(8))[0] if n == 127 else n
-        data = self.file.read(n)
-        return first, data, zlib.decompressobj(-15).decompress(data + b"\0\0\xff\xff") if first & 0x40 else data
+        """(first byte, payload on the wire, payload) of the next frame that is not an event"""
+        while True:
+            first, n = self.file.read(2)
+            n = struct.unpack(">H", self.file.read(2))[0] if n == 126 else struct.unpack(">Q", self.file.read(8))[0] if n == 127 else n
+            data = self.file.read(n)
+            whole = zlib.decompressobj(-15).decompress(data + b"\0\0\xff\xff") if first & 0x40 else data
+            # an attached session can report a change at any time
+            if first & 15 != 1 or json.loads(whole).get("type") != "event":
+                return first, data, whole
+            print("     passed over an event: %s" % json.loads(whole)["payload"].get("type"))
 
     def hello(self):
         self.frame(0x81, b'{"type":"hello","api_revision":31,"client":{"kind":"cli"}}')
@@ -291,10 +296,16 @@ def tty_until(fd, got, needle, seconds=8):
     return needle in got
 
 
+def answers():
+    """the socket's file is there a moment before the server listens"""
+    with socket.socket(socket.AF_UNIX) as probe:
+        return probe.connect_ex(SOCK) == 0
+
+
 def bridge(*extra):
     log = open(ROOT + "/rexd.log", "ab")
     proc = subprocess.Popen([sys.executable, "-B", HERE + "/dactyl-rexd", "-v", *extra], env=ENV, stderr=log, stdout=log)
-    wait(lambda: os.path.exists(SOCK))
+    wait(answers)
     return proc
 
 
@@ -790,7 +801,7 @@ try:
     out = ROOT + "/slot"
     got = run(HERE + "/phone-slot.sh", out)
     check("phone slot is written", got.returncode == 0 and os.access(out + "/start", os.X_OK)
-          and sorted(os.listdir(out + "/app")) == ["dactyl-rexd", "rex", "rexlayout.py", "snapshot.py"], got)
+          and sorted(os.listdir(out + "/app")) == ["coreconn.py", "dactyl-rexd", "rex", "rexlayout.py", "snapshot.py"], got)
     got = run(sys.executable, "-B", out + "/app/dactyl-rexd", "--version")
     check("its copy of the bridge runs on its own", got.returncode == 0, got)
     print("# the rex command line")

@@ -107,6 +107,7 @@ used when `hello.features` lists them; an older core works without:
 - `snapshot.py`: the empty snapshot, made by `make-snapshot.py`
 - `phone-slot.sh`: the folder for the phone test sandbox
 - `../rex-lua/rexlayout.py`: reading and editing the layout document
+- `../rex-lua/coreconn.py`: the connection to dactyl-core
 
 ## breaking with Rex updates
 
