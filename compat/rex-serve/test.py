@@ -243,6 +243,90 @@ while True:
     threading.Thread(target=pipe, args=(far, near), daemon=True).start()
 '''
 
+# stands in for a slow way to dactyl-core: what a terminal prints arrives late
+SLOW_CORE = r'''#!/usr/bin/env python3
+import os, struct, subprocess, sys, threading, time
+core = subprocess.Popen([os.environ["DACTYL_CORE"], *sys.argv[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+framed = False
+
+
+def up():
+    global framed
+    while data := os.read(0, 65536):
+        framed = framed or b'"framed": true' in data
+        core.stdin.write(data)
+    core.kill()
+    os._exit(0)
+
+
+threading.Thread(target=up, daemon=True).start()
+got = os.fdopen(core.stdout.fileno(), "rb", closefd=False)
+while line := got.readline():
+    os.write(1, line)
+    if framed:
+        break
+while len(head := got.read(9)) == 9:
+    channel, kind, n = struct.unpack("<IBI", head)
+    if channel and kind == 0:
+        time.sleep(0.3)
+    data = head + got.read(n)
+    while data:
+        data = data[os.write(1, data):]
+'''
+
+
+# prints the bytes it is given, with escape as E
+SHOW_INPUT = r'''stty raw -echo; printf '\033[?2004hready:'; while :; do dd bs=4096 count=1 2>/dev/null | tr '\033\r' 'E.'; done'''
+
+
+def first_input():
+    print("# the first input into a terminal")
+    global proc
+    stop(proc)
+    slow = BIN + "/slow-core"
+    with open(slow, "w") as f:
+        f.write(SLOW_CORE)
+    os.chmod(slow, 0o755)
+    made = {}
+    for name in ["show-%d" % i for i in range(7)]:
+        made[name] = rpc("terminal.run", {"name": name, "argv": ["sh", "-c", SHOW_INPUT], "cwd": HOME, "keep": False,
+                                          "no_parent": True, "labels": {"herdr.space": "s9", "herdr.tab": name}})["address"]
+        screen_has(made[name], "ready:")
+
+    def join():
+        ctl = Control()
+        ctl.call("session.attach_all", {"event_scope": "all"})
+        at = {}
+        for s in ctl.call("session.list")["sessions"]:
+            for w in ctl.call("session.view", {"session_id": s["session_id"]})["windows"]:
+                for b in w["layers"][0]["blocks"]:
+                    at[b["label"]] = {"session_id": s["session_id"], "block_id": b["block_id"]}
+        return ctl, at
+
+    proc = bridge()
+    ctl, at = join()
+    took = []
+    for i in range(5):
+        start = time.monotonic()
+        ctl.call("com.superlogical.terminal.write", dict(at["show-%d" % i], args={"data": "k"}))
+        took.append(time.monotonic() - start)
+    check("a first key does not wait for the screen", min(took) < 0.045, took)
+    check("first keys arrive once", all(screen_has(made["show-%d" % i], "ready:k") for i in range(5)))
+    ctl.call("block.event", dict(at["show-5"], event={"type": "paste", "payload": {"text": "a\nb"}}))
+    check("a first paste is bracketed", screen_has(made["show-5"], "ready:E[200~a.bE[201~"))
+    stop(proc)
+    proc = bridge("--dcore", slow)
+    ctl, at = join()
+    ctl.call("block.event", dict(at["show-6"], event={"type": "paste", "payload": {"text": "a\nb"}}))
+    ctl.call("com.superlogical.terminal.write", dict(at["show-6"], args={"data": "c"}))
+    check("also when the screen comes late", screen_has(made["show-6"], "ready:E[200~a.bE[201~c"),
+          rpc("terminal.read", {"terminal": made["show-6"], "lines": 5}))
+    stop(proc)
+    for addr in made.values():
+        dcore("kill", addr)
+    proc = bridge()
+
+
 def rex_apps(link):
     print("# dactyl rex-apps: the linked cli hands rex's apps to the bridge")
     cli = os.path.realpath(HERE + "/../rex-cli/dactyl")
@@ -512,6 +596,8 @@ try:
     made = ctl.call("session.create", {"label": "doomed", "initial_windows": [{"layout": shell}]})
     ctl.call("session.destroy", {"session_id": made["session_id"]})
     check("--allow-destroy destroys", "doomed" not in labels())
+
+    first_input()
 
     print("# ids and the end of a program")
     stop(proc)
