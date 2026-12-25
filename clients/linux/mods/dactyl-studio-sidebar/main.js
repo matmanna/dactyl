@@ -59,6 +59,13 @@ function matchesFilter(space, needle) {
   return [space.name, space.folder, ...(space.tabs ?? []).map((t) => t.name)].some((x) => String(x ?? "").toLowerCase().includes(needle));
 }
 
+// keyed by the list itself, as a closing row still draws from the list it was made with
+const grouped = new WeakMap();
+function panesByTab(allPanes) {
+  if (!grouped.has(allPanes)) grouped.set(allPanes, Map.groupBy(allPanes, (p) => p.tab));
+  return grouped.get(allPanes);
+}
+
 export default class DactylStudioSidebar extends View {
   init(_props, cx) {
     this.side = new SideSlide();
@@ -108,17 +115,15 @@ export default class DactylStudioSidebar extends View {
     cx.notify();
   }
 
-  sessionPanes(spaceId, allPanes) {
-    const space = spaces().find((s) => s.id === spaceId);
-    const tabs = space?.tabs ?? [];
+  sessionPanes(space, allPanes) {
+    const tabs = space.tabs ?? [];
     const activeTab = tabs.find((tb) => tb.active)?.id;
-    const tabIds = new Set(tabs.map((tb) => tb.id));
-    return allPanes.filter((p) => tabIds.has(p.tab))
+    return tabs.flatMap((tb) => panesByTab(allPanes).get(tb.id) ?? [])
       .sort((a, b) => (a.tab === activeTab ? 0 : 1) - (b.tab === activeTab ? 0 : 1));
   }
 
   rowStack(space, allPanes, t, tucked) {
-    const { programs } = this.recency.order(space.id, this.sessionPanes(space.id, allPanes));
+    const { programs } = this.recency.order(space.id, this.sessionPanes(space, allPanes));
     const ring = this.hover === space.id ? t.hover : space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space)) ? t.raised : t.chrome;
     const dim = Boolean(space.machine) && machines().find((m) => m.name === space.machine)?.layout === "unavailable";
     const el = stack(programs.length ? programs : [null], ROW_TILE, { id: `stack-${space.id}`, ring, ...deckMark(this.hops.was.get(space.id), t), dim });
@@ -261,7 +266,7 @@ export default class DactylStudioSidebar extends View {
       const summary = mostUrgent(agentStates(mine.get(tab.id) ?? []));
       const state = markState(summary?.state ?? (tab.status ?? null), Boolean(shared("dactyl.unread")?.[tab.id]));
       const line = lineOf(state, summary?.report);
-      const tabPanes = allPanes.filter((x) => x.tab === tab.id);
+      const tabPanes = panesByTab(allPanes).get(tab.id) ?? [];
       const order = this.recency.order(tab.id, tabPanes);
       const away = tab.settled;
       const shown = space.active && tab.active && !away;
