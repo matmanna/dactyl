@@ -237,6 +237,7 @@ class Keyboard:
     def __init__(self, dcore, addr, cols, rows):
         self.addr, self.size, self.used, self.dead = addr, (cols, rows), time.monotonic(), False
         self.bracketed, self.tail, self.replies = False, b"", {}
+        self.painted = threading.Event()
         self.stream = Attach(dcore, addr, cols, rows, False)
         threading.Thread(target=self.drain, daemon=True).start()
 
@@ -248,6 +249,9 @@ class Keyboard:
                     for m in self.MODES.finditer(text):
                         if b"2004" in m.group(1).split(b";"):
                             self.bracketed = m.group(2) == b"h"
+                    # every first paint ends with this mode, on or off
+                    if self.bracketed or b"\x1b[?9001" in text:
+                        self.painted.set()
                     self.tail = text[-32:]
                     self.stream.consumed(len(payload))
                 elif kind == "reply":
@@ -257,6 +261,7 @@ class Keyboard:
         except (Gone, ValueError, OSError):
             pass
         self.dead = True
+        self.painted.set()
 
     def resize_to(self, cols, rows):
         if (cols, rows) != self.size:
@@ -1519,8 +1524,6 @@ class Server:
             found.resize_to(fresh["cols"], fresh["rows"])
             return found
         found = self.keyboards[addr] = Keyboard(self.dcore, addr, fresh["cols"], fresh["rows"])
-        # the first paint sets the bracketed paste flag
-        time.sleep(0.05)
         return found
 
     def type(self, block, kind, value):
@@ -1532,6 +1535,11 @@ class Server:
                     return
                 data = value.encode("utf-8", "replace")
                 if kind == "paste":
+                    # the first paint sets the bracketed paste flag
+                    if not keys.painted.wait(1):
+                        keys.painted.set()
+                    if keys.dead:
+                        raise Gone("the connection closed")
                     data = data.replace(b"\x1b", b"").replace(b"\r\n", b"\r").replace(b"\n", b"\r")
                     if keys.bracketed:
                         data = b"\x1b[200~" + data + b"\x1b[201~"
