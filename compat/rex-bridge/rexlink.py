@@ -709,7 +709,8 @@ class Link:
             if sid not in last and session["windows"]:
                 try:
                     block = leaves(session["windows"][0]["tree"])[0]
-                    folders[sid] = (self.ctl.block("process", sid, block).get("foreground") or {}).get("cwd")
+                    front = self.ctl.block("process", sid, block).get("foreground") or {}
+                    folders[sid] = self.rx.folder_of(self.entry["target"], front.get("cwd"))
                 except self.rx.Fail:
                     pass
         ended = {a for a, t in records.items() if (t.get("labels") or {}).get(L_SERVER) == self.ident

@@ -791,6 +791,23 @@ try:
     check("attaching did not resize the pane", size_of(one) == before, size_of(one))
     os.kill(pid, signal.SIGKILL)
     os.waitpid(pid, 0)
+    used = lambda: open(ROOT + "/rexd.log").read().count(" connected: ")
+    earlier = used()
+    pid, fd = tty([sys.executable, CLIENT, "attach", "--follow", "--state", HOME, "--server-id", "s1",
+                   "--server", "unix://" + SOCK, blocks["one"]])
+    shown = bytearray()
+    check("a pane that follows shows the screen", tty_until(fd, shown, b"typed-42"), bytes(shown[-300:]))
+    tty_until(fd, shown, b"Reconnecting", 5)
+    check("and stays on its first connection", used() - earlier == 1 and b"Reconnecting" not in shown,
+          (used() - earlier, bytes(shown[-300:])))
+    os.kill(pid, signal.SIGKILL)
+    os.waitpid(pid, 0)
+    pid, fd = tty([sys.executable, CLIENT, "attach", "--follow", "--server", "ssh://here", blocks["one"]])
+    shown = bytearray()
+    check("a folder that is also here is shown with the server's name", tty_until(fd, shown, b"\x1b]7;file://localhost/here%3A/"),
+          bytes(shown[-300:]))
+    os.kill(pid, signal.SIGKILL)
+    os.waitpid(pid, 0)
     stop(proc)
     proc = None
     got = run(HOME + "/.local/bin/rex", "server", "status", "--json")

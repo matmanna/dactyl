@@ -26,7 +26,8 @@ def check(name, ok, detail=""):
 class Fake:
     def __init__(self, path, revision):
         self.revision, self.calls, self.data, self.evil = revision, [], None, False
-        self.flood = False
+        self.flood = self.mute = False
+        self.portless = False
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.bind(path)
         self.sock.listen(8)
@@ -110,6 +111,8 @@ class Fake:
         method, p = msg["method"], msg["payload"]
         self.calls.append((method, p))
         self.tell = send
+        if self.mute:
+            return
         blocks = [SHELL, FILES] + ([NOTES] if self.revision >= 57 else [])
         view = {"session_id": "session:s1", "label": "work", "windows": [
             {"window_id": "window:w1", "label": "one", "layers": [{"kind": "tiled", "blocks": blocks}]}]}
@@ -137,6 +140,8 @@ class Fake:
                 return reply({"content": screen[:8], "id": 1, "total": len(screen), "eof": False})
             rest = screen[p["args"]["offset"]:]
             return reply({"id": 1, "data": rest, "total": len(screen), "eof": True})
+        if name == "ports" and self.portless:
+            return reply(error={"code": "method_not_found", "message": "method not found: ports"})
         if name == "write":
             self.data(2, b"wrote:" + p["args"]["data"].encode() + b"\r\n")
             if "Z" in p["args"]["data"]:
@@ -429,6 +434,9 @@ def size_limits():
             def write(self, data):
                 self.wrote += data
 
+            def ready(self, seconds):
+                return True
+
             def read(self):
                 return self.left.pop(0) if self.left else b""
 
@@ -478,6 +486,144 @@ def size_limits():
     check("a screen that never ends is an error", error and "1000" in error, error)
 
 
+def event(name, pad=""):
+    return json.dumps({"type": "event", "payload": {"type": "session_event", "payload": {
+        "session_id": "session:s1", "event": {"type": "block_event", "payload": {
+            "block_id": SHELL["block_id"], "name": name, "payload": {"x": pad}}}}}}).encode()
+
+
+def events_kept(root):
+    """events that nobody has read are kept up to a limit, and past it the connection ends"""
+    rx = load_bridge()
+    path = os.path.join(root, "kept.sock")
+    fake = Fake(path, 31)
+    ctl = rx.Control("unix://" + path, "rex")
+    rx.MAX_EVENTS = 100
+    for _ in range(3):
+        for _ in range(100):
+            ctl.take(event("title_changed"))
+        ctl.events.clear()
+    check("events that are read do not add up", not ctl.ws.closed)
+    error = refusal(rx, lambda: [ctl.take(event("title_changed")) for _ in range(101)])
+    check("too many at once end the connection", error and "100 events" in error and ctl.ws.closed[0] == 1009 and len(ctl.events) == 100, error)
+    ctl = rx.Control("unix://" + path, "rex")
+    big = event("title_changed", "x" * (1 << 20))
+    error = refusal(rx, lambda: [ctl.take(big) for _ in range(9)])
+    check("so do too many bytes", error and str(rx.MAX_MESSAGE) in error and len(ctl.events) == 7, (error, len(ctl.events)))
+    fake.sock.close()
+
+
+def no_answer(root):
+    """a server that stops answering ends the connection, wherever the wait is"""
+    rx = load_bridge()
+    rx.FIRST_WAIT = rx.QUIET_WAIT = 0.5
+    path = os.path.join(root, "mute.sock")
+    target = "unix://" + path
+
+    def timed(ask):
+        began = time.monotonic()
+        return refusal(rx, ask), time.monotonic() - began
+
+    held = socket.socket(socket.AF_UNIX)
+    held.bind(path)
+    held.listen(0)
+    error, took = timed(lambda: rx.Control(target, "rex"))
+    check("no first reply", error and "stopped answering" in error and 0.4 < took < 3, (error, took))
+    full = []
+    for _ in range(3):
+        full.append(socket.socket(socket.AF_UNIX))
+        full[-1].setblocking(False)
+        full[-1].connect_ex(path)
+    error, took = timed(lambda: rx.Control(target, "rex"))
+    check("a server that takes no connection", error and "cannot reach" in error and 0.4 < took < 3, (error, took))
+    for one in full + [held]:
+        one.close()
+    os.unlink(path)
+
+    fake = Fake(path, 31)
+    ctl = rx.Control(target, "rex")
+    check("an answer leaves nothing open", ctl.call("session.view") and not ctl.asked, ctl.asked)
+    fake.mute = True
+    error, took = timed(lambda: ctl.call("session.list"))
+    check("a request without an answer", error and "stopped answering" in error and ctl.ws.closed and 0.4 < took < 3, (error, took))
+
+    ctl = rx.Control(target, "rex")
+    rx.ANSWER_WAIT = 1.5
+    ctl.request("session.list")
+    end = time.monotonic() + 5
+    while not hasattr(fake, "tell") or len(fake.calls) < 3 and time.monotonic() < end:
+        time.sleep(0.01)
+    tell, going = fake.tell, [True]
+
+    def trickle():
+        try:
+            while going:
+                tell(1, event("title_changed"))
+                time.sleep(0.1)
+        except OSError:
+            pass
+
+    threading.Thread(target=trickle, daemon=True).start()
+    error, took = timed(lambda: ctl.call("session.list"))
+    check("events do not count as an answer", error and "stopped answering" in error and 1.4 < took < 4, (error, took))
+    going.clear()
+
+    ctl = rx.Control(target, "rex")
+    ctl.request("session.list")
+    ctl.overdue()
+    time.sleep(1.6)
+    error = refusal(rx, ctl.overdue)
+    check("a request nobody waits for", error and "stopped answering" in error and ctl.ws.closed, error)
+    fake.sock.close()
+    os.unlink(path)
+
+    near, far = socket.socketpair()
+    near.setblocking(False)
+    pipe = rx.Pipe.__new__(rx.Pipe)
+    pipe.proc, pipe.sock, pipe.patience = None, near, rx.QUIET_WAIT
+    pipe.rfd = pipe.wfd = near.fileno()
+    ws = rx.WS.__new__(rx.WS)
+    ws.pipe, ws.closed = pipe, None
+    error, took = timed(lambda: ws.send(1, bytes(4 << 20)))
+    check("a server that reads nothing", error and "stopped answering" in error and ws.closed and 0.4 < took < 3, (error, took))
+    far.close()
+
+
+def comes_back():
+    """a pane waits longer after each connection that fails"""
+    import rexpane
+    kept, handlers = rexpane.Identity, {n: signal.getsignal(n) for n in (signal.SIGWINCH, signal.SIGTERM, signal.SIGHUP, signal.SIGUSR1)}
+    rexpane.Identity = type("Identity", (), {"set": lambda *a: None})
+    rx = load_bridge()
+    pane = rexpane.Pane(rx, type("Args", (), {"block": "b", "server": "host", "state": None})())
+    pane.fd_in, pane.fd_out = os.open(os.devnull, os.O_RDONLY), os.open(os.devnull, os.O_WRONLY)
+    waits = []
+
+    def fails():
+        raise rx.Fail("no")
+
+    pane.connect, pane.wait = fails, lambda seconds: waits.append(seconds) or len(waits) < 8
+    try:
+        pane.run()
+    finally:
+        rexpane.Identity = kept
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+    check("a pane waits longer after each failure", waits == [1, 2, 4, 8, 15, 30, 30, 30], waits)
+
+
+def folders(root):
+    """a folder that a server names is not mistaken for one on this computer"""
+    rx = load_bridge()
+    real = os.path.realpath(root)
+    away = "/nowhere-%d/api" % os.getpid()
+    for path, want in ((away, away), (real, "/box:" + real), ("/", "/box:/"), (away + "/../.." + real, "/box:" + real),
+                       ("/" + real, "/box:" + real), ("/\x1b" + real[1:], "/box:" + real), ("work", ""), ("~", ""), (None, ""), (7, "")):
+        got = rx.folder_of("ssh://me@box:22", path)
+        check("the folder %r" % (path,), got == want and not (got and os.path.lexists(got)), got)
+    check("a server on this computer keeps its folders", rx.folder_of("unix:///x", real) == real)
+
+
 def private_folders(root):
     """the folder of the shared ssh connection is this user's own"""
     import rexlink
@@ -521,10 +667,11 @@ def looks(root):
     rexpane.Identity = type("Identity", (), {"set": lambda *a: None})
     rx = load_bridge()
 
-    def watch(revision, events, typed=b""):
+    def watch(revision, events, typed=b"", portless=False):
         """how many looks in the 1.5 seconds after the events, and after typing when something is typed"""
         path = os.path.join(root, "looks.sock")
         fake = Fake(path, revision)
+        fake.portless = portless
         args = type("Args", (), {"block": SHELL["block_id"], "server": "unix://" + path, "rex": "rex", "watch": False,
                                  "state": root, "server_id": "s1"})()
         pane = rexpane.Pane(rx, args)
@@ -534,9 +681,7 @@ def looks(root):
         thread.start()
         count = lambda: tuple(sum(m == TERMINAL + "." + name for m, _ in fake.calls) for name in ("process", "ports"))
         for name in events:
-            fake.tell(1, json.dumps({"type": "event", "payload": {"type": "session_event", "payload": {
-                "session_id": "session:s1", "event": {"type": "block_event", "payload": {
-                    "block_id": SHELL["block_id"], "name": name}}}}}).encode())
+            fake.tell(1, event(name))
         time.sleep(0.5)
         first = count()
         if typed:
@@ -566,6 +711,8 @@ def looks(root):
         check("a line typed here is followed by one look", got == (1, 1), got)
         first, got = watch(31, ["process_changed"], b"cd /")
         check("a line not finished is not", got == (0, 0), got)
+        first, got = watch(31, [], portless=True)
+        check("a server with no ports method is asked for ports once", first[1] == 1 and got[1] == 0 and got[0] >= 3, (first, got))
     finally:
         rexpane.POLL, rexpane.SLOW_POLL, rexpane.Identity = kept
 
@@ -715,6 +862,13 @@ def main():
         check(tag + "open skips with a reason", "skipped bbbb2222: a com.superlogical.onboarding block has no terminal" in err, err)
         check(tag + "open and plugin terminal", ("block:cccc3333" in out) == (revision == 57), out)
 
+        refuses = os.path.join(root, "refuses")
+        with open(refuses, "w") as f:
+            f.write("#!/bin/sh\nprintf 'no \\033[2Jroom\\n' >&2\nexit 1\n")
+        os.chmod(refuses, 0o755)
+        code, out, err = run(env, "open", "-S", server, "--dcore", refuses)
+        check(tag + "open cleans an error", "aaaa1111: no ?[2Jroom" in err and "\x1b" not in err, repr(err))
+
         code, out, err = run(env, "attach", "-S", server, "bbbb2222")
         check(tag + "attach refuses no terminal", code == 1 and "with no terminal" in err, err)
 
@@ -739,8 +893,12 @@ def main():
         fake.sock.close()
     remote_text()
     size_limits()
+    events_kept(root)
+    no_answer(root)
     private_folders(root)
+    folders(root)
     looks(root)
+    comes_back()
     core_lines()
     changes_settle()
     moved_shells(root)
