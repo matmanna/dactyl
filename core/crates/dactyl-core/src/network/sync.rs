@@ -32,6 +32,8 @@ const MAX_HINTS: usize = 32;
 const PUSH_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_BACKGROUND_PUSHES: usize = 32;
 const MAX_SYNC_CONNS_PER_PEER: usize = 4;
+/// Connections held at once for devices that are not members yet.
+pub(super) const MAX_JOINING: usize = 16;
 
 pub(super) fn bad_data(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
@@ -651,10 +653,12 @@ impl Network {
                 return;
             }
             Admit::PreauthJoin => {
-                if self.has_active_invites() {
+                if !self.has_active_invites() {
+                    conn.close(2u32.into(), b"network access denied");
+                } else if let Ok(_slot) = self.joining.try_acquire() {
                     self.handle_preauth_join_conn(&core, &conn, remote).await;
                 } else {
-                    conn.close(2u32.into(), b"network access denied");
+                    conn.close(2u32.into(), b"too many devices are joining, try again");
                 }
                 return;
             }

@@ -576,8 +576,41 @@ pub async fn forward_to(core: &Core, to: &To, method: &str, params: Value) -> Re
             };
             let deadline = deadline_for(core, method, &params) + draft;
             let reply = line.call(name, method, params, deadline).await?;
-            Ok(if method.starts_with("doc.") { reply } else { localize(core, name, &[calls_me.as_str()], reply) })
+            if method.starts_with("doc.") {
+                return Ok(reply);
+            }
+            localize_reply(core, name, &[calls_me.as_str()], reply)
         }
+    }
+}
+
+/// Refuses a reply that gives the address of one of our terminals as `name`'s.
+pub(super) fn check_reply(core: &Core, name: &str, aliases: &[&str], reply: &Value) -> Result<(), RpcError> {
+    if !names_ours(core, aliases, reply) {
+        return Ok(());
+    }
+    let message = format!("{name} answered with the address of a terminal on this machine");
+    Err(RpcError::new("unavailable", message, ""))
+}
+
+pub(super) fn localize_reply(core: &Core, name: &str, aliases: &[&str], reply: Value) -> Result<Value, RpcError> {
+    check_reply(core, name, aliases, &reply)?;
+    Ok(localize(core, name, aliases, reply))
+}
+
+fn is_us(core: &Core, aliases: &[&str], prefix: &str) -> bool {
+    prefix == core.info.id || prefix == core.info.name || aliases.contains(&prefix)
+}
+
+fn names_ours(core: &Core, aliases: &[&str], v: &Value) -> bool {
+    match v {
+        // Label names are the client's.
+        Value::Object(o) => o.iter().any(|(k, v)| match v {
+            Value::String(s) if k == "address" => s.split_once('/').is_some_and(|(p, _)| is_us(core, aliases, p)),
+            _ => k != "labels" && names_ours(core, aliases, v),
+        }),
+        Value::Array(a) => a.iter().any(|v| names_ours(core, aliases, v)),
+        _ => false,
     }
 }
 
@@ -607,9 +640,7 @@ pub(super) fn map_addresses(v: &mut Value, map: &dyn Fn(&str) -> String) {
 pub(super) fn localize_in(core: &Core, st: &State, name: &str, aliases: &[&str], mut v: Value) -> Value {
     let map = |s: &str| match s.split_once('/') {
         None => format!("{name}/{s}"),
-        Some((prefix, rest)) if prefix == core.info.id || prefix == core.info.name || aliases.contains(&prefix) => {
-            rest.to_string()
-        }
+        Some((prefix, rest)) if is_us(core, aliases, prefix) => rest.to_string(),
         Some((prefix, rest)) => match st.machines.iter().find(|m| m.id == prefix) {
             Some(m) => format!("{}/{rest}", m.name),
             None => s.to_string(),

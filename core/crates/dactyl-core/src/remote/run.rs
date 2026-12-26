@@ -178,6 +178,16 @@ pub(super) async fn forward_once(core: &Core, m: &Machine, method: &str, mut par
             crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }
+    if method == "terminal.interrupt"
+        && params["unless_blocked"] == true
+        && !line.features.iter().any(|f| f == "interrupt_unless_blocked")
+    {
+        return Err(RpcError::new(
+            "needs_update",
+            format!("{}'s dcore is older and can't check for a blocked program first", m.name),
+            crate::machines::update_hint(&m.name, m.is_network()),
+        ));
+    }
     let grant = RunGrant::start(core, m, method, &params);
     let result = line.call(&m.name, method, params, deadline).await;
     if let Some(grant) = grant {
@@ -192,5 +202,8 @@ pub(super) async fn forward_once(core: &Core, m: &Machine, method: &str, mut par
         _ => e,
     })?;
     // Document contents are opaque: address-shaped keys belong to the client.
-    Ok(if method.starts_with("doc.") { reply } else { localize(core, &m.name, &[], reply) })
+    if method.starts_with("doc.") {
+        return Ok(reply);
+    }
+    route::localize_reply(core, &m.name, &[], reply)
 }

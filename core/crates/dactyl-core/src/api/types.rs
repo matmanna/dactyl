@@ -683,6 +683,10 @@ pub struct InterruptParams {
     /// Seconds to watch for an effect (default 10).
     #[arg(long, value_parser = cli_seconds)]
     pub timeout: Option<f64>,
+    /// Press nothing if the program is blocked (the key would answer its dialog).
+    #[arg(long)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unless_blocked: bool,
 }
 
 #[derive(Serialize, JsonSchema)]

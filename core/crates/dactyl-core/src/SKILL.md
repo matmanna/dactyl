@@ -87,7 +87,8 @@ minutes and leaves the program running; use the address it prints.
 
 `dcore read <t>` shows its screen. `blocked` means a person is needed: read the
 question and ask your user; don't answer permission prompts yourself.
-`dcore keys <t> ...` presses keys, `dcore interrupt <t>` stops its current turn.
+`dcore keys <t> ...` presses keys, `dcore interrupt <t>` stops its current turn
+(`--unless-blocked` presses nothing if it is waiting for an answer).
 `dcore get <t>` shows one terminal's state, `dcore attach <t>` lets a person take
 it over, `dcore put <t> <file>` sends a file next to it (on its machine),
 `dcore label` tags terminals, and `dcore keep <t>` brings a lost terminal back

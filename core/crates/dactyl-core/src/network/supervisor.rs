@@ -3,7 +3,7 @@ use super::client::{ClientError, HeadPoll, HttpClient};
 use super::join::fetch_full_chain;
 use super::net::{self, NET_SYNC_ALPN, RelayConfigSpec, SHARED_CORE_ALPN, error};
 use super::store::{self, CachedTicket, LocalNetwork, NetworkMode, Ports};
-use super::sync::CHAIN_PAGE_LIMIT;
+use super::sync::{CHAIN_PAGE_LIMIT, MAX_JOINING};
 use super::{Network, SyncState, View, mirror_client_for, random_bytes, relay_endpoints_for, removed_error};
 use crate::paths::Paths;
 use crate::runtime::Core;
@@ -391,6 +391,7 @@ async fn run(
         }),
         invites,
         writer_lock: tokio::sync::Mutex::new(()),
+        joining: tokio::sync::Semaphore::new(MAX_JOINING),
         link_changed: tokio::sync::Notify::new(),
         poll_now: tokio::sync::Notify::new(),
         sync_state: Mutex::new(initial_sync),

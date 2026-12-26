@@ -461,6 +461,21 @@ fn a_machines_access_to_a_terminal_is_listed_revoked_and_ends_with_the_terminal(
 }
 
 #[test]
+fn forgetting_a_machine_ends_its_access_to_terminals_here() {
+    let (_rohan, s) = with_rohan();
+    let target = s.json(&["machine", "ls"])["machines"][0]["target"].as_str().unwrap().to_string();
+    let parent = run(&s, &["sleep", "100"]);
+    let args = ["run", "--bg", "--on", "rohan", "sleep", "100"];
+    assert!(s.cmd().env("DC_TERMINAL_ID", &parent).args(args).output().unwrap().status.success());
+    let listed = || s.json(&["machine", "callbacks"])["callbacks"].clone();
+    assert_eq!(listed()[0]["terminal"], parent.as_str());
+    s.json(&["machine", "rm", "rohan"]);
+    assert_eq!(listed(), json!([]));
+    s.json(&["machine", "add", &target, "--name", "rohan"]);
+    assert_eq!(listed(), json!([]), "adding it again gives nothing back");
+}
+
+#[test]
 fn failed_or_detached_remote_runs_do_not_grant_access_to_the_caller() {
     let (rohan, s) = with_rohan();
     let remote_parent = run(&rohan, &["sleep", "100"]);

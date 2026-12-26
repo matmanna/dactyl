@@ -20,9 +20,16 @@ fn read_help(words: &[&str]) -> String {
         .replace("Usage: dactyl-core", "Usage: dcore")
 }
 
+/// Commands the help leaves out. docs/security.md names them.
+const HIDDEN: [&str; 6] = ["login", "invite", "join", "network", "machine access", "machine block"];
+
 fn reference() -> Reference {
+    collect(&[""])
+}
+
+fn collect(from: &[&str]) -> Reference {
     let mut reference = Reference::new();
-    let mut pending = vec![String::new()];
+    let mut pending: Vec<String> = from.iter().map(|path| path.to_string()).collect();
     while let Some(path) = pending.pop() {
         let mut words: Vec<_> = path.split_whitespace().collect();
         // The single --help form is the short human tour, not clap's tree.
@@ -145,6 +152,8 @@ fn help_reference_and_examples_are_current() {
         rendered,
         "docs/commands.md is stale; run just docs"
     );
+    let mut reference = reference;
+    reference.extend(collect(&HIDDEN));
     let mut paths = vec![root.join("README.md")];
     paths.extend(
         std::fs::read_dir(root.join("docs"))
