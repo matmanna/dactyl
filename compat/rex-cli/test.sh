@@ -722,6 +722,13 @@ if [ -n "$PORT" ]; then
   sleep 0.8
   has "-v notes write control characters out" "$(cat "$D/fi.err")" "/work/o\\x1bdd.sock -> "
   kill "$FW"; wait "$FW"
+  ODD="http://127.0.0.1:$FREE/"$'\033'"[2J"
+  has "a script gets the text as it is" "$("${NOAPP[@]}" timeout 1 "$REX" forward open "$ODD" --url-only)" $'/\033[2J'
+  if command -v script >/dev/null; then
+    OUT="$("${NOAPP[@]}" ODD="$ODD" script -qec "timeout 1 '$REX' forward open \"\$ODD\" --url-only" /dev/null </dev/null)"
+    has "a terminal gets control characters written out" "$OUT" '/\x1b[2J'
+    lacks "and not as they are" "$OUT" $'\033[2J'
+  fi
   mv "$D/state/dactyl-rex/forwards" "$D/state/elsewhere"; ln -s "$D/state/elsewhere" "$D/state/dactyl-rex/forwards"
   has "forward state is not kept through a link" "$(R forward ls 2>&1)" "not a folder of yours"
   rm "$D/state/dactyl-rex/forwards"

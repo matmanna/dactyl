@@ -55,6 +55,8 @@ def unsupported(what):
 
 
 def emit(text=""):
+    if sys.stdout.isatty():
+        text = shown(text, "\n\t")
     sys.stdout.write(text + "\n")
     sys.stdout.flush()
 
@@ -1173,7 +1175,7 @@ def lua_block_types():
         return runner, config, json.loads(r.stdout)["block_types"]
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
         lines = (r.stderr.strip() if isinstance(e, (ValueError, KeyError)) else str(e)).splitlines()
-        sys.stderr.write(f"rex: could not read block types from {config}: {lines[-1] if lines else e}\n")
+        sys.stderr.write(f"rex: could not read block types from {config}: {shown(lines[-1] if lines else e)}\n")
         return runner, config, []
 
 
@@ -1479,6 +1481,8 @@ def cmd_capture(ctx, opts, pos, command):
         text = reply.get("text", "")
         if opts.get("trim"):
             text = text.rstrip("\n ")
+        if fmt != "vt" and sys.stdout.isatty():
+            text = shown(text, "\n\t")
         sys.stdout.buffer.write(text.encode() + (b"" if text.endswith("\n") else b"\n"))
         return sys.stdout.buffer.flush()
     if fmt == "vt":
@@ -1736,7 +1740,7 @@ def config_actions():
     if not runner:
         return []
     done = subprocess.run([runner, "actions", "--json"], capture_output=True, text=True, timeout=30)
-    sys.stderr.write(done.stderr if done.returncode else "")
+    sys.stderr.write(shown(done.stderr, "\n\t") if done.returncode else "")
     try:
         found = json.loads(done.stdout)
     except ValueError:
