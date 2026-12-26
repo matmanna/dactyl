@@ -190,6 +190,11 @@ fn pasted_text_never_carries_the_end_of_paste_marker() {
         (format!("a{}b", nested(50)), "ab"),
         (format!("{0}{0}", nested(3)), ""),
         (format!("a{END}1~"), "a1~"),
+        ("a\u{9b}201~b".to_string(), "ab"),
+        (format!("a\u{9b}20{END}1~b"), "ab"),
+        ("a\x1b[20\u{9b}201~1~b".to_string(), "ab"),
+        ("a\u{9b}\u{9b}201~201~b".to_string(), "ab"),
+        ("\u{9b}31mred\u{9b}m \u{9b}200~".to_string(), "\u{9b}31mred\u{9b}m \u{9b}200~"),
     ] {
         assert_eq!(paste(false, &text), left.as_bytes(), "{text:?}");
         assert_eq!(paste(true, &text), format!("\x1b[200~{left}{END}").into_bytes(), "{text:?}");

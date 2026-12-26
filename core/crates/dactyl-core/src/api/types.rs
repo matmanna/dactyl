@@ -983,6 +983,40 @@ pub struct MachineRenameParams {
     pub new_name: String,
 }
 
+#[derive(clap::Args, Serialize, Deserialize, JsonSchema)]
+pub struct MachineCallbacksParams {
+    /// Only this machine: its name, or the id shown for one that was removed.
+    pub machine: Option<String>,
+    /// Only this terminal here.
+    #[arg(long)]
+    pub terminal: Option<String>,
+    /// Take the access away. Name the machine. Its programs keep running, and
+    /// a later `run --on` from the terminal gives access again.
+    #[arg(long, requires = "machine")]
+    #[serde(default)]
+    pub revoke: bool,
+}
+
+/// A terminal here that a machine may type into, read and wait on.
+#[derive(Serialize, JsonSchema)]
+pub struct MachineCallback {
+    pub terminal: String,
+    /// The terminal's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_name: Option<String>,
+    /// The machine's name here, unless it was removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// What the access is kept under: the machine's core id, or its network key.
+    pub id: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct MachineCallbacksResult {
+    /// The access there is, or with `revoke` what was taken away.
+    pub callbacks: Vec<MachineCallback>,
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct MachineListResult {
     pub machines: Vec<crate::remote::MachineView>,

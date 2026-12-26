@@ -111,6 +111,10 @@ dcore exec --on vps git status             # short command, exact output
 dcore file edit --on vps /srv/app/x.rs --old 'a' --new 'b'
 ```
 
+A child there can read, wait on and `dcore send` to the terminal that started
+it, not to others here. The send needs an agent in that terminal and refuses
+`--force`. A person can end this with `dcore machine callbacks vps --revoke`.
+
 ### Herdr Network streams
 
 On a Herdr Network machine, `dcore stream --on box -- cat` pipes binary stdin

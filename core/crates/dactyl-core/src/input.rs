@@ -374,15 +374,37 @@ fn state_word(t: &Terminal) -> Option<String> {
 /// A paste the way a terminal sends one: bracketed when the program asked.
 pub fn paste(bracketed: bool, text: &str) -> Vec<u8> {
     const END: &str = "\x1b[201~";
+    const END_8BIT: &str = "\u{9b}201~";
     let mut clean = String::with_capacity(text.len());
     for c in text.chars() {
         clean.push(c);
         // checked at each end: taking one out can join the text around it into another
-        if clean.ends_with(END) {
-            clean.truncate(clean.len() - END.len());
+        if let Some(end) = [END, END_8BIT].into_iter().find(|end| clean.ends_with(end)) {
+            clean.truncate(clean.len() - end.len());
         }
     }
     if bracketed { format!("\x1b[200~{clean}{END}").into_bytes() } else { clean.into_bytes() }
+}
+
+/// What a message may be typed into.
+#[derive(Clone, Copy, PartialEq)]
+pub enum To {
+    Any,
+    /// Only a terminal with a current status, as for notes (`can_take_note`).
+    Agent,
+    /// A template's program, whose first message this is.
+    FirstTask,
+}
+
+fn runs_agent(t: &Terminal) -> Result<(), RpcError> {
+    if t.status.is_some() || !t.is_live() {
+        return Ok(());
+    }
+    Err(RpcError::new(
+        "denied",
+        format!("{} runs no agent that could take a message", crate::terminals::address(t.id())),
+        "a program on another machine may type into its parent only while an agent there reports a status",
+    ))
 }
 
 pub struct Sent {
@@ -515,12 +537,19 @@ impl Core {
 
     /// Paste + Enter, after a person has paused typing. Refuses a blocked
     /// program (typing would answer its dialog) unless `force`.
-    pub async fn send(&self, id: u32, text: &str, force: bool, only_if: Option<&str>) -> Result<Sent, RpcError> {
-        self.send_message(id, text, force, only_if, false).await
+    pub async fn send(
+        &self,
+        id: u32,
+        text: &str,
+        force: bool,
+        only_if: Option<&str>,
+        to: To,
+    ) -> Result<Sent, RpcError> {
+        self.send_message(id, text, force, only_if, to).await
     }
 
     pub(crate) async fn send_first_task(&self, id: u32, text: &str) -> Result<Sent, RpcError> {
-        self.send_message(id, text, false, None, true).await
+        self.send_message(id, text, false, None, To::FirstTask).await
     }
 
     async fn send_message(
@@ -529,14 +558,22 @@ impl Core {
         text: &str,
         force: bool,
         only_if: Option<&str>,
-        first_task: bool,
+        to: To,
     ) -> Result<Sent, RpcError> {
         if let Some(t) = self.lock().reg.terminals.get(&id) {
             t.check_program()?;
         }
         self.settle(id).await?;
+        if to == To::Agent
+            && let Some(t) = self.lock().reg.terminals.get(&id)
+        {
+            runs_agent(t)?;
+        }
         let (status, turn, reported) = self
             .type_in(id, quiet(), true, |st, t| {
+                if to == To::Agent {
+                    runs_agent(t)?;
+                }
                 let word = state_word(t);
                 if word.as_deref() == Some("blocked") && !force {
                     return Err(RpcError::new(
@@ -573,7 +610,7 @@ impl Core {
                 };
                 let gap = t.paste_gap_ms.map_or(PASTE_GAP, Duration::from_millis);
                 let bytes = paste(screen.dec_mode(2004), text);
-                let paste = if first_task { Step::FirstTask(bytes) } else { Step::Write(bytes) };
+                let paste = if to == To::FirstTask { Step::FirstTask(bytes) } else { Step::Write(bytes) };
                 let steps = vec![paste, Step::Pause(gap), Step::Write(submit)];
                 Ok(((word, t.turn, t.reported), steps))
             })

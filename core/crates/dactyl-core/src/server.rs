@@ -665,7 +665,7 @@ async fn handle(
         let err = RpcError::invalid_request("missing method");
         return reply(rpc::response(request["id"].clone(), Err(err)));
     };
-    let call = api::Call { core, conn, peer, plain, can_wait: true };
+    let call = api::Call { core, conn, peer, plain, can_wait: true, agents_only: false };
     let params = crate::remote::from_peer(core, conn, request["params"].clone());
     let network = conn.is_some_and(|conn| conn.network);
     let admin_invite = matches!(method, "network.invite.create" | "network.invite.list" | "network.invite.cancel");

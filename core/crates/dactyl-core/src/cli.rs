@@ -913,6 +913,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("machine login", "machine.connect"),
     ("machine rename", "machine.rename"),
     ("machine rm", "machine.rm"),
+    ("machine callbacks", "machine.callbacks"),
     ("machine access", "machine.access"),
     ("machine block", "machine.block"),
 ];

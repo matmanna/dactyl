@@ -10,7 +10,8 @@ mod tests;
 struct RunGrant<'a> {
     core: &'a Core,
     key: (u32, String),
-    keep: bool,
+    /// What was started there, empty when unknown. None: provably nothing.
+    child: Option<String>,
 }
 
 /// Callback grant key stored in `t.afar`. Network grants are bound to the
@@ -36,38 +37,112 @@ impl<'a> RunGrant<'a> {
         let grant = grant_key(network_id, m)?;
         let key = (parent, grant.clone());
         let mut st = core.lock();
-        let t = st.reg.terminals.get(&parent)?;
-        if t.afar.contains(&grant) && !st.afar_runs.contains_key(&key) {
-            return None; // A previous launch already made this grant permanent.
+        let t = st.reg.terminals.get(&parent).filter(|t| t.is_live())?;
+        let had = t.afar.contains(&grant);
+        let pending = st.afar_runs.contains_key(&key);
+        let run = st.afar_runs.entry(key.clone()).or_default();
+        run.0 += 1;
+        run.1 |= had && !pending; // a previous launch made it
+        let t = st.reg.terminals.get_mut(&parent)?;
+        t.afar.insert(grant.clone());
+        if had && !pending && !t.afar_children.contains_key(&grant) {
+            // made by an older core, which did not write down what it started
+            t.afar_children.entry(grant).or_default().insert(String::new());
         }
-        st.afar_runs.entry(key.clone()).or_default().0 += 1;
-        st.reg.terminals.get_mut(&parent)?.afar.insert(grant);
         core.save(&st);
-        Some(Self { core, key, keep: true })
+        Some(Self { core, key, child: Some(String::new()) })
     }
 
     fn answered(mut self, result: &Result<Value, RpcError>) {
-        if let Err(e) = result {
-            self.keep = !not_started(e);
-        }
+        self.child = match result {
+            Ok(r) => {
+                let address = r["address"].as_str().filter(|a| crate::terminals::parse_id(a).is_some());
+                Some(address.unwrap_or_default().to_owned())
+            }
+            Err(e) if not_started(e) => None,
+            Err(_) => Some(String::new()),
+        };
     }
 }
 
 impl Drop for RunGrant<'_> {
     fn drop(&mut self) {
         let mut st = self.core.lock();
+        let child = self.child.take();
         let Some((pending, keep)) = st.afar_runs.get_mut(&self.key) else { return };
-        *keep |= self.keep;
+        *keep |= child.is_some();
         *pending -= 1;
-        if *pending != 0 {
+        let (last, keep) = (*pending == 0, *keep);
+        if last {
+            st.afar_runs.remove(&self.key);
+        }
+        let Some(t) = st.reg.terminals.get_mut(&self.key.0) else { return };
+        if let Some(child) = child {
+            t.afar_children.entry(self.key.1.clone()).or_default().insert(child);
+        } else if !last {
             return;
-        }
-        let keep = *keep;
-        st.afar_runs.remove(&self.key);
-        if !keep && let Some(t) = st.reg.terminals.get_mut(&self.key.0) {
+        } else if !keep {
             t.afar.remove(&self.key.1);
-            self.core.save(&st);
         }
+        self.core.save(&st);
+        if last {
+            end_later(self.core, &mut st, &self.key);
+        }
+    }
+}
+
+/// How long the end of the last child must stand before the access ends: its
+/// exit note, and a new child's record, may still be on their way.
+const ENDING: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 5000 });
+
+/// Whether everything the parent started on the machine is known to have ended.
+/// Not known: a start without an answer, a machine not heard from since this
+/// core started, or one with more terminals than are mirrored here.
+fn all_ended(st: &State, (parent, grant): &(u32, String)) -> bool {
+    let Some(t) = st.reg.terminals.get(parent).filter(|t| t.afar.contains(grant)) else { return false };
+    let Some(children) = t.afar_children.get(grant).filter(|c| !c.is_empty() && !c.contains("")) else { return false };
+    let Some(m) = st.machines.iter().find(|m| grant_key(st.network_id, m).as_deref() == Some(grant)) else {
+        return false;
+    };
+    let Some(there) = st.mirrors.get(&m.id) else { return false };
+    let cut = [TERMINALS, RECORD_BYTES].iter().any(|what| st.limits_logged.contains_key(&(m.id.clone(), *what)));
+    let live = |c: &String| there.get(&format!("{}/{c}", m.name)).is_some_and(|t| t["state"] == "live");
+    !cut && !st.afar_runs.contains_key(&(*parent, grant.clone())) && !children.iter().any(live)
+}
+
+fn end_later(core: &Core, st: &mut State, key: &(u32, String)) {
+    if all_ended(st, key) && st.afar_ending.insert(key.clone()) {
+        let _ = core.jobs.send(crate::notes::Job::CallbacksEnding(key.0, key.1.clone()));
+    }
+}
+
+/// Something ended on `m`: the access it no longer needs ends soon.
+pub(super) fn children_ended(core: &Core, st: &mut State, m: &Machine) {
+    let Some(grant) = grant_key(st.network_id, m) else { return };
+    let parents: Vec<u32> = st.reg.terminals.values().filter(|t| t.afar.contains(&grant)).map(|t| t.id()).collect();
+    for parent in parents {
+        end_later(core, st, &(parent, grant.clone()));
+    }
+}
+
+/// Ends the access unless a child turned up meanwhile. Notes that wait to be
+/// typed are typed first.
+pub(crate) async fn end_callbacks(core: Arc<Core>, key: (u32, String)) {
+    loop {
+        tokio::time::sleep(ENDING).await;
+        let mut st = core.lock();
+        let ended = all_ended(&st, &key);
+        if ended && st.afar_notes.get(&key.0).is_some_and(|q| q.iter().any(|note| note.grant == key.1)) {
+            continue;
+        }
+        st.afar_ending.remove(&key);
+        if ended && let Some(t) = st.reg.terminals.get_mut(&key.0) {
+            t.afar.remove(&key.1);
+            t.afar_children.entry(key.1.clone()).or_default().clear();
+            core.save(&st);
+            core.changed.notify_waiters();
+        }
+        return;
     }
 }
 

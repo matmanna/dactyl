@@ -71,7 +71,14 @@ async fn network_children_survive_restart_and_name_reuse() {
     let kid = child(&core, "mac/t1");
     forget_network_peers(&core, &mut core.lock(), &Default::default());
     let replacement = join(&core, "second", "mac", true);
-    let call = crate::api::Call { core: &core, conn: Some(&replacement), peer: None, plain: None, can_wait: true };
+    let call = crate::api::Call {
+        core: &core,
+        conn: Some(&replacement),
+        peer: None,
+        plain: None,
+        can_wait: true,
+        agents_only: false,
+    };
     let params = json!({"caller":"second/t1","terminal":"second/t1","children":"all","timeout":0});
     let result = crate::api::dispatch(&call, "terminal.wait", params).await.unwrap();
     assert_eq!(result["children"], json!([]));
@@ -209,7 +216,14 @@ async fn mutual_peer_names_upgrade_saved_parents_and_keep_routes_distinct() {
     let repaired = child(&core, "mac-id/t2");
     assert!(peer_joined(&core, &conn, &hello));
     assert_eq!(core.lock().reg.terminals[&repaired].parent.as_deref(), Some("mac~ab12/t2"));
-    let call = crate::api::Call { core: &core, conn: Some(&conn), peer: None, plain: None, can_wait: true };
+    let call = crate::api::Call {
+        core: &core,
+        conn: Some(&conn),
+        peer: None,
+        plain: None,
+        can_wait: true,
+        agents_only: false,
+    };
     let params = json!({"caller":"mac-id/t1","terminal":"mac-id/t1","children":"all","timeout":1});
     let mut wait = Box::pin(crate::api::dispatch(&call, "terminal.wait", params));
     tokio::select! {
