@@ -14,6 +14,8 @@ python3 services/bridge/dactyl-mcp.py
 - it runs `dactyl-core` or `dcore` from `PATH` or `~/.local/bin`
 - `DACTYL_CORE` names another one: a path, or `hc` to use herdr-core instead
 - `dactyl_bridge_status` shows which command is in use
+- text, command lines, names, labels, folders and file paths from an app go to the core over a connection (`dactyl-core connect`), not as arguments of a command
+  - a program that is started has its own arguments, as any program does
 - tests: `services/bridge/test.py` runs every tool on a throwaway dactyl-core
 
 tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `dactyl_read_output`,
@@ -53,6 +55,8 @@ tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `
 
 - `dactyl_prompt_list` gives an app what each waiting agent asks. no app can answer: `dactyl_approve_prompt` is always refused
 - sending text, pressing keys and interrupting are refused while a terminal waits for a person
+  - for a program that reports its status, the core checks this in the same step as it presses a key, also for an interrupt
+  - like other keys, an interrupt of such a program waits until a person there stops typing
 - you answer in a terminal with `dactyl prompts approve TERMINAL` or `dactyl prompts deny TERMINAL`, or in the window's activity list
   - `dactyl prompts ls` lists them and `dactyl prompts show TERMINAL` prints one
   - in a terminal you read the prompt, then type the number shown under it

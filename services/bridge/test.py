@@ -103,6 +103,24 @@ while True:
             open(box, "w").write("idle")
 '''
 
+# dactyl-core, but a prompt opens in the stand-in agent just before a key is pressed
+LATE = r'''#!%s
+import subprocess, sys, time
+def prompt():
+    open(%r, "w").write("claude bash#late")
+    time.sleep(0.6)
+if sys.argv[1] == "interrupt":
+    prompt()
+p = subprocess.Popen([%r, *sys.argv[1:]], stdin=subprocess.PIPE)
+for line in sys.stdin.buffer:
+    if b'"terminal.write"' in line or b'"terminal.interrupt"' in line:
+        prompt()
+    p.stdin.write(line)
+    p.stdin.flush()
+p.stdin.close()
+sys.exit(p.wait())
+'''
+
 
 tmp = Path(tempfile.mkdtemp(prefix="mcp"))
 env = {k: v for k, v in os.environ.items() if not k.startswith(("DC_", "HC_", "DACTYL_", "HERDR_", "XDG_"))}
@@ -484,6 +502,82 @@ try:
     check("a send can wait", ok and "wait" in r and until(lambda: "and-wait" in keys()), (r, keys()[-200:]))
     ran = (tmp / "ran-with").read_text()
     check("sent text is not a command's argument", "connect" in ran and "--sent" not in ran and "and-wait" not in ran, ran)
+
+    def private(tool, **args):
+        """calls a tool; its text must not be an argument of any command the server ran"""
+        (tmp / "ran-with").write_text("")
+        got = noted.call(tool, **args)
+        ran = (tmp / "ran-with").read_text()
+        check(f"{tool}: the caller's text is not a command's argument", ran and "hush" not in ran, ran)
+        return got
+
+    ok, r = private("machine_exec", line="echo hush-line; cat; pwd; exit 4", cwd=str(tmp / "work"))
+    check("exec runs a line", ok and r["code"] == 4 and r["stdout"] == f"hush-line\n{tmp}/work\n", r)
+    ok, r = private("machine_exec", argv=["printf", "%s|", "--hush", "a b"])
+    check("exec runs a program", ok and r["code"] == 0 and r["stdout"] == "--hush|a b|", r)
+    ok, r = private("machine_exec", argv=["echo hush | tr h H"])
+    check("one string with spaces is a line", ok and r["stdout"] == "HusH\n", r)
+    ok, r = private("machine_exec", argv=["sleep", "9", "hush"], timeout=1)
+    check("exec stops at its timeout", ok and r["code"] != 0, r)
+    ok, r = private("machine_exec", argv=["hush-no-such-program"])
+    check("exec of a missing program is an error", not ok and r["error"], r)
+    ok, r = private("start_terminal", line="echo hush-$((40+3)); exec cat", name="hush-one", cwd=str(tmp / "work"))
+    check("start runs a line", ok and r["state"] == "live" and r["name"] == "hush-one" and r["cwd"] == str(tmp / "work")
+          and until(lambda: "hush-43" in str(mcp.call("read_output", terminal="hush-one")[1])), r)
+    listed = json.loads(subprocess.run([DCORE, "ls", "--json"], env=env, capture_output=True, text=True).stdout)
+    ok, r = noted.call("list_terminals")
+    check("the list is what dactyl-core's own command prints", ok and r == listed, (r, listed))
+    ok, r = private("start_terminal", argv=["sh", "-c", "echo hush-out; exit 5"], bg=False)
+    check("start can wait", ok and r["wait"]["exit_code"] == 5 and "hush-out" in r["output"], r)
+    check("a name in use is an error", not private("start_terminal", argv=["cat"], name="hush-one")[0])
+    made = rpc("terminal.run", argv=["cat"], labels={"hush": "k=v"}, no_parent=True)["address"]
+    ok, r = private("list_terminals", labels={"hush": "k=v"})
+    check("list by label finds it", ok and [t["address"] for t in r["terminals"]] == [made], r)
+
+    result = []
+    waiter = threading.Thread(target=lambda: result.append(private("wait_terminal", terminal="hush-one", output="hush-now", timeout=20)))
+    waiter.start()
+    time.sleep(1)
+    mcp.call("send_text", terminal="hush-one", text="hush-now")
+    waiter.join(25)
+    check("wait ends at the text", result and result[0][0] and result[0][1]["reason"] == "output", result)
+    ok, r = private("wait_terminal", terminal="hush-one", output="hush-never", timeout=1)
+    check("wait checks in without it", ok and r["reason"] == "timeout" and not r["ended"], r)
+    ok, r = private("write_file", path=str(tmp / "hush/file"), content="one\nhush\u00e9\n")
+    check("write", ok and (tmp / "hush/file").read_text() == "one\nhush\u00e9\n", r)
+    ok, r = private("read_file", path=str(tmp / "hush/file"), offset=2)
+    check("read", ok and r["text"] == "hush\u00e9\n", r)
+
+    result = []
+    running = threading.Thread(target=lambda: result.append(noted.call("machine_exec", line=f"touch {tmp}/early; sleep 3; touch {tmp}/late")))
+    running.start()
+    check("a program runs", until(lambda: (tmp / "early").exists()))
+    off.touch()
+    running.join(10)
+    off.unlink()
+    time.sleep(3)
+    check("the kill switch ends a program in progress", result and not result[0][0] and not (tmp / "late").exists(), result)
+
+    # interrupt
+    ok, r = noted.call("interrupt", terminal="bea")
+    check("interrupt presses esc on a program that reports", ok and r == {"outcome": "stopped", "key": "esc"} and keys().endswith("\x1b\n"), (r, keys()[-200:]))
+    show("working#3")
+    before = keys()
+    ok, r = noted.call("interrupt", terminal="bea")
+    check("a program that goes on is still working", ok and r == {"outcome": "still_working", "key": "esc"} and keys()[len(before):] == "working#3:\x1b\n", (r, keys()[len(before):]))
+    mcp.call("start_terminal", name="noisy", line="printf '\\033]7501;state=working\\033\\\\'; stty raw -echo; (while :; do echo x; sleep 0.1; done) & "
+             "dd bs=1 count=1 >/dev/null 2>&1")
+    ok, r = mcp.call("interrupt", terminal="noisy")
+    check("interrupt reaches a program that just started and draws", ok and r == {"outcome": "exited", "key": "esc"}, r)
+    (tmp / "bin/late").write_text(LATE % (sys.executable, str(tmp / "bea"), os.path.realpath(DCORE)))
+    (tmp / "bin/late").chmod(0o755)
+    late = Server(dict(env, DACTYL_CORE=str(tmp / "bin/late")))
+    before = keys()
+    ok, r = late.call("interrupt", terminal="bea")
+    late.stop()
+    check("interrupt presses nothing on a prompt that opens after it looked", not ok and "waits for a person" in r["error"] and keys() == before, (r, keys()[len(before):]))
+    show("idle")
+
     ok, r = noted.call("send_text", terminal="desk", text="\ud800")
     check("text that cannot be sent is an error", not ok, r)
     check("and the server goes on", noted.call("list_terminals")[0])
@@ -518,7 +612,7 @@ try:
     other = Server(dict(env, DACTYL_CORE="hc"))
     other.call("list_terminals")
     other.stop()
-    check("DACTYL_CORE picks another", (tmp / "hc.log").exists() and "ls" in (tmp / "hc.log").read_text())
+    check("DACTYL_CORE picks another", (tmp / "hc.log").exists() and "connect" in (tmp / "hc.log").read_text())
     check("every tool is listed", len(names) == 20, sorted(names))
 finally:
     mcp.stop()
