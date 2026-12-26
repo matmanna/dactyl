@@ -297,6 +297,53 @@ def shared(release, d, url):
        (code, p.core.exists(), str(p.core).lower() in p.user_path()), (0, False, False))
 
 
+def two_steps(release, d, url):
+    """uninstall, then uninstall -All or a new install, with dactyl-core in a folder of the person's choice"""
+    p = Profile(d / "two steps", url)
+    usual, p.core = p.core, p.root / "my core"
+    custom = {"DC_INSTALL_DIR": str(p.core)}
+    record = lambda: json.loads((p.share / "release.json").read_text())
+    on_path = lambda folder: str(folder).lower() in p.user_path()
+
+    def plain(what):
+        code, out = p.script(release.site / "uninstall.ps1")
+        eq(f"{what}: {out if code else ''}", code, 0)
+        eq(f"{what} leaves only the record of the folder", ([f.name for f in p.share.iterdir()], record()),
+           (["release.json"], {"core_dir": str(p.core)}))
+        eq(f"{what} leaves the core and the settings", ((p.core / "dactyl-core.exe").exists(), p.home.exists()), (True, True))
+
+    release.make("0.1.1", "0.1.2", "0.1.2")
+    code, out = p.script(release.site / "install.ps1", **custom)
+    eq(f"install into a chosen folder: {out if code else ''}", code, 0)
+    if code:
+        return
+    plain("uninstall")
+    plain("a second uninstall")
+
+    # an older release: only a fresh install takes it
+    release.make("0.1.0", "0.1.2", "0.1.2")
+    code, out = p.script(release.site / "install.ps1", **custom)
+    eq(f"an install after uninstall: {out if code else ''}", (code, p.version(), record().get("core_dir")), (0, "0.1.0", str(p.core)))
+    has("counts as a first one", out, "installed. open Dactyl from the Start menu")
+    eq("and its dactyl command runs", p.dactyl("update", "--installed"), (0, "0.1.0\r\n"))
+
+    plain("uninstall after that")
+    code, out = p.script(release.site / "uninstall.ps1", "-All", "-Yes")
+    eq(f"a later uninstall -All: {out if code else ''}", code, 0)
+    eq("it finds the folder and leaves nothing", (p.core.exists(), p.share.exists(), p.home.exists(), on_path(p.core)),
+       (False, False, False, False))
+
+    eq("install into the folder again", p.script(release.site / "install.ps1", **custom)[0], 0)
+    plain("uninstall once more")
+    code, out = p.script(release.site / "install.ps1")
+    eq(f"an install with no folder chosen uses the usual one: {out if code else ''}",
+       (code, (usual / "dactyl-core.exe").exists(), "core_dir" in record()), (0, True, False))
+    for folder, env in (usual, {}), (p.core, custom):
+        code, out = p.script(release.site / "uninstall.ps1", "-All", "-Yes", **env)
+        eq(f"uninstall -All from {folder.name}: {out if code else ''}", (code, folder.exists(), p.share.exists(), on_path(folder)),
+           (0, False, False, False))
+
+
 def main(d):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(d / "site")))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -427,6 +474,7 @@ def main(d):
     eq("uninstall -All leaves nothing", (p.core.exists(), p.home.exists()), (False, False))
     eq("and takes the core off PATH", str(p.core).lower() in p.user_path(), False)
     shared(release, d, url)
+    two_steps(release, d, url)
     release.make("0.1.0", "0.1.2", "0.1.2")
 
     p = Profile(d / "Zo\u00eb", url)

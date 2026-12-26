@@ -5,12 +5,14 @@
 # Without -All it removes the window app, Dactyl's files and the Start menu entry, and leaves
 # dactyl-core and your terminals running. -All also stops dactyl-core, which ends its terminals,
 # and removes it and the window's settings (%USERPROFILE%\.herdr-app-dactyl). Other files in
-# dactyl-core's folder stay. It asks first unless -Yes is given. Nothing of Herdr's is touched.
+# dactyl-core's folder stay. Without -All, a dactyl-core folder of your own choice stays recorded
+# in release.json, so a later -All finds it. It asks first unless -Yes is given. Nothing of Herdr's is touched.
 param([switch]$All, [switch]$Yes)
 $ErrorActionPreference = "Stop"
 
 $share = Join-Path $env:LOCALAPPDATA "Programs\dactyl"
-$coreDir = if ($env:DC_INSTALL_DIR) { $env:DC_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\dactyl-core" }
+$usualDir = Join-Path $env:LOCALAPPDATA "Programs\dactyl-core"
+$coreDir = if ($env:DC_INSTALL_DIR) { $env:DC_INSTALL_DIR } else { $usualDir }
 $record = $null
 try { $record = [IO.File]::ReadAllText("$share\release.json") | ConvertFrom-Json } catch { }
 if ($record.core_dir -and -not $env:DC_INSTALL_DIR) { $coreDir = $record.core_dir }
@@ -37,6 +39,11 @@ function Sha256($path) {
 if (Test-Path $shortcut) { Remove-Item -Force $shortcut }
 if (Test-Path "$coreDir\dactyl.cmd") { Remove-Item -Force "$coreDir\dactyl.cmd" }
 if (Test-Path $share) { Remove-Item -Recurse -Force $share }
+if ($coreDir -ne $usualDir -and (Test-Path -LiteralPath $coreDir)) {
+    # no version in it: install.ps1 and update.ps1 take that as nothing installed
+    New-Item -ItemType Directory -Force $share | Out-Null
+    [IO.File]::WriteAllText("$share\release.json", (@{ core_dir = $coreDir } | ConvertTo-Json) + "`n", (New-Object Text.UTF8Encoding $false))
+}
 Write-Host "removed the window app and Dactyl's files"
 
 if ($All) {
@@ -74,5 +81,6 @@ if ($All) {
         $key.SetValue("Path", ($kept -join ";"), $kind)
         $key.Close()
     }
+    if (Test-Path $share) { Remove-Item -Recurse -Force $share }
     Write-Host "removed dactyl-core and the window's settings"
 }
