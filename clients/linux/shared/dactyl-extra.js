@@ -5,7 +5,7 @@ import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-syste
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
 import { REMOVE, parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
-import { git } from "./dactyl-git.js";
+import { git, readPrograms } from "./dactyl-git.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
@@ -211,10 +211,12 @@ export class ExtraCommands {
     this.apply(allPlan(list));
   }
 
-  worktreeRemove() {
+  async worktreeRemove() {
     const w = shared(REMOVE);
     if (!w) return;
-    confirm({ title: `Remove ${w.title}`, body: `Deletes the worktree's folder, with any files git ignores${w.open ? ", and closes its session" : ""}. The branch stays.`, label: "Remove", command: "dactyl-topbar.worktree_remove_go" });
+    const programs = w.missing ? [] : await readPrograms({ cwd: w.path, on: w.machine, timeout: 8000 });
+    const runs = programs.length ? ` Git runs this repository's ${programs.join(", ")} to look for changes first.` : "";
+    confirm({ title: `Remove ${w.title}`, body: `Deletes the worktree's folder, with any files git ignores${w.open ? ", and closes its session" : ""}. The branch stays.${runs}`, label: "Remove", command: "dactyl-topbar.worktree_remove_go" });
   }
 
   async worktreeRemoveGo() {

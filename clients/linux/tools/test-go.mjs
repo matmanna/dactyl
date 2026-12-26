@@ -8,6 +8,8 @@ import { join } from "node:path";
 const here = new URL("..", import.meta.url).pathname;
 const out = mkdtempSync(join(tmpdir(), "go-"));
 const mod = join(out, "mod");
+writeFileSync(join(out, "gitconfig"), "");
+process.env.GIT_CONFIG_GLOBAL = process.env.GIT_CONFIG_SYSTEM = join(out, "gitconfig");
 mkdirSync(mod);
 writeFileSync(join(mod, "package.json"), '{"type":"module"}');
 const copy = (from, to) => writeFileSync(join(mod, to), readFileSync(from, "utf8").replace(/from "(herdr|gpui-kit|gpui-base)"/g, 'from "./host.js"'));

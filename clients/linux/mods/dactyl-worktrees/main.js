@@ -3,7 +3,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, appHome, readTextFile, notify, setShared, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
 import { REMOVE, parseWorktrees, parseBranches, validBranch, folderFor, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
-import { git } from "./dactyl-git.js";
+import { git, STATUS, readPrograms, checkoutPrograms } from "./dactyl-git.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
@@ -22,6 +22,7 @@ export default class DactylWorktrees extends View {
     this.worktrees = [];
     this.branches = [];
     this.dirty = new Map();
+    this.unread = new Set();
     this.state = "Reading worktrees";
     this.sel = 0;
     this.top = 0;
@@ -65,8 +66,10 @@ export default class DactylWorktrees extends View {
     this.state = "";
     cx.notify();
     await Promise.all(this.worktrees.filter((w) => !w.bare && !w.missing).slice(0, 30).map(async (w) => {
-      const r = await this.git(["status", "--porcelain"], { cwd: w.path });
-      if (r.code === 0) this.dirty.set(w.path, changes(r.stdout));
+      const at = { cwd: w.path, on: this.machine, timeout: 8000 };
+      const r = (await readPrograms(at)).length ? null : await git(STATUS, at);
+      if (r?.code === 0) this.dirty.set(w.path, changes(r.stdout));
+      else this.unread.add(w.path);
     }));
   }
 
@@ -110,11 +113,20 @@ export default class DactylWorktrees extends View {
       return;
     }
     const path = folderFor(this.worktrees[0].path, r.branch.name, this.base);
+    const answered = this.problem;
     this.busy = `Creating ${r.title}`;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const done = await this.git(addArgs(r.branch, path), { timeout: 600000 });
+        const programs = await checkoutPrograms({ cwd: this.cwd, on: this.machine, timeout: 8000 });
+        const ask = programs.length ? `Press Enter again to create ${r.title} and run this repository's ${programs.join(", ")}` : "";
+        if (ask && answered !== ask) {
+          this.busy = "";
+          this.problem = ask;
+          cx.notify();
+          return;
+        }
+        const done = await this.git(addArgs(r.branch, path), { timeout: 600000, fetch: true });
         // a failing post-checkout hook also exits with an error, after the worktree is made
         const made = done.code === 0 || parseWorktrees((await this.git(["worktree", "list", "--porcelain"])).stdout).some((w) => w.path === path);
         if (!made) throw new Error(gitError(done));
@@ -136,7 +148,7 @@ export default class DactylWorktrees extends View {
     const n = this.dirty.get(r.w.path) ?? 0;
     this.problem = r.here ? "This session is in that worktree. Switch to another one first." : r.w.locked ? "This worktree is locked" : n ? `Commit or discard its ${n === 1 ? "change" : `${n} changes`} first` : "";
     if (this.problem) { cx.notify(); return; }
-    setShared(REMOVE, { path: r.w.path, main: this.worktrees[0].path, machine: this.machine, title: r.title, open: Boolean(r.session), at: Date.now() });
+    setShared(REMOVE, { path: r.w.path, main: this.worktrees[0].path, machine: this.machine, title: r.title, missing: r.w.missing, open: Boolean(r.session), at: Date.now() });
     this.close();
     run("dactyl-topbar.worktree_remove");
   }
@@ -145,7 +157,7 @@ export default class DactylWorktrees extends View {
     if (r.kind === "add") return r.branch.fresh ? "New branch" : r.branch.from ? `From ${r.branch.from}` : "New worktree";
     if (r.w.missing) return "Folder is gone";
     const n = this.dirty.get(r.w.path) ?? 0;
-    return [n && (n === 1 ? "1 change" : `${n} changes`), r.here ? "Here" : r.session && "Open"].filter(Boolean).join(", ");
+    return [this.unread.has(r.w.path) ? "Changes not read" : n && (n === 1 ? "1 change" : `${n} changes`), r.here ? "Here" : r.session && "Open"].filter(Boolean).join(", ");
   }
 
   render() {
