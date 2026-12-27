@@ -2,5 +2,5 @@
   "place": "none",
   "title": "Dactyl Confirm",
   "focusable": false,
-  "overlay": { "kind": "dialog", "width": 360, "frame": "none" }
+  "overlay": { "kind": "dialog", "width": 320, "frame": "none" }
 }

@@ -5,6 +5,7 @@ import { SHIM, chosen, withCore, serverName } from "./core-setting.js";
 import { tilde } from "./dactyl-bar.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { dialogButton } from "./dactyl-button.js";
 
 const NAMES = { herdr: "herdr-core", dactyl: "dactyl-core" };
 const ORDER = ["herdr", "dactyl"];
@@ -174,7 +175,7 @@ export default class DactylCoreSwitch extends View {
           .when(Boolean(this.note(id)), (e) => e.child(div().text_size(12).text_color(t.dim).child(this.note(id)))))
         .when(Boolean(state), (e) => e.child(div().flex_none().text_size(12).text_color(t.muted).child(state)));
     };
-    return this.appear.on(v_flex().id("dactyl-core-switch")).track_focus(this.handle).w_full().min_h(0).p(18).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
+    return this.appear.on(v_flex().id("dactyl-core-switch")).track_focus(this.handle).w_full().min_h(0).p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % ORDER.length;
         else if (e.key === "up") this.at = (this.at + ORDER.length - 1) % ORDER.length;
@@ -185,14 +186,12 @@ export default class DactylCoreSwitch extends View {
         cx.notify();
       })
       .child(h_flex().items_center()
-        .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Core"))
+        .child(div().flex_1().text_size(15).font_medium().text_color(t.foreground).child("Core"))
         .child(div().text_size(11).text_color(t.dim).child("Esc")))
       .child(div().text_color(t.muted).child("The core runs your terminals. Each core keeps its own sessions, and running programs do not move between cores."))
       .child(v_flex().gap(2).children(ORDER.map(row)))
       .when(Boolean(foot), (e) => e.child(h_flex().pt(12).gap(12).items_center().border_t_1().border_color(t.border)
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).child(foot.text))
-        .when(Boolean(foot.restart), (b) => b.child(h_flex().id("cs-restart").flex_none().h(30).px(14).items_center().rounded(8)
-          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
-          .on_click(() => run("app.restart", {})).child("Restart")))));
+        .when(Boolean(foot.restart), (b) => b.child(dialogButton(t, "cs-restart", "Restart", { strong: true }).on_click(() => run("app.restart", {}))))));
   }
 }
