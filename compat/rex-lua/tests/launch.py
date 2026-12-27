@@ -10,8 +10,8 @@ from harness import check, finish
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 TOP = os.path.dirname(HERE)
-with open(os.path.join(TOP, "..", "..", "clients", "linux", "setup", "install.sh")) as f:
-    NAMES = re.search(r'compat/rex-lua/\{([^}]*)\}', f.read()).group(1).split(",")
+with open(os.path.join(TOP, "..", "..", "clients", "linux", "setup", "assets.py")) as f:
+    NAMES = re.findall(r'"([^"]+)"', re.search(r'^LUA = \(([^)]*)\)', f.read(), re.M).group(1))
 
 
 with tempfile.TemporaryDirectory() as base:
