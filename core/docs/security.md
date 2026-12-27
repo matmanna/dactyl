@@ -61,7 +61,7 @@ Core does not add another encryption layer or authenticate a remote user itself.
 Adding a machine gives local clients access to its dcore account's commands, files, and terminals.
 Trust the destination, the SSH target, and any custom connection command.
 Machine installation or update copies executable code there and restarts that session's core.
-Forgetting a machine removes the connection here, not its remote programs or state.
+Forgetting a machine removes the connection here and its access to terminals here, not its remote programs or state.
 See [machines](machines.md).
 
 A program started on a machine from inside a local terminal (`dcore run --on <machine> ...`) has that terminal as its parent by default, and core records the machine on that terminal.
@@ -90,6 +90,52 @@ Add only machines you trust with your local terminals.
 
 Core limits what a machine may have here: mirrored terminals, their size, calls at once, waiting notes and the size of a note. Network members get lower limits than machines over SSH.
 What is over a limit is dropped or refused, and `core.log` names the machine and the limit at most once a minute.
+
+## Networks
+
+A core joins a network with `dcore login`, `dcore join` or `dcore network new`. Until then it opens no network port.
+
+A joined core:
+
+- listens on UDP on all interfaces, IPv4 and IPv6. When every relay of the network is a loopback address it listens on loopback only
+- accepts members of the network. While an invite is pending it also holds up to 16 connections at once from devices that want to join, and refuses more
+- gives a new member access to every device and every device access to it, unless the invite or `dcore machine access` says otherwise (`--inbound`, `--outbound`, `--ttl`)
+
+A member with inbound access to this machine can, as the account that runs core:
+
+- run programs
+- read and write files
+- list, read, type into, start and end terminals
+- connect to TCP ports on 127.0.0.1 and ::1
+
+Over its network line core refuses:
+
+- `server.stop` and `server.restart`
+- adding, removing, blocking or listing machines, and changing the network. An admin may create, list and cancel its own invites
+- going on from here to another machine
+
+These refusals are not a sandbox. A program the member runs here can use the local socket like any other program of the account.
+
+Admins:
+
+- a plain `dcore invite` makes the new device an admin. `--no-admin`, `--ttl` or a restricted `--outbound` makes a member
+- an admin can add and remove devices and change what each may reach
+- an invite works once, for up to 10 minutes. Run `dcore join` and paste the code: an argument can be seen by other programs and stays in the shell history. `--claim` without a value asks for the claim token the same way
+
+Taking access away:
+
+- `dcore machine rm <device>` on an admin device removes it from the network. Its connections end on each device once that device hears of it. Terminals it started keep running
+- `dcore machine block <device>` refuses that device's key on this machine only. It does not stop an admin, which can add another device: remove it, and any device it added
+- `dcore network leave` is local: it deletes this device's credentials and ends its connections. The device stays a member until an admin removes it
+
+Services, from what the client code sends:
+
+- `dcore login` uses `https://cloud.herdr.dev`, and the relays `https://relay-eu1.herdr.dev` and `https://relay-us1.herdr.dev`. The names are Herdr's, not Dactyl's. `cloud_url` in the config or `--cloud` names another cloud
+- the cloud gets the device's key, host name, session name and device name, and the signed membership log: every device's key, role, access and expiry. For an invite it gets a hash of one secret, later that secret and the new device's key, and never the token that admits the device
+- a relay sees the addresses and keys of the devices that connect to it, and carries traffic when there is no direct path
+- terminals, files and calls travel between two devices in a QUIC connection encrypted to their keys. The code sends none of it to the cloud, and gives a relay no key to read it
+- each change to the membership is signed by an admin device and checked on each device, so a service cannot add a member. It can withhold changes or refuse a device
+- `dcore network new --relay <url>` uses your own relay instead. It holds the membership log, and nothing goes to the hosted services
 
 ## Saved command lines
 

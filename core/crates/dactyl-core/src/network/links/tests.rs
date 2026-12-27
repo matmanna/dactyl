@@ -353,6 +353,7 @@ async fn remote_invite_rpc_allows_live_admin_and_denies_non_admin_and_demoted() 
         }),
         invites: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
         writer_lock: tokio::sync::Mutex::new(()),
+        joining: tokio::sync::Semaphore::new(super::super::sync::MAX_JOINING),
         link_changed: tokio::sync::Notify::new(),
         poll_now: tokio::sync::Notify::new(),
         sync_state: std::sync::Mutex::new(crate::network::SyncState::Connected),
@@ -418,7 +419,7 @@ async fn remote_invite_rpc_allows_live_admin_and_denies_non_admin_and_demoted() 
     }
 
     let (admin_conn, mut admin_tx, mut admin_rx) = open_rpc(&admin_ep, host_addr.clone()).await;
-    let (guest_conn, mut guest_tx, mut guest_rx) = open_rpc(&guest_ep, host_addr).await;
+    let (guest_conn, mut guest_tx, mut guest_rx) = open_rpc(&guest_ep, host_addr.clone()).await;
 
     // 1. Live admin peer can create and cancel its own invites, but cannot cancel host-local invites.
     let host_local = network
@@ -474,6 +475,13 @@ async fn remote_invite_rpc_allows_live_admin_and_denies_non_admin_and_demoted() 
     // 2. Other network.* methods remain denied even for a live admin peer.
     let leave = rpc_call(&mut admin_tx, &mut admin_rx, 5, "network.leave", serde_json::json!({})).await;
     assert_eq!(leave["error"]["data"]["kind"], "denied");
+    for (id, method) in [(20, "server.stop"), (21, "server.restart")] {
+        let refused = rpc_call(&mut admin_tx, &mut admin_rx, id, method, serde_json::json!({})).await;
+        assert_eq!(refused["error"]["data"]["kind"], "denied", "{method}: {refused}");
+    }
+    assert!(!core.restart.load(Ordering::SeqCst));
+    let status = rpc_call(&mut admin_tx, &mut admin_rx, 22, "server.status", serde_json::json!({})).await;
+    assert_eq!(status["result"]["core"]["name"], "desktop", "the other side polls this");
 
     // 3. Non-admin peer (even with Everyone scope) is denied invite create/list/cancel.
     let guest_create = rpc_call(&mut guest_tx, &mut guest_rx, 6, "network.invite.create", serde_json::json!({})).await;
@@ -502,6 +510,36 @@ async fn remote_invite_rpc_allows_live_admin_and_denies_non_admin_and_demoted() 
 
     let demoted = rpc_call(&mut admin_tx, &mut admin_rx, 9, "network.invite.create", serde_json::json!({})).await;
     assert_eq!(demoted["error"]["data"]["kind"], "denied");
+
+    // 5. Devices that are not members share a fixed number of join connections.
+    assert!(!network.list_invites(None).is_empty());
+    let stranger = loopback_endpoint(SHARED_CORE_ALPN).await;
+    let mut joins = tokio::task::JoinSet::new();
+    let mut dial = async || {
+        let (conn, incoming) = tokio::join!(stranger.connect(host_addr.clone(), SHARED_CORE_ALPN), async {
+            host_ep.accept().await.unwrap().await
+        });
+        joins.spawn(network.clone().handle_sync_conn(core.clone(), incoming.unwrap()));
+        conn.unwrap()
+    };
+    let mut held = Vec::new();
+    for _ in 0..super::super::sync::MAX_JOINING {
+        held.push(dial().await);
+    }
+    while network.joining.available_permits() > 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let refused = tokio::time::timeout(Duration::from_secs(2), dial().await.closed()).await.unwrap();
+    assert!(refused.to_string().contains("too many devices are joining"), "{refused}");
+    assert!(held.iter().all(|conn| conn.close_reason().is_none()));
+    held.pop().unwrap().close(0u32.into(), b"done");
+    while network.joining.available_permits() == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let next = dial().await;
+    assert!(tokio::time::timeout(Duration::from_millis(300), next.closed()).await.is_err(), "a free place is reused");
+    drop((held, next));
+    stranger.close().await;
 
     drop((admin_tx, admin_rx, guest_tx, guest_rx));
     admin_conn.close(0u32.into(), b"done");
@@ -594,6 +632,7 @@ async fn client_only_network_member_connects_and_keeps_line_after_stream_attempt
         }),
         invites: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
         writer_lock: tokio::sync::Mutex::new(()),
+        joining: tokio::sync::Semaphore::new(super::super::sync::MAX_JOINING),
         link_changed: tokio::sync::Notify::new(),
         poll_now: tokio::sync::Notify::new(),
         sync_state: std::sync::Mutex::new(crate::network::SyncState::Connected),

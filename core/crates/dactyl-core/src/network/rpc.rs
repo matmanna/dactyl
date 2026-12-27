@@ -130,6 +130,8 @@ async fn probe_matching_genesis_head(
     Ok(head_matches.then_some(page.head_rev))
 }
 
+const ADMIN_BLOCK_NOTE: &str = "it is a network admin: a block refuses this key only, and an admin can add another device. to stop it, remove it from the network with `dcore machine rm` on an admin device, and any device it added";
+
 impl Network {
     fn require_live_admin(&self, view: &View, action: &str, non_admin_hint: &str) -> Result<u64, RpcError> {
         if view.local.equivocation.is_some() {
@@ -147,7 +149,7 @@ impl Network {
     }
 
     pub(crate) fn block(&self, core: &Arc<Core>, member: &str, off: bool) -> Result<NetworkBlockResult, RpcError> {
-        let (key, snapshot, entries_len) = {
+        let (key, admin, snapshot, entries_len) = {
             let view = self.lock_view();
             let key = view
                 .local
@@ -164,7 +166,8 @@ impl Network {
                 next.blocked.insert(key);
             }
             let len = next.entries.len();
-            (key, next, len)
+            let admin = view.state.members.get(&key).is_some_and(|m| m.admin);
+            (key, admin, next, len)
         };
         let saved =
             store::save_matching_network(&core.paths, &snapshot).map_err(|e| RpcError::internal(e.to_string()))?;
@@ -185,7 +188,8 @@ impl Network {
         if let Some(fresh) = resync_snapshot {
             let _ = store::save_matching_network(&core.paths, &fresh);
         }
-        Ok(NetworkBlockResult { key: key.to_string(), blocked: !off })
+        let note = (admin && !off).then(|| ADMIN_BLOCK_NOTE.to_string());
+        Ok(NetworkBlockResult { key: key.to_string(), blocked: !off, note })
     }
 
     pub(crate) async fn create_invite_rpc(
@@ -349,7 +353,7 @@ impl Network {
             self.require_live_admin(
                 &view,
                 "revoke network members",
-                "use `dcore machine block` to block this device locally",
+                "ask an admin to remove it; `dcore machine block` refuses its key on this machine only, which does not stop an admin",
             )?;
             let target = view
                 .local
@@ -400,7 +404,7 @@ impl Network {
                 && next_outbound == chain::Scope::Nobody
             {
                 return Err(RpcError::invalid_params(DEAD_END_SCOPE_ERR)
-                    .with_hint("use `dcore machine rm` to revoke or `dcore machine block` to block locally"));
+                    .with_hint("use `dcore machine rm` to remove it from the network"));
             }
             let next_expiry =
                 if p.no_expiry {
@@ -537,12 +541,12 @@ impl Network {
                         return Err(RpcError::new(
                             "unavailable",
                             format!("cannot reach new self-hosted relay: {msg}"),
-                            "check URL/CA pin, or pass --claim <token> from the new relay",
+                            "check URL/CA pin, or pass --claim and paste the token from the new relay",
                         ));
                     }
                     _ => {
                         return Err(RpcError::invalid_params(
-                            "moving to a new self-hosted relay requires --claim <token> from the new relay (or the destination mirror has a divergent chain)",
+                            "moving to a new self-hosted relay requires the claim token from the new relay: pass --claim and paste it (or the destination mirror has a divergent chain)",
                         ));
                     }
                 }
@@ -617,7 +621,7 @@ impl Network {
                     "relays updated at rev {} on the previous mirror, but syncing that entry to the new mirror failed: {}",
                     entry.rev, err.message
                 ),
-                "verify the new relay is reachable and re-run the same command (include --claim <token>) to finish syncing",
+                "verify the new relay is reachable and re-run the same command (include --claim) to finish syncing",
             ));
         }
         Ok(NetworkRelaysResult { relays, rev: entry.rev })

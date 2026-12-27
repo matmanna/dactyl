@@ -32,6 +32,7 @@ pub const FEATURES: &[&str] = &[
     "viewer_list",
     "restart_environment",
     "put_chunks",
+    "interrupt_unless_blocked",
     crate::network::FEATURE,
     crate::stream::FEATURE,
 ];
@@ -170,8 +171,8 @@ methods! { Ctx<'_>;
         "Press named keys, encoded for the program's current keyboard modes, after ~3 s of quiet. Does not wait for an unsent draft.",
         errors ["not_found", "machine_unknown", "finished", "unavailable", "invalid_params", "denied"];
     "terminal.interrupt" => terminal_interrupt, InterruptParams => InterruptResult,
-        "Press the stop key (esc if it reports status, else ctrl+c), then report what was observed. Never escalates.",
-        errors ["not_found", "machine_unknown", "finished", "unavailable", "invalid_params", "denied"];
+        "Press the stop key (esc if it reports status, else ctrl+c), then report what was observed. Never escalates. `unless_blocked` refuses a blocked program.",
+        errors ["not_found", "machine_unknown", "finished", "unavailable", "needs_update", "blocked", "invalid_params", "denied"];
     "terminal.put" => terminal_put, PutParams => PutResult,
         "Write bytes to a file beside a live terminal, on its machine, for its program to read (a pasted image). Lands in a folder of its own, removed with the terminal; the name is kept (a suffix when taken). On a direct route with chunk support, the timeout applies to each piece. A core sending the whole file to a relay applies its machine timeout to that call. Types nothing: paste the path yourself.",
         errors ["not_found", "machine_unknown", "finished", "invalid_params", "unavailable", "internal", "denied"];
@@ -236,7 +237,7 @@ methods! { Ctx<'_>;
         "Update a network device's inbound/outbound scope, admin role, or expiry (admins only).",
         errors ["denied", "invalid_params", "unavailable", "internal"];
     "machine.block" => machine_block, MachineBlockParams => NetworkBlockResult,
-        "Block or unblock a network device locally on this core.",
+        "Block or unblock a network device's key on this core. Does not stop an admin, who can add another device: `note` says so.",
         errors ["denied", "invalid_params", "unavailable", "internal"];
     "rpc.discover" => rpc_discover, Empty => serde_json::Value,
         "The whole API as an OpenRPC document: every method with its params, result and errors in JSON Schema.",
@@ -696,7 +697,7 @@ async fn terminal_interrupt(core: Ctx<'_>, p: InterruptParams) -> Result<Interru
     use crate::input::Interrupted;
     let timeout = seconds(p.timeout)?.unwrap_or(Duration::from_secs(10));
     let id = resolve(core, &p.terminal)?;
-    let (outcome, key) = core.interrupt(id, timeout).await?;
+    let (outcome, key) = core.interrupt(id, timeout, p.unless_blocked).await?;
     let outcome = match outcome {
         Interrupted::Stopped => "stopped",
         Interrupted::Exited => "exited",
@@ -898,70 +899,6 @@ async fn machine_rename(core: Ctx<'_>, p: MachineRenameParams) -> Result<crate::
     }
     crate::machines::save(&core.paths.state, &st.machines);
     Ok(st.machines[i].clone())
-}
-
-async fn machine_rm(core: Ctx<'_>, p: MachineRmParams) -> Result<RemoveResult, RpcError> {
-    let net = core.network();
-    let net_member = match net.as_ref().filter(|_| !p.ssh_only) {
-        Some(net) => match net.match_member(&p.machine) {
-            Ok(found) => found,
-            Err(msg) => return Err(RpcError::invalid_params(msg).with_hint("see `dcore machine ls`")),
-        },
-        None => None,
-    };
-
-    let (ssh_match, net_machine_key) = {
-        let st = core.lock();
-        let ssh_match = st.machines.iter().any(|m| !m.is_network() && m.name == p.machine);
-        let net_machine_key = st
-            .machines
-            .iter()
-            .find(|m| !p.ssh_only && m.is_network() && m.name == p.machine)
-            .and_then(|m| m.target.strip_prefix(crate::network::TARGET).map(str::to_string));
-        (ssh_match, net_machine_key)
-    };
-
-    let network_target = net_machine_key.or_else(|| net_member.map(|k| k.to_string()));
-    if ssh_match && network_target.is_some() {
-        return Err(RpcError::invalid_params(format!(
-            "{:?} matches both an SSH machine and a network device",
-            p.machine
-        ))
-        .with_hint(
-            "pass a key prefix to revoke the network device, or use `dcore machine rm --ssh` to remove the SSH entry",
-        ));
-    }
-
-    if ssh_match {
-        let mut st = core.lock();
-        let i = st
-            .machines
-            .iter()
-            .position(|m| !m.is_network() && m.name == p.machine)
-            .ok_or_else(|| crate::machines::unknown(&st.machines, &p.machine))?;
-        let gone = st.machines.remove(i);
-        crate::remote::forget(core, &mut st, &gone.id);
-        crate::machines::save(&core.paths.state, &st.machines);
-        let last_on_target = !st.machines.iter().any(|m| m.target == gone.target);
-        drop(st);
-        if last_on_target {
-            crate::machines::logout(&core.paths, gone.reach());
-        }
-        if let Some(net) = net {
-            net.sync_machines(core.core);
-        }
-        return Ok(RemoveResult { removed: gone.name });
-    }
-
-    if let (Some(net), Some(target)) = (net, network_target) {
-        if from_afar(core) {
-            return Err(RpcError::new("denied", "revoke network devices from this core's console", ""));
-        }
-        let revoked = net.revoke_member_rpc(core.core, &target).await?;
-        return Ok(RemoveResult { removed: revoked.name });
-    }
-
-    Err(crate::machines::unknown(&core.lock().machines, &p.machine))
 }
 
 async fn rpc_discover(_: Ctx<'_>, _: Empty) -> Result<serde_json::Value, RpcError> {

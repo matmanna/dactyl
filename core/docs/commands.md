@@ -262,6 +262,7 @@ Arguments:
 Options:
       --json               JSON output even in a terminal
       --timeout <TIMEOUT>  Seconds to watch for an effect (default 10)
+      --unless-blocked     Press nothing if the program is blocked (the key would answer its dialog)
   -h, --help               Print help
 ```
 

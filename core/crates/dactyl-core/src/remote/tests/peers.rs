@@ -255,3 +255,43 @@ async fn mutual_peer_names_upgrade_saved_parents_and_keep_routes_distinct() {
     drop(core);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[tokio::test]
+async fn a_reply_cannot_name_a_terminal_here_and_an_older_core_is_not_asked_to_check() {
+    let root = crate::test_tmp().join(crate::platform::random_hex());
+    let core = start(&root);
+    let machine: Machine = serde_json::from_value(json!({
+        "name":"away","id":"away-id","target":"away","host":"away","version":"test"
+    }))
+    .unwrap();
+    core.lock().machines.push(machine.clone());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let line = Line::new(tx, &json!({}), None);
+    core.lock().lines.insert(machine.id.clone(), LineState::Connected(line.clone()));
+
+    let params = json!({"terminal":"t1","unless_blocked":true});
+    let old = forward_once(&core, &machine, "terminal.interrupt", params).await.unwrap_err();
+    assert_eq!(old.kind, "needs_update");
+    assert!(rx.try_recv().is_err(), "nothing was sent");
+
+    let mut answer = async |method: &str, result: Value| {
+        let call = forward_once(&core, &machine, method, json!({}));
+        let reply = async {
+            let frame = rx.recv().await.unwrap();
+            let request: Value = serde_json::from_slice(&frame[wire::HEADER..]).unwrap();
+            line.take_reply(json!({"id":request["id"],"result":result}));
+        };
+        tokio::join!(call, reply).0
+    };
+    for ours in ["local-id/t1", "here/t1"] {
+        let err = answer("terminal.get", json!({"address":ours})).await.unwrap_err();
+        assert!(err.message.contains("away answered"), "{}", err.message);
+        assert!(answer("terminal.list", json!({"terminals":[{"address":"t2"},{"address":ours}]})).await.is_err());
+    }
+    let fine = json!({"address":"t2","parent":"local-id/t1","labels":{"address":"here/t1"}});
+    let seen = answer("terminal.get", fine).await.unwrap();
+    assert_eq!((&seen["address"], &seen["parent"]), (&json!("away/t2"), &json!("t1")));
+    assert!(answer("doc.get", json!({"value":{"address":"here/t1"}})).await.is_ok(), "documents are opaque");
+    drop(core);
+    std::fs::remove_dir_all(root).unwrap();
+}

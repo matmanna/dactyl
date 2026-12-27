@@ -27,7 +27,8 @@ pub(super) enum MachineCmd {
     /// Update a network device's inbound/outbound scope, admin role, or expiry (admins only).
     #[command(hide = true)]
     Access(MachineAccessParams),
-    /// Block or unblock a network device locally on this core.
+    /// Refuse a network device's key on this core, or allow it again. This does
+    /// not stop an admin, who can add another device: remove it from the network.
     #[command(hide = true)]
     Block(MachineBlockParams),
 }
@@ -228,7 +229,8 @@ pub(super) fn machine(
         MachineCmd::Block(p) => {
             let r = call("machine.block", to(&p))?;
             let human = if r["blocked"] == true {
-                format!("blocked {} locally", p.machine)
+                let note = r["note"].as_str().map(|n| format!("\n{n}")).unwrap_or_default();
+                format!("blocked {} locally{note}", p.machine)
             } else {
                 format!("unblocked {}", p.machine)
             };

@@ -258,6 +258,7 @@ fn hosted_login_invite_join_remote_run_access_narrowing_and_p2p_revoke_while_mir
 
     let blocked = b.json(&["machine", "block", "admin"]);
     assert_eq!(blocked["blocked"], true);
+    assert!(blocked["note"].as_str().unwrap().contains("dcore machine rm"), "{blocked}");
     assert_eq!(machine_state(&b, "admin").as_deref(), Some("blocked"));
     let _ = b.err(&["--json", "exec", "--on", "admin", "--", "echo", "nope"]);
     wait_until("admin sees worker reject after block", || {
@@ -266,6 +267,7 @@ fn hosted_login_invite_join_remote_run_access_narrowing_and_p2p_revoke_while_mir
 
     let unblocked = b.json(&["machine", "block", "admin", "--off"]);
     assert_eq!(unblocked["blocked"], false);
+    assert!(unblocked.get("note").is_none());
     wait_connected(&a, "worker");
     wait_connected(&b, "admin");
     assert_eq!(exec_stdout(&a, "worker", &["echo", "unblocked-ok"]).trim(), "unblocked-ok");
@@ -439,18 +441,12 @@ fn self_hosted_claim_invite_join_run_and_revoke() {
     let b = Session::new();
 
     // 1. Device A claims the self-hosted PQ TLS relay using pinned ca_sha256.
-    let created = a.json(&[
-        "network",
-        "new",
-        "--relay",
-        &relay.url,
-        "--ca-sha256",
-        &relay.ca_sha256,
-        "--claim",
-        &relay.claim_token,
-        "--name",
-        "box-a",
-    ]);
+    //    The claim token is piped in, not an argument.
+    let new = ["--json", "network", "new", "--relay", &relay.url, "--ca-sha256", &relay.ca_sha256];
+    let out = a
+        .hc_input(&[&new[..], &["--claim", "--name", "box-a"]].concat(), format!("{}\n", relay.claim_token).as_bytes());
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let created: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(created["claimed"], true);
     let _ = a.json(&["server", "status"]);
     wait_until("box-a connected to self-hosted mirror", || {
@@ -473,10 +469,21 @@ fn self_hosted_claim_invite_join_run_and_revoke() {
     assert_eq!(exec_stdout(&a, "box-b", &["echo", "self-hosted-ok"]).trim(), "self-hosted-ok");
 
     // 4. Revoke box-b -> immediate cutoff & removal; revoking self is refused.
+    let blocked = a.json(&["machine", "access", "box-b", "--admin", "off"]);
+    assert_eq!(blocked["admin"], false);
+    let blocked = a.json(&["machine", "block", "box-b"]);
+    assert!(blocked.get("note").is_none(), "only an admin can add another device: {blocked}");
+    a.json(&["machine", "block", "box-b", "--off"]);
+    wait_connected(&a, "box-b");
+    let parent = a.json(&["run", "--bg", "sleep", "100"])["address"].as_str().unwrap().to_string();
+    let run = ["run", "--bg", "--on", "box-b", "sleep", "100"];
+    assert!(a.cmd().env("DC_TERMINAL_ID", &parent).args(run).output().unwrap().status.success());
+    assert_eq!(a.json(&["machine", "callbacks"])["callbacks"][0]["machine"], "box-b");
     let (_, self_rm) = a.err(&["--json", "machine", "rm", "box-a"]);
     assert_eq!(self_rm["error"]["kind"], "invalid_params");
     let rm = a.json(&["machine", "rm", "box-b"]);
     assert_eq!(rm["removed"], "box-b");
+    assert_eq!(a.json(&["machine", "callbacks"])["callbacks"], json!([]));
     assert!(machine_state(&a, "box-b").is_none());
     assert!(
         !a.json(&["network", "status"])["members"].as_array().unwrap().iter().any(|m| m["name"] == "box-b"),

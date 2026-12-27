@@ -183,3 +183,4 @@ it shows `needs_login` and retries after 2 minutes, then 5 minutes, then every 1
 Run `dcore machine login box` in a terminal to log in and reconnect immediately.
 A successful connection resets these delays. Reattach after it returns.
 To forget the connection here, use `dcore machine rm box`. That does not stop its remote terminals.
+It also ends the access box had to your terminals; adding box again does not bring it back.

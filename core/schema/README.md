@@ -264,6 +264,7 @@ core answers the methods with "method not found" and ignores the new
 - `terminal.read` takes `format` (`text`, `vt`, `html`) and `unwrap`. html keeps only http, https and mailto links
 - `terminal.resume_records` returns the saved resume command; one that looks like it holds a secret is withheld
 - `viewer.list` names the connections attached to terminals
+- `terminal.interrupt` takes `unless_blocked`: a blocked program gets no key, and the error kind is `blocked`. An older core ignores the param, so require `interrupt_unless_blocked` in `hello.features`
 - `terminal.resume_records` and `viewer.list` are refused over the network and to a peer core
 
 ## Documents

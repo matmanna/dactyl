@@ -675,7 +675,13 @@ impl Core {
     }
 
     /// Esc for programs that report status, else ctrl+c; then watch what happens.
-    pub async fn interrupt(&self, id: u32, timeout: Duration) -> Result<(Interrupted, String), RpcError> {
+    /// `unless_blocked` refuses a program that waits for a person.
+    pub async fn interrupt(
+        &self,
+        id: u32,
+        timeout: Duration,
+        unless_blocked: bool,
+    ) -> Result<(Interrupted, String), RpcError> {
         let (reported, pid) = {
             let st = self.lock();
             let t = st.reg.terminals.get(&id).ok_or_else(|| RpcError::new("not_found", "terminal removed", ""))?;
@@ -685,6 +691,13 @@ impl Core {
         let before = if reported { -1 } else { self.foreground(id).await };
         let key = self
             .type_in(id, Duration::ZERO, false, |st, t| {
+                if unless_blocked && crate::status::state(t) == Some("blocked") {
+                    return Err(RpcError::new(
+                        "blocked",
+                        format!("{} is blocked", crate::terminals::address(id)),
+                        "no key was pressed; read its screen first, or leave out --unless-blocked",
+                    ));
+                }
                 let default = if reported { "esc" } else { "ctrl+c" };
                 let key = t.stop.clone().unwrap_or_else(|| default.into());
                 let screen = st.screens.get(&id).expect("live terminal has a screen");

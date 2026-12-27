@@ -126,6 +126,15 @@ fixes:
 - `crates/dactyl-core/src/api/callbacks.rs` (new), `cli/machine.rs`: `machine.callbacks` lists and revokes which machines may reach which terminals here
 - `crates/dactyl-core/src/remote.rs`, `remote/run.rs`, `input.rs`: a machine sends only to a parent that runs an agent, never with `force`, and its access ends with the terminal or once all it started there has ended
 - `docs/security.md`, `docs/machines.md`: say what a machine may do with the local terminal a program there was started from, and how to end it
+- `crates/dactyl-core/src/server.rs`: a network line gets `server.status` and no other `server.*` method
+- `crates/dactyl-core/src/network/sync.rs`, `network.rs`: at most 16 connections at once from devices that are joining
+- `crates/dactyl-core/src/network/rpc.rs`, `cli/machine.rs`: `machine.block` returns a `note` for an admin, which a block does not stop
+- `crates/dactyl-core/src/cli/network.rs`: `--claim` without a value reads the token like `dcore join` reads its code
+- `crates/dactyl-core/src/cli/clean.rs` (new), `cli.rs`: control characters in names, folders and errors are replaced on a terminal. json is unchanged
+- `crates/dactyl-core/src/input.rs`, `remote/run.rs`: `terminal.interrupt` takes `unless_blocked` (`--unless-blocked`)
+- `crates/dactyl-core/src/api/callbacks.rs`: `machine.rm` moved here from `api.rs`. it also ends the machine's access to terminals here
+- `crates/dactyl-core/src/remote/route.rs`: a machine's reply with the address of a terminal on this machine is an error
+- `docs/security.md`: a section on networks
 
 speed (what clients and programs get is unchanged):
 
