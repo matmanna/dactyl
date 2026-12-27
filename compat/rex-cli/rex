@@ -55,6 +55,8 @@ def unsupported(what):
 
 
 def emit(text=""):
+    if sys.stdout.isatty():
+        text = shown(text, "\n\t")
     sys.stdout.write(text + "\n")
     sys.stdout.flush()
 
@@ -352,7 +354,7 @@ class Ctx:
 
     def note(self, text):
         if self.verbose:
-            sys.stderr.write(f"rex: {text}\n")
+            sys.stderr.write(f"rex: {shown(text)}\n")
 
     def core_env(self):
         env = dict(os.environ)
@@ -916,7 +918,8 @@ def cmd_worktree_ls(ctx, opts, pos, command):
         return emit_json({"worktrees": rows})
     if opts.get("quiet"):
         for r in rows:
-            emit(r["path"])
+            # a script gets the path byte for byte
+            emit(shown(r["path"]) if sys.stdout.isatty() else r["path"])
         return
     table(["BRANCH", "PATH", "SESSIONS"],
           [[r["branch"] or "-", rexapps.short(r["path"]), " ".join(show_id(i, opts) for i in r["session_ids"]) or "-"] for r in rows])
@@ -1172,7 +1175,7 @@ def lua_block_types():
         return runner, config, json.loads(r.stdout)["block_types"]
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
         lines = (r.stderr.strip() if isinstance(e, (ValueError, KeyError)) else str(e)).splitlines()
-        sys.stderr.write(f"rex: could not read block types from {config}: {lines[-1] if lines else e}\n")
+        sys.stderr.write(f"rex: could not read block types from {config}: {shown(lines[-1] if lines else e)}\n")
         return runner, config, []
 
 
@@ -1478,6 +1481,8 @@ def cmd_capture(ctx, opts, pos, command):
         text = reply.get("text", "")
         if opts.get("trim"):
             text = text.rstrip("\n ")
+        if fmt != "vt" and sys.stdout.isatty():
+            text = shown(text, "\n\t")
         sys.stdout.buffer.write(text.encode() + (b"" if text.endswith("\n") else b"\n"))
         return sys.stdout.buffer.flush()
     if fmt == "vt":
@@ -1735,7 +1740,7 @@ def config_actions():
     if not runner:
         return []
     done = subprocess.run([runner, "actions", "--json"], capture_output=True, text=True, timeout=30)
-    sys.stderr.write(done.stderr if done.returncode else "")
+    sys.stderr.write(shown(done.stderr, "\n\t") if done.returncode else "")
     try:
         found = json.loads(done.stdout)
     except ValueError:
@@ -2612,8 +2617,10 @@ def cmd_cp(ctx, opts, pos, command):
 def forward_dir():
     base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
     path = os.path.join(base, "dactyl-rex", "forwards")
-    os.makedirs(path, exist_ok=True)
-    return path
+    try:
+        return coreconn.private_dir(path)
+    except OSError as e:
+        raise Fail(FAILED, f"rex: {path}: {e.strerror}")
 
 
 def endpoint(tokens, listen):
@@ -2720,9 +2727,11 @@ def run_forwards(ctx, opts, entries, announce=None):
                     raise Fail(FAILED, f"rex: cannot listen on {show_end(listen)}: {e.strerror}")
                 listen = dict(listen, port=listener.getsockname()[1])
             listener.listen(64)
+            if "host" in listen and listener.getsockname()[0] == "0.0.0.0":
+                sys.stderr.write(f"rex: port {listen['port']} listens on every network interface, not only this computer\n")
             ident = "forward:" + uuid.uuid4().hex[:12]
             path = os.path.join(forward_dir(), ident.split(":")[1] + ".json")
-            with open(path, "w") as f:
+            with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
                 json.dump({"forward_id": ident, "pid": os.getpid(), "direction": direction,
                            "listen": show_end(listen), "connect": show_end(connect), "session_id": session,
                            "created_ms": int(time.time() * 1000)}, f)

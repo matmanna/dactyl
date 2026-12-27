@@ -30,6 +30,7 @@ import unicodedata
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import blockapi
+import coreconn
 import luahost as lua
 import plugins
 
@@ -451,12 +452,10 @@ def state_dir():
 
 
 def private_dir(path):
-    os.makedirs(path, mode=0o700, exist_ok=True)
-    st = os.lstat(path)
-    if st.st_uid != os.getuid() or not os.path.isdir(path) or os.path.islink(path):
+    try:
+        return coreconn.private_dir(path)
+    except PermissionError:
         lua.die(path + " is not a folder of yours")
-    os.chmod(path, 0o700)
-    return path
 
 
 def running():

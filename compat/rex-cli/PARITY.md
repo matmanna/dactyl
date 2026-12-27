@@ -120,7 +120,7 @@ flags
 | `forward new -L`, `-R` | partial | see the command |
 | `forward new -s` | works | recorded with the forward |
 | `forward open -b`, `-p`, `-s`, `--url-only` | works | |
-| `forward share -b`, `-p`, `-s` | partial | `-p` and the default ran; `-b '*'` was not run |
+| `forward share -b`, `-p`, `-s` | partial | `-p`, `-b '*'` and the default ran; `-b '*'` prints a note that every network interface is open. no connection from another machine was tried |
 | `forward ls -s`, `--json`, `-q`, `--short` | works | |
 | `forward ls -A, --all` | partial | accepted; every forward is listed unless `-s` is given |
 | `forward close --orphaned`, `--all` | works | |

@@ -19,7 +19,8 @@ import tty
 from urllib.parse import quote
 
 BACKOFF = (1, 2, 4, 8, 15, 30)
-POLL = 1.5
+POLL, SLOW_POLL = 1.5, 15
+PORT_EVENTS_REVISION = 16  # an older server tells of programs but not of ports
 STATES = ("idle", "working", "done", "blocked", "error")
 KINDS = ("permission", "question", "auth")
 APPS = {"claude-code": "claude", "gemini-cli": "gemini"}
@@ -159,6 +160,7 @@ class Pane:
     def connect(self):
         rx, args = self.rx, self.args
         self.ctl = rx.Control(args.server, args.rex)
+        self.no_ports = False
         hit = rx.locate(self.ctl, self.want)
         if not hit:
             raise Closed()
@@ -244,16 +246,23 @@ class Pane:
         front = got.get("foreground") or got.get("child") or {}
         self.program = word(front.get("name") or front.get("argv0"))
         self.pose()
-        cwd = str(front.get("cwd") or "")
-        if cwd.startswith("/") and cwd != self.cwd:
+        cwd = self.rx.folder_of(self.args.server, front.get("cwd"))
+        if cwd and cwd != self.cwd:
             self.cwd = cwd
-            self.out(("\x1b]7;file://localhost%s\x1b\\" % quote(printable(cwd, 1024))).encode())
+            self.out(("\x1b]7;file://localhost%s\x1b\\" % quote(cwd)).encode())
         self.ports()
 
     def ports(self):
         if not self.args.state:
             return
-        got = self.call("ports")
+        if self.no_ports:
+            return
+        try:
+            got = self.call("ports")
+        except self.rx.Fail as e:
+            if e.code != "method_not_found":
+                raise
+            self.no_ports, got = True, {}
         found = [{"port": p["port"], "address": re.sub(r"[^0-9a-fA-F:.%]", "", str(p.get("address")))}
                  for p in got.get("ports") or []
                  if p.get("protocol") == "tcp" and isinstance(p.get("port"), int) and 0 < p["port"] < 65536]
@@ -314,8 +323,10 @@ class Pane:
                 name = str(body.get("name"))
                 if name.startswith("program_status"):
                     self.dirty_records = True
-                elif name in ("process_changed", "ports_changed"):
+                elif name in ("process_changed", "ports_changed", "pwd_changed"):
                     self.dirty_look = True
+                    if name != "pwd_changed" and self.ctl.revision >= PORT_EVENTS_REVISION:
+                        self.poll = SLOW_POLL
         self.ctl.events.clear()
 
     # ---- the pane
@@ -335,11 +346,15 @@ class Pane:
                 self.send("input", {"parts": self.rx.input_parts(text)})
             else:
                 self.send("write", {"data": text})
+            if "\r" in text:
+                # rex sends process_changed for a cd, dactyl-rexd sends nothing
+                self.next_look = min(self.next_look, time.monotonic() + POLL)
 
     def run_connected(self):
         self.decode = codecs.getincrementaldecoder("utf-8")("replace")
         self.dirty_records = self.dirty_look = False
-        next_look = time.monotonic() + POLL
+        self.poll = POLL
+        self.next_look = time.monotonic() + self.poll
         while True:
             for op, raw in getattr(self.ctl.ws, "held", []):
                 self.ctl.take(raw)
@@ -349,8 +364,8 @@ class Pane:
                 self.dirty_records = False
                 self.records()
                 continue
-            if self.dirty_look or time.monotonic() >= next_look:
-                self.dirty_look, next_look = False, time.monotonic() + POLL
+            if self.dirty_look or time.monotonic() >= self.next_look:
+                self.dirty_look, self.next_look = False, time.monotonic() + self.poll
                 self.look()
                 continue
             ready, _, _ = select.select([self.data, self.ctl.ws, self.fd_in, self.wake_r], [], [], 0.3)
@@ -385,6 +400,8 @@ class Pane:
                         raise Closed()
                 if self.ctl.ws.closed:
                     raise Lost()
+            else:
+                self.ctl.overdue()
             if self.fd_in in ready:
                 data = os.read(self.fd_in, 65536)
                 if not data:
