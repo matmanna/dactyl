@@ -42,6 +42,7 @@ mods() {
   node clients/linux/tools/test-prompt.mjs
   node clients/linux/tools/test-ports-buttons.mjs
   node clients/linux/tools/test-ports-list.mjs
+  node clients/linux/tools/test-repeat.mjs
   node clients/linux/tools/test-retry.mjs
   node clients/linux/tools/test-quicklook.mjs
   node clients/linux/tools/test-scroll.mjs

@@ -195,6 +195,50 @@ world.spaces = spaces;
 redraws();
 pass(2000);
 
+// a folded session's rows are not built, and are there again when it opens
+{
+  const rows = () => walk(byId(views.side(), "tabs-s1")).map(idOf).filter((id) => /^tab-(?!back|x)/.test(id ?? ""));
+  const slots = () => walk(byId(views.side(), "tabs-s1")).filter((n) => /^slot-/.test(idOf(n) ?? ""));
+  const fold = (list = world.spaces) => {
+    const button = byId(views.side(), "fold-s1");
+    world.spaces = list;
+    button.calls.find((c) => c[0] === "on_click")[1]({}, { ...cx, stop_propagation() {} });
+  };
+  const height = () => last(byId(views.side(), "tabs-s1"), "h");
+  for (const motionOption of ["off", "on"]) {
+    const name = motionOption === "on" ? "reduce motion: " : "";
+    world.options = { bar_tabs: "always", reduce_motion: motionOption };
+    world.spaces = spaces;
+    redraws();
+    pass(2000);
+    check(`${name}an open session lists its tabs`, rows().join() === "tab-one,tab-two");
+    fold();
+    check(`${name}they stay drawn while it closes`, rows().length === 2 && height() === 0);
+    pass(1000);
+    check(`${name}then the box is empty`, Boolean(byId(views.side(), "tabs-s1")) && slots().length === 0 && height() === 0);
+    fold([{ ...spaces[0], tabs: [tab("one", 0), tab("two", 1), tab("six", 2)] }, spaces[1]]);
+    check(`${name}it opens with every tab whole, one that came meanwhile too`, rows().join() === "tab-one,tab-two,tab-six" && height() === 90
+      && slots().every((n) => !has(n, "h") && !has(n, "opacity")));
+    pass(1000);
+    fold();
+    views.side();
+    pass(1000);
+    fold(spaces);
+    check(`${name}and opens when a tab left at the same moment`, rows().join() === "tab-one,tab-two" && height() === 60);
+    pass(1000);
+  }
+  world.options = { bar_tabs: "always", reduce_motion: "off" };
+  world.shared["dactyl.sidebar.mode"] = "activity";
+  views.side();
+  world.spaces = [{ ...spaces[0], tabs: [tab("one", 0), tab("two", 1), tab("six", 2)] }, spaces[1]];
+  views.side();
+  delete world.shared["dactyl.sidebar.mode"];
+  check("after activity the tabs are just there", rows().join() === "tab-one,tab-two,tab-six" && slots().every((n) => !has(n, "h")));
+  world.spaces = spaces;
+  redraws();
+  pass(2000);
+}
+
 // the window stops a draw that takes too long, and each spaces() is a copy of the whole list
 {
   const asked = (n) => {
@@ -250,6 +294,19 @@ check("the welcome moves otherwise", moving(draw((await load("welcome.js")).defa
     world.window = change;
     check(`in a window that is ${state} they hold still and stay drawn`, moving(marks.dots()).length === 0 && marks.dots().kids.length === 3 && moving(header()).length === 0
       && walk(header()).some((n) => n.kind === "svg" && String(n.args[0]).endsWith("spinner-0.svg")));
+  }
+  world.window = {};
+  world.options = { reduce_motion: "off" };
+  const { asleep } = await load("dactyl-status.js");
+  const mascot = () => asleep(theme, "Nothing");
+  const swing = steps(mascot());
+  check("the sleeping mascot moves in slow steps, not 30 times a second", swing.length === 5 && swing.every((c) => c[1].length === motion.SLOW_STEPS && c[2] === motion.SLOW_STEP)
+    && !walk(mascot()).some((n) => has(n, "loop") || has(n, "spin")));
+  check("and shows its marks at one height in each step", swing[0][1].every((_, i) => swing.filter((c) => c[1][i]).length === 1));
+  for (const [name, change, option] of [["an unfocused window", { active: false }, "off"], ["a hidden window", { visible: false }, "off"], ["reduce motion", {}, "on"]]) {
+    world.window = change;
+    world.options = { reduce_motion: option };
+    check(`${name}: it holds still`, moving(mascot()).length === 0 && walk(mascot()).filter((n) => has(n, "bg")).length > 10);
   }
   world.window = {};
   world.options = { reduce_motion: "on" };

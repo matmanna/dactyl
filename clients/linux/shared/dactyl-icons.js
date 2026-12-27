@@ -4,6 +4,7 @@ import { appHome, readTextFile, checking, terminals, theme, shared, settings } f
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
 import { blockTitle, pluginTitle } from "./dactyl-bar.js";
+import { repeat } from "./dactyl-repeat.js";
 
 const BASE = "dactyl/icons";
 const HOLD_MS = 1000;
@@ -76,9 +77,7 @@ export async function loadUserPrograms() {
 // call from init: reads programs.json now and every 15 s, re-rendering when it changes
 export function watchUserPrograms(cx) {
   if (checking()) return;
-  const tick = (cx2) => cx2.spawn(async (cx3) => { if (await loadUserPrograms()) cx3.notify(); });
-  tick(cx);
-  cx.timer.every(15000, tick);
+  repeat(cx, 15000, async (cx) => { if (await loadUserPrograms()) cx.notify(); });
 }
 
 // first word of the process name: bundler and some runners set the title to "jekyll serve --port 4001"

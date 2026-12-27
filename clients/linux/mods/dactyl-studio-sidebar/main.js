@@ -9,9 +9,10 @@ import { Elastic } from "./dactyl-scroll.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { unlistedSession } from "./dactyl-bar.js";
-import { rex, serverIdOf, serverName, serverOf, watchServers, STATE_WORDS } from "./dactyl-rexhost.js";
+import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
+import { wake } from "./dactyl-repeat.js";
 import { agentStates, mostUrgent, lineOf, indicator, rowMark, deckMark, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
@@ -77,7 +78,6 @@ export default class DactylStudioSidebar extends View {
     });
     this.filter.on("blur", (_e, cx) => { if (!this.needle()) { this.filtering = false; cx.notify(); } });
     watchUserPrograms(cx);
-    watchServers(cx);
   }
 
   needle() {
@@ -233,16 +233,24 @@ export default class DactylStudioSidebar extends View {
   }
 
   // a session's tabs, nested under its row, as rex's vertical tabs do
-  tabRows(space, allPanes, t, cx, closing = false, tucked = false) {
+  tabRows(space, allPanes, t, cx, closing = false, tucked = false, unseen = false) {
     const tabs = space.tabs ?? [];
     const mine = this.byTab ?? new Map();
     const shownTabs = this.listsTabs(space) ? [...tabs.filter((x) => !x.settled), ...tabs.filter((x) => x.settled)] : [];
     const { tab_numbers: numbered, tab_icons: icons = true } = layoutOptions();
+    const folded = this.isFolded(space);
+    const clipped = this.folds.clips(space.id, folded, cx);
+    const skip = unseen || this.folds.shut(space.id);
     const items = shownTabs.map((tab, at) => {
+      const tabPanes = panesByTab(allPanes).get(tab.id) ?? [];
+      if (skip) {
+        // the focused program still moves to the front of its tab's icon
+        if (tabPanes.some((p) => p.focused)) this.recency.order(tab.id, tabPanes);
+        return { id: tab.id, size: TAB_H };
+      }
       const summary = mostUrgent(agentStates(mine.get(tab.id) ?? []));
       const state = markState(summary?.state ?? (tab.status ?? null), Boolean(shared("dactyl.unread")?.[tab.id]));
       const line = lineOf(state, summary?.report);
-      const tabPanes = panesByTab(allPanes).get(tab.id) ?? [];
       const order = this.recency.order(tab.id, tabPanes);
       const away = tab.settled;
       const shown = space.active && tab.active && !away;
@@ -251,7 +259,7 @@ export default class DactylStudioSidebar extends View {
       // built per draw: a closing row is drawn again, and an element is taken only once
       const row = (leaving) => {
         const size = stackSize(TAB_TILE);
-        const mark = tucked || this.isFolded(space) ? null : indicator(state, t, 6);
+        const mark = tucked || folded ? null : indicator(state, t, 6);
         const icon = div().relative().w(size.w).h(TAB_H).flex_none().child(div().absolute().left(0).top(Math.round(TAB_H / 2 - size.frontCenter))
           .child(stack(order.programs.length ? order.programs : [null], TAB_TILE, { id: `tabstack-${tab.id}`, ring, ...deckMark(state, t) })));
         return this.reorderable(leaving, h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).cursor_pointer()
@@ -287,17 +295,20 @@ export default class DactylStudioSidebar extends View {
       };
       return { id: tab.id, data: (leaving) => row(leaving || closing), size: TAB_H };
     });
-    const folded = this.isFolded(space);
-    const rows = this.slotted(`tabs-${space.id}`, "", items, cx, folded || closing);
-    return [div().id(`tabs-${space.id}`).w_full().flex_none().when(this.folds.clips(space.id, folded, cx), (e) => e.overflow_hidden())
+    const rows = this.slotted(`tabs-${space.id}`, "", items, cx, folded || closing || unseen, skip);
+    return [div().id(`tabs-${space.id}`).w_full().flex_none().when(clipped, (e) => e.overflow_hidden())
       .h(folded ? 0 : shownTabs.length * TAB_H).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(rows)];
   }
 
   // rows that open, close and slide; each item's data draws it
-  slotted(key, scope, items, cx, still = false) {
+  slotted(key, scope, items, cx, still = false, skip = false) {
     if (!this.lists.has(key)) this.lists.set(key, new Slots());
     const slots = this.lists.get(key);
-    return slots.update(scope, items, cx, still || reduced() || hidden()).map((entry) =>
+    // a skipped item has nothing to draw it, so the next draw takes the list as it is
+    const list = slots.update(scope, items, cx, still || slots.skipped || reduced() || hidden());
+    slots.skipped = skip;
+    if (skip) return [];
+    return list.map((entry) =>
       slot(div().id(`slot-${entry.id}`).w_full().flex_none(), slots, entry, "h").child(entry.data(gone(entry))));
   }
 
@@ -315,6 +326,7 @@ export default class DactylStudioSidebar extends View {
 
   render(cx) {
     const t = theme();
+    wake(cx);
     const mode = shared("dactyl.sidebar.mode") ?? "studio";
     const activity = mode === "activity";
     const rev = shared("dactyl.groups.rev") ?? null;
@@ -407,17 +419,19 @@ export default class DactylStudioSidebar extends View {
         } else {
           rows.push(div().id(`${mkey}-${k}`).w_full().h(sections.size > 1 ? 12 : 0).flex_none());
         }
+        const clipped = this.folds.clips(body, folded, cx);
+        const unseen = activity || this.folds.shut(body);
         const items = sp.map((s) => ({
           id: s.id,
           size: this.blockHeight(s),
           data: (leaving) => div().w_full().children([
             this.renderRow(s, summaries.get(s.id), allPanes, t, k, leaving, folded),
-            ...this.tabRows(s, allPanes, t, cx, leaving, folded),
+            ...this.tabRows(s, allPanes, t, cx, leaving, folded, unseen),
           ]),
         }));
         const inner = this.slotted(body, needle, items, cx, folded || activity);
         const full = sp.reduce((n, s) => n + this.blockHeight(s), 0);
-        rows.push(div().id(body).w_full().flex_none().when(this.folds.clips(body, folded, cx), (e) => e.overflow_hidden())
+        rows.push(div().id(body).w_full().flex_none().when(clipped, (e) => e.overflow_hidden())
           .h(folded ? 0 : full).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(inner));
       }
     }

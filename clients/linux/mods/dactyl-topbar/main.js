@@ -20,6 +20,7 @@ import { tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
+import { repeat, wake } from "./dactyl-repeat.js";
 
 const DECK_H = 20;
 
@@ -95,12 +96,9 @@ function winButton(t, id, label, action, danger = false) {
 export default class DactylTopbar extends View {
   init(_props, cx) {
     forgetPopups();
-    cx.spawn(async (cx) => {
-      for (;;) {
-        await cx.sleep(450);
-        const open = switcherOpen();
-        if (open !== this.switcherWas) { this.switcherWas = open; cx.notify(); }
-      }
+    repeat(cx, 450, (cx) => {
+      const open = switcherOpen();
+      if (open !== this.switcherWas) { this.switcherWas = open; cx.notify(); }
     });
     const want = shared("dactyl.sidebar.state");
     const have = sideState();
@@ -177,6 +175,7 @@ export default class DactylTopbar extends View {
 
   render(cx) {
     const t = theme();
+    wake(cx);
     this.showZoom(cx);
     this.keepLook(cx);
     this.colors.observe(cx);
