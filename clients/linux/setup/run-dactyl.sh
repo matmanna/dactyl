@@ -25,35 +25,6 @@ if ! command -v herdr-app >/dev/null 2>&1; then
   exit 1
 fi
 
-install_assets() {
-  mkdir -p "$DEMO_HOME"/{layouts,mods,themes}
-  cp "$HERE"/theme/*.json "$DEMO_HOME/themes/"
-  python3 -I "$HERE/setup/merge.py" --layouts "$HERE/layout" "$DEMO_HOME/layouts"
-  for dir in "$HERE"/mods/*/; do
-    mod="$(basename "$dir")"
-    mkdir -p "$DEMO_HOME/mods/$mod"
-    cp -R "$dir." "$DEMO_HOME/mods/$mod/"
-    cp "$HERE"/shared/*.js "$DEMO_HOME/mods/$mod/"
-  done
-  install -m 755 "$HERE/../../compat/herdr-app/hc" "$DEMO_HOME/mods/dactyl-core-switch/hc"
-  rm -rf "$DEMO_HOME/dactyl/icons"
-  mkdir -p "$DEMO_HOME/dactyl"
-  cp -R "$HERE/icons" "$DEMO_HOME/dactyl/icons"
-  python3 -I "$HERE/setup/small-icons.py" "$DEMO_HOME/dactyl/icons"
-  cp "$HERE/assets/dactyl.png" "$DEMO_HOME/dactyl/icons/app.png"
-  cp "$HERE/assets/sleep.svg" "$DEMO_HOME/dactyl/icons/sleep.svg"
-  cp "$HERE/setup/agents.py" "$DEMO_HOME/dactyl/agents.py"
-  mkdir -p "$DEMO_HOME"/dactyl/{lua,rex}
-  cp "$HERE"/../../compat/rex-lua/{dactyl-lua,dactyl-block,luahost.py,luablock.py,rex.lua,ext.lua,sandbox.lua,rexlayout.py,sandbox.py,plugins.py,blockapi.py,rexplugin.py,coreconn.py} "$DEMO_HOME/dactyl/lua/"
-  chmod +x "$DEMO_HOME"/dactyl/lua/{dactyl-lua,dactyl-block}
-  cp "$HERE"/../../compat/rex-bridge/{dactyl-rex,rexlink.py,rexpane.py} "$DEMO_HOME/dactyl/rex/"
-  chmod +x "$DEMO_HOME/dactyl/rex/dactyl-rex"
-  [ -e "$DEMO_HOME/dactyl/sequences.json" ] || cp "$HERE/assets/sequences.json" "$DEMO_HOME/dactyl/sequences.json"
-  printf '%s\n' "$HERE/setup/update.py" >"$DEMO_HOME/dactyl/updater"
-  python3 -I "$HERE/setup/merge.py" "$HERE" "$DEMO_HOME" --own-home
-  python3 -I "$HERE/setup/import-herdr-folders.py" "$DEMO_HOME"
-}
-
 # groups.json maps space ids to groups, and space ids belong to one core
 use_groups_for_core() {
   local dir="$DEMO_HOME/dactyl" last
@@ -86,12 +57,15 @@ start_window() {
       "${DETACH[@]}" herdr-app >"$DEMO_HOME/app.log" 2>&1 &
 }
 
-install_assets
+python3 -I "$HERE/setup/assets.py" "$DEMO_HOME" --own-home --if-changed
+if [ ! -e "$DEMO_HOME/dactyl/groups.json" ] && [ -e "$HOME/.config/herdr-space-folders.json" ]; then
+  python3 -I "$HERE/setup/import-herdr-folders.py" "$DEMO_HOME"
+fi
 
 # Already running? Focus/print status instead of starting a second instance.
-if HERDR_APP_HOME="$DEMO_HOME" herdr-app status >/dev/null 2>&1; then
+if state="$(HERDR_APP_HOME="$DEMO_HOME" herdr-app status 2>/dev/null)"; then
   echo "Dactyl window is already running (home: $DEMO_HOME, core: $(cat "$DEMO_HOME/dactyl/core" 2>/dev/null || echo herdr))"
-  HERDR_APP_HOME="$DEMO_HOME" herdr-app status | sed -n 1,12p
+  sed -n 1,12p <<<"$state"
   exit 0
 fi
 
@@ -99,18 +73,19 @@ use_groups_for_core
 echo "Starting Dactyl window from $DEMO_HOME on $CORE_KIND-core"
 start_window
 # a slow machine takes longer to answer than a fast one
-for _ in $(seq 240); do
-  HERDR_APP_HOME="$DEMO_HOME" herdr-app status >/dev/null 2>&1 && break
-  kill -0 $! 2>/dev/null || break
-  sleep 0.25
+SECONDS=0
+until state="$(HERDR_APP_HOME="$DEMO_HOME" herdr-app status 2>/dev/null)"; do
+  if ! kill -0 $! 2>/dev/null || [ "$SECONDS" -ge 120 ]; then
+    echo "the Dactyl window did not start. its log, $DEMO_HOME/app.log:" >&2
+    tail -n 20 "$DEMO_HOME/app.log" >&2
+    exit 1
+  fi
+  sleep 0.05
 done
-if ! HERDR_APP_HOME="$DEMO_HOME" herdr-app status >/dev/null 2>&1; then
-  echo "the Dactyl window did not start. its log, $DEMO_HOME/app.log:" >&2
-  tail -n 20 "$DEMO_HOME/app.log" >&2
-  exit 1
-fi
 # keep a dactyl layout the person chose (glass or plain); only switch from another one
 python3 "$HERE/setup/rebrand.py" "$DEMO_HOME" >/dev/null 2>&1 || true
-HERDR_APP_HOME="$DEMO_HOME" herdr-app status | grep '"layout": *"dactyl' >/dev/null \
-  || HERDR_APP_HOME="$DEMO_HOME" herdr-app do layout.switch --name dactyl >/dev/null 2>&1 || true
-HERDR_APP_HOME="$DEMO_HOME" herdr-app status | sed -n 1,12p
+if ! grep -q '"layout": *"dactyl' <<<"$state"; then
+  HERDR_APP_HOME="$DEMO_HOME" herdr-app do layout.switch --name dactyl >/dev/null 2>&1 || true
+  state="$(HERDR_APP_HOME="$DEMO_HOME" herdr-app status)"
+fi
+sed -n 1,12p <<<"$state"

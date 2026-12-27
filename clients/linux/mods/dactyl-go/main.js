@@ -4,6 +4,7 @@ import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shar
 import { scoreEntry } from "./dactyl-match.js";
 import { shellQuote, typable, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
 import { tilde } from "./dactyl-bar.js";
+import { git } from "./dactyl-git.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
@@ -102,7 +103,7 @@ export default class DactylGo extends View {
       const opts = { cwd: this.cwd, on, timeout: 8000 };
       let found = [];
       try {
-        const r = await exec("git", ["ls-files", "--cached", "--others", "--exclude-standard"], opts);
+        const r = await git(["ls-files", "--cached", "--others", "--exclude-standard"], opts);
         if (r.code === 0) found = lines(r.stdout);
       } catch {}
       if (!found.length) {

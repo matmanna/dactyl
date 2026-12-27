@@ -89,7 +89,7 @@ class Bridge(unittest.TestCase):
         apps.chmod(0o600)
         bridge = load("dactyl_mcp", "services/bridge/dactyl-mcp.py")
         link = mock.MagicMock()
-        link.__enter__.return_value.side_effect = lambda method, params=None: (
+        link.__enter__.return_value.side_effect = lambda method, params=None, timeout=90: (
             {"terminals": []} if method == "terminal.list" else {"address": (params or {}).get("terminal"), "state": "live", "status": {"state": "idle"}})
         bridge.Link = lambda: link
         return bridge

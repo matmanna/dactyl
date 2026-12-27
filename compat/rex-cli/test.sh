@@ -627,6 +627,23 @@ R cp link :docs/linked
 eq "cp follows a link that is a source" "$([ -L "$D/home/docs/linked" ] || cat "$D/home/docs/linked")" "a"
 R cp -r odd/new :docs/
 eq "cp keeps links inside and skips a fifo" "$(readlink "$D/home/docs/new/ln") $(ls "$D/home/docs/new" | tr '\n' ' ')" "n ln n "
+# two copies of `in` in a row: links first, then a folder or files where the links are
+mkdir -p "$D/out" "$D/work/two/links/in" "$D/work/two/folder/in/sub" "$D/work/two/files/in"
+echo kept >"$D/out/f"
+ln -s "$D/out" "$D/work/two/links/in/sub"; ln -s "$D/out/f" "$D/work/two/links/in/f"; ln -s "$D/out/none" "$D/work/two/links/in/none"
+echo new >"$D/work/two/folder/in/sub/f"; echo new >"$D/work/two/folder/in/sub/g"
+for f in sub f none; do echo new >"$D/work/two/files/in/$f"; done
+# NAME FROM TO FOLDER: FROM holds links, folder and files, and FOLDER is where TO is on this disk
+two() {
+  R cp -r "$2/links/in" "$3/"
+  eq "$1: links are copied" "$(readlink "$4/in/sub")" "$D/out"
+  has "$1: a folder does not replace a link" "$(R cp -r "$2/folder/in" "$3/" 2>&1)" "in/sub: a directory cannot replace a link"
+  eq "$1: the link stays" "$(readlink "$4/in/sub")" "$D/out"
+  R cp -r "$2/files/in" "$3/"
+  eq "$1: a file replaces a link" "$(for f in sub f none; do [ -L "$4/in/$f" ] || cat "$4/in/$f"; done | tr '\n' ' ')" "new new new "
+  eq "$1: nothing outside the destination changed" "$(ls "$D/out") $(cat "$D/out/f")" "f kept"
+}
+two "cp twice" two :two "$D/home/two"
 eq "cp leaves no hidden folder" "$(hidden)" ""
 
 # forwards
@@ -700,6 +717,38 @@ if [ -n "$PORT" ]; then
   sleep 0.8
   eq "forward new replaces a socket nobody listens on" "$(curl -s --unix-socket "$D/work/old.sock" http://x/a.txt)" "a"
   kill "$FW"
+  chmod 755 "$D/state/dactyl-rex/forwards"
+  for how in "share $FREE -b *" "open $FREE --url-only -b *" "new -L *:0:127.0.0.1:$FREE" "new -L :0:127.0.0.1:$FREE" "share $FREE"; do
+    set -f
+    # shellcheck disable=SC2086
+    "${NOAPP[@]}" "$REX" forward $how >/dev/null 2>"$D/fi.err" &
+    FW=$!
+    set +f
+    BG+=($FW)
+    sleep 0.8
+    case "$how" in
+      "share $FREE") eq "forward $how says nothing" "$(cat "$D/fi.err")" "" ;;
+      *) has "forward $how says so" "$(cat "$D/fi.err")" "listens on every network interface, not only this computer" ;;
+    esac
+    eq "forward state is this user's only" "$(stat -c %a "$D/state/dactyl-rex/forwards" "$D"/state/dactyl-rex/forwards/*.json | tr '\n' ' ')" "700 600 "
+    kill "$FW"; wait "$FW"
+  done
+  "${NOAPP[@]}" "$REX" -v forward new -L "$D/work/o"$'\033'"dd.sock:127.0.0.1:$FREE" 2>"$D/fi.err" &
+  FW=$!
+  BG+=($FW)
+  sleep 0.8
+  has "-v notes write control characters out" "$(cat "$D/fi.err")" "/work/o\\x1bdd.sock -> "
+  kill "$FW"; wait "$FW"
+  ODD="http://127.0.0.1:$FREE/"$'\033'"[2J"
+  has "a script gets the text as it is" "$("${NOAPP[@]}" timeout 1 "$REX" forward open "$ODD" --url-only)" $'/\033[2J'
+  if command -v script >/dev/null; then
+    OUT="$("${NOAPP[@]}" ODD="$ODD" script -qec "timeout 1 '$REX' forward open \"\$ODD\" --url-only" /dev/null </dev/null)"
+    has "a terminal gets control characters written out" "$OUT" '/\x1b[2J'
+    lacks "and not as they are" "$OUT" $'\033[2J'
+  fi
+  mv "$D/state/dactyl-rex/forwards" "$D/state/elsewhere"; ln -s "$D/state/elsewhere" "$D/state/dactyl-rex/forwards"
+  has "forward state is not kept through a link" "$(R forward ls 2>&1)" "not a folder of yours"
+  rm "$D/state/dactyl-rex/forwards"
   code "forward new needs -L or -R" 2 R forward new
   code "bad forward spec" 2 R forward new -L nonsense
 else
@@ -827,6 +876,10 @@ code "cp from a machine, directory needs -r" 1 R cp box:far/renamed "$D/work/got
 R cp -r box:far/renamed "$D/work/got/"
 eq "cp -r from a machine" "$(readlink "$D/work/got/renamed/ln") $(cat "$D/work/got/renamed/n")" "n n"
 code "cp from a machine, missing" 1 R cp 'box:far/none*' "$D/work/got"
+two "cp twice to a machine" two box:far/two "$D/home/far/two"
+R cp -r two box:far/from
+mkdir "$D/work/got/two"
+two "cp twice from a machine" box:far/from "$D/work/got/two" "$D/work/got/two"
 R cp "box:far/in/\$(touch owned)*" "$D/work/got" 2>/dev/null
 [ -e "$D/work/owned" ] || [ -e "$D/home/owned" ] && bad "a name was run by a shell" || ok
 eq "cp with machines leaves no hidden folder" "$(hidden)" ""
@@ -1156,6 +1209,14 @@ has "worktree ls shortens home" "$(cd "$WD/shop" && "${NOAPP[@]}" HOME="$WD" "$R
 has "block ls shortens home" "$("${NOAPP[@]}" HOME="$WD" "$REX" block ls -A)" " ~/shop.worktrees/feat-cart"
 has "block ls --json keeps the path" "$("${NOAPP[@]}" HOME="$WD" "$REX" block ls -A --json)" "\"$WD/shop.worktrees/feat-cart\""
 code "worktree rm with terminals" 1 RW rm feat/cart
+ODD="$WD/odd"$'\033'"tree"
+G -C "$WD/shop" worktree add -q --detach "$ODD"
+has "worktree ls -q gives a script the path as it is" "$(RW ls -q)" "$ODD"
+if command -v script >/dev/null; then
+  OUT="$(cd "$WD/shop" && "${NOAPP[@]}" script -qec "'$REX' worktree ls -q" /dev/null </dev/null)"
+  has "worktree ls -q writes control characters out on a terminal" "$OUT" "$WD/odd\\x1btree"
+fi
+G -C "$WD/shop" worktree remove "$ODD"
 for s in $(RW ls --json | J "' '.join(d['worktrees'][1]['session_ids'])"); do R kill "$s"; done
 touch "$WD/shop.worktrees/feat-cart/new.txt"
 code "worktree rm with changes" 1 RW rm feat/cart

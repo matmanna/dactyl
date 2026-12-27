@@ -131,7 +131,11 @@ def control_path(state, ident):
     # ssh adds a suffix, and a unix socket path has to stay short
     if len(path) > 85:
         return ""
-    os.makedirs(base, mode=0o700, exist_ok=True)
+    try:
+        coreconn.private_dir(base)
+    except OSError as e:
+        sys.stderr.write("each pane makes its own ssh connection: %s\n" % e)
+        return ""
     return path
 
 
@@ -705,7 +709,8 @@ class Link:
             if sid not in last and session["windows"]:
                 try:
                     block = leaves(session["windows"][0]["tree"])[0]
-                    folders[sid] = (self.ctl.block("process", sid, block).get("foreground") or {}).get("cwd")
+                    front = self.ctl.block("process", sid, block).get("foreground") or {}
+                    folders[sid] = self.rx.folder_of(self.entry["target"], front.get("cwd"))
                 except self.rx.Fail:
                     pass
         ended = {a for a, t in records.items() if (t.get("labels") or {}).get(L_SERVER) == self.ident

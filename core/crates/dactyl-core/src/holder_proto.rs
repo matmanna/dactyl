@@ -8,6 +8,8 @@ use std::io::{self, Read};
 
 pub const VERSION: u32 = 1;
 const MAX_PAYLOAD: usize = 16 << 20;
+/// Output buffers up to this size are used again: on musl a new one per read costs a mmap and its page faults.
+pub const REUSE: usize = 128 * 1024;
 
 // core → holder
 pub const HELLO: u8 = 1;
@@ -140,6 +142,12 @@ pub fn json_frame(kind: u8, id: u32, msg: &impl Serialize) -> Vec<u8> {
 
 /// Reads one frame; `Ok(None)` at a clean end of stream.
 pub fn read(r: &mut impl Read) -> io::Result<Option<(u8, u32, Vec<u8>)>> {
+    let mut payload = Vec::new();
+    Ok(read_into(r, &mut payload)?.map(|(kind, id)| (kind, id, payload)))
+}
+
+/// `read` into a buffer the caller keeps.
+pub fn read_into(r: &mut impl Read, payload: &mut Vec<u8>) -> io::Result<Option<(u8, u32)>> {
     let mut header = [0u8; 9];
     match r.read_exact(&mut header) {
         Ok(()) => {}
@@ -151,11 +159,32 @@ pub fn read(r: &mut impl Read) -> io::Result<Option<(u8, u32, Vec<u8>)>> {
     if len > MAX_PAYLOAD {
         return Err(io::Error::other(format!("holder frame of {len} bytes")));
     }
-    let mut payload = vec![0; len];
-    r.read_exact(&mut payload)?;
-    Ok(Some((header[0], id, payload)))
+    if payload.capacity() > REUSE {
+        *payload = Vec::new();
+    }
+    payload.resize(len, 0);
+    r.read_exact(payload)?;
+    Ok(Some((header[0], id)))
 }
 
 pub fn parse<T: serde::de::DeserializeOwned>(payload: &[u8]) -> io::Result<T> {
     serde_json::from_slice(payload).map_err(io::Error::other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reused_buffer_holds_only_the_last_frame() {
+        let frames = [frame(OUTPUT, 1, b"a long one"), frame(OUTPUT, 2, b"short"), frame(BYE, 0, b"")].concat();
+        let (mut from, mut payload) = (frames.as_slice(), Vec::new());
+        assert_eq!(read_into(&mut from, &mut payload).unwrap(), Some((OUTPUT, 1)));
+        let buffer = payload.as_ptr();
+        assert_eq!(read_into(&mut from, &mut payload).unwrap(), Some((OUTPUT, 2)));
+        assert_eq!((payload.as_slice(), payload.as_ptr()), (b"short".as_slice(), buffer));
+        assert_eq!(read_into(&mut from, &mut payload).unwrap(), Some((BYE, 0)));
+        assert!(payload.is_empty());
+        assert_eq!(read_into(&mut from, &mut payload).unwrap(), None);
+    }
 }

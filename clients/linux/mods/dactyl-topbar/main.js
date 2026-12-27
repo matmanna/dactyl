@@ -20,6 +20,7 @@ import { tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
+import { repeat, wake } from "./dactyl-repeat.js";
 
 const DECK_H = 20;
 
@@ -95,12 +96,9 @@ function winButton(t, id, label, action, danger = false) {
 export default class DactylTopbar extends View {
   init(_props, cx) {
     forgetPopups();
-    cx.spawn(async (cx) => {
-      for (;;) {
-        await cx.sleep(450);
-        const open = switcherOpen();
-        if (open !== this.switcherWas) { this.switcherWas = open; cx.notify(); }
-      }
+    repeat(cx, 450, (cx) => {
+      const open = switcherOpen();
+      if (open !== this.switcherWas) { this.switcherWas = open; cx.notify(); }
     });
     const want = shared("dactyl.sidebar.state");
     const have = sideState();
@@ -113,16 +111,22 @@ export default class DactylTopbar extends View {
     this.colors = new TerminalColors();
     this.slots = new Slots();
     this.hops = new Hops();
-    watchSystemMotion(cx);
+    const first = welcomeOnce();
+    if (first) watchSystemMotion(cx);
     this.recency = new Recency();
     this.hoverTab = null;
     this.drag = new DragHold();
     watchUserPrograms(cx);
-    watchTelemetry(cx, { ask: !welcomeOnce() });
-    watchUpdates(cx);
-    watchMissed(cx);
-    watchBlocks(cx);
     watchServers(cx);
+    // each of these runs a command at once, which puts off the first drawing of the terminal
+    cx.spawn(async (cx) => {
+      await cx.sleep(1000);
+      if (!first) watchSystemMotion(cx);
+      watchTelemetry(cx, { ask: !first });
+      watchUpdates(cx);
+      watchMissed(cx);
+      watchBlocks(cx);
+    });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -171,6 +175,7 @@ export default class DactylTopbar extends View {
 
   render(cx) {
     const t = theme();
+    wake(cx);
     this.showZoom(cx);
     this.keepLook(cx);
     this.colors.observe(cx);

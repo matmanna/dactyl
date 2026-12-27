@@ -47,6 +47,8 @@ pub struct Relay {
     query: u64,
     queries: Vec<(graphics::Key, std::sync::Arc<graphics::Query>)>,
     unanswered: Vec<u64>,
+    /// `feed` returns its output in this buffer.
+    pub(crate) spare: Vec<u8>,
 }
 
 enum Seq {
@@ -141,7 +143,9 @@ impl Relay {
     }
 
     fn feed_pty(&mut self, screen: &mut Screen, input: &[u8], conpty: bool) -> Vec<u8> {
-        let mut out = Vec::with_capacity(input.len());
+        let mut out = std::mem::take(&mut self.spare);
+        out.clear();
+        out.reserve(input.len());
         // input[run..] is not passed on yet; `held` began at `start`, or in an earlier read.
         let (mut run, mut start, mut i) = (0, None, 0);
         while i < input.len() {

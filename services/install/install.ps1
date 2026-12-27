@@ -4,6 +4,7 @@
 #
 # DACTYL_RELEASES_URL points at another release host. DACTYL_CHANNEL picks beta (default) or stable.
 # DACTYL_UNSIGNED=1 skips the signature check, for a release host of your own.
+# DACTYL_ALLOW_OLDER=1 installs a release that is older than the installed one.
 # Everything lands in %LOCALAPPDATA%\Programs\dactyl, %LOCALAPPDATA%\Programs\dactyl-core and
 # %USERPROFILE%\.herdr-app-dactyl. A herdr-app or herdr-core you already have is not touched.
 
@@ -37,6 +38,39 @@ if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue) -or -not (Test-Pat
 function Sha256($path) {
     $stream = [IO.File]::OpenRead($path)
     try { return -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString("x2") }) } finally { $stream.Close() }
+}
+
+# these two are copied from update.ps1: change both
+function Read-Version([string]$text) {
+    $m = [regex]::Match($text, "\A([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?\z")
+    if (-not $m.Success) { Fail "not a version: '$text'" }
+    $pre = @()
+    if ($m.Groups[4].Success) { $pre = @($m.Groups[4].Value.Split(".")) }
+    return @{ numbers = @(1, 2, 3 | ForEach-Object { [bigint]::Parse($m.Groups[$_].Value) }); pre = $pre }
+}
+function Compare-Version([string]$first, [string]$second) {
+    $a = Read-Version $first
+    $b = Read-Version $second
+    foreach ($i in 0, 1, 2) {
+        $by = [bigint]::Compare($a.numbers[$i], $b.numbers[$i])
+        if ($by) { return $by }
+    }
+    if (-not $a.pre.Count -or -not $b.pre.Count) { return [int][bool]$b.pre.Count - [int][bool]$a.pre.Count }
+    for ($i = 0; $i -lt [Math]::Min($a.pre.Count, $b.pre.Count); $i++) {
+        $x = $a.pre[$i]
+        $y = $b.pre[$i]
+        $xn = $x -match "\A[0-9]+\z"
+        $yn = $y -match "\A[0-9]+\z"
+        if ($xn -and $yn) { $by = [bigint]::Compare([bigint]::Parse($x), [bigint]::Parse($y)) }
+        elseif ($xn -or $yn) { $by = [int]$yn - [int]$xn }
+        else { $by = [string]::CompareOrdinal($x, $y) }
+        if ($by) { return $by }
+    }
+    return $a.pre.Count - $b.pre.Count
+}
+# whether the first comes before the second, false when either cannot be read
+function Test-Older([string]$first, [string]$second) {
+    try { return (Compare-Version $first $second) -lt 0 } catch { return $false }
 }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "dactyl-install-$PID"
@@ -106,6 +140,11 @@ try {
     try { $last = [IO.File]::ReadAllText("$share\release.json") | ConvertFrom-Json } catch { }
 
     # everything but dactyl-core is downloaded and checked before anything installed is replaced
+    Get-Release "client/$channel.json" "client.json"
+    $client = [IO.File]::ReadAllText("$tmp\client.json") | ConvertFrom-Json
+    if ($env:DACTYL_ALLOW_OLDER -ne "1" -and (Test-Older $client.version $last.version)) {
+        Fail "dactyl $($last.version) is installed and this release is $($client.version), which is older. nothing was changed. DACTYL_ALLOW_OLDER=1 installs it anyway"
+    }
     Get-Release "core/latest.json" "core.json"
     $published = [IO.File]::ReadAllText("$tmp\core.json") | ConvertFrom-Json
     $core = $published.targets.$target
@@ -134,17 +173,18 @@ try {
     }
     if ($newShim) { Get-File $shim.url $shim.sha256 "hc.exe" }
 
-    Get-Release "client/$channel.json" "client.json"
-    $client = [IO.File]::ReadAllText("$tmp\client.json") | ConvertFrom-Json
     Get-File $client.url $client.sha256 "client.tar.gz"
     Expand-Beside "$tmp\client.tar.gz" "$share\client" 0
     Get-Release "uninstall.ps1" "uninstall.ps1"
     Get-Release "update.ps1" "update.ps1"
 
-    # an unchanged core is left alone
+    # an unchanged core is left alone, and so is a newer one: its own updater refuses an older one
     $coreExe = Join-Path $coreDir "dactyl-core.exe"
-    $sameCore = $last.core_sha256 -eq $core.sha256 -and (Test-Path $coreExe) -and (& $coreExe --version) -eq "dcore $($published.version)"
-    if (-not $sameCore) {
+    $haveCore = ""
+    try { if (Test-Path $coreExe) { $haveCore = [string](& $coreExe --version) } } catch { }
+    if (Test-Older $published.version ($haveCore -replace "^dcore ", "")) {
+        Write-Host "kept ${haveCore}: this release has $($published.version), which is older"
+    } elseif ($last.core_sha256 -ne $core.sha256 -or $haveCore -ne "dcore $($published.version)") {
         $env:DACTYL_RELEASES_URL = $releases
         $env:DC_MANIFEST = "$tmp\core.json"
         powershell -NoProfile -ExecutionPolicy Bypass -File "$tmp\core-install.ps1"
