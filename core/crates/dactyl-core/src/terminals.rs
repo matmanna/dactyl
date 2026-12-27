@@ -145,15 +145,28 @@ pub struct Terminal {
     /// What runs in it right now and where (null once it has finished).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreground: Option<crate::foreground::Foreground>,
-    /// Machines (core ids) it started work on: they may call back to it.
+    /// Machines (core ids) it started work on: they may call back to it until
+    /// it finishes, all it started there has ended, or `machine.callbacks`
+    /// takes that away.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub afar: std::collections::BTreeSet<String>,
+    /// What it started on each of those machines (`t7`, as called there; empty:
+    /// a start without an answer). A machine stays here when its access ends.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub afar_children: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 impl Terminal {
     pub fn id(&self) -> u32 {
         parse_id(&self.address).expect("addresses are t<number>")
     }
+    /// No machine may call back any more. Which ones have its children stays known.
+    pub(crate) fn end_callbacks(&mut self) {
+        for grant in std::mem::take(&mut self.afar) {
+            self.afar_children.entry(grant).or_default();
+        }
+    }
+
     pub fn is_live(&self) -> bool {
         self.state == "live"
     }
@@ -325,6 +338,7 @@ impl Registry {
                 paste_gap_ms: new.template.as_ref().and_then(|t| t.paste_gap_ms),
                 foreground: None,
                 afar: Default::default(),
+                afar_children: Default::default(),
                 template: new.template.map(|t| t.name),
                 first_message: None,
                 holder: None,
@@ -452,6 +466,7 @@ const PRIVATE: &[&str] = &[
     "full_screen",
     "win32_input",
     "afar",
+    "afar_children",
     "last_cwd",
     "restart_env",
     "withheld_env",

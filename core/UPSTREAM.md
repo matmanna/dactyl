@@ -121,6 +121,11 @@ fixes:
 
 - `crates/dactyl-core/src/holder.rs`, `client.rs`: a new holder waits for its first core as long as that core tries (15 s), where it left after `DC_HOLDER_GRACE_MS`. test in `tests/holder_output.rs`
 - `crates/dactyl-core/src/resume/rules.rs`: a kept program whose command line is already gone, because it is being ended, stays kept
+- `crates/dactyl-core/src/input.rs`: pasted text never carries the end-of-paste marker (7-bit or 8-bit), also when taking one out would join the text around it into another
+- `crates/dactyl-core/src/remote.rs`, `machines.rs`: the limits on what a machine has mirrored here apply to machines over ssh too, with higher values, and a line before the hello is at most 64 KiB. test in `tests/machines.rs`. calls at once, waiting notes and note size are limited for them too, and going over a limit is logged at most once a minute per machine and limit
+- `crates/dactyl-core/src/api/callbacks.rs` (new), `cli/machine.rs`: `machine.callbacks` lists and revokes which machines may reach which terminals here
+- `crates/dactyl-core/src/remote.rs`, `remote/run.rs`, `input.rs`: a machine sends only to a parent that runs an agent, never with `force`, and its access ends with the terminal or once all it started there has ended
+- `docs/security.md`, `docs/machines.md`: say what a machine may do with the local terminal a program there was started from, and how to end it
 
 speed (what clients and programs get is unchanged):
 

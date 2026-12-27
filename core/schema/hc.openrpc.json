@@ -627,6 +627,52 @@
         ],
         "type": "object"
       },
+      "MachineCallback": {
+        "description": "A terminal here that a machine may type into, read and wait on.",
+        "properties": {
+          "id": {
+            "description": "What the access is kept under: the machine's core id, or its network key.",
+            "type": "string"
+          },
+          "machine": {
+            "description": "The machine's name here, unless it was removed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "terminal": {
+            "type": "string"
+          },
+          "terminal_name": {
+            "description": "The terminal's name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "terminal",
+          "id"
+        ],
+        "type": "object"
+      },
+      "MachineCallbacksResult": {
+        "properties": {
+          "callbacks": {
+            "description": "The access there is, or with `revoke` what was taken away.",
+            "items": {
+              "$ref": "#/components/schemas/MachineCallback"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "callbacks"
+        ],
+        "type": "object"
+      },
       "MachineListResult": {
         "properties": {
           "machines": {
@@ -6035,6 +6081,83 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/RemoveResult"
+        }
+      }
+    },
+    {
+      "description": "List which machines may type into, read and wait on which terminals here, because work was started there from them. `revoke` takes that away. Local only.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "machine.callbacks",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "Only this machine: its name, or the id shown for one that was removed.",
+          "name": "machine",
+          "required": false,
+          "schema": {
+            "description": "Only this machine: its name, or the id shown for one that was removed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "Take the access away. Name the machine. Its programs keep running, and\na later `run --on` from the terminal gives access again.",
+          "name": "revoke",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "Take the access away. Name the machine. Its programs keep running, and\na later `run --on` from the terminal gives access again.",
+            "type": "boolean"
+          }
+        },
+        {
+          "description": "Only this terminal here.",
+          "name": "terminal",
+          "required": false,
+          "schema": {
+            "description": "Only this terminal here.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/MachineCallbacksResult"
         }
       }
     },

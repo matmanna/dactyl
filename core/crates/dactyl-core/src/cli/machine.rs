@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::api::{
-    MachineAccessParams, MachineAddParams, MachineBlockParams, MachineParams, MachineRenameParams, MachineRmParams,
+    MachineAccessParams, MachineAddParams, MachineBlockParams, MachineCallbacksParams, MachineParams,
+    MachineRenameParams, MachineRmParams,
 };
 
 #[derive(Subcommand)]
@@ -20,6 +21,9 @@ pub(super) enum MachineCmd {
     Rename(MachineRenameParams),
     /// Forget a machine.
     Rm(MachineRmParams),
+    /// List which machines may type into, read and wait on terminals here, or
+    /// take that away: dcore machine callbacks vps --revoke.
+    Callbacks(MachineCallbacksParams),
     /// Update a network device's inbound/outbound scope, admin role, or expiry (admins only).
     #[command(hide = true)]
     Access(MachineAccessParams),
@@ -190,6 +194,22 @@ pub(super) fn machine(
         MachineCmd::Rm(p) => {
             let r = call("machine.rm", to(&p))?;
             let human = format!("removed {}; its terminals keep running there", s(&r["removed"]));
+            Out { json: r, human }
+        }
+        MachineCmd::Callbacks(p) => {
+            let r = call("machine.callbacks", to(&p))?;
+            let rows: Vec<String> = r["callbacks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| {
+                    let machine = c["machine"].as_str().or(c["id"].as_str()).unwrap_or_default();
+                    let name = c["terminal_name"].as_str().map(|n| format!(" {n}")).unwrap_or_default();
+                    let verb = if p.revoke { "may no longer reach" } else { "may reach" };
+                    format!("{machine} {verb} {}{name}", s(&c["terminal"]))
+                })
+                .collect();
+            let human = if rows.is_empty() { "no machine has access".into() } else { rows.join("\n") };
             Out { json: r, human }
         }
         MachineCmd::Access(p) => {

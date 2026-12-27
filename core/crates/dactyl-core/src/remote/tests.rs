@@ -725,7 +725,7 @@ async fn outbound_off_callbacks_mirror_caps_key_grants_and_ssh_peer_protection()
     .await;
     assert_eq!(call_reply(&mut rx)["error"]["data"]["kind"], "denied");
 
-    // 3. Home callbacks cannot wait on children. SSH callbacks may still force a send.
+    // 3. Home callbacks cannot wait on children. No machine may force a send.
     from_machine(
         core.clone(),
         sandbox.clone(),
@@ -744,13 +744,31 @@ async fn outbound_off_callbacks_mirror_caps_key_grants_and_ssh_peer_protection()
         ssh.clone(),
         line.clone(),
         json!({"id": 7, "method": "terminal.send", "params": {"terminal": "t1", "text": "y", "force": true}}),
-        ssh.id,
+        ssh.id.clone(),
         false,
         None,
     )
     .await;
     let forced = call_reply(&mut rx);
-    assert!(forced.get("result").is_some(), "SSH parent send --force: {forced}");
+    assert_eq!(forced["error"]["data"]["kind"], "denied", "SSH parent send --force: {forced}");
+    assert!(forced["error"]["message"].as_str().unwrap().contains("--force"), "{forced}");
+
+    // 3b. A send is typed only into an agent: a terminal with a current status.
+    let send = |id: u32, m: &Machine, grant: &str| {
+        let message = json!({"id": id, "method": "terminal.send", "params": {"terminal": "t1", "text": "z"}});
+        from_machine(core.clone(), m.clone(), line.clone(), message, grant.to_owned(), false, None)
+    };
+    for (m, grant) in [(&ssh, &ssh.id), (&sandbox, &grant1)] {
+        send(70, m, grant).await;
+        let refused = call_reply(&mut rx);
+        assert_eq!(refused["error"]["data"]["kind"], "denied", "{refused}");
+        assert!(refused["error"]["message"].as_str().unwrap().contains("runs no agent"), "{refused}");
+    }
+    core.lock().reg.terminals.get_mut(&parent_id).unwrap().status =
+        Some(serde_json::from_value(json!({"state": "idle"})).unwrap());
+    send(71, &ssh, &ssh.id).await;
+    let sent = call_reply(&mut rx);
+    assert!(sent.get("result").is_some(), "an agent takes it: {sent}");
 
     // 4. Outbound-off refuses --force and any non-parent terminal id on terminal.send, but allows --wait.
     from_machine(
@@ -795,7 +813,7 @@ async fn outbound_off_callbacks_mirror_caps_key_grants_and_ssh_peer_protection()
     .await;
     assert_eq!(call_reply(&mut rx)["error"]["data"]["kind"], "denied");
 
-    // 5. Remote notes stay capped per parent at MAX_AFAR_NOTES_PER_PARENT (32)
+    // 5. Remote notes stay capped per parent at NETWORK_CALLBACKS.notes_per_parent (32)
     // and each note body is capped at MAX_AFAR_NOTE_BYTES on a UTF-8 boundary.
     let huge_utf8 = format!("a{}", "é".repeat(3000)); // 6001 bytes; 4095 is last valid char boundary <= 4096
     from_machine(
@@ -823,7 +841,7 @@ async fn outbound_off_callbacks_mirror_caps_key_grants_and_ssh_peer_protection()
     {
         let st = core.lock();
         let notes = &st.afar_notes[&parent_id];
-        assert_eq!(notes.len(), MAX_AFAR_NOTES_PER_PARENT);
+        assert_eq!(notes.len(), NETWORK_CALLBACKS.notes_per_parent);
         assert_eq!(notes[0].text.len(), 4095);
         assert!(notes[0].text.starts_with("aé"));
         assert_eq!(notes[1].text, "msg-0");
@@ -894,9 +912,9 @@ async fn outbound_off_callbacks_mirror_caps_key_grants_and_ssh_peer_protection()
             json!({"type": "created", "terminal": format!("t{i}"), "data": {"address": format!("t{i}"), "title": big_title}}),
         );
     }
-    assert!(core.lock().mirror_bytes[&sandbox.id] <= MAX_MIRROR_TOTAL_BYTES);
+    assert!(core.lock().mirror_bytes[&sandbox.id] <= NETWORK_MIRROR.total_bytes);
     assert!(core.lock().mirrors[&sandbox.id].len() < 10, "retained mirror byte budget must reject excess records");
-    let huge = vec![b'x'; MAX_MIRROR_LINE_BYTES + 1];
+    let huge = vec![b'x'; NETWORK_MIRROR.line_bytes + 1];
     assert!(!mirror_events(&core, &sandbox, &line, &huge), "oversized newline-free mirror buffer must close line");
 
     let ssh_conn = Arc::new(Conn::default());
@@ -928,6 +946,130 @@ async fn outbound_off_callbacks_mirror_caps_key_grants_and_ssh_peer_protection()
     }
     assert!(peer_joined(&core, &net_conn, &peer_hello), "SSH peer with no line, outbox, or live children can migrate");
 
+    drop(core);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn mirror_size_limits_apply_to_a_machine_over_ssh() {
+    let root = crate::test_tmp().join(format!("dcore-ssh-mirror-{}", crate::platform::random_hex()));
+    let paths = Paths {
+        socket: root.join("core.sock"),
+        holder_socket: root.join("holder.sock"),
+        state: root.clone(),
+        config: root.join("config.toml"),
+    };
+    paths.create_dirs().unwrap();
+    let core = Core::start(paths, crate::api::CoreInfo { id: "here".into(), name: "here".into() }).unwrap();
+    let machine: Machine = serde_json::from_value(json!({
+        "name": "away", "target": "away", "id": "away", "host": "away", "version": "test"
+    }))
+    .unwrap();
+    core.lock().machines.push(machine.clone());
+    let count = || core.lock().mirrors[&machine.id].len();
+    let bytes = || core.lock().mirror_bytes[&machine.id];
+    let created = |id: usize, title: &str| {
+        let address = format!("t{id}");
+        let data = json!({"address": address, "title": title});
+        mirror_event(&core, &machine, json!({"type": "created", "terminal": address, "data": data}));
+    };
+
+    let list = |n: usize| (1..=n).map(|i| json!({"address": format!("t{i}")})).collect::<Vec<_>>();
+    mirror_replace(&core, &machine, list(NETWORK_MIRROR.terminals + 1));
+    assert_eq!(count(), NETWORK_MIRROR.terminals + 1, "more than a network member may have");
+    mirror_replace(&core, &machine, list(SSH_MIRROR.terminals + 1));
+    assert_eq!(count(), SSH_MIRROR.terminals);
+    created(SSH_MIRROR.terminals + 1, "");
+    assert_eq!(count(), SSH_MIRROR.terminals);
+
+    let title = "x".repeat(NETWORK_MIRROR.total_bytes);
+    let big = |i: usize| json!({"address": format!("t{i}"), "title": title});
+    let fits = SSH_MIRROR.total_bytes / title.len() - 1;
+    mirror_replace(&core, &machine, (1..=fits + 2).map(big).collect());
+    assert_eq!(count(), fits);
+    created(fits + 1, &title);
+    assert_eq!(count(), fits);
+    created(fits + 1, "small");
+    assert_eq!(count(), fits + 1);
+    let title_event = json!({"type": "title", "terminal": format!("t{}", fits + 1), "data": {"title": title}});
+    mirror_event(&core, &machine, title_event);
+    assert_eq!(core.lock().mirrors[&machine.id][&format!("away/t{}", fits + 1)]["title"], "small");
+    assert!(bytes() <= SSH_MIRROR.total_bytes);
+
+    let (frames, _rx) = mpsc::unbounded_channel();
+    let line = Line::new(frames, &json!({}), None);
+    assert!(mirror_events(&core, &machine, &line, &vec![b'x'; wire::MAX_PENDING]), "the longest line a core sends");
+    assert!(mirror_events(&core, &machine, &line, b"\n"));
+    assert!(!mirror_events(&core, &machine, &line, &vec![b'x'; SSH_MIRROR.line_bytes + 1]));
+
+    drop(core);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_machine_over_ssh_has_callback_limits_and_can_lose_its_access() {
+    let root = crate::test_tmp().join(format!("dcore-ssh-callbacks-{}", crate::platform::random_hex()));
+    let paths = Paths {
+        socket: root.join("core.sock"),
+        holder_socket: root.join("holder.sock"),
+        state: root.clone(),
+        config: root.join("config.toml"),
+    };
+    paths.create_dirs().unwrap();
+    let core = Core::start(paths, crate::api::CoreInfo { id: "here".into(), name: "here".into() }).unwrap();
+    let machine: Machine = serde_json::from_value(json!({
+        "name": "box", "target": "box", "id": "away", "host": "box", "version": "test"
+    }))
+    .unwrap();
+    let parent = {
+        let mut st = core.lock();
+        st.machines.push(machine.clone());
+        let new = crate::terminals::NewTerminal { argv: vec!["sh".into()], ..Default::default() };
+        let id = st.reg.create(new, 0).unwrap();
+        st.reg.terminals.get_mut(&id).unwrap().afar.insert("away".into());
+        id
+    };
+    let address = crate::terminals::address(parent);
+    let (frames, mut rx) = mpsc::unbounded_channel();
+    let line = Line::new(frames, &json!({}), None);
+    let ask =
+        |message: Value| from_machine(core.clone(), machine.clone(), line.clone(), message, "away".into(), false, None);
+    let note = |text: String| ask(json!({"method": "notes", "params": {"parent": address, "text": text}}));
+
+    note("x".repeat(NETWORK_CALLBACKS.note_bytes + 1)).await;
+    note("x".repeat(SSH_CALLBACKS.note_bytes + 1)).await;
+    for i in 0..SSH_CALLBACKS.notes_per_parent {
+        note(format!("{i}")).await;
+    }
+    {
+        let mut st = core.lock();
+        let notes = &st.afar_notes[&parent];
+        assert_eq!(notes[0].text.len(), NETWORK_CALLBACKS.note_bytes + 1, "more than a network member may send");
+        assert_eq!(notes[1].text.len(), SSH_CALLBACKS.note_bytes);
+        assert_eq!(notes.len(), SSH_CALLBACKS.notes_per_parent);
+        assert_eq!(st.limits_logged.len(), 2, "each limit that was hit is logged");
+        assert!(!over_limit(&mut st, &machine, 1, "bytes in a note"), "logged once, however often it is hit");
+        assert!(over_limit(&mut st, &machine, 1, "something else"));
+    }
+
+    let wait = ask(json!({"id": 1, "method": "terminal.wait", "params": {"terminal": address, "timeout": 60}}));
+    let revoke = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let call =
+            crate::api::Call { core: &core, conn: None, peer: None, plain: None, can_wait: true, agents_only: false };
+        let params = json!({"machine": "box", "revoke": true});
+        crate::api::dispatch(&call, "machine.callbacks", params).await.unwrap()
+    };
+    let (_, gone) = tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(wait, revoke) }).await.unwrap();
+    assert_eq!(gone["callbacks"], json!([{"terminal": address, "machine": "box", "id": "away"}]));
+    let reply: Value = serde_json::from_slice(&rx.try_recv().unwrap()[wire::HEADER..]).unwrap();
+    assert_eq!(reply["error"]["data"]["kind"], "denied", "a wait under way ends: {reply}");
+    assert!(!core.lock().afar_notes.contains_key(&parent), "what it had queued is dropped");
+    ask(json!({"id": 2, "method": "terminal.get", "params": {"terminal": address}})).await;
+    let reply: Value = serde_json::from_slice(&rx.try_recv().unwrap()[wire::HEADER..]).unwrap();
+    assert_eq!(reply["error"]["data"]["kind"], "denied", "{reply}");
+
+    core.flush_saved().await.unwrap();
     drop(core);
     let _ = std::fs::remove_dir_all(root);
 }

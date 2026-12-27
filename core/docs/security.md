@@ -64,6 +64,33 @@ Machine installation or update copies executable code there and restarts that se
 Forgetting a machine removes the connection here, not its remote programs or state.
 See [machines](machines.md).
 
+A program started on a machine from inside a local terminal (`dcore run --on <machine> ...`) has that terminal as its parent by default, and core records the machine on that terminal.
+While the record stands, programs on that machine may do this with that terminal:
+
+- read its screen, history and details, and wait on it
+- send it text while it runs an agent that reports a status. A terminal without one refuses, and so does a blocked agent. `--force` is refused
+- have their exit and trouble notes typed into it, under the same condition
+
+A network member that is not allowed to reach this machine may only send text and notes.
+Over the same connection a machine cannot reach local terminals without the record.
+
+The record ends when the terminal finishes, or a few seconds after everything started there from it has ended.
+It stays while core cannot tell that: the machine is offline, a start got no answer, or the machine has more terminals than core mirrors.
+It is kept across core restarts.
+
+```sh
+dcore machine callbacks                              # which machines may reach which terminals
+dcore machine callbacks box --revoke                 # take it all away from box
+dcore machine callbacks box --terminal t3 --revoke   # only for t3
+```
+
+Revoking also ends calls under way and drops notes not yet typed. Programs on the machine keep running, and a later `dcore run --on` from the terminal makes a new record.
+`--no-parent` starts a program without making one; it does not remove an earlier one.
+Add only machines you trust with your local terminals.
+
+Core limits what a machine may have here: mirrored terminals, their size, calls at once, waiting notes and the size of a note. Network members get lower limits than machines over SSH.
+What is over a limit is dropped or refused, and `core.log` names the machine and the limit at most once a minute.
+
 ## Saved command lines
 
 `terminals.json` holds each terminal's command line, its current foreground command line, the environment variables a caller added to it, its title and status text, and the commands kept for a relaunch.

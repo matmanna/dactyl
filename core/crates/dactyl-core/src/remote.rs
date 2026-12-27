@@ -42,8 +42,9 @@ pub(crate) use peers::forget_network_peers;
 use peers::save_peers;
 pub use route::*;
 use route::{deadline_for, line, line_lost, localize_in, map_addresses};
+use run::children_ended;
 use run::forward_once;
-pub(crate) use run::grant_key;
+pub(crate) use run::{end_callbacks, grant_key};
 #[cfg(test)]
 use viewers::automatic_input;
 use viewers::{RESIZE_LOST, SIZE_CONTROL_LOST, negotiate_size, reattach};
@@ -341,6 +342,7 @@ pub fn keep_up(core: &Arc<Core>, id: String) {
 
 pub fn forget(core: &Core, st: &mut State, id: &str) {
     st.mirror_bytes.remove(id);
+    st.limits_logged.retain(|(machine, _), _| machine != id);
     for (address, record) in st.mirrors.remove(id).unwrap_or_default() {
         core.deliver(st, "removed", &address, json!({}), &record, Some(&record));
     }
@@ -542,7 +544,7 @@ async fn hold(core: &Arc<Core>, m: &Machine, mut d: crate::machines::Dialed) {
     let heard = wire::Heard::default();
     let mut stdout = heard.watch(&mut d.stdout);
     let mut inflight = crate::server::Inflight::default();
-    let call_slots = Arc::new(tokio::sync::Semaphore::new(MAX_CALLBACK_TASKS));
+    let call_slots = Arc::new(tokio::sync::Semaphore::new(callback_limits(m).at_once));
     let closed = crate::network::peer_closed(d.network.as_ref());
     tokio::pin!(closed);
     loop {
@@ -585,15 +587,12 @@ async fn hold(core: &Arc<Core>, m: &Machine, mut d: crate::machines::Dialed) {
                         let grant = d.network.as_ref().map_or_else(|| m.id.clone(), crate::network::Peer::grant_key);
                         let peer = d.network.clone();
                         let (core, m, line) = (core.clone(), m.clone(), line.clone());
-                        if network && message["method"] == "notes" {
+                        if message["method"] == "notes" {
                             from_machine(core, m, line, message, grant, restricted, peer).await;
                             continue;
                         }
-                        let permit = if !network {
-                            None
-                        } else if let Ok(permit) = call_slots.clone().try_acquire_owned() {
-                            Some(permit)
-                        } else {
+                        let Ok(permit) = call_slots.clone().try_acquire_owned() else {
+                            over_limit(&mut core.lock(), &m, callback_limits(&m).at_once, "calls at once");
                             if let Some(id) = message.get("id") {
                                 line.message(&crate::rpc::response(
                                     id.clone(),
@@ -701,12 +700,56 @@ fn lost_notice(machine: &str, cols: u64) -> String {
     format!("\x18\r\x1b[0m\x1b[2K{text}")
 }
 
-const MAX_MIRROR_TERMINALS: usize = 1024;
-const MAX_MIRROR_LINE_BYTES: usize = 1024 * 1024;
-const MAX_MIRROR_TOTAL_BYTES: usize = 4 * 1024 * 1024;
-const MAX_CALLBACK_TASKS: usize = 16;
-const MAX_AFAR_NOTES_PER_PARENT: usize = 32;
+/// The most a machine may have mirrored here.
+struct MirrorLimits {
+    terminals: usize,
+    line_bytes: usize,
+    total_bytes: usize,
+}
+
+const NETWORK_MIRROR: MirrorLimits =
+    MirrorLimits { terminals: 1024, line_bytes: 1024 * 1024, total_bytes: 4 * 1024 * 1024 };
+// twice what a core can send: a list is one frame, an event line at most `MAX_PENDING`
+const SSH_MIRROR: MirrorLimits =
+    MirrorLimits { terminals: 16 * 1024, line_bytes: 2 * wire::MAX_PENDING, total_bytes: 2 * wire::MAX_PAYLOAD };
+
+const TERMINALS: &str = "mirrored terminals";
+const RECORD_BYTES: &str = "bytes of mirrored terminals";
+
+fn mirror_limits(m: &Machine) -> &'static MirrorLimits {
+    if m.is_network() { &NETWORK_MIRROR } else { &SSH_MIRROR }
+}
+
+/// The most a machine may ask of a terminal here that started work there.
+struct CallbackLimits {
+    at_once: usize,
+    notes_per_parent: usize,
+    note_bytes: usize,
+}
+
 pub(crate) const MAX_AFAR_NOTE_BYTES: usize = 4096;
+const NETWORK_CALLBACKS: CallbackLimits =
+    CallbackLimits { at_once: 16, notes_per_parent: 32, note_bytes: MAX_AFAR_NOTE_BYTES };
+// a note a core writes holds 20 lines of 300 characters, at most 24 KB
+const SSH_CALLBACKS: CallbackLimits = CallbackLimits { at_once: 256, notes_per_parent: 256, note_bytes: 64 * 1024 };
+
+fn callback_limits(m: &Machine) -> &'static CallbackLimits {
+    if m.is_network() { &NETWORK_CALLBACKS } else { &SSH_CALLBACKS }
+}
+
+/// Says in the log that something from `m` was over a limit, at most once a
+/// minute for each machine and limit. Whether it was said.
+fn over_limit(st: &mut State, m: &Machine, limit: usize, what: &'static str) -> bool {
+    let now = std::time::Instant::now();
+    let last = st.limits_logged.get(&(m.id.clone(), what));
+    if last.is_some_and(|last| now.duration_since(*last) < Duration::from_secs(60)) {
+        return false;
+    }
+    st.limits_logged.insert((m.id.clone(), what), now);
+    let name = st.machines.iter().find(|current| current.id == m.id).map_or(&m.name, |m| &m.name);
+    let _ = writeln!(io::stderr(), "core: {name} is over the limit of {limit} {what}");
+    true
+}
 
 fn cap_utf8(text: &str, max_bytes: usize) -> &str {
     if text.len() <= max_bytes {
@@ -741,10 +784,12 @@ fn json_bytes(v: &Value) -> usize {
 fn mirror_replace(core: &Core, m: &Machine, terminals: Vec<Value>) {
     let mut st = core.lock();
     let Some(name) = st.machines.iter().find(|current| current.id == m.id).map(|m| m.name.clone()) else { return };
+    let limits = mirror_limits(m);
     let mut fresh = std::collections::BTreeMap::new();
     let mut total_bytes = 0usize;
     for t in terminals {
-        if m.is_network() && fresh.len() >= MAX_MIRROR_TERMINALS {
+        if fresh.len() >= limits.terminals {
+            over_limit(&mut st, m, limits.terminals, TERMINALS);
             break;
         }
         if !t.is_object() {
@@ -759,7 +804,8 @@ fn mirror_replace(core: &Core, m: &Machine, terminals: Vec<Value>) {
         let mut t = localize_in(core, &st, &name, &[], t);
         t["address"] = address.clone().into();
         let entry_bytes = json_bytes(&t);
-        if m.is_network() && total_bytes.saturating_add(entry_bytes) > MAX_MIRROR_TOTAL_BYTES {
+        if total_bytes.saturating_add(entry_bytes) > limits.total_bytes {
+            over_limit(&mut st, m, limits.total_bytes, RECORD_BYTES);
             break;
         }
         total_bytes += entry_bytes;
@@ -774,6 +820,7 @@ fn mirror_replace(core: &Core, m: &Machine, terminals: Vec<Value>) {
     }
     st.mirror_bytes.insert(m.id.clone(), total_bytes);
     st.mirrors.insert(m.id.clone(), fresh);
+    children_ended(core, &mut st, m);
 }
 
 pub fn rename_mirror(core: &Core, st: &mut State, id: &str, old: &str, new: &str) {
@@ -805,8 +852,11 @@ pub fn rename_mirror(core: &Core, st: &mut State, id: &str, old: &str, new: &str
 fn mirror_events(core: &Core, m: &Machine, line: &Line, payload: &[u8]) -> bool {
     let lines: Vec<Vec<u8>> = {
         let mut mirror = lock(&line.mirror);
-        if m.is_network() && mirror.2.len().saturating_add(payload.len()) > MAX_MIRROR_LINE_BYTES {
+        let limit = mirror_limits(m).line_bytes;
+        if mirror.2.len().saturating_add(payload.len()) > limit {
             mirror.2.clear();
+            drop(mirror);
+            over_limit(&mut core.lock(), m, limit, "bytes in an event line");
             return false;
         }
         mirror.2.extend_from_slice(payload);
@@ -849,6 +899,7 @@ fn mirror_event(core: &Core, m: &Machine, p: Value) {
     let address = format!("{name}/{raw}");
     let p = localize_in(core, &st, &name, &[], p);
     let mut data = p["data"].clone();
+    let limits = mirror_limits(m);
     let used_bytes = st.mirror_bytes.get(&m.id).copied().unwrap_or(0);
     let (record, was, next_bytes) = {
         let mirror = st.mirrors.entry(m.id.clone()).or_default();
@@ -857,14 +908,16 @@ fn mirror_event(core: &Core, m: &Machine, p: Value) {
                 if !data.is_object() {
                     return;
                 }
-                if m.is_network() && !mirror.contains_key(&address) && mirror.len() >= MAX_MIRROR_TERMINALS {
+                if !mirror.contains_key(&address) && mirror.len() >= limits.terminals {
+                    over_limit(&mut st, m, limits.terminals, TERMINALS);
                     return;
                 }
                 data["address"] = address.clone().into();
                 let prev_bytes = mirror.get(&address).map_or(0, json_bytes);
                 let add_bytes = json_bytes(&data);
                 let next = used_bytes.saturating_sub(prev_bytes).saturating_add(add_bytes);
-                if m.is_network() && next > MAX_MIRROR_TOTAL_BYTES {
+                if next > limits.total_bytes {
+                    over_limit(&mut st, m, limits.total_bytes, RECORD_BYTES);
                     return;
                 }
                 mirror.insert(address.clone(), data.clone());
@@ -887,7 +940,8 @@ fn mirror_event(core: &Core, m: &Machine, p: Value) {
                 let mut updated = was.clone();
                 apply(&mut updated, &kind, &data);
                 let next = used_bytes.saturating_sub(prev_bytes).saturating_add(json_bytes(&updated));
-                if m.is_network() && next > MAX_MIRROR_TOTAL_BYTES {
+                if next > limits.total_bytes {
+                    over_limit(&mut st, m, limits.total_bytes, RECORD_BYTES);
                     return;
                 }
                 *record = updated.clone();
@@ -897,6 +951,9 @@ fn mirror_event(core: &Core, m: &Machine, p: Value) {
     };
     st.mirror_bytes.insert(m.id.clone(), next_bytes);
     core.deliver(&mut st, &kind, &address, data, &record, was.as_ref());
+    if matches!(kind.as_str(), "finished" | "removed") {
+        children_ended(core, &mut st, m);
+    }
 }
 
 /// An event's change, applied to a terminal record (see schema/README.md).
@@ -933,8 +990,9 @@ const CALLS_BACK: &[&str] = &["terminal.send", "terminal.get", "terminal.read", 
 
 /// A call or a note from a machine we dialed. It reaches only terminals here
 /// that started work there: adding a machine gives it no say over the rest.
+/// It types only into an agent there, never with `--force`.
 /// When `restricted` (reverse direction not allowed on a network member), only
-/// `terminal.send` to its parent terminal (without `--force`) and automatic
+/// `terminal.send` to its parent terminal and automatic
 /// child `notes` are allowed; everything else is refused.
 async fn from_machine(
     core: Arc<Core>,
@@ -959,19 +1017,21 @@ async fn from_machine(
             if st.reg.terminals.get(&id).is_none_or(|t| !t.afar.contains(&grant)) {
                 return;
             }
-            if m.is_network()
-                && st.afar_notes.get(&id).is_some_and(|q| {
-                    q.iter().filter(|note| note.grant.starts_with(crate::network::TARGET)).count()
-                        >= MAX_AFAR_NOTES_PER_PARENT
-                })
-            {
+            let limits = callback_limits(&m);
+            let network = |grant: &str| grant.starts_with(crate::network::TARGET);
+            let queued = st.afar_notes.get(&id).into_iter().flatten();
+            if queued.filter(|note| network(&note.grant) == m.is_network()).count() >= limits.notes_per_parent {
+                over_limit(&mut st, &m, limits.notes_per_parent, "notes waiting for one terminal");
                 return;
+            }
+            if text.len() > limits.note_bytes {
+                over_limit(&mut st, &m, limits.note_bytes, "bytes in a note");
             }
             st.next_note_seq = st.next_note_seq.wrapping_add(1);
             let seq = st.next_note_seq;
             st.afar_notes.entry(id).or_default().push(crate::notes::AfarNote {
                 seq,
-                text: if m.is_network() { cap_utf8(text, MAX_AFAR_NOTE_BYTES) } else { text }.to_owned(),
+                text: cap_utf8(text, limits.note_bytes).to_owned(),
                 grant,
                 peer,
             });
@@ -995,14 +1055,29 @@ async fn from_machine(
             params["terminal"] = crate::terminals::address(id).into();
             if m.is_network() && method == "terminal.wait" && !params["children"].is_null() {
                 Err(RpcError::new("denied", "remote callbacks cannot wait on children", ""))
-            } else if restricted && method == "terminal.send" && params["force"] == true {
+            } else if method == "terminal.send" && params["force"] == true {
                 Err(RpcError::new("denied", "remote callbacks cannot use --force", ""))
             } else {
                 if let Some(caller) = params["caller"].as_str() {
                     params["caller"] = format!("{}/{caller}", m.id).into();
                 }
-                let call = crate::api::Call { core: &core, conn: None, peer: None, plain: None, can_wait: !restricted };
-                crate::api::dispatch(&call, method, params).await
+                let call = crate::api::Call {
+                    core: &core,
+                    conn: None,
+                    peer: None,
+                    plain: None,
+                    can_wait: !restricted,
+                    agents_only: true,
+                };
+                tokio::select! {
+                    biased;
+                    () = revoked(&core, id, &grant) => Err(RpcError::new(
+                        "denied",
+                        format!("{} may no longer reach {}", m.name, crate::terminals::address(id)),
+                        "",
+                    )),
+                    result = crate::api::dispatch(&call, method, params) => result,
+                }
             }
         }
     };
@@ -1011,6 +1086,12 @@ async fn from_machine(
     {
         line.message(&crate::rpc::response(id.clone(), result));
     }
+}
+
+/// Returns once `grant` was taken from the live terminal `id`.
+async fn revoked(core: &Core, id: u32, grant: &str) {
+    let gone = |st: &State| st.reg.terminals.get(&id).is_some_and(|t| t.is_live() && !t.afar.contains(grant));
+    while !core.wait_for(Duration::from_secs(3600), gone).await {}
 }
 
 pub(crate) async fn stream_peer(core: &Core, on: &str) -> Result<crate::network::Peer, RpcError> {

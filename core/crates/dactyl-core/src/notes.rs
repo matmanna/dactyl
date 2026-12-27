@@ -16,6 +16,8 @@ pub enum Job {
     Orphaned(u32),
     /// News for a parent on a core that dialed in (`desktop/t3`).
     NotesAfar(String),
+    /// All that this parent started on this machine has ended.
+    CallbacksEnding(u32, String),
 }
 
 fn parent_id(t: &Terminal) -> Option<u32> {
@@ -60,7 +62,7 @@ pub(crate) fn can_take_note(t: &Terminal) -> bool {
 
 /// A queued remote note for a local parent terminal.
 /// Retained in `State.afar_notes` until delivered or pruned so total queued + in-flight
-/// notes stay bounded at `MAX_AFAR_NOTES_PER_PARENT`.
+/// notes stay bounded (`CallbackLimits` in `remote.rs`).
 #[derive(Clone)]
 pub struct AfarNote {
     pub seq: u64,
@@ -242,6 +244,9 @@ impl Core {
                     if start {
                         tokio::spawn(self.clone().deliver_notes(parent));
                     }
+                }
+                Job::CallbacksEnding(parent, grant) => {
+                    tokio::spawn(crate::remote::end_callbacks(self.clone(), (parent, grant)));
                 }
                 Job::NotesAfar(parent) => {
                     let mut st = self.lock();

@@ -177,6 +177,31 @@ fn pastes_are_bracketed_only_when_asked_and_cannot_end_early() {
 }
 
 #[test]
+fn pasted_text_never_carries_the_end_of_paste_marker() {
+    const END: &str = "\x1b[201~";
+    let nested = |depth: usize| format!("{}{}", "\x1b[20".repeat(depth), "1~".repeat(depth));
+    for (text, left) in [
+        ("plain \x1b[31mred\x1b[m, caf\u{e9}".to_string(), "plain \x1b[31mred\x1b[m, caf\u{e9}"),
+        (format!("a{END}b"), "ab"),
+        (format!("{END}a{END}"), "a"),
+        (format!("{END}{END}"), ""),
+        (format!("a\x1b[20{END}1~b"), "ab"),
+        (format!("a\x1b{END}[201~b"), "ab"),
+        (format!("a{}b", nested(50)), "ab"),
+        (format!("{0}{0}", nested(3)), ""),
+        (format!("a{END}1~"), "a1~"),
+        ("a\u{9b}201~b".to_string(), "ab"),
+        (format!("a\u{9b}20{END}1~b"), "ab"),
+        ("a\x1b[20\u{9b}201~1~b".to_string(), "ab"),
+        ("a\u{9b}\u{9b}201~201~b".to_string(), "ab"),
+        ("\u{9b}31mred\u{9b}m \u{9b}200~".to_string(), "\u{9b}31mred\u{9b}m \u{9b}200~"),
+    ] {
+        assert_eq!(paste(false, &text), left.as_bytes(), "{text:?}");
+        assert_eq!(paste(true, &text), format!("\x1b[200~{left}{END}").into_bytes(), "{text:?}");
+    }
+}
+
+#[test]
 fn busy_guard_clears_busy_on_drop() {
     let dir = crate::test_tmp().join(format!("dcore-busy-guard-{}", crate::platform::random_hex()));
     let paths = crate::paths::Paths {

@@ -40,12 +40,14 @@ pub const FINISHED_LINES: usize = 1000;
 /// Terminal identity variables replaced by the core's defaults unless explicitly overridden.
 pub const IDENTITY_VARS: &[&str] = &["TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM"];
 
+mod callbacks;
 mod doc;
 mod extras;
 mod network;
 mod put;
 mod run;
 mod types;
+use callbacks::*;
 use doc::*;
 use extras::*;
 pub use extras::{ReadFormat, ResumeRecord};
@@ -76,6 +78,8 @@ pub struct Call<'a> {
     /// Whether this caller is allowed to call `terminal.wait` (and therefore
     /// should retain `last_send` wait bookkeeping).
     pub can_wait: bool,
+    /// Whether `terminal.send` types only into a terminal that runs an agent.
+    pub agents_only: bool,
 }
 
 impl std::ops::Deref for Call<'_> {
@@ -225,6 +229,9 @@ methods! { Ctx<'_>;
     "machine.rm" => machine_rm, MachineRmParams => RemoveResult,
         "Forget an SSH machine or revoke a network device (admins only). Its terminals keep running there.",
         errors ["machine_unknown", "invalid_params", "denied", "unavailable"];
+    "machine.callbacks" => machine_callbacks, MachineCallbacksParams => MachineCallbacksResult,
+        "List which machines may type into, read and wait on which terminals here, because work was started there from them. `revoke` takes that away. Local only.",
+        errors ["machine_unknown", "not_found", "invalid_params", "denied"];
     "machine.access" => machine_access, MachineAccessParams => NetworkAccessResult,
         "Update a network device's inbound/outbound scope, admin role, or expiry (admins only).",
         errors ["denied", "invalid_params", "unavailable", "internal"];
@@ -598,7 +605,8 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
     let id = resolve(core, &p.terminal)?;
     let text = core.tagged(p.caller.as_deref(), id, &p.text, false);
     let only_if = p.only_if.map(|w| word(&w));
-    let sent = core.send(id, &text, p.force, only_if.as_deref()).await?;
+    let to = if core.agents_only { crate::input::To::Agent } else { crate::input::To::Any };
+    let sent = core.send(id, &text, p.force, only_if.as_deref(), to).await?;
     if let Some(child) = p.caller.as_deref().and_then(crate::terminals::parse_id) {
         let mut st = core.lock();
         if let Some(c) = st
