@@ -1,0 +1,52 @@
+// every git call the window makes, run in a session's folder
+import { exec } from "herdr";
+
+// a folder's own config can name a program for git to ask about changes, and a status would write the index and run its hooks
+const OPTIONS = ["-c", "core.fsmonitor=false", "--no-optional-locks", "--no-pager"];
+// in a partial clone even a read can fetch, and older git knows only the second name
+const OFFLINE = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL="];
+
+export const git = (args, { fetch = false, ...options } = {}) => exec("env", [...(fetch ? [] : OFFLINE), "git", ...OPTIONS, ...args], options);
+
+// a submodule has its own config, so only its commit is compared
+export const STATUS = ["status", "--porcelain", "--ignore-submodules=dirty"];
+
+// an include with a condition can read differently in a new worktree, so it counts as a program
+const READS = /^(filter\..*\.(clean|process)|lfs\.extension\..*|includeif\..*)$/i;
+const CHECKS_OUT = /^(filter\..*\.(clean|smudge|process)|lfs\.(extension|customtransfer)\..*|includeif\..*|core\.hookspath|hook\..*\.command)$/i;
+const FETCHES = /^(core\.(sshcommand|gitproxy|askpass)|credential\.(.*\.)?helper|remote\..*\.(uploadpack|vcs)|protocol\..*|gc\.recentobjectshook)$/i;
+const MAY_FETCH = /^(extensions\.partialclone|remote\..*\.promisor|filter\..*\.(smudge|process))$/i;
+const HELPER_URL = /^(remote\..*\.url\n|url\.)[\w-]+::/i;
+
+// git config --list --show-scope -z: the keys a repository sets that name a program, unless the user's own config says the same
+export function ownPrograms(text, checkout = false) {
+  const parts = String(text ?? "").split("\0");
+  const set = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) set.push({ mine: /^(global|system|command)$/.test(parts[i]), line: parts[i + 1], key: parts[i + 1].split("\n")[0] });
+  const mine = new Set(set.filter((s) => s.mine).map((s) => s.line));
+  const fetches = checkout && set.some((s) => MAY_FETCH.test(s.key));
+  const runs = (s) => (checkout ? CHECKS_OUT : READS).test(s.key) || (fetches && (FETCHES.test(s.key) || HELPER_URL.test(s.line)));
+  return [...new Set(set.filter((s) => !s.mine && !mine.has(s.line) && runs(s)).map((s) => s.key))];
+}
+
+const UNKNOWN = ["programs"];
+const listed = async (options, checkout) => {
+  const r = await git(["config", "--list", "--show-scope", "--includes", "-z"], options).catch(() => null);
+  return r?.code === 0 ? ownPrograms(r.stdout, checkout) : UNKNOWN;
+};
+
+// what reading a worktree's changes would run
+export const readPrograms = (options) => listed(options, false);
+
+const HOOKS = 'cd -- "$1" 2>/dev/null || exit 0; for h in post-checkout post-index-change reference-transaction; do [ ! -x "$h" ] || echo "$h"; done';
+
+// what making a worktree would run, with the hooks in the repository's own folder
+export async function checkoutPrograms(options) {
+  const named = await listed(options, true);
+  const [dir, common] = await Promise.all([["--git-path", "hooks"], ["--git-common-dir"]].map((a) => git(["rev-parse", ...a], options)));
+  if (dir.code !== 0 || common.code !== 0) return UNKNOWN;
+  const at = dir.stdout.replace(/\n$/, "");
+  if (at !== `${common.stdout.replace(/\n$/, "")}/hooks`) return named;
+  const hooks = await exec("sh", ["-c", HOOKS, "sh", at], options);
+  return [...named, ...(hooks.code === 0 ? hooks.stdout.split("\n").filter(Boolean) : UNKNOWN)];
+}
