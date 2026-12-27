@@ -24,6 +24,8 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## what install.sh does
 
+- the script does its work in a function called on its last line, so a download that was cut off changes nothing. `uninstall.sh` too
+
 1. downloads `/releases/SHA256SUMS` and `SHA256SUMS.sig` and checks the signature against the key written into the script (`release-key.pub`, checked with `ssh-keygen -Y verify`)
    - `DACTYL_UNSIGNED=1` skips this, for a release host of your own
    - without `ssh-keygen` it stops
@@ -51,6 +53,10 @@ curl -fsSL https://get.dactyl.fly | sh
   - a copy of the settings from before the install (`settings.json.bak-dactyl`) is removed when the result matches it, and kept when it does not
   - a hook or service file you changed is left, and it says so
 - `--all` also removes dactyl-core and `~/.herdr-app-dactyl`, and stops the server first; it asks before doing that, and `--yes` answers for you
+- on windows `install.ps1` has the same rule for older releases. to install one anyway: `$env:DACTYL_ALLOW_OLDER = "1"; irm https://get.dactyl.fly/install.ps1 | iex`
+- on windows `uninstall.ps1 -All` removes only the files the installer and dactyl-core's updater wrote in dactyl-core's folder
+  - the folder and its `PATH` entry go when nothing else is in it
+  - without `-All`, a dactyl-core folder picked with `DC_INSTALL_DIR` stays recorded in `release.json`, so a later `-All` finds it. an install after that counts as a first one
 
 ## update
 
@@ -100,14 +106,14 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## what was checked
 
-- `test-update.sh`: install, check, update, tampered files and refusals against a local server, with stand-ins for dactyl-core and the window app
+- `test-update.sh`: install, check, update, tampered files and refusals against a local server, with stand-ins for dactyl-core and the window app. also: a part of `install.sh` or `uninstall.sh`, cut at many lengths, runs nothing
 - `test-uninstall.sh`: adds the hooks and the service in a scratch `HOME`, uninstalls and compares the settings files, with a stand-in `systemctl`
 - `sh -n` on the scripts, `test-worker.mjs`: what is counted, and that the script is served when the limit is reached or fails
 - `build-dist.sh` with the 0.1.23 archive and the signing key: builds the file set, signs it, verifies the signature
 - install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
 - `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
-- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, kept edits, refused files and uninstall in a scratch profile, with stand-ins for dactyl-core and the window app
+- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, older releases, kept edits, refused files, and uninstall from its own, a shared and a chosen folder (in one step and in two) in a scratch profile, with stand-ins for dactyl-core and the window app
 - not checked: running the macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
 
 ## linux arm (aarch64)

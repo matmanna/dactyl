@@ -1,6 +1,9 @@
 // tab, row and icon motion, and the reduce motion choice
 import { div } from "gpui-kit";
-import { layoutOptions, shared, setShared, exec, checking, window, layout, run } from "herdr";
+import { layoutOptions, shared, setShared, exec, checking, layout, run } from "herdr";
+import { hidden, behind, repeat } from "./dactyl-repeat.js";
+
+export { hidden };
 
 export const MS = 160;
 const SET = 20;
@@ -11,9 +14,8 @@ const HOP = 3;
 
 export const reducedBy = (option, system) => option === "on" || (option !== "off" && system === true);
 export const reduced = () => reducedBy(layoutOptions().reduce_motion, shared("dactyl.motion.system"));
-export const hidden = () => window()?.visible === false;
 // the app draws the mods again when the window gains or loses focus
-export const resting = () => reduced() || hidden() || window()?.active === false;
+export const resting = () => reduced() || behind();
 
 // loop() and spin() redraw the window about 30 times a second. frames() redraws once a step, and all users of one STEP share the redraw
 export const STEP = 180;
@@ -22,6 +24,12 @@ export const STEPS = 6;
 // a box size px square in the steps where on(step) is true and nothing wide in the others: frames() swaps text, a space or none
 export const during = (size, on) => div().h(size).max_w(size).overflow_hidden()
   .frames(Array.from({ length: STEPS }, (_, i) => (on(i) ? "\u2003" : "")), STEP);
+
+// the same for a slow swing: a step of two STEPs falls on the redraws the others ask for
+export const SLOW_STEP = STEP * 2;
+export const SLOW_STEPS = 8;
+export const duringSlow = (width, height, on) => div().h(height).max_w(width).overflow_hidden().whitespace_nowrap()
+  .frames(Array.from({ length: SLOW_STEPS }, (_, i) => (on(i) ? "\u2003".repeat(Math.ceil(width / 8)) : "")), SLOW_STEP);
 
 // the portal answers "(<uint32 1>,)"; gsettings answers "false" when the desktop has animations off
 export function systemReduced(portal, gnome) {
@@ -36,15 +44,13 @@ const PORTAL = ["call", "--session", "--timeout", "2", "--dest", "org.freedeskto
 export function watchSystemMotion(cx) {
   if (checking()) return;
   const out = async (cmd, args) => { try { const r = await exec(cmd, args, { timeout: 5000 }); return r.code === 0 ? r.stdout : ""; } catch { return ""; } };
-  const read = (cx2) => cx2.spawn(async () => {
+  repeat(cx, 15000, async () => {
     const option = layoutOptions().reduce_motion;
     if (option === "on" || option === "off") return;
     const portal = await out("gdbus", PORTAL);
     const next = systemReduced(portal, portal ? "" : await out("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]));
     if (next !== (shared("dactyl.motion.system") ?? false)) setShared("dactyl.motion.system", next);
-  });
-  read(cx);
-  cx.timer.every(15000, read);
+  }, behind);
 }
 
 // the ids of a row or column of items, with the ones coming, going or moving.
@@ -196,6 +202,11 @@ export class Folds {
     }
     this.was.set(id, folded);
     return folded || Date.now() < (this.until.get(id) ?? 0);
+  }
+
+  // folded, and done closing
+  shut(id) {
+    return this.was.get(id) === true && Date.now() >= (this.until.get(id) ?? 0);
   }
 }
 

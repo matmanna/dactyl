@@ -38,6 +38,7 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 
 - `bench/windows.py` starts each desktop window on a virtual display (Xvfb) and measures it
   - time from start until 10% of the display shows the color its terminal prints, checked about every 20 ms
+  - for dactyl, the same again from the start of `run-dactyl.sh`, which is what the app menu entry runs
   - memory: proportional set size of the window's processes, without its server, 3 s later
   - cpu of the same processes over 3 s with one idle terminal
 - each window is opened once untimed, then once per round with the others
@@ -45,6 +46,14 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 - rexia and [rex-rune](https://github.com/shuv1337/rex-rune) are unofficial linux windows for the rex server, each by its own developer. both use the same rex server, so they appear here and not in the server table
 - dactyl's telemetry is off, and herdr-app's telemetry and updates are off
 - needs `Xvfb`, `xwd` and a vulkan driver that draws to a plain X server; `VK_DRIVER_FILES` picks one. `--shots DIR` saves a screenshot of each window and needs `import`
+
+## launcher
+
+- `bench/launch.py` times `clients/linux/setup/run-dactyl.sh` with a stand-in for the window app, so it needs no display and starts no dactyl-core
+  - until the window process starts: on a new home, and with nothing changed since the last launch
+  - until the launcher returns. the stand-in answers at once, so this is the launcher's own waiting
+- 10 runs of each in a scratch home. `--runs N`, `--base DIR` for the scratch folder
+- `--source DIR` measures another checkout; repeat it to compare two, which then take turns
 
 ## blocks
 

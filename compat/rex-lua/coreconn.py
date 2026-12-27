@@ -1,4 +1,5 @@
 """one connection to dactyl-core: its unix socket when that is plainly the user's own, else `dcore connect`"""
+import errno
 import io
 import os
 import re
@@ -65,6 +66,16 @@ def ours(path):
     folder, sock = os.lstat(os.path.dirname(path)), os.lstat(path)
     return (stat.S_ISDIR(folder.st_mode) and folder.st_uid == me and not folder.st_mode & 0o022
             and stat.S_ISSOCK(sock.st_mode) and sock.st_uid == me)
+
+
+def private_dir(path):
+    """the folder at path, made if need be, for this user only. raises OSError when it is a link or not this user's"""
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise PermissionError(errno.EPERM, "not a folder of yours", path)
+    os.chmod(path, 0o700)
+    return path
 
 
 class Input:

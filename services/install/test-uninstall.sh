@@ -67,6 +67,22 @@ cp "$BOB" "$D/bob.before"
 add
 eq "the install adds hooks" "$(grep -c claude-resume-hook "$CLAUDE")" 2
 eq "and the service" "$(there "$UNIT")" yes
+eq "the backups have the mode of the settings" "$(mode "$CLAUDE.bak-dactyl") $(mode "$BOB.bak-dactyl")" "600 640"
+eq "a backup is private while it is written" "$(cd "$D" && echo '{}' >one.json && echo old >one.json.bak-dactyl &&
+  chmod 600 one.json && chmod 644 one.json.bak-dactyl && python3 -B - "$REPO/clients/linux/setup" <<'EOF'
+import os, pathlib, shutil, sys
+sys.path.insert(0, sys.argv[1])
+import agents
+copy, modes = shutil.copyfileobj, []
+def watched(f, to):
+    copy(f, to)
+    modes.append(oct(os.fstat(to.fileno()).st_mode & 0o777))
+shutil.copyfileobj = watched
+backup = pathlib.Path("one.json.bak-dactyl")
+agents.back_up(pathlib.Path("one.json"), backup)
+print(*modes, oct(backup.stat().st_mode & 0o777), backup.read_text().strip())
+EOF
+)" "0o600 0o600 {}"
 : >"$D/systemctl.log"
 out="$(remove)"
 eq "claude settings are as before" "$(diff "$D/claude.before" "$CLAUDE" || true)" ""

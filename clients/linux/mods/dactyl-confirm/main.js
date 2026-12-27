@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, shared, checking } from "herdr";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { dialogButton } from "./dactyl-button.js";
 
 const FRESH = 15000;
 
@@ -26,28 +27,21 @@ export default class DactylConfirm extends View {
     if (command) run(command, args ?? {});
   }
 
-  button(t, id, label, action, primary) {
-    const el = div().id(id).h(32).px(14).flex().items_center().justify_center().rounded(8).cursor_pointer().text_size(13).on_click(action);
-    return primary
-      ? el.bg(t.solid).text_color(t.solid_foreground).font_medium().hover((s) => s.opacity(0.9)).child(label)
-      : el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).child(label);
-  }
-
   render() {
     const t = onPopover(theme());
     const a = this.ask ?? {};
-    return this.appear.on(v_flex().id("dactyl-confirm")).w(360).p(18).gap(16).rounded(12).bg(t.popover).border(1).border_color(t.border)
+    return this.appear.on(v_flex().id("dactyl-confirm")).w(320).p(12).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         cx.stop_propagation();
         if (e.key === "escape" || e.key === "n") this.close();
         else if (e.key === "y" || e.key === "enter") this.accept();
       })
-      .child(v_flex().gap(6)
-        .child(div().text_size(14).font_semibold().text_color(t.foreground).child(a.title ?? ""))
-        .child(div().text_size(13).text_color(t.muted).child(a.body ?? "")))
-      .child(h_flex().gap(8).justify_end()
-        .child(this.button(t, "dc-cancel", "Cancel", () => this.close(), false))
-        .child(this.button(t, "dc-ok", a.label ?? "Confirm", () => this.accept(), true)));
+      .child(v_flex().px(2).pt(2).gap(4)
+        .child(div().text_size(13).font_medium().text_color(t.foreground).child(a.title ?? ""))
+        .child(div().text_size(12).line_height("17px").text_color(t.muted).child(a.body ?? "")))
+      .child(h_flex().gap(4).justify_end()
+        .child(dialogButton(t, "dc-cancel", "Cancel", { key: "Esc" }).on_click(() => this.close()))
+        .child(dialogButton(t, "dc-ok", a.label ?? "Confirm", { key: "Enter", strong: true }).on_click(() => this.accept())));
   }
 }

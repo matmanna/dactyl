@@ -17,8 +17,8 @@ TILE = 64
 SIZE = re.compile(r'(<svg\b[^>]*?) width="([\d.]+)" height="([\d.]+)"')
 
 
-def main():
-    icons = pathlib.Path(sys.argv[1])
+def main(folder):
+    icons = pathlib.Path(folder)
     for group in ("tiles", "si", "deck/tiles", "deck/si"):
         outs = [(icons / "small" / str(h) / group, h / TILE) for h in HEIGHTS]
         for out, _ in outs:
@@ -33,4 +33,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1])

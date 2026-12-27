@@ -35,6 +35,12 @@ done
 # windows powershell reads a script without a byte order mark in the machine's own code page
 eq "the windows scripts are ascii" "$(LC_ALL=C grep -l '[^ -~]' "$HERE"/*.ps1 "$REPO/clients/linux/setup/merge.ps1" || true)" ""
 
+for name in Read-Version Compare-Version; do
+  one() { sed -n "/^function $name(/,/^}/p" "$HERE/$1.ps1"; }
+  has "update.ps1 has $name" "$(one update)" "return"
+  eq "install.ps1 and update.ps1 have the same $name" "$(one install)" "$(one update)"
+done
+
 launcher="$(sed -n '/\$launcher = @"/,/^"@/p' "$HERE/install.ps1")"
 has "the windows launcher finds the window app through the profile" "$launcher" '"%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe"'
 case "$launcher" in *'$share'* | *'$appHome'* | *'$coreExe'*) paths=yes ;; *) paths=no ;; esac
@@ -93,6 +99,28 @@ release 0.1.0-beta.1 0.1.23 0.1.21
 (cd "$D/site" && exec python3 -m http.server "$PORT" --bind 127.0.0.1) >/dev/null 2>&1 &
 SERVER=$!
 for _ in $(seq 50); do curl -fs "$URL/install.sh" -o /dev/null && break; sleep 0.1; done
+
+# cut <script> <argument>...: runs the first part of a script from a pipe, for many lengths. curl and python3 only leave a mark
+mkdir -p "$D/cut/bin" "$D/cut/home/.local/share/dactyl" "$D/cut/tmp"
+echo kept >"$D/cut/home/.local/share/dactyl/file"
+for tool in curl python3 mktemp rm; do printf '#!/bin/sh\necho %s >>"%s"\n' "$tool" "$D/cut/ran" >"$D/cut/bin/$tool"; done
+chmod +x "$D/cut/bin"/*
+cut_run() {
+  env -i HOME="$D/cut/home" PATH="$D/cut/bin:/usr/bin:/bin" TMPDIR="$D/cut/tmp" XDG_RUNTIME_DIR="$D/run" \
+    DC_SESSION=cut-test DACTYL_RELEASES_URL="$URL" DACTYL_SYSTEM_SHARE="$D/none" sh >/dev/null 2>&1
+}
+for name in install uninstall; do
+  eq "$name.sh calls main on its last line" "$(tail -n 1 "$HERE/$name.sh")" 'main "$@"'
+  size=$(($(wc -c <"$HERE/$name.sh") - 11))
+  for at in $(seq 1 211 "$size") $((size - 3)) $((size - 2)) $((size - 1)) "$size"; do
+    head -c "$at" "$HERE/$name.sh" | cut_run || true
+  done
+  eq "a part of $name.sh runs no command" "$([ ! -e "$D/cut/ran" ] || sort -u "$D/cut/ran")" ""
+  eq "a part of $name.sh changes no file" "$(cd "$D/cut" && find home tmp -type f)" "home/.local/share/dactyl/file"
+  cut_run <"$HERE/$name.sh" || true
+  eq "all of $name.sh runs from a pipe" "$([ -e "$D/cut/ran" ] && echo ran)" ran
+  rm -f "$D/cut/ran"
+done
 
 # files with the names of python modules in the folder it is run from
 mkdir "$D/elsewhere"

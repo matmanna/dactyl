@@ -140,6 +140,7 @@ speed (what clients and programs get is unchanged):
 
 - `crates/dactyl-core/src/relay.rs`, `relay/graphics.rs`, `resume/protocol.rs`: text, plain sequences and image data are passed over in runs, not looked at one byte at a time
 - `crates/dactyl-core/src/wire.rs`, `viewers.rs`: queued output is copied in slices, newlines are counted in blocks
+- `crates/dactyl-core/src/holder/output.rs`, `holder_proto.rs`, `relay.rs`, `runtime.rs`, `runtime/holders.rs`, `viewers.rs`: terminal output goes through buffers that are used again, not new ones for each read. musl's malloc maps and unmaps memory for each new one
 - `crates/dactyl-core/src/foreground.rs`, `input.rs`, `holder.rs`: fewer wakeups while idle
 
 reporting:

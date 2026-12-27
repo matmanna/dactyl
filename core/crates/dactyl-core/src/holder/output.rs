@@ -69,6 +69,8 @@ struct State {
     next_serial: u64,
     ready: VecDeque<u32>,
     metadata: usize,
+    /// The last written frame and the last emptied queue, for the next ones.
+    spare: (Vec<u8>, VecDeque<u8>),
 }
 
 impl State {
@@ -107,6 +109,7 @@ impl OutputQueue {
                 next_serial: 0,
                 ready: VecDeque::new(),
                 metadata: 0,
+                spare: Default::default(),
             }),
             ready: Condvar::new(),
             changed: Condvar::new(),
@@ -123,11 +126,13 @@ impl OutputQueue {
         if state.phase != Phase::Live {
             return None;
         }
-        let lane = state.enqueue(id);
-        match lane.items.back_mut() {
-            Some(Item::Output(pending)) => pending.extend(bytes),
-            _ => lane.items.push_back(Item::Output(bytes.iter().copied().collect())),
+        if !matches!(state.lanes.get(&id).and_then(|lane| lane.items.back()), Some(Item::Output(_))) {
+            let empty = std::mem::take(&mut state.spare.1);
+            state.enqueue(id).items.push_back(Item::Output(empty));
         }
+        let lane = state.lanes.get_mut(&id).expect("just queued");
+        let Some(Item::Output(pending)) = lane.items.back_mut() else { unreachable!() };
+        pending.extend(bytes);
         lane.bytes += bytes.len();
         // Each terminal has one producer. At most one read crosses the high watermark.
         let pause = (lane.bytes > HIGH).then_some(Ticket { id, serial: lane.serial });
@@ -196,6 +201,7 @@ impl OutputQueue {
         if !state.startup.is_empty() {
             return Some(Write::Startup(std::mem::take(&mut state.startup)));
         }
+        let state = &mut *state;
         let Some(id) = state.ready.pop_front() else {
             state.phase = Phase::Finishing;
             return Some(Write::Bye(proto::frame(proto::BYE, 0, &[])));
@@ -205,7 +211,9 @@ impl OutputQueue {
         let write = match lane.items.front_mut().expect("ready item") {
             Item::Output(pending) => {
                 let len = pending.len().min(TURN);
-                let mut frame = Vec::with_capacity(HEADER + len);
+                let mut frame = std::mem::take(&mut state.spare.0);
+                frame.clear();
+                frame.reserve(HEADER + len);
                 frame.push(proto::OUTPUT);
                 frame.extend_from_slice(&id.to_le_bytes());
                 frame.extend_from_slice(&(len as u32).to_le_bytes());
@@ -214,8 +222,11 @@ impl OutputQueue {
                 frame.extend_from_slice(&head[..split]);
                 frame.extend_from_slice(&tail[..len - split]);
                 drop(pending.drain(..len));
-                if pending.is_empty() {
-                    lane.items.pop_front();
+                if pending.is_empty()
+                    && let Some(Item::Output(emptied)) = lane.items.pop_front()
+                    && emptied.capacity() <= proto::REUSE
+                {
+                    state.spare.1 = emptied;
                 }
                 Write::Output { ticket, frame }
             }
@@ -236,7 +247,11 @@ impl OutputQueue {
             return;
         }
         let (ticket, bytes) = match write {
-            Write::Output { ticket, frame } => (ticket, frame.len() - HEADER),
+            Write::Output { ticket, frame } => {
+                let bytes = frame.len() - HEADER;
+                state.spare.0 = frame;
+                (ticket, bytes)
+            }
             Write::Response { ticket, cost, .. } => {
                 state.metadata -= cost;
                 (ticket, 0)
@@ -355,6 +370,22 @@ mod tests {
             assert_eq!(&got[id][stream.len()..], if id == 0 { suffix.as_slice() } else { &[] });
         }
         assert_eq!(got[3], b"e");
+    }
+
+    #[test]
+    fn output_reuses_the_buffers_of_the_write_before_it() {
+        let queue = OutputQueue::new(vec![]);
+        let mut used = Vec::new();
+        for bytes in [&[b'x'; TURN][..], b"short"] {
+            output(&queue, 1, bytes);
+            let write = next(&queue);
+            let (_, _, payload) = proto::read(&mut write.frame()).unwrap().unwrap();
+            assert_eq!(payload, bytes);
+            used.push((write.frame().as_ptr(), queue.lock().spare.1.capacity()));
+            queue.complete(write);
+        }
+        assert_eq!(used[0], used[1]);
+        assert!(used[0].1 >= TURN);
     }
 
     #[test]
