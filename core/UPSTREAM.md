@@ -116,7 +116,7 @@ fixes:
 
 - `crates/dactyl-core/src/machines.rs`: scp gets `scp://host:port/` for a windows machine with a port, and a refused release list is shown as it is. `tests/machines.rs` checks the address
 - `scripts/upgrade-test.sh`: works in `core/`, fetches ghostty with `fetch-ghostty.sh`, removes its worktree, and keeps the old build in the user's cache folder
-- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.9's, and the last tag's schema and version are checked when the checkout has tags
+- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.10's, and the last tag's schema and version are checked when the checkout has tags
 - `distribution/macos-signing.md`, `docs/security.md`: say what Dactyl's releases do
 
 - `crates/dactyl-core/src/holder.rs`, `client.rs`: a new holder waits for its first core as long as that core tries (15 s), where it left after `DC_HOLDER_GRACE_MS`. test in `tests/holder_output.rs`
