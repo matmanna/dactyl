@@ -7,6 +7,7 @@ import { PLACES, targetFor } from "./dactyl-blocks.js";
 import { initialValues, checkValues } from "./dactyl-blockform.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { dialogButton } from "./dactyl-button.js";
 
 const FRESH = 15000;
 const TYPED = ["text", "path", "json", "integer", "number"];
@@ -141,12 +142,6 @@ export default class DactylBlockForm extends View {
     if (!block) return this.appear.on(shell);
     const { errors, ready } = this.check();
     const last = this.fields.length;
-    const button = (id, label, action, primary) => {
-      const el = div().id(id).h(32).px(14).flex().items_center().justify_center().rounded(8).cursor_pointer().text_size(13).on_click(action);
-      return primary
-        ? el.bg(t.solid).text_color(t.solid_foreground).font_medium().opacity(ready && !this.busy ? 1 : 0.4).child(label)
-        : el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).child(label);
-    };
     const turn = (by) => (_e, cx) => { this.focus((this.at + by) % (last + 1)); cx.notify(); };
     return this.appear.on(shell)
       .key_context(CONTEXT)
@@ -169,7 +164,7 @@ export default class DactylBlockForm extends View {
         cx.notify();
       })
       .child(v_flex().px(18).gap(4)
-        .child(div().text_size(14).font_semibold().text_color(t.foreground).child(block.title))
+        .child(div().text_size(15).font_medium().text_color(t.foreground).child(block.title))
         .when(Boolean(block.about), (e) => e.child(div().text_size(13).text_color(t.muted).child(block.about))))
       .child(v_flex().id("bf-rows").track_scroll(this.scroller).overflow_y_scroll().max_h(520).w_full().px(8)
         .children(this.fields.map((f, i) => this.row(t, f, i, errors)))
@@ -179,8 +174,8 @@ export default class DactylBlockForm extends View {
           .child(div().text_size(13).text_color(t.foreground).child("Open in"))
           .child(this.segments(t, "bf-place", PLACES, this.place, (v) => { this.place = v; }))))
       .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.needs ?? t.blocked).child(this.error)))
-      .child(h_flex().px(18).pt(4).gap(8).justify_end()
-        .child(button("bf-cancel", "Cancel", () => this.close(), false))
-        .child(button("bf-open", "Open", (_e, cx) => this.open(cx), true)));
+      .child(h_flex().px(18).pt(4).gap(4).justify_end()
+        .child(dialogButton(t, "bf-cancel", "Cancel", { key: "Esc" }).on_click(() => this.close()))
+        .child(dialogButton(t, "bf-open", "Open", { key: "Enter", strong: true }).opacity(ready && !this.busy ? 1 : 0.4).on_click((_e, cx) => this.open(cx))));
   }
 }

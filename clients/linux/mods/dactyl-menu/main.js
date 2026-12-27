@@ -10,6 +10,7 @@ import { paletteOf } from "./dactyl-look.js";
 import { wear, shownTheme } from "./dactyl-wear.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { dialogButton } from "./dactyl-button.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { blockRows } from "./dactyl-blocks.js";
 
@@ -222,16 +223,13 @@ export default class DactylMenu extends View {
   render(cx) {
     const t = onPopover(theme());
     const box = this.appear.on(v_flex().id("dactyl-menu")).track_focus(this.handle).w_full().min_h(0).p(5).rounded(12).bg(t.popover).border(props()?.tab ? 0 : 1).border_color(t.border).text_size(12.8);
-    const button = (id, label, action, strong) =>
-      div().id(id).h(28).px(12).flex().items_center().rounded(7).cursor_pointer()
-        .text_color(strong ? t.foreground : t.muted).when(strong, (e) => e.bg(t.selected))
-        .hover((s) => s.bg(t.hover)).on_click(action).child(label);
+    const button = (id, label, action, strong) => dialogButton(t, id, label, { key: strong ? "Enter" : "Esc", strong }).on_click(action);
     if (this.mode === "name") {
       return box.p(10).gap(10)
         .on_key_down((e) => { if (e.key === "escape") this.close(); })
         .child(div().text_color(t.muted).child("Group name"))
         .child(Input.new(this.input))
-        .child(h_flex().gap(6).justify_end()
+        .child(h_flex().gap(4).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
           .child(button("dm-save", "Save", (_e, cx) => this.finish(cx), true)));
     }
@@ -249,7 +247,7 @@ export default class DactylMenu extends View {
         .on_key_down((e, cx) => { if (e.key === "escape") this.close(); else if (e.key === "enter") remove(cx); })
         .child(div().text_color(t.foreground).child(`Delete ${group?.name ?? "group"}?`))
         .child(div().text_size(12).text_color(t.muted).child("Its sessions stay open and move out of the group."))
-        .child(h_flex().gap(6).justify_end()
+        .child(h_flex().gap(4).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
           .child(button("dm-delete", "Delete", (_e, cx) => remove(cx), true)));
     }

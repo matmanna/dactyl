@@ -5,6 +5,7 @@ import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { reduced } from "./dactyl-motion.js";
 import { wear } from "./dactyl-wear.js";
 import { Elastic } from "./dactyl-scroll.js";
+import { dialogButton } from "./dactyl-button.js";
 
 // with reduce motion the card and the mascot are simply where they end up
 const ease = (el, prop, duration) => (reduced() ? el : el.transition(prop, { duration, easing: "ease-in-out" }));
@@ -237,36 +238,43 @@ export default class DactylWelcome extends View {
     return h_flex().size_full().p(4).gap(5).rounded(6).bg(c.chrome ?? c.background).children(parts);
   }
 
-  group(t, title, wide, tiles) {
-    return v_flex().flex_grow(wide).flex_basis(0).min_w(0).gap(8)
-      .child(div().text_size(12).text_color(t.muted).child(title))
-      .child(h_flex().w_full().gap(10).children(tiles));
+  segments(t, key, list, now) {
+    const wash = /^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? `${t.foreground.slice(0, 7)}1A` : t.selected;
+    return h_flex().flex_none().p(2).gap(2).rounded(9).border(1).border_color(t.border)
+      .children(list.map(([value, label]) =>
+        div().id(`welcome-${key}-${value}`).h(24).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12)
+          .text_color(value === now ? t.foreground : t.muted)
+          .when(value === now, (e) => e.bg(wash).font_medium())
+          .hover((h) => h.text_color(t.foreground))
+          .on_click((_e, cx) => this.pick(key, value, cx)).child(label)));
+  }
+
+  option(t, title, key, list, now) {
+    return h_flex().w_full().h(32).items_center()
+      .child(div().flex_1().text_color(t.foreground).child(title))
+      .child(this.segments(t, key, list, now));
   }
 
   sheet(t, v) {
     const colors = (name) => v.all.find((x) => x.name === name)?.colors ?? t;
-    const plain = v.glass ? colors(LOOKS[Math.max(0, v.at)]?.theme) : t;
     const half = (name, opts) => div().flex_1().h_full().overflow_hidden().child(this.picture(colors(name), opts));
     const looks = LOOKS.map((l, i) => this.tile(t, `look-${l.id}`, l.label, i === v.at,
       l.other ? h_flex().size_full().child(half(l.theme)).child(half(l.other, { side: "right" })) : this.picture(colors(l.theme)),
       (cx) => this.wear(i, cx), i));
-    const row = (key, list, now, draw) => list.map(([value, label]) => this.tile(t, `${key}-${value}`, label, value === now, this.picture(plain, draw(value)), (cx) => this.pick(key, value, cx)));
-    const start = h_flex().id("welcome-start").h(36).px(20).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground)
-      .font_medium().cursor_pointer().hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.start(cx))
-      .child(spaces().length === 0 ? "Open a terminal" : "Done");
+    const start = dialogButton(t, "welcome-start", spaces().length === 0 ? "Open a terminal" : "Done", { key: "Enter", strong: true })
+      .on_click((_e, cx) => this.start(cx));
     const rows = v_flex().w_full().gap(16)
-      .child(this.group(t, "Look", 1, looks))
-      .child(h_flex().w_full().gap(24).items_start()
-        .child(this.group(t, "Sidebar", 3, row("sidebar", SIDEBAR, v.side, (x) => ({ side: x, bar: v.bar }))))
-        .child(this.group(t, "Tab bar", 2, row("bar", BAR, v.bar, (x) => ({ side: "hidden", bar: x })))))
-      .child(h_flex().w_full().gap(24).items_start()
-        .child(this.group(t, "Window", 1, row("window", WINDOW, v.glass ? "glass" : "solid", (x) => ({ side: v.side, bar: v.bar, clear: x === "glass" }))))
-        .child(this.group(t, "Panes", 1, row("pane_gaps", GAPS, v.gaps === "off" ? "off" : "8", (x) => ({ side: "hidden", bar: v.bar, gap: x === "off" ? 0 : 5 })))));
-    return v_flex().w_full().max_h_full().px(28).pt(8).pb(24).gap(20).rounded(12).bg(t.popover).text_size(13).border(1).border_color(t.border)
+      .child(h_flex().w_full().gap(10).children(looks))
+      .child(v_flex().w_full()
+        .child(this.option(t, "Sidebar", "sidebar", SIDEBAR, v.side))
+        .child(this.option(t, "Tab bar", "bar", BAR, v.bar))
+        .child(this.option(t, "Window", "window", WINDOW, v.glass ? "glass" : "solid"))
+        .child(this.option(t, "Panes", "pane_gaps", GAPS, v.gaps === "off" ? "off" : "8")));
+    return v_flex().w_full().max_h_full().px(24).pt(8).pb(16).gap(16).rounded(12).bg(t.popover).text_size(13).border(1).border_color(t.border)
       .child(v_flex().items_center().gap(6).flex_none()
         .child(div().size(STAGE).flex_none())
         .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Make yourself at home"))
-        .child(div().text_color(t.muted).child("Close this window any time. Your terminals keep running.")))
+        .child(div().text_color(t.muted).child("Close Dactyl any time. Your terminals keep running.")))
       .child(this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).pt(10).children(this.elastic.rows([rows])))
       .child(h_flex().justify_center().flex_none().child(start));
   }
@@ -277,7 +285,7 @@ export default class DactylWelcome extends View {
     const chrome = this.old?.t.chrome ?? "#000000";
     const old = ease(div().id("welcome-old").absolute().inset_0().opacity(this.old && !this.old.gone ? 1 : 0), "opacity", this.old?.gone ? DISSOLVE : 1)
       .children(this.old ? [this.sheet(this.old.t, this.old.view)] : []);
-    const card = ease(give(v_flex().id("dactyl-welcome").w(640).max_w_full().max_h_full().rounded(12).shadow_xl()
+    const card = ease(give(v_flex().id("dactyl-welcome").w(560).max_w_full().max_h_full().rounded(12)
       .relative().top(this.shown ? 0 : 28), "top", { response: 420, damping: 0.6 })
       .opacity(this.shown ? 1 : 0), "opacity", 180)
       .child(this.sheet(theme(), v))
