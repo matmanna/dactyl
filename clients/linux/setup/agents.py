@@ -44,6 +44,18 @@ def remember(share, key, off):
     (share / "agents-off.json").write_text(json.dumps(sorted(keys)) + "\n")
 
 
+def back_up(path, backup):
+    fd, new = tempfile.mkstemp(dir=backup.parent, prefix=".dactyl-")
+    try:
+        with os.fdopen(fd, "wb") as to, open(path, "rb") as f:
+            shutil.copyfileobj(f, to)
+            os.fchmod(to.fileno(), os.fstat(f.fileno()).st_mode & 0o7777)
+        os.replace(new, backup)
+    finally:
+        if os.path.exists(new):
+            os.unlink(new)
+
+
 def add_hooks(name, settings, script, events):
     if not settings.parent.exists():
         print(f"{name} not found, hook not added")
@@ -59,7 +71,7 @@ def add_hooks(name, settings, script, events):
             changed = True
     if changed:
         if settings.exists():
-            shutil.copyfile(settings, settings.with_suffix(".json.bak-dactyl"))
+            back_up(settings, settings.with_suffix(".json.bak-dactyl"))
         settings.write_text(json.dumps(data, indent=2) + "\n")
         print(f"added hooks to {settings}")
     else:

@@ -17,6 +17,7 @@ import base64
 import fcntl
 import json
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -30,6 +31,7 @@ sys.path[:0] = [str(COMPAT / "rex-cli"), str(COMPAT / "rex-lua")]
 
 import agentprompts
 import appaccess
+import coreconn
 import rexlayout
 
 SERVER_NAME = "dactyl-mcp"
@@ -147,21 +149,20 @@ def find_core():
 CORE = find_core()
 
 
-def core(*args, timeout=60, input_text=None):
+def core(*args, timeout=60):
     """Run the core's command and return (exit_code, stdout, stderr). Ends it when access goes away."""
     try:
         p = subprocess.Popen([CORE, *args], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             stdin=subprocess.DEVNULL if input_text is None else subprocess.PIPE)
+                             stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         return 127, "", f"{CORE} not found: install dactyl-core, or set DACTYL_CORE to its path"
     end = time.monotonic() + timeout
     try:
         while True:
             try:
-                out, err = p.communicate(input_text, timeout=0.5)
+                out, err = p.communicate(timeout=0.5)
                 return p.returncode, out, err
             except subprocess.TimeoutExpired:
-                input_text = None
                 still_allowed()
                 if time.monotonic() > end:
                     return 124, "", f"{CORE} timeout after {timeout}s"
@@ -175,11 +176,12 @@ class CallError(Exception):
     def __init__(self, error):
         super().__init__(error.get("message") or "the call failed")
         self.kind = (error.get("data") or {}).get("kind")
+        self.hint = (error.get("data") or {}).get("hint")
         self.code = error.get("code")
 
 
 class Link:
-    """dactyl-core's API through `connect`, for what its commands cannot do"""
+    """dactyl-core's API through `connect`, for what its commands cannot do and for text a caller gives"""
 
     def __enter__(self):
         try:
@@ -215,15 +217,29 @@ class Link:
                         raise CallError({"message": f"{method} timed out"})
             line, self.buf = self.buf.split(b"\n", 1)
             got = json.loads(line)
-            if got.get("id") == self.n:
+            # a request the core cannot parse is answered without its id
+            if got.get("id") == self.n or got.get("id") is None and "error" in got:
                 if "error" in got:
                     raise CallError(got["error"])
                 return got.get("result")
 
 
-def core_json(*args, timeout=60, input_text=None):
+def told(e):
+    return {"error": f"{e}: {e.hint}" if e.hint else str(e)}
+
+
+def ask(method, params, timeout=60):
+    """one call over a Link: its result, or {"error": ...}"""
+    try:
+        with Link() as link:
+            return link(method, params, timeout)
+    except CallError as e:
+        return told(e)
+
+
+def core_json(*args, timeout=60):
     """The command's JSON, or {"error": ...}. Runs it once: many of these act on a terminal."""
-    code, out, err = core(*args[:1], "--json", *args[1:], timeout=timeout, input_text=input_text)
+    code, out, err = core(*args[:1], "--json", *args[1:], timeout=timeout)
     if code != 0:
         return {"error": err.strip() or out.strip() or f"exit {code}", "code": code}
     if not out.strip():
@@ -341,12 +357,45 @@ def tool_schemas():
 
 # --- tool implementations ---------------------------------------------------
 
-def options(args, *names):
-    return [f"--{n}={args[n]}" for n in names if args.get(n)]
+def given(args, *names):
+    return {n: args[n] for n in names if args.get(n)}
 
 
 def command(args):
-    return ["sh", "-c", args["line"]] if args.get("line") else list(args.get("argv") or [])
+    """argv or line as dactyl-core's own commands send it: one string with spaces or shell signs is a line"""
+    if args.get("line"):
+        return {"argv": ["sh", "-c", args["line"]]}
+    argv = list(args.get("argv") or [])
+    if len(argv) == 1 and re.search(r"[\s;|&<>$`*?(){}~'\"]", argv[0]):
+        return {"line": argv[0]}
+    return {"argv": argv}
+
+
+def place(args):
+    """the machine and folder: a folder here starts from this server's, not from the core's"""
+    if args.get("on"):
+        return given(args, "on", "cwd")
+    try:
+        here, named = os.getcwd(), os.environ.get("PWD")
+        if named and os.path.realpath(named) == os.path.realpath(here):
+            here = named
+    except OSError:
+        return given(args, "cwd")
+    return {"cwd": os.path.join(here, args["cwd"]) if args.get("cwd") else here}
+
+
+def row(rec):
+    """a terminal as `dactyl-core ls --json` lists it"""
+    out = {k: rec[k] for k in ("address", "name", "template", "parent", "state", "turn", "exit_code", "signal", "reason", "cwd")
+           if rec.get(k) is not None}
+    said = rec.get("status") or agentprompts.report(rec)
+    if said:
+        out["status"] = said["state"]
+    out["agent"] = (rec.get("status") or {}).get("app") or os.path.basename((rec.get("argv") or [""])[0])
+    where = (rec.get("labels") or {}).get("where")
+    if where:
+        out["where"] = where
+    return out
 
 
 PERSON = "it waits for a person, so nothing was typed. only the user can answer it, in Dactyl"
@@ -398,6 +447,35 @@ def press(address, keys):
     return done if keys else {"error": "give at least one key"}
 
 
+def caller():
+    """who dactyl-core's own commands say is asking when this server runs them"""
+    terminal, sock = os.environ.get("DC_TERMINAL_ID"), os.environ.get("DC_TERMINAL_SOCKET")
+    if terminal and (sock is None or coreconn.socket_path(os.environ) in (None, sock)):
+        return terminal
+    return f"ppid:{os.getpid()}"
+
+
+def interrupt(address):
+    with Link() as link:
+        if waits(link, address):
+            raise Refused(PERSON)
+        rec = link("terminal.get", {"terminal": address})
+        if not rec.get("reported"):
+            return link("terminal.interrupt", {"terminal": address})
+        # terminal.interrupt also presses its key on a program that waits. terminal.write does not
+        key = rec.get("stop") or "esc"
+        for last in (False, True):
+            try:
+                write(link, address, [{"key": key}])
+                break
+            except CallError as e:
+                # core gives a program in its first 10 s up to 5 s to stop drawing
+                if last or e.kind != "unavailable":
+                    raise
+        end = link("terminal.wait", {"terminal": address, "timeout": 10})
+    return {"outcome": "exited" if end["reason"] == "exit" else "stopped" if end["ended"] else "still_working", "key": key}
+
+
 def send_in_two(address, rec, message, wait, timeout):
     """paste and enter as two writes: a prompt that opens between them must not get the enter"""
     with Link() as link:
@@ -427,7 +505,9 @@ def call_tool(name, args):
     if killed():
         return run_tool(app, name, args)
     HELD["limits"] = limits(app)
-    if args.get("terminal"):
+    if "terminal" in args:
+        if not isinstance(args["terminal"], str) or not args["terminal"].strip():
+            return {"error": "terminal must be an address such as t7, or a name"}
         args = {**args, "terminal": reach(app, args["terminal"])}
     result = run_tool(app, name, args)
     still_allowed()
@@ -446,7 +526,7 @@ def run_tool(app, name, args):
 
     if name == "dactyl_prompt_list":
         with Link() as link:
-            if args.get("terminal"):
+            if "terminal" in args:
                 records = [link("terminal.get", {"terminal": args["terminal"]})]
             else:
                 records = visible(app, link).values()
@@ -464,17 +544,19 @@ def run_tool(app, name, args):
         return core_json("machine", "ls")
 
     if name == "dactyl_list_terminals":
-        a = ["ls"]
-        if args.get("all"):
-            a.append("--all")
-        for k, v in (args.get("labels") or {}).items():
-            a.append(f"--label={k}={v}")
-        got = core_json(*a)
-        if limited and "terminals" in got:
+        labels = {k: str(v) for k, v in (args.get("labels") or {}).items()}
+        got = ask("terminal.list", {"all": bool(args.get("all")), "labels": labels})
+        if "error" in got:
+            return got
+        rows = [row(t) for t in got["terminals"]]
+        if limited:
             with Link() as link:
                 seen = visible(app, link)
-            return {"terminals": [t for t in got["terminals"] if t["address"] in seen]}
-        return got
+            return {"terminals": [t for t in rows if t["address"] in seen]}
+        out = {"terminals": rows, "hidden_finished": got.get("hidden_finished")}
+        if got.get("machines"):
+            out["machines"] = [{k: m[k] for k in ("name", "state", "since_ms", "why") if m.get(k) is not None} for m in got["machines"]]
+        return out
 
     if name == "dactyl_get_terminal":
         return core_json("get", "--", args["terminal"])
@@ -486,43 +568,46 @@ def run_tool(app, name, args):
         return out
 
     if name == "dactyl_start_terminal":
-        a = ["run"]
-        if args.get("bg", True):
-            a.append("--bg")
-        if args.get("keep"):
-            a.append("--keep")
-        a += options(args, "name", "cwd", "on")
-        return core_json(*a, "--", *command(args), timeout=60 if args.get("bg", True) else 200)
+        bg = args.get("bg", True)
+        got = ask("terminal.run", {**command(args), **place(args), **given(args, "name"), "caller": caller(),
+                                   "keep": bool(args.get("keep")), "wait": not bg, "die_with_parent": True},
+                  timeout=60 if bg else 200)
+        if "error" in got:
+            return got
+        return {**row(got), **{k: got[k] for k in ("first_message", "wait", "output") if k in got}}
 
     if name == "dactyl_send_text":
-        a = ["send"]
         timeout = args.get("timeout") or 180
         with Link() as link:
             if waits(link, args["terminal"]):
                 raise Refused(PERSON)
             rec = link("terminal.get", {"terminal": args["terminal"]})
-        status = rec.get("status")
-        if status["state"] == "working" if status else agentprompts.runs_agent(rec):
-            return send_in_two(args["terminal"], rec, args["text"], args.get("wait"), timeout)
-        if args.get("wait"):
-            a += ["--wait", f"--timeout={timeout}"]
-        got = core_json(*a, "--", args["terminal"], args["text"], timeout=timeout + 20 if args.get("wait") else 60)
-        if '"kind":"blocked"' in str(got.get("error")).replace(" ", ""):
-            raise Refused(PERSON)
-        return got
+            status = rec.get("status")
+            if not (status["state"] == "working" if status else agentprompts.runs_agent(rec)):
+                said = {"terminal": args["terminal"], "text": args["text"], "caller": caller()}
+                if args.get("wait"):
+                    said.update(wait=True, timeout=timeout)
+                try:
+                    return link("terminal.send", said, timeout=timeout + 20 if args.get("wait") else 60)
+                except CallError as e:
+                    if e.kind == "blocked":
+                        raise Refused(PERSON)
+                    return told(e)
+        return send_in_two(args["terminal"], rec, args["text"], args.get("wait"), timeout)
 
     if name == "dactyl_send_keys":
         return press(args["terminal"], args["keys"])
 
     if name == "dactyl_wait_terminal":
         timeout = args.get("timeout") or 180
-        return core_json("wait", f"--timeout={timeout}", *options(args, "output"), "--", args["terminal"], timeout=timeout + 20)
+        return ask("terminal.wait", {"terminal": args["terminal"], "timeout": timeout, "caller": caller(), **given(args, "output")},
+                   timeout=timeout + 20)
 
     if name == "dactyl_interrupt":
-        with Link() as link:
-            if waits(link, args["terminal"]):
-                raise Refused(PERSON)
-        return core_json("interrupt", "--", args["terminal"])
+        try:
+            return interrupt(args["terminal"])
+        except CallError as e:
+            return told(e)
 
     if name == "dactyl_kill_terminal":
         return core_json("kill", "--", args["terminal"])
@@ -537,24 +622,21 @@ def run_tool(app, name, args):
         return core_json("templates")
 
     if name == "dactyl_machine_exec":
-        argv = command(args)
-        if not argv:
+        if not (args.get("line") or args.get("argv")):
             return {"error": "give argv or line"}
         timeout = args.get("timeout") or 60
-        code, out, err = core("exec", "--json", *options(args, "on", "cwd"), f"--timeout={timeout}", "--", *argv, timeout=timeout + 20)
-        try:
-            r = json.loads(out)
-            for stream in ("stdout", "stderr"):
-                r[stream] = base64.b64decode(r[stream]).decode("utf-8", "replace")
-            return r
-        except (ValueError, KeyError, TypeError):
-            return {"error": err.strip() or out.strip() or f"exit {code}", "code": code}
+        got = ask("machine.exec", {**command(args), **place(args), "timeout": timeout}, timeout=timeout + 20)
+        for stream in ("stdout", "stderr"):
+            if stream in got:
+                got[stream] = base64.b64decode(got[stream]).decode("utf-8", "replace")
+        return got
 
     if name == "dactyl_read_file":
-        return core_json("file", "read", *options(args, "on", "offset", "limit"), "--", args["path"])
+        return ask("file.read", {"path": args["path"], **place(given(args, "on")), **given(args, "offset", "limit")})
 
     if name == "dactyl_write_file":
-        return core_json("file", "write", *options(args, "on"), "--", args["path"], input_text=args["content"])
+        return ask("file.write", {"path": args["path"], **place(given(args, "on")),
+                                  "data": base64.b64encode(args["content"].encode()).decode()})
 
     if name == "dactyl_read_audit":
         rows = [json.loads(x) for log in (AUDIT_OLD, AUDIT) if log.exists() for x in log.read_text().splitlines()]
