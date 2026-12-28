@@ -32,15 +32,15 @@ const here = (screen) => !screen.pick && !screen.block && (screen.section === "b
 function look(screen, cx, at, link, commit) {
   work(screen, cx, at, `Fetching ${link}...`, async (cx) => {
     const found = await lookAt(link, commit);
-    if (here(screen)) openSheet(screen, cx, { found, label: "Add and turn on", go: () => add(screen, cx, at, link, found) }, `Add ${found.name}?`);
+    if (here(screen)) openSheet(screen, cx, { found, label: found.needs ? "Add, switched off" : "Add and turn on", go: () => add(screen, cx, at, link, found) }, `Add ${found.name}?`);
   });
 }
 
 function add(screen, cx, at, link, found) {
   work(screen, cx, at, `Adding ${found.name}...`, async () => {
-    const done = await addPlugin(link, found.commit);
+    const done = await addPlugin(link, found.commit, !found.needs);
     if (done.error) throw new Error(`${found.name} did not load, so it is off. ${done.error}`);
-    notify({ title: `${found.name} is on`, body: newsOf(done.added), level: "success" });
+    if (done.enabled) notify({ title: `${found.name} is on`, body: newsOf(done.added), level: "success" });
   });
 }
 
@@ -79,7 +79,7 @@ export function pluginListRows(screen, add_) {
   group("Plugins");
   for (const p of now.plugins) {
     const at = `plugin-${p.name}`;
-    const error = p.error ? (p.enabled ? p.error : `Off, it did not load. ${p.error}`) : null;
+    const error = p.error ? (p.enabled || now.needs ? p.error : `Off, it did not load. ${p.error}`) : null;
     add(at, p.name, { type: "switch", value: p.enabled, set: (cx, on) => turn(screen, cx, at, p, on) }, {
       note: noteOf(screen, at, error ?? [p.description, `Commit ${short(p.commit)}`].filter(Boolean).join("\n")), bad: Boolean(error) || wrong(screen, at),
       aside: { label: "Details", press: (cx) => openPlugin(screen, cx, p.name) }, enter: (cx) => openPlugin(screen, cx, p.name), words: `plugin ${nameWords(p)}`,
@@ -117,7 +117,7 @@ export function pluginListRows(screen, add_) {
 function turn(screen, cx, at, p, on) {
   work(screen, cx, at, on ? "Turning on..." : "Turning off...", async () => {
     const done = await turnPlugin(p.name, on);
-    if (done.error) throw new Error(`It did not load, so it is off. ${done.error}`);
+    if (done.error) throw new Error(done.plugin?.needs ? done.error : `It did not load, so it is off. ${done.error}`);
     if (on && newsOf(done.added)) notify({ title: `${p.name} is on`, body: newsOf(done.added), level: "success" });
   });
 }

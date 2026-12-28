@@ -219,6 +219,10 @@ def config_file():
     return pluginstore.stub()
 
 
+def has_lua():
+    return bool(os.environ.get("DACTYL_LUA_BIN") or any(which(name) for name in ("luajit", "lua5.1", "lua51", "lua")))
+
+
 def find_lua():
     chosen = os.environ.get("DACTYL_LUA_BIN")
     if chosen:

@@ -46,7 +46,7 @@ async function plain(args) {
 }
 
 export const lookAt = (link, commit) => ask(["check", link, ...(commit ? ["--commit", commit] : []), "--json"], FETCH_MS);
-export const addPlugin = (link, commit) => changed(() => ask(["add", link, "--commit", commit, "--yes", "--json"], FETCH_MS));
+export const addPlugin = (link, commit, on = true) => changed(() => ask(["add", link, "--commit", commit, on ? "--yes" : "--off", "--json"], FETCH_MS));
 export const newerOf = (name) => ask(["update", name, "--check", "--json"], FETCH_MS);
 export const updatePlugin = (name, commit) => changed(() => ask(["update", name, "--commit", commit, "--yes", "--json"], FETCH_MS));
 export const turnPlugin = (name, on) => changed(() => ask([on ? "enable" : "disable", name, "--json"]));
@@ -62,6 +62,7 @@ export function sayings(found) {
   const out = [];
   const say = (title, what) => { if (what) out.push([title, what]); };
   const gone = (found.programs ?? []).filter((p) => !p.installed);
+  if (found.needs) say(found.needs, "It cannot load until one is installed");
   if (found.mac_only?.length) say("Made for macOS only", `Uses ${found.mac_only.join(", ")}`);
   say("Commands", list(found.actions ?? [], "title"));
   say("Blocks", list(found.blocks ?? [], "title"));

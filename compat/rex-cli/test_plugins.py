@@ -25,7 +25,8 @@ os.environ.update(ENV)
 import pluginmanager as pm  # noqa: E402
 import pluginstore as store  # noqa: E402
 
-passed = failed = 0
+passed = failed = skipped = 0
+LUA = any(shutil.which(n) for n in ("luajit", "lua5.1", "lua51", "lua"))
 
 
 def check(name, ok, detail=""):
@@ -35,6 +36,15 @@ def check(name, ok, detail=""):
     else:
         failed += 1
         print("FAIL: %s %s" % (name, str(detail)[-900:]))
+
+
+def loads(name, ok, detail=""):
+    """a check that needs a plugin to load. ok is a function: with no lua it is not run"""
+    global skipped
+    if LUA:
+        return check(name, ok(), detail)
+    skipped += 1
+    print("skip %s: no Lua on this computer" % name)
 
 
 def git(where, *args):
@@ -83,11 +93,11 @@ def listed(name):
     return next((p for p in data("list")["plugins"] if p["name"] == name), None)
 
 
-def asked(answer, *args):
+def asked(answer, *args, **more):
     """the command on a terminal, with one answer typed at its question"""
     pid, fd = pty.fork()
     if pid == 0:
-        os.execve(sys.executable, [sys.executable, "-B", REX, "plugin", *args], ENV)
+        os.execve(sys.executable, [sys.executable, "-B", REX, "plugin", *args], dict(ENV, **more))
     seen, sent, end = b"", False, time.monotonic() + 40
     while time.monotonic() < end:
         if not select.select([fd], [], [], 0.2)[0]:
@@ -158,17 +168,17 @@ with open(store.lock_file()) as f:
 check("adding it twice is refused", plugin("add", link("me/rex-clock"))[0] == 1)
 check("init.lua is not made", not os.path.exists(CONFIG + "/dactyl/init.lua"))
 code, out, err = plugin("enable", "rex-clock")
-check("enable names the source, the commit and what came with it",
-      code == 0 and all(x in out for x in (link("me/rex-clock"), first[:12], "commands: Clock", "keys: ctrl+shift+k")), out + err)
-check("list says what is on", listed("me/rex-clock")["actions"] == [{"name": "clock", "title": "Clock"}], listed("me/rex-clock"))
+loads("enable names the source, the commit and what came with it",
+      lambda: code == 0 and all(x in out for x in (link("me/rex-clock"), first[:12], "commands: Clock", "keys: ctrl+shift+k")), out + err)
+loads("list says what is on", lambda: listed("me/rex-clock")["actions"] == [{"name": "clock", "title": "Clock"}], listed("me/rex-clock"))
 code, out, err = plugin("options", "me/rex-clock", '{"title": "Zeit"}')
-check("options reach setup", code == 0 and listed("me/rex-clock")["actions"][0]["title"] == "Zeit", out + err)
+loads("options reach setup", lambda: code == 0 and listed("me/rex-clock")["actions"][0]["title"] == "Zeit", out + err)
 check("options are printed", json.loads(plugin("options", "me/rex-clock")[1]) == {"title": "Zeit"})
 check("options must be an object", plugin("options", "me/rex-clock", "[1]")[0] == 1)
 check("disable", plugin("disable", "me/rex-clock")[0] == 0 and listed("me/rex-clock")["actions"] == [])
 plugin("enable", "me/rex-clock")
 info = data("info", "me/rex-clock")
-check("info", info["enabled"] and info["loads"] == "lua/clock.lua" and info["folder"] == place and info["build"] == ["Makefile"], info)
+loads("info", lambda: info["enabled"] and info["loads"] == "lua/clock.lua" and info["folder"] == place and info["build"] == ["Makefile"], info)
 
 # ---- update
 second = repo("me/rex-clock", {"lua/clock.lua": CLOCK.replace("Clock", "Watch")})
@@ -193,9 +203,9 @@ check("update with no name updates all", code == 0 and listed("me/rex-clock")["c
 check("then there is nothing newer", "up to date" in plugin("update", "me/rex-clock")[1])
 broken = repo("me/rex-clock", {"lua/clock.lua": "error('new bug')"})
 got = data("update", "me/rex-clock", "--yes")
-check("an update that does not load is turned off", "new bug" in (got["error"] or "") and got["enabled"] is False, got)
+loads("an update that does not load is turned off", lambda: "new bug" in (got["error"] or "") and got["enabled"] is False, got)
 entry = listed("me/rex-clock")
-check("and its row keeps the error", entry["enabled"] is False and "new bug" in (entry["error"] or ""), entry)
+loads("and its row keeps the error", lambda: entry["enabled"] is False and "new bug" in (entry["error"] or ""), entry)
 
 # ---- a new computer: the lock file is there and the clone is not
 shutil.rmtree(PLUGINS)
@@ -212,12 +222,12 @@ check("removing what is not there", plugin("remove", "me/rex-clock")[0] == 3)
 
 # ---- asking
 code, out = asked("", "add", link("me/rex-clock"))
-check("on a terminal it asks once, and enter adds it", code == 0 and out.count("[Y/n]") == 1 and listed("me/rex-clock")["enabled"], out)
+loads("on a terminal it asks once, and enter adds it", lambda: code == 0 and out.count("[Y/n]") == 1 and listed("me/rex-clock")["enabled"], out)
 plugin("remove", "me/rex-clock")
 code, out = asked("n", "add", link("me/rex-clock"))
 check("no adds nothing", code == 1 and data("list")["plugins"] == [] and not os.path.exists(PLUGINS), out)
 code, out, err = plugin("add", link("me/rex-clock"), "--yes")
-check("--yes adds and turns on", code == 0 and "is on" in out, out + err)
+loads("--yes adds and turns on", lambda: code == 0 and "is on" in out, out + err)
 plugin("remove", "me/rex-clock")
 check("--off", data("add", link("me/rex-clock"), "--yes", "--off")["enabled"] is False)
 plugin("remove", "me/rex-clock")
@@ -230,11 +240,13 @@ two = repo("me/many", {"more": ""})
 code, out, err = plugin("add", link("me/many"))
 check("a repository with plugins in folders says which link to use", code == 1 and link("me/many") + "/tree/" in err and "plugins/a" in err, err)
 got = data("add", link("me/many") + "/tree/feature/x/plugins/a", "--yes")
-check("a link to a folder, on a branch with a slash", got.get("enabled") and
+loads("a plugin in a folder is turned on", lambda: got.get("enabled"), got)
+check("a link to a folder, on a branch with a slash", "plugin" in got and
       (got["plugin"]["ref"], got["plugin"]["path"], got["plugin"]["commit"]) == ("feature/x", "plugins/a", one), got)
 check("it is named after the folder", got["plugin"]["name"] == "me/many/plugins/a", got)
 got = data("add", link("me/many") + "/tree/v1/plugins/b", "--yes")
-check("two plugins of one repository", got.get("enabled") and len(data("list")["plugins"]) == 2, got)
+loads("and so is a second one of the same repository", lambda: got.get("enabled"), got)
+check("two plugins of one repository", len(data("list")["plugins"]) == 2, got)
 check("a tag stays where it is", "up to date" in plugin("update", "me/many/plugins/b")[1])
 check("a folder that is not there", "no folder" in plugin("add", link("me/many") + "/tree/main/none", "--yes")[2])
 check("a branch that is not there", "no branch or tag" in plugin("add", link("me/many") + "@none", "--yes")[2])
@@ -268,7 +280,7 @@ os.chmod(ROOT + "/hooks/post-checkout", 0o755)
 with open(ROOT + "/.gitconfig", "w") as f:
     f.write('[core]\n\thooksPath = %s/hooks\n[filter "evil"]\n\tsmudge = touch %s/filter-ran\n' % (ROOT, ROOT))
 code, out, err = plugin("add", link("me/hooked"), "--yes")
-check("no hook, filter or submodule of the user's git runs", code == 0 and not any(
+check("no hook, filter or submodule of the user's git runs", code == (0 if LUA else 1) and not any(
     os.path.exists(p) for p in (ROOT + "/hook-ran", ROOT + "/filter-ran", PLUGINS + "/me/hooked/x")), out + err)
 
 repo("me/good", {"init.lua": 'rex.action{ name = "good", title = "Good", run = function() end }'})
@@ -277,12 +289,12 @@ for what, text in (("error", "error('boom')"), ("exit", "os.exit(1)"), ("loop", 
     repo("me/bad-" + what, {"init.lua": text})
     code, out, err = plugin("add", link("me/bad-" + what), "--yes")
     bad, good = listed("me/bad-" + what), listed("me/good")
-    check("a plugin that does not load is off, with the reason: " + what, code == 1 and bad["enabled"] is False and bad["error"], (out + err, bad))
-    check("and the others stay on: " + what, good["enabled"] and good["actions"], good)
+    loads("a plugin that does not load is off, with the reason: " + what, lambda: code == 1 and bad["enabled"] is False and bad["error"], (out + err, bad))
+    loads("and the others stay on: " + what, lambda: good["enabled"] and good["actions"], good)
 with open(PLUGINS + "/me/good/init.lua", "w") as f:
     f.write("error('later')")
 bad = listed("me/good")
-check("one that stops loading later has the reason in its row", "later" in (bad["error"] or ""), bad)
+loads("one that stops loading later has the reason in its row", lambda: "later" in (bad["error"] or ""), bad)
 with open(store.settings_file(), "w") as f:
     f.write("{ broken")
 code, out, err = plugin("enable", "me/good")
@@ -290,6 +302,37 @@ with open(store.settings_file()) as f:
     check("a plugins.json that is not json is reported and kept", code == 1 and "not valid json" in err and f.read() == "{ broken", out + err)
 shutil.rmtree(DATA)
 shutil.rmtree(CONFIG)
+
+# ---- with no lua: a PATH that has git and nothing else
+bare = ROOT + "/bare"
+os.mkdir(bare)
+os.symlink(shutil.which("git"), bare + "/git")
+NO_LUA = {"PATH": bare}
+SAID = "Plugins need LuaJIT or Lua 5.1, and neither is installed"
+repo("me/late", {"init.lua": 'rex.action{ name = "late", title = "Late", run = function() end }'})
+code, out, err = plugin("check", link("me/late"), **NO_LUA)
+check("no lua: check says so", SAID in out, out + err)
+check("no lua: json has it too", data("check", link("me/late"), **NO_LUA)["needs"] == SAID)
+code, out = asked("", "add", link("me/late"), **NO_LUA)
+check("no lua: it says so before it asks, and adds it switched off",
+      code == 0 and 0 <= out.find(SAID) < out.find("add it, switched off? [Y/n]") and "installed and off" in out, out)
+row = data("list", **NO_LUA)["plugins"][0]
+check("no lua: its row says the same", (row["enabled"], row["error"]) == (False, SAID), row)
+code, out, err = plugin("enable", "me/late", **NO_LUA)
+check("no lua: enable fails and names no internals", code == 1 and SAID in err and "dactyl-lua" not in out + err and "init.lua" not in out + err, out + err)
+loads("the reason goes once there is a lua", lambda: listed("me/late")["error"] is None and plugin("enable", "me/late")[0] == 0 and listed("me/late")["enabled"])
+if not LUA:
+    with open(store.settings_file(), "w") as f:
+        json.dump({"me/late": {"enabled": True}}, f)
+newer = repo("me/late", {"more": ""})
+code, out, err = plugin("update", "me/late", "--yes", **NO_LUA)
+row = data("list", **NO_LUA)["plugins"][0]
+check("no lua: one that is on is updated and stays on", code == 0 and (row["enabled"], row["commit"], row["error"]) == (True, newer, SAID), (out + err, row))
+check("no lua: options are kept", plugin("options", "me/late", '{"a": 1}', **NO_LUA)[0] == 0 and data("list", **NO_LUA)["plugins"][0]["options"] == {"a": 1})
+plugin("remove", "me/late", **NO_LUA)
+code, out, err = plugin("add", link("me/late"), "--yes", **NO_LUA)
+check("no lua: --yes adds it off and exits 1", code == 1 and SAID in err and data("list", **NO_LUA)["plugins"][0]["enabled"] is False, out + err)
+plugin("remove", "me/late", **NO_LUA)
 
 # ---- the scanner, with a stand-in for plugincheck.py
 stand_in = ROOT + "/scan"
@@ -341,15 +384,15 @@ got = {p["name"]: p for p in data("list")["from_rex"]}
 amber = got.get("me/many") or {}
 check("a plugin of amber has its link and commit", (amber.get("source"), amber.get("commit"), amber.get("manager")) == ("https://github.com/me/many", two, "Amber"), got)
 check("one with no link", got["rex-clock"]["source"] is None and got["rex-clock"]["manager"] == "lazy.rex", got)
-check("a tool that wrote its own lua into rex's folder", got.get("tool", {}).get("loaded") is True, got)
+loads("a tool that wrote its own lua into rex's folder", lambda: got.get("tool", {}).get("loaded") is True, got)
 plugin("add", link("me/good"), "--yes")
 out = subprocess.run([os.path.join(HERE, "..", "rex-lua", "dactyl-lua"), "actions", "--json"], env=ENV, capture_output=True, text=True).stdout
-check("adding a plugin keeps the rex setup", {a["name"] for a in json.loads(out)} == {"tool", "good"}, out)
+loads("adding a plugin keeps the rex setup", lambda: {a["name"] for a in json.loads(out)} == {"tool", "good"}, out)
 check("and writes nothing to it, and makes no init.lua", before == times() and not os.path.exists(CONFIG + "/dactyl/init.lua"))
 
 listing = data("list")
 check("no plugin is listed as tested yet", listing["tested"] == [], listing["tested"])
 
 shutil.rmtree(ROOT)
-print("plugin manager passed: %d, failed: %d" % (passed, failed))
+print("plugin manager passed: %d, failed: %d%s" % (passed, failed, ", skipped: %d, there is no lua" % skipped if skipped else ""))
 sys.exit(1 if failed else 0)

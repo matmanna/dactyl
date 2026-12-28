@@ -28,6 +28,7 @@ REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/+-]*")
 BUILD = ("Makefile", "makefile", "Cargo.toml", "go.mod", "package.json", "build.zig", "CMakeLists.txt", "build.sh", "install.sh")
 READMES = ("README.md", "readme.md", "Readme.md", "README", "README.markdown")
 MARKER = ".staging-"
+NEEDS_LUA = "Plugins need LuaJIT or Lua 5.1, and neither is installed"
 
 
 class Stop(Exception):
@@ -324,6 +325,11 @@ def entry_hints(folder):
     return out[:3]
 
 
+def needs():
+    """what this computer lacks before any plugin can load"""
+    return None if plugins.lua().has_lua() else NEEDS_LUA
+
+
 def facts(folder, source, main=None):
     """everything the question before an install says"""
     place = os.path.join(folder, source.sub) if source.sub else folder
@@ -334,7 +340,7 @@ def facts(folder, source, main=None):
     home = source.url if source.url and "://" in source.url else None
     return {
         "name": source.name, "source": source.url, "ref": source.ref, "path": source.sub or None, "commit": source.commit,
-        "description": about(folder, source.sub), "readme": home + "#readme" if home else None,
+        "needs": needs(), "description": about(folder, source.sub), "readme": home + "#readme" if home else None,
         "loads": os.path.relpath(found["entry"], folder) if found else None,
         "actions": actions, "blocks": blocks, "keys": keys,
         "scanned": seen is not None,
@@ -363,6 +369,8 @@ def lines(found, blocks=True):
     out = ["%s, commit %s" % (found["name"], (found["commit"] or "none")[:12])]
     if found["description"]:
         out.append(found["description"])
+    if found["needs"]:
+        out.append(found["needs"])
     if found["source"]:
         out.append("from: " + found["source"])
     if found["actions"]:
@@ -461,12 +469,16 @@ def added(found, name):
 
 
 def turn(name, on):
-    """turns a plugin on or off, and off again when it does not load. gives (what it added, error)"""
+    """turns a plugin on or off, and off again when it does not load. gives (what it added, error).
+    with no lua nothing can be tried, so it stays as it was"""
     wish = wishes().get(name) or {}
+    lacking = needs() if on else None
+    if lacking:
+        on = wish.get("enabled") is True
     save(name, wish=dict(wish, enabled=on))
     lock = store_safe(store.locked)[name]
     error, new = None, {"actions": [], "blocks": [], "keys": []}
-    if on:
+    if on and not lacking:
         path = os.path.join(store.root(), store.STUB)
         if not os.path.exists(path):
             open(path, "w").close()
@@ -476,9 +488,14 @@ def turn(name, on):
         if error:
             save(name, wish=dict(wish, enabled=False))
             new = {"actions": [], "blocks": [], "keys": []}
-    save(name, lock=dict(lock, error=error))
+    if not lacking:
+        save(name, lock=dict(lock, error=error))
     plugins.reload(config_file())
-    return new, error
+    return new, lacking or error
+
+
+def is_on(name):
+    return (wishes().get(name) or {}).get("enabled") is True
 
 
 def put_in_place(source, stage):
@@ -581,6 +598,10 @@ RUNS = "a plugin can run programs as you, like anything you install"
 
 
 def tell_added(rex, name, new, error):
+    if error == NEEDS_LUA:
+        if not is_on(name):
+            rex.emit("%s is installed and off. install one, then: dactyl plugin enable %s" % (name, name))
+        raise rex.Fail(rex.FAILED, "dactyl: %s" % error)
     if error:
         rex.emit("%s did not load, so it is off: %s" % (name, error))
         raise rex.Fail(rex.FAILED, "dactyl: %s did not load" % name)
@@ -595,7 +616,7 @@ def tell_added(rex, name, new, error):
 
 def outcome(rex, opts, name, found, on, new, error):
     if opts.get("json"):
-        rex.emit_json({"plugin": found, "enabled": on and not error, "added": new, "error": error})
+        rex.emit_json({"plugin": found, "enabled": is_on(name), "added": new, "error": error})
         if error:
             sys.exit(rex.FAILED)
         return
@@ -636,8 +657,10 @@ def add(rex, opts, text):
         if on and not opts.get("yes"):
             if not terminal():
                 on = False
-            elif not ask("add and turn it on?", not found["mac_only"]):
+            elif not ask("add it, switched off?" if found["needs"] else "add and turn it on?", not found["mac_only"]):
                 raise Stop("nothing was added")
+            elif found["needs"]:
+                on = False
         with plugins.locked("plugin-manager"):
             put_in_place(source, stage)
             new, error = turn(source.name, on)
@@ -686,13 +709,17 @@ def update(rex, opts, name, entry):
             with plugins.locked("plugin-manager"):
                 put_in_place(source, stage)
                 new, error = turn(name, on)
+    if error == NEEDS_LUA:
+        error = None
     if opts.get("json"):
         rex.emit_json({"name": name, "old": old, "new": source.commit, "updated": bool(go), "plugin": found,
-                       "enabled": on and not error, "added": new, "error": error})
+                       "enabled": is_on(name), "added": new, "error": error})
         if error:
             sys.exit(rex.FAILED)
     elif not go:
         rex.emit("not updated" + ("" if terminal() or opts.get("check") else ". add --yes to update"))
+    elif on and found["needs"]:
+        rex.emit("updated")
     elif on:
         tell_added(rex, name, new, error)
     else:
@@ -714,19 +741,19 @@ def remove(rex, name):
 
 
 def listing():
-    lock, wish = store_safe(store.locked), wishes()
+    lock, wish, lacking = store_safe(store.locked), wishes(), needs()
     found = loaded()
     out = []
     for name, entry in lock.items():
         mine = wish.get(name) or {}
         on, there = mine.get("enabled") is True, os.path.isdir(store.folder(name))
-        error = (failure(found, name) if on else entry.get("error")) if there else "its files are gone. add it again"
+        error = "its files are gone. add it again" if not there else lacking or (failure(found, name) if on else entry.get("error"))
         out.append({"name": name, "source": entry.get("source"), "ref": entry.get("ref"), "path": entry.get("path"), "commit": entry.get("commit"),
                     "enabled": on, "error": error, "description": about(store.folder(name), entry.get("path") or ""),
                     "options": mine.get("options") or {}, **added(found, name)})
     have = {n.lower() for n in lock}
     known_sources = [t for t in tested() if t["source"].lower() not in have]
-    return {"plugins": out, "from_rex": from_rex(found), "tested": known_sources, "more": MORE}
+    return {"plugins": out, "needs": lacking, "from_rex": from_rex(found), "tested": known_sources, "more": MORE}
 
 
 def command(rex, verb, ctx, opts, pos):
@@ -791,7 +818,7 @@ def run(rex, verb, opts, pos):
                 save(name, wish=dict(wish, options=value or None))
                 if wish.get("enabled") is True:
                     _, error = turn(name, True)
-                    if error:
+                    if error and error != NEEDS_LUA:
                         raise Stop("%s did not load with these options, so it is off: %s" % (name, error))
             return
         return rex.emit(json.dumps(wish.get("options") or {}, indent=2))
