@@ -1161,7 +1161,7 @@ class Host:
             raise Failure(str(e))
 
     def op_now(self, req):
-        return time.monotonic()
+        return time.time() if req.get("wall") else time.monotonic()
 
     def fs_entry(self, req):
         """a path naming one entry, so that a link is acted on and not what it points to"""
@@ -2020,7 +2020,7 @@ class Host:
         if name.startswith(own + "."):
             name = name[len(own) + 1:]
         try:
-            reply = blockapi.ask(path, {"method": name, "args": args}, 35)
+            reply = blockapi.ask(path, {"method": name, "args": args, "client_id": self.boot.get("client_id")}, 35)
         except (OSError, ValueError):
             raise Failure("no answer from the block, it may be waiting for input")
         if not reply:
