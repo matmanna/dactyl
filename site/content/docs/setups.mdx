@@ -149,4 +149,7 @@ the Dactyl window can connect to a Rex server over ssh: run "Connect to a Rex se
 | agent status, folder, title and ports on each pane | program arguments, which Rex does not report |
 | nothing to install on the server, which is never started for you | a window on herdr-core: dactyl-core is needed |
 
+- from a terminal: `dactyl rex-server connect HOST`, `dactyl rex-server status`, `dactyl rex-server disconnect HOST`
+- `dactyl hosts add NAME ssh://HOST` registers a machine for plugins and for `-S`, and does not put it in the sidebar. it uses dactyl-core there, else the Rex server, else plain ssh
+  - then `dactyl -S NAME ls` and `dactyl -S NAME send -s SESSION 'ls'` run on it
 - details and limits: `compat/rex-bridge/README.md`
