@@ -69,6 +69,8 @@ export const svg = (...a) => make("svg", a), image = (...a) => make("image", a);
 export class View {}
 export const Input = { new: (...a) => make("input", a) }, Checkbox = { new: (...a) => make("checkbox", a) };
 export const InputState = { new: () => ({ on() {}, value: () => "", focus() {}, blur() {}, set_value() {} }) };
+export const Textarea = { new: (...a) => make("textarea", a) };
+export const TextareaState = { new: () => { let text = ""; return { on(_e, f) { this.changed = f; }, value: () => text, set_value: (v) => { text = v; }, focus() {}, blur() {}, release() {}, set_auto_grow() {} }; } };
 export const ScrollHandle = { new: () => ({ offset: () => ({ x: 0, y: 0 }) }) };
 `;
 
