@@ -14,25 +14,45 @@
       "text": "Open Browser from the command palette to read a page beside the terminal that serves it. Ctrl-click a link in a terminal to open it there.",
       "clip": "browser.webp",
       "still": "browser-still.webp",
-      "seconds": 6.6
+      "seconds": 6.6,
+      "setting": {
+        "section": "terminal",
+        "row": "links_pane",
+        "label": "Open links in a browser pane"
+      }
     },
     {
       "title": "Drag tabs into order",
       "text": "Drag a tab along the bar to move it. Ctrl+Shift+Up and Ctrl+Shift+Down move the tab you are in, and the order stays after a restart.",
       "clip": "tabs.webp",
       "still": "tabs-still.webp",
-      "seconds": 5.6
+      "seconds": 5.6,
+      "setting": {
+        "section": "keyboard",
+        "find": "Move tab",
+        "label": "Move tab"
+      }
     },
     {
       "title": "Worktrees from one list",
       "text": "Ctrl+Alt+G lists the git worktrees of the folder you are in. Type a branch name to create one, rename it with Ctrl+R, or delete it with Ctrl+D.",
       "clip": "worktrees.webp",
       "still": "worktrees-still.webp",
-      "seconds": 7.7
+      "seconds": 7.7,
+      "setting": {
+        "section": "keyboard",
+        "find": "worktree",
+        "label": "Worktrees"
+      }
     }
   ],
   "also": [
-    "Dactyl works with plugins written for Rex. Add plugin in the command palette takes a GitHub link, and dactyl plugin add does the same in a terminal. Settings > Blocks lists them.",
+    {
+      "text": "Dactyl works with plugins written for Rex. Add plugin in the command palette takes a GitHub link, and dactyl plugin add does the same in a terminal.",
+      "setting": {
+        "section": "blocks"
+      }
+    },
     "A plugin's tab can run on another machine: one with dactyl-core, one with a Rex server, or one you only reach over ssh.",
     "rex -S HOST runs a rex command on another machine.",
     "Move tab left and Move tab right are in a tab's right-click menu."

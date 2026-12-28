@@ -2,6 +2,7 @@
 import { appHome, readTextFile, shared, setShared, openOverlay, checking, settings, layout, layoutOptions, closeOverlay } from "herdr";
 import * as fs from "fs/promises";
 import { installedVersion, windowPid, STATE } from "./dactyl-update.js";
+import { SECTIONS } from "./dactyl-open-settings.js";
 
 const SEEN = "dactyl.news.seen";
 const OFFER = "dactyl.news.offer";
@@ -45,16 +46,26 @@ export function decide({ newest, seen, first, wanted, began }) {
 }
 
 const text = (v) => (typeof v === "string" ? v.trim() : "");
+const TITLES = Object.fromEntries(SECTIONS);
+
+// where a change is turned off or set up: a row of a settings section, or a search in Keyboard
+function settingOf(s) {
+  if (!TITLES[text(s?.section)]) return null;
+  return { section: text(s.section), row: text(s.row) || null, find: text(s.find) || null, label: text(s.label) };
+}
+
+export const settingPath = (s) => ["Settings", TITLES[s.section], s.label].filter(Boolean).join(" > ");
 
 export function parseNotes(source, version) {
   let d;
   try { d = JSON.parse(source); } catch { return null; }
   const at = (name) => (text(name) ? `mods/${MOD}/releases/${version}/${text(name)}` : null);
   const highlights = (Array.isArray(d?.highlights) ? d.highlights : []).filter((h) => text(h?.title) && text(h?.text)).map((h) => ({
-    title: text(h.title), text: text(h.text), clip: at(h.clip), still: at(h.still), seconds: Number(h.seconds) || 0,
+    title: text(h.title), text: text(h.text), clip: at(h.clip), still: at(h.still), seconds: Number(h.seconds) || 0, setting: settingOf(h.setting),
   }));
-  if (!highlights.length) return null;
-  return { version, summary: text(d.summary), picture: at(d.picture) ?? highlights.find((h) => h.still)?.still ?? null, highlights, also: (Array.isArray(d.also) ? d.also : []).map(text).filter(Boolean) };
+  const also = (Array.isArray(d?.also) ? d.also : []).map((a) => ({ text: text(a?.text ?? a), setting: settingOf(a?.setting) })).filter((a) => a.text);
+  if (!highlights.length && !also.length) return null;
+  return { version, summary: text(d.summary), picture: at(d.picture) ?? highlights.find((h) => h.still)?.still ?? null, highlights, also };
 }
 
 const folder = () => `${appHome()}/mods/${MOD}/releases`;

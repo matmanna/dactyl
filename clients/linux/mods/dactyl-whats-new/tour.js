@@ -6,7 +6,8 @@ import { Appear, reduced } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { versions, notesOf, markSeen } from "./dactyl-news.js";
+import { versions, notesOf, markSeen, settingPath } from "./dactyl-news.js";
+import { openSettings } from "./dactyl-open-settings.js";
 
 const RELEASES = "https://github.com/matmanna/dactyl/releases";
 const RAIL = 220;
@@ -20,12 +21,18 @@ export function pagesOf(notes) {
   if (!now) return [];
   return [
     ...now.highlights.map((h) => ({ kind: "highlight", label: h.title, ...h })),
-    ...(now.also.length ? [{ kind: "list", label: "Also in this release", title: "Also in this release", lines: now.also.map((text) => ({ text })) }] : []),
+    ...(now.also.length ? [{ kind: "list", label: "Also in this release", title: "Also in this release", lines: now.also }] : []),
     ...older.map((n) => ({
       kind: "list", older: true, label: n.version, title: n.version,
-      lines: [...n.highlights.map(({ title, text }) => ({ title, text })), ...n.also.map((text) => ({ text }))],
+      lines: [...n.highlights.map(({ title, text, setting }) => ({ title, text, setting })), ...n.also],
     })),
   ];
+}
+
+// what the S key opens: a page with several links leaves them to the mouse
+export function settingOn(page) {
+  const all = [page?.setting, ...(page?.lines ?? []).map((l) => l.setting)].filter(Boolean);
+  return all.length === 1 ? all[0] : null;
 }
 
 export class Tour {
@@ -77,6 +84,11 @@ export class Tour {
     cx.notify();
   }
 
+  openSetting(setting) {
+    this.close();
+    openSettings(setting.section, undefined, { row: setting.row, find: setting.find });
+  }
+
   next(cx) {
     if (!this.pages?.length || this.at >= this.last) return this.close();
     this.go(cx, this.at + 1);
@@ -89,6 +101,7 @@ export class Tour {
     else if (back) this.go(cx, this.at - 1);
     else if (["down", "right", "tab", "j"].includes(e.key)) this.go(cx, this.at + 1);
     else if (e.key === "space") { if (!this.playing) this.play(cx); }
+    else if (e.key === "s" && !e.modifiers?.control && settingOn(this.pages?.[this.at])) this.openSetting(settingOn(this.pages[this.at]));
     else return;
     cx.stop_propagation();
   }
@@ -133,6 +146,13 @@ export class Tour {
         .tooltip("Play").on_click((_e, cx) => this.play(cx)).child(svg("mods/dactyl-whats-new/play.svg").size(14))));
   }
 
+  // the setting that turns a change off or sets it up
+  link(t, id, setting, key = "") {
+    return h_flex().w_full().child(h_flex().id(id).flex_none().max_w_full().gap(8).items_center().cursor_pointer().text_size(12).line_height("20px").text_color(t.muted)
+      .hover((s) => s.text_color(t.foreground)).on_click(() => this.openSetting(setting))
+      .child(div().min_w(0).underline().child(settingPath(setting))).when(Boolean(key), (e) => e.child(div().text_size(11).text_color(t.dim).child(key))));
+  }
+
   page(t, page) {
     const words = (el, text) => el.text_size(13).line_height("20px").text_color(t.muted).child(text);
     if (page.kind === "highlight") {
@@ -140,13 +160,15 @@ export class Tour {
       return v_flex().id(`wn-page-${this.at}`).w_full().gap(16).children(picture ? [picture] : [])
         .child(v_flex().w_full().gap(4)
           .child(div().text_size(17).font_semibold().text_color(t.foreground).child(page.title))
-          .child(words(div().w_full(), page.text)));
+          .child(words(div().w_full(), page.text))
+          .when(Boolean(page.setting), (e) => e.child(this.link(t, "wn-setting", page.setting, "S").pt(4))));
     }
     return v_flex().id(`wn-page-${this.at}`).w_full().gap(14)
       .child(div().text_size(17).font_semibold().text_color(t.foreground).child(page.title))
-      .children(page.lines.map((l) => v_flex().w_full().gap(2)
+      .children(page.lines.map((l, i) => v_flex().w_full().gap(2)
         .when(Boolean(l.title), (e) => e.child(div().text_size(13).font_medium().text_color(t.foreground).child(l.title)))
-        .child(words(div().w_full(), l.text))));
+        .child(words(div().w_full(), l.text))
+        .when(Boolean(l.setting), (e) => e.child(this.link(t, `wn-setting-${i}`, l.setting, settingOn(page) ? "S" : "")))));
   }
 
   render() {
