@@ -168,7 +168,12 @@ check("rex.on is called once for all blocks", until(lambda: call("calm", "events
 second.quit()
 bad = Term("test.faulty.view", "bad")
 check("which is an error of its own block", bad.ended() and bad.code == 1, bad.frame())
+sleeping = lambda: ["sleep", "271"] in processes().values()
+check("a lock is held for the plugin", call("third", "hold") is True and call("left", "hold") is False and sleeping())
 check("closing a block runs its close", third.quit() == 0 and left.has("open 2") and left.has("note right left"), left.frame())
+
+check("and frees its lock", call("right", "hold") is True)
+check("a command ends with its block", len([a for a in processes().values() if a == ["sleep", "271"]]) == 2, processes())
 
 # a callback that never comes back
 right.press("b")

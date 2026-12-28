@@ -76,6 +76,10 @@ local function side(name)
     local ok, first = pcall(co)
     shared.note = tostring(ok) .. " " .. first .. " " .. co()
   end
+  Side.methods.hold = function()
+    rex.exec.start({ "sleep", "271" })
+    return rex.lock("held") ~= nil
+  end
   Side.keys.e = function() error("a mistake of " .. name) end
   Side.keys.b = function() while true do end end
   Side.keys.o = function()
