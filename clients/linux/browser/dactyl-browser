@@ -758,6 +758,8 @@ class Browser:
             self.code = 1
         finally:
             self.write(MODES_OFF)
+            if self.code and not self.tabs:
+                self.failed()
             termios.tcsetattr(0, termios.TCSADRAIN, saved)
             signal.set_wakeup_fd(-1)
             self.chrome.close()
@@ -771,6 +773,22 @@ class Browser:
         if self.code:
             sys.stderr.write("dactyl-browser: chromium stopped\n")
         return self.code
+
+    def failed(self):
+        """chromium stopped before it showed a page: says what it wrote, and waits so that can be read"""
+        time.sleep(0.3)
+        said = [termio.plain(line)[:300] for line in self.chrome.said()]
+        text = ["Chromium stopped before it showed a page.", *(said or ["It wrote nothing."]), "", "Press a key to close."]
+        self.write(("\x1b[2J\x1b[H" + "\r\n".join(text) + "\r\n").encode())
+        # the pane closing must end the wait
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_DFL)
+        try:
+            os.set_blocking(0, True)
+            termios.tcflush(0, termios.TCIFLUSH)
+            os.read(0, 1)
+        except OSError:
+            pass
 
 
 class Edit:

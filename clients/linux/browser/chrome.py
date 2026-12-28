@@ -41,7 +41,7 @@ class Chrome:
         try:
             self.proc = subprocess.Popen(
                 ["sh", "-c", f'exec "$@" 3<&{r} 4>&{w}', "sh", binary, *arguments(profile, width, height)],
-                pass_fds=(r, w), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                pass_fds=(r, w), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 start_new_session=True)
         finally:
             for fd in (r, w, to_r, from_w):
@@ -49,6 +49,8 @@ class Chrome:
         self.out = to_w
         self.inp = from_r
         os.set_blocking(self.inp, False)
+        os.set_blocking(self.proc.stderr.fileno(), False)
+        self.errors = b""
         self.buf = b""
         self.last = 0
         self.then = {}
@@ -66,8 +68,26 @@ class Chrome:
             raise Closed()
         return self.last
 
+    def listen(self):
+        """keeps the end of what chromium wrote to its errors, and keeps that pipe from filling"""
+        try:
+            while True:
+                data = os.read(self.proc.stderr.fileno(), 1 << 16)
+                if not data:
+                    return
+                self.errors = (self.errors + data)[-4096:]
+        except (OSError, ValueError):
+            pass
+
+    def said(self, lines=6):
+        """the last lines chromium wrote to its errors"""
+        self.listen()
+        kept = [line.strip() for line in self.errors.decode("utf-8", "replace").splitlines() if line.strip()]
+        return kept[-lines:]
+
     def read(self):
         """the events that have arrived. answers go to the function given with their request"""
+        self.listen()
         try:
             data = os.read(self.inp, 1 << 20)
         except BlockingIOError:
@@ -105,3 +125,5 @@ class Chrome:
             self.proc.kill()
         except OSError:
             pass
+        self.listen()
+        self.proc.stderr.close()

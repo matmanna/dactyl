@@ -124,6 +124,8 @@ class Pane:
             if test():
                 print("ok  ", what)
                 return
+        shown = re.sub(rb"\x1b(_[^\x1b]*\x1b\\|\][^\x1b\x07]*(\x1b\\|\x07)|\[[?]?[0-9;]*[$]?[a-zA-Z~])", b"", self.out)
+        print("the pane showed:", shown.decode("utf-8", "replace").strip()[-900:] or "nothing")
         sys.exit(f"FAIL {what}: title {self.title!r}, pictures {len(self.pictures)}, exit {self.code}")
 
     def run(self, env, *args):
