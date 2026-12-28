@@ -88,6 +88,13 @@ def parse_question(screen):
             options[-1][1].append(line.strip())
         else:
             return None
+    if plan:
+        # a plan that does not fit is cut at an arrow, and the rule at that end is missing
+        shown = [line for line in lines[top + 2:first] if line]
+        edges = [i for i, line in enumerate(shown) if re.fullmatch("  \u254c+", line)]
+        end = next((i for i, line in enumerate(shown) if re.fullmatch("  \u2500+", line) and i > 0), 0)
+        if len(shown) < 4 or 1 not in edges or end - 1 not in edges[1:] or any(line[-1] in "\u2191\u2193" for line in shown[:end]):
+            return None
     asked = [line[3 if plan else 2:] for line in lines[top + 2:first]
              if line and not (plan and re.fullmatch("  [\u2500\u254c]+", line))]
     if (len(options) < 2 or not asked or any(label.startswith("[") for label, _ in options)

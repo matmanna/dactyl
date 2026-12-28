@@ -32,7 +32,7 @@ for (const [label, no] of [["claude bash", "4"], ["claude lines", "4"], ["claude
   const found = parse(screens[label].screen.split("\n"));
   eq(`${label}: the two keys`, [found?.yes, found?.no], ["1", no]);
 }
-for (const label of ["claude too tall", "claude checkboxes", "claude queue typed", "claude amending", "codex", "opencode", "crush"]) {
+for (const label of ["claude too tall", "claude tall plan", "claude checkboxes", "claude queue typed", "claude amending", "codex", "opencode", "crush"]) {
   eq(`${label}: only its pane`, parse(screens[label].screen.split("\n")), null);
   show(label);
   eq(`${label}: no answers in its card`, promptIn("t1", null), null);
@@ -55,6 +55,9 @@ for (const [label, options, own] of [
   const found = promptOf("t1");
   eq(`${label}: its options`, [found?.options.map((o) => o.label), found?.own, found?.yes], [options, own, undefined]);
 }
+show("claude tall plan");
+eq("a plan cut to fit the screen takes no text", replyTo("t1"), null);
+eq("a plan with an arrow is not whole", parseQuestion(screens["claude plan"].screen.replace("cover both with tests", "cover both with tests  \u2193").split("\n")), null);
 show("claude queue");
 eq("what an option means is there too", promptOf("t1").options[0], { label: "webhooks", more: "Shares the existing workers" });
 eq("a question is named as the command does", tag(1700000000000, "Which queue?", "caf\u00e9", "mail"), "1700000000000-cd1a2ca3");

@@ -66,6 +66,13 @@ export function parseQuestion(screen) {
   const asked = lines.slice(top + 2, first).filter((line) => line && !(plan && /^  [\u2500\u254c]+$/.test(line)));
   if (!options || options.length < 2 || !asked.length || options.some((o) => o.label.startsWith("["))) return null;
   if (lines.slice(top + 1).some((line) => HIDDEN.test(line))) return null;
+  if (plan) {
+    // a plan that does not fit is cut at an arrow, and the rule at that end is missing
+    const shown = lines.slice(top + 2, first).filter(Boolean);
+    const end = shown.findIndex((line) => /^  \u2500+$/.test(line));
+    const edge = (i) => /^  \u254c+$/.test(shown[i] ?? "");
+    if (end < 4 || !edge(1) || !edge(end - 1) || shown.slice(0, end).some((line) => /[\u2191\u2193]$/.test(line))) return null;
+  }
   // the cursor on that option means someone writes in the pane
   if (plan && lines.slice(first).findLast((line) => pattern.test(line)).includes("\u276f")) return null;
   const own = options.at(-1).label === (plan ? PLAN_OWN : OWN) ? String(options.length) : null;
