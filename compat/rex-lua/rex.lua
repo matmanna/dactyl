@@ -579,10 +579,26 @@ local function load_time_failure(name)
   end
 end
 
-local function call(method, args)
+local function call(method, args, server)
   local failed = load_time_failure(method)
   if failed then return nil, failed end
-  return answer(request("call", { method = method, args = args }))
+  return answer(request("call", { method = method, args = args, server = server }))
+end
+
+-- a raised table fails with its message, as in rex
+local function error_text(e)
+  if type(e) == "table" and e.message ~= nil then return tostring(e.message) end
+  return tostring(e)
+end
+
+-- window actions that wait until the running action has returned
+local queued
+
+local function flush_queue(waiting)
+  for _, args in ipairs(waiting) do
+    local reply = request("call", { method = "client.perform", args = args })
+    if not reply.ok then return args.action .. ": " .. reply.err end
+  end
 end
 
 rex = {}
@@ -601,15 +617,15 @@ function rex.call(method, args)
   return call(method, plain(args or {}))
 end
 
-local function block_call(creator, method, args, block_id, session_id)
+local function block_call(creator, method, args, block_id, session_id, server)
   local a = plain(args or {})
   return call("block.method", {
-    session_id = session_id or current.session_id,
-    block_id = block_id or a.block_id or current.block_id,
+    session_id = session_id or a.session_id or not server and current.session_id or nil,
+    block_id = block_id or a.block_id or not server and current.block_id or nil,
     creator = creator,
     method = method,
     args = a,
-  })
+  }, server)
 end
 
 local handle_methods = {}
@@ -618,7 +634,7 @@ function handle_methods.close(self, args)
   local a = plain(args or {})
   a.session_id = rawget(self, "session_id")
   a.block_id = rawget(self, "id")
-  return call("block.close", a)
+  return call("block.close", a, rawget(self, "server"))
 end
 
 function handle_methods.event(self, ev)
@@ -630,13 +646,14 @@ function handle_methods.event(self, ev)
     end
     e = { type = e.type, payload = payload }
   end
-  local r, err = call("block.event", { session_id = rawget(self, "session_id"), block_id = rawget(self, "id"), event = e })
+  local r, err = call("block.event", { session_id = rawget(self, "session_id"), block_id = rawget(self, "id"), event = e },
+    rawget(self, "server"))
   if r == nil then return nil, err end
   return true
 end
 
 function handle_methods.call(self, name, args)
-  return block_call(rawget(self, "creator"), name, args, rawget(self, "id"), rawget(self, "session_id"))
+  return block_call(rawget(self, "creator"), name, args, rawget(self, "id"), rawget(self, "session_id"), rawget(self, "server"))
 end
 
 HANDLE.__index = function(h, name)
@@ -656,8 +673,8 @@ HANDLE.__index = function(h, name)
 end
 HANDLE.__tostring = function(h) return rawget(h, "id") end
 
-local function make_handle(id, session_id, creator)
-  return setmetatable({ id = id, session_id = session_id, creator = creator }, HANDLE)
+local function make_handle(id, session_id, creator, server)
+  return setmetatable({ id = id, session_id = session_id, creator = creator, server = server }, HANDLE)
 end
 
 rex.block = setmetatable({ call = function(creator, method, args) return block_call(creator, method, args) end }, {
@@ -1469,6 +1486,14 @@ rex.fs = {
   mkdir = function(path, opts) return fs("mkdir", { path = path, exclusive = opts and opts.exclusive }) end,
   remove = function(path, opts) return fs("remove", { path = path, recursive = opts and opts.recursive }) end,
   symlink = function(target, path) return fs("symlink", { target = target, path = path }) end,
+  exists = function(path) return fs("exists", { path = path }) end,
+  realpath = function(path) return fs("realpath", { path = path }) end,
+  home_dir = function() return fs("home") end,
+  -- the configuration file's folder, and nil in a script
+  script_dir = function()
+    if boot.mode ~= "config" and MODE ~= "config" or not boot.config then return nil end
+    return boot.config:match("^(.*)/[^/]*$") or "."
+  end,
 }
 
 local profile
@@ -1731,10 +1756,22 @@ local function run_action(action, args, origin)
   local bad = check_args(action, args)
   if bad then return nil, bad end
   local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = origin }
+  local outer = queued
+  queued = outer or {}
+  local from = #queued
   depth = depth + 1
   local ok, result = pcall(action.run, ctx, args)
   depth = depth - 1
-  if not ok then return nil, tostring(result) end
+  local waiting = queued
+  queued = outer
+  if not ok then
+    for i = #waiting, from + 1, -1 do waiting[i] = nil end
+    return nil, error_text(result)
+  end
+  if not outer then
+    local failure = flush_queue(waiting)
+    if failure then return nil, failure end
+  end
   if result == true then result = nil end
   return result
 end
@@ -1882,8 +1919,12 @@ rex.match = {
 rex.client = setmetatable({
   queue = function(name, args)
     if MODE == "config" and loading then error("rex.client.queue: there is no client while the file loads", 2) end
-    local reply = request("call", { method = "client.perform", args = {
-      client_id = current.client_id, action = name, args = plain(args or {}), queued = true } })
+    local wanted = { client_id = current.client_id, action = name, args = plain(args or {}), queued = true }
+    if queued and current.client_id then
+      queued[#queued + 1] = wanted
+      return true
+    end
+    local reply = request("call", { method = "client.perform", args = wanted })
     if not reply.ok then error(reply.err, 2) end
     return reply.v or {}
   end,
@@ -1962,12 +2003,19 @@ rex.exec = setmetatable({
 -- math.huge is what rex gives where nothing limits the run
 function rex.time_left() return request("time_left").v or math.huge end
 
-function rex.log(level, message)
+local LEVELS = { debug = true, info = true, warn = true, error = true }
+
+function rex.log(...)
   if MODE == "config" and loading then return end
-  if message == nil then level, message = "info", level end
-  if type(message) == "table" then message = json.encode(message) or message end
-  if MODE == "block" then return request("block_log", { text = "[" .. tostring(level) .. "] " .. tostring(message) }) end
-  io.stderr:write("[" .. tostring(level) .. "] " .. tostring(message) .. "\n")
+  local parts, level, from = {}, "info", 1
+  if select("#", ...) > 1 and LEVELS[...] then level, from = ..., 2 end
+  for i = from, select("#", ...) do
+    local v = select(i, ...)
+    parts[#parts + 1] = type(v) == "table" and json.encode(plain(v)) or tostring(v)
+  end
+  local text = "[" .. level .. "] " .. table.concat(parts, "\t")
+  if MODE == "block" then return request("block_log", { text = text }) end
+  io.stderr:write(text .. "\n")
 end
 
 function rex.servers()
@@ -1981,9 +2029,26 @@ function rex.server(label)
     if name == label then found = true end
   end
   if not found then error("rex.server: no server labeled " .. tostring(label), 2) end
-  local function refuse() return nil, "calls to another server are not supported yet" end
-  local fns = setmetatable({}, { __index = function() return refuse end })
-  return { session = fns, call = refuse, block = setmetatable({ call = refuse }, { __call = refuse }) }
+  -- the ids of this server mean nothing on another, so none are filled in
+  return {
+    session = setmetatable({}, { __index = function(_, name)
+      return function(args) return call("session." .. name, plain(args or {}), label) end
+    end }),
+    call = function(method, args)
+      if type(method) ~= "string" then error("call: expected a method name, got " .. type(method), 2) end
+      return call(method, plain(args or {}), label)
+    end,
+    block = setmetatable({
+      call = function(creator, method, args) return block_call(creator, method, args, nil, nil, label) end,
+    }, {
+      __call = function(_, target, creator)
+        if target == nil then error("block: which block on " .. label .. "?", 2) end
+        local r, err = call("target.resolve", { block = tostring(plain(target)) }, label)
+        if r == nil then return nil, err end
+        return make_handle(r.block_id, r.session_id, creator, label)
+      end,
+    }),
+  }
 end
 
 local handlers = {}
@@ -2623,9 +2688,12 @@ local function main()
       if found.fn then
         local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = "key" }
         request("limit", { kind = "key", what = found.key })
+        queued = {}
         local ok, problem = pcall(found.fn, ctx, { keybinding = found.key })
         request("limit")
-        if not ok then fail(problem) end
+        if not ok then fail(error_text(problem)) end
+        problem = flush_queue(queued)
+        if problem then fail(problem) end
         finish(0)
       end
       boot.action = found.action

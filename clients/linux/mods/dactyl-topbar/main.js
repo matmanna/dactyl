@@ -14,6 +14,8 @@ import { watchUpdates } from "./dactyl-update.js";
 import { watchMissed } from "./dactyl-missed.js";
 import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
+import { openLink } from "./dactyl-web.js";
+import { SelectionWatch } from "./dactyl-selection.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { tabsInBar } from "./dactyl-bar.js";
@@ -108,6 +110,7 @@ export default class DactylTopbar extends View {
       this.adoptUntil = Date.now() + 1500;
     }
     this.keys = new KeyCommands();
+    this.selections = new SelectionWatch();
     this.colors = new TerminalColors();
     this.slots = new Slots();
     this.hops = new Hops();
@@ -131,6 +134,8 @@ export default class DactylTopbar extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "restart_block") { cx.spawn(async () => restartAndOpen()); continue; }
+        if (c?.startsWith("open_url:")) { cx.spawn(async (cx) => openLink(c.slice(9), cx)); continue; }
+        if (c?.startsWith("watch_selection:")) { this.selections.watch(c.slice(16), cx); continue; }
         if (c === "activity") toggleActivity();
         if (c === "layout") toggleSidebar(cx);
         if (c === "filter") focusFilter(cx);

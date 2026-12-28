@@ -1,4 +1,5 @@
 """the host behind dactyl-lua"""
+import errno
 import json
 import os
 import pwd
@@ -16,9 +17,14 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
 import blockapi
+import clientactions
 import coreconn
+import keyevent
 import rexlayout
 import sandbox
+import serverinfo
+import termstate
+import viewstate
 from rexlayout import EXTRA_EVENTS
 from sandbox import which
 
@@ -81,11 +87,24 @@ API = {
     "block.event": ("send a paste or a key to a block", {**SESSION, "block_id": "string", "event": "object"}),
     "block.close": ("end a block, or a window's blocks", {**SESSION, "block_id": "string?", "window_id": "string?"}),
     "block_creator.list": ("list what provides block types, and their methods", {}),
-    "client.list": ("list the window and the connections attached to terminals", {}),
-    "client.perform": ("run one of the window's actions", {"action": "string", "args": "object?"}),
+    "session.attach": ("hear a session's events and get its view", SESSION),
+    "session.attach_all": ("hear every session's events and list the sessions", {"event_scope": "string"}),
+    "session.bootstrap": ("attach_all, the server's status and an attached session in one call",
+                          {"event_scope": "string", "preferred_session_id": "string?", "attach_session_ids": "array?"}),
+    "session.detach": ("stop hearing a session's events", SESSION),
+    "client.action": ("run an action of the configuration file, or a block's method",
+                      {"action": "string", "args": "object?", "origin": "string?", **{"session_id": "string?", "block_id": "string?"}}),
+    "client.inspect": ("one client and the actions it offers", {"client_id": "string"}),
+    "client.keymap": ("the keys and actions of the configuration file", {}),
+    "client.list": ("list the window and the connections attached to terminals", {"session_id": "string?", "kinds": "array?"}),
+    "client.perform": ("run one of the window's actions", {"client_id": "string?", "action": "string", "args": "object?",
+                                                           "block_id": "string?", "session_id": "string?", "origin": "string?",
+                                                           "timeout_ms": "number?"}),
     "hosts.list": ("list the machines dactyl-core knows", {}),
+    "server.config_reload": ("read the configuration file again", {}),
     "server.plugin_restart": ("start a plugin again", {"name": "string"}),
     "server.status": ("the running server and its plugins", {}),
+    "server.version": ("the rex version and api revision whose calls are answered", {}),
     "server.whoami": ("the user this connection is", {}),
 }
 
@@ -103,9 +122,25 @@ TERMINAL_METHODS = [
     "clipboard_read", "blob_read", "upload_begin", "download_begin",
 ]
 
+# the arguments programs look for before they use one
+METHOD_SCHEMAS = {name: {"input_schema": {"type": "object", "properties": {k: {"type": v} for k, v in fields.items()}}}
+                  for name, fields in {
+                      "format": {"format": "string", "trim": "boolean", "unwrap": "boolean", "area": "object", "max_bytes": "integer"},
+                      "blob_read": {"id": "integer", "offset": "integer", "max_bytes": "integer"},
+                      "write": {"data": "string"}, "input": {"parts": "array"}}.items()}
+
 EXTRA_BY_NAME = {name: kind for kind, (name, _) in EXTRA_EVENTS.items()}
 EXTRA_BY_NAME.update(pwd_changed="pwd", client_connected="client", client_disconnected="client",
                      client_joined="client", client_left="client")
+
+
+STATUS = {"bad_request": 400, "not_supported": 400, "not_found": 404, "session_not_found": 404, "method_not_found": 404, "conflict": 409}
+
+
+def coded(text):
+    """an error with the ending scripts look for in rex's messages"""
+    code = text.partition(":")[0]
+    return "%s (status=%d code=%s)" % (text, STATUS[code], code) if code in STATUS else text
 
 
 def extra_kinds(names):
@@ -130,9 +165,8 @@ WINDOW_ONLY = {
 NOT_YET = {
     "new_layer": "floating layers", "close_layer": "floating layers", "float_block": "floating layers",
     "resize_layer": "floating layers", "set_layer_state": "floating layers", "raise_layer": "floating layers",
-    "lower_layer": "floating layers", "own_block": "block owners", "disown_block": "block owners",
-    "transfer_window": "call for this yet (use rex window move --to)", "attach_all": "attached clients",
-    "bootstrap": "attached clients",
+    "lower_layer": "floating layers", "own_block": "block owners",
+    "transfer_window": "call for this yet (use rex window move --to)",
 }
 
 CLIENT_ACTIONS = {
@@ -147,6 +181,9 @@ CLIENT_ACTIONS = {
     "pane.split": ("pane.split", {"direction": "direction"}),
     "pane.split.right": ("pane.split", {"=direction": "right"}),
     "pane.split.down": ("pane.split", {"=direction": "down"}),
+    "pane.split.left": ("dactyl-topbar.split_left", {}),
+    "pane.split.up": ("dactyl-topbar.split_up", {}),
+    "pane.split.auto": ("dactyl-topbar.split_auto", {}),
     "pane.focus": ("pane.go", {"direction": "direction"}),
     "pane.focus.left": ("pane.go", {"=direction": "left"}),
     "pane.focus.right": ("pane.go", {"=direction": "right"}),
@@ -180,7 +217,9 @@ CLIENT_ACTIONS = {
     "client.theme.change": ("app.theme", {"name": "name"}),
     "client.update.check": ("app.check_updates", {}),
     "client.window.close": ("window.close", {}),
+    "client.window.fullscreen.toggle": ("dactyl-topbar.fullscreen", {}),
     "session.new": ("space.new", {"name": "name"}),
+    "session.new.on_host": ("dactyl-topbar.host", {}),
     "session.next": ("space.next", {}),
     "session.previous": ("space.prev", {}),
     "session.select": ("space.select", {"index": "index"}),
@@ -190,6 +229,9 @@ CLIENT_ACTIONS = {
 
 WHERE = {("horizontal", "after"): "right", ("horizontal", "before"): "left",
          ("vertical", "after"): "below", ("vertical", "before"): "above"}
+
+# on the blocks of a session that is being destroyed, for block_closed to say so
+CLOSING = "rex.closing"
 
 CONTROL_KEYS = {"\r": "enter", "\n": "enter", "\t": "tab", "\x1b": "esc", "\x7f": "backspace", " ": "space"}
 
@@ -338,6 +380,9 @@ class Proc:
 
 
 class Host:
+    failure = Failure
+    machine = None
+
     def __init__(self, opts):
         self.opts = opts
         self.dcore = find_dcore()
@@ -367,6 +412,9 @@ class Host:
         self.deadline = time.monotonic() + opts["for"] if opts.get("for") else None
         self.window = bool(opts.get("window"))
         self.herdr_app = os.environ.get("DACTYL_LUA_HERDR_APP") or "herdr-app"
+        self.attached, self.detached, self.scope = set(), set(), None
+        self.generations = {}
+        self.blobs, self.window_watch, self.remotes = termstate.Blobs(), viewstate.Watch(self), {}
 
     @property
     def core(self):
@@ -388,6 +436,7 @@ class Host:
         if self.plugin_changes is None and {"plugins_changed", "block_creators_changed"} & set(names):
             import plugins
             self.plugin_changes = plugins.changes()
+        self.window_watch.want(names)
         self.subscribe_core()
         kinds = extra_kinds(names) - self.extra_kinds
         if not kinds or "extra_events" not in self.features:
@@ -455,7 +504,7 @@ class Host:
 
     def emit(self, name, payload, block_id=None, space=None, server=False):
         # a script hears its own session unless --all, and terminals that belong to none
-        if space and not server and not self.opts.get("all") and not self.pending and space != self.home_session():
+        if space and not server and not self.hears(space, block_id is not None):
             return
         self.seq += 1
         ev = dict(payload)
@@ -463,6 +512,8 @@ class Host:
         ev["session_id"] = sid
         ev["payload"] = payload
         ctx = {"session_id": sid, "origin": "event"}
+        if name.startswith("client_"):
+            ctx["client_id"] = payload.get("client_id") or (payload.get("client") or {}).get("client_id")
         if block_id is None:
             ev["type"] = name
             names = [name]
@@ -474,6 +525,13 @@ class Host:
         self.events.append({"seq": self.seq, "names": names, "ev": ev, "ctx": ctx})
         if len(self.events) > 4096:
             del self.events[:1024]
+
+    def hears(self, space, block_event=False):
+        if self.opts.get("all") or self.pending or self.scope == "all" or space in self.attached:
+            return True
+        if self.scope == "session" and not block_event:
+            return True
+        return space == self.home_session() and space not in self.detached
 
     def members(self, key, value):
         return [a for a, t in self.terms.items() if isinstance(t, dict) and (t.get("labels") or {}).get(key) == value]
@@ -537,26 +595,35 @@ class Host:
             self.emit("child_exited", payload, addr, space)
         elif kind == "removed":
             fields = self.block_fields(known)
-            fields["reason"] = "exit" if known.get("rm") and known.get("reason") != "killed" else "request"
+            ended = known.get("rm") and known.get("reason") != "killed"
+            fields["reason"] = "session" if (known.get("labels") or {}).get(CLOSING) else "exit" if ended else "request"
             del self.terms[addr]
             self.emit("block_closed", fields, space=space)
             self.left(known.get("labels") or {})
             self.view_changed(space)
         elif kind == "title":
             known["title"] = data.get("title")
-            self.emit("title_changed", {"title": data.get("title")}, addr, space)
+            self.emit("title_changed", self.owned(known, {"title": data.get("title")}), addr, space)
         elif kind == "foreground":
             before = (known.get("foreground") or {}).get("cwd") or known.get("cwd")
             known["foreground"] = data
-            self.emit("process_changed", {"foreground": data, "ancestors": []}, addr, space)
+            self.generations[addr] = self.generations.get(addr, 0) + 1
+            payload = {"generation": self.generations[addr], "ancestors": termstate.line_of(known) or []}
+            fg = termstate.foreground(known)
+            if fg:
+                payload["foreground"] = fg
+            self.emit("process_changed", payload, addr, space)
             if data.get("cwd") and data["cwd"] != before:
-                self.emit("pwd_changed", {"pwd": "file://" + socket.gethostname() + data["cwd"]}, addr, space)
+                self.emit("pwd_changed", self.owned(known, {"pwd": "file://" + socket.gethostname() + data["cwd"]}), addr, space)
         elif kind == "size":
             known.update(data)
             self.emit("size_changed", {"columns": data.get("cols"), "rows": data.get("rows")}, addr, space)
         elif kind == "status":
+            before = {k: known.get(k) for k in ("status", "records")}
+            known["records"] = {}
             known.update(data)
-            self.emit("program_status_changed", {"id": addr, "record": data, "reason": "report"}, addr, space)
+            for ident, record in termstate.changed(before, known):
+                self.emit("program_status_changed", {"id": ident, "record": record, "reason": "report"}, addr, space)
         elif kind == "labels":
             old = known.get("labels") or {}
             new = data.get("labels") or {}
@@ -615,6 +682,10 @@ class Host:
             "label": labels.get("rex.label") or t.get("name") or "shell",
         }
 
+    def owned(self, t, payload):
+        holder = termstate.owner(t)
+        return {**payload, "owner": holder} if holder else payload
+
     def plugin_events(self):
         import plugins
         found = plugins.changes()
@@ -653,6 +724,9 @@ class Host:
     def pump(self, timeout):
         if self.plugin_changes is not None:
             self.plugin_events()
+            timeout = 0.25 if timeout is None else min(timeout, 0.25)
+        if self.window_watch.on:
+            self.window_watch.poll()
             timeout = 0.25 if timeout is None else min(timeout, 0.25)
         now = time.monotonic()
         if self.limit:
@@ -745,7 +819,7 @@ class Host:
                 self.flush_cbs()
                 self.write_lua({"ok": True, "v": value})
             except Failure as e:
-                self.write_lua({"ok": False, "err": str(e), "raise": e.raise_in_lua})
+                self.write_lua({"ok": False, "err": coded(str(e)), "raise": e.raise_in_lua})
 
     def shutdown(self, code):
         sandbox.stop_commands(self.procs.values())
@@ -1142,8 +1216,8 @@ class Host:
         }
 
     def fs_path(self, req):
-        if not isinstance(req.get("path"), str):
-            raise Failure("expected a path")
+        if not isinstance(req.get("path"), str) or not req["path"]:
+            raise Failure("expected a path", True)
         return os.path.expanduser(req["path"])
 
     def fs_open(self, path, flags):
@@ -1157,7 +1231,12 @@ class Host:
     def fs_call(self, work):
         try:
             return work()
-        except (OSError, TypeError, ValueError) as e:
+        except OSError as e:
+            reason = {errno.ENOENT: "not found", errno.EEXIST: "already exists", errno.ENOTEMPTY: "not empty"}.get(e.errno)
+            if reason and e.filename is not None:
+                raise Failure("%s: %s" % (os.fsdecode(e.filename), reason))
+            raise Failure(str(e))
+        except (TypeError, ValueError) as e:
             raise Failure(str(e))
 
     def op_now(self, req):
@@ -1184,6 +1263,8 @@ class Host:
     def op_fs_remove(self, req):
         def work():
             path = self.fs_entry(req)
+            if not os.path.lexists(path):
+                return True
             if not stat.S_ISDIR(os.lstat(path).st_mode):
                 os.unlink(path)
             elif req.get("recursive") is True:
@@ -1198,7 +1279,7 @@ class Host:
         def work():
             if not isinstance(req.get("target"), str) or not req["target"]:
                 raise ValueError("symlink takes a target and a path")
-            os.symlink(os.path.expanduser(req["target"]), self.fs_path(req))
+            os.symlink(req["target"], self.fs_path(req))
             return True
         return self.fs_call(work)
 
@@ -1208,17 +1289,34 @@ class Host:
             with os.scandir(self.fs_path(req)) as found:
                 for e in found:
                     kind = "symlink" if e.is_symlink() else "dir" if e.is_dir() else "file"
-                    out.append({"name": e.name.encode("utf-8", "replace").decode(), "type": kind, "is_dir": e.is_dir()})
+                    entry = {"name": e.name.encode("utf-8", "replace").decode(), "type": kind, "is_dir": e.is_dir(),
+                             "kind": "directory" if e.is_dir() else "file" if e.is_file() else "other"}
+                    if e.is_symlink():
+                        entry["link"] = True
+                        if not os.path.exists(e.path):
+                            entry["kind"] = "link"
+                    out.append(entry)
             return sorted(out, key=lambda e: e["name"])
         return self.fs_call(work)
 
     def op_fs_stat(self, req):
         def work():
             path = self.fs_path(req)
-            st = os.stat(path) if req.get("follow") else os.lstat(path)
-            kinds = {0o040000: "dir", 0o120000: "symlink", 0o100000: "file"}
-            return {"type": kinds.get(st.st_mode & 0o170000, "other"), "size": st.st_size, "mtime": int(st.st_mtime)}
+            st = os.lstat(path) if req.get("follow") is False else os.stat(path)
+            form = st.st_mode & 0o170000
+            return {"type": {0o040000: "dir", 0o120000: "symlink", 0o100000: "file"}.get(form, "other"),
+                    "kind": {0o040000: "directory", 0o120000: "link", 0o100000: "file"}.get(form, "other"),
+                    "size": st.st_size, "mtime": st.st_mtime, "executable": form == 0o100000 and bool(st.st_mode & 0o111)}
         return self.fs_call(work)
+
+    def op_fs_exists(self, req):
+        return os.path.exists(self.fs_path(req))
+
+    def op_fs_realpath(self, req):
+        return self.fs_call(lambda: os.path.realpath(self.fs_path(req), strict=True))
+
+    def op_fs_home(self, req):
+        return os.path.expanduser("~")
 
     def op_fs_read(self, req):
         def work():
@@ -1242,6 +1340,12 @@ class Host:
     def op_call(self, req):
         method = req.get("method") or ""
         args = req.get("args") or {}
+        if req.get("server"):
+            import remoteserver
+            label = req["server"]
+            if label not in self.remotes:
+                self.remotes[label] = remoteserver.make(self, label)
+            return remoteserver.call(self.remotes[label], method, args, Failure)
         group, _, name = method.partition(".")
         if group == "session":
             if name not in SESSION_METHODS:
@@ -1267,20 +1371,26 @@ class Host:
             home = self.space_of(self.core.call("terminal.get", {"terminal": addr}))
             return {"block_id": "block:" + addr, "session_id": "session:" + home if home else self.session_id}
         if method == "client.list":
-            return self.session_list_clients(args)
+            return self.client_list(args)
         if method == "hosts.list":
             return {"hosts": [{"id": m.get("id"), "label": m.get("name"), "state": m.get("state"),
                                "endpoints": [e for e in (m.get("target"), m.get("via")) if e]}
                               for m in (self.core.call("machine.list") or {}).get("machines") or []]}
         if method == "server.whoami":
-            import pwd
-            name = pwd.getpwuid(os.getuid()).pw_name
-            return {"principal": {"kind": "peer", "uid": os.getuid(), "gid": os.getgid(), "pid": os.getpid()}, "account": name}
-        if method == "client.perform" or method == "client.action":
+            return serverinfo.whoami()
+        if method == "server.version":
+            return serverinfo.version()
+        if method == "client.perform":
             return self.client_perform(args)
+        if method == "client.action":
+            return self.client_action(args)
+        if method == "client.inspect":
+            return clientactions.inspect(self, CLIENT_ACTIONS, args, Failure)
+        if method == "client.keymap":
+            return self.client_keymap()
         if group == "client":
             raise Failure(method + " is not possible yet: the window has no such call")
-        if method in ("server.status", "server.plugin_restart", "block_creator.list"):
+        if method in ("server.status", "server.plugin_restart", "server.config_reload", "block_creator.list"):
             return self.plugin_call(method, args)
         if group in ("terminal", "machine", "doc", "file", "templates", "network", "rpc"):
             if str(args.get("terminal") or "").startswith("block:"):
@@ -1294,12 +1404,15 @@ class Host:
         import plugins
         path = getattr(self, "boot", {}).get("config") or config_file()
         try:
+            if method == "server.config_reload":
+                return plugins.reload(path)
             if method == "server.plugin_restart":
                 return plugins.restart(path, args.get("name"))
             found = plugins.report(path)
             if method == "block_creator.list":
                 return {"creators": plugins.creators(found), "generation": plugins.changes()["block_creators_changed"]}
             status = self.core.call("server.status")
+            status.update(serverinfo.fields(status, len(self.world().sessions), path, coreconn.socket_path(os.environ)))
             if found["plugins"]:
                 status["plugins"] = plugins.plugins_status(found)
             return status
@@ -1321,13 +1434,13 @@ class Host:
                 found = self.match_session(world, wanted)
                 if not found:
                     raise Failure("session_not_found: no session " + str(wanted))
-            here = self.opts.get("block") or current_block()
+            here = None if self.machine else self.opts.get("block") or current_block()
             if not found and here:
                 addr = here.split(":", 1)[-1]
                 block = next((b for b in world.blocks if b["addr"] == addr), None)
                 if block:
                     found = self.match_session(world, block["space"] or (block["rec"].get("labels") or {}).get(rexlayout.L_DETACHED))
-            if not found and os.environ.get("REX_SESSION"):
+            if not found and not self.machine and os.environ.get("REX_SESSION"):
                 found = self.match_session(world, os.environ["REX_SESSION"])
             if not found and self.window:
                 try:
@@ -1356,6 +1469,10 @@ class Host:
     @property
     def session_id(self):
         return "session:" + self.home_session()
+
+    def need_session(self, args):
+        if not args.get("session_id"):
+            raise Failure("bad_request: session_id is required")
 
     def target(self, args):
         """the world, the raw session id a call is about, and that session if it has blocks"""
@@ -1408,18 +1525,20 @@ class Host:
         info = self.block_fields(t)
         wid = labels.get("herdr.tab") or labels.get("herdr.space")
         info["placement"] = "placed" if wid else "detached"
+        if not self.machine:
+            info["host_id"] = serverinfo.host_id()
         info["state"] = t.get("state")
         if wid:
-            info["window_id"] = "window:" + wid
+            info["window_id"], info["layer_id"] = "window:" + wid, "layer:" + wid
         return info
 
     def placed_info(self, b):
         info = self.block_info(b["rec"])
         if b["window"]:
-            info["placement"], info["window_id"] = "placed", b["window"]["id"]
+            info.update(placement="placed", window_id=b["window"]["id"], layer_id="layer:" + b["window"]["raw"])
         return info
 
-    def window_view(self, world, w):
+    def window_view(self, world, w, shown):
         blocks = [self.placed_info(b) for b in w["blocks"]]
         ids = [b["block_id"] for b in blocks]
         root = (world.doc_tabs.get(w["raw"]) or {}).get("root") or {}
@@ -1430,8 +1549,14 @@ class Host:
         layout = rexlayout.tree(root, {b["addr"]: b["id"] for b in w["blocks"]},
                                 lambda node, n, nested: "split:%s/%d" % (node, n) if nested else "split:%s" % node)
         layer = {"layer_id": "layer:" + w["raw"], "kind": "tiled", "bounds": [0, 0, 1, 1], "layout": layout, "blocks": blocks}
-        return {"window_id": w["id"], "label": w["label"], "blocks": blocks, "block_ids": ids, "focused_block_id": ids[0],
-                "layers": [layer]}
+        view = {"window_id": w["id"], "label": w["label"], "blocks": blocks, "block_ids": ids,
+                "focused_block_id": (shown.focused(w) or w["blocks"][0])["id"], "layers": [layer]}
+        zoomed = shown.zoomed(w)
+        if zoomed:
+            view["tiled_zoomed_block_id"] = zoomed["id"]
+            if zoomed["id"] == view["focused_block_id"]:
+                view["zoomed_block_id"] = zoomed["id"]
+        return view
 
     def shown(self):
         """what the window shows now, when this run may drive it"""
@@ -1447,11 +1572,12 @@ class Host:
 
     def session_view(self, args):
         world, raw, session = self.target(args)
-        windows = [self.window_view(world, w) for w in session["windows"]] if session else []
+        shown = viewstate.Shown(self, world)
+        windows = [self.window_view(world, w, shown) for w in session["windows"]] if session else []
         view = {"session_id": "session:" + raw, "label": session["label"] if session else self.new_label or "",
                 "revision": self.revision, "windows": windows}
         if windows:
-            tab = self.shown().get("tab")
+            tab = shown.active(raw)
             active = "window:" + tab if tab else None
             view["active_window_id"] = active if any(w["window_id"] == active for w in windows) else windows[-1]["window_id"]
         return view
@@ -1466,39 +1592,71 @@ class Host:
         return {"blocks": sorted(out, key=lambda b: b["block_id"])}
 
     def session_list_clients(self, args):
-        found = []
-        if self.shown():
-            found.append({"client_id": "client:dactyl-window",
-                          "info": {"kind": "app", "name": "dactyl window", "platform": sys.platform}})
-        if "viewer_list" in self.features:
-            for c in self.core.call("viewer.list").get("clients", []):
-                found.append({"client_id": "client:" + c["client"], "connected_at": c["since_ms"],
-                              "info": {"kind": "cli", "name": "attached", "platform": sys.platform}})
-        return {"clients": found}
+        _, raw, _ = self.target(args)
+        return {"clients": clientactions.listed(self, "session:" + raw)}
+
+    def client_list(self, args):
+        kinds = args.get("kinds")
+        if kinds is not None and not isinstance(kinds, list):
+            raise Failure("bad_request: kinds is a list of kinds, such as app")
+        return {"clients": clientactions.listed(self, args.get("session_id"), kinds)}
 
     def session_describe_block(self, args):
         addr = self.resolve(args.get("block_id"))
         block = next((b for b in self.world().blocks if b["addr"] == addr), None)
         info = self.placed_info(block) if block else self.block_info(self.core.call("terminal.get", {"terminal": addr}))
         info["block"] = dict(info)
-        _, found = blockapi.find(addr)
+        _, found = (None, None) if self.machine else blockapi.find(addr)
         if found and found.get("api"):
             import plugins
             shown = plugins.block_api(found["api"])
             info["api"] = {"creator_name": plugins.creator_of(found["flavor"])[0], "methods": shown.get("methods", {}),
                            "keys": shown.get("keys", []), "events": shown.get("events", {})}
         else:
-            info["api"] = {"creator_name": TERMINAL, "methods": TERMINAL_METHODS}
+            info["api"] = {"creator_name": TERMINAL, "methods": {m: METHOD_SCHEMAS.get(m, {}) for m in TERMINAL_METHODS}}
         return info
 
     def session_help(self, args):
         return {"methods": ["session." + m for m in SESSION_METHODS]}
 
+    @property
+    def client_id(self):
+        return "client:lua-%d" % os.getpid()
+
     def session_attach(self, args):
         _, raw, _ = self.target(args)
-        return {"session_id": "session:" + raw}
+        self.attached.add(raw)
+        self.detached.discard(raw)
+        return {"session_id": "session:" + raw, "client_id": self.client_id, "view": self.session_view({"session_id": "session:" + raw})}
 
-    session_detach = session_attach
+    def session_detach(self, args):
+        raw = str(args.get("session_id") or self.session_id).split(":", 1)[-1]
+        self.attached.discard(raw)
+        self.detached.add(raw)
+        return {}
+
+    def session_attach_all(self, args):
+        if args.get("event_scope") not in ("session", "all"):
+            raise Failure("bad_request: event_scope is session or all")
+        self.scope = args["event_scope"]
+        return self.session_list({})
+
+    def session_bootstrap(self, args):
+        out = {"attach_all": self.session_attach_all(args), "client_id": self.client_id,
+               "server_status": self.plugin_call("server.status", {}), "selected_session": None}
+        known = [s["session_id"] for s in out["attach_all"]["sessions"]]
+        wanted = args.get("attach_session_ids")
+        if wanted is not None:
+            out["attached_sessions"] = [self.session_attach({"session_id": i}) for i in dict.fromkeys(wanted) if i in known]
+        elif known:
+            first = args.get("preferred_session_id")
+            out["selected_session"] = self.session_attach({"session_id": first if first in known else known[0]})
+        return out
+
+    def session_disown_block(self, args):
+        """nothing owns a dactyl block, so there is nothing to give up"""
+        ids = args.get("block_ids") or [b["block_id"] for b in self.session_list_blocks(args)["blocks"]]
+        return {"blocks": [{"block_id": "block:" + self.resolve(i)} for i in ids]}
 
     def start_block(self, block, labels):
         flavor = block.get("flavor")
@@ -1537,10 +1695,12 @@ class Host:
         keep_open = isinstance(options.get("exit"), dict) and options["exit"].get("on_completion") is False
         if keep_open:
             labels["rex.keep_open"] = "1"
-        params = {
-            "argv": rexlayout.shell_argv(command, shell)[0], "cwd": os.path.expanduser(options.get("cwd") or os.getcwd()),
-            "labels": labels, "no_parent": True, "rm": not keep_open,
-        }
+        params = {"argv": rexlayout.shell_argv(command, shell, remote=bool(self.machine))[0], "labels": labels, "no_parent": True,
+                  "rm": not keep_open}
+        if not self.machine:
+            params["cwd"] = os.path.expanduser(options.get("cwd") or os.getcwd())
+        elif options.get("cwd"):
+            params["cwd"] = options["cwd"]
         if isinstance(options.get("env"), dict):
             params["env"] = {k: str(v) for k, v in options["env"].items()}
         t = self.core.call("terminal.run", params)
@@ -1608,7 +1768,7 @@ class Host:
         root = tree if "children" in tree else {"type": "row", "children": [tree]}
         root["id"] = tab
         root.pop("size", None)
-        folder = os.getcwd()
+        folder = "" if self.machine else os.getcwd()
 
         def change(doc):
             if session:
@@ -1623,6 +1783,8 @@ class Host:
             space["tabs"].append({"id": tab, "name": name, "root": root})
 
         self.edit(change)
+        if raw == self._sid:
+            self.pending = False
         # the window stays on its session unless focus was asked for
         if self.window and args.get("focus") is not False:
             if args.get("focus") or self.shown().get("space") in (None, raw):
@@ -1789,7 +1951,13 @@ class Host:
 
     def session_destroy(self, args):
         _, _, session = self.target(args)
-        for b in session["blocks"] if session else []:
+        blocks = session["blocks"] if session else []
+        for b in blocks:
+            try:
+                self.label(b["addr"], {CLOSING: "1"})
+            except Failure:
+                pass
+        for b in blocks:
             self.close_block(b["addr"])
         return {}
 
@@ -1979,7 +2147,14 @@ class Host:
         text = r.get("text") or ""
         if a.get("trim"):
             text = text.rstrip("\n ")
-        return {"content": text, "format": kind}
+        out = {"content": text, "format": kind}
+        most = a.get("max_bytes")
+        if isinstance(most, (int, float)) and most > 0:
+            size, out["content"] = len(text.encode()), termstate.Blobs.cut(text.encode(), min(int(most), termstate.Blobs.MOST))
+            out.update(total=size, eof=len(out["content"].encode()) == size)
+            if not out["eof"]:
+                out["id"] = self.blobs.keep(addr, text)
+        return out
 
     def write_input(self, addr, name, a):
         if name == "write":
@@ -2034,7 +2209,7 @@ class Host:
         creator = args.get("creator")
         name = str(args.get("method") or "")
         a = args.get("args") or {}
-        path, found = blockapi.find(addr)
+        path, found = (None, None) if self.machine else blockapi.find(addr)
         short = name.rpartition(".")[2]
         if path and found.get("api") and creator != TERMINAL and not name.startswith(TERMINAL + ".") and (
                 short in found["api"].get("methods", {}) or short not in TERMINAL_METHODS):
@@ -2044,7 +2219,7 @@ class Host:
         if name.startswith(TERMINAL + "."):
             name = name[len(TERMINAL) + 1:]
         if name not in TERMINAL_METHODS:
-            raise Failure("not_found: a terminal has no method named " + name)
+            raise Failure("method_not_found: a terminal has no method named " + name)
         if name == "format":
             return self.format_screen(addr, a)
         if name in ("write", "input"):
@@ -2068,6 +2243,11 @@ class Host:
                 raise Failure("set_theme: dactyl-core sets foreground, background and cursor only, as #rrggbb")
             self.core.call("terminal.set_theme", {"terminal": addr, **colors})
             return {}
+        if name == "blob_read":
+            got = self.blobs.read(addr, a)
+            if isinstance(got, str):
+                raise Failure(got)
+            return got
         if name == "modes":
             self.need_feature("terminal_modes", "terminal.modes")
             r = self.core.call("terminal.modes", {"terminal": addr})
@@ -2079,14 +2259,25 @@ class Host:
         t = self.core.call("terminal.get", {"terminal": addr})
         fg = t.get("foreground") or {}
         if name == "ports":
-            if "/" in addr or not t.get("pid"):
+            if not termstate.local(t) or not t.get("pid"):
                 raise Failure("terminal.ports is not possible for a terminal on another machine")
             try:
                 return {"ports": rexlayout.listening_ports(t["pid"])}
             except rexlayout.LayoutError as e:
                 raise Failure(str(e))
         if name == "process":
-            return {"child": {"pid": t.get("pid"), "argv": rexlayout.unwrapped(t.get("argv"))}, "foreground": fg or None}
+            out = termstate.process(t)
+            # rex gives no arguments. scripts written for dactyl read them
+            if out.get("child"):
+                out["child"]["argv"] = rexlayout.unwrapped(t.get("argv"))
+            if out.get("foreground") and fg.get("argv"):
+                out["foreground"]["argv"] = fg["argv"]
+            return out
+        if name == "input_mode":
+            out = termstate.input_mode(t)
+            if out is None:
+                raise Failure("not_supported: the input mode is read from the terminal's device, which is not on this machine or is gone")
+            return out
         if name == "pwd":
             return {"pwd": fg.get("cwd") or t.get("cwd")}
         if name == "title":
@@ -2094,10 +2285,7 @@ class Host:
         if name == "size":
             return {"columns": t.get("cols"), "rows": t.get("rows")}
         if name == "program_status":
-            records = []
-            if t.get("status"):
-                records.append({"id": addr, "status": t.get("status"), "reported_at_ms": t.get("status_ms"), "program": t.get("agent") or fg.get("name")})
-            return {"records": records}
+            return {"records": termstate.records(t)}
         raise Failure("terminal." + name + " is not possible yet: dactyl-core has no such call")
 
     def block_event(self, args):
@@ -2113,10 +2301,13 @@ class Host:
                 self.type_text(addr, text)
             return {}
         if ev.get("type") == "key":
-            key = payload.get("key") or payload.get("keybinding")
-            if not key:
+            if not (payload.get("key") or payload.get("keybinding")):
                 raise Failure("bad_request: a key event needs a key")
-            self.core.call("terminal.keys", {"terminal": addr, "keys": [str(key)]})
+            typed = keyevent.typed(payload)
+            if typed and "text" in typed:
+                self.type_text(addr, typed["text"])
+            elif typed:
+                self.core.call("terminal.keys", {"terminal": addr, "keys": [typed["key"]]})
             return {}
         raise Failure("bad_request: dactyl-core takes paste and key events only")
 
@@ -2135,15 +2326,26 @@ class Host:
         if not self.window:
             raise Failure(what + " needs the window: pass --window or set DACTYL_LUA_WINDOW=1")
 
+    def listing(self):
+        try:
+            return json.loads(self.herdr(["ls"]))
+        except ValueError:
+            raise Failure("the window's listing could not be read")
+
+    def focused_terminal(self):
+        pane = self.shown().get("focused_pane")
+        for space in self.listing().get("spaces") or [] if pane else []:
+            for tab in space.get("tabs") or []:
+                for term in tab.get("terminals") or []:
+                    if term.get("pane") == pane:
+                        return term.get("terminal")
+        return None
+
     def pane_of(self, addr, wait=3):
         # a window takes a moment to show a terminal that just started
         end = time.monotonic() + wait
         while True:
-            try:
-                listing = json.loads(self.herdr(["ls"]))
-            except ValueError:
-                raise Failure("the window's listing could not be read")
-            for space in listing.get("spaces") or []:
+            for space in self.listing().get("spaces") or []:
                 for tab in space.get("tabs") or []:
                     for term in tab.get("terminals") or []:
                         if term.get("terminal") == addr:
@@ -2212,32 +2414,57 @@ class Host:
         return window["blocks"][0]["addr"]
 
     def zoomed(self, tab):
-        home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
-        try:
-            with open(os.path.join(home, "view.json")) as f:
-                return ((json.load(f).get("tabs") or {}).get(tab) or {}).get("zoomed")
-        except (OSError, ValueError):
-            return None
+        return viewstate.tab_state(viewstate.read("view.json"), tab).get("zoomed")
 
     def client_perform(self, args):
-        action = args.get("action")
         if not self.window:
-            raise Failure("no client: " + str(action) + " needs the window, pass --window or set DACTYL_LUA_WINDOW=1", bool(args.get("queued")))
-        mapped = CLIENT_ACTIONS.get(action)
-        if not mapped:
-            raise Failure("the window has no action for " + str(action))
-        command, spec = mapped
-        given = args.get("args") or {}
-        params = {}
-        for src, dst in spec.items():
-            if src.startswith("="):
-                params[src[1:]] = dst
-            elif given.get(src) is not None:
-                params[dst] = given[src]
-        if command == "terminal.send_key" and "keys" in params:
-            params["keys"] = herdr_key(str(params["keys"]))
-        self.herdr(["do", command, json.dumps(params)])
-        return {}
+            raise Failure("no client: " + str(args.get("action")) + " needs the window, pass --window or set DACTYL_LUA_WINDOW=1",
+                          bool(args.get("queued")))
+        return clientactions.perform(self, CLIENT_ACTIONS, args, Failure, herdr_key)
+
+    def client_action(self, args):
+        """an action of the configuration file, run as rex do runs it, or a block's method"""
+        action, given = args.get("action"), args.get("args") or {}
+        if not isinstance(action, str) or not action or not isinstance(given, dict):
+            raise Failure("bad_request: action is a name and args an object")
+        if args.get("origin") not in (None, "", "key", "palette", "api"):
+            raise Failure("bad_request: origin is key, palette or api")
+        if action in CLIENT_ACTIONS or action in clientactions.OWN:
+            raise Failure("not_found: %s is the window's own action, use client.perform" % action)
+        if "." in action:
+            creator, _, method = action.rpartition(".")
+            block = args.get("block_id") or self.focused_terminal()
+            if not block:
+                raise Failure("conflict: no block has focus")
+            return {"result": self.block_method({"block_id": block, "creator": creator, "method": method, "args": given})}
+        path = getattr(self, "boot", {}).get("config") or config_file()
+        argv = [sys.executable, "-B", os.path.join(HERE, "dactyl-lua"), "do", action, "--args", "-", "--origin", args.get("origin") or "api"]
+        for flag, key in (("-s", "session_id"), ("-b", "block_id")):
+            argv += [flag, str(args[key])] if args.get(key) else []
+        argv += ["--window"] if self.window else []
+        env = {**os.environ, "DACTYL_LUA_HERDR_APP": self.herdr_app, **({"DACTYL_LUA_CONFIG": path} if path else {})}
+        for name in ("DACTYL_LUA_IN", "DACTYL_LUA_OUT"):
+            env.pop(name, None)
+        if hasattr(self, "box"):
+            done = self.op_exec({"argv": argv, "opts": {"stdin": json.dumps(given), "env": env}})
+            code, out, err = done["code"], done["stdout"], done["stderr"]
+        else:
+            done = subprocess.run(argv, input=json.dumps(given), env=env, capture_output=True, text=True)
+            code, out, err = done.returncode, done.stdout, done.stderr
+        if code != 0:
+            text = err.strip().rpartition("Error: ")[2] or "the action failed"
+            missing = re.match(r"no action named|no configuration file found", text)
+            raise Failure(("not_found: " if missing else "") + text)
+        try:
+            # what the action printed comes before its result
+            return {"result": json.loads(out.strip().rpartition("\n")[2])} if out.strip() else {}
+        except ValueError:
+            return {}
+
+    def client_keymap(self):
+        import plugins
+        path = getattr(self, "boot", {}).get("config") or config_file()
+        return serverinfo.keymap(plugins.report(path) if path and os.path.isfile(path) else {}, path)
 
 
 def herdr_key(key):
@@ -2372,7 +2599,7 @@ def run_do(argv, by_name=False):
     boot = {
         "mode": "script", "kind": "script", "args": o["args"], "raw": o["raw"], "session_id": session_id,
         "fail_fast": o["fail_fast"], "pretty": o["pretty"], "origin": o["origin"], "config": config_file(),
-        "client_id": os.environ.get("DACTYL_LUA_CLIENT") or ("window" if o["window"] else None),
+        "client_id": os.environ.get("DACTYL_LUA_CLIENT") or (clientactions.WINDOW if o["window"] else None),
     }
     target = o["target"]
     if by_name and target and not os.path.isfile(target):
@@ -2463,7 +2690,9 @@ def main():
                 print(json.dumps({"path": path, "exists": True, "bindings": len(s.get("bindings") or []),
                                   "removals": s.get("removals") or 0, "modes": len(s.get("modes") or []),
                                   "actions": len(s.get("actions") or []), "settings": len(s.get("settings") or []),
-                                  "hosts": len(s.get("hosts") or []), "plugins": found, "issues": issues}))
+                                  "hosts": len(s.get("hosts") or []), "plugins": found, "issues": issues,
+                                  "plugins_incomplete": any(i["level"] == "error" for i in issues),
+                                  "diagnostics": [{"severity": i["level"], "source": i["at"], "message": i["text"]} for i in issues]}))
                 sys.stdout.flush()
                 os._exit(1 if any(i["level"] == "error" for i in issues) else 0)
             print("path: " + str(path))
@@ -2490,7 +2719,8 @@ def main():
         if not path or not os.path.isfile(path):
             shown = path or os.path.join(config_home(), "dactyl", "init.lua")
             if as_json:
-                print(json.dumps({"path": shown, "exists": False, "issues": []}))
+                print(json.dumps({"path": shown, "exists": False, "plugins": [], "issues": [], "plugins_incomplete": False,
+                                  "diagnostics": []}))
                 return
             print("path: " + shown)
             print("exists: no")
