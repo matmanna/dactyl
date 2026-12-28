@@ -166,7 +166,7 @@ start-up time
 ## how it differs from rex
 
 - client events and `list_clients` name attached connections only by an id that lasts until dactyl-core restarts
-- blocks of one lua plugin run in a process each, so they do not share the plugin's variables
+- block types outside `rex.plugin` have a process for each block. blocks of a plugin share one, see [API.md](API.md#one-lua-state-for-each-plugin)
 - on a dactyl-core without `terminal_write`, text is typed as a paste followed by enter, and without a final return only letters, digits, spaces and control keys can be pressed
 - the rest is in the state columns of [API.md](API.md)
 
@@ -285,7 +285,7 @@ start-up time
   - checks `rexlayout.py` on documents alone (`tests/layout.py`), what `dactyl-block` draws (`tests/draw.py`), and which way `coreconn.py` takes to a core (`tests/connect.py`)
   - checks how a command is waited for, with and without `pidfd_open` (`tests/waiting.py`)
   - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
-  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua`, `tests/blocks.py`, `tests/rex_blocks.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
+  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua`, `tests/blocks.py`, `tests/rex_blocks.py`, `tests/plugin_state.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
 
 ## code map
@@ -301,6 +301,9 @@ start-up time
   - the two talk over a pair of pipes, one json line per request
 - `luablock.py`: the block host, python, started by `dactyl-block`. the terminal, drawing, keys, saved state and the socket, on top of `luahost.py`
   - a redraw writes only the rows that changed, inside synchronized output; a new screen or size writes them all
+- `pluginhost.py`: the process behind all open blocks of one lua plugin. it starts with the first and ends with the last
+  - `shared.lua`: its lua side, which runs each block's callbacks in a coroutine
+  - `pluginpane.py`: one of those blocks in its terminal, on top of `luablock.py`
 - `coreconn.py`: the connection to dactyl-core, shared with `compat/rex-cli`, `compat/rex-serve` and `compat/rex-bridge`
   - opens the socket `dcore connect` would open, on linux, when the socket, its folder and the program behind it belong to the user and no one else can write to the folder
   - everything else runs `dcore connect`: no core yet, `socket` in `config.toml`, a `dcore` that is a script
