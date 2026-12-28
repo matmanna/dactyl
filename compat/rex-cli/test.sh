@@ -236,6 +236,10 @@ code "ambiguous target" 3 R session inspect dup
 has "ambiguous message" "$(R session inspect dup 2>&1)" 'Error: session target "dup" is ambiguous'
 eq "context from REX_BLOCK" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" session inspect --json | J "d['label']")" "work"
 eq "block context from REX_BLOCK" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" block inspect --json | J "d['label']")" "logs"
+OWN=("${NOAPP[@]}" REX_BLOCK="$B2" DC_TERMINAL_ID="${B2#block:}")
+eq "a terminal's own block" "$("${OWN[@]}" DC_TERMINAL_SOCKET="$SOCK" "$REX" block inspect --json | J "d['label']")" "logs"
+eq "a terminal of another core lends no block" "$("${OWN[@]}" DC_TERMINAL_SOCKET=/elsewhere DC_SOCKET="$SOCK" "$REX" whoami --json | J "d['location']['block_id']")" "None"
+eq "whoami names the session at the top" "$("${OWN[@]}" DC_TERMINAL_SOCKET="$SOCK" "$REX" whoami --json | J "d['session_id']")" "$SID"
 eq "whoami location" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" whoami --json | J "d['location']['window_id']")" "$WID"
 
 OTHER=("${NOAPP[@]}" DC_SESSION=elsewhere$$)
@@ -244,7 +248,7 @@ eq "-S unix:// address" "$("${OTHER[@]}" "$REX" --autostart=false -S "unix://$SO
 eq "REX_SERVER" "$("${OTHER[@]}" REX_SERVER="$SOCK" "$REX" --autostart=false ls -q | head -1)" "$SID"
 eq "REX_SESSION" "$("${NOAPP[@]}" REX_SESSION=work "$REX" window ls -q | head -1)" "$WID"
 code "REX_CLIENT" 3 "${APP[@]}" REX_CLIENT=studio "$REX" do pane.zoom
-eq "version without dcore" "$("${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" version)" "rex 0.1.0 (dactyl rex-cli, dcore not found)"
+eq "version without dcore" "$("${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" version | head -1)" "rex 0.1.0 (dactyl rex-cli, dcore not found)"
 
 # typing and reading
 sleep 0.5
@@ -866,6 +870,7 @@ sleep 0.6
 eq "capture on another machine" "$(R capture -b "$BF" --trim)" "on-box"
 eq "-S machine lists its sessions only" "$(R -S box ls --json | J "[s['label'] for s in d['sessions']]")" "['far']"
 has "-S machine starts there" "$(R -S box new far2 --json -- sleep 600 | J "d['block_ids'][0]")" "block:box/t"
+eq "rex.server on another machine" "$(R do "$HERE/../rex-lua/tests/remote.lua" 2>&1)" '"ok"'
 # cp there and back. the stand-in's home is the same folder
 printf 'x%.0s' $(seq 9000) >"$D/work/big"; for _ in 1 2 3 4 5 6 7 8 9 10; do cat "$D/work/big" "$D/work/big" >"$D/work/big2"; mv "$D/work/big2" "$D/work/big"; done
 echo '; touch owned' >"$D/work/q'\"; \$(touch owned) z"; chmod 750 "$D/work/a.txt"

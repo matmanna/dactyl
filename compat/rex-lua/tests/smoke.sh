@@ -7,6 +7,10 @@ python3 -B "$here/draw.py"
 python3 -B "$here/launch.py"
 python3 -B "$here/waiting.py"
 python3 -B "$here/connect.py"
+python3 -B "$here/keyevent.py"
+python3 -B "$here/plugincheck.py"
+python3 -B "$here/installed.py"
+python3 -B "$here/keys.py"
 python3 -B "$here/managers.py"
 sh "$here/ext/run.sh"
 dir=$(mktemp -d)
@@ -14,7 +18,7 @@ mkdir -p "$dir/config" "$dir/state" "$dir/run"
 chmod 700 "$dir/run" "$dir/state"
 export DACTYL_LUA_HERDR_APP=false HERDR_APP_HOME="$dir/app"
 export XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$dir/run" DC_SESSION=rexlua
-unset DC_TERMINAL_ID DC_TERMINAL_SOCKET DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
+unset DC_TERMINAL_ID DC_TERMINAL_SOCKET REX_BLOCK DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
 
 status=$(dcore server status --json) || { rm -rf "$dir"; exit 1; }
 pid=$(printf '%s' "$status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["pid"])')
@@ -35,6 +39,7 @@ if [ "$(dcore ls --all --json)" != '{"hidden_finished":0,"terminals":[]}' ]; the
   exit 1
 fi
 
+python3 -B "$here/asks.py"
 cd "$dir"
 "$lua" do --fail-fast "$here/api.lua" n=2 name=x > api.out 2> api.err || echo "FAIL api.lua: $(cat api.err)" >> api.out
 cat api.out
@@ -63,11 +68,27 @@ for t in $("$lua" do -e 'for _, t in ipairs(rex.call("terminal.list", {}).termin
   "$lua" do -e 'rex.call("block.close", { block_id = rex.args.id })' id="$t" >/dev/null
 done
 
+"$lua" do --fail-fast "$here/paste.lua" > paste.out 2> paste.err || echo "FAIL paste.lua: $(cat paste.err)" >> paste.out
+cat paste.out
+
+"$lua" do --fail-fast "$here/layers.lua" > layers.out 2> layers.err || echo "FAIL layers.lua: $(cat layers.err)" >> layers.out
+cat layers.out
+
 mkdir -p "$dir/app"
 DC_SESSION=rexlua DACTYL_LUA_HERDR_APP="$here/herdr-stub.py" DACTYL_LUA_WINDOW=1 \
   "$lua" do --fail-fast "$here/window.lua" log="$dir/app/calls.log" focus="$dir/app/focus" > window.out 2> window.err ||
   echo "FAIL window.lua: $(cat window.err)" >> window.out
 cat window.out
+# clients.lua and cli.py start from an empty core
+for t in $(dcore ls --all --json | python3 -c 'import json,sys; print(*[t["address"] for t in json.load(sys.stdin)["terminals"]])'); do
+  dcore kill "$t" >/dev/null 2>&1 || true
+  dcore rm "$t" >/dev/null 2>&1 || true
+done
+rm -f "$dir/app/calls.log"
+DACTYL_LUA_HERDR_APP="$here/window-state.py" DACTYL_LUA_WINDOW=1 \
+  "$lua" do --fail-fast "$here/clients.lua" app="$dir/app" > clients.out 2> clients.err || echo "FAIL clients.lua: $(cat clients.err)" >> clients.out
+cat clients.out
+python3 -B "$here/cli.py"
 "$lua" run "$here/../examples/checks.lua"
 # the example that watches exits, hearing every session
 "$lua" run "$here/../examples/exits.lua" count=1 every=30 log="$dir/exits.log" --all 2> exits.err &
@@ -154,8 +175,11 @@ limited "login_path" 0 "/" do -e 'return rex.exec.login_path()'
 rm "$dir/config/dactyl/init.lua"
 
 python3 -B "$here/blocks.py"
+python3 -B "$here/rex_blocks.py"
+python3 -B "$here/plugin_state.py"
 python3 -B "$here/plugin_blocks.py"
+python3 -B "$here/streams.py"
 python3 -B "$here/sandbox.py"
 for f in api events more window; do grep -q '^ok' $f.out || echo "FAIL $f.lua printed no results" >> $f.out; done
-if grep -h '^FAIL' api.out events.out more.out window.out; then exit 1; fi
-echo "passed: $(cat api.out events.out more.out window.out | grep -c '^ok') checks"
+if grep -h '^FAIL' api.out events.out more.out paste.out layers.out window.out clients.out; then exit 1; fi
+echo "passed: $(cat api.out events.out more.out paste.out layers.out window.out clients.out | grep -c '^ok') checks"

@@ -249,6 +249,7 @@ set "DC_SCOPE="
 set "DC_RUNTIME="
 set "DC_TERMINAL_ID="
 set "DC_TERMINAL_SOCKET="
+set "REX_BLOCK="
 "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" status >nul 2>&1
 if not errorlevel 1 (
   echo Dactyl is already running

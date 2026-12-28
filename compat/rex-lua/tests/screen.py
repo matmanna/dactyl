@@ -53,6 +53,8 @@ class Screen:
             row, col = (args.split(";") + ["", ""])[:2]
             self.y = min(self.rows, int(row or 1)) - 1
             self.x = min(self.cols, int(col or 1)) - 1
+        elif name == "G":
+            self.x = min(self.cols, int(args or 1)) - 1
         elif name == "K":
             self.cells[self.y][self.x:] = [(" ", "")] * (self.cols - self.x)
         elif name == "m":
@@ -60,7 +62,7 @@ class Screen:
 
     def put(self, ch):
         row = self.cells[self.y]
-        if unicodedata.combining(ch):
+        if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Cf"):
             at = self.x - 1
             while at > 0 and row[at][0] == "":
                 at -= 1

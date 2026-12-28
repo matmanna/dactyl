@@ -213,6 +213,17 @@ fn child_gets_core_env_terminal_identity_cwd_and_its_own_address() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     wait_text(&s, "t1", &format!("id=t1 foo= tp=ghostty pwd={}", here.display()));
 
+    // Programs written for rex find their block, never the one the caller was in.
+    let out = s
+        .cmd()
+        .args(["run", "--bg", "sh", "-c", "echo block=$REX_BLOCK session=$REX_SESSION.; sleep 100"])
+        .env("REX_BLOCK", "block:t99")
+        .env("REX_SESSION", "session:s9")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    wait_text(&s, "t2", "block=block:t2 session=.");
+
     // Never herdr: a program started from inside Herdr sees plain ghostty.
     let out = s
         .cmd()
@@ -223,8 +234,8 @@ fn child_gets_core_env_terminal_identity_cwd_and_its_own_address() {
         .unwrap();
     assert!(out.status.success());
     let version = ghostty_vt::VERSION;
-    wait_text(&s, "t2", &format!("tp=ghostty v={version}."));
-    assert_eq!(get(&s, "t2")["identity"], format!("ghostty {version}"));
+    wait_text(&s, "t3", &format!("tp=ghostty v={version}."));
+    assert_eq!(get(&s, "t3")["identity"], format!("ghostty {version}"));
 }
 
 #[test]

@@ -85,7 +85,7 @@ fn env(
     let mut env: BTreeMap<String, String> = base
         .into_iter()
         .filter(|(k, _)| !crate::api::IDENTITY_VARS.contains(&k.as_str()) && !hc_own.contains(&k.as_str()))
-        .filter(|(k, _)| !crate::sweep::HERDR.contains(&k.as_str()))
+        .filter(|(k, _)| !crate::sweep::foreign(k))
         .collect();
     if let Some(lang) = crate::locale::for_programs(&env) {
         env.insert("LANG".into(), lang);

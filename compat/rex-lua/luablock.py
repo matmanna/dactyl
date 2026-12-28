@@ -13,6 +13,7 @@ a block runs with your full permissions. only run files you trust.
 import base64
 import codecs
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -59,7 +60,10 @@ SEQUENCES = {
 }
 SEQUENCES.update(("[%d~" % number, name) for number, name in NUMBERED.items())
 ESCAPE = re.compile(r"\x1b(\[[0-9;?<]*[ -/]*[@-~]|O[@-~])")
-SGR = re.compile(r"[0-9;~{}]{0,120}")
+SGR = re.compile(r"[0-9:;~{}]{0,120}")
+LINK = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,30}:[!-~]{1,2048}")
+JOINER, EMOJI = "\u200d", "\ufe0f"
+JOINED = re.compile("[\u200d\ufe0f\U0001f1e6-\U0001f1ff\U0001f3fb-\U0001f3ff]")
 PAIR = re.compile(r"\{([0-9;]*)~([0-9;]*)\}")
 # set once the terminal says its background is light
 light_terminal = False
@@ -173,7 +177,7 @@ def keys_of(text):
 
 
 def cells(ch):
-    if unicodedata.combining(ch):
+    if unicodedata.category(ch) in ("Mn", "Me") or ch in "\u200b\u200c\u200d\u2060":
         return 0
     return 2 if unicodedata.east_asian_width(ch) in "WF" else 1
 
@@ -226,32 +230,62 @@ def wrapped(text, width):
 def sgr_of(style):
     if isinstance(style, dict):
         sgr = style.get("sgr")
-        if not isinstance(sgr, str) or not SGR.fullmatch(sgr):
+        if not isinstance(sgr, str):
             return ""
-        if "{" not in sgr:
-            return sgr
-        sgr = PAIR.sub(lambda m: m.group(1 if light_terminal else 2), sgr)
-        return "" if "{" in sgr or "~" in sgr else sgr
+        sgr, _, link = sgr.partition("|")
+        if not SGR.fullmatch(sgr):
+            sgr = ""
+        if "{" in sgr:
+            sgr = PAIR.sub(lambda m: m.group(1 if light_terminal else 2), sgr)
+            sgr = "" if "{" in sgr or "~" in sgr else sgr
+        return sgr + "|" + link if LINK.fullmatch(link) else sgr
     return STYLES.get(style, "") if isinstance(style, str) else ""
 
 
 def paint(text, style):
-    sgr = sgr_of(style)
-    return "\x1b[%sm%s\x1b[0m" % (sgr, text) if sgr else text
+    sgr, _, link = sgr_of(style).partition("|")
+    if sgr:
+        text = "\x1b[%sm%s\x1b[0m" % (sgr, text)
+    return "\x1b]8;;%s\x07%s\x1b]8;;\x07" % (link, text) if link else text
 
 
-def place(row, x, text, sgr):
-    """write text into a row of [character, style] cells from column x, which may be off either edge"""
-    for ch in str(text).replace("\t", "  "):
-        if unicodedata.category(ch)[0] == "C":
-            ch = "?"
-        wide = cells(ch)
+def both(under, over):
+    """two styles in one, the second on top"""
+    (a, _, old), (b, _, new) = under.partition("|"), over.partition("|")
+    link = new or old
+    return ";".join(s for s in (a, b) if s) + ("|" + link if link else "")
+
+
+def clusters(text):
+    """(characters that share cells, how many cells) as helpers.lua counts them"""
+    out, joins, flags = [], False, 0
+    for ch in text:
+        flag, wide = "\U0001f1e6" <= ch <= "\U0001f1ff", cells(ch)
+        tone = "\U0001f3fb" <= ch <= "\U0001f3ff"
+        if out and (wide == 0 or joins or (tone and out[-1][1] == 2) or (flag and flags == 1)):
+            out[-1][0] += ch
+            if ch == EMOJI or flag:
+                out[-1][1] = 2
+            flags = 0
+        else:
+            out.append([ch, wide])
+            flags = 1 if flag else 0
+        joins = ch == JOINER
+    return out
+
+
+def place(row, x, text, sgr, low=0, high=None):
+    """write text into a row of [character, style] cells from column x. what is before low or past high is cut"""
+    high = len(row) if high is None else min(high, len(row))
+    text = str(text).replace("\t", "  ")
+    text = "".join("?" if unicodedata.category(ch)[0] == "C" and cells(ch) else ch for ch in text)
+    for ch, wide in clusters(text) if not text.isascii() else ((ch, 1) for ch in text):
         if wide == 0:
-            if 0 < x <= len(row):
+            if low < x <= high:
                 base = x - 1 if row[x - 1][0] or x < 2 else x - 2
                 row[base][0] += ch
             continue
-        if x >= 0 and x + wide <= len(row):
+        if x >= low and x + wide <= high:
             # a wide character that is partly written over leaves a blank behind
             if not row[x][0] and x:
                 row[x - 1][0] = " "
@@ -261,7 +295,7 @@ def place(row, x, text, sgr):
             if wide == 2:
                 row[x + 1] = ["", sgr]
         x += wide
-        if x >= len(row):
+        if x >= high:
             break
 
 
@@ -272,7 +306,7 @@ def mark(row, x, sgr):
         x -= 1
     wide = x + 1 < len(row) and not row[x + 1][0]
     for cell in row[x:x + 1 + wide]:
-        cell[1] = cell[1] + ";" + sgr if cell[1] else sgr
+        cell[1] = both(cell[1], sgr)
 
 
 def joined(row):
@@ -284,29 +318,42 @@ def joined(row):
         j = i
         while j < end and row[j][1] == row[i][1]:
             j += 1
-        out.append(paint("".join(c[0] for c in row[i:j]), {"sgr": row[i][1]}))
+        # terminals differ on how wide a joined emoji is, so what follows one says its column
+        text = "".join(ch + "\x1b[%dG\x1b[K" % (n + 3) if n + 2 < len(row) and JOINED.search(ch) else ch
+                       for n, (ch, _) in enumerate(row[i:j], i))
+        out.append(paint(text, {"sgr": row[i][1]}))
         i = j
     return "".join(out)
 
 
 def render_frame(ops, width, height):
-    """what a draw printed into its frame: [x, row, text, style] writes, [0, row, rows, style] fills,
-    [x, row, False, style] adds a style to the cell that is there, as a cursor does"""
+    """what a draw printed into its frame: [x, row, text, style] writes, [0, row, rows, style] fills, and with True
+    at the end adds a style to those rows. [x, row, False, style] adds one to the cell that is there, as a cursor does.
+    a part of the frame that is narrower gives its first and last column after the style"""
     rows = {}
     for op in ops if isinstance(ops, list) else []:
         try:
-            x, y, what, style = op
+            x, y, what, style = op[:4]
+            low, high = max(0, op[4] - 1) if len(op) > 4 else 0, min(width, op[5]) if len(op) > 5 else width
             sgr = sgr_of({"sgr": style})
-            if x == 0:
+            if x == 0 and type(what) is int:
                 for n in range(max(0, y - 1), min(height, y - 1 + what)):
-                    rows[n] = [[" ", sgr] for _ in range(width)]
+                    if len(op) > 6 and op[6] is True:
+                        row = rows.setdefault(n, [[" ", ""] for _ in range(width)])
+                        for cell in row[low:high]:
+                            cell[1] = both(cell[1], sgr)
+                    elif low or high < width:
+                        row = rows.setdefault(n, [[" ", ""] for _ in range(width)])
+                        place(row, low, " " * (high - low), sgr, low, high)
+                    else:
+                        rows[n] = [[" ", sgr] for _ in range(width)]
             elif 1 <= y <= height:
                 if y - 1 not in rows:
                     rows[y - 1] = [[" ", ""] for _ in range(width)]
                 if what is False:
                     mark(rows[y - 1], x - 1, sgr)
                 else:
-                    place(rows[y - 1], x - 1, what, sgr)
+                    place(rows[y - 1], x - 1, what, sgr, low, high)
         except (TypeError, ValueError, OverflowError):
             continue
     return [joined(rows[n]) if n in rows else "" for n in range(height)]
@@ -503,6 +550,10 @@ class Block(lua.Host):
         self.redraw_cb = None
         self.redraw_at = None
         self.waiting = False
+        self.waits = {}
+        self.next_wait = 0
+        self.locks = {}
+        self.stale = False
         self.decode = codecs.getincrementaldecoder("utf-8")("replace")
 
     def load_state(self):
@@ -622,7 +673,8 @@ class Block(lua.Host):
                     if refused:
                         self.answer(number, {"ok": False, "code": refused[0], "error": refused[1]})
                         continue
-                    self.incoming.append({"kind": "call", "conn": number, "method": msg["method"], "args": args})
+                    self.incoming.append({"kind": "call", "conn": number, "method": msg["method"], "args": args,
+                                          "client_id": msg.get("client_id")})
                 elif isinstance(msg.get("event"), str):
                     self.incoming.append({"kind": "event", "names": [msg["event"]], "ev": args})
                     self.answer(number, {"ok": True})
@@ -725,6 +777,71 @@ class Block(lua.Host):
             self.waiting, self.redraw_at = False, None
             self.cbq = [c for c in self.cbq if c[0] != self.redraw_cb]
 
+    def flush_cbs(self):
+        """a function that got a command's output may have changed what the block shows"""
+        if any(cb != self.redraw_cb for cb, _ in self.cbq):
+            self.stale = True
+            if self.redraw_at is None:
+                self.redraw_soon(0.05)
+        super().flush_cbs()
+
+    def op_timer(self, req):
+        super().op_timer(req)
+        self.timers[req["id"]]["own"] = bool(req.get("own"))
+
+    def op_block_wait(self, req):
+        """a wait that block_next ends, so that the block goes on meanwhile"""
+        proc, once = None, False
+        if "argv" in req:
+            number, proc = self.start_proc(req["argv"], req.get("opts") or {}, False)
+            once = not proc.detach and number
+        elif "id" in req:
+            proc = self.procs[req["id"]]
+        seconds = req.get("seconds")
+        self.next_wait += 1
+        self.waits[self.next_wait] = {"proc": proc, "once": once, "nap": 0.001,
+                                      "end": None if seconds is None else time.monotonic() + float(seconds)}
+        return self.next_wait
+
+    def waited(self, number):
+        """the message that ends the wait, or None and when to look again"""
+        wait, now = self.waits[number], time.monotonic()
+        proc, end = wait["proc"], wait["end"]
+        message = None
+        if proc and proc.popen.poll() is not None and proc.open <= 0:
+            message = {"kind": "waited", "ok": True, "v": proc.result()}
+            if wait["once"]:
+                del self.procs[wait["once"]]
+                if proc.popen.stdin:
+                    proc.popen.stdin.close()
+        elif end is not None and now >= end:
+            message = {"kind": "waited", "ok": False, "err": "timeout"} if proc else {"kind": "waited", "ok": True}
+        if message:
+            del self.waits[number]
+            return message, None
+        if proc and proc.open <= 0:
+            wait["nap"] = min(wait["nap"] * 2, 0.2)
+            end = now + wait["nap"] if end is None else min(end, now + wait["nap"])
+        return None, end
+
+    def op_block_lock(self, req):
+        """a lock that every block of the plugin sees, since each block is a process here"""
+        name = hashlib.sha256(("%s\0%s" % (req["plugin"], req["name"])).encode()).hexdigest()[:32]
+        path = os.path.join(private_dir(blockapi.socket_dir()), name + ".lock")
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return False
+        self.locks[req["plugin"], req["name"]] = fd
+        return True
+
+    def op_block_unlock(self, req):
+        fd = self.locks.pop((req["plugin"], req["name"]), None)
+        if fd is not None:
+            os.close(fd)
+
     def draw_now(self):
         """before a call that cannot be drawn during"""
         if self.redraw_cb and not self.waiting:
@@ -800,6 +917,7 @@ class Block(lua.Host):
         for p in self.procs.values():
             if not p.detach and p.popen.poll() is None:
                 self.signal_proc(p, signal.SIGTERM)
+        lua.sandbox.keep_reading(self.procs.values())
         if self.server:
             self.server.close()
             os.unlink(self.sock_path)
@@ -894,10 +1012,11 @@ class Block(lua.Host):
 
     def show(self, lines, size):
         """write the rows that changed, or all of them on a new screen or size"""
+        # erased first: after a full row the cursor is still on its last cell, and erasing would take that
         if self.shown is None or size != self.shown_size:
-            body = "\x1b[H" + "\r\n".join(line + "\x1b[K" for line in lines)
+            body = "\x1b[H" + "\r\n".join("\x1b[K" + line for line in lines)
         else:
-            body = "".join("\x1b[%d;1H%s\x1b[K" % (n + 1, line)
+            body = "".join("\x1b[%d;1H\x1b[K%s" % (n + 1, line)
                            for n, (line, old) in enumerate(zip(lines, self.shown)) if line != old)
         self.shown, self.shown_size = lines, size
         if body:
@@ -909,9 +1028,9 @@ class Block(lua.Host):
     def op_block_next(self, req):
         self.give_up_at = None
         self.keep_state(req)
-        self.idle = True
+        self.idle, self.stale = True, bool(req.get("stale"))
         try:
-            return self.next_message(req.get("input"))
+            return self.next_message(req.get("input"), req.get("wait"))
         finally:
             self.idle = False
 
@@ -921,14 +1040,16 @@ class Block(lua.Host):
                 e["consumed"] = True
                 names = [n for n in e["names"] if n in self.handlers]
                 if names:
-                    return {"kind": "event", "names": names, "ev": e["ev"]}
+                    return {"kind": "event", "names": names, "ev": e["ev"], "ctx": e.get("ctx")}
         return None
 
-    def next_message(self, asking=False):
+    def next_message(self, asking=False, wait=None):
         """the next thing for the block to do. while a callback waits for an answer, only what belongs to the prompt,
-        the size and the end are given, and the rest stays queued in its order"""
+        the size and the end are given, and the rest stays queued in its order. with a wait the plugin's own timers
+        are held back, and the message that ends it comes in its turn"""
         while True:
             self.pump(0)
+            self.flush_cbs()
             now = time.monotonic()
             if self.save_at and now >= self.save_at:
                 self.save()
@@ -950,7 +1071,12 @@ class Block(lua.Host):
                     self.present(self.size())
                     continue
                 return message
+            ended, look_at = self.waited(wait) if wait else (None, None)
+            if ended:
+                return ended
             timers = {} if asking else self.timers
+            if wait:
+                timers = {i: t for i, t in timers.items() if t["own"]}
             # as in op_next: a timer that is always due must not keep the events out
             event = self.next_block_event() if self.timer_ran and not asking else None
             if not asking:
@@ -972,8 +1098,10 @@ class Block(lua.Host):
                 self.events = []
             due = [t["due"] for t in timers.values() if t["active"]] + ([self.save_at] if self.save_at else [])
             due += [self.watch.due] + ([self.notice_until] if self.notice_until else [])
+            due += [look_at] if look_at is not None else []
+            if self.stale:
+                return {"kind": "draw"}
             self.pump(max(0.0, min(due) - now) if due else None)
-            self.flush_cbs()
 
     def op_block_reply(self, req):
         message = {"ok": True, "result": req.get("result")} if req.get("ok") else {
@@ -1070,6 +1198,10 @@ def run(argv):
         lua.die("dactyl-block run needs a terminal")
     config = os.path.abspath(config)
     keys, user_files = user_keys(config)
+    plugin = flavor and plugins.owner_of(config, flavor)
+    if plugin:
+        import sharedpane
+        return sharedpane.Pane(ident, plugin, config, flavor, options, keys, user_files).run()
     host = Block(ident)
     width, height = host.size()
     boot = {

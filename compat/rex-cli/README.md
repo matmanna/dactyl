@@ -22,7 +22,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
 - `rex-apps on`, `off` and `status`, dactyl's own addition: lets rex's apps reach these terminals over ssh. experimental, off by default: see [rex serve](../rex-serve/README.md)
 - `apps add`, `ls`, `change` and `revoke`, dactyl's own addition: which apps may use the mcp server, and for what: see [the bridge](../../services/bridge/README.md)
 - `prompts ls`, `show`, `approve` and `deny`, dactyl's own addition: read what a waiting agent asks and answer it. answering works for claude code
-- `plugin add`, `check`, `list`, `info`, `update`, `enable`, `disable`, `options` and `remove`, dactyl's own addition: lua plugins from git repositories: see [plugins](../../site/content/docs/plugins.mdx)
+- `plugin add`, `check`, `list`, `info`, `update`, `enable`, `disable`, `options` and `remove`, dactyl's own addition: lua plugins from git repositories. `plugin list --tried` prints published ones that were tried in dactyl: see [plugins](../../site/content/docs/plugins.mdx)
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
   - `worktree ls` shows which sessions are in which worktree
@@ -101,7 +101,7 @@ rex ls --json
 
 | variable | does |
 | --- | --- |
-| `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`, `REX_CLIENT` | defaults, as in rex. `DC_TERMINAL_ID` stands in for `REX_BLOCK` inside a dactyl terminal |
+| `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`, `REX_CLIENT` | defaults, as in rex. dactyl-core sets `REX_BLOCK` in every terminal it starts, and `DC_TERMINAL_ID` stands in for it in a terminal of an older core |
 | `REX_DCORE` | the dcore program to run (default `dcore`) |
 | `DACTYL_CLI_FAST` | `0` always uses python |
 | `DACTYL_CLI_PYTHON` | the python that `dactyl` starts (default `python3`) |

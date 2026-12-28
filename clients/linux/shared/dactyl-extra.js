@@ -7,6 +7,7 @@ import { askClose } from "./dactyl-close.js";
 import { REMOVE, parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
 import { git, readPrograms } from "./dactyl-git.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
+import { layerOf } from "./dactyl-layers.js";
 
 export const UNDO = "dactyl.undo";
 export const UNREAD = "dactyl.unread";
@@ -173,6 +174,7 @@ export class ExtraCommands {
   // herdr-app aims pane and tab commands at what is under a floating window, so a focused one closes itself instead
   close(command) {
     const f = focused();
+    if (f?.terminal && !f.pane && layerOf(terminals().find((t) => t.address === f.terminal))) return void askClose("terminal.kill", { terminal: f.terminal });
     if (f?.terminal && !f.pane && (shared(FLOATS) ?? []).some((x) => x.terminal === f.terminal)) return this.kill(f.terminal);
     askClose(command);
   }

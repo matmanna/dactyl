@@ -241,7 +241,7 @@ bad = lua_file("bad.lua", r"""rex.block_type{
       local out = {}
       local _, a = rex.fs.read("pipe")
       local _, b = rex.fs.write("pipe", "x")
-      local _, c = rex.fs.list()
+      local _, c = pcall(rex.fs.list)
       local _, d = rex.fs.write("kept.txt")
       return { a, b, c, d }
     end,
@@ -592,7 +592,7 @@ rex.block_type{
     help = function() say("help") end,
     never = function() say("never") end,
     yes = function() say("yes") end,
-    p = { title = "P", keys = { "p", { key = "shift+y", args = { n = 1 } }, { key = "n", args = { n = "preset" } } },
+    p = { title = "P", keys = { "p", { key = "shift+1", args = { n = 1 } }, { key = "n", args = { n = "preset" } } },
       run = function(self, args)
         local ok, v = pcall(function() return self:input{ title = "In pcall", value = "x" } end)
         say("pcall " .. tostring(ok) .. " " .. shown(v) .. " " .. tostring(args.n))
@@ -649,7 +649,7 @@ check("ctrl+c reaches close", t.wait() == 0 and open("closed.txt").read() == "cl
 code, out, err = run(BLOCK, "types", "--json", "--config", asks)
 keys = {k["key"]: k["action"] for k in json.loads(out)["block_types"][0]["keys"]}
 check("types lists the default keys", keys == {"p": "p", "n": "p", "m": "m", "w": "two", "?": "help", "Y": "yes"}, keys)
-check("shift with a character is refused with the character to write", '"shift+y" is ignored' in err and 'write "Y"' in err
+check("shift with a symbol is refused with the character to write", '"shift+1" is ignored' in err and 'write "!"' in err
       and 'write "?"' in err, err)
 
 for bad_method, want in (('{ title = "T" }', "run is required"), ('{ keys = "a", run = print }', "needs a title"),
@@ -684,7 +684,7 @@ t = Term(framed, "--id", "framed")
 t.expect("whole number")
 rows = t.frame().split("\n")
 check("frame:print places text and returns the next column", rows[0] == "wide 宽!7|", rows)
-check("text off either edge is cut", rows[1].startswith(" off") and b"edg\x1b[K" in t.seen and b"edge" not in t.seen, rows)
+check("text off either edge is cut", rows[1].startswith(" off") and b"edg" in t.seen and b"edge" not in t.seen, rows)
 check("styles are written", b"\x1b[1mstyled " in t.seen and b"\x1b[38;2;0;0;255;48;5;4mblue" in t.seen, t.seen[-900:])
 check("a row is one row high", rows[3] == "row four" and "not in a row" not in t.frame() and "below" not in t.frame(), rows)
 check("a list in a row scrolls to the selected item", rows[5] == "c" and rows[6] == "60x1 in 60x16", rows)

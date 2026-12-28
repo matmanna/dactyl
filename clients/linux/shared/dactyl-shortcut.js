@@ -4,12 +4,12 @@ import { keys, shared } from "herdr";
 const NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc", enter: "Enter", space: "Space" };
 const OURS = { "pane.close": "dactyl-topbar.close_pane", "tab.close": "dactyl-topbar.close_tab" };
 
-export function formatChord(chord) {
-  const first = String(chord ?? "").split(" ")[0];
-  if (!first) return "";
-  const parts = first.endsWith("-") ? [...first.slice(0, -1).split("-").filter(Boolean), "-"] : first.split("-");
+function press(chord) {
+  const parts = chord.endsWith("-") ? [...chord.slice(0, -1).split("-").filter(Boolean), "-"] : chord.split("-");
   return parts.map((w) => NAMES[w] ?? (w.length === 1 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join("+");
 }
+
+export const formatChord = (chord) => String(chord ?? "").split(" ").filter(Boolean).map(press).join(" then ");
 
 // a key that opens a mod is stored with its arguments
 function plain(action) {

@@ -75,7 +75,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-activity` | the Activity cards in a popup, for when the sidebar is closed | <S v="works" /> |
 | `dactyl-topbar` | sidebar toggle, session pill, tabs with icon decks, ports button, window buttons | <S v="works" /> |
 | `dactyl-device-switcher` | 300 px menu under the pill: machines, sessions, `alt+n` shortcuts, new session | <S v="works" /> |
-| `dactyl-palette` | fuzzy search over commands, sessions, tabs, panes, machines, themes, layouts and settings | <S v="partial" /> |
+| `dactyl-palette` | fuzzy search over commands, sessions, tabs, panes, machines, themes, layouts, settings and the actions of `init.lua` | <S v="partial" /> |
 | `dactyl-pane-header` | pane icon, name, path, status, hover split and zoom, a menu button | <S v="works" /> |
 | `dactyl-pane-menu` | split, zoom, rename, close for one pane | <S v="works" /> |
 | `dactyl-menu` | right-click menus for sessions, tabs and groups; theme and appearance | <S v="works" /> |
@@ -90,6 +90,8 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-worktrees` | lists a repository's git worktrees; opens, creates and removes them, each with its own session | <S v="partial" /> |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
 | `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
+| `dactyl-layer` | title bar of a floating pane a lua plugin opened: minimize, close | <S v="works" /> |
+| `dactyl-rex-ask` | a question from a lua plugin: pick from a list or type a line | <S v="works" /> |
 | `dactyl-confirm` | asks before closing the window, updating or relaunching; <Keys>enter</Keys> confirms, <Keys>esc</Keys> cancels | <S v="partial" /> |
 | `dactyl-block-form` | a block's options and where to open it; <Keys>enter</Keys> opens, <Keys>esc</Keys> cancels | <S v="partial" /> |
 | `dactyl-scripts` | lists and runs the actions of a lua `init.lua`; keys, filter and clicks, no wheel scrolling | <S v="works" /> |
@@ -175,6 +177,8 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
   - when `init.lua` has an error, the blocks list says so and opens the file
   - a block is not opened in a session on another machine
 - add blocks and commands from a git repository: [plugins](/plugins)
+  - settings > blocks has a switch and `Details` for each, and the published ones that were [tried in dactyl](/plugins#tried-in-dactyl)
+  - when the plugin list cannot be read, it says so and has `Try again`
 - they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay

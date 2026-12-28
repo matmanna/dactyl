@@ -28,7 +28,7 @@ rex.fs.mkdir(root .. "/keep")
 rex.fs.write(root .. "/keep/file", "safe")
 rex.fs.write(root .. "/a/b/c/f", "x")
 check("symlink", rex.fs.symlink(root .. "/keep", root .. "/a/link") == true
-  and rex.fs.stat(root .. "/a/link").type == "symlink" and rex.fs.read(root .. "/a/link/file") == "safe")
+  and rex.fs.stat(root .. "/a/link", { follow = false }).type == "symlink" and rex.fs.read(root .. "/a/link/file") == "safe")
 local again = rex.fs.symlink(root .. "/keep", root .. "/a/link")
 check("symlink does not replace", again == nil)
 local nr, nrw = rex.fs.remove(root .. "/a")
@@ -39,7 +39,7 @@ check("remove of a link takes the link", rex.fs.remove(root .. "/top/", { recurs
 check("recursive remove does not follow links", rex.fs.remove(root .. "/a", { recursive = true }) == true
   and not there(root .. "/a") and rex.fs.read(root .. "/keep/file") == "safe")
 check("remove a file and an empty folder", rex.fs.remove(root .. "/keep/file") == true and rex.fs.remove(root .. "/new") == true)
-check("remove of a missing path nil, err", rex.fs.remove(root .. "/nothing") == nil)
+check("remove of a missing path is true", rex.fs.remove(root .. "/nothing") == true)
 check("remove refuses . and ..", rex.fs.remove(root .. "/keep/.", { recursive = true }) == nil
   and rex.fs.remove(root .. "/keep/..", { recursive = true }) == nil and there(root .. "/keep"))
 rex.fs.remove(root, { recursive = true })

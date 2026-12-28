@@ -5,7 +5,6 @@ unless a command asks for it.
 """
 import configparser
 import contextlib
-import importlib
 import json
 import os
 import re
@@ -17,10 +16,11 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [p for p in [os.path.join(HERE, "..", "rex-lua")] if p not in sys.path]
+import plugincheck  # noqa: E402
 import plugins  # noqa: E402
 import pluginstore as store  # noqa: E402
 
-TESTED = os.path.join(HERE, "tested-plugins.json")
+TRIED = os.path.join(HERE, "tried-plugins.json")
 MORE = "https://github.com/beejmaxx/awesome-rex"
 MAX_FILES, MAX_BYTES, FETCH_SECONDS = 5000, 100 * 1024 * 1024, 120
 COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -256,7 +256,7 @@ def field(text, name):
 
 def declared(folder):
     """what the files say they add, as far as it is written out in them"""
-    actions, blocks, keys, calls = {}, {}, {}, {}
+    actions, blocks, keys, calls, drawn = {}, {}, {}, {}, {}
     for path in lua_files(folder):
         text = bare(text_of(path))
         found = [(m.start(), m[1]) for m in re.finditer(r"\brex\.(action|block_type)\s*[({]", text)]
@@ -267,30 +267,21 @@ def declared(folder):
                 continue
             if kind == "action":
                 actions[name] = {"name": name, "title": field(part[:4000], "title") or name}
-                for call in re.findall(r"\brex(?:\.\w+)+", part):
+                for call in plugincheck.calls_in(part):
                     calls.setdefault(call, set()).add(name)
             else:
                 blocks[name] = {"flavor": name, "title": field(part[:4000], "title") or name}
+                for call in plugincheck.calls_in(part):
+                    drawn.setdefault(call, set()).add(name)
         for m in re.finditer(r"\brex\.bind\s*\(\s*(['\"])([^'\"\n]+)\1\s*,\s*(?:(['\"])([\w.]+)\3)?", text):
             keys[m[2]] = {"key": m[2], "action": m[4]}
-    return list(actions.values()), list(blocks.values()), list(keys.values()), calls
+    return list(actions.values()), list(blocks.values()), list(keys.values()), calls, drawn
 
 
-def scan(folder):
-    """what plugincheck.py finds, or None when this copy of dactyl does not have it"""
-    try:
-        found = importlib.import_module("plugincheck").scan(folder)
-    except ModuleNotFoundError as e:
-        if e.name == "plugincheck":
-            return None
-        raise
-    return {k: [name_of(x) for x in found.get(k) or []] for k in ("calls", "missing", "partial", "mac_only", "programs")}
-
-
-def name_of(entry):
-    if isinstance(entry, dict):
-        return str(entry.get("name") or entry.get("call") or entry.get("program") or "")
-    return str(entry)
+def spoken(call):
+    """a name from plugincheck.py as a sentence takes it: "action pane.x" is the pane.x action"""
+    kind, _, name = call.partition(" ")
+    return {"action": "the %s action", "event": "the %s event", "call": 'rex.call("%s")'}[kind] % name if name else call
 
 
 def about(folder, sub):
@@ -334,20 +325,21 @@ def facts(folder, source, main=None):
     """everything the question before an install says"""
     place = os.path.join(folder, source.sub) if source.sub else folder
     found = store.layout(place, source.name.split("/")[-1], main)
-    actions, blocks, keys, calls = declared(place)
-    seen = scan(place)
-    missing = seen["missing"] if seen else []
+    actions, blocks, keys, calls, drawn = declared(place)
+    seen = plugincheck.scan(place)
+    ran = next((t for t in tried()[1] if source.url == "https://github.com/" + t["name"]), None)
+    known = ran["programs"] if ran and ran["commit"] == source.commit else []
     home = source.url if source.url and "://" in source.url else None
     return {
         "name": source.name, "source": source.url, "ref": source.ref, "path": source.sub or None, "commit": source.commit,
         "needs": needs(), "description": about(folder, source.sub), "readme": home + "#readme" if home else None,
         "loads": os.path.relpath(found["entry"], folder) if found else None,
         "actions": actions, "blocks": blocks, "keys": keys,
-        "scanned": seen is not None,
-        "missing": [{"call": c, "actions": sorted(calls.get(c if c.startswith("rex.") else "rex." + c, ()))} for c in missing],
-        "partial": seen["partial"] if seen else [],
-        "mac_only": seen["mac_only"] if seen and sys.platform != "darwin" else [],
-        "programs": [{"name": p, "installed": bool(shutil.which(p))} for p in (seen["programs"] if seen else [])],
+        "missing": [{"call": spoken(c), "actions": sorted(calls.get(c, ())), "blocks": sorted(drawn.get(c, ()))} for c in seen["missing"]],
+        "partial": [spoken(c) for c in seen["partial"]],
+        "mac_only": seen["mac_only"] if sys.platform != "darwin" else [],
+        "programs": programs(seen["programs"]) + [dict(p, unnamed=True) for p in known if p["name"] not in seen["programs"]],
+        "tried": ran["commit"] if ran else None,
         "build": [n for n in BUILD if os.path.isfile(os.path.join(place, n))],
     }
 
@@ -359,7 +351,7 @@ def refuse_empty(found, folder):
     if hints:
         at = "%s/tree/%s/%s" % (found["source"], found["ref"] or found["commit"], hints[0])
         raise Stop("no plugin at the top of %s. there is one in %s: use %s" % (found["name"], hints[0], at))
-    raise Stop("%s has no lua that can be loaded. a program that sets itself up is installed as its readme says" % found["name"])
+    raise Stop("no plugin found in %s. if it has its own installer, follow its readme" % found["name"])
 
 
 def lines(found, blocks=True):
@@ -379,8 +371,9 @@ def lines(found, blocks=True):
         out.append("blocks: " + names(found["blocks"], "title"))
     if found["keys"]:
         out.append("asks for keys: " + names(found["keys"], "key"))
-    if found["programs"]:
-        out.append("runs: " + names(found["programs"], "name"))
+    named = [p for p in found["programs"] if not p.get("unnamed")]
+    if named:
+        out.append("programs named in its source: %s. it may run others" % names(named, "name"))
     gone = [p for p in found["programs"] if not p["installed"]]
     if gone:
         out.append("not installed: %s%s" % (names(gone, "name"), ". see " + found["readme"] if found["readme"] else ""))
@@ -389,11 +382,10 @@ def lines(found, blocks=True):
     if found["mac_only"]:
         out.append("made for macos only: " + ", ".join(found["mac_only"]))
     for m in found["missing"]:
-        out.append("uses %s, which dactyl does not have%s" % (m["call"], ". affects: " + ", ".join(m["actions"]) if m["actions"] else ""))
+        hit = m["actions"] + m["blocks"]
+        out.append("uses %s, which dactyl does not have%s" % (m["call"], ". affects: " + ", ".join(hit) if hit else ""))
     if found["partial"]:
         out.append("works in part: " + ", ".join(found["partial"]))
-    if not found["scanned"]:
-        out.append("calls and programs: not scanned")
     return out
 
 
@@ -570,13 +562,20 @@ def from_rex(found):
     return out
 
 
-def tested():
-    try:
-        with open(TESTED, encoding="utf-8") as f:
-            entries = json.load(f)
-    except (OSError, ValueError):
-        return []
-    return [e for e in entries if isinstance(e, dict) and isinstance(e.get("source"), str)]
+# ---- the plugins of compat/acceptance that passed every check
+
+def programs(names):
+    """"a or b" is there when one of them is"""
+    return [{"name": n, "installed": any(shutil.which(p) for p in n.split(" or "))} for n in names]
+
+
+def tried():
+    """(the day, the plugins). own_setup is one that its own program adds, so there is nothing here to load"""
+    with open(TRIED, encoding="utf-8") as f:
+        kept = json.load(f)
+    return kept["tried_on"], [{"name": e["name"], "about": e.get("about"), "source": e["source"], "commit": e["commit"], "programs": programs(e["programs"]),
+                               "readme": "https://github.com/%s#readme" % e["name"], "note": e.get("note"), "own_setup": bool(e.get("own_setup"))}
+                              for e in kept["plugins"]]
 
 
 # ---- the command line
@@ -594,7 +593,7 @@ def terminal():
     return sys.stdin.isatty() and sys.stderr.isatty()
 
 
-RUNS = "a plugin can run programs as you, like anything you install"
+RUNS = "it runs with your full access. dactyl does not limit it"
 
 
 def tell_added(rex, name, new, error):
@@ -747,13 +746,32 @@ def listing():
     for name, entry in lock.items():
         mine = wish.get(name) or {}
         on, there = mine.get("enabled") is True, os.path.isdir(store.folder(name))
-        error = "its files are gone. add it again" if not there else lacking or (failure(found, name) if on else entry.get("error"))
+        stopped = "its files are gone. add it again" if not there else lacking
+        error = stopped or (failure(found, name) if on else entry.get("error"))
         out.append({"name": name, "source": entry.get("source"), "ref": entry.get("ref"), "path": entry.get("path"), "commit": entry.get("commit"),
-                    "enabled": on, "error": error, "description": about(store.folder(name), entry.get("path") or ""),
+                    "enabled": on, "error": error, "failed": bool(error and not stopped), "description": about(store.folder(name), entry.get("path") or ""),
                     "options": mine.get("options") or {}, **added(found, name)})
-    have = {n.lower() for n in lock}
-    known_sources = [t for t in tested() if t["source"].lower() not in have]
-    return {"plugins": out, "needs": lacking, "from_rex": from_rex(found), "tested": known_sources, "more": MORE}
+    day, ran = tried()
+    # one in a folder of its repository is installed as owner/repo/folder
+    have = {"/".join(n.lower().split("/")[:2]) for n in lock}
+    return {"plugins": out, "needs": lacking, "from_rex": from_rex(found), "tried_on": day,
+            "tried": [t for t in ran if t["name"].lower() not in have and not t["own_setup"]], "more": MORE}
+
+
+def tell_tried(rex, opts):
+    day, ran = tried()
+    if opts.get("json"):
+        return rex.emit_json({"tried_on": day, "plugins": ran})
+    rex.emit("written for rex by other people. each one's main action worked here on %s. not a security review" % day)
+    for t in ran:
+        gone = [p["name"] for p in t["programs"] if not p["installed"]]
+        rex.emit("\n" + t["name"] + (": " + t["about"][0].lower() + t["about"][1:] if t["about"] else ""))
+        rex.emit("  " + ("its own program sets it up: see " + t["readme"] if t["own_setup"] else "dactyl plugin add %s --commit %s" % (
+            t["source"] if "/tree/" in t["source"] else t["name"], t["commit"])))
+        if t["note"]:
+            rex.emit("  " + t["note"][0].lower() + t["note"][1:])
+        if gone:
+            rex.emit("  not installed: " + ", ".join(gone))
 
 
 def command(rex, verb, ctx, opts, pos):
@@ -780,6 +798,8 @@ def run(rex, verb, opts, pos):
     if verb == "check":
         return check(rex, opts, one("a folder, a link or owner/repo"))
     if verb == "list":
+        if opts.get("tried"):
+            return tell_tried(rex, opts)
         now = listing()
         if opts.get("json"):
             return rex.emit_json(now)
@@ -869,5 +889,5 @@ def check(rex, opts, text):
         for line in lines(found):
             rex.emit(line)
         rex.emit("loads: " + (found["loads"] or "nothing. no lua file where a plugin has one"))
-    if found["missing"] or not found["scanned"] or not found["loads"]:
+    if found["missing"] or not found["loads"]:
         sys.exit(rex.FAILED)

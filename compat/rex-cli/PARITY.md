@@ -42,7 +42,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path or a machine name. a machine name limits lists and new terminals to that machine (ran against a second throwaway core reached through a stand-in ssh). host:port and https addresses are not possible: dactyl-core has no such listener |
 | `--timeout` | reply deadline | works | default 10s. also ends send, send-key, kill and api call. run with `--timeout` ends too. `hosts add` has no default limit |
 | `-v, --verbose` | notes on stderr | works | says what was sent to the window and which flags were not applied |
-| `REX_BLOCK` | also falls back to `DC_TERMINAL_ID` | works | |
+| `REX_BLOCK` | set in every terminal dactyl-core starts | works | also falls back to `DC_TERMINAL_ID`, for a terminal of an older core. the terminal's own block is not used when the command talks to another core |
 | `REX_SERVER` | same as `-S` | works | |
 | `REX_SESSION` | default session | works | |
 | `REX_CLIENT` | same as `-C` | partial | as `-C` |
@@ -62,12 +62,12 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `rex ls` | `terminal.list` and the window's document | works | `--json` is `{"sessions":[{"session_id","label"}]}`. also ran read-only against the real server: ids, names and order matched `herdr-app ls` |
 | `rex run [flags] -- COMMAND...` | `terminal.run` with a new tab id | works | with `--split` it behaves as `split`. with no session at all it starts one |
 | `rex split [flags] [-- COMMAND...]` | `terminal.run`, then an edit of the window's document | works | beside the anchor, right half by default, drawn in the window's document. `--json` has `anchor_block_id`, `block_ids`, `split_ids`, `revision`. a block on another machine only joins the window |
-| `rex do (ACTION \| SCRIPT \| -e CODE) [KEY=VALUE...]` | `herdr-app do`, a terminal method, or the lua runner | partial | `KEY=VALUE` follows the type the action declares. takes rex's client action names that the lua runner maps, dactyl's window commands (stand-in) and `com.superlogical.terminal.<method>`. other client actions are refused. a script, `-`, `-e` or a name without a dot is handed to the lua runner |
+| `rex do (ACTION \| SCRIPT \| -e CODE) [KEY=VALUE...]` | `herdr-app do`, a terminal method, or the lua runner | partial | `KEY=VALUE` follows the type the action declares. takes rex's client action names that the lua runner maps, checks their arguments, dactyl's window commands (stand-in) and `com.superlogical.terminal.<method>`. other client actions are refused. a script, `-`, `-e` or a name without a dot is handed to the lua runner |
 | `rex send [TEXT]` | raw bytes through an attach stream; `terminal.send` with `--submit` | works | |
 | `rex send-key KEY...` | `terminal.write`; `terminal.keys` on an older core | partial | takes the key names `terminal.keys` accepts, and physical names such as `[KeyA]` read on a us layout |
 | `rex capture` | `terminal.read` | works | see flags |
 | `rex kill SESSION...` | `terminal.kill` then `terminal.rm` on each terminal | works | every session is found before any is ended |
-| `rex open URL\|FILE...` | `xdg-open` on the machine where rex runs | partial | ran with a stand-in opener. opens here, not on the window's machine. no localhost forward, no `-v` report. `rex-open` works when the program is linked under that name; `install.sh` does not make that link |
+| `rex open URL\|FILE...` | `xdg-open` on the machine where rex runs | partial | ran with a stand-in opener. rex's docs name the default app for files, so no plugin's claim is asked, see [files](../rex-lua/STREAM.md#files). opens here, not on the window's machine. no localhost forward, no `-v` report. `rex-open` works when the program is linked under that name; `install.sh` does not make that link |
 | `rex app [FOLDER]` | `clients/linux/setup/run-dactyl.sh`, or `tab.new` when the window is open | partial | starting the window was not run. with the window open, FOLDER is sent as `tab.new` (stand-in). `REX_APP` names another launcher |
 | `rex cp [-r] SOURCE... DEST` | a local copy, or `tar` over `machine.exec` | works | `:path` is on the server's machine, `label:path` or `-S label` on another one (ran against the stand-in machine). paths there start at the home folder, and patterns are matched there. links given as a SOURCE are followed; fifos, sockets and devices in a folder are left out. a copy is gathered beside DEST and moved into place once all of it is there. a file never replaces a directory, or the other way round. a link already in DEST is never followed: a file replaces it, and a directory in its place is refused. the other machine needs `sh`, `tar`, `dd` and `mktemp`. copying from a machine needs a python whose `tarfile` has filters |
 | `rex forward` | none | works | prints the group's commands |
@@ -166,10 +166,10 @@ flags
 | `rex window close WINDOW...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex block` | none | works | prints the group's commands |
 | `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | rex 1.0.1 lists it and has not built it. `com.superlogical.terminal.shell` with options `argv`, `cwd`, `env`, and the lua and plugin block types of the configuration file. placed like `rex split` |
-| `rex block ls` | `terminal.list` | works | |
+| `rex block ls` | `terminal.list` | works | also `rex block list`. the flavor is read from the block's command line |
 | `rex block inspect [BLOCK]` | `terminal.list`, the lua block's socket | works | lists the methods `block call` takes, a lua block's own included |
 | `rex block focus [BLOCK]` | `pane.focus` | works | window |
-| `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does. `managed` names the plugin that `dactyl plugin` added it with |
+| `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. names with a `-`, and types that a plugin's module adds to after `rex.block_type`, are listed. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does. `managed` names the plugin that `dactyl plugin` added it with |
 | `rex block send [TEXT]` | same as `rex send` | works | |
 | `rex block send-key KEY...` | same as `rex send-key` | partial | |
 | `rex block capture` | same as `rex capture` | works | |
@@ -225,7 +225,7 @@ flags
 | `rex events` | `events.subscribe`, translated | partial | json lines have rex's `type` and `payload` wrapping. seen in a run: session, window and block created and closed, session and window label changes, client joined, connected, disconnected and left, and terminal events `child_exited`, `process_changed`, `pwd_changed`, `title_changed`, `size_changed`, `bell`, `desktop_notification`, `progress_report`, `clipboard_written`. `clipboard_written` is printed with an empty payload, unlike rex, unless dactyl's own `--clipboard-text` is given. `program_status_changed`, `program_status_removed` and `program_resume_changed` are translated and not seen in a run. window focus events do not exist |
 | `rex wait TARGET` | `events.subscribe`; a window or session is also checked every 5 s, or every 0.5 s with `-S MACHINE` | works | a block's exit status is returned; a block that already closed exits 3 |
 | `rex api` | none | works | prints the group's commands |
-| `rex api call METHOD [ARGS]` | the lua runner, or the same call on dactyl-core | partial | rex's `session.*`, `block.*`, `client.list`, `hosts.list`, `server.whoami` and terminal methods go through the lua runner, others are dactyl-core's. `session.create` needs at least one window. methods the lua api lacks are refused |
+| `rex api call METHOD [ARGS]` | the lua runner, or the same call on dactyl-core | partial | rex's `session.*`, `block.*`, `client.*`, `hosts.list`, `server.config_reload`, `server.version`, `server.whoami` and terminal methods go through the lua runner, others are dactyl-core's. `session.create` needs at least one window. methods the lua api lacks are refused |
 | `rex api list` | the lua runner's list, then `rpc.discover` | works | two tables: rex's methods that work here, then dactyl-core's |
 | `rex api describe METHOD` | the same lists | partial | a rex method has `args_schema`, with a type for each field and no nested fields. no `output_schema` |
 | `rex actions` | terminal methods, or `herdr-app commands` with `-C` | partial | init.lua actions, terminal methods and the methods of lua block types, with their arguments, or `herdr-app commands` with `-C`, under dactyl's names |
@@ -249,21 +249,21 @@ flags
 | `rex server` | none | works | prints the group's commands |
 | `rex server run` | none | not possible yet | `dcore server` has start, stop, status and restart; no foreground mode and none of the listen, limit, tailscale or log flags |
 | `rex server start` | `dcore server start` | partial | starts or leaves a running server. flags: `--env` and `--json` only |
-| `rex server status` | `server.status` | works | `--json` has `address`, `pid`, `version`, `instance_id`, `name`, `uptime_ms`, `blocks`, `finished`, `sessions`; rex's reference gives no shape to match |
+| `rex server status` | `server.status` | works | `--json` has `address`, `pid`, `version`, `instance_id`, `name`, `uptime_ms`, `blocks`, `finished`, `sessions`, and the fields plugins read: `rex_version`, `api_revision`, `host_id`, `session_count`, `started_at`, `config`, `listeners` |
 | `rex server device-policy` | none | not possible yet | dactyl-core has no device policy. flags `--check`, `--json` |
 | `rex server logs` | `core.log` in the server's state folder | works | the throwaway server's log was empty, so the test wrote lines into it |
 | `rex server tailscale on`, `off`, `logout`, `login`, `rename NAME`, `pair` | none | not possible yet | dactyl-core has no tailscale node. its own remote access is the `network.*` api, which is a different model |
 | `rex server stop` | `server.stop` | works | `--if-idle` stops only without sessions, live terminals and attached clients, and says which it found |
 | `rex server install`, `rex server uninstall` | none | not possible yet | dactyl-core's installer (`core/distribution/install.sh`) and its systemd units are not driven by a command. flags `--user`, `--json`, `--package`, `--label`, `--channel`, `--yes` |
-| `rex config`, `rex config check [PATH]`, `rex config reload` | `dactyl-lua config check`, `config reload` | partial | `config check` is the lua runner's report. `reload` has running blocks and plugins read the file again |
-| `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. `rex.bind` on a lua block's method is listed too, with a `BLOCK TYPE` column. no layering, no `problems` |
+| `rex config`, `rex config check [PATH]`, `rex config reload` | `dactyl-lua config check`, `config reload` | partial | `config check` is the lua runner's report, with `plugins`, `plugins_incomplete` and `diagnostics` in `--json`. `reload` has running blocks and plugins read the file again |
+| `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. `rex.bind` in the configuration file is listed too, with its file and line, and under a `BLOCK TYPE` column on a lua block's method. empty when no window has run. no layering, no `problems` |
 | `rex login-server` | none | not possible yet | dactyl-core has no multi-account server |
 | `rex hosts`, `rex hosts list` | `machine.list` | works | ran with the stand-in machine and, read-only, against the real server |
 | `rex hosts add LABEL ENDPOINT...` | `machine.add` | partial | one `ssh://` endpoint; other endpoint kinds are refused |
 | `rex hosts edit LABEL` | `machine.rename` | partial | `--label` only |
 | `rex hosts remove LABEL` | `machine.rm` | works | |
 | `rex hosts check [LABEL...]` | `machine.connect` | partial | reports `reachable` or `not reachable from here`, not `down`. it redials the machine |
-| `rex whoami` | `server.status` and this process | works | user, server address, and the session, window and block of the terminal it runs in |
+| `rex whoami` | `server.status` and this process | works | user, server address, and the session, window and block of the terminal it runs in. `--json` has the three ids at the top level too |
 
 flags
 
@@ -298,4 +298,4 @@ flags
 | `rex skill remove` | removes what setup wrote | works | only marked files and hooks. `--agent`, `--project`, `--dry-run`, `--json` |
 | `rex microphone status`, `send FILE`, `install`, `access` | none | not possible yet | dactyl-core has no audio |
 | `rex speaker status`, `record FILE` | none | not possible yet | dactyl-core has no audio |
-| `rex version` | this program's version and `dcore --version` | works | `--json` has `version`, `major`, `minor`, `patch`, `dcore_version` |
+| `rex version` | this program's version and `dcore --version` | works | prints the rex version whose calls are followed and `api: revision 69`. `--json` has `version`, `major`, `minor`, `patch`, `dcore_version`, `rex_version`, `api_revision`. `--version` does the same |

@@ -463,7 +463,11 @@ local function send(msg)
   OUT:flush()
 end
 
+-- set where many blocks share this state, see shared.lua
+local transport
+
 local function request(op, msg)
+  if transport then return transport(op, msg) end
   msg = msg or {}
   msg.op = op
   send(msg)
@@ -497,6 +501,8 @@ local boot = request("init").v
 local MODE = boot.mode
 local loading = true
 local issues = {}
+-- what holds while a plugin's code runs: its name and env as its module loads, and in a block how its waits go on
+local live = { env = {} }
 
 local current = { session_id = boot.session_id, block_id = boot.block_id, client_id = boot.client_id }
 local base = current
@@ -517,12 +523,15 @@ end
 -- the plugin of the plugin manager that is loading. its mistakes never stop the user's own file
 local managing
 
+-- the plugin whose code is loading, from rex.plugin or from the plugin manager
+local function loading_plugin() return live.plugin or managing and managing.name end
+
 local function issue(level, text, at)
   if managing and level == "error" then
     managing.error = managing.error or (at or where()) .. ": " .. text
     level = "warning"
   end
-  issues[#issues + 1] = { level = level, text = text, at = at or where(), managed = managing and managing.name }
+  issues[#issues + 1] = { level = level, text = text, at = at or where(), plugin = live.plugin, managed = managing and managing.name }
   if MODE == "script" then io.stderr:write(level .. " " .. (at or where()) .. ": " .. text .. "\n") end
 end
 
@@ -586,10 +595,26 @@ local function load_time_failure(name)
   end
 end
 
-local function call(method, args)
+local function call(method, args, server)
   local failed = load_time_failure(method)
   if failed then return nil, failed end
-  return answer(request("call", { method = method, args = args }))
+  return answer(request("call", { method = method, args = args, server = server }))
+end
+
+-- a raised table fails with its message, as in rex
+local function error_text(e)
+  if type(e) == "table" and e.message ~= nil then return tostring(e.message) end
+  return tostring(e)
+end
+
+-- window actions that wait until the running action has returned
+local queued
+
+local function flush_queue(waiting)
+  for _, args in ipairs(waiting) do
+    local reply = request("call", { method = "client.perform", args = args })
+    if not reply.ok then return args.action .. ": " .. reply.err end
+  end
 end
 
 rex = {}
@@ -608,15 +633,15 @@ function rex.call(method, args)
   return call(method, plain(args or {}))
 end
 
-local function block_call(creator, method, args, block_id, session_id)
+local function block_call(creator, method, args, block_id, session_id, server)
   local a = plain(args or {})
   return call("block.method", {
-    session_id = session_id or current.session_id,
-    block_id = block_id or a.block_id or current.block_id,
+    session_id = session_id or a.session_id or not server and current.session_id or nil,
+    block_id = block_id or a.block_id or not server and current.block_id or nil,
     creator = creator,
     method = method,
     args = a,
-  })
+  }, server)
 end
 
 local handle_methods = {}
@@ -625,7 +650,7 @@ function handle_methods.close(self, args)
   local a = plain(args or {})
   a.session_id = rawget(self, "session_id")
   a.block_id = rawget(self, "id")
-  return call("block.close", a)
+  return call("block.close", a, rawget(self, "server"))
 end
 
 function handle_methods.event(self, ev)
@@ -637,13 +662,14 @@ function handle_methods.event(self, ev)
     end
     e = { type = e.type, payload = payload }
   end
-  local r, err = call("block.event", { session_id = rawget(self, "session_id"), block_id = rawget(self, "id"), event = e })
+  local r, err = call("block.event", { session_id = rawget(self, "session_id"), block_id = rawget(self, "id"), event = e },
+    rawget(self, "server"))
   if r == nil then return nil, err end
   return true
 end
 
 function handle_methods.call(self, name, args)
-  return block_call(rawget(self, "creator"), name, args, rawget(self, "id"), rawget(self, "session_id"))
+  return block_call(rawget(self, "creator"), name, args, rawget(self, "id"), rawget(self, "session_id"), rawget(self, "server"))
 end
 
 HANDLE.__index = function(h, name)
@@ -663,8 +689,8 @@ HANDLE.__index = function(h, name)
 end
 HANDLE.__tostring = function(h) return rawget(h, "id") end
 
-local function make_handle(id, session_id, creator)
-  return setmetatable({ id = id, session_id = session_id, creator = creator }, HANDLE)
+local function make_handle(id, session_id, creator, server)
+  return setmetatable({ id = id, session_id = session_id, creator = creator, server = server }, HANDLE)
 end
 
 rex.block = setmetatable({ call = function(creator, method, args) return block_call(creator, method, args) end }, {
@@ -717,6 +743,8 @@ local SHIFTED = { ["`"] = "~", ["1"] = "!", ["2"] = "@", ["3"] = "#", ["4"] = "$
   ["7"] = "&", ["8"] = "*", ["9"] = "(", ["0"] = ")", ["-"] = "_", ["="] = "+", ["["] = "{", ["]"] = "}",
   ["\\"] = "|", [";"] = ":", ["'"] = '"', [","] = "<", ["."] = ">", ["/"] = "?" }
 
+local KEY_NAMES = { escape = "esc", ["return"] = "enter", page_up = "pageup", page_down = "pagedown" }
+
 -- a block sees what was typed, so the case of a lone character is kept
 local function block_key(key)
   if key:match("^%s*$") then return nil, 'a blank key, write the space key as "space"' end
@@ -729,12 +757,18 @@ local function block_key(key)
   end
   local single = last:match("^" .. UTF8 .. "$") ~= nil
   if single and has.shift and not has.ctrl and not has.cmd then
-    local typed = SHIFTED[last] or (last:match("^%a$") and last:upper())
-    return nil, "a block sees the character shift types" .. (typed and ', write "' .. typed .. '"' or "")
+    if not last:match("^%a$") then
+      local typed = SHIFTED[last]
+      return nil, "a block sees the character shift types" .. (typed and ', write "' .. typed .. '"' or "")
+    end
+    last = last:upper()
+    for i, mod in ipairs(mods) do
+      if mod == "shift" then table.remove(mods, i) end
+    end
   end
   if not single then
     last = last:lower()
-    if last == "escape" then last = "esc" elseif last == "return" then last = "enter" end
+    last = KEY_NAMES[last] or last
   elseif has.ctrl then
     last = last:lower()
   end
@@ -856,40 +890,78 @@ local function default_keys(def, methods, at)
   return list
 end
 
-function rex.block_type(def)
-  if not loading then error("rex.block_type only works while the file loads", 2) end
-  local at = where()
-  if type(def) ~= "table" then return issue("error", "rex.block_type: expected a table, got " .. type(def), at) end
-  local name = def.name
-  if type(name) ~= "string" or not name:match("^[a-z0-9_]+%.[a-z0-9_%.]+$") or name:match("^com%.superlogical%.terminal") then
-    return issue("error", "rex.block_type: name must be a dotted lowercase name such as example.notes", at)
+local read_types
+
+do
+  local undeclared = {}
+  local BLOCK_TABLES = { "keys", "methods", "events", "on", "options" }
+  local REX_REFUSES = { "setup", "start", "open", "load", "restore", "resume", "drop", "accepts_drops", "icon" }
+
+  -- the type is read when its file has run, so what is added to the returned table counts
+  function rex.block_type(def)
+    if not loading then error("rex.block_type only works while the file loads", 2) end
+    local at = where()
+    if type(def) ~= "table" then return issue("error", "rex.block_type: expected a table, got " .. type(def), at) end
+    local name = def.name
+    local named = type(name) == "string" and name:match("^[a-z0-9_-]+%.[a-z0-9_%.-]+$") and not name:match("^com%.superlogical%.terminal")
+    if named then
+      undeclared[#undeclared + 1] = { def = def, name = name, at = at }
+    else
+      issue("error", "rex.block_type: name must be a dotted lowercase name such as example.notes", at)
+    end
+    for _, k in ipairs(REX_REFUSES) do
+      if def[k] ~= nil then issue("warning", "rex.block_type: field " .. k .. " is not supported and was ignored", at) end
+    end
+    for _, k in ipairs{ "keys", "methods", "events", "on" } do
+      if def[k] == nil then def[k] = {} end
+    end
+    return def
   end
-  if type(def.draw) ~= "function" then return issue("error", "rex.block_type: draw must be a function", at) end
-  for _, k in ipairs{ "keys", "methods", "events", "on", "options" } do
-    if def[k] ~= nil and type(def[k]) ~= "table" then return issue("error", "rex.block_type: " .. k .. " must be a table", at) end
+
+  local function read_type(def, at)
+    if type(def.draw) ~= "function" then return nil, "rex.block_type: draw must be a function" end
+    for _, k in ipairs(BLOCK_TABLES) do
+      if def[k] ~= nil and type(def[k]) ~= "table" then return nil, "rex.block_type: " .. k .. " must be a table" end
+    end
+    for _, k in ipairs{ "init", "create", "key", "on_key", "close" } do
+      if def[k] ~= nil and type(def[k]) ~= "function" then return nil, "rex.block_type: " .. k .. " must be a function" end
+    end
+    local methods = {}
+    for _, m in ipairs(sorted_names(def.methods or {})) do
+      local read, why = read_method(m, def.methods[m], at)
+      if not read then return nil, why end
+      methods[m] = read
+    end
+    local events, options, why
+    events, why = read_events(def.events or {})
+    if not events then return nil, why end
+    if def.options then
+      options, why = to_schema(def.options)
+      if not options then return nil, "rex.block_type: options: " .. why end
+    end
+    return { def = def, source = at, methods = methods, keys = default_keys(def, methods, at), events = events, options = options }
   end
-  for _, k in ipairs{ "init", "create", "key", "on_key", "close" } do
-    if def[k] ~= nil and type(def[k]) ~= "function" then return issue("error", "rex.block_type: " .. k .. " must be a function", at) end
+
+  function read_types()
+    local list = undeclared
+    undeclared = {}
+    for _, t in ipairs(list) do
+      local found, why = read_type(t.def, t.at)
+      if found then
+        found.plugin, found.managed = live.plugin, managing and managing.name
+        if not block_types[t.name] then block_order[#block_order + 1] = t.name end
+        block_types[t.name] = found
+      else
+        issue("error", why, t.at)
+      end
+    end
   end
-  local methods = {}
-  for _, m in ipairs(sorted_names(def.methods or {})) do
-    local read, why = read_method(m, def.methods[m], at)
-    if not read then return issue("error", why, at) end
-    methods[m] = read
-  end
-  local events, why = read_events(def.events or {})
-  if not events then return issue("error", why, at) end
-  local options
-  if def.options then
-    options, why = to_schema(def.options)
-    if not options then return issue("error", "rex.block_type: options: " .. why, at) end
-  end
-  if not block_types[name] then block_order[#block_order + 1] = name end
-  block_types[name] = { def = def, source = at, methods = methods, keys = default_keys(def, methods, at),
-    events = events, options = options, managed = managing and managing.name }
 end
 
 rex.tui = {}
+
+local columns, clusters = dofile((SELF:match("^@(.*/)") or "./") .. "helpers.lua")(rex, request, boot.kind == "block", live)
+local shared = boot.plugin and dofile((SELF:match("^@(.*/)") or "./") .. "shared.lua")
 
 local COLORS = { black = 0, red = 1, green = 2, yellow = 3, blue = 4, magenta = 5, cyan = 6, white = 7 }
 local ATTRS = { { "bold", "1" }, { "dim", "2" }, { "italic", "3" }, { "underline", "4" }, { "reverse", "7" },
@@ -928,10 +1000,10 @@ function rex.tui.style(fields)
   if type(fields) ~= "table" then
     error("rex.tui.style takes a table, as rex.tui.style{ bold = true }, got " .. type(fields), 2)
   end
-  local codes, known = {}, { fg = true, bg = true }
+  local codes, known = {}, { fg = true, bg = true, link = true }
   for _, a in ipairs(ATTRS) do
     known[a[1]] = true
-    if fields[a[1]] then codes[#codes + 1] = a[2] end
+    if fields[a[1]] then codes[#codes + 1] = fields[a[1]] == "curly" and a[2] == "4" and "4:3" or a[2] end
   end
   if fields.fg ~= nil then codes[#codes + 1] = color(fields.fg, 30, "fg") end
   if fields.bg ~= nil then codes[#codes + 1] = color(fields.bg, 40, "bg") end
@@ -942,33 +1014,13 @@ function rex.tui.style(fields)
       if loading then issue("warning", text) else rex.log("warn", text) end
     end
   end
-  return setmetatable({ sgr = table.concat(codes, ";") }, STYLE)
-end
-
--- cells a character takes, near enough to say where the next one starts
-local WIDE = { 0x1100, 0x115F, 0x2E80, 0x303E, 0x3041, 0x33FF, 0x3400, 0x4DBF, 0x4E00, 0x9FFF, 0xA000, 0xA4CF,
-  0xAC00, 0xD7A3, 0xF900, 0xFAFF, 0xFE30, 0xFE4F, 0xFF00, 0xFF60, 0xFFE0, 0xFFE6, 0x1F300, 0x1F64F,
-  0x1F900, 0x1F9FF, 0x20000, 0x3FFFD }
-local NARROW = { 0x300, 0x36F, 0x200B, 0x200F, 0x20D0, 0x20FF, 0xFE00, 0xFE0F }
-
-local function within(ranges, n)
-  for i = 1, #ranges, 2 do
-    if n >= ranges[i] and n <= ranges[i + 1] then return true end
+  local sgr = table.concat(codes, ";")
+  if fields.link ~= nil then
+    if type(fields.link) ~= "string" then error("rex.tui.style: link must be a string, got " .. type(fields.link), 2) end
+    -- what follows the bar is the address for the host to write as osc 8
+    if fields.link ~= "" then sgr = sgr .. "|" .. fields.link end
   end
-end
-
-local function columns(text)
-  if not text:find("[\128-\255]") then return #text end
-  local n = 0
-  for ch in text:gmatch(UTF8) do
-    local a, b, c, d = ch:byte(1, 4)
-    local code = a
-    if d then code = (a % 8) * 262144 + (b % 64) * 4096 + (c % 64) * 64 + d % 64
-    elseif c then code = (a % 16) * 4096 + (b % 64) * 64 + c % 64
-    elseif b then code = (a % 32) * 64 + b % 64 end
-    if within(WIDE, code) then n = n + 2 elseif not within(NARROW, code) then n = n + 1 end
-  end
-  return n
+  return setmetatable({ sgr = sgr }, STYLE)
 end
 
 local function whole(value, name, method)
@@ -981,17 +1033,29 @@ end
 local FRAME = {}
 FRAME.__index = FRAME
 
--- ops are collected for the host: { x, row, text, sgr } writes text, { 0, row, rows, sgr } fills rows
-local function new_frame(ops, scrolls, top, width, height)
-  return setmetatable({ width = width, height = height, _top = top, _ops = ops, _scrolls = scrolls }, FRAME)
+-- ops are collected for the host: { x, row, text, sgr } writes text, { 0, row, rows, sgr } fills rows, and with a
+-- true at the end adds a style to them. a frame narrower than the block gives its first and last column after sgr
+local function new_frame(ops, scrolls, top, left, width, height, narrow)
+  return setmetatable({ width = width, height = height, _top = top, _left = left, _narrow = narrow, _ops = ops,
+    _scrolls = scrolls }, FRAME)
 end
 
 local function put(frame, x, row, text, sgr)
   local ops = frame._ops
   ops.used = true
   if row >= 1 and row <= frame.height and x <= frame.width then
-    ops[#ops + 1] = { x, frame._top + row, text, sgr or "" }
+    local op = { frame._left + x, frame._top + row, text, sgr or "" }
+    if frame._narrow then op[5], op[6] = frame._left + 1, frame._left + frame.width end
+    ops[#ops + 1] = op
   end
+end
+
+local function put_rows(frame, row, rows, sgr, add)
+  frame._ops.used = true
+  if rows < 1 or frame.width < 1 then return end
+  local op = { 0, frame._top + row, rows, sgr }
+  if frame._narrow or add then op[5], op[6], op[7] = frame._left + 1, frame._left + frame.width, add end
+  frame._ops[#frame._ops + 1] = op
 end
 
 function FRAME:print(x, y, ...)
@@ -1021,15 +1085,65 @@ function FRAME:print(x, y, ...)
   return x
 end
 
+function FRAME:print_right(y, ...)
+  whole(y, "y", "print_right")
+  local width = 0
+  for i = 1, select("#", ...) do
+    local v = select(i, ...)
+    if type(v) == "string" or type(v) == "number" then width = width + columns(tostring(v))
+    elseif type(v) == "table" and getmetatable(v) == SPAN then width = width + columns(v.text) end
+  end
+  return self:print(self.width - width + 1, y, ...)
+end
+
 function FRAME:fill(style)
   if style ~= nil and getmetatable(style) ~= STYLE then error("frame:fill takes a style from rex.tui.style", 2) end
-  self._ops.used = true
-  if self.height > 0 then self._ops[#self._ops + 1] = { 0, self._top + 1, self.height, style and style.sgr or "" } end
+  put_rows(self, 1, self.height, style and style.sgr or "")
+end
+
+function FRAME:apply(style)
+  if getmetatable(style) ~= STYLE then error("frame:apply takes a style from rex.tui.style", 2) end
+  if style.sgr ~= "" then put_rows(self, 1, self.height, style.sgr, true) end
+end
+
+local function part(frame, top, left, width, height)
+  return new_frame(frame._ops, frame._scrolls, frame._top + top, frame._left + left, width, height,
+    frame._narrow or width < frame.width)
 end
 
 function FRAME:row(i)
   whole(i, "i", "row")
-  return new_frame(self._ops, self._scrolls, self._top + i - 1, self.width, (i >= 1 and i <= self.height) and 1 or 0)
+  return part(self, i - 1, 0, self.width, (i >= 1 and i <= self.height) and 1 or 0)
+end
+
+-- each cut gives both pieces, the upper or left one first
+local function cut_at(name, size, from_end)
+  FRAME[name] = function(self, n)
+    if type(n) ~= "number" or n ~= n then error("frame:" .. name .. ": n must be a number, got " .. type(n), 2) end
+    n = math.max(0, math.min(math.floor(n), self[size]))
+    local first = from_end and self[size] - n or n
+    if size == "height" then
+      return part(self, 0, 0, self.width, first), part(self, first, 0, self.width, self.height - first)
+    end
+    return part(self, 0, 0, first, self.height), part(self, 0, first, self.width - first, self.height)
+  end
+end
+
+cut_at("cut_top", "height")
+cut_at("cut_bottom", "height", true)
+cut_at("cut_left", "width")
+cut_at("cut_right", "width", true)
+
+local HINTS = {}
+HINTS.__index = HINTS
+HINTS.__tostring = function() return "frame:hints" end
+
+-- the key of the hint at a cell of the block, as a mouse event gives it
+function HINTS:at(x, y)
+  if y ~= self.y then return nil end
+  for _, h in ipairs(self) do
+    if x >= h.from and x <= h.to then return h.key end
+  end
 end
 
 function FRAME:hints(list)
@@ -1037,13 +1151,16 @@ function FRAME:hints(list)
   local x = 1
   self._ops.used = true
   local bold, dim = rex.tui.style{ bold = true }, rex.tui.style{ dim = true }
+  local drawn = setmetatable({ y = self.height > 0 and self._top + 1 or nil }, HINTS)
   for n, h in ipairs(list) do
     if type(h) ~= "table" or type(h.key) ~= "string" then error("frame:hints: hint " .. n .. " needs a key", 2) end
     if n > 1 then x = self:print(x, 1, " ", dim("\194\183"), " ") end
+    local from = x
     x = self:print(x, 1, bold(h.key))
     if h.label and h.label ~= "" then x = self:print(x, 1, dim(" " .. tostring(h.label))) end
+    if x > from then drawn[#drawn + 1] = { key = h.key, from = self._left + from, to = self._left + x - 1 } end
   end
-  return self
+  return drawn
 end
 
 function FRAME:list(t)
@@ -1052,10 +1169,11 @@ function FRAME:list(t)
   local rows, total = self.height, #t.items
   if rows < 1 then return self end
   local chosen = tonumber(t.selected) or 0
-  local top = self._scrolls[self._top] or 0
+  local place = self._left == 0 and self._top or self._top .. "," .. self._left
+  local top = self._scrolls[place] or 0
   if chosen >= 1 then top = math.max(math.min(top, chosen - 1), chosen - rows) end
   top = math.max(0, math.min(top, total - rows))
-  self._scrolls[self._top] = top
+  self._scrolls[place] = top
   for n = 1, math.min(rows, total - top) do
     local i = top + n
     local item = t.items[i]
@@ -1068,7 +1186,7 @@ function FRAME:list(t)
     if i == chosen then style = t.selected_style or { sgr = "7" } end
     local sgr = type(style) == "table" and style.sgr or style == "bold" and "1" or style == "dim" and "2"
       or style == "reverse" and "7" or style == "accent" and "36" or ""
-    if i == chosen then self._ops[#self._ops + 1] = { 0, self._top + n, 1, sgr } end
+    if i == chosen then put_rows(self, n, 1, sgr) end
     put(self, 1, n, tostring(text == nil and "" or text), sgr)
   end
   return self
@@ -1077,15 +1195,6 @@ end
 -- ---- the text field and the text view
 
 local DIM, ELLIPSIS, REPLACEMENT = "2", "\226\128\166", "\239\191\189"
-
--- characters as the cursor sees them: a mark that takes no cell stays with the one before it
-local function clusters(text)
-  local out = {}
-  for ch in text:gmatch(UTF8) do
-    if out[1] and columns(ch) == 0 then out[#out] = out[#out] .. ch else out[#out + 1] = ch end
-  end
-  return out
-end
 
 local function without_controls(value, name, level)
   if type(value) == "number" then value = tostring(value) end
@@ -1262,6 +1371,15 @@ local function broken(line, width, wrap, out)
   if not continued then out[#out + 1] = "" end
 end
 
+function rex.text.wrap(text, width)
+  if type(text) == "number" then text = tostring(text) end
+  if type(text) ~= "string" then error("rex.text.wrap: text must be a string, got " .. type(text), 2) end
+  if type(width) ~= "number" or width ~= width then error("rex.text.wrap: width must be a number, got " .. type(width), 2) end
+  local out = {}
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do broken(line, math.max(1, math.floor(width)), true, out) end
+  return out
+end
+
 local function rows_of(v, width)
   if v.rows and v.width == width and v.wrapped == v.wrap then return v.rows end
   local out = {}
@@ -1389,7 +1507,7 @@ function FRAME:field(field)
   if shown ~= "" then put(self, x, 1, shown, "") end
   local cursor = x
   for i = from + 1, at do cursor = cursor + wide[i] end
-  if cursor <= width then self._ops[#self._ops + 1] = { cursor, self._top + 1, false, "7" } end
+  if cursor <= width then self._ops[#self._ops + 1] = { self._left + cursor, self._top + 1, false, "7" } end
   if upto < count then
     for i = from + 1, upto do x = x + wide[i] end
     put(self, x, 1, ELLIPSIS, DIM)
@@ -1476,6 +1594,14 @@ rex.fs = {
   mkdir = function(path, opts) return fs("mkdir", { path = path, exclusive = opts and opts.exclusive }) end,
   remove = function(path, opts) return fs("remove", { path = path, recursive = opts and opts.recursive }) end,
   symlink = function(target, path) return fs("symlink", { target = target, path = path }) end,
+  exists = function(path) return fs("exists", { path = path }) end,
+  realpath = function(path) return fs("realpath", { path = path }) end,
+  home_dir = function() return fs("home") end,
+  -- the configuration file's folder, and nil in a script
+  script_dir = function()
+    if boot.mode ~= "config" and MODE ~= "config" or not boot.config then return nil end
+    return boot.config:match("^(.*)/[^/]*$") or "."
+  end,
 }
 
 local profile
@@ -1552,109 +1678,119 @@ end
 
 local plugins, plugin_order, broken_plugins = {}, {}, {}
 
-local PLUGIN_FIELDS = { name = true, command = true, module = true, env = true, settings = true, enabled = true, flavors = true, probe = true }
-
-local function plugin_flavors(name, list)
-  if list == nil then
-    return { { flavor = "dactyl.plugin." .. name:gsub("%-", "_") } }
-  end
-  if type(list) ~= "table" or #list == 0 then return nil end
-  local out = {}
-  for _, entry in ipairs(list) do
-    if type(entry) == "string" then entry = { flavor = entry } end
-    local flavor = type(entry) == "table" and entry.flavor
-    if type(flavor) ~= "string" or not flavor:match("^[a-z0-9_]+%.[a-z0-9_%.]+$") or flavor:match("^com%.superlogical%.terminal") then
-      return nil
-    end
-    out[#out + 1] = { flavor = flavor, title = entry.title, description = entry.description, options_schema = entry.options_schema }
-  end
-  return out
-end
-
--- a list of strings when list is set, else names to strings
-local function strings(t, list)
-  if type(t) ~= "table" then return false end
-  local n = 0
-  for k, v in pairs(t) do
-    n = n + 1
-    if type(v) ~= "string" or (not list and type(k) ~= "string") then return false end
-  end
-  return not list or n == #t
-end
-
-local function module_path(name)
-  local part = name:gsub("%.", "/"):gsub("%%", "%%%%")
-  for template in package.path:gmatch("[^;]+") do
-    local path = template:gsub("%?", part)
-    -- a relative folder is wherever the server happened to start
-    local f = path:sub(1, 1) == "/" and io.open(path, "r")
-    if f then
-      f:close()
-      return path
-    end
-  end
-end
-
 -- package.path as it was at each rex.plugin: a plugin manager may take its folders off again
 local search_paths = {}
 
--- the fields and their rules are the ones rex 1.1.0-preview.4 reports on. flavors and probe are dactyl's own
-function rex.plugin(def)
-  if not loading then error("rex.plugin only works while the file loads", 2) end
-  local at = where()
-  if type(def) ~= "table" then return issue("warning", "rex.plugin: expected a table, got " .. type(def), at) end
-  local name = def.name
-  local function refuse(why)
-    if type(name) == "string" then broken_plugins[#broken_plugins + 1] = name end
-    issue("warning", "rex.plugin" .. (type(name) == "string" and " " .. name or "") .. ": " .. why .. ", so the entry is left out", at)
-  end
-  local unknown = {}
-  for k in pairs(def) do
-    if not PLUGIN_FIELDS[k] then unknown[#unknown + 1] = tostring(k) end
-  end
-  table.sort(unknown)
-  if unknown[1] then return refuse("unknown field " .. table.concat(unknown, ", ")) end
-  if type(name) ~= "string" or #name > 64 or not (name:match("^[a-z0-9]$") or name:match("^[a-z0-9][a-z0-9_%.%-]*[a-z0-9]$")) then
-    return refuse("name is lowercase letters, digits, dots, dashes and underscores, up to 64")
-  end
-  local command, module = def.command, def.module
-  if (command == nil) == (module == nil) then return refuse("give one of command or module") end
-  if command ~= nil then
-    if not strings(command, true) or not command[1] then return refuse("command is a list of strings, the program first") end
-    if command[1]:sub(1, 1) ~= "/" then return refuse("the program in command must be an absolute path") end
-  elseif type(module) ~= "string" then
-    return refuse("module is the name of a lua file beside this one")
-  end
-  if def.env ~= nil and not strings(def.env) then return refuse("env maps names to strings") end
-  if def.enabled ~= nil and type(def.enabled) ~= "boolean" then return refuse("enabled is true or false") end
-  if def.probe ~= nil and type(def.probe) ~= "boolean" then return refuse("probe is true or false") end
-  if def.settings ~= nil and (type(def.settings) ~= "table" or not pcall(json.encode, plain(def.settings))) then
-    return refuse("settings is a table of json values")
-  end
-  if plugins[name] then
-    return issue("warning", "rex.plugin " .. name .. ": " .. plugins[name].source .. " already uses the name, so the entry is left out", at)
-  end
-  local found = { name = name, command = command, module = module, env = def.env, settings = plain(def.settings),
-    enabled = def.enabled ~= false, source = at }
-  if command then
-    found.flavors = plugin_flavors(name, def.flavors)
-    if not found.flavors or not pcall(json.encode, plain(found.flavors)) then
-      return refuse("flavors lists dotted lowercase names such as example.demo.clock")
+do
+  local PLUGIN_FIELDS = { name = true, command = true, module = true, env = true, settings = true, enabled = true, flavors = true, probe = true }
+
+  local function plugin_flavors(name, list)
+    if list == nil then
+      return { { flavor = "dactyl.plugin." .. name:gsub("%-", "_") } }
     end
-    found.probe = def.probe
-    if def.flavors ~= nil then found.probe = false end
-  elseif def.flavors ~= nil then
-    return refuse("a module declares its own flavors with rex.block_type")
-  elseif def.probe ~= nil then
-    return refuse("probe is for a command, a module has no program to start")
-  else
-    found.module_file = boot.config and module_path(module)
-    if not found.module_file then return refuse("there is no " .. module .. ".lua beside the configuration file or on package.path") end
-    found.managed = managing and managing.name
+    if type(list) ~= "table" or #list == 0 then return nil end
+    local out = {}
+    for _, entry in ipairs(list) do
+      if type(entry) == "string" then entry = { flavor = entry } end
+      local flavor = type(entry) == "table" and entry.flavor
+      if type(flavor) ~= "string" or not flavor:match("^[a-z0-9_]+%.[a-z0-9_%.]+$") or flavor:match("^com%.superlogical%.terminal") then
+        return nil
+      end
+      out[#out + 1] = { flavor = flavor, title = entry.title, description = entry.description, options_schema = entry.options_schema }
+    end
+    return out
   end
-  search_paths[name] = package.path
-  plugin_order[#plugin_order + 1] = name
-  plugins[name] = found
+
+  -- a list of strings when list is set, else names to strings
+  local function strings(t, list)
+    if type(t) ~= "table" then return false end
+    local n = 0
+    for k, v in pairs(t) do
+      n = n + 1
+      if type(v) ~= "string" or (not list and type(k) ~= "string") then return false end
+    end
+    return not list or n == #t
+  end
+
+  local function module_path(name)
+    local part = name:gsub("%.", "/"):gsub("%%", "%%%%")
+    for template in package.path:gmatch("[^;]+") do
+      local path = template:gsub("%?", part)
+      -- a relative folder is wherever the server happened to start
+      local f = path:sub(1, 1) == "/" and io.open(path, "r")
+      if f then
+        f:close()
+        return path
+      end
+    end
+  end
+
+  -- the fields and their rules are the ones rex 1.1.0-preview.4 reports on. flavors and probe are dactyl's own
+  local function declare_plugin(_, def)
+    if not loading then error("rex.plugin only works while the file loads", 2) end
+    local at = where()
+    if type(def) ~= "table" then return issue("warning", "rex.plugin: expected a table, got " .. type(def), at) end
+    local name = def.name
+    local function refuse(why)
+      if type(name) == "string" then broken_plugins[#broken_plugins + 1] = name end
+      issue("warning", "rex.plugin" .. (type(name) == "string" and " " .. name or "") .. ": " .. why .. ", so the entry is left out", at)
+    end
+    local unknown = {}
+    for k in pairs(def) do
+      if not PLUGIN_FIELDS[k] then unknown[#unknown + 1] = tostring(k) end
+    end
+    table.sort(unknown)
+    if unknown[1] then return refuse("unknown field " .. table.concat(unknown, ", ")) end
+    if type(name) ~= "string" or #name > 64 or not (name:match("^[a-z0-9]$") or name:match("^[a-z0-9][a-z0-9_%.%-]*[a-z0-9]$")) then
+      return refuse("name is lowercase letters, digits, dots, dashes and underscores, up to 64")
+    end
+    local command, module = def.command, def.module
+    if (command == nil) == (module == nil) then return refuse("give one of command or module") end
+    if command ~= nil then
+      if not strings(command, true) or not command[1] then return refuse("command is a list of strings, the program first") end
+      if command[1]:sub(1, 1) ~= "/" then return refuse("the program in command must be an absolute path") end
+    elseif type(module) ~= "string" then
+      return refuse("module is the name of a lua file beside this one")
+    end
+    if def.env ~= nil and not strings(def.env) then return refuse("env maps names to strings") end
+    if def.enabled ~= nil and type(def.enabled) ~= "boolean" then return refuse("enabled is true or false") end
+    if def.probe ~= nil and type(def.probe) ~= "boolean" then return refuse("probe is true or false") end
+    if def.settings ~= nil and (type(def.settings) ~= "table" or not pcall(json.encode, plain(def.settings))) then
+      return refuse("settings is a table of json values")
+    end
+    if plugins[name] then
+      return issue("warning", "rex.plugin " .. name .. ": " .. plugins[name].source .. " already uses the name, so the entry is left out", at)
+    end
+    local found = { name = name, command = command, module = module, env = def.env, settings = plain(def.settings),
+      enabled = def.enabled ~= false, source = at }
+    if command then
+      found.flavors = plugin_flavors(name, def.flavors)
+      if not found.flavors or not pcall(json.encode, plain(found.flavors)) then
+        return refuse("flavors lists dotted lowercase names such as example.demo.clock")
+      end
+      found.probe = def.probe
+      if def.flavors ~= nil then found.probe = false end
+    elseif def.flavors ~= nil then
+      return refuse("a module declares its own flavors with rex.block_type")
+    elseif def.probe ~= nil then
+      return refuse("probe is for a command, a module has no program to start")
+    else
+      found.module_file = boot.config and module_path(module)
+      if not found.module_file then return refuse("there is no " .. module .. ".lua beside the configuration file or on package.path") end
+      found.managed = managing and managing.name
+    end
+    search_paths[name] = package.path
+    plugin_order[#plugin_order + 1] = name
+    plugins[name] = found
+  end
+
+  rex.plugin = setmetatable({
+    restart = function(arg)
+      local name = type(arg) == "table" and arg.name or arg
+      if type(name) ~= "string" then error("rex.plugin.restart: expected a plugin's name", 2) end
+      return call("server.plugin_restart", { name = name })
+    end,
+  }, { __call = declare_plugin })
 end
 
 function rex.action(def)
@@ -1744,10 +1880,22 @@ local function run_action(action, args, origin)
   local bad = check_args(action, args)
   if bad then return nil, bad end
   local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = origin }
+  local outer = queued
+  queued = outer or {}
+  local from = #queued
   depth = depth + 1
   local ok, result = pcall(action.run, ctx, args)
   depth = depth - 1
-  if not ok then return nil, tostring(result) end
+  local waiting = queued
+  queued = outer
+  if not ok then
+    for i = #waiting, from + 1, -1 do waiting[i] = nil end
+    return nil, error_text(result)
+  end
+  if not outer then
+    local failure = flush_queue(waiting)
+    if failure then return nil, failure end
+  end
   if result == true then result = nil end
   return result
 end
@@ -1895,8 +2043,12 @@ rex.match = {
 rex.client = setmetatable({
   queue = function(name, args)
     if MODE == "config" and loading then error("rex.client.queue: there is no client while the file loads", 2) end
-    local reply = request("call", { method = "client.perform", args = {
-      client_id = current.client_id, action = name, args = plain(args or {}), queued = true } })
+    local wanted = { client_id = current.client_id, action = name, args = plain(args or {}), queued = true }
+    if queued and current.client_id then
+      queued[#queued + 1] = wanted
+      return true
+    end
+    local reply = request("call", { method = "client.perform", args = wanted })
     if not reply.ok then error(reply.err, 2) end
     return reply.v or {}
   end,
@@ -1912,25 +2064,54 @@ rex.client = setmetatable({
 
 rex.ui = {}
 
-local function no_prompt()
-  if MODE == "config" and loading then return nil, "failed", "a prompt only works inside an action" end
-  return nil, "unsupported"
+local function ask(kind)
+  return function(spec)
+    if MODE == "script" then return nil, "unsupported" end
+    if MODE ~= "config" or depth ~= 1 then return nil, "failed", "a prompt only works inside an action" end
+    local reply = request("ask", { kind = kind, spec = plain(spec) })
+    if not reply.ok then error(reply.err, 2) end
+    local a = reply.v
+    if a.reason then return nil, a.reason, a.detail end
+    if a.ids then return a.ids end
+    if kind == "input" then return a.text end
+    if a.text then return { text = a.text } end
+    return a.id
+  end
 end
 
-rex.ui.input = no_prompt
-rex.ui.pick = no_prompt
+rex.ui.input = ask("input")
+rex.ui.pick = ask("pick")
+
+local function plain_copy(t)
+  local out = {}
+  for k, v in pairs(t or {}) do out[k] = v end
+  return out
+end
 
 local function exec_opts(opts, streaming)
   local o = {}
+  if next(live.env) then
+    opts = plain_copy(opts)
+    opts.env = plain_copy(opts.env)
+    for k, v in pairs(live.env) do
+      if opts.env[k] == nil then opts.env[k] = v end
+    end
+  end
   for k, v in pairs(opts or {}) do
     if type(v) == "function" and streaming and (k == "stdout" or k == "stderr") then
       next_callback = next_callback + 1
-      callbacks[next_callback] = v
+      -- where many blocks share this state, what the output changed is drawn by shared.lua
+      callbacks[next_callback] = live.callback and live.callback(v) or function(data)
+        live.stale = true
+        return v(data)
+      end
       o[k] = { callback = next_callback }
     elseif type(v) ~= "function" then
       o[k] = plain(v)
     end
   end
+  -- json has no infinity, and no timeout is the same
+  if o.timeout == math.huge then o.timeout = nil end
   if managing and not streaming and o.timeout == nil then o.timeout = boot.managed_limit or 5 end
   return o
 end
@@ -1943,7 +2124,11 @@ local PROC = {
   end,
 }
 
-function proc_methods.wait(h, seconds) return answer(request("proc_wait", { id = h._id, seconds = seconds })) end
+function proc_methods.wait(h, seconds)
+  if seconds == math.huge then seconds = nil end
+  if live.wait then return live.wait({ id = h._id, seconds = seconds }) end
+  return answer(request("proc_wait", { id = h._id, seconds = seconds }))
+end
 function proc_methods.write(h, data)
   local r, err = answer(request("proc_write", { id = h._id, data = data }))
   if r == nil then return nil, err end
@@ -1969,6 +2154,7 @@ rex.exec = setmetatable({
   end,
 }, {
   __call = function(_, argv, opts)
+    if live.wait then return live.wait({ argv = argv, opts = exec_opts(opts) }) end
     return answer(request("exec", { argv = argv, opts = exec_opts(opts) }))
   end,
 })
@@ -1976,12 +2162,21 @@ rex.exec = setmetatable({
 -- math.huge is what rex gives where nothing limits the run
 function rex.time_left() return request("time_left").v or math.huge end
 
-function rex.log(level, message)
-  if MODE == "config" and loading then return end
-  if message == nil then level, message = "info", level end
-  if type(message) == "table" then message = json.encode(message) or message end
-  if MODE == "block" then return request("block_log", { text = "[" .. tostring(level) .. "] " .. tostring(message) }) end
-  io.stderr:write("[" .. tostring(level) .. "] " .. tostring(message) .. "\n")
+do
+  local LEVELS = { debug = true, info = true, warn = true, error = true }
+
+  function rex.log(...)
+    if MODE == "config" and loading then return end
+    local parts, level, from = {}, "info", 1
+    if select("#", ...) > 1 and LEVELS[...] then level, from = ..., 2 end
+    for i = from, select("#", ...) do
+      local v = select(i, ...)
+      parts[#parts + 1] = type(v) == "table" and json.encode(plain(v)) or tostring(v)
+    end
+    local text = "[" .. level .. "] " .. table.concat(parts, "\t")
+    if MODE == "block" then return request("block_log", { text = text }) end
+    io.stderr:write(text .. "\n")
+  end
 end
 
 function rex.servers()
@@ -1995,9 +2190,26 @@ function rex.server(label)
     if name == label then found = true end
   end
   if not found then error("rex.server: no server labeled " .. tostring(label), 2) end
-  local function refuse() return nil, "calls to another server are not supported yet" end
-  local fns = setmetatable({}, { __index = function() return refuse end })
-  return { session = fns, call = refuse, block = setmetatable({ call = refuse }, { __call = refuse }) }
+  -- the ids of this server mean nothing on another, so none are filled in
+  return {
+    session = setmetatable({}, { __index = function(_, name)
+      return function(args) return call("session." .. name, plain(args or {}), label) end
+    end }),
+    call = function(method, args)
+      if type(method) ~= "string" then error("call: expected a method name, got " .. type(method), 2) end
+      return call(method, plain(args or {}), label)
+    end,
+    block = setmetatable({
+      call = function(creator, method, args) return block_call(creator, method, args, nil, nil, label) end,
+    }, {
+      __call = function(_, target, creator)
+        if target == nil then error("block: which block on " .. label .. "?", 2) end
+        local r, err = call("target.resolve", { block = tostring(plain(target)) }, label)
+        if r == nil then return nil, err end
+        return make_handle(r.block_id, r.session_id, creator, label)
+      end,
+    }),
+  }
 end
 
 local handlers = {}
@@ -2022,16 +2234,20 @@ if MODE == "script" or MODE == "block" then
   rex.client_id = boot.client_id
 
   function rex.on(event, fn)
-    if MODE == "config" then return issue("warning", "rex.on is never called from the configuration file") end
+    -- a block runs the configuration file too, where a plugin's module and a file of its own may listen
+    local own = boot.kind == "block" and (loading_plugin() or not (boot.flavor or boot.plugin))
+    if MODE == "config" and not own then return issue("warning", "rex.on is never called from the configuration file") end
     if not loading then error("rex.on only works while the script first runs", 2) end
     if type(event) ~= "string" or type(fn) ~= "function" then error("rex.on: expected an event name and a function", 2) end
     handlers[event] = handlers[event] or {}
+    if own then return table.insert(handlers[event], { fn = fn, plugin = loading_plugin() }) end
     table.insert(handlers[event], fn)
     request("on", { event = event })
   end
 
   function rex.sleep(seconds)
-    request("sleep", { seconds = tonumber(seconds) or 0 })
+    seconds = tonumber(seconds) or 0
+    if live.wait then live.wait({ seconds = seconds }) else request("sleep", { seconds = seconds }) end
   end
 
   function rex.wait(event, filter, timeout)
@@ -2068,22 +2284,36 @@ if MODE == "script" or MODE == "block" then
   end
   local TIMER = { __index = { cancel = cancel, stop = cancel, active = function(t) return t._active end } }
 
-  local function timer(seconds, fn, every)
+  -- own is set for a block's timer. the others are the plugin's, and wait while one of its callbacks does
+  local function timer(seconds, fn, every, own)
     if type(seconds) ~= "number" or type(fn) ~= "function" then error("expected seconds and a function", 3) end
     if every and seconds <= 0 then error("rex.every: seconds must be more than zero", 3) end
     next_timer = next_timer + 1
-    local t = setmetatable({ _id = next_timer, _fn = fn, _every = every, _active = true }, TIMER)
+    local t = setmetatable({ _id = next_timer, _fn = fn, _every = every, _own = own, _plugin = loading_plugin(), _active = true,
+      _place = live.mark and live.mark() }, TIMER)
     timers[t._id] = t
-    request("timer", { id = t._id, seconds = seconds, every = every })
+    request("timer", { id = t._id, seconds = seconds, every = every, own = own })
     return t
   end
+  live.timer = timer
 
   function rex.after(seconds, fn) return timer(seconds, fn, false) end
   function rex.every(seconds, fn) return timer(seconds, fn, true) end
 else
   function rex.on()
-    issue("warning", "rex.on is never called from the configuration file")
+    if not loading_plugin() then issue("warning", "rex.on is never called from the configuration file") end
   end
+
+  -- only a block runs a plugin's timers, and its module has to load here too
+  local function inert(name)
+    return function()
+      if not loading then error(name .. " only works in a script or a block", 2) end
+      if not loading_plugin() then issue("warning", name .. " never fires in the configuration file") end
+      local function nothing() end
+      return { cancel = nothing, stop = nothing, active = function() return false end }
+    end
+  end
+  rex.after, rex.every = inert("rex.after"), inert("rex.every")
 
   function rex.sleep(seconds)
     if loading then error("rex.sleep has nothing to pause while the file loads", 2) end
@@ -2096,6 +2326,16 @@ local function refuse(name)
 end
 io.popen = refuse("io.popen")
 os.execute = refuse("os.execute")
+
+do
+  local getenv = os.getenv
+  function os.getenv(name)
+    local own = live.env[name]
+    if own == nil and live.here then own = live.here[name] end
+    if own ~= nil then return own end
+    return getenv(name)
+  end
+end
 
 local function add_path(dir)
   package.path = dir .. "/?.lua;" .. dir .. "/?/init.lua;" .. package.path
@@ -2128,18 +2368,6 @@ for _, name in ipairs{ "dofile", "loadfile" } do
   end
 end
 
-local module_files = {}
-local searchers = package.searchers or package.loaders
-local search = searchers[2]
-searchers[2] = function(name)
-  local chunk, path = search(name)
-  if type(chunk) == "function" and path then
-    module_files[name] = path
-    loaded_files[#loaded_files + 1] = path
-  end
-  return chunk, path
-end
-
 local function files()
   local out, seen = {}, {}
   for _, path in ipairs(loaded_files) do
@@ -2151,106 +2379,116 @@ end
 
 local managed = boot.managed or {}
 
--- stops a plugin that does not finish loading, or that ends the program
-local function contained(fn, ...)
-  local exit, args, deadline = os.exit, { n = select("#", ...), ... }, os.time() + (boot.managed_limit or 5)
-  os.exit = function() error("it called os.exit while it loaded", 0) end
-  -- compiled code never calls the hook
-  if jit then jit.off() end
-  debug.sethook(function()
-    if os.time() > deadline then error("it did not finish loading", 0) end
-  end, "", 10000)
-  local ok, err = pcall(fn, table.unpack(args, 1, args.n))
-  debug.sethook()
-  if jit then jit.on() end
-  os.exit = exit
-  return ok, err
-end
-
--- one plugin of dactyl's own manager, see pluginstore.py
-local function load_managed(p)
-  local folders = {}
-  for _, dir in ipairs(p.roots) do folders[#folders + 1] = dir .. "/?.lua;" .. dir .. "/?/init.lua" end
-  local path = table.concat(folders, ";")
-  local before = package.path
-  -- two plugins may each have a module called util
-  for name, file in pairs(module_files) do
-    for _, other in ipairs(managed) do
-      if other ~= p and file:sub(1, #other.dir + 1) == other.dir .. "/" then package.loaded[name] = nil end
+-- lua allows a function 200 locals, so what one part needs stays in it
+do
+  local module_files = {}
+  local searchers = package.searchers or package.loaders
+  local search = searchers[2]
+  searchers[2] = function(name)
+    local chunk, path = search(name)
+    if type(chunk) == "function" and path then
+      module_files[name] = path
+      loaded_files[#loaded_files + 1] = path
     end
+    return chunk, path
   end
-  managing, rex.settings = p, p.options
-  package.path = path .. ";" .. before
-  local ok, err = contained(function()
-    local module
-    if p.main then
-      module = require(p.main)
-    else
-      loaded_files[#loaded_files + 1] = p.entry
-      local chunk, why = load_chunk({ file = p.entry, whole = true })
-      if not chunk then error(why, 0) end
-      module = chunk()
-    end
-    local setup = type(module) == "table" and (module.setup or module.register)
-    if type(setup) == "function" then setup(p.options, { name = p.name, dir = p.dir, module_dir = p.module_dir, commit = p.commit }) end
-  end)
-  if not ok then issue("error", brief(err), p.name) end
-  managing, rex.settings = nil, nil
-  package.path = before .. ";" .. path
-end
 
-local function load_module(p)
-  loaded_files[#loaded_files + 1] = p.module_file
-  local run, err = load_chunk({ file = p.module_file, whole = true })
-  if not run then error(err, 0) end
-  run()
-end
-
-load_config = function()
-  if config_loaded or not boot.config then return end
-  config_loaded = true
-  local was_mode, was_loading = MODE, loading
-  MODE, loading = "config", true
-  -- first, so the user's own file has the last word on a key or a setting
-  for _, p in ipairs(managed) do load_managed(p) end
-  add_path(boot.config:match("^(.*)/[^/]*$") or ".")
-  local chunk, err = load_chunk({ file = boot.config, whole = boot.kind ~= "block" })
-  if chunk then
-    -- a plugin manager looks for the first file on the stack, which is this one in a stack of its own
-    local ok, failure = resume(create(chunk))
-    if not ok then issue("error", brief(failure), "init.lua") end
-  else
-    issue("error", brief(err), "init.lua")
+  -- stops a plugin that does not finish loading, or that ends the program
+  local function contained(fn, ...)
+    local exit, args, deadline = os.exit, { n = select("#", ...), ... }, os.time() + (boot.managed_limit or 5)
+    os.exit = function() error("it called os.exit while it loaded", 0) end
+    -- compiled code never calls the hook
+    if jit then jit.off() end
+    debug.sethook(function()
+      if os.time() > deadline then error("it did not finish loading", 0) end
+    end, "", 10000)
+    local ok, err = pcall(fn, table.unpack(args, 1, args.n))
+    debug.sethook()
+    if jit then jit.on() end
+    os.exit = exit
+    return ok, err
   end
-  -- lua plugins: their block types run like any other
-  for _, name in ipairs(plugin_order) do
-    local p = plugins[name]
-    if p.module_file and p.enabled then
-      local before, path = #block_order, package.path
-      package.path, rex.settings = search_paths[name], p.settings or {}
-      local fine, why
-      if p.managed then
-        for _, m in ipairs(managed) do
-          if m.name == p.managed then managing = m end
-        end
-        fine, why = contained(load_module, p)
-      else
-        fine, why = pcall(load_module, p)
+
+  -- one plugin of dactyl's own manager, see pluginstore.py
+  local function load_managed(p)
+    local folders = {}
+    for _, dir in ipairs(p.roots) do folders[#folders + 1] = dir .. "/?.lua;" .. dir .. "/?/init.lua" end
+    local path = table.concat(folders, ";")
+    local before = package.path
+    -- two plugins may each have a module called util
+    for name, file in pairs(module_files) do
+      for _, other in ipairs(managed) do
+        if other ~= p and file:sub(1, #other.dir + 1) == other.dir .. "/" then package.loaded[name] = nil end
       end
-      if not fine then issue("error", brief(why), p.module) end
-      managing, package.path, rex.settings = nil, path, nil
-      for i = before + 1, #block_order do block_types[block_order[i]].plugin = name end
     end
+    managing, rex.settings = p, p.options
+    package.path = path .. ";" .. before
+    local ok, err = contained(function()
+      local module
+      if p.main then
+        module = require(p.main)
+      else
+        loaded_files[#loaded_files + 1] = p.entry
+        local chunk, why = load_chunk({ file = p.entry, whole = true })
+        if not chunk then error(why, 0) end
+        module = chunk()
+      end
+      local setup = type(module) == "table" and (module.setup or module.register)
+      if type(setup) == "function" then setup(p.options, { name = p.name, dir = p.dir, module_dir = p.module_dir, commit = p.commit }) end
+    end)
+    if not ok then issue("error", brief(err), p.name) end
+    read_types()
+    managing, rex.settings = nil, {}
+    package.path = before .. ";" .. path
   end
-  local running = boot.flavor and block_types[boot.flavor]
-  if running and running.plugin then
-    package.path, rex.settings = search_paths[running.plugin], plugins[running.plugin].settings or {}
-  elseif running and running.managed then
-    for _, p in ipairs(managed) do
-      if p.name == running.managed then rex.settings = p.options end
+
+  local function load_module(p)
+    loaded_files[#loaded_files + 1] = p.module_file
+    local run, err = load_chunk({ file = p.module_file, whole = true })
+    if not run then error(err, 0) end
+    run()
+  end
+
+  load_config = function()
+    if config_loaded or not boot.config then return end
+    config_loaded = true
+    local was_mode, was_loading = MODE, loading
+    MODE, loading = "config", true
+    rex.settings = {}
+    -- first, so the user's own file has the last word on a key or a setting
+    for _, p in ipairs(managed) do load_managed(p) end
+    add_path(boot.config:match("^(.*)/[^/]*$") or ".")
+    local chunk, err = load_chunk({ file = boot.config, whole = boot.kind ~= "block" })
+    if chunk then
+      -- a plugin manager looks for the first file on the stack, which is this one in a stack of its own
+      local ok, failure = resume(create(chunk))
+      if not ok then issue("error", brief(failure), "init.lua") end
+      read_types()
+    else
+      issue("error", brief(err), "init.lua")
     end
+    -- lua plugins: their block types run like any other
+    for _, name in ipairs(plugin_order) do
+      local p = plugins[name]
+      if p.module_file and p.enabled and (not boot.plugin or boot.plugin == name) then
+        local path = package.path
+        live.plugin, live.env, rex.settings, package.path = name, p.env or {}, p.settings or {}, search_paths[name]
+        local fine, why
+        if p.managed then
+          for _, m in ipairs(managed) do
+            if m.name == p.managed then managing = m end
+          end
+          fine, why = contained(load_module, p)
+        else
+          fine, why = pcall(load_module, p)
+        end
+        if not fine then issue("error", brief(why), p.module) end
+        read_types()
+        managing, live.plugin, live.env, rex.settings, package.path = nil, nil, {}, {}, path
+      end
+    end
+    MODE, loading = was_mode, was_loading
   end
-  MODE, loading = was_mode, was_loading
 end
 
 local function summary()
@@ -2338,25 +2576,49 @@ local function event_loop()
   end
 end
 
-local function run_block()
-  load_config()
-  loading = false
-  for _, i in ipairs(issues) do
-    if i.level == "error" then fail(i.at .. ": " .. i.text) end
-  end
-  local name = boot.flavor or (#block_order == 1 and block_order[1])
-  if not name then fail("the file declares " .. #block_order .. " block types, name one with --type") end
-  local found = block_types[name]
-  if not found then fail("no block type named " .. tostring(name)) end
-  local def, methods = found.def, found.methods
+-- the settings, environment, timers and handlers that go on once a plugin's module has run. returns the events it wants
+local function adopt(plugin, manager)
   MODE = "block"
+  local owner = plugins[plugin or ""] or {}
+  local whose = plugin or manager
+  rex.settings, live.env, live.owner = owner.settings or {}, owner.env or {}, whose
+  if plugin then
+    package.path = search_paths[plugin]
+  else
+    for _, p in ipairs(managed) do
+      if p.name == manager then rex.settings = p.options end
+    end
+  end
+  for _, t in pairs(plain_copy(timers)) do
+    if t._plugin ~= whose then t:cancel() end
+  end
+  local listening = {}
+  for event, list in pairs(handlers) do
+    local kept = {}
+    for _, h in ipairs(list) do
+      if h.plugin == whose then kept[#kept + 1] = h.fn end
+    end
+    handlers[event] = kept
+    if kept[1] then listening[#listening + 1] = event end
+  end
+  return listening
+end
 
+-- one block, from its declaration to its close. drive has what differs where blocks share this state, see shared.lua
+local function live_block(name, found, boot, listening, drive)
+  local request, finish, fail = drive.request or request, drive.finish or finish, drive.fail or fail
+  local pcall = drive.pcall or pcall
+  local def, methods = found.def, found.methods
   local closing, started = false, false
   local start
   -- rex's self also reads these from the declaration
   local declared = { methods = true, keys = true, on = true, events = true, draw = true }
-  local self = setmetatable({ id = boot.id, options = boot.options or {}, state = boot.state or {}, cache = {},
-    width = boot.width, height = boot.height }, { __index = function(_, k) if declared[k] then return def[k] or (k ~= "draw" and {} or nil) end end })
+  local called = { init = true, create = true, close = true, key = true, on_key = true }
+  local self = setmetatable({ id = drive.id or boot.id, options = boot.options or {}, state = boot.state or {}, cache = {},
+    width = boot.width, height = boot.height }, { __index = function(_, k)
+      -- a function added to the type can be called on the block
+      if declared[k] or (type(def[k]) == "function" and not called[k]) then return def[k] end
+    end })
   local function given(value, what, level)
     if type(value) == "number" then return tostring(value) end
     if type(value) ~= "string" then error(what .. " must be a string, got " .. type(value), level + 1) end
@@ -2377,8 +2639,8 @@ local function run_block()
     local reply = request("block_emit", { event = event, payload = plain(payload or {}), schema = fields })
     if not reply.ok then error("self:emit: " .. reply.err, 2) end
   end
-  -- every callback is followed by a draw
-  function self.redraw() end
+  -- every callback is followed by a draw of its own block
+  function self.redraw() if drive.redraw then drive.redraw() end end
   local function timed(what, make)
     return function(_, seconds, fn)
       if type(seconds) ~= "number" then error("self:" .. what .. ": seconds must be a number, got " .. type(seconds), 2) end
@@ -2389,8 +2651,8 @@ local function run_block()
       return make(seconds, function() return fn(self) end)
     end
   end
-  self.every = timed("every", rex.every)
-  self.after = timed("after", rex.after)
+  self.every = timed("every", function(seconds, fn) return live.timer(seconds, fn, true, drive.number or true) end)
+  self.after = timed("after", function(seconds, fn) return live.timer(seconds, fn, false, drive.number or true) end)
   function self.set_title(_, title) request("block_title", { title = given(title, "self:set_title: the title", 2) }) end
   function self.copy(_, text)
     text = given(text, "self:copy: the text", 2)
@@ -2515,7 +2777,9 @@ local function run_block()
   local scrolls = {}
   local function draw(saving)
     local ops = {}
-    local frame = new_frame(ops, scrolls, 0, self.width, self.height)
+    -- output that comes from here on may miss this drawing, and then the host asks for another
+    live.stale = nil
+    local frame = new_frame(ops, scrolls, 0, 0, self.width, self.height)
     drawing = true
     local ok, tree = pcall(def.draw, self, frame)
     drawing = false
@@ -2532,11 +2796,12 @@ local function run_block()
   -- the state goes with the request for the next event: after the drawing is out, and before a callback can hang
   local function draw_and_wait(msg)
     draw()
+    msg.stale = live.stale
     local sent, reply = pcall(request_with_state, "block_next", msg)
     if not sent then
       unsaved = true
       cannot(reply)
-      return request("block_next", { input = msg.input }).v or {}
+      return request("block_next", { input = msg.input, wait = msg.wait }).v or {}
     end
     unsaved = false
     return reply.v or {}
@@ -2565,6 +2830,9 @@ local function run_block()
     for _, k in ipairs(found.keys) do
       if k.action then api.keys[#api.keys + 1] = { key = k.key, action = k.action, title = k.title, args = k.args } end
     end
+    for _, event in ipairs(listening) do
+      if not handlers_of[event] then wanted[#wanted + 1] = event end
+    end
     request("block_start", { events = wanted, flavor = name, title = def.title, files = files(), watch = watch,
       redraw = next_callback, api = plain(api), mouse = handlers_of.mouse ~= nil, focus = handlers_of.focus ~= nil })
   end
@@ -2591,11 +2859,7 @@ local function run_block()
     return nil
   end
 
-  local function copy(t)
-    local out = {}
-    for k, v in pairs(t or {}) do out[k] = v end
-    return out
-  end
+  local caller = { client_id = boot.client_id }
 
   local function press(key)
     if def.on_key then
@@ -2605,7 +2869,7 @@ local function run_block()
     local hit = bound[key]
     local fn = hit and (hit.fn or (methods[hit.action] and methods[hit.action].run))
     if fn then
-      guard(fn, self, copy(hit.args))
+      guard(fn, self, plain_copy(hit.args), plain_copy(caller))
     elseif def.key then
       local text = key == "space" and " " or key:match("^" .. UTF8 .. "$")
       local ok, handled = guard(def.key, self, { key = key, text = text })
@@ -2619,7 +2883,7 @@ local function run_block()
     local method = methods[m.method]
     local ok, result, failure = false, "the block has no method named " .. tostring(m.method), nil
     -- the host has checked the arguments against the method's schema
-    if method then ok, result, failure = pcall(method.run, self, m.args or {}) end
+    if method then ok, result, failure = pcall(method.run, self, m.args or {}, { client_id = m.client_id or boot.client_id }) end
     if ok and result == nil and failure then ok, result = false, failure end
     if not ok and type(result) == "table" and result.message then result = result.message end
     local reply = { conn = m.conn, ok = ok, error = not ok and tostring(result) or nil }
@@ -2632,6 +2896,58 @@ local function run_block()
     problem = nil
     for _, key in ipairs(keys) do queue[#queue + 1] = key end
     while queue[1] and not closing do press(table.remove(queue, 1)) end
+  end
+
+  local left = false
+  local function leave()
+    if def.close and not left then
+      left = true
+      guard(def.close, self)
+    end
+    pcall(request_with_state, "block_draw", {})
+    finish(0)
+  end
+  drive.draw = waiting
+  function drive.blame(text) problem = text end
+  function drive.leave()
+    closing = true
+    leave()
+  end
+
+  -- a wait in one of the plugin's own callbacks holds only that queue. the block goes on with its keys, calls,
+  -- timers and drawing, and leaves from here when it is closed meanwhile
+  local held = 0
+  local function plugin_wait(what)
+    local id, why = answer(request("block_wait", what))
+    if id == nil then return nil, why end
+    held, live.wait = held + 1, nil
+    while true do
+      local m = draw_and_wait({ wait = id })
+      if m.kind == "waited" then
+        held, live.wait = held - 1, plugin_wait
+        return answer(m)
+      end
+      handle(m)
+      if closing then leave() end
+    end
+  end
+
+  local later = {}
+  local function plugin_call(fn, ...)
+    if drive.plugin_call then return drive.plugin_call(fn, ...) end
+    if held > 0 then
+      later[#later + 1] = { fn, ... }
+      return
+    end
+    live.wait = plugin_wait
+    guard(fn, ...)
+    live.wait = nil
+    while later[1] and not closing do
+      local call = table.remove(later, 1)
+      live.wait = plugin_wait
+      guard(call[1], call[2], call[3])
+      live.wait = nil
+    end
   end
 
   handle = function(m)
@@ -2650,6 +2966,8 @@ local function run_block()
     elseif m.kind == "event" then
       for _, event in ipairs(m.names) do
         if handlers_of[event] then guard(handlers_of[event], self, m.ev) end
+        -- an event of the core comes to the plugin once and not with each block
+        for _, fn in ipairs(not m.core and handlers[event] or {}) do plugin_call(fn, m.ctx or {}, m.ev) end
       end
     elseif m.kind == "timer" then
       local t = timers[m.id]
@@ -2658,13 +2976,14 @@ local function run_block()
           t._active = false
           timers[t._id] = nil
         end
-        guard(t._fn, { origin = "timer" })
+        local run = t._own and guard or plugin_call
+        run(t._fn, { session_id = boot.session_id, block_id = boot.block_id, origin = "timer" })
       end
     elseif m.kind == "size" then
       local changed = m.width ~= told_width or m.height ~= told_height
       self.width, self.height, told_width, told_height = m.width, m.height, m.width, m.height
       if changed and handlers_of.resize then guard(handlers_of.resize, self, { width = m.width, height = m.height }) end
-    elseif m.kind ~= "input" then
+    elseif m.kind ~= "input" and m.kind ~= "draw" then
       closing = true
     end
   end
@@ -2684,13 +3003,54 @@ local function run_block()
   for _, i in ipairs(issues) do request("block_log", { text = i.at .. ": " .. i.text }) end
 
   while not closing do handle(draw_and_wait({})) end
-  if def.close then guard(def.close, self) end
-  pcall(request_with_state, "block_draw", {})
-  finish(0)
+  leave()
+end
+
+local function run_block()
+  load_config()
+  loading = false
+  local name = boot.flavor or (#block_order == 1 and block_order[1])
+  for _, i in ipairs(issues) do
+    -- a plugin with a mistake stops its own blocks and not the others'
+    local other = i.plugin and block_types[name] and block_types[name].plugin ~= i.plugin
+    if i.level == "error" and not other then fail(i.at .. ": " .. i.text) end
+  end
+  if not name then fail("the file declares " .. #block_order .. " block types, name one with --type") end
+  local found = block_types[name]
+  if not found then fail("no block type named " .. tostring(name)) end
+  live_block(name, found, boot, adopt(found.plugin, found.managed), {})
+end
+
+local function run_plugin()
+  shared{
+    encode = json.encode, decode = from_host, input = IN, output = OUT,
+    timers = timers, handlers = handlers, callbacks = callbacks, live = live,
+    connect = function(fn) transport = fn end,
+    load = function()
+      load_config()
+      loading = false
+      for _, i in ipairs(issues) do
+        if i.level == "error" then return nil, i.at .. ": " .. i.text end
+      end
+      return { listening = adopt(boot.plugin), files = files(), settings = settings, declared = plugins[boot.plugin], issues = issues }
+    end,
+    run = function(opened, listening, drive)
+      local found = block_types[opened.flavor]
+      if not found then return drive.fail("no block type named " .. tostring(opened.flavor)) end
+      live_block(opened.flavor, found, opened, listening, drive)
+    end,
+    save = function() return { current = current, drawing = drawing, here = live.here } end,
+    enter = function(was)
+      current, base, drawing, live.here = was.current, was.current, was.drawing, was.here
+      rex.session_id, rex.block_id, rex.client_id = current.session_id, current.block_id, current.client_id
+    end,
+  }
 end
 
 local function main()
-  if boot.kind == "block" then
+  if boot.plugin then
+    run_plugin()
+  elseif boot.kind == "block" then
     run_block()
   elseif boot.kind == "script" then
     local chunk, err = load_chunk(boot.source)
@@ -2719,16 +3079,25 @@ local function main()
     if boot.binding then
       local found
       for _, b in ipairs(bindings) do
-        local id = "key-" .. ((b.mode and (b.mode .. "/") or "") .. b.key):gsub("[^%w]", "-")
+        local id = "key-" .. ((b.mode and (b.mode .. "/") or "") .. b.key):gsub("[^%w]", function(c)
+          return (c == "+" or c == ">") and "-" or format("_%02x", byte(c))
+        end)
         if id == boot.binding then found = b end
       end
       if not found then fail("no binding with the id " .. boot.binding) end
       if found.fn then
         local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = "key" }
         request("limit", { kind = "key", what = found.key })
-        local ok, problem = pcall(found.fn, ctx, { keybinding = found.key })
+        queued = {}
+        local ok, handled = pcall(found.fn, ctx, { keybinding = found.key, prefix = found.key:match("^(.+)>[^>]+$") })
         request("limit")
-        if not ok then fail(brief(problem)) end
+        if not ok then fail(brief(error_text(handled))) end
+        local problem = flush_queue(queued)
+        if problem then fail(problem) end
+        -- a press the function did not take belongs to the program. a sequence has no single press to give it
+        if handled ~= true and boot.client_id and not found.key:find(".>.") then
+          request("call", { method = "client.perform", args = { action = "pane.send_key", args = { key = found.key } } })
+        end
         finish(0)
       end
       boot.action = found.action

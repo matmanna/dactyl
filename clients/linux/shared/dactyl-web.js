@@ -38,3 +38,10 @@ export async function openInBrowser(url, where = {}) {
     return false;
   }
 }
+
+// a page a script asked for, opened as a ctrl-click on a link would
+export async function openLink(url, cx) {
+  if (await openInBrowser(url)) return;
+  if (typeof cx.open_url === "function") cx.open_url(url);
+  else exec("xdg-open", [url]).catch(() => {});
+}
