@@ -1501,7 +1501,7 @@ class Host:
     session_detach = session_attach
 
     def start_block(self, block, labels):
-        flavor = block.get("flavor")
+        flavor, restored = block.get("flavor"), False
         if not isinstance(flavor, str) or not flavor:
             raise Failure("bad_request: a block needs a flavor")
         options = block.get("options") or {}
@@ -1524,6 +1524,8 @@ class Host:
                     raise Failure(str(e))
                 if not argv:
                     raise Failure("not_found: no creator provides the flavor " + flavor)
+            # the block of a rex plugin says how to run it again, so a server restart can bring it back
+            restored = not declared and plugins.flavors(found)[flavor][0].get("contract") == "rex"
             options = {"command": argv, "cwd": options.get("cwd"), "env": options.get("env"), "exit": options.get("exit"),
                        "shell": "none"}
         command, shell = options.get("command") or [], options.get("shell")
@@ -1541,6 +1543,8 @@ class Host:
             "argv": rexlayout.shell_argv(command, shell)[0], "cwd": os.path.expanduser(options.get("cwd") or os.getcwd()),
             "labels": labels, "no_parent": True, "rm": not keep_open,
         }
+        if restored:
+            params["keep"] = True
         if isinstance(options.get("env"), dict):
             params["env"] = {k: str(v) for k, v in options["env"].items()}
         t = self.core.call("terminal.run", params)

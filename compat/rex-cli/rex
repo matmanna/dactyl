@@ -1264,7 +1264,7 @@ def block_types():
     found = module.report(config) if module and config else None
     if found:
         for flavor, (decl, entry) in module.flavors(found).items():
-            down = module.availability(decl)
+            down = module.availability(decl) or entry.get("problem") and {"reason": entry["problem"][0]}
             types.append({"flavor": flavor, "title": entry.get("title") or flavor.rpartition(".")[2].capitalize(),
                           "description": entry.get("description") or "a block of the plugin " + decl["name"],
                           "state": "unavailable: " + down["reason"] if down else "available",

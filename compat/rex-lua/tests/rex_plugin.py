@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""a block plugin that speaks the protocol rex gives a command plugin, as API.md describes it.
+"""a block plugin that speaks the protocol rex gives a command plugin, as STREAM.md describes it.
 
 the same file runs on rex and on dactyl. WIRE_LOG, from the entry's env, gets one json line per message read
 """
@@ -55,6 +55,8 @@ def handle(message):
             sys.exit(3)
         else:
             reply(message, error={"code": "bad_request", "message": "not this time"})
+    elif kind == "block.event":
+        send(type="ack", block_id=block, seq=message["seq"])
     elif kind == "block.close":
         blocks.pop(block, None)
         reply(message)
