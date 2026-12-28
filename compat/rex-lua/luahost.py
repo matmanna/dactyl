@@ -2613,6 +2613,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure("no client: " + str(args.get("action")) + " needs the window, pass --window or set DACTYL_LUA_WINDOW=1",
                           bool(args.get("queued")))
         action = args.get("action")
+        if args.get("queued") and isinstance(action, str) and "." in action and action not in CLIENT_ACTIONS and action not in clientactions.OWN:
+            print("[warn] skipped %s: the window has no such action" % action, file=sys.stderr)
+            return {}
         if action not in CLIENT_ACTIONS and isinstance(action, str) and action and "." not in action:
             return self.client_action({k: v for k, v in args.items() if k in ("action", "args", "session_id", "block_id", "origin")})
         return clientactions.perform(self, CLIENT_ACTIONS, args, Failure)

@@ -210,7 +210,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `rex.client.queue(name, args)` | a window action. in an action it waits until `run` returns, and is dropped when `run` fails. in a script it runs at once | partial: needs `--window`, and raises without it. rex's docs do not say how it reports a queued action that fails: here the action fails |
+| `rex.client.queue(name, args)` | a window action. in an action it waits until `run` returns, and is dropped when `run` fails. in a script it runs at once | partial: needs `--window`, and raises without it. rex's docs do not say how it reports a queued action that fails: here the action fails. one the window does not have is skipped with a warning |
 | `rex.client.perform{ action, args }` | same actions, at once. a name with no dot runs that action of `init.lua` and gives `{ result }` | partial: needs `--window` |
 | `session.select` | `session_id`, with `window_id` for one of its windows. dactyl also takes `index` | works |
 | `client.url.open` | an http address goes where a ctrl-clicked link goes, to a browser block or the system's browser. others go to `xdg-open` | works |
