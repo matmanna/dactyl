@@ -1,5 +1,5 @@
 // lists custom blocks through the installed dactyl command, and has the window start them
-import { exec, run, panes, spaces, shared, setShared, notify, appHome, home, readTextFile, checking } from "herdr";
+import { exec, run, panes, spaces, shared, setShared, notify, appHome, readTextFile, checking } from "herdr";
 import { parseBlocks, parseProblem, refusal, restartable, restartArgs, stoppedSince, printArgs, targetFor, placeCommand, editorArgs } from "./dactyl-blocks.js";
 import { dactyl, onCore, lastLine } from "./dactyl-command.js";
 import { STARTING } from "./dactyl-icons.js";

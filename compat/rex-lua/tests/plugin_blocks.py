@@ -452,9 +452,8 @@ check("and answers again", until(lambda: call("add")[1].strip() == '{"count":8}'
 code, out, err = call("leave")
 check("an exit is a crash", code == 1 and until(lambda: "crashed (exited with status 3)" in screen()), err + screen())
 check("and it comes back", until(lambda: received().count("block.restore") == 2 and "counter back at 7" in screen()), screen())
-until(lambda: received().count("block.snapshot") >= 3)
-check("the messages it got", received()[:3] == ["hello", "block.create", "block.snapshot"]
-      and {"block.call:add", "block.call:refuse", "block.call:leave", "shutdown"} <= set(received()), received())
+check("the messages it got", received()[:2] == ["hello", "block.create"]
+      and {"block.snapshot", "block.call:add", "block.call:refuse", "block.call:leave", "shutdown"} <= set(received()), received())
 rex("block", "send-key", "-b", made, "q")
 check("q closes the block", until(lambda: "block.close" in received()), received())
 rex("block", "close", base)

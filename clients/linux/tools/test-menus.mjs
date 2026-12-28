@@ -22,7 +22,7 @@ const herdr = {
   notify: (n) => app.notices.push(n),
   props: () => app.props,
   closeOverlay: () => { app.closed = true; },
-  openOverlay: () => "o1",
+  openOverlay: (o) => { app.opened = o; return "o1"; },
   shared: (k) => app.shared[k],
   setShared: (k, v) => { app.shared[k] = v; },
   appHome: () => "/app",
@@ -216,12 +216,30 @@ view = opening([block]);
 view.options(view.items().find((i) => i.label === "Clock"));
 eq("any block's options can be asked for", [app.closed, app.ran.at(-1)?.[1].name, app.shared["dactyl.blocks.form"]?.flavor], [true, "dactyl-block-form", "a.b.clock"]);
 
+view = opening([{ ...block, settings: [{ name: "city" }] }]);
+view.options(view.items().find((i) => i.label === "Clock"));
+eq("one with settings of its own opens them", [app.opened?.mod, app.opened?.props], ["dactyl-settings", { section: "blocks", block: "a.b.clock" }]);
+
 const tabMenu = (list) => {
   const v = menu({ kind: "tab", target: { id: "tb1", space: "s1" } }, {}, { shared: { "dactyl.blocks": list } });
   app.ran = [];
   app.exec = () => ({ code: 0, stdout: '{"argv":["run"]}', stderr: "" });
   return v;
 };
+const openMenu = (target) => {
+  const v = menu({ kind: "open", target }, {}, { panes: [{ pane: "p1", tab: "tb1", terminal: "t1", focused: true }], shared: { "dactyl.blocks": [block] } });
+  app.ran = [];
+  app.exec = () => ({ code: 0, stdout: '{"argv":["run"]}', stderr: "" });
+  return v;
+};
+eq("a right click on a split button offers a terminal and the blocks", openMenu({ place: "down", pane: "p1" }).items().map((i) => [i.label, i.head ?? ""]), [["Terminal", ""], ["Clock", "Blocks"]]);
+await pick(openMenu({ place: "down", pane: "p1" }), "Clock");
+eq("and the block opens on that side of the pane", app.ran, [["pane.split", { direction: "down", pane: "p1", argv: ["run"] }]]);
+await pick(openMenu({ place: "down", pane: "p1" }), "Terminal");
+eq("and a terminal does too", app.ran, [["pane.split", { direction: "down", pane: "p1" }]]);
+await pick(openMenu({ place: "tab", space: "s1" }), "Clock");
+eq("from the new tab button the block opens as a tab", app.ran, [["tab.new", { space: "s1", argv: ["run"] }]]);
+
 eq("the tab menu lists blocks for a new tab", tabMenu([block]).items().filter((i) => i.head === "New tab with").map((i) => i.label), ["Clock"]);
 await pick(tabMenu([block]), "Clock");
 eq("and opens one as a tab", app.ran, [["tab.new", { space: "s1", argv: ["run"] }]]);

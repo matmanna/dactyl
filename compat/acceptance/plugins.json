@@ -1,0 +1,327 @@
+{
+ "plugins": [
+  {
+   "name": "rex-worktrunk",
+   "repo": "haxybaxy/rex-worktrunk",
+   "commit": "a7f449d3caac9d30d6efc4cb78b3c99b2ae0d3f0",
+   "licence": "MIT",
+   "last_push": "2026-12-25",
+   "needs": [
+    "wt",
+    "jq",
+    "fzf",
+    "git"
+   ],
+   "checks": [
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ],
+   "programs": [
+    {
+     "name": "wt",
+     "url": "https://github.com/max-sixty/worktrunk/releases/download/v0.85.1/worktrunk-x86_64-unknown-linux-musl.tar.xz",
+     "sha256": "abda9cc2e5f1193d3634def3c4da0bddcfe00c5c223bd79824f3b4122c9b8122",
+     "run": "worktrunk-x86_64-unknown-linux-musl/wt"
+    }
+   ]
+  },
+  {
+   "name": "rex-sessionizer",
+   "repo": "haxybaxy/rex-sessionizer",
+   "commit": "7c7c0903a72cf94d49b8f89753f29b392fa3b3f5",
+   "licence": "MIT",
+   "last_push": "2026-12-27",
+   "needs": [
+    "fzf"
+   ],
+   "checks": [
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ]
+  },
+  {
+   "name": "rex-projects",
+   "repo": "almonk/rex-projects",
+   "commit": "0838ed4579afa30048c5efdde2171f6a43d637de",
+   "licence": "none given",
+   "last_push": "2026-11-18",
+   "needs": [
+    "git"
+   ],
+   "checks": [
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ]
+  },
+  {
+   "name": "rex-navigator",
+   "repo": "baggiponte/rex-navigator.nvim",
+   "commit": "f119e181a27030efda5a167e46fb58de4201ccbe",
+   "licence": "MIT",
+   "last_push": "2026-12-14",
+   "needs": [
+    "nvim",
+    "ps"
+   ],
+   "checks": [
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ]
+  },
+  {
+   "name": "rex-annotate",
+   "repo": "alecharmon/rex-annotate",
+   "commit": "70a861782e44c2fa0df699cbbc8652bd5d7ae022",
+   "licence": "MIT",
+   "last_push": "2026-12-06",
+   "needs": [
+    "wl-copy or xclip"
+   ],
+   "checks": [
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ]
+  },
+  {
+   "name": "rexamine",
+   "repo": "segersniels/rexamine",
+   "commit": "441cd13a8453f44bc973a0a82bfc51d962eb8f38",
+   "licence": "MIT",
+   "last_push": "2026-10-29",
+   "needs": [
+    "git",
+    "gh for pull requests"
+   ],
+   "checks": [
+    "setup",
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ],
+   "programs": [
+    {
+     "name": "rexamine",
+     "url": "https://github.com/segersniels/rexamine/releases/download/v0.11.2/rexamine_linux_amd64.tar.gz",
+     "sha256": "3ff7ca9174cf251aebe3ad14e7c2a2c95444615148bc2594cd2d150fab57e051",
+     "run": "rexamine"
+    }
+   ]
+  },
+  {
+   "name": "plannotator-tui",
+   "repo": "plannotator/plannotator-tui",
+   "commit": "e567d5bdc04e7103cb3256d4b77ff17c462d59da",
+   "licence": "MIT",
+   "last_push": "2026-12-27",
+   "needs": [
+    "git"
+   ],
+   "checks": [
+    "setup",
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ],
+   "programs": [
+    {
+     "name": "plannotator-tui",
+     "url": "https://github.com/plannotator/plannotator-tui/releases/download/v0.26.0/plannotator-tui-x86_64-unknown-linux-musl",
+     "sha256": "33b5579d5e09a11a6c5bcfeb15937edf6b0b1a86c3764ce57ab69adfd55e9af6",
+     "run": "plannotator-tui-x86_64-unknown-linux-musl"
+    }
+   ]
+  },
+  {
+   "name": "leaf",
+   "repo": "DeepanshuMishraa/leaf",
+   "commit": "aa0a142136706621c5d9d066f6abbeae84c5d8dd",
+   "licence": "MIT",
+   "last_push": "2026-12-27",
+   "needs": [
+    "git",
+    "gh for pull requests"
+   ],
+   "checks": [
+    "setup",
+    "loads",
+    "commands",
+    "runs",
+    "window"
+   ],
+   "programs": [
+    {
+     "name": "leaf",
+     "url": "https://github.com/DeepanshuMishraa/leaf/releases/download/v0.22.3/leaf-x86_64-unknown-linux-gnu.tar.gz",
+     "sha256": "e0ce5574f67fa1d4aa0fc7c4f86281a2472bc6c17ad0a36dffc0223776996155",
+     "run": "leaf"
+    }
+   ]
+  },
+  {
+   "name": "file-viewer",
+   "repo": "smarzban/file-viewer",
+   "commit": "c7dc98b95f1741c1a54a7a09e6dc1d8ad3cfe263",
+   "licence": "MIT",
+   "last_push": "2026-12-28",
+   "needs": [
+    "git"
+   ],
+   "checks": [
+    "setup",
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ],
+   "programs": [
+    {
+     "name": "file-viewer",
+     "url": "https://github.com/smarzban/file-viewer/releases/download/v2.0.0/file-viewer-x86_64-unknown-linux-musl",
+     "sha256": "19c7b7e54de3576a1eb632e06b90717c78193bebca156977845989f219c58d13",
+     "run": "file-viewer-x86_64-unknown-linux-musl"
+    }
+   ]
+  },
+  {
+   "name": "neorex",
+   "repo": "alexrlocke/neorex",
+   "commit": "86ce6a2a97b23f30fb8d6530d05ed9900738514f",
+   "licence": "MIT",
+   "last_push": "2026-12-27",
+   "needs": [
+    "nvim"
+   ],
+   "checks": [
+    "loads",
+    "commands",
+    "runs",
+    "window"
+   ],
+   "programs": [
+    {
+     "name": "neorex",
+     "url": "https://github.com/alexrlocke/neorex/releases/download/v0.3.3/neorex-x86_64-linux.tar.gz",
+     "sha256": "26068d4512167360ef471db82cea0dff36d6f172603b5822cc7c49b12c7e7653",
+     "run": "neorex-x86_64-linux/bin/neorex"
+    }
+   ]
+  },
+  {
+   "name": "namedrop",
+   "repo": "ericbust/namedrop",
+   "commit": "0c2b248a4527324b49c48a362a5dc53b3d105ce7",
+   "licence": "MIT",
+   "last_push": "2026-12-25",
+   "needs": [
+    "python3",
+    "claude or codex"
+   ],
+   "checks": [
+    "setup",
+    "loads",
+    "commands",
+    "keys",
+    "runs",
+    "window"
+   ],
+   "programs": [
+    {
+     "name": "namedrop",
+     "url": "https://github.com/ericbust/namedrop/releases/download/v1.14.3/namedrop-1.14.3-x86_64-unknown-linux-gnu.tar.gz",
+     "sha256": "a32e99ef3c957bcd4f7a90a14ba4971a4989d7515e21974e1ca9e1ada179bc16",
+     "run": "namedrop-1.14.3-x86_64-unknown-linux-gnu/bin/namedrop"
+    }
+   ],
+   "paths": [
+    "/README.md",
+    "/LICENSE",
+    "/docs/rex*.md",
+    "/src/rex_ui/",
+    "/src/rex_ui.rs",
+    "/src/rex_bridge.rs",
+    "/src/mux/rex/"
+   ]
+  },
+  {
+   "name": "rexboard",
+   "repo": "vanducng/rexboard",
+   "commit": "d08fad54896cada2ec432dd5427ceb6bee0a8bf3",
+   "licence": "MIT",
+   "last_push": "2026-12-26",
+   "needs": [
+    "an agent that reports its status"
+   ],
+   "checks": [
+    "runs",
+    "window"
+   ],
+   "programs": [
+    {
+     "name": "rexboard",
+     "url": "https://github.com/vanducng/rexboard/releases/download/v0.38.0/rexboard-v0.38.0-x86_64-unknown-linux-gnu.tar.gz",
+     "sha256": "850eaf7257040e674324610ab7d02b20bf606edb95a0ffdda7cba25a34caca25",
+     "run": "rexboard-v0.38.0-x86_64-unknown-linux-gnu/rexboard"
+    }
+   ]
+  },
+  {
+   "name": "rex-pack",
+   "repo": "boundsj/rex-pack",
+   "commit": "2a126e2760b4f0b6c7fb18a3e937ddbff0fbd34f",
+   "licence": "MIT",
+   "last_push": "2026-12-27",
+   "needs": [
+    "node 26 and npm, not installed here: only its lua block is tested"
+   ],
+   "checks": [
+    "loads",
+    "runs",
+    "window"
+   ],
+   "stretch": true
+  },
+  {
+   "name": "agentmemory",
+   "repo": "rohitg00/agentmemory",
+   "commit": "b08dcf78a15d57782480f3565d587b84b9b427cb",
+   "licence": "Apache-2.0",
+   "last_push": "2026-12-28",
+   "needs": [
+    "curl",
+    "its own server: a stand-in answers here"
+   ],
+   "checks": [
+    "loads",
+    "commands",
+    "runs",
+    "window"
+   ],
+   "paths": [
+    "/LICENSE",
+    "/integrations/rex/",
+    "/src/cli/connect/rex.ts"
+   ],
+   "stretch": true
+  }
+ ]
+}

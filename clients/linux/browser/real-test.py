@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""runs dactyl-browser in a pseudo-terminal against a real chromium and pages served from this process
+    real-test.py    exits 0 with "skipped" when no chromium is installed
+nothing is read from or written to the user's own profile: state and runtime folders are scratch ones
+"""
+import base64
+import fcntl
+import http.server
+import json
+import os
+import pty
+import re
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import threading
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import chrome  # noqa: E402
+
+BROWSER = os.path.join(HERE, "dactyl-browser")
+ROWS, COLS, CELL_W, CELL_H = 30, 100, 8, 18
+PAGES = {
+    "/one": "<title>one</title><a href='/two' style='display:block;height:100vh'>next</a>",
+    "/two": "<title>two</title><p>second</p>",
+    "/three": "<title>three</title><input autofocus oninput='document.title = this.value'>",
+    "/four": "<title>four</title><p>fourth</p>",
+    "/ask": "<title>ask</title><script>onload = () => setTimeout(() => { document.title = confirm('sure?') ? 'yes' : 'no' }, 50)</script>",
+    "/set": "<title>set</title>",
+    "/who": "<title>none</title><script>document.title = document.cookie || 'none'</script>",
+}
+
+
+class Pages(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = PAGES.get(self.path)
+        self.send_response(200 if body else 404)
+        self.send_header("content-type", "text/html")
+        if self.path == "/set":
+            self.send_header("set-cookie", "who=main; Max-Age=8640000")
+        self.end_headers()
+        self.wfile.write((body or "missing").encode())
+
+    def log_message(self, *args):
+        pass
+
+
+class Pane:
+    """the terminal's side: answers what dactyl-browser asks and keeps what it drew"""
+
+    def __init__(self, env, first):
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            os.execve(sys.executable, [sys.executable, "-B", BROWSER, first], env)
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
+        self.out = b""
+        self.done = 0
+        self.pictures = []
+        self.part = b""
+        self.title = None
+        self.code = None
+
+    def pump(self, wait=0.1):
+        if select.select([self.fd], [], [], wait)[0]:
+            try:
+                self.out += os.read(self.fd, 1 << 20)
+            except OSError:
+                self.code = os.waitpid(self.pid, 0)[1]
+                return
+        while True:
+            start = self.out.find(b"\x1b", self.done)
+            if start < 0:
+                self.done = len(self.out)
+                return
+            kind = self.out[start + 1:start + 2]
+            if kind in (b"_", b"]"):
+                end = self.out.find(b"\x1b\\", start + 2)
+                if end < 0:
+                    self.done = start
+                    return
+                body = self.out[start + 2:end]
+                self.done = end + 2
+                if kind == b"]" and body.startswith(b"2;"):
+                    self.title = body[2:].decode()
+                elif kind == b"_" and body.startswith(b"G"):
+                    self.picture(body[1:])
+            elif kind == b"[":
+                found = re.compile(rb"\x1b\[[?]?[0-9;]*[$]?[a-zA-Z~]").match(self.out, start)
+                if not found:
+                    self.done = start
+                    return
+                self.done = found.end()
+                if found.group() == b"\x1b[16t":
+                    os.write(self.fd, b"\x1b[6;%d;%dt" % (CELL_H, CELL_W))
+                elif found.group() == b"\x1b[?1016$p":
+                    os.write(self.fd, b"\x1b[?1016;2$y")
+            elif not kind:
+                self.done = start
+                return
+            else:
+                self.done = start + 2
+
+    def picture(self, body):
+        head, _, data = body.partition(b";")
+        keys = dict(p.split(b"=") for p in head.split(b",") if b"=" in p)
+        if keys.get(b"a") == b"q":
+            os.write(self.fd, b"\x1b_Gi=%s;OK\x1b\\" % keys[b"i"])
+            return
+        if keys.get(b"a") == b"T":
+            self.now = keys
+        if keys.get(b"a") in (b"T", None):
+            self.part += data
+            if keys.get(b"m") != b"1":
+                png = base64.b64decode(self.part)
+                self.pictures.append({"png": png[:8] == b"\x89PNG\r\n\x1a\n", "width": int.from_bytes(png[16:20], "big"),
+                                      "height": int.from_bytes(png[20:24], "big"), "cols": int(self.now[b"c"]), "rows": int(self.now[b"r"])})
+                self.part = b""
+
+    def until(self, what, test, seconds=20):
+        end = time.time() + seconds
+        while time.time() < end and self.code is None:
+            self.pump()
+            if test():
+                print("ok  ", what)
+                return
+        shown = re.sub(rb"\x1b(_[^\x1b]*\x1b\\|\][^\x1b\x07]*(\x1b\\|\x07)|\[[?]?[0-9;]*[$]?[a-zA-Z~])", b"", self.out)
+        print("the pane showed:", shown.decode("utf-8", "replace").strip()[-900:] or "nothing")
+        sys.exit(f"FAIL {what}: title {self.title!r}, pictures {len(self.pictures)}, exit {self.code}")
+
+    def run(self, env, *args):
+        """dactyl-browser's exit status. the pane is read meanwhile, as a terminal would: a browser that cannot draw cannot answer"""
+        child = subprocess.Popen([sys.executable, "-B", BROWSER, *args], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + 20
+        while child.poll() is None and time.time() < end:
+            self.pump()
+        if child.poll() is None:
+            child.kill()
+        return child.wait()
+
+    def keys(self, data):
+        os.write(self.fd, data)
+
+    def press(self, col, row):
+        self.keys(b"\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (col, row, col, row))
+
+
+def main_browser(binary, folder, port):
+    """a profile with a cookie for 127.0.0.1 and one for localhost, standing in for the person's main browser"""
+    run = chrome.Chrome(binary, folder, 800, 600)
+    loaded, end = 0, time.time() + 20
+    run.send("Target.setDiscoverTargets", {"discover": True})
+    for host in ("127.0.0.1", "localhost"):
+        run.send("Target.createTarget", {"url": f"http://{host}:{port}/set"})
+    while loaded < 2 and time.time() < end:
+        loaded += sum(e["method"] == "Target.targetInfoChanged" and e["params"]["targetInfo"]["title"] == "set" for e in run.read())
+        time.sleep(0.02)
+    run.send("Browser.close")
+    run.proc.wait(10)
+    run.close()
+
+
+def keeps_logins(env, port):
+    """a cookie set just before the pane closes is there in the next pane"""
+    for page, title in (("set", "set"), ("who", "who=main")):
+        pane = Pane(env, f"127.0.0.1:{port}/{page}")
+        try:
+            pane.until(f"the next pane shows {title}", lambda: pane.title == title)
+            pane.keys(b"\x11")
+            pane.until("and leaves", lambda: pane.code is not None, 10)
+        finally:
+            if pane.code is None:
+                os.kill(pane.pid, 15)
+                os.waitpid(pane.pid, 0)
+
+
+def with_main_browser(env, port):
+    folder = env["HOME"] + "/main"
+    main_browser(chrome.find(), folder, port)
+    before = sorted((e.path, e.stat().st_mtime_ns) for e in os.scandir(folder + "/Default"))
+    os.makedirs(env["XDG_CONFIG_HOME"] + "/dactyl")
+    with open(env["XDG_CONFIG_HOME"] + "/dactyl/browser.json", "w") as f:
+        json.dump({"profile": "primary", "primary_profile": folder, "sites": ["127.0.0.1"], "colour": 1}, f)
+    pane = Pane(env, f"127.0.0.1:{port}/who")
+    try:
+        pane.until("a listed site has the main browser's cookie", lambda: pane.title == "who=main")
+        pane.until("a key browser.json does not have is named", lambda: b'"colour" is not a setting' in pane.out)
+        pane.keys(b"\r\x0c")
+        pane.keys(f"localhost:{port}/who\r".encode())
+        pane.until("a site that is not listed has none", lambda: pane.title == "none")
+        pane.keys(b"\x11")
+        pane.until("ctrl-q leaves", lambda: pane.code is not None, 10)
+        assert before == sorted((e.path, e.stat().st_mtime_ns) for e in os.scandir(folder + "/Default"))
+        kept = env["XDG_STATE_HOME"] + "/dactyl/browser/primary"
+        assert os.stat(kept).st_mode & 0o777 == 0o700 and os.stat(kept + "/Default/Cookies").st_mode & 0o777 == 0o600
+        assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.startswith("cookies-")]
+        print("ok   the main browser's folder is untouched, the copy is private")
+    finally:
+        if pane.code is None:
+            os.kill(pane.pid, 15)
+            os.waitpid(pane.pid, 0)
+
+
+def main():
+    if not chrome.find():
+        print("skipped: no chromium is installed")
+        return 0
+    scratch = tempfile.mkdtemp(prefix="dactyl-browser-test-")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    site = f"127.0.0.1:{server.server_address[1]}"
+    env = {"PATH": os.environ["PATH"], "HOME": scratch, "XDG_CONFIG_HOME": scratch + "/config", "XDG_STATE_HOME": scratch + "/state", "XDG_RUNTIME_DIR": scratch + "/run",
+           "TERM": "xterm-256color", "LANG": "C.UTF-8"}
+    for name in ("DACTYL_BROWSER_CHROME", "CHROME"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700)
+    # without the session's bus a browser started here cannot reach the person's keyring
+    os.environ.clear()
+    os.environ.update(env)
+    pane = Pane(env, f"{site}/one")
+    try:
+        pane.until("the first page is drawn", lambda: pane.title == "one" and pane.pictures)
+        shot = pane.pictures[-1]
+        assert shot["png"] and (shot["width"], shot["height"]) == (COLS * CELL_W, (ROWS - 1) * CELL_H), shot
+        assert (shot["cols"], shot["rows"]) == (COLS, ROWS - 1), shot
+        print("ok   the picture is a png of the pane's size, one row below the top")
+        pane.press(50, 15)
+        pane.until("a press on the page follows its link", lambda: pane.title == "two")
+        pane.keys(b"\x0c")
+        pane.keys(f"{site}/three\r".encode())
+        pane.until("an address typed after ctrl-l is opened", lambda: pane.title == "three")
+        time.sleep(0.5)
+        pane.keys(b"hey")
+        pane.until("keys reach the page", lambda: pane.title == "hey")
+        pane.keys(b"\x1b[1;3D")
+        pane.until("alt-left goes back", lambda: pane.title == "two")
+        pane.keys(b"\x1b.")
+        pane.until("alt-period goes forward", lambda: pane.title in ("three", "hey"))
+        pane.keys(b"\x1b,")
+        pane.until("alt-comma goes back", lambda: pane.title == "two")
+        took = pane.run(env, "open", f"http://{site}/four")
+        assert took == 0, took
+        pane.until("open hands an address to the running browser, in a new tab", lambda: pane.title == "four")
+        pane.until("with two tabs the page is one row shorter", lambda: pane.pictures[-1]["rows"] == ROWS - 2 and pane.pictures[-1]["height"] == (ROWS - 2) * CELL_H)
+        pane.keys(b"\x1b[5;3~")
+        pane.until("alt-pageup shows the tab before", lambda: pane.title == "two")
+        pane.keys(b"\x1b[6;3~")
+        pane.until("alt-pagedown the one after", lambda: pane.title == "four")
+        other = pane.run(env, "open", "--to", "1", f"http://{site}/one")
+        assert other == 3, other
+        mine = pane.run(env, "open", "--to", str(pane.pid), f"http://{site}/four")
+        assert mine == 0, mine
+        print("ok   open --to reaches only the browser with that process id")
+        pane.until("and that browser opens it", lambda: pane.pictures[-1]["rows"] == ROWS - 2 and pane.title == "four")
+        pane.keys(b"\x17")
+        pane.until("ctrl-w closes that tab", lambda: pane.title == "four" and pane.pictures[-1]["rows"] == ROWS - 2)
+        refused = pane.run(env, "open", "chrome://settings")
+        assert refused == 2, refused
+        print("ok   open takes only web pages and files")
+        pane.keys(b"\x17")
+        pane.until("ctrl-w closes the tab", lambda: pane.title == "two" and pane.pictures[-1]["rows"] == ROWS - 1)
+        pane.keys(b"\x0c")
+        pane.keys(f"{site}/ask\r".encode())
+        pane.until("a page's question waits", lambda: pane.title == "ask" and b"sure?" in pane.out)
+        pane.keys(b"\x1b")
+        pane.until("esc answers no", lambda: pane.title == "no")
+        pane.keys(b"\x11")
+        pane.until("ctrl-q leaves", lambda: pane.code is not None, 10)
+        assert pane.code == 0, pane.code
+        assert pane.out.rstrip().endswith(b"\x1b[?1049l"), pane.out[-40:]
+        assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.endswith(".sock")]
+        print("ok   the terminal is put back and the socket is gone")
+        keeps_logins(env, server.server_address[1])
+        with_main_browser(env, server.server_address[1])
+    finally:
+        if pane.code is None:
+            os.kill(pane.pid, 15)
+            os.waitpid(pane.pid, 0)
+        server.shutdown()
+        shutil.rmtree(scratch, ignore_errors=True)
+    print("passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -24,6 +24,11 @@ export function pluginTitle(terminal) {
   return at >= 0 && argv[at + 1] === "run" && argv[at + 3] === "--title" ? argv[at + 4] || null : null;
 }
 
+export const STARTING = "dactyl.blocks.starting";
+
+// a pane that runs Dactyl's browser: by the name core reports, or by what the pane was started with
+export const isBrowser = (terminal) => terminal?.foreground?.name === "dactyl-browser" || (terminal?.argv ?? []).some((a) => /(^|\/)dactyl-browser$/.test(a));
+
 // a plugin block is labelled with its title. a lua block's runner sets it as the terminal title, which says more than the runner's name
 export const blockTitle = (p) => p?.labels?.["dactyl.block"] || (p?.program?.key === "dactyl-block" && p.title !== p.terminal && p.title) || null;
 

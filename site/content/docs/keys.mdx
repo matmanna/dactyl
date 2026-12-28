@@ -294,7 +294,7 @@ description: every shortcut in the recommended setup, and how to change them
 | send key (5 keys) | `terminal.send_key` can send them, but Rex's docs do not say what each key sends |
 | reveal toolbar, reveal pane header | nothing to reveal: the top bar and pane headers are always shown |
 
-- Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on <Keys>ctrl-alt-space</Keys>; `keys.json` itself takes single chords only
+- Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on <Keys>ctrl-alt-space</Keys>. in `keys.json` a sequence is its chords with a space between: `"ctrl-b c"`
 
 ## change a key
 
@@ -306,7 +306,9 @@ description: every shortcut in the recommended setup, and how to change them
 - keys a terminal needs are refused, such as bare letters, <Keys>enter</Keys> and <Keys>ctrl-c</Keys>, unless the file already binds them
 - do not press <Keys>ctrl-alt-shift-escape</Keys> while recording. it is herdr-app's recovery key and sets `keys.json` and the layout aside
 - a change made in one of the three dactyl layouts applies to all three
-- key sequences are not in the list. they are set in their own file, see above
+- keys that a lua `init.lua` and its plugins bind are in the group **plugins**
+  - a key Dactyl already uses stays with Dactyl; the row says what has it, and **use it here** gives it to the plugin
+- key sequences of `sequences.json` are not in the list. they are set in their own file, see above
 
 ### the file
 

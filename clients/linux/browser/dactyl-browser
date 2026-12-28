@@ -1,0 +1,980 @@
+#!/usr/bin/env python3
+"""web pages in a terminal pane
+
+    dactyl-browser [URL]       show a browser in this terminal
+    dactyl-browser open URL    open URL in a browser that is already running; exit 3 when there is none
+    dactyl-browser open --to PID URL    only in the browser with that process id
+    dactyl-browser check       say what this terminal answers, for a pane that stays empty
+
+a headless chromium draws the page, the terminal shows it as a picture (kitty graphics),
+and the mouse and keys go back to the page
+"""
+import base64
+import fcntl
+import json
+import os
+import re
+import select
+import selectors
+import shutil
+import signal
+import socket
+import struct
+import sys
+import tempfile
+import termios
+import time
+import tty
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import chrome  # noqa: E402
+import config  # noqa: E402
+import draw as icons  # noqa: E402
+import termio  # noqa: E402
+from termio import ALT, CTRL, META, SHIFT  # noqa: E402
+
+KEYS = {
+    "enter": ("Enter", "Enter", 13), "tab": ("Tab", "Tab", 9), "backspace": ("Backspace", "Backspace", 8),
+    "escape": ("Escape", "Escape", 27), "up": ("ArrowUp", "ArrowUp", 38), "down": ("ArrowDown", "ArrowDown", 40),
+    "left": ("ArrowLeft", "ArrowLeft", 37), "right": ("ArrowRight", "ArrowRight", 39), "home": ("Home", "Home", 36),
+    "end": ("End", "End", 35), "pageup": ("PageUp", "PageUp", 33), "pagedown": ("PageDown", "PageDown", 34),
+    "insert": ("Insert", "Insert", 45), "delete": ("Delete", "Delete", 46),
+    **{f"f{n}": (f"F{n}", f"F{n}", 111 + n) for n in range(1, 13)},
+}
+EDITING = {"a": "selectAll", "c": "copy", "v": "paste", "x": "cut", "z": "undo", "y": "redo"}
+HELD = {"left": 1, "right": 2, "middle": 4}
+SELECTION = """(() => { const a = document.activeElement;
+  if (a && typeof a.selectionStart === "number" && a.value != null && a.selectionStart !== a.selectionEnd)
+    return a.value.slice(a.selectionStart, a.selectionEnd);
+  return String(getSelection()); })()"""
+MODES_ON = b"\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?1016h\x1b[?2004h\x1b[?1004h"
+MODES_OFF = b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?1004l\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l"
+PROBE = 31
+WHEEL_STEP = 90
+# each button is a picture two cells wide. the letters stand in where pictures cannot be shown
+ICON = {"back": 11, "forward": 12, "reload": 13, "stop": 14, "plus": 15, "close": 16}
+LETTER = {"back": "<", "forward": ">", "reload": "r", "stop": "x", "plus": "+", "close": "x"}
+FAINT = 10
+WORD = re.compile(r"[^/.\s:?&=#]*[/.\s:?&=#]*$")
+NO_PICTURES = "This terminal does not show pictures, so pages cannot be drawn here."
+
+
+def state_dir():
+    path = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "dactyl", "browser")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    return path
+
+
+def runtime_dir():
+    """a folder only this user can use, for the sockets and a spare profile"""
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or state_dir(), "dactyl-browser")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    info = os.lstat(path)
+    if info.st_uid != os.getuid() or os.path.islink(path) or info.st_mode & 0o077:
+        raise OSError(f"{path} is not a private folder of this user")
+    return path
+
+
+def hand_over(url, pid=None):
+    """True when a running browser took the url: the newest one, or the one with that process id"""
+    try:
+        folder = runtime_dir()
+        names = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".sock") and pid in (None, n[:-5])]
+        names.sort(key=lambda p: -os.lstat(p).st_mtime)
+    except OSError:
+        return False
+    for path in names:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(2)
+            try:
+                s.connect(path)
+                s.sendall(json.dumps({"open": url}).encode() + b"\n")
+                if json.loads(s.makefile().readline() or "{}").get("ok"):
+                    return True
+            except ConnectionRefusedError:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+            except (OSError, ValueError):
+                pass
+    return False
+
+
+class Tab:
+    def __init__(self, target, url="", title=""):
+        self.target = target
+        self.session = None
+        self.url = url
+        self.title = title
+        self.frame = None
+        self.loading = False
+        self.back = self.forward = None
+        self.dialog = None
+        self.first = None
+        self.sized = None
+
+
+class Browser:
+    def __init__(self, first, asked):
+        self.first = first
+        self.config = asked
+        self.notes = list(asked.problems)
+        self.brought = 0
+        self.tabs = []
+        self.at = None
+        self.rows, self.cols = 24, 80
+        self.cell = None
+        self.pixels = False
+        self.pictures = None
+        self.started = time.monotonic()
+        self.asked = 0.0
+        self.named = 0.0
+        self.fg = self.bg = None
+        self.inked = None
+        self.placed = set()
+        self.agent = None
+        self.picture = None
+        self.shown = 0
+        self.ack = None
+        self.edit = None
+        self.hits = []
+        self.held = 0
+        self.clicks = (0.0, None, -1, -1, 0)
+        self.hover = None
+        self.sent_hover = 0.0
+        self.redraw = True
+        self.repaint = False
+        self.running = True
+        self.code = 0
+        self.spare = None
+        self.keys = termio.Input()
+
+    # the terminal
+
+    def write(self, data):
+        while data:
+            try:
+                data = data[os.write(1, data):]
+            except BlockingIOError:
+                time.sleep(0.02)
+
+    def measure(self):
+        rows, cols, _, _ = struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
+        self.rows, self.cols = max(rows, 3), max(cols, 20)
+        self.write(b"\x1b[16t\x1b[14t")
+
+    @property
+    def tab(self):
+        return next((t for t in self.tabs if t.target == self.at), None)
+
+    @property
+    def top(self):
+        return 2 if len(self.tabs) > 1 else 1
+
+    @property
+    def scale(self):
+        asked = os.environ.get("DACTYL_BROWSER_SCALE")
+        try:
+            return max(float(asked), 0.5) if asked else 2 if self.cell and self.cell[1] >= 28 else 1
+        except ValueError:
+            return 1
+
+    def page_size(self):
+        """the page's part of the terminal: cells across, cells down, pixels across, pixels down"""
+        cw, ch = self.cell
+        rows = self.rows - self.top
+        return self.cols, rows, self.cols * cw, rows * ch
+
+    # chromium
+
+    def send(self, method, params=None, tab=None, then=None):
+        if tab is not None and not tab.session:
+            return
+        self.chrome.send(method, params, tab.session if tab else None, then)
+
+    def versioned(self, result, error):
+        """headless chromium names itself HeadlessChrome, and some sites then serve nothing"""
+        said = (result or {}).get("userAgent", "")
+        if "HeadlessChrome" not in said:
+            return
+        full = (result.get("product") or "").partition("/")[2]
+        major = full.split(".")[0]
+        self.agent = {"userAgent": said.replace("HeadlessChrome", "Chrome"), "userAgentMetadata": {
+            "brands": [{"brand": "Chromium", "version": major}, {"brand": "Not.A/Brand", "version": "99"}],
+            "fullVersion": full, "platform": "Linux", "platformVersion": "", "architecture": "x86", "model": "", "mobile": False}}
+
+    def fit(self, tab):
+        if not self.cell or not tab.session:
+            return
+        _, _, w, h = self.page_size()
+        s = self.scale
+        size = (max(int(w / s), 50), max(int(h / s), 50), s)
+        if tab.sized != size:
+            tab.sized = size
+            self.send("Emulation.setDeviceMetricsOverride", {"width": size[0], "height": size[1], "deviceScaleFactor": s, "mobile": False}, tab)
+        if tab.target == self.at:
+            self.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1, "maxWidth": w, "maxHeight": h}, tab)
+
+    def attached(self, tab, result):
+        if not result:
+            return
+        tab.session = result["sessionId"]
+        if self.agent:
+            self.send("Emulation.setUserAgentOverride", self.agent, tab)
+        self.send("Page.enable", tab=tab)
+        self.fit(tab)
+        if tab.target == self.at:
+            self.send("Page.bringToFront", tab=tab)
+        if tab.first:
+            self.send("Page.navigate", {"url": tab.first}, tab)
+            tab.first = None
+
+    def show(self, target):
+        old = self.tab
+        if old and old.target != target:
+            self.send("Page.stopScreencast", tab=old)
+        self.at = target
+        self.picture = None
+        self.edit = None
+        tab = self.tab
+        if tab:
+            self.send("Page.bringToFront", tab=tab)
+            self.fit(tab)
+            if tab.url in ("", "about:blank") and not tab.first:
+                self.edit = Edit("")
+        self.clear_page()
+        self.redraw = True
+
+    def new_tab(self, url="about:blank"):
+        self.send("Target.createTarget", {"url": url})
+
+    def close_tab(self, tab):
+        if len(self.tabs) <= 1:
+            self.running = False
+            return
+        self.send("Target.closeTarget", {"targetId": tab.target})
+
+    def go(self, tab, url):
+        tab.url = url
+        self.send("Page.navigate", {"url": url}, tab)
+        self.redraw = True
+
+    def history(self, tab, step=0):
+        def got(result, error):
+            if not result:
+                return
+            entries, now = result["entries"], result["currentIndex"]
+            tab.back, tab.forward = now > 0, now < len(entries) - 1
+            if step and 0 <= now + step < len(entries):
+                self.send("Page.navigateToHistoryEntry", {"entryId": entries[now + step]["id"]}, tab)
+            self.redraw = True
+        self.send("Page.getNavigationHistory", tab=tab, then=got)
+
+    def name(self, tab):
+        """chromium reports a target's title once, so the page is asked"""
+        def got(result, error):
+            title = ((result or {}).get("result") or {}).get("value")
+            if isinstance(title, str) and title != tab.title:
+                tab.title = title
+                self.redraw = True
+        self.send("Runtime.evaluate", {"expression": "document.title", "returnByValue": True}, tab, got)
+
+    def event(self, e):
+        method, p = e["method"], e.get("params", {})
+        tab = next((t for t in self.tabs if t.session and t.session == e.get("sessionId")), None)
+        if method == "Target.targetCreated":
+            info = p["targetInfo"]
+            if info["type"] != "page" or any(t.target == info["targetId"] for t in self.tabs):
+                return
+            new = Tab(info["targetId"], info.get("url", ""), info.get("title", ""))
+            if not self.tabs and self.first:
+                new.first, new.url = self.first, self.first
+            before = self.top
+            self.tabs.append(new)
+            self.tell(new)
+            self.send("Target.attachToTarget", {"targetId": new.target, "flatten": True}, then=lambda r, _: self.attached(new, r))
+            self.show(new.target)
+            if self.top != before:
+                self.resized()
+        elif method == "Target.targetInfoChanged":
+            info = p["targetInfo"]
+            known = next((t for t in self.tabs if t.target == info["targetId"]), None)
+            if known:
+                if not known.first:
+                    known.url = info.get("url", known.url)
+                # a page that opened itself in a new tab has its address a moment later
+                if known.target == self.at and self.edit and not self.edit.touched and known.url not in ("", "about:blank"):
+                    self.edit = None
+                self.redraw = True
+        elif method == "Target.targetDestroyed":
+            gone = next((t for t in self.tabs if t.target == p["targetId"]), None)
+            if not gone:
+                return
+            at = self.tabs.index(gone)
+            before = self.top
+            self.tabs.remove(gone)
+            if not self.tabs:
+                self.running = False
+                return
+            if gone.target == self.at:
+                self.show(self.tabs[min(at, len(self.tabs) - 1)].target)
+            if self.top != before:
+                self.resized()
+            self.redraw = True
+        elif not tab:
+            return
+        elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):
+            tab.frame = p["frame"]["id"]
+            tab.url = p["frame"]["url"] + p["frame"].get("urlFragment", "")
+            tab.title = ""
+            self.history(tab)
+            self.name(tab)
+        elif method == "Page.navigatedWithinDocument" and p.get("frameId") == tab.frame:
+            tab.url = p["url"]
+            self.history(tab)
+            self.name(tab)
+        elif method in ("Page.domContentEventFired", "Page.loadEventFired"):
+            self.name(tab)
+        elif method in ("Page.frameStartedLoading", "Page.frameStoppedLoading") and p.get("frameId") in (tab.frame, None, tab.target):
+            tab.loading = method == "Page.frameStartedLoading"
+            self.redraw = True
+        elif method == "Page.javascriptDialogOpening":
+            if p.get("type") == "beforeunload":
+                self.send("Page.handleJavaScriptDialog", {"accept": True}, tab)
+            else:
+                tab.dialog = {"kind": p.get("type", "alert"), "message": termio.plain(p.get("message", ""))}
+                self.redraw = True
+        elif method == "Page.javascriptDialogClosed":
+            tab.dialog = None
+            self.redraw = True
+        elif method == "Page.screencastFrame":
+            if tab.target != self.at:
+                self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
+                return
+            if self.ack:
+                self.send("Page.screencastFrameAck", {"sessionId": self.ack}, tab)
+            self.picture = p["data"].encode()
+            self.ack = p["sessionId"]
+            self.repaint = True
+
+    # drawing
+
+    def clear_page(self):
+        self.write(termio.forget(1) + termio.forget(2) + b"\x1b[%d;1H\x1b[J" % (self.top + 1))
+        self.shown = 0
+
+    def resized(self):
+        self.measure()
+        self.clear_page()
+        for tab in self.tabs:
+            self.fit(tab)
+        self.redraw = self.repaint = True
+
+    def slot(self, name, faint=False):
+        """the two cells of a button: empty under its picture, else a letter"""
+        if self.pictures:
+            return "  "
+        return f"\x1b[2m{LETTER[name]}\x1b[22m " if faint else LETTER[name] + " "
+
+    def tint(self):
+        """the background of the address: the text colour, thinly, over the terminal's own"""
+        if not self.fg or not self.bg:
+            return ""
+        return "\x1b[48;2;%d;%d;%dm" % icons.mix(self.bg, self.fg, 0.09)
+
+    def ink(self):
+        """the buttons' pictures, sent again when the text colour or the cell size is another"""
+        fg = self.fg or (128, 128, 128)
+        if not self.cell or (fg, self.cell) == self.inked:
+            return
+        self.inked = (fg, self.cell)
+        width, height = min(self.cell[0] * 2, 96), min(self.cell[1], 96)
+        out = []
+        for name, ident in ICON.items():
+            cover = icons.mask(name, width, height)
+            out.append(termio.keep(icons.icon(cover, width, height, fg, 0.85), ident))
+            out.append(termio.keep(icons.icon(cover, width, height, fg, 0.32), ident + FAINT))
+        # a picture sent again takes its old places with it
+        self.placed = set()
+        self.write(b"".join(out))
+
+    def tabs_row(self):
+        """the row of tabs, where a press on it lands, and where its pictures go"""
+        room = max((self.cols // len(self.tabs)) - 5, 4)
+        out, hits, marks, col = "", [], [], 0
+        for n, tab in enumerate(self.tabs):
+            label = termio.clip(termio.plain(tab.title) or tab.url.replace("about:blank", "") or "New tab", min(room, 24))
+            size = termio.cells(label)
+            if col + size + 5 > self.cols:
+                break
+            shown = tab.target == self.at
+            out += f"{'' if shown else chr(27) + '[2m'} {label} \x1b[22m{self.slot('close', not shown)} "
+            marks.append((col + size + 2, "close", not shown, n + 1))
+            hits.append((col, col + size + 2, ("show", tab.target)))
+            hits.append((col + size + 2, col + size + 5, ("close", tab.target)))
+            col += size + 5
+        return out, hits, marks
+
+    def tool_row(self):
+        """the row with the address, where a press on it lands, where its pictures go, and the cursor's column while typing"""
+        tab = self.tab
+        if tab and tab.dialog:
+            keys = "enter: ok   esc: cancel" if tab.dialog["kind"] != "alert" else "enter: ok"
+            said = termio.clip(tab.dialog["message"], max(self.cols - len(keys) - 4, 4))
+            return f" {said}  \x1b[2m{keys}\x1b[0m", [], [], None
+        again = "stop" if tab and tab.loading else "reload"
+        no_back, no_forward = not (tab and tab.back), not (tab and tab.forward)
+        marks = [(1, "back", no_back, 1), (4, "forward", no_forward, 1), (7, again, False, 1), (self.cols - 4, "plus", False, 1)]
+        left = f" {self.slot('back', no_back)} {self.slot('forward', no_forward)} {self.slot(again)}  "
+        width = max(self.cols - 20, 4)
+        cursor = None
+        if self.edit:
+            start = max(0, self.edit.at - width + 1)
+            shown = self.edit.text[start:start + width]
+            field = f"\x1b[7m{shown}\x1b[27m" if self.edit.fresh and shown else shown
+            cursor = 12 + self.edit.at - start
+        else:
+            shown = termio.clip("" if not tab or tab.url == "about:blank" else tab.url, width)
+            field = shown
+        pad = " " * max(width - termio.cells(shown), 0)
+        hits = [(0, 3, ("back",)), (3, 6, ("forward",)), (6, 10, ("reload",)), (11, 13 + width, ("address",)), (self.cols - 6, self.cols, ("new",))]
+        return f"{left}{self.tint()} {field}{pad} \x1b[0m  {self.slot('plus')}", hits, marks, cursor
+
+    def draw(self):
+        if self.pictures:
+            self.ink()
+        out = ["\x1b[?2026h\x1b[0m"]
+        self.hits = []
+        wanted = {}
+        if self.top == 2:
+            text, hits, marks = self.tabs_row()
+            out.append(f"\x1b[1;1H\x1b[2K{text}")
+            self.hits += [(0, a, b, what) for a, b, what in hits]
+            wanted.update({(ICON[name] + (FAINT if faint else 0), place): (1, col) for col, name, faint, place in marks})
+        text, hits, marks, cursor = self.tool_row()
+        out.append(f"\x1b[{self.top};1H\x1b[2K{text}")
+        self.hits += [(self.top - 1, a, b, what) for a, b, what in hits]
+        wanted.update({(ICON[name] + (FAINT if faint else 0), place): (self.top, col) for col, name, faint, place in marks})
+        if self.pictures is False and self.cell:
+            out.append(f"\x1b[{self.top + 2};3H\x1b[2m{termio.clip(NO_PICTURES, self.cols - 4)}\x1b[0m")
+        if self.pictures:
+            for (ident, place), (row, col) in wanted.items():
+                out.append(f"\x1b[{row};{col + 1}H" + termio.put(ident, place, 2, 1).decode())
+            out += [termio.lift(ident, place).decode() for ident, place in self.placed - set(wanted)]
+            self.placed = set(wanted)
+        out.append(f"\x1b[{self.top};{cursor + 1}H\x1b[?25h" if cursor is not None else "\x1b[?25l")
+        out.append("\x1b[?2026l")
+        self.write("".join(out).encode())
+        tab = self.tab
+        title = termio.plain((tab.title or tab.url.replace("about:blank", "")) if tab else "") or "Browser"
+        self.write(f"\x1b]2;{title[:200]}\x1b\\".encode())
+        self.redraw = False
+
+    def paint(self):
+        self.repaint = False
+        if not self.picture or not self.cell:
+            return
+        cols, rows, _, _ = self.page_size()
+        new = 2 if self.shown == 1 else 1
+        out = b"\x1b[?2026h\x1b7\x1b[%d;1H" % (self.top + 1) + termio.picture(self.picture, new, cols, rows)
+        if self.shown:
+            out += termio.forget(self.shown)
+        self.write(out + b"\x1b8\x1b[?2026l")
+        self.shown = new
+        if self.ack:
+            self.send("Page.screencastFrameAck", {"sessionId": self.ack}, self.tab)
+            self.ack = None
+
+    # input
+
+    def key_to_page(self, name, mods, text):
+        tab = self.tab
+        if name == "char":
+            upper = text.upper()
+            event = {"key": text, "modifiers": mods}
+            if len(text) == 1 and "A" <= upper <= "Z":
+                event.update(code="Key" + upper, windowsVirtualKeyCode=ord(upper))
+            elif len(text) == 1 and text.isdigit():
+                event.update(code="Digit" + text, windowsVirtualKeyCode=ord(text))
+            elif text == " ":
+                event.update(code="Space", windowsVirtualKeyCode=32)
+            if mods & (CTRL | ALT | META):
+                event["type"] = "rawKeyDown"
+                if mods == CTRL and text in EDITING:
+                    event["commands"] = [EDITING[text]]
+            else:
+                event.update(type="keyDown", text=text)
+        else:
+            key, code, vk = KEYS[name]
+            event = {"type": "rawKeyDown", "key": key, "code": code, "windowsVirtualKeyCode": vk, "modifiers": mods}
+            if name == "enter":
+                event.update(type="keyDown", text="\r")
+        self.send("Input.dispatchKeyEvent", event, tab)
+        self.send("Input.dispatchKeyEvent", {**{k: v for k, v in event.items() if k not in ("text", "commands")}, "type": "keyUp"}, tab)
+        if name == "char" and mods == CTRL and text in ("c", "x"):
+            self.send("Runtime.evaluate", {"expression": SELECTION, "returnByValue": True}, tab, self.copied)
+
+    def copied(self, result, error):
+        text = ((result or {}).get("result") or {}).get("value")
+        if isinstance(text, str) and text and len(text) < 200000:
+            self.write(b"\x1b]52;c;" + base64.b64encode(text.encode()) + b"\x1b\\")
+
+    def key(self, name, mods, text):
+        tab = self.tab
+        if not tab:
+            return
+        if tab.dialog and tab.dialog.get("ours"):
+            if name in ("enter", "escape"):
+                tab.dialog = None
+                self.tell(tab)
+                self.redraw = True
+            return
+        if tab.dialog:
+            if name == "enter" or (name == "char" and text == "y"):
+                self.send("Page.handleJavaScriptDialog", {"accept": True}, tab)
+            elif name == "escape" or (name == "char" and text == "n"):
+                self.send("Page.handleJavaScriptDialog", {"accept": tab.dialog["kind"] == "alert"}, tab)
+            return
+        if self.edit:
+            done = self.edit.key(name, mods, text)
+            if done is not None:
+                self.edit = None
+                url = termio.address(done) if done else None
+                if url:
+                    self.go(tab, url)
+            self.redraw = True
+            return
+        char = text if name == "char" else None
+        if mods == CTRL and char == "l" or name == "f6":
+            self.edit = Edit(tab.url if tab.url != "about:blank" else "")
+        elif mods == ALT and (name in ("left", "right") or char in (",", ".")):
+            self.history(tab, -1 if name == "left" or char == "," else 1)
+        elif mods == CTRL and char == "r" or name == "f5":
+            self.send("Page.reload", tab=tab)
+        elif mods == CTRL and char == "t":
+            self.new_tab()
+        elif mods == CTRL and char == "w":
+            self.close_tab(tab)
+        elif mods == CTRL and char == "q":
+            self.running = False
+        elif mods in (CTRL, ALT) and name in ("pageup", "pagedown") and len(self.tabs) > 1:
+            step = -1 if name == "pageup" else 1
+            self.show(self.tabs[(self.tabs.index(tab) + step) % len(self.tabs)].target)
+        else:
+            self.key_to_page(name, mods, text)
+            return
+        self.redraw = True
+
+    def press_chrome(self, row, col, button):
+        tab = self.tab
+        what = next((w for r, a, b, w in self.hits if r == row and a <= col < b), None)
+        if not what or not tab:
+            return
+        if what[0] in ("show", "close"):
+            found = next((t for t in self.tabs if t.target == what[1]), None)
+            if found and (what[0] == "close" or button == "middle"):
+                self.close_tab(found)
+            elif found:
+                self.show(found.target)
+        elif tab.dialog or button != "left":
+            return
+        elif what[0] == "back":
+            self.history(tab, -1)
+        elif what[0] == "forward":
+            self.history(tab, 1)
+        elif what[0] == "reload":
+            self.send("Page.stopLoading" if tab.loading else "Page.reload", tab=tab)
+        elif what[0] == "address":
+            self.edit = Edit(tab.url if tab.url != "about:blank" else "")
+        elif what[0] == "new":
+            self.new_tab()
+        self.redraw = True
+
+    def mouse(self, kind, button, x, y, mods):
+        if not self.cell:
+            return
+        cw, ch = self.cell
+        px, py = (x - 1, y - 1) if self.pixels else ((x - 0.5) * cw, (y - 0.5) * ch)
+        row, col = int(py // ch), int(px // cw)
+        tab = self.tab
+        if row < self.top and not self.held:
+            if kind == "press":
+                self.press_chrome(row, col, button)
+            return
+        if not tab or tab.dialog:
+            return
+        s = self.scale
+        at = {"x": round(px / s, 1), "y": round((py - self.top * ch) / s, 1), "modifiers": mods}
+        if kind == "wheel":
+            dx, dy = button
+            if mods & SHIFT:
+                dx, dy = dy, 0
+            self.send("Input.dispatchMouseEvent", {**at, "type": "mouseWheel", "deltaX": dx * WHEEL_STEP, "deltaY": dy * WHEEL_STEP, "modifiers": mods & ~SHIFT}, tab)
+        elif kind == "move":
+            self.hover = at
+        elif kind == "press":
+            if self.edit:
+                self.edit = None
+                self.redraw = True
+            now = time.monotonic()
+            then, was, wcol, wrow, count = self.clicks
+            count = count % 3 + 1 if was == button and (wcol, wrow) == (col, row) and now - then < 0.4 else 1
+            self.clicks = (now, button, col, row, count)
+            self.held |= HELD[button]
+            self.send("Input.dispatchMouseEvent", {**at, "type": "mousePressed", "button": button, "buttons": self.held, "clickCount": count}, tab)
+        elif kind == "release":
+            self.held &= ~HELD[button]
+            self.send("Input.dispatchMouseEvent", {**at, "type": "mouseReleased", "button": button, "buttons": self.held, "clickCount": self.clicks[4]}, tab)
+
+    def typed(self, events):
+        for e in events:
+            kind = e[0]
+            if kind == "key":
+                self.key(*e[1:])
+            elif kind == "mouse":
+                self.mouse(*e[1:])
+            elif kind == "paste":
+                if self.edit:
+                    self.edit.insert(termio.plain(e[1]))
+                    self.redraw = True
+                elif self.tab and not self.tab.dialog:
+                    self.send("Input.insertText", {"text": e[1]}, self.tab)
+            elif kind in ("cell", "area"):
+                height, width = e[1], e[2]
+                cell = (width, height) if kind == "cell" else (width // self.cols, height // self.rows)
+                if min(cell) > 0 and (kind == "cell" or not self.cell) and cell != self.cell:
+                    self.cell = cell
+                    for tab in self.tabs:
+                        self.fit(tab)
+                    self.redraw = self.repaint = True
+            elif kind == "mode" and e[1] == 1016:
+                self.pixels = e[2] in (1, 3)
+            elif kind == "picture" and e[1] == PROBE:
+                if e[2] and not self.pictures:
+                    # the window may have opened after the first picture went out, and after the colours were
+                    # asked for: until then the server answers with its own
+                    self.clear_page()
+                    self.inked = None
+                    self.write(termio.COLORS)
+                    self.redraw = self.repaint = True
+                self.pictures = e[2] or self.pictures
+            elif kind == "color":
+                if e[1] == 10 and e[2] != self.fg:
+                    self.fg, self.redraw = e[2], True
+                elif e[1] == 11 and e[2] != self.bg:
+                    self.bg, self.redraw = e[2], True
+            elif kind == "focus" and e[1]:
+                # a window opened again has none of the pictures, and may have another theme
+                self.inked = None
+                self.write(termio.COLORS)
+                self.redraw = self.repaint = True
+
+    def taken(self, conn):
+        with conn:
+            conn.settimeout(1)
+            try:
+                asked = json.loads(conn.makefile().readline(8192) or "{}")
+                url = termio.address(str(asked.get("open", "")), typed=False)
+                if url:
+                    tab = self.tab
+                    if tab and tab.url in ("", "about:blank") and not tab.loading and len(self.tabs) == 1:
+                        self.edit = None
+                        self.go(tab, url)
+                    else:
+                        self.new_tab(url)
+                conn.sendall(json.dumps({"ok": bool(url)}).encode() + b"\n")
+            except (OSError, ValueError):
+                pass
+
+    # running
+
+    def tell(self, tab):
+        """shows the next thing the person should know in the address row, until enter"""
+        if self.notes and tab and not tab.dialog:
+            tab.dialog = {"kind": "alert", "message": termio.plain(self.notes.pop(0)), "ours": True}
+            self.redraw = True
+
+    def profile(self, binary):
+        """the kept profile, or a spare one when another browser pane has it"""
+        primary = self.config.profile == "primary"
+        path = self.folder("primary" if primary else "profile")
+        if primary:
+            self.brought, problem = config.bring(self.config, chrome.brand(binary), path, runtime_dir())
+            if problem:
+                self.notes.append(problem)
+        return path
+
+    def brought_in(self, result, error):
+        if result and not result.get("cookies"):
+            self.notes.append("the main browser's cookies were copied, but this browser cannot decrypt them")
+            self.tell(self.tab)
+
+    def folder(self, kept):
+        state = state_dir()
+        self.lock = open(os.path.join(state, "lock"), "w")
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return os.path.join(state, kept)
+        except OSError:
+            self.spare = tempfile.mkdtemp(prefix="profile-", dir=runtime_dir())
+            return self.spare
+
+    def run(self, binary):
+        folder = runtime_dir()
+        path = os.path.join(folder, f"{os.getpid()}.sock")
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(path)
+        server.listen(4)
+        self.chrome = chrome.Chrome(binary, self.profile(binary), 1024, 700)
+        wake_r, wake_w = os.pipe()
+        os.set_blocking(wake_w, False)
+        signal.set_wakeup_fd(wake_w)
+        for sig in (signal.SIGWINCH, signal.SIGHUP, signal.SIGTERM):
+            signal.signal(sig, lambda *_: None)
+        saved = termios.tcgetattr(0)
+        tty.setraw(0)
+        sel = selectors.DefaultSelector()
+        for fd, name in ((0, "keys"), (self.chrome.inp, "chrome"), (server.fileno(), "open"), (wake_r, "signal")):
+            sel.register(fd, selectors.EVENT_READ, name)
+        try:
+            self.write(MODES_ON + b"\x1b[2J\x1b[?1016$p" + termio.COLORS)
+            self.measure()
+            self.send("Browser.getVersion", then=self.versioned)
+            if self.brought:
+                self.send("Storage.getCookies", then=self.brought_in)
+            self.send("Target.setDiscoverTargets", {"discover": True})
+            while self.running:
+                now = time.monotonic()
+                if not self.pictures and now - self.asked >= 1:
+                    self.asked = now
+                    self.write(termio.probe(PROBE))
+                    if self.pictures is None and now - self.started > 4:
+                        self.pictures = False
+                        self.redraw = True
+                if self.tab and now - self.named >= 1:
+                    self.named = now
+                    self.name(self.tab)
+                if not self.cell and now - self.started > 1:
+                    self.cell = (8, 18)
+                    for tab in self.tabs:
+                        self.fit(tab)
+                wait = 0.03 if self.keys.pending() else 0.016 if self.hover else 1.0
+                ready = sel.select(wait)
+                for key, _ in ready:
+                    if key.data == "keys":
+                        data = os.read(0, 65536)
+                        if not data:
+                            self.running = False
+                        self.typed(self.keys.feed(data))
+                    elif key.data == "chrome":
+                        for e in self.chrome.read():
+                            self.event(e)
+                    elif key.data == "open":
+                        self.taken(server.accept()[0])
+                    else:
+                        for sig in os.read(wake_r, 64):
+                            if sig == signal.SIGWINCH:
+                                self.resized()
+                            else:
+                                self.running = False
+                if not ready and self.keys.pending():
+                    self.typed(self.keys.flush())
+                if self.hover and time.monotonic() - self.sent_hover >= 0.016:
+                    self.send("Input.dispatchMouseEvent", {**self.hover, "type": "mouseMoved", "button": "none", "buttons": self.held}, self.tab)
+                    self.hover, self.sent_hover = None, time.monotonic()
+                if self.redraw:
+                    self.draw()
+                if self.repaint:
+                    self.paint()
+        except chrome.Closed:
+            self.code = 1
+        finally:
+            self.write(MODES_OFF)
+            if self.code and not self.tabs:
+                self.failed()
+            termios.tcsetattr(0, termios.TCSADRAIN, saved)
+            signal.set_wakeup_fd(-1)
+            self.chrome.close()
+            server.close()
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            if self.spare:
+                shutil.rmtree(self.spare, ignore_errors=True)
+        if self.code:
+            sys.stderr.write("dactyl-browser: chromium stopped\n")
+        return self.code
+
+    def failed(self):
+        """chromium stopped before it showed a page: says what it wrote, and waits so that can be read"""
+        time.sleep(0.3)
+        said = [termio.plain(line)[:300] for line in self.chrome.said()]
+        text = ["Chromium stopped before it showed a page.", *(said or ["It wrote nothing."]), "", "Press a key to close."]
+        self.write(("\x1b[2J\x1b[H" + "\r\n".join(text) + "\r\n").encode())
+        # the pane closing must end the wait
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_DFL)
+        try:
+            os.set_blocking(0, True)
+            termios.tcflush(0, termios.TCIFLUSH)
+            os.read(0, 1)
+        except OSError:
+            pass
+
+
+class Edit:
+    """the address while it is being typed. fresh means all of it is selected"""
+
+    def __init__(self, text):
+        self.text = text
+        self.at = len(text)
+        self.fresh = bool(text)
+        self.touched = False
+
+    def insert(self, text):
+        if self.fresh:
+            self.text, self.at = "", 0
+        self.fresh, self.touched = False, True
+        self.text = self.text[:self.at] + text + self.text[self.at:]
+        self.at += len(text)
+
+    def key(self, name, mods, text):
+        """None while typing goes on, else the address to open ("" to leave it as it was)"""
+        if name == "enter":
+            return self.text.strip()
+        if name == "escape":
+            return ""
+        if name == "char" and not mods & (CTRL | ALT | META):
+            self.insert(text)
+            return None
+        fresh, self.fresh, self.touched = self.fresh, False, True
+        held = text if name == "char" and mods == CTRL else None
+        if name in ("backspace", "delete") and fresh or held == "u":
+            self.text, self.at = "", 0
+        elif name == "backspace" and mods & (CTRL | ALT) or held == "w":
+            keep = WORD.sub("", self.text[:self.at])
+            self.text, self.at = keep + self.text[self.at:], len(keep)
+        elif name == "backspace" and self.at:
+            self.text, self.at = self.text[:self.at - 1] + self.text[self.at:], self.at - 1
+        elif name == "delete":
+            self.text = self.text[:self.at] + self.text[self.at + 1:]
+        elif name == "left":
+            self.at = 0 if fresh else max(self.at - 1, 0)
+        elif name == "right":
+            self.at = min(self.at + 1, len(self.text))
+        elif name == "home":
+            self.at = 0
+        elif name == "end" or held == "e":
+            self.at = len(self.text)
+        elif held == "a":
+            self.at, self.fresh = len(self.text), bool(self.text)
+        return None
+
+
+def check():
+    """what the browser would learn from this terminal, and a test picture"""
+    if not (os.isatty(0) and os.isatty(1)):
+        sys.stderr.write("dactyl-browser: needs a terminal\n")
+        return 2
+    rows, cols, _, _ = struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
+    reader, seen = termio.Input(), {}
+    saved = termios.tcgetattr(0)
+    tty.setraw(0)
+    try:
+        os.write(1, b"\x1b[16t\x1b[14t" + termio.COLORS + termio.probe(PROBE))
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            if select.select([0], [], [], 0.1)[0]:
+                for e in reader.feed(os.read(0, 4096)):
+                    seen[(e[0], e[1]) if e[0] == "color" else e[0]] = e
+    finally:
+        termios.tcsetattr(0, termios.TCSADRAIN, saved)
+    asked = config.load()
+    binary = chrome.find(asked.browser)
+    cell = seen.get("cell")
+    said = lambda e, show: show(e) if e else "not answered"  # noqa: E731
+    print(f"chromium       {binary or 'none found'}")
+    print(f"profile        {asked.profile}" + (f", sites {', '.join(asked.wanted) or 'none'}" if asked.profile == "primary" else ""))
+    for problem in asked.problems:
+        print(f"               {problem}")
+    print(f"pane           {cols} by {rows} cells")
+    print("cell           " + said(cell, lambda e: f"{e[2]} by {e[1]} pixels"))
+    print("area           " + said(seen.get("area"), lambda e: f"{e[2]} by {e[1]} pixels"))
+    print("pictures       " + said(seen.get("picture"), lambda e: "yes" if e[2] else "refused"))
+    print("text colour    " + said(seen.get(("color", 10)), lambda e: "#%02x%02x%02x" % e[2]))
+    print("background     " + said(seen.get(("color", 11)), lambda e: "#%02x%02x%02x" % e[2]))
+    width, height = (cell[2] * 8, cell[1] * 3) if cell else (64, 54)
+    square = base64.b64encode(icons.png(width, height, bytes((217, 100, 58, 255)) * (width * height)))
+    print("an orange block, 8 cells by 3, should show under this line:")
+    sys.stdout.flush()
+    os.write(1, termio.picture(square, 1, 8, 3) + b"\r\n\r\n\r\n\r\n")
+    return 0
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if argv == ["check"]:
+        return check()
+    if argv and argv[0] == "open":
+        rest, pid = argv[1:], None
+        if len(rest) >= 2 and rest[0] == "--to":
+            pid, rest = rest[1], rest[2:]
+        url = termio.address(rest[0], typed=False) if len(rest) == 1 else None
+        if not url or (pid is not None and not pid.isdigit()):
+            sys.stderr.write("dactyl-browser: open takes one address of a web page or a file\n")
+            return 2
+        return 0 if hand_over(url, pid) else 3
+    if argv == ["config"]:
+        print(json.dumps(config.settings(), indent=2))
+        return 0
+    if argv and argv[0] == "config":
+        if len(argv) != 4 or argv[1] != "set":
+            sys.stderr.write("dactyl-browser: config takes nothing, or set KEY VALUE\n")
+            return 2
+        try:
+            config.put(*argv[2:])
+        except (ValueError, OSError) as e:
+            sys.stderr.write(f"dactyl-browser: {e}\n")
+            return 1
+        return 0
+    if len(argv) > 1:
+        sys.stderr.write("dactyl-browser: takes at most one address\n")
+        return 2
+    first = termio.address(argv[0]) if argv else None
+    if argv and not first:
+        sys.stderr.write(f"dactyl-browser: {argv[0]} is not an address this opens\n")
+        return 2
+    if not (os.isatty(0) and os.isatty(1)):
+        sys.stderr.write("dactyl-browser: needs a terminal\n")
+        return 2
+    asked = config.load()
+    binary = chrome.find(asked.browser)
+    if not binary and asked.browser != "auto":
+        binary = chrome.find()
+        # its cookies were not the ones asked for
+        asked.profile = "own"
+        asked.problems.append(f"browser.json: {asked.browser} was not found, using {os.path.basename(binary or '')} and the pane's own profile")
+    if not binary:
+        print("Dactyl's browser needs Chrome or Chromium, and none was found.")
+        print("Install one, or set DACTYL_BROWSER_CHROME to its path. Press a key to close.")
+        saved = termios.tcgetattr(0)
+        try:
+            tty.setraw(0)
+            os.read(0, 1)
+        finally:
+            termios.tcsetattr(0, termios.TCSADRAIN, saved)
+        return 1
+    try:
+        with open("/proc/self/comm", "w") as f:
+            f.write("dactyl-browser")
+    except OSError:
+        pass
+    return Browser(first, asked).run(binary)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -14,7 +14,7 @@ COPY = ROOT + "/copy"
 HOME = ROOT + "/home"
 CACHE = HOME + "/.cache/dactyl/cli"
 CLI = COPY + "/rex-cli/dactyl"
-WANT = "rex 0.1.0 (dactyl rex-cli, dcore not found)\n"
+WANT = "rex 0.1.0 (dactyl rex-cli, dcore not found)\nfollows: rex 1.1.0-preview.4\napi: revision 69\n"
 passed = failed = 0
 
 
@@ -148,7 +148,8 @@ try:
 
     # as the nix package does it: a read-only folder compiled when it was built
     fresh()
-    for name in ("rex-cli/rex", "rex-cli/rexapps.py", "rex-cli/rexskill.py", "rex-lua/rexlayout.py", "rex-lua/coreconn.py"):
+    modules = [f"{part}/{n}" for part in ("rex-cli", "rex-lua") for n in sorted(os.listdir(f"{COPY}/{part}")) if n.endswith(".py")]
+    for name in ("rex-cli/rex", *modules):
         made = py_compile.compile(f"{COPY}/{name}", doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
         if name.endswith("rex"):
             beside = made

@@ -39,6 +39,8 @@ OK, FAILED, USAGE, NOT_FOUND, UNREACHABLE, INTERRUPTED = 0, 1, 2, 3, 4, 130
 CREATOR = "com.superlogical.terminal"
 CREATOR_ALIAS = "dev.dactyl.terminal"
 FLAVOR = CREATOR + ".shell"
+BROWSER = "dev.dactyl.browser"
+BROWSER_HOME = os.path.join(HERE, "..", "..", "clients", "linux", "browser")
 CLIENT_ID = "client:dactyl-window"
 DIRECTIONS = ("right", "left", "above", "below")
 
@@ -523,13 +525,17 @@ def need(kind, text, items, positional=False):
     return hit
 
 
+def elsewhere(ctx):
+    core = os.environ.get("DC_TERMINAL_SOCKET")
+    return bool(ctx.machine or (ctx.socket_path() != core if core else ctx.socket or os.environ.get("DC_SESSION")))
+
+
 def env_block(ctx, pool):
-    name = os.environ.get("REX_BLOCK")
-    if not name and not (ctx.socket or ctx.machine or os.environ.get("DC_SESSION")):
-        name = os.environ.get("DC_TERMINAL_ID")
-    if not name:
+    own = os.environ.get("DC_TERMINAL_ID")
+    raw = (os.environ.get("REX_BLOCK") or own or "").split(":", 1)[-1]
+    # the terminal's own address means nothing to another core
+    if not raw or raw == own and elsewhere(ctx):
         return None
-    raw = name.split(":", 1)[-1]
     return next((b for b in pool if b["addr"] == raw and b["live"]), None)
 
 
@@ -722,10 +728,22 @@ def wait_exit(ctx, addr, deadline):
         stream.close()
 
 
+def flavor_of(rec):
+    """a block's type, read from the command line it was started with"""
+    argv = rec.get("argv") or []
+    if argv and os.path.basename(argv[0]) == "dactyl-browser":
+        return BROWSER
+    for program, word, flavor in zip(argv[:4], argv[1:], argv[2:]):
+        if word == "run" and os.path.basename(program) in ("plugins.py", "dactyl-block"):
+            return flavor
+    return FLAVOR
+
+
 def block_view(b):
     rec = b["rec"]
+    flavor = flavor_of(rec)
     out = {
-        "block_id": b["id"], "label": b["label"], "creator_name": CREATOR, "flavor": FLAVOR,
+        "block_id": b["id"], "label": b["label"], "creator_name": flavor.rpartition(".")[0], "flavor": flavor,
         "session_id": b["session"]["id"] if b["session"] else None,
         "window_id": b["window"]["id"] if b["window"] else None,
         "placement": "window" if b["window"] else "detached",
@@ -1231,14 +1249,57 @@ def cmd_split(ctx, opts, pos, command):
     creation(ctx, opts, rec, anchor["window"]["id"], anchor["session"]["id"], anchor=anchor, split=split)
 
 
+def browser_module(name):
+    if BROWSER_HOME not in sys.path:
+        sys.path.insert(0, BROWSER_HOME)
+    return importlib.import_module(name)
+
+
+def browser_argv(options):
+    """the command of a browser block, from its options"""
+    program = os.path.normpath(os.path.join(BROWSER_HOME, "dactyl-browser"))
+    if not os.path.isfile(program):
+        raise Fail(NOT_FOUND, "Error: this copy of dactyl has no browser (clients/linux/browser is missing)")
+    extra = set(options) - {"url"}
+    if extra:
+        raise Fail(USAGE, f"rex: unknown option {sorted(extra)[0]}")
+    url = options.get("url")
+    if url in (None, ""):
+        return [program]
+    if not isinstance(url, str):
+        raise Fail(FAILED, "Error: bad_request: options: url must be a string")
+    found = browser_module("termio").address(url)
+    if not found:
+        raise Fail(FAILED, f"Error: bad_request: options: {shown(url)} is not an address the browser opens")
+    return [program, found]
+
+
+def cmd_browser(ctx, opts, pos, command):
+    """the page in the browser that is already open, else in a new browser pane"""
+    if len(pos) > 1:
+        raise Fail(USAGE, "rex: browser takes at most one address")
+    if ctx.machine or opts.get("host"):
+        raise unsupported("a browser on another machine")
+    argv = browser_argv({"url": pos[0]} if pos else {})
+    if opts.get("check"):
+        os.execv(argv[0], [argv[0], "check"])
+    if opts.get("print"):
+        return emit_json({"argv": argv})
+    if len(argv) > 1 and not opts.get("new"):
+        try:
+            if subprocess.run([argv[0], "open", argv[1]], capture_output=True, timeout=10).returncode == 0:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    cmd_split(ctx, dict(opts, shell="none"), [], argv)
+
+
 def lua_block_types():
     """Block types the dactyl-lua configuration file declares, through dactyl-block."""
     runner = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "rex-lua", "dactyl-block")
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    paths = [os.environ.get("DACTYL_LUA_CONFIG"), os.environ.get("REX_CONFIG"),
-             os.path.join(base, "dactyl", "init.lua"), os.path.join(base, "rex", "init.lua")]
-    config = next((p for p in paths if p and os.path.isfile(p)), None)
-    if not config or not os.path.isfile(runner):
+    module = sibling("luahost")
+    config = module.config_file() if module else None
+    if not config or not os.path.isfile(config) or not os.path.isfile(runner):
         return runner, config, []
     try:
         r = subprocess.run([sys.executable, "-B", runner, "types", "--json", "--config", config],
@@ -1268,24 +1329,36 @@ def lua_block(ctx, b):
     return (path, found) if found and found.get("api") else (None, None)
 
 
-def cmd_block_types(ctx, opts, pos, command):
+def block_types():
+    """every block type, the plugins module and its report"""
     types = [{"flavor": FLAVOR, "creator_name": CREATOR, "description": "a terminal that runs a shell or a command",
               "title": "Shell", "state": "available",
               "options": {"argv": "list of strings, the program and its arguments", "cwd": "string",
                           "env": "object of strings"}}]
+    if os.path.isfile(os.path.join(BROWSER_HOME, "dactyl-browser")):
+        types.append({"flavor": BROWSER, "title": "Browser", "state": "available",
+                      "description": "Web pages in a pane, drawn by Chrome or Chromium",
+                      "settings_schema": browser_module("config").schema(),
+                      "options_schema": {"type": "object", "properties": {
+                          "url": {"type": "string", "title": "Address", "description": "the page to open first"}}}})
     _, config, lua_types = lua_block_types()
     types += [{"flavor": t["flavor"], "description": t.get("description") or t["title"], "title": t["title"],
                "state": "available", "keys": t.get("keys") or [],
-               **({"options_schema": t["options_schema"]} if t.get("options_schema") else {})} for t in lua_types]
+               **{k: t[k] for k in ("options_schema", "managed") if t.get(k)}} for t in lua_types]
     module = sibling("plugins")
     found = module.report(config) if module and config else None
     if found:
         for flavor, (decl, entry) in module.flavors(found).items():
-            down = module.availability(decl)
+            down = module.availability(decl) or entry.get("problem") and {"reason": entry["problem"][0]}
             types.append({"flavor": flavor, "title": entry.get("title") or flavor.rpartition(".")[2].capitalize(),
                           "description": entry.get("description") or "a block of the plugin " + decl["name"],
                           "state": "unavailable: " + down["reason"] if down else "available",
                           "plugin": decl["name"], "options_schema": entry.get("options_schema")})
+    return types, module, found
+
+
+def cmd_block_types(ctx, opts, pos, command):
+    types, module, found = block_types()
     if opts.get("json"):
         out = {"block_types": types}
         if module:
@@ -1296,12 +1369,50 @@ def cmd_block_types(ctx, opts, pos, command):
           [[t["flavor"], t["title"], t["state"], t["description"]] for t in types])
 
 
+def cmd_block_settings(ctx, opts, pos, command):
+    """what a block type can be set to and its values, or one of them changed"""
+    if len(pos) not in (1, 3):
+        raise Fail(USAGE, "rex: block settings takes FLAVOR, or FLAVOR KEY VALUE")
+    if ctx.machine:
+        raise unsupported("block settings on another machine")
+    flavor = pos[0]
+    if flavor != BROWSER and flavor != CREATOR_ALIAS + ".shell" and flavor not in [t["flavor"] for t in block_types()[0]]:
+        raise Fail(NOT_FOUND, f'Error: block type "{flavor}" not found (see rex block types)')
+    now = {"schema": {"type": "object", "properties": {}}, "values": {}, "problems": []}
+    config = None
+    if flavor == BROWSER:
+        browser_argv({})
+        config = browser_module("config")
+        now = config.settings()
+    if len(pos) == 3:
+        if pos[1] not in now["schema"]["properties"]:
+            raise Fail(USAGE, f"Error: {flavor} has no setting {pos[1]}")
+        try:
+            config.put(pos[1], pos[2])
+        except (ValueError, OSError) as e:
+            raise Fail(FAILED, f"Error: {e}")
+        now = config.settings()
+    if opts.get("json"):
+        return emit_json({"flavor": flavor, **{k: now[k] for k in ("schema", "values", "problems")}})
+    if len(pos) == 1:
+        table(["KEY", "VALUE"], [[k, ", ".join(v) if isinstance(v, list) else v]
+                                 for k, v in now["values"].items() if k in now["schema"]["properties"]])
+
+
 def cmd_block_new(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: block new takes FLAVOR [OPTIONS]")
     if opts.get("print") and pos[0] in (FLAVOR, CREATOR_ALIAS + ".shell"):
         raise Fail(USAGE, "rex: --print is for the block types of the configuration file")
     options = json_arg(pos[1] if len(pos) > 1 else None)
+    if pos[0] == BROWSER:
+        if ctx.machine or opts.get("host"):
+            raise unsupported("a browser block on another machine")
+        argv = browser_argv(options)
+        if opts.get("print"):
+            return emit_json({"argv": argv})
+        cmd_split(ctx, dict(opts, shell="none"), [], argv)
+        return
     if pos[0] not in (FLAVOR, CREATOR_ALIAS + ".shell"):
         if ctx.machine or opts.get("host"):
             raise unsupported("a lua block on another machine")
@@ -1358,8 +1469,9 @@ def cmd_block_ls(ctx, opts, pos, command):
         path = (b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd")
         return path if ctx.machine or "/" in b["addr"] else rexapps.short(path)
 
-    table(["ID", "LABEL", "WINDOW", "STATE", "PROGRAM", "CWD"],
-          [[show_id(b["id"], opts), b["label"], show_id(b["window"]["id"], opts) if b["window"] else "-",
+    table(["ID", "LABEL", "FLAVOR", "WINDOW", "STATE", "PROGRAM", "CWD"],
+          [[show_id(b["id"], opts), b["label"], flavor_of(b["rec"]).removeprefix(CREATOR + "."),
+            show_id(b["window"]["id"], opts) if b["window"] else "-",
             "running" if b["live"] else "exited",
             (b["rec"].get("foreground") or {}).get("name") or (b["rec"].get("argv") or [""])[0],
             folder(b)] for b in blocks])
@@ -1695,6 +1807,9 @@ def lua_call(ctx, method, args):
     """one rex api method, answered the way a script would get it"""
     module = lua(ctx)
     host = module.Host({"window": bool(ctx.app_status()), "block": None})
+    if host.window:
+        host.herdr_app = ctx.app
+        os.environ.setdefault("HERDR_APP_HOME", ctx.app_home())
     try:
         return host.op_call({"method": method, "args": args})
     except module.Failure as e:
@@ -1883,26 +1998,24 @@ def cmd_do(ctx, opts, pos, command, original=()):
         args[k] = typed(v)
     if name.startswith((CREATOR + ".", CREATOR_ALIAS + ".")):
         return cmd_block_call(ctx, opts, [name, json.dumps(args)], None)
-    mapped = lua(ctx).CLIENT_ACTIONS.get(name)
+    mapped = name in lua(ctx).CLIENT_ACTIONS or name in sibling("clientactions").OWN
     if not mapped:
         for creator in block_creators():
             if name.startswith(creator + "."):
                 return cmd_block_call(ctx, opts, [name[len(creator) + 1:], json.dumps(args)], None)
     ctx.check_client()
     if mapped:
-        command_name, spec = mapped
-        given, args = args, {}
-        unknown = sorted(set(given) - {k for k in spec if not k.startswith("=")})
-        if unknown:
-            raise Fail(USAGE, f"rex: {name} has no argument {unknown[0]!r}")
-        for source, target in spec.items():
-            if source.startswith("="):
-                args[source[1:]] = target
-            elif source in given:
-                args[target] = given[source]
-        if command_name == "terminal.send_key" and "keys" in args:
-            args["keys"] = lua(ctx).herdr_key(str(args["keys"]))
-        name = command_name
+        wrong = sibling("clientactions").wrong(name, args)
+        if wrong:
+            raise Fail(USAGE, "rex: " + wrong)
+        if not ctx.app_status():
+            raise Fail(UNREACHABLE, "rex: the dactyl window is not running")
+        request = {"action": name, "args": args}
+        if opts.get("block") is not None:
+            request["block_id"] = pick_block(ctx, opts)["addr"]
+        ctx.note(f"window: {name} {json.dumps(args)}")
+        result = lua_call(ctx, "client.perform", request)
+        return emit_json(result) if opts.get("json") else None
     if opts.get("block") is not None:
         block = pick_block(ctx, opts)
         if name in ("pane.split", "pane.zoom", "pane.close", "pane.resize", "pane.rename", "pane.swap", "pane.focus"):
@@ -1923,6 +2036,8 @@ def cmd_keymap(ctx, opts, pos, command):
     try:
         with open(path) as f:
             data = json.load(f)
+    except FileNotFoundError:
+        data = {}
     except (OSError, ValueError) as e:
         raise Fail(FAILED, f"rex: cannot read {path}: {e}")
     bindings = []
@@ -1939,8 +2054,8 @@ def cmd_keymap(ctx, opts, pos, command):
             if arg not in (None, ""):
                 entry["args"] = arg
             bindings.append(entry)
-    blocks = block_bindings()
-    bindings += blocks
+    own, blocks = config_bindings()
+    bindings += own + blocks
     if opts.get("json"):
         return emit_json({"bindings": bindings, "modes": [], "problems": []})
     head = ["KEY", "ACTION", "ARGS", "SCOPE"]
@@ -1952,14 +2067,14 @@ def cmd_keymap(ctx, opts, pos, command):
     table(head, rows)
 
 
-def block_bindings():
-    """rex.bind in the configuration file on a lua block's method"""
+def config_bindings():
+    """rex.bind in the configuration file: on the window's actions and functions, and on a lua block's method"""
     module = sibling("plugins")
     config = module.lua().config_file() if module else None
     if not config:
-        return []
+        return [], []
     found = module.report(config)
-    out = []
+    own, out = [], []
     for b in found.get("bindings") or []:
         action = b.get("action") or ""
         flavor = next((t["flavor"] for t in found["block_types"] if action.startswith(t["flavor"] + ".")), None)
@@ -1969,7 +2084,10 @@ def block_bindings():
             if b.get("args"):
                 entry["args"] = b["args"]
             out.append(entry)
-    return out
+        elif b.get("key"):
+            own.append({"keys": b["key"].split(">"), "action": action or "(function)", "mode": b.get("mode"),
+                        "source": os.path.join(os.path.dirname(config), b["source"]), **({"args": b["args"]} if b.get("args") else {})})
+    return own, out
 
 
 # ---- events and waiting
@@ -2200,7 +2318,8 @@ def cmd_api_call(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: api call takes METHOD [ARGS]")
     method, args = pos[0], json_arg(pos[1] if len(pos) > 1 else None)
-    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", "server.whoami",
+    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", "server.whoami", "server.version",
+            "server.config_reload", "target.",
             "client.", "hosts.", CREATOR + ".")
     if not method.startswith(ours):
         return emit_json(ctx.core.call(method, args))
@@ -2249,7 +2368,7 @@ def cmd_api_describe(ctx, opts, pos, command):
     _, ours, core = api_methods(ctx)
     entry = next((m for m in ours + core if m["name"] == pos[0]), None)
     if entry is None:
-        raise Fail(NOT_FOUND, f'Error: method "{pos[0]}" not found')
+        raise Fail(NOT_FOUND, f'Error: API method "{pos[0]}" not found')
     if opts.get("json"):
         return emit_json(entry)
     emit(f"Method: {entry['name']}")
@@ -2310,9 +2429,12 @@ def cmd_server_start(ctx, opts, pos, command):
 
 
 def cmd_server_status(ctx, opts, pos, command):
-    info = server_info(ctx.core.call("server.status"), ctx)
+    status = ctx.core.call("server.status")
+    info = server_info(status, ctx)
     info["sessions"] = len(ctx.world.sessions)
-    module = sibling("plugins")
+    module, about = sibling("plugins"), sibling("serverinfo")
+    if about and not ctx.machine:
+        info.update(about.fields(status, info["sessions"], module.lua().config_file(), ctx.socket_path()))
     if module:
         found = module.report(module.lua().config_file())
         if found["plugins"]:
@@ -2469,6 +2591,7 @@ def cmd_whoami(ctx, opts, pos, command):
                      "block_id": block["id"] if block else None},
         "version": VERSION,
     }
+    info.update({k: v for k, v in info["location"].items() if v})
     if opts.get("json"):
         return emit_json(info)
     emit(f"user     {user} (uid {os.getuid()})")
@@ -2485,10 +2608,15 @@ def cmd_version(ctx, opts, pos, command):
     except Fail:
         core = None
     major, minor, patch = (int(x) for x in VERSION.split("."))
+    about = sibling("serverinfo")
+    api = about.version() if about else {}
     if opts.get("json"):
         return emit_json({"name": "dactyl rex-cli", "version": VERSION, "major": major, "minor": minor,
-                          "patch": patch, "dcore_version": core})
+                          "patch": patch, "dcore_version": core, **api})
     emit(f"rex {VERSION} (dactyl rex-cli, dcore {core or 'not found'})")
+    if api:
+        emit(f"follows: rex {api['rex_version']}")
+        emit(f"api: revision {api['api_revision']}")
 
 
 def run_setup(name, what, *args):
@@ -3108,6 +3236,7 @@ COMMANDS = {
     ("block", "inspect"): (cmd_block_inspect, spec(SW, "--json!"), "[BLOCK]", "show one block and its methods"),
     ("block", "focus"): (cmd_block_focus, spec(SW), "[BLOCK]", "focus a block in the dactyl window"),
     ("block", "types"): (cmd_block_types, spec("--json!"), "", "list block types"),
+    ("block", "settings"): (cmd_block_settings, spec("--json!"), "FLAVOR [KEY VALUE]", "show or change the settings of a block type"),
     ("block", "send"): (cmd_send, SEND, "[TEXT]", "type text into a terminal (stdin without TEXT)"),
     ("block", "send-key"): (cmd_send_key, KEYS, "KEY...", "press keys such as enter or ctrl+c"),
     ("block", "capture"): (cmd_capture, CAPTURE, "", "print a terminal's screen and scrollback"),
@@ -3158,6 +3287,7 @@ COMMANDS = {
     ("completion", "powershell"): (cmd_completion("powershell"), {}, "", "print a powershell completion script"),
     ("theme", "import"): (cmd_theme_import, spec("--name= --replace! --glass!"), "[--name NAME] [--replace] [--glass] FILE...", "add Ghostty theme files to the dactyl window"),
     ("theme", "glass"): (cmd_theme_glass, spec("--replace!"), "[--replace] NAME", "add the glass and frost forms of a theme"),
+    ("browser",): (cmd_browser, spec(PLACE, "-H|--host= --label= --focus! --json! --new! --print! --check!"), "[ADDRESS]", "open a web page in a browser pane, or in the browser that is already open"),
     ("version",): (cmd_version, spec("--json!"), "", "print version information"),
     ("update",): (cmd_update, spec("--check! --installed! --json!"), "", "update dactyl-core, the window app and dactyl's files"),
     ("rex-apps", "on"): (cmd_rex_apps("on"), spec("--json!"), "", "let rex's apps reach these terminals over ssh (experimental)"),
@@ -3167,6 +3297,15 @@ COMMANDS = {
     ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and give its token once, in a private file when run in a terminal"),
     ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
     ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
+    ("plugin", "add"): (cmd_in("pluginmanager", "add"), spec("--yes! --off! --commit= --json!"), "LINK|OWNER/REPO[@REF] [--yes] [--off]", "show what a plugin does, ask, then add it and turn it on"),
+    ("plugin", "check"): (cmd_in("pluginmanager", "check"), spec("--commit= --json!"), "FOLDER|LINK|OWNER/REPO", "say what a plugin adds, runs and is missing here, without running it"),
+    ("plugin", "list"): (cmd_in("pluginmanager", "list"), spec("--tried! --json!"), "[--tried]", "list plugins and the ones a rex setup brought, or published ones that were tried in dactyl"),
+    ("plugin", "info"): (cmd_in("pluginmanager", "info"), spec("--json!"), "NAME", "show a plugin's source, commit, state and what it adds"),
+    ("plugin", "update"): (cmd_in("pluginmanager", "update"), spec("--yes! --check! --commit= --json!"), "[NAME] [--check] [--yes]", "show a newer commit, ask, then change to it"),
+    ("plugin", "enable"): (cmd_in("pluginmanager", "enable"), spec("--json!"), "NAME", "turn a plugin on"),
+    ("plugin", "disable"): (cmd_in("pluginmanager", "disable"), spec("--json!"), "NAME", "turn a plugin off, and keep it"),
+    ("plugin", "options"): (cmd_in("pluginmanager", "options"), {}, "NAME [JSON]", "show or change the options a plugin is given"),
+    ("plugin", "remove"): (cmd_in("pluginmanager", "remove"), {}, "NAME", "remove a plugin and everything kept for it"),
     ("prompts", "ls"): (cmd_in("agentprompts", "ls"), spec("--all! --json!"), "", "list agents that wait for you, and with --all those that ended their turn"),
     ("prompts", "show"): (cmd_in("agentprompts", "show"), {}, "TERMINAL", "print what an agent asks"),
     ("prompts", "approve"): (cmd_in("agentprompts", "approve"), {}, "TERMINAL", "read what an agent asks and say yes once (claude code)"),
@@ -3245,7 +3384,7 @@ def main(argv):
         argv = ["open"] + argv
     if rexapps.delegates(sys.argv[0], argv):
         os.execv(sys.executable, [sys.executable, "-B", rexapps.STANDIN, *argv])
-    path, rest = route(argv)
+    path, rest = route(["version"] if argv in (["--version"], ["-V"]) else argv)
     if path is None:
         if not rest:
             cmd_help(None, {}, [], None)
