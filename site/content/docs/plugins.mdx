@@ -13,7 +13,8 @@ a plugin is what you install. a block is a kind of pane that a plugin, or Dactyl
 
 - in the window: `Add plugin` in the command palette, or Settings > Blocks > `Add plugin`
   - paste a GitHub link or `owner/repo`
-  - one page shows the commit, the commands, blocks and keys the plugin adds, and what is known of the programs it runs and the calls Dactyl lacks
+  - one page shows where it comes from and the commit, the commands, blocks and keys it adds, the programs it runs, which of them are not installed, and what will not work
+  - programs and calls are read from its source, so one that a plugin puts together while it runs is not seen
   - `Add and turn on` adds it at the commit that page shows. `Cancel` keeps nothing
 - on the command line, the same facts and one question:
 
@@ -110,6 +111,6 @@ dactyl plugin check ./my-plugin
 dactyl plugin check owner/repo --json
 ```
 
-- `check` prints what the plugin adds and runs, and exits 1 when a call it uses is missing from Dactyl, when nothing in it can be loaded, or when it could not be scanned
+- `check` prints what the plugin adds and runs, and exits 1 when a call it uses is missing from Dactyl or when nothing in it can be loaded. calls that work in part are listed too
 - the calls Dactyl has: [API.md](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md)
 - more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex. Dactyl has not tried them
