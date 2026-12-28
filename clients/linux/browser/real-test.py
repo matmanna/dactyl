@@ -6,6 +6,7 @@ nothing is read from or written to the user's own profile: state and runtime fol
 import base64
 import fcntl
 import http.server
+import json
 import os
 import pty
 import re
@@ -31,6 +32,8 @@ PAGES = {
     "/three": "<title>three</title><input autofocus oninput='document.title = this.value'>",
     "/four": "<title>four</title><p>fourth</p>",
     "/ask": "<title>ask</title><script>onload = () => setTimeout(() => { document.title = confirm('sure?') ? 'yes' : 'no' }, 50)</script>",
+    "/set": "<title>set</title>",
+    "/who": "<title>none</title><script>document.title = document.cookie || 'none'</script>",
 }
 
 
@@ -39,6 +42,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
         body = PAGES.get(self.path)
         self.send_response(200 if body else 404)
         self.send_header("content-type", "text/html")
+        if self.path == "/set":
+            self.send_header("set-cookie", "who=main; Max-Age=8640000")
         self.end_headers()
         self.wfile.write((body or "missing").encode())
 
@@ -145,6 +150,48 @@ class Pane:
         self.keys(b"\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (col, row, col, row))
 
 
+def main_browser(binary, folder, port):
+    """a profile with a cookie for 127.0.0.1 and one for localhost, standing in for the person's main browser"""
+    run = chrome.Chrome(binary, folder, 800, 600)
+    loaded, end = 0, time.time() + 20
+    run.send("Target.setDiscoverTargets", {"discover": True})
+    for host in ("127.0.0.1", "localhost"):
+        run.send("Target.createTarget", {"url": f"http://{host}:{port}/set"})
+    while loaded < 2 and time.time() < end:
+        loaded += sum(e["method"] == "Target.targetInfoChanged" and e["params"]["targetInfo"]["title"] == "set" for e in run.read())
+        time.sleep(0.02)
+    run.send("Browser.close")
+    run.proc.wait(10)
+    run.close()
+
+
+def with_main_browser(env, port):
+    folder = env["HOME"] + "/main"
+    main_browser(chrome.find(), folder, port)
+    before = sorted((e.path, e.stat().st_mtime_ns) for e in os.scandir(folder + "/Default"))
+    os.makedirs(env["XDG_CONFIG_HOME"] + "/dactyl")
+    with open(env["XDG_CONFIG_HOME"] + "/dactyl/browser.json", "w") as f:
+        json.dump({"profile": "primary", "primary_profile": folder, "sites": ["127.0.0.1"], "colour": 1}, f)
+    pane = Pane(env, f"127.0.0.1:{port}/who")
+    try:
+        pane.until("a listed site has the main browser's cookie", lambda: pane.title == "who=main")
+        pane.until("a key browser.json does not have is named", lambda: b'"colour" is not a setting' in pane.out)
+        pane.keys(b"\r\x0c")
+        pane.keys(f"localhost:{port}/who\r".encode())
+        pane.until("a site that is not listed has none", lambda: pane.title == "none")
+        pane.keys(b"\x11")
+        pane.until("ctrl-q leaves", lambda: pane.code is not None, 10)
+        assert before == sorted((e.path, e.stat().st_mtime_ns) for e in os.scandir(folder + "/Default"))
+        kept = env["XDG_STATE_HOME"] + "/dactyl/browser/primary"
+        assert os.stat(kept).st_mode & 0o777 == 0o700 and os.stat(kept + "/Default/Cookies").st_mode & 0o777 == 0o600
+        assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.startswith("cookies-")]
+        print("ok   the main browser's folder is untouched, the copy is private")
+    finally:
+        if pane.code is None:
+            os.kill(pane.pid, 15)
+            os.waitpid(pane.pid, 0)
+
+
 def main():
     if not chrome.find():
         print("skipped: no chromium is installed")
@@ -153,12 +200,15 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     site = f"127.0.0.1:{server.server_address[1]}"
-    env = {"PATH": os.environ["PATH"], "HOME": scratch, "XDG_STATE_HOME": scratch + "/state", "XDG_RUNTIME_DIR": scratch + "/run",
+    env = {"PATH": os.environ["PATH"], "HOME": scratch, "XDG_CONFIG_HOME": scratch + "/config", "XDG_STATE_HOME": scratch + "/state", "XDG_RUNTIME_DIR": scratch + "/run",
            "TERM": "xterm-256color", "LANG": "C.UTF-8"}
     for name in ("DACTYL_BROWSER_CHROME", "CHROME"):
         if os.environ.get(name):
             env[name] = os.environ[name]
     os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700)
+    # without the session's bus a browser started here cannot reach the person's keyring
+    os.environ.clear()
+    os.environ.update(env)
     pane = Pane(env, f"{site}/one")
     try:
         pane.until("the first page is drawn", lambda: pane.title == "one" and pane.pictures)
@@ -204,6 +254,7 @@ def main():
         assert pane.out.rstrip().endswith(b"\x1b[?1049l"), pane.out[-40:]
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.endswith(".sock")]
         print("ok   the terminal is put back and the socket is gone")
+        with_main_browser(env, server.server_address[1])
     finally:
         if pane.code is None:
             os.kill(pane.pid, 15)

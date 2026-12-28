@@ -40,9 +40,47 @@ _web pages in a pane, next to the terminals that serve them_
 - every other key goes to the page
 - text pasted into the pane is typed into the page
 
+## config
+
+- `~/.config/dactyl/browser.json`, or under `XDG_CONFIG_HOME`. read when a browser pane starts
+- no file means the defaults. a part that is wrong gets its default, and the address row says which until you press enter
+
+```json
+{
+  "browser": "helium",
+  "profile": "primary",
+  "sites": ["github.com", "*.example.com"]
+}
+```
+
+- `browser`: `auto` (default), `chrome`, `chromium`, `brave`, `edge`, `helium`, or an absolute path
+  - `auto` takes the first one installed, in that order
+  - `DACTYL_BROWSER_CHROME`, then `CHROME`, win over the file
+  - one that is not installed: `auto` with `own`
+- `profile`: whose logins the pane has
+  - `own` (default): the pane's own profile, apart from your main browser
+  - `primary`: the main browser's cookies for `sites`, copied each time a pane starts
+- `sites`: the hosts `primary` copies
+  - `example.com` is that host and every host under it, `*.example.com` only the hosts under it, `*` every site
+  - absent or empty: nothing is copied
+  - a site that signs in on a parent domain needs the parent: `google.com`, not `mail.google.com`
+- `primary_profile`: the main browser's profile folder, when it is not the `Default` profile of the browser in use
+
+what `primary` does:
+
+- copies the cookie file, drops every row of a site that is not listed, and lets the pane's browser decrypt the rest with your keyring
+  - the main browser can stay open, and nothing is written to its folder
+  - the unfiltered copy is only ever in `$XDG_RUNTIME_DIR/dactyl-browser/` (under `~/.local/state/dactyl/browser/` when that is unset), and is removed before the browser starts
+- uses its own profile folder, and replaces all cookies in it at each start. a login made in the pane is gone the next time
+- copies cookies only: no local storage, passwords, history or extensions. a site that keeps its login elsewhere stays signed out
+- leaves out cookies that end when the main browser closes
+- works between two copies of the same browser. chrome's cookies do not open in helium, or helium's in chrome
+- needs the same keyring as the main browser. when the cookies cannot be decrypted the address row says so
+- cookies the main browser got in the last half minute may not be in its file yet
+
 ## what you need
 
-- chrome, chromium, brave or edge on `PATH`, or its path in `DACTYL_BROWSER_CHROME`
+- chrome, chromium, brave, edge or helium on `PATH`, or its path in `DACTYL_BROWSER_CHROME`
 - a terminal that shows kitty graphics pictures. dactyl's window does; elsewhere the pane says that it cannot draw pages
 - python 3
 
@@ -53,7 +91,7 @@ _web pages in a pane, next to the terminals that serve them_
 
 ## where things are kept
 
-- the profile (cookies, logins, history): `~/.local/state/dactyl/browser/profile`, or under `XDG_STATE_HOME`
+- the profile (cookies, logins, history): `~/.local/state/dactyl/browser/profile`, or under `XDG_STATE_HOME`. with `primary` it is `primary` next to it
   - one browser pane uses it at a time. a second pane gets a spare profile that is removed when it closes
 - one socket per browser in `$XDG_RUNTIME_DIR/dactyl-browser/`, in a folder only you can open. `dactyl-browser open URL` talks to it
 - `DACTYL_BROWSER_SCALE` sets how many pixels a page pixel takes. unset, it is 2 when a cell is 28 pixels high or more, else 1
@@ -68,6 +106,7 @@ _web pages in a pane, next to the terminals that serve them_
 ## tests
 
 - `python3 -B clients/linux/browser/test.py`: keys, mouse, addresses and picture bytes, with no browser
+- `python3 -B clients/linux/browser/test_config.py`: `browser.json`, the choice of browser and the cookie copy, with no browser
 - `python3 -B clients/linux/browser/real-test.py`: a real chromium in a pty, against pages the test serves. skips itself when none is installed
 - `node clients/linux/tools/test-web.mjs`: where the window sends a link
 
@@ -76,6 +115,7 @@ _web pages in a pane, next to the terminals that serve them_
 - `dactyl-browser`: the program: the rows, input, tabs, the socket
 - `draw.py`: the buttons' shapes, and a png writer
 - `chrome.py`: starts chromium and speaks the devtools protocol over its pipe
+- `config.py`: reads `browser.json`, and copies the main browser's cookies
 - `termio.py`: what the terminal sends as events, picture bytes, addresses
 - `../shared/dactyl-web.js`: the window's side, used by ports and quick look
 - `compat/rex-cli/rex`: the `dev.dactyl.browser` block type and `dactyl browser`

@@ -6,7 +6,11 @@ import shutil
 import subprocess
 import sys
 
-NAMES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge-stable")
+NAMES = {
+    "chrome": ("google-chrome-stable", "google-chrome"), "chromium": ("chromium", "chromium-browser"),
+    "brave": ("brave-browser", "brave"), "edge": ("microsoft-edge-stable", "microsoft-edge"),
+    "helium": ("helium-browser", "helium"),
+}
 
 
 # dash, the sh of debian and ubuntu, takes one digit in 3<&10
@@ -17,15 +21,20 @@ class Closed(Exception):
     pass
 
 
-def find():
+def find(browser="auto"):
+    """the program to run: the environment's, else the asked one (a key of NAMES or a path), else the first installed"""
     for asked in (os.environ.get("DACTYL_BROWSER_CHROME"), os.environ.get("CHROME")):
         if asked:
             return shutil.which(asked)
-    for name in NAMES:
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
+    if browser == "auto":
+        names = [name for some in NAMES.values() for name in some]
+    else:
+        names = NAMES.get(browser, (browser,))
+    return next(filter(None, map(shutil.which, names)), None)
+
+
+def brand(binary):
+    return next((b for b, names in NAMES.items() if os.path.basename(binary) in names), None)
 
 
 def arguments(profile, width, height):

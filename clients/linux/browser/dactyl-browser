@@ -28,6 +28,7 @@ import tty
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import chrome  # noqa: E402
+import config  # noqa: E402
 import draw as icons  # noqa: E402
 import termio  # noqa: E402
 from termio import ALT, CTRL, META, SHIFT  # noqa: E402
@@ -115,8 +116,11 @@ class Tab:
 
 
 class Browser:
-    def __init__(self, first):
+    def __init__(self, first, asked):
         self.first = first
+        self.config = asked
+        self.notes = list(asked.problems)
+        self.brought = 0
         self.tabs = []
         self.at = None
         self.rows, self.cols = 24, 80
@@ -288,6 +292,7 @@ class Browser:
                 new.first, new.url = self.first, self.first
             before = self.top
             self.tabs.append(new)
+            self.tell(new)
             self.send("Target.attachToTarget", {"targetId": new.target, "flatten": True}, then=lambda r, _: self.attached(new, r))
             self.show(new.target)
             if self.top != before:
@@ -519,6 +524,12 @@ class Browser:
         tab = self.tab
         if not tab:
             return
+        if tab.dialog and tab.dialog.get("ours"):
+            if name in ("enter", "escape"):
+                tab.dialog = None
+                self.tell(tab)
+                self.redraw = True
+            return
         if tab.dialog:
             if name == "enter" or (name == "char" and text == "y"):
                 self.send("Page.handleJavaScriptDialog", {"accept": True}, tab)
@@ -678,13 +689,33 @@ class Browser:
 
     # running
 
-    def profile(self):
+    def tell(self, tab):
+        """shows the next thing the person should know in the address row, until enter"""
+        if self.notes and tab and not tab.dialog:
+            tab.dialog = {"kind": "alert", "message": termio.plain(self.notes.pop(0)), "ours": True}
+            self.redraw = True
+
+    def profile(self, binary):
         """the kept profile, or a spare one when another browser pane has it"""
+        primary = self.config.profile == "primary"
+        path = self.folder("primary" if primary else "profile")
+        if primary:
+            self.brought, problem = config.bring(self.config, chrome.brand(binary), path, runtime_dir())
+            if problem:
+                self.notes.append(problem)
+        return path
+
+    def brought_in(self, result, error):
+        if result and not result.get("cookies"):
+            self.notes.append("the main browser's cookies were copied, but this browser cannot decrypt them")
+            self.tell(self.tab)
+
+    def folder(self, kept):
         state = state_dir()
         self.lock = open(os.path.join(state, "lock"), "w")
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return os.path.join(state, "profile")
+            return os.path.join(state, kept)
         except OSError:
             self.spare = tempfile.mkdtemp(prefix="profile-", dir=runtime_dir())
             return self.spare
@@ -695,7 +726,7 @@ class Browser:
         server = socket.socket(socket.AF_UNIX)
         server.bind(path)
         server.listen(4)
-        self.chrome = chrome.Chrome(binary, self.profile(), 1024, 700)
+        self.chrome = chrome.Chrome(binary, self.profile(binary), 1024, 700)
         wake_r, wake_w = os.pipe()
         os.set_blocking(wake_w, False)
         signal.set_wakeup_fd(wake_w)
@@ -710,6 +741,8 @@ class Browser:
             self.write(MODES_ON + b"\x1b[2J\x1b[?1016$p" + termio.COLORS)
             self.measure()
             self.send("Browser.getVersion", then=self.versioned)
+            if self.brought:
+                self.send("Storage.getCookies", then=self.brought_in)
             self.send("Target.setDiscoverTargets", {"discover": True})
             while self.running:
                 now = time.monotonic()
@@ -858,10 +891,14 @@ def check():
                     seen[(e[0], e[1]) if e[0] == "color" else e[0]] = e
     finally:
         termios.tcsetattr(0, termios.TCSADRAIN, saved)
-    binary = chrome.find()
+    asked = config.load()
+    binary = chrome.find(asked.browser)
     cell = seen.get("cell")
     said = lambda e, show: show(e) if e else "not answered"  # noqa: E731
     print(f"chromium       {binary or 'none found'}")
+    print(f"profile        {asked.profile}" + (f", sites {', '.join(asked.sites) or 'none'}" if asked.profile == "primary" else ""))
+    for problem in asked.problems:
+        print(f"               {problem}")
     print(f"pane           {cols} by {rows} cells")
     print("cell           " + said(cell, lambda e: f"{e[2]} by {e[1]} pixels"))
     print("area           " + said(seen.get("area"), lambda e: f"{e[2]} by {e[1]} pixels"))
@@ -901,7 +938,13 @@ def main(argv):
     if not (os.isatty(0) and os.isatty(1)):
         sys.stderr.write("dactyl-browser: needs a terminal\n")
         return 2
-    binary = chrome.find()
+    asked = config.load()
+    binary = chrome.find(asked.browser)
+    if not binary and asked.browser != "auto":
+        binary = chrome.find()
+        # its cookies were not the ones asked for
+        asked.profile = "own"
+        asked.problems.append(f"browser.json: {asked.browser} was not found, using {os.path.basename(binary or '')} and the pane's own profile")
     if not binary:
         print("Dactyl's browser needs Chrome or Chromium, and none was found.")
         print("Install one, or set DACTYL_BROWSER_CHROME to its path. Press a key to close.")
@@ -917,7 +960,7 @@ def main(argv):
             f.write("dactyl-browser")
     except OSError:
         pass
-    return Browser(first).run(binary)
+    return Browser(first, asked).run(binary)
 
 
 if __name__ == "__main__":
