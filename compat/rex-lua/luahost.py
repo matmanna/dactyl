@@ -35,7 +35,7 @@ SESSION_METHODS = [
     "move_window", "focus_block", "focus_window", "focus_direction", "focus_next_pane",
     "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label", "set_window_label",
     "set_block_label", "own_block", "disown_block", "attach", "detach", "help", "list",
-    "create", "destroy", "move", "transfer_window", "attach_all", "bootstrap",
+    "create", "destroy", "move", "transfer_window", "attach_all", "bootstrap", "open_items",
 ]
 
 # rex's api methods answered here: what each does and its arguments, for `rex api list` and `describe`
@@ -50,6 +50,8 @@ API = {
     "session.view": ("a session's windows, their layout and blocks", SESSION),
     "session.set_label": ("rename a session", {**SESSION, "label": "string"}),
     "session.list_blocks": ("list a session's blocks, those outside a window too", SESSION),
+    "session.open_items": ("open files in the block types that claim them",
+                           {**SESSION, "items": "array", "index": "integer?", "direction": "string?"}),
     "session.list_clients": ("list the window and the connections attached to terminals", SESSION),
     "session.describe_block": ("one block, its place and its methods", {**SESSION, "block_id": "string"}),
     "session.new_window": ("start a layout's blocks in a new window",
@@ -1475,6 +1477,21 @@ class Host:
                 found.append({"client_id": "client:" + c["client"], "connected_at": c["since_ms"],
                               "info": {"kind": "cli", "name": "attached", "platform": sys.platform}})
         return {"clients": found}
+
+    def session_open_items(self, args):
+        import openclaims
+        items = args.get("items")
+        if not isinstance(items, list) or not items or not all(isinstance(i, dict) and isinstance(i.get("path"), str) for i in items):
+            raise Failure("bad_request: items is a list of files, each with a path")
+        missing = next((i["path"] for i in items if not os.path.exists(i["path"])), None)
+        if missing:
+            raise Failure("not_found: no file " + missing)
+        path = getattr(self, "boot", {}).get("config") or config_file()
+        blocks, left = openclaims.open_items([dict(openclaims.item_of(i["path"]), **i) for i in items], path,
+                                             args.get("index") or 0, args.get("direction"))
+        if left and not blocks:
+            raise Failure("not_found: no block type opens " + left[0]["mime"])
+        return {"block_ids": blocks, "not_opened": [i["path"] for i in left]}
 
     def session_describe_block(self, args):
         addr = self.resolve(args.get("block_id"))

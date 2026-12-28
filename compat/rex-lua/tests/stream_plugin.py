@@ -3,7 +3,8 @@
 
 echo      says its size, then every key it reads. d ends it, s stops it, f fails it, h hangs up without a word
 picture   sends one kitty picture and says what the terminal answered
-viewer    claims text files and web pages, and says what it was given
+viewer    claims text files, and says what it was given
+anything  takes any file no other block does. neither takes a file whose name starts with no
 web       has a ui no terminal can show
 """
 import base64
@@ -43,13 +44,14 @@ def flavor(name, ui, **more):
 
 
 def welcome(hello):
-    claims = [{"types": ["text/*"], "rank": "default"}, {"types": ["x-scheme-handler/https"], "rank": "fallback"}]
+    claims = [{"types": ["text/*"], "rank": "default", "many": True}]
     return {"api_revision": int(os.environ.get("STREAM_REVISION") or min(57, hello["api_revision"])), "version": "1.0", "creators": [{
         "name": "example.stream", "title": "Stream", "description": "terminal blocks", "data_streams": True,
         "flavors": [flavor("echo", ["terminal"], options_schema={"type": "object", "additionalProperties": False, "properties": {
                         "word": {"type": "string"}}}),
                     flavor("picture", ["terminal"], methods=[]),
                     flavor("viewer", ["terminal"], open=claims, methods=["open", "drop"]),
+                    flavor("anything", ["terminal"], open=[{"types": ["*/*"], "rank": "fallback"}], methods=["open"]),
                     flavor("web", ["com.example.web"])],
         "api": {"methods": {
             "count": {"description": "how often a key was read", "input_schema": NO_ARGS},

@@ -240,6 +240,55 @@ t.press(b"d")
 check("the pictures are removed at the end", t.has(b"\x1b_Ga=d,d=A"), t.seen)
 check("with status 0", os.waitstatus_to_exitcode(os.waitpid(t.pid, 0)[1]) == 0)
 
+# files that a block claims, and the ones it does not
+opener = root + "/opener"
+with open(opener, "w") as f:
+    f.write('#!/bin/sh\necho "$1" >> %s/opened\n' % root)
+os.chmod(opener, 0o755)
+os.environ.update(REX_OPENER=opener, REX_BLOCK=echo)
+for name, content in (("a.txt", b"a"), ("b.md", b"b"), ("words", b"plain words"), ("no.txt", b"x"), ("c.bin", b"\0\1")):
+    with open(os.path.join(root, name), "wb") as f:
+        f.write(content)
+
+
+def listed():
+    return {b["block_id"]: b["flavor"] for b in rexj("block", "list", "-A", "--json")["blocks"]}
+
+
+def opened_by(*argv):
+    before = listed()
+    done = rex(*argv)
+    return {k: v for k, v in listed().items() if k not in before}, done
+
+
+got, done = opened_by("open", root + "/a.txt", root + "/b.md", root + "/words")
+viewer = next(iter(got), "")
+check("rex open gives text files to the block that claims text", list(got.values()) == ["example.stream.viewer"], (got, done))
+check("all in one block, as the claim takes many", shows(viewer, "opened file a.txt text/plain")
+      and "opened file b.md text/markdown" in screen(viewer) and "opened file words text/plain" in screen(viewer), screen(viewer))
+sent = [m for m in wire("block.call") if m["method"] == "open"][-1]["args"]
+check("each item with its path and size", sent["items"][0] == {"kind": "file", "name": "a.txt", "mime": "text/plain", "size": 1,
+      "path": root + "/a.txt"} and sent["index"] == 0, sent)
+code, out, err = call(viewer, "drop", '{"at": {"x": 1, "y": 2}, "items": [{"kind": "file", "name": "d.txt", "mime": "text/plain"}]}')
+check("a drop is a method call like any other", code == 0 and shows(viewer, "dropped file d.txt"), err)
+rex("block", "close", viewer)
+got, done = opened_by("open", root + "/c.bin")
+check("a fallback claim takes the rest", list(got.values()) == ["example.stream.anything"] and done[0] == 0, (got, done))
+for one_block in got:
+    rex("block", "close", one_block)
+got, done = opened_by("open", root + "/no.txt", "https://example.com/")
+with open(root + "/opened") as f:
+    outside = f.read().split()
+check("a declined file and an address go to the desktop's app", not got and outside == [root + "/no.txt", "https://example.com/"], (got, outside))
+got, done = opened_by("api", "call", "session.open_items", json.dumps({"items": [{"path": root + "/a.txt"}]}))
+check("session.open_items does the same", list(got.values()) == ["example.stream.viewer"]
+      and json.loads(done[1])["block_ids"] == list(got), (got, done))
+for one_block in got:
+    rex("block", "close", one_block)
+del os.environ["REX_BLOCK"]
+check("rex block list shows each block's flavor", "example.stream.echo" in rex("block", "list", "-A")[1]
+      and listed()[base] == "com.superlogical.terminal.shell", rex("block", "list", "-A"))
+
 # restarts
 starts = len(wire("hello"))
 restarted = rex("do", "-e", 'rex.plugin.restart("stream")')
