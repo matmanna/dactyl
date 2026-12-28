@@ -17,6 +17,7 @@ sys.path.insert(0, HERE)
 
 import blockapi
 import coreconn
+import rexasks
 import rexkeys
 import rexlayout
 import sandbox
@@ -338,7 +339,11 @@ class Proc:
         }
 
 
-class Host:
+class Host(rexasks.Asks):
+    @staticmethod
+    def failure(text, raise_in_lua=True):
+        return Failure(text, raise_in_lua)
+
     def __init__(self, opts):
         self.opts = opts
         self.dcore = find_dcore()
@@ -2237,6 +2242,8 @@ class Host:
             self.herdr(["do", "dactyl-topbar." + how])
             return {}
         mapped = window_command(action, given)
+        if not mapped and re.fullmatch(r"[a-z0-9_]+", str(action)):
+            return self.run_action(action, given)
         if not mapped:
             raise Failure("the window has no action for " + str(action))
         command, params = mapped

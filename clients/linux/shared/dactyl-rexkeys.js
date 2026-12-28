@@ -1,5 +1,6 @@
 // the actions and keys of init.lua, as dactyl-lua sync-keys lists them, and running them
 import { exec, run, focused, closeOverlay, notify, home, appHome, readTextFile, shared, setShared, checking } from "herdr";
+import { openAsk } from "./dactyl-rexask.js";
 import { repeat } from "./dactyl-repeat.js";
 import { formatChord } from "./dactyl-shortcut.js";
 import { openSettings } from "./dactyl-open-settings.js";
@@ -109,6 +110,7 @@ export class RexActions {
     if (mode) enterMode(mode[2], mode[1] === "once");
     else if (command === "rex_mode_exit") leaveMode();
     else if (command === "rex_keys") openSettings("keyboard");
+    else if (command.startsWith("rex_ask-")) cx.spawn(async () => openAsk(command.slice(8)));
     else if (command.startsWith("rex_key-")) this.press(command.slice(8), cx);
     else if (command.startsWith("rex_do-")) this.start(["do", command.slice(7), "--origin", "palette"], this.titleOf(command.slice(7)), command, cx);
     else return false;

@@ -1725,6 +1725,9 @@ end
 
 local load_config
 
+-- set while an action's own run is on: what it queued, which goes out after it
+local queued
+
 local function run_action(action, args, origin)
   if depth >= 16 then return nil, "rex.invoke: calls can nest at most 16 deep" end
   args = args or {}
@@ -1882,8 +1885,13 @@ rex.match = {
 rex.client = setmetatable({
   queue = function(name, args)
     if MODE == "config" and loading then error("rex.client.queue: there is no client while the file loads", 2) end
-    local reply = request("call", { method = "client.perform", args = {
-      client_id = current.client_id, action = name, args = plain(args or {}), queued = true } })
+    local asked = { client_id = current.client_id, action = name, args = plain(args or {}), queued = true }
+    if queued then
+      if not current.client_id then error("no client: " .. tostring(name) .. " needs the window", 2) end
+      queued[#queued + 1] = asked
+      return {}
+    end
+    local reply = request("call", { method = "client.perform", args = asked })
     if not reply.ok then error(reply.err, 2) end
     return reply.v or {}
   end,
@@ -1899,13 +1907,23 @@ rex.client = setmetatable({
 
 rex.ui = {}
 
-local function no_prompt()
-  if MODE == "config" and loading then return nil, "failed", "a prompt only works inside an action" end
-  return nil, "unsupported"
+local function ask(kind)
+  return function(spec)
+    if MODE == "script" then return nil, "unsupported" end
+    if not queued or depth > 1 then return nil, "failed", "a prompt only works inside an action" end
+    local reply = request("ask", { kind = kind, spec = plain(spec) })
+    if not reply.ok then error(reply.err, 2) end
+    local a = reply.v
+    if a.reason then return nil, a.reason, a.detail end
+    if a.ids then return a.ids end
+    if kind == "input" then return a.text end
+    if a.text then return { text = a.text } end
+    return a.id
+  end
 end
 
-rex.ui.input = no_prompt
-rex.ui.pick = no_prompt
+rex.ui.input = ask("input")
+rex.ui.pick = ask("pick")
 
 local function exec_opts(opts, streaming)
   local o = {}
@@ -2645,9 +2663,16 @@ local function main()
       finish(0)
     end
     request("limit", { kind = "action", what = boot.action })
+    queued = {}
     local result, failure = run_action(action, shaped(action, boot.args, boot.raw), boot.origin)
+    local after = queued
+    queued = nil
     request("limit")
     if failure then fail(failure) end
+    for _, asked in ipairs(after) do
+      local reply = request("call", { method = "client.perform", args = asked })
+      if not reply.ok then fail(reply.err) end
+    end
     local ok, problem = pcall(show, result)
     if not ok then fail(problem) end
     finish(0)

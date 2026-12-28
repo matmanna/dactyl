@@ -2,7 +2,7 @@
 import { shared, setShared, closeOverlay, checking } from "herdr";
 import { dismissedByThisPress } from "./dactyl-bar.js";
 
-const NAMES = ["dactyl-palette", "dactyl-device-switcher", "dactyl-activity", "dactyl-ports", "dactyl-pane-menu"];
+const NAMES = ["dactyl-palette", "dactyl-device-switcher", "dactyl-activity", "dactyl-ports", "dactyl-pane-menu", "dactyl-rex-ask"];
 const key = (name) => `dactyl.popup.${name}`;
 
 export function closePopup(name) {

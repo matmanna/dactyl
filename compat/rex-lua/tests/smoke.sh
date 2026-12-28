@@ -35,6 +35,7 @@ if [ "$(dcore ls --all --json)" != '{"hidden_finished":0,"terminals":[]}' ]; the
   exit 1
 fi
 
+python3 -B "$here/asks.py"
 cd "$dir"
 "$lua" do --fail-fast "$here/api.lua" n=2 name=x > api.out 2> api.err || echo "FAIL api.lua: $(cat api.err)" >> api.out
 cat api.out
