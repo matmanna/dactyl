@@ -1,0 +1,177 @@
+#!/usr/bin/python3 -I
+"""stands in for the boat command: each sandbox is a folder and an sshd in a bubblewrap sandbox on this machine
+
+no account, no network, no cloud. it answers only the calls that rex-sandbox makes"""
+import json, os, shutil, signal, subprocess, sys, time
+
+ROOT = "/tmp/w/boat"
+STATE = ROOT + "/boxes.json"
+SAYS = "This is a local stand-in, not a Boat sandbox."
+PROGRAMS = {
+    "sudo": "cat >/dev/null 2>&1 </dev/null\nexit 0",
+    "systemctl": "exit 0",
+    "boat": 'echo "{\\"sandboxes\\":[{\\"id\\":\\"$(cat ~/.stand-in/id)\\"}]}"',
+    "onecli": 'case "$1" in connect) cat >~/.stand-in/token ;; status) echo "{\\"connected\\":true}" ;; esac',
+    "rex": 'case "$*" in "ls --json") echo "{\\"sessions\\":[]}" ;; new\\ *) echo "$2" >>~/.stand-in/sessions ;; esac',
+    "claude": 'printf "%s\\n" "claude stand-in in $PWD on $(git branch --show-current)" "$@"\nexec bash -i',
+}
+
+
+def load():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def save(boxes):
+    with open(STATE + ".new", "w") as f:
+        json.dump(boxes, f)
+    os.rename(STATE + ".new", STATE)
+
+
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    os.chmod(path, mode)
+
+
+def keygen(path):
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "stand-in", "-f", path], check=True)
+
+
+def make(ident, name, port):
+    at = os.path.join(ROOT, ident)
+    home, ssh = at + "/home", at + "/ssh"
+    os.makedirs(ssh)
+    os.makedirs(home + "/.ssh", 0o700)
+    keygen(ssh + "/ssh_host_ed25519_key")
+    if not os.path.exists(ROOT + "/key"):
+        keygen(ROOT + "/key")
+    shutil.copy(ROOT + "/key.pub", ssh + "/boat_key")
+    write(at + "/passwd", "user:x:%d:%d::/home/user:/bin/bash\n" % (os.getuid(), os.getgid()))
+    write(ssh + "/sshd_config", "\n".join([
+        "Port %d" % port, "ListenAddress 127.0.0.1", "HostKey /etc/ssh/ssh_host_ed25519_key", "PidFile none", "UsePAM no",
+        "PasswordAuthentication no", "KbdInteractiveAuthentication no", "StrictModes no", "PrintMotd no",
+        "AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/boat_key", "SetEnv XDG_RUNTIME_DIR=/run/user/%d LANG=C.UTF-8" % os.getuid(), ""]))
+    for name_, body in PROGRAMS.items():
+        write("%s/.stand-in/bin/%s" % (home, name_), "#!/bin/bash\n%s\n" % body, 0o755)
+    write(home + "/.stand-in/id", ident)
+    write(home + "/.profile", 'export PATH="$HOME/.stand-in/bin:$HOME/.local/bin:/usr/bin:/bin" PS1="$ "\n'
+          'case $- in *i*) [ -n "$SAID" ] || echo "%s"; export SAID=1 ;; esac\n' % SAYS)
+    write(home + "/.bashrc", "PS1='$ '\necho '%s'\n" % SAYS)
+    write(home + "/.gitconfig", '[url "file:///home/user/.stand-in/repos/"]\n\tinsteadOf = https://github.com/\n[user]\n\tname = Ada Example\n\temail = ada@example.com\n')
+    if os.path.isdir(ROOT + "/repos"):
+        shutil.copytree(ROOT + "/repos", home + "/.stand-in/repos")
+    # the setup skips its downloads when an image has both programs
+    ready = home + "/.config/rex-sandbox/"
+    for program in ("onecli", "rex"):
+        write(ready + program + "-ready", "")
+        os.makedirs(home + "/.local/bin", exist_ok=True)
+        shutil.copy("%s/.stand-in/bin/%s" % (home, program), home + "/.local/bin/" + program)
+    if not os.path.exists(ROOT + "/without-core"):
+        shutil.copy("/tmp/bin/dactyl-core", home + "/.local/bin/dactyl-core")
+
+
+def start(ident, box):
+    at = os.path.join(ROOT, ident)
+    uid = os.getuid()
+    argv = ["bwrap", "--ro-bind", "/", "/", "--tmpfs", "/home", "--tmpfs", "/tmp", "--tmpfs", "/run", "--dir", "/run/user/%d" % uid, "--chmod", "0700", "/run/user/%d" % uid,
+            "--bind", at + "/home", "/home/user", "--ro-bind", at + "/passwd", "/etc/passwd", "--ro-bind", at + "/ssh", "/etc/ssh",
+            "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "--unshare-uts", "--hostname", box["name"].removeprefix("rex-sandbox-"),
+            "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--chdir", "/home/user",
+            "/usr/bin/sshd", "-D", "-e", "-f", "/etc/ssh/sshd_config"]
+    with open(at + "/log", "a") as log:
+        box["pid"] = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True).pid
+    box["state"] = "running"
+
+
+def stop(box):
+    if box.get("pid"):
+        try:
+            os.killpg(box["pid"], signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    box["pid"], box["state"] = None, "stopped"
+
+
+def ssh(box, command, **more):
+    return subprocess.run(["/usr/bin/ssh", "-F", "/dev/null", "-i", ROOT + "/key", "-p", str(box["port"]), "-o", "StrictHostKeyChecking=no", "-o", "LogLevel=ERROR",
+                           "-o", "UserKnownHostsFile=/dev/null", "-o", "BatchMode=yes", "user@127.0.0.1", command], **more)
+
+
+def awake(box):
+    for _ in range(50):
+        if ssh(box, "true", capture_output=True).returncode == 0:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def shown(ident, box):
+    return {"id": ident, "name": box["name"], "state": box["state"], "sshEndpoint": "127.0.0.1:%d" % box["port"]}
+
+
+def refuse(why):
+    print(json.dumps({"error": why}))
+    return 1
+
+
+def main(argv):
+    os.makedirs(ROOT, exist_ok=True)
+    with open(ROOT + "/calls", "a") as f:
+        f.write(" ".join(argv)[:200].replace("\n", " ") + "\n")
+    boxes = load()
+    verb = argv[0] if argv else ""
+    if verb == "env":
+        print(json.dumps({"environments": []}))
+        return 0
+    if verb == "list":
+        print(json.dumps({"sandboxes": [shown(i, b) for i, b in boxes.items()]}))
+        return 0
+    if verb == "new":
+        ident = "standin%d" % (len(boxes) + 1)
+        box = boxes[ident] = {"name": argv[argv.index("--name") + 1], "port": 2200 + len(boxes) + 1, "state": "starting"}
+        make(ident, box["name"], box["port"])
+        start(ident, box)
+        save(boxes)
+        print(json.dumps({"event": "created", "id": ident}), flush=True)
+        time.sleep(float(os.environ.get("STANDIN_WAIT") or 1))
+        print(json.dumps({"event": "ready", "id": ident}), flush=True)
+        return 0 if awake(box) else 1
+    ident = argv[1] if len(argv) > 1 else ""
+    box = boxes.get(ident)
+    if not box:
+        return refuse("no sandbox " + ident)
+    if verb == "info":
+        print(json.dumps({"sandbox": shown(ident, box)}))
+    elif verb == "resume":
+        if box["state"] != "running":
+            start(ident, box)
+            save(boxes)
+        if not awake(box):
+            return refuse("it did not start")
+        print("{}")
+    elif verb in ("stop", "delete"):
+        stop(box)
+        if verb == "delete":
+            shutil.rmtree(os.path.join(ROOT, ident), ignore_errors=True)
+            box["state"] = "deleted"
+            del boxes[ident]
+        save(boxes)
+        print("{}")
+    elif verb == "exec":
+        if box["state"] != "running" or not awake(box):
+            return refuse("the sandbox is not running")
+        words = argv[argv.index("--") + 1:]
+        done = ssh(box, " ".join("'%s'" % w.replace("'", "'\\''") for w in words), capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        print(json.dumps({"stdout": done.stdout, "stderr": done.stderr, "exitCode": done.returncode}))
+    else:
+        return refuse("the stand-in has no " + verb)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -519,10 +519,55 @@ def agentmemory(b):
     standard(b, ["agentmemory_" + n for n in ("search", "save", "continue", "viewer", "status")], {}, runs, window)
 
 
+def rex_sandbox(b):
+    """its two cloud programs are stand-ins, and a sandbox is a folder on this machine with an ssh server and dactyl-core"""
+    for name in ("boat", "onecli", "ssh"):
+        os.symlink("/tmp/acceptance/standins/" + name, "/tmp/w/stub/" + name)
+
+    def setup():
+        b.ok("sh", "/tmp/plugin/install.sh", timeout=60)
+        said = b.ok("rex-sandbox", "doctor")
+        need("missing" not in said, "its doctor found: " + said[-300:])
+        return "installed with its own installer"
+    start(b, setup)
+
+    def on(name):
+        """the blocks that run on a sandbox"""
+        return [x for x in b.blocks() if x["block_id"].startswith("block:%s/" % name)]
+
+    def runs():
+        b.rex("do", "sandbox_new", "name=docs-tidy", timeout=60)
+        found = b.until(lambda: on("docs-tidy"), 25, "the session has no terminal on the sandbox")[0]
+        need(found.get("host") and found["availability"]["state"] == "available", "the terminal does not name its host")
+        b.rex("send", "-b", found["block_id"], "hostname\n")
+        b.until(lambda: "docs-tidy" in b.capture(found["block_id"]), 8, "the terminal does not answer from the sandbox")
+        b.rex("window", "new", "-s", found["session_id"])
+        b.until(lambda: len(on("docs-tidy")) == 2, 15, "a new tab of the session did not move to the sandbox")
+        b.ok("rex-sandbox", "delete", "docs-tidy", "--yes", timeout=60)
+        need(not on("docs-tidy") and not b.json("hosts")["hosts"], "deleting it left its session or its host")
+        return "made a sandbox, a new tab moved to it, deleted it"
+
+    def window():
+        b.palette("Sandbox: New Session")
+        answer(b, "api-fix")
+        b.until(lambda: any("Starting" in x["label"] for x in b.blocks()) or on("api-fix"), 10, "no tab shows the steps")
+        found = b.until(lambda: on("api-fix"), 25, "the session has no terminal on the sandbox")[0]
+        b.until(lambda: shown(b, found["session_id"]), 5, "the window did not switch to the session")
+        b.until(lambda: len(b.blocks()) == 2, 10, "the tab with the steps did not close")
+        b.palette("Sandbox: Sessions")
+        answer(b, "api-fix", "Sleep")
+        asleep = b.until(lambda: next((x for x in b.blocks() if x["label"] == "Asleep api-fix"), None), 25, "no tab says that it sleeps")
+        need(asleep["session_id"] == found["session_id"], "the tab is in another session")
+        b.key("Return")
+        b.until(lambda: [x["block_id"] for x in b.blocks() if x["session_id"] == found["session_id"]] == [found["block_id"]], 30, "its terminal did not come back")
+        return "made one from the palette, put it to sleep and woke it"
+    standard(b, ["sandbox_new", "sandbox_sessions"], {}, runs, window)
+
+
 CASES = {
     "rex-worktrunk": worktrunk, "rex-sessionizer": sessionizer, "rex-projects": projects, "rex-navigator": navigator, "rex-annotate": annotate,
     "rexamine": rexamine, "plannotator-tui": plannotator, "leaf": leaf, "file-viewer": file_viewer, "neorex": neorex, "namedrop": namedrop,
-    "rexboard": rexboard, "rex-pack": rex_pack, "agentmemory": agentmemory,
+    "rexboard": rexboard, "rex-pack": rex_pack, "agentmemory": agentmemory, "rex-sandbox": rex_sandbox,
 }
 
 
