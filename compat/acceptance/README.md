@@ -6,10 +6,10 @@ runs published rex plugins, unchanged, against a dactyl checkout and counts the 
 
 ## run it
 
-- once, about 300 mb: `compat/acceptance/run.sh --fetch`
+- once, about 270 mb: `compat/acceptance/run.sh --fetch`
 - every plugin in the set: `compat/acceptance/run.sh .`
 - one plugin, on another checkout: `compat/acceptance/run.sh ../other-checkout rex-sessionizer`
-- the names: `compat/acceptance/run.sh --list`. the ones marked `stretch` run only when named
+- the names: `compat/acceptance/run.sh --list`. the ones marked `stretch` in `plugins.json` are fetched and run only when named
 - look around inside: `compat/acceptance/run.sh --shell --window . rex-sessionizer`
 
 ## what it checks
