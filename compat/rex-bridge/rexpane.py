@@ -143,7 +143,12 @@ class Pane:
         self.sized = False
         self.identity = Identity()
         self.wake_r, self.wake_w = os.pipe()
-        self.code = None
+        self.code, self.quit = None, False
+        self.tab, self.renewed, self.noted = None, None, False
+        if getattr(args, "host", False):
+            import rexhost
+            self.tab = rexhost.Tab(rx, args)
+            self.tab.share()
 
     def out(self, data):
         while data:
@@ -162,6 +167,10 @@ class Pane:
         self.ctl = rx.Control(args.server, args.rex)
         self.no_ports = False
         hit = rx.locate(self.ctl, self.want)
+        if not hit and self.tab:
+            self.want = self.renewed = self.tab.renew(self.ctl)
+            self.report()
+            hit = rx.locate(self.ctl, self.want)
         if not hit:
             raise Closed()
         view, blk = hit
@@ -176,6 +185,12 @@ class Pane:
         self.data, nonce = rx.open_stream(self.ctl, args.server, args.rex, self.session, self.block)
         self.stream, self.filter = rx.Stream(nonce), Output()
         self.paint()
+        if self.tab:
+            self.tab.reached(self.session)
+        if self.renewed:
+            import rexhost
+            self.banner(rexhost.RENEWED % rx.host_of(args.server))
+            self.renewed, self.noted = None, True
 
     def paint(self):
         self.redraw()
@@ -370,9 +385,12 @@ class Pane:
                 continue
             ready, _, _ = select.select([self.data, self.ctl.ws, self.fd_in, self.wake_r], [], [], 0.3)
             if self.wake_r in ready:
-                if b"q" in os.read(self.wake_r, 64):
-                    self.code = 0
+                got = os.read(self.wake_r, 64)
+                if b"q" in got:
+                    self.code, self.quit = 0, True
                     return
+                if b"w" not in got:
+                    continue
                 first, self.sized = not self.sized, True
                 self.claim()
                 # the first paint was made for a size nobody was looking at
@@ -407,6 +425,9 @@ class Pane:
                 if not data:
                     self.code = 0
                     return
+                if self.noted:
+                    self.noted = False
+                    self.redraw()
                 self.typed(data)
 
     def drop(self):
@@ -436,6 +457,7 @@ class Pane:
                 got = os.read(self.wake_r, 64)
                 self.sized = self.sized or b"w" in got
                 if b"q" in got:
+                    self.quit = True
                     return False
                 if b"r" in got:
                     return True
@@ -447,6 +469,10 @@ class Pane:
                     return True
         return True
 
+    def report(self):
+        argv = [self.want if a == self.args.block else a for a in sys.argv[1:]]
+        self.out(resume_report([sys.executable, "-B", os.path.realpath(sys.argv[0])] + argv))
+
     def run(self):
         saved = termios.tcgetattr(self.fd_in) if os.isatty(self.fd_in) else None
         for number, byte in ((signal.SIGWINCH, b"w"), (signal.SIGTERM, b"q"), (signal.SIGHUP, b"q"), (signal.SIGUSR1, b"r")):
@@ -456,8 +482,8 @@ class Pane:
             if saved:
                 tty.setraw(self.fd_in)
             self.identity.set("sh")
-            if self.args.state:
-                self.out(resume_report([sys.executable, "-B", os.path.realpath(sys.argv[0])] + sys.argv[1:]))
+            if self.args.state or self.tab:
+                self.report()
             while self.code is None:
                 began = time.monotonic()
                 try:
@@ -468,6 +494,8 @@ class Pane:
                 except (Lost, self.rx.Fail, OSError) as e:
                     reason = str(e) if isinstance(e, self.rx.Fail) else "Lost the connection to %s." % self.rx.host_of(self.args.server)
                     self.drop()
+                    if self.tab:
+                        self.tab.lost()
                     failures = 0 if time.monotonic() - began > 30 else failures
                     delay = BACKOFF[min(failures, len(BACKOFF) - 1)]
                     failures += 1
@@ -479,4 +507,6 @@ class Pane:
             if saved:
                 termios.tcsetattr(self.fd_in, termios.TCSADRAIN, saved)
             self.drop()
+            if self.tab and self.quit:
+                self.tab.left(self.want)
         return self.code or 0

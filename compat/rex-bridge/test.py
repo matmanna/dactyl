@@ -624,6 +624,19 @@ def folders(root):
     check("a server on this computer keeps its folders", rx.folder_of("unix:///x", real) == real)
 
 
+def hosts_of_plugins(rx):
+    """a host that a plugin registers: its address, and the words for how it is reached"""
+    import rexhost
+    place = rx.ssh_place
+    check("a socket path is kept apart", place("ssh://me@box:2222/run/user/1000/rex/server.sock") == ("me@box", "2222", "/run/user/1000/rex/server.sock"))
+    check("an address with none", place("ssh://box") == ("box", None, "") and place("ssh://box/") == ("box", None, ""), place("ssh://box/"))
+    check("an option is no host", place("ssh://-oProxyCommand=id") is None and place("ssh://box/a\nb") is None)
+    check("the host's name leaves the path out", rx.host_of("ssh://me@box/run/user/1000/rex/server.sock") == "box")
+    words = rexhost.ssh_words(rx, "ssh://me@box:2222/run/user/1000/rex/server.sock", "-t")
+    check("ssh gets the host after --", words[-2:] == ["--", "me@box"] and words[words.index("-p") + 1] == "2222" and "-t" in words, words)
+    check("leaving the other screen keeps the cursor", rexhost.RESET.startswith("\x1b7\x1b[?1049l"))
+
+
 def private_folders(root):
     """the folder of the shared ssh connection is this user's own"""
     import rexlink
@@ -895,6 +908,7 @@ def main():
     size_limits()
     events_kept(root)
     no_answer(root)
+    hosts_of_plugins(load_bridge())
     private_folders(root)
     folders(root)
     looks(root)
