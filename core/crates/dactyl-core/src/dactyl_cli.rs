@@ -731,6 +731,12 @@ fn wait(opts: &Opts) -> Got<i32> {
         let read = if opts.on("json") { print(line.as_bytes())? } else { Some(()) };
         Ok(if read.is_some() { code } else { 0 })
     };
+    // a killed program may already have a shell in its place, or be about to
+    let lost = record["state"] == "live" && record["reason"].as_str().is_some_and(|r| r != "spawn_pending");
+    if lost || record["ended"].is_object() {
+        let code = status(if record["ended"].is_object() { &record["ended"] } else { &record });
+        return finish(code, code != 0);
+    }
     if record["state"] != "live" {
         return finish(status(&record), false);
     }

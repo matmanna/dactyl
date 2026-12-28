@@ -16,7 +16,7 @@ function plain(action) {
   if (!String(action).startsWith("{")) return action;
   try {
     const { command, args } = JSON.parse(action);
-    return command === "mod.open" ? `${command}:${args?.name}` : action;
+    return command === "mod.open" ? `${command}:${args?.name}` : command === "tab.move" && args?.by ? `${command}:${args.by}` : action;
   } catch {
     return action;
   }
@@ -27,7 +27,7 @@ export function boundChord(bindings, layout, command, args) {
   for (const section of ["global", `layout:${layout}`]) {
     for (const b of bindings) if (b.section === section) bound.set(b.keys, plain(b.action));
   }
-  const value = command === "pane.split" ? args?.direction : command === "mod.open" ? args?.name : null;
+  const value = command === "pane.split" ? args?.direction : command === "mod.open" ? args?.name : command === "tab.move" ? args?.by : null;
   const wanted = new Set([value ? `${command}:${value}` : command, OURS[command]]);
   const found = [...bound].filter(([, action]) => wanted.has(action)).map(([chord]) => chord);
   return found.find((c) => c.startsWith("ctrl-shift-")) ?? found[0] ?? "";

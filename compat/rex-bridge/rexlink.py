@@ -327,6 +327,20 @@ def doc_root(tree, addresses, others, tid):
 
 # ---- the bridge
 
+def order_moves(have, want):
+    """[(id, the one it goes before, or None for last)] that turn one order into the other"""
+    have, moves = list(have), []
+    while have != want:
+        one = [w for w in want if [x for x in have if x != w] == [x for x in want if x != w]]
+        w = one[0] if one else next(b for a, b in zip(reversed(have), reversed(want)) if a != b)
+        at = want.index(w) + 1
+        before = want[at] if at < len(want) else None
+        have.remove(w)
+        have.insert(have.index(before) if before else len(have), w)
+        moves.append((w, before))
+    return moves
+
+
 class Stop(Exception):
     pass
 
@@ -488,6 +502,7 @@ class Link:
                 sent |= self.rex("session.set_label", {"session_id": sid, "label": name[:128]}) is not None
             tabs = {t.get("id"): t for t in space.get("tabs") or []}
             before = {w["id"]: w for w in was["windows"]}
+            sent |= self.push_order(sid, [w["id"] for w in was["windows"]], [w["id"] for w in session["windows"]], list(tabs))
             for window in session["windows"]:
                 old, tab = before.get(window["id"]), tabs.get(self.tab_id(window["id"]))
                 if not old or not tab:
@@ -502,6 +517,21 @@ class Link:
                 local = flatten(local)
                 if sorted(leaves(local)) == sorted(leaves(old["tree"])) and not same(local, old["tree"]):
                     sent |= self.arrange(sid, window, local)
+        return sent
+
+    def push_order(self, sid, was, windows, tabs):
+        """tabs put in another order here, where the server's order held still"""
+        place = {t: i for i, t in enumerate(tabs)}
+        if was != windows or not all(self.tab_id(w) in place for w in windows):
+            return False
+        sent = False
+        for window, before in order_moves(windows, sorted(windows, key=lambda w: place[self.tab_id(w)])):
+            payload = {"session_id": sid, "window_id": window}
+            if before:
+                payload["before_window_id"] = before
+            if self.rex("session.move_window", payload) is None:
+                break
+            sent = True
         return sent
 
     def arrange(self, sid, window, local):

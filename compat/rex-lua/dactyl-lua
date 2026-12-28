@@ -7,4 +7,14 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import luahost
 
 if __name__ == "__main__":
-    luahost.main()
+    # a caller can start it with this closed
+    sys.stdout = sys.stdout or open(os.devnull, "w")
+    try:
+        try:
+            luahost.main()
+        finally:
+            sys.stdout.flush()
+    except BrokenPipeError:
+        # python writes what is left once more as it ends
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        sys.exit(0)

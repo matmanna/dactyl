@@ -40,6 +40,7 @@ mods() {
   node clients/linux/tools/test-plugins.mjs
   node clients/linux/tools/test-shortcuts.mjs
   node clients/linux/tools/test-switch.mjs
+  node clients/linux/tools/test-tabdrag.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-popup-rows.mjs
   node clients/linux/tools/test-prompt.mjs

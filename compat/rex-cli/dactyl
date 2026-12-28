@@ -16,6 +16,13 @@ case "${0##*/} ${1:-} ${2:-}" in
 esac
 exec "$python" "$0" "$@"
 ":"""
+import posix
+import _signal
+
+# until rex can clean up after itself, ctrl+c only ends it
+if __name__ == "__main__" and _signal.getsignal(2) is _signal.default_int_handler:
+    _signal.signal(2, lambda *_: posix._exit(130))
+
 # runs rex from bytecode kept in the user's cache folder, as python keeps none for a script
 import importlib.machinery
 import importlib.util

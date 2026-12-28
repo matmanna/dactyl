@@ -90,7 +90,7 @@ a plugin can add a machine (`rex hosts add NAME ssh://HOST`, `hosts.put`) and op
 | zoomed and detached blocks | zoom is not copied |
 | blocks with no terminal (files, onboarding, tunnels) | left out |
 | moving a pane to another tab or session from Dactyl | not carried: it moves back |
-| reordering tabs or sessions from Dactyl | not carried |
+| reordering sessions from Dactyl | not carried |
 | reopening a closed pane from Dactyl | not supported |
 | a name cleared in Dactyl | the Rex name stays |
 | the program's arguments | not reported by Rex: a script shows as its shell, and a pane with an agent report shows as that agent |
