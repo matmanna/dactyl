@@ -165,6 +165,19 @@ rex("block", "close", second)
 check("closing a pane closes that block alone", until(lambda: [m["block_id"] for m in wire("block.close")] == [second]), wire("block.close"))
 check("the other goes on", json.loads(call(echo, "count")[1])["pid"] == one["pid"])
 
+# what a program finds when it runs rex, as plugins do to open files and splits
+with open("/proc/%d/environ" % one["pid"]) as f:
+    env = dict(v.split("=", 1) for v in f.read().split("\0") if "=" in v)
+check("it is not taken for a program of the first block", not {"DC_TERMINAL_ID", "DC_SCOPE", "OSC7577_TOKEN"} & set(env)
+      and env["TERM"] == "dumb" and env["REX_SERVER"].startswith("unix:///"), env)
+env.pop("DC_SOCKET")
+found = subprocess.run(["rex", "--autostart=false", "block", "list", "-A", "-q"], env=dict(env, REX_BLOCK=echo), capture_output=True, text=True)
+check("rex on its PATH reaches this server", echo in found.stdout, (found, env["PATH"]))
+split = subprocess.run(["rex", "--autostart=false", "split", "--json", "--", "sleep", "600"], env=dict(env, REX_BLOCK=echo),
+                       capture_output=True, text=True)
+check("and splits beside its own block", split.returncode == 0 and json.loads(split.stdout)["anchor_block_id"] == echo, split)
+rex("block", "close", json.loads(split.stdout or '{"block_ids": [""]}')["block_ids"][0])
+
 # the ways a stream ends
 press(echo, "s")
 check("a stopped terminal says how to go on", shows(echo, "stopped. Press a key"), screen(echo))
