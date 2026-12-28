@@ -370,7 +370,7 @@ def lines(found, blocks=True):
     if found["blocks"]:
         out.append("blocks: " + names(found["blocks"], "title"))
     if found["keys"]:
-        out.append("keys: " + names(found["keys"], "key"))
+        out.append("asks for keys: " + names(found["keys"], "key"))
     if found["programs"]:
         out.append("runs: " + names(found["programs"], "name"))
     gone = [p for p in found["programs"] if not p["installed"]]
@@ -590,7 +590,7 @@ def tell_added(rex, name, new, error):
     if new["blocks"]:
         rex.emit("blocks: " + ", ".join(b["title"] for b in new["blocks"]))
     if new["keys"]:
-        rex.emit("keys: " + ", ".join(k["key"] for k in new["keys"]))
+        rex.emit("asks for keys: " + ", ".join(k["key"] for k in new["keys"]))
 
 
 def outcome(rex, opts, name, found, on, new, error):

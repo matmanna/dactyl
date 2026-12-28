@@ -19,7 +19,9 @@ import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js
 import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { behaviorRows } from "./rows-behavior.js";
 import { blockListRows, blockSettingRows, showBlock } from "./rows-blocks.js";
+import { pluginListRows, pluginPageRows, isPluginPage, loadPluginRows } from "./rows-plugins.js";
 import { blocks, loadBlocks } from "./dactyl-blockopen.js";
+import { plugins } from "./dactyl-plugins.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
 
@@ -86,6 +88,7 @@ export default class DactylSettings extends View {
       if (await loadBlocks()) cx.notify();
       this.showAsked(cx);
     });
+    loadPluginRows(this, cx, props() ?? {});
   }
 
   // a menu's Options button opens settings at one block
@@ -96,7 +99,7 @@ export default class DactylSettings extends View {
 
   // a herdr-core window has no blocks
   sections() {
-    return SECTIONS.filter(([id]) => id !== "blocks" || blocks().length);
+    return SECTIONS.filter(([id]) => id !== "blocks" || blocks().length || plugins());
   }
 
   // the Keyboard section has its own list and search
@@ -251,6 +254,7 @@ export default class DactylSettings extends View {
     add("notifications", "test_sound", "Test the sound", button("Play", () => playSound("blocked")), { words: "alert audio" });
     terminalRows(this, add, { toggle, step, pick, button });
     blockListRows(this, add, button);
+    pluginListRows(this, add);
 
     add("keyboard", "keys", "Keyboard shortcuts", button("Change", (cx) => this.go(cx, "keyboard")), { words: "keys bindings keybindings rebind hotkeys help" });
     add("keyboard", "sequences", "Key sequences", button("Edit file", (cx) => this.edit(cx, "key sequences", `${appHome()}/dactyl/sequences.json`)), { words: "leader chord prefix" });
@@ -348,7 +352,7 @@ export default class DactylSettings extends View {
       return (row.typed ? row.typed(this.query.trim()) : options.filter((o) => o.label.toLowerCase().includes(q)))
         .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: !row.confirm && o.value === row.value }));
     }
-    return filterRows(this.block ? blockSettingRows(this) : this.rows(), this.query.trim(), this.section);
+    return filterRows(isPluginPage(this.block) ? pluginPageRows(this) : this.block ? blockSettingRows(this) : this.rows(), this.query.trim(), this.section);
   }
 
   go(cx, section) {
@@ -424,6 +428,7 @@ export default class DactylSettings extends View {
   act(cx, row) {
     if (!row) return;
     if (row.type === "themes") return wear({ pick: row.items[this.at(row)].name });
+    if (row.enter) return row.enter(cx);
     if (row.type === "switch") row.set(cx, !row.value);
     else if (row.type === "seg") row.set(cx, turned(row.options.map((o) => o.value), row.value, 1, true));
     else if (row.type === "button") row.press(cx);
@@ -564,14 +569,17 @@ export default class DactylSettings extends View {
     const choice = row.type === "choice";
     const chosen = this.sel === i;
     // the rule is inside the row, so each setting is one child for scroll_to_item
+    const small = row.aside && div().id(`aside-${row.id}`).h(28).px(10).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(13)
+      .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => row.aside.press(cx)).child(row.aside.label);
     return v_flex().id(`row-${row.id}`).flex_none().w_full().px(12)
+      .when(Boolean(row.head), (e) => e.child(div().px(12).pt(i ? 18 : 6).pb(4).text_size(13).font_medium().text_color(t.muted).child(row.head)))
       .child(h_flex().id(`hit-${row.id}`).w_full().min_h(choice ? 34 : 52).py(choice ? 4 : 10).px(12).gap(16).items_center().flex_wrap().rounded(8)
         .when(chosen, (e) => e.bg(t.hover))
         .when(choice, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.act(cx, row)))
         .child(v_flex().flex_1().min_w(150).gap(2)
           .child(div().text_size(14).text_color(t.foreground).child(row.title))
-          .when(Boolean(row.note), (e) => e.child(div().text_size(12).text_color(t.muted).child(row.note))))
-        .child(this.control(t, row)))
+          .when(Boolean(row.note), (e) => e.child(div().text_size(12).text_color(row.bad ? (t.failed ?? t.blocked) : t.muted).child(row.note))))
+        .child(row.aside ? h_flex().flex_none().gap(8).items_center().child(small).child(this.control(t, row)) : this.control(t, row)))
       .when(!last && !choice, (e) => e.child(div().mx(12).h(1).flex_none().bg(t.border)));
   }
 
