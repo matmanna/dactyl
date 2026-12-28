@@ -5,6 +5,7 @@ const SHELL = "com.superlogical.terminal.shell";
 const UNAVAILABLE = {
   plugin_crashed: ["Crashed", "Its plugin crashed. Try again in a few seconds."],
   plugin_failed: ["Stopped", "Its plugin kept crashing and was stopped."],
+  ui_unsupported: ["Not supported", "It draws in a way a terminal pane cannot show."],
   plugin_disabled: ["Turned off", "Its plugin is turned off in init.lua."],
 };
 

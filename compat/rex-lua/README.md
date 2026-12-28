@@ -68,7 +68,7 @@ a block is a program with your full permissions: it can read and write your file
 `rex.plugin` in `init.lua` adds blocks written in any language. each block runs the program in its terminal, so a shell script, python, go or rust program that draws a terminal ui works.
 
 - the declaration follows rex. a `command` program can draw a terminal (dactyl's own contract)
-- a plugin written for rex starts and answers its methods, but **its block is not drawn**: rex has not published how. experimental, see [API.md](API.md#rex-plugins-experimental)
+- a plugin written for rex draws its terminal blocks too. rex has not published its protocol, so this is experimental. [STREAM.md](STREAM.md) says what works and what is missing
 - a `command` entry without `flavors` is started once, without a terminal, before you open its block, to see if it was written for rex
   - `probe = false` in the entry turns that off, `rex.set("dactyl.plugin_probe", false)` does for all entries. the program is then taken for one that draws a terminal. [details](API.md#the-probe)
 - [API.md](API.md#block-plugins-experimental) has the fields, the environment, states and what differs
@@ -306,7 +306,10 @@ start-up time
 - `sandbox.py`, `sandbox.lua`: the limits on the lua process and what is off inside it
 - `rexlayout.py`: sessions, windows and layouts, shared with `compat/rex-cli/rex`
 - `plugins.py`: block plugins, their states, and file watching
-- `rexplugin.py`: the protocol rex speaks to a `command` plugin, as far as it was observed
+- `rexplugin.py`: starts a `command` plugin written for rex and reads the block types it offers
+- `pluginhost.py`: the one process that runs such a plugin and serves its blocks
+- `pluginpane.py`: what runs in the pane of each of those blocks
+- `openclaims.py`: opens files in the block types that claim them
 - `ext.lua`: what rex's lua has on top of 5.1
 - `helpers.lua`: `rex.text`, `rex.time`, `rex.lock` and the width of text
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop

@@ -15,7 +15,7 @@ eq("available has no reason", listed([clock])[0].reason, null);
 eq("and nothing to refuse", refusal(listed([clock])[0]), null);
 eq("the window asks for the program only", printArgs(listed([clock])[0]), ["block", "new", "example.demo.clock", "--print"]);
 
-for (const [reason, word] of [["plugin_crashed", "Crashed"], ["plugin_failed", "Stopped"], ["plugin_disabled", "Turned off"], ["other", "Unavailable"]]) {
+for (const [reason, word] of [["plugin_crashed", "Crashed"], ["plugin_failed", "Stopped"], ["plugin_disabled", "Turned off"], ["ui_unsupported", "Not supported"], ["other", "Unavailable"]]) {
   const b = listed([{ ...clock, state: `unavailable: ${reason}` }])[0];
   const again = reason === "plugin_crashed" || reason === "plugin_failed";
   eq(`${reason} is shown as ${word}`, [b.reason, shortReason(b), restartable(b), refusal(b)?.title ?? null], [reason, word, again, again ? null : "Clock is unavailable"]);

@@ -21,9 +21,9 @@ SETUP = os.path.dirname(os.path.realpath(__file__))
 CLIENT = os.path.dirname(SETUP)
 COMPAT = os.path.join(os.path.dirname(os.path.dirname(CLIENT)), "compat")
 LUA = ("dactyl-lua", "dactyl-block", "luahost.py", "luablock.py", "rex.lua", "ext.lua", "helpers.lua", "sandbox.lua",
-       "rexlayout.py", "sandbox.py", "plugins.py", "pluginstore.py", "blockapi.py", "rexplugin.py", "coreconn.py",
-       "clientactions.py", "keyevent.py", "remoteserver.py", "serverinfo.py", "termstate.py", "viewstate.py", "plugincheck.py", "API.md",
-       "rexkeys.py", "rexasks.py", "rexlayers.py")
+       "rexlayout.py", "sandbox.py", "plugins.py", "pluginstore.py", "blockapi.py", "rexplugin.py", "pluginhost.py",
+       "pluginpane.py", "openclaims.py", "coreconn.py", "clientactions.py", "keyevent.py", "remoteserver.py", "serverinfo.py",
+       "termstate.py", "viewstate.py", "plugincheck.py", "API.md", "rexkeys.py", "rexasks.py", "rexlayers.py")
 REX = ("dactyl-rex", "rexlink.py", "rexpane.py")
 RUNNABLE = {"dactyl-lua", "dactyl-block", "dactyl-rex", "hc"}
 ICONS = "dactyl/icons"

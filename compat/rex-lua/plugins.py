@@ -336,6 +336,10 @@ def creators(found):
         title = entry.get("title") if entry.get("title") != entry["flavor"] else None
         flavor = {"name": short, "flavor": entry["flavor"], "title": title or short.replace("_", " ").capitalize(),
                   "description": entry.get("description") or "", "options_schema": entry.get("options_schema") or True}
+        if entry.get("open"):
+            flavor["open"] = entry["open"]
+        if entry.get("problem"):
+            flavor["availability"] = dict(zip(("state", "reason", "message"), ("unavailable", *entry["problem"])))
         creator = out.setdefault(name, {"name": name, "title": entry.get("creator_title") or flavor["title"],
                                         "flavors": [], "api": {}})
         if entry.get("creator_description"):
@@ -408,6 +412,12 @@ def command(found, config, flavor, options):
     reason = REASONS.get(state_of(decl)["state"])
     if reason:
         raise Error('block_unavailable: cannot create a block of flavor "%s": unavailable: %s (%s)' % (flavor, reason, MESSAGES[reason]))
+    import blockapi
+    bad = decl.get("contract") == "rex" and blockapi.mismatch(options, offer[1].get("options_schema"), empty=True)
+    if bad:
+        raise Error("bad_request: options: " + bad)
+    if offer[1].get("problem"):
+        raise Error('block_unavailable: cannot create a block of flavor "%s": unavailable: %s (%s)' % (flavor, *offer[1]["problem"]))
     # the window reads --title from the terminal's arguments, before the block has labelled itself
     return [sys.executable, "-B", ME, "run", flavor, "--title", title_of(flavor, offer[1]),
             "--config", os.path.abspath(config), "--id", flavor[:55] + "-" + uuid.uuid4().hex[:8], "--options", json.dumps(options)]
@@ -718,8 +728,8 @@ def main(argv):
         kind = Block
         offer = flavors(found).get(argv[1])
         if offer and offer[0].get("contract") == "rex":
-            import rexplugin
-            kind = rexplugin.Block
+            import pluginpane
+            kind = pluginpane.Block
         return kind(argv[1], given["--config"], given["--id"], options, found).run()
     except (Error, ValueError, KeyError) as e:
         sys.stderr.write("Error: %s\n" % e)

@@ -1721,7 +1721,7 @@ do
   end
 
   -- the fields and their rules are the ones rex 1.1.0-preview.4 reports on. flavors and probe are dactyl's own
-  function rex.plugin(def)
+  local function declare_plugin(_, def)
     if not loading then error("rex.plugin only works while the file loads", 2) end
     local at = where()
     if type(def) ~= "table" then return issue("warning", "rex.plugin: expected a table, got " .. type(def), at) end
@@ -1778,6 +1778,14 @@ do
     plugin_order[#plugin_order + 1] = name
     plugins[name] = found
   end
+
+  rex.plugin = setmetatable({
+    restart = function(arg)
+      local name = type(arg) == "table" and arg.name or arg
+      if type(name) ~= "string" then error("rex.plugin.restart: expected a plugin's name", 2) end
+      return call("server.plugin_restart", { name = name })
+    end,
+  }, { __call = declare_plugin })
 end
 
 function rex.action(def)

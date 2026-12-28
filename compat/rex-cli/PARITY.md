@@ -67,7 +67,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `rex send-key KEY...` | `terminal.write`; `terminal.keys` on an older core | partial | takes the key names `terminal.keys` accepts, and physical names such as `[KeyA]` read on a us layout |
 | `rex capture` | `terminal.read` | works | see flags |
 | `rex kill SESSION...` | `terminal.kill` then `terminal.rm` on each terminal | works | every session is found before any is ended |
-| `rex open URL\|FILE...` | `xdg-open` on the machine where rex runs | partial | ran with a stand-in opener. opens here, not on the window's machine. no localhost forward, no `-v` report. `rex-open` works when the program is linked under that name; `install.sh` does not make that link |
+| `rex open URL\|FILE...` | `xdg-open` on the machine where rex runs | partial | ran with a stand-in opener. rex's docs name the default app for files, so no plugin's claim is asked, see [files](../rex-lua/STREAM.md#files). opens here, not on the window's machine. no localhost forward, no `-v` report. `rex-open` works when the program is linked under that name; `install.sh` does not make that link |
 | `rex app [FOLDER]` | `clients/linux/setup/run-dactyl.sh`, or `tab.new` when the window is open | partial | starting the window was not run. with the window open, FOLDER is sent as `tab.new` (stand-in). `REX_APP` names another launcher |
 | `rex cp [-r] SOURCE... DEST` | a local copy, or `tar` over `machine.exec` | works | `:path` is on the server's machine, `label:path` or `-S label` on another one (ran against the stand-in machine). paths there start at the home folder, and patterns are matched there. links given as a SOURCE are followed; fifos, sockets and devices in a folder are left out. a copy is gathered beside DEST and moved into place once all of it is there. a file never replaces a directory, or the other way round. a link already in DEST is never followed: a file replaces it, and a directory in its place is refused. the other machine needs `sh`, `tar`, `dd` and `mktemp`. copying from a machine needs a python whose `tarfile` has filters |
 | `rex forward` | none | works | prints the group's commands |
@@ -166,7 +166,7 @@ flags
 | `rex window close WINDOW...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex block` | none | works | prints the group's commands |
 | `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | rex 1.0.1 lists it and has not built it. `com.superlogical.terminal.shell` with options `argv`, `cwd`, `env`, and the lua and plugin block types of the configuration file. placed like `rex split` |
-| `rex block ls` | `terminal.list` | works | |
+| `rex block ls` | `terminal.list` | works | also `rex block list`. the flavor is read from the block's command line |
 | `rex block inspect [BLOCK]` | `terminal.list`, the lua block's socket | works | lists the methods `block call` takes, a lua block's own included |
 | `rex block focus [BLOCK]` | `pane.focus` | works | window |
 | `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. names with a `-`, and types that a plugin's module adds to after `rex.block_type`, are listed. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does. `managed` names the plugin that `dactyl plugin` added it with |
