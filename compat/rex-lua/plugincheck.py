@@ -263,7 +263,7 @@ def scan(folder, known=None):
     for c in code:
         calls |= calls_in(c)
     # a table that only leads to another name says nothing by itself
-    calls = {c for c in calls if not any(o.startswith(c + ".") for o in calls)}
+    calls = {c for c in calls if not any(o.startswith(c + ".") for o in calls) or re.search(r"(?<![\w.:])%s\s*[({\"']" % re.escape(c), whole)}
     missing = {c for c in calls if not known.has(c)}
     return {"calls": sorted(calls), "missing": sorted(missing), "partial": sorted((calls - missing) & known.partial),
             "mac_only": sorted(mac_only_in(whole)), "programs": sorted(programs_in(whole))}

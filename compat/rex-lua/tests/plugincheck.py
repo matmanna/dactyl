@@ -47,6 +47,7 @@ rex.layout.block{ flavor = "shell", options = { command = { "sh", "-c", "htop" }
     write("a/editor.lua", "local rex = require('mine')\nrex.other()")
     got = plugincheck.scan(os.path.join(top, "a"))
     check("missing", got["missing"] == ["action pane.no_such", "call client.no_such", "event no_such_event"], got["missing"])
+    check("a call that is also a table", {"rex.exec", "rex.exec.start"} <= set(got["calls"]), got["calls"])
     check("an alias is followed", "rex.session.view" in got["calls"], got["calls"])
     check("programs", got["programs"] == ["fzf", "git", "sh"], got["programs"])
     check("keys", sorted(got) == ["calls", "mac_only", "missing", "partial", "programs"])
