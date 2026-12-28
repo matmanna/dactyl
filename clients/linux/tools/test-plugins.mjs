@@ -79,8 +79,8 @@ const row = (title) => view.shown().find((r) => r.title === title);
 check("nothing is shown before the list is read", !view.sections().some(([id]) => id === "blocks"));
 await loadPlugins();
 check("the section is there with no blocks and no plugins", view.sections().some(([id]) => id === "blocks"));
-eq("an empty list has a way to add, and more to find", view.shown().map((r) => [r.head, r.title, r.type]), [["Plugins", "Add plugin", "pick"], [undefined, "More plugins", "button"]]);
-check("no tested group while the list is empty", !has("Tested") && has("Plugins"));
+eq("an empty list has a way to add, more to find, and the tested ones", view.shown().slice(0, 3).map((r) => [r.head, r.title, r.type]), [["Plugins", "Add plugin", "pick"], [undefined, "More plugins", "button"], ["Tested", world.shared["dactyl.plugins"].tested[0].name, "button"]]);
+check("the tested group says what was done and when", has("Written for Rex, and worked unchanged when tried in Dactyl on 20"));
 view.act(cx, row("More plugins"));
 check("more plugins opens a page", world.opened.at(-1)?.startsWith("https://github.com/"), world.opened);
 
@@ -121,7 +121,7 @@ check("enter in the search box never presses the bar", view.block && jobs.length
 view.query = "";
 check("nothing is kept while it asks", !existsSync(join(dir, "data/dactyl/plugins")));
 view.shown().at(-1).aside.press(cx);
-eq("cancel goes back and adds nothing", [view.block, view.shown().length, existsSync(join(dir, "data/dactyl/plugins"))], [null, 2, false]);
+eq("cancel goes back and adds nothing", [view.block, world.shared["dactyl.plugins"].plugins.length, existsSync(join(dir, "data/dactyl/plugins"))], [null, 0, false]);
 
 await type(link);
 const second = commit({ "lua/clock.lua": clockLua("Show the hour") });
@@ -182,8 +182,19 @@ await loadPlugins();
 eq("plugins of a rex setup are listed apart, with a way to import", view.shown().filter((r) => r.id.startsWith("rex-")).map((r) => [r.head, r.title, r.type, r.label, r.note]),
   [["From your Rex setup", "me/other", "button", "Import", "Kept by lazy.rex, not loaded here"]]);
 
-world.shared["dactyl.plugins"] = { ...world.shared["dactyl.plugins"], tested: [{ name: "Notes", source: "me/notes", about: "Keeps notes", commit: first }] };
-eq("tested plugins get a group", view.shown().filter((r) => r.id.startsWith("tested-")).map((r) => [r.head, r.title, r.note, r.label]), [["Tested", "Notes", "Keeps notes", "Add"]]);
+world.shared["dactyl.plugins"] = { ...world.shared["dactyl.plugins"], tested: [
+  { name: "me/notes", source: link, commit: first, programs: [{ name: "git", installed: true }, { name: "wt", installed: false }] },
+  { name: "me/own", source: "https://github.com/me/own", commit: first, readme: "https://github.com/me/own#readme", programs: [], own_setup: true },
+] };
+eq("a tested one has its commit and what is not installed", view.shown().filter((r) => r.id.startsWith("tested-")).map((r) => [r.head, r.title, r.note, r.label]),
+  [["Tested", "me/notes", `Commit ${first.slice(0, 7)}\nNot installed on this computer: wt`, "Add"], [undefined, "me/own", `Commit ${first.slice(0, 7)}\nIts own program sets it up`, "Open readme"]]);
+eq("the groups are in order", view.shown().map((r) => r.head).filter(Boolean).slice(-3), ["Plugins", "Tested", "From your Rex setup"]);
+view.act(cx, row("me/own"));
+eq("one that sets itself up opens its readme", world.opened.at(-1), "https://github.com/me/own#readme");
+view.act(cx, row("me/notes"));
+await settle();
+eq("add asks first, at the tested commit", [view.block?.title, view.shown()[0].note], ["Add me/rex-clock?", `Commit ${first.slice(0, 7)}`]);
+view.back(cx);
 
 const { sayings } = await load("dactyl-plugins.js");
 const found = { name: "me/mac", source: "https://github.com/me/mac", readme: "https://github.com/me/mac#readme", commit: first, mac_only: ["osascript"], programs: [{ name: "wt", installed: false }], missing: [{ call: "rex.ui.pick", actions: ["pick"] }] };

@@ -327,6 +327,7 @@ def facts(folder, source, main=None):
     found = store.layout(place, source.name.split("/")[-1], main)
     actions, blocks, keys, calls, drawn = declared(place)
     seen = plugincheck.scan(place)
+    known = next((t["programs"] for t in tested()[1] if t["commit"] == source.commit), [])
     home = source.url if source.url and "://" in source.url else None
     return {
         "name": source.name, "source": source.url, "ref": source.ref, "path": source.sub or None, "commit": source.commit,
@@ -336,7 +337,7 @@ def facts(folder, source, main=None):
         "missing": [{"call": spoken(c), "actions": sorted(calls.get(c, ())), "blocks": sorted(drawn.get(c, ()))} for c in seen["missing"]],
         "partial": [spoken(c) for c in seen["partial"]],
         "mac_only": seen["mac_only"] if sys.platform != "darwin" else [],
-        "programs": [{"name": p, "installed": bool(shutil.which(p))} for p in seen["programs"]],
+        "programs": programs(seen["programs"]) + [p for p in known if p["name"] not in seen["programs"]],
         "build": [n for n in BUILD if os.path.isfile(os.path.join(place, n))],
     }
 
@@ -558,13 +559,20 @@ def from_rex(found):
     return out
 
 
+# ---- the plugins of compat/acceptance that passed every check
+
+def programs(names):
+    """"a or b" is there when one of them is"""
+    return [{"name": n, "installed": any(shutil.which(p) for p in n.split(" or "))} for n in names]
+
+
 def tested():
-    try:
-        with open(TESTED, encoding="utf-8") as f:
-            entries = json.load(f)
-    except (OSError, ValueError):
-        return []
-    return [e for e in entries if isinstance(e, dict) and isinstance(e.get("source"), str)]
+    """(the day, the plugins). own_setup is one that its own program adds, so there is nothing here to load"""
+    with open(TESTED, encoding="utf-8") as f:
+        kept = json.load(f)
+    return kept["tested_on"], [{"name": e["name"], "source": e["source"], "commit": e["commit"], "programs": programs(e["programs"]),
+                                "readme": "https://github.com/%s#readme" % e["name"], "note": e.get("note"), "own_setup": bool(e.get("own_setup"))}
+                               for e in kept["plugins"]]
 
 
 # ---- the command line
@@ -739,9 +747,27 @@ def listing():
         out.append({"name": name, "source": entry.get("source"), "ref": entry.get("ref"), "path": entry.get("path"), "commit": entry.get("commit"),
                     "enabled": on, "error": error, "description": about(store.folder(name), entry.get("path") or ""),
                     "options": mine.get("options") or {}, **added(found, name)})
-    have = {n.lower() for n in lock}
-    known_sources = [t for t in tested() if t["source"].lower() not in have]
-    return {"plugins": out, "needs": lacking, "from_rex": from_rex(found), "tested": known_sources, "more": MORE}
+    day, ran = tested()
+    # one in a folder of its repository is installed as owner/repo/folder
+    have = {"/".join(n.lower().split("/")[:2]) for n in lock}
+    return {"plugins": out, "needs": lacking, "from_rex": from_rex(found), "tested": [t for t in ran if t["name"].lower() not in have],
+            "tested_on": day, "more": MORE}
+
+
+def tell_tested(rex, opts):
+    day, ran = tested()
+    if opts.get("json"):
+        return rex.emit_json({"tested_on": day, "plugins": ran})
+    rex.emit("written for rex, and worked unchanged when tried in dactyl on %s" % day)
+    for t in ran:
+        gone = [p["name"] for p in t["programs"] if not p["installed"]]
+        rex.emit("\n" + t["name"])
+        rex.emit("  " + ("its own program sets it up: see " + t["readme"] if t["own_setup"] else "dactyl plugin add %s --commit %s" % (
+            t["source"] if "/tree/" in t["source"] else t["name"], t["commit"])))
+        if t["note"]:
+            rex.emit("  " + t["note"][0].lower() + t["note"][1:])
+        if gone:
+            rex.emit("  not installed: " + ", ".join(gone))
 
 
 def command(rex, verb, ctx, opts, pos):
@@ -768,6 +794,8 @@ def run(rex, verb, opts, pos):
     if verb == "check":
         return check(rex, opts, one("a folder, a link or owner/repo"))
     if verb == "list":
+        if opts.get("tested"):
+            return tell_tested(rex, opts)
         now = listing()
         if opts.get("json"):
             return rex.emit_json(now)

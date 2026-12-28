@@ -43,6 +43,12 @@ a plugin works when every check it has passes. the checks are in `cases.py`, one
 - linux with `bwrap`, `Xvfb`, `xdotool`, `xwd`, `convert`, `git`, `jq`, `fzf`, `nvim` and `python3` 3.12 or newer
 - `dactyl-core` and `herdr-app`. `DACTYL_CORE` and `DACTYL_HERDR_APP` name other copies
 
+## the list people see
+
+- `compat/rex-cli/tested-plugins.json` has the plugins that passed every check, for Settings > Blocks and `dactyl plugin list --tested`
+- after a run of the whole set, change it by hand: the day, the commits, and which plugins are on it. `compat/rex-cli/test_plugins.py` fails when a commit differs from `plugins.json`, or when a plugin has no licence
+- `own_setup` marks one with no lua to load from its repository
+
 ## add or update a plugin
 
 - read its source before you run it, and again when you change its `commit`

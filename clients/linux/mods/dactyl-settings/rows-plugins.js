@@ -72,9 +72,9 @@ const nameWords = (p) => [p.name, p.description, ...["actions", "blocks"].flatMa
 export function pluginListRows(screen, add_) {
   const now = plugins();
   if (!now) return;
-  let head;
-  const group = (title) => { head = screen.query.trim() ? undefined : title; };
-  const add = (id, title, control, more) => { add_("blocks", id, title, control, { ...more, head }); head = undefined; };
+  let head, about;
+  const group = (title, line) => { [head, about] = screen.query.trim() ? [] : [title, line]; };
+  const add = (id, title, control, more) => { add_("blocks", id, title, control, { ...more, head, about }); head = about = undefined; };
 
   group("Plugins");
   for (const p of now.plugins) {
@@ -92,16 +92,18 @@ export function pluginListRows(screen, add_) {
     set: (cx, link) => look(screen, cx, at, link),
   }, { note: noteOf(screen, at), bad: wrong(screen, at), words: "install github link block" });
 
-  const tested = now.tested ?? [];
-  group("Tested");
-  for (const p of tested) {
-    const id = `tested-${p.source}`;
-    add(id, p.name ?? p.source, { type: "button", label: "Add", press: (cx) => look(screen, cx, id, p.source, p.commit) },
-      { note: noteOf(screen, id, p.about), bad: wrong(screen, id), words: `plugin ${p.source}` });
-  }
-  group(undefined);
   if (now.more) add("plugin-more", "More plugins", { type: "button", label: "Open page", press: (cx) => cx.open_url(now.more) },
-    { note: "A list kept by people who use Rex. Dactyl has not tried them", words: "plugin community find" });
+    { note: "A list kept by people who use Rex. Most were not tried in Dactyl", words: "plugin community find" });
+
+  group("Tested", `Written for Rex, and worked unchanged when tried in Dactyl on ${now.tested_on}`);
+  for (const p of now.tested ?? []) {
+    const id = `tested-${p.name}`;
+    const gone = p.programs.filter((x) => !x.installed).map((x) => x.name).join(", ");
+    const note = [`Commit ${short(p.commit)}`, p.note, p.own_setup && "Its own program sets it up", gone && `Not installed on this computer: ${gone}`].filter(Boolean).join("\n");
+    add(id, p.name, p.own_setup ? { type: "button", label: "Open readme", press: (cx) => cx.open_url(p.readme) }
+      : { type: "button", label: "Add", press: (cx) => look(screen, cx, id, p.source, p.commit) },
+    { note: noteOf(screen, id, note), bad: wrong(screen, id), words: "plugin tested" });
+  }
 
   group("From your Rex setup");
   const have = new Set(now.plugins.map((p) => p.source));

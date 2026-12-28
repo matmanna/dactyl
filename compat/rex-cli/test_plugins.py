@@ -386,7 +386,32 @@ loads("adding a plugin keeps the rex setup", lambda: {a["name"] for a in json.lo
 check("and writes nothing to it, and makes no init.lua", before == times() and not os.path.exists(CONFIG + "/dactyl/init.lua"))
 
 listing = data("list")
-check("no plugin is listed as tested yet", listing["tested"] == [], listing["tested"])
+
+# ---- the tested ones
+with open(os.path.join(HERE, "..", "acceptance", "plugins.json")) as f:
+    accepted = {p["repo"]: p for p in json.load(f)["plugins"]}
+day, ran = pm.tested()
+check("the list says when it was tried", re.fullmatch(r"\d{4}-\d\d-\d\d", day), day)
+check("each tested plugin is at the commit the acceptance run has", ran and all(t["commit"] == accepted[t["name"]]["commit"] for t in ran), ran)
+check("and has a licence", all(accepted[t["name"]]["licence"] != "none given" for t in ran))
+check("list has them for the settings page", listing["tested"] == ran and listing["tested_on"] == day, listing["tested"])
+for t in ran:
+    source = pm.parse(t["source"])
+    check(t["name"] + " has a link that add takes", source.name == t["name"] and source.url == "https://github.com/" + t["name"], t["source"])
+code, out, err = plugin("list", "--tested")
+check("list --tested names each with the command that adds it", code == 0 and all(t["name"] in out for t in ran) and
+      all(("--commit " + t["commit"] in out) != t["own_setup"] for t in ran), out + err)
+check("list --tested --json", data("list", "--tested") == {"tested_on": day, "plugins": ran})
+keep = pm.TESTED
+pm.TESTED = ROOT + "/tested.json"
+with open(pm.TESTED, "w") as f:
+    json.dump({"tested_on": day, "plugins": [{"name": "me/many", "source": "https://github.com/me/many", "commit": two, "programs": ["no-such-a or no-such-b", "no-such-c or sh"]}]}, f)
+seen = pm.facts(REPOS + "/me/many", pm.Source("me/many", None, commit=two))["programs"]
+check("a tested commit brings the programs it needs", seen == [{"name": "no-such-a or no-such-b", "installed": False}, {"name": "no-such-c or sh", "installed": True}], seen)
+pm.save("me/many/plugins/a", lock={"source": "x", "commit": two})
+check("one that is installed leaves the list", pm.listing()["tested"] == [])
+pm.save("me/many/plugins/a", lock=False)
+pm.TESTED = keep
 
 shutil.rmtree(ROOT)
 print("plugin manager passed: %d, failed: %d%s" % (passed, failed, ", skipped: %d, there is no lua" % skipped if skipped else ""))

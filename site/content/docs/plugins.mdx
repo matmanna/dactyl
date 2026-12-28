@@ -35,11 +35,35 @@ what adding does not do
   - a plugin that needs a build, or a program that is not on this computer, says so, with a link to its readme
 - fetch by itself later. an update is fetched when you ask for one
 
+## tested
+
+works with plugins written for Rex, tested with:
+
+- [haxybaxy/rex-worktrunk](https://github.com/haxybaxy/rex-worktrunk)
+- [haxybaxy/rex-sessionizer](https://github.com/haxybaxy/rex-sessionizer)
+- [baggiponte/rex-navigator.nvim](https://github.com/baggiponte/rex-navigator.nvim)
+- [alecharmon/rex-annotate](https://github.com/alecharmon/rex-annotate)
+- [segersniels/rexamine](https://github.com/segersniels/rexamine)
+- [DeepanshuMishraa/leaf](https://github.com/DeepanshuMishraa/leaf)
+- [boundsj/rex-pack](https://github.com/boundsj/rex-pack): only its Workers block
+- [rohitg00/agentmemory](https://github.com/rohitg00/agentmemory): with a stand-in for its server
+- set up by their own program, as their readme says
+  - [plannotator/plannotator-tui](https://github.com/plannotator/plannotator-tui)
+  - [smarzban/file-viewer](https://github.com/smarzban/file-viewer)
+  - [vanducng/rexboard](https://github.com/vanducng/rexboard)
+
+how
+
+- each ran unchanged on 2026-12-28, at one commit, and did its main action in the window. the tests look at whether it works, not at what else it does
+- Settings > Blocks lists them under `Tested`, and `dactyl plugin list --tested` prints the command that adds each one. both use the commit that was tested
+- most need a program of their own or a tool such as `fzf`. the list says which are not installed on this computer
+- the checks, to run yourself: [compat/acceptance](https://github.com/matmanna/dactyl/tree/main/compat/acceptance)
+
 ## look after them
 
 | command | what it does |
 | --- | --- |
-| `dactyl plugin list` | plugins with their commit and state, and the ones a Rex setup brought |
+| `dactyl plugin list` | plugins with their commit and state, and the ones a Rex setup brought. `--tested` prints the [tested](#tested) ones |
 | `dactyl plugin info NAME` | source, commit, what it adds, which file is loaded |
 | `dactyl plugin update [NAME]` | shows the old and the new commit, then asks. `--check` only shows |
 | `dactyl plugin enable NAME`, `disable NAME` | turn it on or off |
@@ -113,4 +137,4 @@ dactyl plugin check owner/repo --json
 
 - `check` prints what the plugin adds and runs, and exits 1 when a call it uses is missing from Dactyl or when nothing in it can be loaded. calls that work in part are listed too
 - the calls Dactyl has: [API.md](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md)
-- more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex. Dactyl has not tried them
+- more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex. most were not tried in Dactyl
