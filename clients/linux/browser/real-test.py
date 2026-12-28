@@ -240,10 +240,18 @@ def main():
         pane.until("keys reach the page", lambda: pane.title == "hey")
         pane.keys(b"\x1b[1;3D")
         pane.until("alt-left goes back", lambda: pane.title == "two")
+        pane.keys(b"\x1b.")
+        pane.until("alt-period goes forward", lambda: pane.title in ("three", "hey"))
+        pane.keys(b"\x1b,")
+        pane.until("alt-comma goes back", lambda: pane.title == "two")
         took = pane.run(env, "open", f"http://{site}/four")
         assert took == 0, took
         pane.until("open hands an address to the running browser, in a new tab", lambda: pane.title == "four")
         pane.until("with two tabs the page is one row shorter", lambda: pane.pictures[-1]["rows"] == ROWS - 2 and pane.pictures[-1]["height"] == (ROWS - 2) * CELL_H)
+        pane.keys(b"\x1b[5;3~")
+        pane.until("alt-pageup shows the tab before", lambda: pane.title == "two")
+        pane.keys(b"\x1b[6;3~")
+        pane.until("alt-pagedown the one after", lambda: pane.title == "four")
         other = pane.run(env, "open", "--to", "1", f"http://{site}/one")
         assert other == 3, other
         mine = pane.run(env, "open", "--to", str(pane.pid), f"http://{site}/four")

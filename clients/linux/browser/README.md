@@ -30,11 +30,11 @@ _web pages in a pane, next to the terminals that serve them_
 | key | does |
 | --- | --- |
 | ctrl-l, f6 | type an address |
-| alt-left, alt-right | back, forward |
+| alt-comma, alt-period | back, forward. alt-left and alt-right too, once the window's shortcuts for them are removed |
 | ctrl-r, f5 | reload |
 | ctrl-t | new tab |
 | ctrl-w | close the tab, and the browser with its last one |
-| ctrl-pageup, ctrl-pagedown | previous, next tab |
+| alt-pageup, alt-pagedown | previous, next tab. ctrl-pageup and ctrl-pagedown too, once the window's shortcuts for them are removed |
 | ctrl-q | quit |
 | ctrl-c, ctrl-x | also copy the page's selection to your clipboard |
 
