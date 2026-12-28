@@ -156,7 +156,7 @@ def sync(home, summary, window_command):
         run = None if action or b.get("fn") else window_command(name, b.get("args") or {})
         if not (action or b.get("fn")) and run is None:
             continue
-        entry = {"id": binding_id(b), "keys": window_key(b["key"]), "action": name, "mode": b.get("mode"), "source": b.get("source"),
+        entry = {"id": binding_id(b), "keys": window_key(b["key"]), "action": name, "mode": b.get("mode"), "source": b.get("source"), "managed": b.get("managed"),
                  "title": action["title"] if action else name or "Function at " + str(b.get("source")),
                  "category": action.get("category") if action else None, "repeats": bool(action and action.get("repeats"))}
         entry["command"] = RUN_KEY + entry["id"]

@@ -20,7 +20,7 @@ import plugincheck  # noqa: E402
 import plugins  # noqa: E402
 import pluginstore as store  # noqa: E402
 
-TESTED = os.path.join(HERE, "tested-plugins.json")
+TRIED = os.path.join(HERE, "tried-plugins.json")
 MORE = "https://github.com/beejmaxx/awesome-rex"
 MAX_FILES, MAX_BYTES, FETCH_SECONDS = 5000, 100 * 1024 * 1024, 120
 COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -327,7 +327,8 @@ def facts(folder, source, main=None):
     found = store.layout(place, source.name.split("/")[-1], main)
     actions, blocks, keys, calls, drawn = declared(place)
     seen = plugincheck.scan(place)
-    known = next((t["programs"] for t in tested()[1] if t["commit"] == source.commit), [])
+    ran = next((t for t in tried()[1] if source.url == "https://github.com/" + t["name"]), None)
+    known = ran["programs"] if ran and ran["commit"] == source.commit else []
     home = source.url if source.url and "://" in source.url else None
     return {
         "name": source.name, "source": source.url, "ref": source.ref, "path": source.sub or None, "commit": source.commit,
@@ -337,7 +338,8 @@ def facts(folder, source, main=None):
         "missing": [{"call": spoken(c), "actions": sorted(calls.get(c, ())), "blocks": sorted(drawn.get(c, ()))} for c in seen["missing"]],
         "partial": [spoken(c) for c in seen["partial"]],
         "mac_only": seen["mac_only"] if sys.platform != "darwin" else [],
-        "programs": programs(seen["programs"]) + [p for p in known if p["name"] not in seen["programs"]],
+        "programs": programs(seen["programs"]) + [dict(p, unnamed=True) for p in known if p["name"] not in seen["programs"]],
+        "tried": ran["commit"] if ran else None,
         "build": [n for n in BUILD if os.path.isfile(os.path.join(place, n))],
     }
 
@@ -349,7 +351,7 @@ def refuse_empty(found, folder):
     if hints:
         at = "%s/tree/%s/%s" % (found["source"], found["ref"] or found["commit"], hints[0])
         raise Stop("no plugin at the top of %s. there is one in %s: use %s" % (found["name"], hints[0], at))
-    raise Stop("%s has no lua that can be loaded. a program that sets itself up is installed as its readme says" % found["name"])
+    raise Stop("no plugin found in %s. if it has its own installer, follow its readme" % found["name"])
 
 
 def lines(found, blocks=True):
@@ -369,8 +371,9 @@ def lines(found, blocks=True):
         out.append("blocks: " + names(found["blocks"], "title"))
     if found["keys"]:
         out.append("asks for keys: " + names(found["keys"], "key"))
-    if found["programs"]:
-        out.append("runs: " + names(found["programs"], "name"))
+    named = [p for p in found["programs"] if not p.get("unnamed")]
+    if named:
+        out.append("programs named in its source: %s. it may run others" % names(named, "name"))
     gone = [p for p in found["programs"] if not p["installed"]]
     if gone:
         out.append("not installed: %s%s" % (names(gone, "name"), ". see " + found["readme"] if found["readme"] else ""))
@@ -566,13 +569,13 @@ def programs(names):
     return [{"name": n, "installed": any(shutil.which(p) for p in n.split(" or "))} for n in names]
 
 
-def tested():
+def tried():
     """(the day, the plugins). own_setup is one that its own program adds, so there is nothing here to load"""
-    with open(TESTED, encoding="utf-8") as f:
+    with open(TRIED, encoding="utf-8") as f:
         kept = json.load(f)
-    return kept["tested_on"], [{"name": e["name"], "source": e["source"], "commit": e["commit"], "programs": programs(e["programs"]),
-                                "readme": "https://github.com/%s#readme" % e["name"], "note": e.get("note"), "own_setup": bool(e.get("own_setup"))}
-                               for e in kept["plugins"]]
+    return kept["tried_on"], [{"name": e["name"], "about": e.get("about"), "source": e["source"], "commit": e["commit"], "programs": programs(e["programs"]),
+                               "readme": "https://github.com/%s#readme" % e["name"], "note": e.get("note"), "own_setup": bool(e.get("own_setup"))}
+                              for e in kept["plugins"]]
 
 
 # ---- the command line
@@ -590,7 +593,7 @@ def terminal():
     return sys.stdin.isatty() and sys.stderr.isatty()
 
 
-RUNS = "a plugin can run programs as you, like anything you install"
+RUNS = "it runs with your full access. dactyl does not limit it"
 
 
 def tell_added(rex, name, new, error):
@@ -743,25 +746,26 @@ def listing():
     for name, entry in lock.items():
         mine = wish.get(name) or {}
         on, there = mine.get("enabled") is True, os.path.isdir(store.folder(name))
-        error = "its files are gone. add it again" if not there else lacking or (failure(found, name) if on else entry.get("error"))
+        stopped = "its files are gone. add it again" if not there else lacking
+        error = stopped or (failure(found, name) if on else entry.get("error"))
         out.append({"name": name, "source": entry.get("source"), "ref": entry.get("ref"), "path": entry.get("path"), "commit": entry.get("commit"),
-                    "enabled": on, "error": error, "description": about(store.folder(name), entry.get("path") or ""),
+                    "enabled": on, "error": error, "failed": bool(error and not stopped), "description": about(store.folder(name), entry.get("path") or ""),
                     "options": mine.get("options") or {}, **added(found, name)})
-    day, ran = tested()
+    day, ran = tried()
     # one in a folder of its repository is installed as owner/repo/folder
     have = {"/".join(n.lower().split("/")[:2]) for n in lock}
-    return {"plugins": out, "needs": lacking, "from_rex": from_rex(found), "tested": [t for t in ran if t["name"].lower() not in have],
-            "tested_on": day, "more": MORE}
+    return {"plugins": out, "needs": lacking, "from_rex": from_rex(found), "tried_on": day,
+            "tried": [t for t in ran if t["name"].lower() not in have and not t["own_setup"]], "more": MORE}
 
 
-def tell_tested(rex, opts):
-    day, ran = tested()
+def tell_tried(rex, opts):
+    day, ran = tried()
     if opts.get("json"):
-        return rex.emit_json({"tested_on": day, "plugins": ran})
-    rex.emit("written for rex, and worked unchanged when tried in dactyl on %s" % day)
+        return rex.emit_json({"tried_on": day, "plugins": ran})
+    rex.emit("written for rex by other people. each one's main action worked here on %s. not a security review" % day)
     for t in ran:
         gone = [p["name"] for p in t["programs"] if not p["installed"]]
-        rex.emit("\n" + t["name"])
+        rex.emit("\n" + t["name"] + (": " + t["about"][0].lower() + t["about"][1:] if t["about"] else ""))
         rex.emit("  " + ("its own program sets it up: see " + t["readme"] if t["own_setup"] else "dactyl plugin add %s --commit %s" % (
             t["source"] if "/tree/" in t["source"] else t["name"], t["commit"])))
         if t["note"]:
@@ -794,8 +798,8 @@ def run(rex, verb, opts, pos):
     if verb == "check":
         return check(rex, opts, one("a folder, a link or owner/repo"))
     if verb == "list":
-        if opts.get("tested"):
-            return tell_tested(rex, opts)
+        if opts.get("tried"):
+            return tell_tried(rex, opts)
         now = listing()
         if opts.get("json"):
             return rex.emit_json(now)

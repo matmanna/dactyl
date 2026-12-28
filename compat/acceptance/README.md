@@ -45,9 +45,10 @@ a plugin works when every check it has passes. the checks are in `cases.py`, one
 
 ## the list people see
 
-- `compat/rex-cli/tested-plugins.json` has the plugins that passed every check, for Settings > Blocks and `dactyl plugin list --tested`
+- `compat/rex-cli/tried-plugins.json` has the plugins that passed every check, for Settings > Blocks and `dactyl plugin list --tried`
 - after a run of the whole set, change it by hand: the day, the commits, and which plugins are on it. `compat/rex-cli/test_plugins.py` fails when a commit differs from `plugins.json`, or when a plugin has no licence
-- `own_setup` marks one with no lua to load from its repository
+- `about` is one line on what the plugin does, in our own words and under 60 characters
+- `own_setup` marks one with no lua to load from its repository. the window leaves it out
 
 ## add or update a plugin
 

@@ -21,7 +21,7 @@ import { behaviorRows } from "./rows-behavior.js";
 import { blockListRows, blockSettingRows, showBlock } from "./rows-blocks.js";
 import { pluginListRows, pluginPageRows, isPluginPage, loadPluginRows } from "./rows-plugins.js";
 import { blocks, loadBlocks } from "./dactyl-blockopen.js";
-import { plugins } from "./dactyl-plugins.js";
+import { plugins, unread } from "./dactyl-plugins.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
 
@@ -100,7 +100,7 @@ export default class DactylSettings extends View {
 
   // a herdr-core window has no blocks
   sections() {
-    return SECTIONS.filter(([id]) => id !== "blocks" || blocks().length || plugins());
+    return SECTIONS.filter(([id]) => id !== "blocks" || blocks().length || plugins() || unread());
   }
 
   // the Keyboard section has its own list and search

@@ -1,8 +1,13 @@
 // plugins in the Blocks section: the list, the page of one, and the page shown before one is added
 import { notify } from "herdr";
-import { plugins, loadPlugins, lookAt, addPlugin, infoOf, newerOf, updatePlugin, turnPlugin, setOptions, removePlugin, sayings, newsOf, short } from "./dactyl-plugins.js";
+import { listed } from "./dactyl-rexkeys.js";
+import { rowId } from "./keys-model.js";
+import {
+  plugins, unread, loadPlugins, lookAt, addPlugin, infoOf, newerOf, updatePlugin, turnPlugin, setOptions, removePlugin,
+  problems, adds, usage, needsText, sentence, newsOf, short,
+} from "./dactyl-plugins.js";
 
-const said = (e) => String(e?.message ?? e);
+const said = (e) => sentence(e?.message ?? e);
 const repoOf = (p) => (p.source ?? "").replace(/^https:\/\/(github\.com\/)?/, "");
 const pageOf = (p) => (/^https:\/\//.test(p.source ?? "") ? p.source : null);
 
@@ -36,9 +41,10 @@ function look(screen, cx, at, link, commit) {
 }
 
 function add(screen, cx, at, link, found) {
-  work(screen, cx, at, `Adding ${found.name}...`, async () => {
+  work(screen, cx, at, `Adding ${found.name}...`, async (cx) => {
     const done = await addPlugin(link, found.commit, !found.needs);
-    if (done.error) throw new Error(`${found.name} did not load, so it is off. ${done.error}`);
+    follow(screen, cx, found.name);
+    if (done.error) throw new Error(`${found.name} did not load, so it is off`);
     if (done.enabled) notify({ title: `${found.name} is on`, body: newsOf(done.added), level: "success" });
   });
 }
@@ -50,19 +56,47 @@ function openSheet(screen, cx, sheet, title) {
   screen.handle.focus();
 }
 
+const readmeButton = (link) => (/^https:/.test(link ?? "") ? { type: "button", label: "Open readme", press: (cx) => cx.open_url(link) } : {});
+
+const spelled = (chord) => chord.split(" ").map((c) => c.replace(/-(?=.)/g, "+")).join(" then ");
+
+// what became of the keys a plugin asked for: the ones that work, and the ones something else has
+function keysOf(screen, name) {
+  const out = { works: [], used: [], asked: 0 };
+  for (const b of listed().bindings) {
+    if (b.managed !== name || b.mode) continue;
+    out.asked++;
+    const row = screen.keys.rows().find((r) => r.id === rowId(b.command));
+    for (const chord of row?.keys ?? []) if (!out.works.includes(spelled(chord))) out.works.push(spelled(chord));
+    for (const w of row?.wants ?? []) if (w.command === b.command && w.titles.length) out.used.push(`${spelled(w.chord)} is already used by ${w.titles.join(", ")}`);
+  }
+  return out;
+}
+
+// the window gives a plugin its keys a moment after it is turned on
+const follow = (screen, cx, name) => cx.spawn(async (cx) => {
+  for (let i = 0; i < 8; i++) {
+    await screen.keys.load();
+    cx.notify();
+    const p = plugins()?.plugins.find((x) => x.name === name);
+    if (!p?.enabled || keysOf(screen, name).asked >= (p.keys ?? []).length) return;
+    await cx.sleep(1000);
+  }
+});
+
 function sheetRows(screen) {
   const { found, label, go, old } = screen.block.sheet;
   const row = (id, title, more) => ({ section: "blocks", id: `sheet-${id}`, title, type: "info", ...more });
   const link = found.readme;
   const cancel = (cx) => screen.back(cx);
   const act = (cx) => { screen.back(cx); go(); };
-  const needs = (found.programs ?? []).some((p) => !p.installed) && /^https:/.test(link ?? "");
   return [
+    ...problems(found).map(({ readme, ...r }, i) => row(`lacks-${i}`, r.title, { note: r.note, ...(readme ? readmeButton(link) : {}) })),
+    ...(old && found.tried && found.tried !== found.commit ? [row("untried", "Newer than the commit tried in Dactyl")] : []),
     row("from", repoOf(found) || found.name, { note: old ? `Commit ${short(old)} -> ${short(found.commit)}` : `Commit ${short(found.commit)}`,
       ...(pageOf(found) ? { type: "button", label: "Open page", press: (cx) => cx.open_url(pageOf(found)) } : {}) }),
-    ...sayings(found).map(([title, what], i) => row(`say-${i}`, title, { note: what,
-      ...(needs && title.startsWith("Not installed") ? { type: "button", label: "Open readme", press: (cx) => cx.open_url(link) } : {}) })),
-    row("go", "A plugin can run programs as you", { type: "button", pinned: true, label, press: act, aside: { label: "Cancel", press: cancel },
+    ...adds(found).map((r) => row(r.id, r.title, { note: r.note })),
+    row("go", "Runs with your full access. Dactyl does not limit it", { type: "button", pinned: true, label, press: act, aside: { label: "Cancel", press: cancel },
       enter: found.mac_only?.length ? cancel : act }),
   ];
 }
@@ -70,18 +104,25 @@ function sheetRows(screen) {
 const nameWords = (p) => [p.name, p.description, ...["actions", "blocks"].flatMap((k) => (p[k] ?? []).map((x) => x.title))].join(" ");
 
 export function pluginListRows(screen, add_) {
-  const now = plugins();
-  if (!now) return;
+  const now = plugins() ?? {};
+  const why = unread();
+  if (!now.plugins && !why) return;
   let head, about;
   const group = (title, line) => { [head, about] = screen.query.trim() ? [] : [title, line]; };
   const add = (id, title, control, more) => { add_("blocks", id, title, control, { ...more, head, about }); head = about = undefined; };
 
   group("Plugins");
+  if (why) {
+    add("plugin-unread", "Could not read the plugin list", { type: "button", label: "Try again", press: (cx) => work(screen, cx, "plugin-unread", "Reading...", loadPlugins) },
+      { note: noteOf(screen, "plugin-unread", sentence(why)), bad: !screen.plugBusy, words: "plugin" });
+  }
+  if (!now.plugins) return;
+  if (now.needs) add("plugin-lua", now.needs, { type: "info" }, { words: "plugin" });
   for (const p of now.plugins) {
     const at = `plugin-${p.name}`;
-    const error = p.error ? (p.enabled || now.needs ? p.error : `Off, it did not load. ${p.error}`) : null;
+    const error = p.failed ? (p.enabled ? "It did not load" : "Off, it did not load") : p.error ? sentence(p.error) : null;
     add(at, p.name, { type: "switch", value: p.enabled, set: (cx, on) => turn(screen, cx, at, p, on) }, {
-      note: noteOf(screen, at, error ?? [p.description, `Commit ${short(p.commit)}`].filter(Boolean).join("\n")), bad: Boolean(error) || wrong(screen, at),
+      note: noteOf(screen, at, error ?? [p.description, p.enabled && usage(p, keysOf(screen, p.name).works[0])].filter(Boolean).join("\n")), bad: Boolean(error) || wrong(screen, at),
       aside: { label: "Details", press: (cx) => openPlugin(screen, cx, p.name) }, enter: (cx) => openPlugin(screen, cx, p.name), words: `plugin ${nameWords(p)}`,
     });
   }
@@ -93,16 +134,16 @@ export function pluginListRows(screen, add_) {
   }, { note: noteOf(screen, at), bad: wrong(screen, at), words: "install github link block" });
 
   if (now.more) add("plugin-more", "More plugins", { type: "button", label: "Open page", press: (cx) => cx.open_url(now.more) },
-    { note: "A list kept by people who use Rex. Most were not tried in Dactyl", words: "plugin community find" });
+    { note: "A list kept by people who use Rex", words: "plugin community find" });
 
-  group("Tested", `Written for Rex, and worked unchanged when tried in Dactyl on ${now.tested_on}`);
-  for (const p of now.tested ?? []) {
-    const id = `tested-${p.name}`;
-    const gone = p.programs.filter((x) => !x.installed).map((x) => x.name).join(", ");
-    const note = [`Commit ${short(p.commit)}`, p.note, p.own_setup && "Its own program sets it up", gone && `Not installed on this computer: ${gone}`].filter(Boolean).join("\n");
-    add(id, p.name, p.own_setup ? { type: "button", label: "Open readme", press: (cx) => cx.open_url(p.readme) }
-      : { type: "button", label: "Add", press: (cx) => look(screen, cx, id, p.source, p.commit) },
-    { note: noteOf(screen, id, note), bad: wrong(screen, id), words: "plugin tested" });
+  group("Tried in Dactyl", `Written for Rex by other people. Each one's main action worked here on ${now.tried_on}. Not a security review.`);
+  for (const p of now.tried ?? []) {
+    const id = `tried-${p.name}`;
+    const lacks = needsText(p.programs);
+    add(id, p.name, { type: "button", label: "Add", press: (cx) => look(screen, cx, id, p.source, p.commit) }, {
+      note: noteOf(screen, id, [p.about, p.note, lacks].filter(Boolean).join("\n")), bad: wrong(screen, id), words: "plugin tried",
+      ...(lacks ? { aside: readmeButton(p.readme) } : {}),
+    });
   }
 
   group("From your Rex setup");
@@ -117,9 +158,10 @@ export function pluginListRows(screen, add_) {
 }
 
 function turn(screen, cx, at, p, on) {
-  work(screen, cx, at, on ? "Turning on..." : "Turning off...", async () => {
+  work(screen, cx, at, on ? "Turning on..." : "Turning off...", async (cx) => {
     const done = await turnPlugin(p.name, on);
-    if (done.error) throw new Error(done.plugin?.needs ? done.error : `It did not load, so it is off. ${done.error}`);
+    follow(screen, cx, p.name);
+    if (done.error) throw new Error(done.plugin?.needs ? done.error : "It did not load, so it is off");
     if (on && newsOf(done.added)) notify({ title: `${p.name} is on`, body: newsOf(done.added), level: "success" });
   });
 }
@@ -151,21 +193,29 @@ function pluginPage(screen) {
   const p = plugins()?.plugins.find((x) => x.name === screen.block.plugin);
   if (!p) return [];
   const row = (id, title, more) => ({ section: "blocks", id: `one-${id}`, title, type: "info", note: noteOf(screen, `one-${id}`), bad: wrong(screen, `one-${id}`), ...more });
+  const found = factsOf(p, screen.block.found);
   const options = Object.keys(p.options ?? {}).length ? JSON.stringify(p.options) : "";
   const rows = [
-    row("on", "On", { type: "switch", value: p.enabled, set: (cx, on) => turn(screen, cx, "one-on", p, on), note: noteOf(screen, "one-on", p.error), bad: Boolean(p.error) || wrong(screen, "one-on") }),
+    row("on", "On", { type: "switch", value: p.enabled, set: (cx, on) => turn(screen, cx, "one-on", p, on), note: noteOf(screen, "one-on", p.failed || !p.error ? undefined : sentence(p.error)), bad: Boolean(p.error) || wrong(screen, "one-on") }),
+    ...(p.failed ? [row("failed", "It did not load", { note: p.error, bad: true })] : []),
+    ...problems(found).map(({ readme, ...r }, i) => row(`lacks-${i}`, r.title, { note: r.note, ...(readme ? readmeButton(found.readme) : {}) })),
     row("commit", `Commit ${short(p.commit)}`, { type: "button", label: "Check for update", press: (cx) => newer(screen, cx, p),
       note: noteOf(screen, "one-commit", screen.block.fresh ? "Up to date" : p.ref ? `From ${p.ref}` : undefined) }),
   ];
   if (pageOf(p)) rows.push(row("source", "Source", { type: "button", label: "Open page", press: (cx) => cx.open_url(p.source), note: repoOf(p) }));
-  sayings(factsOf(p, screen.block.found)).forEach(([title, note], i) => rows.push(row(`say-${i}`, title, { note })));
+  const keys = keysOf(screen, p.name);
+  for (const r of adds(found)) {
+    if (r.id !== "keys" || !p.enabled || !keys.asked) rows.push(row(r.id, r.id === "keys" && p.enabled ? "Keys" : r.title, { note: r.note }));
+    else rows.push(row("keys", "Keys", { note: [keys.works.join(", "), ...keys.used].filter(Boolean).join("\n") || "None are set",
+      ...(keys.used.length ? { type: "button", label: "Change", press: (cx) => screen.go(cx, "keyboard") } : {}) }));
+  }
   rows.push(
     row("options", "Options", {
-      type: "pick", value: options, text: options, shown: options || "None", message: 'A JSON object, such as {"key": "ctrl+o"}. The names are in the plugin\'s readme',
+      type: "pick", value: options, text: options, shown: "Set", note: noteOf(screen, "one-options", options || undefined), message: 'A JSON object, such as {"key": "ctrl+o"}. The names are in the plugin\'s readme',
       typed: (q) => [{ value: q, label: q ? `Use ${q}` : "None" }],
       set: (cx, v) => work(screen, cx, "one-options", "Saving...", () => setOptions(p.name, v || "{}")),
     }),
-    row("remove", "Remove", { type: "button", label: "Remove", press: (cx) => screen.openPick(cx, {
+    row("remove", "Delete its files and options", { type: "button", label: "Remove", press: (cx) => screen.openPick(cx, {
       title: `Remove ${p.name}?`, message: "Its files and options are deleted.", confirm: true, value: "no",
       typed: () => [{ value: "no", label: "Cancel" }, { value: "yes", label: "Remove" }],
       set: (cx, v) => { if (v === "yes") work(screen, cx, "one-remove", "Removing...", async (cx) => { await removePlugin(p.name); if (screen.block?.plugin === p.name) screen.back(cx); }); },
@@ -179,9 +229,10 @@ function newer(screen, cx, p) {
     const got = await newerOf(p.name);
     if (screen.block?.plugin !== p.name || screen.pick) return;
     if (got.new === got.old) { screen.block = { ...screen.block, fresh: true }; return; }
-    const go = () => work(screen, cx, `plugin-${p.name}`, "Updating...", async () => {
+    const go = () => work(screen, cx, `plugin-${p.name}`, "Updating...", async (cx) => {
       const done = await updatePlugin(p.name, got.new);
-      if (done.error) throw new Error(`The new version did not load, so it is off. ${done.error}`);
+      follow(screen, cx, p.name);
+      if (done.error) throw new Error("The new version did not load, so it is off");
       notify({ title: `${p.name} updated to ${short(got.new)}`, level: "success" });
     });
     screen.back(cx);

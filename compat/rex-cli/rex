@@ -3227,7 +3227,7 @@ COMMANDS = {
     ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
     ("plugin", "add"): (cmd_in("pluginmanager", "add"), spec("--yes! --off! --commit= --json!"), "LINK|OWNER/REPO[@REF] [--yes] [--off]", "show what a plugin does, ask, then add it and turn it on"),
     ("plugin", "check"): (cmd_in("pluginmanager", "check"), spec("--commit= --json!"), "FOLDER|LINK|OWNER/REPO", "say what a plugin adds, runs and is missing here, without running it"),
-    ("plugin", "list"): (cmd_in("pluginmanager", "list"), spec("--tested! --json!"), "[--tested]", "list plugins and the ones a rex setup brought, or the ones that were tried in dactyl"),
+    ("plugin", "list"): (cmd_in("pluginmanager", "list"), spec("--tried! --json!"), "[--tried]", "list plugins and the ones a rex setup brought, or published ones that were tried in dactyl"),
     ("plugin", "info"): (cmd_in("pluginmanager", "info"), spec("--json!"), "NAME", "show a plugin's source, commit, state and what it adds"),
     ("plugin", "update"): (cmd_in("pluginmanager", "update"), spec("--yes! --check! --commit= --json!"), "[NAME] [--check] [--yes]", "show a newer commit, ask, then change to it"),
     ("plugin", "enable"): (cmd_in("pluginmanager", "enable"), spec("--json!"), "NAME", "turn a plugin on"),

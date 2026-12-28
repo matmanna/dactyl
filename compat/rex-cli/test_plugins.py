@@ -25,6 +25,7 @@ sys.path[:0] = [HERE]
 os.environ.update(ENV)
 import pluginmanager as pm  # noqa: E402
 import pluginstore as store  # noqa: E402
+import rexkeys  # noqa: E402
 
 passed = failed = skipped = 0
 LUA = any(shutil.which(n) for n in ("luajit", "lua5.1", "lua51", "lua"))
@@ -270,7 +271,7 @@ for limits, said in (("5, 1 << 20", "files"), ("5000, 10", "larger")):
     p = subprocess.run([sys.executable, "-B", "-c", small % (HERE, limits, link("me/huge"), REX)], env=ENV, capture_output=True, text=True, timeout=60)
     check("too many " + said, p.returncode == 1 and said in p.stderr and not os.path.exists(PLUGINS), p.stderr + p.stdout)
 repo("me/program", {"main.go": "", "go.mod": ""})
-check("a repository with no lua", "no lua" in plugin("add", link("me/program"), "--yes")[2])
+check("a repository with no lua", "no plugin found in me/program. if it has its own installer, follow its readme" in plugin("add", link("me/program"), "--yes")[2])
 check("a repository that is not there", plugin("add", link("me/nothing"), "--yes")[0] == 1)
 repo("me/hooked", {"init.lua": "", ".gitattributes": "* filter=evil\n",
                    ".gitmodules": '[submodule "x"]\n\tpath = x\n\turl = file://%s/me/many\n' % REPOS})
@@ -387,31 +388,40 @@ check("and writes nothing to it, and makes no init.lua", before == times() and n
 
 listing = data("list")
 
-# ---- the tested ones
+listed_keys = rexkeys.sync(ROOT + "/no-window", {"actions": [{"name": "good", "title": "Good"}], "bindings": [{"key": "ctrl+shift+g", "action": "good", "managed": "me/good"}]}, None)
+check("the window's list of keys says which plugin asked", [(k["keys"], k["managed"]) for k in listed_keys] == [("ctrl-shift-g", "me/good")], listed_keys)
+
+# ---- the ones tried in dactyl
 with open(os.path.join(HERE, "..", "acceptance", "plugins.json")) as f:
     accepted = {p["repo"]: p for p in json.load(f)["plugins"]}
-day, ran = pm.tested()
+day, ran = pm.tried()
 check("the list says when it was tried", re.fullmatch(r"\d{4}-\d\d-\d\d", day), day)
-check("each tested plugin is at the commit the acceptance run has", ran and all(t["commit"] == accepted[t["name"]]["commit"] for t in ran), ran)
+check("each plugin is at the commit the acceptance run has", ran and all(t["commit"] == accepted[t["name"]]["commit"] for t in ran), ran)
 check("and has a licence", all(accepted[t["name"]]["licence"] != "none given" for t in ran))
-check("list has them for the settings page", listing["tested"] == ran and listing["tested_on"] == day, listing["tested"])
+check("list has the ones that can be added for the settings page", listing["tried"] == [t for t in ran if not t["own_setup"]] and listing["tried_on"] == day, listing["tried"])
+check("each of those says what it does in a short line", all(t["about"] and len(t["about"]) < 60 for t in listing["tried"]), listing["tried"])
 for t in ran:
     source = pm.parse(t["source"])
     check(t["name"] + " has a link that add takes", source.name == t["name"] and source.url == "https://github.com/" + t["name"], t["source"])
-code, out, err = plugin("list", "--tested")
-check("list --tested names each with the command that adds it", code == 0 and all(t["name"] in out for t in ran) and
+code, out, err = plugin("list", "--tried")
+check("list --tried names each with the command that adds it", code == 0 and all(t["name"] in out for t in ran) and
       all(("--commit " + t["commit"] in out) != t["own_setup"] for t in ran), out + err)
-check("list --tested --json", data("list", "--tested") == {"tested_on": day, "plugins": ran})
-keep = pm.TESTED
-pm.TESTED = ROOT + "/tested.json"
-with open(pm.TESTED, "w") as f:
-    json.dump({"tested_on": day, "plugins": [{"name": "me/many", "source": "https://github.com/me/many", "commit": two, "programs": ["no-such-a or no-such-b", "no-such-c or sh"]}]}, f)
-seen = pm.facts(REPOS + "/me/many", pm.Source("me/many", None, commit=two))["programs"]
-check("a tested commit brings the programs it needs", seen == [{"name": "no-such-a or no-such-b", "installed": False}, {"name": "no-such-c or sh", "installed": True}], seen)
+check("list --tried --json", data("list", "--tried") == {"tried_on": day, "plugins": ran})
+keep = pm.TRIED
+pm.TRIED = ROOT + "/tried.json"
+with open(pm.TRIED, "w") as f:
+    json.dump({"tried_on": day, "plugins": [{"name": "me/many", "source": "https://github.com/me/many", "commit": two, "programs": ["no-such-a or no-such-b", "no-such-c or sh"]}]}, f)
+seen = pm.facts(REPOS + "/me/many", pm.Source("me/many", "https://github.com/me/many", commit=two))
+check("a tried commit brings the programs it needs", seen["programs"] == [{"name": "no-such-a or no-such-b", "installed": False, "unnamed": True},
+                                                                   {"name": "no-such-c or sh", "installed": True, "unnamed": True}] and seen["tried"] == two, seen)
+check("and the text names only what is in its source", not any(l.startswith("programs named") for l in pm.lines(seen)) and any(l.startswith("not installed: no-such-a") for l in pm.lines(seen)), pm.lines(seen))
+later = pm.facts(REPOS + "/me/many", pm.Source("me/many", "https://github.com/me/many", commit=one))
+check("another commit of it knows the tried one", later["tried"] == two and later["programs"] == [], later)
+check("a repository of that name elsewhere is not it", pm.facts(REPOS + "/me/many", pm.Source("me/many", "https://example.com/me/many", commit=two))["tried"] is None)
 pm.save("me/many/plugins/a", lock={"source": "x", "commit": two})
-check("one that is installed leaves the list", pm.listing()["tested"] == [])
+check("one that is installed leaves the list", pm.listing()["tried"] == [])
 pm.save("me/many/plugins/a", lock=False)
-pm.TESTED = keep
+pm.TRIED = keep
 
 shutil.rmtree(ROOT)
 print("plugin manager passed: %d, failed: %d%s" % (passed, failed, ", skipped: %d, there is no lua" % skipped if skipped else ""))
