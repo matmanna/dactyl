@@ -38,6 +38,7 @@ export function parseBlocks(text) {
       title: typeof t.title === "string" && t.title.trim() && t.title !== t.flavor ? t.title.trim() : named(t.flavor),
       about: typeof t.description === "string" ? t.description : "",
       plugin: typeof t.plugin === "string" ? t.plugin : "",
+      managed: typeof t.managed === "string" ? t.managed : "",
       reason: state === "available" ? null : state.replace(/^unavailable:\s*/, ""),
       options,
       needs,

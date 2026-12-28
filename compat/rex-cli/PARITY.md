@@ -169,7 +169,7 @@ flags
 | `rex block ls` | `terminal.list` | works | |
 | `rex block inspect [BLOCK]` | `terminal.list`, the lua block's socket | works | lists the methods `block call` takes, a lua block's own included |
 | `rex block focus [BLOCK]` | `pane.focus` | works | window |
-| `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does |
+| `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does. `managed` names the plugin that `dactyl plugin` added it with |
 | `rex block send [TEXT]` | same as `rex send` | works | |
 | `rex block send-key KEY...` | same as `rex send-key` | partial | |
 | `rex block capture` | same as `rex capture` | works | |

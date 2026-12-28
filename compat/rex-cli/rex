@@ -1210,11 +1210,9 @@ def cmd_browser(ctx, opts, pos, command):
 def lua_block_types():
     """Block types the dactyl-lua configuration file declares, through dactyl-block."""
     runner = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "rex-lua", "dactyl-block")
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    paths = [os.environ.get("DACTYL_LUA_CONFIG"), os.environ.get("REX_CONFIG"),
-             os.path.join(base, "dactyl", "init.lua"), os.path.join(base, "rex", "init.lua")]
-    config = next((p for p in paths if p and os.path.isfile(p)), None)
-    if not config or not os.path.isfile(runner):
+    module = sibling("luahost")
+    config = module.config_file() if module else None
+    if not config or not os.path.isfile(config) or not os.path.isfile(runner):
         return runner, config, []
     try:
         r = subprocess.run([sys.executable, "-B", runner, "types", "--json", "--config", config],
@@ -1259,7 +1257,7 @@ def block_types():
     _, config, lua_types = lua_block_types()
     types += [{"flavor": t["flavor"], "description": t.get("description") or t["title"], "title": t["title"],
                "state": "available", "keys": t.get("keys") or [],
-               **({"options_schema": t["options_schema"]} if t.get("options_schema") else {})} for t in lua_types]
+               **{k: t[k] for k in ("options_schema", "managed") if t.get(k)}} for t in lua_types]
     module = sibling("plugins")
     found = module.report(config) if module and config else None
     if found:
@@ -3194,6 +3192,15 @@ COMMANDS = {
     ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and give its token once, in a private file when run in a terminal"),
     ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
     ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
+    ("plugin", "add"): (cmd_in("pluginmanager", "add"), spec("--yes! --off! --commit= --json!"), "LINK|OWNER/REPO[@REF] [--yes] [--off]", "show what a plugin does, ask, then add it and turn it on"),
+    ("plugin", "check"): (cmd_in("pluginmanager", "check"), spec("--commit= --json!"), "FOLDER|LINK|OWNER/REPO", "say what a plugin adds, runs and is missing here, without running it"),
+    ("plugin", "list"): (cmd_in("pluginmanager", "list"), spec("--json!"), "", "list plugins, and the ones a rex setup brought"),
+    ("plugin", "info"): (cmd_in("pluginmanager", "info"), spec("--json!"), "NAME", "show a plugin's source, commit, state and what it adds"),
+    ("plugin", "update"): (cmd_in("pluginmanager", "update"), spec("--yes! --check! --commit= --json!"), "[NAME] [--check] [--yes]", "show a newer commit, ask, then change to it"),
+    ("plugin", "enable"): (cmd_in("pluginmanager", "enable"), spec("--json!"), "NAME", "turn a plugin on"),
+    ("plugin", "disable"): (cmd_in("pluginmanager", "disable"), spec("--json!"), "NAME", "turn a plugin off, and keep it"),
+    ("plugin", "options"): (cmd_in("pluginmanager", "options"), {}, "NAME [JSON]", "show or change the options a plugin is given"),
+    ("plugin", "remove"): (cmd_in("pluginmanager", "remove"), {}, "NAME", "remove a plugin and everything kept for it"),
     ("prompts", "ls"): (cmd_in("agentprompts", "ls"), spec("--json!"), "", "list agents that wait for your permission"),
     ("prompts", "show"): (cmd_in("agentprompts", "show"), {}, "TERMINAL", "print what an agent asks"),
     ("prompts", "approve"): (cmd_in("agentprompts", "approve"), {}, "TERMINAL", "read what an agent asks and say yes once (claude code)"),

@@ -15,7 +15,7 @@ export const blocks = () => (Array.isArray(shared(KEY)) ? shared(KEY) : []);
 
 export const problem = () => shared(PROBLEM) ?? null;
 
-async function onCore() {
+export async function onCore() {
   return ((await readTextFile(`${appHome()}/dactyl/core`)) ?? "").trim() !== "herdr";
 }
 

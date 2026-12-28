@@ -15,7 +15,7 @@ syntax() {
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py clients/linux/browser/*.py clients/linux/browser/dactyl-browser \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/luahost.py compat/rex-lua/luablock.py compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-lua/plugins.py compat/rex-lua/rexplugin.py compat/rex-lua/blockapi.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py compat/rex-lua/coreconn.py services/install/test-windows.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/luahost.py compat/rex-lua/luablock.py compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-lua/plugins.py compat/rex-lua/pluginstore.py compat/rex-lua/rexplugin.py compat/rex-lua/blockapi.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/pluginmanager.py compat/rex-cli/test_plugins.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py compat/rex-lua/coreconn.py services/install/test-windows.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
@@ -36,6 +36,7 @@ mods() {
   node clients/linux/tools/test-motion.mjs
   node clients/linux/tools/test-settings.mjs
   node clients/linux/tools/test-settings-blocks.mjs
+  node clients/linux/tools/test-plugins.mjs
   node clients/linux/tools/test-shortcuts.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs
@@ -76,6 +77,7 @@ bench() {
 
 install() {
   python3 -B compat/rex-cli/test_cache.py
+  python3 -B compat/rex-cli/test_plugins.py
   bash services/install/test-update.sh
   bash services/install/test-macos.sh
   bash services/install/test-uninstall.sh
