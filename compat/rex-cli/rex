@@ -263,7 +263,16 @@ class Core:
             if not self._fill(deadline):
                 return None
         line, self.buf = self.buf.split(b"\n", 1)
-        return json.loads(line)
+        return self._message(line)
+
+    def _message(self, data):
+        try:
+            message = json.loads(data)
+        except ValueError:
+            message = None
+        if not isinstance(message, dict):
+            raise Fail(UNREACHABLE, f"rex: {self.ctx.dcore} did not answer as dactyl-core does")
+        return message
 
     def frame(self, deadline):
         while True:
@@ -293,7 +302,8 @@ class Core:
                 self.proc.stdin.write(data + b"\n")
                 self.proc.stdin.flush()
         except OSError:
-            raise Fail(UNREACHABLE, "rex: cannot reach dactyl-core")
+            # it hung up; what it said first tells why
+            pass
         while True:
             if self.framed and not plain:
                 got = self.frame(deadline)
@@ -303,7 +313,7 @@ class Core:
                 if channel != 0:
                     self.pending.append(got)
                     continue
-                reply = json.loads(payload)
+                reply = self._message(payload)
             else:
                 reply = self._line(deadline)
                 if reply is None:
@@ -515,13 +525,17 @@ def need(kind, text, items, positional=False):
     return hit
 
 
+def elsewhere(ctx):
+    core = os.environ.get("DC_TERMINAL_SOCKET")
+    return bool(ctx.machine or (ctx.socket_path() != core if core else ctx.socket or os.environ.get("DC_SESSION")))
+
+
 def env_block(ctx, pool):
-    name = os.environ.get("REX_BLOCK")
-    if not name and not (ctx.socket or ctx.machine or os.environ.get("DC_SESSION")):
-        name = os.environ.get("DC_TERMINAL_ID")
-    if not name:
+    own = os.environ.get("DC_TERMINAL_ID")
+    raw = (os.environ.get("REX_BLOCK") or own or "").split(":", 1)[-1]
+    # the terminal's own address means nothing to another core
+    if not raw or raw == own and elsewhere(ctx):
         return None
-    raw = name.split(":", 1)[-1]
     return next((b for b in pool if b["addr"] == raw and b["live"]), None)
 
 
@@ -714,10 +728,22 @@ def wait_exit(ctx, addr, deadline):
         stream.close()
 
 
+def flavor_of(rec):
+    """a block's type, read from the command line it was started with"""
+    argv = rec.get("argv") or []
+    if argv and os.path.basename(argv[0]) == "dactyl-browser":
+        return BROWSER
+    for program, word, flavor in zip(argv[:4], argv[1:], argv[2:]):
+        if word == "run" and os.path.basename(program) in ("plugins.py", "dactyl-block"):
+            return flavor
+    return FLAVOR
+
+
 def block_view(b):
     rec = b["rec"]
+    flavor = flavor_of(rec)
     out = {
-        "block_id": b["id"], "label": b["label"], "creator_name": CREATOR, "flavor": FLAVOR,
+        "block_id": b["id"], "label": b["label"], "creator_name": flavor.rpartition(".")[0], "flavor": flavor,
         "session_id": b["session"]["id"] if b["session"] else None,
         "window_id": b["window"]["id"] if b["window"] else None,
         "placement": "window" if b["window"] else "detached",
@@ -879,8 +905,23 @@ def worktrees(ctx):
         fields = dict((line.split(" ", 1) + [""])[:2] for line in text.splitlines() if line)
         if fields:
             out.append({"path": fields["worktree"], "branch": fields.get("branch", "").removeprefix("refs/heads/") or None,
-                        "bare": "bare" in fields, "main": not out})
+                        "commit": fields.get("HEAD"), "bare": "bare" in fields, "main": not out,
+                        "locked": "locked" in fields, "missing": "prunable" in fields})
     return out
+
+
+def pick_worktree(trees, name):
+    want = os.path.realpath(name)
+    tree = next((t for t in trees if t["branch"] == name), None) or next((t for t in trees if t["path"] == want), None)
+    if not tree:
+        raise Fail(NOT_FOUND, f'Error: worktree "{name}" not found')
+    return tree
+
+
+def commits_only_in(tree, cwd):
+    """how many commits no other branch, tag or remote has"""
+    but = ["--exclude=" + tree["branch"]] if tree["branch"] else []
+    return int(git(["rev-list", "--count", tree["commit"], "--not", *but, "--branches", "--tags", "--remotes"], cwd=cwd).stdout)
 
 
 def in_worktree(trees, path):
@@ -888,7 +929,7 @@ def in_worktree(trees, path):
     def owner(cwd):
         inside = [t["path"] for t in trees if cwd == t["path"] or cwd.startswith(t["path"].rstrip("/") + "/")]
         return max(inside, key=len, default=None)
-    return lambda b: not b["rec"].get("machine") and owner(b["rec"].get("cwd") or "") == path
+    return lambda b: not b["rec"].get("machine") and owner((b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd") or "") == path
 
 
 def worktree_folder(main, branch, app_home):
@@ -963,17 +1004,63 @@ def cmd_worktree_rm(ctx, opts, pos, command):
     if len(pos) != 1:
         raise Fail(USAGE, "rex: worktree rm takes one BRANCH or PATH")
     trees = worktrees(ctx)
-    want = os.path.realpath(pos[0])
-    tree = next((t for t in trees if t["branch"] == pos[0]), None) or next((t for t in trees if t["path"] == want), None)
-    if not tree:
-        raise Fail(NOT_FOUND, f'Error: worktree "{pos[0]}" not found')
+    tree = pick_worktree(trees, pos[0])
     if tree["main"]:
         raise Fail(FAILED, "rex: that is the repository's main worktree")
     here = in_worktree(trees, tree["path"])
     held = [b["id"] for b in ctx.world.blocks if here(b)]
     if held:
         raise Fail(FAILED, "rex: terminals still run there: " + " ".join(held))
-    git(["worktree", "remove", "--", tree["path"]], cwd=trees[0]["path"])
+    main, branch = trees[0]["path"], tree["branch"]
+    if opts.get("branch") and not branch:
+        raise Fail(USAGE, "rex: that worktree has no branch")
+    alone = commits_only_in(tree, main) if opts.get("branch") or not branch else 0
+    if alone:
+        count = f"{alone} commit" + ("" if alone == 1 else "s")
+        raise Fail(FAILED, f'rex: "{branch}" has {count} found nowhere else; without --branch the branch stays' if branch
+                   else f"rex: it has {count} on no branch; make a branch there first")
+    git(["worktree", "remove", "--", tree["path"]], cwd=main)
+    if opts.get("branch"):
+        git(["branch", "-q", "-D", "--", branch], cwd=main)
+
+
+def cmd_worktree_rename(ctx, opts, pos, command):
+    if len(pos) != 2:
+        raise Fail(USAGE, "rex: worktree rename takes BRANCH|PATH and a new name")
+    trees, name = worktrees(ctx), pos[1]
+    tree = pick_worktree(trees, pos[0])
+    main, path, old = trees[0]["path"], tree["path"], tree["branch"]
+    if git(["check-ref-format", "--branch", name], check=False).returncode != 0:
+        raise Fail(USAGE, f'rex: "{name}" is not a branch name git takes')
+    why = ("that is the repository's main worktree" if tree["main"] else "that worktree has no branch" if not old
+           else "its folder is gone" if tree["missing"] else "that worktree is locked" if tree["locked"]
+           else "its branch is checked out in another worktree too" if sum(t["branch"] == old for t in trees) > 1 else None)
+    if why:
+        raise Fail(FAILED, "rex: " + why)
+    # a folder named after its branch gets the new name, as in the window (dactyl-worktrees.js)
+    to = os.path.join(os.path.dirname(path), name.replace("/", "-")) if os.path.basename(path) == old.replace("/", "-") else path
+    if to != path and os.path.lexists(to):
+        raise Fail(FAILED, "rex: there is already a folder at " + shown(to))
+    here = in_worktree(trees, path)
+    held = [s for s in ctx.world.sessions if s["label"] == old and any(here(b) for b in s["blocks"])]
+    if to != path:
+        git(["worktree", "move", "--", path, to], cwd=main)
+    done = git(["branch", "-m", "--", old, name], cwd=main, check=False)
+    if done.returncode != 0:
+        if to != path:
+            git(["worktree", "move", "--", to, path], cwd=main)
+        raise Fail(FAILED, "rex: " + (done.stderr.strip() or "git failed"))
+    for s in held:
+        rename_session(ctx, s, name)
+    # the core looks at its terminals' folders twice a second, and until then a remove would not see them
+    for _ in range(20):
+        ctx._world = None
+        if to == path or not any(here(b) for b in ctx.world.blocks if b["live"]):
+            break
+        time.sleep(0.1)
+    for ref in git(["for-each-ref", "--format=%(refname:short)", "refs/remotes/*/" + old], cwd=main).stdout.split():
+        sys.stderr.write(f"rex: {shown(ref)} keeps its name\n")
+    emit_json({"branch": name, "path": to, "session_ids": [s["id"] for s in held]}) if opts.get("json") else emit(to)
 
 
 # ---- windows
@@ -1210,11 +1297,9 @@ def cmd_browser(ctx, opts, pos, command):
 def lua_block_types():
     """Block types the dactyl-lua configuration file declares, through dactyl-block."""
     runner = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "rex-lua", "dactyl-block")
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    paths = [os.environ.get("DACTYL_LUA_CONFIG"), os.environ.get("REX_CONFIG"),
-             os.path.join(base, "dactyl", "init.lua"), os.path.join(base, "rex", "init.lua")]
-    config = next((p for p in paths if p and os.path.isfile(p)), None)
-    if not config or not os.path.isfile(runner):
+    module = sibling("luahost")
+    config = module.config_file() if module else None
+    if not config or not os.path.isfile(config) or not os.path.isfile(runner):
         return runner, config, []
     try:
         r = subprocess.run([sys.executable, "-B", runner, "types", "--json", "--config", config],
@@ -1252,19 +1337,19 @@ def block_types():
                           "env": "object of strings"}}]
     if os.path.isfile(os.path.join(BROWSER_HOME, "dactyl-browser")):
         types.append({"flavor": BROWSER, "title": "Browser", "state": "available",
-                      "description": "web pages in a pane, drawn by Chrome or Chromium",
+                      "description": "Web pages in a pane, drawn by Chrome or Chromium",
                       "settings_schema": browser_module("config").schema(),
                       "options_schema": {"type": "object", "properties": {
                           "url": {"type": "string", "title": "Address", "description": "the page to open first"}}}})
     _, config, lua_types = lua_block_types()
     types += [{"flavor": t["flavor"], "description": t.get("description") or t["title"], "title": t["title"],
                "state": "available", "keys": t.get("keys") or [],
-               **({"options_schema": t["options_schema"]} if t.get("options_schema") else {})} for t in lua_types]
+               **{k: t[k] for k in ("options_schema", "managed") if t.get(k)}} for t in lua_types]
     module = sibling("plugins")
     found = module.report(config) if module and config else None
     if found:
         for flavor, (decl, entry) in module.flavors(found).items():
-            down = module.availability(decl)
+            down = module.availability(decl) or entry.get("problem") and {"reason": entry["problem"][0]}
             types.append({"flavor": flavor, "title": entry.get("title") or flavor.rpartition(".")[2].capitalize(),
                           "description": entry.get("description") or "a block of the plugin " + decl["name"],
                           "state": "unavailable: " + down["reason"] if down else "available",
@@ -1384,8 +1469,9 @@ def cmd_block_ls(ctx, opts, pos, command):
         path = (b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd")
         return path if ctx.machine or "/" in b["addr"] else rexapps.short(path)
 
-    table(["ID", "LABEL", "WINDOW", "STATE", "PROGRAM", "CWD"],
-          [[show_id(b["id"], opts), b["label"], show_id(b["window"]["id"], opts) if b["window"] else "-",
+    table(["ID", "LABEL", "FLAVOR", "WINDOW", "STATE", "PROGRAM", "CWD"],
+          [[show_id(b["id"], opts), b["label"], flavor_of(b["rec"]).removeprefix(CREATOR + "."),
+            show_id(b["window"]["id"], opts) if b["window"] else "-",
             "running" if b["live"] else "exited",
             (b["rec"].get("foreground") or {}).get("name") or (b["rec"].get("argv") or [""])[0],
             folder(b)] for b in blocks])
@@ -1721,6 +1807,9 @@ def lua_call(ctx, method, args):
     """one rex api method, answered the way a script would get it"""
     module = lua(ctx)
     host = module.Host({"window": bool(ctx.app_status()), "block": None})
+    if host.window:
+        host.herdr_app = ctx.app
+        os.environ.setdefault("HERDR_APP_HOME", ctx.app_home())
     try:
         return host.op_call({"method": method, "args": args})
     except module.Failure as e:
@@ -1909,26 +1998,24 @@ def cmd_do(ctx, opts, pos, command, original=()):
         args[k] = typed(v)
     if name.startswith((CREATOR + ".", CREATOR_ALIAS + ".")):
         return cmd_block_call(ctx, opts, [name, json.dumps(args)], None)
-    mapped = lua(ctx).CLIENT_ACTIONS.get(name)
+    mapped = name in lua(ctx).CLIENT_ACTIONS or name in sibling("clientactions").OWN
     if not mapped:
         for creator in block_creators():
             if name.startswith(creator + "."):
                 return cmd_block_call(ctx, opts, [name[len(creator) + 1:], json.dumps(args)], None)
     ctx.check_client()
     if mapped:
-        command_name, spec = mapped
-        given, args = args, {}
-        unknown = sorted(set(given) - {k for k in spec if not k.startswith("=")})
-        if unknown:
-            raise Fail(USAGE, f"rex: {name} has no argument {unknown[0]!r}")
-        for source, target in spec.items():
-            if source.startswith("="):
-                args[source[1:]] = target
-            elif source in given:
-                args[target] = given[source]
-        if command_name == "terminal.send_key" and "keys" in args:
-            args["keys"] = lua(ctx).herdr_key(str(args["keys"]))
-        name = command_name
+        wrong = sibling("clientactions").wrong(name, args)
+        if wrong:
+            raise Fail(USAGE, "rex: " + wrong)
+        if not ctx.app_status():
+            raise Fail(UNREACHABLE, "rex: the dactyl window is not running")
+        request = {"action": name, "args": args}
+        if opts.get("block") is not None:
+            request["block_id"] = pick_block(ctx, opts)["addr"]
+        ctx.note(f"window: {name} {json.dumps(args)}")
+        result = lua_call(ctx, "client.perform", request)
+        return emit_json(result) if opts.get("json") else None
     if opts.get("block") is not None:
         block = pick_block(ctx, opts)
         if name in ("pane.split", "pane.zoom", "pane.close", "pane.resize", "pane.rename", "pane.swap", "pane.focus"):
@@ -1949,6 +2036,8 @@ def cmd_keymap(ctx, opts, pos, command):
     try:
         with open(path) as f:
             data = json.load(f)
+    except FileNotFoundError:
+        data = {}
     except (OSError, ValueError) as e:
         raise Fail(FAILED, f"rex: cannot read {path}: {e}")
     bindings = []
@@ -1965,8 +2054,8 @@ def cmd_keymap(ctx, opts, pos, command):
             if arg not in (None, ""):
                 entry["args"] = arg
             bindings.append(entry)
-    blocks = block_bindings()
-    bindings += blocks
+    own, blocks = config_bindings()
+    bindings += own + blocks
     if opts.get("json"):
         return emit_json({"bindings": bindings, "modes": [], "problems": []})
     head = ["KEY", "ACTION", "ARGS", "SCOPE"]
@@ -1978,14 +2067,14 @@ def cmd_keymap(ctx, opts, pos, command):
     table(head, rows)
 
 
-def block_bindings():
-    """rex.bind in the configuration file on a lua block's method"""
+def config_bindings():
+    """rex.bind in the configuration file: on the window's actions and functions, and on a lua block's method"""
     module = sibling("plugins")
     config = module.lua().config_file() if module else None
     if not config:
-        return []
+        return [], []
     found = module.report(config)
-    out = []
+    own, out = [], []
     for b in found.get("bindings") or []:
         action = b.get("action") or ""
         flavor = next((t["flavor"] for t in found["block_types"] if action.startswith(t["flavor"] + ".")), None)
@@ -1995,7 +2084,10 @@ def block_bindings():
             if b.get("args"):
                 entry["args"] = b["args"]
             out.append(entry)
-    return out
+        elif b.get("key"):
+            own.append({"keys": b["key"].split(">"), "action": action or "(function)", "mode": b.get("mode"),
+                        "source": os.path.join(os.path.dirname(config), b["source"]), **({"args": b["args"]} if b.get("args") else {})})
+    return own, out
 
 
 # ---- events and waiting
@@ -2226,7 +2318,8 @@ def cmd_api_call(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: api call takes METHOD [ARGS]")
     method, args = pos[0], json_arg(pos[1] if len(pos) > 1 else None)
-    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", "server.whoami",
+    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", "server.whoami", "server.version",
+            "server.config_reload", "target.",
             "client.", "hosts.", CREATOR + ".")
     if not method.startswith(ours):
         return emit_json(ctx.core.call(method, args))
@@ -2275,7 +2368,7 @@ def cmd_api_describe(ctx, opts, pos, command):
     _, ours, core = api_methods(ctx)
     entry = next((m for m in ours + core if m["name"] == pos[0]), None)
     if entry is None:
-        raise Fail(NOT_FOUND, f'Error: method "{pos[0]}" not found')
+        raise Fail(NOT_FOUND, f'Error: API method "{pos[0]}" not found')
     if opts.get("json"):
         return emit_json(entry)
     emit(f"Method: {entry['name']}")
@@ -2336,9 +2429,12 @@ def cmd_server_start(ctx, opts, pos, command):
 
 
 def cmd_server_status(ctx, opts, pos, command):
-    info = server_info(ctx.core.call("server.status"), ctx)
+    status = ctx.core.call("server.status")
+    info = server_info(status, ctx)
     info["sessions"] = len(ctx.world.sessions)
-    module = sibling("plugins")
+    module, about = sibling("plugins"), sibling("serverinfo")
+    if about and not ctx.machine:
+        info.update(about.fields(status, info["sessions"], module.lua().config_file(), ctx.socket_path()))
     if module:
         found = module.report(module.lua().config_file())
         if found["plugins"]:
@@ -2495,6 +2591,7 @@ def cmd_whoami(ctx, opts, pos, command):
                      "block_id": block["id"] if block else None},
         "version": VERSION,
     }
+    info.update({k: v for k, v in info["location"].items() if v})
     if opts.get("json"):
         return emit_json(info)
     emit(f"user     {user} (uid {os.getuid()})")
@@ -2511,10 +2608,15 @@ def cmd_version(ctx, opts, pos, command):
     except Fail:
         core = None
     major, minor, patch = (int(x) for x in VERSION.split("."))
+    about = sibling("serverinfo")
+    api = about.version() if about else {}
     if opts.get("json"):
         return emit_json({"name": "dactyl rex-cli", "version": VERSION, "major": major, "minor": minor,
-                          "patch": patch, "dcore_version": core})
+                          "patch": patch, "dcore_version": core, **api})
     emit(f"rex {VERSION} (dactyl rex-cli, dcore {core or 'not found'})")
+    if api:
+        emit(f"follows: rex {api['rex_version']}")
+        emit(f"api: revision {api['api_revision']}")
 
 
 def run_setup(name, what, *args):
@@ -2555,7 +2657,7 @@ def cmd_rex_apps(verb):
 
 def cmd_in(name, verb):
     def run(ctx, opts, pos, command):
-        importlib.import_module(name).command(sys.modules[__name__], verb, ctx, opts, pos)
+        importlib.import_module(name).command(sys.modules[__name__], verb, ctx, opts, pos + (command or []))
     return run
 
 
@@ -3117,7 +3219,8 @@ COMMANDS = {
     ("session", "kill"): (cmd_session_kill, {}, "SESSION...", "end sessions and the programs in them"),
     ("worktree", "ls"): (cmd_worktree_ls, spec(LIST), "", "list this repository's worktrees and their sessions"),
     ("worktree", "new"): (cmd_worktree_new, spec("--from= --keep-open! --shell= --interactive! --env=* --json!"), "BRANCH [-- COMMAND...]", "start a session in a branch's worktree, making both if needed"),
-    ("worktree", "rm"): (cmd_worktree_rm, {}, "BRANCH|PATH", "remove a worktree with no changes and no terminals; the branch stays"),
+    ("worktree", "rename"): (cmd_worktree_rename, spec("--json!"), "BRANCH|PATH NAME", "rename a worktree's branch, with the folder and session named after it"),
+    ("worktree", "rm"): (cmd_worktree_rm, spec("--branch!"), "BRANCH|PATH", "remove a worktree with no changes and no terminals; the branch stays without --branch"),
     ("run",): (cmd_run, CREATE, "[flags] -- COMMAND...", "run a command in a new window"),
     ("split",): (cmd_split, CREATE, "[flags] [-- COMMAND...]", "start a terminal in the window of an existing block"),
     ("do",): (cmd_do, spec("--args= -s|--session= -b|--block= --origin= -e|--eval= -a|--action= --all! --for= --fail-fast! --json!"), "ACTION [KEY=VALUE...]", "run a window command or a terminal method"),
@@ -3194,10 +3297,21 @@ COMMANDS = {
     ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and give its token once, in a private file when run in a terminal"),
     ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
     ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
-    ("prompts", "ls"): (cmd_in("agentprompts", "ls"), spec("--json!"), "", "list agents that wait for your permission"),
+    ("plugin", "add"): (cmd_in("pluginmanager", "add"), spec("--yes! --off! --commit= --json!"), "LINK|OWNER/REPO[@REF] [--yes] [--off]", "show what a plugin does, ask, then add it and turn it on"),
+    ("plugin", "check"): (cmd_in("pluginmanager", "check"), spec("--commit= --json!"), "FOLDER|LINK|OWNER/REPO", "say what a plugin adds, runs and is missing here, without running it"),
+    ("plugin", "list"): (cmd_in("pluginmanager", "list"), spec("--tried! --json!"), "[--tried]", "list plugins and the ones a rex setup brought, or published ones that were tried in dactyl"),
+    ("plugin", "info"): (cmd_in("pluginmanager", "info"), spec("--json!"), "NAME", "show a plugin's source, commit, state and what it adds"),
+    ("plugin", "update"): (cmd_in("pluginmanager", "update"), spec("--yes! --check! --commit= --json!"), "[NAME] [--check] [--yes]", "show a newer commit, ask, then change to it"),
+    ("plugin", "enable"): (cmd_in("pluginmanager", "enable"), spec("--json!"), "NAME", "turn a plugin on"),
+    ("plugin", "disable"): (cmd_in("pluginmanager", "disable"), spec("--json!"), "NAME", "turn a plugin off, and keep it"),
+    ("plugin", "options"): (cmd_in("pluginmanager", "options"), {}, "NAME [JSON]", "show or change the options a plugin is given"),
+    ("plugin", "remove"): (cmd_in("pluginmanager", "remove"), {}, "NAME", "remove a plugin and everything kept for it"),
+    ("prompts", "ls"): (cmd_in("agentprompts", "ls"), spec("--all! --json!"), "", "list agents that wait for you, and with --all those that ended their turn"),
     ("prompts", "show"): (cmd_in("agentprompts", "show"), {}, "TERMINAL", "print what an agent asks"),
     ("prompts", "approve"): (cmd_in("agentprompts", "approve"), {}, "TERMINAL", "read what an agent asks and say yes once (claude code)"),
     ("prompts", "deny"): (cmd_in("agentprompts", "deny"), {}, "TERMINAL", "read what an agent asks and say no (claude code)"),
+    ("prompts", "pick"): (cmd_in("agentprompts", "pick"), spec("--id="), "TERMINAL NUMBER", "pick an option an agent offers (claude code)"),
+    ("prompts", "reply"): (cmd_in("agentprompts", "reply"), spec("--id= --unread-input!"), "TERMINAL [TEXT]", "send text to an agent that ended its turn or asks a question"),
     ("help",): (cmd_help, {}, "[COMMAND]", "list commands, or describe one"),
 }
 
@@ -3270,7 +3384,7 @@ def main(argv):
         argv = ["open"] + argv
     if rexapps.delegates(sys.argv[0], argv):
         os.execv(sys.executable, [sys.executable, "-B", rexapps.STANDIN, *argv])
-    path, rest = route(argv)
+    path, rest = route(["version"] if argv in (["--version"], ["-V"]) else argv)
     if path is None:
         if not rest:
             cmd_help(None, {}, [], None)
@@ -3293,7 +3407,7 @@ def main(argv):
         if handler is cmd_do:
             handler(ctx, opts, pos, command, original=argv[argv.index("do") + 1:])
         else:
-            if command is not None and not flags.keys() & {"--keep-open"}:
+            if command is not None and not flags.keys() & {"--keep-open"} and path != ("prompts", "reply"):
                 raise Fail(USAGE, f"rex: {' '.join(path)} takes no -- COMMAND")
             handler(ctx, opts, pos, command)
     finally:

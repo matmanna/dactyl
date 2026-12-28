@@ -19,12 +19,15 @@ import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js
 import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { behaviorRows } from "./rows-behavior.js";
 import { blockListRows, blockSettingRows, showBlock } from "./rows-blocks.js";
+import { pluginListRows, pluginPageRows, isPluginPage, loadPluginRows } from "./rows-plugins.js";
 import { blocks, loadBlocks } from "./dactyl-blockopen.js";
+import { plugins, unread } from "./dactyl-plugins.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
 
 const NARROW = 600;
 const TILE = 100;
+const UNREAD_MS = 1000;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
 const settingsFile = () => `${appHome()}/settings.json`;
 const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
@@ -86,6 +89,7 @@ export default class DactylSettings extends View {
       if (await loadBlocks()) cx.notify();
       this.showAsked(cx);
     });
+    loadPluginRows(this, cx, props() ?? {});
   }
 
   // a menu's Options button opens settings at one block
@@ -96,7 +100,7 @@ export default class DactylSettings extends View {
 
   // a herdr-core window has no blocks
   sections() {
-    return SECTIONS.filter(([id]) => id !== "blocks" || blocks().length);
+    return SECTIONS.filter(([id]) => id !== "blocks" || blocks().length || plugins() || unread());
   }
 
   // the Keyboard section has its own list and search
@@ -251,6 +255,7 @@ export default class DactylSettings extends View {
     add("notifications", "test_sound", "Test the sound", button("Play", () => playSound("blocked")), { words: "alert audio" });
     terminalRows(this, add, { toggle, step, pick, button });
     blockListRows(this, add, button);
+    pluginListRows(this, add);
 
     add("keyboard", "keys", "Keyboard shortcuts", button("Change", (cx) => this.go(cx, "keyboard")), { words: "keys bindings keybindings rebind hotkeys help" });
     add("keyboard", "sequences", "Key sequences", button("Edit file", (cx) => this.edit(cx, "key sequences", `${appHome()}/dactyl/sequences.json`)), { words: "leader chord prefix" });
@@ -348,7 +353,8 @@ export default class DactylSettings extends View {
       return (row.typed ? row.typed(this.query.trim()) : options.filter((o) => o.label.toLowerCase().includes(q)))
         .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: !row.confirm && o.value === row.value }));
     }
-    return filterRows(this.block ? blockSettingRows(this) : this.rows(), this.query.trim(), this.section);
+    const all = isPluginPage(this.block) ? pluginPageRows(this) : this.block ? blockSettingRows(this) : this.rows();
+    return [...filterRows(all.filter((r) => !r.pinned), this.query.trim(), this.section), ...all.filter((r) => r.pinned)];
   }
 
   go(cx, section) {
@@ -424,6 +430,7 @@ export default class DactylSettings extends View {
   act(cx, row) {
     if (!row) return;
     if (row.type === "themes") return wear({ pick: row.items[this.at(row)].name });
+    if (row.enter) return row.enter(cx);
     if (row.type === "switch") row.set(cx, !row.value);
     else if (row.type === "seg") row.set(cx, turned(row.options.map((o) => o.value), row.value, 1, true));
     else if (row.type === "button") row.press(cx);
@@ -451,12 +458,14 @@ export default class DactylSettings extends View {
   }
 
   enter(cx) {
-    this.act(cx, this.shown()[Math.max(0, this.sel)]);
+    const row = this.shown()[Math.max(0, this.sel)];
+    if (!row?.pinned) this.act(cx, row);
   }
 
   // the arrows leave the search box for the rows, where left, right and space change them
   select(cx, at, count) {
-    this.sel = Math.max(-1, Math.min(count - 1, at));
+    // from a pinned row, down goes on to the first row and so through the page
+    this.sel = this.block?.sheet && !this.pick ? (at + count) % count : Math.max(-1, Math.min(count - 1, at));
     if (this.sel < 0) this.input.focus();
     else this.handle.focus();
     this.reveal = true;
@@ -484,8 +493,9 @@ export default class DactylSettings extends View {
       this.go(cx, turned(this.sections().map(([id]) => id), this.section, k === "pageup" ? -1 : 1, true));
     } else if (this.sel >= 0 && this.handle.is_focused() && (k === "left" || k === "right")) {
       if (rows[this.sel]) this.nudge(cx, rows[this.sel], k === "right" ? 1 : -1);
-    } else if (this.sel >= 0 && this.handle.is_focused() && (k === "enter" || k === "space")) this.act(cx, rows[this.sel]);
-    else if (this.handle.is_focused() && (e.key_char || k === "backspace")) {
+    } else if (this.sel >= 0 && this.handle.is_focused() && (k === "enter" || k === "space")) {
+      if (!rows[this.sel]?.pinned || this.fresh(e)) this.act(cx, rows[this.sel]);
+    } else if (this.handle.is_focused() && (e.key_char || k === "backspace")) {
       const next = k === "backspace" ? this.query.slice(0, -1) : this.query + e.key_char;
       this.input.set_value(next);
       this.input.set_selected_range({ start: next.length, end: next.length });
@@ -495,6 +505,14 @@ export default class DactylSettings extends View {
       cx.notify();
     } else return;
     cx.stop_propagation();
+  }
+
+  // the press that opened the page can still be down, and x11 sends a held key as new presses:
+  // one counts after a second with the page drawn and no other press
+  fresh(e) {
+    const { quiet = Infinity } = this.block;
+    this.block.quiet = Date.now();
+    return !e.is_held && Date.now() - quiet >= UNREAD_MS;
   }
 
   control(t, row) {
@@ -564,14 +582,18 @@ export default class DactylSettings extends View {
     const choice = row.type === "choice";
     const chosen = this.sel === i;
     // the rule is inside the row, so each setting is one child for scroll_to_item
+    const small = row.aside && div().id(`aside-${row.id}`).h(28).px(10).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(13)
+      .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => row.aside.press(cx)).child(row.aside.label);
     return v_flex().id(`row-${row.id}`).flex_none().w_full().px(12)
+      .when(Boolean(row.head), (e) => e.child(div().px(12).pt(i ? 18 : 6).pb(4).text_size(13).font_medium().text_color(t.muted).child(row.head)))
+      .when(Boolean(row.about), (e) => e.child(div().px(12).pb(4).text_size(12).text_color(t.muted).child(row.about)))
       .child(h_flex().id(`hit-${row.id}`).w_full().min_h(choice ? 34 : 52).py(choice ? 4 : 10).px(12).gap(16).items_center().flex_wrap().rounded(8)
         .when(chosen, (e) => e.bg(t.hover))
         .when(choice, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.act(cx, row)))
         .child(v_flex().flex_1().min_w(150).gap(2)
           .child(div().text_size(14).text_color(t.foreground).child(row.title))
-          .when(Boolean(row.note), (e) => e.child(div().text_size(12).text_color(t.muted).child(row.note))))
-        .child(this.control(t, row)))
+          .when(Boolean(row.note), (e) => e.child(div().text_size(12).text_color(row.bad ? (t.failed ?? t.blocked) : t.muted).child(row.note))))
+        .child(row.aside ? h_flex().flex_none().gap(8).items_center().child(small).child(this.control(t, row)) : this.control(t, row)))
       .when(!last && !choice, (e) => e.child(div().mx(12).h(1).flex_none().bg(t.border)));
   }
 
@@ -600,8 +622,9 @@ export default class DactylSettings extends View {
           .text_size(10).font_medium().text_color(t.muted).child("Beta")));
     });
     if (this.reveal && rows.length && !this.keyboard()) {
+      if (this.reveal === "top") this.scroller.scroll_to_item(0);
+      else if (!rows[this.sel]?.pinned) this.scroller.scroll_to_item(Math.max(0, this.sel));
       this.reveal = false;
-      this.scroller.scroll_to_item(Math.max(0, this.sel));
     }
     const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
@@ -613,14 +636,18 @@ export default class DactylSettings extends View {
       .when(Boolean(this.pick ?? this.block), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.back(cx)).child("Back")));
     const said = this.pick ? this.pick.row.message : this.block?.about;
+    const inList = rows.filter((r) => !r.pinned);
+    if (inList.length < rows.length) this.block.quiet ??= Date.now();
+    const foot = rows.slice(inList.length).map((r, i) => this.line(t, r, inList.length + i, true));
     const list = this.keyboard() ? this.keys.render(t, cx) : this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : this.block ? "block" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
       .overflow_y_scroll())
-      .children(rows.length ? this.elastic.rows(rows.map((r, i) => (r.type === "themes"
+      .children(inList.length ? this.elastic.rows(inList.map((r, i) => (r.type === "themes"
         ? this.previews(t, r, i, i < rows.length - 1 && !(rows[i + 1].type === "themes" && !rows[i + 1].title))
-        : this.line(t, r, i, i === rows.length - 1))))
-        : [div().px(24).py(12).text_size(13).text_color(t.muted).child("No matching settings")]);
+        : this.line(t, r, i, i === inList.length - 1))))
+        : [div().px(24).py(12).text_size(13).text_color(t.muted).child(this.pick?.row.typed ? "" : "No matching settings")]);
     const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title)
-      .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list);
+      .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list)
+      .when(foot.length > 0, (e) => e.child(v_flex().id("set-foot").flex_none().w_full().py(8).border_t(1).border_color(t.border).children(foot)));
     const side = this.narrow
       ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
       : v_flex().id("set-nav").flex_none().w(172).h_full().p(10).gap(2).overflow_y_scroll().border_r(1).border_color(t.border).children(nav);

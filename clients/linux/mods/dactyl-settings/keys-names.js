@@ -1,6 +1,6 @@
 // readable names for whatever keys.json can bind
 
-export const GROUPS = ["Sessions", "Tabs", "Panes", "Agents", "Terminal", "Window", "Dactyl", "Other"];
+export const GROUPS = ["Sessions", "Tabs", "Panes", "Agents", "Terminal", "Window", "Dactyl", "Plugins", "Other"];
 
 const DIRS = ["left", "right", "up", "down"];
 const each = (command, title) => Object.fromEntries(DIRS.map((d) => [`${command}:${d}`, title(d)]));
@@ -13,7 +13,7 @@ const NAMES = {
     "space.move": "Move session", "dactyl-topbar.host": "New session on host",
     "dactyl-topbar.session_menu": "Session menu", "dactyl-topbar.group_menu": "Group menu",
     "dactyl-topbar.worktrees": "Worktrees", "mod.open:dactyl-worktrees": "Worktrees", "dactyl-topbar.go": "Go to anything",
-    "dactyl-topbar.worktree_remove": "Remove worktree",
+    "dactyl-topbar.worktree_new": "New worktree", "dactyl-topbar.worktree_rename": "Rename worktree", "dactyl-topbar.worktree_delete": "Delete worktree",
     "dactyl-topbar.filter": "Filter the session list",
   },
   Tabs: {
@@ -113,7 +113,15 @@ export function parts(action) {
   return at < 0 ? { command: action, arg: null } : { command: action.slice(0, at), arg: action.slice(at + 1) };
 }
 
+// what init.lua and its plugins bind, by command: { title, order }
+let plugins = new Map();
+export function setPlugins(bindings) {
+  plugins = new Map(bindings.filter((b) => !b.mode).map((b, i) => [b.command, { title: b.run ? nameFor(b.run[1]?.direction ? `${b.run[0]}:${b.run[1].direction}` : b.run[0]).title : b.title, order: 800 + i / 1000 }]));
+}
+
 export function nameFor(action) {
+  const plugin = plugins.get(action);
+  if (plugin) return { group: "Plugins", ...plugin };
   const { command, arg } = parts(action);
   const id = arg === null ? command : `${command}:${arg}`;
   const exact = KNOWN.get(id);
@@ -134,7 +142,7 @@ const UNLISTED = new Set([
   "agent.focus", "layout.toggle", "layout.show", "layout.hide", "layout.resize", "layout.select", "layout.set", "mod.open",
   "mod.clone", "overlay.close", "app.theme", "app.hide", "app.hide_others", "app.show_all", "terminal.keep", "terminal.park",
   "terminal.kill", "terminal.show", "terminal.peek", "terminal.right_click", "terminal.select", "terminal.adjust_selection",
-  "terminal.send_key", "terminal.scroll", "dactyl-topbar.worktree_remove", "mod.open:dactyl-go", "mod.open:picker",
+  "terminal.send_key", "terminal.scroll", "mod.open:dactyl-go", "mod.open:picker",
   "mod.open:dactyl-pane-menu",
 ]);
 

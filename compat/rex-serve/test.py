@@ -428,6 +428,15 @@ def first_input():
                     at[b["label"]] = {"session_id": s["session_id"], "block_id": b["block_id"]}
         return ctl, at
 
+    def join_with(label):
+        found = []
+
+        def look():
+            found[:] = join()
+            return label in found[1]
+        check("%s is listed" % label, wait(look))
+        return found
+
     proc = bridge()
     ctl, at = join()
     took = []
@@ -446,6 +455,28 @@ def first_input():
     ctl.call("com.superlogical.terminal.write", dict(at["show-6"], args={"data": "c"}))
     check("also when the screen comes late", screen_has(made["show-6"], "ready:E[200~a.bE[201~c"),
           rpc("terminal.read", {"terminal": made["show-6"], "lines": 5}))
+    def paste(text):
+        return dict(at[label], event={"type": "paste", "payload": {"text": text}})
+
+    for argv in (["dash"], ["bash", "--norc", "--noprofile", "--noediting"]):
+        if not shutil.which(argv[0]):
+            print("skip a paste in %s: not here" % argv[0])
+            continue
+        label = "plain-" + argv[0]
+        addr = rpc("terminal.run", {"name": label, "argv": argv, "cwd": HOME, "keep": False, "no_parent": True,
+                                    "env": {"PS1": "at-prompt "}, "labels": {"herdr.space": "s9", "herdr.tab": "plain"}})["address"]
+        screen_has(addr, "at-prompt")
+        ctl, at = join_with(label)
+        screen = lambda: rpc("terminal.read", {"terminal": addr, "lines": 20})
+        refused = ctl.fails("block.event", paste("echo two-$((1+1))\necho three-$((1+1))\n"))
+        check("%s: a paste with more lines is refused" % argv[0], "paste_refused" in refused, refused)
+        ctl.call("block.event", paste("echo one-$((1+1))\n"))
+        check("%s: a pasted line arrives" % argv[0], screen_has(addr, "echo one-$((1+1))"), screen())
+        time.sleep(0.4)
+        check("%s: and waits for enter" % argv[0], not any(t in json.dumps(screen()) for t in ("one-2", "two-", "three-")), screen())
+        ctl.call("com.superlogical.terminal.write", dict(at[label], args={"data": "\r"}))
+        check("%s: enter runs it" % argv[0], screen_has(addr, "one-2"), screen())
+        dcore("kill", addr)
     stop(proc)
     for addr in made.values():
         dcore("kill", addr)
@@ -572,6 +603,17 @@ try:
     check("a revision that is not a number closes", "closed" in raw_hello({"api_revision": "x"}))
     check("a hello that is not an object closes", "closed" in raw_hello({}, hello=["hello"]))
     check("still serving", ctl.call("server.status")["api_revision"] == 31)
+
+    print("# key bindings")
+    check("no configuration file, no bindings", ctl.call("client.keymap")["bindings"] == [])
+    config = os.path.join(ENV["XDG_CONFIG_HOME"], "rex", "init.lua")
+    os.makedirs(os.path.dirname(config))
+    with open(config, "w") as f:
+        f.write('rex.action{ name = "prune", title = "Prune", run = function() end }\nrex.bind("ctrl+a>p", "prune")\n')
+    keymap = ctl.call("client.keymap")
+    check("the configuration file's bindings", [(b["keys"], b["action"]) for b in keymap["bindings"]] == [(["ctrl+a", "p"], "prune")], keymap)
+    check("its actions, and where it is", [a["name"] for a in keymap["actions"]] == ["prune"] and keymap["config"]["path"] == config, keymap)
+    os.remove(config)
 
     print("# sessions, windows, splits")
     listed = ctl.call("session.list")["sessions"]
@@ -833,7 +875,7 @@ try:
     out = ROOT + "/slot"
     got = run(HERE + "/phone-slot.sh", out)
     check("phone slot is written", got.returncode == 0 and os.access(out + "/start", os.X_OK)
-          and sorted(os.listdir(out + "/app")) == ["coreconn.py", "dactyl-rexd", "rex", "rexlayout.py", "snapshot.py"], got)
+          and sorted(os.listdir(out + "/app")) == ["coreconn.py", "dactyl-rexd", "pastes.py", "rex", "rexlayout.py", "snapshot.py"], got)
     got = run(sys.executable, "-B", out + "/app/dactyl-rexd", "--version")
     check("its copy of the bridge runs on its own", got.returncode == 0, got)
     print("# the rex command line")

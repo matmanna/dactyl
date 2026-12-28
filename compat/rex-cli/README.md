@@ -21,11 +21,13 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `rex events --json` prints one json object per line in rex's wrapping
 - `rex-apps on`, `off` and `status`, dactyl's own addition: lets rex's apps reach these terminals over ssh. experimental, off by default: see [rex serve](../rex-serve/README.md)
 - `apps add`, `ls`, `change` and `revoke`, dactyl's own addition: which apps may use the mcp server, and for what: see [the bridge](../../services/bridge/README.md)
-- `prompts ls`, `show`, `approve` and `deny`, dactyl's own addition: read what a waiting agent asks and answer it. answering works for claude code
+- `prompts ls`, `show`, `approve`, `deny`, `pick` and `reply`, dactyl's own addition: read what a waiting agent asks, answer it, or send text to one that ended its turn (as an argument, or on standard input with `-`)
+- `plugin add`, `check`, `list`, `info`, `update`, `enable`, `disable`, `options` and `remove`, dactyl's own addition: lua plugins from git repositories. `plugin list --tried` prints published ones that were tried in dactyl: see [plugins](../../site/content/docs/plugins.mdx)
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
   - `worktree ls` shows which sessions are in which worktree
-  - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch
+  - `worktree rename BRANCH NAME` renames the branch, and the folder and session named after it. a remote branch keeps its name
+  - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch. `--branch` deletes the branch too, unless it has commits found nowhere else
   - only for repositories on this machine
 - `browser [ADDRESS]`, dactyl's own addition: opens a web page in [a browser pane](../../clients/linux/browser/README.md), or in the one that is already open
   - `--new` always opens another pane, `--check` says what the terminal can draw, `--print` prints the program and arguments and starts nothing
@@ -105,7 +107,7 @@ rex ls --json
 
 | variable | does |
 | --- | --- |
-| `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`, `REX_CLIENT` | defaults, as in rex. `DC_TERMINAL_ID` stands in for `REX_BLOCK` inside a dactyl terminal |
+| `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`, `REX_CLIENT` | defaults, as in rex. dactyl-core sets `REX_BLOCK` in every terminal it starts, and `DC_TERMINAL_ID` stands in for it in a terminal of an older core |
 | `REX_DCORE` | the dcore program to run (default `dcore`) |
 | `DACTYL_CLI_FAST` | `0` always uses python |
 | `DACTYL_CLI_PYTHON` | the python that `dactyl` starts (default `python3`) |

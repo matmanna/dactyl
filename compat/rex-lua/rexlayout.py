@@ -55,8 +55,19 @@ def shell_argv(command, shell=None, interactive=False, remote=False):
     return command, False
 
 
+# older dactyl-core and herdr-core do not set it, and the address is not known before the terminal is made
+NAMED = 'export REX_BLOCK="block:${DC_TERMINAL_ID:-$HC_TERMINAL_ID}"; exec "$@"'
+
+
+def named(argv):
+    """argv with REX_BLOCK set, which programs written for rex look for"""
+    return ["sh", "-c", NAMED, "sh"] + argv
+
+
 def unwrapped(argv):
     """the command shell_argv was given, for an argv it made"""
+    if argv and argv[1:3] == ["-c", NAMED]:
+        argv = argv[4:]
     for run, skip in (('exec "$@"', 2), ("exec $argv", 1)):
         if argv and argv[1:2] == ["-l"] and run in argv[2:5]:
             return argv[argv.index(run) + skip:]

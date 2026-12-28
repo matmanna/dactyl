@@ -1,9 +1,9 @@
 // lists custom blocks through the installed dactyl command, and has the window start them
 import { exec, run, panes, spaces, shared, setShared, notify, appHome, readTextFile, checking } from "herdr";
 import { parseBlocks, parseProblem, refusal, restartable, restartArgs, stoppedSince, printArgs, targetFor, placeCommand, editorArgs } from "./dactyl-blocks.js";
+import { dactyl, onCore, lastLine } from "./dactyl-command.js";
 import { STARTING } from "./dactyl-icons.js";
 import { repeat } from "./dactyl-repeat.js";
-import { dactyl } from "./dactyl-cli.js";
 
 const KEY = "dactyl.blocks";
 const PROBLEM = "dactyl.blocks.problem";
@@ -14,10 +14,6 @@ const POLL_MS = 2000;
 export const blocks = () => (Array.isArray(shared(KEY)) ? shared(KEY) : []);
 
 export const problem = () => shared(PROBLEM) ?? null;
-
-async function onCore() {
-  return ((await readTextFile(`${appHome()}/dactyl/core`)) ?? "").trim() !== "herdr";
-}
 
 // true when the list or init.lua's error changed. a herdr-core window has no blocks
 export async function loadBlocks() {
@@ -51,8 +47,6 @@ function failed(title, body) {
   notify({ title, body, level: "error" });
   return null;
 }
-
-const lastLine = (r) => (r.stderr || r.stdout).trim().split("\n").pop().replace(/^(rex|Error): /, "");
 
 async function restart(block) {
   try {

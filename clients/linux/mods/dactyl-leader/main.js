@@ -1,7 +1,8 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, run, closeOverlay, props, shared, appHome, readTextFile, commands, notify, checking } from "herdr";
-import { parse, Leader, eventToken, toRun, normalizeChord } from "./sequences.js";
+import { theme, run, closeOverlay, props, shared, setShared, appHome, readTextFile, commands, notify, checking } from "herdr";
+import { parse, Leader, eventToken, toRun, normalizeChord, pluginModes } from "./sequences.js";
+import { loadList } from "./dactyl-rexkeys.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 
@@ -16,7 +17,10 @@ export default class DactylLeader extends View {
     this.bare = false;
     if (checking()) return;
     const start = shared("dactyl.leader.start");
-    const prefix = start && Date.now() - (start.at ?? 0) < FRESH ? normalizeChord(start.prefix) : null;
+    const fresh = start && Date.now() - (start.at ?? 0) < FRESH ? start : {};
+    const prefix = normalizeChord(fresh.prefix);
+    setShared("dactyl.leader.start", null);
+    setShared("dactyl.leader.open", props()?.overlay);
     cx.spawn(async (cx) => {
       let file = null;
       try {
@@ -28,14 +32,16 @@ export default class DactylLeader extends View {
       }
       const parsed = parse(file);
       if (parsed.errors.length) notify({ title: "Key sequences", body: parsed.errors[0], level: "warning", timeout: 6000 });
+      for (const [name, map] of pluginModes(await loadList())) if (!parsed.modes.has(name)) parsed.modes.set(name, map);
       this.bare = !parsed.tree.next?.size && !parsed.modes.size;
-      this.leader = new Leader(parsed, prefix);
+      this.leader = new Leader(parsed, prefix, fresh);
       this.handle.focus();
       cx.notify();
     });
   }
 
   close() {
+    if (shared("dactyl.leader.open") === props()?.overlay) setShared("dactyl.leader.open", null);
     closeOverlay(props()?.overlay);
   }
 
@@ -52,6 +58,7 @@ export default class DactylLeader extends View {
         const token = eventToken(e);
         if (["shift", "control", "alt", "meta", "super"].includes(e.key)) return;
         const r = l.feed(token);
+        if (r.pass) run("terminal.send_key", { keys: r.pass });
         if (r.run) {
           const call = toRun(r.run, commands());
           if (call && isClose(call[0])) askClose(call[0], call[1]);

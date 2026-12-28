@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(HERE, "..", "rex-lua"))
 sys.path.insert(0, HERE)
 import coreconn  # noqa: E402
+import pastes  # noqa: E402
 import rexlayout  # noqa: E402
 import snapshot  # noqa: E402
 
@@ -556,6 +557,16 @@ class Api:
 
     def m_client_list(self, p):
         return {"clients": self.server.clients()}
+
+    def m_client_keymap(self, p):
+        try:
+            import luahost
+            import plugins
+            import serverinfo
+        except ImportError:
+            raise Refused("method_not_found", "this copy has no script support")
+        path = luahost.config_file()
+        return serverinfo.keymap(plugins.report(path), path)
 
     def m_client_set_label(self, p):
         self.conn.info["label"] = str(p.get("label") or "")[:128]
@@ -1580,9 +1591,14 @@ class Server:
                         keys.painted.set()
                     if keys.dead:
                         raise Gone("the connection closed")
-                    data = data.replace(b"\x1b", b"").replace(b"\r\n", b"\r").replace(b"\n", b"\r")
                     if keys.bracketed:
+                        data = data.replace(b"\x1b", b"").replace(b"\r\n", b"\r").replace(b"\n", b"\r")
                         data = b"\x1b[200~" + data + b"\x1b[201~"
+                    else:
+                        value = pastes.unmarked(value)
+                        if value is None:
+                            raise Refused("paste_refused", pastes.REFUSED, 409)
+                        data = value.encode("utf-8", "replace")
                 keys.type(data)
             except (Gone, OSError) as e:
                 raise Refused("internal", "cannot type into the terminal: %s" % e)

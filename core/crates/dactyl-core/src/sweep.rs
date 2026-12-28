@@ -12,6 +12,14 @@ pub const RUNTIME: &str = "DC_RUNTIME";
 /// herdr-core's marks, inherited when this core is started inside one of its
 /// terminals. Dropped: nothing here may pass for that terminal or be swept with it.
 pub const HERDR: &[&str] = &["HC_SCOPE", "HC_RUNTIME", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET"];
+/// What names a terminal, a session, a window or a server of rex, inherited
+/// when this core is started inside one of its terminals. Dropped as above.
+pub const REX: &[&str] = &["REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_SERVER"];
+
+/// Whether a mark of another multiplexer must not reach the core or its programs.
+pub fn foreign(key: &str) -> bool {
+    HERDR.contains(&key) || REX.contains(&key)
+}
 
 /// A fresh cleanup token, stamped with when it was made: no process
 /// started before it can carry it, so a sweep need not read those.

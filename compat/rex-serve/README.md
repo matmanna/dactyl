@@ -11,6 +11,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 - live terminal output, and input as text, pastes and keys
 - events for new, closed and renamed things, titles, foreground programs and agent status
 - create, split, close and rename, written back so the Dactyl window follows
+- the key bindings and actions your `init.lua` makes (`client.keymap`)
 - a `rex` stand-in for clients that arrive over ssh
 - compressed messages for a client that offers `permessage-deflate`; one that does not gets them plain
 

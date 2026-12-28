@@ -5,6 +5,7 @@ const SHELL = "com.superlogical.terminal.shell";
 const UNAVAILABLE = {
   plugin_crashed: ["Crashed", "Its plugin crashed. Try again in a few seconds."],
   plugin_failed: ["Stopped", "Its plugin kept crashing and was stopped."],
+  ui_unsupported: ["Not supported", "It draws in a way a terminal pane cannot show."],
   plugin_disabled: ["Turned off", "Its plugin is turned off in init.lua."],
 };
 
@@ -38,6 +39,7 @@ export function parseBlocks(text) {
       title: typeof t.title === "string" && t.title.trim() && t.title !== t.flavor ? t.title.trim() : named(t.flavor),
       about: typeof t.description === "string" ? t.description : "",
       plugin: typeof t.plugin === "string" ? t.plugin : "",
+      managed: typeof t.managed === "string" ? t.managed : "",
       reason: state === "available" ? null : state.replace(/^unavailable:\s*/, ""),
       options,
       needs,

@@ -52,7 +52,7 @@ start_window() {
   fi
   # a window started from a herdr-core terminal must not hand that terminal's marks to dactyl-core
   env -u HC_SCOPE -u HC_RUNTIME -u HC_TERMINAL_ID -u HC_TERMINAL_SOCKET -u HC_SOCKET \
-      -u DC_SCOPE -u DC_RUNTIME -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET \
+      -u DC_SCOPE -u DC_RUNTIME -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u REX_BLOCK \
       HERDR_APP_HOME="$DEMO_HOME" HERDR_CORE_DIRS="$SHIM_DIR" HERDR_APP_NO_UPDATE=1 DACTYL_CORE="$core" \
       "${DETACH[@]}" herdr-app >"$DEMO_HOME/app.log" 2>&1 &
 }

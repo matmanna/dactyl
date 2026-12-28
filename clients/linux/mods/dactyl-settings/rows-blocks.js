@@ -2,9 +2,10 @@
 import { notify } from "herdr";
 import { blocks } from "./dactyl-blockopen.js";
 import { fieldsOf, choiceName } from "./dactyl-blockform.js";
-import { dactyl } from "./dactyl-cli.js";
+import { dactyl } from "./dactyl-command.js";
 
 const BUTTONS = 3;
+const BROWSER = "dev.dactyl.browser";
 
 async function settingsOf(flavor, ...change) {
   const r = await dactyl(["block", "settings", flavor, ...change, "--json"], { timeout: 20000 });
@@ -23,11 +24,15 @@ export const showBlock = (screen, cx, b) => cx.spawn(async (cx) => {
 });
 
 export function blockListRows(screen, add, button) {
-  for (const b of blocks()) {
+  const own = blocks().filter((b) => !b.managed);
+  const order = [...own.filter((b) => b.flavor === BROWSER), ...own.filter((b) => b.flavor !== BROWSER)];
+  for (const [i, b] of order.entries()) {
+    const builtin = b.flavor === BROWSER;
+    const head = screen.query.trim() ? undefined : builtin ? "Built in" : i === 0 || order[i - 1].flavor === BROWSER ? "From your own files" : undefined;
     const fields = b.settings ?? [];
     const open = (cx) => showBlock(screen, cx, b);
     add("blocks", `block-${b.flavor}`, b.title, fields.length ? button("Change", open) : { type: "info" },
-      { note: b.about, words: fields.flatMap((f) => [f.label, f.about, ...f.names]).join(" ") });
+      { note: b.about, head, words: fields.flatMap((f) => [f.label, f.about, ...f.names]).join(" ") });
   }
 }
 

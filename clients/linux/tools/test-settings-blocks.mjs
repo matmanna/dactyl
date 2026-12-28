@@ -34,7 +34,7 @@ const host = {
 globalThis.H = new Proxy(host, { get: (t, k) => t[k] ?? (() => undefined) });
 
 const mod = "mods/dactyl-settings/";
-const load = fakeHost(Object.fromEntries(["main.js", "model.js", "system.js", "keys-model.js", "keys-names.js", "keys-panel.js", "rows-behavior.js", "rows-blocks.js", "rows-system.js", "rows-terminal.js"].map((f) => [f, mod + f])));
+const load = fakeHost(Object.fromEntries(["main.js", "model.js", "system.js", "keys-model.js", "keys-names.js", "keys-panel.js", "rows-behavior.js", "rows-blocks.js", "rows-plugins.js", "rows-system.js", "rows-terminal.js"].map((f) => [f, mod + f])));
 const { default: Settings } = await load("main.js");
 const { parseBlocks } = await load("dactyl-blocks.js");
 
@@ -56,7 +56,7 @@ const row = (title) => view.shown().find((r) => r.title === title);
 const settle = async () => { await Promise.all(jobs.splice(0)); await view.writing; };
 
 eq("every block is listed, with a button for the one with settings", view.shown().map((r) => [r.title, r.type, r.note]),
-  [["Browser", "button", "web pages in a pane, drawn by Chrome or Chromium"], ["Clock", "info", "the time"]]);
+  [["Browser", "button", "Web pages in a pane, drawn by Chrome or Chromium"], ["Clock", "info", "the time"]]);
 check("the section draws", has("Blocks") && has("Clock") && has("Change"));
 view.query = "cookies";
 eq("a search for a setting finds its block", view.shown().map((r) => r.title), ["Browser"]);

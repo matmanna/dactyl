@@ -34,7 +34,7 @@ the aims behind the list are in [design goals](/feel).
 - [x] glass and frost layouts, with palette commands to toggle glass and blur
 - [x] command palette with sessions, commands, settings and lua scripts
 - [x] forwarded ports list
-- [x] git [worktrees](/keys#worktrees): a session per branch, from the window or `dactyl worktree`
+- [x] git [worktrees](/keys#worktrees): a session per branch. make, rename and delete them from the window or with `dactyl worktree`
 - [x] keyboard shortcuts: 71 of Rex's 80 defaults, plus leader sequences
 - [x] the core switch mod: the same window on dactyl-core or herdr-core
 - [x] moving Herdr spaces into a Dactyl window
@@ -52,14 +52,17 @@ the aims behind the list are in [design goals](/feel).
 
 - [x] resume after a restart: Claude Code through a hook; codex, opencode, crush, gemini, amp, pi, aider, droid, goose, qwen, copilot, kimi and bob through a background reporter
 - [x] IBM Bob Shell: icon, and a status hook for working, blocked and done (run against a stand-in, not a real Bob)
+- [x] answering from the [activity list](/keys#activity) or with `dactyl prompts`: pick an option in Claude Code, send text to an agent whose turn has ended. [what each agent takes](/components#answering-agents)
+- [ ] picking an option in agents other than Claude Code
 - [ ] status hooks for agents that do not report `OSC 7501` themselves
 - [ ] Bob's follow-up question form, which has no hook
 
 ## cli and scripting
 
 - [x] the `dactyl` command: Rex's cli on dactyl-core, 143 of 208 rows working, 49 partial
-- [x] lua scripting: Rex-style scripts and `init.lua` actions, 161 of 256 api rows working, 63 partial
-- [ ] the 23 lua api rows that are missing or not possible yet
+- [x] lua scripting: Rex-style scripts and `init.lua` actions, 185 of 291 api rows working, 76 partial
+- [x] [plugins](/plugins) from git repositories: add, update, turn off and remove them in settings or with `dactyl plugin`. works with plugins written for Rex, [tried with these](/plugins#tried-in-dactyl)
+- [ ] the 19 lua api rows that are missing or not possible yet
 
 ## install and releases
 
