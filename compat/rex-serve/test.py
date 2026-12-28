@@ -594,6 +594,17 @@ try:
     check("a hello that is not an object closes", "closed" in raw_hello({}, hello=["hello"]))
     check("still serving", ctl.call("server.status")["api_revision"] == 31)
 
+    print("# key bindings")
+    check("no configuration file, no bindings", ctl.call("client.keymap")["bindings"] == [])
+    config = os.path.join(ENV["XDG_CONFIG_HOME"], "rex", "init.lua")
+    os.makedirs(os.path.dirname(config))
+    with open(config, "w") as f:
+        f.write('rex.action{ name = "orchard.prune", title = "Prune", run = function() end }\nrex.bind("ctrl+a>p", "orchard.prune")\n')
+    keymap = ctl.call("client.keymap")
+    check("the configuration file's bindings", [(b["keys"], b["action"]) for b in keymap["bindings"]] == [(["ctrl+a", "p"], "orchard.prune")], keymap)
+    check("its actions, and where it is", [a["name"] for a in keymap["actions"]] == ["orchard.prune"] and keymap["config"]["path"] == config, keymap)
+    os.remove(config)
+
     print("# sessions, windows, splits")
     listed = ctl.call("session.list")["sessions"]
     by_label = {s["label"]: s["session_id"] for s in listed}
