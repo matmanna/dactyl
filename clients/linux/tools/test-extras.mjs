@@ -4,7 +4,7 @@ import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO, withou
 import { toggle, settle, markState } from "../shared/dactyl-unread.js";
 import { parseProbe, fullscreenPlan, readyToUpdate, parseInfo, startedWith } from "../shared/dactyl-system.js";
 import { add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "../shared/dactyl-float.js";
-import { parseWorktrees, parseBranches, validBranch, folderFor, settingBase, addArgs, worktreeAt, sessionsIn, titleOf, gitError } from "../shared/dactyl-worktrees.js";
+import { parseWorktrees, parseBranches, validBranch, folderFor, settingBase, addArgs, worktreeAt, sessionsIn, titleOf, gitError, nameProblem, folderAfter } from "../shared/dactyl-worktrees.js";
 import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
 import { rowText, screenText, candidates, resolve, selectedText, isBinary } from "../mods/dactyl-quicklook/scan.js";
 import { strip, tail, errorsOf, sections } from "../mods/dactyl-diagnostics/report.js";
@@ -135,6 +135,16 @@ eq("a nested worktree is not its parent", worktreeAt(trees, "/w/shop/.trees/fix 
 eq("a folder with the same start is not inside", worktreeAt(trees, "/w/shopping"), null);
 const inTrees = [{ id: "s1", folder: "/w/shop/.trees/fix a" }, { id: "s2", folder: "/w/shop", machine: "box" }, { id: "s3", folder: "/w/shop/src" }];
 eq("the sessions of a worktree", [["/w/shop", null], ["/w/shop", "box"], ["/w/old", null]].map(([p, m]) => sessionsIn(trees, p, inTrees, m).map((s) => s.id)), [["s3"], ["s2"], []]);
+const wandered = [{ id: "s4", folder: "/w/old", tabs: [{ id: "t1" }, { id: "t2" }] }];
+eq("a session is where its panes are now", ["/w/shop", "/w/old"].map((p) => sessionsIn(trees, p, wandered, null, [{ tab: "t1", cwd: "/elsewhere" }, { tab: "t2", cwd: "/w/shop/src" }]).length), [1, 0]);
+eq("or where it started, when they are in no worktree", sessionsIn(trees, "/w/old", wandered, null, [{ tab: "t1", cwd: "/elsewhere" }]).length, 1);
+eq("a folder named after its branch is renamed with it", folderAfter("/w/shop.worktrees/feat-x", "feat/x", "fix/y"), "/w/shop.worktrees/fix-y");
+eq("any other folder stays", folderAfter("/w/mine", "feat/x", "fix/y"), "/w/mine");
+eq("names that cannot be used", [["a..b", []], ["x", ["x"]], ["x/y", ["x"]], ["x", ["x/y"]]].map(([n, b]) => nameProblem(n, b)),
+  ["Git does not take that as a branch name", "There is already a branch called x", "The branch x is in the way of that name", "The branch x/y is in the way of that name"]);
+eq("a name below its own old one can be", nameProblem("x/y", ["x"], "x"), "");
+eq("git's refusals in plain words", ["fatal: '/p' contains modified or untracked files, use --force to delete it", "fatal: working trees containing submodules cannot be moved or removed", "fatal: cannot move a locked working tree;"].map((stderr) => gitError({ stderr })),
+  ["It has changes that are not committed", "It has submodules, and git cannot move or delete a worktree with those", "This worktree is locked"]);
 eq("git's reason", gitError({ stderr: "Preparing worktree\nfatal: '/p' already exists\n" }), "'/p' already exists");
 
 // key sequences and modes

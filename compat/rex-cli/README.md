@@ -25,7 +25,8 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
   - `worktree ls` shows which sessions are in which worktree
-  - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch
+  - `worktree rename BRANCH NAME` renames the branch, and the folder and session named after it. a remote branch keeps its name
+  - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch. `--branch` deletes the branch too, unless it has commits found nowhere else
   - only for repositories on this machine
 - targets as in rex: a full id, a label, a window position, or the end of an id
 - exit statuses as in rex: 0 ok, 1 failed, 2 bad command line, 3 target not found, 4 server unreachable

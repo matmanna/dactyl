@@ -4,8 +4,8 @@ import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
-import { REMOVE, parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
-import { git, readPrograms } from "./dactyl-git.js";
+import { START, JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
+import { removeWorktree, renameWorktree } from "./dactyl-worktree-work.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 
 export const UNDO = "dactyl.undo";
@@ -211,23 +211,19 @@ export class ExtraCommands {
     this.apply(allPlan(list));
   }
 
-  async worktreeRemove() {
-    const w = shared(REMOVE);
-    if (!w) return;
-    const programs = w.missing ? [] : await readPrograms({ cwd: w.path, on: w.machine, timeout: 8000 });
-    const runs = programs.length ? ` Git runs this repository's ${programs.join(", ")} to look for changes first.` : "";
-    confirm({ title: `Remove ${w.title}`, body: `Deletes the worktree's folder, with any files git ignores${w.open ? ", and closes its session" : ""}. The branch stays.${runs}`, label: "Remove", command: "dactyl-topbar.worktree_remove_go" });
+  worktrees(verb) {
+    setShared(START, verb ? { verb, at: Date.now() } : null);
+    run("mod.open", { name: "dactyl-worktrees" });
   }
 
-  async worktreeRemoveGo() {
-    const w = shared(REMOVE);
-    if (!w || Date.now() - w.at > 60000) return;
-    setShared(REMOVE, null);
-    const at = { cwd: w.main, on: w.machine, timeout: 120000 };
-    const all = parseWorktrees((await git(["worktree", "list", "--porcelain"], at)).stdout);
-    const done = await git(["worktree", "remove", "--", w.path], at);
-    if (done.code !== 0) return say("Worktree not removed", gitError(done), "error");
-    for (const s of sessionsIn(all, w.path, spaces(), w.machine)) run("space.close", { id: s.id, confirmed: true });
+  async worktreeGo(cx) {
+    const job = shared(JOB);
+    setShared(JOB, null);
+    if (!job || Date.now() - job.at > 60000) return;
+    let error = "";
+    try { await (job.verb === "rename" ? renameWorktree : removeWorktree)(job, cx); } catch (e) { error = String(e?.message ?? e); }
+    setShared(DONE, { at: job.at, error });
+    if (error && shared(WATCHED) !== job.at) say(job.verb === "rename" ? `${job.branch} not renamed` : `Deleting ${job.title}`, error, "error");
   }
 
   leader(command) {
@@ -248,9 +244,11 @@ export class ExtraCommands {
     else if (command === "relaunch_go") this.relaunchGo(cx);
     else if (command === "close_pane") this.close("pane.close");
     else if (command === "close_tab") this.close("tab.close");
-    else if (command === "worktrees") run("mod.open", { name: "dactyl-worktrees" });
-    else if (command === "worktree_remove") this.worktreeRemove();
-    else if (command === "worktree_remove_go") guard(this.worktreeRemoveGo());
+    else if (command === "worktrees") this.worktrees();
+    else if (command === "worktree_new") this.worktrees("new");
+    else if (command === "worktree_rename") this.worktrees("rename");
+    else if (command === "worktree_delete") this.worktrees("delete");
+    else if (command === "worktree_go") cx.spawn((cx) => this.worktreeGo(cx));
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimizeFloat();
     else if (command === "float_min_all") this.minimizeAll();

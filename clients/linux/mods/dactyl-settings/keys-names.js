@@ -13,7 +13,7 @@ const NAMES = {
     "space.move": "Move session", "dactyl-topbar.host": "New session on host",
     "dactyl-topbar.session_menu": "Session menu", "dactyl-topbar.group_menu": "Group menu",
     "dactyl-topbar.worktrees": "Worktrees", "mod.open:dactyl-worktrees": "Worktrees", "dactyl-topbar.go": "Go to anything",
-    "dactyl-topbar.worktree_remove": "Remove worktree",
+    "dactyl-topbar.worktree_new": "New worktree", "dactyl-topbar.worktree_rename": "Rename worktree", "dactyl-topbar.worktree_delete": "Delete worktree",
     "dactyl-topbar.filter": "Filter the session list",
   },
   Tabs: {
@@ -134,7 +134,7 @@ const UNLISTED = new Set([
   "agent.focus", "layout.toggle", "layout.show", "layout.hide", "layout.resize", "layout.select", "layout.set", "mod.open",
   "mod.clone", "overlay.close", "app.theme", "app.hide", "app.hide_others", "app.show_all", "terminal.keep", "terminal.park",
   "terminal.kill", "terminal.show", "terminal.peek", "terminal.right_click", "terminal.select", "terminal.adjust_selection",
-  "terminal.send_key", "terminal.scroll", "dactyl-topbar.worktree_remove", "mod.open:dactyl-go", "mod.open:picker",
+  "terminal.send_key", "terminal.scroll", "mod.open:dactyl-go", "mod.open:picker",
   "mod.open:dactyl-pane-menu",
 ]);
 
