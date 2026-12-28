@@ -7,6 +7,7 @@ python3 -B "$here/draw.py"
 python3 -B "$here/launch.py"
 python3 -B "$here/waiting.py"
 python3 -B "$here/connect.py"
+python3 -B "$here/managers.py"
 sh "$here/ext/run.sh"
 dir=$(mktemp -d)
 mkdir -p "$dir/config" "$dir/state" "$dir/run"

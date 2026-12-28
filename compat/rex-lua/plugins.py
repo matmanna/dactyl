@@ -51,7 +51,7 @@ def lua():
 # ---- what the file declares
 
 EMPTY = {"plugins": [], "broken": [], "block_types": [], "files": [], "settings": [], "issues": [], "bindings": [],
-         "unbinds": []}
+         "unbinds": [], "actions": [], "managed": []}
 
 
 def report(config):

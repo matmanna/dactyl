@@ -17,6 +17,7 @@ sys.path.insert(0, HERE)
 
 import blockapi
 import coreconn
+import pluginstore
 import rexlayout
 import sandbox
 from rexlayout import EXTRA_EVENTS
@@ -215,7 +216,7 @@ def config_file():
         path = os.path.join(config_home(), folder, "init.lua")
         if os.path.isfile(path):
             return path
-    return None
+    return pluginstore.stub()
 
 
 def find_lua():
@@ -768,6 +769,9 @@ class Host:
         os._exit(code)
 
     def run(self, boot):
+        own = config_file()
+        if boot.get("config") and own and os.path.abspath(boot["config"]) == os.path.abspath(own):
+            boot["managed"] = pluginstore.enabled()
         self.boot = boot
         self.box = sandbox.Box(boot)
         interpreter = find_lua()

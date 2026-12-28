@@ -514,8 +514,15 @@ local function where()
   return "?"
 end
 
+-- the plugin of the plugin manager that is loading. its mistakes never stop the user's own file
+local managing
+
 local function issue(level, text, at)
-  issues[#issues + 1] = { level = level, text = text, at = at or where() }
+  if managing and level == "error" then
+    managing.error = managing.error or (at or where()) .. ": " .. text
+    level = "warning"
+  end
+  issues[#issues + 1] = { level = level, text = text, at = at or where(), managed = managing and managing.name }
   if MODE == "script" then io.stderr:write(level .. " " .. (at or where()) .. ": " .. text .. "\n") end
 end
 
@@ -879,7 +886,7 @@ function rex.block_type(def)
   end
   if not block_types[name] then block_order[#block_order + 1] = name end
   block_types[name] = { def = def, source = at, methods = methods, keys = default_keys(def, methods, at),
-    events = events, options = options }
+    events = events, options = options, managed = managing and managing.name }
 end
 
 rex.tui = {}
@@ -1576,16 +1583,20 @@ local function strings(t, list)
 end
 
 local function module_path(name)
-  local dir = boot.config:match("^(.*)/[^/]*$") or "."
-  for _, ending in ipairs{ ".lua", "/init.lua" } do
-    local path = dir .. "/" .. name:gsub("%.", "/") .. ending
-    local f = io.open(path, "r")
+  local part = name:gsub("%.", "/"):gsub("%%", "%%%%")
+  for template in package.path:gmatch("[^;]+") do
+    local path = template:gsub("%?", part)
+    -- a relative folder is wherever the server happened to start
+    local f = path:sub(1, 1) == "/" and io.open(path, "r")
     if f then
       f:close()
       return path
     end
   end
 end
+
+-- package.path as it was at each rex.plugin: a plugin manager may take its folders off again
+local search_paths = {}
 
 -- the fields and their rules are the ones rex 1.1.0-preview.4 reports on. flavors and probe are dactyl's own
 function rex.plugin(def)
@@ -1638,8 +1649,10 @@ function rex.plugin(def)
     return refuse("probe is for a command, a module has no program to start")
   else
     found.module_file = boot.config and module_path(module)
-    if not found.module_file then return refuse("there is no " .. module .. ".lua beside the configuration file") end
+    if not found.module_file then return refuse("there is no " .. module .. ".lua beside the configuration file or on package.path") end
+    found.managed = managing and managing.name
   end
+  search_paths[name] = package.path
   plugin_order[#plugin_order + 1] = name
   plugins[name] = found
 end
@@ -1668,7 +1681,7 @@ function rex.action(def)
   actions[def.name] = {
     name = def.name, title = def.title, run = def.run, description = def.description,
     category = def.category or "Actions", keywords = def.keywords, args = def.args,
-    repeats = def.repeats and true or nil, source = at,
+    repeats = def.repeats and true or nil, source = at, managed = managing and managing.name,
   }
 end
 
@@ -1785,7 +1798,7 @@ function rex.bind(key, target, args)
   bindings[#bindings + 1] = {
     key = k, mode = mode, source = at, args = args, block_key = not mode and block_key(key) or nil,
     action = type(target) == "string" and target or nil,
-    fn = type(target) == "function" and target or nil,
+    fn = type(target) == "function" and target or nil, managed = managing and managing.name,
   }
 end
 
@@ -1918,6 +1931,7 @@ local function exec_opts(opts, streaming)
       o[k] = plain(v)
     end
   end
+  if managing and not streaming and o.timeout == nil then o.timeout = boot.managed_limit or 5 end
   return o
 end
 
@@ -2094,7 +2108,12 @@ local function load_chunk(source)
   local text = f:read("*a")
   f:close()
   text = text:gsub("^#![^\n]*", "")
-  return loadstring(text, "@" .. (source.file:match("([^/]+)$") or source.file))
+  return loadstring(text, "@" .. (source.whole and source.file or source.file:match("([^/]+)$") or source.file))
+end
+
+-- the message without the folders in front of the file it starts with
+local function brief(err)
+  return (tostring(err):gsub("^[^\n:]*/([^/:\n]+:%d+:)", "%1"))
 end
 
 local config_loaded = false
@@ -2109,44 +2128,126 @@ for _, name in ipairs{ "dofile", "loadfile" } do
   end
 end
 
+local module_files = {}
+local searchers = package.searchers or package.loaders
+local search = searchers[2]
+searchers[2] = function(name)
+  local chunk, path = search(name)
+  if type(chunk) == "function" and path then
+    module_files[name] = path
+    loaded_files[#loaded_files + 1] = path
+  end
+  return chunk, path
+end
+
 local function files()
-  local out = {}
-  for _, path in ipairs(loaded_files) do out[#out + 1] = path end
-  local dir = boot.config and (boot.config:match("^(.*)/[^/]*$") or ".")
-  for name in pairs(package.loaded) do
-    for _, ending in ipairs{ ".lua", "/init.lua" } do
-      local path = dir and dir .. "/" .. tostring(name):gsub("%.", "/") .. ending
-      local f = path and io.open(path, "r")
-      if f then
-        f:close()
-        out[#out + 1] = path
-      end
-    end
+  local out, seen = {}, {}
+  for _, path in ipairs(loaded_files) do
+    if not seen[path] then out[#out + 1] = path end
+    seen[path] = true
   end
   return out
+end
+
+local managed = boot.managed or {}
+
+-- stops a plugin that does not finish loading, or that ends the program
+local function contained(fn, ...)
+  local exit, args, deadline = os.exit, { n = select("#", ...), ... }, os.time() + (boot.managed_limit or 5)
+  os.exit = function() error("it called os.exit while it loaded", 0) end
+  -- compiled code never calls the hook
+  if jit then jit.off() end
+  debug.sethook(function()
+    if os.time() > deadline then error("it did not finish loading", 0) end
+  end, "", 10000)
+  local ok, err = pcall(fn, table.unpack(args, 1, args.n))
+  debug.sethook()
+  if jit then jit.on() end
+  os.exit = exit
+  return ok, err
+end
+
+-- one plugin of dactyl's own manager, see pluginstore.py
+local function load_managed(p)
+  local folders = {}
+  for _, dir in ipairs(p.roots) do folders[#folders + 1] = dir .. "/?.lua;" .. dir .. "/?/init.lua" end
+  local path = table.concat(folders, ";")
+  local before = package.path
+  -- two plugins may each have a module called util
+  for name, file in pairs(module_files) do
+    for _, other in ipairs(managed) do
+      if other ~= p and file:sub(1, #other.dir + 1) == other.dir .. "/" then package.loaded[name] = nil end
+    end
+  end
+  managing, rex.settings = p, p.options
+  package.path = path .. ";" .. before
+  local ok, err = contained(function()
+    local module
+    if p.main then
+      module = require(p.main)
+    else
+      loaded_files[#loaded_files + 1] = p.entry
+      local chunk, why = load_chunk({ file = p.entry, whole = true })
+      if not chunk then error(why, 0) end
+      module = chunk()
+    end
+    local setup = type(module) == "table" and (module.setup or module.register)
+    if type(setup) == "function" then setup(p.options, { name = p.name, dir = p.dir, module_dir = p.module_dir, commit = p.commit }) end
+  end)
+  if not ok then issue("error", brief(err), p.name) end
+  managing, rex.settings = nil, nil
+  package.path = before .. ";" .. path
+end
+
+local function load_module(p)
+  loaded_files[#loaded_files + 1] = p.module_file
+  local run, err = load_chunk({ file = p.module_file, whole = true })
+  if not run then error(err, 0) end
+  run()
 end
 
 load_config = function()
   if config_loaded or not boot.config then return end
   config_loaded = true
-  local chunk, err = load_chunk({ file = boot.config })
-  if not chunk then return issue("error", tostring(err), "init.lua") end
   local was_mode, was_loading = MODE, loading
   MODE, loading = "config", true
+  -- first, so the user's own file has the last word on a key or a setting
+  for _, p in ipairs(managed) do load_managed(p) end
   add_path(boot.config:match("^(.*)/[^/]*$") or ".")
-  local ok, failure = pcall(chunk)
-  if not ok then issue("error", tostring(failure), "init.lua") end
+  local chunk, err = load_chunk({ file = boot.config, whole = boot.kind ~= "block" })
+  if chunk then
+    -- a plugin manager looks for the first file on the stack, which is this one in a stack of its own
+    local ok, failure = resume(create(chunk))
+    if not ok then issue("error", brief(failure), "init.lua") end
+  else
+    issue("error", brief(err), "init.lua")
+  end
   -- lua plugins: their block types run like any other
   for _, name in ipairs(plugin_order) do
     local p = plugins[name]
     if p.module_file and p.enabled then
-      local before = #block_order
-      loaded_files[#loaded_files + 1] = p.module_file
-      local run, err = load_chunk({ file = p.module_file })
+      local before, path = #block_order, package.path
+      package.path, rex.settings = search_paths[name], p.settings or {}
       local fine, why
-      if run then fine, why = pcall(run) end
-      if not fine then issue("error", tostring(why or err), p.module) end
+      if p.managed then
+        for _, m in ipairs(managed) do
+          if m.name == p.managed then managing = m end
+        end
+        fine, why = contained(load_module, p)
+      else
+        fine, why = pcall(load_module, p)
+      end
+      if not fine then issue("error", brief(why), p.module) end
+      managing, package.path, rex.settings = nil, path, nil
       for i = before + 1, #block_order do block_types[block_order[i]].plugin = name end
+    end
+  end
+  local running = boot.flavor and block_types[boot.flavor]
+  if running and running.plugin then
+    package.path, rex.settings = search_paths[running.plugin], plugins[running.plugin].settings or {}
+  elseif running and running.managed then
+    for _, p in ipairs(managed) do
+      if p.name == running.managed then rex.settings = p.options end
     end
   end
   MODE, loading = was_mode, was_loading
@@ -2157,11 +2258,11 @@ local function summary()
   for _, name in ipairs(action_order) do
     local a = actions[name]
     acts[#acts + 1] = { name = a.name, title = a.title, description = a.description, category = a.category,
-      keywords = a.keywords, args = a.args, repeats = a.repeats, source = a.source }
+      keywords = a.keywords, args = a.args, repeats = a.repeats, source = a.source, managed = a.managed }
   end
   for _, b in ipairs(bindings) do
     binds[#binds + 1] = { key = b.key, mode = b.mode, action = b.action, fn = b.fn and true or nil, args = b.args,
-      source = b.source, block_key = b.block_key }
+      source = b.source, block_key = b.block_key, managed = b.managed }
   end
   for _, m in pairs(modes) do ms[#ms + 1] = m end
   local types = {}
@@ -2175,12 +2276,14 @@ local function summary()
       methods[m] = { title = method.title, args = method.args and plain(method.args) }
     end
     types[#types + 1] = { flavor = name, title = b.def.title or name, description = b.def.description, source = b.source,
-      plugin = b.plugin, keys = keys, methods = next(methods) and methods or nil, options_schema = b.options,
+      plugin = b.plugin, managed = b.managed, keys = keys, methods = next(methods) and methods or nil, options_schema = b.options,
       events = next(b.events) and b.events or nil }
   end
   local plug = {}
   for _, name in ipairs(plugin_order) do plug[#plug + 1] = plugins[name] end
-  return { plugins = plug, broken = broken_plugins, files = files(), block_types = types, actions = acts, bindings = binds, modes = ms, settings = settings, hosts = hosts, issues = issues, removals = removals, unbinds = unbinds }
+  local added = {}
+  for _, p in ipairs(managed) do added[#added + 1] = { name = p.name, error = p.error } end
+  return { managed = added, plugins = plug, broken = broken_plugins, files = files(), block_types = types, actions = acts, bindings = binds, modes = ms, settings = settings, hosts = hosts, issues = issues, removals = removals, unbinds = unbinds }
 end
 
 local function show(value)
@@ -2601,7 +2704,7 @@ local function main()
       local action = actions[boot.action]
       if not action then fail("the file defines no action named " .. boot.action) end
       local result, failure = run_action(action, shaped(action, boot.args, boot.raw), boot.origin)
-      if failure then fail(failure) end
+      if failure then fail(brief(failure)) end
       local ok, problem = pcall(show, result)
       if not ok then fail(problem) end
       finish(0)
@@ -2625,7 +2728,7 @@ local function main()
         request("limit", { kind = "key", what = found.key })
         local ok, problem = pcall(found.fn, ctx, { keybinding = found.key })
         request("limit")
-        if not ok then fail(problem) end
+        if not ok then fail(brief(problem)) end
         finish(0)
       end
       boot.action = found.action
@@ -2641,7 +2744,7 @@ local function main()
     request("limit", { kind = "action", what = boot.action })
     local result, failure = run_action(action, shaped(action, boot.args, boot.raw), boot.origin)
     request("limit")
-    if failure then fail(failure) end
+    if failure then fail(brief(failure)) end
     local ok, problem = pcall(show, result)
     if not ok then fail(problem) end
     finish(0)
