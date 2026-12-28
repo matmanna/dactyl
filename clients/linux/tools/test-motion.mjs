@@ -25,7 +25,7 @@ globalThis.H = {
 
 const clock = fakeClock();
 const { timers } = clock;
-const cx = { notify() {}, spawn() {}, focus_handle: () => ({ focus() {} }), timer: { after: clock.after, every: () => {} } };
+const cx = { notify() {}, spawn() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { after: clock.after, every: () => {} } };
 const pass = (ms) => clock.pass(ms, cx);
 
 const motion = await load("dactyl-motion.js");
