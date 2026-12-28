@@ -261,7 +261,16 @@ class Core:
             if not self._fill(deadline):
                 return None
         line, self.buf = self.buf.split(b"\n", 1)
-        return json.loads(line)
+        return self._message(line)
+
+    def _message(self, data):
+        try:
+            message = json.loads(data)
+        except ValueError:
+            message = None
+        if not isinstance(message, dict):
+            raise Fail(UNREACHABLE, f"rex: {self.ctx.dcore} did not answer as dactyl-core does")
+        return message
 
     def frame(self, deadline):
         while True:
@@ -291,7 +300,8 @@ class Core:
                 self.proc.stdin.write(data + b"\n")
                 self.proc.stdin.flush()
         except OSError:
-            raise Fail(UNREACHABLE, "rex: cannot reach dactyl-core")
+            # it hung up; what it said first tells why
+            pass
         while True:
             if self.framed and not plain:
                 got = self.frame(deadline)
@@ -301,7 +311,7 @@ class Core:
                 if channel != 0:
                     self.pending.append(got)
                     continue
-                reply = json.loads(payload)
+                reply = self._message(payload)
             else:
                 reply = self._line(deadline)
                 if reply is None:

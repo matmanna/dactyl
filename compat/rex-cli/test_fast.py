@@ -3,6 +3,8 @@
 output, standard error, exit status and typed bytes, on a throwaway dactyl-core. needs dcore on PATH
     test_fast.py            compare
     test_fast.py bench      time both, taking turns. with another compat/rex-cli/dactyl as BEFORE=, that one too"""
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -15,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CLI = os.path.join(HERE, "dactyl")
@@ -340,6 +343,23 @@ def cores():
     noisy = script("noisy-dcore", 'echo yes no')
     both("capture", "-b", "x", env={"REX_DCORE": noisy}, fast=False, name="a dcore that says something else")
     both("ls", env={"REX_DCORE": D + "/bin/no-such"}, fast=False, name="no dcore")
+    # the same words whether it was gone before the request or read it first
+    loader = importlib.machinery.SourceFileLoader("rexcli", HERE + "/rex")
+    rex = importlib.util.module_from_spec(importlib.util.spec_from_loader("rexcli", loader))
+    loader.exec_module(rex)
+    for name, body, want in (("something else", "echo yes no", "rex: {} did not answer as dactyl-core does"),
+                             ("why it cannot", "echo because >&2; exit 2", "rex: dactyl-core closed the connection: because")):
+        for early in (True, False):
+            path = script("brief-dcore", body if early else "read x; " + body)
+            core = rex.Core(types.SimpleNamespace(dcore=path, core_env=lambda: full(None), opts={}, timeout=10))
+            if early:
+                core.proc.wait()
+            try:
+                got = core.call("hello")
+            except (rex.Fail, ValueError) as e:
+                got = getattr(e, "code", None), str(e)
+            core.close()
+            check(f"a dcore that says {name} and is gone {'before' if early else 'after'} the request", (4, want.format(path)), got)
     check("another edition", (1, b"no\n", b""), run([CORE, "dactyl-cli", "check", "0"]))
     check("used by hand", 2, run([CORE, "dactyl-cli"])[0])
     away = {"PATH": D + "/only:/usr/bin:/bin"}
