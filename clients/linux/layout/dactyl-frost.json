@@ -666,6 +666,9 @@
   },
   "toast": "dactyl-toast",
   "terminal_menu": "dactyl-menu",
+  "link_handlers": [
+    "dactyl-links"
+  ],
   "window_blur": false,
   "terminal_opacity": 0
 }

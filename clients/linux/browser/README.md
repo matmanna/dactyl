@@ -9,7 +9,7 @@ _web pages in a pane, next to the terminals that serve them_
 - open it
   - `Open Browser` in the command palette, or `Blocks` in a pane's `...` and right-click menus
   - `dactyl browser [ADDRESS]` from a terminal: splits a browser pane to the right, or hands the page to a browser that is already open
-  - `Open` on a port in the ports list, and a link in quick look, use the browser pane in the shown tab, or split a new one
+  - ctrl-click on a link in a terminal, `Open` on a port in the ports list, and a link in quick look, use the browser pane in that tab, or split a new one
     - `Open links in a browser pane` in settings turns that off, and links go to your own browser again
     - a session on another machine always uses your own browser
 - the pane
@@ -117,5 +117,6 @@ what `primary` does:
 - `chrome.py`: starts chromium and speaks the devtools protocol over its pipe
 - `config.py`: reads `browser.json`, and copies the main browser's cookies
 - `termio.py`: what the terminal sends as events, picture bytes, addresses
-- `../shared/dactyl-web.js`: the window's side, used by ports and quick look
+- `../shared/dactyl-web.js`: the window's side, used by ports, quick look and link clicks
+- `../mods/dactyl-links/`: takes a ctrl-click on a web link in a terminal. the layouts name it in `link_handlers`
 - `compat/rex-cli/rex`: the `dev.dactyl.browser` block type and `dactyl browser`

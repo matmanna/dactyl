@@ -80,6 +80,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-pane-menu` | split, zoom, rename, close for one pane | <S v="works" /> |
 | `dactyl-menu` | right-click menus for sessions, tabs and groups; theme and appearance | <S v="works" /> |
 | `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back | <S v="partial" /> |
+| `dactyl-links` | sends a ctrl-click on a web link in a terminal to the browser pane | <S v="partial" /> |
 | `dactyl-raise` | asks for the window to come forward after a click on a desktop notification | <S v="partial" /> |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
 | `dactyl-welcome` | the first start of a new install: pick a look, arrange the sidebar, tab bar and panes, open a terminal | <S v="works" /> |
@@ -187,7 +188,7 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - a headless Chrome or Chromium draws the page, the pane shows each frame as a picture, and the mouse and keys go back to the page
 - open it with `Open Browser` in the command palette, `Blocks` in a pane's menus, or `dactyl browser [ADDRESS]` from a terminal
   - `dactyl browser localhost:3000` splits a browser pane to the right, or hands the page to a browser that is already open
-- `Open` on a port, and a link in quick look, go to the browser pane in the shown tab, or split a new one
+- ctrl-click on a link in a terminal, `Open` on a port, and a link in quick look, go to the browser pane in that tab, or split a new one
   - turn `Open links in a browser pane` off in settings to use your own browser
 - one row has back, forward, reload, the address and `+`. tabs get a row once there are two
 - <Keys>ctrl+l</Keys> address, <Keys>alt+left</Keys> back, <Keys>ctrl+r</Keys> reload, <Keys>ctrl+t</Keys> new tab, <Keys>ctrl+w</Keys> close tab, <Keys>ctrl+q</Keys> quit

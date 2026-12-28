@@ -106,7 +106,7 @@ export function terminalRows(screen, add, { toggle, step, pick, button }) {
   add("terminal", "links_pane", "Open links in a browser pane", toggle(shared("dactyl.links.pane") !== false, (cx, on) => {
     setShared("dactyl.links.pane", on);
     cx.notify();
-  }), { note: "Ports and Quick Look open pages beside the terminal. Off uses your own browser", words: "browser web page url localhost preview chrome" });
+  }), { note: "Ctrl-click on a link, Ports and Quick Look open pages beside the terminal. Off uses your own browser", words: "browser web page url localhost preview chrome link click" });
 
   const sounds = screen.person.sounds ?? {};
   const quiet = silent();

@@ -6,12 +6,13 @@ import { dactyl } from "./dactyl-cli.js";
 
 const BROWSER = "dev.dactyl.browser";
 const LINKS_IN_PANE = "dactyl.links.pane";
-const blocks = () => (Array.isArray(shared("dactyl.blocks")) ? shared("dactyl.blocks") : []);
+// the list is filled by the first mod that shows blocks. until then the command line answers
+const missing = () => Array.isArray(shared("dactyl.blocks")) && !shared("dactyl.blocks").some((b) => b.flavor === BROWSER && !b.reason);
 
 // true once the page is in a browser pane: the one in the shown tab, else a new one beside the focused pane.
 // false when the caller should use the system's browser
 export async function openInBrowser(url, where = {}) {
-  if (checking() || shared(LINKS_IN_PANE) === false || !blocks().some((b) => b.flavor === BROWSER && !b.reason)) return false;
+  if (checking() || shared(LINKS_IN_PANE) === false || missing()) return false;
   const to = targetFor(panes(), spaces(), where);
   if (!to.space || to.space.machine) return false;
   try {

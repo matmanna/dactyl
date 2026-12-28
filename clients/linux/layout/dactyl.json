@@ -667,5 +667,6 @@
     "color": "border"
   },
   "toast": "dactyl-toast",
-  "terminal_menu": "dactyl-menu"
+  "terminal_menu": "dactyl-menu",
+  "link_handlers": ["dactyl-links"]
 }
