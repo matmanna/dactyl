@@ -256,7 +256,7 @@ flags
 | `rex server stop` | `server.stop` | works | `--if-idle` stops only without sessions, live terminals and attached clients, and says which it found |
 | `rex server install`, `rex server uninstall` | none | not possible yet | dactyl-core's installer (`core/distribution/install.sh`) and its systemd units are not driven by a command. flags `--user`, `--json`, `--package`, `--label`, `--channel`, `--yes` |
 | `rex config`, `rex config check [PATH]`, `rex config reload` | `dactyl-lua config check`, `config reload` | partial | `config check` is the lua runner's report. `reload` has running blocks and plugins read the file again |
-| `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. `rex.bind` on a lua block's method is listed too, with a `BLOCK TYPE` column. no layering, no `problems` |
+| `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. `rex.bind` on a lua block's method is listed too, with a `BLOCK TYPE` column. `rex.bind` keys are in `keys.json` too, so they are listed. no layering, no `problems` |
 | `rex login-server` | none | not possible yet | dactyl-core has no multi-account server |
 | `rex hosts`, `rex hosts list` | `machine.list` | works | ran with the stand-in machine and, read-only, against the real server |
 | `rex hosts add LABEL ENDPOINT...` | `machine.add` | partial | one `ssh://` endpoint; other endpoint kinds are refused |

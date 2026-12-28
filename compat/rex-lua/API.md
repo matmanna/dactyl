@@ -67,7 +67,7 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `require` loads files beside the script or config | same | works |
 | config at `~/.config/rex/init.lua` | read when `~/.config/dactyl/init.lua` is absent | works |
 | `REX_CONFIG` | read, after `DACTYL_LUA_CONFIG` | works |
-| `rex config reload` | `rex config reload`, `dactyl-lua config reload [--json]` | partial: running blocks read the file again. prints a generation and diagnostics. key bindings still reach the window only through the export below |
+| `rex config reload` | `rex config reload`, `dactyl-lua config reload [--json]` | partial: running blocks read the file again. prints a generation and diagnostics. the window takes changed key bindings within a few seconds |
 | `rex config check [PATH]` | `dactyl-lua config check [PATH]` | partial: prints path, exists, bindings, removals, modes, actions, settings, hosts, plugins and each mistake. no resume rule count. `--json` prints counts, plugins and issues |
 | `rex actions` | `dactyl-lua actions [--json]` | works |
 | `rex keymap` | `dactyl-lua keymap [--json]` | partial: lists the file's bindings and the dactyl command each maps to. it does not ask the window |
@@ -134,14 +134,14 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `view` | session id, label, revision, windows with `block_ids`, `blocks` and one tiled layer that holds the layout tree | partial: a `split_id` can be an anchor of `new_split`. revision counts only what this run saw |
+| `view` | session id, label, revision, windows with `block_ids`, `blocks`, a tiled layer that holds the layout tree and the floating layers over it | partial: a `split_id` can be an anchor of `new_split`. revision counts only what this run saw |
 | `list_blocks` | every terminal, `placed` or `detached` | works |
 | `list_clients` | the window, with `--window`, and the connections attached to terminals | partial: ids and fields are dactyl's own, no label or program name |
 | `describe_block` | label, placement, window, and `block` with the same fields. for a lua block, `api.methods`, `api.keys` and `api.events` | partial: a terminal block's `api` holds method names only |
 | `new_window` | starts the layout's terminals and draws them as a new tab. in a session the window is not showing, only `focus = true` switches to it | works |
 | `new_split` | starts terminals beside a block or a split and draws them | works |
 | `new_block` | a terminal with no window label | works |
-| `new_layer`, `close_layer`, `float_block`, `resize_layer`, `set_layer_state`, `raise_layer`, `lower_layer` | none | not possible yet: dactyl has no floating layers |
+| `new_layer`, `close_layer`, `float_block`, `resize_layer`, `set_layer_state`, `raise_layer`, `lower_layer` | a floating pane over the tab, with a bar to minimize or close it | works, apart from: the last block of a window cannot be floated, dragging the pane does not change `bounds`, and a layer closes with its tab only while a window is open |
 | `close_window` | ends and removes every terminal of the window | works |
 | `move_block` | moves the block in the window's document | works |
 | `swap_blocks` | swaps the two in the window's document | works |
@@ -184,10 +184,11 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `rex.client.queue(name, args)` | a window command, run at once | partial: needs `--window`. raises without it, as rex does with no client. never held back until `run` returns |
-| `rex.client.perform{ action, args }` | same mapping | partial: needs `--window` |
+| `rex.client.queue(name, args)` | a window command. in an action it goes out after `run` returns, and is dropped if `run` fails | partial: needs `--window`. raises without it, as rex does with no client |
+| `rex.client.perform{ action, args }`, `client.action` | same mapping. a name with no dot runs that action of `init.lua` and gives `{ result }` | partial: needs `--window` |
 | mapped action names | `client.tab.*` (new, close, rename, next, previous, goto, move.backward, move.forward), `pane.split*`, `pane.focus*`, `pane.move*`, `pane.zoom`, `pane.close`, `pane.resize`, `pane.rename`, `pane.paste`, `pane.copy`, `pane.select_all`, `pane.send_key`, `client.scroll.*`, `client.find.open`, `client.font.*`, `client.palette.toggle`, `client.settings`, `client.theme.change`, `client.update.check`, `client.window.close`, `session.new`, `session.next`, `session.previous`, `session.select`, `session.rename`, `session.close` | partial: `session.*` actions act on the window's spaces |
-| every other client action (`pane.float`, `pane.copy_mode.*`, `client.mode.*`, `client.setting.*`, ...) | none | not possible yet: the window has no matching command |
+| `client.close`, `client.window.fullscreen.toggle`, `client.navigate.back`, `client.navigate.forward`, `client.notice.dismiss`, `client.key_hints.show`, `client.block.reveal`, `client.url.open`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`, `pane.float`, `pane.minimize_floating`, `pane.copy_mode.enter`, `session.undo_close`, `session.switch` | the matching dactyl command | partial: the mapping is tested, not every command from lua. `session.switch` opens the palette |
+| every other client action (`client.setting.*`, the other `pane.copy_mode.*`, ...) | none | not possible yet: the window has no matching command |
 | `rex.client.inspect`, `set_label`, `undo_close` and other client methods | none | not possible yet: the window has no such calls |
 
 ## actions and keys
@@ -205,10 +206,10 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `rex.invoke` from a script reaches config actions | the config file is loaded on first need | works |
 | the 30 second limit on an action, waits included | `do NAME`, and a key bound to an action. the run ends with `Error: timeout: action NAME ran longer than 30 s` and its commands get `SIGTERM`. `--action` on a file and scripts have no limit | works |
 | actions in the command palette | the `dactyl-scripts` mod lists them and runs `dactyl-lua do` | partial: the mod passed `herdr-app check` and ran in a window with a test `init.lua`: listing, filtering, running and failing actions |
-| `rex.bind(key, action, args)` | kept per load. `dactyl-lua keymap --keys-json` prints a `keys.json` fragment | partial: the fragment was printed, never loaded by the window. `cmd` is written `super`, sequences as two chords |
-| `rex.bind(key, fn)` | `dactyl-lua do --key ID` runs it with `ctx.origin = "key"` and `ev.keybinding` | partial: run from the command line. `ev.prefix` is not set, and the return value is ignored. stopped after 5 seconds, waits included |
+| `rex.bind(key, action, args)` | the window puts it in its `keys.json`, sequences included, and the palette shows the action with its key | works. a key the window already uses stays with the window until you choose otherwise in Settings > Keyboard, and a bare letter is not taken. `[KeyX]` follows the keyboard layout |
+| `rex.bind(key, fn)` | runs with `ctx.origin = "key"`, `ev.keybinding` and `ev.prefix`. a key the function does not return true for goes to the terminal | partial: a sequence is not sent on, and an older function on the same key is not tried. stopped after 5 seconds, waits included |
 | `rex.unbind(key, target)`, `rex.unbind{ mode }`, `rex.unbind(binding)` | change this load's list, and the default keys of [lua blocks](#custom-blocks) | partial: client defaults are not touched |
-| `rex.mode(name, options)` | recorded | not possible yet: the window has no key modes, so mode bindings are listed as not bound |
+| `rex.mode(name, options)` | `client.mode.enter` shows a bar that reads the mode's keys, escape leaves | partial: `exclusive` and `once` work, each press goes through the bar |
 | `rex.bindings(filter)`, `rex.modes()` | same | works |
 | `repeats` | recorded | not possible yet: nothing repeats a held key |
 | binding to a client action | mapped as in the client table | partial: one argument is carried into the fragment |
@@ -223,7 +224,7 @@ the limits are checked between calls to dactyl-core, so one call that blocks in 
 | --- | --- | --- |
 | `rex.ui.input` in a script | nil and `unsupported` | works |
 | `rex.ui.pick` in a script | nil and `unsupported` | works |
-| `rex.ui.input`, `rex.ui.pick` in an action | nil and `unsupported` | not possible yet: nothing connects a running action to a prompt in the window |
+| `rex.ui.input`, `rex.ui.pick` in an action | a popup like the palette's, with rex's options, results and reasons | works. it asks in the window on this computer, `no_client` when there is none |
 
 ## custom blocks
 

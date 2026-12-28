@@ -2490,6 +2490,9 @@ def main():
     if cmd == "config" and rest[:1] == ["reload"]:
         import plugins
         result = plugins.reload(path)
+        home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
+        if os.path.isfile(os.path.join(home, "keys.json")):
+            subprocess.run([sys.executable, "-B", os.path.join(os.path.dirname(os.path.realpath(__file__)), "dactyl-lua"), "sync-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if "--json" in rest:
             print(json.dumps(result))
         else:

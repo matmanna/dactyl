@@ -12,7 +12,7 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
 - runs actions from a configuration file
   - an action is stopped after 30 seconds, a function bound to a key after 5
   - `rex.action`, typed arguments, `rex.invoke`
-  - `rex.bind`, `rex.unbind`, `rex.mode` are read and listed
+  - `rex.bind`, `rex.unbind`, `rex.mode` set keys in the window
 - creates and drives terminals
   - `rex.session.new_window`, `new_split`, `new_block`, `close_window`, labels, `view`
   - `move_block`, `swap_blocks`, `resize_pane`, `move_window`
@@ -256,10 +256,12 @@ start-up time
 - `clients/linux/mods/dactyl-scripts/` is a mod that lists the configuration file's actions in a dialog and runs the chosen one with `dactyl-lua do NAME --origin palette --window`
   - it adds "Run script action" to the app's palette
   - it looks for `dactyl-lua` on `PATH`, then at `~/.local/bin/dactyl-lua`
-- key bindings: `dactyl-lua keymap --keys-json` prints a fragment for the app's `keys.json`
-  - a binding to a custom action or a lua function becomes `dactyl-scripts:<id>`, which the mod runs with `dactyl-lua do --key <id>`
-  - a binding to a mapped client action becomes that window command
-  - bindings in a mode are left out
+- key bindings: the window runs `dactyl-lua sync-keys` when `init.lua` changes, which writes them to the app's `keys.json`
+  - a key the window already uses is left alone and listed in Settings > Keyboard, where you can give it to the plugin
+  - `dactyl/rex-keys.json` in the app home records what was written, so a binding you remove from `init.lua` goes away again
+  - `dactyl-lua keymap --keys-json` prints the bindings without writing them
+- floating layers: `session.new_layer` draws a pane over the tab, which `clients/linux/shared/dactyl-layers.js` keeps in place
+- prompts: `rex.ui.pick` and `rex.ui.input` open `clients/linux/mods/dactyl-rex-ask/`
 - checked: the mod passes `herdr-app check` and `node --check`
 - run in a window: listing, filtering, running and failing actions from a test `init.lua`
 - not done: the fragment has not been loaded by the app
