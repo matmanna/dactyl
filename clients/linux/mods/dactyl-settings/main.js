@@ -626,7 +626,7 @@ export default class DactylSettings extends View {
       .children(rows.length ? this.elastic.rows(rows.map((r, i) => (r.type === "themes"
         ? this.previews(t, r, i, i < rows.length - 1 && !(rows[i + 1].type === "themes" && !rows[i + 1].title))
         : this.line(t, r, i, i === rows.length - 1))))
-        : [div().px(24).py(12).text_size(13).text_color(t.muted).child("No matching settings")]);
+        : [div().px(24).py(12).text_size(13).text_color(t.muted).child(this.pick?.row.typed ? "" : "No matching settings")]);
     const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title)
       .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list);
     const side = this.narrow

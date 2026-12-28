@@ -1,0 +1,111 @@
+---
+title: plugins
+description: add blocks and commands from a git repository, turn them on and off, and write your own
+---
+
+a plugin is what you install. a block is a kind of pane that a plugin, or Dactyl, provides. experimental, but yes: plugins written for Rex load from the same repository, as far as Dactyl has the calls they use.
+
+## add one
+
+- in the window: `Add plugin` in the command palette, or Settings > Blocks > `Add plugin`
+  - paste a GitHub link or `owner/repo`
+  - one page shows the commit, the commands, blocks and keys the plugin adds, and what is known of the programs it runs and the calls Dactyl lacks
+  - `Add and turn on` adds it at the commit that page shows. `Cancel` keeps nothing
+- on the command line, the same facts and one question:
+
+```sh
+dactyl plugin add owner/repo
+dactyl plugin add owner/repo@v1.2
+dactyl plugin add https://github.com/owner/repo/tree/main/plugins/clock
+```
+
+- `--yes` skips the question, `--off` adds it without turning it on
+- with no terminal to ask on and no `--yes`, it is added and left off
+- public `https` repositories only
+- a plugin can run programs as you, like anything you install. read its source, or know who wrote it
+
+what adding does not do
+
+- run anything in the repository: git hooks and build steps are skipped, and submodules are not fetched
+  - a plugin that needs a build, or a program that is not on this computer, says so, with a link to its readme
+- fetch by itself later. an update is fetched when you ask for one
+
+## look after them
+
+| command | what it does |
+| --- | --- |
+| `dactyl plugin list` | plugins with their commit and state, and the ones a Rex setup brought |
+| `dactyl plugin info NAME` | source, commit, what it adds, which file is loaded |
+| `dactyl plugin update [NAME]` | shows the old and the new commit, then asks. `--check` only shows |
+| `dactyl plugin enable NAME`, `disable NAME` | turn it on or off |
+| `dactyl plugin options NAME '{"key": "ctrl+o"}'` | the options its `setup` gets. without the json, prints them |
+| `dactyl plugin remove NAME` | deletes its files, options and lock entry |
+
+- `NAME` is `owner/repo`, or `repo` when only one plugin has that name
+- a plugin that does not load is turned off when you add, enable or update it. one that breaks later is skipped. either way its row says why, and the window and the other plugins go on
+- commands are under `Run script action` in the palette, blocks under `Open <title>`
+- keys a plugin asks for are listed, and not bound in the window by themselves. `dactyl-lua keymap --keys-json` prints them for `keys.json`
+
+where things are
+
+- `~/.local/share/dactyl/plugins/<owner>/<repo>`: the files
+- `~/.config/dactyl/plugins.json`: which are on, and their options. yours to edit
+- `~/.config/dactyl/plugins.lock.json`: where each came from and its commit
+  - on another computer with this file, `dactyl plugin add owner/repo` takes the same commit
+- your `init.lua` is never made or changed. it loads after the plugins, so its keys win
+
+## coming from Rex
+
+- Dactyl reads `~/.config/rex/init.lua` when it has no `~/.config/dactyl/init.lua`. plugins added here load beside it, and nothing is written to Rex's files
+- plugins kept by Amber, lazy.rex or clutch.rex are listed under `From your Rex setup`. `Import` adds one to Dactyl's own list
+  - the Rex setup still loads its copy, so take it out there if you want one of them
+- some tools are a program that writes its own lua into Rex's configuration, for example with a `setup rex` command. install those as their readme says. they then show under `From your Rex setup`
+
+## write a plugin
+
+one repository serves Rex and Dactyl. there is no Dactyl manifest.
+
+- `lua/<name>.lua` or `lua/<name>/init.lua`, returning a table with `setup(opts)`. `<name>` is the repository's name, with or without `rex-` in front or `.rex` behind
+  - `rex/lua/` is used in place of `lua/` when it is there, for a repository that also holds an editor plugin
+  - a single lua file in `rex/` or at the top, or an `init.lua` at the top, works too
+  - a different name: `"main": "name"` for the plugin in `plugins.json`
+- `setup(opts, ctx)`: `opts` are the user's options, `ctx` has `name`, `dir` and `commit`
+- files in that folder can `require` each other
+
+```lua
+-- lua/clock.lua
+local M = {}
+
+function M.setup(opts)
+  rex.action{
+    name = "clock_now",
+    title = "Show the time",
+    run = function() return os.date(opts.format or "%H:%M") end,
+  }
+  rex.plugin{ name = "clock", module = "clock_block", settings = opts }
+end
+
+return M
+```
+
+```lua
+-- lua/clock_block.lua
+rex.block_type{
+  name = "example.clock",
+  title = "Clock",
+  draw = function() return rex.tui.text(os.date(rex.settings.format or "%H:%M")) end,
+}
+```
+
+- write names and titles out in `rex.action{ ... }` and `rex.block_type{ ... }`: the page before adding reads them from the source, without running it
+- `setup` has 5 seconds. `os.exit` in it is an error
+- check one before you publish it, or in ci:
+
+```sh
+dactyl plugin check ./my-plugin
+dactyl plugin check owner/repo --json
+```
+
+- `check` prints what the plugin adds and runs, and exits 1 when a call it uses is missing from Dactyl, when nothing in it can be loaded, or when it could not be scanned
+- the calls Dactyl has: [API.md](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md)
+- more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex. Dactyl has not tried them
