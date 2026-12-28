@@ -51,7 +51,7 @@ API = {
     "session.set_label": ("rename a session", {**SESSION, "label": "string"}),
     "session.list_blocks": ("list a session's blocks, those outside a window too", SESSION),
     "session.open_items": ("open files in the block types that claim them",
-                           {**SESSION, "items": "array", "index": "integer?", "direction": "string?"}),
+                           {**SESSION, "items": "array", "index": "number?", "direction": "string?"}),
     "session.list_clients": ("list the window and the connections attached to terminals", SESSION),
     "session.describe_block": ("one block, its place and its methods", {**SESSION, "block_id": "string"}),
     "session.new_window": ("start a layout's blocks in a new window",
@@ -1488,7 +1488,7 @@ class Host:
             raise Failure("not_found: no file " + missing)
         path = getattr(self, "boot", {}).get("config") or config_file()
         blocks, left = openclaims.open_items([dict(openclaims.item_of(i["path"]), **i) for i in items], path,
-                                             args.get("index") or 0, args.get("direction"))
+                                             int(args.get("index") or 0), args.get("direction"))
         if left and not blocks:
             raise Failure("not_found: no block type opens " + left[0]["mime"])
         return {"block_ids": blocks, "not_opened": [i["path"] for i in left]}
