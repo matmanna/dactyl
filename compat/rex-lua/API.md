@@ -47,13 +47,13 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
 | `rex do -e CODE` | `dactyl-lua do -e CODE` | works |
 | `rex do - < FILE` | `dactyl-lua do - < FILE` | works |
 | `rex do ACTION` | `dactyl-lua do ACTION` | works |
-| `rex do ACTION` with a dotted client action | `dactyl-lua do pane.split direction=right --window` | partial: 50 action names are mapped to window commands, the rest are refused |
+| `rex do ACTION` with a dotted client action | `dactyl-lua do pane.split direction=right --window` | partial: the names in the [client](#client) table, the rest are refused. an argument the action does not take is refused too |
 | `KEY=VALUE` arguments | typed by what the action declares, else by how they are written | works |
 | `--args JSON`, `--args @FILE`, `--args -` | same | works |
 | `-s SESSION` | the label or id of the session calls default to | works |
 | `-b BLOCK` | address, terminal name or `rex.label` | works |
 | `-b` default (the block the script runs in) | `DC_TERMINAL_ID` when its socket is this core's | works |
-| `-C CLIENT`, `REX_CLIENT` | none | not possible yet: the window has no client ids |
+| `-C CLIENT`, `REX_CLIENT` | none | not possible yet: there is one window, `client:dactyl-window` |
 | `--origin` | same | works |
 | `-a, --action NAME` on a file | same | works |
 | `--all` | events from every session | works |
@@ -83,6 +83,16 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 - a script that loops, floods calls or opens terminals without end is ended
 - defaults, the full list and how to turn each off: [README](README.md#safety)
 
+## checking a plugin
+
+`compat/rex-lua/plugincheck.py [--json] FOLDER...` reads a plugin's lua without running it and prints:
+
+- the calls dactyl lacks, and the ones this page marks partial
+- the programs it runs
+- the mac tools it needs with no other program beside them (`osascript`, `pbcopy`, `pbpaste`, `open`, `defaults`)
+
+what dactyl has is read from the code. names that a plugin builds while it runs are not seen.
+
 ## script values
 
 | rex | dactyl | state |
@@ -90,7 +100,7 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `rex.args` | same | works |
 | `rex.session_id` | `session:<space id>`, from `-s`, the current block, `REX_SESSION`, the window or the first session | works |
 | `rex.block_id` | from `-b`, else the terminal the script runs in | works |
-| `rex.client_id` | `window` with `--window`, else nil | partial: a fixed value |
+| `rex.client_id` | `client:dactyl-window` with `--window`, else nil | partial: a fixed value |
 
 ## calling
 
@@ -99,15 +109,22 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `rex.session.<method>(args)` returns a table, or nil and a message | same | works |
 | an unknown `rex.session` name raises with a suggestion | same | works |
 | `session_id` is filled in | same | works |
-| `rex.call(method, args)` | rex names below, plus every dactyl-core method (`terminal.list`, `doc.get`, `server.status`, ...) | partial: rex methods outside this page (other `hosts.*`, `server.*` and `client.*` names) raise as unknown |
+| `rex.call(method, args)` | rex names below, plus every dactyl-core method (`terminal.list`, `doc.get`, ...) | partial: rex methods outside this page (other `hosts.*`, `server.*` and `client.*` names) raise as unknown |
 | `rex.call("session.list")` | every space with terminals | works |
 | `rex.call("session.create", ...)` | a space with one tab for each of `initial_windows` | partial: at least one window, since a space without terminals does not last. `focus` as in `new_window` |
 | `rex.call("session.move", ...)` | the order of spaces in the window's document | works |
-| `rex.call("client.list")` | as `list_clients` | partial: same limits |
+| `rex.call("client.list")` | the window and the connections attached to terminals, by `kinds` and `session_id` | partial: `principal`, `connection_state` and `info` (`kind`, `label`, `version`, `platform`) follow the fields plugins read. the window counts as attached to the session it shows |
+| `rex.call("client.action", ...)` | an action of the configuration file, or a block's method, as `{ result }` | works: a window action is refused there, as in rex |
+| `rex.call("client.perform", ...)` | a window action, as `{ performed_by }` | partial: `client_id` may be left out. `timeout_ms` is not read |
+| `rex.call("client.inspect", ...)` | the client and the actions it offers, with the arguments of each | partial: the result was put together from the fields plugins read |
+| `rex.call("client.keymap")` | the configuration file's bindings, actions, modes and diagnostics | partial: the window's own keys are not in it |
+| `rex.call("server.version")` | `rex_version`, `api_revision`, `api_min_revision`, `platform`, `dirty` | works: the version and revision are the rex release whose calls are followed, 1.1.0-preview.4 and 69 |
+| `rex.call("server.status")` | dactyl-core's status, with `instance_id`, `host_id`, `session_count`, `started_at`, `config`, `listeners` | works |
+| `rex.call("server.config_reload")` | as `rex config reload`, returns `generation` and `diagnostics` | works |
 | `rex.call("hosts.list")` | `machine.list`, as `{ hosts }` | partial: the fields are dactyl's |
-| `rex.call("server.whoami")` | the user of this process | partial: `principal` is the user, `account` is that user's name |
+| `rex.call("server.whoami")` | the user of this process | partial: `principal` has `display`, `transport` and `uid`, `account` is that user's name |
 | `rex.call("block.close", ...)` | `terminal.kill` then `terminal.rm` | works |
-| `rex.call("block.event", ...)` | `paste` and `key` events | partial: no `mouse`, `wheel`, `focus` |
+| `rex.call("block.event", ...)` | `paste` and `key` events. a key takes rex's names (`key_h`, `digit_1`, `arrow_up`) with `mods` and `text` | partial: a `release` does nothing. no `mouse`, `wheel`, `focus` |
 | `rex.call("block.method", ...)` | the terminal methods below | works |
 | `rex.block.call(creator, method, args)` | same | works |
 | `rex.block()` | the current block, raises when there is none | works |
@@ -134,10 +151,10 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `view` | session id, label, revision, windows with `block_ids`, `blocks` and one tiled layer that holds the layout tree | partial: a `split_id` can be an anchor of `new_split`. revision counts only what this run saw |
+| `view` | session id, label, revision, `active_window_id`, windows with `focused_block_id`, `zoomed_block_id`, `block_ids`, `blocks` and one tiled layer that holds the layout tree | partial: the active window, focus and zoom are the window's, and without `--window` the first of each is given. revision counts only what this run saw |
 | `list_blocks` | every terminal, `placed` or `detached` | works |
-| `list_clients` | the window, with `--window`, and the connections attached to terminals | partial: ids and fields are dactyl's own, no label or program name |
-| `describe_block` | label, placement, window, and `block` with the same fields. for a lua block, `api.methods`, `api.keys` and `api.events` | partial: a terminal block's `api` holds method names only |
+| `list_clients` | as `client.list` | partial: same limits |
+| `describe_block` | label, placement, window, and `block` with the same fields. `api.methods` is keyed by name. a lua block has `api.keys` and `api.events` too | partial: a terminal block has an `input_schema` for `format`, `blob_read`, `write` and `input` only |
 | `new_window` | starts the layout's terminals and draws them as a new tab. in a session the window is not showing, only `focus = true` switches to it | works |
 | `new_split` | starts terminals beside a block or a split and draws them | works |
 | `new_block` | a terminal with no window label | works |
@@ -157,38 +174,48 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `set_label` | the label `rex.session` and the space's name | works |
 | `set_window_label` | the label `rex.window.label` and the tab's name | works |
 | `set_block_label` | the label `rex.label`, returns `revision` | works |
-| `own_block`, `disown_block` | none | not possible yet: dactyl-core has no block owners |
-| `attach`, `detach` | answer with the session id | partial: nothing to switch |
+| `own_block` | none | not possible yet: dactyl-core has no block owners |
+| `disown_block` | does nothing, as no block has an owner | works |
+| `attach`, `detach` | the script hears that session's events, or stops hearing them. `attach` returns `client_id` and `view` | works |
+| `attach_all`, `bootstrap` | the script hears every session, and lists them. `event_scope` is `all`, or `session` for events of no block | partial: the results were put together from the fields plugins read |
 | `help` | the method names | partial: names only |
 
 ## terminal methods
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `format` | `terminal.read`, as `{ content, format }`, with `format` (`text`, `html`, `vt`), `trim` and `unwrap` | partial: `area` is not read as a range. with `area` the screen, without it the screen and 2000 lines of history |
-| `process` | `{ child = { pid, argv }, foreground = { name, cwd, pid, argv } }` | partial: field names are dactyl-core's. `argv` leaves out the login shell around a command |
+| `format` | `terminal.read`, as `{ content, format }`, with `format` (`text`, `html`, `vt`), `trim` and `unwrap`. `max_bytes` gives the first part with `id`, `total` and `eof`, and `blob_read` the rest | partial: `area` is not read as a range. with `area` the screen, without it the screen and 2000 lines of history |
+| `process` | `{ child, foreground, ancestors }`, each with `pid`, `name`, `argv0`, `path`, `cwd`, `user`, `user_id` | partial: `argv` is dactyl's addition. on another machine only what dactyl-core knows, and no `ancestors` |
 | `pwd` | the foreground program's folder | partial: a plain path |
 | `title` | same | works |
 | `size` | `columns` and `rows` | partial: no pixel sizes |
 | `write` | `terminal.write`: the bytes as given. a line ending in return is pasted and submitted (`terminal.send`) | works |
 | `input` | `terminal.write`: text, paste and key parts, keys with `action` | works |
-| `program_status` | the terminal's reported status as one record | partial: field names are dactyl-core's |
+| `program_status` | the reported status as `{ records }`, with `id`, `state`, `app`, `effective_app`, `progress`, `updated_at` and `owner.pid` | partial: `owner` is the foreground program when the report was seen |
 | `program_resume_records` | `terminal.resume_records`, as `{ records }` | partial: field names are dactyl-core's (`command`, `cwd`, `withheld`). a command that looks like it holds a secret is withheld |
 | `reset`, `clear`, `resize`, `set_theme` | `terminal.reset`, `terminal.clear`, `terminal.resize`, `terminal.set_theme` | partial: `resize` is refused while a viewer sets the size. `set_theme` sets foreground, background and cursor only |
-| `list_dir`, `modes`, `input_mode` | `modes` is `terminal.modes`; the others have none | partial: `modes` returns `alt_screen` and the set DEC modes. `list_dir` and `input_mode` are not possible yet |
+| `modes` | `terminal.modes` | partial: returns `alt_screen` and the set DEC modes |
+| `input_mode` | `canonical`, `echo` and `signals`, read from the terminal's device | works: refused with `not_supported` on another machine |
+| `list_dir` | none | not possible yet |
 | `ports` | `ss` on this machine, as `{ ports }` | partial: the result shape was not on the pages read. refused for another machine |
-| `clipboard_read`, `blob_read` | none | not possible yet: dactyl-core keeps no clipboard or blobs |
+| `blob_read` | the rest of a `format` or of a long selection, by `id`, `offset` and `max_bytes` | partial: kept in the script that asked, and lost when it ends |
+| `clipboard_read` | none | not possible yet: `clipboard_written` always carries the text |
 | `upload_begin`, `download_begin` | none | not possible yet: dactyl-core has `terminal.put` and `file.read` with another shape. both are reachable through `rex.call` |
 
 ## client
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `rex.client.queue(name, args)` | a window command, run at once | partial: needs `--window`. raises without it, as rex does with no client. never held back until `run` returns |
-| `rex.client.perform{ action, args }` | same mapping | partial: needs `--window` |
-| mapped action names | `client.tab.*` (new, close, rename, next, previous, goto, move.backward, move.forward), `pane.split*`, `pane.focus*`, `pane.move*`, `pane.zoom`, `pane.close`, `pane.resize`, `pane.rename`, `pane.paste`, `pane.copy`, `pane.select_all`, `pane.send_key`, `client.scroll.*`, `client.find.open`, `client.font.*`, `client.palette.toggle`, `client.settings`, `client.theme.change`, `client.update.check`, `client.window.close`, `session.new`, `session.next`, `session.previous`, `session.select`, `session.rename`, `session.close` | partial: `session.*` actions act on the window's spaces |
+| `rex.client.queue(name, args)` | a window action. in an action it waits until `run` returns, and is dropped when `run` fails. in a script it runs at once | partial: needs `--window`, and raises without it. rex's docs do not say how it reports a queued action that fails: here the action fails |
+| `rex.client.perform{ action, args }` | same actions, at once | partial: needs `--window` |
+| `session.select` | `session_id`, with `window_id` for one of its windows. dactyl also takes `index` | works |
+| `client.url.open` | an http address goes where a ctrl-clicked link goes, to a browser block or the system's browser. others go to `xdg-open` | works |
+| `pane.resize` | moves the divider on that side by `amount` percent of the split, 5 when left out | partial: rex's docs do not name the unit |
+| an argument an action does not take, or of another type | `bad_request`, and nothing happens | works |
+| errors | `nil` and a message that starts with the code and ends in `(status=400 code=bad_request)` | partial: the ending was taken from what plugins look for. the texts are dactyl's |
+| action names | `client.tab.*` (new, close, rename, next, previous, goto, move, move.backward, move.forward), `pane.split*`, `pane.focus*`, `pane.move*`, `pane.zoom`, `pane.close`, `pane.resize`, `pane.rename`, `pane.paste`, `pane.copy`, `pane.select_all`, `pane.send_key`, `client.scroll.*`, `client.find.open`, `client.font.*`, `client.palette.toggle`, `client.settings`, `client.theme.change`, `client.update.check`, `client.url.open`, `client.window.close`, `client.window.fullscreen.toggle`, `session.new`, `session.new.on_host`, `session.next`, `session.previous`, `session.select`, `session.rename`, `session.close` | partial: `session.*` actions act on the window's spaces |
 | every other client action (`pane.float`, `pane.copy_mode.*`, `client.mode.*`, `client.setting.*`, ...) | none | not possible yet: the window has no matching command |
-| `rex.client.inspect`, `set_label`, `undo_close` and other client methods | none | not possible yet: the window has no such calls |
+| `rex.client.set_label`, `undo_close` and other client methods | none | not possible yet: the window has no such calls |
 
 ## actions and keys
 
@@ -198,7 +225,7 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | argument types and the `?` suffix | checked before `run` | works |
 | `args` as a json schema | checked before `run`: `type`, `enum`, `minimum`, `maximum`, `required`, `properties`, `additionalProperties` and `items` | partial: other keywords are not checked |
 | `ctx.session_id`, `ctx.block_id`, `ctx.origin` | same | works |
-| `ctx.client_id`, `ctx.server` | `client_id` is `window` with `--window` | partial |
+| `ctx.client_id`, `ctx.server` | `client_id` is `client:dactyl-window` with `--window` | partial |
 | an action's result is printed, nil and true print nothing | same | works |
 | a duplicate name warns, the later one wins | same | works |
 | `rex.invoke(name, args)` in the config | same, 16 deep at most | works |
@@ -283,11 +310,13 @@ states in this section:
 | `rex block types` | lists the types in the configuration file | supported |
 | `rex block new FLAVOR` | dactyl's `rex` opens one of them, with `OPTIONS` as `self.options` | supported |
 | `rex.after`, `rex.every` in a block | same as in scripts | supported |
-| `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` gives `{ name, type, is_dir }`, `stat` takes `{ follow }`, `read` stops at 1 MiB | signature not confirmed |
+| `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` and `stat` give `kind` (`file`, `directory`, `symlink`) and dactyl's older `type`. `stat` follows a link unless `follow = false`. `read` stops at 1 MiB | signature not confirmed |
+| `rex.fs.exists`, `realpath`, `home_dir` | the same names | signature not confirmed |
+| `rex.fs.script_dir()` | the configuration file's folder, nil in a script given to `rex do` | signature not confirmed |
 | `rex.fs` is not usable in `draw` | same | supported |
 | the 250 ms limit on `rex.fs` | none | missing |
 | `rex.fs.mkdir(path, { exclusive })` | creates parents. `exclusive` refuses an existing folder | signature not confirmed |
-| `rex.fs.remove(path, { recursive })` | a link is removed, never followed. a folder with contents needs `recursive` | signature not confirmed |
+| `rex.fs.remove(path, { recursive })` | a link is removed, never followed. a folder with contents needs `recursive`. true when nothing was there | signature not confirmed |
 | `rex.fs.symlink(target, path)` | the order `ln -s` takes. never replaces | signature not confirmed |
 | `rex.plugin` | [block plugins](#block-plugins-experimental) | partial: the declaration follows rex. a `command` plugin speaks dactyl's contract or [rex's](#rex-plugins-experimental), and a rex plugin's block is not drawn |
 | `rex config reload` keeps a plugin's blocks | changed plugins and lua blocks restart in their panes | works |
@@ -467,23 +496,25 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | long and short names (`terminal.x`, `com.superlogical.terminal.x`), `block_event` | same | works |
 | `window_created`, `window_closed` | the first and last terminal of a tab | works |
 | `window_label_changed` | a change of the window's label | works |
-| `active_window_changed` | none | not possible yet: the active tab is the window's and it sends no events |
+| `active_window_changed` | the tab the window shows in a session, read from its saved state | partial: needs `--window` |
 | `block_created` | core `created` | works |
-| `block_closed` | core `removed`. reason `exit` or `request` | partial: a finished terminal kept with `on_completion = false` closes only when removed. no `session` reason |
+| `block_closed` | core `removed`. reason `exit`, `request`, or `session` when its session was destroyed from here | partial: a finished terminal kept with `on_completion = false` closes only when removed |
 | `block_owner_changed` | none | not possible yet: no block owners |
 | `session_label_changed` | a change of `rex.session` | works |
 | `session_view_changed` | after created, removed and label changes | partial: `revision` counts from the script's start |
 | `client_connected`, `client_disconnected`, `client_connection_changed` | a viewer attaching to or detaching from a terminal | partial: `client_id` only, no principal. no `client_connection_changed` |
 | `creator_changed` | none, see `block_creators_changed` under [block plugins](#block-plugins-experimental) | not possible yet |
 | `terminal.child_exited` | core `finished`, with `exit_code` and `error` | works |
-| `terminal.pwd_changed` | the foreground program's folder, and core `pwd` (OSC 7) | partial: fires on a program change, and on each OSC 7 report a shell sends. `pwd` is a `file://` url, no `owner` |
-| `terminal.title_changed` | core `title` | partial: no `owner` |
-| `terminal.process_changed` | core `foreground` | partial: `foreground` has name, cwd, pid, argv. no `generation`, empty `ancestors` |
+| `terminal.pwd_changed` | the foreground program's folder, and core `pwd` (OSC 7) | partial: fires on a program change, and on each OSC 7 report a shell sends. `pwd` is a `file://` url |
+| `terminal.title_changed` | core `title`, with `owner` | works |
+| `terminal.process_changed` | core `foreground`, with the fields of `process` and a `generation` | partial: `generation` counts from the script's start |
 | `terminal.size_changed` | core `size`, as `columns` and `rows` | partial: translated, never seen in a test. no pixel sizes or `owner` |
-| `terminal.program_status_changed` | core `status` | partial: translated, never seen in a test. `record` holds dactyl-core's fields |
+| `terminal.program_status_changed` | core `status`: `id`, `record` and `reason` for each record that changed | partial: `reason` is always `report` |
 | `terminal.bell` | core `bell` | works |
 | `terminal.ports_changed` | none | not possible yet: no port events in dactyl-core |
-| `terminal.selection_copied`, `terminal.url_clicked`, `terminal.clipboard_written` | `clipboard_written` is the program's OSC 52 write, as `text` | partial: selection and url clicks happen in the window, which sends no events. clipboard text is reported only to a script whose `rex.on` or `rex.wait` names this event; `block_event` alone does not get it |
+| `terminal.selection_copied` | text selected in the window, once the selection has rested for about 0.4 s. more than 256 KiB comes as an `id` for `blob_read` | partial: needs `--window` and a handler that names it. a selection made with the keyboard counts too. the text is in a file of the window's folder for about 2 s |
+| `terminal.url_clicked` | none | not possible yet: links are opened in the window, which sends no events |
+| `terminal.clipboard_written` | the program's OSC 52 write, as `text` | partial: reported only to a script whose `rex.on` or `rex.wait` names this event; `block_event` alone does not get it |
 | `terminal.desktop_notification`, `terminal.progress_report` | core `notification` and `progress` | works |
 | `terminal.program_status_removed`, `terminal.program_resume_changed` | core `status_removed` and `resume` | partial: translated, never seen in a lua test |
 | `session_created`, `session_destroyed` | the first and last terminal of a space | works |
@@ -545,7 +576,7 @@ compared with rex 1.1.0-preview.4, run as a throwaway on this laptop: `tests/jso
 | rex | dactyl | state |
 | --- | --- | --- |
 | `rex.host{ ... }` | recorded and counted by `config check` | not possible yet: machines are added with `dcore machine add`, and this runner never changes them |
-| `rex.servers()` | names from `machine.list` | partial: ran with no machines |
-| `rex.server(label)` | raises for an unknown label. a known one answers every call with nil and a message | not possible yet: calls are not sent on to another machine |
+| `rex.servers()` | names from `machine.list` | works |
+| `rex.server(label)` | `call`, `session` and `block` on a machine dactyl-core knows, over its connection. raises for an unknown label. no session or block id is filled in | partial: `client.*`, `hosts.*` and `server.config_reload` answer `not_supported`. `rex.session.list` of this server lists the spaces on other machines too |
 | `rex.set(key, value)` | checked, recorded, counted | not possible yet: dactyl-core reads resume rules from `config.toml` and has no trust settings |
 | `rex.match.uuid`, `id`, `name`, `any`, `under(dir)` | build matcher tables | partial: values only, since resume rules are not applied |

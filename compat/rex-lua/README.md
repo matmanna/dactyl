@@ -283,9 +283,10 @@ start-up time
 
 - `sh tests/smoke.sh`
   - checks `rexlayout.py` on documents alone (`tests/layout.py`), what `dactyl-block` draws (`tests/draw.py`), and which way `coreconn.py` takes to a core (`tests/connect.py`)
+  - checks rex's key names (`tests/keyevent.py`), the plugin reader (`tests/plugincheck.py`) and that setup installs every module (`tests/installed.py`)
   - checks how a command is waited for, with and without `pidfd_open` (`tests/waiting.py`)
   - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
-  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua`, `tests/blocks.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
+  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `tests/clients.lua`, `tests/cli.py`, `examples/checks.lua`, `tests/blocks.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
 
 ## code map
@@ -304,5 +305,12 @@ start-up time
   - opens the socket `dcore connect` would open, on linux, when the socket, its folder and the program behind it belong to the user and no one else can write to the folder
   - everything else runs `dcore connect`: no core yet, `socket` in `config.toml`, a `dcore` that is a script
 - `blockapi.py`: what a running block shares with the programs that call it: how to reach its socket, and the checks on what goes in
+- `clientactions.py`: the window's actions, the arguments each takes, and the list of clients
+- `viewstate.py`: what the window shows, and the events that come from it
+- `termstate.py`: processes, status records and input mode in rex's shape, and long results in parts
+- `serverinfo.py`: the rex version and revision whose calls are followed, and the server's status
+- `remoteserver.py`: `rex.server`, over dactyl-core's own connection to a machine
+- `keyevent.py`: a rex key event as a dactyl-core key
+- `plugincheck.py`: reads a plugin and lists the calls dactyl lacks, see [API.md](API.md#checking-a-plugin)
 - `API.md`: the mapping table
 - `examples/`, `tests/`

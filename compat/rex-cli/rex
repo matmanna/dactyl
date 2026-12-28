@@ -1721,6 +1721,9 @@ def lua_call(ctx, method, args):
     """one rex api method, answered the way a script would get it"""
     module = lua(ctx)
     host = module.Host({"window": bool(ctx.app_status()), "block": None})
+    if host.window:
+        host.herdr_app = ctx.app
+        os.environ.setdefault("HERDR_APP_HOME", ctx.app_home())
     try:
         return host.op_call({"method": method, "args": args})
     except module.Failure as e:
@@ -1909,26 +1912,24 @@ def cmd_do(ctx, opts, pos, command, original=()):
         args[k] = typed(v)
     if name.startswith((CREATOR + ".", CREATOR_ALIAS + ".")):
         return cmd_block_call(ctx, opts, [name, json.dumps(args)], None)
-    mapped = lua(ctx).CLIENT_ACTIONS.get(name)
+    mapped = name in lua(ctx).CLIENT_ACTIONS or name in sibling("clientactions").OWN
     if not mapped:
         for creator in block_creators():
             if name.startswith(creator + "."):
                 return cmd_block_call(ctx, opts, [name[len(creator) + 1:], json.dumps(args)], None)
     ctx.check_client()
     if mapped:
-        command_name, spec = mapped
-        given, args = args, {}
-        unknown = sorted(set(given) - {k for k in spec if not k.startswith("=")})
-        if unknown:
-            raise Fail(USAGE, f"rex: {name} has no argument {unknown[0]!r}")
-        for source, target in spec.items():
-            if source.startswith("="):
-                args[source[1:]] = target
-            elif source in given:
-                args[target] = given[source]
-        if command_name == "terminal.send_key" and "keys" in args:
-            args["keys"] = lua(ctx).herdr_key(str(args["keys"]))
-        name = command_name
+        wrong = sibling("clientactions").wrong(name, args)
+        if wrong:
+            raise Fail(USAGE, "rex: " + wrong)
+        if not ctx.app_status():
+            raise Fail(UNREACHABLE, "rex: the dactyl window is not running")
+        request = {"action": name, "args": args}
+        if opts.get("block") is not None:
+            request["block_id"] = pick_block(ctx, opts)["addr"]
+        ctx.note(f"window: {name} {json.dumps(args)}")
+        result = lua_call(ctx, "client.perform", request)
+        return emit_json(result) if opts.get("json") else None
     if opts.get("block") is not None:
         block = pick_block(ctx, opts)
         if name in ("pane.split", "pane.zoom", "pane.close", "pane.resize", "pane.rename", "pane.swap", "pane.focus"):
@@ -1949,6 +1950,8 @@ def cmd_keymap(ctx, opts, pos, command):
     try:
         with open(path) as f:
             data = json.load(f)
+    except FileNotFoundError:
+        data = {}
     except (OSError, ValueError) as e:
         raise Fail(FAILED, f"rex: cannot read {path}: {e}")
     bindings = []
@@ -1965,8 +1968,8 @@ def cmd_keymap(ctx, opts, pos, command):
             if arg not in (None, ""):
                 entry["args"] = arg
             bindings.append(entry)
-    blocks = block_bindings()
-    bindings += blocks
+    own, blocks = config_bindings()
+    bindings += own + blocks
     if opts.get("json"):
         return emit_json({"bindings": bindings, "modes": [], "problems": []})
     head = ["KEY", "ACTION", "ARGS", "SCOPE"]
@@ -1978,14 +1981,14 @@ def cmd_keymap(ctx, opts, pos, command):
     table(head, rows)
 
 
-def block_bindings():
-    """rex.bind in the configuration file on a lua block's method"""
+def config_bindings():
+    """rex.bind in the configuration file: on the window's actions and functions, and on a lua block's method"""
     module = sibling("plugins")
     config = module.lua().config_file() if module else None
     if not config:
-        return []
+        return [], []
     found = module.report(config)
-    out = []
+    own, out = [], []
     for b in found.get("bindings") or []:
         action = b.get("action") or ""
         flavor = next((t["flavor"] for t in found["block_types"] if action.startswith(t["flavor"] + ".")), None)
@@ -1995,7 +1998,10 @@ def block_bindings():
             if b.get("args"):
                 entry["args"] = b["args"]
             out.append(entry)
-    return out
+        elif b.get("key"):
+            own.append({"keys": b["key"].split(">"), "action": action or "(function)", "mode": b.get("mode"),
+                        "source": os.path.join(os.path.dirname(config), b["source"]), **({"args": b["args"]} if b.get("args") else {})})
+    return own, out
 
 
 # ---- events and waiting
@@ -2226,7 +2232,8 @@ def cmd_api_call(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: api call takes METHOD [ARGS]")
     method, args = pos[0], json_arg(pos[1] if len(pos) > 1 else None)
-    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", "server.whoami",
+    ours = ("session.", "block.", "block_creator.", "server.plugin_restart", "server.status", "server.whoami", "server.version",
+            "server.config_reload", "target.",
             "client.", "hosts.", CREATOR + ".")
     if not method.startswith(ours):
         return emit_json(ctx.core.call(method, args))
@@ -2275,7 +2282,7 @@ def cmd_api_describe(ctx, opts, pos, command):
     _, ours, core = api_methods(ctx)
     entry = next((m for m in ours + core if m["name"] == pos[0]), None)
     if entry is None:
-        raise Fail(NOT_FOUND, f'Error: method "{pos[0]}" not found')
+        raise Fail(NOT_FOUND, f'Error: API method "{pos[0]}" not found')
     if opts.get("json"):
         return emit_json(entry)
     emit(f"Method: {entry['name']}")
@@ -2336,9 +2343,12 @@ def cmd_server_start(ctx, opts, pos, command):
 
 
 def cmd_server_status(ctx, opts, pos, command):
-    info = server_info(ctx.core.call("server.status"), ctx)
+    status = ctx.core.call("server.status")
+    info = server_info(status, ctx)
     info["sessions"] = len(ctx.world.sessions)
-    module = sibling("plugins")
+    module, about = sibling("plugins"), sibling("serverinfo")
+    if about and not ctx.machine:
+        info.update(about.fields(status, info["sessions"], module.lua().config_file(), ctx.socket_path()))
     if module:
         found = module.report(module.lua().config_file())
         if found["plugins"]:
@@ -2495,6 +2505,7 @@ def cmd_whoami(ctx, opts, pos, command):
                      "block_id": block["id"] if block else None},
         "version": VERSION,
     }
+    info.update({k: v for k, v in info["location"].items() if v})
     if opts.get("json"):
         return emit_json(info)
     emit(f"user     {user} (uid {os.getuid()})")
@@ -2511,10 +2522,15 @@ def cmd_version(ctx, opts, pos, command):
     except Fail:
         core = None
     major, minor, patch = (int(x) for x in VERSION.split("."))
+    about = sibling("serverinfo")
+    api = about.version() if about else {}
     if opts.get("json"):
         return emit_json({"name": "dactyl rex-cli", "version": VERSION, "major": major, "minor": minor,
-                          "patch": patch, "dcore_version": core})
+                          "patch": patch, "dcore_version": core, **api})
     emit(f"rex {VERSION} (dactyl rex-cli, dcore {core or 'not found'})")
+    if api:
+        emit(f"follows: rex {api['rex_version']}")
+        emit(f"api: revision {api['api_revision']}")
 
 
 def run_setup(name, what, *args):
@@ -3270,7 +3286,7 @@ def main(argv):
         argv = ["open"] + argv
     if rexapps.delegates(sys.argv[0], argv):
         os.execv(sys.executable, [sys.executable, "-B", rexapps.STANDIN, *argv])
-    path, rest = route(argv)
+    path, rest = route(["version"] if argv in (["--version"], ["-V"]) else argv)
     if path is None:
         if not rest:
             cmd_help(None, {}, [], None)
