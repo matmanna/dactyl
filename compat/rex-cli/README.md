@@ -21,7 +21,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `rex events --json` prints one json object per line in rex's wrapping
 - `rex-apps on`, `off` and `status`, dactyl's own addition: lets rex's apps reach these terminals over ssh. experimental, off by default: see [rex serve](../rex-serve/README.md)
 - `apps add`, `ls`, `change` and `revoke`, dactyl's own addition: which apps may use the mcp server, and for what: see [the bridge](../../services/bridge/README.md)
-- `prompts ls`, `show`, `approve`, `deny`, `pick` and `reply`, dactyl's own addition: read what a waiting agent asks, answer it, or send text to one that ended its turn
+- `prompts ls`, `show`, `approve`, `deny`, `pick` and `reply`, dactyl's own addition: read what a waiting agent asks, answer it, or send text to one that ended its turn (as an argument, or on standard input with `-`)
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
   - `worktree ls` shows which sessions are in which worktree
