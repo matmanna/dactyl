@@ -463,7 +463,11 @@ local function send(msg)
   OUT:flush()
 end
 
+-- set where many blocks share this state, see shared.lua
+local transport
+
 local function request(op, msg)
+  if transport then return transport(op, msg) end
   msg = msg or {}
   msg.op = op
   send(msg)
@@ -926,6 +930,7 @@ end
 rex.tui = {}
 
 local columns, clusters = dofile((SELF:match("^@(.*/)") or "./") .. "helpers.lua")(rex, request, boot.kind == "block", live)
+local shared = boot.plugin and dofile((SELF:match("^@(.*/)") or "./") .. "shared.lua")
 
 local COLORS = { black = 0, red = 1, green = 2, yellow = 3, blue = 4, magenta = 5, cyan = 6, white = 7 }
 local ATTRS = { { "bold", "1" }, { "dim", "2" }, { "italic", "3" }, { "underline", "4" }, { "reverse", "7" },
@@ -2014,7 +2019,7 @@ local function exec_opts(opts, streaming)
   for k, v in pairs(opts or {}) do
     if type(v) == "function" and streaming and (k == "stdout" or k == "stderr") then
       next_callback = next_callback + 1
-      callbacks[next_callback] = v
+      callbacks[next_callback] = live.callback and live.callback(v) or v
       o[k] = { callback = next_callback }
     elseif type(v) ~= "function" then
       o[k] = plain(v)
@@ -2118,7 +2123,7 @@ if MODE == "script" or MODE == "block" then
 
   function rex.on(event, fn)
     -- a block runs the configuration file too, where a plugin's module and a file of its own may listen
-    local own = boot.kind == "block" and (live.plugin or not boot.flavor)
+    local own = boot.kind == "block" and (live.plugin or not (boot.flavor or boot.plugin))
     if MODE == "config" and not own then return issue("warning", "rex.on is never called from the configuration file") end
     if not loading then error("rex.on only works while the script first runs", 2) end
     if type(event) ~= "string" or type(fn) ~= "function" then error("rex.on: expected an event name and a function", 2) end
@@ -2172,7 +2177,8 @@ if MODE == "script" or MODE == "block" then
     if type(seconds) ~= "number" or type(fn) ~= "function" then error("expected seconds and a function", 3) end
     if every and seconds <= 0 then error("rex.every: seconds must be more than zero", 3) end
     next_timer = next_timer + 1
-    local t = setmetatable({ _id = next_timer, _fn = fn, _every = every, _own = own, _plugin = live.plugin, _active = true }, TIMER)
+    local t = setmetatable({ _id = next_timer, _fn = fn, _every = every, _own = own, _plugin = live.plugin, _active = true,
+      _place = live.mark and live.mark() }, TIMER)
     timers[t._id] = t
     request("timer", { id = t._id, seconds = seconds, every = every, own = own })
     return t
@@ -2212,6 +2218,7 @@ os.execute = refuse("os.execute")
 local getenv = os.getenv
 function os.getenv(name)
   local own = live.env[name]
+  if own == nil and live.here then own = live.here[name] end
   if own ~= nil then return own end
   return getenv(name)
 end
@@ -2274,7 +2281,7 @@ load_config = function()
   -- lua plugins: their block types run like any other
   for _, name in ipairs(plugin_order) do
     local p = plugins[name]
-    if p.module_file and p.enabled then
+    if p.module_file and p.enabled and (not boot.plugin or boot.plugin == name) then
       live.plugin, live.env, rex.settings = name, p.env or {}, p.settings or {}
       loaded_files[#loaded_files + 1] = p.module_file
       local run, err = load_chunk({ file = p.module_file })
@@ -2371,42 +2378,37 @@ local function event_loop()
   end
 end
 
-local function run_block()
-  load_config()
-  loading = false
-  local name = boot.flavor or (#block_order == 1 and block_order[1])
-  for _, i in ipairs(issues) do
-    -- a plugin with a mistake stops its own blocks and not the others'
-    local other = i.plugin and block_types[name] and block_types[name].plugin ~= i.plugin
-    if i.level == "error" and not other then fail(i.at .. ": " .. i.text) end
-  end
-  if not name then fail("the file declares " .. #block_order .. " block types, name one with --type") end
-  local found = block_types[name]
-  if not found then fail("no block type named " .. tostring(name)) end
-  local def, methods = found.def, found.methods
+-- the settings, environment, timers and handlers that go on once a plugin's module has run. returns the events it wants
+local function adopt(plugin)
   MODE = "block"
-  local owner = plugins[found.plugin or ""] or {}
-  rex.settings, live.env, live.owner = owner.settings or {}, owner.env or {}, found.plugin
-  -- every plugin's module ran to find the type, and only this one's timers and handlers go on
+  local owner = plugins[plugin or ""] or {}
+  rex.settings, live.env, live.owner = owner.settings or {}, owner.env or {}, plugin
   for _, t in pairs(plain_copy(timers)) do
-    if t._plugin ~= found.plugin then t:cancel() end
+    if t._plugin ~= plugin then t:cancel() end
   end
   local listening = {}
   for event, list in pairs(handlers) do
     local kept = {}
     for _, h in ipairs(list) do
-      if h.plugin == found.plugin then kept[#kept + 1] = h.fn end
+      if h.plugin == plugin then kept[#kept + 1] = h.fn end
     end
     handlers[event] = kept
     if kept[1] then listening[#listening + 1] = event end
   end
+  return listening
+end
 
+-- one block, from its declaration to its close. drive has what differs where blocks share this state, see shared.lua
+local function live_block(name, found, boot, listening, drive)
+  local request, finish, fail = drive.request or request, drive.finish or finish, drive.fail or fail
+  local pcall = drive.pcall or pcall
+  local def, methods = found.def, found.methods
   local closing, started = false, false
   local start
   -- rex's self also reads these from the declaration
   local declared = { methods = true, keys = true, on = true, events = true, draw = true }
   local called = { init = true, create = true, close = true, key = true, on_key = true }
-  local self = setmetatable({ id = boot.id, options = boot.options or {}, state = boot.state or {}, cache = {},
+  local self = setmetatable({ id = drive.id or boot.id, options = boot.options or {}, state = boot.state or {}, cache = {},
     width = boot.width, height = boot.height }, { __index = function(_, k)
       -- a function added to the type can be called on the block
       if declared[k] or (type(def[k]) == "function" and not called[k]) then return def[k] end
@@ -2431,8 +2433,8 @@ local function run_block()
     local reply = request("block_emit", { event = event, payload = plain(payload or {}), schema = fields })
     if not reply.ok then error("self:emit: " .. reply.err, 2) end
   end
-  -- every callback is followed by a draw
-  function self.redraw() end
+  -- every callback is followed by a draw of its own block
+  function self.redraw() if drive.redraw then drive.redraw() end end
   local function timed(what, make)
     return function(_, seconds, fn)
       if type(seconds) ~= "number" then error("self:" .. what .. ": seconds must be a number, got " .. type(seconds), 2) end
@@ -2443,8 +2445,8 @@ local function run_block()
       return make(seconds, function() return fn(self) end)
     end
   end
-  self.every = timed("every", function(seconds, fn) return live.timer(seconds, fn, true, true) end)
-  self.after = timed("after", function(seconds, fn) return live.timer(seconds, fn, false, true) end)
+  self.every = timed("every", function(seconds, fn) return live.timer(seconds, fn, true, drive.number or true) end)
+  self.after = timed("after", function(seconds, fn) return live.timer(seconds, fn, false, drive.number or true) end)
   function self.set_title(_, title) request("block_title", { title = given(title, "self:set_title: the title", 2) }) end
   function self.copy(_, text)
     text = given(text, "self:copy: the text", 2)
@@ -2687,10 +2689,20 @@ local function run_block()
     while queue[1] and not closing do press(table.remove(queue, 1)) end
   end
 
+  local left = false
   local function leave()
-    if def.close then guard(def.close, self) end
+    if def.close and not left then
+      left = true
+      guard(def.close, self)
+    end
     pcall(request_with_state, "block_draw", {})
     finish(0)
+  end
+  drive.draw = waiting
+  function drive.blame(text) problem = text end
+  function drive.leave()
+    closing = true
+    leave()
   end
 
   -- a wait in one of the plugin's own callbacks holds only that queue. the block goes on with its keys, calls,
@@ -2713,6 +2725,7 @@ local function run_block()
 
   local later = {}
   local function plugin_call(fn, ...)
+    if drive.plugin_call then return drive.plugin_call(fn, ...) end
     if held > 0 then
       later[#later + 1] = { fn, ... }
       return
@@ -2744,7 +2757,8 @@ local function run_block()
     elseif m.kind == "event" then
       for _, event in ipairs(m.names) do
         if handlers_of[event] then guard(handlers_of[event], self, m.ev) end
-        for _, fn in ipairs(handlers[event] or {}) do plugin_call(fn, m.ctx or {}, m.ev) end
+        -- an event of the core comes to the plugin once and not with each block
+        for _, fn in ipairs(not m.core and handlers[event] or {}) do plugin_call(fn, m.ctx or {}, m.ev) end
       end
     elseif m.kind == "timer" then
       local t = timers[m.id]
@@ -2783,8 +2797,51 @@ local function run_block()
   leave()
 end
 
+local function run_block()
+  load_config()
+  loading = false
+  local name = boot.flavor or (#block_order == 1 and block_order[1])
+  for _, i in ipairs(issues) do
+    -- a plugin with a mistake stops its own blocks and not the others'
+    local other = i.plugin and block_types[name] and block_types[name].plugin ~= i.plugin
+    if i.level == "error" and not other then fail(i.at .. ": " .. i.text) end
+  end
+  if not name then fail("the file declares " .. #block_order .. " block types, name one with --type") end
+  local found = block_types[name]
+  if not found then fail("no block type named " .. tostring(name)) end
+  live_block(name, found, boot, adopt(found.plugin), {})
+end
+
+local function run_plugin()
+  shared{
+    encode = json.encode, decode = from_host, input = IN, output = OUT,
+    timers = timers, handlers = handlers, callbacks = callbacks, live = live,
+    connect = function(fn) transport = fn end,
+    load = function()
+      load_config()
+      loading = false
+      for _, i in ipairs(issues) do
+        if i.level == "error" then return nil, i.at .. ": " .. i.text end
+      end
+      return { listening = adopt(boot.plugin), files = files(), settings = settings, declared = plugins[boot.plugin], issues = issues }
+    end,
+    run = function(opened, listening, drive)
+      local found = block_types[opened.flavor]
+      if not found then return drive.fail("no block type named " .. tostring(opened.flavor)) end
+      live_block(opened.flavor, found, opened, listening, drive)
+    end,
+    save = function() return { current = current, drawing = drawing, here = live.here } end,
+    enter = function(was)
+      current, base, drawing, live.here = was.current, was.current, was.drawing, was.here
+      rex.session_id, rex.block_id, rex.client_id = current.session_id, current.block_id, current.client_id
+    end,
+  }
+end
+
 local function main()
-  if boot.kind == "block" then
+  if boot.plugin then
+    run_plugin()
+  elseif boot.kind == "block" then
     run_block()
   elseif boot.kind == "script" then
     local chunk, err = load_chunk(boot.source)

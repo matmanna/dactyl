@@ -931,6 +931,15 @@ class Host:
         machines = (self.core.call("machine.list") or {}).get("machines") or []
         return {"labels": [m.get("name") for m in machines if isinstance(m, dict) and m.get("name")]}
 
+    def surroundings(self):
+        """the environment and the folder a command starts with"""
+        return os.environ, None
+
+    def give(self, p, text):
+        """the whole standard input of a command"""
+        self.feed(p, text.encode())
+        p.popen.stdin.close()
+
     def start_proc(self, argv, opts, streaming):
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise Failure("expected a list with the program and its arguments")
@@ -938,7 +947,8 @@ class Host:
         for k in opts:
             if k not in known:
                 sys.stderr.write("warning: rex.exec ignores the option " + str(k) + "\n")
-        env = {} if opts.get("clear_env") else dict(os.environ)
+        environment, folder = self.surroundings()
+        env = {} if opts.get("clear_env") else dict(environment)
         for name in ("DACTYL_LUA_IN", "DACTYL_LUA_OUT"):
             env.pop(name, None)
         for k, v in (opts.get("env") or {}).items():
@@ -957,7 +967,7 @@ class Host:
             raise Failure(full)
         try:
             popen = subprocess.Popen(
-                argv, cwd=opts.get("cwd") or None, env=env, stdin=subprocess.PIPE if want_in else subprocess.DEVNULL,
+                argv, cwd=opts.get("cwd") or folder, env=env, stdin=subprocess.PIPE if want_in else subprocess.DEVNULL,
                 stdout=stream("stdout"), stderr=stream("stderr"), start_new_session=bool(opts.get("detach")),
             )
         except OSError as e:
@@ -978,8 +988,7 @@ class Host:
         i = self.next_proc
         self.procs[i] = p
         if isinstance(stdin, str):
-            self.feed(p, stdin.encode())
-            popen.stdin.close()
+            self.give(p, stdin)
         return i, p
 
     def feed(self, p, data):
@@ -1540,7 +1549,7 @@ class Host:
         if keep_open:
             labels["rex.keep_open"] = "1"
         params = {
-            "argv": rexlayout.shell_argv(command, shell)[0], "cwd": os.path.expanduser(options.get("cwd") or os.getcwd()),
+            "argv": rexlayout.shell_argv(command, shell)[0], "cwd": os.path.expanduser(options.get("cwd") or self.surroundings()[1] or os.getcwd()),
             "labels": labels, "no_parent": True, "rm": not keep_open,
         }
         if isinstance(options.get("env"), dict):

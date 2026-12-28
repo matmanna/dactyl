@@ -1198,6 +1198,10 @@ def run(argv):
         lua.die("dactyl-block run needs a terminal")
     config = os.path.abspath(config)
     keys, user_files = user_keys(config)
+    plugin = flavor and plugins.owner_of(config, flavor)
+    if plugin:
+        import pluginpane
+        return pluginpane.Pane(ident, plugin, config, flavor, options, keys, user_files).run()
     host = Block(ident)
     width, height = host.size()
     boot = {
