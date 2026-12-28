@@ -2123,8 +2123,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         payload = ev.get("payload") or {}
         if ev.get("type") == "paste":
             text = str(payload.get("text") or "")
-            # a paste ending in a newline is sent and submitted, as before
-            if "terminal_write" in self.features and text[-1:] not in ("\r", "\n"):
+            if "terminal_write" in self.features:
                 self.core.call("terminal.write", {"terminal": addr, "parts": [{"paste": text}], "force": True})
             else:
                 self.type_text(addr, text)
