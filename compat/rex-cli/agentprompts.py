@@ -19,10 +19,14 @@ CHOICE = re.compile(r"  (\u276f| ) (\d)\. (.+)")
 PLAN_FOOT = re.compile("ctrl\\+g to edit in .+ \u00b7 esc to cancel")
 PLAN_CHOICE = re.compile(r"   (\u276f| ) (\d)\. (.+)")
 OWN = {"question": "Type something else", "plan": "Tell Claude what to change"}
-# seconds to wait for a person who is typing in the pane
-PATIENCE = 12
+RULE = re.compile("[\u256d\u2570]?[\u2500\u2501\u2550\u2580\u2584]{10,}.*")
+MARKS = "\u276f\u203a>"
+PASTED = re.compile(r"\[Pasted text #\d+(?: \+(\d+) lines)?\]")
+SGR = re.compile("\x1b\\[([\\d;:]*)m")
 READY = ("done", "idle", "error")
 RUNNERS = re.compile(r"(node|bun|deno|python[\d.]*|sh|bash|env)")
+# where /proc does not say who reads the terminal
+FULL_SCREEN = re.compile(r"(n?vim?|view|nano|pico|emacs(client)?|hx|helix|micro|kak|ed|less|more|most|man|fzf|top|htop)")
 AGENTS = {"aider", "amp", "bob", "claude", "codex", "copilot", "crush", "droid", "gemini", "goose", "kimi", "opencode", "pi", "qwen"}
 # what these agents show while they wait for permission. none of the last four tells the terminal
 SIGNS = (("esc to cancel", "1. Yes"), ("Press enter to confirm or esc to cancel",), ("Allow once", "Reject"),
@@ -102,7 +106,10 @@ def parse_question(screen):
         return None
     writes = foot.find("enter to submit") >= 0 or plan and at == len(options)
     own = str(len(options)) if writes or options[-1][0] == OWN["plan" if plan else "question"] else None
-    return "\n".join(asked), [(label, "" if str(i) == own else " ".join(more)) for i, (label, more) in enumerate(options, 1)], own, writes
+    if own and not writes:
+        options[-1] = (options[-1][0], [])
+    options[-1] = (options[-1][0], [line for line in options[-1][1] if line != "shift+tab to approve with this feedback"])
+    return "\n".join(asked), [(label, " ".join(more)) for i, (label, more) in enumerate(options, 1)], own, writes
 
 
 def offered(options):
@@ -198,23 +205,93 @@ def public(p):
     return {k: v for k, v in p.items() if k not in ("yes", "no", "own")}
 
 
-def in_front(rec):
-    """whether the agent that reported still runs in the front of its terminal. core looks twice a second and a shell
-    would run the text as a command, so this asks the system"""
+def reads_terminal(pid, name):
+    """whether this process takes keys from a terminal. a pager may have its text on 0 and the keys on another number"""
     try:
-        listed = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "pgid=", "-o", "tpgid=", "-o", "args="],
+        numbers = [n for n in os.listdir(f"/proc/{pid}/fd") if n not in ("1", "2")]
+    except PermissionError:
+        return True
+    except OSError:
+        return not os.path.isdir("/proc/self/fd") and bool(FULL_SCREEN.fullmatch(name))
+    for n in numbers:
+        try:
+            if re.match(r"/dev/(pts/|tty)", os.readlink(f"/proc/{pid}/fd/{n}")):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def in_front(rec):
+    """whether the agent that reported runs in the front of its terminal, and nothing it started takes the keys there.
+    core looks twice a second and a shell would run the text as a command, so this asks the system"""
+    try:
+        listed = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "tpgid=", "-o", "stat=", "-o", "args="],
                                 capture_output=True, text=True, errors="replace", timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
         return False
-    rows = [r for line in listed.split("\n") if len(r := line.split(None, 3)) == 4]
-    front = next((r[2] for r in rows if r[0] == str(rec.get("pid"))), None)
+    rows = {r[0]: r for line in listed.split("\n") if len(r := line.split(None, 5)) == 6}
+    front = rows.get(str(rec.get("pid")), [None] * 4)[3]
     app = (rec.get("status") or {}).get("app") or ""
-    for words in (r[3].split() for r in rows if r[1] == front):
-        names = [os.path.basename(w) for w in words[:2]]
-        name = names[1] if len(names) > 1 and RUNNERS.fullmatch(names[0]) else names[0]
-        if name in AGENTS or app and (app == name or app.startswith(name + "-")):
-            return True
-    return False
+    names, agents = {}, []
+    for pid, _, group, _, stat, args in rows.values():
+        if group != front or stat[0] in "ZX":
+            continue
+        words = [os.path.basename(w) for w in args.split()[:2]]
+        names[pid] = words[1] if len(words) > 1 and RUNNERS.fullmatch(words[0]) else words[0]
+        if names[pid] in AGENTS or app and (app == names[pid] or app.startswith(names[pid] + "-")):
+            agents.append(pid)
+    own = set(agents)
+    for pid in agents:
+        # what started the agent, such as a shell script, waits for it
+        while (pid := rows[pid][1]) in names and pid not in own:
+            own.add(pid)
+    return bool(agents) and not any(reads_terminal(pid, name) for pid, name in names.items() if pid not in own)
+
+
+def plain(line):
+    """a styled line as (its text, its text without what is dim, as a hint in an empty input is)"""
+    text = typed = cursor = ""
+    dim = block = False
+    for i, part in enumerate(SGR.split(line.rstrip("\r"))):
+        if not i % 2:
+            text += part
+            if part:
+                # the block cursor is on the first letter of a hint
+                typed += "" if dim else cursor + ("" if block else part)
+                cursor = part if block else ""
+            continue
+        codes = part.replace(":", ";").split(";")
+        block = "7" in codes[:1]
+        if codes[:2] == ["38", "2"]:
+            dim = len(codes) == 5 and len(set(codes[2:])) == 1 and 60 <= int(codes[2]) <= 190
+        elif codes[:2] == ["38", "5"]:
+            dim = 232 <= int(codes[2]) < 250
+        else:
+            dim = "2" in codes or "90" in codes or dim and "0" not in codes and codes != [""]
+    return text, typed + cursor
+
+
+def input_of(styled, typed=True):
+    """what the agent's input holds: the last part of the screen between two rules that starts with a prompt mark.
+    None when there is none. typed: leave out a dim hint"""
+    rows = [plain(line) for line in styled.split("\n")]
+    rules = [i for i, (text, _) in enumerate(rows) if RULE.fullmatch(text.strip())]
+    for top, end in reversed(list(zip(rules, rules[1:]))):
+        inside = [row[1 if typed else 0].strip().strip("\u2502\u2503").strip() for row in rows[top + 1:end]]
+        whole = [row[0].strip().strip("\u2502\u2503").strip() for row in rows[top + 1:end]]
+        if whole and whole[0][:1] and whole[0][0] in MARKS:
+            return "\n".join([inside[0].lstrip(MARKS), *inside[1:]]).strip()
+    return None
+
+
+def holds(found, text):
+    """whether an input holds this text and nothing else. a long paste shows as its number of lines"""
+    if found is None:
+        return False
+    if (short := PASTED.fullmatch(found)):
+        return int(short[1] or 0) == text.count("\n") or "".join(found.split()) == "".join(text.split())
+    return "".join(found.split()) == "".join(text.split())
 
 
 # ---- the command line
@@ -279,16 +356,58 @@ def until(test, seconds):
     return False
 
 
+TYPED = "the text is typed in its pane but was not sent"
+
+
+def modes(call, address):
+    return {m["mode"] for m in call("terminal.modes", {"terminal": address})["modes"] if m["on"]}
+
+
+def paste_and_enter(rex, ctx, address, text, before, written, enter, gone):
+    """before() raises when the text must not be typed. written(call): whether the text, and only it, is in the input.
+    enter(call) raises when it must not be sent. gone(call): whether the input let go of it.
+    enter is what sends it, so the program in front and the input are looked at again right before that"""
+    def paste(call):
+        if not in_front(call("terminal.get", {"terminal": address})):
+            raise rex.Fail(rex.FAILED, "rex: another program runs in its pane now, so nothing was sent")
+        if 2004 not in modes(call, address):
+            raise rex.Fail(rex.FAILED, "rex: this program does not take pasted text, so nothing was sent")
+        before(call)
+        return f"\x1b[200~{text}\x1b[201~".encode()
+
+    def front(call):
+        if not in_front(call("terminal.get", {"terminal": address})):
+            raise rex.Fail(rex.FAILED, f"rex: {TYPED}: another program runs there now")
+
+    def press(call):
+        try:
+            seen = until(lambda: written(call), 3)
+            front(call)
+            if not seen or not written(call):
+                raise rex.Fail(rex.FAILED, f"rex: {TYPED}: its input does not show that text alone")
+            enter(call)
+            # last, as a shell there would run the text
+            front(call)
+        except rex.Fail as e:
+            raise e if TYPED in e.message else rex.Fail(rex.FAILED, f"rex: {TYPED}: {e.message.removeprefix('rex: ')}")
+        return b"\r"
+
+    rex.raw_input(ctx, address, paste)
+    rex.raw_input(ctx, address, press)
+    if not until(lambda: gone(ctx.core.call), 5):
+        raise rex.Fail(rex.FAILED, "rex: enter was pressed, but its input still has text. go to its pane")
+
+
 def answer_question(rex, ctx, p, text):
-    """choose the option that takes text, type there, see the text in the same question, then press enter.
-    each step looks first: on another prompt a key could say yes"""
+    """choose the option that takes text, type there and press enter. each step looks first: on another prompt a key
+    could say yes"""
     address = p["terminal"]
 
-    def written(call):
+    def on_own(call):
         """what is on the option that takes text while the cursor is there, or None"""
         found = parse_question(call("terminal.read", {"terminal": address, "lines": 0, "unwrap": False})["text"])
         if found and found[3] and found[0] == p["text"] and offered(found[1])[:-1] == p["options"][:-1]:
-            return found[1][-1][0]
+            return " ".join(found[1][-1])
         return None
 
     def choose(call):
@@ -297,20 +416,45 @@ def answer_question(rex, ctx, p, text):
             raise rex.Fail(rex.FAILED, "rex: the question changed, so nothing was sent")
         return p["own"].encode()
 
-    def paste(call):
-        if not until(lambda: written(call) in OWN.values(), 3):
+    def before(call):
+        if not until(lambda: (on_own(call) or "").strip() in OWN.values(), 3):
             raise rex.Fail(rex.FAILED, "rex: the question changed, so the text was not sent")
-        return f"\x1b[200~{text}\x1b[201~".encode()
+
+    rex.raw_input(ctx, address, choose)
+    paste_and_enter(rex, ctx, address, text, before, lambda call: holds((on_own(call) or "").strip() or None, text), lambda call: None,
+                    lambda call: on_own(call) is None)
+
+
+def next_turn(rex, ctx, rec, text):
+    address, was = rec["address"], tag(rec["status_ms"], "")
+
+    def held(call):
+        return input_of(call("terminal.read", {"terminal": address, "lines": 0, "unwrap": False, "format": "vt"})["text"])
+
+    def same(call):
+        now = call("terminal.get", {"terminal": address})
+        if now.get("state") != "live" or (now.get("status") or {}).get("state") not in READY or tag(now["status_ms"], "") != was:
+            raise rex.Fail(rex.FAILED, "rex: the agent moved on since you read it, so nothing was sent")
+
+    def before(call):
+        found = held(call)
+        if found is None:
+            raise rex.Fail(rex.FAILED, "rex: its input could not be read, so nothing was sent")
+        if found:
+            raise rex.Fail(rex.FAILED, "rex: there is unsent text in its input, so nothing was sent")
+        same(call)
 
     def enter(call):
-        if not until(lambda: written(call) not in (None, *OWN.values()), 3):
-            raise rex.Fail(rex.FAILED, "rex: the text did not show up in the question, so enter was not pressed. go to its pane")
-        return b"\r"
+        try:
+            same(call)
+        except rex.Fail:
+            raise rex.Fail(rex.FAILED, f"rex: {TYPED}: the agent moved on")
 
-    for step in (choose, paste, enter):
-        rex.raw_input(ctx, address, step)
-    if not until(lambda: written(ctx.core.call) is None, 5):
-        raise rex.Fail(rex.FAILED, "rex: the text was typed, but the question is still there. go to its pane")
+    def gone(call):
+        now = call("terminal.get", {"terminal": address})
+        return now.get("state") != "live" or tag(now["status_ms"], "") != was or not held(call)
+
+    paste_and_enter(rex, ctx, address, text, before, lambda call: holds(held(call), text), enter, gone)
 
 
 def reply(rex, ctx, address, text, ident):
@@ -338,22 +482,9 @@ def reply(rex, ctx, address, text, ident):
         raise rex.Fail(rex.FAILED, "rex: the agent moved on since you read it, so nothing was sent")
     if not in_front(rec):
         raise rex.Fail(rex.FAILED, "rex: another program runs in its pane now, so nothing was sent")
-    if ("\n" in text or p) and not any(m["mode"] == 2004 and m["on"] for m in call("terminal.modes", {"terminal": address})["modes"]):
-        raise rex.Fail(rex.FAILED, "rex: this program takes one line at a time, so nothing was sent")
     if p:
         return answer_question(rex, ctx, p, text)
-    link = rex.Core(ctx)
-    try:
-        # core refuses this when the program began to wait for a person
-        link.call("terminal.send", {"terminal": address, "text": text}, limit=PATIENCE)
-    except rex.Fail as e:
-        if "timed out" in e.message:
-            raise rex.Fail(rex.FAILED, "rex: someone typed in its pane and did not send it. look there before you send again")
-        if "is blocked" in e.message:
-            raise rex.Fail(rex.FAILED, "rex: a prompt opened, so nothing was sent")
-        raise
-    finally:
-        link.close()
+    next_turn(rex, ctx, rec, text)
 
 
 def command(rex, verb, ctx, opts, pos):
