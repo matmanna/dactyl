@@ -149,6 +149,15 @@ def stop_commands(procs):
     signal_holders(holders(left), signal.SIGTERM)
 
 
+def keep_reading(procs):
+    """something reads what the detached commands print once this process is gone, or their next line ends them"""
+    for p in procs:
+        for pipe in (p.popen.stdout, p.popen.stderr) if p.detach and p.popen.poll() is None else ():
+            if pipe and not pipe.closed:
+                os.set_blocking(pipe.fileno(), True)
+                subprocess.Popen(["cat"], stdin=pipe, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def terminals_in(request):
     """how many terminals a call opens: the blocks of its layout, or one"""
     args = request.get("args")

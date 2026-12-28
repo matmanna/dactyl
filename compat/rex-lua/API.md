@@ -528,7 +528,7 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `stdout`, `stderr` as functions | called while the script waits or sleeps | works |
 | `h:wait(seconds)`, `h:write`, `h:close_stdin`, `h:kill(signal)`, `h:running()`, `h.pid` | same | works |
 | commands end with the work that started them | `SIGTERM` at the end of the top level, a handler or a timer | works |
-| `detach = true` | left running | works |
+| `detach = true` | left running after the script ends, also when it still prints | works |
 | `rex.exec.session(argv, opts)` | dactyl-core `machine.exec` on the core's machine | partial: no terminal, so the program sees a pipe. `output` is stdout then stderr |
 | `cwd`, `block`, `timeout` (default 10) | same | works |
 | `env`, `max_bytes`, `interactive` | `env` and `max_bytes` applied | partial: `interactive` is ignored, and `env` cannot remove a variable |

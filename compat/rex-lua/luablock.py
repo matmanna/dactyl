@@ -917,6 +917,7 @@ class Block(lua.Host):
         for p in self.procs.values():
             if not p.detach and p.popen.poll() is None:
                 self.signal_proc(p, signal.SIGTERM)
+        lua.sandbox.keep_reading(self.procs.values())
         if self.server:
             self.server.close()
             os.unlink(self.sock_path)

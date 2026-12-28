@@ -855,6 +855,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
 
     def shutdown(self, code):
         sandbox.stop_commands(self.procs.values())
+        sandbox.keep_reading(self.procs.values())
         if self.lua and self.lua.poll() is None:
             try:
                 os.close(self.lua_w)

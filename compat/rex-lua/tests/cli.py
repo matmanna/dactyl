@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 from harness import check, finish
 
@@ -129,6 +130,14 @@ code, _, err = rex("do", "session.select", "session_id=session:none", env=WINDOW
 check("rex do with an unknown session", code == 3 and "session_not_found" in err, err)
 got = js("api", "call", "client.list", env=WINDOW)
 check("api call client.list with a window", [c["info"]["kind"] for c in got["clients"]] == ["app"] and got["clients"][0]["connection_state"] == "connected", got)
+left = os.path.join(os.environ["XDG_STATE_HOME"], "left-running")
+code, _, err = rex("do", "-e", 'rex.exec.start({ "sh", "-c", "sleep 1; echo one; echo two >&2; echo three; : > " .. rex.args.at }, { detach = true })',
+                   "at=" + left)
+check("the script does not wait for a detached command", code == 0 and not os.path.exists(left), err)
+until = time.monotonic() + 10
+while not os.path.exists(left) and time.monotonic() < until:
+    time.sleep(0.1)
+check("a detached command can still print once the script has ended", os.path.exists(left))
 rex("kill", session, env=WINDOW)
 os.unlink(os.path.join(CONFIG, "init.lua"))
 os.unlink(os.path.join(CONFIG, "tool.lua"))
