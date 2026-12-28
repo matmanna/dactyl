@@ -4,6 +4,7 @@ import os
 import re
 import time
 
+import rexhosts
 import rexkeys
 import rexlayout
 import viewstate
@@ -149,7 +150,10 @@ def perform(host, table, args, failure):
     elif action in HOSTS:
         # the window shows every machine's sessions, and dactyl-core holds the lines
         if action == "client.host.connect":
-            host.core.call("machine.connect", {"machine": host.host_named(given["host"])["label"]})
+            try:
+                rexhosts.connect(host.core.call, host.host_named(given["host"]))
+            except rexhosts.Unreached as e:
+                raise failure("conflict: the host has not been reached: %s" % e)
     elif action in MODES:
         enter = "rex_mode-%s-%s" % ("once" if given.get("once") else "stay", given.get("name"))
         do("dactyl-topbar." + (enter if action == "client.mode.enter" else "rex_mode_exit"), {})

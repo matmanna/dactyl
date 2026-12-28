@@ -389,7 +389,9 @@ class Conn:
         except ConnectionError:
             raise Failure("dactyl-core closed the connection")
         if "error" in msg:
-            raise Failure(msg["error"].get("message", "the call failed"))
+            failed = Failure(msg["error"].get("message", "the call failed"))
+            failed.kind = (msg["error"].get("data") or {}).get("kind")
+            raise failed
         return msg.get("result")
 
     def close(self):
@@ -691,6 +693,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
             if sid and old.get("rex.session") != new.get("rex.session") and old.get("herdr.space") == sid \
                     and addr == min(self.members("herdr.space", sid)):
                 self.emit("session_label_changed", {"label": new.get("rex.session") or ""}, space=space)
+            now = rexhosts.of(known)
+            if now and old.get(rexhosts.L_STATE) != new.get(rexhosts.L_STATE):
+                self.emit("block_availability_changed", {**self.block_fields(known), "availability": now[1]}, space=space)
             self.view_changed(space)
 
     def on_core_extra(self, p):
@@ -736,6 +741,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
 
     def host_of(self, t):
         """the host field of a block on another machine"""
+        bridged = rexhosts.of(t)
+        if bridged:
+            return {"host": bridged[0]}
         label, _, there = str(t.get("address")).partition("/")
         if not there:
             return {}
@@ -1492,6 +1500,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
             found = found or rexhosts.add(self.core.call, host["label"], host["endpoints"][0])
         except rexhosts.BadEndpoint as e:
             raise Failure("not_supported: " + str(e))
+        except (rexhosts.Unreached, rexhosts.Refused) as e:
+            raise Failure("conflict: " + str(e))
         return {"host": {k: found[k] for k in ("id", "label", "endpoints")}}
 
     def hosts_remove(self, args):
@@ -1709,7 +1719,10 @@ class Host(rexasks.Asks, rexlayers.Layers):
             home = b["space"] or (b["rec"].get("labels") or {}).get(rexlayout.L_DETACHED)
             if home == raw or (home is None and raw == self.home_session()):
                 out.append(self.placed_info(b))
-                if "/" in b["addr"]:
+                bridged = rexhosts.of(b["rec"])
+                if bridged:
+                    out[-1]["availability"] = bridged[1]
+                elif "/" in b["addr"]:
                     states = states or {h["label"]: h["state"] for h in rexhosts.listed(self.core.call)}
                     out[-1]["availability"] = rexhosts.availability(states.get(b["addr"].partition("/")[0]))
         return {"blocks": sorted(out, key=lambda b: b["block_id"])}
@@ -1858,6 +1871,16 @@ class Host(rexasks.Asks, rexlayers.Layers):
             params["keep"] = True
         if isinstance(options.get("env"), dict):
             params["env"] = {k: str(v) for k, v in options["env"].items()}
+        if host and host["way"] != "dactyl-core":
+            try:
+                t = rexhosts.start(self.core.call, host, params, {k: v for k, v in options.items() if k != "exit"}, argv)
+            except rexhosts.Unreached as e:
+                raise Failure("conflict: the host %s has not been reached: %s" % (host["label"], e))
+            except rexhosts.Refused as e:
+                raise Failure(str(e))
+            if options.get("initial_input") and "host-ssh" in t["argv"]:
+                self.type_text(t["address"], str(options["initial_input"]))
+            return t["address"]
         try:
             t = self.core.call("terminal.run", params)
         except Failure:
