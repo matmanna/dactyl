@@ -224,8 +224,14 @@ return function(rex, request, in_block, live)
     if type(name) ~= "string" or name == "" then error("rex.lock takes a name", 2) end
     local plugin = live.plugin or live.owner or ""
     if held[name] or (in_block and not request("block_lock", { name = name, plugin = plugin }).v) then return nil, "busy" end
-    held[name] = setmetatable({ name = name, plugin = plugin }, LOCK)
+    held[name] = setmetatable({ name = name, plugin = plugin, block = live.holder and live.holder() }, LOCK)
     return held[name]
+  end
+  -- frees what a block took and did not release
+  function live.unlock(block)
+    for _, lock in pairs(held) do
+      if lock.block == block then lock:release() end
+    end
   end
 
   return columns, clusters

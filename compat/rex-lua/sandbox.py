@@ -73,6 +73,8 @@ def script_name(boot):
         return os.path.basename(source["file"])
     if "code" in source:
         return "the inline script"
+    if boot.get("plugin"):
+        return "plugin " + boot["plugin"]
     if boot.get("kind") == "block" and boot.get("flavor"):
         return "block " + boot["flavor"]
     if boot.get("action") or boot.get("binding"):

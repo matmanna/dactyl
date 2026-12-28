@@ -69,7 +69,34 @@ def report(config):
     out.update({k: v for k, v in found.items() if isinstance(v, list)})
     import rexplugin
     rexplugin.read_contracts(out, config)
+    remember_types(config, out)
     return out
+
+
+def remember_types(config, found):
+    """keep which plugin declares each lua block type, for owner_of"""
+    config = os.path.abspath(config)
+    entry = {"files": [[f, stamp(f)] for f in watched(config, found)],
+             "types": {t["flavor"]: t.get("plugin") for t in found["block_types"]}}
+    try:
+        with locked():
+            kept = read("types.json")
+            if kept.get(config) != entry:
+                kept[config] = entry
+                write("types.json", {k: v for k, v in kept.items() if os.path.isfile(k)})
+    except (OSError, Error):
+        pass
+
+
+def owner_of(config, flavor):
+    """the plugin whose lua module declares the block type, or None. the file is only run when it changed"""
+    try:
+        kept = read("types.json").get(os.path.abspath(config))
+    except (OSError, Error):
+        return None
+    if kept and flavor in kept["types"] and all(stamp(f) == was for f, was in kept["files"]):
+        return kept["types"][flavor]
+    return next((t.get("plugin") for t in report(config)["block_types"] if t["flavor"] == flavor), None)
 
 
 def error_of(found):
@@ -126,6 +153,8 @@ def program_stamp(decl, config):
     """changes when the program, or a file named in its arguments, is replaced"""
     base = os.path.dirname(os.path.abspath(config))
     command = decl.get("command") or []
+    if decl.get("module_file"):
+        return [stamp(decl["module_file"])]
     paths = command[:1] + [p for p in (os.path.join(base, a) for a in command[1:]) if os.path.isfile(p)]
     return [stamp(p) for p in paths]
 
@@ -221,10 +250,14 @@ def change_state(decl, edit):
     return st
 
 
-def crashed(decl, found, ran, why, built):
+def crashed(decl, found, ran, why, built, once=None):
+    """count a crash. several that saw the same one give it the same name in once"""
     delays, stable = timing(found)
 
     def edit(st):
+        if once and st.get("once") == once:
+            return
+        st["once"] = once
         st["crashes"] = (0 if ran >= stable else st["crashes"]) + 1
         st["exit"], st["program"] = why, built
         st["count"] = st.get("count", 0) + 1

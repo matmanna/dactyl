@@ -300,7 +300,7 @@ states in this section:
 | `rex.tui` images | none. notes say preview.4 has no `rex.tui.image` | missing |
 | `self.state` | a table saved as json about two seconds after it changes, and on exit | supported |
 | `self.cache`, `self.id`, `self.options` | a table that is not saved, the block's id and its options | supported |
-| `self:close`, `self:every`, `self:after`, `self:set_title`, `self:redraw` | timer functions are given `self`, timers have `stop()`. `self:redraw` does nothing, as every callback is followed by a draw | supported |
+| `self:close`, `self:every`, `self:after`, `self:set_title`, `self:redraw` | timer functions are given `self`, timers have `stop()`. every callback is followed by a draw of its block, and `self:redraw` draws one of the plugin's other blocks at once | supported |
 | `self:emit(name, fields)` | heard by `dactyl-block events`, `rex.wait` and `rex.on` | supported |
 | `self:copy(text)` | written to the terminal as OSC 52 | supported |
 | block methods | a function `(self, args, caller)`, or `{ run, title, description, category, keywords, args, repeats, keys }`. returns a result, or nil and a message | partial: `caller` has only `client_id`, and that only when the call came with one. rex's has `principal` too |
@@ -310,7 +310,7 @@ states in this section:
 | block `keys` naming a method | `{ x = "remove" }` | a dactyl addition |
 | `self:input{ title }` | a prompt on the bottom row. returns the text, or nil on `esc` or `ctrl+c`. works from `create`, `key`, `keys`, methods and timers, not from `draw`. a paste loses its newlines and tabs | supported |
 | `rex.exec`, `rex.sleep`, server calls and `self:input` pause inside `pcall` and metamethods | same | supported |
-| while a callback waits | keys, calls and timers queue and run after it, so two questions are asked in order. the block is drawn and resized during `rex.sleep`, `rex.exec` and `self:input` | partial: during a server call or `rex.exec.session` it is drawn once, before the call |
+| while a callback waits | keys, calls and timers queue and run after it, so two questions are asked in order. the block is drawn and resized during `rex.sleep`, `rex.exec` and `self:input` | partial: outside a plugin it is drawn once, before the call, during a server call or `rex.exec.session` |
 | `rex.bind`, `rex.unbind` on `flavor.method` | read from your `init.lua` when a block starts, and again when the file changes | partial: there are no clients with their own keys. see [window keys](#window-keys) |
 | `rex keymap` BLOCK TYPE column | `rex keymap` adds your bindings on block methods under that column | supported |
 | default keys in `rex block types --json` and `block_creator.list` | `keys` on each lua block type, and `api.keys` and `api.methods` on its creator. also in `rex block inspect` and `session.describe_block` | supported |
@@ -320,7 +320,7 @@ states in this section:
 | `rex block types` | lists the types in the configuration file | supported |
 | `rex block new FLAVOR` | dactyl's `rex` opens one of them, with `OPTIONS` as `self.options` | supported |
 | `rex.after`, `rex.every` in a block | the plugin's own timers, against the block's `self:after` and `self:every`. they run one at a time: while one waits in `rex.sleep`, `rex.exec` or a process's `wait`, the others are held, and the block's keys, calls, timers, command output and drawing go on | supported, from notes |
-| `rex.on(name, fn)` in a plugin's module or a block's own file | called with `(ctx, ev)`, in the same queue | supported, only `block_created` was run |
+| `rex.on(name, fn)` in a plugin's module or a block's own file | called with `(ctx, ev)`, in the same queue. once for each event, however many blocks the plugin has open | supported, only `block_created` was run |
 | `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` and `stat` give `kind` (`file`, `directory`, `link`, `other`) and dactyl's older `type`. `stat` follows a link unless `follow = false`. `read` stops at 1 MiB | signature not confirmed |
 | `rex.fs.exists`, `realpath`, `home_dir` | the same names | signature not confirmed |
 | `rex.fs.script_dir()` | the configuration file's folder, nil in a script given to `rex do` | signature not confirmed |
@@ -400,8 +400,7 @@ where it differs from rex:
 
 - a `command` program written for dactyl's contract does not run on rex: rex starts it once for the server, with no terminal, and expects [its protocol](#rex-plugins-experimental)
 - a `module` file is the form both read, as far as its `rex.block_type` code runs on both (see [custom blocks](#custom-blocks))
-- rex runs one process per plugin. dactyl does so for a `command` plugin that speaks rex's protocol, and runs one per block for its own contract and for a `module`
-  - blocks of one lua plugin do not share its variables: one that finds another block of its plugin in a table finds only itself, and a worker the module starts runs once for each open block
+- a `command` program for dactyl's contract is started once for each block. rex starts one per plugin, and dactyl does so for a program that speaks [rex's protocol](#rex-plugins-experimental). a `module` plugin has [one lua state](#one-lua-state-for-each-plugin), as in rex
 - a `module` file that `init.lua` also loads with `require`, and that tells the two apart with `if not rex.block_type`, takes the plugin's branch both times: `rex.block_type` is in the configuration file here too. declare it with `rex.plugin{ module = ... }` yourself
 - there is no server process here: each block, or a rex plugin's process, watches the files itself. a plugin with no open block restarts nothing
 - a removed or disabled plugin's blocks keep their panes and say so. dactyl has no `plugin_removed` state
@@ -437,6 +436,24 @@ to turn it off:
 - a rex plugin needs the probe, because only its `welcome` names its blocks. without it the program is run in a terminal and gets no `hello`
 - rex leaves out an entry with `probe` or `flavors`. for a file rex reads too, use `rex.set`. what rex says to a setting of this name was not checked
 
+## one lua state for each plugin
+
+the open blocks of a `module` plugin run in one lua process, with the module's variables, timers and `rex.on` functions. that rex does the same is read from public plugins that depend on it ([rex-top](https://github.com/anubop/rex-top) and [rexamp](https://github.com/DEADBA5E/rexamp) keep a table of their blocks, and run one worker for all of them), not from its docs. tested in [tests/plugin_state.py](tests/plugin_state.py).
+
+- it starts with the plugin's first block and ends with the last one. variables are gone then, `self.state` is saved
+- only `init.lua` and the plugin's own module are loaded in it, so another plugin's module cannot stop it
+- waiting
+  - callbacks of one block run one at a time, and so do the plugin's own (`rex.after`, `rex.every`, `rex.on`). a callback that waits (`rex.sleep`, `rex.exec`, a server call, `self:input`) holds only its own queue
+  - lua that computes without waiting holds all blocks of the plugin, a slow `draw` included. after 3 seconds the others show `NAME is not answering`, and `ctrl+c` closes the block it is pressed in
+- drawing: a block is drawn after its own callbacks. the plugin's other blocks are drawn again at most ten times a second, or at once with `self:redraw()`. a drawing that is the same is not sent
+- mistakes: one in a block's callback is shown in that block, one in the plugin's own callback in all its blocks
+- a process that dies, is ended by a [limit](README.md#safety), or hangs in a block you close with `ctrl+c` while others are open counts as a crash. the blocks keep their last drawing, say why, and start again after the back-off with their `self.state`. after the last try, `r` tries again and `q` closes
+- a block's `self:every` and `self:after` timers, the commands its callbacks started and the locks they took end with the block. those of the plugin's own callbacks stay until the last block closes
+- `self.id` is the block's id (`block:t7`) in a dactyl-core terminal, and what `--id` says elsewhere
+- `rex.exec` runs with the environment and folder of the block that called it. `os.getenv` and `io.open` see those of the first block, apart from `PWD`, `DC_TERMINAL_ID`, `DC_TERMINAL_SOCKET`, `REX_BLOCK` and `REX_SESSION`
+- the [limits](README.md#safety), and the 1024 timers, are for the plugin and not for each block
+- block types in `init.lua` or a file of their own, outside `rex.plugin`, have a process for each block and share nothing. rex has no plugin name for these, and here they work as before
+
 ## reload
 
 - `rex config reload` (or `dactyl config reload`): a plugin block restarts when its entry, program or a file named in `command` changed. a lua block restarts when a file it was loaded from changed. others keep running
@@ -444,7 +461,7 @@ to turn it off:
 - files are also watched: saving `init.lua`, or a `.lua` file a lua block was loaded with (`dofile`, `require`, the block's own file), does the same without a command. program files are not watched
   - `rex.set("dactyl.watch", false)` turns watching off
   - rex's docs describe no file watching
-- a lua block keeps its id, options and `self.state`, and `init` runs again. connections to `dactyl-block events` end
+- a lua block keeps its id, options and `self.state`, and `init` runs again. all blocks of a plugin start again together. connections to `dactyl-block events` end
 - a file with an error keeps the old version running, and the block shows the error
 
 ## lua additions

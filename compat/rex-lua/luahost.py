@@ -286,6 +286,13 @@ def config_file():
     return pluginstore.stub()
 
 
+def add_managed(boot):
+    """the plugins of dactyl's own manager are loaded with the user's file, and with no other"""
+    own = config_file()
+    if boot.get("config") and own and os.path.abspath(boot["config"]) == os.path.abspath(own):
+        boot["managed"] = pluginstore.enabled()
+
+
 def has_lua():
     return bool(os.environ.get("DACTYL_LUA_BIN") or any(which(name) for name in ("luajit", "lua5.1", "lua51", "lua")))
 
@@ -875,9 +882,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         os._exit(code)
 
     def run(self, boot):
-        own = config_file()
-        if boot.get("config") and own and os.path.abspath(boot["config"]) == os.path.abspath(own):
-            boot["managed"] = pluginstore.enabled()
+        add_managed(boot)
         self.boot = boot
         self.box = sandbox.Box(boot)
         interpreter = find_lua()
@@ -1039,6 +1044,15 @@ class Host(rexasks.Asks, rexlayers.Layers):
         machines = (self.core.call("machine.list") or {}).get("machines") or []
         return {"labels": [m.get("name") for m in machines if isinstance(m, dict) and m.get("name")]}
 
+    def surroundings(self):
+        """the environment and the folder a command starts with"""
+        return os.environ, None
+
+    def give(self, p, text):
+        """the whole standard input of a command"""
+        self.feed(p, text.encode())
+        p.popen.stdin.close()
+
     def start_proc(self, argv, opts, streaming):
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise Failure("expected a list with the program and its arguments")
@@ -1046,7 +1060,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
         for k in opts:
             if k not in known:
                 sys.stderr.write("warning: rex.exec ignores the option " + str(k) + "\n")
-        env = {} if opts.get("clear_env") else dict(os.environ)
+        environment, folder = self.surroundings()
+        env = {} if opts.get("clear_env") else dict(environment)
         for name in ("DACTYL_LUA_IN", "DACTYL_LUA_OUT"):
             env.pop(name, None)
         for k, v in (opts.get("env") or {}).items():
@@ -1065,7 +1080,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure(full)
         try:
             popen = subprocess.Popen(
-                argv, cwd=opts.get("cwd") or None, env=env, stdin=subprocess.PIPE if want_in else subprocess.DEVNULL,
+                argv, cwd=opts.get("cwd") or folder, env=env, stdin=subprocess.PIPE if want_in else subprocess.DEVNULL,
                 stdout=stream("stdout"), stderr=stream("stderr"), start_new_session=bool(opts.get("detach")),
             )
         except OSError as e:
@@ -1086,8 +1101,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         i = self.next_proc
         self.procs[i] = p
         if isinstance(stdin, str):
-            self.feed(p, stdin.encode())
-            popen.stdin.close()
+            self.give(p, stdin)
         return i, p
 
     def feed(self, p, data):
@@ -1759,7 +1773,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
             argv = rexlayout.named(argv)
         params = {"argv": argv, "labels": labels, "no_parent": True, "rm": not keep_open}
         if not self.machine:
-            params["cwd"] = os.path.expanduser(options.get("cwd") or os.getcwd())
+            params["cwd"] = os.path.expanduser(options.get("cwd") or self.surroundings()[1] or os.getcwd())
         elif options.get("cwd"):
             params["cwd"] = options["cwd"]
         if restored:
