@@ -20,6 +20,7 @@ import blockapi
 import clientactions
 import coreconn
 import keyevent
+import pastes
 import pluginstore
 import rexasks
 import rexkeys
@@ -2358,10 +2359,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
         if ev.get("type") == "paste":
             text = str(payload.get("text") or "")
             if not self.holds_pastes(addr):
-                # without the paste marks a program takes these as keys, and a shell runs each line
-                text = text.rstrip("\r\n")
-                if re.search(r"[\x00-\x08\x0a-\x1f\x7f]", text):
-                    raise Failure("paste_refused: the program has not turned on bracketed paste, so it would act on the line breaks or control keys in this text. nothing was sent")
+                text = pastes.unmarked(text)
+                if text is None:
+                    raise Failure("paste_refused: " + pastes.REFUSED)
             if not text:
                 return {}
             if "terminal_write" in self.features:

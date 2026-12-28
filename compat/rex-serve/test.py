@@ -446,6 +446,27 @@ def first_input():
     ctl.call("com.superlogical.terminal.write", dict(at["show-6"], args={"data": "c"}))
     check("also when the screen comes late", screen_has(made["show-6"], "ready:E[200~a.bE[201~c"),
           rpc("terminal.read", {"terminal": made["show-6"], "lines": 5}))
+    def paste(text):
+        return dict(at["plain"], event={"type": "paste", "payload": {"text": text}})
+
+    for argv in (["dash"], ["bash", "--norc", "--noprofile", "--noediting"]):
+        if not shutil.which(argv[0]):
+            print("skip a paste in %s: not here" % argv[0])
+            continue
+        addr = rpc("terminal.run", {"name": "plain", "argv": argv, "cwd": HOME, "keep": False, "no_parent": True,
+                                    "env": {"PS1": "at-prompt "}, "labels": {"herdr.space": "s9", "herdr.tab": "plain"}})["address"]
+        screen_has(addr, "at-prompt")
+        ctl, at = join()
+        screen = lambda: rpc("terminal.read", {"terminal": addr, "lines": 20})
+        refused = ctl.fails("block.event", paste("echo two-$((1+1))\necho three-$((1+1))\n"))
+        check("%s: a paste with more lines is refused" % argv[0], "paste_refused" in refused, refused)
+        ctl.call("block.event", paste("echo one-$((1+1))\n"))
+        check("%s: a pasted line arrives" % argv[0], screen_has(addr, "echo one-$((1+1))"), screen())
+        time.sleep(0.4)
+        check("%s: and waits for enter" % argv[0], not any(t in json.dumps(screen()) for t in ("one-2", "two-", "three-")), screen())
+        ctl.call("com.superlogical.terminal.write", dict(at["plain"], args={"data": "\r"}))
+        check("%s: enter runs it" % argv[0], screen_has(addr, "one-2"), screen())
+        dcore("kill", addr)
     stop(proc)
     for addr in made.values():
         dcore("kill", addr)
