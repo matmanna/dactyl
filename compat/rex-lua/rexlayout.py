@@ -162,20 +162,21 @@ def _label(blocks, key):
     return next((b["rec"]["labels"][key] for b in blocks if (b["rec"].get("labels") or {}).get(key)), None)
 
 
-def edit(call, change):
+def edit(call, change, name=DOC):
     """apply change(document) and write it back, again if someone else wrote first"""
     import copy
     for attempt in range(6):
-        got = call("doc.get", {"name": DOC}) or {}
+        got = call("doc.get", {"name": name}) or {}
         value = got.get("value") if isinstance(got.get("value"), dict) else {}
         before = json.dumps(value, sort_keys=True)
         value = copy.deepcopy(value)
-        value.setdefault("spaces", [])
+        if name == DOC:
+            value.setdefault("spaces", [])
         result = change(value)
         if json.dumps(value, sort_keys=True) == before:
             return result, got.get("version") or 0
         try:
-            done = call("doc.set", {"name": DOC, "value": value, "version": got.get("version") or 0})
+            done = call("doc.set", {"name": name, "value": value, "version": got.get("version") or 0})
         except Exception:
             if attempt == 5:
                 raise

@@ -867,10 +867,18 @@ def end_blocks(ctx, blocks):
             pass
 
 
+def sessions_waiting(ctx):
+    """sessions the api made without a window, which no block is in yet"""
+    return lua(ctx).Host({"window": False, "block": None}).waiting()
+
+
 def cmd_session_kill(ctx, opts, pos, command):
     if not pos:
         raise Fail(USAGE, "rex: kill needs at least one SESSION")
-    targets = [need("session", p, ctx.world.sessions) for p in pos]
+    waiting = [p for p in pos if match("session", p, ctx.world.sessions) is None and p.partition(":")[2] in sessions_waiting(ctx)]
+    targets = [need("session", p, ctx.world.sessions) for p in pos if p not in waiting]
+    for p in waiting:
+        lua_call(ctx, "session.destroy", {"session_id": p})
     for s in targets:
         end_blocks(ctx, s["blocks"])
 

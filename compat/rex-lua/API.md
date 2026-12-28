@@ -111,7 +111,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | `session_id` is filled in | same | works |
 | `rex.call(method, args)` | rex names below, plus every dactyl-core method (`terminal.list`, `doc.get`, ...) | partial: rex methods outside this page (other `hosts.*`, `server.*` and `client.*` names) raise as unknown |
 | `rex.call("session.list")` | every space with terminals | works |
-| `rex.call("session.create", ...)` | a space with one tab for each of `initial_windows` | partial: at least one window, since a space without terminals does not last. `focus` as in `new_window` |
+| `rex.call("session.create", ...)` | a space with one tab for each of `initial_windows` | partial: one with no window is listed for 10 minutes, waiting for `new_window`, and the window does not show it before that. `focus` as in `new_window` |
 | `rex.call("session.move", ...)` | the order of spaces in the window's document | works |
 | `rex.call("client.list")` | the window and the connections attached to terminals, by `kinds` and `session_id` | partial: `principal`, `connection_state` and `info` (`kind`, `label`, `version`, `platform`) follow the fields plugins read. the window counts as attached to the session it shows |
 | `rex.call("client.action", ...)` | an action of the configuration file, or a block's method, as `{ result }` | works: a window action is refused there, as in rex |

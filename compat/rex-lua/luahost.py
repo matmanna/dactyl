@@ -172,6 +172,9 @@ def extra_kinds(names):
     return kinds
 
 
+# sessions with no window yet, and how long one is kept
+WAITING, WAIT_FOR_WINDOW = "rex-sessions", 600
+
 WINDOW_ONLY = {
     "focus_block", "zoom_block", "focus_direction", "focus_next_window", "focus_previous_window",
     "focus_window", "focus_next_pane", "focus_previous_pane",
@@ -1541,10 +1544,25 @@ class Host(rexasks.Asks, rexlayers.Layers):
         found = next((s for s in world.sessions if s["raw"] == raw), None)
         if not found and raw != self.home_session():
             found = self.match_session(world, sid)
-            if not found:
+            if not found and raw not in self.waiting():
                 raise Failure("session_not_found: no session " + str(sid))
-            raw = found["raw"]
+            raw = found["raw"] if found else raw
         return world, raw, found
+
+    def waiting(self):
+        """sessions that were made without a window, until their first one"""
+        kept = (self.core.call("doc.get", {"name": WAITING}) or {}).get("value")
+        now = time.time()
+        return {k: v for k, v in (kept if isinstance(kept, dict) else {}).items() if now - v["at"] < WAIT_FOR_WINDOW}
+
+    def wait_for_window(self, raw, label):
+        """label None: it no longer waits"""
+        def change(doc):
+            for k in [k for k, v in doc.items() if time.time() - v["at"] >= WAIT_FOR_WINDOW or k == raw]:
+                del doc[k]
+            if label is not None:
+                doc[raw] = {"label": label, "at": time.time()}
+        rexlayout.edit(self.core.call, change, WAITING)
 
     def terminals(self, everything=False):
         return (self.core.call("terminal.list", {"all": everything}) or {}).get("terminals") or []
@@ -1628,7 +1646,10 @@ class Host(rexasks.Asks, rexlayers.Layers):
             return {}
 
     def session_list(self, args):
-        return {"sessions": [{"session_id": s["id"], "label": s["label"]} for s in self.world().sessions]}
+        out = [{"session_id": s["id"], "label": s["label"]} for s in self.world().sessions]
+        known = {s["session_id"] for s in out}
+        return {"sessions": out + [{"session_id": "session:" + k, "label": v["label"]} for k, v in self.waiting().items()
+                                   if "session:" + k not in known]}
 
     def session_view(self, args):
         world, raw, session = self.target(args)
@@ -1842,6 +1863,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
     def open_window(self, raw, session, session_label, args):
         tab = rexlayout.new_id("tb")
         labels = {"herdr.space": raw, "herdr.tab": tab}
+        waits = None if session else self.waiting().get(raw)
+        session_label = waits["label"] if waits else session_label
         if not session and session_label:
             labels["rex.session"] = session_label
         name = str(args.get("window_label") or "")
@@ -1866,6 +1889,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
             space["tabs"].append({"id": tab, "name": name, "root": root})
 
         self.edit(change)
+        if waits:
+            self.wait_for_window(raw, None)
         if raw == self._sid:
             self.pending = False
         # the window stays on its session unless focus was asked for
@@ -1881,9 +1906,10 @@ class Host(rexasks.Asks, rexlayers.Layers):
         windows = args.get("initial_windows") or []
         if not isinstance(windows, list) or not all(isinstance(w, dict) and w.get("layout") for w in windows):
             raise Failure("bad_request: initial_windows is a list of windows, each with a layout")
-        if not windows:
-            raise Failure("not_supported: dactyl has no session without a window, so give initial_windows with a layout")
         raw, made = rexlayout.new_id("sp"), []
+        if not windows:
+            self.wait_for_window(raw, label)
+            return {"session_id": "session:" + raw, "label": label, "initial_windows": []}
         try:
             for i, w in enumerate(windows):
                 session = next((s for s in self.world().sessions if s["raw"] == raw), None)
@@ -2033,7 +2059,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
         return {}
 
     def session_destroy(self, args):
-        world, _, session = self.target(args)
+        world, raw, session = self.target(args)
+        if not session and raw in self.waiting():
+            self.wait_for_window(raw, None)
         blocks = session["blocks"] + [b for x in self.layers_of(world, session) for b in x["blocks"]] if session else []
         for b in blocks:
             try:
@@ -2059,6 +2087,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure("bad_request: a label has at most 128 characters")
         _, raw, session = self.target(args)
         if not session:
+            if raw in self.waiting():
+                self.wait_for_window(raw, label)
             self.new_label = label or None
             return {}
         for b in session["blocks"]:
