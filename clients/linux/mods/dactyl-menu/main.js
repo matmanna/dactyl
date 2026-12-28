@@ -137,13 +137,17 @@ export default class DactylMenu extends View {
     // the app opens this as the terminal's right-click menu too, with { tab: "pane", target }
     if (p.tab === "pane") return this.paneItems(p.target ?? {});
     if (p.kind === "tab") {
-      const tab = spaces().find((s) => s.id === p.target.space)?.tabs?.find((x) => x.id === id);
+      const tabs = spaces().find((s) => s.id === p.target.space)?.tabs ?? [];
+      const tab = tabs.find((x) => x.id === id);
+      const movable = tab && !tab.settled && tabs.filter((x) => !x.settled).length > 1;
+      const move = (label, by) => ({ label, key: shortcut("tab.move", { by }), go: () => run("tab.move", { id, by }) });
       return [
         { label: "Rename tab", key: shortcut("tab.rename"), go: () => run("tab.rename", { id }) },
         { label: "New tab", key: shortcut("tab.new"), go: () => run("tab.new", { space: p.target.space }) },
         tab?.settled
           ? { label: "Bring tab back", go: () => run("tab.unsettle", { id }) }
           : { label: "Put tab away", go: () => run("tab.settle", { id }) },
+        ...(movable ? [move("Move tab left", -1), move("Move tab right", 1)] : []),
         ...this.blockItems({ space: p.target.space, place: "tab" }, "New tab with"),
         { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },
       ];

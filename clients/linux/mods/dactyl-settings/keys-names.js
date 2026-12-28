@@ -19,7 +19,7 @@ const NAMES = {
   Tabs: {
     "tab.new": "New tab", "tab.close": "Close tab", "tab.rename": "Rename tab", "tab.next": "Next tab",
     "tab.prev": "Previous tab", "tab.select": "Go to tab", "tab.move": "Move tab",
-    "tab.move:-1": "Move tab up", "tab.move:1": "Move tab down", "tab.settle": "Put tab away",
+    "tab.move:-1": "Move tab left", "tab.move:1": "Move tab right", "tab.settle": "Put tab away",
     "tab.unsettle": "Bring tab back", "dactyl-topbar.close_tab": "Close tab",
     "dactyl-topbar.tab_menu": "Tab menu", "dactyl-topbar.unread": "Mark tab unread or read",
   },
