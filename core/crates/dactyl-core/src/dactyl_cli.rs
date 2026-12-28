@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// What the python prints for the four commands. Raise it with
 /// `compat/rex-cli/dactyl` when that changes, so an older dcore is not used.
-const EDITION: &str = "1";
+const EDITION: &str = "2";
 const TIMEOUT: Duration = Duration::from_secs(10);
 const TYPED: &str = "; the text may still have been typed";
 
@@ -423,6 +423,14 @@ impl World {
             }
         }
 
+        // nothing of a lost machine is listed: the python tells which of its blocks still have a place
+        let lost = |name: &str| placed.keys().any(|t| t.split_once('/').is_some_and(|(machine, _)| machine == name));
+        for machine in list(&listing["machines"])? {
+            if machine["state"] != "connected" && lost(text(&machine["name"])?) {
+                return Err(Python);
+            }
+        }
+
         let mut blocks = Vec::new();
         for record in list(&listing["terminals"])? {
             let labels = &record["labels"];
@@ -768,6 +776,18 @@ mod tests {
         let world = World::new(&listing, &doc).ok().unwrap();
         let seen: Vec<_> = world.sessions.iter().map(|s| (&*s.raw, &*s.label, s.windows, s.blocks)).collect();
         assert_eq!(seen, [("sp3", "From window", 2, 2), ("sp1", "api", 1, 1)]);
+    }
+
+    #[test]
+    fn a_lost_machine_with_a_place_is_left_to_the_python() {
+        let doc = json!({"spaces": [{"id": "sp1", "tabs": [{"id": "tb1", "root": {"content": {"terminal": "box/t1"}}}]}]});
+        let read = |machine: &str, state: &str| {
+            let machines = json!([{"name": machine, "state": state}]);
+            World::new(&json!({"terminals": [record("t1", "sp2", 1)], "machines": machines}), &doc)
+        };
+        assert!(matches!(read("box", "unreachable"), Err(Python)));
+        assert!(read("box", "connected").is_ok());
+        assert!(read("bo", "unreachable").is_ok());
     }
 
     #[test]

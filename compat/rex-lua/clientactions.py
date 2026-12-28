@@ -16,6 +16,8 @@ SPLITS = ("right", "down", "left", "up", "auto")
 # name -> type, with ? on an optional one. a tuple is a choice. actions that are not here take none
 ARGS = {
     "client.block.reveal": {"block_id": "string"},
+    "client.host.connect": {"host": "string"},
+    "client.host.disconnect": {"host": "string"},
     "client.mode.enter": {"name": "string", "once": "boolean?"},
     "client.settings": {"section": "string?"},
     "client.scroll.lines": {"count": "integer"},
@@ -37,7 +39,8 @@ ARGS = {
 }
 # actions with no entry in the host's table of window commands
 MODES = {"client.mode.enter", "client.mode.exit", "client.mode.exit_all"}
-OWN = {"client.url.open", "client.tab.move", "client.mode.enter", "client.mode.exit", "client.mode.exit_all"}
+HOSTS = {"client.host.connect", "client.host.disconnect"}
+OWN = {"client.host.connect", "client.host.disconnect", "client.url.open", "client.tab.move", "client.mode.enter", "client.mode.exit", "client.mode.exit_all"}
 # the actions that can be told which block to act on, and how the window takes it
 ON_PANE = {"pane.split", "pane.zoom", "pane.close", "pane.resize", "pane.rename", "pane.swap", "pane.go", "pane.focus"}
 TYPES = {"string": lambda v: isinstance(v, str), "boolean": lambda v: isinstance(v, bool),
@@ -143,6 +146,10 @@ def perform(host, table, args, failure):
         open_url(host, given["url"], failure)
     elif action == "session.select" and given.get("session_id"):
         select(host, given, do)
+    elif action in HOSTS:
+        # the window shows every machine's sessions, and dactyl-core holds the lines
+        if action == "client.host.connect":
+            host.core.call("machine.connect", {"machine": host.host_named(given["host"])["label"]})
     elif action in MODES:
         enter = "rex_mode-%s-%s" % ("once" if given.get("once") else "stay", given.get("name"))
         do("dactyl-topbar." + (enter if action == "client.mode.enter" else "rex_mode_exit"), {})

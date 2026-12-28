@@ -225,7 +225,7 @@ flags
 | `rex events` | `events.subscribe`, translated | partial | json lines have rex's `type` and `payload` wrapping. seen in a run: session, window and block created and closed, session and window label changes, client joined, connected, disconnected and left, and terminal events `child_exited`, `process_changed`, `pwd_changed`, `title_changed`, `size_changed`, `bell`, `desktop_notification`, `progress_report`, `clipboard_written`. `clipboard_written` is printed with an empty payload, unlike rex, unless dactyl's own `--clipboard-text` is given. `program_status_changed`, `program_status_removed` and `program_resume_changed` are translated and not seen in a run. window focus events do not exist |
 | `rex wait TARGET` | `events.subscribe`; a window or session is also checked every 5 s, or every 0.5 s with `-S MACHINE` | works | a block's exit status is returned; a block that already closed exits 3 |
 | `rex api` | none | works | prints the group's commands |
-| `rex api call METHOD [ARGS]` | the lua runner, or the same call on dactyl-core | partial | rex's `session.*`, `block.*`, `client.*`, `hosts.list`, `server.config_reload`, `server.version`, `server.whoami` and terminal methods go through the lua runner, others are dactyl-core's. `session.create` needs at least one window. methods the lua api lacks are refused |
+| `rex api call METHOD [ARGS]` | the lua runner, or the same call on dactyl-core | partial | rex's `session.*`, `block.*`, `client.*`, `hosts.*`, `server.config_reload`, `server.version`, `server.whoami` and terminal methods go through the lua runner, others are dactyl-core's. methods the lua api lacks are refused |
 | `rex api list` | the lua runner's list, then `rpc.discover` | works | two tables: rex's methods that work here, then dactyl-core's |
 | `rex api describe METHOD` | the same lists | partial | a rex method has `args_schema`, with a type for each field and no nested fields. no `output_schema` |
 | `rex actions` | terminal methods, or `herdr-app commands` with `-C` | partial | init.lua actions, terminal methods and the methods of lua block types, with their arguments, or `herdr-app commands` with `-C`, under dactyl's names |
@@ -259,7 +259,7 @@ flags
 | `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. `rex.bind` in the configuration file is listed too, with its file and line, and under a `BLOCK TYPE` column on a lua block's method. empty when no window has run. no layering, no `problems` |
 | `rex login-server` | none | not possible yet | dactyl-core has no multi-account server |
 | `rex hosts`, `rex hosts list` | `machine.list` | works | ran with the stand-in machine and, read-only, against the real server |
-| `rex hosts add LABEL ENDPOINT...` | `machine.add` | partial | one `ssh://` endpoint; other endpoint kinds are refused |
+| `rex hosts add LABEL ENDPOINT...` | `machine.add` | partial | one `ssh://` endpoint; other endpoint kinds are refused. a socket path in it is kept and not used: dactyl-core has to be on the machine |
 | `rex hosts edit LABEL` | `machine.rename` | partial | `--label` only |
 | `rex hosts remove LABEL` | `machine.rm` | works | |
 | `rex hosts check [LABEL...]` | `machine.connect` | partial | reports `reachable` or `not reachable from here`, not `down`. it redials the machine |

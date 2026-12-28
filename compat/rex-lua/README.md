@@ -324,6 +324,7 @@ start-up time
 - `blockapi.py`: what a running block shares with the programs that call it: how to reach its socket, and the checks on what goes in
 - `clientactions.py`: the window's actions, the arguments each takes, and the list of clients
 - `viewstate.py`: what the window shows, and the events that come from it
+- `rexhosts.py`: rex's hosts, which are the machines dactyl-core reaches over ssh
 - `termstate.py`: processes, status records and input mode in rex's shape, and long results in parts
 - `serverinfo.py`: the rex version and revision whose calls are followed, and the server's status
 - `remoteserver.py`: `rex.server`, over dactyl-core's own connection to a machine

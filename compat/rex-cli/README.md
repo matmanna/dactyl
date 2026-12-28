@@ -85,7 +85,7 @@ rex ls --json
   - nothing is written under `python3 -B` or `PYTHONDONTWRITEBYTECODE`, or into a folder that belongs to another user
   - uninstalling with `uninstall.sh` removes it. removing a system package leaves it in each home folder
 - dactyl-core answers `ls`, `send`, `wait` and `capture` itself, without python (`core/crates/dactyl-core/src/dactyl_cli.rs`)
-  - `dactyl` is a shell script and a python program in one file. the shell part asks `dcore dactyl-cli check 1` and uses python when the answer is not `yes`, as with an older dactyl-core
+  - `dactyl` is a shell script and a python program in one file. the shell part asks `dcore dactyl-cli check 2` and uses python when the answer is not `yes`, as with an older dactyl-core
   - for `send` and `capture` with `-b`, `wait` on a block, and `ls`. also with `-s`, `--for`, `--submit`, `--trim`, `--unwrap`, `--format`, `--json` and `-q`
   - everything else goes to python: other flags, `-S`, errors about a target, a window or session to wait for, and a core that is not running
   - when you change what these commands print, raise the number in `dactyl` and `EDITION` in `dactyl_cli.rs`, and change both sides

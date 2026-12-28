@@ -43,6 +43,8 @@ EOF
 cat >"$D/bin/ssh" <<'EOF'
 #!/bin/sh
 for last; do :; done
+[ -e "$STUB_DIR/ssh-off" ] && { echo "no route" >&2; exit 255; }
+echo "$*" >"$STUB_DIR/ssh-args"
 DC_SESSION=peer exec sh -c "$last"
 EOF
 chmod +x "$D/bin/herdr-app" "$D/bin/opener" "$D/bin/ssh"
@@ -945,6 +947,50 @@ R kill far far2
 R hosts remove box2
 eq "hosts remove" "$(R hosts --json)" '{"hosts":[]}'
 
+# blocks that name a host, as rex 1.1 has them. the endpoint can name the socket of a rex server
+AT=ssh://far.example/run/user/1000/rex/server.sock
+FAR="$(R do "$HERE/../rex-lua/tests/hosts.lua" "at=$AT" 2>&1 | tr -d '"')"
+has "blocks on another host" "$FAR" "session:sp"
+lacks "ssh is not given the socket's path" "$(cat "$D/app/ssh-args")" "server.sock"
+eq "hosts list has rex's host" "$(R hosts list --json | J "(d['hosts'][0]['host']['label'], d['hosts'][0]['host']['endpoints'])")" "('far', ['$AT'])"
+FH="$(R hosts list --json | J "d['hosts'][0]['id']")"
+eq "block ls names the host" "$(R block ls -s "$FAR" --json | J "[(b['host'], b['availability']['state']) for b in d['blocks']]")" "[('$FH', 'available')]"
+cat >"$D/work/hear.lua" <<'EOF'
+local function tell(name) return function(ctx, ev) rex.log("info", table.concat({ name, ctx.session_id, ev.block_id, ev.host or "-", ev.availability and ev.availability.state or "-" }, " ")) end end
+rex.on("block_created", tell("created"))
+rex.on("block_availability_changed", tell("availability"))
+EOF
+"${NOAPP[@]}" "$REX" do --all --timeout 5s --for 40s "$D/work/hear.lua" >"$D/work/heard" 2>&1 &
+BG+=($!)
+HEAR=$!
+heard() { for _ in $(seq 100); do grep -q "$1" "$D/work/heard" && return 0; sleep 0.1; done; return 1; }
+sleep 1.5
+R api call session.new_window "{\"session_id\":\"$FAR\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"$FH\"}}}" >/dev/null
+heard "created.$FAR.block:far/.*$FH" && ok || bad "block_created names the host: $(cat "$D/work/heard")"
+touch "$D/app/ssh-off"
+kill -9 "$PEER_PID"
+heard "availability.$FAR.block:far/.*unavailable" && ok || bad "block_availability_changed: $(cat "$D/work/heard")"
+eq "a lost host's blocks keep their places" "$(R block ls -s "$FAR" --json | J "[(b['host'], b['availability']['state']) for b in d['blocks']]")" "[('$FH', 'unavailable'), ('$FH', 'unavailable')]"
+eq "ls counts them" "$(R ls --json | J "[s['label'] for s in d['sessions'] if s['session_id'] == '$FAR']")" "['waits']"
+has "a new block there says why not" "$(R api call session.new_window "{\"session_id\":\"$FAR\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"far\"}}}" 2>&1)" "host far has not been reached"
+FB="$(R block ls -s "$FAR" -q | tail -1)"
+rm "$D/app/ssh-off"
+R hosts check far >/dev/null
+PEER_PID="$("${BASE[@]}" DC_SESSION=peer dcore server status --json | J "d['pid']")"
+heard "availability.$FAR.block:far/.*[^n]available" && ok || bad "the host came back: $(cat "$D/work/heard")"
+kill "$HEAR" 2>/dev/null
+has "and so did its blocks" "$(R block ls -s "$FAR" --json)" "\"block_id\":\"$FB\""
+touch "$D/app/ssh-off"
+kill -9 "$PEER_PID"
+for _ in $(seq 50); do R hosts --json | grep -q '"unreachable"' && break; sleep 0.1; done
+R kill "$FAR"
+lacks "a session on a lost host can be closed" "$(R ls --json)" "$FAR"
+rm "$D/app/ssh-off"
+R hosts check far >/dev/null
+PEER_PID="$("${BASE[@]}" DC_SESSION=peer dcore server status --json | J "d['pid']")"
+R hosts remove far
+eq "an endpoint is forgotten with its host" "$(R api call doc.get '{"name":"rex-hosts"}' | J "d['value']")" "{}"
+
 # layouts, drawn in the window's document with no window open
 doc() { R api call doc.get '{"name":"herdr-app"}' | J "$1"; }
 # prints the tab holding a block as nested rows and columns with weights
@@ -1027,6 +1073,8 @@ eq "api call session method" "$(R api call -s lay session.view | J "d['label']")
 eq "api call session.list" "$(R api call session.list | J "'lay' in [s['label'] for s in d['sessions']]")" "True"
 eq "api call block method" "$(R api call com.superlogical.terminal.size "{\"block_id\":\"$LA\"}" 2>/dev/null | J "d['columns'] > 0")" "True"
 eq "api call client.list" "$(R api call client.list | J "type(d['clients']).__name__")" "list"
+has "api describe prints the schema" "$(R api describe session.new_block)" '"host": {'
+has "whoami has the endpoint" "$(R whoami --json | J "d['endpoint']")" "unix://$D/r/"
 eq "api call hosts.list" "$(R api call hosts.list)" '{"hosts":[]}'
 eq "api call server.whoami" "$(R api call server.whoami | J "d['principal']['uid']")" "$(id -u)"
 LYT='{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["sleep","600"]}}}'

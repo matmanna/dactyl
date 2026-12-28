@@ -26,6 +26,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, LUA_HOME)
 
 import coreconn
+import rexhosts
 import rexlayout
 
 sys.path.insert(1, HERE)
@@ -729,7 +730,7 @@ def flavor_of(rec):
     return FLAVOR
 
 
-def block_view(b):
+def block_view(b, host=None):
     rec = b["rec"]
     flavor = flavor_of(rec)
     out = {
@@ -744,7 +745,15 @@ def block_view(b):
     }
     if not b["live"]:
         out["exit_code"] = rec.get("exit_code")
+    if host:
+        out["host"], out["availability"] = host["id"], rexhosts.availability(host["state"])
     return out
+
+
+def on_hosts(ctx, blocks):
+    """the host of each block that is on another machine"""
+    known = {h["label"]: h for h in rexhosts.listed(ctx.core.call)} if any("/" in b["addr"] for b in blocks) else {}
+    return [known.get(b["addr"].partition("/")[0]) if "/" in b["addr"] else None for b in blocks]
 
 
 def window_view(w):
@@ -853,6 +862,10 @@ def cmd_session_move(ctx, opts, pos, command):
 
 
 def end_blocks(ctx, blocks):
+    for b in blocks:
+        if "/" in b["addr"] and not ctx.machine:
+            rexlayout.drop(ctx.core.call, b["addr"])
+    blocks = [b for b in blocks if not b["rec"].get("away")]
     for b in blocks:
         if b["live"]:
             try:
@@ -1397,7 +1410,7 @@ def cmd_block_ls(ctx, opts, pos, command):
     if opts.get("host"):
         blocks = [b for b in blocks if b["addr"].startswith(opts["host"] + "/")]
     if opts.get("json"):
-        return emit_json({"blocks": [block_view(b) for b in blocks]})
+        return emit_json({"blocks": [block_view(b, h) for b, h in zip(blocks, on_hosts(ctx, blocks))]})
     if opts.get("quiet"):
         for b in blocks:
             emit(b["id"])
@@ -2316,6 +2329,8 @@ def cmd_api_describe(ctx, opts, pos, command):
         emit()
         table(["FIELD", "REQUIRED", "TYPE"],
               [[k, "yes" if k in schema.get("required", []) else "", v["type"]] for k, v in schema["properties"].items()])
+        emit()
+        emit(json.dumps(schema, indent=2))
     if entry.get("params"):
         emit()
         table(["FIELD", "REQUIRED", "DESCRIPTION"],
@@ -2445,11 +2460,8 @@ def cmd_config_reload(ctx, opts, pos, command):
 # ---- hosts
 
 def hosts(ctx):
-    out = []
-    for m in ctx.core.call("machine.list").get("machines", []):
-        out.append({"label": m.get("name"), "endpoints": [e for e in (m.get("target"), m.get("via")) if e],
-                    "id": m.get("id"), "state": m.get("state"), "detail": m.get("why"), "source": "stored"})
-    return out
+    return [{"label": h["label"], "endpoints": h["endpoints"], "id": h["id"], "state": h["state"], "detail": h["why"], "source": "stored",
+             "host": {k: h[k] for k in ("id", "label", "endpoints")}} for h in rexhosts.listed(ctx.core.call)]
 
 
 def cmd_hosts_list(ctx, opts, pos, command):
@@ -2484,18 +2496,15 @@ def cmd_hosts_check(ctx, opts, pos, command):
           [[r["label"], r["status"], r["endpoint"], r["detail"]] for r in results])
 
 
-def ssh_target(endpoint):
-    if not endpoint.startswith("ssh://"):
-        raise unsupported(f"the endpoint {endpoint} (dactyl-core reaches machines over ssh://)")
-    return endpoint[len("ssh://"):].rstrip("/")
-
-
 def cmd_hosts_add(ctx, opts, pos, command):
     if len(pos) < 2:
         raise Fail(USAGE, "rex: hosts add takes LABEL ENDPOINT")
     if len(pos) > 2:
         raise unsupported("more than one endpoint per host")
-    ctx.core.call("machine.add", {"name": pos[0], "target": ssh_target(pos[1])})
+    try:
+        rexhosts.add(ctx.core.call, pos[0], pos[1])
+    except rexhosts.BadEndpoint as e:
+        raise unsupported(str(e))
 
 
 def cmd_hosts_edit(ctx, opts, pos, command):
@@ -2511,7 +2520,7 @@ def cmd_hosts_edit(ctx, opts, pos, command):
 def cmd_hosts_remove(ctx, opts, pos, command):
     if len(pos) != 1:
         raise Fail(USAGE, "rex: hosts remove takes one LABEL")
-    ctx.core.call("machine.rm", {"machine": pos[0]})
+    rexhosts.remove(ctx.core.call, rexhosts.find(ctx.core.call, pos[0]) or {"label": pos[0], "id": None})
 
 
 # ---- identity
@@ -2526,7 +2535,7 @@ def cmd_whoami(ctx, opts, pos, command):
         "location": {"session_id": block["session"]["id"] if block and block["session"] else None,
                      "window_id": block["window"]["id"] if block and block["window"] else None,
                      "block_id": block["id"] if block else None},
-        "version": VERSION,
+        "version": VERSION, "endpoint": "unix://" + ctx.socket_path(),
     }
     info.update({k: v for k, v in info["location"].items() if v})
     if opts.get("json"):

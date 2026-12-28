@@ -23,6 +23,7 @@ import keyevent
 import pastes
 import pluginstore
 import rexasks
+import rexhosts
 import rexkeys
 import rexlayers
 import rexlayout
@@ -69,8 +70,8 @@ API = {
                            {**SESSION, **LAYOUT, "window_label": "string?", "focus": "boolean?"}),
     "session.new_split": ("start a layout's blocks beside a block or a split",
                           {**SESSION, **LAYOUT, **SPLIT, "anchor_id": "string?", "window_id": "string?", "focus": "boolean?"}),
-    "session.new_block": ("start a block that is in no window",
-                          {**SESSION, "flavor": "string", "options": "object?", "label": "string?"}),
+    "session.new_block": ("start a block that is in no window, here or on a machine",
+                          {**SESSION, "flavor": "string", "options": "object?", "label": "string?", "host": "string?"}),
     "session.close_window": ("end a window's programs", {**SESSION, "window_id": "string?"}),
     "session.move_window": ("put a window before another, or last", {**SESSION, "window_id": "string", "before_window_id": "string?"}),
     "session.set_window_label": ("rename a window", {**SESSION, "window_id": "string", "label": "string"}),
@@ -116,6 +117,8 @@ API = {
                                                            "block_id": "string?", "session_id": "string?", "origin": "string?",
                                                            "timeout_ms": "number?"}),
     "hosts.list": ("list the machines dactyl-core knows", {}),
+    "hosts.put": ("add a machine that dactyl-core reaches over ssh", {"host": "object"}),
+    "hosts.remove": ("forget a machine", {"id": "string"}),
     "server.config_reload": ("read the configuration file again", {}),
     "server.plugin_restart": ("start a plugin again", {"name": "string"}),
     "server.status": ("the running server and its plugins", {}),
@@ -461,6 +464,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         self.window = bool(opts.get("window"))
         self.herdr_app = os.environ.get("DACTYL_LUA_HERDR_APP") or "herdr-app"
         self.attached, self.detached, self.scope = set(), set(), None
+        self.host_ids = {}
         self.generations = {}
         self.blobs, self.window_watch, self.remotes = termstate.Blobs(), viewstate.Watch(self), {}
 
@@ -727,8 +731,17 @@ class Host(rexasks.Asks, rexlayers.Layers):
         labels = t.get("labels") or {}
         return {
             "block_id": "block:" + str(t.get("address")), "creator_name": TERMINAL, "flavor": SHELL,
-            "label": labels.get("rex.label") or t.get("name") or "shell",
+            "label": labels.get("rex.label") or t.get("name") or "shell", **self.host_of(t),
         }
+
+    def host_of(self, t):
+        """the host field of a block on another machine"""
+        label, _, there = str(t.get("address")).partition("/")
+        if not there:
+            return {}
+        if label not in self.host_ids:
+            self.host_ids = {h["label"]: h["id"] for h in rexhosts.listed(self.core.call)}
+        return {"host": self.host_ids.get(label, label)}
 
     def owned(self, t, payload):
         holder = termstate.owner(t)
@@ -1431,10 +1444,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
             return {"block_id": "block:" + addr, "session_id": "session:" + home if home else self.session_id}
         if method == "client.list":
             return self.client_list(args)
-        if method == "hosts.list":
-            return {"hosts": [{"id": m.get("id"), "label": m.get("name"), "state": m.get("state"),
-                               "endpoints": [e for e in (m.get("target"), m.get("via")) if e]}
-                              for m in (self.core.call("machine.list") or {}).get("machines") or []]}
+        if method in ("hosts.list", "hosts.put", "hosts.remove"):
+            return getattr(self, method.replace(".", "_"))(args)
         if method == "server.whoami":
             return serverinfo.whoami()
         if method == "server.version":
@@ -1458,6 +1469,34 @@ class Host(rexasks.Asks, rexlayers.Layers):
         if "." in method and method.startswith(TERMINAL + "."):
             return self.block_method({"block_id": args.get("block_id"), "method": method[len(TERMINAL) + 1:], "args": args.get("args")})
         raise Failure(method + ": no such method", True)
+
+    def hosts_list(self, args=None):
+        return {"hosts": [{k: h[k] for k in ("id", "label", "state", "endpoints")} for h in rexhosts.listed(self.core.call)]}
+
+    def host_named(self, host):
+        found = rexhosts.find(self.core.call, host)
+        if not found:
+            raise Failure("not_found: no host %s, see rex hosts list" % host)
+        return found
+
+    def hosts_put(self, args):
+        host = args.get("host")
+        if not isinstance(host, dict) or not host.get("label") or not isinstance(host.get("endpoints"), list) or not host["endpoints"]:
+            raise Failure("bad_request: host has a label and endpoints")
+        if len(host["endpoints"]) > 1:
+            raise Failure("not_supported: more than one endpoint per host")
+        found = rexhosts.find(self.core.call, host.get("id") or host["label"])
+        if found and (found["label"], found["endpoints"]) != (host["label"], host["endpoints"]):
+            raise Failure("not_supported: dactyl-core cannot change a machine in place, remove it and add it again")
+        try:
+            found = found or rexhosts.add(self.core.call, host["label"], host["endpoints"][0])
+        except rexhosts.BadEndpoint as e:
+            raise Failure("not_supported: " + str(e))
+        return {"host": {k: found[k] for k in ("id", "label", "endpoints")}}
+
+    def hosts_remove(self, args):
+        rexhosts.remove(self.core.call, self.host_named(args.get("id")))
+        return {}
 
     def plugin_call(self, method, args):
         import plugins
@@ -1572,7 +1611,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure("bad_request: a block is required")
         target = str(target)
         plain = target[6:] if target.startswith("block:") else target
-        found = self.terminals(True)
+        found = list(self.world().records.values()) if "/" in plain else self.terminals(True)
         for test in (
             lambda t: t.get("address") == plain,
             lambda t: t.get("name") == target,
@@ -1600,7 +1639,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         wid = labels.get("herdr.tab") or labels.get("herdr.space")
         info["placement"] = "placed" if wid else "detached"
         if not self.machine:
-            info["host_id"] = serverinfo.host_id()
+            info["host_id"] = info.get("host") or serverinfo.host_id()
         info["state"] = t.get("state")
         if wid:
             info["window_id"], info["layer_id"] = "window:" + wid, "layer:" + wid
@@ -1665,11 +1704,14 @@ class Host(rexasks.Asks, rexlayers.Layers):
 
     def session_list_blocks(self, args):
         world, raw, _ = self.target(args)
-        out = []
+        out, states = [], None
         for b in world.blocks:
             home = b["space"] or (b["rec"].get("labels") or {}).get(rexlayout.L_DETACHED)
             if home == raw or (home is None and raw == self.home_session()):
                 out.append(self.placed_info(b))
+                if "/" in b["addr"]:
+                    states = states or {h["label"]: h["state"] for h in rexhosts.listed(self.core.call)}
+                    out[-1]["availability"] = rexhosts.availability(states.get(b["addr"].partition("/")[0]))
         return {"blocks": sorted(out, key=lambda b: b["block_id"])}
 
     def session_list_clients(self, args):
@@ -1756,10 +1798,14 @@ class Host(rexasks.Asks, rexlayers.Layers):
 
     def start_block(self, block, labels):
         flavor, restored = block.get("flavor"), False
+        host = self.host_named(block["host"]) if block.get("host") else None
+        away = bool(host or self.machine)
         if not isinstance(flavor, str) or not flavor:
             raise Failure("bad_request: a block needs a flavor")
         options = block.get("options") or {}
         own = flavor in (SHELL, TERMINAL, "shell", "dev.dactyl.terminal.shell")
+        if host and not own:
+            raise Failure("not_supported: only terminals can run on another host")
         if not own:
             import plugins
             path = getattr(self, "boot", {}).get("config") or config_file()
@@ -1794,20 +1840,31 @@ class Host(rexasks.Asks, rexlayers.Layers):
         keep_open = isinstance(options.get("exit"), dict) and options["exit"].get("on_completion") is False
         if keep_open:
             labels["rex.keep_open"] = "1"
-        argv = rexlayout.shell_argv(command, shell, remote=bool(self.machine))[0]
+        argv = rexlayout.shell_argv(command, shell, remote=away)[0]
         # a program that cannot be found is left for dactyl-core to report
-        if own and command and not self.machine and which(argv[0]):
+        if own and command and not away and which(argv[0]):
             argv = rexlayout.named(argv)
         params = {"argv": argv, "labels": labels, "no_parent": True, "rm": not keep_open}
-        if not self.machine:
+        if host:
+            params["on"] = host["label"]
+        size = options.get("size")
+        if isinstance(size, dict) and all(isinstance(size.get(k), (int, float)) and size[k] >= 1 for k in ("columns", "rows")):
+            params["size"] = {"cols": int(size["columns"]), "rows": int(size["rows"])}
+        if not away:
             params["cwd"] = os.path.expanduser(options.get("cwd") or self.surroundings()[1] or os.getcwd())
         elif options.get("cwd"):
             params["cwd"] = options["cwd"]
-        if restored:
+        if restored or host:
             params["keep"] = True
         if isinstance(options.get("env"), dict):
             params["env"] = {k: str(v) for k, v in options["env"].items()}
-        t = self.core.call("terminal.run", params)
+        try:
+            t = self.core.call("terminal.run", params)
+        except Failure:
+            now = rexhosts.find(self.core.call, host["id"]) if host else None
+            if now and now["state"] != "connected":
+                raise Failure("conflict: the host %s has not been reached%s" % (now["label"], ": " + now["why"] if now["why"] else ""))
+            raise
         if options.get("initial_input"):
             self.type_text(t["address"], str(options["initial_input"]))
         return t["address"]
@@ -2020,11 +2077,16 @@ class Host(rexasks.Asks, rexlayers.Layers):
 
     def session_new_block(self, args):
         _, raw, _ = self.target(args)
-        addr = self.start_block({"flavor": args.get("flavor"), "options": args.get("options"), "label": args.get("label")},
+        addr = self.start_block({"flavor": args.get("flavor"), "options": args.get("options"), "label": args.get("label"), "host": args.get("host")},
                                 {rexlayout.L_DETACHED: raw})
         return {"block_id": "block:" + addr}
 
     def close_block(self, addr):
+        if "/" in addr and not self.machine:
+            away = any(b["addr"] == addr and b["rec"].get("away") for b in self.world().blocks)
+            rexlayout.drop(self.core.call, addr)
+            if away:
+                return {}
         try:
             self.core.call("terminal.kill", {"terminal": addr})
         except Failure:
