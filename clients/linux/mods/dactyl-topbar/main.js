@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, layoutOptions, settings } from "herdr";
+import { h_flex, ScrollHandle } from "gpui-base";
+import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, focused, layoutOptions, settings } from "herdr";
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
@@ -23,6 +23,7 @@ import { askClose } from "./dactyl-close.js";
 import { tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
+import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
 
@@ -125,6 +126,9 @@ export default class DactylTopbar extends View {
     this.recency = new Recency();
     this.hoverTab = null;
     this.drag = new DragHold();
+    this.tabDrag = new TabDrag();
+    this.tabKeys = cx.focus_handle();
+    this.tabScroll = ScrollHandle.new();
     watchUserPrograms(cx);
     watchServers(cx);
     // each of these runs a command at once, which puts off the first drawing of the terminal
@@ -150,6 +154,66 @@ export default class DactylTopbar extends View {
         cx.notify();
       }
     });
+  }
+
+  // window pixels, as sizes and pointer positions are
+  tabsAt() {
+    const list = this.slots.list.filter((e) => !gone(e));
+    return {
+      ids: list.map((e) => e.id),
+      widths: list.map((e) => this.slots.sizes.get(e.id) ?? 0),
+      offset: this.tabScroll.offset().x * (Number(settings()?.zoom) || 1),
+    };
+  }
+
+  showTab(id) {
+    const index = this.slots.list.findIndex((e) => e.id === id);
+    if (index >= 0) this.tabScroll.scroll_to_item(index);
+  }
+
+  dragTab(e, cx) {
+    const was = this.tabDrag.on;
+    if (this.tabDrag.move(e)) {
+      // escape only reaches the bar while it has the keyboard
+      this.tabKeys.focus();
+      this.scrollTabs(cx);
+    }
+    if (was && !this.tabDrag.on) this.endTabDrag();
+    if (was || this.tabDrag.on) cx.notify();
+  }
+
+  // for as long as the drag lasts, an end of the bar with more tabs behind it moves them into view
+  scrollTabs(cx) {
+    const turn = (this.scrollTurn = (this.scrollTurn ?? 0) + 1);
+    cx.spawn(async (cx) => {
+      for (;;) {
+        await cx.sleep(200);
+        const { on, at } = this.tabDrag;
+        if (!on || turn !== this.scrollTurn) return;
+        const { widths, offset } = this.tabsAt();
+        const next = at?.inside ? hiddenAt(widths, offset, at.view, at.x) : null;
+        if (next === null) continue;
+        this.tabScroll.scroll_to_item(next);
+        cx.notify();
+        await cx.sleep(30);
+        cx.notify();
+      }
+    });
+  }
+
+  dropTab(cx) {
+    if (this.tabDrag.id === null) return;
+    const was = this.tabDrag.on;
+    const space = spaces().find((s) => s.active);
+    const to = this.tabDrag.drop(space?.id, space?.tabs ?? []);
+    if (was) this.endTabDrag();
+    if (to) run("tab.move", to);
+    cx.notify();
+  }
+
+  endTabDrag() {
+    const pane = focused()?.pane;
+    if (pane) run("pane.focus", { pane });
   }
 
   showZoom(cx) {
@@ -290,19 +354,35 @@ export default class DactylTopbar extends View {
       this.hops.see(tab.id, state, cx, still);
       return { id: tab.id, data: { tab, label, progs, ring, state, at } };
     });
-    for (const entry of this.slots.update(active?.id, shownTabs, cx, still)) {
+    const entries = this.slots.update(active?.id, shownTabs, cx, still);
+    const { ids, widths, offset } = this.tabsAt();
+    const dragging = this.tabDrag.on;
+    this.tabDrag.aim(active?.id, ids, widths, offset);
+    if (dragging && !this.tabDrag.on) cx.timer.after(0, () => this.endTabDrag());
+    const moving = this.tabDrag.on ? this.tabDrag.id : null;
+    const gap = this.tabDrag.gap;
+    // a tab shown or moved from the keyboard comes into view
+    const place = `${active?.id} ${activeTab?.id} ${ids.indexOf(activeTab?.id)}`;
+    if (place !== this.tabPlace && !moving) {
+      this.tabPlace = place;
+      this.showTab(activeTab?.id);
+      // a tab that is opening or sliding has its place once that is over
+      cx.timer.after(300, (cx) => { if (place === this.tabPlace && !this.tabDrag.on) { this.showTab(activeTab?.id); cx.notify(); } });
+    }
+    for (const entry of entries) {
       const { tab, label, progs, ring, state, at } = entry.data;
       const leaving = gone(entry);
       const mark = state && state !== "idle" ? indicator(state, t, 6) : null;
       const icon = div().relative().w(deckWidth(progs.length, DECK_H)).h(DECK_H).flex_none()
         .child(this.hops.place(div().absolute().left(0), tab.id, 0, still)
           .child(deck(progs, DECK_H, { id: `tb-deck-${tab.id}`, ring, ...deckMark(state, t) })));
-      const showX = tab.active || this.hoverTab === tab.id;
+      const showX = tab.active || (!moving && this.hoverTab === tab.id);
       let el = soft(h_flex().id(`tb-tab-${tab.id}`).h(TAB_H).pl(10).pr(8).gap(8).items_center().flex_none())
         .border(1).border_color(tab.active && glass() ? t.border : "#00000000")
         .when(Boolean(fill), (e) => e.flex_1().min_w(0).justify_center())
         .when(tab.active, (e) => e.bg(t.raised))
         .when(this.drag.lit === tab.id, (e) => e.bg(t.selected))
+        .when(moving === tab.id, (e) => e.opacity(0.5))
         .when(Boolean(numbered), (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child(String(at + 1))))
         .when(icons, (e) => e.child(icon))
         .child(div().text_size(13).when(tab.active, (e) => e.font_medium()).text_color(tab.active ? t.foreground : t.muted).truncate()
@@ -318,7 +398,9 @@ export default class DactylTopbar extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); askClose("tab.close", { id: tab.id }); });
         const open = () => openHeld(spaces(), run, active.id, tab.id);
         if (this.drag.id === tab.id) el.on_window_mouse_move((e, cx) => this.drag.track(tab.id, e, cx));
-        el = el.hover((s) => s.bg(this.drag.lit === tab.id ? t.selected : tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer()
+        el = el.when(!moving, (e) => e.hover((s) => s.bg(this.drag.lit === tab.id ? t.selected : tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer())
+          // unstopped, the press would move the window
+          .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.tabDrag.press(tab.id, active.id, e.position); cx.notify(); })
           .on_mouse_move((e, cx) => this.drag.move(tab.id, e.pressed_button, tab.active ? null : open, cx))
           .on_drop((_e, cx) => { this.drag.stop(cx); open(); })
           .on_hover((h, cx) => { if (h) this.drag.leave(tab.id, cx); this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
@@ -326,14 +408,18 @@ export default class DactylTopbar extends View {
             cx.stop_propagation();
             openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "tab", target: { id: tab.id, space: active.id } } });
           })
-          .on_click(() => run("tab.select", { id: tab.id }));
+          .on_click(() => { if (!this.tabDrag.moved) run("tab.select", { id: tab.id }); });
       }
       // the space between tabs belongs to the slot, so a closed one leaves nothing behind
       const stretch = (e) => (fill ? e.flex_1().min_w(96) : e.flex_none());
       tabEls.push(slot(stretch(h_flex().id(`tb-slot-${tab.id}`)), this.slots, entry, "w")
-        .child(stretch(div().id(`tb-size-${tab.id}`).flex()).pr(4)
+        .child(stretch(div().id(`tb-size-${tab.id}`).flex()).relative().pr(4)
           .on_size_change((size, cx) => this.slots.measured(tab.id, size.width, cx))
-          .child(el.child(close))));
+          .child(el.child(close))
+          .when(gap !== null && !leaving && (gap === at + 1 || (gap === 0 && at === 0)), (e) => {
+            const line = div().absolute().top(5).bottom(5).w(2).rounded(1).bg(t.select ?? t.accent);
+            return e.child(gap ? line.right(1) : line.left(0));
+          })));
     }
     tabEls.push(
       pill(div().id("tb-new").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
@@ -355,7 +441,18 @@ export default class DactylTopbar extends View {
           .child(`${away.length} put away`)
       );
     }
-    parts.push(h_flex().id("tb-tabs").flex_1().min_w(0).ml(4).items_center().overflow_x_scroll().children(tabEls));
+    parts.push(h_flex().id("tb-tabs").flex_1().min_w(0).ml(4).items_center().overflow_x_scroll().track_scroll(this.tabScroll)
+      .track_focus(this.tabKeys)
+      .when(Boolean(moving), (e) => e.cursor_grabbing())
+      .when(this.tabDrag.id !== null, (e) => e.on_window_mouse_move((ev, cx) => this.dragTab(ev, cx)))
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape" || !this.tabDrag.on) return;
+        cx.stop_propagation();
+        this.tabDrag.stop();
+        this.endTabDrag();
+        cx.notify();
+      })
+      .children(tabEls));
     // Activity and the palette sit at the right end while the sidebar is closed
     if (!sidebarShown()) {
       const states = agentStates(agents()).map((x) => x.state);
@@ -407,7 +504,7 @@ export default class DactylTopbar extends View {
     // nothing is inside a zero sized box, so every press in the window reaches it
     parts.push(div().id("tb-presses").absolute().size(0)
       .on_mouse_down_out((_e, cx) => this.drag.press(cx))
-      .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)));
+      .on_window_mouse_up("left", (_e, cx) => { this.drag.release(cx); this.dropTab(cx); }));
     if (solo) {
       for (const part of parts) part.opacity(0);
       parts.push(div().absolute().left(0).right(0).top(0).bottom(0).flex().items_center().justify_center()

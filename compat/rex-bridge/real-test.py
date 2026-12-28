@@ -203,6 +203,14 @@ try:
     check("tabs carry the window labels", [t["name"] for t in tabs] == ["api", "logs"], tabs)
     other = panes_of(tabs[0]["root"])[1]
 
+    print("# tabs moved here")
+    cli = [sys.executable, "-B", str(HERE.parent / "rex-cli/rex")]
+    got = subprocess.run([*cli, "window", "move", "-s", "work", "2", "--index", "1"], env=env, capture_output=True, text=True, timeout=60)
+    check("the server moves the window too", until(lambda: [w.get("label") for w in client.survey(ctl)[0]["windows"]] == ["logs", "api"], 10),
+          (got, client.survey(ctl)[0]["windows"]))
+    time.sleep(2)
+    check("and the tabs stay where they were put", [t["name"] for t in spaces()[0]["tabs"]] == ["logs", "api"], spaces())
+
     print("# agent status")
     ctl.call("com.superlogical.terminal.write", {"session_id": sid, "block_id": second,
                                                  "args": {"data": "bash /opt/kit/agents/permission.sh\r"}})

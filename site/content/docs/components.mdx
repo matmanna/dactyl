@@ -115,6 +115,11 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - the bar takes them when the sidebar is hidden or shows activity, or the shown session is folded
   - the layout option "Tabs in the bar: Always" lists them in both
   - the sidebar button sits at the end of the bar the sidebar is on
+- tabs can be dragged to a new place, in the bar and in the sidebar
+  - the order is kept in the core's layout document, so every window shows it and it outlasts a restart
+  - an end of the bar with more tabs behind it scrolls while a tab is held there
+  - tabs from a [Rex server](/setups#rex) move on that server too
+  - test: `node clients/linux/tools/test-tabdrag.mjs`
 - toast: an agent's shows its program icon, where it is and what it said. errors with nowhere to go, and machine logins, have a Copy button
   - herdr-app owns the place, size and lifetime: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
   - if `notify-send` is not installed, a notice for the desktop is kept in `shared.json` and shown in the window once it is in front, the last five at most
