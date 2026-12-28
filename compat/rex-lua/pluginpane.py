@@ -133,7 +133,6 @@ class Pane(luablock.Block):
             if not (self.notice or "").startswith("%s crashed" % self.plugin):
                 self.tell("%s crashed (%s). Starting again in %d s." % (self.plugin, st.get("exit"), left))
         else:
-            self.tell(None)
             self.tries = 0
             self.attach()
 
@@ -181,6 +180,7 @@ class Pane(luablock.Block):
             self.api = req.get("api")
             modes = (luablock.MOUSE_ON if req.get("mouse") else "") + (luablock.FOCUS_ON if req.get("focus") else "")
             os.write(1, modes.encode())
+            self.tell(None)
 
     def watch_files(self, req):
         self.flavor = req["flavor"]

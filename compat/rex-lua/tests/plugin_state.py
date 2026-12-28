@@ -276,6 +276,16 @@ run("dcore", "kill", ids[0].split(":")[-1])
 check("a closed terminal ends its block", until(lambda: "open 1" in shown(ids[1])), shown(ids[1]))
 run("dcore", "kill", ids[1].split(":")[-1])
 check("the process ends with the last block", until(lambda: not hosts("team")), left_over())
+first = subprocess.run([REX, "block", "new", "-b", anchor, "test.team.right"], env=env, capture_output=True, text=True,
+                       timeout=30).stdout.strip()
+until(lambda: "open 1" in shown(first))
+left = Term("test.team.left", "left")
+left.has("open 2")
+score, host = call("left", "add"), hosts("team")
+run("dcore", "kill", first.split(":")[-1])
+check("closing the terminal that started a process leaves it to the others", left.has("open 1") and (time.sleep(1), hosts("team"))[1]
+      == host and call("left", "add") == score + 1, (host, hosts("team"), left.frame()))
+left.quit()
 run("dcore", "kill", anchor.split(":")[-1])
 
 left = Term("test.team.left", "left")
