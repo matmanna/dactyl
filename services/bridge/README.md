@@ -64,6 +64,7 @@ tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `
   - no answer is ever sent for you, and none after a timeout
 - `dactyl prompts reply TERMINAL TEXT` sends text to an agent whose turn has ended, or to a claude code question or plan
   - with `-` it reads the text from standard input, so the text is in no process list
+  - `--unread-input` sends also when its input cannot be read, and says sent only when the agent's state changes. the other checks stay
   - its input has to be empty. before enter it checks that the input shows your text alone and that the agent is in front, else the text stays in the pane without enter and the command says so
 - only claude code's prompts can be answered this way: to run a command, create a file or edit a file, its questions and its plans, when all of the prompt fits on the screen
 - for anything else, go to its pane. codex, opencode and crush do not report that they wait, so their prompts are found by what is on the screen
