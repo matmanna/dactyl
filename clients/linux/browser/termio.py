@@ -13,6 +13,8 @@ TILDES = {1: "home", 2: "insert", 3: "delete", 4: "end", 5: "pageup", 6: "pagedo
           11: "f1", 12: "f2", 13: "f3", 14: "f4", 15: "f5", 17: "f6", 18: "f7", 19: "f8", 20: "f9", 21: "f10",
           23: "f11", 24: "f12"}
 BUTTONS = {0: "left", 1: "middle", 2: "right"}
+COLOR = re.compile(rb"(1[01]);rgb:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})$")
+COLORS = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\"
 WHEEL = {64: (0, -1), 65: (0, 1), 66: (-1, 0), 67: (1, 0)}
 
 
@@ -32,7 +34,7 @@ class Input:
     ("mouse", kind, button, x, y, mods)   kind is press, release, move or wheel; wheel's button is (dx, dy)
     ("paste", text)
     ("cell", height, width)   ("area", height, width)   ("mode", number, state)
-    ("picture", id, ok)   ("focus", bool)
+    ("picture", id, ok)   ("focus", bool)   ("color", 10 for text or 11 for background, (r, g, b))
     """
 
     def __init__(self):
@@ -115,14 +117,21 @@ class Input:
                 events.append(("key", name, 0, ""))
             return 3
         if second in (b"_", b"P", b"]"):
-            end = b.find(b"\x1b\\", 2)
+            end, size = b.find(b"\x1b\\", 2), 2
+            bell = b.find(b"\x07", 2) if second == b"]" else -1
+            if bell >= 0 and (end < 0 or bell < end):
+                end, size = bell, 1
             if end < 0:
                 return 0 if len(b) < 4096 else 1
             if second == b"_" and b[2:3] == b"G":
                 head, _, said = b[3:end].partition(b";")
                 ident = re.search(rb"(?:^|,)i=(\d+)", head)
                 events.append(("picture", int(ident.group(1)) if ident else 0, said == b"OK"))
-            return end + 2
+            elif second == b"]":
+                found = COLOR.match(b[2:end])
+                if found:
+                    events.append(("color", int(found.group(1)), tuple(int(v[:2].ljust(2, b"0"), 16) for v in found.groups()[1:])))
+            return end + size
         if second == ESC:
             events.append(("key", "escape", 0, ""))
             return 1
@@ -183,6 +192,21 @@ def picture(data, ident, cols, rows):
 
 def forget(ident):
     return b"\x1b_Ga=d,d=I,q=2,i=%d\x1b\\" % ident
+
+
+def keep(data, ident):
+    """a small png, already base64, kept under a number and shown nowhere yet"""
+    return b"\x1b_Ga=t,f=100,q=2,i=%d;" % ident + data + b"\x1b\\"
+
+
+def put(ident, where, cols, rows):
+    """a kept picture drawn at the cursor. the same number and place moves it"""
+    return b"\x1b_Ga=p,q=2,C=1,i=%d,p=%d,c=%d,r=%d\x1b\\" % (ident, where, cols, rows)
+
+
+def lift(ident, where):
+    """takes a drawn picture off the screen and keeps its data"""
+    return b"\x1b_Ga=d,d=i,q=2,i=%d,p=%d\x1b\\" % (ident, where)
 
 
 def probe(ident):

@@ -60,7 +60,9 @@ check("a mode report", events(b"\x1b[?1016;2$y"), [("mode", 1016, 2)])
 check("focus", events(b"\x1b[I\x1b[O"), [("focus", True), ("focus", False)])
 check("a picture that was taken", events(b"\x1b_Gi=31;OK\x1b\\"), [("picture", 31, True)])
 check("a picture that was not", events(b"\x1b_Gi=31;ENOENT:nothing\x1b\\"), [("picture", 31, False)])
-check("another program's report is skipped", events(b"\x1b]11;rgb:0000/0000/0000\x1b\\a"), [("key", "char", 0, "a")])
+check("the terminal's colours", events(b"\x1b]10;rgb:1b1b/1c1c/2020\x1b\\\x1b]11;rgb:ffff/ffff/ffff\x07a"),
+      [("color", 10, (27, 28, 32)), ("color", 11, (255, 255, 255)), ("key", "char", 0, "a")])
+check("another report is skipped", events(b"\x1b]52;c;aGk=\x1b\\a"), [("key", "char", 0, "a")])
 
 for text, want in [
     ("example.com", "https://example.com"),
@@ -90,6 +92,19 @@ big = termio.picture(b"A" * 9000, 1, 10, 5).split(b"\x1b\\")[:-1]
 check("a large one is cut in pieces of 4096", [len(p.split(b";", 1)[1]) for p in big], [4096, 4096, 808])
 check("only the last piece ends it", [p.split(b";", 1)[0].rsplit(b"m=", 1)[1] for p in big], [b"1", b"1", b"0"])
 check("only the first piece says where it goes", [b"c=10" in p for p in big], [True, False, False])
+
+check("a kept picture is shown nowhere", termio.keep(b"QUJD", 11), b"\x1b_Ga=t,f=100,q=2,i=11;QUJD\x1b\\")
+check("and is put at the cursor, which stays", termio.put(11, 1, 2, 1), b"\x1b_Ga=p,q=2,C=1,i=11,p=1,c=2,r=1\x1b\\")
+
+import base64  # noqa: E402
+import draw  # noqa: E402
+cover = draw.mask("back", 16, 18)
+check("a button's mask has a value for every pixel", (len(cover), min(cover) == 0, 0.5 < max(cover) <= 1), (288, True, True))
+check("the arrow's shaft is inked and its corner is not", (cover[9 * 16 + 8] > 0.5, cover[0]), (True, 0.0))
+made = base64.b64decode(draw.icon(cover, 16, 18, (255, 255, 255), 0.85))
+check("a button is a png of the size asked for", (made[:8], int.from_bytes(made[16:20], "big"), int.from_bytes(made[20:24], "big")), (b"\x89PNG\r\n\x1a\n", 16, 18))
+check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "forward", "plus", "reload", "stop"])
+check("a tint is between the two colours", draw.mix((0, 0, 0), (200, 100, 50), 0.1), (20, 10, 5))
 
 check("wide characters take two cells", termio.cells("a漢"), 3)
 check("a title that fits is kept", termio.clip("hello", 5), "hello")

@@ -4,6 +4,7 @@
     dactyl-browser [URL]       show a browser in this terminal
     dactyl-browser open URL    open URL in a browser that is already running; exit 3 when there is none
     dactyl-browser open --to PID URL    only in the browser with that process id
+    dactyl-browser check       say what this terminal answers, for a pane that stays empty
 
 a headless chromium draws the page, the terminal shows it as a picture (kitty graphics),
 and the mouse and keys go back to the page
@@ -13,6 +14,7 @@ import fcntl
 import json
 import os
 import re
+import select
 import selectors
 import shutil
 import signal
@@ -26,6 +28,7 @@ import tty
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import chrome  # noqa: E402
+import draw as icons  # noqa: E402
 import termio  # noqa: E402
 from termio import ALT, CTRL, META, SHIFT  # noqa: E402
 
@@ -47,8 +50,10 @@ MODES_ON = b"\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1
 MODES_OFF = b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?1004l\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l"
 PROBE = 31
 WHEEL_STEP = 90
-CLOSE = "\u00d7"
-BACK, FORWARD, RELOAD = "\u2190", "\u2192", "\u21bb"
+# each button is a picture two cells wide. the letters stand in where pictures cannot be shown
+ICON = {"back": 11, "forward": 12, "reload": 13, "stop": 14, "plus": 15, "close": 16}
+LETTER = {"back": "<", "forward": ">", "reload": "r", "stop": "x", "plus": "+", "close": "x"}
+FAINT = 10
 WORD = re.compile(r"[^/.\s:?&=#]*[/.\s:?&=#]*$")
 NO_PICTURES = "This terminal does not show pictures, so pages cannot be drawn here."
 
@@ -121,6 +126,10 @@ class Browser:
         self.started = time.monotonic()
         self.asked = 0.0
         self.named = 0.0
+        self.fg = self.bg = None
+        self.inked = None
+        self.placed = set()
+        self.agent = None
         self.picture = None
         self.shown = 0
         self.ack = None
@@ -180,6 +189,17 @@ class Browser:
             return
         self.chrome.send(method, params, tab.session if tab else None, then)
 
+    def versioned(self, result, error):
+        """headless chromium names itself HeadlessChrome, and some sites then serve nothing"""
+        said = (result or {}).get("userAgent", "")
+        if "HeadlessChrome" not in said:
+            return
+        full = (result.get("product") or "").partition("/")[2]
+        major = full.split(".")[0]
+        self.agent = {"userAgent": said.replace("HeadlessChrome", "Chrome"), "userAgentMetadata": {
+            "brands": [{"brand": "Chromium", "version": major}, {"brand": "Not.A/Brand", "version": "99"}],
+            "fullVersion": full, "platform": "Linux", "platformVersion": "", "architecture": "x86", "model": "", "mobile": False}}
+
     def fit(self, tab):
         if not self.cell or not tab.session:
             return
@@ -196,6 +216,8 @@ class Browser:
         if not result:
             return
         tab.session = result["sessionId"]
+        if self.agent:
+            self.send("Emulation.setUserAgentOverride", self.agent, tab)
         self.send("Page.enable", tab=tab)
         self.fit(tab)
         if tab.target == self.at:
@@ -334,7 +356,7 @@ class Browser:
     # drawing
 
     def clear_page(self):
-        self.write(b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[%d;1H\x1b[J" % (self.top + 1))
+        self.write(termio.forget(1) + termio.forget(2) + b"\x1b[%d;1H\x1b[J" % (self.top + 1))
         self.shown = 0
 
     def resized(self):
@@ -344,57 +366,98 @@ class Browser:
             self.fit(tab)
         self.redraw = self.repaint = True
 
+    def slot(self, name, faint=False):
+        """the two cells of a button: empty under its picture, else a letter"""
+        if self.pictures:
+            return "  "
+        return f"\x1b[2m{LETTER[name]}\x1b[22m " if faint else LETTER[name] + " "
+
+    def tint(self):
+        """the background of the address: the text colour, thinly, over the terminal's own"""
+        if not self.fg or not self.bg:
+            return ""
+        return "\x1b[48;2;%d;%d;%dm" % icons.mix(self.bg, self.fg, 0.09)
+
+    def ink(self):
+        """the buttons' pictures, sent again when the text colour or the cell size is another"""
+        fg = self.fg or (128, 128, 128)
+        if not self.cell or (fg, self.cell) == self.inked:
+            return
+        self.inked = (fg, self.cell)
+        width, height = min(self.cell[0] * 2, 96), min(self.cell[1], 96)
+        out = []
+        for name, ident in ICON.items():
+            cover = icons.mask(name, width, height)
+            out.append(termio.keep(icons.icon(cover, width, height, fg, 0.85), ident))
+            out.append(termio.keep(icons.icon(cover, width, height, fg, 0.32), ident + FAINT))
+        # a picture sent again takes its old places with it
+        self.placed = set()
+        self.write(b"".join(out))
+
     def tabs_row(self):
-        """the row of tabs, and where a press on it lands"""
-        room = max((self.cols // len(self.tabs)) - 4, 4)
-        out, hits, col = "", [], 0
-        for tab in self.tabs:
+        """the row of tabs, where a press on it lands, and where its pictures go"""
+        room = max((self.cols // len(self.tabs)) - 5, 4)
+        out, hits, marks, col = "", [], [], 0
+        for n, tab in enumerate(self.tabs):
             label = termio.clip(termio.plain(tab.title) or tab.url.replace("about:blank", "") or "New tab", min(room, 24))
-            width = termio.cells(label) + 4
-            if col + width > self.cols:
+            size = termio.cells(label)
+            if col + size + 5 > self.cols:
                 break
-            style = "\x1b[1m" if tab.target == self.at else "\x1b[2m"
-            out += f"{style} {label} {CLOSE} \x1b[0m"
-            hits.append((col, col + width - 3, ("show", tab.target)))
-            hits.append((col + width - 3, col + width, ("close", tab.target)))
-            col += width
-        return out, hits
+            shown = tab.target == self.at
+            out += f"{'' if shown else chr(27) + '[2m'} {label} \x1b[22m{self.slot('close', not shown)} "
+            marks.append((col + size + 2, "close", not shown, n + 1))
+            hits.append((col, col + size + 2, ("show", tab.target)))
+            hits.append((col + size + 2, col + size + 5, ("close", tab.target)))
+            col += size + 5
+        return out, hits, marks
 
     def tool_row(self):
-        """the row with the address, where a press on it lands, and the cursor's column while typing"""
+        """the row with the address, where a press on it lands, where its pictures go, and the cursor's column while typing"""
         tab = self.tab
         if tab and tab.dialog:
             keys = "enter: ok   esc: cancel" if tab.dialog["kind"] != "alert" else "enter: ok"
             said = termio.clip(tab.dialog["message"], max(self.cols - len(keys) - 4, 4))
-            return f" {said}  \x1b[2m{keys}\x1b[0m", [], None
-        dim = lambda on, glyph: glyph if on else f"\x1b[2m{glyph}\x1b[0m"  # noqa: E731
-        left = f" {dim(tab and tab.back, BACK)} {dim(tab and tab.forward, FORWARD)} {CLOSE if tab and tab.loading else RELOAD}  "
-        width = max(self.cols - 8 - 3, 4)
+            return f" {said}  \x1b[2m{keys}\x1b[0m", [], [], None
+        again = "stop" if tab and tab.loading else "reload"
+        no_back, no_forward = not (tab and tab.back), not (tab and tab.forward)
+        marks = [(1, "back", no_back, 1), (4, "forward", no_forward, 1), (7, again, False, 1), (self.cols - 4, "plus", False, 1)]
+        left = f" {self.slot('back', no_back)} {self.slot('forward', no_forward)} {self.slot(again)}  "
+        width = max(self.cols - 20, 4)
         cursor = None
         if self.edit:
             start = max(0, self.edit.at - width + 1)
             shown = self.edit.text[start:start + width]
-            field = f"\x1b[7m{shown}\x1b[0m" if self.edit.fresh and shown else shown
-            cursor = 8 + self.edit.at - start
+            field = f"\x1b[7m{shown}\x1b[27m" if self.edit.fresh and shown else shown
+            cursor = 12 + self.edit.at - start
         else:
             shown = termio.clip("" if not tab or tab.url == "about:blank" else tab.url, width)
             field = shown
         pad = " " * max(width - termio.cells(shown), 0)
-        hits = [(0, 2, ("back",)), (2, 4, ("forward",)), (4, 7, ("reload",)), (8, 8 + width, ("address",)), (self.cols - 3, self.cols, ("new",))]
-        return f"{left}{field}{pad} + ", hits, cursor
+        hits = [(0, 3, ("back",)), (3, 6, ("forward",)), (6, 10, ("reload",)), (11, 13 + width, ("address",)), (self.cols - 6, self.cols, ("new",))]
+        return f"{left}{self.tint()} {field}{pad} \x1b[0m  {self.slot('plus')}", hits, marks, cursor
 
     def draw(self):
+        if self.pictures:
+            self.ink()
         out = ["\x1b[?2026h\x1b[0m"]
         self.hits = []
+        wanted = {}
         if self.top == 2:
-            text, hits = self.tabs_row()
+            text, hits, marks = self.tabs_row()
             out.append(f"\x1b[1;1H\x1b[2K{text}")
             self.hits += [(0, a, b, what) for a, b, what in hits]
-        text, hits, cursor = self.tool_row()
+            wanted.update({(ICON[name] + (FAINT if faint else 0), place): (1, col) for col, name, faint, place in marks})
+        text, hits, marks, cursor = self.tool_row()
         out.append(f"\x1b[{self.top};1H\x1b[2K{text}")
         self.hits += [(self.top - 1, a, b, what) for a, b, what in hits]
+        wanted.update({(ICON[name] + (FAINT if faint else 0), place): (self.top, col) for col, name, faint, place in marks})
         if self.pictures is False and self.cell:
             out.append(f"\x1b[{self.top + 2};3H\x1b[2m{termio.clip(NO_PICTURES, self.cols - 4)}\x1b[0m")
+        if self.pictures:
+            for (ident, place), (row, col) in wanted.items():
+                out.append(f"\x1b[{row};{col + 1}H" + termio.put(ident, place, 2, 1).decode())
+            out += [termio.lift(ident, place).decode() for ident, place in self.placed - set(wanted)]
+            self.placed = set(wanted)
         out.append(f"\x1b[{self.top};{cursor + 1}H\x1b[?25h" if cursor is not None else "\x1b[?25l")
         out.append("\x1b[?2026l")
         self.write("".join(out).encode())
@@ -578,12 +641,23 @@ class Browser:
                 self.pixels = e[2] in (1, 3)
             elif kind == "picture" and e[1] == PROBE:
                 if e[2] and not self.pictures:
-                    # the window may have opened after the first picture went out
+                    # the window may have opened after the first picture went out, and after the colours were
+                    # asked for: until then the server answers with its own
                     self.clear_page()
+                    self.inked = None
+                    self.write(termio.COLORS)
                     self.redraw = self.repaint = True
                 self.pictures = e[2] or self.pictures
+            elif kind == "color":
+                if e[1] == 10 and e[2] != self.fg:
+                    self.fg, self.redraw = e[2], True
+                elif e[1] == 11 and e[2] != self.bg:
+                    self.bg, self.redraw = e[2], True
             elif kind == "focus" and e[1]:
-                self.repaint = True
+                # a window opened again has none of the pictures, and may have another theme
+                self.inked = None
+                self.write(termio.COLORS)
+                self.redraw = self.repaint = True
 
     def taken(self, conn):
         with conn:
@@ -633,8 +707,9 @@ class Browser:
         for fd, name in ((0, "keys"), (self.chrome.inp, "chrome"), (server.fileno(), "open"), (wake_r, "signal")):
             sel.register(fd, selectors.EVENT_READ, name)
         try:
-            self.write(MODES_ON + b"\x1b[2J\x1b[?1016$p")
+            self.write(MODES_ON + b"\x1b[2J\x1b[?1016$p" + termio.COLORS)
             self.measure()
+            self.send("Browser.getVersion", then=self.versioned)
             self.send("Target.setDiscoverTargets", {"discover": True})
             while self.running:
                 now = time.monotonic()
@@ -747,10 +822,48 @@ class Edit:
         return None
 
 
+def check():
+    """what the browser would learn from this terminal, and a test picture"""
+    if not (os.isatty(0) and os.isatty(1)):
+        sys.stderr.write("dactyl-browser: needs a terminal\n")
+        return 2
+    rows, cols, _, _ = struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
+    reader, seen = termio.Input(), {}
+    saved = termios.tcgetattr(0)
+    tty.setraw(0)
+    try:
+        os.write(1, b"\x1b[16t\x1b[14t" + termio.COLORS + termio.probe(PROBE))
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            if select.select([0], [], [], 0.1)[0]:
+                for e in reader.feed(os.read(0, 4096)):
+                    seen[(e[0], e[1]) if e[0] == "color" else e[0]] = e
+    finally:
+        termios.tcsetattr(0, termios.TCSADRAIN, saved)
+    binary = chrome.find()
+    cell = seen.get("cell")
+    said = lambda e, show: show(e) if e else "not answered"  # noqa: E731
+    print(f"chromium       {binary or 'none found'}")
+    print(f"pane           {cols} by {rows} cells")
+    print("cell           " + said(cell, lambda e: f"{e[2]} by {e[1]} pixels"))
+    print("area           " + said(seen.get("area"), lambda e: f"{e[2]} by {e[1]} pixels"))
+    print("pictures       " + said(seen.get("picture"), lambda e: "yes" if e[2] else "refused"))
+    print("text colour    " + said(seen.get(("color", 10)), lambda e: "#%02x%02x%02x" % e[2]))
+    print("background     " + said(seen.get(("color", 11)), lambda e: "#%02x%02x%02x" % e[2]))
+    width, height = (cell[2] * 8, cell[1] * 3) if cell else (64, 54)
+    square = base64.b64encode(icons.png(width, height, bytes((217, 100, 58, 255)) * (width * height)))
+    print("an orange block, 8 cells by 3, should show under this line:")
+    sys.stdout.flush()
+    os.write(1, termio.picture(square, 1, 8, 3) + b"\r\n\r\n\r\n\r\n")
+    return 0
+
+
 def main(argv):
     if argv and argv[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0
+    if argv == ["check"]:
+        return check()
     if argv and argv[0] == "open":
         rest, pid = argv[1:], None
         if len(rest) >= 2 and rest[0] == "--to":

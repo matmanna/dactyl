@@ -1190,6 +1190,8 @@ def cmd_browser(ctx, opts, pos, command):
     if ctx.machine or opts.get("host"):
         raise unsupported("a browser on another machine")
     argv = browser_argv({"url": pos[0]} if pos else {})
+    if opts.get("check"):
+        os.execv(argv[0], [argv[0], "check"])
     if opts.get("print"):
         return emit_json({"argv": argv})
     if len(argv) > 1 and not opts.get("new"):
@@ -3140,7 +3142,7 @@ COMMANDS = {
     ("completion", "powershell"): (cmd_completion("powershell"), {}, "", "print a powershell completion script"),
     ("theme", "import"): (cmd_theme_import, spec("--name= --replace! --glass!"), "[--name NAME] [--replace] [--glass] FILE...", "add Ghostty theme files to the dactyl window"),
     ("theme", "glass"): (cmd_theme_glass, spec("--replace!"), "[--replace] NAME", "add the glass and frost forms of a theme"),
-    ("browser",): (cmd_browser, spec(PLACE, "-H|--host= --label= --focus! --json! --new! --print!"), "[ADDRESS]", "open a web page in a browser pane, or in the browser that is already open"),
+    ("browser",): (cmd_browser, spec(PLACE, "-H|--host= --label= --focus! --json! --new! --print! --check!"), "[ADDRESS]", "open a web page in a browser pane, or in the browser that is already open"),
     ("version",): (cmd_version, spec("--json!"), "", "print version information"),
     ("update",): (cmd_update, spec("--check! --installed! --json!"), "", "update dactyl-core, the window app and dactyl's files"),
     ("rex-apps", "on"): (cmd_rex_apps("on"), spec("--json!"), "", "let rex's apps reach these terminals over ssh (experimental)"),
