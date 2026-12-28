@@ -9,7 +9,7 @@ for lua in luajit lua5.1; do
   command -v "$lua" >/dev/null || { echo "skip $lua is not installed"; continue; }
   ran=1
   echo "== $lua"
-  for f in utf8 pack table bit buffer; do "$lua" "$here/$f.lua"; done
+  for f in utf8 pack table bit buffer helpers; do "$lua" "$here/$f.lua"; done
   if command -v lua5.4 >/dev/null; then
     lua5.4 "$here/cross.lua" > "$dir/real"
     "$lua" "$here/cross.lua" > "$dir/ext"

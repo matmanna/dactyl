@@ -257,6 +257,8 @@ the limits are checked between calls to dactyl-core, so one call that blocks in 
 
 rex calls this experimental and has not documented it. its changelog for server 1.1.0-preview.2 to preview.4 gives names and a few behaviours, and no signatures. the shapes marked "as preview.4" were seen on 2026-12-24 by loading block files of our own in rex 1.1.0-preview.4 on this laptop. `dactyl-block` runs a block as a program in a dactyl terminal.
 
+blocks of public rex plugins were read to learn the shapes they use. the one of [rex-pack](https://github.com/boundsj/rex-pack) ran unchanged in a sandbox on 2026-12-28: it drew, answered a call and took a key. the others were not run. rows marked "from notes" follow what other people wrote down about preview.4 ([beads.rex](https://github.com/majorgreys/beads.rex), [clutch.rex](https://github.com/kevinswiber/clutch.rex), [joshblack/dotfiles](https://github.com/joshblack/dotfiles)), and were not compared with rex here. blocks of the same shapes, written for dactyl, run in [tests/rex_blocks.py](tests/rex_blocks.py).
+
 states in this section:
 
 - `supported`: what rex's changelog says, or what preview.4 did, is done here, and it ran
@@ -269,7 +271,10 @@ states in this section:
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `rex.block_type` | `name`, `title`, `description`, `draw`, `create`, `key`, `close`, `methods`, `keys`, `on`, `events`, `options`, as preview.4 | partial: a name needs two labels, rex wants three. preview.4 loads one plugin per creator, dactyl has no such limit |
+| `rex.block_type` | `name`, `title`, `description`, `draw`, `create`, `key`, `close`, `methods`, `keys`, `on`, `events`, `options`, as preview.4. a `-` in a name is accepted | partial: a name needs two labels, rex wants three. preview.4 loads one plugin per creator, dactyl has no such limit |
+| the table `rex.block_type` returns | add to it: `function T:draw(frame)`, `function T.keys:down()`, `T.keys.j = T.keys.down`, `function T.on:mouse(ev)`, `T.methods.x = { ... }`. it is read once its file has run, and its methods are fixed then. a function of your own on it can be called on `self` | supported, from notes. the call on `self` is a guess |
+| `repeats = { keys }` on a block type | accepted. a terminal repeats every held key | partial |
+| `setup`, `start`, `open`, `load`, `restore`, `resume`, `drop`, `accepts_drops`, `icon` | ignored with a warning, as rex does | supported, from notes |
 | `options` | the shorthand or a json schema. shown as `options_schema` in `block types --json` and `block_creator.list`, checked by `rex block new` | partial: dactyl also gives `default` values in `self.options`, preview.4 did not |
 | `events = { name = fields }` | `self:emit` takes only a declared name and checks its fields. a block that declares none may emit any | partial: preview.4 refuses every name that is not declared |
 | `init(self, options)`, `on_key(self, key)`, `events = { name = fn }` | dactyl's earlier names, still run. `on_key` sees a key first and returns true to keep it | a dactyl addition |
@@ -279,24 +284,27 @@ states in this section:
 | `draw(self, frame)` | prints into the frame, as preview.4. what it returns is not used once it printed | supported |
 | `frame.width`, `frame.height` | the block's size | supported |
 | `frame:print(x, y, ...)` | from column `x` and row `y`, both from 1. strings, numbers, spans, or a style then the text it styles. returns the next column | supported |
-| `rex.tui.style{ ... }`, `style(text)` | `bold`, `dim`, `italic`, `underline`, `reverse`, `strikethrough`, `fg`, `bg`. `{ light, dark }` follows the terminal's background, dark until it answers | supported |
+| `rex.tui.style{ ... }`, `style(text)` | `bold`, `dim`, `italic`, `underline`, `reverse`, `strikethrough`, `fg`, `bg`, `underline = "curly"`, and `link`, an address written as OSC 8. `{ light, dark }` follows the terminal's background, dark until it answers | supported |
 | `frame:row(i)` | one row as a frame of its own | supported |
 | `frame:fill(style)` | fills the frame | supported |
+| `frame:cut_top(n)`, `cut_bottom`, `cut_left`, `cut_right` | two frames, the upper or left one first. each draws inside its own edges | supported, from notes |
+| `frame:print_right(y, ...)` | as `print`, ending at the right edge | supported, from notes |
+| `frame:apply(style)` | adds a style to what is in the frame | supported, from notes |
 | `frame:list{ items, row, selected, selected_style }` | from the top of the frame, scrolled to the selected item. `row(item, i)` is called only for the rows in view | supported |
-| `frame:hints{ { key, label }, ... }` | on the frame's first row, a dim dot between hints | supported |
+| `frame:hints{ { key, label }, ... }` | on the frame's first row, a dim dot between hints. returns an object whose `at(x, y)` gives the key of the hint at a cell of the block, or nil | supported, `at` from notes |
 | `rex.tui.field{ text }`, `frame:field(field)` | `text`, `insert`, `key(ev)`. one line that scrolls sideways, with the cursor drawn as a reversed cell. the editing keys preview.4 took | supported |
 | `rex.tui.text_view{ text, wrap }`, `frame:text_view(view)` | `text`, `wrap`, `line_count`, `scroll(n)`, `key(ev)`. wraps at spaces and scrolls with the keys preview.4 took | supported |
 | a block that returns widgets | `draw` returns `rex.tui.list`, `text`, `input`, `hints` | a dactyl addition |
 | none | `rex.tui.list{ count, row, selected }`, a virtual list: `row(i)` returns item `i` and is called during `draw`, only for the rows in view | a dactyl addition |
-| `rex.tui` images | none | missing |
+| `rex.tui` images | none. notes say preview.4 has no `rex.tui.image` | missing |
 | `self.state` | a table saved as json about two seconds after it changes, and on exit | supported |
 | `self.cache`, `self.id`, `self.options` | a table that is not saved, the block's id and its options | supported |
 | `self:close`, `self:every`, `self:after`, `self:set_title`, `self:redraw` | timer functions are given `self`, timers have `stop()`. `self:redraw` does nothing, as every callback is followed by a draw | supported |
 | `self:emit(name, fields)` | heard by `dactyl-block events`, `rex.wait` and `rex.on` | supported |
 | `self:copy(text)` | written to the terminal as OSC 52 | supported |
-| block methods | a function `(self, args)`, or `{ run, title, description, category, keywords, args, repeats, keys }`. returns a result, or nil and a message | supported |
+| block methods | a function `(self, args, caller)`, or `{ run, title, description, category, keywords, args, repeats, keys }`. returns a result, or nil and a message | partial: `caller` has only `client_id`, and that only when the call came with one. rex's has `principal` too |
 | method `args` | the shorthand or a json schema, checked before the method runs. extra arguments pass. a key runs the method with its own `args` or none, unchecked | partial: the error text is dactyl's, and `enum`, `minimum`, `maximum`, `required`, `type` and `items` are the keywords checked |
-| method `keys` | one key, or a list of keys and `{ key, args, title }`. needs a `title`. sequences are ignored with a warning | supported |
+| method `keys` | one key, or a list of keys and `{ key, args, title }`. needs a `title`. sequences are ignored with a warning. `shift+g` is `G`, `escape` is `esc`, `page_up` is `pageup` | supported |
 | block `keys` | `{ ["ctrl+r"] = function }`. a method's key wins | supported |
 | block `keys` naming a method | `{ x = "remove" }` | a dactyl addition |
 | `self:input{ title }` | a prompt on the bottom row. returns the text, or nil on `esc` or `ctrl+c`. works from `create`, `key`, `keys`, methods and timers, not from `draw`. a paste loses its newlines and tabs | supported |
@@ -310,7 +318,8 @@ states in this section:
 | `rex block call -b BLOCK METHOD [ARGS]` | reaches the lua block in that terminal and prints the result as json. exit 1 for an unknown method, bad arguments, a raised error or `--timeout` (10s), 2 for arguments that are not an object, 3 for no such block. also `block.method` | partial: error messages are dactyl's. `--json` is accepted and changes nothing, preview.4 refuses it |
 | `rex block types` | lists the types in the configuration file | supported |
 | `rex block new FLAVOR` | dactyl's `rex` opens one of them, with `OPTIONS` as `self.options` | supported |
-| `rex.after`, `rex.every` in a block | same as in scripts | supported |
+| `rex.after`, `rex.every` in a block | the plugin's own timers, against the block's `self:after` and `self:every`. they run one at a time: while one waits in `rex.sleep`, `rex.exec` or a process's `wait`, the others are held, and the block's keys, calls, timers, command output and drawing go on | supported, from notes |
+| `rex.on(name, fn)` in a plugin's module or a block's own file | called with `(ctx, ev)`, in the same queue | supported, only `block_created` was run |
 | `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` and `stat` give `kind` (`file`, `directory`, `link`, `other`) and dactyl's older `type`. `stat` follows a link unless `follow = false`. `read` stops at 1 MiB | signature not confirmed |
 | `rex.fs.exists`, `realpath`, `home_dir` | the same names | signature not confirmed |
 | `rex.fs.script_dir()` | the configuration file's folder, nil in a script given to `rex do` | signature not confirmed |
@@ -324,7 +333,10 @@ states in this section:
 | `rex.profile.start`, `rex.profile.stop` | samples the lua lines on cpu time, returns the documented table | works |
 | `rex.json.array` | marks a table so that an empty one encodes as `[]` | works, [as observed](#rexjson) |
 | `rex.json.null`, `rex.json.decode(text, { keep_null })` | as named in rex's changelog | works, [as observed](#rexjson) |
-| `rex.text`, `rex.time`, `rex.lock` | none | missing |
+| `rex.text` | `width`, `pad(text, width)`, `truncate(text, width, ellipsis)`, `truncate_left`, `wrap(text, width)`. widths are in cells, and a joined emoji is two | supported, from notes |
+| `rex.time` | `now()`, `monotonic()`, `format(seconds)` to RFC 3339 in UTC, `parse(text)`. the last two return nil and a message for a bad value | supported, from notes |
+| `rex.lock(name)` | a handle with `release()`, or nil and `busy`. in a block it holds for all blocks of the plugin, in a script only for the script | supported, from notes |
+| `rex.settings` in a plugin | the entry's `settings`, or an empty table | supported, from notes |
 | pictures, drag and drop | none | missing |
 
 ### window keys
@@ -385,10 +397,13 @@ where it differs from rex:
 - a `command` program written for dactyl's contract does not run on rex: rex starts it once for the server, with no terminal, and expects [its protocol](#rex-plugins-experimental)
 - a `module` file is the form both read, as far as its `rex.block_type` code runs on both (see [custom blocks](#custom-blocks))
 - rex runs one process per plugin. dactyl runs one per block, for both contracts
+  - blocks of one lua plugin do not share its variables: one that finds another block of its plugin in a table finds only itself, and a worker the module starts runs once for each open block
+- a `module` file that `init.lua` also loads with `require`, and that tells the two apart with `if not rex.block_type`, takes the plugin's branch both times: `rex.block_type` is in the configuration file here too. declare it with `rex.plugin{ module = ... }` yourself
 - there is no server process here: each block watches the files itself. a plugin with no open block restarts nothing
 - a removed or disabled plugin's blocks keep their panes and say so. dactyl has no `plugin_removed` state
 - a disabled `module` plugin's flavors are not listed
-- `env` and `settings` are not passed to a `module` plugin
+- a `module` plugin gets `settings` as `rex.settings`, and `env` through `os.getenv` and in the commands it runs
+- a mistake in one `module` plugin stops only that plugin's blocks
 
 ### rex plugins (experimental)
 

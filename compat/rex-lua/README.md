@@ -166,7 +166,7 @@ start-up time
 ## how it differs from rex
 
 - client events and `list_clients` name attached connections only by an id that lasts until dactyl-core restarts
-- `rex.text`, `rex.time` and `rex.lock` are missing: rex has not published their function names
+- blocks of one lua plugin run in a process each, so they do not share the plugin's variables
 - on a dactyl-core without `terminal_write`, text is typed as a paste followed by enter, and without a final return only letters, digits, spaces and control keys can be pressed
 - the rest is in the state columns of [API.md](API.md)
 
@@ -288,7 +288,7 @@ start-up time
   - checks rex's key names (`tests/keyevent.py`), the plugin reader (`tests/plugincheck.py`) and that setup installs every module (`tests/installed.py`)
   - checks how a command is waited for, with and without `pidfd_open` (`tests/waiting.py`)
   - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
-  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `tests/clients.lua`, `tests/cli.py`, `examples/checks.lua`, `tests/blocks.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
+  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `tests/layers.lua`, `tests/clients.lua`, `tests/cli.py`, `tests/asks.py`, `examples/checks.lua`, `tests/blocks.py`, `tests/rex_blocks.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
 
 ## code map
@@ -299,6 +299,7 @@ start-up time
 - `plugins.py`: block plugins, their states, and file watching
 - `rexplugin.py`: the protocol rex speaks to a `command` plugin, as far as it was observed
 - `ext.lua`: what rex's lua has on top of 5.1
+- `helpers.lua`: `rex.text`, `rex.time`, `rex.lock` and the width of text
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
 - `luablock.py`: the block host, python, started by `dactyl-block`. the terminal, drawing, keys, saved state and the socket, on top of `luahost.py`
