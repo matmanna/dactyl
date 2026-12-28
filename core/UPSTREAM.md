@@ -80,6 +80,8 @@ independence from herdr-core:
 - `crates/dactyl-core/tests/distribution.rs`, `tests/update.rs`, `tests/machines.rs`: the fake release hosts set `DACTYL_UNSIGNED=1`
 - `crates/dactyl-core/src/sweep.rs`, `client.rs`, `api/run.rs`, `exec.rs`: a core started inside a herdr-core terminal drops herdr's `HC_SCOPE`, `HC_RUNTIME`, `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` from itself and from programs it starts
 - `crates/dactyl-core/src/api/run.rs`: programs in a terminal also get `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` (this core's socket), for tools written for herdr-core. herdr's own `hc` ignores the id because the socket is not its core's (upstream `client.rs`, `terminal_id`)
+- `crates/dactyl-core/src/api/run.rs`: programs in a terminal also get `REX_BLOCK` (`block:` and the terminal's address), for tools written for rex, whose terminals carry it
+- `crates/dactyl-core/src/sweep.rs`: `REX_BLOCK`, `REX_SESSION`, `REX_CLIENT` and `REX_SERVER` inherited from where the core was started are dropped with herdr's marks. a client may still pass the last three for one terminal
 
 resume rules:
 

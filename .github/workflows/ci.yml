@@ -27,6 +27,10 @@ jobs:
       - name: Shell and python syntax
         run: bash tools/check.sh syntax
 
+      # without it the plugin tests skip every check that loads a plugin
+      - name: Install luajit
+        run: sudo apt-get update && sudo apt-get install -y luajit
+
       - name: Window mod tests
         run: bash tools/check.sh mods
 

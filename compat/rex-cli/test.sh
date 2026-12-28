@@ -236,6 +236,10 @@ code "ambiguous target" 3 R session inspect dup
 has "ambiguous message" "$(R session inspect dup 2>&1)" 'Error: session target "dup" is ambiguous'
 eq "context from REX_BLOCK" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" session inspect --json | J "d['label']")" "work"
 eq "block context from REX_BLOCK" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" block inspect --json | J "d['label']")" "logs"
+OWN=("${NOAPP[@]}" REX_BLOCK="$B2" DC_TERMINAL_ID="${B2#block:}")
+eq "a terminal's own block" "$("${OWN[@]}" DC_TERMINAL_SOCKET="$SOCK" "$REX" block inspect --json | J "d['label']")" "logs"
+eq "a terminal of another core lends no block" "$("${OWN[@]}" DC_TERMINAL_SOCKET=/elsewhere DC_SOCKET="$SOCK" "$REX" whoami --json | J "d['location']['block_id']")" "None"
+eq "whoami names the session at the top" "$("${OWN[@]}" DC_TERMINAL_SOCKET="$SOCK" "$REX" whoami --json | J "d['session_id']")" "$SID"
 eq "whoami location" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" whoami --json | J "d['location']['window_id']")" "$WID"
 
 OTHER=("${NOAPP[@]}" DC_SESSION=elsewhere$$)
@@ -244,7 +248,7 @@ eq "-S unix:// address" "$("${OTHER[@]}" "$REX" --autostart=false -S "unix://$SO
 eq "REX_SERVER" "$("${OTHER[@]}" REX_SERVER="$SOCK" "$REX" --autostart=false ls -q | head -1)" "$SID"
 eq "REX_SESSION" "$("${NOAPP[@]}" REX_SESSION=work "$REX" window ls -q | head -1)" "$WID"
 code "REX_CLIENT" 3 "${APP[@]}" REX_CLIENT=studio "$REX" do pane.zoom
-eq "version without dcore" "$("${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" version)" "rex 0.1.0 (dactyl rex-cli, dcore not found)"
+eq "version without dcore" "$("${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" version | head -1)" "rex 0.1.0 (dactyl rex-cli, dcore not found)"
 
 # typing and reading
 sleep 0.5
@@ -370,6 +374,19 @@ eq "block types" "$(R block types --json | J "d['block_types'][0]['flavor']")" "
 out="$(R block new -b logs --label typed --json dev.dactyl.terminal.shell '{"argv":["sleep","600"]}')"
 eq "block new" "$(R block inspect typed --json | J "d['command']")" "['sleep', '600']"
 code "block new unknown flavor" 3 R block new com.example.notes.page
+eq "the browser is a block type" "$(R block types --json | J "[t['title'] for t in d['block_types'] if t['flavor'] == 'dev.dactyl.browser']")" "['Browser']"
+eq "block new --print gives the browser's command" "$(R block new --print dev.dactyl.browser '{"url":"localhost:3000"}' | J "(d['argv'][0].rsplit('/', 1)[1], d['argv'][1:])")" "('dactyl-browser', ['http://localhost:3000'])"
+eq "browser --print takes a bare host" "$(R browser --print example.com | J "d['argv'][1:]")" "['https://example.com']"
+code "browser refuses what is not an address" 1 R browser --print "two words"
+eq "block settings gives the values" "$(R block settings dev.dactyl.browser --json | J "(d['values']['browser'], d['values']['profile'], sorted(d['schema']['properties']))")" "('auto', 'own', ['browser', 'profile', 'scope', 'sites'])"
+eq "block settings changes one" "$(R block settings dev.dactyl.browser sites "github.com, x.org" --json | J "d['values']['sites']")" "['github.com', 'x.org']"
+eq "in browser.json" "$(J "d" <"$D/config/dactyl/browser.json")" "{'sites': ['github.com', 'x.org']}"
+code "block settings refuses a wrong value" 1 R block settings dev.dactyl.browser profile mine
+code "block settings refuses an unknown key" 2 R block settings dev.dactyl.browser url x
+eq "a block without settings has an empty schema" "$(R block settings com.superlogical.terminal.shell --json | J "d['schema']['properties']")" "{}"
+code "block settings of an unknown type" 3 R block settings com.example.notes.page
+rm "$D/config/dactyl/browser.json"
+code "a browser block takes only url" 2 R block new --print dev.dactyl.browser '{"profile":"x"}'
 # block plugins
 mkdir -p "$D/config/dactyl"
 cat >"$D/config/dactyl/init.lua" <<'EOF'
@@ -853,6 +870,7 @@ sleep 0.6
 eq "capture on another machine" "$(R capture -b "$BF" --trim)" "on-box"
 eq "-S machine lists its sessions only" "$(R -S box ls --json | J "[s['label'] for s in d['sessions']]")" "['far']"
 has "-S machine starts there" "$(R -S box new far2 --json -- sleep 600 | J "d['block_ids'][0]")" "block:box/t"
+eq "rex.server on another machine" "$(R do "$HERE/../rex-lua/tests/remote.lua" 2>&1)" '"ok"'
 # cp there and back. the stand-in's home is the same folder
 printf 'x%.0s' $(seq 9000) >"$D/work/big"; for _ in 1 2 3 4 5 6 7 8 9 10; do cat "$D/work/big" "$D/work/big" >"$D/work/big2"; mv "$D/work/big2" "$D/work/big"; done
 echo '; touch owned' >"$D/work/q'\"; \$(touch owned) z"; chmod 750 "$D/work/a.txt"
@@ -1239,6 +1257,40 @@ mkdir -p "$D/app"; printf '{"worktrees":{"directory":"%s/set"}}' "$WD" >"$D/app/
 eq "worktree folder from settings.json" "$(RW new near --json -- sleep 600 | J "d['path']")" "$WD/set/shop/near"
 R kill near
 rm "$D/app/settings.json"
+W="$WD/shop.worktrees"
+RW new feat/tea --json -- sleep 600 >/dev/null
+touch "$W/feat-tea/new.txt"
+eq "worktree rename" "$(RW rename feat/tea feat/pot --json | J "(d['branch'], d['path'], len(d['session_ids']))")" "('feat/pot', '$W/feat-pot', 1)"
+eq "renames the branch and moves the folder with its changes" "$(G -C "$W/feat-pot" branch --show-current) $(ls "$W/feat-pot")" "feat/pot new.txt"
+has "and the session" "$(R ls --json)" '"label":"feat/pot"'
+eq "whose terminal is found in the new folder" "$(RW ls --json | J "[len(w['session_ids']) for w in d['worktrees'] if w['branch'] == 'feat/pot']")" "[1]"
+has "and still keeps it from being removed" "$(RW rm feat/pot 2>&1)" "terminals still run there"
+code "worktree rename to a branch that exists" 1 RW rename feat/pot feat/cart
+eq "puts the folder back" "$(ls "$W/feat-pot")" "new.txt"
+mkdir "$W/feat-cup"
+code "worktree rename onto a folder" 1 RW rename feat/pot feat/cup
+code "worktree rename of the main one" 1 RW rename main other
+code "worktree rename of an unknown one" 3 RW rename nope other
+code "worktree rename to a bad name" 2 RW rename feat/pot "a..b"
+code "worktree rename without a new name" 2 RW rename feat/pot
+G -C "$WD/shop" worktree lock "$W/feat-pot"
+code "worktree rename of a locked one" 1 RW rename feat/pot feat/x
+G -C "$WD/shop" worktree unlock "$W/feat-pot"
+G -C "$WD/shop" update-ref refs/remotes/origin/feat/pot feat/pot
+has "a remote branch keeps its name, and it says so" "$(RW rename feat/pot feat/jug 2>&1)" "origin/feat/pot keeps its name"
+G -C "$WD/shop" update-ref -d refs/remotes/origin/feat/pot
+R kill feat/jug
+rm "$W/feat-jug/new.txt"
+G -C "$W/feat-jug" commit -q --allow-empty -m own
+has "worktree rm --branch with commits of its own" "$(RW rm --branch feat/jug 2>&1)" "has 1 commit found nowhere else"
+eq "deletes nothing" "$(ls -d "$W/feat-jug") $(G -C "$WD/shop" branch --list feat/jug --format='%(refname:short)')" "$W/feat-jug feat/jug"
+G -C "$WD/shop" tag keep feat/jug
+code "worktree rm --branch" 0 RW rm --branch feat/jug
+eq "deletes the branch too" "$(G -C "$WD/shop" branch --list feat/jug)" ""
+G -C "$WD/shop" worktree add -q --detach "$W/loose"
+G -C "$W/loose" commit -q --allow-empty -m loose
+has "worktree rm of commits on no branch" "$(RW rm "$W/loose" 2>&1)" "1 commit on no branch"
+G -C "$WD/shop" worktree remove "$W/loose"
 has "worktree outside a repository" "$(cd "$D/home" && R worktree ls 2>&1)" "not a git repository"
 
 R kill "$SID"

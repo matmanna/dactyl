@@ -12,6 +12,7 @@ const MARKS = {
   layout: ["panels", 0],
   closing: ["close", 0],
   terminal: ["terminal", 1],
+  blocks: ["blocks", 1],
   keyboard: ["keyboard", 1],
   notifications: ["bell", 1],
   machines: ["server", 1],
@@ -20,13 +21,15 @@ const MARKS = {
   about: ["info", 2],
 };
 
+const BETA = new Set(["blocks"]);
+
 export function navItems(sections) {
   let last;
   return sections.map(([id, label], i) => {
     const [icon, group = last] = MARKS[id] ?? ["dot"];
     const gap = i > 0 && group !== last;
     last = group;
-    return { id, label, icon, gap };
+    return { id, label, icon, gap, beta: BETA.has(id) };
   });
 }
 

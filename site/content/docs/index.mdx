@@ -141,8 +141,8 @@ then add the machine over ssh in rex's app. `dactyl rex-apps status` shows the s
 
 partly.
 
-- scripting: `dactyl` takes rex's commands. of 206 commands and flags, 136 work fully and 54 partly
-- lua: of 249 api entries, 154 work fully and 60 partly. it needs `luajit` or `lua5.1`
+- scripting: `dactyl` takes rex's commands. of 208 commands and flags, 143 work fully and 49 partly
+- lua: of 291 api entries, 185 work fully and 76 partly. it needs `luajit` or `lua5.1`
 - skills: `dactyl skill setup` installs dactyl's version. rex's own skill files are left alone, and they call `rex`
 - mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. others that run `rex` or talk to a rex server have not been tried. dactyl's own mcp server is early. it drives dactyl-core, so an app connected to it can read and write your terminals
 - the full counts are in [compare](/compare)
@@ -207,10 +207,11 @@ yes, experimental. custom blocks written in lua run in a dactyl terminal:
 ~/.herdr-app-dactyl/dactyl/lua/dactyl-block run myblock.lua
 ```
 
+- to add a plugin from a git repository, see [plugins](/plugins)
 - block types in your `init.lua` open with `rex block new`. `~/.config/rex/init.lua` is read when dactyl has none of its own
 - rex has not documented this api, so expect to edit some blocks
-- no images or mouse
-- blocks in other languages are experimental. `rex.plugin` takes the fields rex does, and each block runs your program in its terminal. rex's plugin protocol is unpublished: a plugin built for rex starts and answers its methods, but its block is not drawn
+- no images
+- blocks in other languages are experimental. `rex.plugin` takes the fields rex does, and each block runs your program in its terminal. a plugin built for rex draws its terminal blocks too. rex's protocol is unpublished, so [some of it is missing](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/STREAM.md#missing)
   - to tell the two apart, a `command` entry without `flavors` is started once in the background before you open its block. `probe = false` in the entry, or `rex.set("dactyl.plugin_probe", false)` for all of them, turns that off. a plugin built for rex needs it on. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#the-probe)
 - saving a block's lua file or `init.lua` restarts that block in its pane. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#block-plugins-experimental)
 - `rex block call` reaches a block's methods

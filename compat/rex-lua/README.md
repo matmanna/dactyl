@@ -12,7 +12,7 @@ rex scripts are lua 5.1 files that call one global table, `rex`. `dactyl-lua` gi
 - runs actions from a configuration file
   - an action is stopped after 30 seconds, a function bound to a key after 5
   - `rex.action`, typed arguments, `rex.invoke`
-  - `rex.bind`, `rex.unbind`, `rex.mode` are read and listed
+  - `rex.bind`, `rex.unbind`, `rex.mode` set keys in the window
 - creates and drives terminals
   - `rex.session.new_window`, `new_split`, `new_block`, `close_window`, labels, `view`
   - `move_block`, `swap_blocks`, `resize_pane`, `move_window`
@@ -56,7 +56,6 @@ a block is a program with your full permissions: it can read and write your file
 - a block that stops answering is ended a second after `ctrl+c` or after its terminal closes
 - what does not work yet
   - a block's `on_key` or `key` can return true for `ctrl+c` to keep it, then close its terminal instead
-  - `rex.on` inside a block file never fires, use the block's `on`
   - commands started with `rex.exec.start` get `SIGTERM` when the block closes. one that ignores it, or its own children, can stay
   - a block is not opened on another machine
 - `DACTYL_BLOCK_LOAD_LIMIT` is the number of seconds `dactyl-block types` waits for a file to load, 20 by default
@@ -68,7 +67,7 @@ a block is a program with your full permissions: it can read and write your file
 `rex.plugin` in `init.lua` adds blocks written in any language. each block runs the program in its terminal, so a shell script, python, go or rust program that draws a terminal ui works.
 
 - the declaration follows rex. a `command` program can draw a terminal (dactyl's own contract)
-- a plugin written for rex starts and answers its methods, but **its block is not drawn**: rex has not published how. experimental, see [API.md](API.md#rex-plugins-experimental)
+- a plugin written for rex draws its terminal blocks too. rex has not published its protocol, so this is experimental. [STREAM.md](STREAM.md) says what works and what is missing
 - a `command` entry without `flavors` is started once, without a terminal, before you open its block, to see if it was written for rex
   - `probe = false` in the entry turns that off, `rex.set("dactyl.plugin_probe", false)` does for all entries. the program is then taken for one that draws a terminal. [details](API.md#the-probe)
 - [API.md](API.md#block-plugins-experimental) has the fields, the environment, states and what differs
@@ -80,6 +79,15 @@ a block is a program with your full permissions: it can read and write your file
   - `meter.py` (python): disk and memory
   - `logtail.go` (go): follow and filter a log. build it first: `go build -o logtail logtail.go`
   - add `dofile("/full/path/to/examples/plugins/init.lua")` to your `init.lua`, then `rex block new example.demo.clock` from a dactyl terminal
+
+## plugins from a repository
+
+`dactyl plugin add owner/repo` installs lua plugins written for rex. [how to use it and write one](../../site/content/docs/plugins.mdx)
+
+- `pluginstore.py` says where plugins are and which file of a repository is loaded. `compat/rex-cli/pluginmanager.py` is the command
+- they load before the configuration file, each on its own: one that raises, calls `os.exit` or runs for more than 5 s is a warning, and the rest go on
+- only with your own configuration file. a file named on the command line is loaded without them
+- the steps of amber, lazy.rex and clutch.rex that a configuration file goes through are in [tests/managers.py](tests/managers.py), with stand-ins for the managers
 
 ## safety
 
@@ -166,7 +174,7 @@ start-up time
 ## how it differs from rex
 
 - client events and `list_clients` name attached connections only by an id that lasts until dactyl-core restarts
-- `rex.text`, `rex.time` and `rex.lock` are missing: rex has not published their function names
+- block types outside `rex.plugin` have a process for each block. blocks of a plugin share one, see [API.md](API.md#one-lua-state-for-each-plugin)
 - on a dactyl-core without `terminal_write`, text is typed as a paste followed by enter, and without a final return only letters, digits, spaces and control keys can be pressed
 - the rest is in the state columns of [API.md](API.md)
 
@@ -256,10 +264,12 @@ start-up time
 - `clients/linux/mods/dactyl-scripts/` is a mod that lists the configuration file's actions in a dialog and runs the chosen one with `dactyl-lua do NAME --origin palette --window`
   - it adds "Run script action" to the app's palette
   - it looks for `dactyl-lua` on `PATH`, then at `~/.local/bin/dactyl-lua`
-- key bindings: `dactyl-lua keymap --keys-json` prints a fragment for the app's `keys.json`
-  - a binding to a custom action or a lua function becomes `dactyl-scripts:<id>`, which the mod runs with `dactyl-lua do --key <id>`
-  - a binding to a mapped client action becomes that window command
-  - bindings in a mode are left out
+- key bindings: the window runs `dactyl-lua sync-keys` when `init.lua` changes, which writes them to the app's `keys.json`
+  - a key the window already uses is left alone and listed in Settings > Keyboard, where you can give it to the plugin
+  - `dactyl/rex-keys.json` in the app home records what was written, so a binding you remove from `init.lua` goes away again
+  - `dactyl-lua keymap --keys-json` prints the bindings without writing them
+- floating layers: `session.new_layer` draws a pane over the tab, which `clients/linux/shared/dactyl-layers.js` keeps in place
+- prompts: `rex.ui.pick` and `rex.ui.input` open `clients/linux/mods/dactyl-rex-ask/`
 - checked: the mod passes `herdr-app check` and `node --check`
 - run in a window: listing, filtering, running and failing actions from a test `init.lua`
 - not done: the fragment has not been loaded by the app
@@ -283,9 +293,10 @@ start-up time
 
 - `sh tests/smoke.sh`
   - checks `rexlayout.py` on documents alone (`tests/layout.py`), what `dactyl-block` draws (`tests/draw.py`), and which way `coreconn.py` takes to a core (`tests/connect.py`)
+  - checks rex's key names (`tests/keyevent.py`), the plugin reader (`tests/plugincheck.py`) and that setup installs every module (`tests/installed.py`)
   - checks how a command is waited for, with and without `pidfd_open` (`tests/waiting.py`)
   - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
-  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `examples/checks.lua`, `tests/blocks.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
+  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `tests/layers.lua`, `tests/clients.lua`, `tests/cli.py`, `tests/asks.py`, `examples/checks.lua`, `tests/blocks.py`, `tests/rex_blocks.py`, `tests/plugin_state.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
 
 ## code map
@@ -294,15 +305,29 @@ start-up time
 - `sandbox.py`, `sandbox.lua`: the limits on the lua process and what is off inside it
 - `rexlayout.py`: sessions, windows and layouts, shared with `compat/rex-cli/rex`
 - `plugins.py`: block plugins, their states, and file watching
-- `rexplugin.py`: the protocol rex speaks to a `command` plugin, as far as it was observed
+- `rexplugin.py`: starts a `command` plugin written for rex and reads the block types it offers
+- `pluginhost.py`: the one process that runs such a plugin and serves its blocks
+- `pluginpane.py`: what runs in the pane of each of those blocks
+- `openclaims.py`: opens files in the block types that claim them
 - `ext.lua`: what rex's lua has on top of 5.1
+- `helpers.lua`: `rex.text`, `rex.time`, `rex.lock` and the width of text
 - `rex.lua`: the `rex` table, lua. json, handles, actions, bindings, the script and event loop
   - the two talk over a pair of pipes, one json line per request
 - `luablock.py`: the block host, python, started by `dactyl-block`. the terminal, drawing, keys, saved state and the socket, on top of `luahost.py`
   - a redraw writes only the rows that changed, inside synchronized output; a new screen or size writes them all
+- `sharedhost.py`: the process behind all open blocks of one lua plugin. it starts with the first and ends with the last
+  - `shared.lua`: its lua side, which runs each block's callbacks in a coroutine
+  - `sharedpane.py`: one of those blocks in its terminal, on top of `luablock.py`
 - `coreconn.py`: the connection to dactyl-core, shared with `compat/rex-cli`, `compat/rex-serve` and `compat/rex-bridge`
   - opens the socket `dcore connect` would open, on linux, when the socket, its folder and the program behind it belong to the user and no one else can write to the folder
   - everything else runs `dcore connect`: no core yet, `socket` in `config.toml`, a `dcore` that is a script
 - `blockapi.py`: what a running block shares with the programs that call it: how to reach its socket, and the checks on what goes in
+- `clientactions.py`: the window's actions, the arguments each takes, and the list of clients
+- `viewstate.py`: what the window shows, and the events that come from it
+- `termstate.py`: processes, status records and input mode in rex's shape, and long results in parts
+- `serverinfo.py`: the rex version and revision whose calls are followed, and the server's status
+- `remoteserver.py`: `rex.server`, over dactyl-core's own connection to a machine
+- `keyevent.py`: a rex key event as a dactyl-core key
+- `plugincheck.py`: reads a plugin and lists the calls dactyl lacks, see [API.md](API.md#checking-a-plugin)
 - `API.md`: the mapping table
 - `examples/`, `tests/`

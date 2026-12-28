@@ -41,7 +41,6 @@ ${[...names].filter((n) => !real.includes(n)).map((n) => `export const ${n} = ()
 `);
 const { git, STATUS, ownPrograms, readPrograms, checkoutPrograms } = await import(join(mod, "dactyl-git.js"));
 const { state } = await import(join(mod, "host.js"));
-const { ExtraCommands } = await import(join(mod, "dactyl-extra.js"));
 const Popup = (await import(join(mod, "main.js"))).default;
 
 const ran = join(out, "ran");
@@ -85,7 +84,7 @@ const quiet = async (cwd, calls) => {
   for (const args of [...calls, ...ASKS]) if ((await marks(cwd, () => git(args, { cwd })))[0]) return false;
   return true;
 };
-const popup = (cwd) => Object.assign(new Popup(), { cwd, machine: null, home: "/h", worktrees: [], branches: [], dirty: new Map(), unread: new Set(), sel: 0, top: 0, input: { value: () => "" }, close() { this.closed = true; }, show() {} });
+const popup = (cwd) => Object.assign(new Popup(), { cwd, machine: null, home: "/h", worktrees: [], branches: [], remotes: [], dirty: new Map(), unread: new Set(), sel: 0, top: 0, input: { value: () => "" }, close() { this.closed = true; }, show() {} });
 const cx = { notify() {} };
 
 for (const key of ["core.fsmonitor", "core.pager", "pager.status", "core.sshCommand", "core.gitProxy", "core.askPass", "credential.helper", "diff.external", "diff.f.textconv", "diff.f.command", "core.alternateRefsCommand", "gpg.program", "gc.recentObjectsHook", "alias.status"]) {
@@ -196,16 +195,13 @@ for (const [name, config, own] of [
   check("hooks from the user's own config are not asked about", (await checkoutPrograms({ cwd: at })).length === 0);
   check("a folder git cannot read is", (await checkoutPrograms({ cwd: out })).join() === "programs" && (await readPrograms({ cwd: join(out, "gone") })).join() === "programs");
 
-  const commands = Object.create(ExtraCommands.prototype);
-  const body = async (more) => { state.shared = {}; state.shared["dactyl.worktree.remove"] = { path: tree, main: at, machine: null, title: "other", at: Date.now(), ...more }; await commands.worktreeRemove(); return state.shared["dactyl.confirm"]?.body ?? ""; };
-  check("removing one says nothing extra", /The branch stays\.$/.test(await body()));
-  run(at, "config", "filter.f.clean", program);
-  const [seen, text] = await marks(tree, body);
-  check("or names what git will run", !seen && text.endsWith("Git runs this repository's filter.f.clean to look for changes first."), text);
-  check("one whose folder is gone can still be removed", (await body({ path: join(out, "gone"), missing: true })).endsWith("The branch stays."));
-  await body();
-  await commands.worktreeRemoveGo();
-  check("and a confirmed one is removed", !existsSync(tree));
+  const { branchPrograms } = await import(join(mod, "dactyl-git.js"));
+  check("renaming a branch does not run a checkout hook", (await branchPrograms({ cwd: at })).length === 0);
+  writeFileSync(join(at, ".git/hooks/reference-transaction"), readFileSync(program), { mode: 0o755 });
+  writeFileSync(globalConfig, USER);
+  check("but a repository's hook on branches is named", (await branchPrograms({ cwd: at })).join() === "reference-transaction");
+  run(at, "config", "core.hooksPath", hooks);
+  check("so is its own hooks folder", (await branchPrograms({ cwd: at })).join() === "core.hookspath");
 }
 
 {

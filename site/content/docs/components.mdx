@@ -21,6 +21,7 @@ state words: <S v="works" /> ran and did its job, <S v="partial" /> built with k
 | Bob hook | reports what IBM Bob Shell is doing: working, blocked, done | `agents/bob/` | <S v="partial" /> |
 | bridge (`dactyl-mcp`) | lets the MCP clients you add read or drive terminals | `services/bridge/` | <S v="partial" /> |
 | relay | remote path for the bridge | `services/relay/` | <S v="planned" /> |
+| [browser](/browser) | web pages in a pane, drawn by Chrome or Chromium | `clients/linux/browser/` | <S v="partial" /> |
 | setup scripts | install, start, migrate | `clients/linux/setup/` | <S v="works" /> |
 
 ## dactyl-core
@@ -29,7 +30,7 @@ a fork of herdr-core at commit `8789776` (`v0.1.23-43-g8789776`), renamed so it 
 
 - unchanged from upstream: the wire protocol, `OSC 7501`, `OSC 7577`. clients and agent integrations written for herdr-core keep working
 - added: relaunch rules for programs that never report how to resume
-- `dcore update` downloads from Dactyl's release host, never herdr's. builds there: linux x86_64 only
+- `dcore update` downloads from Dactyl's release host, never herdr's. builds there: linux x86_64 and aarch64, macos aarch64, windows x86_64
 
 ### relaunch rules
 
@@ -61,7 +62,7 @@ action = "never"
 ### not finished
 
 - ask before relaunching on a remote machine: no "waiting for the user" state exists in the core yet
-- macos and windows: renamed, never built
+- macos and windows: built for each release. the macos build is ad hoc signed, the windows build is not signed
 - `dcore network` still points at Herdr's hosted service; whether Dactyl should use it is undecided
 
 ## mods
@@ -74,22 +75,31 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-activity` | the Activity cards in a popup, for when the sidebar is closed | <S v="works" /> |
 | `dactyl-topbar` | sidebar toggle, session pill, tabs with icon decks, ports button, window buttons | <S v="works" /> |
 | `dactyl-device-switcher` | 300 px menu under the pill: machines, sessions, `alt+n` shortcuts, new session | <S v="works" /> |
-| `dactyl-palette` | fuzzy search over commands, sessions, tabs, panes, machines, themes, layouts and settings | <S v="partial" /> |
+| `dactyl-palette` | fuzzy search over commands, sessions, tabs, panes, machines, themes, layouts, settings and the actions of `init.lua` | <S v="partial" /> |
 | `dactyl-pane-header` | pane icon, name, path, status, hover split and zoom, a menu button | <S v="works" /> |
-| `dactyl-pane-menu` | split, zoom, rename, close for one pane | <S v="works" /> |
-| `dactyl-menu` | right-click menus for sessions, tabs and groups; theme and appearance | <S v="works" /> |
+| `dactyl-pane-menu` | split, zoom, rename, close for one pane, and the blocks that can open beside it | <S v="works" /> |
+| `dactyl-menu` | right-click menus for sessions, tabs, groups, split buttons and the new tab button; theme and appearance | <S v="works" /> |
 | `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back | <S v="partial" /> |
+| `dactyl-links` | sends a ctrl-click on a web link in a terminal to the browser pane | <S v="partial" /> |
 | `dactyl-raise` | asks for the window to come forward after a click on a desktop notification | <S v="partial" /> |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
 | `dactyl-welcome` | the first start of a new install: pick a look, arrange the sidebar, tab bar and panes, open a terminal | <S v="works" /> |
 | `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes | <S v="partial" /> |
-| `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
+| `dactyl-ports` | lists the tcp ports the session's terminals listen on; open in the browser pane, copy, forward from a remote machine | <S v="partial" /> |
 | `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
-| `dactyl-worktrees` | lists a repository's git worktrees; opens, creates and removes them, each with its own session | <S v="partial" /> |
+| `dactyl-worktrees` | lists a repository's git worktrees; opens, creates, renames and deletes them, each with its own session | <S v="partial" /> |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
 | `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
+| `dactyl-layer` | title bar of a floating pane a lua plugin opened: minimize, close | <S v="works" /> |
+| `dactyl-rex-ask` | a question from a lua plugin: pick from a list or type a line | <S v="works" /> |
 | `dactyl-confirm` | asks before closing the window, updating or relaunching; <Keys>enter</Keys> confirms, <Keys>esc</Keys> cancels | <S v="partial" /> |
 | `dactyl-block-form` | a block's options and where to open it; <Keys>enter</Keys> opens, <Keys>esc</Keys> cancels | <S v="partial" /> |
+| `dactyl-settings` | the settings screen: eleven sections, with search | <S v="works" /> |
+| `dactyl-shortcuts` | opens settings at Keyboard, for the key and the palette | <S v="works" /> |
+| `dactyl-quicklook` | lists the files and links on the terminal's screen and previews them | <S v="partial" /> |
+| `dactyl-leader` | the bar that reads key sequences and modes | <S v="partial" /> |
+| `dactyl-diagnostics` | errors, versions, machines and the end of the log | <S v="partial" /> |
+| `dactyl-rex` | connects to a Rex server over ssh | <S v="partial" /> |
 | `dactyl-scripts` | lists and runs the actions of a lua `init.lua`; keys, filter and clicks, no wheel scrolling | <S v="works" /> |
 
 - palette: one list of app commands, `palette` entries from every mod's `mod.json`, sessions, tabs, panes, machines, themes, layouts and settings
@@ -98,7 +108,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - other words work too (`text size` finds zoom); the table is `SYNONYMS` in `clients/linux/mods/dactyl-palette/catalog.js`
   - recent entries are kept in `dactyl/palette-recent.json` in the app home
   - matcher test: `node clients/linux/tools/test-palette-match.mjs`
-  - custom blocks from `init.lua` are listed as `Open <title>`, with `Options` on the selected row; see [lua scripts and blocks](#lua-scripts-and-blocks)
+  - the browser and custom blocks from `init.lua` are listed as `Open <title>`, with `Options` on the selected row; see [lua scripts and blocks](#lua-scripts-and-blocks)
 - shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
   - test: `node clients/linux/tools/test-keys.mjs`
 - tabs are listed in one place: under their session in the sidebar, or else in the top bar
@@ -131,6 +141,7 @@ in settings, under Terminal and Notifications. open it with <Keys>ctrl-,</Keys>.
 | bold text weight (not shown with JetBrains Mono or Geist Mono) | `font_weight_bold` in `settings.json` | at once |
 | right-to-left text (experimental) | `terminal_rtl` | at once |
 | name agent tabs after their task | the window's `shared.json` | at once |
+| open links in a browser pane | the window's `shared.json` | the next link |
 | sound when an agent needs you, or finishes: default, silent or an mp3 | `sounds.blocked`, `sounds.done` | at once |
 | notify for each of those, on the desktop, in the window | `shared.json` | the next notification |
 
@@ -165,18 +176,35 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - open a block from the window
   - `Open <title>` in the command palette, or `Blocks` in a pane's `...` and right-click menus: opens in a split to the right
   - `New tab with` in a tab's menu: opens in a new tab
-  - `Options` on the selected row (<Keys>shift+enter</Keys> in the palette, <Keys>right</Keys> in a menu): a form for split right, split down or new tab, and for the options a plugin block declares in `options_schema`
+  - a right click on a split button in a pane header, or on the new tab button: `Terminal` and the blocks, opened where that button points
+  - `Options` on the selected row (<Keys>shift+enter</Keys> in the palette, <Keys>right</Keys> in a menu): a form for split right, split down or new tab, and for the options a block declares in `options_schema`
+    - in the menus, `Options` on a block that has settings opens its settings instead
   - a block with a required option and no default opens the form first
   - a plugin that crashed or was stopped is listed as `Restart <title>`
   - if it stopped after the list was read, choosing `Open <title>` shows a toast: clicking it restarts the plugin and opens the block
   - when `init.lua` has an error, the blocks list says so and opens the file
   - a block is not opened in a session on another machine
-- they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
+- settings > blocks (marked Beta) has these groups, each shown when it has something in it
+  - `Built in`: the browser. `Change` opens [its settings](/browser#settings). no other block has settings there
+  - `From your own files`: the block types of your `init.lua`
+  - `Plugins`: a switch and `Details` for each [plugin](/plugins), and `Add plugin` to add blocks and commands from a git repository. when the list cannot be read, it says so and has `Try again`
+  - `Tried in Dactyl`: published plugins that were [tried in dactyl](/plugins#tried-in-dactyl)
+  - `From your Rex setup`: plugins [a Rex setup brought](/plugins#coming-from-rex)
+- the palette has `Settings: blocks`, `Browser settings` and `Add plugin`
+- from a terminal: `dactyl block types` lists block types, `dactyl block settings FLAVOR` shows a block's settings and `dactyl block settings FLAVOR KEY VALUE` changes one
+- the limits on lua catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
 - the lua process: no forking, limits on memory, cpu time, file size and calls
 - in a transient systemd user scope when there is one to ask
 - [defaults and how to change them](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/README.md#safety)
+
+## browser
+
+`dactyl-browser` shows web pages in a pane, drawn by a headless Chrome or Chromium. <S v="partial" />
+
+- [how to open one, its keys, settings and limits](/browser)
+- in the repo: [`clients/linux/browser/`](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md)
 
 ## panes, tabs and closing
 
@@ -310,11 +338,45 @@ open settings (<Keys>ctrl-,</Keys>).
 - resume comes from the background reporter: `bob chat --resume <task id>`, else `bob chat --resume latest`
 - not run against a real Bob Shell yet
 
+## answering agents
+
+in the [activity list](/keys#activity) and with `dactyl prompts`. activity shows the agents that report their state over `OSC 7501`.
+
+| agent | pick an option | send text |
+| --- | --- | --- |
+| Claude Code | requests to run a command, create a file or edit a file; questions; plans | when its turn has ended, to a question, or to a plan as what to change |
+| IBM Bob Shell | in its pane | when its turn has ended, with [its hook](#bob-hook). not run against a real Bob Shell, so its input may not be readable: then a second enter sends anyway |
+| another agent that reports its state | in its pane | when its turn has ended. if its input is drawn as Claude Code or Gemini CLI draw theirs, one enter. if it cannot be read, a second enter sends anyway |
+| Codex, OpenCode, Crush | in its pane. `dactyl prompts ls` lists what they wait for | in its pane: they do not report when they are ready |
+| Gemini CLI | in its pane | in its pane: its input can be read, but it does not report when it is ready |
+
+- these always need the pane: checkbox questions, prompts and plans that do not fit on their screen, agents on another machine
+- text is sent only when all of this holds, else the card says why and keeps your text:
+  - the agent's turn has ended, or it asks a question that takes text. never while it works, and never to a request for permission
+  - nothing changed since you read it
+  - the agent is the program in front in its terminal. an editor or pager it started is not the agent
+  - its input is empty. it is read from the screen: the text between two horizontal lines, after a `❯` or `>`. a hint counts as empty
+- it is pasted, then all of this is looked at again before enter is pressed. if the input shows more than your text, or another program has the terminal, the text stays in the pane without enter and the card says so
+- if only the input cannot be read, the card says that unsent text there would be sent too, and a second enter sends anyway
+  - every other check stays. text that was seen in the input is never sent along
+  - it says sent only when the agent's state changes within 5 seconds, else that it could not be confirmed
+- a window on herdr-core can pick options but not send text
+
+| command | what it does |
+| --- | --- |
+| `dactyl prompts ls` | lists agents that wait for you. `--all` adds those whose turn has ended, `--json` has the text, the options and an `id` for each |
+| `dactyl prompts show TERMINAL` | prints one prompt and its options |
+| `dactyl prompts approve TERMINAL`, `deny` | yes or no to a request for permission. you type the number it shows, so a script cannot |
+| `dactyl prompts pick TERMINAL NUMBER` | picks an option. a request for permission or a plan asks you to type a number too |
+| `dactyl prompts reply TERMINAL TEXT` | sends text. without `TEXT`, or with `-`, it reads standard input. `--unread-input` sends also when its input cannot be read |
+
+- `pick` and `reply` take `--id ID` from `ls --json`: if the agent moved on since, nothing is sent
+
 ## bridge and relay
 
 - `services/bridge/dactyl-mcp.py`: an MCP server over stdio with tools to list, read, start, send to and stop terminals, plus a kill switch file and an audit log
   - it runs `dactyl-core`, so an app you let in can use your Dactyl terminals. `DACTYL_CORE=hc` points it at herdr-core instead
   - `dactyl apps add NAME` gives an app its own token: read only, read and type, or everything, and optionally only some sessions or folders. `dactyl apps ls`, `change` and `revoke` manage them
-  - apps can read what a waiting agent asks, but only you can answer: with `dactyl prompts approve` and `deny`, or in the window's activity list. this works for claude code; other agents are answered in their pane
+  - apps can read what a waiting agent asks, but not answer it. you can, [in the activity list or with `dactyl prompts`](#answering-agents)
   - not built: a remote path, a "Connect an app" screen
 - `services/relay/`: a placeholder README. nothing is implemented

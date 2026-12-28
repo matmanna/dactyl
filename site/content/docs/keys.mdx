@@ -45,7 +45,7 @@ description: every shortcut in the recommended setup, and how to change them
 | new session | <Keys>ctrl-shift-n</Keys> |  |
 | new session on host | <Keys>ctrl-alt-n</Keys> | pick this computer or a remote machine |
 | change session | <Keys>ctrl-shift-k</Keys> |  |
-| worktrees | <Keys>ctrl-alt-g</Keys> | the git worktrees of the folder you are in: open, create, remove |
+| worktrees | <Keys>ctrl-alt-g</Keys> | the git worktrees of the folder you are in: open, create, rename, delete |
 | undo close | <Keys>ctrl-alt-shift-t</Keys> | reopens the last closed tab, pane or session, up to 20 back |
 | go to anything | <Keys>ctrl-alt-p</Keys> | the command palette with <Keys>@</Keys> typed: sessions, tabs, panes and machines |
 
@@ -62,6 +62,7 @@ description: every shortcut in the recommended setup, and how to change them
 | move tab forward | <Keys>ctrl-shift-down</Keys> | wraps at the ends |
 | mark as unread | <Keys>ctrl-alt-u</Keys> | flags the tab until you come back to it. press again to clear |
 
+- a right click on the new tab button lists a terminal and the [blocks](/components#lua-scripts-and-blocks) a tab can open with
 - drag a file from another program and hold it over a tab or a session for half a second to open it, then drop it in the terminal
 
 ## panes
@@ -91,6 +92,9 @@ description: every shortcut in the recommended setup, and how to change them
 | scroll to top | <Keys>ctrl-shift-home</Keys> |  |
 | scroll to bottom | <Keys>ctrl-shift-end</Keys> |  |
 
+- a right click on a split button in a pane header lists a terminal and the blocks that can open there
+- ctrl-click on a web link opens it in the [browser pane](/browser#links)
+
 ## undo close and unread
 
 - undo close keeps the last 20 closes, including panes that exited. a session reopens with its tabs and panes, a tab with its panes side by side
@@ -100,15 +104,26 @@ description: every shortcut in the recommended setup, and how to change them
 
 ## worktrees
 
-- lists the repository's worktrees with their uncommitted changes. <Keys>enter</Keys> goes to the worktree's session, or starts one named after the branch
+- lists the repository's worktrees with their uncommitted changes, starting on the one you are in. <Keys>enter</Keys> goes to the worktree's session, or starts one named after the branch
 - type a branch to find it. a branch without a worktree gets one, and a name that does not exist yet becomes a new branch from the commit you are on. spaces turn into dashes
+  - <Keys>ctrl-n</Keys> makes a worktree for exactly the name you typed, when the list also finds others. with nothing typed it asks for the name
 - new worktrees go beside the repository: `~/code/shop` gets `~/code/shop.worktrees/feat-cart` for `feat/cart`
   - `git config --global dactyl.worktrees ~/worktrees` puts them in `~/worktrees/shop/feat-cart` instead
   - settings > terminal > folder for new worktrees does the same for every repository; git's setting comes first
 - files git ignores (`.env`, `node_modules`) are not copied. git runs the repository's `post-checkout` hook in a new worktree, which can do that
-- the remove button deletes the worktree's folder and closes its sessions, after a question. the branch stays. a worktree with changes, a locked one, the main one and the one you are in are refused
+- <Keys>ctrl-r</Keys> renames the selected worktree in its row; <Keys>enter</Keys> saves, <Keys>esc</Keys> keeps the old name
+  - the branch gets the new name. so do the folder and the session, when they were named after the branch; ones you named yourself stay
+  - terminals in it keep running. a shell shows the old path until its next `cd`. when another program is running there, it is named and a second <Keys>enter</Keys> renames
+  - a branch that was pushed also takes a second <Keys>enter</Keys>. the remote branch keeps its name and stays the upstream
+  - refused: the main worktree, a locked one, one without a branch or with submodules, a branch checked out in two worktrees, and a name or folder that is taken
+- <Keys>ctrl-d</Keys> says what deleting the selected worktree takes with it, and a second <Keys>ctrl-d</Keys> does it: the folder goes, its session closes and the branch stays
+  - <Keys>ctrl-b</Keys> as the second key deletes the branch too. it is offered when every commit on the branch is also on another branch, a tag or a remote
+  - refused: a worktree with uncommitted changes, a locked one, the main one, the one you are in, one with submodules, and one with commits on no branch
+- new, rename and delete worktree are in the command palette, and can be given keys in settings > keyboard
 - on a remote machine it uses that machine's git
-- from a terminal: `dactyl worktree ls`, `dactyl worktree new feat/cart -- claude`, `dactyl worktree rm feat/cart`
+- from a terminal: `dactyl worktree ls`, `dactyl worktree new feat/cart -- claude`, `dactyl worktree rename feat/cart feat/basket`, `dactyl worktree rm feat/cart`
+  - `rm --branch` deletes the branch too. `rm` also refuses while terminals are in the worktree
+  - `rename` does not ask: it prints the new folder, and says when a remote branch keeps the old name
 
 ## floating panes
 
@@ -122,7 +137,8 @@ description: every shortcut in the recommended setup, and how to change them
 ## quick look
 
 - lists the files, folders and links on the focused terminal's screen, and in the selection when there is one. only paths that exist are listed
-- <Keys>up</Keys> and <Keys>down</Keys> move, the right side previews the first 40 lines or the folder's entries, <Keys>enter</Keys> opens the item with `xdg-open`, <Keys>esc</Keys> closes
+- <Keys>up</Keys> and <Keys>down</Keys> move, the right side previews the first 40 lines or the folder's entries, <Keys>enter</Keys> opens the item, <Keys>esc</Keys> closes
+- web links open in the [browser pane](/browser#links), everything else with `xdg-open`
 - in a session on another machine the files are looked up and previewed there; <Keys>enter</Keys> opens only links. a Rex server's files are not listed
 
 ## key sequences and modes
@@ -203,8 +219,26 @@ description: every shortcut in the recommended setup, and how to change them
 | increase, decrease, reset font size | <Keys>ctrl-=</Keys>, <Keys>ctrl--</Keys>, <Keys>ctrl-0</Keys> | zooms the whole interface, terminal text included, as [rex-rune](https://github.com/shuv1337/rex-rune), an unofficial linux window for Rex, does |
 | toggle sidebar | <Keys>ctrl-shift-b</Keys> | hiding the sidebar moves the tabs into the top bar |
 | toggle toolbar layout | <Keys>ctrl-shift-s</Keys> | Rex has above, left and right; dactyl has above and left |
-| toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | sidebar shown: the sidebar switches to activity. sidebar hidden: activity opens as a popup |
+| toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | shows activity in the sidebar, or as a popup when the sidebar is hidden, and puts [the keyboard](#activity) in it. press again to leave |
 | focus tab filter | <Keys>ctrl-alt-f</Keys> | shows the sidebar and a filter field over the session list. <Keys>enter</Keys> shows the first match, <Keys>esc</Keys> clears it |
+
+## activity
+
+- the selected card shows the keys that work on it
+- a click on an option or on `Reply` does the same as its key
+
+| action | keys | note |
+| --- | --- | --- |
+| move between cards | <Keys>up</Keys> and <Keys>down</Keys>, or <Keys>k</Keys> and <Keys>j</Keys> |  |
+| pick an option | <Keys>1</Keys> to <Keys>9</Keys> | the options are worded as the agent words them |
+| approve, deny | <Keys>a</Keys>, <Keys>d</Keys> | for a request for permission: its plain yes and its no |
+| show a long prompt | <Keys>space</Keys> | options show once all of it does |
+| reply | <Keys>r</Keys> | opens a field in the card. <Keys>enter</Keys> sends, <Keys>shift-enter</Keys> adds a line, <Keys>esc</Keys> cancels |
+| go to the pane | <Keys>enter</Keys> |  |
+| leave | <Keys>esc</Keys> | the keyboard goes back to the terminal |
+
+- after an answer, the next card that waits for you is selected
+- [what each agent can be answered with](/components#answering-agents)
 
 ## zoom
 
@@ -223,7 +257,7 @@ description: every shortcut in the recommended setup, and how to change them
 | plain <Keys>ctrl+letter</Keys>, <Keys>alt+letter</Keys> and function keys are never taken | programs in the terminal need them |
 | no <Keys>super</Keys> bindings | the window manager owns them |
 
-- cost: <Keys>ctrl-alt</Keys> chords are used for 29 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
+- cost: <Keys>ctrl-alt</Keys> chords are used for 30 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
 - cost: <Keys>ctrl-shift-left</Keys> and <Keys>ctrl-shift-right</Keys> split panes, so programs that select by word with those keys lose them inside Dactyl
 
 ## herdr-app keys that still work
@@ -232,6 +266,7 @@ description: every shortcut in the recommended setup, and how to change them
 - zoom: <Keys>ctrl-shift-z</Keys>
 - pane focus: <Keys>alt-h/j/k/l</Keys>, <Keys>alt-left</Keys>, <Keys>alt-right</Keys>
 - pane swap: <Keys>alt-shift-h/j/k/l</Keys>
+- in a [browser pane](/browser#the-pane), back and forward are <Keys>alt-,</Keys> and <Keys>alt-.</Keys> for that reason
 
 ## different from Rex
 
@@ -265,7 +300,7 @@ description: every shortcut in the recommended setup, and how to change them
 | send key (5 keys) | `terminal.send_key` can send them, but Rex's docs do not say what each key sends |
 | reveal toolbar, reveal pane header | nothing to reveal: the top bar and pane headers are always shown |
 
-- Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on <Keys>ctrl-alt-space</Keys>; `keys.json` itself takes single chords only
+- Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on <Keys>ctrl-alt-space</Keys>. in `keys.json` a sequence is its chords with a space between: `"ctrl-b c"`
 
 ## change a key
 
@@ -277,7 +312,9 @@ description: every shortcut in the recommended setup, and how to change them
 - keys a terminal needs are refused, such as bare letters, <Keys>enter</Keys> and <Keys>ctrl-c</Keys>, unless the file already binds them
 - do not press <Keys>ctrl-alt-shift-escape</Keys> while recording. it is herdr-app's recovery key and sets `keys.json` and the layout aside
 - a change made in one of the three dactyl layouts applies to all three
-- key sequences are not in the list. they are set in their own file, see above
+- keys that a lua `init.lua` and its plugins bind are in the group **plugins**
+  - a key Dactyl already uses stays with Dactyl; the row says what has it, and **use it here** gives it to the plugin
+- key sequences of `sequences.json` are not in the list. they are set in their own file, see above
 
 ### the file
 

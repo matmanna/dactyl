@@ -147,6 +147,28 @@ fn recovery_saves_only_client_overrides_and_refreshes_the_core_environment() {
 }
 
 #[test]
+fn a_restored_terminal_names_itself_as_rexs_block() {
+    let mut s = Session::new();
+    s.env.push(("REX_BLOCK".into(), "block:t99".into()));
+    s.env.push(("REX_SERVER".into(), "unix:///elsewhere".into()));
+    s.json(&["server", "start"]);
+    let first = run(&s, &["sleep", "100"]);
+    let mut conn = s.connect();
+    let started = conn.call(
+        1,
+        "terminal.run",
+        serde_json::json!({"argv": ["sleep", "100"], "keep": true, "env": {"REX_BLOCK": format!("block:{first}")}}),
+    );
+    let t = started["result"]["address"].as_str().unwrap();
+    assert_ne!(t, first);
+    s.json(&["server", "stop"]);
+    s.json(&["server", "start"]);
+    wait_until("recovery", || get(&s, t)["pid"].is_number());
+    s.json(&["send", t, "printf 'rex:%s:%s.\\n' \"$REX_BLOCK\" \"$REX_SERVER\""]);
+    wait_until("its own block", || text(&s, t).contains(&format!("rex:block:{t}:.")));
+}
+
+#[test]
 fn signal_death_is_lost_only_when_kept() {
     let s = Session::new();
     let t = run(&s, &["--keep", "sleep", "100"]);

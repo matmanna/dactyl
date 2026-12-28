@@ -76,13 +76,36 @@ export function parse(file) {
   return { tree, modes, errors };
 }
 
+// the keys init.lua binds in its modes, as modes of the panel
+export function pluginModes({ bindings, modes }) {
+  const out = new Map();
+  for (const b of bindings) {
+    if (!b.mode) continue;
+    const token = normalizeChord(b.keys);
+    if (!out.has(b.mode)) out.set(b.mode, new Map());
+    const { args, action } = b;
+    const change = action === "client.mode.enter" ? `mode:${args?.name}` : action?.startsWith("client.mode.exit") ? "exit" : null;
+    if (token) out.get(b.mode).set(token, change ?? { command: b.command });
+  }
+  for (const m of modes) {
+    if (!out.has(m.name)) out.set(m.name, new Map());
+    out.get(m.name).exclusive = m.exclusive;
+  }
+  for (const map of out.values()) map.passes = !map.exclusive;
+  return out;
+}
+
+// a token as keys.json spells the press
+export const tokenKeys = (token) => (token === " " ? "space" : /^[A-Z]$/.test(token) ? `shift-${token.toLowerCase()}` : token);
+
 export class Leader {
-  constructor(parsed, prefix = null) {
+  constructor(parsed, prefix = null, start = {}) {
     this.tree = parsed.tree;
     this.modes = parsed.modes;
     this.path = [];
     this.node = parsed.tree;
-    this.mode = null;
+    this.mode = start.mode && this.modes.has(start.mode) ? start.mode : null;
+    this.once = Boolean(start.once);
     if (prefix) this.feed(prefix);
   }
 
@@ -95,12 +118,15 @@ export class Leader {
     return this.mode ? `mode ${this.mode}` : this.path.map(show).join(" ");
   }
 
-  // { done, run? }: run is an action to execute; done ends the overlay
+  // { done, run?, pass? }: run is an action to execute, pass a press for the terminal; done ends the overlay
   feed(token) {
     if (this.mode) {
       if (token === "escape") return { done: true };
-      const action = this.modes.get(this.mode)?.get(token);
-      return action ? this.take(action) : { done: false };
+      const mode = this.modes.get(this.mode);
+      const action = mode?.get(token);
+      if (!action) return mode?.passes ? { done: false, pass: tokenKeys(token) } : { done: false };
+      const r = this.take(action);
+      return this.once && r.run ? { ...r, done: true } : r;
     }
     if (token === "escape") return { done: true };
     const child = this.node.next?.get(token);
@@ -111,6 +137,7 @@ export class Leader {
   }
 
   take(action) {
+    if (action === "exit") return { done: true };
     if (typeof action === "string" && action.startsWith("mode:")) {
       this.mode = action.slice(5);
       this.node = this.tree;

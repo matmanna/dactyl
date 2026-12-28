@@ -38,15 +38,22 @@ const listed = async (options, checkout) => {
 // what reading a worktree's changes would run
 export const readPrograms = (options) => listed(options, false);
 
-const HOOKS = 'cd -- "$1" 2>/dev/null || exit 0; for h in post-checkout post-index-change reference-transaction; do [ ! -x "$h" ] || echo "$h"; done';
+const HOOKS = 'cd -- "$1" 2>/dev/null || exit 0; shift; for h; do [ ! -x "$h" ] || echo "$h"; done';
 
-// what making a worktree would run, with the hooks in the repository's own folder
-export async function checkoutPrograms(options) {
-  const named = await listed(options, true);
+async function withHooks(named, hooks, options) {
   const [dir, common] = await Promise.all([["--git-path", "hooks"], ["--git-common-dir"]].map((a) => git(["rev-parse", ...a], options)));
   if (dir.code !== 0 || common.code !== 0) return UNKNOWN;
   const at = dir.stdout.replace(/\n$/, "");
   if (at !== `${common.stdout.replace(/\n$/, "")}/hooks`) return named;
-  const hooks = await exec("sh", ["-c", HOOKS, "sh", at], options);
-  return [...named, ...(hooks.code === 0 ? hooks.stdout.split("\n").filter(Boolean) : UNKNOWN)];
+  const found = await exec("sh", ["-c", HOOKS, "sh", at, ...hooks], options);
+  return [...named, ...(found.code === 0 ? found.stdout.split("\n").filter(Boolean) : UNKNOWN)];
 }
+
+// what making a worktree would run, with the hooks in the repository's own folder
+export const checkoutPrograms = async (options) => withHooks(await listed(options, true), ["post-checkout", "post-index-change", "reference-transaction"], options);
+
+// what renaming or deleting a branch would run
+export const branchPrograms = async (options) => {
+  const named = (await listed(options, true)).filter((k) => /^(core\.hookspath|hook\..*\.command|programs)$/i.test(k));
+  return withHooks(named, ["reference-transaction"], options);
+};

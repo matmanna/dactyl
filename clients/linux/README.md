@@ -8,6 +8,7 @@ _dactyl's layout, themes and mods for herdr-app_
 - `theme/`: themes
 - `mods/`: one folder per mod
 - `shared/`: code every mod uses; setup copies it into each mod
+- `browser/`: the browser pane, a terminal program
 - `icons/`, `programs.json`: program tiles and entries
 - `keys.json`: key bindings merged into the app home
 - `setup/`: install, start, glass and migration scripts

@@ -1,6 +1,6 @@
 // run: node clients/linux/tools/test-blocks.mjs
 import { parseBlocks, refusal, restartable, restartArgs, printArgs, blockRows, targetFor, placeCommand, parseProblem, editorArgs, shortReason } from "../shared/dactyl-blocks.js";
-import { fieldsOf, initialValues, checkValues, fullPath } from "../shared/dactyl-blockform.js";
+import { fieldsOf, initialValues, checkValues, fullPath, choiceName } from "../shared/dactyl-blockform.js";
 import { eq, finish } from "./harness.mjs";
 
 const shell = { flavor: "com.superlogical.terminal.shell", title: "Shell", state: "available" };
@@ -15,7 +15,7 @@ eq("available has no reason", listed([clock])[0].reason, null);
 eq("and nothing to refuse", refusal(listed([clock])[0]), null);
 eq("the window asks for the program only", printArgs(listed([clock])[0]), ["block", "new", "example.demo.clock", "--print"]);
 
-for (const [reason, word] of [["plugin_crashed", "Crashed"], ["plugin_failed", "Stopped"], ["plugin_disabled", "Turned off"], ["other", "Unavailable"]]) {
+for (const [reason, word] of [["plugin_crashed", "Crashed"], ["plugin_failed", "Stopped"], ["plugin_disabled", "Turned off"], ["ui_unsupported", "Not supported"], ["other", "Unavailable"]]) {
   const b = listed([{ ...clock, state: `unavailable: ${reason}` }])[0];
   const again = reason === "plugin_crashed" || reason === "plugin_failed";
   eq(`${reason} is shown as ${word}`, [b.reason, shortReason(b), restartable(b), refusal(b)?.title ?? null], [reason, word, again, again ? null : "Clock is unavailable"]);
@@ -46,6 +46,9 @@ const all = fieldsOf({
 eq("required ones first, in their order", all.map((f) => f.name), ["name", "count", "color", "folder", "loud", "ratio", "tags"]);
 eq("a control for each type", all.map((f) => f.kind), ["text", "integer", "choice", "path", "boolean", "number", "json"]);
 eq("labels and descriptions", [all[0].label, all[5].label, all[1].about], ["Name", "Share", "how many rows"]);
+const labelled = fieldsOf({ properties: { size: { enum: ["s", "l"], enumNames: ["Small", "Large"], show_when: { on: true } } } })[0];
+eq("a choice can have a name, and a condition", [choiceName(labelled, 1), choiceName(all[2], 1), labelled.when, all[2].when], ["Large", "green", { on: true }, null]);
+eq("a type's settings are kept apart from its options", listed([{ ...clock, settings_schema: { properties: { size: {} } } }, files]).map((b) => [b.fields.length, b.settings.map((f) => f.name)]), [[0, ["size"]], [0, []]]);
 const start = initialValues(all);
 eq("defaults are filled in", [start.name, start.color, start.loud], ["", 1, false]);
 eq("a default lost on the way to null is still none", initialValues(all.map((f) => ({ ...f, fallback: f.fallback ?? null }))), start);

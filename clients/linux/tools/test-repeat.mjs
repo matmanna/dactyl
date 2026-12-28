@@ -24,7 +24,7 @@ globalThis.H = {
 };
 
 const clock = fakeClock();
-const cx = { notify() {}, focus_handle: () => ({ focus() {} }), timer: { after: clock.after, every: () => {} } };
+const cx = { notify() {}, bind_keys() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { after: clock.after, every: () => {} } };
 cx.sleep = (ms) => new Promise((done) => clock.after(ms, done));
 cx.spawn = (body) => { Promise.resolve(body(cx)); };
 const settle = () => new Promise((done) => setImmediate(done));

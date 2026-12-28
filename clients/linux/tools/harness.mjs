@@ -68,8 +68,10 @@ export const div = (...a) => make("div", a), h_flex = (...a) => make("h_flex", a
 export const svg = (...a) => make("svg", a), image = (...a) => make("image", a);
 export class View {}
 export const Input = { new: (...a) => make("input", a) }, Checkbox = { new: (...a) => make("checkbox", a) };
-export const InputState = { new: () => ({ on() {}, value: () => "", focus() {}, blur() {}, set_value() {} }) };
-export const ScrollHandle = { new: () => ({ offset: () => ({ x: 0, y: 0 }) }) };
+export const InputState = { new: () => { let text = ""; return { on() {}, value: () => text, focus() {}, blur() {}, set_value(v) { text = v; }, set_selected_range() {} }; } };
+export const Textarea = { new: (...a) => make("textarea", a) };
+export const TextareaState = { new: () => { let text = ""; return { on(_e, f) { this.changed = f; }, value: () => text, set_value: (v) => { text = v; }, focus() {}, blur() {}, release() {}, set_auto_grow() {} }; } };
+export const ScrollHandle = { new: () => ({ offset: () => ({ x: 0, y: 0 }), scroll_to_item() {} }) };
 `;
 
 // copies shared/ and the named mod files beside stand-ins for herdr-app: herdr calls go to globalThis.H, elements record their calls

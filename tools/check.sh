@@ -8,14 +8,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 syntax() {
-  for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh tools/zig-once.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh core/distribution/install.sh; do
+  for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh tools/zig-once.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh compat/acceptance/run.sh core/distribution/install.sh; do
     sh -n "$f"
   done
   for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh clients/linux/tools/test-setup.sh services/install/test-public.sh; do
     bash -n "$f"
   done
-  for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/luahost.py compat/rex-lua/luablock.py compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-lua/plugins.py compat/rex-lua/rexplugin.py compat/rex-lua/blockapi.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py compat/rex-lua/coreconn.py services/install/test-windows.py; do
+  for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py clients/linux/browser/*.py clients/linux/browser/dactyl-browser \
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/*.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/pluginmanager.py compat/rex-cli/test_plugins.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py compat/acceptance/*.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py services/install/test-windows.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
@@ -32,9 +32,12 @@ mods() {
   node clients/linux/tools/test-git.mjs
   node clients/linux/tools/test-go.mjs
   node clients/linux/tools/test-keys.mjs
+  node clients/linux/tools/test-layers.mjs
   node clients/linux/tools/test-menus.mjs
   node clients/linux/tools/test-motion.mjs
   node clients/linux/tools/test-settings.mjs
+  node clients/linux/tools/test-settings-blocks.mjs
+  node clients/linux/tools/test-plugins.mjs
   node clients/linux/tools/test-shortcuts.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs
@@ -43,12 +46,18 @@ mods() {
   node clients/linux/tools/test-ports-buttons.mjs
   node clients/linux/tools/test-ports-list.mjs
   node clients/linux/tools/test-repeat.mjs
+  node clients/linux/tools/test-reply.mjs
+  node clients/linux/tools/test-rexask.mjs
+  node clients/linux/tools/test-rexkeys.mjs
   node clients/linux/tools/test-retry.mjs
   node clients/linux/tools/test-quicklook.mjs
+  node clients/linux/tools/test-web.mjs
+  node clients/linux/tools/test-selection.mjs
   node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs
+  node clients/linux/tools/test-worktrees.mjs
   python3 clients/linux/tools/test_colors.py
   python3 clients/linux/tools/test_coreconfig.py
   node clients/linux/tools/test-glass.mjs
@@ -59,6 +68,10 @@ mods() {
   python3 clients/linux/tools/test_remote_input.py
   python3 clients/linux/tools/test_settings_keys.py
   python3 -B agents/resume/test.py
+  python3 -B clients/linux/browser/test.py
+  python3 -B clients/linux/browser/test_config.py
+  # skips itself where no chromium is installed
+  python3 -B clients/linux/browser/real-test.py
 }
 
 bench() {
@@ -70,6 +83,7 @@ bench() {
 
 install() {
   python3 -B compat/rex-cli/test_cache.py
+  python3 -B compat/rex-cli/test_plugins.py
   bash services/install/test-update.sh
   bash services/install/test-macos.sh
   bash services/install/test-uninstall.sh
@@ -98,7 +112,7 @@ compat() {
   mkdir -m 700 "$dir/r" "$dir/s"
   command install -m 755 "$core" "$dir/bin/dactyl-core"
   ln -s dactyl-core "$dir/bin/dcore"
-  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET
+  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u REX_BLOCK -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET
     PATH="$dir/bin:$PATH" HOME="$dir/h" XDG_RUNTIME_DIR="$dir/r" XDG_STATE_HOME="$dir/s" DC_SESSION=check)
   if [ "$part" = all ] || [ "$part" = cli ]; then
     "${scratch[@]}" bash compat/rex-cli/test.sh
@@ -129,7 +143,7 @@ core() {
   cargo fmt --all -- --check
   cargo clippy --locked --all-targets -- -D warnings
   [ -n "${DC_OLD_BIN:-}" ] || echo "the update tests in tests/upgrade.rs skip themselves: set DC_OLD_BIN to the last release's dactyl-core to run them"
-  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET -u DC_SESSION)
+  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u REX_BLOCK -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET -u DC_SESSION)
   if command -v cargo-nextest >/dev/null; then
     # nextest runs every test but the ones in doc comments
     "${scratch[@]}" cargo test --locked --doc

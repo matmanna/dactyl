@@ -28,6 +28,8 @@ export function fieldsOf(schema) {
       about: typeof p.description === "string" ? p.description : "",
       required: required.includes(name),
       choices: kind === "choice" ? p.enum : [],
+      names: Array.isArray(p.enumNames) ? p.enumNames.map(String) : [],
+      when: isObject(p.show_when) ? p.show_when : null,
       fallback: p.default,
       min: typeof p.minimum === "number" ? p.minimum : null,
       max: typeof p.maximum === "number" ? p.maximum : null,
@@ -35,6 +37,8 @@ export function fieldsOf(schema) {
     };
   });
 }
+
+export const choiceName = (f, n) => f.names?.[n] ?? (typeof f.choices[n] === "string" ? f.choices[n] : JSON.stringify(f.choices[n]));
 
 const asText = (f, v) => (missing(v) ? "" : f.kind === "json" && typeof v !== "string" ? JSON.stringify(v) : String(v));
 

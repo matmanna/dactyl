@@ -4,6 +4,7 @@ import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
 import { keys, shared, appHome, readTextFile, notify, checking } from "herdr";
 import { editJson } from "./dactyl-save.js";
 import { Elastic } from "./dactyl-scroll.js";
+import { listed, loadList } from "./dactyl-rexkeys.js";
 import * as model from "./keys-model.js";
 
 const CONTEXT = "DactylRecord";
@@ -63,6 +64,7 @@ export class KeysPanel {
       this.file = null;
       this.error = "keys.json has errors. Open the file to fix it.";
     }
+    await loadList();
     try { this.defaults = await read(defaultsFile()); } catch { this.defaults = null; }
   }
 
@@ -89,8 +91,10 @@ export class KeysPanel {
     if (!this.file) return [];
     const layout = this.layout();
     const { file, defaults } = this.built ?? {};
-    if (file !== this.file || defaults !== this.defaults || this.built.layout !== layout) {
-      this.built = { file: this.file, defaults: this.defaults, layout, rows: model.rows(this.file, this.defaults, layout) };
+    const plugins = listed().bindings;
+    const asked = JSON.stringify(plugins);
+    if (file !== this.file || defaults !== this.defaults || this.built.layout !== layout || this.built.asked !== asked) {
+      this.built = { file: this.file, defaults: this.defaults, layout, asked, rows: model.rows(this.file, this.defaults, layout, plugins) };
     }
     return this.built.rows;
   }
@@ -111,6 +115,7 @@ export class KeysPanel {
     }
     const { row } = item;
     if (this.clash?.id === row.id) return [{ type: "move" }, { type: "keep" }];
+    if (model.clashes(row).length) return [...row.keys.map((chord) => ({ type: "key", chord })), { type: "grant" }, { type: "add" }];
     return [...row.keys.map((chord) => ({ type: "key", chord })), { type: "add" }, ...(row.changed ? [{ type: "reset" }] : [])];
   }
 
@@ -120,6 +125,7 @@ export class KeysPanel {
     if (cell.type === "key") this.listen(cx, row, cell.chord);
     else if (cell.type === "add") this.listen(cx, row, null);
     else if (cell.type === "reset") this.reset(cx, row);
+    else if (cell.type === "grant") this.save(cx, (data) => model.grant(data, this.layout(), row));
     else if (cell.type === "move") this.move(cx);
     else if (cell.type === "keep") { this.clash = null; this.confirm = false; this.cell = 0; }
     else if (cell.type === "reset-all") {
@@ -369,8 +375,10 @@ export class KeysPanel {
     const near = selected || this.hover === item.id;
     const cap = (text, own) => div().h(21).min_w(21).px(6).flex().flex_none().items_center().justify_center().rounded(5)
       .border(1).border_color(own ? t.accent : t.border).bg(t.background).text_size(11.5).text_color(t.foreground).child(text);
-    return line(title, null, right().children(cells.map((c, n) => {
+    const wants = model.clashes(row).map((c) => `${model.chordText(c.chord)} is used by ${c.title}`).join(". ") || null;
+    return line(title, wants, right().children(cells.map((c, n) => {
       if (c.type === "reset") return button(n, "Reset");
+      if (c.type === "grant") return button(n, "Use it here");
       if (c.type === "add") {
         return div().id(`kb-${i}-add`).h(21).min_w(21).px(5).flex().flex_none().items_center().justify_center().rounded(5).cursor_pointer()
           .text_size(12).text_color(t.muted).border(1).border_color(focused(n) ? t.accent : "#00000000").when(focused(n), (e) => e.bg(t.selected))

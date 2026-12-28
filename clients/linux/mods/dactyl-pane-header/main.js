@@ -34,6 +34,10 @@ export default class DactylPaneHeader extends View {
       .tooltip(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (command === "pane.close") askClose(command, args); else run(command, args); })
+      .when(command === "pane.split", (e) => e.on_mouse_down("right", (_e, cx) => {
+        cx.stop_propagation();
+        openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "open", target: { place: args.direction, pane: args.pane } } });
+      }))
       .child(svg(`mods/dactyl-pane-header/${glyph}.svg`).size(14));
   }
 

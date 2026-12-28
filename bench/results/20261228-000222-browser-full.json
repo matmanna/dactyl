@@ -1,0 +1,122 @@
+{
+  "kind": "browser",
+  "mode": "full",
+  "date": "2026-12-28T04:59:54+00:00",
+  "suite_commit": "ba5af4d3b181315d2648a57b383032f8bade7455",
+  "machine": {
+    "cpu": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+    "cpus": 16,
+    "memory_mb": 27858,
+    "kernel": "7.2.9-arch1-1",
+    "arch": "x86_64",
+    "system": "Arch Linux",
+    "python": "3.14.7"
+  },
+  "load_before": [
+    1.76806640625,
+    1.8291015625,
+    1.54443359375
+  ],
+  "settings": {
+    "starts": 5,
+    "times": 100,
+    "warmup": 10,
+    "seconds": 8,
+    "cell": [
+      8,
+      18
+    ],
+    "sizes": {
+      "small": [
+        100,
+        30
+      ],
+      "large": [
+        200,
+        60
+      ]
+    }
+  },
+  "versions": {
+    "browser": {
+      "commit": "ba5af4d3b181315d2648a57b383032f8bade7455",
+      "sha256": "e08a8b920412bbf8ce7b7ddf59573212ae9103314c9a4cdcc4db4c6a19dc7873"
+    },
+    "chromium": {
+      "version": "Google Chrome 147.0.7727.137",
+      "sha256": "04e973a4c359a87ef63871ec8726e08fabe9919c60f972d5ca6f56f80a2939ed",
+      "bytes": 310
+    }
+  },
+  "first_picture_ms": {
+    "new_profile": 383.6071970008561,
+    "used_profile": 375.24278100045194
+  },
+  "sizes": {
+    "small": {
+      "page_pixels": [
+        800,
+        522
+      ],
+      "key": {
+        "median_ms": 7.781479499954003,
+        "p95_ms": 13.439947999358992,
+        "picture_bytes": 11090.0
+      },
+      "press": {
+        "median_ms": 6.984623000334977,
+        "p95_ms": 15.31906699983665,
+        "picture_bytes": 11090.0
+      },
+      "moving": {
+        "pictures_per_s": 60.08403727948631,
+        "mb_per_s": 8.852322865813484,
+        "picture_bytes": 147424,
+        "cpu_percent": 72.32569144453757
+      },
+      "still": {
+        "cpu_percent": 0.3735311026660517,
+        "pictures": 0,
+        "memory_mb": {
+          "dactyl_browser": 10.2919921875,
+          "chromium": 198.123046875
+        }
+      }
+    },
+    "large": {
+      "page_pixels": [
+        1600,
+        1062
+      ],
+      "key": {
+        "median_ms": 19.742545000553946,
+        "p95_ms": 29.906705000030342,
+        "picture_bytes": 38796.0
+      },
+      "press": {
+        "median_ms": 16.729504499835457,
+        "p95_ms": 23.42660800059093,
+        "picture_bytes": 38796.0
+      },
+      "moving": {
+        "pictures_per_s": 60.12482865927014,
+        "mb_per_s": 15.019840197210552,
+        "picture_bytes": 250404,
+        "cpu_percent": 132.99962098433147
+      },
+      "still": {
+        "cpu_percent": 0.24894422743807332,
+        "pictures": 0,
+        "memory_mb": {
+          "dactyl_browser": 10.4765625,
+          "chromium": 221.927734375
+        }
+      }
+    }
+  },
+  "load_after": [
+    1.00927734375,
+    1.564453125,
+    1.49169921875
+  ]
+}

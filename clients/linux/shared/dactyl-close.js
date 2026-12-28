@@ -30,7 +30,7 @@ export function runningName(t) {
   return clip([first, ...argv.slice(1)].join(" "));
 }
 
-function listed(names) {
+export function listed(names) {
   const list = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
   return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0];
 }

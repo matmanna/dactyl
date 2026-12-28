@@ -249,6 +249,8 @@ pub(crate) fn terminal_env(
     // For programs written for herdr-core. Its own hc ignores the id: the socket is not its core's.
     env.insert("HC_TERMINAL_ID".into(), crate::terminals::address(id));
     env.insert("HC_TERMINAL_SOCKET".into(), core.paths.socket.display().to_string());
+    // For programs written for rex, whose terminals name their block this way.
+    env.insert("REX_BLOCK".into(), format!("block:{}", crate::terminals::address(id)));
     let scope = crate::sweep::token();
     env.insert(crate::sweep::VAR.into(), scope.clone());
     // Preserve the requested spelling, including symlinks.
@@ -278,7 +280,7 @@ pub(crate) fn child_env(base: BTreeMap<String, String>, extra: BTreeMap<String, 
         .filter(|(k, _)| {
             identity_key(k).is_none()
                 && !["DC_TERMINAL_ID", crate::sweep::VAR, crate::sweep::RUNTIME].contains(&k.as_str())
-                && !crate::sweep::HERDR.contains(&k.as_str())
+                && !crate::sweep::foreign(k)
         })
         .collect();
     env.insert("TERM".into(), "xterm-256color".into());
