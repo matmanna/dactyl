@@ -192,7 +192,12 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - one row has back, forward, reload, the address and `+`. tabs get a row once there are two
 - <Keys>ctrl+l</Keys> address, <Keys>alt+left</Keys> back, <Keys>ctrl+r</Keys> reload, <Keys>ctrl+t</Keys> new tab, <Keys>ctrl+w</Keys> close tab, <Keys>ctrl+q</Keys> quit
 - logins and cookies stay in a profile of its own, apart from your browser's: `~/.local/state/dactyl/browser/profile`
-- needs Chrome, Chromium, Brave or Edge installed. this computer only: a session on another machine uses your own browser
+- `~/.config/dactyl/browser.json` picks the browser and the logins
+  - `"browser"`: `auto`, `chrome`, `chromium`, `brave`, `edge`, `helium`, or a path
+  - `"profile": "primary"` with `"sites": ["github.com"]` copies your main browser's cookies for those sites each time a pane starts. no `sites` copies nothing
+  - cookies only, and only between two copies of the same browser
+- `dactyl browser --check` says what the terminal answers, for a pane that stays empty
+- needs Chrome, Chromium, Brave, Edge or Helium installed. this computer only: a session on another machine uses your own browser
 - not there yet: file choosers, downloads, sign-in and permission prompts
 - [keys, files and limits](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md)
 
