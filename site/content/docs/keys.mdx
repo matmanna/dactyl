@@ -62,6 +62,7 @@ description: every shortcut in the recommended setup, and how to change them
 | move tab forward | <Keys>ctrl-shift-down</Keys> | wraps at the ends |
 | mark as unread | <Keys>ctrl-alt-u</Keys> | flags the tab until you come back to it. press again to clear |
 
+- a right click on the new tab button lists a terminal and the [blocks](/components#lua-scripts-and-blocks) a tab can open with
 - drag a file from another program and hold it over a tab or a session for half a second to open it, then drop it in the terminal
 
 ## panes
@@ -90,6 +91,9 @@ description: every shortcut in the recommended setup, and how to change them
 | scroll page down | <Keys>shift-pagedown</Keys> |  |
 | scroll to top | <Keys>ctrl-shift-home</Keys> |  |
 | scroll to bottom | <Keys>ctrl-shift-end</Keys> |  |
+
+- a right click on a split button in a pane header lists a terminal and the blocks that can open there
+- ctrl-click on a web link opens it in the [browser pane](/browser#links)
 
 ## undo close and unread
 
@@ -133,7 +137,8 @@ description: every shortcut in the recommended setup, and how to change them
 ## quick look
 
 - lists the files, folders and links on the focused terminal's screen, and in the selection when there is one. only paths that exist are listed
-- <Keys>up</Keys> and <Keys>down</Keys> move, the right side previews the first 40 lines or the folder's entries, <Keys>enter</Keys> opens the item with `xdg-open`, <Keys>esc</Keys> closes
+- <Keys>up</Keys> and <Keys>down</Keys> move, the right side previews the first 40 lines or the folder's entries, <Keys>enter</Keys> opens the item, <Keys>esc</Keys> closes
+- web links open in the [browser pane](/browser#links), everything else with `xdg-open`
 - in a session on another machine the files are looked up and previewed there; <Keys>enter</Keys> opens only links. a Rex server's files are not listed
 
 ## key sequences and modes
@@ -252,7 +257,7 @@ description: every shortcut in the recommended setup, and how to change them
 | plain <Keys>ctrl+letter</Keys>, <Keys>alt+letter</Keys> and function keys are never taken | programs in the terminal need them |
 | no <Keys>super</Keys> bindings | the window manager owns them |
 
-- cost: <Keys>ctrl-alt</Keys> chords are used for 29 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
+- cost: <Keys>ctrl-alt</Keys> chords are used for 30 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
 - cost: <Keys>ctrl-shift-left</Keys> and <Keys>ctrl-shift-right</Keys> split panes, so programs that select by word with those keys lose them inside Dactyl
 
 ## herdr-app keys that still work
@@ -261,6 +266,7 @@ description: every shortcut in the recommended setup, and how to change them
 - zoom: <Keys>ctrl-shift-z</Keys>
 - pane focus: <Keys>alt-h/j/k/l</Keys>, <Keys>alt-left</Keys>, <Keys>alt-right</Keys>
 - pane swap: <Keys>alt-shift-h/j/k/l</Keys>
+- in a [browser pane](/browser#the-pane), back and forward are <Keys>alt-,</Keys> and <Keys>alt-.</Keys> for that reason
 
 ## different from Rex
 
