@@ -548,8 +548,8 @@ class Browser:
         char = text if name == "char" else None
         if mods == CTRL and char == "l" or name == "f6":
             self.edit = Edit(tab.url if tab.url != "about:blank" else "")
-        elif mods == ALT and name in ("left", "right"):
-            self.history(tab, -1 if name == "left" else 1)
+        elif mods == ALT and (name in ("left", "right") or char in (",", ".")):
+            self.history(tab, -1 if name == "left" or char == "," else 1)
         elif mods == CTRL and char == "r" or name == "f5":
             self.send("Page.reload", tab=tab)
         elif mods == CTRL and char == "t":
@@ -558,7 +558,7 @@ class Browser:
             self.close_tab(tab)
         elif mods == CTRL and char == "q":
             self.running = False
-        elif mods == CTRL and name in ("pageup", "pagedown") and len(self.tabs) > 1:
+        elif mods in (CTRL, ALT) and name in ("pageup", "pagedown") and len(self.tabs) > 1:
             step = -1 if name == "pageup" else 1
             self.show(self.tabs[(self.tabs.index(tab) + step) % len(self.tabs)].target)
         else:
