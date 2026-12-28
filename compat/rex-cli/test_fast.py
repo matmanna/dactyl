@@ -125,6 +125,48 @@ def shows(target, text, timeout=10):
     return f"never showed {text}: {out[-500:]}"
 
 
+class Relay(threading.Thread):
+    """the core's socket by another path, to know when a wait has subscribed"""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.path = f"{D}/r/relay{len(os.listdir(D + '/r'))}.sock"
+        self.subscribed = threading.Event()
+        self.listener = socket.socket(socket.AF_UNIX)
+        self.listener.bind(self.path)
+        self.listener.listen(16)
+        self.start()
+
+    def run(self):
+        while True:
+            near, far = self.listener.accept()[0], socket.socket(socket.AF_UNIX)
+            far.connect(SOCK)
+            asked = threading.Event()
+            threading.Thread(target=self.copy, args=(near, far, asked, None), daemon=True).start()
+            threading.Thread(target=self.copy, args=(far, near, None, asked), daemon=True).start()
+
+    def copy(self, source, to, asking, asked):
+        try:
+            while data := source.recv(65536):
+                if asking and b"events.subscribe" in data:
+                    asking.set()
+                to.sendall(data)
+                if asked and asked.is_set():
+                    self.subscribed.set()
+            to.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+def waiting(env, *argv, **options):
+    """rex wait, once the core will tell it what happens"""
+    relay = Relay()
+    p = subprocess.Popen([CLI, "wait", *argv], env=full({**env, "DC_SOCKET": relay.path}), stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+    while p.poll() is None and not relay.subscribed.wait(0.02):
+        pass
+    return p
+
+
 def listing_checks(sock):
     for argv in (["ls"], ["session", "ls"], ["ls", "--json"], ["ls", "-q"], ["ls", "--quiet"], ["ls", "--json", "-q"], ["ls", "--quiet", "-q"]):
         both(*argv, fast=True)
@@ -235,16 +277,19 @@ def compare():
         both("send", *argv)
 
     # waiting
-    for name, body, argv in (("7", "sleep 0.4; exit 7", ["--json"]), ("0", "sleep 0.4", ["--json"]), ("plain", "sleep 0.4; exit 2", []), ("200", "sleep 0.4; exit 200", []),
-                             ("signal", "sleep 0.4; kill -9 $$", ["--json"]), ("--for", "sleep 600", ["--for", "300ms", "--json"]), ("--for 0", "sleep 600", ["--for", "0"]),
-                             ("--for in time", "sleep 0.4; exit 4", ["--for=5s"]), ("-s", "sleep 0.4; exit 5", ["-s", "waits"])):
+    for name, body, argv in (("7", "read x; exit 7", ["--json"]), ("0", "read x", ["--json"]), ("plain", "read x; exit 2", []), ("200", "read x; exit 200", []),
+                             ("signal", "read x; kill -9 $$", ["--json"]), ("--for", "sleep 600", ["--for", "300ms", "--json"]), ("--for 0", "sleep 600", ["--for", "0"]),
+                             ("--for in time", "read x; exit 4", ["--for=30s"]), ("-s", "read x; exit 5", ["-s", "waits"])):
         made = []
         make = lambda: (made.append(new("new", "waits", "--", "sh", "-c", body)), made[-1]["block_ids"][0])[1]
 
         def act(env, b):
-            got = run([CLI, "wait", *argv, b], env)
+            p = waiting(env, *argv, b)
+            if body.startswith("read"):
+                call("terminal.send", {"terminal": b[6:], "text": "\n", "force": True})
+            out, err = p.communicate(timeout=60)
             run([CLI, "kill", made[-1]["session_id"]], ASIDE)
-            return got
+            return p.returncode, out, err
         pair("wait " + name, make, act)
     for kind in ("session", "window", "removed"):
         def act(env, made):
@@ -264,10 +309,9 @@ def compare():
 
     def interrupted(env, ignored=False):
         ignore = (lambda: signal.signal(signal.SIGINT, signal.SIG_IGN)) if ignored else None
-        p = subprocess.Popen([CLI, "wait", "--for", "2s", "logs"], env=full(env), stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=ignore)
-        time.sleep(0.7)
+        p = waiting(env, "--for", "2s" if ignored else "30s", "logs", preexec_fn=ignore)
         p.send_signal(signal.SIGINT)
-        return p.communicate(timeout=5), p.returncode
+        return p.communicate(timeout=60), p.returncode
     check("ctrl+c during wait", interrupted(SLOW), interrupted({}))
     check("ctrl+c that the caller ignores", interrupted(SLOW, True), interrupted({}, True))
 
