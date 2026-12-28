@@ -11,7 +11,7 @@ globalThis.H = {
   exec: async (_command, args) => { started.push(args); return answer; }, window: () => ({ visible: true, active: true }), openOverlay: () => {},
   readTextFile: async () => null,
 };
-const { RexActions, parseList, LISTED } = await load("dactyl-rexkeys.js");
+const { RexActions, parseList, placeOf, LISTED } = await load("dactyl-rexkeys.js");
 const { pluginModes, Leader, tokenKeys } = await load("sequences.js");
 const { formatChord } = await load("dactyl-shortcut.js");
 
@@ -28,6 +28,7 @@ const list = {
 };
 eq("a list that is not there or not json is empty", [parseList(null).actions, parseList("{").bindings], [[], []]);
 shares[LISTED] = parseList(JSON.stringify(list));
+eq("the palette says where an action is once", [{ category: "Actions" }, {}, { category: "Git" }].map(placeOf), ["actions", "actions", "actions / Git"]);
 eq("a sequence is written as two presses", formatChord("ctrl-space f"), "Ctrl+Space then F");
 
 const waits = [];

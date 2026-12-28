@@ -23,7 +23,7 @@ import { onPopover } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { shortReason, restartable } from "./dactyl-blocks.js";
 import { layersOf } from "./dactyl-layers.js";
-import { listed, loadList, setLayer, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
+import { listed, placeOf, loadList, setLayer, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
 import { plugins, loadPlugins } from "./dactyl-plugins.js";
 
 const WIDTH = 620;
@@ -413,7 +413,7 @@ function actionEntries(list, bound) {
   for (const a of actions) {
     const keys = bindings.filter((b) => b.action === a.name && !b.mode).map((b) => bound.get(b.command));
     list.push({
-      id: `action:${a.name}`, scope: "command", group: "Actions", title: a.title, where: `actions / ${a.category ?? "Actions"}`,
+      id: `action:${a.name}`, scope: "command", group: "Actions", title: a.title, where: placeOf(a),
       topics: [], words: [a.name, a.description, ...String(a.keywords ?? "").split(/[\s,]+/)].filter(Boolean),
       key: keys.find(Boolean) ?? bound.get(RUN_ACTION + a.name) ?? "", steps: [[RUN_ACTION + a.name, {}]],
     });

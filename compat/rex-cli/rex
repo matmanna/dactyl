@@ -1266,7 +1266,7 @@ def block_types():
                           "env": "object of strings"}}]
     if os.path.isfile(os.path.join(BROWSER_HOME, "dactyl-browser")):
         types.append({"flavor": BROWSER, "title": "Browser", "state": "available",
-                      "description": "web pages in a pane, drawn by Chrome or Chromium",
+                      "description": "Web pages in a pane, drawn by Chrome or Chromium",
                       "settings_schema": browser_module("config").schema(),
                       "options_schema": {"type": "object", "properties": {
                           "url": {"type": "string", "title": "Address", "description": "the page to open first"}}}})

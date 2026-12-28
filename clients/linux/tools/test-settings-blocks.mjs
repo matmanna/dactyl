@@ -56,7 +56,7 @@ const row = (title) => view.shown().find((r) => r.title === title);
 const settle = async () => { await Promise.all(jobs.splice(0)); await view.writing; };
 
 eq("every block is listed, with a button for the one with settings", view.shown().map((r) => [r.title, r.type, r.note]),
-  [["Browser", "button", "web pages in a pane, drawn by Chrome or Chromium"], ["Clock", "info", "the time"]]);
+  [["Browser", "button", "Web pages in a pane, drawn by Chrome or Chromium"], ["Clock", "info", "the time"]]);
 check("the section draws", has("Blocks") && has("Clock") && has("Change"));
 view.query = "cookies";
 eq("a search for a setting finds its block", view.shown().map((r) => r.title), ["Browser"]);
