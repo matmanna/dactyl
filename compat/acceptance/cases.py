@@ -127,7 +127,6 @@ def standard(b, action_names, key_names, runs, window):
     if key_names:
         b.check("keys", keys(b, key_names))
     b.check("runs", runs)
-    b.key("Escape")
     b.check("window", window)
     b.shot("window")
 
