@@ -412,6 +412,12 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+    # the commit is the repository owner's, by the address github links to their account
+    env:
+      GIT_AUTHOR_NAME: ${{ github.repository_owner }}
+      GIT_AUTHOR_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+      GIT_COMMITTER_NAME: ${{ github.repository_owner }}
+      GIT_COMMITTER_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -424,7 +430,7 @@ jobs:
         run: |
           sh packaging/nix/update.sh "$GITHUB_REF_NAME"
           if git diff --quiet; then echo "already at $GITHUB_REF_NAME"; exit 0; fi
-          git -c user.name="Dactyl release" -c user.email="release@dactyl.fly" commit -m "nix: $GITHUB_REF_NAME" packaging/nix/release.json
+          git commit -m "nix: $GITHUB_REF_NAME" packaging/nix/release.json
           echo "made=1" >> "$GITHUB_OUTPUT"
 
       - name: Push
@@ -433,7 +439,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git config credential.helper '!gh auth git-credential'
-          git -c user.name="Dactyl release" -c user.email="release@dactyl.fly" pull --rebase origin main
+          git pull --rebase origin main
           git push origin HEAD:main
 
   # the package downloads from get.dactyl.fly, so it follows the deploy. without AUR_SSH_KEY it is only built
