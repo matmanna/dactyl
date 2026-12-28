@@ -308,18 +308,26 @@ os.kill(pid, 9)
 check("a killed plugin too", until(lambda: call(echo, "count")[0] == 0 and json.loads(call(echo, "count")[1])["pid"] != pid, 15), screen(echo))
 
 # a server restart
-kept = address(echo)
+made = rexj("api", "call", "session.new_split", json.dumps({"anchor_id": base, "direction": "vertical", "side": "after", "layout": {
+    "block": {"flavor": "example.stream.echo", "options": {"word": "api"}}}}))
+other = next((k for k in listed() if k not in (base, echo)), "")
+check("the server's own call starts such a block too", shows(other, "echo api"), made)
 finished = len(wire("block.close"))
 shutdowns, restores = len(wire("shutdown")), len(wire("block.restore"))
-before = screen(echo)
 dcore("server", "stop")
 check("the server's end stops the plugin", until(lambda: len(wire("shutdown")) > shutdowns, 15) and wire("stopping")
       and wire("shutdown")[-1]["grace_ms"] == 1000, wire("stopping", "shutdown"))
 time.sleep(1)
+# a restored program is started from the user's shell, and zsh asks questions in a home without its files
+os.environ["SHELL"] = "/bin/sh"
 dcore("server", "start")
 check("the next server restores the block", until(lambda: len(wire("block.restore")) > restores, 20)
-      and wire("block.restore")[-1]["block_id"] == echo, dcore("ls", "--json"))
+      and until(lambda: {echo, other} <= {m["block_id"] for m in wire("block.restore")[restores:]}), dcore("ls", "--json"))
 check("which draws and types", shows(echo, "+restored") and press(echo, "z")[0] == 0 and shows(echo, "key 'z'"), screen(echo))
+check("in both panes", shows(other, "echo api+restored"), screen(other))
+rex("block", "close", other)
+until(lambda: other in [m["block_id"] for m in wire("block.close")])
+finished += 1
 check("and was never closed", len(wire("block.close")) == finished, wire("block.close"))
 base = rexj("new", "streams2", "--json", "--", "sleep", "600")["block_ids"][0]
 

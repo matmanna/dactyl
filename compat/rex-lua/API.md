@@ -289,7 +289,9 @@ states in this section:
 | `rex.fs.mkdir(path, { exclusive })` | creates parents. `exclusive` refuses an existing folder | signature not confirmed |
 | `rex.fs.remove(path, { recursive })` | a link is removed, never followed. a folder with contents needs `recursive` | signature not confirmed |
 | `rex.fs.symlink(target, path)` | the order `ln -s` takes. never replaces | signature not confirmed |
-| `rex.plugin` | [block plugins](#block-plugins-experimental) | partial: the declaration follows rex. a `command` plugin speaks dactyl's contract or [rex's](#rex-plugins-experimental), and a rex plugin's block is not drawn |
+| `rex.plugin` | [block plugins](#block-plugins-experimental) | partial: the declaration follows rex. a `command` plugin speaks dactyl's contract or [rex's](#rex-plugins-experimental), and blocks with the ui `terminal` draw |
+| `rex.plugin.restart(name)` | `server.plugin_restart`. takes a name or `{ name = ... }` | the argument's shape is not confirmed |
+| `rex.session.open_items{ items, index, direction }` | opens files in the block types that claim them, see [files](STREAM.md#files) | returns `block_ids` and `not_opened`, dactyl's own |
 | `rex config reload` keeps a plugin's blocks | changed plugins and lua blocks restart in their panes | works |
 | `rex.profile.start`, `rex.profile.stop` | samples the lua lines on cpu time, returns the documented table | works |
 | `rex.json.array` | marks a table so that an empty one encodes as `[]` | works, [as observed](#rexjson) |
@@ -324,7 +326,7 @@ rex publishes no plugin protocol. "from" says where a behaviour comes from: rex'
 | availability | `plugin_crashed`, `plugin_failed` (gave up), `plugin_disabled`. creating then fails with `block_unavailable` | docs, rex preview.4 |
 | back-off | 1, 2, 4, 8 and 16 seconds, then it gives up | rex preview.4 |
 | `server.status` | `plugins` with `name`, `availability`, `restarts`, `last_error`, `creators` | rex preview.4 |
-| restart | `rex api call server.plugin_restart '{"name":"x"}'`. errors `plugin_not_found`, `plugin_disabled` | docs, rex preview.4 |
+| restart | `rex.plugin.restart("x")` or `rex api call server.plugin_restart '{"name":"x"}'`. errors `plugin_not_found`, `plugin_disabled` | docs, rex preview.4 |
 | events | `plugins_changed`, `block_creators_changed`, with `generation`. scripts and `rex events` hear them | docs. the `plugins_changed` payload is dactyl's |
 
 dactyl's own contract for a `command` program:
@@ -354,15 +356,19 @@ where it differs from rex:
 
 - a `command` program written for dactyl's contract does not run on rex: rex starts it once for the server, with no terminal, and expects [its protocol](#rex-plugins-experimental)
 - a `module` file is the form both read, as far as its `rex.block_type` code runs on both (see [custom blocks](#custom-blocks))
-- rex runs one process per plugin. dactyl runs one per block, for both contracts
-- there is no server process here: each block watches the files itself. a plugin with no open block restarts nothing
+- rex runs one process per plugin. dactyl does so for a plugin that speaks rex's protocol, and runs one per block for its own contract
+- there is no server process here: each block, or a rex plugin's process, watches the files itself. a plugin with no open block restarts nothing
 - a removed or disabled plugin's blocks keep their panes and say so. dactyl has no `plugin_removed` state
 - a disabled `module` plugin's flavors are not listed
 - `env` and `settings` are not passed to a `module` plugin
 
 ### rex plugins (experimental)
 
-rex does not document what it says to a `command` plugin. everything here comes from running rex 1.1.0-preview.4 with a program of our own on the other end, unless marked. [tests/rex_plugin.py](tests/rex_plugin.py) runs unchanged on both.
+a `command` program that speaks rex's own protocol runs unchanged: its blocks draw, take keys and the mouse, resize, answer calls and come back after a restart.
+
+- [STREAM.md](STREAM.md) has the protocol as dactyl speaks it, and what is missing
+- only blocks with the ui `terminal` can be shown. any other kind is refused with its name
+- it is tested with our own stand-ins. no public plugin was run
 
 #### the probe
 
@@ -383,42 +389,6 @@ to turn it off:
 - a program that is not probed is taken for dactyl's contract: it is listed under its `flavors`, or as `dactyl.plugin.<name>`, and first runs when a block opens
 - a rex plugin needs the probe, because only its `welcome` names its blocks. without it the program is run in a terminal and gets no `hello`
 - rex leaves out an entry with `probe` or `flavors`. for a file rex reads too, use `rex.set`. what rex says to a setting of this name was not checked
-
-transport:
-
-- the environment has `REX_PLUGIN_PIPES=3,4`: the program reads descriptor 3 and writes descriptor 4. rex also sets `REX_SERVER`, dactyl does not
-- one json object per line, each with a `type`
-- a request has an `id`. its answer is `{"type":"reply","id":...}` with `result` or with `error` (`code`, `message`)
-- the working folder is the plugin's state folder
-
-| to the plugin | carries | in dactyl |
-| --- | --- | --- |
-| `hello` | `api_revision`, `rex_version`, `name`, `state_dir`, `scratch_dir`, `host_id`, `sessions_saved`, `data_endpoint` | sent, without `data_endpoint`. says revision 69 and version 1.1.0-preview.4 |
-| `block.create` | `id`, `timeout_ms`, `session_id`, `block_id`, `creator`, `flavor` (the short name), `options`, `caller` | sent, without `caller` |
-| `block.restore` | as create, plus `dir` holding the files the last snapshot wrote | sent after a restart or crash |
-| `block.snapshot` | `id`, `timeout_ms`, `block_id`, `dir` to write into | sent after create and before a restart or close |
-| `block.call` | `id`, `block_id`, `method`, `args`, `caller` | `rex block call`, lua's `rex.block.call` |
-| `block.close` | `id`, `timeout_ms`, `block_id` | sent when the block closes |
-| `block.event` | `block_id`, `seq`, `event` (`type`, `payload`) | only `session_attached` and `focus` (`out` is a guess, `in` was seen). rex sends more, such as owner, client and session view changes |
-| `cancel` | `id`, `cause` (`abandoned` seen) | sent when a call is given up on or runs out of time |
-| `ping` | `id`. rex kills a plugin that does not answer within 10 s | answered when the plugin sends one, never sent |
-| `stopping` | nothing. seen before `shutdown` when the server stops | not sent |
-| `shutdown` | `grace_ms`. the program is expected to exit | sent |
-
-`welcome`, the program's answer to `hello`:
-
-- `version`, `api_revision`, `creators`
-- a creator: `name`, `title`, `description`, `flavors`, `api` (`methods` with `description` and `input_schema`, `events`)
-- a flavor: `name`, `title`, `description`, `options_schema`. the block type is `<creator>.<name>`
-- a creator without a title, description or flavor is left out
-
-not confirmed or missing:
-
-- drawing. a rex plugin block has no terminal: rex serves its content over a data connection (`data_endpoint`, `data.connect`) whose protocol is not published. **dactyl does not draw it.** the pane shows what the program prints to stdout and stderr, and `q` or `ctrl+c` closes it
-- requests the program sends to the server. none was found that rex answers, and dactyl answers every one with `unsupported`
-- how a plugin reports events, titles or status
-- the reply to `block.create` and `block.snapshot` may carry more than rex needs. an empty one is accepted
-- terminal input, resize and mouse for a plugin block
 
 ## reload
 

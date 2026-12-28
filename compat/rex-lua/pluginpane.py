@@ -2,6 +2,7 @@
 stream, and answers the calls made to the block. pluginhost.py runs the program itself"""
 import base64
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -338,7 +339,10 @@ class Block(plugins.Block):
             return self.note("Its methods cannot be called: %s is not a folder of yours" % folder)
         os.chmod(folder, 0o700)
         self.path = os.path.join(folder, self.ident + ".sock")
-        self.server = pluginhost.listen(self.path)
+        try:
+            self.server = pluginhost.listen(self.path)
+        except OSError as e:
+            self.note("Its methods cannot be called: %s" % e.strerror)
 
     def answer(self, conn, message, last=True):
         try:
@@ -453,9 +457,10 @@ class Block(plugins.Block):
         try:
             while not self.leaving:
                 self.step(wake)
-        except OSError:
+        except OSError as e:
             # the pane went away
-            pass
+            if e.errno != errno.EIO:
+                raise
         finally:
             self.hang_up()
             if self.server:
