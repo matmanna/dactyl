@@ -558,6 +558,7 @@ def rex_sandbox(b):
         answer(b, "api-fix", "Sleep")
         asleep = b.until(lambda: next((x for x in b.blocks() if x["label"] == "Asleep api-fix"), None), 25, "no tab says that it sleeps")
         need(asleep["session_id"] == found["session_id"], "the tab is in another session")
+        b.until(lambda: b.focused() == asleep["block_id"] and "Enter" in b.capture(asleep["block_id"]), 10, "the tab that says it sleeps is not ready for a key")
         b.key("Return")
         b.until(lambda: [x["block_id"] for x in b.blocks() if x["session_id"] == found["session_id"]] == [found["block_id"]], 30, "its terminal did not come back")
         return "made one from the palette, put it to sleep and woke it"
