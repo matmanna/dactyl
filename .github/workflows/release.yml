@@ -79,13 +79,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # zig_sha256: the shasum of ZIG_VERSION for this platform in https://ziglang.org/download/index.json
         include:
-          - { name: linux-x86_64, target: x86_64-unknown-linux-musl, runner: ubuntu-latest, minutes: 25 }
-          - { name: linux-aarch64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, minutes: 25 }
-          - { name: macos-aarch64, target: aarch64-apple-darwin, runner: macos-15, minutes: 25 }
-          - { name: windows-x86_64, target: x86_64-pc-windows-msvc, runner: windows-2022, minutes: 30 }
+          - name: linux-x86_64
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+            minutes: 25
+            zig: x86_64-linux
+            zig_sha256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
+          - name: linux-aarch64
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+            minutes: 25
+            zig: aarch64-linux
+            zig_sha256: ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17
+          - name: macos-aarch64
+            target: aarch64-apple-darwin
+            runner: macos-15
+            minutes: 25
+            zig: aarch64-macos
+            zig_sha256: b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489
+          - name: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            runner: windows-2022
+            minutes: 30
+            zig: x86_64-windows
+            zig_sha256: 68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e
     runs-on: ${{ matrix.runner }}
-    # the macos build takes about five minutes with a cache and more than ten without one
+    # the macos build takes more than ten minutes without a cache
     timeout-minutes: ${{ matrix.minutes }}
     defaults:
       run:
@@ -114,16 +135,28 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ env.ZIG_VERSION }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: core
-          key: release-${{ matrix.target }}
-          cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # a release build restores no cache
+      - name: Zig
+        env:
+          NAME: zig-${{ matrix.zig }}-${{ env.ZIG_VERSION }}
+          SHA256: ${{ matrix.zig_sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          dir=$RUNNER_TEMP/$NAME
+          cache=$GITHUB_WORKSPACE/.zig-cache
+          file=$NAME.tar.xz
+          sum=sha256sum
+          case $RUNNER_OS in
+            macOS) sum="shasum -a 256" ;;
+            Windows) file=$NAME.zip dir=$(cygpath -w "$dir") cache=$(cygpath -w "$cache") ;;
+          esac
+          curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://ziglang.org/download/$ZIG_VERSION/$file"
+          echo "$SHA256  $file" | $sum -c -
+          # windows' own tar reads a zip, the one in git bash does not
+          if [ "$RUNNER_OS" = Windows ]; then /c/Windows/System32/tar.exe -xf "$file"; else tar -xf "$file"; fi
+          echo "$dir" >> "$GITHUB_PATH"
+          echo "ZIG_GLOBAL_CACHE_DIR=$cache" >> "$GITHUB_ENV"
+          echo "ZIG_LOCAL_CACHE_DIR=$cache" >> "$GITHUB_ENV"
 
       # linux is static musl, so the binary does not depend on the runner's glibc
       - name: Build dactyl-core
@@ -176,6 +209,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # builds everything else and holds no secret. on a tag the files go to sign, on a manual run they are the result
   dist:
     needs: [reuse, core]
     # linux x86_64 is required. another platform that failed is left out of the release
@@ -183,7 +217,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
-      contents: write
+      contents: read
     defaults:
       run:
         shell: bash
@@ -194,42 +228,86 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: dactyl-core-*
           path: built
           merge-multiple: true
 
-      # builds the windows hc shim. a pinned action, not a package from pypi: this job holds the signing key
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ env.ZIG_VERSION }}
+      # builds the windows hc shim. the hash is the one in the core job
+      - name: Zig
+        env:
+          SHA256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
+        run: |
+          cd "$RUNNER_TEMP"
+          name=zig-x86_64-linux-$ZIG_VERSION
+          curl -fsSL --retry 5 --retry-all-errors -o "$name.tar.xz" "https://ziglang.org/download/$ZIG_VERSION/$name.tar.xz"
+          echo "$SHA256  $name.tar.xz" | sha256sum -c -
+          tar -xf "$name.tar.xz"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
 
       - name: Assemble release files
         env:
-          RELEASE_SIGNING_KEY: ${{ github.ref_type == 'tag' && secrets.RELEASE_SIGNING_KEY || '' }}
-          RELEASE_GPG_KEY: ${{ github.ref_type == 'tag' && secrets.RELEASE_GPG_KEY || '' }}
+          PACKAGE_REPOSITORY: ${{ github.ref_type == 'tag' && '1' || '' }}
         run: |
           ls -l built
           test -f built/dactyl-core-linux-x86_64.tar.gz
           for f in services/install/install.sh services/install/uninstall.sh core/distribution/install.sh; do sh -n "$f"; done
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            : "${RELEASE_SIGNING_KEY:?set the RELEASE_SIGNING_KEY secret}"
-            umask 077
-            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release_key"
-            unset RELEASE_SIGNING_KEY
-            export RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release_key"
-          fi
-          if [ -n "$RELEASE_GPG_KEY" ]; then
-            (umask 077; printf '%s\n' "$RELEASE_GPG_KEY" > "$RUNNER_TEMP/release_gpg")
-            export RELEASE_GPG_KEY_FILE="$RUNNER_TEMP/release_gpg"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error::set the RELEASE_GPG_KEY secret: see packaging/README.md"
-            exit 1
-          fi
-          unset RELEASE_GPG_KEY
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm createrepo-c apt-utils
           sh services/install/build-dist.sh built
-          rm -f "$RUNNER_TEMP/release_key" "$RUNNER_TEMP/release_gpg"
           (cd services/install/dist/releases && find . -type f | sort && cat core/latest.json)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.ref_type == 'tag' && 'releases-unsigned' || 'releases' }}
+          path: services/install/dist/releases
+          if-no-files-found: error
+          retention-days: 7
+
+  # the only job with the signing keys. it checks, signs and uploads: nothing is built, installed or restored from a cache
+  sign:
+    needs: dist
+    if: ${{ !cancelled() && needs.dist.result == 'success' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dactyl-core-*
+          path: built
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: releases-unsigned
+          path: services/install/dist/releases
+
+      - name: Check and sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "::error::set the RELEASE_SIGNING_KEY secret"; exit 1; }
+          [ -n "$RELEASE_GPG_KEY" ] || { echo "::error::set the RELEASE_GPG_KEY secret: see packaging/README.md"; exit 1; }
+          export RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release_key" RELEASE_GPG_KEY_FILE="$RUNNER_TEMP/release_gpg"
+          trap 'rm -f "$RELEASE_SIGNING_KEY_FILE" "$RELEASE_GPG_KEY_FILE"' EXIT
+          (
+            umask 077
+            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RELEASE_SIGNING_KEY_FILE"
+            printf '%s\n' "$RELEASE_GPG_KEY" > "$RELEASE_GPG_KEY_FILE"
+          )
+          unset RELEASE_SIGNING_KEY RELEASE_GPG_KEY
+          sh services/install/sign-dist.sh built
+          (cd services/install/dist/releases && find . -type f | sort)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -238,9 +316,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # without the token the files are deployed by hand: see services/install/README.md
+  # without the token the files are deployed by hand: see services/install/README.md
+  deploy:
+    needs: sign
+    if: ${{ !cancelled() && needs.sign.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: releases
+          path: services/install/dist/releases
+
+      - name: Files are the signed ones
+        working-directory: services/install/dist/releases
+        run: |
+          ssh-keygen -Y verify -q -f "$GITHUB_WORKSPACE/services/install/release-key.pub" -I dactyl-release -n dactyl-release \
+            -s SHA256SUMS.sig < SHA256SUMS
+          sha256sum --quiet --strict -c SHA256SUMS
+
       - name: Deploy get.dactyl.fly
-        if: github.event_name == 'push' && github.ref_type == 'tag'
         working-directory: services/install
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -252,8 +354,24 @@ jobs:
           fi
           npx --yes wrangler@4.176.0 deploy
 
+  publish:
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: releases
+          path: services/install/dist/releases
+
       - name: GitHub release
-        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -266,33 +384,68 @@ jobs:
 
   # points the flake at this release: its checksums exist only now
   nix:
-    needs: dist
-    if: ${{ !cancelled() && needs.dist.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
-      - name: Update, build and commit
+      - name: Update and build
         run: |
           sh packaging/nix/update.sh "$GITHUB_REF_NAME"
           nix flake check -L
+
+  # a job of its own: install-nix-action writes the job's token to nix.conf, and this one can push
+  nix-commit:
+    needs: nix
+    if: ${{ !cancelled() && needs.nix.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    # the commit is the repository owner's, by the address github links to their account
+    env:
+      GIT_AUTHOR_NAME: ${{ github.repository_owner }}
+      GIT_AUTHOR_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+      GIT_COMMITTER_NAME: ${{ github.repository_owner }}
+      GIT_COMMITTER_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Update and commit
+        id: commit
+        run: |
+          sh packaging/nix/update.sh "$GITHUB_REF_NAME"
           if git diff --quiet; then echo "already at $GITHUB_REF_NAME"; exit 0; fi
-          git -c user.name="Dactyl release" -c user.email="release@dactyl.fly" commit -m "nix: $GITHUB_REF_NAME" packaging/nix/release.json
+          git commit -m "nix: $GITHUB_REF_NAME" packaging/nix/release.json
+          echo "made=1" >> "$GITHUB_OUTPUT"
+
+      - name: Push
+        if: steps.commit.outputs.made == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config credential.helper '!gh auth git-credential'
           git pull --rebase origin main
           git push origin HEAD:main
 
   # the package downloads from get.dactyl.fly, so it follows the deploy. without AUR_SSH_KEY it is only built
   aur:
-    needs: dist
-    if: ${{ !cancelled() && needs.dist.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     uses: ./.github/workflows/aur.yml
     with:
       tag: ${{ github.ref_name }}

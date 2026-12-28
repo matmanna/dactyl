@@ -79,15 +79,20 @@ curl -fsSL https://get.dactyl.fly | sh
 - copy `core/schema/hc.openrpc.json` over `core/schema/released.openrpc.json`
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
-  - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), runs `build-dist.sh`, deploys this worker and creates a GitHub release
+  - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), assembles, signs, deploys this worker and creates a GitHub release
+    - `dist` runs `build-dist.sh` and holds no secret. it makes the hc shim, the packages and the apt and dnf repositories, unsigned
+    - `sign` is the only job with the two signing keys. it runs `sign-dist.sh`, which checks the files against `SHA256SUMS`, the dactyl-core builds and the checkout, then signs
+    - `deploy` holds the Cloudflare token and nothing else, and `publish` creates the GitHub release after it
+    - `sign` and `deploy` use the github environment `release`
+    - zig is downloaded and checked against the sha256 in the workflow: a new `ZIG_VERSION` needs new ones
   - when `core/` and `release.yml` are the same as in the release before it, that release's dactyl-core builds are checked against its signature and used again instead of built
   - a tag with a `-` in it becomes a prerelease
   - it needs the `RELEASE_SIGNING_KEY` secret (the private half of `release-key.pub`, an ssh ed25519 key), the `RELEASE_GPG_KEY` secret (see [packaging](../../packaging/README.md)), the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable
   - without the Cloudflare pair it warns and skips the deploy; the files stay in the run's `releases` artifact
-  - a manual run of the workflow builds the files and publishes nothing
+  - a manual run of the workflow on a branch builds the files, signs nothing and publishes nothing
 - by hand
   - `sh core/scripts/package <dactyl-core binary> built/dactyl-core-linux-x86_64.tar.gz`
-  - `sh services/install/build-dist.sh built` fills `dist/releases/` (`dist/` is not in git); with `RELEASE_SIGNING_KEY_FILE=<private key>` it also signs `SHA256SUMS`
+  - `sh services/install/build-dist.sh built` fills `dist/releases/` (`dist/` is not in git); with `RELEASE_SIGNING_KEY_FILE=<private key>` it also signs `SHA256SUMS`, through `sign-dist.sh`
   - `wrangler deploy` from this folder
 - a deploy replaces every file under `/releases/`: versions that are not rebuilt are gone
 

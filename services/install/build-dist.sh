@@ -1,8 +1,8 @@
 #!/bin/sh
 # Assembles dist/releases from built dactyl-core archives and the repo at HEAD.
 #   services/install/build-dist.sh <folder holding dactyl-core-<os>-<arch>.tar.gz and .zip>
-# RELEASE_SIGNING_KEY_FILE: an ssh private key. With it, SHA256SUMS is signed.
-# RELEASE_GPG_KEY_FILE: an armored gpg private key. With it, the apt and dnf repositories are made.
+# PACKAGE_REPOSITORY=1: also make the apt and dnf repositories, unsigned.
+# RELEASE_SIGNING_KEY_FILE, RELEASE_GPG_KEY_FILE: with either, sign-dist.sh signs the result. A gpg key also makes the repositories.
 # PACKAGE_XZ_LEVEL: 0 to 9, for test builds: see packaging/linux/build.sh.
 # DACTYL_APP_CACHE: a folder of already downloaded window app archives.
 set -eu
@@ -37,7 +37,7 @@ cp "$out/core/$core/manifest.json" "$out/core/latest.json"
 cp "$root/core/distribution/install.sh" "$root/core/distribution/install.ps1" "$out/core/"
 
 client=dactyl-client-$version.tar.gz
-git -C "$root" archive --format=tar.gz -o "$out/client/$client" HEAD clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE
+git -C "$root" archive --format=tar.gz -o "$out/client/$client" HEAD $(cat "$here/client.files")
 printf '{"version": "%s", "url": "%s", "sha256": "%s"}\n' "$version" "$base/client/$client" "$(sum "$out/client/$client")" > "$out/client/$channel.json"
 
 # the window app comes from herdr's release host, checked against app.lock. linux archives are
@@ -103,13 +103,18 @@ PY
 
 cp "$here/install.sh" "$here/uninstall.sh" "$here/install.ps1" "$here/uninstall.ps1" "$here/update.ps1" "$out/"
 
-# deb and rpm packages. the apt and dnf repositories need RELEASE_GPG_KEY_FILE
+# deb and rpm packages. sign-dist.sh signs them, not build.sh
+gpg_key=${RELEASE_GPG_KEY_FILE:-}
+unset RELEASE_GPG_KEY_FILE
+[ -z "$gpg_key" ] || export PACKAGE_REPOSITORY=1
 if ! ls "$out"/core/*/dactyl-core-linux-* >/dev/null 2>&1; then
     echo "build-dist: no linux dactyl-core, so no deb and rpm packages" >&2
+    gpg_key=
 elif command -v dpkg-deb >/dev/null 2>&1 && command -v rpmbuild >/dev/null 2>&1; then
     RELEASES_URL=$base sh "$root/packaging/linux/build.sh" "$out"
 else
     echo "build-dist: no dpkg-deb or rpmbuild, so no deb and rpm packages" >&2
+    gpg_key=
 fi
 
 for f in $(find "$out" -type f); do
@@ -118,10 +123,8 @@ for f in $(find "$out" -type f); do
 done
 
 (cd "$out" && find . -type f ! -name 'SHA256SUMS*' | sed 's#^\./##' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
-if [ -n "${RELEASE_SIGNING_KEY_FILE:-}" ]; then
-    ssh-keygen -Y sign -q -f "$RELEASE_SIGNING_KEY_FILE" -n dactyl-release "$out/SHA256SUMS"
-    ssh-keygen -Y verify -q -f "$here/release-key.pub" -I dactyl-release -n dactyl-release -s "$out/SHA256SUMS.sig" < "$out/SHA256SUMS" \
-        || fail "the signature does not verify against release-key.pub"
+if [ -n "${RELEASE_SIGNING_KEY_FILE:-}$gpg_key" ]; then
+    RELEASES_URL=$base RELEASE_GPG_KEY_FILE=$gpg_key sh "$here/sign-dist.sh" "$built"
     signed=signed
 else
     signed="not signed"

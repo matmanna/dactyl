@@ -37,7 +37,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    container: archlinux:base-devel
+    container: archlinux@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36 # base-devel, 2026-12-25
     steps:
       - name: Tools and the package's dependencies
         run: |
