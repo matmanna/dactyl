@@ -154,6 +154,7 @@ rm "$dir/config/dactyl/init.lua"
 
 python3 -B "$here/blocks.py"
 python3 -B "$here/rex_blocks.py"
+python3 -B "$here/plugin_state.py"
 python3 -B "$here/plugin_blocks.py"
 python3 -B "$here/sandbox.py"
 for f in api events more window; do grep -q '^ok' $f.out || echo "FAIL $f.lua printed no results" >> $f.out; done
