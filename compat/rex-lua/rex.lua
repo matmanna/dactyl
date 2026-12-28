@@ -2014,7 +2014,10 @@ local function exec_opts(opts, streaming)
   for k, v in pairs(opts or {}) do
     if type(v) == "function" and streaming and (k == "stdout" or k == "stderr") then
       next_callback = next_callback + 1
-      callbacks[next_callback] = v
+      callbacks[next_callback] = function(data)
+        live.stale = true
+        return v(data)
+      end
       o[k] = { callback = next_callback }
     elseif type(v) ~= "function" then
       o[k] = plain(v)
@@ -2569,6 +2572,8 @@ local function run_block()
   local scrolls = {}
   local function draw(saving)
     local ops = {}
+    -- output that comes from here on may miss this drawing, and then the host asks for another
+    live.stale = nil
     local frame = new_frame(ops, scrolls, 0, 0, self.width, self.height)
     drawing = true
     local ok, tree = pcall(def.draw, self, frame)
@@ -2586,6 +2591,7 @@ local function run_block()
   -- the state goes with the request for the next event: after the drawing is out, and before a callback can hang
   local function draw_and_wait(msg)
     draw()
+    msg.stale = live.stale
     local sent, reply = pcall(request_with_state, "block_next", msg)
     if not sent then
       unsaved = true

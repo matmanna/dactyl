@@ -1027,7 +1027,7 @@ class Block(lua.Host):
     def op_block_next(self, req):
         self.give_up_at = None
         self.keep_state(req)
-        self.idle = True
+        self.idle, self.stale = True, bool(req.get("stale"))
         try:
             return self.next_message(req.get("input"), req.get("wait"))
         finally:
@@ -1046,7 +1046,6 @@ class Block(lua.Host):
         """the next thing for the block to do. while a callback waits for an answer, only what belongs to the prompt,
         the size and the end are given, and the rest stays queued in its order. with a wait the plugin's own timers
         are held back, and the message that ends it comes in its turn"""
-        self.stale = False
         while True:
             self.pump(0)
             self.flush_cbs()
