@@ -423,7 +423,7 @@ def namedrop(b):
 
 def rexboard(b):
     start(b)
-    b.enter("printf '\\033]7501;state=blocked:kind=permission:app=codex:msg=cGljayBhIHRyZWU=\\007'")
+    b.enter("printf '\\033]7501;state=blocked:kind=permission:app=codex:msg=cGljayBhIHRyZWU=\\007'; cat")
 
     def runs():
         rows = json.loads(b.ok("rexboard", "ls", "--direct", "--json", timeout=40))
