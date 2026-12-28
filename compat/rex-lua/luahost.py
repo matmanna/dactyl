@@ -340,6 +340,8 @@ class Proc:
 class Host:
     def __init__(self, opts):
         self.opts = opts
+        # the rex command makes calls on a host that never runs a script
+        self.boot = {}
         self.dcore = find_dcore()
         self.core_conn = None
         self._features = None

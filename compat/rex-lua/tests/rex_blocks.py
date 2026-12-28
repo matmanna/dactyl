@@ -213,6 +213,11 @@ opened_here.append(address)
 until(lambda: "> alpha" in run("dcore", "read", address.split(":")[-1])[1], 15)
 called = subprocess.run([REX, "block", "call", "-b", address, "pick", '{"row": 2}'], env=env, capture_output=True, text=True, timeout=30)
 check("rex block call reaches a method added later", called.returncode == 0 and "beta" in called.stdout, (called.stdout, called.stderr))
+for given in (address, address.split(":")[-1]):
+    called = subprocess.run([REX, "api", "call", "block.method", json.dumps({"block_id": given, "method": "pick", "args": {"row": 3}})],
+                            env=env, capture_output=True, text=True, timeout=30)
+    check("rex api call block.method with the id %s" % given, called.returncode == 0 and "gamma" in called.stdout,
+          (called.stdout, called.stderr))
 for address in opened_here + [anchor]:
     run("dcore", "kill", address.split(":")[-1])
 check("closing the terminals ends their blocks", until(lambda: not run(BLOCK, "list")[1].strip()), run(BLOCK, "list"))
