@@ -56,7 +56,6 @@ a block is a program with your full permissions: it can read and write your file
 - a block that stops answering is ended a second after `ctrl+c` or after its terminal closes
 - what does not work yet
   - a block's `on_key` or `key` can return true for `ctrl+c` to keep it, then close its terminal instead
-  - `rex.on` inside a block file never fires, use the block's `on`
   - commands started with `rex.exec.start` get `SIGTERM` when the block closes. one that ignores it, or its own children, can stay
   - a block is not opened on another machine
 - `DACTYL_BLOCK_LOAD_LIMIT` is the number of seconds `dactyl-block types` waits for a file to load, 20 by default
