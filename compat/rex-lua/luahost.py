@@ -19,6 +19,7 @@ import blockapi
 import coreconn
 import rexasks
 import rexkeys
+import rexlayers
 import rexlayout
 import sandbox
 from rexlayout import EXTRA_EVENTS
@@ -70,6 +71,14 @@ API = {
     "session.set_block_label": ("rename a block", {**SESSION, "block_id": "string", "label": "string"}),
     "session.resize_pane": ("move the border between two blocks", {**SESSION, "before_block_id": "string", "after_block_id": "string",
                                                                    "direction": "string", "ratio": "number"}),
+    "session.new_layer": ("start a layout's blocks in a floating layer",
+                          {**SESSION, **LAYOUT, "bounds": "array", "window_id": "string?", "focus": "boolean?", "idempotency_key": "string?"}),
+    "session.float_block": ("move a block into a floating layer", {**SESSION, "block_id": "string", "bounds": "array"}),
+    "session.close_layer": ("end a floating layer's programs", {**SESSION, "layer_id": "string"}),
+    "session.resize_layer": ("move or resize a floating layer", {**SESSION, "layer_id": "string", "bounds": "array"}),
+    "session.set_layer_state": ("minimize a floating layer, or show it", {**SESSION, "layer_id": "string", "state": "string", "focus": "boolean?"}),
+    "session.raise_layer": ("move a floating layer to the front, or above another", {**SESSION, "layer_id": "string", "relative_layer_id": "string?"}),
+    "session.lower_layer": ("move a floating layer to the back, or below another", {**SESSION, "layer_id": "string", "relative_layer_id": "string?"}),
     "session.focus_block": ("focus a block in the window", {**SESSION, "block_id": "string"}),
     "session.focus_window": ("show a window", {**SESSION, "window_id": "string"}),
     "session.focus_direction": ("focus the block to one side", {**SESSION, "direction": "string", "wrap": "boolean?"}),
@@ -130,9 +139,7 @@ WINDOW_ONLY = {
 }
 
 NOT_YET = {
-    "new_layer": "floating layers", "close_layer": "floating layers", "float_block": "floating layers",
-    "resize_layer": "floating layers", "set_layer_state": "floating layers", "raise_layer": "floating layers",
-    "lower_layer": "floating layers", "own_block": "block owners", "disown_block": "block owners",
+    "own_block": "block owners", "disown_block": "block owners",
     "transfer_window": "call for this yet (use rex window move --to)", "attach_all": "attached clients",
     "bootstrap": "attached clients",
 }
@@ -339,7 +346,7 @@ class Proc:
         }
 
 
-class Host(rexasks.Asks):
+class Host(rexasks.Asks, rexlayers.Layers):
     @staticmethod
     def failure(text, raise_in_lua=True):
         return Failure(text, raise_in_lua)
@@ -1423,6 +1430,10 @@ class Host(rexasks.Asks):
         info = self.block_info(b["rec"])
         if b["window"]:
             info["placement"], info["window_id"] = "placed", b["window"]["id"]
+            info["layer_id"] = "layer:" + b["window"]["raw"]
+        elif rexlayers.parse(b):
+            layer = rexlayers.parse(b)
+            info["placement"], info["window_id"], info["layer_id"] = "placed", "window:" + layer["window"], layer["id"]
         return info
 
     def window_view(self, world, w):
@@ -1437,7 +1448,7 @@ class Host(rexasks.Asks):
                                 lambda node, n, nested: "split:%s/%d" % (node, n) if nested else "split:%s" % node)
         layer = {"layer_id": "layer:" + w["raw"], "kind": "tiled", "bounds": [0, 0, 1, 1], "layout": layout, "blocks": blocks}
         return {"window_id": w["id"], "label": w["label"], "blocks": blocks, "block_ids": ids, "focused_block_id": ids[0],
-                "layers": [layer]}
+                "layers": [layer] + [self.layer_view(x) for x in self.layers_of(world, w["session"]) if x["window"] == w["raw"]]}
 
     def shown(self):
         """what the window shows now, when this run may drive it"""
@@ -1788,14 +1799,14 @@ class Host(rexasks.Asks):
         return world, session, hit
 
     def session_close_window(self, args):
-        _, _, window = self.window_in(args)
-        for b in window["blocks"]:
+        world, session, window = self.window_in(args)
+        for b in window["blocks"] + [b for x in self.layers_of(world, session) if x["window"] == window["raw"] for b in x["blocks"]]:
             self.close_block(b["addr"])
         return {}
 
     def session_destroy(self, args):
-        _, _, session = self.target(args)
-        for b in session["blocks"] if session else []:
+        world, _, session = self.target(args)
+        for b in session["blocks"] + [b for x in self.layers_of(world, session) for b in x["blocks"]] if session else []:
             self.close_block(b["addr"])
         return {}
 
@@ -1905,7 +1916,7 @@ class Host(rexasks.Asks):
             rexlayout.materialize(doc, block["session"])
             rexlayout.remove(doc, addr)
 
-        self.label(addr, {"herdr.space": "", "herdr.tab": "", rexlayout.L_DETACHED: raw})
+        self.label(addr, {"herdr.space": "", "herdr.tab": "", rexlayout.L_DETACHED: raw, rexlayers.L_LAYER: ""})
         _, version = self.edit(change)
         return {"revision": version}
 
@@ -2122,7 +2133,9 @@ class Host(rexasks.Asks):
             key = payload.get("key") or payload.get("keybinding")
             if not key:
                 raise Failure("bad_request: a key event needs a key")
-            self.core.call("terminal.keys", {"terminal": addr, "keys": [str(key)]})
+            if payload.get("action") == "release":
+                return {}
+            self.core.call("terminal.keys", {"terminal": addr, "keys": [rexkeys.event_key(str(key), payload.get("mods"))]})
             return {}
         raise Failure("bad_request: dactyl-core takes paste and key events only")
 
@@ -2162,7 +2175,13 @@ class Host(rexasks.Asks):
         self.need_window("session." + name)
         wrap = bool(args.get("wrap"))
         if name == "focus_block":
-            self.herdr(["do", "pane.focus", json.dumps({"terminal": self.resolve(args.get("block_id"))})])
+            addr = self.resolve(args.get("block_id"))
+            block = next((b for b in self.world().blocks if b["addr"] == addr), None)
+            layer = rexlayers.parse(block) if block else None
+            if layer:
+                return self.session_set_layer_state({"session_id": block["rec"]["labels"][rexlayout.L_DETACHED],
+                                                     "layer_id": layer["id"], "state": "normal", "focus": True})
+            self.herdr(["do", "pane.focus", json.dumps({"terminal": addr})])
         elif name == "zoom_block":
             if args.get("block_id") and args.get("window_id"):
                 raise Failure("bad_request: send block_id or window_id, not both")
@@ -2529,6 +2548,14 @@ def main():
             print("exists: no")
             return
         return run_report(path, show)
+    if cmd == "layer":
+        # the window's own controls on a floating layer
+        try:
+            Host({"window": True}).session_set_layer_state(
+                {"session_id": rest[0], "layer_id": rest[1], "state": rest[2], "focus": rest[2] == "normal"})
+        except (Failure, IndexError) as e:
+            die(str(e))
+        return
     if cmd == "sync-keys":
         home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
 

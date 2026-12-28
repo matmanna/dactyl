@@ -12,6 +12,7 @@ import { welcomeOnce } from "./dactyl-welcome.js";
 import { followOptions } from "./dactyl-arrange.js";
 import { watchUpdates } from "./dactyl-update.js";
 import { watchMissed } from "./dactyl-missed.js";
+import { Layers } from "./dactyl-layers.js";
 import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { markState } from "./dactyl-unread.js";
@@ -108,6 +109,7 @@ export default class DactylTopbar extends View {
       this.adoptUntil = Date.now() + 1500;
     }
     this.keys = new KeyCommands();
+    this.layers = new Layers();
     this.colors = new TerminalColors();
     this.slots = new Slots();
     this.hops = new Hops();
@@ -181,6 +183,7 @@ export default class DactylTopbar extends View {
     this.keepLook(cx);
     this.colors.observe(cx);
     this.keys.observe();
+    this.layers.observe(cx);
     const options = JSON.stringify([shared("layout"), layoutOptions()]);
     if (options !== this.options && !checking()) {
       this.options = options;

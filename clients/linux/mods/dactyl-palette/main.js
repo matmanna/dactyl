@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
-  theme, themes, run, closeOverlay, props, commands, keys, spaces, machines, panes, layout, layouts,
+  theme, themes, run, closeOverlay, props, commands, keys, spaces, machines, panes, terminals, layout, layouts,
   layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
   notify, checking,
 } from "herdr";
@@ -22,7 +22,8 @@ import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { shortReason, restartable } from "./dactyl-blocks.js";
-import { listed, loadList, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
+import { layersOf } from "./dactyl-layers.js";
+import { listed, loadList, setLayer, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -418,6 +419,17 @@ function actionEntries(list, bound) {
   }
 }
 
+function layerEntries(list) {
+  for (const l of layersOf(terminals())) {
+    if (l.state !== "minimized") continue;
+    const t = terminals().find((x) => x.address === l.terminals[0]);
+    list.push({
+      id: `layer:${l.id}`, scope: "place", group: "Sessions", title: `Show ${t?.labels?.["rex.label"] || t?.name || t?.program?.name || "floating pane"}`, where: "floating panes",
+      topics: [], words: ["float", "minimized", "restore"], key: "", fn: (cx) => { setLayer(l, "normal", cx); },
+    });
+  }
+}
+
 function buildIndex() {
   const bound = boundKeys();
   const list = [];
@@ -429,6 +441,7 @@ function buildIndex() {
   lookEntries(list);
   blockEntries(list);
   actionEntries(list, bound);
+  layerEntries(list);
   for (const e of list) {
     e.aliases = aliasesFor(e.topics, e.words);
     e.keyLabel = formatChord(e.key);
@@ -572,12 +585,12 @@ export default class DactylPalette extends View {
     // a block takes a moment to start, and a second enter would start another
     if (this.running) return;
     this.running = true;
-    cx.spawn(async () => {
+    cx.spawn(async (cx) => {
       await remember(e.id);
       let failed = null;
       if (e.option) failed = await saveSettings(choicesOf(e)[0].edit);
       else if (e.spec) failed = await saveSettings((p) => writeSetting(p, e.spec, !e.now));
-      else if (e.fn) failed = (await e.fn()) ?? null;
+      else if (e.fn) failed = (await e.fn(cx)) ?? null;
       if (failed) notify({ title: failed, level: "error" });
       this.dismiss();
       for (const [name, args] of e.steps ?? []) {

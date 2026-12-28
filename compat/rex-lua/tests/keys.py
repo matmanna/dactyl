@@ -24,6 +24,8 @@ for rex, window in (("cmd+shift+d", "shift-super-d"), ("ctrl+space>f", "ctrl-spa
                     ("ctrl+shift+/", "ctrl-?"), ("alt+return", "alt-enter"), ("ctrl+-", "ctrl--"), ("ctrl+=", "ctrl-="),
                     ("ctrl+>", "ctrl->"), ("ctrl+[arrowleft]", "ctrl-left"), ("G", "shift-g")):
     eq(rex, rexkeys.window_key(rex), window)
+eq("a key event's parts", [rexkeys.event_key(*a) for a in (("key_h", "ctrl"), ("ctrl+h",), ("enter",), ("digit_1", ["alt", "shift"]))],
+   ["ctrl+h", "ctrl+h", "enter", "alt+shift+1"])
 eq("two spellings of a press are one key", rexkeys.norm("ctrl-?"), rexkeys.norm("shift-ctrl-/"))
 ids = [rexkeys.binding_id({"key": k}) for k in ("ctrl+[", "ctrl+]", "ctrl+b>c", "ctrl+b", "ctrl+-", "ctrl+_")]
 eq("every key has an id of its own", len(set(ids)), len(ids))

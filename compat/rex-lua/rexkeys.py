@@ -82,6 +82,15 @@ def window_key(key):
     return " ".join(out)
 
 
+def event_key(key, mods=None):
+    """a key event's key ("key_h" and "ctrl", or "ctrl+h") as dactyl-core takes it"""
+    name = re.sub(r"^(?:key|digit)_(?=\w$)", "", key)
+    if not mods or "+" in name[:-1]:
+        return name
+    given = mods if isinstance(mods, list) else re.split(r"[+,\s]+", str(mods))
+    return "+".join([MODS.get(m.lower(), m.lower()) for m in given if m] + [name])
+
+
 def binding_id(binding):
     """must match the id rex.lua makes"""
     text = (binding.get("mode") + "/" if binding.get("mode") else "") + binding["key"]

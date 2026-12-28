@@ -61,6 +61,11 @@ function tell(list) {
   });
 }
 
+export const setLayer = (layer, state, cx) => cx.spawn(async () => {
+  const r = await lua(["layer", layer.session, layer.id, state], 20000).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+  if (r.code !== 0) notify({ title: "Floating pane", body: said(r).split("\n")[0], level: "error" });
+});
+
 const said = (r) => (r.stderr || r.stdout || "").trim().replace(/^Error: /, "") || `It stopped with code ${r.code}`;
 
 // shows the key panel in a mode, in place of one that is open

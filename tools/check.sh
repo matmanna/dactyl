@@ -15,7 +15,7 @@ syntax() {
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py clients/linux/browser/*.py clients/linux/browser/dactyl-browser \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/luahost.py compat/rex-lua/luablock.py compat/rex-lua/rexlayout.py compat/rex-lua/rexkeys.py compat/rex-lua/rexasks.py compat/rex-lua/sandbox.py compat/rex-lua/plugins.py compat/rex-lua/rexplugin.py compat/rex-lua/blockapi.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py compat/rex-lua/coreconn.py services/install/test-windows.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/luahost.py compat/rex-lua/luablock.py compat/rex-lua/rexlayout.py compat/rex-lua/rexkeys.py compat/rex-lua/rexasks.py compat/rex-lua/rexlayers.py compat/rex-lua/sandbox.py compat/rex-lua/plugins.py compat/rex-lua/rexplugin.py compat/rex-lua/blockapi.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py compat/rex-lua/coreconn.py services/install/test-windows.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
@@ -32,6 +32,7 @@ mods() {
   node clients/linux/tools/test-git.mjs
   node clients/linux/tools/test-go.mjs
   node clients/linux/tools/test-keys.mjs
+  node clients/linux/tools/test-layers.mjs
   node clients/linux/tools/test-menus.mjs
   node clients/linux/tools/test-motion.mjs
   node clients/linux/tools/test-settings.mjs
