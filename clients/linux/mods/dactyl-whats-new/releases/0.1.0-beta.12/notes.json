@@ -1,0 +1,40 @@
+{
+  "summary": "Answer agents from the activity list, open web pages in a pane, and drag tabs into order.",
+  "picture": "card.webp",
+  "highlights": [
+    {
+      "title": "Answer agents from Activity",
+      "text": "Press Ctrl+Shift+. to see the agents that wait for you. Pick an option by its number, or press R to write a reply.",
+      "clip": "reply.webp",
+      "still": "reply-still.webp",
+      "seconds": 8.3
+    },
+    {
+      "title": "Web pages in a pane",
+      "text": "Open Browser from the command palette to read a page beside the terminal that serves it. Ctrl-click a link in a terminal to open it there.",
+      "clip": "browser.webp",
+      "still": "browser-still.webp",
+      "seconds": 6.6
+    },
+    {
+      "title": "Drag tabs into order",
+      "text": "Drag a tab along the bar to move it. Ctrl+Shift+Up and Ctrl+Shift+Down move the tab you are in, and the order stays after a restart.",
+      "clip": "tabs.webp",
+      "still": "tabs-still.webp",
+      "seconds": 5.6
+    },
+    {
+      "title": "Worktrees from one list",
+      "text": "Ctrl+Alt+G lists the git worktrees of the folder you are in. Type a branch name to create one, rename it with Ctrl+R, or delete it with Ctrl+D.",
+      "clip": "worktrees.webp",
+      "still": "worktrees-still.webp",
+      "seconds": 7.7
+    }
+  ],
+  "also": [
+    "Dactyl works with plugins written for Rex. Add plugin in the command palette takes a GitHub link, and dactyl plugin add does the same in a terminal. Settings > Blocks lists them.",
+    "A plugin's tab can run on another machine: one with dactyl-core, one with a Rex server, or one you only reach over ssh.",
+    "rex -S HOST runs a rex command on another machine.",
+    "Move tab left and Move tab right are in a tab's right-click menu."
+  ]
+}

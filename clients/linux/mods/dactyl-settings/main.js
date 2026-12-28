@@ -16,6 +16,7 @@ import { following, setFollowing } from "./dactyl-colors.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { KeysPanel } from "./keys-panel.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
+import { offering, setOffering } from "./dactyl-news.js";
 import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { behaviorRows } from "./rows-behavior.js";
 import { blockListRows, blockSettingRows, showBlock } from "./rows-blocks.js";
@@ -284,6 +285,11 @@ export default class DactylSettings extends View {
     } else {
       add("about", "version", version || "Dactyl", { type: "info", shown: updates()?.app?.version ? `herdr-app ${updates().app.version}` : "" }, { words: "version" });
     }
+    add("about", "whats_new", "What's new", button("Open", (cx) => this.command(cx, "mod.open", { name: "dactyl-whats-new" })), { words: "release notes changes changelog" });
+    add("about", "whats_new_offer", "Offer what's new after an update", toggle(offering(), (cx, on) => {
+      setOffering(on);
+      cx.notify();
+    }), { words: "release notes changes changelog card popup" });
     if (this.choice) add("about", "telemetry", "Share anonymous usage data", toggle(this.choice.share, (cx, on) => {
       this.choice = { ...this.choice, share: on };
       cx.spawn(async (cx) => {
