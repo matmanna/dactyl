@@ -2,9 +2,11 @@
 import fcntl
 import json
 import os
+import select
 import shutil
 import subprocess
 import sys
+import time
 
 NAMES = {
     "chrome": ("google-chrome-stable", "google-chrome"), "chromium": ("chromium", "chromium-browser"),
@@ -127,13 +129,28 @@ class Chrome:
         return events
 
     def close(self):
+        """asks chromium to leave, which is when it writes its newest cookies, and stops it when it does not"""
+        try:
+            self.send("Browser.close")
+            end = time.monotonic() + 3
+            while self.proc.poll() is None and time.monotonic() < end:
+                # a chromium that cannot write its last pictures would not leave
+                select.select([self.inp], [], [], 0.05)
+                self.listen()
+                try:
+                    os.read(self.inp, 1 << 20)
+                except OSError:
+                    pass
+        except (Closed, OSError, ValueError):
+            pass
         for fd in (self.out, self.inp):
             try:
                 os.close(fd)
             except OSError:
                 pass
         try:
-            self.proc.terminate()
+            if self.proc.poll() is None:
+                self.proc.terminate()
             self.proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             self.proc.kill()

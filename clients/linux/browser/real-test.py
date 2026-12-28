@@ -165,6 +165,20 @@ def main_browser(binary, folder, port):
     run.close()
 
 
+def keeps_logins(env, port):
+    """a cookie set just before the pane closes is there in the next pane"""
+    for page, title in (("set", "set"), ("who", "who=main")):
+        pane = Pane(env, f"127.0.0.1:{port}/{page}")
+        try:
+            pane.until(f"the next pane shows {title}", lambda: pane.title == title)
+            pane.keys(b"\x11")
+            pane.until("and leaves", lambda: pane.code is not None, 10)
+        finally:
+            if pane.code is None:
+                os.kill(pane.pid, 15)
+                os.waitpid(pane.pid, 0)
+
+
 def with_main_browser(env, port):
     folder = env["HOME"] + "/main"
     main_browser(chrome.find(), folder, port)
@@ -254,6 +268,7 @@ def main():
         assert pane.out.rstrip().endswith(b"\x1b[?1049l"), pane.out[-40:]
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.endswith(".sock")]
         print("ok   the terminal is put back and the socket is gone")
+        keeps_logins(env, server.server_address[1])
         with_main_browser(env, server.server_address[1])
     finally:
         if pane.code is None:
