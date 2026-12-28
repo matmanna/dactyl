@@ -504,11 +504,7 @@ async fn read_frames(
                 let pending = crate::api::begin_read(conn, &request);
                 let (core, conn) = (core.clone(), conn.clone());
                 let call_peer = network.cloned();
-                let lifecycle = matches!(request["method"].as_str(), Some("server.stop" | "server.restart"));
                 let call = async move {
-                    if lifecycle && call_peer.as_ref().is_some_and(|peer| !peer.trusted()) {
-                        return;
-                    }
                     let handled = handle(&core, Some(&conn), call_peer.as_ref(), None, &payload).await;
                     drop(pending);
                     finish_handled(
@@ -525,8 +521,7 @@ async fn read_frames(
                     call.await;
                     continue;
                 }
-                // Once an authorized stop/restart starts, finish it locally even if the network peer leaves.
-                let peer_closed = (!lifecycle).then_some(network).flatten().map(crate::network::Peer::closed);
+                let peer_closed = network.map(crate::network::Peer::closed);
                 inflight.spawn(request, |_| async move {
                     if let Some(peer_closed) = peer_closed {
                         tokio::select! { biased; () = peer_closed => {}, () = call => {} }
@@ -665,7 +660,7 @@ async fn handle(
         let err = RpcError::invalid_request("missing method");
         return reply(rpc::response(request["id"].clone(), Err(err)));
     };
-    let call = api::Call { core, conn, peer, plain, can_wait: true };
+    let call = api::Call { core, conn, peer, plain, can_wait: true, agents_only: false };
     let params = crate::remote::from_peer(core, conn, request["params"].clone());
     let network = conn.is_some_and(|conn| conn.network);
     let admin_invite = matches!(method, "network.invite.create" | "network.invite.list" | "network.invite.cancel");
@@ -685,6 +680,7 @@ async fn handle(
             && !admin_invite
             && (method == "hello"
                 || method.starts_with("network.")
+                || (method.starts_with("server.") && method != "server.status")
                 || (method.starts_with("machine.") && method != "machine.exec")) =>
         {
             Err(RpcError::new("denied", "this method is unavailable over a network line", ""))

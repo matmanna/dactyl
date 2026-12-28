@@ -237,19 +237,21 @@ pub fn tell_peer(core: &Core, st: &mut State, parent: &str, notes: &[String]) {
     }
 }
 
+/// The machines `parent` started work on, also those that may no longer call back.
+pub(crate) fn machines_with_children(st: &State, parent: u32) -> Vec<Machine> {
+    let Some(t) = st.reg.terminals.get(&parent) else { return Vec::new() };
+    let there = |m: &&Machine| {
+        crate::remote::grant_key(st.network_id, m)
+            .is_some_and(|k| t.afar.contains(&k) || t.afar_children.contains_key(&k))
+    };
+    st.machines.iter().filter(there).cloned().collect()
+}
+
 /// A parent here finished: machines it started work on end its children that
 /// asked to die with it (once the line is back, if it is down).
 pub fn orphaned_afar(core: &Core, st: &mut State, parent: u32) {
-    let afar = st.reg.terminals.get(&parent).map(|t| t.afar.clone()).unwrap_or_default();
-    let network_id = st.network_id;
     let message = json!({"jsonrpc": "2.0", "method": "$/orphaned", "params": {"parent": format!("{}/{}", core.info.id, crate::terminals::address(parent))}});
-    let targets: Vec<String> = st
-        .machines
-        .iter()
-        .filter(|m| crate::remote::grant_key(network_id, m).is_some_and(|k| afar.contains(&k)))
-        .map(|m| m.id.clone())
-        .collect();
-    for id in targets {
+    for Machine { id, .. } in machines_with_children(st, parent) {
         match st.lines.get(&id) {
             Some(LineState::Connected(line)) => line.message(&message),
             _ => st.machine_outbox.entry(id).or_default().push(message.clone()),
@@ -574,8 +576,41 @@ pub async fn forward_to(core: &Core, to: &To, method: &str, params: Value) -> Re
             };
             let deadline = deadline_for(core, method, &params) + draft;
             let reply = line.call(name, method, params, deadline).await?;
-            Ok(if method.starts_with("doc.") { reply } else { localize(core, name, &[calls_me.as_str()], reply) })
+            if method.starts_with("doc.") {
+                return Ok(reply);
+            }
+            localize_reply(core, name, &[calls_me.as_str()], reply)
         }
+    }
+}
+
+/// Refuses a reply that gives the address of one of our terminals as `name`'s.
+pub(super) fn check_reply(core: &Core, name: &str, aliases: &[&str], reply: &Value) -> Result<(), RpcError> {
+    if !names_ours(core, aliases, reply) {
+        return Ok(());
+    }
+    let message = format!("{name} answered with the address of a terminal on this machine");
+    Err(RpcError::new("unavailable", message, ""))
+}
+
+pub(super) fn localize_reply(core: &Core, name: &str, aliases: &[&str], reply: Value) -> Result<Value, RpcError> {
+    check_reply(core, name, aliases, &reply)?;
+    Ok(localize(core, name, aliases, reply))
+}
+
+fn is_us(core: &Core, aliases: &[&str], prefix: &str) -> bool {
+    prefix == core.info.id || prefix == core.info.name || aliases.contains(&prefix)
+}
+
+fn names_ours(core: &Core, aliases: &[&str], v: &Value) -> bool {
+    match v {
+        // Label names are the client's.
+        Value::Object(o) => o.iter().any(|(k, v)| match v {
+            Value::String(s) if k == "address" => s.split_once('/').is_some_and(|(p, _)| is_us(core, aliases, p)),
+            _ => k != "labels" && names_ours(core, aliases, v),
+        }),
+        Value::Array(a) => a.iter().any(|v| names_ours(core, aliases, v)),
+        _ => false,
     }
 }
 
@@ -605,9 +640,7 @@ pub(super) fn map_addresses(v: &mut Value, map: &dyn Fn(&str) -> String) {
 pub(super) fn localize_in(core: &Core, st: &State, name: &str, aliases: &[&str], mut v: Value) -> Value {
     let map = |s: &str| match s.split_once('/') {
         None => format!("{name}/{s}"),
-        Some((prefix, rest)) if prefix == core.info.id || prefix == core.info.name || aliases.contains(&prefix) => {
-            rest.to_string()
-        }
+        Some((prefix, rest)) if is_us(core, aliases, prefix) => rest.to_string(),
         Some((prefix, rest)) => match st.machines.iter().find(|m| m.id == prefix) {
             Some(m) => format!("{}/{rest}", m.name),
             None => s.to_string(),

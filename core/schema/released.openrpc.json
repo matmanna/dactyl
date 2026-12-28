@@ -627,6 +627,52 @@
         ],
         "type": "object"
       },
+      "MachineCallback": {
+        "description": "A terminal here that a machine may type into, read and wait on.",
+        "properties": {
+          "id": {
+            "description": "What the access is kept under: the machine's core id, or its network key.",
+            "type": "string"
+          },
+          "machine": {
+            "description": "The machine's name here, unless it was removed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "terminal": {
+            "type": "string"
+          },
+          "terminal_name": {
+            "description": "The terminal's name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "terminal",
+          "id"
+        ],
+        "type": "object"
+      },
+      "MachineCallbacksResult": {
+        "properties": {
+          "callbacks": {
+            "description": "The access there is, or with `revoke` what was taken away.",
+            "items": {
+              "$ref": "#/components/schemas/MachineCallback"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "callbacks"
+        ],
+        "type": "object"
+      },
       "MachineListResult": {
         "properties": {
           "machines": {
@@ -897,6 +943,13 @@
           },
           "key": {
             "type": "string"
+          },
+          "note": {
+            "description": "What the block does not stop, when the device is an admin.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2391,7 +2444,7 @@
       "name": "Apache-2.0"
     },
     "title": "dactyl-core",
-    "version": "0.1.25"
+    "version": "0.1.26"
   },
   "methods": [
     {
@@ -4373,7 +4426,7 @@
       }
     },
     {
-      "description": "Press the stop key (esc if it reports status, else ctrl+c), then report what was observed. Never escalates.",
+      "description": "Press the stop key (esc if it reports status, else ctrl+c), then report what was observed. Never escalates. `unless_blocked` refuses a blocked program.",
       "errors": [
         {
           "code": -32000,
@@ -4402,6 +4455,20 @@
             "kind": "unavailable"
           },
           "message": "unavailable"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "needs_update"
+          },
+          "message": "needs_update"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "blocked"
+          },
+          "message": "blocked"
         },
         {
           "code": -32602,
@@ -4441,6 +4508,15 @@
               "number",
               "null"
             ]
+          }
+        },
+        {
+          "description": "Press nothing if the program is blocked (the key would answer its dialog).",
+          "name": "unless_blocked",
+          "required": false,
+          "schema": {
+            "description": "Press nothing if the program is blocked (the key would answer its dialog).",
+            "type": "boolean"
           }
         }
       ],
@@ -6039,6 +6115,83 @@
       }
     },
     {
+      "description": "List which machines may type into, read and wait on which terminals here, because work was started there from them. `revoke` takes that away. Local only.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "machine.callbacks",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "Only this machine: its name, or the id shown for one that was removed.",
+          "name": "machine",
+          "required": false,
+          "schema": {
+            "description": "Only this machine: its name, or the id shown for one that was removed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "Take the access away. Name the machine. Its programs keep running, and\na later `run --on` from the terminal gives access again.",
+          "name": "revoke",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "Take the access away. Name the machine. Its programs keep running, and\na later `run --on` from the terminal gives access again.",
+            "type": "boolean"
+          }
+        },
+        {
+          "description": "Only this terminal here.",
+          "name": "terminal",
+          "required": false,
+          "schema": {
+            "description": "Only this terminal here.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/MachineCallbacksResult"
+        }
+      }
+    },
+    {
       "description": "Update a network device's inbound/outbound scope, admin role, or expiry (admins only).",
       "errors": [
         {
@@ -6149,7 +6302,7 @@
       }
     },
     {
-      "description": "Block or unblock a network device locally on this core.",
+      "description": "Block or unblock a network device's key on this core. Does not stop an admin, who can add another device: `note` says so.",
       "errors": [
         {
           "code": -32000,

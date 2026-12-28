@@ -21,6 +21,12 @@ CONTROL = "rex.control.v1"
 TERMINAL = "rex.data.terminal.v1"
 TERMINAL_CREATOR = "com.superlogical.terminal"
 SHELL_FLAVOR = TERMINAL_CREATOR + ".shell"
+# rex 1.0.1 sends at most 1 MiB in a message; a newer server may allow more
+MAX_MESSAGE, MAX_HEAD, MAX_NOTE, MAX_SCREEN = 8 << 20, 16384, 1 << 20, 64 << 20
+# events kept while nobody has read them, together no more bytes than one message
+MAX_EVENTS = 10000
+# seconds: for the first reply (ssh logs in and rex starts), with nothing arriving, and for one whole answer
+FIRST_WAIT, QUIET_WAIT, ANSWER_WAIT = 60, 30, 120
 
 
 class Fail(Exception):
@@ -46,6 +52,18 @@ def host_of(server):
     return m.group(1).split("@")[-1].strip("[]") if m else server
 
 
+def folder_of(server, path):
+    """a folder on the server, for the window to show. the window also starts shells and runs git in the folder
+    it is given, so one that exists here too gets the server's name in front"""
+    path = "".join(ch for ch in str(path or "") if ch.isprintable())[:1024]
+    if not path.startswith("/"):
+        return ""
+    path = os.path.normpath("/" + path.lstrip("/"))
+    if server.startswith("unix://") or not os.path.lexists(path):
+        return path
+    return "/%s:%s" % (host_of(server), path)
+
+
 def explain(status, said, host):
     """why ssh or rex ended, for a person"""
     low = said.lower()
@@ -69,12 +87,24 @@ def explain(status, said, host):
 class Pipe:
     def __init__(self, server, rex="rex"):
         self.proc = self.sock = None
+        self.patience = QUIET_WAIT
         if server.startswith("unix://"):
             self.sock = socket.socket(socket.AF_UNIX)
-            try:
-                self.sock.connect(server[len("unix://"):])
-            except OSError as e:
-                raise Fail("cannot reach the Rex server at %s: %s" % (server, e))
+            self.sock.setblocking(False)
+            end = time.monotonic() + QUIET_WAIT
+            while True:
+                try:
+                    self.sock.connect(server[len("unix://"):])
+                    break
+                except BlockingIOError as e:
+                    # the server has not taken the connections before this one
+                    if time.monotonic() > end:
+                        self.sock.close()
+                        raise Fail("cannot reach the Rex server at %s: %s" % (server, e))
+                    time.sleep(0.05)
+                except OSError as e:
+                    self.sock.close()
+                    raise Fail("cannot reach the Rex server at %s: %s" % (server, e))
             self.rfd = self.wfd = self.sock.fileno()
             return
         m = SERVER.fullmatch(server)
@@ -96,6 +126,7 @@ class Pipe:
                  "sh -c %s %s" % (shlex.quote(remote), shlex.quote(rex))]
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         self.rfd, self.wfd = self.proc.stdout.fileno(), self.proc.stdin.fileno()
+        os.set_blocking(self.wfd, False)
 
     def why(self):
         if not self.proc:
@@ -107,15 +138,26 @@ class Pipe:
         said = self.proc.stderr.read().decode("utf-8", "replace") if self.proc.returncode is not None else ""
         return explain(self.proc.returncode, said, self.host)
 
+    def ready(self, seconds):
+        """whether a read has something to return within this time. a closed pipe has"""
+        return self.rfd < 0 or bool(select.select([self.rfd], [], [], max(0, seconds))[0])
+
     def read(self):
-        try:
-            return os.read(self.rfd, 65536)
-        except OSError:
-            return b""
+        while True:
+            try:
+                return os.read(self.rfd, 65536)
+            except BlockingIOError:
+                select.select([self.rfd], [], [])
+            except OSError:
+                return b""
 
     def write(self, data):
         while data:
-            data = data[os.write(self.wfd, data):]
+            try:
+                data = data[os.write(self.wfd, data):]
+            except BlockingIOError:
+                if not select.select([], [self.wfd], [], self.patience)[1]:
+                    raise TimeoutError("the Rex server takes no more data")
 
     def close(self):
         try:
@@ -127,18 +169,26 @@ class Pipe:
                 self.proc.wait(2)
         except (OSError, subprocess.TimeoutExpired):
             pass
+        # the numbers can belong to other files from here on
+        self.rfd = self.wfd = -1
 
 
 # ---- websocket client (RFC 6455), no extensions, over a Pipe
 
 class WS:
     def __init__(self, pipe, path, protocol):
-        self.pipe, self.buf, self.parts, self.closed = pipe, b"", [], None
+        self.pipe, self.buf, self.closed = pipe, bytearray(), None
+        self.op, self.parts = None, bytearray()
         key = base64.b64encode(os.urandom(16)).decode()
         pipe.write(("GET %s HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                     "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n\r\n"
                     % (path, key, protocol)).encode())
-        while b"\r\n\r\n" not in self.buf:
+        until = time.monotonic() + FIRST_WAIT
+        while b"\r\n\r\n" not in self.buf[:MAX_HEAD]:
+            if len(self.buf) >= MAX_HEAD:
+                pipe.close()
+                raise Fail("the Rex server's first reply is longer than %d bytes" % MAX_HEAD)
+            self.wait(until, FIRST_WAIT)
             chunk = pipe.read()
             if not chunk:
                 raise Fail(pipe.why())
@@ -151,6 +201,21 @@ class WS:
     def fileno(self):
         return self.pipe.rfd
 
+    def give_up(self, text, code=1006):
+        """ends a connection that cannot go on. a pane then makes a new one and reads everything again"""
+        if code == 1006:
+            self.pipe.close()
+        else:
+            self.close(code)
+        self.closed = (code, text)
+        raise Fail(text)
+
+    def wait(self, until, quiet=None):
+        """returns when there is something to read, or gives up"""
+        quiet = QUIET_WAIT if quiet is None else quiet
+        if not self.pipe.ready(min(quiet, until - time.monotonic())):
+            self.give_up("The Rex server stopped answering.")
+
     def send(self, opcode, payload=b""):
         mask = os.urandom(4)
         n = len(payload)
@@ -158,12 +223,17 @@ class WS:
                                          bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else
                                          bytes([0x80 | 127]) + struct.pack(">Q", n))
         body = bytes(b ^ mask[i & 3] for i, b in enumerate(payload)) if n < 4096 else _mask(payload, mask)
-        self.pipe.write(head + mask + body)
+        try:
+            self.pipe.write(head + mask + body)
+        except TimeoutError:
+            self.give_up("The Rex server stopped answering.")
 
     def close(self, code=1000):
+        # a server that reads nothing must not hold up the end
+        self.pipe.patience = 1
         try:
             self.send(8, struct.pack(">H", code))
-        except OSError:
+        except (OSError, Fail):
             pass
         self.pipe.close()
 
@@ -189,28 +259,34 @@ class WS:
                 if len(self.buf) < 10:
                     break
                 n, at = struct.unpack(">Q", self.buf[2:10])[0], 10
+            op = b0 & 0x0F
+            if n > MAX_MESSAGE or (op < 8 and len(self.parts) + n > MAX_MESSAGE):
+                self.give_up("the Rex server sent a message longer than %d bytes" % MAX_MESSAGE, 1009)
             if len(self.buf) < at + n:
                 break
-            payload, self.buf = self.buf[at:at + n], self.buf[at + n:]
-            op = b0 & 0x0F
+            payload = bytes(self.buf[at:at + n])
+            del self.buf[:at + n]
             if op == 9:
                 self.send(10, payload)
             elif op == 8:
                 code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else 1005
                 self.closed = (code, payload[2:].decode("utf-8", "replace"))
             elif op in (0, 1, 2):
-                self.parts.append((op, payload))
+                self.op = op if self.op is None else self.op
+                self.parts += payload
                 if b0 & 0x80:
-                    out.append((self.parts[0][0], b"".join(p for _, p in self.parts)))
-                    self.parts = []
+                    out.append((self.op, bytes(self.parts)))
+                    self.op, self.parts = None, bytearray()
         return out
 
-    def next(self):
-        """Block until one whole message arrives."""
+    def next(self, until=None):
+        """Block until one whole message arrives, no later than `until`."""
+        until = time.monotonic() + ANSWER_WAIT if until is None else until
         ready = self.frames()
         while not ready:
             if self.closed:
                 raise Fail("the Rex server closed the connection: %s %s" % self.closed)
+            self.wait(until)
             ready = self.pump()
         self.held = getattr(self, "held", []) + ready[1:]
         return ready[0]
@@ -227,7 +303,8 @@ def _mask(payload, mask):
 class Control:
     def __init__(self, server, rex):
         self.ws = WS(Pipe(server, rex), "/api/control", CONTROL)
-        self.n, self.events = 0, []
+        self.n, self.events, self.size = 0, [], 0
+        self.asked = {}  # requests with no answer yet, oldest first, and when each was sent
         self.flavors = None
         self.send({"type": "hello", "api_revision": REVISION, "api_min_revision": 0,
                    "client": {"kind": "cli", "name": "dactyl-rex", "version": VERSION}})
@@ -243,15 +320,27 @@ class Control:
     def request(self, method, payload=None):
         self.n += 1
         rid = str(self.n)
+        self.asked[rid] = time.monotonic()
         self.send({"type": "request", "id": rid, "method": method, "payload": payload or {}})
         return rid
+
+    def overdue(self):
+        """gives up when a request that nobody waits for in `call` got no answer. for when nothing is left to read"""
+        if self.asked and time.monotonic() - next(iter(self.asked.values())) > ANSWER_WAIT:
+            self.ws.give_up("The Rex server stopped answering.")
 
     def take(self, raw):
         """One message off the wire. Returns a response; events are queued."""
         msg = json.loads(raw)
         if msg.get("type") == "event":
+            self.size = len(raw) + (self.size if self.events else 0)
+            if len(self.events) >= MAX_EVENTS or self.size > MAX_MESSAGE:
+                self.ws.give_up("the Rex server sent more than %d events or %d bytes of them at once" % (MAX_EVENTS, MAX_MESSAGE), 1009)
             self.events.append(msg.get("payload") or {})
-        return msg if msg.get("type") == "response" else None
+        if msg.get("type") != "response":
+            return None
+        self.asked.pop(msg.get("id"), None)
+        return msg
 
     def call(self, method, payload=None):
         got = self.call_all(method, [payload])[0]
@@ -265,9 +354,10 @@ class Control:
         # 64 is the most sessions rex 1.0.1 keeps. more at once could fill the pipe both ways
         for at in range(0, len(payloads), 64):
             waiting = {self.request(method, p) for p in payloads[at:at + 64]}
+            until = time.monotonic() + ANSWER_WAIT
             while waiting:
                 held = getattr(self.ws, "held", [])
-                op, raw = held.pop(0) if held else self.ws.next()
+                op, raw = held.pop(0) if held else self.ws.next(until)
                 msg = self.take(raw)
                 if not msg or msg.get("id") not in waiting:
                     continue
@@ -425,6 +515,8 @@ class Stream:
                 continue
             end = rest.find(b"\x1b\\")
             if end < 0:
+                if len(rest) > MAX_NOTE:
+                    raise Fail("the Rex server sent a terminal message longer than %d bytes" % MAX_NOTE)
                 self.hold = rest
                 break
             try:
@@ -458,6 +550,8 @@ def screen(ctl, session, block, plugin=False):
         if not more.get("data"):
             break
         text += more["data"]
+        if len(text) > MAX_SCREEN:
+            raise Fail("the terminal's screen is longer than %d characters" % MAX_SCREEN)
         if more.get("eof"):
             break
     return b"\x1b[H\x1b[2J\x1b[3J" + text.encode()
@@ -543,7 +637,7 @@ def attach(args):
         show(getattr(data, "held", []))
         watch = [data, ctl.ws, wake_r] + ([] if args.watch else [fd_in])
         while True:
-            ready, _, _ = select.select(watch, [], [])
+            ready, _, _ = select.select(watch, [], [], 1)
             if wake_r in ready:
                 if b"q" in os.read(wake_r, 64):
                     break
@@ -569,6 +663,8 @@ def attach(args):
                     sys.stderr.write("\r\ndactyl-rex: lost the Rex server: %s %s\r\n" % (ctl.ws.closed[0], clean(ctl.ws.closed[1])))
                     code = 1
                     break
+            else:
+                ctl.overdue()
             if fd_in in ready:
                 typed = os.read(fd_in, 65536)
                 if not typed:
@@ -697,10 +793,10 @@ def opening(args):
                 continue
             p = subprocess.run(argv, capture_output=True, text=True)
             if p.returncode:
-                sys.stderr.write("dactyl-rex: %s: %s\n" % (name, (p.stderr or p.stdout).strip()))
+                sys.stderr.write("dactyl-rex: %s: %s\n" % (clean(name), " ".join(map(clean, (p.stderr or p.stdout).split()))))
             else:
                 made += 1
-                print("opened " + name)
+                print("opened " + clean(name))
                 if not show(args.app, json.loads(p.stdout)["address"]):
                     hidden += 1
     if not args.dry_run:

@@ -12,6 +12,7 @@ use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Read};
 
+mod clean;
 mod file;
 mod machine;
 mod network;
@@ -267,9 +268,9 @@ fn fail(err: &RpcError, json: bool) -> i32 {
         let body = json!({"error": {"kind": err.kind, "message": err.message, "hint": err.hint}});
         eprintln!("{body}");
     } else {
-        eprintln!("error: {}", err.message);
+        eprintln!("error: {}", clean::stderr(&err.message));
         if !err.hint.is_empty() {
-            eprintln!("hint: {}", err.hint);
+            eprintln!("hint: {}", clean::stderr(&err.hint));
         }
     }
     err.exit_code()
@@ -284,13 +285,20 @@ fn call(paths: &Paths, method: &str, params: Value) -> Result<Value, RpcError> {
     client::call(&stream, method, params).map_err(|e| client::explain_closed(paths, e))
 }
 
+/// A call whose result a person sees unless `json`. A file's text and the
+/// schema are printed as they are.
+fn call_for(paths: &Paths, json: bool, method: &str, params: Value) -> Result<Value, RpcError> {
+    let r = call(paths, method, params)?;
+    Ok(if json || matches!(method, "file.read" | "rpc.discover") { r } else { clean::result(r) })
+}
+
 /// The given target, else a picker in a terminal, else an error naming the
 /// candidates: live terminals, or with `finished` (for rm) finished ones.
 fn target(paths: &Paths, given: Option<String>, json: bool, finished: bool) -> Result<String, RpcError> {
     if let Some(t) = given {
         return Ok(t);
     }
-    let list = call(paths, "terminal.list", json!({"all": finished}))?;
+    let list = call_for(paths, json, "terminal.list", json!({"all": finished}))?;
     let state = if finished { "finished" } else { "live" };
     let live: Vec<&Value> =
         list["terminals"].as_array().into_iter().flatten().filter(|t| t["state"] == state).collect();
@@ -320,7 +328,7 @@ fn cancelled() -> RpcError {
 
 /// Bare `dcore`: a picker with "new" on top in a terminal, an overview when piped.
 fn bare(paths: &Paths, json: bool) -> Result<Option<Out>, RpcError> {
-    let list = call(paths, "terminal.list", json!({}))?;
+    let list = call_for(paths, json, "terminal.list", json!({}))?;
     if !interactive(json) {
         let mut r = list;
         r["commands"] = json!(["dcore run <cmd>", "dcore ls", "dcore read <t>", "dcore attach <t>", "dcore --skill"]);
@@ -370,7 +378,7 @@ fn bare(paths: &Paths, json: bool) -> Result<Option<Out>, RpcError> {
     } else {
         chosen
     };
-    eprintln!("{}", crate::attach::run(paths, &address, false, 0)?);
+    eprintln!("{}", clean::stderr(&crate::attach::run(paths, &address, false, 0)?));
     Ok(None)
 }
 
@@ -384,7 +392,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
     let Some(cmd) = cmd else {
         return bare(&paths, json);
     };
-    let call = |method: &str, params: Value| call(&paths, method, params);
+    let call = |method: &str, params: Value| call_for(&paths, json, method, params);
     let target = |given: Option<String>| target(&paths, given, json, false);
     // Commands that can open the picker take an empty target to mean "pick".
     let pick = |given: String| target((!given.is_empty()).then_some(given));
@@ -410,7 +418,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
         }
         Cmd::Attach(p) => {
             let message = crate::attach::run(&paths, &pick(p.terminal)?, p.observe, p.history)?;
-            eprintln!("{message}");
+            eprintln!("{}", clean::stderr(&message));
             return Ok(None);
         }
         Cmd::Wait(mut p) => {
@@ -739,7 +747,7 @@ fn follow_events(paths: &Paths, params: Value, json: bool) -> Result<(), RpcErro
     if json {
         println!("{snapshot}");
     } else {
-        println!("{}", table(&json!({"terminals": snapshot["terminals"]})));
+        println!("{}", table(&json!({"terminals": clean::result(snapshot)["terminals"]})));
     }
     for line in std::io::BufReader::new(&stream).lines() {
         let Ok(line) = line else { break };
@@ -747,7 +755,7 @@ fn follow_events(paths: &Paths, params: Value, json: bool) -> Result<(), RpcErro
             println!("{line}");
             continue;
         }
-        let msg: Value = serde_json::from_str(&line).unwrap_or_default();
+        let msg = clean::result(serde_json::from_str(&line).unwrap_or_default());
         let p = &msg["params"];
         match msg["method"].as_str() {
             Some("event") if p["type"] == "doc" => {
@@ -913,6 +921,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("machine login", "machine.connect"),
     ("machine rename", "machine.rename"),
     ("machine rm", "machine.rm"),
+    ("machine callbacks", "machine.callbacks"),
     ("machine access", "machine.access"),
     ("machine block", "machine.block"),
 ];

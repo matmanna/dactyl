@@ -116,16 +116,31 @@ fixes:
 
 - `crates/dactyl-core/src/machines.rs`: scp gets `scp://host:port/` for a windows machine with a port, and a refused release list is shown as it is. `tests/machines.rs` checks the address
 - `scripts/upgrade-test.sh`: works in `core/`, fetches ghostty with `fetch-ghostty.sh`, removes its worktree, and keeps the old build in the user's cache folder
-- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.9's, and the last tag's schema and version are checked when the checkout has tags
+- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.11's, and the last tag's schema and version are checked when the checkout has tags
 - `distribution/macos-signing.md`, `docs/security.md`: say what Dactyl's releases do
 
 - `crates/dactyl-core/src/holder.rs`, `client.rs`: a new holder waits for its first core as long as that core tries (15 s), where it left after `DC_HOLDER_GRACE_MS`. test in `tests/holder_output.rs`
 - `crates/dactyl-core/src/resume/rules.rs`: a kept program whose command line is already gone, because it is being ended, stays kept
+- `crates/dactyl-core/src/input.rs`: pasted text never carries the end-of-paste marker (7-bit or 8-bit), also when taking one out would join the text around it into another
+- `crates/dactyl-core/src/remote.rs`, `machines.rs`: the limits on what a machine has mirrored here apply to machines over ssh too, with higher values, and a line before the hello is at most 64 KiB. test in `tests/machines.rs`. calls at once, waiting notes and note size are limited for them too, and going over a limit is logged at most once a minute per machine and limit
+- `crates/dactyl-core/src/api/callbacks.rs` (new), `cli/machine.rs`: `machine.callbacks` lists and revokes which machines may reach which terminals here
+- `crates/dactyl-core/src/remote.rs`, `remote/run.rs`, `input.rs`: a machine sends only to a parent that runs an agent, never with `force`, and its access ends with the terminal or once all it started there has ended
+- `docs/security.md`, `docs/machines.md`: say what a machine may do with the local terminal a program there was started from, and how to end it
+- `crates/dactyl-core/src/server.rs`: a network line gets `server.status` and no other `server.*` method
+- `crates/dactyl-core/src/network/sync.rs`, `network.rs`: at most 16 connections at once from devices that are joining
+- `crates/dactyl-core/src/network/rpc.rs`, `cli/machine.rs`: `machine.block` returns a `note` for an admin, which a block does not stop
+- `crates/dactyl-core/src/cli/network.rs`: `--claim` without a value reads the token like `dcore join` reads its code
+- `crates/dactyl-core/src/cli/clean.rs` (new), `cli.rs`: control characters in names, folders and errors are replaced on a terminal. json is unchanged
+- `crates/dactyl-core/src/input.rs`, `remote/run.rs`: `terminal.interrupt` takes `unless_blocked` (`--unless-blocked`)
+- `crates/dactyl-core/src/api/callbacks.rs`: `machine.rm` moved here from `api.rs`. it also ends the machine's access to terminals here
+- `crates/dactyl-core/src/remote/route.rs`: a machine's reply with the address of a terminal on this machine is an error
+- `docs/security.md`: a section on networks
 
 speed (what clients and programs get is unchanged):
 
 - `crates/dactyl-core/src/relay.rs`, `relay/graphics.rs`, `resume/protocol.rs`: text, plain sequences and image data are passed over in runs, not looked at one byte at a time
 - `crates/dactyl-core/src/wire.rs`, `viewers.rs`: queued output is copied in slices, newlines are counted in blocks
+- `crates/dactyl-core/src/holder/output.rs`, `holder_proto.rs`, `relay.rs`, `runtime.rs`, `runtime/holders.rs`, `viewers.rs`: terminal output goes through buffers that are used again, not new ones for each read. musl's malloc maps and unmaps memory for each new one
 - `crates/dactyl-core/src/foreground.rs`, `input.rs`, `holder.rs`: fewer wakeups while idle
 
 reporting:

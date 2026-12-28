@@ -1,5 +1,6 @@
 // notices for a desktop that cannot show them (no notify-send), kept until the window is in front again
 import { exec, shared, setShared, notify, window, checking } from "herdr";
+import { behind, repeat } from "./dactyl-repeat.js";
 
 const KEY = "dactyl.notices.missed";
 const NONE = "dactyl.notices.no_desktop";
@@ -36,9 +37,6 @@ export function watchMissed(cx) {
   if (checking()) return;
   cx.spawn(async (cx) => {
     await findDesktop();
-    for (;;) {
-      await cx.sleep(1000);
-      showMissed();
-    }
+    repeat(cx, 1000, showMissed, behind);
   });
 }

@@ -1,6 +1,6 @@
 name: core cache
 
-# builds dactyl-core once for each version of core/, so pull requests can reuse it
+# builds what pull requests reuse: dactyl-core once for each version of core/, libghostty-vt and the test dependencies when they change
 on:
   workflow_dispatch:
   push:
@@ -18,6 +18,7 @@ concurrency:
 env:
   RUST_TOOLCHAIN: 1.95.0
   ZIG_VERSION: 0.16.0
+  ZIG: ${{ github.workspace }}/tools/zig-once.sh
 
 jobs:
   build:
@@ -63,6 +64,13 @@ jobs:
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+
+      - if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/libghostty-vt
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/scripts/fetch-ghostty.sh', 'core/crates/ghostty-vt/**', 'tools/zig-once.sh') }}
 
       - if: steps.core-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -86,3 +94,72 @@ jobs:
         with:
           path: ${{ matrix.path }}
           key: ${{ matrix.key }}-${{ env.RUST_TOOLCHAIN }}-${{ env.ZIG_VERSION }}-${{ steps.src.outputs.core }}
+
+  # a pull request reads caches from main and itself, and core.yml does not run on main
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # as in core.yml: they are part of the cache key
+      CARGO_PROFILE_DEV_DEBUG: "1"
+      CARGO_PROFILE_TEST_DEBUG: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+
+      - name: Cached libghostty-vt
+        id: ghostty
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/libghostty-vt
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/scripts/fetch-ghostty.sh', 'core/crates/ghostty-vt/**', 'tools/zig-once.sh') }}
+
+      - name: Cached test dependencies
+        id: deps
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+          shared-key: core-test-linux-x86_64
+          cache-bin: false
+          lookup-only: true
+          save-if: false
+
+      - if: steps.ghostty.outputs.cache-hit != 'true'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+
+      - name: Build libghostty-vt
+        if: steps.ghostty.outputs.cache-hit != 'true'
+        working-directory: core
+        run: |
+          sh scripts/fetch-ghostty.sh
+          cargo build --locked -p ghostty-vt
+
+      - if: steps.ghostty.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/libghostty-vt
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ env.ZIG_VERSION }}-${{ hashFiles('core/scripts/fetch-ghostty.sh', 'core/crates/ghostty-vt/**', 'tools/zig-once.sh') }}
+
+      - if: steps.deps.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+          shared-key: core-test-linux-x86_64
+          cache-bin: false
+
+      - name: Build the test dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        working-directory: core
+        run: |
+          sh scripts/fetch-ghostty.sh
+          cargo clippy --locked --all-targets
+          cargo test --locked --no-run

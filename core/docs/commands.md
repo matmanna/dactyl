@@ -262,6 +262,7 @@ Arguments:
 Options:
       --json               JSON output even in a terminal
       --timeout <TIMEOUT>  Seconds to watch for an effect (default 10)
+      --unless-blocked     Press nothing if the program is blocked (the key would answer its dialog)
   -h, --help               Print help
 ```
 
@@ -352,13 +353,14 @@ Other machines
 Usage: dcore machine [OPTIONS] <COMMAND>
 
 Commands:
-  add     Add a machine you reach with ssh: dcore machine add vps
-  ls      List machines
-  login   Log in again (a password or code) after the machine says it needs one. On Windows: reconnect once its SSH keys work
-  update  Copy this dcore there and restart dcore there (its terminals keep running)
-  rename  Give a machine a new name here
-  rm      Forget a machine
-  help    Print this message or the help of the given subcommand(s)
+  add        Add a machine you reach with ssh: dcore machine add vps
+  ls         List machines
+  login      Log in again (a password or code) after the machine says it needs one. On Windows: reconnect once its SSH keys work
+  update     Copy this dcore there and restart dcore there (its terminals keep running)
+  rename     Give a machine a new name here
+  rm         Forget a machine
+  callbacks  List which machines may type into, read and wait on terminals here, or take that away: dcore machine callbacks vps --revoke
+  help       Print this message or the help of the given subcommand(s)
 
 Options:
       --json  JSON output even in a terminal
@@ -383,6 +385,23 @@ Options:
       --name <NAME>        What to call it here (default: the target's host)
       --session <SESSION>  The dcore session on that machine (default: its default)
   -h, --help               Print help
+```
+
+## dcore machine callbacks
+
+```text
+List which machines may type into, read and wait on terminals here, or take that away: dcore machine callbacks vps --revoke
+
+Usage: dcore machine callbacks [OPTIONS] [MACHINE]
+
+Arguments:
+  [MACHINE]  Only this machine: its name, or the id shown for one that was removed
+
+Options:
+      --json                 JSON output even in a terminal
+      --terminal <TERMINAL>  Only this terminal here
+      --revoke               Take the access away. Name the machine. Its programs keep running, and a later `run --on` from the terminal gives access again
+  -h, --help                 Print help
 ```
 
 ## dcore machine login

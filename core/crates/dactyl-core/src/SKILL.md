@@ -87,7 +87,8 @@ minutes and leaves the program running; use the address it prints.
 
 `dcore read <t>` shows its screen. `blocked` means a person is needed: read the
 question and ask your user; don't answer permission prompts yourself.
-`dcore keys <t> ...` presses keys, `dcore interrupt <t>` stops its current turn.
+`dcore keys <t> ...` presses keys, `dcore interrupt <t>` stops its current turn
+(`--unless-blocked` presses nothing if it is waiting for an answer).
 `dcore get <t>` shows one terminal's state, `dcore attach <t>` lets a person take
 it over, `dcore put <t> <file>` sends a file next to it (on its machine),
 `dcore label` tags terminals, and `dcore keep <t>` brings a lost terminal back
@@ -110,6 +111,10 @@ dcore ls --on vps                          # terminal addresses like vps/t7 (che
 dcore exec --on vps git status             # short command, exact output
 dcore file edit --on vps /srv/app/x.rs --old 'a' --new 'b'
 ```
+
+A child there can read, wait on and `dcore send` to the terminal that started
+it, not to others here. The send needs an agent in that terminal and refuses
+`--force`. A person can end this with `dcore machine callbacks vps --revoke`.
 
 ### Herdr Network streams
 

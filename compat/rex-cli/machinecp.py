@@ -54,11 +54,19 @@ shift 2
 mkdir "$stage/x" && tar -xpof "$stage/tar" -C "$stage/x" || exit 1
 rm -f "$stage/tar"
 clash='for f do
-  if [ -d "$f" ] && [ ! -L "$f" ]; then [ -d "$0/$f" ] || { [ ! -e "$0/$f" ] && [ ! -L "$0/$f" ]; }
-  else [ ! -d "$0/$f" ]; fi || { echo "$0/$f: a file and a directory cannot replace each other" >&2; exit 1; }
+  if [ -d "$f" ] && [ ! -L "$f" ]; then
+    [ ! -L "$0/$f" ] || { echo "$0/$f: a directory cannot replace a link" >&2; exit 1; }
+    [ -d "$0/$f" ] || [ ! -e "$0/$f" ]
+  else [ ! -d "$0/$f" ] || [ -L "$0/$f" ]; fi || { echo "$0/$f: a file and a directory cannot replace each other" >&2; exit 1; }
 done'
+# mv and cp write through a link that is there
+unlink='for f do [ ! -L "$0/$f" ] || rm -f "$0/$f" || exit 1; done'
 for name do
-  (cd "$stage/x" && [ -e "$folder/$name" ] || exit 0; cd "$stage/x" && find "./$name" -exec sh -c "$clash" "$folder" {} +) || exit 1
+  [ -e "$folder/$name" ] || [ -L "$folder/$name" ] || continue
+  (cd "$stage/x" && find "./$name" -exec sh -c "$clash" "$folder" {} +) || exit 1
+done
+for name do
+  (cd "$stage/x" && find "./$name" ! -type d -exec sh -c "$unlink" "$folder" {} +) || exit 1
 done
 mkdir -p "$folder" || exit 1
 for name do
@@ -252,18 +260,23 @@ def local(sources, dest):
     return put([(base(src), lambda to, src=src: fetch(src, to)) for src in sources], dest)
 
 
+def is_folder(path):
+    """a folder itself, not a link to one"""
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
 def clash(new, old):
-    """the first place where a file and a directory would replace each other"""
+    """the first place where a file and a directory would replace each other, or a directory a link"""
     if not os.path.lexists(old):
         return None
-    folder = os.path.isdir(new) and not os.path.islink(new)
-    if folder != os.path.isdir(old):
+    folder = is_folder(new)
+    if folder != is_folder(old):
         return old
     return next(filter(None, (clash(os.path.join(new, n), os.path.join(old, n)) for n in os.listdir(new))), None) if folder else None
 
 
 def merge(new, old):
-    if os.path.isdir(new) and not os.path.islink(new) and os.path.isdir(old):
+    if is_folder(new) and is_folder(old):
         for n in os.listdir(new):
             merge(os.path.join(new, n), os.path.join(old, n))
     else:
@@ -291,6 +304,8 @@ def put(items, dest):
             write(to)
         for new, target in zip(held, targets):
             bad = clash(new, target)
+            if bad and os.path.islink(bad):
+                raise CopyError(f"{bad}: a directory cannot replace a link")
             if bad:
                 raise CopyError(f"{bad}: a file and a directory cannot replace each other")
         os.makedirs(folder, exist_ok=True)

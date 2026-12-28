@@ -42,6 +42,12 @@ _a Rex server's sessions in the Dactyl window_
 - the server's process holds one ssh connection that panes share
   - a pane opens two ssh channels, and OpenSSH's default allows ten per connection
   - past that, ssh opens another connection for each channel
+- a pane looks at the program, folder and ports every 1.5 seconds. once the server has sent an event about the program or its ports, that is every 15 seconds, after each such event, and 1.5 seconds after Enter
+- a connection is closed when the server sends more than 8 MiB in one message, 16 KiB before the first message, or 1 MiB in one of the stream's own notes. rex 1.0.1 sends at most 1 MiB in a message
+- it is also closed when 10,000 events, or 8 MiB of them, wait to be read. the pane connects again and reads everything anew
+- a server that stops answering is given up on: after 60 seconds for the first reply, 30 seconds in which nothing arrives, or 120 seconds for one answer
+- a server with no `ports` method is asked once per connection, and its panes list no ports
+- a folder on an ssh server that also exists on this computer is shown with the server's name in front, `/box:/home/me`: the window starts shells and runs git in the folder it is given
 - needs dactyl-core. a window on herdr-core is not supported
 - `uninstall.sh` stops the background processes
 

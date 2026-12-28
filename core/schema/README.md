@@ -15,7 +15,7 @@ The API only grows. `released.openrpc.json` is the API as last released;
 a test fails on any change that would break a client of it: a removed
 method, param or result field, a new required input, an input that accepts
 less, or an answer that can carry a new kind of value or loses its type.
-At each release, copy `hc.openrpc.json` over it (it now holds v0.1.0-beta.9's).
+At each release, copy `hc.openrpc.json` over it (it now holds v0.1.0-beta.11's).
 With Dactyl's tags in the checkout, the last tag's schema is checked too. A real break needs a new
 protocol generation, decided on purpose.
 
@@ -264,6 +264,7 @@ core answers the methods with "method not found" and ignores the new
 - `terminal.read` takes `format` (`text`, `vt`, `html`) and `unwrap`. html keeps only http, https and mailto links
 - `terminal.resume_records` returns the saved resume command; one that looks like it holds a secret is withheld
 - `viewer.list` names the connections attached to terminals
+- `terminal.interrupt` takes `unless_blocked`: a blocked program gets no key, and the error kind is `blocked`. An older core ignores the param, so require `interrupt_unless_blocked` in `hello.features`
 - `terminal.resume_records` and `viewer.list` are refused over the network and to a peer core
 
 ## Documents

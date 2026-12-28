@@ -144,6 +144,7 @@ pub(crate) struct Network {
     view: Mutex<View>,
     invites: Arc<Mutex<BTreeMap<String, sync::PendingInvite>>>,
     writer_lock: tokio::sync::Mutex<()>,
+    joining: tokio::sync::Semaphore,
     link_changed: tokio::sync::Notify,
     poll_now: tokio::sync::Notify,
     sync_state: Mutex<SyncState>,
@@ -239,6 +240,9 @@ pub struct NetworkLeaveResult {
 pub struct NetworkBlockResult {
     pub key: String,
     pub blocked: bool,
+    /// What the block does not stop, when the device is an admin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]

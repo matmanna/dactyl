@@ -128,6 +128,7 @@ impl Core {
             t.reported = false;
             if !resuming {
                 t.afar.clear();
+                t.afar_children.clear();
             }
             t.title.clear();
             t.full_screen = false;

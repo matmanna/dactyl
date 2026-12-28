@@ -147,8 +147,16 @@ pub async fn attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: Valu
     let here = conn.new_channel();
     conn.with(|out| out.open_paused(here));
     let deadline = deadline_for(core, "terminal.attach", &params);
-    match line.call_into(&m.name, "terminal.attach", params.clone(), Some(((conn.clone(), here), None)), deadline).await
-    {
+    let sink = Some(((conn.clone(), here), None));
+    let reply = line.call_into(&m.name, "terminal.attach", params.clone(), sink, deadline).await;
+    let checked = reply.and_then(|r| match check_reply(core, &m.name, &[], &r) {
+        Ok(()) => Ok(r),
+        Err(e) => {
+            close_remote_viewer(&line, &r);
+            Err(e)
+        }
+    });
+    match checked {
         Ok(mut r) => {
             let there = r["channel"].as_u64().unwrap_or_default() as u32;
             let enabled = params["observe"] == true

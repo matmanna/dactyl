@@ -444,6 +444,16 @@ fn interrupt_reports_what_it_observed() {
     shows(&s, &deaf, "deaf"); // the trap is in place
     assert_eq!(interrupt(&deaf)["outcome"], "unknown");
 
+    let asks = run(&s, "stty raw -echo; r state=blocked; dd bs=1 count=1 >/dev/null 2>&1; r state=idle; sleep 100");
+    wait_until("blocked", || status(&s, &asks) == "blocked");
+    let (code, err) = s.err(&["interrupt", &asks, "--unless-blocked"]);
+    assert_eq!((code, err["error"]["kind"].as_str()), (9, Some("blocked")), "{err}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(status(&s, &asks), "blocked", "no key reached it");
+    assert_eq!(interrupt(&asks)["key"], "esc", "without the flag the key goes in");
+    wait_until("answered", || status(&s, &asks) == "idle");
+    assert_eq!(s.json(&["interrupt", &asks, "--unless-blocked"])["outcome"], "stopped");
+
     let (code, err) = s.err(&["send", &quits, "x"]);
     assert_eq!((code, err["error"]["kind"].as_str()), (11, Some("finished")));
 }

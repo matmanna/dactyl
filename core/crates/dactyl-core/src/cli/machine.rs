@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::api::{
-    MachineAccessParams, MachineAddParams, MachineBlockParams, MachineParams, MachineRenameParams, MachineRmParams,
+    MachineAccessParams, MachineAddParams, MachineBlockParams, MachineCallbacksParams, MachineParams,
+    MachineRenameParams, MachineRmParams,
 };
 
 #[derive(Subcommand)]
@@ -20,10 +21,14 @@ pub(super) enum MachineCmd {
     Rename(MachineRenameParams),
     /// Forget a machine.
     Rm(MachineRmParams),
+    /// List which machines may type into, read and wait on terminals here, or
+    /// take that away: dcore machine callbacks vps --revoke.
+    Callbacks(MachineCallbacksParams),
     /// Update a network device's inbound/outbound scope, admin role, or expiry (admins only).
     #[command(hide = true)]
     Access(MachineAccessParams),
-    /// Block or unblock a network device locally on this core.
+    /// Refuse a network device's key on this core, or allow it again. This does
+    /// not stop an admin, who can add another device: remove it from the network.
     #[command(hide = true)]
     Block(MachineBlockParams),
 }
@@ -192,6 +197,22 @@ pub(super) fn machine(
             let human = format!("removed {}; its terminals keep running there", s(&r["removed"]));
             Out { json: r, human }
         }
+        MachineCmd::Callbacks(p) => {
+            let r = call("machine.callbacks", to(&p))?;
+            let rows: Vec<String> = r["callbacks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| {
+                    let machine = c["machine"].as_str().or(c["id"].as_str()).unwrap_or_default();
+                    let name = c["terminal_name"].as_str().map(|n| format!(" {n}")).unwrap_or_default();
+                    let verb = if p.revoke { "may no longer reach" } else { "may reach" };
+                    format!("{machine} {verb} {}{name}", s(&c["terminal"]))
+                })
+                .collect();
+            let human = if rows.is_empty() { "no machine has access".into() } else { rows.join("\n") };
+            Out { json: r, human }
+        }
         MachineCmd::Access(p) => {
             let r = call("machine.access", to(&p))?;
             let role = if r["admin"] == true { "admin" } else { "member" };
@@ -208,7 +229,8 @@ pub(super) fn machine(
         MachineCmd::Block(p) => {
             let r = call("machine.block", to(&p))?;
             let human = if r["blocked"] == true {
-                format!("blocked {} locally", p.machine)
+                let note = r["note"].as_str().map(|n| format!("\n{n}")).unwrap_or_default();
+                format!("blocked {} locally{note}", p.machine)
             } else {
                 format!("unblocked {}", p.machine)
             };

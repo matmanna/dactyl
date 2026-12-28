@@ -30,8 +30,9 @@ runCommand "dactyl-setup-check" { nativeBuildInputs = [ systemctl ]; } ''
   test -f "$app/mods/dactyl-topbar/main.js"
   test -x "$app/mods/dactyl-core-switch/hc"
   test -x "$app/dactyl/rex/dactyl-rex"
-  # nothing left behind may need a store path that garbage collection removes
-  if grep -rIl /nix/store "$HOME" | grep -v '/dactyl/package$'; then echo "a store path was written to the home folder"; exit 1; fi
+  # nothing left behind may need a store path that garbage collection removes.
+  # every start compares installed-files with the package and writes updater again
+  if grep -rIl /nix/store "$HOME" | grep -v -E '/dactyl/(package|installed-files|updater)$'; then echo "a store path was written to the home folder"; exit 1; fi
 
   grep -x "Exec=${dactyl}/bin/dactyl-app" ${dactyl}/share/applications/dactyl.desktop
   ${dactyl}/bin/dactyl --help >/dev/null

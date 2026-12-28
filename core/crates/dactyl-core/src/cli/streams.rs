@@ -37,7 +37,7 @@ pub(super) fn run(work: impl Future<Output = io::Result<i32>>) -> ! {
         result
     });
     std::process::exit(result.unwrap_or_else(|e| {
-        eprintln!("dcore: {e}");
+        eprintln!("dcore: {}", super::clean::stderr(&e.to_string()));
         1
     }))
 }
@@ -87,14 +87,14 @@ pub(super) async fn forward(paths: Paths, on: String, (local, remote): (u16, u16
     let session = ready["session"].as_str().ok_or_else(|| io::Error::other("missing session"))?;
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, local)).await?;
     eprintln!("127.0.0.1:{local} -> {on}:{remote}");
-    let mut jobs = tokio::task::JoinSet::new();
+    let mut jobs = tokio::task::JoinSet::<io::Result<()>>::new();
     loop {
         tokio::select! {
             biased;
             _ = watch.read_u8() => return Err(io::Error::other("network stream session ended")),
             Some(done) = jobs.join_next(), if !jobs.is_empty() => {
                 if let Err(e) = done.map_err(io::Error::other)? {
-                    eprintln!("dcore forward: {e}");
+                    eprintln!("dcore forward: {}", super::clean::stderr(&e.to_string()));
                 }
             }
             accepted = listener.accept() => {

@@ -1,0 +1,4 @@
+# one update test takes a minute on ci: started last, it would run alone at the end
+[[profile.default.overrides]]
+filter = 'binary(upgrade)'
+priority = 100

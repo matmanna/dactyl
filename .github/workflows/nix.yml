@@ -7,6 +7,7 @@ on:
       - flake.nix
       - flake.lock
       - packaging/nix/**
+      - clients/linux/setup/**
       - .github/workflows/nix.yml
   workflow_dispatch:
 

@@ -413,6 +413,69 @@ fn a_first_foreground_remote_child_can_reach_only_its_parent() {
 }
 
 #[test]
+fn a_machines_access_to_a_terminal_is_listed_revoked_and_ends_with_the_terminal() {
+    let (rohan, s) = with_rohan();
+    let core_id = s.json(&["server", "status"])["core"]["id"].as_str().unwrap().to_string();
+    let away_id = rohan.json(&["server", "status"])["core"]["id"].clone();
+    let parent = run(&s, &["sleep", "100"]);
+    let other = run(&s, &["sleep", "100"]);
+    let start = |parent: &str| {
+        let out = s
+            .cmd()
+            .env("DC_TERMINAL_ID", parent)
+            .args(["--json", "run", "--bg", "--on", "rohan", "--no-notify", "sleep", "100"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["address"].as_str().unwrap().to_string()
+    };
+    let (child, other_child) = (start(&parent), start(&other));
+    let row = |t: &str| json!({"terminal": t, "machine": "rohan", "id": away_id});
+    let listed = |s: &Session| s.json(&["machine", "callbacks"])["callbacks"].clone();
+    assert_eq!(listed(&s), json!([row(&parent), row(&other)]));
+    let there = |t: &str| format!("{core_id}/{t}");
+    assert_eq!(rohan.json(&["get", &there(&parent)])["state"], "live");
+
+    let (_, error) = s.err(&["--json", "machine", "callbacks", "nobody"]);
+    assert_eq!(error["error"]["kind"], "machine_unknown", "{error}");
+    let gone = s.json(&["machine", "callbacks", "rohan", "--terminal", &parent, "--revoke"]);
+    assert_eq!(gone["callbacks"], json!([row(&parent)]));
+    assert_eq!(listed(&s), json!([row(&other)]));
+    let (_, denied) = rohan.err(&["--json", "get", &there(&parent)]);
+    assert_eq!(denied["error"]["kind"], "denied", "{denied}");
+    s.json(&["server", "restart"]);
+    assert_eq!(listed(&s), json!([row(&other)]), "a restart changes nothing");
+
+    wait_until("connected", || s.json(&["machine", "ls"])["machines"][0]["state"] == "connected");
+    wait_until("both children mirrored", || {
+        let list = addresses(&s.json(&["ls"]));
+        list.contains(&child) && list.contains(&other_child)
+    });
+    for (parent, child) in [(&parent, &child), (&other, &other_child)] {
+        s.json(&["kill", parent]);
+        wait_until("its child there ended too", || get(&s, child)["state"] == "finished");
+        let (_, denied) = rohan.err(&["--json", "get", &there(parent)]);
+        assert_eq!(denied["error"]["kind"], "denied", "{denied}");
+    }
+    assert_eq!(listed(&s), json!([]));
+}
+
+#[test]
+fn forgetting_a_machine_ends_its_access_to_terminals_here() {
+    let (_rohan, s) = with_rohan();
+    let target = s.json(&["machine", "ls"])["machines"][0]["target"].as_str().unwrap().to_string();
+    let parent = run(&s, &["sleep", "100"]);
+    let args = ["run", "--bg", "--on", "rohan", "sleep", "100"];
+    assert!(s.cmd().env("DC_TERMINAL_ID", &parent).args(args).output().unwrap().status.success());
+    let listed = || s.json(&["machine", "callbacks"])["callbacks"].clone();
+    assert_eq!(listed()[0]["terminal"], parent.as_str());
+    s.json(&["machine", "rm", "rohan"]);
+    assert_eq!(listed(), json!([]));
+    s.json(&["machine", "add", &target, "--name", "rohan"]);
+    assert_eq!(listed(), json!([]), "adding it again gives nothing back");
+}
+
+#[test]
 fn failed_or_detached_remote_runs_do_not_grant_access_to_the_caller() {
     let (rohan, s) = with_rohan();
     let remote_parent = run(&rohan, &["sleep", "100"]);
@@ -516,6 +579,11 @@ fn a_child_on_another_machine_reports_back_to_its_parent() {
     wait_until("the exit note", || {
         text(&s, &parent).contains(&format!("<hc>{child} exited (exit 3). Read: dcore read {child}</hc>"))
     });
+    wait_until("the machine's access ends with its last child", || {
+        s.json(&["machine", "callbacks"])["callbacks"] == json!([])
+    });
+    let (_, refused) = rohan.err(&["--json", "get", &parent_there]);
+    assert_eq!(refused["error"]["kind"], "denied", "{refused}");
 }
 
 #[test]
@@ -526,6 +594,29 @@ fn a_send_from_a_plain_shell_on_another_machine_arrives_as_is() {
     s.json(&["send", &agent, "hello-plain"]);
     wait_until("the text", || text(&s, &agent).contains("hello-plain"));
     assert!(!text(&s, &agent).contains("<hc"), "a shell is not an agent: {}", text(&s, &agent));
+}
+
+#[test]
+fn a_machine_types_only_into_a_parent_that_runs_an_agent() {
+    let (rohan, s) = with_rohan_env(&[("DC_QUIET_MS", "0")]);
+    let core_id = s.json(&["server", "status"])["core"]["id"].as_str().unwrap().to_string();
+    let parent = run(&s, &["sh", "-c", &script(&s, "w agent; r state=blocked:kind=permission; cat")]);
+    let out =
+        s.cmd().env("DC_TERMINAL_ID", &parent).args(["run", "--bg", "--on", "rohan", "sleep", "100"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let there = format!("{core_id}/{parent}");
+    let (_, refused) = rohan.err(&["--json", "send", &there, "typed-text"]);
+    assert_eq!(refused["error"]["kind"], "denied", "{refused}");
+    assert!(refused["error"]["message"].as_str().unwrap().contains("runs no agent"), "{refused}");
+    assert_eq!(rohan.json(&["get", &there])["state"], "live", "it may still look");
+
+    touch(&s, "agent");
+    wait_until("the agent reports", || get(&s, &parent)["reported"] == true);
+    let (_, blocked) = rohan.err(&["--json", "send", &there, "typed-text"]);
+    assert_eq!(blocked["error"]["kind"], "blocked", "{blocked}");
+    let (_, forced) = rohan.err(&["--json", "send", "--force", &there, "typed-text"]);
+    assert_eq!(forced["error"]["kind"], "denied", "{forced}");
+    assert!(!text(&s, &parent).contains("typed-text"));
 }
 
 #[test]

@@ -34,6 +34,7 @@ while :; do sleep 3600 & wait $!; done
 
 METRICS = [
     ("window_draw_ms", "start until the terminal is drawn", "ms"),
+    ("window_launch_ms", "launcher start until the terminal is drawn", "ms"),
     ("window_mem_mb", "memory with one terminal", "MB"),
     ("window_cpu_pct", "cpu with one idle terminal (1 core = 100)", "%"),
 ]
@@ -42,7 +43,7 @@ DISPLAY = {"name": None, "proc": None}
 
 def start_display():
     r, w = os.pipe()
-    p = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", f"{WIDTH}x{HEIGHT}x24", "-nolisten", "tcp"],
+    p = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", f"{WIDTH}x{HEIGHT}x24", "-nolisten", "tcp", "-noreset"],
                          pass_fds=[w], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.close(w)
     with os.fdopen(r) as f:
@@ -111,6 +112,7 @@ class WindowMixin:
     app = ""
     app_version = None
     proc = None
+    launcher = None
 
     def extra_env(self):
         paint = os.path.join(self.root, "paint.sh")
@@ -127,23 +129,24 @@ class WindowMixin:
     def first_start(self):
         pass
 
-    def open(self):
+    def open(self, command=None):
         with open(os.path.join(self.root, "app.log"), "ab") as log:
-            self.proc = subprocess.Popen([self.app], env=self.env(), cwd=self.home, stdin=subprocess.DEVNULL,
+            self.proc = subprocess.Popen(command or [self.app], env=self.env(), cwd=self.home, stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=log, start_new_session=True)
 
-    def draw_ms(self, timeout=30, first=False):
+    def draw_ms(self, timeout=30, first=False, command=None):
         self.proc = None
         if filled() > 0:
             raise RuntimeError("an earlier window is still on the display")
         t0 = now()
-        self.open()
+        self.open(command)
         if first:
             self.first_start()
         while now() - t0 < timeout:
             if filled() >= FILLED:
                 return ms(t0, now())
-            if self.proc.poll() is not None:
+            # a launcher ends once its window answers
+            if self.proc.poll() is not None and not (command and self.proc.returncode == 0):
                 raise RuntimeError(f"window ended with {self.proc.returncode}: {self.log_tail()}")
             time.sleep(0.02)
         raise TimeoutError(f"terminal was not drawn in {timeout} s: {self.log_tail()}")
@@ -152,10 +155,24 @@ class WindowMixin:
         with open(os.path.join(self.root, "app.log"), errors="replace") as f:
             return " / ".join(f.read().strip().splitlines()[-3:])[-400:]
 
+    def launched(self):
+        """windows of this run whose launcher has ended"""
+        marker = f"XDG_RUNTIME_DIR={self.xdg['XDG_RUNTIME_DIR']}".encode()
+        found = []
+        for d in os.listdir("/proc"):
+            try:
+                if d.isdigit() and marker in bench.environ_of(int(d)) and os.path.samefile(f"/proc/{d}/exe", self.app):
+                    found.append(int(d))
+            except OSError:
+                pass
+        return found
+
     def close(self):
         if self.proc is None:
             return
         pids = children(self.proc.pid)
+        if self.launcher:
+            pids += [p for w in self.launched() for p in children(w) if p not in pids]
         for sig in (signal.SIGTERM, signal.SIGKILL):
             for p in pids:
                 try:
@@ -229,9 +246,10 @@ class DactylWindow(HerdrWindow):
 
     def extra_env(self):
         return {**super().extra_env(), "HERDR_CORE_DIRS": os.path.join(self.source, "compat", "herdr-app"),
-                "DACTYL_CORE": self.binary}
+                "DACTYL_CORE": self.binary, "DACTYL_APP_HOME": self.app_home}
 
     def prepare(self):
+        self.launcher = ["bash", os.path.join(self.source, "clients", "linux", "setup", "run-dactyl.sh")]
         super().prepare()
         os.makedirs(os.path.join(self.app_home, "dactyl"))
         with open(os.path.join(self.app_home, "dactyl", "telemetry.json"), "w") as f:
@@ -300,6 +318,11 @@ class Session:
             r["window_cpu_pct"] = (ticks(pids) - a) / CLK / (now() - t0) * 100.0
         finally:
             self.srv.close()
+        if self.srv.launcher:
+            try:
+                r["window_launch_ms"] = self.srv.draw_ms(command=self.srv.launcher)
+            finally:
+                self.srv.close()
         return r
 
 

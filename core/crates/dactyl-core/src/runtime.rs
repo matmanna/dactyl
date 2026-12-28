@@ -56,6 +56,8 @@ pub struct State {
     pub docs: std::collections::BTreeMap<String, crate::api::DocGetResult>,
     pub screens: HashMap<u32, Screen>,
     pub relays: HashMap<u32, Relay>,
+    /// The buffer the last output was passed on in, for the next one.
+    pub(crate) spare: Vec<u8>,
     /// One deadline per terminal; image streams replace it instead of spawning timers.
     pub image_deadlines: HashMap<u32, (u64, tokio::time::Instant)>,
     pub viewers: HashMap<u32, Vec<Viewer>>,
@@ -107,6 +109,10 @@ pub struct State {
     pub network_id: Option<[u8; 32]>,
     /// Provisional callback grants: (parent, machine) -> (runs pending, keep after failure).
     pub afar_runs: HashMap<(u32, String), (usize, bool)>,
+    /// Access about to end: everything (parent) started on (machine) has ended.
+    pub afar_ending: HashSet<(u32, String)>,
+    /// When a machine going over a limit was last logged, by machine id and limit.
+    pub limits_logged: HashMap<(String, &'static str), Instant>,
     /// What a machine must hear once its line is back (a parent here finished).
     pub machine_outbox: HashMap<String, Vec<serde_json::Value>>,
     /// When each holder was last reconnected to after our reading of it failed.
@@ -229,6 +235,7 @@ impl Core {
         crate::resume::prepare_state(&paths.state, &mut reg);
         // an older core may have written secrets: drop them and rewrite the files now
         let rewrite = reg.withhold_secrets();
+        reg.terminals.values_mut().filter(|t| !t.is_live()).for_each(crate::terminals::Terminal::end_callbacks);
         let _ = std::fs::remove_file(paths.state.join("terminals.tmp"));
         let docs_path = paths.state.join("docs.json");
         let docs = read_state(&docs_path).unwrap_or_else(|e| {
@@ -404,7 +411,11 @@ impl Core {
         } else {
             self.news(st, id);
             let _ = self.jobs.send(crate::notes::Job::Orphaned(id));
-            crate::remote::orphaned_afar(self, st, id); // before `--rm` forgets where it reached
+            crate::remote::orphaned_afar(self, st, id); // before it forgets where it reached
+            st.afar_notes.remove(&id);
+            if let Some(t) = st.reg.terminals.get_mut(&id) {
+                t.end_callbacks();
+            }
         }
         if let (Some(relay), Some(screen)) = (st.relays.get_mut(&id), st.screens.get_mut(&id)) {
             relay.flush(screen);

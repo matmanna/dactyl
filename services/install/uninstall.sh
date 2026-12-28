@@ -8,6 +8,12 @@
 # --all stops the dactyl-core server, which ends every terminal running in it, and asks first
 # (--yes answers for you). Run it with DC_SESSION and XDG_RUNTIME_DIR set to scratch folders
 # when testing: without them it reaches the real server.
+
+say() { printf '%s\n' "$*"; }
+gone() { if [ -e "$1" ] || [ -L "$1" ]; then rm -rf "$1"; say "removed $1"; fi; }
+
+# called on the last line, so a download that was cut off runs nothing
+main() {
 set -eu
 
 all=0
@@ -30,7 +36,6 @@ share=${XDG_DATA_HOME:-$HOME/.local/share}/dactyl
 apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 bin=$HOME/.local/bin
 home=${DACTYL_APP_HOME:-$HOME/.herdr-app-dactyl}
-say() { printf '%s\n' "$*"; }
 system=${DACTYL_SYSTEM_SHARE:-/usr/share/dactyl}
 if [ -f "$system/package" ] && [ ! -d "$share/client" ]; then
   owner=
@@ -43,7 +48,6 @@ if [ -f "$system/package" ] && [ ! -d "$share/client" ]; then
   say "dactyl: $owner owns this install: remove it with sudo $remove. nothing removed" >&2
   exit 1
 fi
-gone() { if [ -e "$1" ] || [ -L "$1" ]; then rm -rf "$1"; say "removed $1"; fi; }
 
 if [ -x "$share/app/herdr-app" ] && HERDR_APP_HOME="$home" "$share/app/herdr-app" status >/dev/null 2>&1; then
   say "dactyl: the Dactyl window is open. close it, then run this again" >&2
@@ -213,3 +217,6 @@ if [ "$all" -eq 1 ]; then
 else
   say "left in place: dactyl-core and its terminals, and the window's settings in $home. --all removes those too"
 fi
+}
+
+main "$@"

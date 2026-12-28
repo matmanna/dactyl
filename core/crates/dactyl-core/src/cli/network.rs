@@ -53,7 +53,8 @@ pub(super) struct InviteArgs {
 
 #[derive(clap::Args)]
 pub(super) struct JoinArgs {
-    /// Invitation code (`herdr-invite/2:...`). Omit to read from stdin or a prompt.
+    /// Invitation code (`herdr-invite/2:...`). Leave it out to paste it or pipe
+    /// it in: other programs can see a command's arguments.
     pub code: Option<String>,
     /// Name for this device in the network.
     #[arg(long)]
@@ -97,7 +98,8 @@ pub(super) struct NetworkNewArgs {
     #[arg(long, value_name = "PORT")]
     pub qad_port: Option<u16>,
     /// One-time claim token printed by `herdr-relay --self-hosted` to register genesis.
-    #[arg(long, value_name = "TOKEN")]
+    /// Without a value it is pasted or piped in.
+    #[arg(long, value_name = "TOKEN", num_args = 0..=1, default_missing_value = "")]
     pub claim: Option<String>,
     /// Name for this device in the network.
     #[arg(long)]
@@ -116,7 +118,8 @@ pub(super) struct NetworkRelaysArgs {
     #[arg(long, value_name = "PORT")]
     pub qad_port: Option<u16>,
     /// One-time claim token from a new self-hosted relay when migrating to a different relay URL.
-    #[arg(long, value_name = "TOKEN")]
+    /// Without a value it is pasted or piped in.
+    #[arg(long, value_name = "TOKEN", num_args = 0..=1, default_missing_value = "")]
     pub claim: Option<String>,
 }
 
@@ -185,8 +188,8 @@ pub(super) fn login(paths: &Paths, args: LoginArgs) -> Result<Out, RpcError> {
     };
     let res = block_on(crate::network::login_hosted(paths, &cloud_url, args.name, |start| {
         let _ = writeln!(std::io::stderr(), "Open this URL in your browser to approve this device:");
-        let _ = writeln!(std::io::stderr(), "  {}", start.url);
-        let _ = writeln!(std::io::stderr(), "Code:        {}", start.user_code);
+        let _ = writeln!(std::io::stderr(), "  {}", clean::stderr(&start.url));
+        let _ = writeln!(std::io::stderr(), "Code:        {}", clean::stderr(&start.user_code));
         let _ = writeln!(std::io::stderr(), "Fingerprint: {}", start.fingerprint);
         let _ = writeln!(std::io::stderr(), "Waiting for approval...");
     }))?
@@ -201,7 +204,7 @@ pub(super) fn login(paths: &Paths, args: LoginArgs) -> Result<Out, RpcError> {
         res.fingerprint,
         format_remaining(res.ticket_exp),
     );
-    Ok(Out { json: to(&res), human })
+    Ok(Out { json: to(&res), human: clean::lines(&human) })
 }
 
 pub(super) fn invite(
@@ -300,32 +303,38 @@ pub(super) fn format_invite_cancel(r: &Value) -> String {
     out
 }
 
-fn read_invite_code(given: Option<String>) -> Result<String, RpcError> {
-    let code = match given {
-        Some(c) => c,
+/// A secret given as an argument, else pasted at a prompt or piped in.
+fn read_secret(given: Option<String>, what: &str) -> Result<String, RpcError> {
+    let secret = match given {
+        Some(secret) => secret,
         None => {
-            if std::io::stdin().is_terminal() {
-                let _ = write!(std::io::stderr(), "Paste invite code: ");
+            let mut read = String::new();
+            let stdin = std::io::stdin();
+            let done = if stdin.is_terminal() {
+                let _ = write!(std::io::stderr(), "Paste {what}: ");
                 let _ = std::io::stderr().flush();
-                let mut line = String::new();
-                std::io::stdin().read_line(&mut line).map_err(|e| RpcError::internal(e.to_string()))?;
-                line
+                stdin.read_line(&mut read)
             } else {
-                let mut buf = String::new();
-                std::io::stdin().read_to_string(&mut buf).map_err(|e| RpcError::internal(e.to_string()))?;
-                buf
-            }
+                stdin.lock().read_to_string(&mut read)
+            };
+            done.map_err(|e| RpcError::internal(e.to_string()))?;
+            read
         }
     };
-    let trimmed = code.trim().to_string();
+    let trimmed = secret.trim().to_string();
     if trimmed.is_empty() {
-        return Err(RpcError::new("usage", "invite code is empty", "pass an invite code or pipe it on stdin"));
+        return Err(RpcError::new("usage", format!("{what} is empty"), "paste it when asked, or pipe it in"));
     }
     Ok(trimmed)
 }
 
+/// `--claim` alone asks for the token.
+fn read_claim(claim: Option<String>) -> Result<Option<String>, RpcError> {
+    claim.map(|token| read_secret(Some(token).filter(|t| !t.is_empty()), "claim token")).transpose()
+}
+
 pub(super) fn join(paths: &Paths, args: JoinArgs) -> Result<Out, RpcError> {
-    let code = read_invite_code(args.code)?;
+    let code = read_secret(args.code, "invite code")?;
     let core_info = client::connect_existing(paths)
         .and_then(|stream| client::call(&stream, "server.status", json!({})).ok())
         .and_then(|st| serde_json::from_value::<crate::api::CoreInfo>(st["core"].clone()).ok());
@@ -338,7 +347,7 @@ pub(super) fn join(paths: &Paths, args: JoinArgs) -> Result<Out, RpcError> {
         res.mode,
         &res.key[..res.key.len().min(16)],
     );
-    Ok(Out { json: to(&res), human })
+    Ok(Out { json: to(&res), human: clean::lines(&human) })
 }
 
 pub(super) fn network(
@@ -377,7 +386,7 @@ pub(super) fn network(
             } else {
                 to(&crate::network::status_offline(paths)?)
             };
-            Ok(Out { human: format_network_status(&r), json: r })
+            Ok(Out { human: clean::lines(&format_network_status(&r)), json: r })
         }
         NetworkCmd::Leave => {
             let r = if let Some(stream) = client::connect_if_listening(paths)? {
@@ -397,12 +406,13 @@ pub(super) fn network(
             Ok(Out { json: r, human })
         }
         NetworkCmd::New(args) => {
+            let claim = read_claim(args.claim)?;
             let res = block_on(crate::network::create_self_hosted_network(
                 paths,
                 &args.relay,
                 args.ca_sha256,
                 args.qad_port,
-                args.claim,
+                claim,
                 args.name,
             ))?
             .map_err(io_err)?;
@@ -414,12 +424,12 @@ pub(super) fn network(
                 res.relay_url,
                 res.fingerprint,
             );
-            Ok(Out { json: to(&res), human })
+            Ok(Out { json: to(&res), human: clean::lines(&human) })
         }
         NetworkCmd::Relays(args) => {
             let params = NetworkRelaysParams {
                 relays: vec![RelayEndpointView { url: args.set, qad_port: args.qad_port, ca_sha256: args.ca_sha256 }],
-                claim_token: args.claim,
+                claim_token: read_claim(args.claim)?,
             };
             let r = call("network.relays", to(&params))?;
             let urls: Vec<&str> =

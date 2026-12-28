@@ -128,6 +128,22 @@ Ctrl+\ leaves an attached terminal without ending its program.
 Remote paths start at the remote user's home unless you set a working directory.
 Local paths start at your current folder. Prefer explicit remote paths.
 
+## What a machine may do with your terminal
+
+Starting a program with `dcore run --on box` from inside a terminal makes that terminal its parent, unless you add `--no-parent`.
+Programs on box may then read that terminal, wait on it, and send it text while it runs an agent that reports a status.
+They cannot use `--force`, and they cannot reach your other terminals.
+This ends when the terminal finishes or soon after everything it started on box has ended.
+
+To see which machines have access, or to take it away earlier:
+
+```sh
+dcore machine callbacks
+dcore machine callbacks box --revoke
+```
+
+See [remote trust](security.md#remote-trust) for the details.
+
 ## Commands and files without a terminal
 
 Use exec for a short command whose exact output you need:
@@ -167,3 +183,4 @@ it shows `needs_login` and retries after 2 minutes, then 5 minutes, then every 1
 Run `dcore machine login box` in a terminal to log in and reconnect immediately.
 A successful connection resets these delays. Reattach after it returns.
 To forget the connection here, use `dcore machine rm box`. That does not stop its remote terminals.
+It also ends the access box had to your terminals; adding box again does not bring it back.

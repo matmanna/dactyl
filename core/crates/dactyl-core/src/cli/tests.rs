@@ -15,6 +15,7 @@ fn network_cli_formats_invites_qr_and_status_and_parses_subcommands() {
     });
     let piped = format_invite_created(&invite_val, None);
     assert!(piped.contains("Run 'dcore join'") && piped.contains("  herdr-invite/1:abc"), "{piped}");
+    assert!(!piped.contains("join herdr-invite"), "the code is pasted, not an argument: {piped}");
     assert!(!piped.contains('▀') && !piped.contains('▄') && !piped.contains('█'), "piped invite must not draw QR");
 
     let tty = format_invite_created(&invite_val, Some((100, 50)));
@@ -75,6 +76,34 @@ fn network_cli_formats_invites_qr_and_status_and_parses_subcommands() {
         panic!()
     };
     assert_eq!((blk.machine.as_str(), blk.off), ("box", true));
+    let claim = |args: &[&str]| match parsed(&[&["network", "new", "--relay", "https://r"], args].concat()) {
+        Cmd::Network { action: NetworkCmd::New(new) } => (new.claim, new.name),
+        _ => panic!(),
+    };
+    assert_eq!(claim(&["--claim", "abc"]), (Some("abc".into()), None));
+    assert_eq!(claim(&["--claim", "--name", "box"]), (Some("".into()), Some("box".into())));
+    assert_eq!(claim(&[]), (None, None));
+}
+
+#[test]
+fn text_from_another_machine_cannot_steer_the_terminal() {
+    let hostile = "a\x1b]0;x\x07\u{9b}2Jb\nc";
+    let shown = "a\u{fffd}]0;x\u{fffd}\u{fffd}2Jb\u{fffd}c";
+    let t = json!({"address": "box/t1", "name": hostile, "argv": ["sh"], "template": hostile, "state": "live",
+        "status": {"state": "idle", "app": hostile}, "cwd": format!("/{hostile}"), "labels": {hostile: hostile}});
+    let machine = json!({"name": "box", "state": "unreachable", "why": hostile});
+    let r = clean::result(json!({"terminals": [t], "machines": [machine]}));
+    let row = &items(r["terminals"].as_array().unwrap(), false)[0];
+    let plain = picker::plain(&row.rest);
+    assert_eq!(plain.matches(shown).count(), 4, "name, agent, template and folder: {plain:?}");
+    for text in [&table(&r), &describe(&r["terminals"][0]), &line_state(&r["machines"][0])] {
+        assert!(text.contains(shown), "{text:?}");
+        assert!(!text.contains("\x1b]") && !text.contains(['\x07', '\u{9b}']), "{text:?}");
+    }
+
+    let read = clean::result(json!({"text": "one\r\n\ttwo\x1b[2J\rthree"}));
+    assert_eq!(read["text"], "one\r\n\ttwo\u{fffd}[2J\u{fffd}three", "what a program printed keeps its lines");
+    assert_eq!(clean::lines("no\x1b[2J\nhint"), "no\u{fffd}[2J\nhint");
 }
 
 #[test]

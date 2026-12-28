@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import tempfile
 import time
 
@@ -78,6 +79,24 @@ def editing():
             raise
     finally:
         os.close(lock)
+
+
+def private_dir(path):
+    os.makedirs(path, 0o700, exist_ok=True)
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+        raise AccessError(f"{path} is not a folder of yours")
+    os.chmod(path, 0o700)
+    return path
+
+
+def token_file(ident, token):
+    """the token in a new file only this user can read. returns its path"""
+    path = os.path.join(private_dir(os.path.join(os.path.dirname(store_path()), "new-tokens")), ident)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(f"{TOKEN}={token}\n")
+    return path
 
 
 def digest(token):
@@ -199,18 +218,27 @@ def run(rex, verb, ctx, opts, pos):
                "allow": allowed(opts.get("allow") or "read"), "sessions": sessions, "folders": folders,
                "added_ms": int(time.time() * 1000)}
         check(app)
+        held = None
         with editing() as saved:
             if any(a["name"].lower() == name.lower() for a in saved["apps"]):
                 raise AccessError(f"{name} is already in the list. change or revoke it")
+            # a terminal keeps what it shows, and other programs can read that
+            if sys.stdout.isatty():
+                held = token_file(app["id"], token)
             saved["apps"].append(app)
         if opts.get("json"):
-            return rex.emit_json({"name": name, "allow": app["allow"], "token": token, "server": SERVER if os.path.isfile(SERVER) else None})
+            shown = {"token_file": held} if held else {"token": token}
+            return rex.emit_json({"name": name, "allow": app["allow"], **shown, "server": SERVER if os.path.isfile(SERVER) else None})
         rex.emit(f"added {name}: {LEVELS[app['allow']]}, {places(app)}")
         warn(rex, app["allow"])
         rex.emit()
-        rex.emit(f"{TOKEN}={token}")
-        rex.emit()
-        rex.emit("put that in the app's settings for this server. it is not shown again")
+        if held:
+            rex.emit(f"its token is in {held}")
+            rex.emit("read that file, put the line in the app's settings for this server, then delete the file")
+        else:
+            rex.emit(f"{TOKEN}={token}")
+            rex.emit()
+            rex.emit("put that in the app's settings for this server. it is not shown again")
         if os.path.isfile(SERVER):
             rex.emit(f"the server's command: python3 {SERVER}")
         return

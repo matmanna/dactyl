@@ -33,11 +33,19 @@ class P {
     if (cmd == "wait") { Console.WriteLine("ready"); Thread.Sleep(120000); return 0; }
     if (cmd == "server") { Console.Error.WriteLine("no core running"); return 0; }
     if (cmd == "update") {
-      File.AppendAllText(Path.Combine(Path.GetDirectoryName(me), "updates"), "x");
-      File.Delete(me + ".old"); File.Move(me, me + ".old"); File.Copy(a[2], me);
+      File.AppendAllText(Path.GetDirectoryName(me) + "-updates", "x");
+      string link = Path.Combine(Path.GetDirectoryName(me), "dcore.exe");
+      bool linked = File.Exists(link);
+      Swap(a[2], me);
+      if (linked) Swap(a[2], link);
       return 0;
     }
     return 1;
+  }
+  // a running program can be moved but not replaced, so the real one leaves the old file under a name like this
+  static void Swap(string from, string to) {
+    File.Move(to, to + ".old-1-" + Guid.NewGuid().ToString("N"));
+    File.Copy(from, to);
   }
 }
 """
@@ -98,7 +106,10 @@ class Release:
             with zipfile.ZipFile(packed, "w") as z:
                 z.write(self.exe(f"dcore {core}"), "dactyl-core.exe")
                 z.writestr("conpty/conpty.dll", "stand-in")
+                z.writestr("conpty/x64/OpenConsole.exe", "stand-in")
                 z.writestr("THIRD-PARTY-NOTICES/dactyl-core.txt", "stand-in")
+                for notice in (REPO / "core/distribution/windows").iterdir():
+                    z.write(notice, f"THIRD-PARTY-NOTICES/{notice.name}")
         shutil.copy(packed, self.site / "core/core.zip")
         packed = self.work / f"app-{app}.tar.gz"
         if not packed.exists():
@@ -183,6 +194,13 @@ class Profile:
     def version(self):
         return json.loads((self.share / "release.json").read_text())["version"]
 
+    def updates(self):
+        path = self.core.with_name(self.core.name + "-updates")
+        return path.read_text() if path.exists() else ""
+
+    def user_path(self):
+        return self.run(POWERSHELL, "-NoProfile", "-Command", "[Environment]::GetEnvironmentVariable('Path', 'User')")[1].lower()
+
     def installed(self):
         """what a refused update must leave alone"""
         return self.version(), self.run(self.core / "dactyl-core.exe", "--version")[1].strip(), \
@@ -242,6 +260,88 @@ def refused(p, what, want, command=None):
     eq(f"{what} fails", code, 1)
     has(what, out, want)
     eq(f"{what} changes nothing", p.installed(), before)
+
+
+def shared(release, d, url):
+    """dactyl-core installed into a folder that holds other programs"""
+    release.make("0.1.0", "0.1.2", "0.1.2")
+    p = Profile(d / "shared", url)
+    p.core = p.root / "bin"
+    others = {"tool.exe": "a", "conpty/other.dll": "b", "THIRD-PARTY-NOTICES/other.txt": "c", "dactyl-core.exe.old": "d"}
+    for name, text in others.items():
+        (p.core / name).parent.mkdir(parents=True, exist_ok=True)
+        (p.core / name).write_text(text)
+    files = lambda: {f.relative_to(p.core).as_posix(): f.read_text() for f in p.core.rglob("*") if f.is_file()}
+    code, out = p.script(release.site / "install.ps1", DC_INSTALL_DIR=str(p.core))
+    eq(f"install into a shared folder: {out if code else ''}", code, 0)
+    if code:
+        return
+    release.make("0.1.1", "0.1.3", "0.1.2")
+    code, out = p.dactyl("update")
+    eq(f"and update there: {out if code else ''}", (code, p.installed()[1]), (0, "dcore 0.1.3"))
+
+    code, out = p.script(p.share / "uninstall.ps1", "-All")
+    has("uninstall -All asks, and names dactyl-core's folder", out, f"dactyl-core's own files in {p.core}")
+    has("and the settings", out, str(p.home))
+    eq("and removes nothing without an answer", (code, p.version(), p.installed()[1]), (0, "0.1.1", "dcore 0.1.3"))
+    code, out = p.script(p.share / "uninstall.ps1", "-All", "-Yes")
+    eq(f"uninstall -All from a shared folder: {out if code else ''}", code, 0)
+    eq("it removes only the files the installer wrote", files(), others)
+    has("and says the folder stays", out, f"left {p.core}")
+    eq("which stays on PATH", str(p.core).lower() in p.user_path(), True)
+    eq("the rest is gone", (p.share.exists(), p.home.exists()), (False, False))
+    for name in others:
+        (p.core / name).unlink()
+    code, out = p.script(release.site / "uninstall.ps1", "-All", "-Yes", DC_INSTALL_DIR=str(p.core))
+    eq(f"with no other files the folder goes, and its PATH entry: {out if code else ''}",
+       (code, p.core.exists(), str(p.core).lower() in p.user_path()), (0, False, False))
+
+
+def two_steps(release, d, url):
+    """uninstall, then uninstall -All or a new install, with dactyl-core in a folder of the person's choice"""
+    p = Profile(d / "two steps", url)
+    usual, p.core = p.core, p.root / "my core"
+    custom = {"DC_INSTALL_DIR": str(p.core)}
+    record = lambda: json.loads((p.share / "release.json").read_text())
+    on_path = lambda folder: str(folder).lower() in p.user_path()
+
+    def plain(what):
+        code, out = p.script(release.site / "uninstall.ps1")
+        eq(f"{what}: {out if code else ''}", code, 0)
+        eq(f"{what} leaves only the record of the folder", ([f.name for f in p.share.iterdir()], record()),
+           (["release.json"], {"core_dir": str(p.core)}))
+        eq(f"{what} leaves the core and the settings", ((p.core / "dactyl-core.exe").exists(), p.home.exists()), (True, True))
+
+    release.make("0.1.1", "0.1.2", "0.1.2")
+    code, out = p.script(release.site / "install.ps1", **custom)
+    eq(f"install into a chosen folder: {out if code else ''}", code, 0)
+    if code:
+        return
+    plain("uninstall")
+    plain("a second uninstall")
+
+    # an older release: only a fresh install takes it
+    release.make("0.1.0", "0.1.2", "0.1.2")
+    code, out = p.script(release.site / "install.ps1", **custom)
+    eq(f"an install after uninstall: {out if code else ''}", (code, p.version(), record().get("core_dir")), (0, "0.1.0", str(p.core)))
+    has("counts as a first one", out, "installed. open Dactyl from the Start menu")
+    eq("and its dactyl command runs", p.dactyl("update", "--installed"), (0, "0.1.0\r\n"))
+
+    plain("uninstall after that")
+    code, out = p.script(release.site / "uninstall.ps1", "-All", "-Yes")
+    eq(f"a later uninstall -All: {out if code else ''}", code, 0)
+    eq("it finds the folder and leaves nothing", (p.core.exists(), p.share.exists(), p.home.exists(), on_path(p.core)),
+       (False, False, False, False))
+
+    eq("install into the folder again", p.script(release.site / "install.ps1", **custom)[0], 0)
+    plain("uninstall once more")
+    code, out = p.script(release.site / "install.ps1")
+    eq(f"an install with no folder chosen uses the usual one: {out if code else ''}",
+       (code, (usual / "dactyl-core.exe").exists(), "core_dir" in record()), (0, True, False))
+    for folder, env in (usual, {}), (p.core, custom):
+        code, out = p.script(release.site / "uninstall.ps1", "-All", "-Yes", **env)
+        eq(f"uninstall -All from {folder.name}: {out if code else ''}", (code, folder.exists(), p.share.exists(), on_path(folder)),
+           (0, False, False, False))
 
 
 def main(d):
@@ -318,6 +418,7 @@ def main(d):
         refused(p, f"a changed {path}", "does not match its checksum")
     release.make("0.1.0-beta.8", "0.1.1", "0.1.1")
     has("never to an older version", p.dactyl("update")[1], "0.1.0-beta.9 is the latest")
+    refused(p, "an older release in the installer", "0.1.0-beta.8, which is older. nothing was changed", install)
     Site.lies["/releases/client/beta.json"] = b'{"version": "9.9.9", "url": "x", "sha256": "x"}'
     refused(p, "a replayed older release", "the signed release is 0.1.0-beta.8, older")
 
@@ -334,7 +435,7 @@ def main(d):
     eq(f"update finishes: {out}", code, 0)
     has("update says so", out, "updated from 0.1.0-beta.9")
     eq("everything is new", p.installed()[:3], ("0.1.0-beta.10", "dcore 0.1.2", "herdr-app 0.1.2"))
-    eq("the core went through its own updater, once", (p.core / "updates").read_text(), "x")
+    eq("the core went through its own updater, once", p.updates(), "x")
     eq("changed, added and removed shortcuts are kept", p.read("keys.json"), keys)
     eq("a changed program is kept", p.read("programs.json"), programs)
     eq("a changed setting is kept", p.read("settings.json"), settings)
@@ -347,8 +448,20 @@ def main(d):
     code, out = p.dactyl("update")
     eq("the same core and window app keep their recorded checksums", record(), before)
     has("a final release follows a beta", out, "updated from 0.1.0-beta.10")
-    eq("an unchanged core is left alone", (p.core / "updates").read_text(), "x")
+    eq("an unchanged core is left alone", p.updates(), "x")
     eq("an unchanged window app is not downloaded", "downloading the window app" in out, False)
+
+    release.make("0.1.0-beta.10", "0.1.1", "0.1.1")
+    code, out = p.script(release.site / "install.ps1", DACTYL_ALLOW_OLDER="1")
+    eq(f"an older release installs when it is allowed: {out if code else ''}", code, 0)
+    eq("with its window app, and the newer core is kept", p.installed()[:3], ("0.1.0-beta.10", "dcore 0.1.2", "herdr-app 0.1.1"))
+    has("and says so", out, "kept dcore 0.1.2")
+    release.make("0.1.0", "0.1.2", "0.1.2")
+    code, out = install()
+    eq(f"a newer release installs without the variable: {out if code else ''}", (code, p.version()), (0, "0.1.0"))
+    eq("the same version installs again", (install()[0], p.version()), (0, "0.1.0"))
+    (p.share / "release.json").write_text('{"version": "local"}')
+    eq("a record with no usable version does not stop an install", (install()[0], p.version()), (0, "0.1.0"))
 
     merges(p, d)
 
@@ -359,8 +472,10 @@ def main(d):
     code, out = p.script(release.site / "uninstall.ps1", "-All", "-Yes")
     eq(f"uninstall -All finishes: {out}", code, 0)
     eq("uninstall -All leaves nothing", (p.core.exists(), p.home.exists()), (False, False))
-    path = p.run(POWERSHELL, "-NoProfile", "-Command", "[Environment]::GetEnvironmentVariable('Path', 'User')")[1]
-    eq("and takes the core off PATH", str(p.core).lower() in path.lower(), False)
+    eq("and takes the core off PATH", str(p.core).lower() in p.user_path(), False)
+    shared(release, d, url)
+    two_steps(release, d, url)
+    release.make("0.1.0", "0.1.2", "0.1.2")
 
     p = Profile(d / "Zo\u00eb", url)
     code, out = p.script(release.site / "install.ps1")
