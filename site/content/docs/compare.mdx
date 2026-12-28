@@ -48,11 +48,12 @@ notes on the cells:
 - Dactyl remote machines: `dcore machine add` copies the local `dcore` to a machine with the same OS and CPU. for any other it downloads the release of its own version. linux x86_64, linux aarch64, macos aarch64 and windows x86_64 are published; that download has not been tried between two real machines
 - Rex servers: the Dactyl window can connect to one over ssh and show its sessions, tabs and splits ([setups](/setups#rex)). tried against Rex 1.0.1 on linux
 - port forwarding: Dactyl has a ports button in the top bar that lists a session's listening ports and forwards one from an ssh machine with `ssh -L`. `dcore forward <machine> <port>` covers Herdr Network machines. herdr-core 0.1.23 has no forward command; its newer source does
+- Dactyl links: ctrl-click on a web link in a terminal opens it in a [browser pane](/browser). the pane has no downloads, file choosers or permission prompts yet
 - Dactyl files: "go to directory" and "insert path" pick paths. there is no upload or download of its own
-- Dactyl resume settings: Settings > Terminals turns starting programs again on and off. there is no page listing each pane's resume record
+- Dactyl resume settings: settings > terminal turns starting programs again on and off. there is no page listing each pane's resume record
 - Dactyl shortcuts: 71 of Rex's 80 defaults are bound, listed in [keyboard shortcuts](/keys)
-- Dactyl cli: `compat/rex-cli/rex` takes Rex's commands and runs them on dactyl-core. of 206 command and flag rows in its `PARITY.md`, 136 work, 54 are partial and 16 are not possible yet. install links it as `dactyl`, and as `rex` when no other `rex` is on PATH
-- Dactyl lua: `compat/rex-lua/dactyl-lua` runs Rex-style scripts and `init.lua` actions. of 249 rows in its `API.md`, 154 work, 60 are partial, 24 are not possible yet or missing, 6 have no confirmed signature and 5 are Dactyl additions. calls that drive the window are off unless `--window` is passed
+- Dactyl cli: `compat/rex-cli/rex` takes Rex's commands and runs them on dactyl-core. of 208 command and flag rows in its `PARITY.md`, 143 work, 49 are partial and 16 are not possible yet. install links it as `dactyl`, and as `rex` when no other `rex` is on PATH
+- Dactyl lua: `compat/rex-lua/dactyl-lua` runs Rex-style scripts and `init.lua` actions. of 256 rows in its `API.md`, 161 work, 63 are partial, 23 are not possible yet or missing, 4 have no confirmed signature and 5 are Dactyl additions. calls that drive the window are off unless `--window` is passed
 - Rex telemetry: its privacy page says no usage analytics and no crash reporting of its own; update checks and the relay list fetch still connect out
 - licences: Herdr and dactyl-core are apache 2.0; the rest of the Dactyl repo is MIT (`LICENSE`); Rex's licence is not stated
 
@@ -63,7 +64,7 @@ notes on the cells:
 | open source | no phone app of its own |
 | a linux desktop client | no macos, windows or ios client |
 | agents can drive it through a documented api today | less polish: the Paper designs are not fully matched |
-| the window is restylable through layouts and mods | most everyday features below are not built |
+| the window is restylable through layouts and mods | many everyday features below are partial or not built |
 
 ## parity with Rex
 
@@ -87,7 +88,7 @@ each Rex feature and its state in Dactyl.
 | ports and forwarding | <S v="partial" /> |
 | file upload, download and path picker | <S v="partial" href="/keys#go-to-directory-and-insert-path" /> |
 | undo close | <S v="yes" href="/keys#undo-close-and-unread" /> |
-| link handling | <S v="planned" /> |
+| link handling | <S v="partial" href="/browser#links" /> |
 | signed updates | <S v="yes" /> |
 | live session sharing | <S v="planned" /> |
 | web client | <S v="planned" /> |

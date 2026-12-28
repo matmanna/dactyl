@@ -21,8 +21,8 @@ description: the pieces of the recommended setup, and what survives closing the 
 
 ## how the window finds the server
 
-- herdr-app does not open a socket itself. it finds a core binary, checks `--version`, and talks to `<binary> connect` over stdin and stdout. it only accepts a binary whose version starts with `hc `. dactyl-core prints `dcore 0.1.23` on purpose, so herdr-core's updater never mistakes it for herdr-core
-- so the window is pointed at `compat/herdr-app/hc`, a short shell script that answers `--version` as `hc 0.1.23` and runs dactyl-core for everything else
+- herdr-app does not open a socket itself. it finds a core binary, checks `--version`, and talks to `<binary> connect` over stdin and stdout. it only accepts a binary whose version starts with `hc `. dactyl-core prints `dcore` and its version on purpose, so herdr-core's updater never mistakes it for herdr-core
+- so the window is pointed at `compat/herdr-app/hc`, a short shell script that answers `--version` with `hc` and the same number, and runs dactyl-core for everything else
 
 ## where things live
 
@@ -33,6 +33,8 @@ description: the pieces of the recommended setup, and what survives closing the 
 | dactyl-core state (layout, resume records, logs) | `~/.local/state/dactyl-core/<session>/` |
 | dactyl-core sockets | `$XDG_RUNTIME_DIR/dactyl-core/` |
 | dactyl-core systemd user units | `dcore-serve-*`, `dcore-hold-*` |
+| browser pane settings | `~/.config/dactyl/browser.json` |
+| browser pane cookies and logins | `~/.local/state/dactyl/browser/profile` |
 | bridge audit log | `~/.local/state/dactyl/bridge-audit.jsonl` |
 
 every herdr-core name has a dactyl-core twin (`hc` -> `dcore`, `HC_*` -> `DC_*`), so both run on one machine without sharing anything. the full table is in `core/UPSTREAM.md`.

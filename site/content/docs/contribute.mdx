@@ -11,6 +11,7 @@ description: the repo map, how to write and check a mod, how generated files are
 | `clients/linux/layout/`, `theme/` | the layouts and themes |
 | `clients/linux/mods/` | one folder per mod |
 | `clients/linux/shared/` | code every mod uses; install copies it into each mod |
+| `clients/linux/browser/` | the browser pane |
 | `clients/linux/icons/`, `programs.json` | icon tiles and program entries the window loads |
 | `clients/linux/tools/` | scripts that build the icon files |
 | `clients/linux/setup/` | install, start, glass and migration scripts |
@@ -31,7 +32,7 @@ clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
 herdr-app check /tmp/dactyl-try/mods/dactyl-toast
 ```
 
-- both lines were run for these docs: all ten mods passed this way. checking `clients/linux/mods/dactyl-toast` directly fails, because its shared imports are missing there
+- both lines were run for these docs: all 28 mods passed this way. checking `clients/linux/mods/dactyl-toast` directly fails, because its shared imports are missing there
 - a mod cannot import from another mod's folder; `check` rejects it. put shared code in `clients/linux/shared/`
 - add a new mod's folder under `clients/linux/mods/`; `install.sh` and `run-dactyl.sh` install every folder there
 - a mod that reads a theme key only Dactyl's themes have (`select`, `hairline`) should fall back (`t.select ?? t.accent`), or it fails under other themes

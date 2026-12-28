@@ -27,6 +27,11 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `worktree ls` shows which sessions are in which worktree
   - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch
   - only for repositories on this machine
+- `browser [ADDRESS]`, dactyl's own addition: opens a web page in [a browser pane](../../clients/linux/browser/README.md), or in the one that is already open
+  - `--new` always opens another pane, `--check` says what the terminal can draw, `--print` prints the program and arguments and starts nothing
+  - it takes the placement flags of `rex split`. not on another machine
+- `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema
+  - only `dev.dactyl.browser` has settings today
 - targets as in rex: a full id, a label, a window position, or the end of an id
 - exit statuses as in rex: 0 ok, 1 failed, 2 bad command line, 3 target not found, 4 server unreachable
 - file copy to and from this machine or another one that dactyl-core knows

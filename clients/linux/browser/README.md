@@ -8,6 +8,7 @@ _web pages in a pane, next to the terminals that serve them_
 
 - open it
   - `Open Browser` in the command palette, or `Blocks` in a pane's `...` and right-click menus
+  - a right click on a pane header's split buttons or on the new tab button, then `Browser`
   - `dactyl browser [ADDRESS]` from a terminal: splits a browser pane to the right, or hands the page to a browser that is already open
   - ctrl-click on a link in a terminal, `Open` on a port in the ports list, and a link in quick look, use the browser pane in that tab, or split a new one
     - `Open links in a browser pane` in settings turns that off, and links go to your own browser again
@@ -37,12 +38,14 @@ _web pages in a pane, next to the terminals that serve them_
 | ctrl-q | quit |
 | ctrl-c, ctrl-x | also copy the page's selection to your clipboard |
 
+- dactyl's window takes alt-left, alt-right, ctrl-pageup and ctrl-pagedown for its own panes and tabs, so by default they do not reach the browser there
+  - removing them in settings > keyboard gives them to the browser, and to every other program in a terminal
 - every other key goes to the page
 - text pasted into the pane is typed into the page
 
 ## config
 
-- in the window: settings > blocks > browser has the browser, the logins and the sites
+- in the window: settings > blocks > browser has the browser, the logins and the sites. `Browser settings` in the palette and `Options` beside `Browser` in a pane's menus open it
 - from a terminal
   - `dactyl block settings dev.dactyl.browser` shows them, with `--json` also the schema the window draws them from
   - `dactyl block settings dev.dactyl.browser sites "github.com, example.com"` changes one

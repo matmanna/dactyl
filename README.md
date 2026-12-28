@@ -85,6 +85,8 @@ programs.dactyl.enable = true;
 <tr><td width="50%" valign="top"><b>keyboard shortcuts.</b> 71 of rex's 80 work from the start. settings lists them all and opens the file to change them.</td><td width="50%" valign="top"><b>works with herdr and rex.</b> mix the dactyl window, the herdr app, herdr mobile, dactyl-core and rex servers. rex mobile connects through a bridge.</td></tr>
 <tr><td width="50%" valign="top"><img src="site/img/13-custom-blocks.webp" width="100%" alt="a deploy board drawn by a lua script in a pane beside a terminal"></td><td width="50%" valign="top"><img src="site/img/15-rex-cli.webp" width="100%" alt="the dactyl command making a session, typing into it and reading its screen, beside a lua script that runs two checks in their own tabs"></td></tr>
 <tr><td width="50%" valign="top"><b>custom rex blocks</b> <i>[experimental]</i><b>.</b> panes drawn by your own lua scripts, defined with rex's <code>rex.block_type</code>.</td><td width="50%" valign="top"><b>rex-compatible cli and scripting</b> <i>[experimental]</i><b>.</b> <code>dactyl</code> takes rex's commands and runs its lua scripts.</td></tr>
+<tr><td width="50%" valign="top"><img src="site/public/img/browser-split.webp" width="100%" alt="a terminal on the left and a web page in the pane on the right"></td><td width="50%" valign="top"><img src="site/public/img/browser-tabs.webp" width="100%" alt="a browser pane with two tabs, an address field and a docs page"></td></tr>
+<tr><td width="50%" valign="top"><b>browser pane.</b> <code>dactyl browser localhost:3000</code>, or ctrl-click on a link, opens the page beside the terminal.</td><td width="50%" valign="top"><b>its tabs and logins.</b> tabs and an address field. settings picks the browser, and its own logins or your browser's.</td></tr>
 </table>
 
 ## benchmarks
@@ -104,7 +106,7 @@ the servers on one laptop, same workload. lower is better, except output rate.
 ```text
 dactyl/
 |-- core/               dactyl-core, the server that owns terminals. a fork of herdr-core
-|-- clients/linux/      the window's layout, themes and mods, loaded by herdr-app
+|-- clients/linux/      the window's layout, themes and mods, loaded by herdr-app, and the browser pane
 |-- agents/             how coding agents report their status and get reopened
 |-- compat/
 |   |-- herdr-app/      lets herdr-app accept dactyl-core as its server

@@ -21,7 +21,7 @@ state words: <S v="works" /> ran and did its job, <S v="partial" /> built with k
 | Bob hook | reports what IBM Bob Shell is doing: working, blocked, done | `agents/bob/` | <S v="partial" /> |
 | bridge (`dactyl-mcp`) | lets the MCP clients you add read or drive terminals | `services/bridge/` | <S v="partial" /> |
 | relay | remote path for the bridge | `services/relay/` | <S v="planned" /> |
-| browser | web pages in a pane, drawn by Chrome or Chromium | `clients/linux/browser/` | <S v="partial" /> |
+| [browser](/browser) | web pages in a pane, drawn by Chrome or Chromium | `clients/linux/browser/` | <S v="partial" /> |
 | setup scripts | install, start, migrate | `clients/linux/setup/` | <S v="works" /> |
 
 ## dactyl-core
@@ -30,7 +30,7 @@ a fork of herdr-core at commit `8789776` (`v0.1.23-43-g8789776`), renamed so it 
 
 - unchanged from upstream: the wire protocol, `OSC 7501`, `OSC 7577`. clients and agent integrations written for herdr-core keep working
 - added: relaunch rules for programs that never report how to resume
-- `dcore update` downloads from Dactyl's release host, never herdr's. builds there: linux x86_64 only
+- `dcore update` downloads from Dactyl's release host, never herdr's. builds there: linux x86_64 and aarch64, macos aarch64, windows x86_64
 
 ### relaunch rules
 
@@ -62,7 +62,7 @@ action = "never"
 ### not finished
 
 - ask before relaunching on a remote machine: no "waiting for the user" state exists in the core yet
-- macos and windows: renamed, never built
+- macos and windows: built for each release. the macos build is ad hoc signed, the windows build is not signed
 - `dcore network` still points at Herdr's hosted service; whether Dactyl should use it is undecided
 
 ## mods
@@ -77,21 +77,27 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-device-switcher` | 300 px menu under the pill: machines, sessions, `alt+n` shortcuts, new session | <S v="works" /> |
 | `dactyl-palette` | fuzzy search over commands, sessions, tabs, panes, machines, themes, layouts and settings | <S v="partial" /> |
 | `dactyl-pane-header` | pane icon, name, path, status, hover split and zoom, a menu button | <S v="works" /> |
-| `dactyl-pane-menu` | split, zoom, rename, close for one pane | <S v="works" /> |
-| `dactyl-menu` | right-click menus for sessions, tabs and groups; theme and appearance | <S v="works" /> |
+| `dactyl-pane-menu` | split, zoom, rename, close for one pane, and the blocks that can open beside it | <S v="works" /> |
+| `dactyl-menu` | right-click menus for sessions, tabs, groups, split buttons and the new tab button; theme and appearance | <S v="works" /> |
 | `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back | <S v="partial" /> |
 | `dactyl-links` | sends a ctrl-click on a web link in a terminal to the browser pane | <S v="partial" /> |
 | `dactyl-raise` | asks for the window to come forward after a click on a desktop notification | <S v="partial" /> |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
 | `dactyl-welcome` | the first start of a new install: pick a look, arrange the sidebar, tab bar and panes, open a terminal | <S v="works" /> |
 | `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes | <S v="partial" /> |
-| `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
+| `dactyl-ports` | lists the tcp ports the session's terminals listen on; open in the browser pane, copy, forward from a remote machine | <S v="partial" /> |
 | `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
 | `dactyl-worktrees` | lists a repository's git worktrees; opens, creates and removes them, each with its own session | <S v="partial" /> |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
 | `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
 | `dactyl-confirm` | asks before closing the window, updating or relaunching; <Keys>enter</Keys> confirms, <Keys>esc</Keys> cancels | <S v="partial" /> |
 | `dactyl-block-form` | a block's options and where to open it; <Keys>enter</Keys> opens, <Keys>esc</Keys> cancels | <S v="partial" /> |
+| `dactyl-settings` | the settings screen: eleven sections, with search | <S v="works" /> |
+| `dactyl-shortcuts` | opens settings at Keyboard, for the key and the palette | <S v="works" /> |
+| `dactyl-quicklook` | lists the files and links on the terminal's screen and previews them | <S v="partial" /> |
+| `dactyl-leader` | the bar that reads key sequences and modes | <S v="partial" /> |
+| `dactyl-diagnostics` | errors, versions, machines and the end of the log | <S v="partial" /> |
+| `dactyl-rex` | connects to a Rex server over ssh | <S v="partial" /> |
 | `dactyl-scripts` | lists and runs the actions of a lua `init.lua`; keys, filter and clicks, no wheel scrolling | <S v="works" /> |
 
 - palette: one list of app commands, `palette` entries from every mod's `mod.json`, sessions, tabs, panes, machines, themes, layouts and settings
@@ -100,7 +106,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - other words work too (`text size` finds zoom); the table is `SYNONYMS` in `clients/linux/mods/dactyl-palette/catalog.js`
   - recent entries are kept in `dactyl/palette-recent.json` in the app home
   - matcher test: `node clients/linux/tools/test-palette-match.mjs`
-  - custom blocks from `init.lua` are listed as `Open <title>`, with `Options` on the selected row; see [lua scripts and blocks](#lua-scripts-and-blocks)
+  - the browser and custom blocks from `init.lua` are listed as `Open <title>`, with `Options` on the selected row; see [lua scripts and blocks](#lua-scripts-and-blocks)
 - shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
   - test: `node clients/linux/tools/test-keys.mjs`
 - tabs are listed in one place: under their session in the sidebar, or else in the top bar
@@ -168,12 +174,19 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - open a block from the window
   - `Open <title>` in the command palette, or `Blocks` in a pane's `...` and right-click menus: opens in a split to the right
   - `New tab with` in a tab's menu: opens in a new tab
-  - `Options` on the selected row (<Keys>shift+enter</Keys> in the palette, <Keys>right</Keys> in a menu): a form for split right, split down or new tab, and for the options a plugin block declares in `options_schema`
+  - a right click on a split button in a pane header, or on the new tab button: `Terminal` and the blocks, opened where that button points
+  - `Options` on the selected row (<Keys>shift+enter</Keys> in the palette, <Keys>right</Keys> in a menu): a form for split right, split down or new tab, and for the options a block declares in `options_schema`
+    - in the menus, `Options` on a block that has settings opens its settings instead
   - a block with a required option and no default opens the form first
   - a plugin that crashed or was stopped is listed as `Restart <title>`
   - if it stopped after the list was read, choosing `Open <title>` shows a toast: clicking it restarts the plugin and opens the block
   - when `init.lua` has an error, the blocks list says so and opens the file
   - a block is not opened in a session on another machine
+- settings > blocks (marked Beta) lists every block type. `Change` opens the settings of one
+  - today only the [browser](/browser#settings) has settings. blocks from lua files and plugins are listed without any
+  - the palette has `Settings: blocks`, and `Browser settings` for that page
+  - from a terminal: `dactyl block types` lists them, `dactyl block settings FLAVOR` shows a block's settings and `dactyl block settings FLAVOR KEY VALUE` changes one
+  - a window on herdr-core has no blocks, and no Blocks section
 - they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
@@ -183,26 +196,10 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 
 ## browser
 
-`dactyl-browser` shows web pages in a pane. <S v="partial" />
+`dactyl-browser` shows web pages in a pane, drawn by a headless Chrome or Chromium. <S v="partial" />
 
-- a headless Chrome or Chromium draws the page, the pane shows each frame as a picture, and the mouse and keys go back to the page
-- open it with `Open Browser` in the command palette, `Blocks` in a pane's menus, or `dactyl browser [ADDRESS]` from a terminal
-  - `dactyl browser localhost:3000` splits a browser pane to the right, or hands the page to a browser that is already open
-- ctrl-click on a link in a terminal, `Open` on a port, and a link in quick look, go to the browser pane in that tab, or split a new one
-  - turn `Open links in a browser pane` off in settings to use your own browser
-- one row has back, forward, reload, the address and `+`. tabs get a row once there are two
-- <Keys>ctrl+l</Keys> address, <Keys>alt+left</Keys> back, <Keys>ctrl+r</Keys> reload, <Keys>ctrl+t</Keys> new tab, <Keys>ctrl+w</Keys> close tab, <Keys>ctrl+q</Keys> quit
-- logins and cookies stay in a profile of its own, apart from your browser's: `~/.local/state/dactyl/browser/profile`
-- settings > blocks > browser picks the browser, the logins and the sites. they apply to new browser panes
-  - `dactyl block settings dev.dactyl.browser` shows them, and `dactyl block settings dev.dactyl.browser browser chromium` changes one
-- they are kept in `~/.config/dactyl/browser.json`
-  - `"browser"`: `auto`, `chrome`, `chromium`, `brave`, `edge`, `helium`, or a path
-  - `"profile": "primary"` with `"sites": ["github.com"]` copies your main browser's cookies for those sites each time a pane starts. no `sites`, or `"scope": "all"`, copies every site
-  - cookies only, and only between two copies of the same browser
-- `dactyl browser --check` says what the terminal answers, for a pane that stays empty
-- needs Chrome, Chromium, Brave, Edge or Helium installed. this computer only: a session on another machine uses your own browser
-- not there yet: file choosers, downloads, sign-in and permission prompts
-- [keys, files and limits](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md)
+- [how to open one, its keys, settings and limits](/browser)
+- in the repo: [`clients/linux/browser/`](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md)
 
 ## panes, tabs and closing
 

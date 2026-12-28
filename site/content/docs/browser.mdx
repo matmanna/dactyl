@@ -1,0 +1,119 @@
+---
+title: browser pane
+description: web pages in a pane, next to the terminals that serve them
+---
+
+![a terminal on the left ran dactyl browser dactyl.fly, and the page shows in a pane on the right](/img/browser-split.webp)
+
+- a headless Chrome or Chromium draws the page. the pane shows each frame as a picture, and the mouse and keys go back to the page
+- state: <S v="partial" />. what is missing is in [not there yet](#not-there-yet)
+- needs Chrome, Chromium, Brave, Edge or Helium installed, and python 3
+
+## open one
+
+- `Open Browser` in the command palette (<Keys>ctrl-shift-p</Keys>)
+- `Browser` under `Blocks` in a pane's `...` and right-click menus: a split to the right
+- a right click on a split button in a pane header, or on the new tab button: the browser opens where that button would have put a terminal
+- from a terminal
+
+```sh
+dactyl browser localhost:3000
+```
+
+- the command hands the page to a browser pane that is already open, or splits a new one to the right
+  - `--new` always opens another pane. `--split below` puts it under the terminal (`left`, `right` and `above` work too)
+
+## links
+
+these open in the browser pane of the tab you are in, or split a new one:
+
+- ctrl-click on a web link in a terminal
+- `Open` on a port in the [ports list](/components#mods)
+- a web link in [quick look](/keys#quick-look)
+
+to use your own browser for all of them, turn off settings > terminal > `Open links in a browser pane`. a session on another machine always uses your own browser.
+
+## the pane
+
+![two tabs above the address field, with the compare page open](/img/browser-tabs.webp)
+
+- one row has back, forward, reload (stop while a page loads), the address and `+` for a new tab
+- tabs get a row above it once there are two. a middle click closes one
+- the pane header and the window's tab show the page's title
+- addresses
+  - `localhost:3000` and ip addresses open over http, any other bare host over https
+  - a path that starts with `/` opens as a file
+- a page's `alert` or `confirm` waits in the address row: <Keys>enter</Keys> or <Keys>y</Keys> for ok, <Keys>esc</Keys> or <Keys>n</Keys> for cancel
+
+| keys | does |
+| --- | --- |
+| <Keys>ctrl-l</Keys> or <Keys>f6</Keys> | type an address |
+| <Keys>ctrl-r</Keys> or <Keys>f5</Keys> | reload |
+| <Keys>ctrl-t</Keys> | new tab |
+| <Keys>ctrl-w</Keys> | close the tab, and the pane with its last one |
+| <Keys>ctrl-q</Keys> | quit |
+| <Keys>ctrl-c</Keys>, <Keys>ctrl-x</Keys> | also copy the page's selection to your clipboard |
+| <Keys>alt-left</Keys>, <Keys>alt-right</Keys> | back, forward (see below) |
+| <Keys>ctrl-pageup</Keys>, <Keys>ctrl-pagedown</Keys> | previous, next tab (see below) |
+
+- the window's own [shortcuts](/keys) come first
+  - the last two rows are taken by default: <Keys>alt-left</Keys> and <Keys>alt-right</Keys> move between panes, <Keys>ctrl-pageup</Keys> and <Keys>ctrl-pagedown</Keys> between the window's tabs. use the buttons and a click on a tab
+  - to give them to the browser, remove those keys in settings > keyboard. programs in terminals get them too
+- every other key goes to the page
+
+## settings
+
+open settings (<Keys>ctrl-,</Keys>) > blocks > Browser > Change. the palette's `Browser settings` and the `Options` button beside `Browser` in a pane's menus go there too.
+
+| in settings | key | values |
+| --- | --- | --- |
+| Browser | `browser` | `auto` (default), `chrome`, `chromium`, `brave`, `edge`, `helium`, or an absolute path. settings lists the ones installed |
+| Logins | `profile` | `own` (default) or `primary`, shown as "Its own" and "From my browser" |
+| Sites | `scope` | `all` or `listed`. shown with "From my browser" |
+| Listed sites | `sites` | host names. shown with "Only listed" |
+
+- a change applies to browser panes opened after it
+- from a terminal
+
+```sh
+dactyl block settings dev.dactyl.browser
+dactyl block settings dev.dactyl.browser browser chromium
+dactyl block settings dev.dactyl.browser sites "github.com, example.com"
+```
+
+- both write `~/.config/dactyl/browser.json`, which you can also edit
+
+```json
+{
+  "browser": "helium",
+  "profile": "primary",
+  "scope": "listed",
+  "sites": ["github.com", "*.example.com"]
+}
+```
+
+- without `scope`, it is `listed` when there are `sites`, else `all`
+- `example.com` is that host and every host under it. `*.example.com` is only the hosts under it
+
+### logins
+
+- `own`: the pane keeps its own cookies and logins in `~/.local/state/dactyl/browser/profile`, apart from your main browser
+  - one pane uses that profile at a time. a second pane gets a spare one, removed when it closes
+- `primary`: your main browser's cookies are copied each time a pane opens
+  - with `all`, that is every site you are signed in to. `listed` copies only the sites you name
+  - cookies only: no passwords, history or extensions. a site that keeps its login elsewhere stays signed out
+  - it works between two copies of the same browser: Chrome's cookies do not open in Helium
+  - a login made in the pane is gone the next time
+
+## a pane that stays empty
+
+- run `dactyl browser --check` in a Dactyl terminal. it prints which browser was found, the settings in use and what the terminal answered, then draws an orange block
+- no block means the terminal does not draw pictures there
+
+## not there yet
+
+- file choosers, downloads, http sign-in prompts and permission prompts
+- a browser pane for a session on another machine
+- closing the window and opening it again with a browser pane in it has not been tried
+
+files, the environment variables and what a login copy does step by step: [the browser's readme](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md).
