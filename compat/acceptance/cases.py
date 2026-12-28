@@ -49,6 +49,9 @@ def keys(b, wanted):
         listed = listed.get("bindings", listed) if isinstance(listed, dict) else listed
         have = {}
         for row in listed:
+            # a row read from the config file says what was asked for, not what the window took
+            if str(row.get("source", "")).split(":")[0].endswith(".lua"):
+                continue
             pressed = row.get("keys") or row.get("key") or []
             for k in [pressed] if isinstance(pressed, str) else [" ".join(pressed), *pressed]:
                 have.setdefault(spelled(k), []).append(json.dumps(row))
