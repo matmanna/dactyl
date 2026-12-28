@@ -323,7 +323,7 @@ check("a killed plugin too", until(lambda: call(echo, "count")[0] == 0 and json.
 # a server restart
 made = rexj("api", "call", "session.new_split", json.dumps({"anchor_id": base, "direction": "vertical", "side": "after", "layout": {
     "block": {"flavor": "example.stream.echo", "options": {"word": "api"}}}}))
-other = next((k for k in listed() if k not in (base, echo)), "")
+other = made["block_ids"][0]
 check("the server's own call starts such a block too", shows(other, "echo api"), made)
 finished = len(wire("block.close"))
 shutdowns, restores = len(wire("shutdown")), len(wire("block.restore"))

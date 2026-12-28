@@ -23,6 +23,7 @@ from rexplugin import MAX_LINE
 
 INPUT, RESIZE = 1, 2
 CONNECT, CELL_WAIT, NO_REASON = 20.0, 0.3, 2.0
+SHOWN_WAIT, SHOWN_POLL, SETTLE = 2.0, 0.1, 0.2
 MAX_WAITING = 1 << 20
 CELL = re.compile(rb"\x1b\[6;(\d+);(\d+)t")
 CELL_PART = re.compile(rb"\x1b(\[(6(;\d*){0,2})?)?$")
@@ -62,6 +63,7 @@ class Block(plugins.Block):
         self.call_number = 0
         self.size, self.cell, self.asked_cell, self.held = None, (0, 0), 0.0, b""
         self.want_open = False
+        self.may_open, self.next_look, self.first_look = not os.environ.get("DC_TERMINAL_ID"), 0.0, None
         self.program_focus, self.tail = False, b""
         self.intro = self.closing = False
 
@@ -144,6 +146,25 @@ class Block(plugins.Block):
                 plugins.restart(self.config, self.decl["name"])
 
     # ---- the stream
+
+    def on_show(self):
+        """whether to open the first stream. dactyl-core drops pictures nobody is there to see, so a window that is
+        about to show this pane gets a moment to do it"""
+        now = time.monotonic()
+        if self.may_open:
+            return now >= self.next_look
+        if now < self.next_look:
+            return False
+        self.first_look, self.next_look = self.first_look or now, now + SHOWN_POLL
+        try:
+            clients = pluginhost.ask_core(self.core, "viewer.list", {})["result"]["clients"]
+        except (OSError, ValueError, KeyError):
+            clients = []
+        shown = any(t.get("terminal") == os.environ["DC_TERMINAL_ID"] for c in clients for t in c.get("terminals") or [])
+        if shown or not clients or now - self.first_look > SHOWN_WAIT:
+            self.may_open = True
+            self.next_look = now + (SETTLE if shown else 0)
+        return self.may_open and not shown
 
     def open(self):
         self.want_open, self.opening = False, True
@@ -404,7 +425,7 @@ class Block(plugins.Block):
         if not self.host and not self.closing:
             self.reach_host()
         self.look_at_size()
-        if self.want_open and self.joined and time.monotonic() - self.asked_cell > CELL_WAIT:
+        if self.want_open and self.joined and time.monotonic() - self.asked_cell > CELL_WAIT and self.on_show():
             self.open()
         reads = [wake, *([0] if len(self.out) < MAX_WAITING else []), *([self.host] if self.host else []),
                  *([self.server, *self.callers] if self.server else [])]

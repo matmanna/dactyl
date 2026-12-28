@@ -78,16 +78,20 @@ def log_path(name):
     return os.path.join(folder, name + ".log")
 
 
+def ask_core(core, method, params):
+    """the whole answer of one call to dactyl-core. raises OSError or ValueError"""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(1)
+        s.connect(core)
+        s.sendall(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode() + b"\n")
+        with s.makefile("r") as lines:
+            return json.loads(lines.readline())
+
+
 def core_says(core, address):
     """live, gone, or down when no core answers"""
     try:
-        with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(1)
-            s.connect(core)
-            s.sendall(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "terminal.get",
-                                  "params": {"terminal": address}}).encode() + b"\n")
-            with s.makefile("r") as lines:
-                answer = json.loads(lines.readline())
+        answer = ask_core(core, "terminal.get", {"terminal": address})
     except (OSError, ValueError):
         return "down"
     if "error" in answer:
