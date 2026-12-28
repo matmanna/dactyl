@@ -329,6 +329,13 @@ const commit = (at) => G(at, "commit", "-q", "--allow-empty", "-m", `more ${++sa
   await d.key("ctrl-b");
   check("a commit made after it keeps the branch", !existsSync(folder(at, "feat/cart")) && branches(at).includes("feat/cart") && d.view.problem.endsWith("it has commits that are nowhere else."), d.view.problem);
 
+  G(at, "worktree", "add", "-q", "-b", "filtered", folder(at, "filtered"));
+  G(at, "config", "filter.f.clean", "cat");
+  d = await Driver.open(at);
+  await d.pick("filtered");
+  await d.key("ctrl-d");
+  check("deleting names what git will run", d.view.act.note.endsWith("Git runs this repository's filter.f.clean."), d.view.act?.note);
+  G(at, "config", "--unset", "filter.f.clean");
   G(at, "worktree", "add", "-q", folder(at, "feat/cart"), "feat/cart");
   writeFileSync(join(folder(at, "feat/cart"), "late.txt"), "");
   state.shared["dactyl.worktree.job"] = { verb: "delete", path: folder(at, "feat/cart"), main: at, machine: null, branch: "feat/cart", title: "feat/cart", at: Date.now() };
