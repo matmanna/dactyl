@@ -126,6 +126,7 @@ export default class DactylTopbar extends View {
       watchUpdates(cx);
       watchMissed(cx);
       watchBlocks(cx);
+      this.keys.rex.watch(cx);
     });
     cx.spawn(async (cx) => {
       for (;;) {

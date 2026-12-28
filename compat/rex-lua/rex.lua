@@ -2616,16 +2616,22 @@ local function main()
     if boot.binding then
       local found
       for _, b in ipairs(bindings) do
-        local id = "key-" .. ((b.mode and (b.mode .. "/") or "") .. b.key):gsub("[^%w]", "-")
+        local id = "key-" .. ((b.mode and (b.mode .. "/") or "") .. b.key):gsub("[^%w]", function(c)
+          return (c == "+" or c == ">") and "-" or format("_%02x", byte(c))
+        end)
         if id == boot.binding then found = b end
       end
       if not found then fail("no binding with the id " .. boot.binding) end
       if found.fn then
         local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = "key" }
         request("limit", { kind = "key", what = found.key })
-        local ok, problem = pcall(found.fn, ctx, { keybinding = found.key })
+        local ok, handled = pcall(found.fn, ctx, { keybinding = found.key, prefix = found.key:match("^(.+)>[^>]+$") })
         request("limit")
-        if not ok then fail(problem) end
+        if not ok then fail(handled) end
+        -- a press the function did not take belongs to the program. a sequence has no single press to give it
+        if handled ~= true and boot.client_id and not found.key:find(".>.") then
+          request("call", { method = "client.perform", args = { action = "pane.send_key", args = { key = found.key } } })
+        end
         finish(0)
       end
       boot.action = found.action

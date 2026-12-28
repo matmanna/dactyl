@@ -10,7 +10,8 @@ const out = mkdtempSync(join(tmpdir(), "shortcuts-"));
 process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
 const stubs = {
-  herdr: ["keys", "shared", "appHome", "readTextFile", "writeTextFile", "notify", "checking", "layout", "layoutOptions", "setShared", "run"]
+  herdr: ["keys", "shared", "appHome", "readTextFile", "writeTextFile", "notify", "checking", "layout", "layoutOptions", "setShared", "run", "exec", "focused",
+    "home", "openOverlay", "closeOverlay", "window"]
     .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"),
   "gpui-kit": "export const div = () => {};",
   "gpui-base": "export const v_flex = () => {}, h_flex = () => {}; export const InputState = { new: () => ({ on() {}, focus() {}, set_value() {}, set_selected_range() {}, value: () => '' }) }; export const ScrollHandle = { new: () => ({}) };",
@@ -18,7 +19,7 @@ const stubs = {
 };
 for (const [name, text] of Object.entries(stubs)) writeFileSync(join(out, `${name}.js`), text);
 const copy = (from) => writeFileSync(join(out, from.split("/").pop()), readFileSync(here + from, "utf8").replace(/from "(herdr|gpui-kit|gpui-base)";/g, 'from "./$1.js";'));
-for (const f of ["shared/dactyl-arrange.js", "shared/dactyl-save.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
+for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-repeat.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
   "mods/dactyl-settings/keys-panel.js"]) copy(f);
 copy("mods/dactyl-palette/catalog.js");
 const load = (name) => import(join(out, name));
@@ -109,10 +110,34 @@ const reset = m.resetAll(mine, defaults, "dactyl");
 eq("reset all puts every default back", list(reset).filter((r) => r.changed && r.group !== "Other").map((r) => r.title), []);
 eq("and keeps what it does not understand", [reset.global.f9, reset["mod:editor"], reset.terminal["ctrl-alt-6"]], ["my-notes.open", { "ctrl-s": "editor.save" }, "terminal"]);
 
+// keys of init.lua and its plugins
+const command = (id) => `dactyl-topbar.rex_key-key-${id}`;
+const plugins = [
+  { command: command("ctrl-shift-t"), keys: "ctrl-shift-t", title: "Pick a project" },
+  { command: command("ctrl-alt-9"), keys: "ctrl-alt-9", title: "Jump" },
+  { command: command("ctrl-shift-t-j"), keys: "ctrl-shift-t j", title: "Jump far" },
+  { command: command("h"), keys: "h", title: "In a mode", mode: "resize" },
+  { command: command("j"), keys: "j", title: "Bare", typed: true },
+];
+const withPlugins = (f) => m.rows(f, defaults, "dactyl", plugins);
+const plugin = (title, f) => withPlugins(f).find((r) => r.group === "Plugins" && r.title === title);
+const jump = fresh();
+jump.global["ctrl-alt-9"] = command("ctrl-alt-9");
+eq("a plugin's keys are a group of their own", withPlugins(jump).filter((r) => r.group === "Plugins").map((r) => r.title), ["Pick a project", "Jump", "Jump far", "Bare"]);
+eq("a plugin's key in place is not a change", [plugin("Jump", jump).keys, plugin("Jump", jump).changed, m.clashes(plugin("Jump", jump))], [["ctrl-alt-9"], false, []]);
+eq("a clash names what keeps the key", m.clashes(plugin("Pick a project", jump)), [{ chord: "ctrl-shift-t", title: "New tab" }]);
+eq("so does a clash on the first press", m.clashes(plugin("Jump far", jump)), [{ chord: "ctrl-shift-t j", title: "New tab" }]);
+const given = m.grant(jump, "dactyl", plugin("Pick a project", jump));
+eq("the plugin's key can be chosen instead", [run(given, "ctrl-shift-t"), m.clashes(plugin("Pick a project", given))], [command("ctrl-shift-t"), []]);
+eq("the other action can take it back", run(m.reset(given, defaults, "dactyl", withPlugins(given).find((r) => r.title === "New tab")), "ctrl-shift-t"), "tab.new");
+eq("resetting every shortcut leaves a plugin's free key", run(m.resetAll(jump, defaults, "dactyl"), "ctrl-alt-9"), command("ctrl-alt-9"));
+eq("a removed plugin key comes back with reset", run(m.reset(fresh(), defaults, "dactyl", plugin("Jump", fresh())), "ctrl-alt-9"), command("ctrl-alt-9"));
+m.rows(fresh(), defaults, "dactyl");
+
 // recording, through the panel and the file
 let disk = {};
 globalThis.H = {
-  keys: () => [], shared: () => "dactyl", appHome: () => "/h", notify: () => {}, checking: () => true,
+  keys: () => [], shared: (k) => (k === "dactyl.rex.actions" ? undefined : "dactyl"), setShared: () => {}, appHome: () => "/h", notify: () => {}, checking: () => true,
   readTextFile: async (p) => disk[p] ?? null,
   writeTextFile: async (p, text, before) => {
     if ((disk[p] ?? null) !== before) throw new Error("stale");

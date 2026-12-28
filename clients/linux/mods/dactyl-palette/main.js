@@ -22,13 +22,14 @@ import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { shortReason, restartable } from "./dactyl-blocks.js";
+import { listed, loadList, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
 const ROW_H = 32;
 const HEAD_H = 26;
 const LIST_H = SHOWN * ROW_H;
-const GROUPS = ["Recent", "Sessions", "Blocks", "Machines", "Commands", "Look", MORE, IMPORTED, "Settings", "Mods"];
+const GROUPS = ["Recent", "Sessions", "Blocks", "Actions", "Machines", "Commands", "Look", MORE, IMPORTED, "Settings", "Mods"];
 const SCOPE_HINT = "> commands    @ sessions and tabs    # settings    : themes";
 const RECENT_MAX = 12;
 
@@ -47,6 +48,7 @@ const baseName = (path) => String(path ?? "").split("/").filter(Boolean).pop() ?
 
 async function loadDisk() {
   const root = appHome();
+  await loadList();
   try {
     cache.recentRaw = await readTextFile(recentFile());
     const list = JSON.parse(cache.recentRaw ?? "{}").recent;
@@ -280,7 +282,7 @@ function modEntries(list, bound, known) {
   }
   for (const action of bound.keys()) {
     const at = action.indexOf(".");
-    if (at < 1 || action.includes(":") || known.has(action) || claimed.has(action)) continue;
+    if (at < 1 || action.includes(":") || action.startsWith(RUN_KEY) || action.startsWith(RUN_ACTION) || known.has(action) || claimed.has(action)) continue;
     const mod = action.slice(0, at);
     if (!cache.modNames?.has(mod)) continue;
     add(mod, action, {}, `${cache.modTitles?.[mod] ?? titleCase(mod)}: ${action.slice(at + 1).replace(/[-_]+/g, " ")}`, "", "");
@@ -403,6 +405,19 @@ function blockEntries(list) {
   });
 }
 
+// a key set by init.lua is written as its binding, one set elsewhere as the action
+function actionEntries(list, bound) {
+  const { actions, bindings } = listed();
+  for (const a of actions) {
+    const keys = bindings.filter((b) => b.action === a.name && !b.mode).map((b) => bound.get(b.command));
+    list.push({
+      id: `action:${a.name}`, scope: "command", group: "Actions", title: a.title, where: `actions / ${a.category ?? "Actions"}`,
+      topics: [], words: [a.name, a.description, ...String(a.keywords ?? "").split(/[\s,]+/)].filter(Boolean),
+      key: keys.find(Boolean) ?? bound.get(RUN_ACTION + a.name) ?? "", steps: [[RUN_ACTION + a.name, {}]],
+    });
+  }
+}
+
 function buildIndex() {
   const bound = boundKeys();
   const list = [];
@@ -413,6 +428,7 @@ function buildIndex() {
   screenEntries(list, bound);
   lookEntries(list);
   blockEntries(list);
+  actionEntries(list, bound);
   for (const e of list) {
     e.aliases = aliasesFor(e.topics, e.words);
     e.keyLabel = formatChord(e.key);

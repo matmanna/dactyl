@@ -17,6 +17,7 @@ sys.path.insert(0, HERE)
 
 import blockapi
 import coreconn
+import rexkeys
 import rexlayout
 import sandbox
 from rexlayout import EXTRA_EVENTS
@@ -2223,38 +2224,62 @@ class Host:
         action = args.get("action")
         if not self.window:
             raise Failure("no client: " + str(action) + " needs the window, pass --window or set DACTYL_LUA_WINDOW=1", bool(args.get("queued")))
-        mapped = CLIENT_ACTIONS.get(action)
+        given = args.get("args") or {}
+        if action == "client.url.open":
+            return self.open_url(given.get("url"))
+        if action in ("client.mode.enter", "client.mode.exit", "client.mode.exit_all"):
+            name = given.get("name")
+            if action == "client.mode.enter" and not isinstance(name, str):
+                raise Failure("bad_request: name is the mode to enter")
+            how = "rex_mode_exit"
+            if action == "client.mode.enter":
+                how = "rex_mode-%s-%s" % ("once" if given.get("once") else "stay", name)
+            self.herdr(["do", "dactyl-topbar." + how])
+            return {}
+        mapped = window_command(action, given)
         if not mapped:
             raise Failure("the window has no action for " + str(action))
-        command, spec = mapped
-        given = args.get("args") or {}
-        params = {}
-        for src, dst in spec.items():
-            if src.startswith("="):
-                params[src[1:]] = dst
-            elif given.get(src) is not None:
-                params[dst] = given[src]
-        if command == "terminal.send_key" and "keys" in params:
-            params["keys"] = herdr_key(str(params["keys"]))
-        self.herdr(["do", command, json.dumps(params)])
+        command, params = mapped
+        # a mod's own command takes no arguments
+        self.herdr(["do", command] + ([] if command.startswith("dactyl-") else [json.dumps(params)]))
+        return {}
+
+    def open_url(self, url):
+        if not isinstance(url, str) or not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", url):
+            raise Failure("bad_request: url is an address with its scheme, such as https://example.com")
+        try:
+            subprocess.Popen(["xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError as e:
+            raise Failure("cannot open the url: " + str(e))
         return {}
 
 
-def herdr_key(key):
-    steps = []
-    for step in key.split(">"):
-        parts = step.split("+")
-        steps.append("-".join("super" if p == "cmd" else p for p in parts))
-    return " ".join(steps)
+def window_command(action, given):
+    """the window command for a rex client action, and its arguments"""
+    mapped = CLIENT_ACTIONS.get(action) or rexkeys.EXTRA_ACTIONS.get(action)
+    if not mapped:
+        return None
+    command, spec = mapped
+    params = {}
+    for src, dst in spec.items():
+        if src.startswith("="):
+            params[src[1:]] = dst
+        elif given.get(src) is not None:
+            params[dst] = given[src]
+    if command == "terminal.send_key" and "keys" in params:
+        params["keys"] = rexkeys.window_key(str(params["keys"]))
+    if str(params.get("terminal")).startswith("block:"):
+        params["terminal"] = params["terminal"][6:]
+    return command, params
+
+
+herdr_key = rexkeys.window_key
+binding_id = rexkeys.binding_id
 
 
 def window_label(labels):
     return labels.get("rex.window.label") or labels.get("rex.window") or ""
-
-
-def binding_id(binding):
-    text = (binding.get("mode") + "/" if binding.get("mode") else "") + binding["key"]
-    return "key-" + re.sub(r"[^A-Za-z0-9]", "-", text)
 
 
 def current_block():
@@ -2273,6 +2298,7 @@ usage:
   dactyl-lua scripts                     list the scripts folder
   dactyl-lua actions [--json]            actions the configuration file defines
   dactyl-lua keymap [--json|--keys-json] key bindings the configuration file makes
+  dactyl-lua sync-keys                   put those bindings in the window's keys.json, except on keys it already uses
   dactyl-lua config check [PATH] [--json] load a configuration file and report on it
   dactyl-lua config reload [--json]      have running blocks and plugins read it again
   dactyl-lua palette [--out FILE]        write the action list the dactyl-scripts mod reads
@@ -2496,6 +2522,14 @@ def main():
             print("exists: no")
             return
         return run_report(path, show)
+    if cmd == "sync-keys":
+        home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
+
+        def show(s):
+            found = rexkeys.sync(home, {**s, "config": path}, window_command)
+            print(json.dumps({"config": path, "bindings": len(found)}))
+
+        return run_report(path, show) if path else show({})
     if cmd in ("actions", "keymap", "palette"):
         if not path and cmd != "palette" and "--json" not in rest:
             print("no configuration file found")
@@ -2521,7 +2555,7 @@ def main():
                 if b.get("mode"):
                     e["command"] = None
                 elif b.get("fn") or b.get("action") in names:
-                    e["command"] = "dactyl-scripts:" + e["id"]
+                    e["command"] = rexkeys.RUN_KEY + e["id"]
                 elif b.get("action") in CLIENT_ACTIONS:
                     command, spec = CLIENT_ACTIONS[b["action"]]
                     values = [v for k, v in spec.items() if k.startswith("=")] + [
@@ -2543,7 +2577,7 @@ def main():
                         where = e["command"] or ("in the block " + e["block_type"] if e.get("block_type") else "not bound in dactyl")
                         print("%-20s %-28s %s" % ((e["mode"] + "/" if e.get("mode") else "") + e["key"], e.get("action") or "(function)", where))
                 return
-            out = {"actions": actions, "bindings": [e for e in entries if e["command"] and e["command"].startswith("dactyl-scripts:")]}
+            out = {"actions": actions, "bindings": [e for e in entries if e["command"] and e["command"].startswith(rexkeys.RUN_KEY)]}
             text = json.dumps(out, indent=2) + "\n"
             if "--out" in rest:
                 target = rest[rest.index("--out") + 1]
