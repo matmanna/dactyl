@@ -211,7 +211,6 @@ yes, experimental. custom blocks written in lua run in a dactyl terminal:
 - rex has not documented this api, so expect to edit some blocks
 - no images or mouse
 - blocks in other languages are experimental. `rex.plugin` takes the fields rex does, and each block runs your program in its terminal. a plugin built for rex draws its terminal blocks too. rex's protocol is unpublished, so [some of it is missing](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/STREAM.md#missing)
-  - `rex open FILE` opens the file in a plugin's block that claims its type, before the desktop's app
   - to tell the two apart, a `command` entry without `flavors` is started once in the background before you open its block. `probe = false` in the entry, or `rex.set("dactyl.plugin_probe", false)` for all of them, turns that off. a plugin built for rex needs it on. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#the-probe)
 - saving a block's lua file or `init.lua` restarts that block in its pane. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#block-plugins-experimental)
 - `rex block call` reaches a block's methods

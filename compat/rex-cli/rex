@@ -2635,35 +2635,17 @@ def cmd_skill(verb):
 
 # ---- files and urls
 
-def open_in_blocks(ctx, targets):
-    """give files to the block types that claim them, and return the targets nothing took"""
-    module = sibling("openclaims")
-    config = lua_block_types()[1] if module and any(os.path.exists(t) for t in targets) else None
-    if not config:
-        return targets
-    if ctx.socket:
-        os.environ["DC_SOCKET"] = ctx.socket
-    items = {module.item_of(t)["path"]: t for t in targets if os.path.exists(t)}
-    blocks, left = module.open_items([module.item_of(path) for path in items], config)
-    for block in blocks:
-        ctx.note(f"opened in {block}")
-    kept = {items[i["path"]] for i in left}
-    return [t for t in targets if t in kept or not os.path.exists(t)]
-
-
 def cmd_open(ctx, opts, pos, command):
     if not pos:
         raise Fail(USAGE, "rex: open needs a URL or a FILE")
     if ctx.machine:
         raise unsupported("open from another machine")
+    opener = os.environ.get("REX_OPENER") or shutil.which("xdg-open")
+    if not opener:
+        raise Fail(FAILED, "rex: no xdg-open on this machine")
     for item in pos:
         if item.startswith("-") and not os.path.exists(item):
             raise Fail(USAGE, f"rex: {item} is not a URL or a file")
-    pos = open_in_blocks(ctx, pos)
-    opener = os.environ.get("REX_OPENER") or shutil.which("xdg-open")
-    if pos and not opener:
-        raise Fail(FAILED, "rex: no xdg-open on this machine")
-    for item in pos:
         target = os.path.abspath(item) if os.path.exists(item) else item
         ctx.note(f"opening {target} with {opener}")
         if subprocess.run([opener, target]).returncode != 0:
@@ -3184,7 +3166,7 @@ COMMANDS = {
     ("api", "describe"): (cmd_api_describe, spec("--json!"), "METHOD", "describe one api method"),
     ("actions",): (cmd_actions, spec("--json!"), "", "list terminal methods, or window commands with -C"),
     ("keymap",): (cmd_keymap, spec("--request= --json!"), "", "list the dactyl window's key bindings"),
-    ("open",): (cmd_open, {}, "URL|FILE...", "open files in the block that claims their type, and the rest with this machine's default apps"),
+    ("open",): (cmd_open, {}, "URL|FILE...", "open urls and files with this machine's default apps"),
     ("app",): (cmd_app, {}, "[FOLDER]", "open the dactyl window"),
     ("cp",): (cmd_cp, spec("-r|--recursive! --progress! -s|--session="), "[-r] SOURCE... DEST", "copy files to or from the server's machine (:path is there) or another one (label:path)"),
     ("forward", "new"): (cmd_forward_new, spec("-L|--local=* -R|--remote=* -s|--session="), "(-L|-R) port:host:hostport...", "forward ports and sockets until interrupted"),

@@ -291,7 +291,7 @@ states in this section:
 | `rex.fs.symlink(target, path)` | the order `ln -s` takes. never replaces | signature not confirmed |
 | `rex.plugin` | [block plugins](#block-plugins-experimental) | partial: the declaration follows rex. a `command` plugin speaks dactyl's contract or [rex's](#rex-plugins-experimental), and blocks with the ui `terminal` draw |
 | `rex.plugin.restart(name)` | `server.plugin_restart`. takes a name or `{ name = ... }` | the argument's shape is not confirmed |
-| `rex.session.open_items{ items, index, direction }` | opens files in the block types that claim them, see [files](STREAM.md#files) | returns `block_ids` and `not_opened`, dactyl's own |
+| `rex.session.open_items{ items, index, direction }` | opens files in the block type `open.handlers` names, else one that claims them, see [files](STREAM.md#files) | returns `block_ids` and `not_opened`, dactyl's own |
 | `rex config reload` keeps a plugin's blocks | changed plugins and lua blocks restart in their panes | works |
 | `rex.profile.start`, `rex.profile.stop` | samples the lua lines on cpu time, returns the documented table | works |
 | `rex.json.array` | marks a table so that an empty one encodes as `[]` | works, [as observed](#rexjson) |
@@ -517,5 +517,5 @@ compared with rex 1.1.0-preview.4, run as a throwaway on this laptop: `tests/jso
 | `rex.host{ ... }` | recorded and counted by `config check` | not possible yet: machines are added with `dcore machine add`, and this runner never changes them |
 | `rex.servers()` | names from `machine.list` | partial: ran with no machines |
 | `rex.server(label)` | raises for an unknown label. a known one answers every call with nil and a message | not possible yet: calls are not sent on to another machine |
-| `rex.set(key, value)` | checked, recorded, counted | not possible yet: dactyl-core reads resume rules from `config.toml` and has no trust settings |
+| `rex.set(key, value)` | checked, recorded, counted. `open.handlers.*` picks the block for [a file type](STREAM.md#files) | the rest is not possible yet: dactyl-core reads resume rules from `config.toml` and has no trust settings |
 | `rex.match.uuid`, `id`, `name`, `any`, `under(dir)` | build matcher tables | partial: values only, since resume rules are not applied |

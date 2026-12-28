@@ -1,4 +1,4 @@
-"""opens files in the block types that claim them: rex open and session.open_items ask here first"""
+"""opens files in the block types that claim them, for session.open_items"""
 import json
 import mimetypes
 import os
@@ -13,7 +13,8 @@ CLI = os.path.join(plugins.HERE, "..", "rex-cli", "rex")
 READY, ANSWER = 20.0, 30.0
 SNIFF = 4096
 RANKS = {"default": 0, "fallback": 2}
-SIDES = {"horizontal": "right", "vertical": "down"}
+HANDLERS = "open.handlers."
+SIDES = {"horizontal": "right", "vertical": "below"}
 
 
 def mime_of(path):
@@ -54,12 +55,26 @@ def fits(mime, pattern):
     return 0 if pattern in ("*", "*/*") else None
 
 
+def handlers(found, mime):
+    """the block types that rex.set("open.handlers.TYPE", FLAVOR) names for that type, the closest type first"""
+    keys = {}
+    for entry in found["settings"]:
+        key = str(entry.get("key"))
+        close = fits(mime, key[len(HANDLERS):]) if key.startswith(HANDLERS) else None
+        if close is not None:
+            keys[key] = (-close, entry.get("value"))
+    return [value for _, value in sorted(keys.values(), key=lambda k: k[0]) if isinstance(value, str)]
+
+
 def claims(found, mime):
-    """[(flavor, takes many)] for that type: default claims first, and among equals the closest type"""
-    out = []
-    for flavor, (decl, entry) in plugins.flavors(found).items():
-        if entry.get("problem") or plugins.availability(decl):
-            continue
+    """[(flavor, takes many)] for that type: what the settings name, then default claims, then the closest type.
+    among equals the plugin named first in the configuration file wins"""
+    out, offered = [], plugins.flavors(found)
+    for place, flavor in enumerate(handlers(found, mime)):
+        if flavor in offered:
+            many = any(c.get("many") is True for c in offered[flavor][1].get("open") or [])
+            out.append((-1, place, len(out), flavor, many))
+    for flavor, (_, entry) in offered.items():
         for claim in entry.get("open") or []:
             types = claim.get("types") if isinstance(claim.get("types"), list) else []
             close = [n for n in (fits(mime, t) for t in types) if n is not None]
@@ -67,7 +82,8 @@ def claims(found, mime):
                 out.append((RANKS.get(claim.get("rank"), 1), -max(close), len(out), flavor, claim.get("many") is True))
     seen, kept = set(), []
     for _, _, _, flavor, many in sorted(out):
-        if flavor not in seen:
+        decl, entry = offered[flavor]
+        if flavor not in seen and not entry.get("problem") and not plugins.availability(decl):
             seen.add(flavor)
             kept.append((flavor, many))
     return kept
