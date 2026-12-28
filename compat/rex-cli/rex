@@ -2458,7 +2458,7 @@ def cmd_rex_apps(verb):
 
 def cmd_in(name, verb):
     def run(ctx, opts, pos, command):
-        importlib.import_module(name).command(sys.modules[__name__], verb, ctx, opts, pos)
+        importlib.import_module(name).command(sys.modules[__name__], verb, ctx, opts, pos + (command or []))
     return run
 
 
@@ -3095,10 +3095,12 @@ COMMANDS = {
     ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and give its token once, in a private file when run in a terminal"),
     ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
     ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
-    ("prompts", "ls"): (cmd_in("agentprompts", "ls"), spec("--json!"), "", "list agents that wait for your permission"),
+    ("prompts", "ls"): (cmd_in("agentprompts", "ls"), spec("--all! --json!"), "", "list agents that wait for you, and with --all those that ended their turn"),
     ("prompts", "show"): (cmd_in("agentprompts", "show"), {}, "TERMINAL", "print what an agent asks"),
     ("prompts", "approve"): (cmd_in("agentprompts", "approve"), {}, "TERMINAL", "read what an agent asks and say yes once (claude code)"),
     ("prompts", "deny"): (cmd_in("agentprompts", "deny"), {}, "TERMINAL", "read what an agent asks and say no (claude code)"),
+    ("prompts", "pick"): (cmd_in("agentprompts", "pick"), spec("--id="), "TERMINAL NUMBER", "pick an option an agent offers (claude code)"),
+    ("prompts", "reply"): (cmd_in("agentprompts", "reply"), spec("--id="), "TERMINAL [TEXT]", "send text to an agent that ended its turn or asks a question"),
     ("help",): (cmd_help, {}, "[COMMAND]", "list commands, or describe one"),
 }
 
@@ -3194,7 +3196,7 @@ def main(argv):
         if handler is cmd_do:
             handler(ctx, opts, pos, command, original=argv[argv.index("do") + 1:])
         else:
-            if command is not None and not flags.keys() & {"--keep-open"}:
+            if command is not None and not flags.keys() & {"--keep-open"} and path != ("prompts", "reply"):
                 raise Fail(USAGE, f"rex: {' '.join(path)} takes no -- COMMAND")
             handler(ctx, opts, pos, command)
     finally:

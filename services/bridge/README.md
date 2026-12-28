@@ -57,12 +57,13 @@ tools: `dactyl_list_machines`, `dactyl_list_terminals`, `dactyl_get_terminal`, `
 - sending text, pressing keys and interrupting are refused while a terminal waits for a person
   - for a program that reports its status, the core checks this in the same step as it presses a key, also for an interrupt
   - like other keys, an interrupt of such a program waits until a person there stops typing
-- you answer in a terminal with `dactyl prompts approve TERMINAL` or `dactyl prompts deny TERMINAL`, or in the window's activity list
+- you answer in a terminal with `dactyl prompts approve TERMINAL`, `deny` or `pick TERMINAL NUMBER`, or in the window's activity list
   - `dactyl prompts ls` lists them and `dactyl prompts show TERMINAL` prints one
-  - in a terminal you read the prompt, then type the number shown under it
+  - for a request for permission or a plan you read the prompt, then type the number shown under it. a question can be answered by a script
   - if the prompt changed since you read it, nothing is sent
   - no answer is ever sent for you, and none after a timeout
-- only claude code's prompts to run a command, create a file or edit a file can be answered this way, when all of the prompt fits on the screen
+- `dactyl prompts reply TERMINAL TEXT` sends text to an agent whose turn has ended, or to a claude code question or plan
+- only claude code's prompts can be answered this way: to run a command, create a file or edit a file, its questions and its plans, when all of the prompt fits on the screen
 - for anything else, go to its pane. codex, opencode and crush do not report that they wait, so their prompts are found by what is on the screen
 
 ### safety
