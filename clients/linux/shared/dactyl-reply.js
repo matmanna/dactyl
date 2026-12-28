@@ -13,6 +13,8 @@ const FRESH = 3000;
 const SAID = 6000;
 // a key that meant something else, such as words meant for a terminal, holds answers back this long
 const STRAY = 1000;
+// as dactyl prompts reply says it
+const UNREAD = "its input could not be read, so nothing was sent";
 
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -27,6 +29,8 @@ export class Replies {
     this.open = null;
     this.busy = false;
     this.refused = null;
+    // the turn a second enter sends to anyway
+    this.anyway = null;
     this.whole = new Set();
     this.sent = new Map();
     this.strayAt = 0;
@@ -110,11 +114,12 @@ export class Replies {
     this.sel = address;
     this.open = address;
     this.refused = null;
+    this.anyway = null;
     this.read = replyTo(address);
     this.input?.release();
     this.input = TextareaState.new({ placeholder: "Reply" });
     this.input.set_auto_grow(1, 6);
-    this.input.on("change", (_e, cx) => { this.refused = null; cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.refused = null; this.anyway = null; cx.notify(); });
     this.input.focus();
     cx.timer.after(30, () => this.input?.focus());
     this.follow(cx);
@@ -123,6 +128,7 @@ export class Replies {
   stop(cx) {
     this.open = null;
     this.refused = null;
+    this.anyway = null;
     this.handle.focus();
     cx.notify();
   }
@@ -131,21 +137,30 @@ export class Replies {
     const address = this.open;
     const text = this.input?.value() ?? "";
     if (!address || this.busy || !text.trim()) return;
+    const anyway = this.anyway;
+    if (anyway && Date.now() - this.strayAt < STRAY) {
+      // the same enter held down is no second one
+      this.strayAt = Date.now();
+      return;
+    }
     this.busy = true;
     this.refused = null;
-    const read = this.read ?? replyTo(address);
+    this.anyway = null;
+    const read = anyway ?? this.read ?? replyTo(address);
     cx.notify();
     cx.spawn(async (cx) => {
       let wrong = null;
       try {
-        const r = await dactylWith(text, ["prompts", "reply", ...(read ? [`--id=${read}`] : []), address, "-"], { timeout: 45000 });
+        const r = await dactylWith(text, ["prompts", "reply", ...(read ? [`--id=${read}`] : []), ...(anyway ? ["--unread-input"] : []), address, "-"], { timeout: 45000 });
         if (r.code !== 0) wrong = lastLine(r) || "nothing was sent";
       } catch (e) {
         wrong = String(e?.message ?? e);
       }
       this.busy = false;
       if (wrong) {
-        this.refused = sentence(wrong);
+        this.anyway = read && !anyway && wrong === UNREAD ? read : null;
+        if (this.anyway) this.strayAt = Date.now();
+        this.refused = this.anyway ? "Its input can't be read. Unsent text there would be sent too." : sentence(wrong);
         // a second enter answers what the card shows by then
         this.read = null;
         this.input.focus();

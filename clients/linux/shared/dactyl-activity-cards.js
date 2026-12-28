@@ -49,8 +49,8 @@ function field(t, address, ground, replies) {
 }
 
 // the keys that do something on the selected card
-function keysFor(p, takes, open, cut) {
-  if (open) return [["enter", "send"], ["shift-enter", "new line"], ["esc", "cancel"]];
+function keysFor(p, takes, open, cut, anyway) {
+  if (open) return [["enter", anyway ? "send anyway" : "send"], ["shift-enter", "new line"], ["esc", "cancel"]];
   const last = p ? p.options.length - (p.own ? 1 : 0) : 0;
   return [
     ...(cut ? [["space", "show all"]] : p?.yes ? [["a", "approve"], ["d", "deny"]] : []),
@@ -116,7 +116,7 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
               h_flex().mt(5).self_start().max_w_full().px(10).py(3).rounded(10).bg(ground)
                 .child(div().truncate().text_size(12).text_color(chip).child(said))))
             .when(open, (x) => x.child(field(t, a.address, ground, replies)))
-            .when(chosen, (x) => x.child(hints(t, keysFor(ask, takes, open, Boolean(ask) && long(ask) && !replies.whole.has(ask.key))))))
+            .when(chosen, (x) => x.child(hints(t, keysFor(ask, takes, open, Boolean(ask) && long(ask) && !replies.whole.has(ask.key), Boolean(replies.anyway))))))
       );
     }
   }
