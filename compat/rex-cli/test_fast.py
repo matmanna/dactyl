@@ -251,19 +251,20 @@ def compare():
     raw, end = ready("typing", "exec od -An -c -v"), "~" * 40
 
     def typed(b):
-        out = shows(b, "   ~   ~")
-        time.sleep(0.2)
-        return shows(b, "   ~   ~") if "never" not in out else out
+        """all that arrived before a mark typed after it. od prints lines of 16 bytes, so one of 32 marks is full"""
+        run([CLI, "send", "-b", b, "#" * 32], ASIDE)
+        line = "   #" * 16
+        return shows(b, line).split(line)[0]
     for name, argv, stdin in (("text", ["a b\u00e9'\"$x\x1b[A" + end], b""), ("stdin", [], b"one\ntwo\r\nthree\r" + end.encode()), ("block send", ["-s", "typing", end], b""),
                               ("submit", ["--submit", "line\n" + end], b""), ("submit stdin", ["--submit"], b"piped\n\n" + end.encode() + b"\n")):
         pair("send " + name, raw, lambda env, b: run([CLI, "send", "-b", b, *(argv[2:] if "-s" in argv else argv)], env, stdin), typed)
     for name, argv in (("dash", ["-"]), ("empty", [""]), ("nothing on stdin", [])):
-        pair("send " + name, raw, lambda env, b: run([CLI, "send", "-b", b, *argv], env), lambda b: (time.sleep(0.3), shows(b, "ready"))[1])
+        pair("send " + name, raw, lambda env, b: run([CLI, "send", "-b", b, *argv], env), typed)
     for argv in ([], ["--submit"]):
         def crash(env, b):
             code, out, err = run([CLI, "send", "-b", b, *argv], env, b"ok \xff\xfe no")
             return code, out, err
-        pair(f"send {argv} bytes that are not text", raw, crash, lambda b: (time.sleep(0.2), shows(b, "ready"))[1], fast=False)
+        pair(f"send {argv} bytes that are not text", raw, crash, typed, fast=False)
     long = b"0123456789" * 20000
     pair("send 200 kb to a program that is not reading yet", ready("sink", "sleep 1; head -c 200000 | cksum", "--keep-open"),
          lambda env, b: run([CLI, "send", "-b", b], env, long), lambda b: shows(b, " 200000"))
