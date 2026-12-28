@@ -110,6 +110,11 @@ class World:
         tab_rank = {tid: i for i, tid in enumerate(self.doc_tabs)}
 
         self.records = {t["address"]: t for t in listing.get("terminals", [])}
+        # dactyl-core lists nothing of a machine it has lost. its blocks keep their places, as in rex
+        lost = {m.get("name") for m in listing.get("machines") or [] if m.get("state") != "connected"} if not machine else ()
+        for term, (sid, tid, _) in placed.items():
+            if term not in self.records and term.partition("/")[0] in lost and "/" in term:
+                self.records[term] = {"address": term, "state": "live", "away": True, "labels": {SPACE: sid, TAB: tid}}
         self.blocks = []
         for rec in sorted(self.records.values(), key=lambda r: r.get("created_ms") or 0):
             labels = rec.get("labels") or {}
@@ -162,20 +167,21 @@ def _label(blocks, key):
     return next((b["rec"]["labels"][key] for b in blocks if (b["rec"].get("labels") or {}).get(key)), None)
 
 
-def edit(call, change):
+def edit(call, change, name=DOC):
     """apply change(document) and write it back, again if someone else wrote first"""
     import copy
     for attempt in range(6):
-        got = call("doc.get", {"name": DOC}) or {}
+        got = call("doc.get", {"name": name}) or {}
         value = got.get("value") if isinstance(got.get("value"), dict) else {}
         before = json.dumps(value, sort_keys=True)
         value = copy.deepcopy(value)
-        value.setdefault("spaces", [])
+        if name == DOC:
+            value.setdefault("spaces", [])
         result = change(value)
         if json.dumps(value, sort_keys=True) == before:
             return result, got.get("version") or 0
         try:
-            done = call("doc.set", {"name": DOC, "value": value, "version": got.get("version") or 0})
+            done = call("doc.set", {"name": name, "value": value, "version": got.get("version") or 0})
         except Exception:
             if attempt == 5:
                 raise
@@ -322,6 +328,11 @@ def insert(doc, anchor, addr, direction, share=0.5):
     if size:
         target["size"] = size
     return split_id
+
+
+def drop(call, addr):
+    """take a machine's block out of its place, or it would be listed again once the machine is lost"""
+    edit(call, lambda doc: remove(doc, addr) and None)
 
 
 def swap(doc, a, b):

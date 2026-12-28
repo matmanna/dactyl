@@ -92,7 +92,7 @@ function sheetRows(screen) {
   const act = (cx) => { screen.back(cx); go(); };
   return [
     ...problems(found).map(({ readme, ...r }, i) => row(`lacks-${i}`, r.title, { note: r.note, ...(readme ? readmeButton(link) : {}) })),
-    ...(old && found.tried && found.tried !== found.commit ? [row("untried", "Newer than the commit tried in Dactyl")] : []),
+    ...(found.tried && found.tried !== found.commit ? [row("untried", "Newer than the commit tried in Dactyl")] : []),
     row("from", repoOf(found) || found.name, { note: old ? `Commit ${short(old)} -> ${short(found.commit)}` : `Commit ${short(found.commit)}`,
       ...(pageOf(found) ? { type: "button", label: "Open page", press: (cx) => cx.open_url(pageOf(found)) } : {}) }),
     ...adds(found).map((r) => row(r.id, r.title, { note: r.note })),

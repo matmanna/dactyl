@@ -3,6 +3,7 @@ import json
 import os
 import time
 
+import rexhosts
 import rexlayout
 
 SELECTED = os.path.join("dactyl", "selection", "copied.json")
@@ -10,6 +11,7 @@ SELECTED = os.path.join("dactyl", "selection", "copied.json")
 WATCH, RENEW = 60, 30
 # rex leaves a larger text out of the event
 MAX_TEXT = 262144
+LINES_EVERY = 2
 
 
 def app_home():
@@ -94,12 +96,15 @@ class Watch:
     def __init__(self, host):
         self.host, self.tabs, self.selections = host, None, False
         self.seen, self.view_at, self.asked = None, None, 0
+        self.lines, self.looked = None, 0
 
     def want(self, names):
         short = {n.removeprefix("terminal.").removeprefix("com.superlogical.terminal.") for n in names}
         if short & {"active_window_changed", "session_view_changed"} and self.tabs is None:
             self.view_at = mtime("view.json")
             self.tabs = dict(read("view.json").get("spaces") or {})
+        if "block_availability_changed" in short and self.lines is None:
+            self.lines = self.line_states() or {}
         if "selection_copied" in short and self.host.window and not self.selections:
             self.selections = True
             # only this user may read what was selected
@@ -110,9 +115,32 @@ class Watch:
 
     @property
     def on(self):
-        return self.tabs is not None or self.selections
+        return self.tabs is not None or self.selections or self.lines is not None
+
+    def line_states(self):
+        self.looked = time.monotonic()
+        try:
+            return {h["label"]: rexhosts.availability(h["state"])["state"] for h in rexhosts.listed(self.host.core.call)}
+        except self.host.failure:
+            return None
+
+    def hosts_moved(self):
+        """dactyl-core tells nobody when it loses a machine, so it is asked"""
+        now = self.line_states()
+        if now is None:
+            return
+        before, self.lines = self.lines, now
+        for label, state in now.items():
+            if before.get(label, "available") == state:
+                continue
+            for addr, t in list(self.host.terms.items()):
+                if addr.startswith(label + "/"):
+                    self.host.emit("block_availability_changed", {**self.host.block_fields(t), "availability": {"state": state}},
+                                   space=self.host.space_of(t))
 
     def poll(self):
+        if self.lines is not None and time.monotonic() - self.looked > LINES_EVERY:
+            self.hosts_moved()
         if self.tabs is not None and mtime("view.json") != self.view_at:
             self.view_at = mtime("view.json")
             now = dict(read("view.json").get("spaces") or {})

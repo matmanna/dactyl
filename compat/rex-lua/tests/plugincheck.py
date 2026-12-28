@@ -14,7 +14,7 @@ import plugincheck
 known = plugincheck.Known()
 # taken from the code, so a call that is added later counts without an edit here
 for name in ("rex.session.view", "rex.exec.start", "rex.fs.read", "rex.json.encode", "rex.client.queue", "call server.version",
-             "action session.select", "action client.url.open", "event active_window_changed", "event terminal.bell"):
+             "action session.select", "action client.url.open", "action client.host.connect", "call hosts.put", "event block_availability_changed", "event active_window_changed", "event terminal.bell"):
     check("has " + name, known.has(name))
 for name in ("rex.no_such", "rex.session.no_such", "call client.no_such", "action pane.no_such", "event no_such", "rex.fs.no_such"):
     check("lacks " + name, not known.has(name))
@@ -47,6 +47,7 @@ rex.layout.block{ flavor = "shell", options = { command = { "sh", "-c", "htop" }
     write("a/editor.lua", "local rex = require('mine')\nrex.other()")
     got = plugincheck.scan(os.path.join(top, "a"))
     check("missing", got["missing"] == ["action pane.no_such", "call client.no_such", "event no_such_event"], got["missing"])
+    check("a call that is also a table", {"rex.exec", "rex.exec.start"} <= set(got["calls"]), got["calls"])
     check("an alias is followed", "rex.session.view" in got["calls"], got["calls"])
     check("programs", got["programs"] == ["fzf", "git", "sh"], got["programs"])
     check("keys", sorted(got) == ["calls", "mac_only", "missing", "partial", "programs"])

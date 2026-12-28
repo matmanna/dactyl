@@ -9,8 +9,8 @@ case "${0##*/} ${1:-} ${2:-}" in
   *" ls "* | *" send "* | *" wait "* | *" capture "* | *" session ls" | *" block send" | *" block capture")
     core=${REX_DCORE:-dcore}
     [ -n "${REX_DCORE:-}" ] || command -v dcore >/dev/null 2>&1 || core=dactyl-core
-    if [ "${DACTYL_CLI_FAST:-1}" != 0 ] && [ "$("$core" dactyl-cli check 1 2>/dev/null </dev/null)" = yes ]; then
-      exec "$core" dactyl-cli 1 "$python" "$0" "$@"
+    if [ "${DACTYL_CLI_FAST:-1}" != 0 ] && [ "$("$core" dactyl-cli check 2 2>/dev/null </dev/null)" = yes ]; then
+      exec "$core" dactyl-cli 2 "$python" "$0" "$@"
     fi
     ;;
 esac

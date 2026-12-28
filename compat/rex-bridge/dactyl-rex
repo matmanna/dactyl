@@ -43,12 +43,26 @@ def clean(text):
 # ---- a byte pipe to the server: its unix socket, or ssh running rex's stdio relay there
 
 SERVER = re.compile(r"(?:ssh://)?((?:[A-Za-z0-9._+][A-Za-z0-9._+-]*@)?(?:[A-Za-z0-9_][A-Za-z0-9._-]*|\[[0-9A-Fa-f:.]+\]))(?::(\d{1,5}))?")
+# where a server listens unless told otherwise, and where its own relay looks
+USUAL = re.compile(r"/run/user/\d+/rex/server\.sock")
+
+
+def ssh_place(server):
+    """(user and host, port or None, path of the server's socket or "") of an ssh server, or None"""
+    path = ""
+    if server.startswith("ssh://") and "/" in server[6:]:
+        head, _, path = server[6:].partition("/")
+        server, path = "ssh://" + head, path and "/" + path
+    m = SERVER.fullmatch(server)
+    if not m or not path.isprintable():
+        return None
+    return m.group(1).replace("[", "").replace("]", ""), m.group(2), path
 
 
 def host_of(server):
     if server.startswith("unix://"):
         return "this computer"
-    m = SERVER.fullmatch(server)
+    m = SERVER.fullmatch("/".join(server.split("/")[:3]) if server.startswith("ssh://") else server)
     return m.group(1).split("@")[-1].strip("[]") if m else server
 
 
@@ -107,8 +121,8 @@ class Pipe:
                     raise Fail("cannot reach the Rex server at %s: %s" % (server, e))
             self.rfd = self.wfd = self.sock.fileno()
             return
-        m = SERVER.fullmatch(server)
-        if not m:
+        place = ssh_place(server)
+        if not place:
             raise Fail("server must be unix:///path, ssh://[user@]host[:port] or an ssh host name, got: " + server)
         self.host = host_of(server)
         argv = ["ssh", "-T"]
@@ -118,12 +132,13 @@ class Pipe:
         if control:
             argv += ["-o", "ControlPath=" + control, "-o", "ControlPersist=no",
                      "-o", "ControlMaster=" + os.environ.get("DACTYL_REX_SSH_MASTER", "no")]
-        argv += ["-p", m.group(2)] if m.group(2) else []
+        where, port, path = place
+        argv += ["-p", port] if port else []
         # never start a server over there, and look where rex is usually installed
+        named = "" if not path or USUAL.fullmatch(path) else "-S %s " % shlex.quote(path)
         remote = ('PATH="$PATH:$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin" REX_AUTOSTART=0 '
-                  'exec "$0" __internal dial-stdio')
-        argv += ["--", m.group(1).replace("[", "").replace("]", ""),
-                 "sh -c %s %s" % (shlex.quote(remote), shlex.quote(rex))]
+                  'exec "$0" %s__internal dial-stdio' % named)
+        argv += ["--", where, "sh -c %s %s" % (shlex.quote(remote), shlex.quote(rex))]
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         self.rfd, self.wfd = self.proc.stdout.fileno(), self.proc.stdin.fileno()
         os.set_blocking(self.wfd, False)
@@ -540,10 +555,15 @@ def open_stream(ctl, server, rex, session, block):
 
 def screen(ctl, session, block, plugin=False):
     """The terminal's screen and scrollback as escape sequences, in place of the snapshot."""
-    want = {"format": "vt", "max_bytes": 900000}
+    want = {"format": "vt"}
     for extra in ("cursor", "style", "modes", "scrolling_region", "charsets", "tabstops", "keyboard", "kitty_keyboard", "hyperlink"):
         want["extra_" + extra] = True
-    got = ctl.block("format", session, block, want, plugin)
+    return b"\x1b[H\x1b[2J\x1b[3J" + formatted(ctl, session, block, want, plugin).encode()
+
+
+def formatted(ctl, session, block, want, plugin=False):
+    """All of the terminal's text, however many answers it takes."""
+    got = ctl.block("format", session, block, dict(want, max_bytes=900000), plugin)
     text = got.get("content") or ""
     while got.get("id") is not None:
         more = ctl.block("blob_read", session, block, {"id": got["id"], "offset": len(text.encode()), "max_bytes": 900000}, plugin)
@@ -554,7 +574,7 @@ def screen(ctl, session, block, plugin=False):
             raise Fail("the terminal's screen is longer than %d characters" % MAX_SCREEN)
         if more.get("eof"):
             break
-    return b"\x1b[H\x1b[2J\x1b[3J" + text.encode()
+    return text
 
 
 def attach(args):
@@ -826,6 +846,12 @@ def linked(args):
     return rexlink.main(sys.modules[__name__], args)
 
 
+def hosted(args):
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import rexhost
+    return rexhost.main(sys.modules[__name__], args)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="dactyl-rex", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version="dactyl-rex " + VERSION)
@@ -845,7 +871,18 @@ def main():
     p.add_argument("--follow", action="store_true", help="stay through dropped connections and carry the program, status and title")
     p.add_argument("--state", help=argparse.SUPPRESS)
     p.add_argument("--server-id", default="", help=argparse.SUPPRESS)
+    p.add_argument("--host", action="store_true", help=argparse.SUPPRESS)
     p.set_defaults(run=lambda a: following(a) if a.follow else attach(a))
+    # the tabs of a host that `rex hosts add` or a plugin named, as compat/rex-lua/rexhosts.py runs them
+    for name in ("host-probe", "host-new", "host-close", "host-ssh"):
+        p = common(sub.add_parser(name))
+        if name == "host-close":
+            p.add_argument("--terminal", required=True)
+            p.add_argument("block")
+        if name == "host-ssh":
+            p.add_argument("--command", help="what to run there, in base64")
+            p.add_argument("--again", action="store_true")
+        p.set_defaults(run=hosted, state=None)
     p = common(sub.add_parser("open"))
     p.add_argument("session", nargs="?")
     p.add_argument("--dcore", default=os.environ.get("DACTYL_CORE", "dcore"))

@@ -106,6 +106,13 @@ const sheet = () => Object.fromEntries(view.shown().map((r) => [r.title, r.note 
 eq("it says the commit, the commands, the blocks and the keys", [Object.values(sheet())[0], sheet().Commands, sheet().Blocks, sheet()["Keys it asks for"]],
   [`Commit ${first.slice(0, 7)}`, "Show the time", "Clock face", "ctrl+shift+k"]);
 check("and that a plugin can run programs", has("Runs with your full access. Dactyl does not limit it") && has("Add and turn on") && has("Cancel"));
+const untried = (commits) => {
+  const { sheet } = view.block, { found } = sheet;
+  const said = commits.map((tried) => { sheet.found = { ...found, tried }; return has("Newer than the commit tried in Dactyl"); });
+  sheet.found = found;
+  return said;
+};
+eq("a commit past the tried one says so before it is added", untried(["0".repeat(40), first, null]), [true, false, false]);
 eq("the add button is chosen", view.shown()[view.sel].label, "Add and turn on");
 const byId = (node, id) => (node?.calls?.some(([n, v]) => n === "id" && v === id) ? node : (node?.kids ?? []).map((k) => byId(k, id)).find(Boolean));
 const drawn = view.render(cx);
@@ -180,10 +187,7 @@ eq("options are kept", [row("Options").shown, row("Options").note, row("Options"
 view.act(cx, row(`Commit ${first.slice(0, 7)}`));
 await settle();
 eq("a newer version is shown before it is used", [view.block?.title, view.shown()[0].note, view.shown().at(-1).label], ["Update me/rex-clock?", `Commit ${first.slice(0, 7)} -> ${second.slice(0, 7)}`, "Update"]);
-const asIs = view.block.sheet.found;
-const untried = (tried) => { view.block.sheet.found = { ...asIs, tried }; return view.shown().some((r) => r.title === "Newer than the commit tried in Dactyl"); };
-eq("an update past the tried commit says so", [untried(first), untried(second), untried(null)], [true, false, false]);
-view.block.sheet.found = asIs;
+eq("an update past the tried commit says so", untried([first, second, null]), [true, false, false]);
 view.act(cx, view.shown().at(-1));
 await settle();
 eq("then it is updated", world.shared["dactyl.plugins"].plugins[0].commit, second);

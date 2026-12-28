@@ -33,6 +33,26 @@ _a Rex server's sessions in the Dactyl window_
 - while another client owns it, a pane asks for its size but does not take it
 - typing into the pane, or focusing it when the program asks for focus reports, takes it
 
+## hosts that a plugin registers
+
+a plugin can add a machine (`rex hosts add NAME ssh://HOST`, `hosts.put`) and open a tab on it. what the machine has decides how the tab runs:
+
+| on the machine | the tab is |
+| --- | --- |
+| dactyl-core | a terminal of that core, as for any machine Dactyl knows |
+| a Rex server | a new terminal on that server, shown as a pane is here |
+| neither | a plain ssh connection. its first line says so: "Plain ssh connection to HOST. Its programs end if the connection drops." |
+
+- `rex hosts list` says which it is
+- nothing is installed or started on the machine
+- the tab is in the plugin's own session. the server is not listed in the sidebar unless you connect to it yourself
+- its terminals are in one session on the server, named after the host and made when it is missing
+- a dropped connection, or a machine that sleeps, keeps the tab and its last screen, and retries as above. `rex hosts check HOST` retries now
+- when the server no longer has the terminal, as after a long sleep, the tab starts a new shell there and says so
+- closing the tab ends its terminal, and the session on the server once that is empty. if the server cannot be reached then, the terminal stays there
+- each such tab holds its own ssh connection
+- with plain ssh, a dropped connection is made again in a new shell, and the tab says so
+
 ## how it runs
 
 - one background process per server keeps the window and the server alike, and one per pane carries the terminal
@@ -53,11 +73,13 @@ _a Rex server's sessions in the Dactyl window_
 
 ## from a terminal
 
-- `dactyl-rex connect HOST`, `disconnect HOST`, `reconnect HOST`, `forget HOST`, `status`
-- `dactyl-rex ls -S SERVER`: the sessions, windows and terminals on a Rex server
-- `dactyl-rex attach -S SERVER BLOCK`: puts this terminal on one Rex terminal; `--watch` shows it without typing or resizing
-- `dactyl-rex open -S SERVER [SESSION]`: one Dactyl terminal per Rex terminal, each running `attach`, without following later changes
-- `-S` takes `unix:///path/to/server.sock`, `ssh://[user@]host[:port]` or a host name. without it: `$DACTYL_REX_SERVER`, `$REX_SERVER`, then the local socket
+- `dactyl rex-server connect HOST`, `disconnect HOST`, `reconnect HOST`, `forget HOST`, `status`
+- `dactyl rex-server ls -S SERVER`: the sessions, windows and terminals on a Rex server
+- `dactyl rex-server attach -S SERVER BLOCK`: puts this terminal on one Rex terminal; `--watch` shows it without typing or resizing
+- `dactyl rex-server open -S SERVER [SESSION]`: one Dactyl terminal per Rex terminal, each running `attach`, without following later changes
+- `dactyl -S SERVER ls`, `send`, `capture`, `wait` and others run on the Rex server: [the list](../rex-cli/PARITY.md)
+- `dactyl-rex` in this folder takes the same commands without `rex-server`
+- `-S` takes a host's name from `dactyl hosts`, `unix:///path/to/server.sock`, `ssh://[user@]host[:port]` or a host name. without it: `$DACTYL_REX_SERVER`, `$REX_SERVER`, then the local socket
 - `--rex PATH` when `rex` is somewhere else on the server
 
 ## what does not map
@@ -84,16 +106,18 @@ against throwaway Rex 1.0.1 servers (api revision 31) on linux.
 
 - `python3 test.py`: `ls`, `open --dry-run` and `attach` against a fake server that reports revision 31 or 57, and how text from a server is cleaned. with dactyl-core, which local shells are moved to the server
 - `python3 real-test.py`: real openssh into the `tools/phone-test` sandbox. connecting and its failures, splits and tabs, agent status, killed connections, a dactyl-core restart, disconnect and reconnect, a stopped server. skipped without the Rex binary
+- `compat/acceptance/run.sh . rex-sandbox`: a plugin's own flow on a machine with dactyl-core, with a Rex server and with neither, over real openssh in a sandbox. with the Rex binary it is Rex's own server, else `compat/rex-serve`
+  - the Rex server part also ran against 1.1.0-preview.4: new terminals, typing, reading, waiting, closing, sleep and wake
 - by hand, in a window on a hidden display: the popup, sidebar, splits, status, renames, new tabs and splits, closing, 3000 lines of output, ssh killed during output, a server restart, a second client taking a terminal, a second window, light and dark
 
-not checked: a second physical machine, a mac, a server above revision 31, the Rex apps themselves as the second client, vim or another full-screen editor, port forwarding, fish or another remote login shell that is not `sh`-like.
+not checked: a second physical machine, a mac, the window's own "Connect to a Rex server" with a server above revision 31, the Rex apps themselves as the second client, vim or another full-screen editor, port forwarding, fish or another remote login shell that is not `sh`-like.
 
 revision 57:
 
 - the bridge asks for 57 and uses whatever the server answers. a 1.0.1 server answered 31
 - plugin blocks are recognised by `terminal` in their flavor's `ui` list from `block_creator.list`, and reached with `block.method`
 - sources: rex server 1.0.1's `rex api describe block.method`, and https://github.com/devlead/Devlead.Rex.Client/pull/22
-- never run against a 1.1 server. not confirmed: `data.connect` on a plugin block's `terminal`, `resize` on a plugin block, and blocks on another host
+- not confirmed on a 1.1 server: `data.connect` on a plugin block's `terminal`, `resize` on a plugin block, and blocks on another host
 
 ## where the protocol comes from
 

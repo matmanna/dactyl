@@ -1,0 +1,39 @@
+#!/usr/bin/python3 -I
+"""stands in for the onecli command: made-up vault sessions in one file, no account and no keys"""
+import json, os, sys
+
+STATE = "/tmp/w/onecli.json"
+
+
+def main(argv):
+    try:
+        with open(STATE) as f:
+            sessions = json.load(f)
+    except FileNotFoundError:
+        sessions = []
+    words = argv[:2]
+    if words == ["sessions", "create"]:
+        name = argv[argv.index("--name") + 1]
+        sessions.append({"id": "vault%d" % (len(sessions) + 1), "name": name, "status": "live"})
+        print(json.dumps({"id": sessions[-1]["id"], "token": "made-up-token"}))
+    elif words == ["sessions", "end"]:
+        for s in sessions:
+            if s["id"] == argv[2]:
+                s["status"] = "ended"
+        print("{}")
+    elif words == ["sessions", "list"]:
+        print(json.dumps(sessions))
+    elif words == ["vaults", "list"]:
+        print(json.dumps([{"name": "stand-in"}]))
+    elif words[:1] == ["version"]:
+        print(json.dumps({"version": "stand-in"}))
+    elif words[:1] != ["whoami"]:
+        print(json.dumps({"error": "the stand-in has no " + " ".join(words)}), file=sys.stderr)
+        return 1
+    with open(STATE, "w") as f:
+        json.dump(sessions, f)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

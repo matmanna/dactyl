@@ -109,9 +109,9 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | `rex.session.<method>(args)` returns a table, or nil and a message | same | works |
 | an unknown `rex.session` name raises with a suggestion | same | works |
 | `session_id` is filled in | same | works |
-| `rex.call(method, args)` | rex names below, plus every dactyl-core method (`terminal.list`, `doc.get`, ...) | partial: rex methods outside this page (other `hosts.*`, `server.*` and `client.*` names) raise as unknown |
+| `rex.call(method, args)` | rex names below, plus every dactyl-core method (`terminal.list`, `doc.get`, ...) | partial: rex methods outside this page (other `server.*` and `client.*` names) raise as unknown |
 | `rex.call("session.list")` | every space with terminals | works |
-| `rex.call("session.create", ...)` | a space with one tab for each of `initial_windows` | partial: at least one window, since a space without terminals does not last. `focus` as in `new_window` |
+| `rex.call("session.create", ...)` | a space with one tab for each of `initial_windows` | partial: one with no window is listed for 10 minutes, waiting for `new_window`, and the window does not show it before that. `focus` as in `new_window` |
 | `rex.call("session.move", ...)` | the order of spaces in the window's document | works |
 | `rex.call("client.list")` | the window and the connections attached to terminals, by `kinds` and `session_id` | partial: `principal`, `connection_state` and `info` (`kind`, `label`, `version`, `platform`) follow the fields plugins read. the window counts as attached to the session it shows |
 | `rex.call("client.action", ...)` | an action of the configuration file, or a block's method, as `{ result }` | works: a window action is refused there, as in rex |
@@ -121,7 +121,8 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | `rex.call("server.version")` | `rex_version`, `api_revision`, `api_min_revision`, `platform`, `dirty` | works: the version and revision are the rex release whose calls are followed, 1.1.0-preview.4 and 69 |
 | `rex.call("server.status")` | dactyl-core's status, with `instance_id`, `host_id`, `session_count`, `started_at`, `config`, `listeners` | works |
 | `rex.call("server.config_reload")` | as `rex config reload`, returns `generation` and `diagnostics` | works |
-| `rex.call("hosts.list")` | `machine.list`, as `{ hosts }` | partial: the fields are dactyl's |
+| `rex.call("hosts.list")` | `machine.list`, as `{ hosts }` | partial: `id`, `label`, `endpoints`, and dactyl's `state` and `way`: `dactyl-core`, `rex` or `ssh`, how terminals there are had |
+| `rex.call("hosts.put", { host })`, `rex.call("hosts.remove", { id })` | `machine.add` and `machine.rm` | partial: one `ssh://` endpoint. dactyl-core on that machine is used when it is there, else its rex server, else plain ssh; nothing is installed or started there. a socket path in the endpoint is used for a rex server when it is not the usual one. a host cannot be changed in place |
 | `rex.call("server.whoami")` | the user of this process | partial: `principal` has `display`, `transport` and `uid`, `account` is that user's name |
 | `rex.call("block.close", ...)` | `terminal.kill` then `terminal.rm` | works |
 | `rex.call("block.event", ...)` | `paste` and `key` events. a key takes rex's names (`key_h`, `digit_1`, `arrow_up`) with `mods` and `text`. a paste is not submitted: with bracketed paste off its final line ends are dropped, and text with more lines or control keys gives `paste_refused` | partial: a `release` does nothing. no `mouse`, `wheel`, `focus` |
@@ -145,6 +146,8 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | option `cwd` | same. default is where `dactyl-lua` runs | works |
 | option `initial_input` | typed once the terminal starts; a line ending in return is pasted and submitted | works |
 | option `exit = { on_completion = false }` | the finished terminal stays (`rm` off) | works |
+| `host` beside `flavor` | the terminal runs on that machine, by the host's id or label, and stays in this session. the block has `host` and `availability`, and keeps its place while the machine is out of reach | partial: terminals only. with dactyl-core there, a terminal of that core. with a rex server there, a terminal of that server, shown through `compat/rex-bridge`: `env`, `cwd`, `command`, `shell` and `initial_input` are passed on, `exit` is not. with neither, a plain ssh connection that says so, whose programs end with it |
+| option `size = { columns, rows }` | the size it starts with | works |
 | option `env` | passed to the terminal | works: a dactyl addition |
 
 ## session methods
@@ -207,7 +210,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 
 | rex | dactyl | state |
 | --- | --- | --- |
-| `rex.client.queue(name, args)` | a window action. in an action it waits until `run` returns, and is dropped when `run` fails. in a script it runs at once | partial: needs `--window`, and raises without it. rex's docs do not say how it reports a queued action that fails: here the action fails |
+| `rex.client.queue(name, args)` | a window action. in an action it waits until `run` returns, and is dropped when `run` fails. in a script it runs at once | partial: needs `--window`, and raises without it. rex's docs do not say how it reports a queued action that fails: here the action fails. one the window does not have is skipped with a warning |
 | `rex.client.perform{ action, args }` | same actions, at once. a name with no dot runs that action of `init.lua` and gives `{ result }` | partial: needs `--window` |
 | `session.select` | `session_id`, with `window_id` for one of its windows. dactyl also takes `index` | works |
 | `client.url.open` | an http address goes where a ctrl-clicked link goes, to a browser block or the system's browser. others go to `xdg-open` | works |
@@ -215,7 +218,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | an argument an action does not take, or of another type | `bad_request`, and nothing happens | works |
 | errors | `nil` and a message that starts with the code and ends in `(status=400 code=bad_request)` | partial: the ending was taken from what plugins look for. the texts are dactyl's |
 | action names | `client.tab.*` (new, close, rename, next, previous, goto, move, move.backward, move.forward), `pane.split*`, `pane.focus*`, `pane.move*`, `pane.zoom`, `pane.close`, `pane.resize`, `pane.rename`, `pane.paste`, `pane.copy`, `pane.select_all`, `pane.send_key`, `client.scroll.*`, `client.find.open`, `client.font.*`, `client.palette.toggle`, `client.settings`, `client.theme.change`, `client.update.check`, `client.url.open`, `client.window.close`, `client.window.fullscreen.toggle`, `session.new`, `session.new.on_host`, `session.next`, `session.previous`, `session.select`, `session.rename`, `session.close` | partial: `session.*` actions act on the window's spaces |
-| `client.close`, `client.navigate.back`, `client.navigate.forward`, `client.notice.dismiss`, `client.diagnostics`, `client.key_hints.show`, `client.host.switch`, `client.block.reveal`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`, `pane.float`, `pane.minimize_floating`, `pane.copy_mode.enter`, `session.undo_close`, `session.switch` | the matching dactyl command | partial: the mapping is tested, not every command from lua. `session.switch` opens the palette |
+| `client.close`, `client.navigate.back`, `client.navigate.forward`, `client.notice.dismiss`, `client.diagnostics`, `client.key_hints.show`, `client.host.switch`, `client.host.connect`, `client.host.disconnect`, `client.block.reveal`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`, `pane.float`, `pane.minimize_floating`, `pane.copy_mode.enter`, `session.undo_close`, `session.switch` | the matching dactyl command | partial: the mapping is tested, not every command from lua. `session.switch` opens the palette. the window shows every host's sessions, so `client.host.connect` only dials again (at once, for a host the bridge or plain ssh reaches) and `client.host.disconnect` does nothing |
 | every other client action (`client.setting.*`, the other `pane.copy_mode.*`, ...) | none | not possible yet: the window has no matching command |
 | `rex.client.set_label`, `undo_close` and other client methods | none | not possible yet: the window has no such calls |
 
@@ -503,6 +506,7 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `window_label_changed` | a change of the window's label | works |
 | `active_window_changed` | the tab the window shows in a session, read from its saved state | partial: needs `--window` |
 | `block_created` | core `created` | works |
+| `block_availability_changed` | `machine.list`, read every 2 s, and what the bridge or plain ssh reports, for each block of a host that was lost or came back | partial: `availability` has `state` only |
 | `block_closed` | core `removed`. reason `exit`, `request`, or `session` when its session was destroyed from here | partial: a finished terminal kept with `on_completion = false` closes only when removed |
 | `block_owner_changed` | none | not possible yet: no block owners |
 | `session_label_changed` | a change of `rex.session` | works |

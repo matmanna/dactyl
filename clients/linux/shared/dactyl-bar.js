@@ -42,3 +42,9 @@ export function tilde(path, home) {
   if (path === home) return "~";
   return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
+
+// the sessions to list. one of this computer with a tab on a machine is listed by that machine's dactyl-core too, under the same id
+export function eachOnce(spaces) {
+  const here = new Set(spaces.filter((s) => !s.machine).map((s) => s.id));
+  return spaces.filter((s) => !s.machine || s.active || !here.has(s.id.slice(s.machine.length + 1)));
+}

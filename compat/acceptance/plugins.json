@@ -322,6 +322,30 @@
     "/src/cli/connect/rex.ts"
    ],
    "stretch": true
+  },
+  {
+   "name": "rex-sandbox",
+   "repo": "onecli/rex-sandbox",
+   "commit": "102875c0d92a5f3f94ce289a31d42cd901f4f879",
+   "licence": "MIT",
+   "last_push": "2026-12-28",
+   "needs": [
+    "jq",
+    "nc",
+    "openssl",
+    "perl",
+    "tar",
+    "ssh",
+    "boat and onecli, with accounts: stand-ins answer here"
+   ],
+   "checks": [
+    "setup",
+    "loads",
+    "commands",
+    "runs",
+    "window"
+   ],
+   "stretch": true
   }
  ]
 }

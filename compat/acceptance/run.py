@@ -129,6 +129,10 @@ def snapshot(tree, to):
     return digest.hexdigest()[:12]
 
 
+# rex's own server, for the sandboxes that stand in for a cloud's. without it dactyl's server for rex's apps answers there
+REX = os.environ.get("REX_BIN") or os.path.expanduser("~/.local/opt/rex/1.0.1/rex")
+
+
 def program(name, env):
     found = os.environ.get(env) or shutil.which(name) or os.path.expanduser("~/.local/bin/" + name)
     found = os.path.realpath(found)
@@ -146,6 +150,8 @@ def sandbox(tree, scratch, plugin, argv):
     args += ["--bind", scratch, "/tmp/w", "--ro-bind", tree, "/tmp/dactyl", "--ro-bind", HERE, "/tmp/acceptance",
              "--ro-bind", program("dactyl-core", "DACTYL_CORE"), "/tmp/bin/dactyl-core",
              "--ro-bind", program("herdr-app", "DACTYL_HERDR_APP"), "/tmp/bin/herdr-app"]
+    if os.access(REX, os.X_OK):
+        args += ["--ro-bind", os.path.realpath(REX), "/tmp/real-rex/rex"]
     if plugin:
         args += ["--ro-bind", source_of(plugin), "/tmp/plugin"]
         for p in plugin.get("programs", []):

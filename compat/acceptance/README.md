@@ -41,6 +41,8 @@ a plugin works when every check it has passes. the checks are in `cases.py`, one
 ## what it needs
 
 - linux with `bwrap`, `Xvfb`, `xdotool`, `xwd`, `convert`, `git`, `jq`, `fzf`, `nvim` and `python3` 3.12 or newer
+- for `rex-sandbox`: `ssh`, `sshd`, `nc`, `openssl` and `perl`. it is tried with stand-ins for boat and onecli, from `standins`: a sandbox there is a folder on this machine with its own ssh server. it is tried three ways: with a Rex server, as a real Boat sandbox has, with dactyl-core, and with neither
+  - the Rex server is `~/.local/opt/rex/1.0.1/rex` or `REX_BIN`. without one, `compat/rex-serve` answers as it
 - `dactyl-core` and `herdr-app`. `DACTYL_CORE` and `DACTYL_HERDR_APP` name other copies
 
 ## the list people see

@@ -519,10 +519,72 @@ def agentmemory(b):
     standard(b, ["agentmemory_" + n for n in ("search", "save", "continue", "viewer", "status")], {}, runs, window)
 
 
+def rex_sandbox(b):
+    """its two cloud programs are stand-ins, and a sandbox is a folder on this machine with an ssh server
+
+    it is tried with what a sandbox can hold: rex's server, as a real one does, dactyl-core, or neither
+    """
+    for name in ("boat", "onecli", "ssh"):
+        os.symlink("/tmp/acceptance/standins/" + name, "/tmp/w/stub/" + name)
+
+    def setup():
+        b.ok("sh", "/tmp/plugin/install.sh", timeout=60)
+        said = b.ok("rex-sandbox", "doctor")
+        need("missing" not in said, "its doctor found: " + said[-300:])
+        return "installed with its own installer"
+    start(b, setup)
+
+    def on(name):
+        """the blocks that run on a sandbox"""
+        ids = [h["id"] for h in b.json("hosts")["hosts"] if h["label"] == name]
+        return [x for x in b.blocks() if x.get("host") in ids]
+
+    def one(kind):
+        b.write("/tmp/w/boat/holds", kind)
+        b.rex("do", "sandbox_new", "name=docs-tidy", timeout=60)
+        found = b.until(lambda: on("docs-tidy"), 25, "the session has no terminal on the sandbox (%s)" % kind)[0]
+        way = b.json("hosts")["hosts"][0]["way"]
+        need(way == {"core": "dactyl-core"}.get(kind, kind), "the sandbox is reached through " + way)
+        b.until(lambda: on("docs-tidy")[0]["availability"]["state"] == "available", 10, "the terminal is not available (%s)" % kind)
+        b.rex("send", "-b", found["block_id"], "echo on-$(hostname)\n")
+        b.until(lambda: "on-docs-tidy" in b.capture(found["block_id"]), 8, "the terminal does not answer from the sandbox (%s)" % kind)
+        need(("Plain ssh connection" in b.capture(found["block_id"])) == (kind == "ssh"), "the tab says the wrong thing about itself (%s)" % kind)
+        b.rex("window", "new", "-s", found["session_id"])
+        b.until(lambda: len(on("docs-tidy")) == 2, 15, "a new tab of the session did not move to the sandbox (%s)" % kind)
+        if kind == "rex":
+            need(len(b.json("-S", "docs-tidy", "block", "ls", "-A")["blocks"]) == 2, "its rex server does not have both terminals")
+            b.rex("-S", "docs-tidy", "send", "-s", "docs-tidy", "echo sent-$(hostname)\n")
+            b.until(lambda: any("sent-docs-tidy" in b.capture(x["block_id"]) for x in on("docs-tidy")), 8, "`rex -S docs-tidy send` did not reach its tab")
+        b.ok("rex-sandbox", "delete", "docs-tidy", "--yes", timeout=60)
+        need(not on("docs-tidy") and not b.json("hosts")["hosts"], "deleting it left its session or its host (%s)" % kind)
+
+    def runs():
+        for kind in ("core", "ssh", "rex"):
+            one(kind)
+        return "with dactyl-core, plain ssh and a rex server in the sandbox: made it, a new tab moved to it, deleted it"
+
+    def window():
+        b.palette("Sandbox: New Session")
+        answer(b, "api-fix")
+        b.until(lambda: any("Starting" in x["label"] for x in b.blocks()) or on("api-fix"), 10, "no tab shows the steps")
+        found = b.until(lambda: on("api-fix"), 25, "the session has no terminal on the sandbox")[0]
+        b.until(lambda: shown(b, found["session_id"]), 5, "the window did not switch to the session")
+        b.until(lambda: len(b.blocks()) == 2, 10, "the tab with the steps did not close")
+        b.palette("Sandbox: Sessions")
+        answer(b, "api-fix", "Sleep")
+        asleep = b.until(lambda: next((x for x in b.blocks() if x["label"] == "Asleep api-fix"), None), 25, "no tab says that it sleeps")
+        need(asleep["session_id"] == found["session_id"], "the tab is in another session")
+        b.until(lambda: b.focused() == asleep["block_id"] and "Enter" in b.capture(asleep["block_id"]), 10, "the tab that says it sleeps is not ready for a key")
+        b.key("Return")
+        b.until(lambda: [x["block_id"] for x in b.blocks() if x["session_id"] == found["session_id"]] == [found["block_id"]], 30, "its terminal did not come back")
+        return "made one from the palette, put it to sleep and woke it"
+    standard(b, ["sandbox_new", "sandbox_sessions"], {}, runs, window)
+
+
 CASES = {
     "rex-worktrunk": worktrunk, "rex-sessionizer": sessionizer, "rex-projects": projects, "rex-navigator": navigator, "rex-annotate": annotate,
     "rexamine": rexamine, "plannotator-tui": plannotator, "leaf": leaf, "file-viewer": file_viewer, "neorex": neorex, "namedrop": namedrop,
-    "rexboard": rexboard, "rex-pack": rex_pack, "agentmemory": agentmemory,
+    "rexboard": rexboard, "rex-pack": rex_pack, "agentmemory": agentmemory, "rex-sandbox": rex_sandbox,
 }
 
 
