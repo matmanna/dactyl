@@ -780,7 +780,8 @@ mod tests {
 
     #[test]
     fn a_lost_machine_with_a_place_is_left_to_the_python() {
-        let doc = json!({"spaces": [{"id": "sp1", "tabs": [{"id": "tb1", "root": {"content": {"terminal": "box/t1"}}}]}]});
+        let doc =
+            json!({"spaces": [{"id": "sp1", "tabs": [{"id": "tb1", "root": {"content": {"terminal": "box/t1"}}}]}]});
         let read = |machine: &str, state: &str| {
             let machines = json!([{"name": machine, "state": state}]);
             World::new(&json!({"terminals": [record("t1", "sp2", 1)], "machines": machines}), &doc)
