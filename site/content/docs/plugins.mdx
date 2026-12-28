@@ -7,13 +7,13 @@ a plugin is what you install. a block is a kind of pane that a plugin, or Dactyl
 
 ## what you need
 
-- LuaJIT or Lua 5.1 (`luajit` or `lua5.1`). without one, a plugin can be added but stays off, and its row says so
+- LuaJIT or Lua 5.1 (`luajit` or `lua5.1`). without one, a plugin can be added but stays off, and Settings > Blocks says so
 
 ## add one
 
 - in the window: `Add plugin` in the command palette, or Settings > Blocks > `Add plugin`
   - paste a GitHub link or `owner/repo`
-  - one page shows where it comes from and the commit, the commands, blocks and keys it adds, the programs it runs, which of them are not installed, and what will not work
+  - one page shows first what will not work and which programs are not installed, then where it comes from and the commit, the commands, blocks and keys it adds, and the programs named in its source
   - programs and calls are read from its source, so one that a plugin puts together while it runs is not seen
   - `Add and turn on` adds it at the commit that page shows. `Cancel` keeps nothing
 - on the command line, the same facts and one question:
@@ -35,9 +35,9 @@ what adding does not do
   - a plugin that needs a build, or a program that is not on this computer, says so, with a link to its readme
 - fetch by itself later. an update is fetched when you ask for one
 
-## tested
+## tried in dactyl
 
-works with plugins written for Rex, tested with:
+works with plugins written for Rex. tried with:
 
 - [haxybaxy/rex-worktrunk](https://github.com/haxybaxy/rex-worktrunk)
 - [haxybaxy/rex-sessionizer](https://github.com/haxybaxy/rex-sessionizer)
@@ -47,23 +47,22 @@ works with plugins written for Rex, tested with:
 - [DeepanshuMishraa/leaf](https://github.com/DeepanshuMishraa/leaf)
 - [boundsj/rex-pack](https://github.com/boundsj/rex-pack): only its Workers block
 - [rohitg00/agentmemory](https://github.com/rohitg00/agentmemory): with a stand-in for its server
-- set up by their own program, as their readme says
-  - [plannotator/plannotator-tui](https://github.com/plannotator/plannotator-tui)
-  - [smarzban/file-viewer](https://github.com/smarzban/file-viewer)
-  - [vanducng/rexboard](https://github.com/vanducng/rexboard)
+
+these install themselves and also worked: [plannotator-tui](https://github.com/plannotator/plannotator-tui), [file-viewer](https://github.com/smarzban/file-viewer), [rexboard](https://github.com/vanducng/rexboard). `Add plugin` cannot add them, so follow their readmes.
 
 how
 
-- each ran unchanged on 2026-12-28, at one commit, and did its main action in the window. the tests look at whether it works, not at what else it does
-- Settings > Blocks lists them under `Tested`, and `dactyl plugin list --tested` prints the command that adds each one. both use the commit that was tested
+- each one's main action worked, unchanged, on 2026-12-28 at one commit. that is not a security review
+- Settings > Blocks lists the first eight under `Tried in Dactyl`, and `dactyl plugin list --tried` prints all of them, with the command that adds each of the eight. both use the commit that was tried
 - most need a program of their own or a tool such as `fzf`. the list says which are not installed on this computer
+- the update page says so when a commit is newer than the one that was tried
 - the checks, to run yourself: [compat/acceptance](https://github.com/matmanna/dactyl/tree/main/compat/acceptance)
 
 ## look after them
 
 | command | what it does |
 | --- | --- |
-| `dactyl plugin list` | plugins with their commit and state, and the ones a Rex setup brought. `--tested` prints the [tested](#tested) ones |
+| `dactyl plugin list` | plugins with their commit and state, and the ones a Rex setup brought. `--tried` prints the [ones tried in dactyl](#tried-in-dactyl) |
 | `dactyl plugin info NAME` | source, commit, what it adds, which file is loaded |
 | `dactyl plugin update [NAME]` | shows the old and the new commit, then asks. `--check` only shows |
 | `dactyl plugin enable NAME`, `disable NAME` | turn it on or off |
@@ -71,9 +70,9 @@ how
 | `dactyl plugin remove NAME` | deletes its files, options and lock entry |
 
 - `NAME` is `owner/repo`, or `repo` when only one plugin has that name
-- a plugin that does not load is turned off when you add, enable or update it. one that breaks later is skipped. either way its row says why, and the window and the other plugins go on
-- commands are under `Run script action` in the palette, blocks under `Open <title>`
-- the keys a plugin asks for work in the window within a few seconds of turning it on. a key the window already uses stays as it is, and a notice links to Settings > Keyboard, where you can change that
+- a plugin that does not load is turned off when you add, enable or update it. one that breaks later is skipped. either way its row says that it did not load, `Details` has the error, and the window and the other plugins go on
+- commands are in the palette by their title, blocks as `Open <title>`. the plugin's row in Settings > Blocks says how to use it, with its key when it has one
+- the keys a plugin asks for work in the window within a few seconds of turning it on. a key the window already uses stays as it is: a notice says so, and `Details` names what has it and links to Settings > Keyboard
 
 where things are
 
@@ -137,4 +136,4 @@ dactyl plugin check owner/repo --json
 
 - `check` prints what the plugin adds and runs, and exits 1 when a call it uses is missing from Dactyl or when nothing in it can be loaded. calls that work in part are listed too
 - the calls Dactyl has: [API.md](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md)
-- more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex. most were not tried in Dactyl
+- more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex
