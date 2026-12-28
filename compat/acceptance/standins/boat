@@ -1,18 +1,33 @@
 #!/usr/bin/python3 -I
 """stands in for the boat command: each sandbox is a folder and an sshd in a bubblewrap sandbox on this machine
 
-no account, no network, no cloud. it answers only the calls that rex-sandbox makes"""
+no account, no network, no cloud. it answers only the calls that rex-sandbox makes.
+/tmp/w/boat/holds says what a new sandbox has: `rex`, a rex server and no dactyl-core, as a real one does (also
+without the file); `core`, dactyl-core; `ssh`, neither"""
 import json, os, shutil, signal, subprocess, sys, time
 
 ROOT = "/tmp/w/boat"
 STATE = ROOT + "/boxes.json"
-SAYS = "This is a local stand-in, not a Boat sandbox."
+REAL = "/tmp/real-rex/rex"
+SAYS = "Boat and OneCLI are local stand-ins. "
+HAS = {"rex": "The Rex server in this sandbox is real." if os.path.exists(REAL) else "So is the Rex server.",
+       "core": "This sandbox has dactyl-core.", "ssh": "This sandbox has no Rex server and no dactyl-core."}
+# dactyl's own server for rex's apps, with a dactyl-core that nothing finds
+REXD = """here=$HOME/.stand-in/server
+export DACTYL_CORE=$here/core PATH=/usr/bin:/bin DACTYL_REXD_SOCKET=$XDG_RUNTIME_DIR/rex/server.sock DACTYL_CLI_FAST=0
+case "$*" in
+  "server start")
+    mkdir -p -m 700 "$XDG_RUNTIME_DIR/rex"
+    setsid python3 -B $here/compat/rex-serve/dactyl-rexd --allow-destroy --socket "$DACTYL_REXD_SOCKET" >$here/log 2>&1 </dev/null &
+    for i in $(seq 50); do [ -S "$DACTYL_REXD_SOCKET" ] && break; sleep .1; done ;;
+  *) exec python3 -B $here/compat/rex-serve/rex "$@" ;;
+esac"""
 PROGRAMS = {
     "sudo": "cat >/dev/null 2>&1 </dev/null\nexit 0",
     "systemctl": "exit 0",
     "boat": 'echo "{\\"sandboxes\\":[{\\"id\\":\\"$(cat ~/.stand-in/id)\\"}]}"',
     "onecli": 'case "$1" in connect) cat >~/.stand-in/token ;; status) echo "{\\"connected\\":true}" ;; esac',
-    "rex": 'case "$*" in "ls --json") echo "{\\"sessions\\":[]}" ;; new\\ *) echo "$2" >>~/.stand-in/sessions ;; esac',
+    "rex": 'case "$*" in "ls --json") echo "{\\"sessions\\":[]}" ;; *dial-stdio) echo "Error: rex server is not running" >&2; exit 1 ;; new\\ *) echo "$2" >>~/.stand-in/sessions ;; esac',
     "claude": 'printf "%s\\n" "claude stand-in in $PWD on $(git branch --show-current)" "$@"\nexec bash -i',
 }
 
@@ -42,7 +57,15 @@ def keygen(path):
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "stand-in", "-f", path], check=True)
 
 
-def make(ident, name, port):
+def holds():
+    try:
+        with open(ROOT + "/holds") as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return "rex"
+
+
+def make(ident, name, port, kind):
     at = os.path.join(ROOT, ident)
     home, ssh = at + "/home", at + "/ssh"
     os.makedirs(ssh)
@@ -52,6 +75,8 @@ def make(ident, name, port):
         keygen(ROOT + "/key")
     shutil.copy(ROOT + "/key.pub", ssh + "/boat_key")
     write(at + "/passwd", "user:x:%d:%d::/home/user:/bin/bash\n" % (os.getuid(), os.getgid()))
+    # with no tty group in it, sshd leaves a terminal's group alone, which it may not change in here
+    write(at + "/group", "user:x:%d:\n" % os.getgid())
     write(ssh + "/sshd_config", "\n".join([
         "Port %d" % port, "ListenAddress 127.0.0.1", "HostKey /etc/ssh/ssh_host_ed25519_key", "PidFile none", "UsePAM no",
         "PasswordAuthentication no", "KbdInteractiveAuthentication no", "StrictModes no", "PrintMotd no",
@@ -60,8 +85,8 @@ def make(ident, name, port):
         write("%s/.stand-in/bin/%s" % (home, name_), "#!/bin/bash\n%s\n" % body, 0o755)
     write(home + "/.stand-in/id", ident)
     write(home + "/.profile", 'export PATH="$HOME/.stand-in/bin:$HOME/.local/bin:/usr/bin:/bin" PS1="$ "\n'
-          'case $- in *i*) [ -n "$SAID" ] || echo "%s"; export SAID=1 ;; esac\n' % SAYS)
-    write(home + "/.bashrc", "PS1='$ '\necho '%s'\n" % SAYS)
+          'case $- in *i*) [ -n "$SAID" ] || echo "%s"; export SAID=1 ;; esac\n' % (SAYS + HAS[kind]))
+    write(home + "/.bashrc", "PS1='$ '\necho '%s'\n" % (SAYS + HAS[kind]))
     write(home + "/.gitconfig", '[url "file:///home/user/.stand-in/repos/"]\n\tinsteadOf = https://github.com/\n[user]\n\tname = Ada Example\n\temail = ada@example.com\n')
     if os.path.isdir(ROOT + "/repos"):
         shutil.copytree(ROOT + "/repos", home + "/.stand-in/repos")
@@ -71,15 +96,23 @@ def make(ident, name, port):
         write(ready + program + "-ready", "")
         os.makedirs(home + "/.local/bin", exist_ok=True)
         shutil.copy("%s/.stand-in/bin/%s" % (home, program), home + "/.local/bin/" + program)
-    if not os.path.exists(ROOT + "/without-core"):
+    if kind == "core":
         shutil.copy("/tmp/bin/dactyl-core", home + "/.local/bin/dactyl-core")
+    if kind == "rex" and not os.path.exists(REAL):
+        write(home + "/.local/bin/rex", "#!/bin/bash\n" + REXD, 0o755)
+        for part in ("rex-serve", "rex-lua"):
+            shutil.copytree("/tmp/dactyl/compat/" + part, home + "/.stand-in/server/compat/" + part)
+        shutil.copy("/tmp/bin/dactyl-core", home + "/.stand-in/server/core")
+    if kind == "rex":
+        os.unlink(home + "/.stand-in/bin/rex")
 
 
 def start(ident, box):
     at = os.path.join(ROOT, ident)
     uid = os.getuid()
     argv = ["bwrap", "--ro-bind", "/", "/", "--tmpfs", "/home", "--tmpfs", "/tmp", "--tmpfs", "/run", "--dir", "/run/user/%d" % uid, "--chmod", "0700", "/run/user/%d" % uid,
-            "--bind", at + "/home", "/home/user", "--ro-bind", at + "/passwd", "/etc/passwd", "--ro-bind", at + "/ssh", "/etc/ssh",
+            "--bind", at + "/home", "/home/user", "--ro-bind", at + "/passwd", "/etc/passwd", "--ro-bind", at + "/group", "/etc/group", "--ro-bind", at + "/ssh", "/etc/ssh",
+            *(["--ro-bind", REAL, "/home/user/.local/bin/rex"] if box["holds"] == "rex" and os.path.exists(REAL) else []),
             "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "--unshare-uts", "--hostname", box["name"].removeprefix("rex-sandbox-"),
             "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--chdir", "/home/user",
             "/usr/bin/sshd", "-D", "-e", "-f", "/etc/ssh/sshd_config"]
@@ -105,6 +138,10 @@ def ssh(box, command, **more):
 def awake(box):
     for _ in range(50):
         if ssh(box, "true", capture_output=True).returncode == 0:
+            # systemd starts it in a real sandbox
+            if box["holds"] == "rex":
+                with open(ROOT + "/rex-start", "a") as log:
+                    ssh(box, ".local/bin/rex server start", stdin=subprocess.DEVNULL, stdout=log, stderr=log)
             return True
         time.sleep(0.1)
     return False
@@ -133,8 +170,8 @@ def main(argv):
         return 0
     if verb == "new":
         ident = "standin%d" % (len(boxes) + 1)
-        box = boxes[ident] = {"name": argv[argv.index("--name") + 1], "port": 2200 + len(boxes) + 1, "state": "starting"}
-        make(ident, box["name"], box["port"])
+        box = boxes[ident] = {"name": argv[argv.index("--name") + 1], "port": 2200 + len(boxes) + 1, "state": "starting", "holds": holds()}
+        make(ident, box["name"], box["port"], box["holds"])
         start(ident, box)
         save(boxes)
         print(json.dumps({"event": "created", "id": ident}), flush=True)

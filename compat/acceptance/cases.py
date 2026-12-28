@@ -520,7 +520,10 @@ def agentmemory(b):
 
 
 def rex_sandbox(b):
-    """its two cloud programs are stand-ins, and a sandbox is a folder on this machine with an ssh server and dactyl-core"""
+    """its two cloud programs are stand-ins, and a sandbox is a folder on this machine with an ssh server
+
+    it is tried with what a sandbox can hold: rex's server, as a real one does, dactyl-core, or neither
+    """
     for name in ("boat", "onecli", "ssh"):
         os.symlink("/tmp/acceptance/standins/" + name, "/tmp/w/stub/" + name)
 
@@ -533,19 +536,32 @@ def rex_sandbox(b):
 
     def on(name):
         """the blocks that run on a sandbox"""
-        return [x for x in b.blocks() if x["block_id"].startswith("block:%s/" % name)]
+        ids = [h["id"] for h in b.json("hosts")["hosts"] if h["label"] == name]
+        return [x for x in b.blocks() if x.get("host") in ids]
+
+    def one(kind):
+        b.write("/tmp/w/boat/holds", kind)
+        b.rex("do", "sandbox_new", "name=docs-tidy", timeout=60)
+        found = b.until(lambda: on("docs-tidy"), 25, "the session has no terminal on the sandbox (%s)" % kind)[0]
+        way = b.json("hosts")["hosts"][0]["way"]
+        need(way == {"core": "dactyl-core"}.get(kind, kind), "the sandbox is reached through " + way)
+        b.until(lambda: on("docs-tidy")[0]["availability"]["state"] == "available", 10, "the terminal is not available (%s)" % kind)
+        b.rex("send", "-b", found["block_id"], "echo on-$(hostname)\n")
+        b.until(lambda: "on-docs-tidy" in b.capture(found["block_id"]), 8, "the terminal does not answer from the sandbox (%s)" % kind)
+        need(("Plain ssh connection" in b.capture(found["block_id"])) == (kind == "ssh"), "the tab says the wrong thing about itself (%s)" % kind)
+        b.rex("window", "new", "-s", found["session_id"])
+        b.until(lambda: len(on("docs-tidy")) == 2, 15, "a new tab of the session did not move to the sandbox (%s)" % kind)
+        if kind == "rex":
+            need(len(b.json("-S", "docs-tidy", "block", "ls", "-A")["blocks"]) == 2, "its rex server does not have both terminals")
+            b.rex("-S", "docs-tidy", "send", "-s", "docs-tidy", "echo sent-$(hostname)\n")
+            b.until(lambda: any("sent-docs-tidy" in b.capture(x["block_id"]) for x in on("docs-tidy")), 8, "`rex -S docs-tidy send` did not reach its tab")
+        b.ok("rex-sandbox", "delete", "docs-tidy", "--yes", timeout=60)
+        need(not on("docs-tidy") and not b.json("hosts")["hosts"], "deleting it left its session or its host (%s)" % kind)
 
     def runs():
-        b.rex("do", "sandbox_new", "name=docs-tidy", timeout=60)
-        found = b.until(lambda: on("docs-tidy"), 25, "the session has no terminal on the sandbox")[0]
-        need(found.get("host") and found["availability"]["state"] == "available", "the terminal does not name its host")
-        b.rex("send", "-b", found["block_id"], "hostname\n")
-        b.until(lambda: "docs-tidy" in b.capture(found["block_id"]), 8, "the terminal does not answer from the sandbox")
-        b.rex("window", "new", "-s", found["session_id"])
-        b.until(lambda: len(on("docs-tidy")) == 2, 15, "a new tab of the session did not move to the sandbox")
-        b.ok("rex-sandbox", "delete", "docs-tidy", "--yes", timeout=60)
-        need(not on("docs-tidy") and not b.json("hosts")["hosts"], "deleting it left its session or its host")
-        return "made a sandbox, a new tab moved to it, deleted it"
+        for kind in ("core", "ssh", "rex"):
+            one(kind)
+        return "with dactyl-core, plain ssh and a rex server in the sandbox: made it, a new tab moved to it, deleted it"
 
     def window():
         b.palette("Sandbox: New Session")
