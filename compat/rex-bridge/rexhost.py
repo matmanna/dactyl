@@ -202,6 +202,11 @@ class Shell:
 
     def run(self):
         signal.signal(signal.SIGUSR1, lambda *_: os.write(self.wake_w, b"r"))
+        name = rexpane.Identity()
+        name.set("ssh")
+        if name.libc:
+            # this process stays in the folder it started in, so dactyl-core may read it
+            name.libc.prctl(4, 1, 0, 0, 0)
         again, command = self.args.again, self.args.command
         # a tab that dactyl-core starts again has lost its programs, and must not run its first command twice
         os.write(1, rexpane.resume_report([sys.executable, "-B", os.path.join(rexlink.HERE, "dactyl-rex"), "host-ssh",
