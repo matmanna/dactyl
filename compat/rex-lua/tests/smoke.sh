@@ -64,6 +64,9 @@ for t in $("$lua" do -e 'for _, t in ipairs(rex.call("terminal.list", {}).termin
   "$lua" do -e 'rex.call("block.close", { block_id = rex.args.id })' id="$t" >/dev/null
 done
 
+"$lua" do --fail-fast "$here/paste.lua" > paste.out 2> paste.err || echo "FAIL paste.lua: $(cat paste.err)" >> paste.out
+cat paste.out
+
 "$lua" do --fail-fast "$here/layers.lua" > layers.out 2> layers.err || echo "FAIL layers.lua: $(cat layers.err)" >> layers.out
 cat layers.out
 
@@ -161,5 +164,5 @@ python3 -B "$here/blocks.py"
 python3 -B "$here/plugin_blocks.py"
 python3 -B "$here/sandbox.py"
 for f in api events more window; do grep -q '^ok' $f.out || echo "FAIL $f.lua printed no results" >> $f.out; done
-if grep -h '^FAIL' api.out events.out more.out layers.out window.out; then exit 1; fi
-echo "passed: $(cat api.out events.out more.out layers.out window.out | grep -c '^ok') checks"
+if grep -h '^FAIL' api.out events.out more.out paste.out layers.out window.out; then exit 1; fi
+echo "passed: $(cat api.out events.out more.out paste.out layers.out window.out | grep -c '^ok') checks"

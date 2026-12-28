@@ -107,7 +107,7 @@ lua runs in its own process with limits. they catch accidents and careless scrip
 | `rex.call("hosts.list")` | `machine.list`, as `{ hosts }` | partial: the fields are dactyl's |
 | `rex.call("server.whoami")` | the user of this process | partial: `principal` is the user, `account` is that user's name |
 | `rex.call("block.close", ...)` | `terminal.kill` then `terminal.rm` | works |
-| `rex.call("block.event", ...)` | `paste` and `key` events | partial: no `mouse`, `wheel`, `focus` |
+| `rex.call("block.event", ...)` | `paste` and `key` events. a paste is not submitted: with bracketed paste off its final line ends are dropped, and text with more lines or control keys gives `paste_refused` | partial: no `mouse`, `wheel`, `focus` |
 | `rex.call("block.method", ...)` | the terminal methods below | works |
 | `rex.block.call(creator, method, args)` | same | works |
 | `rex.block()` | the current block, raises when there is none | works |
