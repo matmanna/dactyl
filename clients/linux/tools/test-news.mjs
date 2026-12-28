@@ -25,7 +25,7 @@ globalThis.H = {
 };
 const load = fakeHost({ "tour.js": "mods/dactyl-whats-new/tour.js" });
 const news = await load("dactyl-news.js");
-const { pagesOf } = await load("tour.js");
+const { pagesOf, settingOn } = await load("tour.js");
 const { compare, newestFirst, decide, parseNotes, NewsOffer, notesOf, markSeen, placeOf } = news;
 
 eq("newest first, with other names left out", newestFirst(["0.1.0-beta.9", "notes", "0.1.0-beta.12", "0.1.0", "0.1.0-beta.10"]), ["0.1.0", "0.1.0-beta.12", "0.1.0-beta.10", "0.1.0-beta.9"]);
@@ -46,7 +46,11 @@ eq("and comes once the window started with it", decide({ ...at, began: "0.1.0-be
 eq("nothing to tell", decide({ ...at, newest: undefined }), null);
 
 eq("notes that do not parse", parseNotes("{", "1.0.0"), null);
-eq("notes without a highlight", parseNotes('{"highlights": []}', "1.0.0"), null);
+eq("notes with nothing in them", parseNotes('{"highlights": []}', "1.0.0"), null);
+eq("notes with smaller changes only", parseNotes('{"also": ["a fix"]}', "1.0.0").also, [{ text: "a fix", setting: null }]);
+const linked = parseNotes(JSON.stringify({ ...one("x"), also: [{ text: "keys", setting: { section: "keyboard", find: "Move tab" } }, { text: "lost", setting: { section: "nowhere" } }] }), "1.0.0");
+eq("a change's setting", linked.also.map((a) => a.setting), [{ section: "keyboard", row: null, find: "Move tab", label: "" }, null]);
+eq("and how the link reads", [{ section: "terminal", label: "Open links in a browser pane" }, { section: "blocks", label: "" }].map(news.settingPath), ["Settings > Terminal > Open links in a browser pane", "Settings > Blocks"]);
 eq("the card's own picture, else the first still", [{ picture: "card.webp" }, {}].map((x) => parseNotes(JSON.stringify({ ...one("x"), ...x }), "1.0.0").picture.split("/").pop()), ["card.webp", "a-still.webp"]);
 eq("a picture's path", parseNotes(JSON.stringify(one("x")), "1.0.0").highlights[0].still, "mods/dactyl-whats-new/releases/1.0.0/a-still.webp");
 
@@ -100,6 +104,8 @@ eq("notes that cannot be read open nothing", opened.length, 0);
 
 const pages = pagesOf([await notesOf("0.1.0-beta.12"), await notesOf("0.1.0-beta.11")]);
 eq("the newest version's pages, then earlier ones as text", pages.map((p) => [p.label, p.kind, Boolean(p.older)]), [["newer", "highlight", false], ["Also in this release", "list", false], ["0.1.0-beta.11", "list", true]]);
+const link = { section: "blocks" };
+eq("S opens a page's only link", [{ setting: link }, { lines: [{ setting: link }, {}] }, { lines: [{ setting: link }, { setting: link }] }, {}].map((p) => Boolean(settingOn(p))), [true, true, false, false]);
 eq("no notes, no pages", pagesOf([]), []);
 eq("beside a shown sidebar", placeOf(900), { x: 784, y: 100 });
 zoom = 1.5;
@@ -109,19 +115,30 @@ eq("and at a larger zoom", placeOf(900), { x: 726, y: 150 });
 const real = join(mod, "releases");
 rmSync(releases, { recursive: true });
 cpSync(real, releases, { recursive: true });
-const shipped = newestFirst(readdirSync(real));
-eq("every folder in releases/ is a version", shipped.length, readdirSync(real).length);
+const folders = readdirSync(real);
+const shipped = newestFirst(folders);
+// next holds what changed since VERSION, and becomes a version's folder at its release
+const coming = folders.includes("next") ? ["next"] : [];
+eq("every folder in releases/ is a version or next", folders.length, shipped.length + coming.length);
 const version = readFileSync(join(root, "VERSION"), "utf8").trim();
 check("no notes for a version after VERSION", shipped.every((v) => compare(v, version) <= 0), shipped);
+check(`VERSION has notes: move releases/next to releases/${version}`, shipped.includes(version));
+const settingsSource = readdirSync(join(root, "clients/linux/mods/dactyl-settings")).filter((f) => f.endsWith(".js"))
+  .map((f) => readFileSync(join(root, "clients/linux/mods/dactyl-settings", f), "utf8")).join("\n");
+const found = (s) => (s.row ? settingsSource.includes(`"${s.row}", "${s.label}"`) : !s.find || settingsSource.toLowerCase().includes(s.find.toLowerCase()));
 let bytes = 0;
-for (const v of shipped) {
+for (const v of [...shipped, ...coming]) {
   const notes = await notesOf(v);
-  check(`${v} has notes`, Boolean(notes?.summary));
+  check(`${v} has notes`, Boolean(notes) && (v === "next" || Boolean(notes.summary)));
   const wanted = (notes?.highlights ?? []).flatMap((h) => [h.clip, h.still]).concat(notes?.picture).filter(Boolean).map((p) => p.split("/").pop());
-  if (v === shipped[0]) {
+  if (v === shipped[0] || v === "next") {
     check(`${v} has every picture it names`, wanted.every((f) => existsSync(join(real, v, f))), wanted);
     check(`${v} has a still and a length for each clip`, notes.highlights.every((h) => !h.clip || (h.still && h.seconds)));
   }
+  const raw = JSON.parse(readFileSync(join(real, v, "notes.json"), "utf8"));
+  const settings = [...(notes?.highlights ?? []), ...(notes?.also ?? [])].map((x) => x.setting).filter(Boolean);
+  eq(`${v}: every setting it links is a section`, settings.length, [...(raw.highlights ?? []), ...(raw.also ?? [])].filter((x) => x?.setting).length);
+  check(`${v}: and a row or a shortcut there`, settings.every(found), settings.filter((s) => !found(s)));
   for (const f of readdirSync(join(real, v))) {
     check(`${v}/${f} is used`, f === "notes.json" || wanted.includes(f));
     bytes += statSync(join(real, v, f)).size;
