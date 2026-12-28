@@ -7,8 +7,6 @@ import sys
 import time
 import uuid
 
-from clientactions import principal, stamp
-
 # the rex whose api the lua layer follows. programs compare the revision before they use a call
 REX_VERSION, REVISION, MIN_REVISION = "1.1.0-preview.4", 69, 0
 # dactyl-rexd makes its host_id the same way
@@ -37,6 +35,7 @@ def config(path):
 
 def fields(core, sessions, path, address=None):
     """rex's server.status fields from dactyl-core's own"""
+    from clientactions import stamp
     core_id = (core.get("core") or {}).get("id") or ""
     out = {
         "pid": core.get("pid"), "host_id": host_id(), "exit_empty": False, "session_count": sessions,
@@ -52,6 +51,8 @@ def fields(core, sessions, path, address=None):
 
 def whoami():
     import pwd
+
+    from clientactions import principal
     try:
         name = pwd.getpwuid(os.getuid()).pw_name
     except KeyError:
