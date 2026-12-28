@@ -20,6 +20,9 @@ import blockapi
 import clientactions
 import coreconn
 import keyevent
+import rexasks
+import rexkeys
+import rexlayers
 import rexlayout
 import sandbox
 import serverinfo
@@ -74,6 +77,14 @@ API = {
     "session.set_block_label": ("rename a block", {**SESSION, "block_id": "string", "label": "string"}),
     "session.resize_pane": ("move the border between two blocks", {**SESSION, "before_block_id": "string", "after_block_id": "string",
                                                                    "direction": "string", "ratio": "number"}),
+    "session.new_layer": ("start a layout's blocks in a floating layer",
+                          {**SESSION, **LAYOUT, "bounds": "array", "window_id": "string?", "focus": "boolean?", "idempotency_key": "string?"}),
+    "session.float_block": ("move a block into a floating layer", {**SESSION, "block_id": "string", "bounds": "array"}),
+    "session.close_layer": ("end a floating layer's programs", {**SESSION, "layer_id": "string"}),
+    "session.resize_layer": ("move or resize a floating layer", {**SESSION, "layer_id": "string", "bounds": "array"}),
+    "session.set_layer_state": ("minimize a floating layer, or show it", {**SESSION, "layer_id": "string", "state": "string", "focus": "boolean?"}),
+    "session.raise_layer": ("move a floating layer to the front, or above another", {**SESSION, "layer_id": "string", "relative_layer_id": "string?"}),
+    "session.lower_layer": ("move a floating layer to the back, or below another", {**SESSION, "layer_id": "string", "relative_layer_id": "string?"}),
     "session.focus_block": ("focus a block in the window", {**SESSION, "block_id": "string"}),
     "session.focus_window": ("show a window", {**SESSION, "window_id": "string"}),
     "session.focus_direction": ("focus the block to one side", {**SESSION, "direction": "string", "wrap": "boolean?"}),
@@ -163,9 +174,7 @@ WINDOW_ONLY = {
 }
 
 NOT_YET = {
-    "new_layer": "floating layers", "close_layer": "floating layers", "float_block": "floating layers",
-    "resize_layer": "floating layers", "set_layer_state": "floating layers", "raise_layer": "floating layers",
-    "lower_layer": "floating layers", "own_block": "block owners",
+    "own_block": "block owners",
     "transfer_window": "call for this yet (use rex window move --to)",
 }
 
@@ -218,6 +227,19 @@ CLIENT_ACTIONS = {
     "client.update.check": ("app.check_updates", {}),
     "client.window.close": ("window.close", {}),
     "client.window.fullscreen.toggle": ("dactyl-topbar.fullscreen", {}),
+    "client.close": ("dactyl-topbar.close_pane", {}),
+    "client.navigate.back": ("dactyl-topbar.back", {}),
+    "client.navigate.forward": ("dactyl-topbar.forward", {}),
+    "client.notice.dismiss": ("dactyl-toast.dismiss", {}),
+    "client.diagnostics": ("dactyl-topbar.diagnostics", {}),
+    "client.key_hints.show": ("mod.open", {"=name": "dactyl-shortcuts"}),
+    "client.host.switch": ("mod.open", {"=name": "dactyl-device-switcher"}),
+    "client.block.reveal": ("pane.focus", {"block_id": "terminal"}),
+    "pane.float": ("dactyl-topbar.float", {}),
+    "pane.minimize_floating": ("dactyl-topbar.float_min", {}),
+    "pane.copy_mode.enter": ("mod.open", {"=name": "dactyl-copy-mode"}),
+    "session.undo_close": ("dactyl-topbar.undo_close", {}),
+    "session.switch": ("mod.open", {"=name": "dactyl-palette"}),
     "session.new": ("space.new", {"name": "name"}),
     "session.new.on_host": ("dactyl-topbar.host", {}),
     "session.next": ("space.next", {}),
@@ -379,7 +401,7 @@ class Proc:
         }
 
 
-class Host:
+class Host(rexasks.Asks, rexlayers.Layers):
     failure = Failure
     machine = None
 
@@ -1536,6 +1558,9 @@ class Host:
         info = self.block_info(b["rec"])
         if b["window"]:
             info.update(placement="placed", window_id=b["window"]["id"], layer_id="layer:" + b["window"]["raw"])
+        elif rexlayers.parse(b):
+            layer = rexlayers.parse(b)
+            info.update(placement="placed", window_id="window:" + layer["window"], layer_id=layer["id"])
         return info
 
     def window_view(self, world, w, shown):
@@ -1550,7 +1575,8 @@ class Host:
                                 lambda node, n, nested: "split:%s/%d" % (node, n) if nested else "split:%s" % node)
         layer = {"layer_id": "layer:" + w["raw"], "kind": "tiled", "bounds": [0, 0, 1, 1], "layout": layout, "blocks": blocks}
         view = {"window_id": w["id"], "label": w["label"], "blocks": blocks, "block_ids": ids,
-                "focused_block_id": (shown.focused(w) or w["blocks"][0])["id"], "layers": [layer]}
+                "focused_block_id": (shown.focused(w) or w["blocks"][0])["id"],
+                "layers": [layer] + [self.layer_view(x) for x in self.layers_of(world, w["session"]) if x["window"] == w["raw"]]}
         zoomed = shown.zoomed(w)
         if zoomed:
             view["tiled_zoomed_block_id"] = zoomed["id"]
@@ -1944,14 +1970,14 @@ class Host:
         return world, session, hit
 
     def session_close_window(self, args):
-        _, _, window = self.window_in(args)
-        for b in window["blocks"]:
+        world, session, window = self.window_in(args)
+        for b in window["blocks"] + [b for x in self.layers_of(world, session) if x["window"] == window["raw"] for b in x["blocks"]]:
             self.close_block(b["addr"])
         return {}
 
     def session_destroy(self, args):
-        _, _, session = self.target(args)
-        blocks = session["blocks"] if session else []
+        world, _, session = self.target(args)
+        blocks = session["blocks"] + [b for x in self.layers_of(world, session) for b in x["blocks"]] if session else []
         for b in blocks:
             try:
                 self.label(b["addr"], {CLOSING: "1"})
@@ -2067,7 +2093,7 @@ class Host:
             rexlayout.materialize(doc, block["session"])
             rexlayout.remove(doc, addr)
 
-        self.label(addr, {"herdr.space": "", "herdr.tab": "", rexlayout.L_DETACHED: raw})
+        self.label(addr, {"herdr.space": "", "herdr.tab": "", rexlayout.L_DETACHED: raw, rexlayers.L_LAYER: ""})
         _, version = self.edit(change)
         return {"revision": version}
 
@@ -2294,8 +2320,7 @@ class Host:
         payload = ev.get("payload") or {}
         if ev.get("type") == "paste":
             text = str(payload.get("text") or "")
-            # a paste ending in a newline is sent and submitted, as before
-            if "terminal_write" in self.features and text[-1:] not in ("\r", "\n"):
+            if "terminal_write" in self.features:
                 self.core.call("terminal.write", {"terminal": addr, "parts": [{"paste": text}], "force": True})
             else:
                 self.type_text(addr, text)
@@ -2358,7 +2383,13 @@ class Host:
         self.need_window("session." + name)
         wrap = bool(args.get("wrap"))
         if name == "focus_block":
-            self.herdr(["do", "pane.focus", json.dumps({"terminal": self.resolve(args.get("block_id"))})])
+            addr = self.resolve(args.get("block_id"))
+            block = next((b for b in self.world().blocks if b["addr"] == addr), None)
+            layer = rexlayers.parse(block) if block else None
+            if layer:
+                return self.session_set_layer_state({"session_id": block["rec"]["labels"][rexlayout.L_DETACHED],
+                                                     "layer_id": layer["id"], "state": "normal", "focus": True})
+            self.herdr(["do", "pane.focus", json.dumps({"terminal": addr})])
         elif name == "zoom_block":
             if args.get("block_id") and args.get("window_id"):
                 raise Failure("bad_request: send block_id or window_id, not both")
@@ -2420,7 +2451,10 @@ class Host:
         if not self.window:
             raise Failure("no client: " + str(args.get("action")) + " needs the window, pass --window or set DACTYL_LUA_WINDOW=1",
                           bool(args.get("queued")))
-        return clientactions.perform(self, CLIENT_ACTIONS, args, Failure, herdr_key)
+        action = args.get("action")
+        if action not in CLIENT_ACTIONS and isinstance(action, str) and action and "." not in action:
+            return self.client_action({k: v for k, v in args.items() if k in ("action", "args", "session_id", "block_id", "origin")})
+        return clientactions.perform(self, CLIENT_ACTIONS, args, Failure)
 
     def client_action(self, args):
         """an action of the configuration file, run as rex do runs it, or a block's method"""
@@ -2467,21 +2501,19 @@ class Host:
         return serverinfo.keymap(plugins.report(path) if path and os.path.isfile(path) else {}, path)
 
 
-def herdr_key(key):
-    steps = []
-    for step in key.split(">"):
-        parts = step.split("+")
-        steps.append("-".join("super" if p == "cmd" else p for p in parts))
-    return " ".join(steps)
+def window_command(action, given):
+    """for a key: the window command of a rex client action and its arguments, () when the host has to do it, None for no such action"""
+    if action in clientactions.OWN or clientactions.by_host(action, given):
+        return ()
+    return clientactions.window_params(CLIENT_ACTIONS, action, given) if action in CLIENT_ACTIONS else None
+
+
+herdr_key = rexkeys.window_key
+binding_id = rexkeys.binding_id
 
 
 def window_label(labels):
     return labels.get("rex.window.label") or labels.get("rex.window") or ""
-
-
-def binding_id(binding):
-    text = (binding.get("mode") + "/" if binding.get("mode") else "") + binding["key"]
-    return "key-" + re.sub(r"[^A-Za-z0-9]", "-", text)
 
 
 def current_block():
@@ -2500,6 +2532,7 @@ usage:
   dactyl-lua scripts                     list the scripts folder
   dactyl-lua actions [--json]            actions the configuration file defines
   dactyl-lua keymap [--json|--keys-json] key bindings the configuration file makes
+  dactyl-lua sync-keys                   put those bindings in the window's keys.json, except on keys it already uses
   dactyl-lua config check [PATH] [--json] load a configuration file and report on it
   dactyl-lua config reload [--json]      have running blocks and plugins read it again
   dactyl-lua palette [--out FILE]        write the action list the dactyl-scripts mod reads
@@ -2665,6 +2698,9 @@ def main():
     if cmd == "config" and rest[:1] == ["reload"]:
         import plugins
         result = plugins.reload(path)
+        home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
+        if os.path.isfile(os.path.join(home, "keys.json")):
+            subprocess.run([sys.executable, "-B", os.path.join(os.path.dirname(os.path.realpath(__file__)), "dactyl-lua"), "sync-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if "--json" in rest:
             print(json.dumps(result))
         else:
@@ -2726,6 +2762,22 @@ def main():
             print("exists: no")
             return
         return run_report(path, show)
+    if cmd == "layer":
+        # the window's own controls on a floating layer
+        try:
+            Host({"window": True}).session_set_layer_state(
+                {"session_id": rest[0], "layer_id": rest[1], "state": rest[2], "focus": rest[2] == "normal"})
+        except (Failure, IndexError) as e:
+            die(str(e))
+        return
+    if cmd == "sync-keys":
+        home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
+
+        def show(s):
+            found = rexkeys.sync(home, {**s, "config": path}, window_command)
+            print(json.dumps({"config": path, "bindings": len(found)}))
+
+        return run_report(path, show) if path else show({})
     if cmd in ("actions", "keymap", "palette"):
         if not path and cmd != "palette" and "--json" not in rest:
             print("no configuration file found")
@@ -2751,7 +2803,7 @@ def main():
                 if b.get("mode"):
                     e["command"] = None
                 elif b.get("fn") or b.get("action") in names:
-                    e["command"] = "dactyl-scripts:" + e["id"]
+                    e["command"] = rexkeys.RUN_KEY + e["id"]
                 elif b.get("action") in CLIENT_ACTIONS:
                     command, spec = CLIENT_ACTIONS[b["action"]]
                     values = [v for k, v in spec.items() if k.startswith("=")] + [
@@ -2773,7 +2825,7 @@ def main():
                         where = e["command"] or ("in the block " + e["block_type"] if e.get("block_type") else "not bound in dactyl")
                         print("%-20s %-28s %s" % ((e["mode"] + "/" if e.get("mode") else "") + e["key"], e.get("action") or "(function)", where))
                 return
-            out = {"actions": actions, "bindings": [e for e in entries if e["command"] and e["command"].startswith("dactyl-scripts:")]}
+            out = {"actions": actions, "bindings": [e for e in entries if e["command"] and e["command"].startswith(rexkeys.RUN_KEY)]}
             text = json.dumps(out, indent=2) + "\n"
             if "--out" in rest:
                 target = rest[rest.index("--out") + 1]

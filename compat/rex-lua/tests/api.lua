@@ -148,6 +148,8 @@ check("b:event paste", h:event{ type = "paste", text = "echo ev\r" } == true)
 check("rex.call block.event", rex.call("block.event", { session_id = rex.session_id, block_id = b, event = { type = "paste", payload = { text = "echo ev2\n" } } }) ~= nil)
 rex.sleep(0.5)
 check("format full", rex.block.call(T, "format", { block_id = b }).content:find("ev2") ~= nil)
+check("a paste is not submitted", rex.block.call(T, "format", { block_id = b }).content:find("\nev2") == nil)
+h:write{ data = "\3" }
 for _, name in ipairs{ "terminal.desktop_notification", "terminal.progress_report", "terminal.clipboard_written" } do rex.wait(name, nil, 0.1) end
 h:write{ data = "printf '\\a\\033]9;built\\007\\033]9;4;1;40\\007\\033]52;c;aGVsbG8=\\007'\r" }
 check("event bell", rex.wait("terminal.bell", nil, 5) ~= nil)

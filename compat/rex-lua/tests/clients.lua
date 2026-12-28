@@ -63,7 +63,11 @@ check("a number is passed on", last() == 'do terminal.scroll {"lines": -3}', las
 perform("client.tab.move", { direction = "backward" })
 check("client.tab.move", last() == 'do tab.move {"by": -1}', last())
 perform("pane.split", { direction = "left" })
-check("pane.split left", last() == "do dactyl-topbar.split_left {}", last())
+check("pane.split left", last() == "do dactyl-topbar.split_left", last())
+perform("client.mode.enter", { name = "size", once = true })
+check("client.mode.enter", last() == "do dactyl-topbar.rex_mode-once-size", last())
+perform("client.navigate.back")
+check("client.navigate.back", last() == "do dactyl-topbar.back", last())
 rex.call("client.perform", { action = "pane.zoom", block_id = one.block_ids[1] })
 check("an action on a block", last() == 'do pane.zoom {"pane": "p:' .. one.block_ids[1]:sub(7) .. '"}', last())
 rex.session.focus_block{ block_id = one.block_ids[1] }

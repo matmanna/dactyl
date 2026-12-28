@@ -2,7 +2,7 @@ local S = "com.superlogical.terminal.shell"
 local function check(name, ok, detail) print((ok and "ok   " or "FAIL ") .. name .. (ok and "" or (" -> " .. tostring(detail)))) end
 local function block() return rex.layout.block{ flavor = S, options = { command = { "sleep", "600" } } } end
 local function last() return rex.exec{ "tail", "-n", "1", rex.args.log }.stdout:gsub("\n$", "") end
-local function focused() return (rex.exec{ "cat", rex.args.focus }.stdout:match('"focused_pane": "p:(t%d+)"')) end
+local function focused() return (rex.exec{ "cat", rex.args.focus }.stdout:match('"focused_pane": "p:(t%w+)"')) end
 local function addr(id) return id:sub(7) end
 
 local seen = {}

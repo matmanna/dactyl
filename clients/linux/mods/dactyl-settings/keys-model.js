@@ -1,6 +1,6 @@
 // keys.json as the keyboard screen reads and writes it
 import { LAYOUTS } from "./dactyl-arrange.js";
-import { GROUPS, LISTED, nameFor, parts } from "./keys-names.js";
+import { GROUPS, LISTED, nameFor, parts, setPlugins } from "./keys-names.js";
 
 const ORDER = ["ctrl", "alt", "shift", "cmd", "fn"];
 const MOD_NAMES = { control: "ctrl", secondary: "ctrl", super: "cmd", win: "cmd", platform: "cmd", function: "fn" };
@@ -80,7 +80,18 @@ function inForce(file, layout) {
   return out;
 }
 
-export function rows(file, defaults, layout) {
+// what holds a press, or the start of it: a plugin's key can be several presses
+function holders(file, layout, chord, id) {
+  const want = norm(chord).split(" ");
+  return inForce(file, layout).filter((e) => {
+    const have = e.chord.split(" ");
+    const n = Math.min(have.length, want.length);
+    return e.id !== id && have.slice(0, n).join(" ") === want.slice(0, n).join(" ");
+  });
+}
+
+export function rows(file, defaults, layout, plugins = []) {
+  setPlugins(plugins);
   const list = new Map();
   const row = (action) => {
     const n = nameFor(action);
@@ -93,6 +104,17 @@ export function rows(file, defaults, layout) {
     for (const e of inForce(from, layout)) {
       const r = row(e.action);
       if (!r[into].includes(e.chord)) r[into].push(e.chord);
+    }
+  }
+  for (const b of plugins) {
+    if (b.mode) continue;
+    const r = row(b.command);
+    const chord = norm(b.keys);
+    r.plugin = true;
+    if (b.typed) continue;
+    if (!r.defaults.includes(chord)) r.defaults.push(chord);
+    if (!r.keys.includes(chord)) {
+      (r.wants ??= []).push({ chord, command: b.command, titles: [...new Set(holders(file, layout, chord, r.id).map((e) => nameFor(e.action).title))] });
     }
   }
   for (const r of list.values()) {
@@ -165,6 +187,18 @@ export function assign(file, defaults, layout, row, chord, replace = null) {
   return data;
 }
 
+export const clashes = (row) => (row.wants ?? []).flatMap((w) => w.titles.map((title) => ({ chord: w.chord, title })));
+
+// gives a plugin's action the keys it asked for, off whatever has them now
+export function grant(file, layout, row) {
+  const data = copy(file);
+  for (const w of row.wants ?? []) {
+    for (const e of holders(file, layout, w.chord, row.id)) strip(data, e.scope, layout, e.chord);
+    (data.global ??= {})[w.chord.split(" ").map(spell).join(" ")] = w.command;
+  }
+  return data;
+}
+
 // the shipped bindings of the given rows, spelled as shipped
 function restore(data, defaults, layout, wanted) {
   for (const scope of SCOPES) {
@@ -179,10 +213,14 @@ function restore(data, defaults, layout, wanted) {
 
 // which shipped keys of an action something else holds now
 export function taken(file, layout, row) {
+  if (row.plugin) return clashes(row);
   return row.defaults.map((chord) => ({ chord, title: owner(file, layout, chord, row.id) })).filter((x) => x.title);
 }
 
 export function reset(file, defaults, layout, row) {
+  if (row.plugin) {
+    return grant(row.keys.filter((k) => !row.defaults.includes(k)).reduce((data, chord) => remove(data, layout, row.id, chord), file), layout, row);
+  }
   let data = copy(file);
   for (const chord of row.keys) data = remove(data, layout, row.id, chord);
   for (const scope of SCOPES) for (const e of inForce(defaults, layout)) if (e.id === row.id && e.scope === scope) strip(data, scope, layout, e.chord);
@@ -196,7 +234,7 @@ export function resetAll(file, defaults, layout) {
     const shipped = new Set(sections(scope, layout).flatMap((s) => Object.keys(defaults?.[s] ?? {}).map(norm)));
     for (const section of sections(scope, layout)) {
       for (const [key, value] of Object.entries(data[section] ?? {})) {
-        const known = value !== null && value !== "terminal" && nameFor(spelled(value)).order < 900;
+        const known = value !== null && value !== "terminal" && nameFor(spelled(value)).order < 900 && nameFor(spelled(value)).group !== "Plugins";
         if (known || shipped.has(norm(key))) delete data[section][key];
       }
     }

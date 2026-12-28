@@ -1,6 +1,6 @@
 // readable names for whatever keys.json can bind
 
-export const GROUPS = ["Sessions", "Tabs", "Panes", "Agents", "Terminal", "Window", "Dactyl", "Other"];
+export const GROUPS = ["Sessions", "Tabs", "Panes", "Agents", "Terminal", "Window", "Dactyl", "Plugins", "Other"];
 
 const DIRS = ["left", "right", "up", "down"];
 const each = (command, title) => Object.fromEntries(DIRS.map((d) => [`${command}:${d}`, title(d)]));
@@ -113,7 +113,15 @@ export function parts(action) {
   return at < 0 ? { command: action, arg: null } : { command: action.slice(0, at), arg: action.slice(at + 1) };
 }
 
+// what init.lua and its plugins bind, by command: { title, order }
+let plugins = new Map();
+export function setPlugins(bindings) {
+  plugins = new Map(bindings.filter((b) => !b.mode).map((b, i) => [b.command, { title: b.run ? nameFor(b.run[1]?.direction ? `${b.run[0]}:${b.run[1].direction}` : b.run[0]).title : b.title, order: 800 + i / 1000 }]));
+}
+
 export function nameFor(action) {
+  const plugin = plugins.get(action);
+  if (plugin) return { group: "Plugins", ...plugin };
   const { command, arg } = parts(action);
   const id = arg === null ? command : `${command}:${arg}`;
   const exact = KNOWN.get(id);

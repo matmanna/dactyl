@@ -1940,13 +1940,23 @@ rex.client = setmetatable({
 
 rex.ui = {}
 
-local function no_prompt()
-  if MODE == "config" and loading then return nil, "failed", "a prompt only works inside an action" end
-  return nil, "unsupported"
+local function ask(kind)
+  return function(spec)
+    if MODE == "script" then return nil, "unsupported" end
+    if MODE ~= "config" or depth ~= 1 then return nil, "failed", "a prompt only works inside an action" end
+    local reply = request("ask", { kind = kind, spec = plain(spec) })
+    if not reply.ok then error(reply.err, 2) end
+    local a = reply.v
+    if a.reason then return nil, a.reason, a.detail end
+    if a.ids then return a.ids end
+    if kind == "input" then return a.text end
+    if a.text then return { text = a.text } end
+    return a.id
+  end
 end
 
-rex.ui.input = no_prompt
-rex.ui.pick = no_prompt
+rex.ui.input = ask("input")
+rex.ui.pick = ask("pick")
 
 local function exec_opts(opts, streaming)
   local o = {}
@@ -2681,7 +2691,9 @@ local function main()
     if boot.binding then
       local found
       for _, b in ipairs(bindings) do
-        local id = "key-" .. ((b.mode and (b.mode .. "/") or "") .. b.key):gsub("[^%w]", "-")
+        local id = "key-" .. ((b.mode and (b.mode .. "/") or "") .. b.key):gsub("[^%w]", function(c)
+          return (c == "+" or c == ">") and "-" or format("_%02x", byte(c))
+        end)
         if id == boot.binding then found = b end
       end
       if not found then fail("no binding with the id " .. boot.binding) end
@@ -2689,11 +2701,15 @@ local function main()
         local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = "key" }
         request("limit", { kind = "key", what = found.key })
         queued = {}
-        local ok, problem = pcall(found.fn, ctx, { keybinding = found.key })
+        local ok, handled = pcall(found.fn, ctx, { keybinding = found.key, prefix = found.key:match("^(.+)>[^>]+$") })
         request("limit")
-        if not ok then fail(error_text(problem)) end
-        problem = flush_queue(queued)
+        if not ok then fail(error_text(handled)) end
+        local problem = flush_queue(queued)
         if problem then fail(problem) end
+        -- a press the function did not take belongs to the program. a sequence has no single press to give it
+        if handled ~= true and boot.client_id and not found.key:find(".>.") then
+          request("call", { method = "client.perform", args = { action = "pane.send_key", args = { key = found.key } } })
+        end
         finish(0)
       end
       boot.action = found.action

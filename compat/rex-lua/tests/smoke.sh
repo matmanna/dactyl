@@ -10,6 +10,7 @@ python3 -B "$here/connect.py"
 python3 -B "$here/keyevent.py"
 python3 -B "$here/plugincheck.py"
 python3 -B "$here/installed.py"
+python3 -B "$here/keys.py"
 sh "$here/ext/run.sh"
 dir=$(mktemp -d)
 mkdir -p "$dir/config" "$dir/state" "$dir/run"
@@ -37,6 +38,7 @@ if [ "$(dcore ls --all --json)" != '{"hidden_finished":0,"terminals":[]}' ]; the
   exit 1
 fi
 
+python3 -B "$here/asks.py"
 cd "$dir"
 "$lua" do --fail-fast "$here/api.lua" n=2 name=x > api.out 2> api.err || echo "FAIL api.lua: $(cat api.err)" >> api.out
 cat api.out
@@ -64,6 +66,9 @@ if grep -q heard all--all.out; then echo "ok   --all hears every session" >> mor
 for t in $("$lua" do -e 'for _, t in ipairs(rex.call("terminal.list", {}).terminals) do if (t.labels or {})["herdr.space"] then print(t.address) end end'); do
   "$lua" do -e 'rex.call("block.close", { block_id = rex.args.id })' id="$t" >/dev/null
 done
+
+"$lua" do --fail-fast "$here/layers.lua" > layers.out 2> layers.err || echo "FAIL layers.lua: $(cat layers.err)" >> layers.out
+cat layers.out
 
 mkdir -p "$dir/app"
 DC_SESSION=rexlua DACTYL_LUA_HERDR_APP="$here/herdr-stub.py" DACTYL_LUA_WINDOW=1 \
@@ -169,5 +174,5 @@ python3 -B "$here/blocks.py"
 python3 -B "$here/plugin_blocks.py"
 python3 -B "$here/sandbox.py"
 for f in api events more window; do grep -q '^ok' $f.out || echo "FAIL $f.lua printed no results" >> $f.out; done
-if grep -h '^FAIL' api.out events.out more.out window.out clients.out; then exit 1; fi
-echo "passed: $(cat api.out events.out more.out window.out clients.out | grep -c '^ok') checks"
+if grep -h '^FAIL' api.out events.out more.out layers.out window.out clients.out; then exit 1; fi
+echo "passed: $(cat api.out events.out more.out layers.out window.out clients.out | grep -c '^ok') checks"

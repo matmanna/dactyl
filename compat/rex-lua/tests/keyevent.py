@@ -15,6 +15,7 @@ for payload, want in [
         ({"key": "backslash", "mods": "ctrl"}, {"key": "ctrl+\\"}),
         ({"key": "enter", "text": "\r"}, {"key": "enter"}),
         ({"key": "arrow_up", "mods": ["ctrl", "shift"]}, {"key": "ctrl+shift+up"}),
+        ({"key": "digit_1", "mods": ["opt", "Shift"]}, {"key": "alt+shift+1"}),
         ({"key": "ctrl+c"}, {"key": "ctrl+c"}),
         ({"keybinding": "enter"}, {"key": "enter"})]:
     check(str(payload), keyevent.typed(payload) == want, keyevent.typed(payload))
