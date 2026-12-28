@@ -1,8 +1,9 @@
 // lists custom blocks through the installed dactyl command, and has the window start them
-import { exec, run, panes, spaces, shared, setShared, notify, appHome, home, readTextFile, checking } from "herdr";
+import { exec, run, panes, spaces, shared, setShared, notify, appHome, readTextFile, checking } from "herdr";
 import { parseBlocks, parseProblem, refusal, restartable, restartArgs, stoppedSince, printArgs, targetFor, placeCommand, editorArgs } from "./dactyl-blocks.js";
 import { STARTING } from "./dactyl-icons.js";
 import { repeat } from "./dactyl-repeat.js";
+import { dactyl } from "./dactyl-cli.js";
 
 const KEY = "dactyl.blocks";
 const PROBLEM = "dactyl.blocks.problem";
@@ -11,24 +12,6 @@ const AGAIN = "dactyl.blocks.again";
 const POLL_MS = 2000;
 
 export const blocks = () => (Array.isArray(shared(KEY)) ? shared(KEY) : []);
-
-async function dactyl(args, options) {
-  const updater = ((await readTextFile(`${appHome()}/dactyl/updater`)) ?? "").trim();
-  const beside = updater.replace(/clients\/linux\/setup\/update\.py$/, "compat/rex-cli/dactyl");
-  const ways = [...(beside && beside !== updater ? [["python3", [beside]]] : []), [`${home()}/.local/bin/dactyl`, []], ["dactyl", []]];
-  let last = null;
-  for (const [command, first] of ways) {
-    try {
-      const r = await exec(command, [...first, ...args], options);
-      // python3 starts even when the script beside the updater is gone
-      if (r.code === 2 && first.length && /can't open file/.test(r.stderr)) continue;
-      return r;
-    } catch (e) {
-      last = e;
-    }
-  }
-  throw last ?? new Error("the dactyl command was not found");
-}
 
 export const problem = () => shared(PROBLEM) ?? null;
 

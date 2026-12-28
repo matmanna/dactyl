@@ -27,7 +27,7 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 
 ## result files
 
-- `windows.py`, `blocks.py` and `lua/` write the same kind of file: `<time>-windows-full.json`, `-blocks-full.json`, `-lua-full.json`
+- `windows.py`, `blocks.py`, `browser.py` and `lua/` write the same kind of file: `<time>-windows-full.json`, `-blocks-full.json`, `-browser-full.json`, `-lua-full.json`
 - git tracks `bench/results/*-full.json` and ignores the rest, so a quick check does not end up in a commit
 - commit the file of a full run on a quiet machine beside any number it is quoted for. `load_before` and `load_after` in it are the machine's load averages
 - it holds no host name, user name or paths, except what a tool prints in an error
@@ -70,6 +70,18 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 - `--runtime DIR`: measure another copy of `compat/rex-lua`, such as an older checkout
 - `DACTYL_LUA_BIN=lua5.1`: another interpreter
 - not measured: the time the terminal takes to put the bytes on the screen
+
+## browser
+
+- `bench/browser.py` runs `clients/linux/browser/dactyl-browser` in a pseudo-terminal against the chromium on this computer and pages the script serves
+  - first picture: from the start of the program until its first whole picture has been read, with a new profile and again with that profile
+  - key and press to picture: a page changes its background on a key or a press. each sample runs from the input being written until the picture it caused has been read. 100 samples after 10 thrown away
+  - moving page: a box that moves every frame over three columns of text, watched for 8 s: pictures and bytes per second, and processor time of the browser and its chromium
+  - still page: processor time over 8 s, and the proportional set size of `dactyl-browser` and of chromium's processes
+- two pane sizes with a cell of 8x18 pixels: 100x30 (an 800x522 page) and 200x60 (a 1600x1062 page)
+- the script stands in for the window: it answers what the browser asks and reads every picture, and does not decode or draw one. the window's own cost is not in these numbers
+- every start gets its own home, state and runtime folders under `~/.cache`, removed at the end
+- needs chrome or chromium (`DACTYL_BROWSER_CHROME=/path` picks one). `python3 bench/browser.py`: about three minutes
 
 ## pull requests
 

@@ -14,7 +14,7 @@ syntax() {
   for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh clients/linux/tools/test-setup.sh services/install/test-public.sh; do
     bash -n "$f"
   done
-  for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py \
+  for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py clients/linux/browser/*.py clients/linux/browser/dactyl-browser \
     compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/luahost.py compat/rex-lua/luablock.py compat/rex-lua/rexlayout.py compat/rex-lua/sandbox.py compat/rex-lua/plugins.py compat/rex-lua/rexplugin.py compat/rex-lua/blockapi.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py compat/rex-lua/coreconn.py services/install/test-windows.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
@@ -45,6 +45,7 @@ mods() {
   node clients/linux/tools/test-repeat.mjs
   node clients/linux/tools/test-retry.mjs
   node clients/linux/tools/test-quicklook.mjs
+  node clients/linux/tools/test-web.mjs
   node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
@@ -59,6 +60,9 @@ mods() {
   python3 clients/linux/tools/test_remote_input.py
   python3 clients/linux/tools/test_settings_keys.py
   python3 -B agents/resume/test.py
+  python3 -B clients/linux/browser/test.py
+  # skips itself where no chromium is installed
+  python3 -B clients/linux/browser/real-test.py
 }
 
 bench() {

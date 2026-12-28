@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { appHome, readTextFile, checking, terminals, theme, shared, settings } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
-import { blockTitle, pluginTitle } from "./dactyl-bar.js";
+import { blockTitle, pluginTitle, isBrowser, STARTING } from "./dactyl-bar.js";
 import { repeat } from "./dactyl-repeat.js";
 
 const BASE = "dactyl/icons";
@@ -93,8 +93,10 @@ function terminalOf(address) {
   return SEEN.map.get(address) ?? null;
 }
 
-export const STARTING = "dactyl.blocks.starting";
+export { STARTING };
 const BLOCK = { key: "dactyl-block", icon: `${BASE}/marks/lua-block.svg`, tint: true, tile: "#5B616E", color: "#FFFFFF" };
+
+const WEB = { key: "dactyl-browser", icon: `${BASE}/marks/web-page.svg`, tint: true, tile: "#0F8B8D", color: "#FFFFFF" };
 
 // for a moment the window draws a new pane as a shell, before it knows the terminal
 function startingTitle(pane) {
@@ -106,6 +108,8 @@ function startingTitle(pane) {
 export function asBlock(pane) {
   if (!pane?.terminal) return pane;
   const terminal = terminalOf(pane.terminal);
+  // the browser names its terminal after the page
+  if (isBrowser(terminal)) return { ...pane, program: { ...WEB, name: pane.title && pane.title !== pane.terminal ? pane.title : "Browser" } };
   const title = terminal ? pluginTitle(terminal) : startingTitle(pane);
   if (!title || pane.program?.key === "dactyl-block") return pane;
   return { ...pane, labels: { ...terminal?.labels, "dactyl.block": title }, program: { ...BLOCK, name: title } };

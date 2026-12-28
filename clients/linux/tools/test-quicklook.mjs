@@ -26,7 +26,7 @@ export const exec = async (cmd, args, o) => {
 };
 const text = "see ~/notes.txt and https://example.com/x";
 export const spaces = () => (at.space ? [at.space] : []), focused = () => (at.space ? { space: at.space.id, terminal: "t", pane: "p", cwd: "/srv" } : null);
-export const panes = () => [], terminalRows = () => ({ total: 1, rows: [{ cells: [...text].map((c, col) => ({ col, text: c, width: 1 })) }] }), closeOverlay = () => {}, props = () => ({});
+export const panes = () => [], terminals = () => [], terminalRows = () => ({ total: 1, rows: [{ cells: [...text].map((c, col) => ({ col, text: c, width: 1 })) }] }), closeOverlay = () => {}, props = () => ({});
 export const layoutOptions = () => ({ reduce_motion: "on" }), shared = () => null, setShared = () => {}, window = () => null, layout = {}, run = () => {};
 `);
 
@@ -85,6 +85,8 @@ v.open();
 check("a remote file is not opened on this computer", at.ran.length === 0);
 v.at = v.items.findIndex((i) => i.kind === "url");
 v.open();
+// the browser pane is asked first, which takes a turn
+await new Promise((done) => setTimeout(done));
 check("a link still is", at.ran[0]?.[0] === "xdg-open");
 v = await look({ id: "s2", machine: "box" }, true);
 check("a machine that does not answer is named", v.problem === "Could not reach box" && targets(v) === "https://example.com/x");

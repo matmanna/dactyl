@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""run: python3 -B clients/linux/browser/test.py
+the parts of the browser that need no chromium: what the terminal sends, addresses, picture bytes"""
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import termio  # noqa: E402
+from termio import ALT, CTRL, SHIFT  # noqa: E402
+
+bad = 0
+
+
+def check(name, got, want):
+    global bad
+    ok = got == want
+    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": {got!r}, wanted {want!r}"))
+    bad += not ok
+
+
+def events(*parts):
+    reader, out = termio.Input(), []
+    for part in parts:
+        out += reader.feed(part)
+    return out
+
+
+check("text is one key per character", events("aé漢".encode()), [("key", "char", 0, "a"), ("key", "char", 0, "é"), ("key", "char", 0, "漢")])
+check("a character split across reads waits for its end", events(b"\xe6\xbc", b"\xa2"), [("key", "char", 0, "漢")])
+check("enter, tab and backspace have names", events(b"\r\t\x7f"), [("key", "enter", 0, ""), ("key", "tab", 0, ""), ("key", "backspace", 0, "")])
+check("ctrl-l is the letter with ctrl", events(b"\x0c"), [("key", "char", CTRL, "l")])
+check("alt-x is the letter with alt", events(b"\x1bx"), [("key", "char", ALT, "x")])
+check("arrows", events(b"\x1b[A\x1bOB"), [("key", "up", 0, ""), ("key", "down", 0, "")])
+check("alt-left carries its modifier", events(b"\x1b[1;3D"), [("key", "left", ALT, "")])
+check("ctrl-pageup", events(b"\x1b[5;5~"), [("key", "pageup", CTRL, "")])
+check("f5", events(b"\x1b[15~"), [("key", "f5", 0, "")])
+check("shift-tab", events(b"\x1b[Z"), [("key", "tab", SHIFT, "")])
+check("a sequence split across reads waits", events(b"\x1b[1;", b"3D"), [("key", "left", ALT, "")])
+
+reader = termio.Input()
+check("a lone escape waits", (reader.feed(b"\x1b"), reader.pending()), ([], True))
+check("and is the escape key once nothing follows", reader.flush(), [("key", "escape", 0, "")])
+
+check("a press", events(b"\x1b[<0;12;7M"), [("mouse", "press", "left", 12, 7, 0)])
+check("a release", events(b"\x1b[<0;12;7m"), [("mouse", "release", "left", 12, 7, 0)])
+check("a right press with ctrl", events(b"\x1b[<18;3;4M"), [("mouse", "press", "right", 3, 4, CTRL)])
+check("a drag", events(b"\x1b[<32;5;6M"), [("mouse", "move", "left", 5, 6, 0)])
+check("a move with no button", events(b"\x1b[<35;5;6M"), [("mouse", "move", None, 5, 6, 0)])
+check("the wheel", events(b"\x1b[<64;5;6M\x1b[<65;5;6M"), [("mouse", "wheel", (0, -1), 5, 6, 0), ("mouse", "wheel", (0, 1), 5, 6, 0)])
+check("a button this does not know is dropped", events(b"\x1b[<128;5;6M"), [])
+
+check("pasted text is one event", events(b"\x1b[200~two\nlines\x1b[201~x"), [("paste", "two\nlines"), ("key", "char", 0, "x")])
+check("a paste split inside its end mark", events(b"\x1b[200~ab\x1b[20", b"1~"), [("paste", "ab")])
+check("an escape inside a paste stays text", events(b"\x1b[200~a\x1b[Ab\x1b[201~"), [("paste", "a\x1b[Ab")])
+
+check("the cell size", events(b"\x1b[6;18;8t"), [("cell", 18, 8)])
+check("the area size", events(b"\x1b[4;684;1256t"), [("area", 684, 1256)])
+check("a mode report", events(b"\x1b[?1016;2$y"), [("mode", 1016, 2)])
+check("focus", events(b"\x1b[I\x1b[O"), [("focus", True), ("focus", False)])
+check("a picture that was taken", events(b"\x1b_Gi=31;OK\x1b\\"), [("picture", 31, True)])
+check("a picture that was not", events(b"\x1b_Gi=31;ENOENT:nothing\x1b\\"), [("picture", 31, False)])
+check("another program's report is skipped", events(b"\x1b]11;rgb:0000/0000/0000\x1b\\a"), [("key", "char", 0, "a")])
+
+for text, want in [
+    ("example.com", "https://example.com"),
+    ("example.com/a?b=c", "https://example.com/a?b=c"),
+    ("localhost:3000", "http://localhost:3000"),
+    ("127.0.0.1:8080/x", "http://127.0.0.1:8080/x"),
+    ("[::1]:5173", "http://[::1]:5173"),
+    ("app.localhost", "http://app.localhost"),
+    ("myhost:8000/a", "https://myhost:8000/a"),
+    ("http://example.com", "http://example.com"),
+    ("/tmp/a.html", "file:///tmp/a.html"),
+    ("about:blank", "about:blank"),
+    ("javascript:alert(1)", None),
+    ("two words", None),
+    ("", None),
+    ("a\x1b[2J", None),
+]:
+    check(f"typed {text!r}", termio.address(text), want)
+for text, want in [("https://example.com", "https://example.com"), ("file:///tmp/a.html", "file:///tmp/a.html"),
+                   ("localhost:3000", "http://localhost:3000"), ("chrome://settings", None), ("about:blank", None),
+                   ("data:text/html,x", None), ("view-source:https://example.com", None)]:
+    check(f"handed over {text!r}", termio.address(text, typed=False), want)
+
+small = termio.picture(b"QUJD", 2, 80, 24)
+check("a small picture is one piece", small, b"\x1b_Ga=T,f=100,q=2,C=1,i=2,p=1,c=80,r=24,m=0;QUJD\x1b\\")
+big = termio.picture(b"A" * 9000, 1, 10, 5).split(b"\x1b\\")[:-1]
+check("a large one is cut in pieces of 4096", [len(p.split(b";", 1)[1]) for p in big], [4096, 4096, 808])
+check("only the last piece ends it", [p.split(b";", 1)[0].rsplit(b"m=", 1)[1] for p in big], [b"1", b"1", b"0"])
+check("only the first piece says where it goes", [b"c=10" in p for p in big], [True, False, False])
+
+check("wide characters take two cells", termio.cells("a漢"), 3)
+check("a title that fits is kept", termio.clip("hello", 5), "hello")
+check("a long one is cut with dots", termio.clip("hello world", 8), "hello...")
+check("a wide one is cut on a character", termio.clip("漢漢漢漢", 6), "漢...")
+check("a title cannot move the cursor", termio.plain("a\x1b[2Jb\nc\x07"), "a[2Jb c")
+
+print("passed" if not bad else f"{bad} failed")
+sys.exit(1 if bad else 0)

@@ -8,6 +8,7 @@ import { Elastic } from "./dactyl-scroll.js";
 import { LIST, START, STATUS, STOP, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { openInBrowser } from "./dactyl-web.js";
 
 const KEY = "dactyl.ports.forwards";
 const WIDTH = 380;
@@ -160,9 +161,13 @@ export default class DactylPorts extends View {
 
   open(address, cx) {
     const url = `http://${address}`;
-    if (typeof cx.open_url === "function") cx.open_url(url);
-    else exec("xdg-open", [url]).catch(() => {});
-    closeOverlay(this.overlay);
+    cx.spawn(async (cx) => {
+      if (!(await openInBrowser(url))) {
+        if (typeof cx.open_url === "function") cx.open_url(url);
+        else exec("xdg-open", [url]).catch(() => {});
+      }
+      closeOverlay(this.overlay);
+    });
   }
 
   copy(address, cx) {

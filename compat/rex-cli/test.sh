@@ -370,6 +370,11 @@ eq "block types" "$(R block types --json | J "d['block_types'][0]['flavor']")" "
 out="$(R block new -b logs --label typed --json dev.dactyl.terminal.shell '{"argv":["sleep","600"]}')"
 eq "block new" "$(R block inspect typed --json | J "d['command']")" "['sleep', '600']"
 code "block new unknown flavor" 3 R block new com.example.notes.page
+eq "the browser is a block type" "$(R block types --json | J "[t['title'] for t in d['block_types'] if t['flavor'] == 'dev.dactyl.browser']")" "['Browser']"
+eq "block new --print gives the browser's command" "$(R block new --print dev.dactyl.browser '{"url":"localhost:3000"}' | J "(d['argv'][0].rsplit('/', 1)[1], d['argv'][1:])")" "('dactyl-browser', ['http://localhost:3000'])"
+eq "browser --print takes a bare host" "$(R browser --print example.com | J "d['argv'][1:]")" "['https://example.com']"
+code "browser refuses what is not an address" 1 R browser --print "two words"
+code "a browser block takes only url" 2 R block new --print dev.dactyl.browser '{"profile":"x"}'
 # block plugins
 mkdir -p "$D/config/dactyl"
 cat >"$D/config/dactyl/init.lua" <<'EOF'
