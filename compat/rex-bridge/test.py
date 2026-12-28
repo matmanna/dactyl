@@ -776,6 +776,41 @@ def changes_settle():
         check("a change settles before it is synced", 0.8 < gap < 4, gap)
 
 
+def moved_tabs(root):
+    """a tab dragged to another place here moves the window on the server"""
+    import rexlink
+    moves = rexlink.order_moves
+    check("a tab moved left is one move", moves(list("abcd"), list("dabc")) == [("d", "a")], moves(list("abcd"), list("dabc")))
+    check("a tab moved to the end is one move", moves(list("abcd"), list("bcda")) == [("a", None)], moves(list("abcd"), list("bcda")))
+    check("the same order is none", moves(list("abcd"), list("abcd")) == [])
+    have = list("abcd")
+    for w, before in moves(have, list("dcba")):
+        have.remove(w)
+        have.insert(have.index(before) if before else len(have), w)
+    check("any order is reached", have == list("dcba"), have)
+
+    link = rexlink.Link(None, root, "s1")
+    asked = []
+    link.rex = lambda method, payload: asked.append((method, payload)) or {}
+    leaf = {"t": "leaf", "w": 1, "b": "block:x"}
+
+    def session(*ids):
+        return {"session:a": {"label": "a", "windows": [{"id": "window:" + i, "label": "", "tree": leaf, "layout": None} for i in ids]}}
+
+    def doc(*ids):
+        return {"spaces": [{"id": "rxs1-a", "name": "a", "tabs": [{"id": i, "root": {}} for i in ids]}]}
+
+    link.known["remote"] = session("1", "2", "3")
+    link.push_edits(session("1", "2", "3"), doc("rxts1-3", "mine", "rxts1-1", "rxts1-2"), {})
+    check("the server is asked to move the window", asked == [("session.move_window", {
+        "session_id": "session:a", "window_id": "window:3", "before_window_id": "window:1"})], asked)
+    asked.clear()
+    link.push_edits(session("2", "1", "3"), doc("rxts1-3", "rxts1-1", "rxts1-2"), {})
+    check("an order changed on the server wins", asked == [], asked)
+    link.push_edits(session("1", "2", "3"), doc("rxts1-3", "rxts1-1"), {})
+    check("a tab not in the window yet waits", asked == [], asked)
+
+
 def moved_shells(root):
     """only a shell with nothing running in it is moved to the server"""
     import rexlink
@@ -901,6 +936,7 @@ def main():
     comes_back()
     core_lines()
     changes_settle()
+    moved_tabs(root)
     moved_shells(root)
     shutil.rmtree(root, ignore_errors=True)
     print("passed: %d, failed: %d" % (passed, failed))
