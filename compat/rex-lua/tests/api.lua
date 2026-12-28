@@ -54,11 +54,25 @@ check("a command is reported without the shell around it", h:process{}.child.arg
 local bad_command, bce = rex.session.new_block{ flavor = S, options = { command = "htop" } }
 check("command as a string is refused", bad_command == nil and bce:find("list of strings") ~= nil, bce)
 local plain = rex.session.new_block{ flavor = S, options = { command = { "sleep", "600" }, shell = "none" } }
-check("shell = none starts the command itself", rex.call("terminal.get", { terminal = plain.block_id }).argv[1] == "sleep")
+local plain_argv = rex.block(plain.block_id):process{}.child.argv
+check("shell = none starts the command itself", #plain_argv == 2 and plain_argv[1] == "sleep", j(plain_argv))
 rex.block(plain.block_id):close()
 local shelled = rex.session.new_block{ flavor = S, options = { command = { "sleep", "600" }, shell = "sh" } }
-check("a command runs through a login shell", rex.call("terminal.get", { terminal = shelled.block_id }).argv[2] == "-l")
+check("a command runs through a login shell", j(rex.call("terminal.get", { terminal = shelled.block_id }).argv):find('"-l"', 1, true) ~= nil)
 rex.block(shelled.block_id):close()
+for _, shell in ipairs{ "none", "sh" } do
+  local own = rex.session.new_block{ flavor = S, options = { command = { "sh", "-c", 'echo "at $REX_BLOCK"; exec sleep 600' }, shell = shell } }
+  local screen
+  for _ = 1, 50 do
+    screen = rex.block(own.block_id):format{ format = "text" }.content
+    if screen:find("at ") then break end
+    rex.sleep(0.1)
+  end
+  check("shell = " .. shell .. ": REX_BLOCK names the block", screen:find("at " .. own.block_id, 1, true) ~= nil, screen)
+  rex.block(own.block_id):close()
+end
+local missing, me = rex.session.new_block{ flavor = S, options = { command = { "no-such-program-here" }, shell = "none" } }
+check("a program that is not there is an error", missing == nil and me ~= nil, j(missing))
 check("handle as block_id", rex.session.describe_block{ block_id = h }.block_id == b)
 
 check("set_window_label", rex.session.set_window_label{ window_id = w.window_id, label = "renamed" } ~= nil)

@@ -1717,7 +1717,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
         if not isinstance(flavor, str) or not flavor:
             raise Failure("bad_request: a block needs a flavor")
         options = block.get("options") or {}
-        if flavor not in (SHELL, TERMINAL, "shell", "dev.dactyl.terminal.shell"):
+        own = flavor in (SHELL, TERMINAL, "shell", "dev.dactyl.terminal.shell")
+        if not own:
             import plugins
             path = getattr(self, "boot", {}).get("config") or config_file()
             found = plugins.report(path)
@@ -1751,8 +1752,11 @@ class Host(rexasks.Asks, rexlayers.Layers):
         keep_open = isinstance(options.get("exit"), dict) and options["exit"].get("on_completion") is False
         if keep_open:
             labels["rex.keep_open"] = "1"
-        params = {"argv": rexlayout.shell_argv(command, shell, remote=bool(self.machine))[0], "labels": labels, "no_parent": True,
-                  "rm": not keep_open}
+        argv = rexlayout.shell_argv(command, shell, remote=bool(self.machine))[0]
+        # a program that cannot be found is left for dactyl-core to report
+        if own and command and not self.machine and which(argv[0]):
+            argv = rexlayout.named(argv)
+        params = {"argv": argv, "labels": labels, "no_parent": True, "rm": not keep_open}
         if not self.machine:
             params["cwd"] = os.path.expanduser(options.get("cwd") or os.getcwd())
         elif options.get("cwd"):

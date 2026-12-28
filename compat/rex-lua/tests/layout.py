@@ -24,6 +24,7 @@ for shell in ("bash", "fish"):
     argv, ok = rexlayout.shell_argv(["ls", "a b"], shell)
     check(shell + " starts a command as a login shell", ok and argv[:2] == [shell, "-l"] and argv[-2:] == ["ls", "a b"], argv)
     check(shell + " is left out again", rexlayout.unwrapped(argv) == ["ls", "a b"], rexlayout.unwrapped(argv))
+    check(shell + " is left out of a named one too", rexlayout.unwrapped(rexlayout.named(argv)) == ["ls", "a b"], rexlayout.unwrapped(rexlayout.named(argv)))
 check("shell none is the command itself", rexlayout.shell_argv(["ls"], "none") == (["ls"], True))
 check("other commands are left alone", rexlayout.unwrapped(["bash", "-l"]) == ["bash", "-l"])
 finish("layout")

@@ -140,7 +140,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | `rex.layout.horizontal`, `rex.layout.vertical` | build the table | works |
 | flavor `com.superlogical.terminal.shell` | a dactyl-core terminal | works |
 | any other flavor | a block type the configuration file declares opens in a terminal running `dactyl-block`, others are refused with `not_found` | partial: see custom blocks. `initial_input` is not sent to one |
-| option `command` | a list of strings, run through a login shell. a plain string is refused | works |
+| option `command` | a list of strings, run through a login shell. a plain string is refused. the program gets `REX_BLOCK`, which terminals you open yourself do not have | works |
 | option `shell` | `sh`, `bash`, `zsh`, `fish` or a path. `none` starts `command` itself | works |
 | option `cwd` | same. default is where `dactyl-lua` runs | works |
 | option `initial_input` | typed once the terminal starts; a line ending in return is pasted and submitted | works |
