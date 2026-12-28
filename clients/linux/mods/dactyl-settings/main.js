@@ -352,7 +352,8 @@ export default class DactylSettings extends View {
       return (row.typed ? row.typed(this.query.trim()) : options.filter((o) => o.label.toLowerCase().includes(q)))
         .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: !row.confirm && o.value === row.value }));
     }
-    return filterRows(isPluginPage(this.block) ? pluginPageRows(this) : this.block ? blockSettingRows(this) : this.rows(), this.query.trim(), this.section);
+    const all = isPluginPage(this.block) ? pluginPageRows(this) : this.block ? blockSettingRows(this) : this.rows();
+    return [...filterRows(all.filter((r) => !r.pinned), this.query.trim(), this.section), ...all.filter((r) => r.pinned)];
   }
 
   go(cx, section) {
@@ -456,12 +457,14 @@ export default class DactylSettings extends View {
   }
 
   enter(cx) {
-    this.act(cx, this.shown()[Math.max(0, this.sel)]);
+    const row = this.shown()[Math.max(0, this.sel)];
+    if (!row?.pinned) this.act(cx, row);
   }
 
   // the arrows leave the search box for the rows, where left, right and space change them
   select(cx, at, count) {
-    this.sel = Math.max(-1, Math.min(count - 1, at));
+    // from a pinned row, down goes on to the first row and so through the page
+    this.sel = this.block?.sheet && !this.pick ? (at + count) % count : Math.max(-1, Math.min(count - 1, at));
     if (this.sel < 0) this.input.focus();
     else this.handle.focus();
     this.reveal = true;
@@ -608,8 +611,9 @@ export default class DactylSettings extends View {
           .text_size(10).font_medium().text_color(t.muted).child("Beta")));
     });
     if (this.reveal && rows.length && !this.keyboard()) {
+      if (this.reveal === "top") this.scroller.scroll_to_item(0);
+      else if (!rows[this.sel]?.pinned) this.scroller.scroll_to_item(Math.max(0, this.sel));
       this.reveal = false;
-      this.scroller.scroll_to_item(Math.max(0, this.sel));
     }
     const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
@@ -621,14 +625,17 @@ export default class DactylSettings extends View {
       .when(Boolean(this.pick ?? this.block), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.back(cx)).child("Back")));
     const said = this.pick ? this.pick.row.message : this.block?.about;
+    const inList = rows.filter((r) => !r.pinned);
+    const foot = rows.slice(inList.length).map((r, i) => this.line(t, r, inList.length + i, true));
     const list = this.keyboard() ? this.keys.render(t, cx) : this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : this.block ? "block" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
       .overflow_y_scroll())
-      .children(rows.length ? this.elastic.rows(rows.map((r, i) => (r.type === "themes"
+      .children(inList.length ? this.elastic.rows(inList.map((r, i) => (r.type === "themes"
         ? this.previews(t, r, i, i < rows.length - 1 && !(rows[i + 1].type === "themes" && !rows[i + 1].title))
-        : this.line(t, r, i, i === rows.length - 1))))
+        : this.line(t, r, i, i === inList.length - 1))))
         : [div().px(24).py(12).text_size(13).text_color(t.muted).child(this.pick?.row.typed ? "" : "No matching settings")]);
     const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title)
-      .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list);
+      .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list)
+      .when(foot.length > 0, (e) => e.child(v_flex().id("set-foot").flex_none().w_full().py(8).border_t(1).border_color(t.border).children(foot)));
     const side = this.narrow
       ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
       : v_flex().id("set-nav").flex_none().w(172).h_full().p(10).gap(2).overflow_y_scroll().border_r(1).border_color(t.border).children(nav);

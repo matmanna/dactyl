@@ -47,6 +47,7 @@ async function plain(args) {
 
 export const lookAt = (link, commit) => ask(["check", link, ...(commit ? ["--commit", commit] : []), "--json"], FETCH_MS);
 export const addPlugin = (link, commit, on = true) => changed(() => ask(["add", link, "--commit", commit, on ? "--yes" : "--off", "--json"], FETCH_MS));
+export const infoOf = (name) => ask(["info", name, "--json"]);
 export const newerOf = (name) => ask(["update", name, "--check", "--json"], FETCH_MS);
 export const updatePlugin = (name, commit) => changed(() => ask(["update", name, "--commit", commit, "--yes", "--json"], FETCH_MS));
 export const turnPlugin = (name, on) => changed(() => ask([on ? "enable" : "disable", name, "--json"]));
@@ -57,20 +58,24 @@ export const short = (commit) => (commit ?? "").slice(0, 7);
 
 const list = (things, key) => things.map((x) => x[key]).join(", ");
 
-// [title, what] for everything a person should know before a plugin is added, in the order it matters
+// [title, what] for what a plugin adds, then what it runs, then what this computer or Dactyl lacks for it
 export function sayings(found) {
   const out = [];
   const say = (title, what) => { if (what) out.push([title, what]); };
   const gone = (found.programs ?? []).filter((p) => !p.installed);
-  if (found.needs) say(found.needs, "It cannot load until one is installed");
-  if (found.mac_only?.length) say("Made for macOS only", `Uses ${found.mac_only.join(", ")}`);
   say("Commands", list(found.actions ?? [], "title"));
   say("Blocks", list(found.blocks ?? [], "title"));
   say("Keys it asks for", list(found.keys ?? [], "key"));
   say("Runs", list(found.programs ?? [], "name"));
+  if (found.needs) say(found.needs, "It cannot load until one is installed");
   say("Not installed on this computer", list(gone, "name"));
-  for (const m of found.missing ?? []) say(`Dactyl does not have ${m.call}`, m.actions?.length ? `Will not fully work: ${m.actions.join(", ")}` : "Parts of the plugin may not work");
-  say("Work in part", (found.partial ?? []).join(", "));
+  if (found.mac_only?.length) say("Made for macOS only", `Uses ${found.mac_only.join(", ")}`);
+  const lacks = new Map();
+  for (const m of found.missing ?? []) {
+    const what = [...(m.actions ?? []), ...(m.blocks ?? [])].join(", ");
+    lacks.set(what, [...(lacks.get(what) ?? []), m.call]);
+  }
+  for (const [what, calls] of lacks) say(what ? `Will not fully work: ${what}` : "Parts of this plugin will not work", `Dactyl does not have ${calls.join(", ")}`);
   say("Has a build step that Dactyl does not run", (found.build ?? []).join(", "));
   return out;
 }

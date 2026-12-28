@@ -339,11 +339,14 @@ plugin("remove", "me/late", **NO_LUA)
 repo("me/picker", {"README.md": "x", "init.lua": '''
 rex.action{ name = "pick", title = "Pick one", run = function() rex.ui.no_such{} rex.exec{ "no-such-program" } end }
 rex.action{ name = "float", title = "Float", run = function() rex.client.queue("pane.no_such") rex.exec{ "sh", "-c", "true" } end }
+rex.block_type{ name = "me.trees", title = "Trees", draw = function() rex.no_such_draw() end }
 rex.action{ name = "plain", title = "Plain", run = function() rex.exec{ "osascript", "-e", "beep" } end }
 '''})
 code, out, err = plugin("check", link("me/picker"))
 check("check names a missing call and what it affects", code == 1 and "uses rex.ui.no_such, which dactyl does not have. affects: pick\n" in out, out + err)
 check("and a missing action of the window", "uses the pane.no_such action, which dactyl does not have. affects: float\n" in out, out)
+check("and what a block of it uses", "uses rex.no_such_draw, which dactyl does not have. affects: me.trees\n" in out, out)
+check("check lists what works in part", out.find("which dactyl does not have") < out.find("works in part: ") and "rex.block_type" in out.split("works in part: ")[1], out)
 check("check names a program that is not installed, and the readme",
       re.search(r"not installed: .*no-such-program.*\. see %s#readme" % re.escape(link("me/picker")), out) is not None, out)
 check("check says when it is for macos", sys.platform == "darwin" or "macos only: osascript" in out, out)

@@ -256,7 +256,7 @@ def field(text, name):
 
 def declared(folder):
     """what the files say they add, as far as it is written out in them"""
-    actions, blocks, keys, calls = {}, {}, {}, {}
+    actions, blocks, keys, calls, drawn = {}, {}, {}, {}, {}
     for path in lua_files(folder):
         text = bare(text_of(path))
         found = [(m.start(), m[1]) for m in re.finditer(r"\brex\.(action|block_type)\s*[({]", text)]
@@ -271,9 +271,11 @@ def declared(folder):
                     calls.setdefault(call, set()).add(name)
             else:
                 blocks[name] = {"flavor": name, "title": field(part[:4000], "title") or name}
+                for call in plugincheck.calls_in(part):
+                    drawn.setdefault(call, set()).add(name)
         for m in re.finditer(r"\brex\.bind\s*\(\s*(['\"])([^'\"\n]+)\1\s*,\s*(?:(['\"])([\w.]+)\3)?", text):
             keys[m[2]] = {"key": m[2], "action": m[4]}
-    return list(actions.values()), list(blocks.values()), list(keys.values()), calls
+    return list(actions.values()), list(blocks.values()), list(keys.values()), calls, drawn
 
 
 def spoken(call):
@@ -323,7 +325,7 @@ def facts(folder, source, main=None):
     """everything the question before an install says"""
     place = os.path.join(folder, source.sub) if source.sub else folder
     found = store.layout(place, source.name.split("/")[-1], main)
-    actions, blocks, keys, calls = declared(place)
+    actions, blocks, keys, calls, drawn = declared(place)
     seen = plugincheck.scan(place)
     home = source.url if source.url and "://" in source.url else None
     return {
@@ -331,7 +333,7 @@ def facts(folder, source, main=None):
         "needs": needs(), "description": about(folder, source.sub), "readme": home + "#readme" if home else None,
         "loads": os.path.relpath(found["entry"], folder) if found else None,
         "actions": actions, "blocks": blocks, "keys": keys,
-        "missing": [{"call": spoken(c), "actions": sorted(calls.get(c, ()))} for c in seen["missing"]],
+        "missing": [{"call": spoken(c), "actions": sorted(calls.get(c, ())), "blocks": sorted(drawn.get(c, ()))} for c in seen["missing"]],
         "partial": [spoken(c) for c in seen["partial"]],
         "mac_only": seen["mac_only"] if sys.platform != "darwin" else [],
         "programs": [{"name": p, "installed": bool(shutil.which(p))} for p in seen["programs"]],
@@ -376,7 +378,8 @@ def lines(found, blocks=True):
     if found["mac_only"]:
         out.append("made for macos only: " + ", ".join(found["mac_only"]))
     for m in found["missing"]:
-        out.append("uses %s, which dactyl does not have%s" % (m["call"], ". affects: " + ", ".join(m["actions"]) if m["actions"] else ""))
+        hit = m["actions"] + m["blocks"]
+        out.append("uses %s, which dactyl does not have%s" % (m["call"], ". affects: " + ", ".join(hit) if hit else ""))
     if found["partial"]:
         out.append("works in part: " + ", ".join(found["partial"]))
     return out

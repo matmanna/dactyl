@@ -97,6 +97,8 @@ eq("a link that cannot be used is said on the row", [view.block, row("Add plugin
 
 // this page is read without running lua, so naming one is enough to see it as it is where there is one
 if (!lua) env.DACTYL_LUA_BIN = join(dir, "no-lua");
+const scrolls = [];
+view.scroller.scroll_to_item = (i) => scrolls.push(i);
 await type(link);
 check("the page before adding names the plugin", view.block?.title === "Add me/rex-clock?" && has("Shows the time in a small pane."), view.block);
 const sheet = () => Object.fromEntries(view.shown().map((r) => [r.title, r.note ?? r.label]));
@@ -104,6 +106,19 @@ eq("it says the commit, the commands, the blocks and the keys", [Object.values(s
   [`Commit ${first.slice(0, 7)}`, "Show the time", "Clock face", "ctrl+shift+k"]);
 check("and that a plugin can run programs", has("A plugin can run programs as you") && has("Add and turn on") && has("Cancel"));
 eq("the add button is chosen", view.shown()[view.sel].label, "Add and turn on");
+const byId = (node, id) => (node?.calls?.some(([n, v]) => n === "id" && v === id) ? node : (node?.kids ?? []).map((k) => byId(k, id)).find(Boolean));
+const drawn = view.render(cx);
+eq("it opens at its first row", [scrolls.slice(-1), view.shown()[0].title.endsWith("me/rex-clock")], [[0], true]);
+check("the bar and its buttons are below the list, not in it", words(byId(drawn, "set-foot")).join() === "A plugin can run programs as you,Cancel,Add and turn on"
+  && !words(byId(drawn, "set-list-block")).includes("A plugin can run programs as you"), words(byId(drawn, "set-foot")));
+const press = (key) => { view.key({ key }, cx); return view.shown()[view.sel].id; };
+eq("down goes from the bar to the first row and up goes back", [press("down"), press("up"), press("up")], ["sheet-from", "sheet-go", "sheet-say-2"]);
+view.query = "zebra";
+view.sel = 0;
+const asks = jobs.length;
+view.enter(cx);
+check("enter in the search box never presses the bar", view.block && jobs.length === asks && has("Cancel"));
+view.query = "";
 check("nothing is kept while it asks", !existsSync(join(dir, "data/dactyl/plugins")));
 view.shown().at(-1).aside.press(cx);
 eq("cancel goes back and adds nothing", [view.block, view.shown().length, existsSync(join(dir, "data/dactyl/plugins"))], [null, 2, false]);
@@ -127,7 +142,11 @@ await settle();
 loads.eq("and on", clock().value, true);
 
 view.act(cx, clock());
-loads.eq("its page", view.shown().map((r) => r.title), ["On", `Commit ${first.slice(0, 7)}`, "Options", "Commands", "Keys it asks for", "Blocks", "Remove"]);
+loads.eq("its page", view.shown().map((r) => r.title), ["On", `Commit ${first.slice(0, 7)}`, "Commands", "Blocks", "Keys it asks for", "Options", "Remove"]);
+world.shared["dactyl.plugins"].plugins[0].actions = [];
+view.sel = view.shown().findIndex((r) => r.title === "Options");
+await settle();
+loads.eq("what its files say fills in what the list lacks, and the chosen row stays", [row("Commands").note, view.shown()[view.sel].title], ["Show the time", "Options"]);
 view.act(cx, row("Options"));
 view.query = "[1]";
 view.act(cx, view.shown()[0]);
@@ -168,7 +187,10 @@ eq("tested plugins get a group", view.shown().filter((r) => r.id.startsWith("tes
 
 const { sayings } = await load("dactyl-plugins.js");
 const found = { name: "me/mac", source: "https://github.com/me/mac", readme: "https://github.com/me/mac#readme", commit: first, mac_only: ["osascript"], programs: [{ name: "wt", installed: false }], missing: [{ call: "rex.ui.pick", actions: ["pick"] }] };
-eq("what a plugin needs is said first when it is for macos", sayings(found), [["Made for macOS only", "Uses osascript"], ["Runs", "wt"], ["Not installed on this computer", "wt"], ["Dactyl does not have rex.ui.pick", "Will not fully work: pick"]]);
+eq("what it runs, then what is not installed, then what will not work", sayings(found), [["Runs", "wt"], ["Not installed on this computer", "wt"], ["Made for macOS only", "Uses osascript"], ["Will not fully work: pick", "Dactyl does not have rex.ui.pick"]]);
+eq("missing calls of one command share a row, and a block is named", sayings({ missing: [{ call: "rex.a", actions: ["pick"] }, { call: "rex.b", actions: ["pick"] }, { call: "rex.c", blocks: ["me.trees"] }, { call: "rex.d", actions: [] }] }),
+  [["Will not fully work: pick", "Dactyl does not have rex.a, rex.b"], ["Will not fully work: me.trees", "Dactyl does not have rex.c"], ["Parts of this plugin will not work", "Dactyl does not have rex.d"]]);
+eq("with nothing lacking there is no row about it", sayings({ actions: [{ title: "Go" }], programs: [{ name: "git", installed: true }], missing: [], partial: ["rex.bind"] }), [["Commands", "Go"], ["Runs", "git"]]);
 
 world.props = { section: "blocks", plugin: "me/rex-clock", press: "remove" };
 const asked = make();
@@ -189,7 +211,7 @@ const third = git("rev-parse", "HEAD");
 const PATH = env.PATH;
 env.PATH = bare;
 await type(link);
-eq("with no lua the page says so first, and what adding does", [view.shown()[1].title, view.shown().at(-1).label], [NEEDS, "Add, switched off"]);
+eq("with no lua the page says so, and what adding does", [Boolean(row(NEEDS)), view.shown().at(-1).label], [true, "Add, switched off"]);
 const before = world.toasts.length;
 view.act(cx, view.shown().at(-1));
 await settle();

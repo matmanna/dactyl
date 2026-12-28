@@ -1,7 +1,6 @@
 // plugins in the Blocks section: the list, the page of one, and the page shown before one is added
 import { notify } from "herdr";
-import { blocks } from "./dactyl-blockopen.js";
-import { plugins, loadPlugins, lookAt, addPlugin, newerOf, updatePlugin, turnPlugin, setOptions, removePlugin, sayings, newsOf, short } from "./dactyl-plugins.js";
+import { plugins, loadPlugins, lookAt, addPlugin, infoOf, newerOf, updatePlugin, turnPlugin, setOptions, removePlugin, sayings, newsOf, short } from "./dactyl-plugins.js";
 
 const said = (e) => String(e?.message ?? e);
 const repoOf = (p) => (p.source ?? "").replace(/^https:\/\/(github\.com\/)?/, "");
@@ -47,6 +46,7 @@ function add(screen, cx, at, link, found) {
 function openSheet(screen, cx, sheet, title) {
   screen.openBlock(cx, { title, about: sheet.found.description, sheet });
   screen.sel = sheetRows(screen).length - 1;
+  screen.reveal = "top";
   screen.handle.focus();
 }
 
@@ -62,7 +62,7 @@ function sheetRows(screen) {
       ...(pageOf(found) ? { type: "button", label: "Open page", press: (cx) => cx.open_url(pageOf(found)) } : {}) }),
     ...sayings(found).map(([title, what], i) => row(`say-${i}`, title, { note: what,
       ...(needs && title.startsWith("Not installed") ? { type: "button", label: "Open readme", press: (cx) => cx.open_url(link) } : {}) })),
-    row("go", "A plugin can run programs as you", { type: "button", label, press: act, aside: { label: "Cancel", press: cancel },
+    row("go", "A plugin can run programs as you", { type: "button", pinned: true, label, press: act, aside: { label: "Cancel", press: cancel },
       enter: found.mac_only?.length ? cancel : act }),
   ];
 }
@@ -124,7 +124,25 @@ function turn(screen, cx, at, p, on) {
 
 function openPlugin(screen, cx, name) {
   const p = plugins()?.plugins.find((x) => x.name === name);
-  if (p) screen.openBlock(cx, { title: p.name, about: p.description, plugin: p.name });
+  if (!p) return;
+  screen.openBlock(cx, { title: p.name, about: p.description, plugin: p.name });
+  cx.spawn(async (cx) => {
+    let found;
+    try { found = await infoOf(name); } catch { return; }
+    if (screen.block?.plugin !== name) return;
+    // the new rows come above some of the old ones, and the chosen row stays the same one
+    const at = screen.pick ? screen.pick.back : screen;
+    const id = !at.query && pluginPage(screen)[at.sel]?.id;
+    screen.block = { ...screen.block, found };
+    if (id) at.sel = pluginPage(screen).findIndex((r) => r.id === id);
+    cx.notify();
+  });
+}
+
+// once it is on, what it added is known better than what its files say
+function factsOf(p, found) {
+  const real = Object.fromEntries(["actions", "blocks", "keys"].filter((k) => p[k]?.length).map((k) => [k, p[k]]));
+  return { ...found, ...real, needs: null };
 }
 
 function pluginPage(screen) {
@@ -136,23 +154,21 @@ function pluginPage(screen) {
     row("on", "On", { type: "switch", value: p.enabled, set: (cx, on) => turn(screen, cx, "one-on", p, on), note: noteOf(screen, "one-on", p.error), bad: Boolean(p.error) || wrong(screen, "one-on") }),
     row("commit", `Commit ${short(p.commit)}`, { type: "button", label: "Check for update", press: (cx) => newer(screen, cx, p),
       note: noteOf(screen, "one-commit", screen.block.fresh ? "Up to date" : p.ref ? `From ${p.ref}` : undefined) }),
+  ];
+  if (pageOf(p)) rows.push(row("source", "Source", { type: "button", label: "Open page", press: (cx) => cx.open_url(p.source), note: repoOf(p) }));
+  sayings(factsOf(p, screen.block.found)).forEach(([title, note], i) => rows.push(row(`say-${i}`, title, { note })));
+  rows.push(
     row("options", "Options", {
       type: "pick", value: options, text: options, shown: options || "None", message: 'A JSON object, such as {"key": "ctrl+o"}. The names are in the plugin\'s readme',
       typed: (q) => [{ value: q, label: q ? `Use ${q}` : "None" }],
       set: (cx, v) => work(screen, cx, "one-options", "Saving...", () => setOptions(p.name, v || "{}")),
     }),
-  ];
-  if (pageOf(p)) rows.push(row("source", "Source", { type: "button", label: "Open page", press: (cx) => cx.open_url(p.source), note: repoOf(p) }));
-  for (const [id, title, things] of [["actions", "Commands", p.actions], ["keys", "Keys it asks for", p.keys]]) {
-    if (things?.length) rows.push(row(id, title, { note: things.map((x) => x.title ?? x.key).join(", ") }));
-  }
-  const own = blocks().filter((b) => b.managed === p.name);
-  if (own.length) rows.push(row("blocks", "Blocks", { note: own.map((b) => b.title).join(", ") }));
-  rows.push(row("remove", "Remove", { type: "button", label: "Remove", press: (cx) => screen.openPick(cx, {
-    title: `Remove ${p.name}?`, message: "Its files and options are deleted.", confirm: true, value: "no",
-    typed: () => [{ value: "no", label: "Cancel" }, { value: "yes", label: "Remove" }],
-    set: (cx, v) => { if (v === "yes") work(screen, cx, "one-remove", "Removing...", async (cx) => { await removePlugin(p.name); if (screen.block?.plugin === p.name) screen.back(cx); }); },
-  }) }));
+    row("remove", "Remove", { type: "button", label: "Remove", press: (cx) => screen.openPick(cx, {
+      title: `Remove ${p.name}?`, message: "Its files and options are deleted.", confirm: true, value: "no",
+      typed: () => [{ value: "no", label: "Cancel" }, { value: "yes", label: "Remove" }],
+      set: (cx, v) => { if (v === "yes") work(screen, cx, "one-remove", "Removing...", async (cx) => { await removePlugin(p.name); if (screen.block?.plugin === p.name) screen.back(cx); }); },
+    }) }),
+  );
   return rows;
 }
 
