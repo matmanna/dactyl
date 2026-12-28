@@ -91,7 +91,7 @@ events sent: `session_attached`, `focus` (`action` is `in` or `out`), `block_eve
 - the cell size is 0 by 0 when the terminal does not say it
 - mouse, bracketed paste, the kitty keyboard and focus reports work as in any terminal: the program turns them on
 - kitty pictures pass through both ways. whether one shows, and whether a query is answered, is up to the program that shows the pane
-  - dactyl-core drops a picture sent while nobody shows the pane, so a new block waits up to 2 s for a connected window to show it before `terminal.open`
+  - dactyl-core drops a picture sent while no window has the pane open, so a new block waits up to 2 s for a connected window to show it before `terminal.open`. a tab in the background keeps its pictures
   - after a program has sent a picture, each window that comes to the pane makes dactyl resize the program to one row less and back, so it draws again
   - a program that does not draw its pictures again after a resize shows none until it next sends them
 
