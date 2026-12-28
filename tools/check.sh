@@ -49,6 +49,7 @@ mods() {
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs
+  node clients/linux/tools/test-worktrees.mjs
   python3 clients/linux/tools/test_colors.py
   python3 clients/linux/tools/test_coreconfig.py
   node clients/linux/tools/test-glass.mjs

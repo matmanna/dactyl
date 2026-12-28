@@ -1,0 +1,335 @@
+// run: node clients/linux/tools/test-worktrees.mjs
+// the worktree list driven by its keys: create, rename and delete in scratch repositories, and each refusal
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync, realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { check, finish, fakeHost } from "./harness.mjs";
+
+const out = realpathSync(mkdtempSync(join(tmpdir(), "worktrees-")));
+process.on("exit", () => rmSync(out, { recursive: true, force: true }));
+for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) delete process.env[k];
+writeFileSync(join(out, "global"), '[user]\nname = a\nemail = a@example.com\n[init]\ndefaultBranch = main\n[protocol "file"]\nallow = always\n');
+Object.assign(process.env, { HOME: out, GIT_CONFIG_GLOBAL: join(out, "global"), GIT_CONFIG_SYSTEM: "/dev/null", GIT_CEILING_DIRECTORIES: out });
+
+const sh = (command, args, cwd) => spawnSync(command, args, { cwd, encoding: "utf8", timeout: 20000 });
+const G = (cwd, ...args) => {
+  const r = sh("git", args, cwd);
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+
+let state;
+const reset = () => { state = { shared: {}, spaces: [], panes: [], terminals: [], ran: [], told: [], focus: null }; };
+const session = (id, name, folder, { cwd = folder, foreground = null, named = true } = {}) => {
+  state.spaces.push({ id, name, named, folder, machine: null, tabs: [{ id: `${id}-tab` }] });
+  state.panes.push({ pane: `${id}-pane`, tab: `${id}-tab`, terminal: `${id}-term`, cwd });
+  state.terminals.push({ address: `${id}-term`, state: "live", program: { shell: true }, foreground });
+};
+let commands;
+globalThis.H = {
+  checking: () => false, layoutOptions: () => ({}), settings: () => ({}), window: () => ({}), props: () => ({ overlay: "o" }), theme: () => ({ foreground: "#ffffff" }), home: () => out, appHome: () => out, readTextFile: async () => null,
+  spaces: () => state.spaces, panes: () => state.panes, terminals: () => state.terminals, focused: () => state.focus,
+  shared: (k) => state.shared[k] ?? null, setShared: (k, v) => { state.shared[k] = v; },
+  notify: (n) => state.told.push(n), closeOverlay: () => { state.closed = true; },
+  exec: async (command, args, { cwd } = {}) => {
+    const r = sh(command, args, cwd);
+    if (r.error) throw r.error;
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  },
+  run: (command, args) => {
+    state.ran.push([command, args]);
+    if (command.startsWith("dactyl-topbar.")) commands.run(command.slice(14));
+    if (command === "space.close") state.spaces = state.spaces.filter((s) => s.id !== args.id);
+    if (command === "space.rename") state.spaces.find((s) => s.id === args.id).name = args.name;
+  },
+};
+const load = fakeHost({ "main.js": "mods/dactyl-worktrees/main.js" });
+const { InputState } = await load("gpui.js");
+InputState.new = ({ value = "" } = {}) => {
+  const on = {};
+  return { on: (e, f) => { on[e] = f; }, value: () => value, focus() {}, set_selected_range() {}, type(v) { value = v; on.change(null, cx); }, enter() { on.submit(null, cx); } };
+};
+const List = (await load("main.js")).default;
+commands = Object.create((await load("dactyl-extra.js")).ExtraCommands.prototype);
+
+let jobs = [];
+const cx = {
+  notify() {}, bind_keys() {}, stop_propagation() {}, focus_handle: () => ({}), timer: { after() {} },
+  spawn: (f) => { jobs.push(f({ ...cx, sleep: () => new Promise((r) => setTimeout(r, 1)) })); },
+};
+const settle = async () => { while (jobs.length) { const now = jobs; jobs = []; await Promise.all(now); } };
+const text = (el) => (typeof el === "string" ? el : (el?.kids ?? []).flat().map(text).filter(Boolean).join(" | "));
+const find = (el, id) => (el?.calls?.some(([n, v]) => n === "id" && v === id) ? el : (el?.kids ?? []).flat().map((k) => find(k, id)).find(Boolean));
+
+class Driver {
+  static async open(cwd, start) {
+    state.focus = { cwd, space: null, pane: null };
+    state.closed = false;
+    if (start) commands.run(start);
+    const d = new Driver();
+    d.view = new List();
+    d.view.appear = {};
+    d.view.init(null, cx);
+    await settle();
+    return d;
+  }
+  draw() { this.view.appear.on = (el) => el; return this.view.render(); }
+  async key(name, more = {}) {
+    const [k, control] = name.startsWith("ctrl-") ? [name.slice(5), true] : [name, false];
+    const root = this.draw();
+    if (k === "enter") (this.view.act?.input ?? this.view.input).enter();
+    else root.calls.find(([n]) => n === "on_key_down")[1]({ key: k, modifiers: { control }, ...more }, cx);
+    await settle();
+  }
+  async type(v) { (this.view.act?.input ?? this.view.input).type(v); await settle(); }
+  async pick(title) { this.view.sel = this.view.rows().findIndex((r) => r.title === title); }
+  row() { return text(find(this.draw(), `dw-row-${this.view.sel - this.view.top}`)); }
+}
+
+let made = 0;
+const repository = (...branches) => {
+  reset();
+  const at = join(out, `r${++made}`, "shop");
+  mkdirSync(at, { recursive: true });
+  G(at, "init", "-q");
+  writeFileSync(join(at, "a.txt"), "hello\n");
+  G(at, "add", ".");
+  G(at, "commit", "-qm", "one");
+  for (const b of branches) G(at, "worktree", "add", "-q", "-b", b, folder(at, b));
+  session("home", "shop", at);
+  return at;
+};
+const folder = (at, b) => `${at}.worktrees/${b.replace(/\//g, "-")}`;
+const branches = (at) => G(at, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n");
+const publish = (at, branch) => {
+  const bare = join(at, "../origin.git");
+  G(at, "init", "-q", "--bare", bare);
+  G(at, "remote", "add", "origin", bare);
+  G(at, "push", "-q", "-u", "origin", branch);
+};
+let said = 0;
+const commit = (at) => G(at, "commit", "-q", "--allow-empty", "-m", `more ${++said}`);
+
+// create
+{
+  const at = repository("feat/cart");
+  let d = await Driver.open(at);
+  await d.type("fix totals");
+  check("a new name says where the branch starts", d.row().includes("New branch from main"), d.row());
+  await d.key("enter");
+  check("enter makes the worktree and opens its session", existsSync(folder(at, "fix-totals")) && state.closed
+    && JSON.stringify(state.ran.at(-1)) === JSON.stringify(["space.new", { name: "fix-totals", folder: folder(at, "fix-totals"), machine: "" }]), state.ran.at(-1));
+  d = await Driver.open(at);
+  await d.type("cart");
+  check("a name inside another's finds that one first", d.view.rows()[0].title === "feat/cart" && d.view.rows()[1].branch.fresh);
+  await d.key("ctrl-n");
+  check("ctrl-n makes the typed one", existsSync(folder(at, "cart")) && branches(at).includes("cart"));
+  d = await Driver.open(at);
+  await d.key("ctrl-n");
+  await d.type("cart");
+  check("ctrl-n with nothing typed asks for a name and searches nothing", d.view.naming && d.view.rows().length === 1);
+  await d.key("escape");
+  check("escape goes back to the list", !d.view.naming && !state.closed && d.view.rows().length === 4);
+  d = await Driver.open(at, "worktree_new");
+  check("so does New worktree in the palette", d.view.naming);
+  await d.key("escape");
+  check("which escape closes", state.closed);
+  d = await Driver.open(at);
+  await d.type("feat");
+  await d.key("ctrl-n");
+  check("a name git cannot keep is refused", d.view.problem === "The branch feat/cart is in the way of that name" && !state.closed, d.view.problem);
+  await d.type("a..b");
+  await d.key("ctrl-n");
+  check("so is one it does not take", d.view.problem === "Git does not take that as a branch name");
+}
+
+// rename
+{
+  const at = repository("feat/cart", "fix/totals");
+  publish(at, "fix/totals");
+  session("s1", "feat/cart", folder(at, "feat/cart"));
+  session("s2", "my name", folder(at, "feat/cart"));
+  writeFileSync(join(folder(at, "feat/cart"), "new.txt"), "");
+  let d = await Driver.open(folder(at, "feat/cart"));
+  check("the list opens on the worktree you are in", d.view.rows()[d.view.sel].title === "feat/cart");
+  await d.key("ctrl-r");
+  check("ctrl-r edits its name in the row, and says what follows", d.view.act.input.value() === "feat/cart" && d.row().includes("Its folder and session get the same name."), d.row());
+  await d.key("escape");
+  check("escape keeps the old name", !d.view.act && !state.closed && branches(at).includes("feat/cart"));
+  await d.key("ctrl-r");
+  for (const [name, said] of [["fix/totals", "There is already a branch called fix/totals"], ["main/x", "The branch main is in the way of that name"], ["a..b", "Git does not take that as a branch name"]]) {
+    await d.type(name);
+    await d.key("enter");
+    check(`${name} is refused`, d.view.problem === said && existsSync(folder(at, "feat/cart")), d.view.problem);
+  }
+  mkdirSync(folder(at, "feat/taken"));
+  await d.type("feat/taken");
+  await d.key("enter");
+  check("a folder in the way is refused, and nothing moved", d.view.problem === "There is already a folder called feat-taken" && branches(at).includes("feat/cart") && existsSync(folder(at, "feat/cart")), d.view.problem);
+  await d.type("feat/basket");
+  await d.key("enter");
+  const to = folder(at, "feat/basket");
+  check("enter renames the branch and the folder, with its changes", !d.view.problem && !existsSync(folder(at, "feat/cart")) && existsSync(join(to, "new.txt")) && G(to, "branch", "--show-current") === "feat/basket" && !branches(at).includes("feat/cart"), d.view.problem);
+  check("and the session named after the branch, no other", state.spaces.map((s) => s.name).join() === "shop,feat/basket,my name");
+  check("the list stays open on it", !state.closed && d.view.rows()[d.view.sel].title === "feat/basket" && d.view.rows()[d.view.sel].here);
+
+  await d.pick("fix/totals");
+  await d.key("ctrl-r");
+  await d.type("fix/sums");
+  await d.key("enter");
+  check("a pushed branch asks first", d.view.problem === "origin keeps the name fix/totals. Press Enter again to rename." && branches(at).includes("fix/totals"), d.view.problem);
+  await d.key("enter");
+  check("its remote branch is not renamed, and it still follows that", G(at, "rev-parse", "--abbrev-ref", "fix/sums@{upstream}") === "origin/fix/totals" && G(at, "ls-remote", "--heads", "origin").endsWith("refs/heads/fix/totals"));
+
+  G(at, "worktree", "add", "-q", "-b", "odd", join(at, "../mine"));
+  session("s3", "odd", join(at, "../mine"), { foreground: { name: "vim", argv: ["vim", "a.txt"] } });
+  d = await Driver.open(at);
+  await d.pick("odd");
+  await d.key("ctrl-r");
+  check("a folder with its own name is not promised a new one", d.row().includes("Its session gets the same name."), d.row());
+  await d.type("even");
+  await d.key("enter");
+  check("and stays where it is", !d.view.problem && existsSync(join(at, "../mine/a.txt")) && branches(at).includes("even"), d.view.problem);
+}
+{
+  const at = repository("feat/cart", "held", "gone");
+  session("s1", "feat/cart", folder(at, "feat/cart"), { foreground: { name: "vim", argv: ["vim", "a.txt"] } });
+  G(at, "worktree", "lock", folder(at, "held"));
+  rmSync(folder(at, "gone"), { recursive: true });
+  G(at, "worktree", "add", "-q", "--detach", folder(at, "loose"));
+  let d = await Driver.open(at);
+  const loose = d.view.rows().find((r) => !r.w.branch).title;
+  for (const [title, said] of [["main", "The main worktree keeps its name"], ["held", "This worktree is locked"], ["gone", "Its folder is gone"], [loose, "It has no branch to rename"]]) {
+    await d.pick(title);
+    await d.key("ctrl-r");
+    check(`renaming ${title.split(" ")[0]} is refused`, d.view.problem === said && !d.view.act, d.view.problem);
+  }
+  await d.pick("feat/cart");
+  await d.key("ctrl-r");
+  await d.type("feat/basket");
+  await d.key("enter");
+  check("a running program is named first", d.view.problem === "vim a.txt may still look in the old folder. Press Enter again to rename.", d.view.problem);
+  await d.type("feat/bag");
+  check("another name takes the question back", !d.view.problem);
+  await d.key("enter");
+  await d.key("enter");
+  check("the second enter renames", existsSync(folder(at, "feat/bag")) && state.spaces.some((s) => s.name === "feat/bag"));
+
+  G(at, "worktree", "add", "-q", "-f", join(at, "../second"), "feat/bag");
+  d = await Driver.open(at);
+  await d.pick("feat/bag");
+  await d.key("ctrl-r");
+  check("a branch in two worktrees is refused", d.view.problem === "feat/bag is checked out in another worktree too", d.view.problem);
+  d = await Driver.open(folder(at, "feat/bag"), "worktree_rename");
+  check("Rename worktree in the palette refuses the same way", d.view.problem === "feat/bag is checked out in another worktree too", d.view.problem);
+}
+{
+  const at = repository("feat/cart");
+  const inner = join(at, "../inner");
+  G(at, "clone", "-q", at, inner);
+  G(folder(at, "feat/cart"), "submodule", "-q", "add", inner, "sub");
+  G(folder(at, "feat/cart"), "commit", "-qm", "sub");
+  let d = await Driver.open(folder(at, "feat/cart"), "worktree_rename");
+  check("Rename worktree in the palette starts on the one you are in", d.view.act?.input.value() === "feat/cart");
+  await d.type("feat/basket");
+  await d.key("enter");
+  check("submodules refuse a rename whole", d.view.problem === "It has submodules, and git cannot move or delete a worktree with those" && branches(at).includes("feat/cart") && existsSync(folder(at, "feat/cart")), d.view.problem);
+  G(at, "worktree", "add", "-q", "-b", "plain", folder(at, "plain"));
+  writeFileSync(join(at, ".git/hooks/reference-transaction"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  d = await Driver.open(at);
+  await d.pick("plain");
+  await d.key("ctrl-r");
+  await d.type("other");
+  await d.key("enter");
+  check("a repository's own hook is named first", d.view.problem === "Git runs this repository's reference-transaction. Press Enter again to rename.", d.view.problem);
+  await d.key("enter");
+  check("a branch git will not rename puts the folder back", d.view.problem && existsSync(folder(at, "plain")) && !existsSync(folder(at, "other")) && branches(at).includes("plain"), d.view.problem);
+}
+
+// delete
+{
+  const at = repository("feat/cart", "fix/totals", "solo", "held", "gone", "dirty", "docs");
+  session("s1", "feat/cart", folder(at, "feat/cart"), { foreground: { name: "vim", argv: ["vim", "a.txt"] } });
+  commit(folder(at, "solo"));
+  commit(folder(at, "solo"));
+  G(at, "worktree", "lock", folder(at, "held"));
+  rmSync(folder(at, "gone"), { recursive: true });
+  writeFileSync(join(folder(at, "dirty"), "new.txt"), "");
+  G(at, "worktree", "add", "-q", "--detach", folder(at, "loose"));
+  commit(folder(at, "loose"));
+  let d = await Driver.open(folder(at, "docs"));
+  const loose = d.view.rows().find((r) => !r.w.branch).title;
+  for (const [title, said] of [["main", "The main worktree cannot be deleted"], ["docs", "This session is in that worktree. Switch to another one first."], ["held", "This worktree is locked"],
+    ["dirty", "Commit or discard its change first"], [loose, "It has 1 commit on no branch. Make a branch there first."]]) {
+    await d.pick(title);
+    await d.key("ctrl-d");
+    await d.key("ctrl-d");
+    check(`deleting ${title.split(" ")[0]} is refused`, d.view.problem === said && !d.view.act, d.view.problem);
+  }
+  check("and all of them are there", ["docs", "held", "dirty", "loose"].every((b) => existsSync(folder(at, b))));
+
+  await d.pick("feat/cart");
+  await d.key("ctrl-d");
+  check("the first press says what goes", existsSync(folder(at, "feat/cart")) && d.row().includes("Delete feat/cart?")
+    && d.view.act.note === "Deletes its folder, with any files git ignores, and closes its session. vim a.txt is still running there. The branch stays unless you delete it too.", d.view.act?.note);
+  await d.key("ctrl-d", { is_held: true });
+  check("a held key is not a second press", existsSync(folder(at, "feat/cart")));
+  await d.key("down");
+  check("moving away takes it back", !d.view.act);
+  await d.pick("feat/cart");
+  await d.key("ctrl-d");
+  await d.key("escape");
+  check("so does escape", !d.view.act && !state.closed && existsSync(folder(at, "feat/cart")));
+  await d.key("ctrl-b");
+  check("ctrl-b alone does nothing", existsSync(folder(at, "feat/cart")) && !d.view.act);
+  await d.key("ctrl-d");
+  await d.key("ctrl-d");
+  check("the second press deletes the folder, closes the session and keeps the branch", !existsSync(folder(at, "feat/cart")) && !state.spaces.some((s) => s.id === "s1") && branches(at).includes("feat/cart"), d.view.problem);
+  check("the list stays open without it", !state.closed && !d.view.rows().some((r) => r.title === "feat/cart"));
+
+  await d.pick("fix/totals");
+  await d.key("ctrl-d");
+  check("a branch with nothing of its own can go too", d.row().includes("Delete with branch"));
+  await d.key("ctrl-b");
+  check("ctrl-b deletes both", !existsSync(folder(at, "fix/totals")) && !branches(at).includes("fix/totals"), d.view.problem);
+
+  await d.pick("solo");
+  await d.key("ctrl-d");
+  check("one with its own commits says so and is not offered", d.view.act.note.endsWith("The branch stays: it has 2 commits found nowhere else.") && !d.row().includes("Delete with branch"), d.view.act?.note);
+  await d.key("ctrl-b");
+  check("nor taken from the key", existsSync(folder(at, "solo")) && branches(at).includes("solo"));
+  await d.key("enter");
+  check("enter answers too, and the branch stays", !existsSync(folder(at, "solo")) && branches(at).includes("solo"));
+
+  await d.pick("gone");
+  await d.key("ctrl-d");
+  await d.key("ctrl-d");
+  check("one whose folder is gone leaves the list", !d.view.rows().some((r) => r.title === "gone"), d.view.problem);
+
+  d = await Driver.open(at, "worktree_delete");
+  check("Delete worktree in the palette picks one that can go, and deletes nothing", d.view.sel > 0 && !d.view.act);
+}
+{
+  const at = repository("feat/cart");
+  let d = await Driver.open(at);
+  await d.pick("feat/cart");
+  await d.key("ctrl-d");
+  writeFileSync(join(folder(at, "feat/cart"), "late.txt"), "");
+  await d.key("ctrl-d");
+  check("a change made after the question stops it", d.view.problem === "It has changes that are not committed" && existsSync(folder(at, "feat/cart")), d.view.problem);
+  rmSync(join(folder(at, "feat/cart"), "late.txt"));
+  d = await Driver.open(at);
+  await d.pick("feat/cart");
+  await d.key("ctrl-d");
+  commit(folder(at, "feat/cart"));
+  await d.key("ctrl-b");
+  check("a commit made after it keeps the branch", !existsSync(folder(at, "feat/cart")) && branches(at).includes("feat/cart") && d.view.problem.endsWith("it has commits that are nowhere else."), d.view.problem);
+
+  G(at, "worktree", "add", "-q", folder(at, "feat/cart"), "feat/cart");
+  writeFileSync(join(folder(at, "feat/cart"), "late.txt"), "");
+  state.shared["dactyl.worktree.job"] = { verb: "delete", path: folder(at, "feat/cart"), main: at, machine: null, branch: "feat/cart", title: "feat/cart", at: Date.now() };
+  await commands.worktreeGo();
+  check("a failure after the list is closed is a notice", state.told.at(-1)?.body === "It has changes that are not committed", state.told);
+}
+finish();
