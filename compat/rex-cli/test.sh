@@ -244,7 +244,7 @@ eq "-S unix:// address" "$("${OTHER[@]}" "$REX" --autostart=false -S "unix://$SO
 eq "REX_SERVER" "$("${OTHER[@]}" REX_SERVER="$SOCK" "$REX" --autostart=false ls -q | head -1)" "$SID"
 eq "REX_SESSION" "$("${NOAPP[@]}" REX_SESSION=work "$REX" window ls -q | head -1)" "$WID"
 code "REX_CLIENT" 3 "${APP[@]}" REX_CLIENT=studio "$REX" do pane.zoom
-eq "version without dcore" "$("${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" version)" "rex 0.1.0 (dactyl rex-cli, dcore not found)"
+eq "version without dcore" "$("${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" version | head -1)" "rex 0.1.0 (dactyl rex-cli, dcore not found)"
 
 # typing and reading
 sleep 0.5

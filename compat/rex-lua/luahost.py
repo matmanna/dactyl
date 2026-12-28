@@ -99,7 +99,7 @@ API = {
     "client.list": ("list the window and the connections attached to terminals", {"session_id": "string?", "kinds": "array?"}),
     "client.perform": ("run one of the window's actions", {"client_id": "string?", "action": "string", "args": "object?",
                                                            "block_id": "string?", "session_id": "string?", "origin": "string?",
-                                                           "timeout_ms": "integer?"}),
+                                                           "timeout_ms": "number?"}),
     "hosts.list": ("list the machines dactyl-core knows", {}),
     "server.config_reload": ("read the configuration file again", {}),
     "server.plugin_restart": ("start a plugin again", {"name": "string"}),
@@ -414,7 +414,7 @@ class Host:
         self.herdr_app = os.environ.get("DACTYL_LUA_HERDR_APP") or "herdr-app"
         self.attached, self.detached, self.scope = set(), set(), None
         self.generations = {}
-        self.blobs, self.watch, self.remotes = termstate.Blobs(), viewstate.Watch(self), {}
+        self.blobs, self.window_watch, self.remotes = termstate.Blobs(), viewstate.Watch(self), {}
 
     @property
     def core(self):
@@ -436,7 +436,7 @@ class Host:
         if self.plugin_changes is None and {"plugins_changed", "block_creators_changed"} & set(names):
             import plugins
             self.plugin_changes = plugins.changes()
-        self.watch.want(names)
+        self.window_watch.want(names)
         self.subscribe_core()
         kinds = extra_kinds(names) - self.extra_kinds
         if not kinds or "extra_events" not in self.features:
@@ -725,8 +725,8 @@ class Host:
         if self.plugin_changes is not None:
             self.plugin_events()
             timeout = 0.25 if timeout is None else min(timeout, 0.25)
-        if self.watch.on:
-            self.watch.poll()
+        if self.window_watch.on:
+            self.window_watch.poll()
             timeout = 0.25 if timeout is None else min(timeout, 0.25)
         now = time.monotonic()
         if self.limit:

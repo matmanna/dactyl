@@ -241,7 +241,7 @@ bad = lua_file("bad.lua", r"""rex.block_type{
       local out = {}
       local _, a = rex.fs.read("pipe")
       local _, b = rex.fs.write("pipe", "x")
-      local _, c = rex.fs.list()
+      local _, c = pcall(rex.fs.list)
       local _, d = rex.fs.write("kept.txt")
       return { a, b, c, d }
     end,
