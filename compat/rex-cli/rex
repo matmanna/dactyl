@@ -515,13 +515,17 @@ def need(kind, text, items, positional=False):
     return hit
 
 
+def elsewhere(ctx):
+    core = os.environ.get("DC_TERMINAL_SOCKET")
+    return bool(ctx.machine or (ctx.socket_path() != core if core else ctx.socket or os.environ.get("DC_SESSION")))
+
+
 def env_block(ctx, pool):
-    name = os.environ.get("REX_BLOCK")
-    if not name and not (ctx.socket or ctx.machine or os.environ.get("DC_SESSION")):
-        name = os.environ.get("DC_TERMINAL_ID")
-    if not name:
+    own = os.environ.get("DC_TERMINAL_ID")
+    raw = (os.environ.get("REX_BLOCK") or own or "").split(":", 1)[-1]
+    # the terminal's own address means nothing to another core
+    if not raw or raw == own and elsewhere(ctx):
         return None
-    raw = name.split(":", 1)[-1]
     return next((b for b in pool if b["addr"] == raw and b["live"]), None)
 
 

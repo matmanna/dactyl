@@ -55,7 +55,7 @@ def shell_argv(command, shell=None, interactive=False, remote=False):
     return command, False
 
 
-# the address is not known before the terminal is made, so the terminal reads its own
+# older dactyl-core and herdr-core do not set it, and the address is not known before the terminal is made
 NAMED = 'export REX_BLOCK="block:${DC_TERMINAL_ID:-$HC_TERMINAL_ID}"; exec "$@"'
 
 

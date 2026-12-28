@@ -42,7 +42,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path or a machine name. a machine name limits lists and new terminals to that machine (ran against a second throwaway core reached through a stand-in ssh). host:port and https addresses are not possible: dactyl-core has no such listener |
 | `--timeout` | reply deadline | works | default 10s. also ends send, send-key, kill and api call. run with `--timeout` ends too. `hosts add` has no default limit |
 | `-v, --verbose` | notes on stderr | works | says what was sent to the window and which flags were not applied |
-| `REX_BLOCK` | also falls back to `DC_TERMINAL_ID` | works | |
+| `REX_BLOCK` | set in every terminal dactyl-core starts | works | also falls back to `DC_TERMINAL_ID`, for a terminal of an older core. the terminal's own block is not used when the command talks to another core |
 | `REX_SERVER` | same as `-S` | works | |
 | `REX_SESSION` | default session | works | |
 | `REX_CLIENT` | same as `-C` | partial | as `-C` |

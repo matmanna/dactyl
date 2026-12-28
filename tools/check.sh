@@ -110,7 +110,7 @@ compat() {
   mkdir -m 700 "$dir/r" "$dir/s"
   command install -m 755 "$core" "$dir/bin/dactyl-core"
   ln -s dactyl-core "$dir/bin/dcore"
-  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET
+  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u REX_BLOCK -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET
     PATH="$dir/bin:$PATH" HOME="$dir/h" XDG_RUNTIME_DIR="$dir/r" XDG_STATE_HOME="$dir/s" DC_SESSION=check)
   if [ "$part" = all ] || [ "$part" = cli ]; then
     "${scratch[@]}" bash compat/rex-cli/test.sh
@@ -141,7 +141,7 @@ core() {
   cargo fmt --all -- --check
   cargo clippy --locked --all-targets -- -D warnings
   [ -n "${DC_OLD_BIN:-}" ] || echo "the update tests in tests/upgrade.rs skip themselves: set DC_OLD_BIN to the last release's dactyl-core to run them"
-  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET -u DC_SESSION)
+  scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u REX_BLOCK -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET -u DC_SESSION)
   if command -v cargo-nextest >/dev/null; then
     # nextest runs every test but the ones in doc comments
     "${scratch[@]}" cargo test --locked --doc

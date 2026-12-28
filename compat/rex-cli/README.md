@@ -101,7 +101,7 @@ rex ls --json
 
 | variable | does |
 | --- | --- |
-| `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`, `REX_CLIENT` | defaults, as in rex. `DC_TERMINAL_ID` stands in for `REX_BLOCK` inside a dactyl terminal |
+| `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`, `REX_CLIENT` | defaults, as in rex. dactyl-core sets `REX_BLOCK` in every terminal it starts, and `DC_TERMINAL_ID` stands in for it in a terminal of an older core |
 | `REX_DCORE` | the dcore program to run (default `dcore`) |
 | `DACTYL_CLI_FAST` | `0` always uses python |
 | `DACTYL_CLI_PYTHON` | the python that `dactyl` starts (default `python3`) |

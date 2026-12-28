@@ -236,6 +236,10 @@ code "ambiguous target" 3 R session inspect dup
 has "ambiguous message" "$(R session inspect dup 2>&1)" 'Error: session target "dup" is ambiguous'
 eq "context from REX_BLOCK" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" session inspect --json | J "d['label']")" "work"
 eq "block context from REX_BLOCK" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" block inspect --json | J "d['label']")" "logs"
+OWN=("${NOAPP[@]}" REX_BLOCK="$B2" DC_TERMINAL_ID="${B2#block:}")
+eq "a terminal's own block" "$("${OWN[@]}" DC_TERMINAL_SOCKET="$SOCK" "$REX" block inspect --json | J "d['label']")" "logs"
+eq "a terminal of another core lends no block" "$("${OWN[@]}" DC_TERMINAL_SOCKET=/elsewhere DC_SOCKET="$SOCK" "$REX" whoami --json | J "d['location']['block_id']")" "None"
+eq "whoami names the session at the top" "$("${OWN[@]}" DC_TERMINAL_SOCKET="$SOCK" "$REX" whoami --json | J "d['session_id']")" "$SID"
 eq "whoami location" "$("${NOAPP[@]}" REX_BLOCK="$B2" "$REX" whoami --json | J "d['location']['window_id']")" "$WID"
 
 OTHER=("${NOAPP[@]}" DC_SESSION=elsewhere$$)

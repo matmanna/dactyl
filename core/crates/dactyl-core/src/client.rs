@@ -250,7 +250,7 @@ pub(crate) fn spawn_service(mut cmd: Command, log: &std::path::Path, clean: bool
         .env_remove(crate::resume::TOKEN)
         .env_remove(platform::LOGIN_CAPTURE)
         .env(crate::sweep::RUNTIME, "1");
-    for mark in crate::sweep::HERDR {
+    for mark in crate::sweep::HERDR.iter().chain(crate::sweep::REX) {
         cmd.env_remove(mark);
     }
     #[cfg(target_os = "linux")]
