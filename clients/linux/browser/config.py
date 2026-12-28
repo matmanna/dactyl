@@ -83,6 +83,7 @@ def load(path=None):
 def parse(asked):
     found = Config()
     unsure = False
+    scoped = False
 
     def bad(text, instead=""):
         found.wrong.append(text)
@@ -103,8 +104,9 @@ def parse(asked):
         elif key == "scope":
             if value in ("all", "listed"):
                 found.scope = value
+                scoped = True
             else:
-                bad("scope takes all or listed", ", using listed")
+                bad("scope takes all or listed")
         elif key == "primary_profile":
             folder = os.path.expanduser(value) if isinstance(value, str) else ""
             if os.path.isabs(folder):
@@ -124,6 +126,9 @@ def parse(asked):
                     bad(f"sites: {json.dumps(entry)[:60]} is not a host name", ", left out")
         else:
             bad(f"{json.dumps(key)[:60]} is not a setting")
+    # a file written before scope listed its sites, and one with no list could only mean every site
+    if not scoped:
+        found.scope = "listed" if found.sites else "all"
     # the defaults could copy from another browser than the one that was meant
     if unsure:
         found.profile = "own"
@@ -269,7 +274,7 @@ def bring(found, brand, profile, scratch):
             except FileNotFoundError:
                 pass
     if not found.wanted:
-        return 0, "browser.json: profile is primary but sites is empty, so nothing was copied"
+        return 0, "browser.json: scope is listed but sites is empty, so nothing was copied"
     folder = found.primary_profile or (os.path.join(home(), PRIMARY[brand]) if brand else None)
     if not folder:
         return 0, "browser.json: set primary_profile, this browser's own folder is not known"

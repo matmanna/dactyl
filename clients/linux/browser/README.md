@@ -68,9 +68,10 @@ _web pages in a pane, next to the terminals that serve them_
   - `primary`: the main browser's cookies for `sites`, copied each time a pane starts
 - `sites`: the hosts `primary` copies
   - `example.com` is that host and every host under it, `*.example.com` only the hosts under it, `*` every site
-  - absent or empty: nothing is copied
+  - empty with `"scope": "listed"`: nothing is copied
   - a site that signs in on a parent domain needs the parent: `google.com`, not `mail.google.com`
-- `scope`: `listed` (default) copies `sites`. `all` copies every site and leaves the list as it is
+- `scope`: `listed` copies `sites`, `all` copies every site and leaves the list as it is
+  - absent: `listed` when there are `sites`, else `all`
 - `primary_profile`: the main browser's profile folder, when it is not the `Default` profile of the browser in use
 
 what `primary` does:

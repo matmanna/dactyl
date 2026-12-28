@@ -81,14 +81,11 @@ eq("a choice is written", [file(), row("Browser").shown], [{ browser: "helium" }
 
 row("Logins").set(cx, "primary");
 await settle();
-eq("all sites or a list is asked with the main browser's logins", [row("Sites")?.options.map((o) => o.label), row("Sites")?.value], [["All", "Only listed"], "listed"]);
-eq("and the list with it", [row("Listed sites")?.shown, row("Listed sites")?.note], ["None", "github.com also covers its subdomains"]);
-check("and draw", has("Listed sites") && has("Only listed"));
-row("Sites").set(cx, "all");
-await settle();
-eq("all sites needs no list", [file().scope, row("Listed sites")], ["all", undefined]);
+eq("the main browser's logins come for every site until a list is asked for", [row("Sites")?.options.map((o) => o.label), row("Sites")?.value, row("Listed sites")], [["All", "Only listed"], "all", undefined]);
 row("Sites").set(cx, "listed");
 await settle();
+eq("a list is asked with only listed", [file().scope, row("Listed sites")?.shown, row("Listed sites")?.note], ["listed", "None", "github.com also covers its subdomains"]);
+check("and draw", has("Listed sites") && has("Only listed"));
 
 view.act(cx, row("Listed sites"));
 view.query = "GitHub.com x.org";
