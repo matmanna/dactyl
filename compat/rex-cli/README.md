@@ -20,6 +20,8 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `rex wait` returns a block's exit status, or returns when a window or session closes
   - `rex events --json` prints one json object per line in rex's wrapping
 - `rex-apps on`, `off` and `status`, dactyl's own addition: lets rex's apps reach these terminals over ssh. experimental, off by default: see [rex serve](../rex-serve/README.md)
+- `rex-server connect`, `disconnect`, `reconnect`, `forget`, `status`, `ls`, `attach` and `open`, dactyl's own addition: rex servers on other computers, as `dactyl-rex` has them: see [the bridge to rex servers](../rex-bridge/README.md)
+- `-S HOST` on a host that has a rex server and no dactyl-core runs the command on that server, or refuses it by name: see [PARITY.md](PARITY.md)
 - `apps add`, `ls`, `change` and `revoke`, dactyl's own addition: which apps may use the mcp server, and for what: see [the bridge](../../services/bridge/README.md)
 - `prompts ls`, `show`, `approve`, `deny`, `pick` and `reply`, dactyl's own addition: read what a waiting agent asks, answer it, or send text to one that ended its turn (as an argument, or on standard input with `-`)
 - `plugin add`, `check`, `list`, `info`, `update`, `enable`, `disable`, `options` and `remove`, dactyl's own addition: lua plugins from git repositories. `plugin list --tried` prints published ones that were tried in dactyl: see [plugins](../../site/content/docs/plugins.mdx)

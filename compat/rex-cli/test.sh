@@ -18,7 +18,7 @@ command -v dcore >/dev/null || { echo "dcore not found in PATH" >&2; exit 1; }
 
 BASE=(env -i HOME="$D/home" PATH="$D/bin:$PATH" TERM=xterm-256color SHELL=/bin/sh
   XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state" XDG_RUNTIME_DIR="$D/r"
-  DACTYL_CLI_FAST="${DACTYL_CLI_FAST:-1}" DC_SESSION="$SESSION" HERDR_APP_HOME="$D/app" STUB_DIR="$D/app" REX_OPENER="$D/bin/opener")
+  DACTYL_CLI_FAST="${DACTYL_CLI_FAST:-1}" DC_SESSION="$SESSION" HERDR_APP_HOME="$D/app" STUB_DIR="$D/app" CABIN="$D/c" REX_OPENER="$D/bin/opener")
 NOAPP=("${BASE[@]}" REX_HERDR_APP="$D/bin/no-such-herdr-app")
 APP=("${BASE[@]}" REX_HERDR_APP="$D/bin/herdr-app")
 R() { "${NOAPP[@]}" "$REX" "$@"; }
@@ -45,6 +45,11 @@ cat >"$D/bin/ssh" <<'EOF'
 for last; do :; done
 [ -e "$STUB_DIR/ssh-off" ] && { echo "no route" >&2; exit 255; }
 echo "$*" >"$STUB_DIR/ssh-args"
+# a machine with no dactyl-core. it has a rex server while its folder has a rex command
+case " $* " in *" cabin "*)
+  [ "$last" = cabin ] && last="exec sh -i"
+  exec env -i HOME="$CABIN" PATH="$CABIN/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$CABIN/r" TERM=xterm-256color SHELL=/bin/sh sh -c "$last" ;;
+esac
 DC_SESSION=peer exec sh -c "$last"
 EOF
 chmod +x "$D/bin/herdr-app" "$D/bin/opener" "$D/bin/ssh"
@@ -64,6 +69,7 @@ SERVER_PID="$(DC server start --json | J "d['pid']" 2>/dev/null)"
 BG=()
 finish() {
   for p in "${BG[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+  for p in "${CABIN_PID:-}" "${CABIN_CORE:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
   if [ -n "${PEER_PID:-}" ] && kill -0 "$PEER_PID" 2>/dev/null; then
     "${BASE[@]}" DC_SESSION=peer dcore server stop >/dev/null 2>&1
     sleep 0.5
@@ -990,6 +996,105 @@ R hosts check far >/dev/null
 PEER_PID="$("${BASE[@]}" DC_SESSION=peer dcore server status --json | J "d['pid']")"
 R hosts remove far
 eq "an endpoint is forgotten with its host" "$(R api call doc.get '{"name":"rex-hosts"}' | J "d['value']")" "{}"
+
+# a host with a rex server and no dactyl-core. dactyl-rexd answers as that server, on a dactyl-core that the host does not show
+mkdir -p "$D/c/bin" "$D/c/r/rex" "$D/c/s"
+chmod 700 "$D/c/r" "$D/c/r/rex"
+cat >"$D/c/bin/rex" <<EOF
+#!/bin/sh
+DACTYL_REXD_SOCKET=$D/c/r/rex/server.sock exec python3 -B "$HERE/../rex-serve/rex" "\$@"
+EOF
+chmod +x "$D/c/bin/rex"
+CABIN_ENV=(env -i HOME="$D/c" PATH="$PATH" XDG_RUNTIME_DIR="$D/c/r" XDG_STATE_HOME="$D/c/s" DC_SESSION=cabin SHELL=/bin/sh)
+cabin() {
+  "${CABIN_ENV[@]}" python3 -B "$HERE/../rex-serve/dactyl-rexd" --allow-destroy --socket "$D/c/r/rex/server.sock" >>"$D/work/rexd" 2>&1 &
+  CABIN_PID=$!
+  for _ in $(seq 100); do [ -S "$D/c/r/rex/server.sock" ] && return; sleep 0.1; done
+}
+CABIN_CORE="$("${CABIN_ENV[@]}" dcore server start --json | J "d['pid']")"
+cabin
+C() { R -S cabin "$@"; }
+settle() { for _ in $(seq 80); do [ "$(eval "$1" 2>/dev/null)" = "$2" ] && break; sleep 0.1; done; eq "$3" "$(eval "$1" 2>/dev/null)" "$2"; }
+R hosts add cabin ssh://cabin/run/user/1000/rex/server.sock >/dev/null
+eq "hosts list says how a host is reached" "$(R hosts list --json | J "[(h['label'], h['way'], h['state']) for h in d['hosts']]")" "[('cabin', 'rex', 'connected')]"
+CH="$(R hosts list --json | J "d['hosts'][0]['id']")"
+LS="$(R api call session.create '{"label":"cottage"}' | J "d['session_id']")"
+R api call session.new_window "{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"$CH\"}}}" >/dev/null
+LB="$(R block ls -s "$LS" --json | J "[b['block_id'] for b in d['blocks'] if b.get('host') == '$CH'][0]")"
+where() { R block ls -s "$LS" --json | J "[b['availability']['state'] for b in d['blocks'] if b.get('host')]"; }
+settle where "['available']" "a block on a rex server names its host"
+eq "it is a terminal of that rex server" "$(C block ls -A --json | J "len(d['blocks'])")" 1
+lacks "and is not a server of its own in the sidebar" "$(R rex-server status 2>&1)" "cabin"
+R send -b "$LB" 'echo from-$((40 + 2))
+'
+settle 'R capture -b "$LB" | grep -c "^from-42"' 1 "the tab shows the remote terminal"
+eq "-S ls" "$(C ls --json | J "[s['label'] for s in d['sessions']]")" "['cabin']"
+eq "REX_SERVER names it too" "$("${NOAPP[@]}" REX_SERVER=cabin "$REX" ls -q)" "$(C ls -q)"
+eq "and its address" "$(R -S ssh://cabin ls -q)" "$(C ls -q)"
+eq "-S window ls" "$(C window ls -A --json | J "len(d['windows'])")" 1
+has "-S session inspect" "$(C session inspect cabin 2>&1)" cabin
+C send -s cabin 'echo sent-$((40 + 3))
+'
+settle 'C capture -s cabin --trim | grep -c "^sent-43"' 1 "-S send and capture"
+settle 'R capture -b "$LB" | grep -c "^sent-43"' 1 "the tab here shows what was typed there"
+printf 'echo piped-$((40 + 4))\n' | C send -s cabin --submit
+settle 'C capture -s cabin --format vt | grep -c "^piped-44"' 1 "-S send --submit"
+has "-S capture --format html" "$(C capture -s cabin --format html)" "piped-44"
+JOB="$(C new --json job -- sh -c 'sleep 1; exit 7')"
+JB="$(echo "$JOB" | J "d['block_ids'][0]")"
+eq "-S new" "$(echo "$JOB" | J "(d['label'], len(d['block_ids']))")" "('job', 1)"
+eq "-S wait" "$(C wait "$JB" --json; echo "$?")" '{"exit_code":7,"error":"exit status 7"}
+7'
+SLOW="$(C new --json slow -- sleep 60 | J "d['session_id']")"
+code "-S wait --for" 1 "${NOAPP[@]}" "$REX" -S cabin wait "$SLOW" --for 1s
+C session rename "$SLOW" slower
+has "-S session rename" "$(C ls)" slower
+has "-S window new" "$(C window new -s slower --json logs)" '"logs"'
+C window rename -s slower logs notes
+has "-S window rename" "$(C window ls -s slower)" notes
+C block rename -s slower crate
+has "-S block rename" "$(C block ls -s slower)" crate
+C window close -s slower notes
+lacks "-S window close" "$(C window ls -s slower)" notes
+C kill slower
+lacks "-S kill" "$(C ls)" slower
+code "-S kill of nothing" 3 "${NOAPP[@]}" "$REX" -S cabin kill nothing-here
+has "-S api call" "$(C api call session.list)" '"cabin"'
+eq "none of it ran here" "$(R ls --json | J "[s['label'] for s in d['sessions'] if s['label'] in ('job', 'slower', 'slow')]")" "[]"
+BEFORE="$(R block ls -A -q | sort)"
+for cmd in split "send-key enter" "zoom" "forward ls" "do x.lua" "config check" "cp a b" "plugin ls" "server status"; do
+  # shellcheck disable=SC2086
+  has "-S refuses $cmd" "$(C $cmd 2>&1)" "is not supported on cabin"
+done
+eq "and does not run it here" "$(R block ls -A -q | sort)" "$BEFORE"
+has "rex-server ls" "$(R rex-server ls -S ssh://cabin 2>&1)" cabin
+kill "$CABIN_PID"
+settle where "['unavailable']" "a rex server that stopped"
+code "-S of a server that stopped" 4 "${NOAPP[@]}" "$REX" -S cabin ls
+has "a new block there says why not" "$(R api call session.new_window "{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}" 2>&1)" "not running"
+rm -f "$D/c/r/rex/server.sock"
+cabin
+R hosts check cabin >/dev/null
+settle where "['available']" "and started again"
+settle 'R capture -b "$LB" | grep -c "^from-42"' 1 "with its screen"
+R block close "$LB"
+settle 'C ls | grep -c " cabin "' 0 "closing the tab ends the remote terminal"
+
+# neither dactyl-core nor a rex server: plain ssh
+kill "$CABIN_PID"
+rm "$D/c/bin/rex"
+R hosts remove cabin
+LS="$(R api call session.create '{"label":"tent"}' | J "d['session_id']")"
+R hosts add cabin ssh://cabin >/dev/null
+eq "plain ssh is said" "$(R hosts list --json | J "[(h['label'], h['way']) for h in d['hosts']]")" "[('cabin', 'ssh')]"
+PB="$(R api call session.new_window "{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}" | J "d['block_ids'][0]")"
+settle 'R capture -b "$PB" --unwrap | grep -c "Plain ssh connection to cabin. Its programs end if the connection drops."' 1 "a plain ssh tab says what it is"
+settle where "['available']" "and names its host"
+code "-S of a host with no server" 4 "${NOAPP[@]}" "$REX" -S cabin ls
+R kill "$LS"
+R hosts remove cabin
+eq "no host is left" "$(R hosts list --json | J "d['hosts']")" '[]'
+kill "$CABIN_CORE"
 
 # layouts, drawn in the window's document with no window open
 doc() { R api call doc.get '{"name":"herdr-app"}' | J "$1"; }

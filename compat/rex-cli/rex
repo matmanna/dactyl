@@ -337,7 +337,9 @@ class Core:
 def rpc_fail(error):
     kind = (error.get("data") or {}).get("kind", "")
     code = {"not_found": NOT_FOUND, "usage": USAGE}.get(kind, FAILED)
-    return Fail(code, "Error: " + error.get("message", "request failed"))
+    failed = Fail(code, "Error: " + error.get("message", "request failed"))
+    failed.kind = kind
+    return failed
 
 
 class Ctx:
@@ -355,7 +357,9 @@ class Ctx:
             s = self.server
             if s.startswith("unix://"):
                 s = s[len("unix://"):]
-            if "/" in s:
+            if s.startswith("ssh://"):
+                self.machine = s
+            elif "/" in s:
                 self.socket = os.path.expanduser(s)
             else:
                 self.machine = s
@@ -731,6 +735,8 @@ def wait_exit(ctx, addr, deadline):
 
 def flavor_of(rec):
     """a block's type, read from the command line it was started with"""
+    if rec.get("flavor"):
+        return rec["flavor"]
     argv = rec.get("argv") or []
     if argv and os.path.basename(argv[0]) == "dactyl-browser":
         return BROWSER
@@ -755,7 +761,10 @@ def block_view(b, host=None):
     }
     if not b["live"]:
         out["exit_code"] = rec.get("exit_code")
-    if host:
+    bridged = rexhosts.of(rec)
+    if bridged:
+        out["host"], out["availability"] = bridged
+    elif host:
         out["host"], out["availability"] = host["id"], rexhosts.availability(host["state"])
     return out
 
@@ -1477,9 +1486,10 @@ def cmd_block_ls(ctx, opts, pos, command):
     else:
         blocks = pick_session(ctx, opts)["blocks"]
     if opts.get("local"):
-        blocks = [b for b in blocks if "/" not in b["addr"]]
+        blocks = [b for b in blocks if "/" not in b["addr"] and not rexhosts.of(b["rec"])]
     if opts.get("host"):
-        blocks = [b for b in blocks if b["addr"].startswith(opts["host"] + "/")]
+        known = rexhosts.find(ctx.core.call, opts["host"]) or {"id": None}
+        blocks = [b for b in blocks if b["addr"].startswith(opts["host"] + "/") or (rexhosts.of(b["rec"]) or [""])[0] == known["id"]]
     if opts.get("json"):
         return emit_json({"blocks": [block_view(b, h) for b, h in zip(blocks, on_hosts(ctx, blocks))]})
     if opts.get("quiet"):
@@ -2531,7 +2541,7 @@ def cmd_config_reload(ctx, opts, pos, command):
 # ---- hosts
 
 def hosts(ctx):
-    return [{"label": h["label"], "endpoints": h["endpoints"], "id": h["id"], "state": h["state"], "detail": h["why"], "source": "stored",
+    return [{"label": h["label"], "endpoints": h["endpoints"], "id": h["id"], "state": h["state"], "detail": h["why"], "source": "stored", "way": h["way"],
              "host": {k: h[k] for k in ("id", "label", "endpoints")}} for h in rexhosts.listed(ctx.core.call)]
 
 
@@ -2539,7 +2549,7 @@ def cmd_hosts_list(ctx, opts, pos, command):
     found = hosts(ctx)
     if opts.get("json"):
         return emit_json({"hosts": found})
-    table(["LABEL", "ENDPOINT", "SOURCE"], [[h["label"], " ".join(h["endpoints"]), h["source"]] for h in found])
+    table(["LABEL", "ENDPOINT", "SOURCE", "WAY"], [[h["label"], " ".join(h["endpoints"]), h["source"], h["way"]] for h in found])
 
 
 def cmd_hosts_check(ctx, opts, pos, command):
@@ -2554,8 +2564,10 @@ def cmd_hosts_check(ctx, opts, pos, command):
     for h in found:
         link = Core(ctx)
         try:
-            link.call("machine.connect", {"machine": h["label"]})
+            rexhosts.connect(link.call, h)
             status, detail = "reachable", ""
+        except rexhosts.Unreached as e:
+            status, detail = "not reachable from here", str(e)
         except Fail as e:
             status, detail = "not reachable from here", e.message.removeprefix("Error: ").removeprefix("rex: ")
         finally:
@@ -2576,6 +2588,8 @@ def cmd_hosts_add(ctx, opts, pos, command):
         rexhosts.add(ctx.core.call, pos[0], pos[1])
     except rexhosts.BadEndpoint as e:
         raise unsupported(str(e))
+    except (rexhosts.Unreached, rexhosts.Refused) as e:
+        raise Fail(FAILED, f"Error: {e}")
 
 
 def cmd_hosts_edit(ctx, opts, pos, command):
@@ -2585,13 +2599,48 @@ def cmd_hosts_edit(ctx, opts, pos, command):
         raise unsupported("hosts edit --endpoint and --icon")
     if not opts.get("label"):
         raise Fail(USAGE, "rex: hosts edit needs --label")
-    ctx.core.call("machine.rename", {"machine": pos[0], "new_name": opts["label"]})
+    try:
+        rexhosts.rename(ctx.core.call, rexhosts.find(ctx.core.call, pos[0]) or {"way": "dactyl-core", "label": pos[0]}, opts["label"])
+    except rexhosts.Refused as e:
+        raise Fail(FAILED, f"Error: {e}")
 
 
 def cmd_hosts_remove(ctx, opts, pos, command):
     if len(pos) != 1:
         raise Fail(USAGE, "rex: hosts remove takes one LABEL")
     rexhosts.remove(ctx.core.call, rexhosts.find(ctx.core.call, pos[0]) or {"label": pos[0], "id": None})
+
+
+# ---- rex servers on other computers
+
+def cmd_rex_server(verb):
+    def run(ctx, opts, pos, command):
+        wants = {"connect": "HOST", "disconnect": "HOST", "reconnect": "HOST", "forget": "HOST", "attach": "BLOCK", "open": None}.get(verb, "")
+        if wants and len(pos) != 1:
+            raise Fail(USAGE, f"rex: rex-server {verb} takes one {wants}")
+        if len(pos) > 1:
+            raise Fail(USAGE, f"rex: rex-server {verb} takes at most one SESSION")
+        if not rexhosts.BRIDGE:
+            raise unsupported(f"rex-server {verb} (the bridge to Rex servers is not installed)")
+
+        def place(name):
+            found = None if name.startswith(("ssh://", "unix://")) else rexhosts.find(ctx.core.call, name)
+            return found["endpoints"][0] if found and found["endpoints"] else name
+
+        argv = [sys.executable, "-B", rexhosts.BRIDGE, verb]
+        if ctx.server and verb in ("ls", "attach", "open"):
+            argv += ["-S", place(ctx.server)]
+        if verb == "open":
+            argv += ["--dcore", ctx.dcore, "--app", ctx.app]
+        for flag in ("json", "watch", "dry_run"):
+            argv += ["--" + flag.replace("_", "-")] if opts.get(flag) else []
+        argv += ["--rex", opts["rex"]] if opts.get("rex") else []
+        if pos:
+            # a connection to a whole server takes no socket path
+            argv.append(re.sub(r"^(ssh://[^/]+)/.*", r"\1", place(pos[0])) if verb == "connect" else pos[0])
+        sys.stdout.flush()
+        os.execv(sys.executable, argv)
+    return run
 
 
 # ---- identity
@@ -3310,6 +3359,14 @@ COMMANDS = {
     ("rex-apps", "on"): (cmd_rex_apps("on"), spec("--json!"), "", "let rex's apps reach these terminals over ssh (experimental)"),
     ("rex-apps", "off"): (cmd_rex_apps("off"), spec("--json!"), "", "stop letting rex's apps in, and end the bridge"),
     ("rex-apps", "status"): (cmd_rex_apps("status"), spec("--json!"), "", "say whether rex's apps can connect"),
+    ("rex-server", "connect"): (cmd_rex_server("connect"), spec("--rex="), "HOST", "keep a rex server's sessions in the dactyl window"),
+    ("rex-server", "disconnect"): (cmd_rex_server("disconnect"), {}, "HOST", "take them out of the window; nothing ends on the server"),
+    ("rex-server", "reconnect"): (cmd_rex_server("reconnect"), {}, "HOST", "connect a remembered rex server again, now"),
+    ("rex-server", "forget"): (cmd_rex_server("forget"), {}, "HOST", "disconnect and stop remembering"),
+    ("rex-server", "status"): (cmd_rex_server("status"), spec("--json!"), "", "list the remembered rex servers and how each is doing"),
+    ("rex-server", "ls"): (cmd_rex_server("ls"), spec("--rex= --json!"), "", "list everything on the rex server named with -S"),
+    ("rex-server", "attach"): (cmd_rex_server("attach"), spec("--rex= --watch!"), "BLOCK", "put this terminal on one terminal of the rex server named with -S"),
+    ("rex-server", "open"): (cmd_rex_server("open"), spec("--rex= --dry-run!"), "[SESSION]", "open a dactyl terminal for each terminal of the rex server named with -S"),
     ("apps", "ls"): (cmd_in("appaccess", "ls"), spec("--json!"), "", "list the apps that may use dactyl's mcp server, and for what"),
     ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and give its token once, in a private file when run in a terminal"),
     ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
@@ -3421,6 +3478,12 @@ def main(argv):
         raise Fail(USAGE, f"rex: {' '.join(path)} takes no arguments")
     ctx = Ctx(opts)
     try:
+        far = None
+        if ctx.machine and path[0] not in ("help", "completion", "rex-server"):
+            import rexremote
+            far = rexremote.server_of(ctx.call, ctx.machine)
+        if far:
+            return rexremote.run(sys.modules[__name__], ctx, far, path, opts, pos, command)
         if handler is cmd_do:
             handler(ctx, opts, pos, command, original=argv[argv.index("do") + 1:])
         else:

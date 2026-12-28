@@ -39,7 +39,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `--autostart` | dcore starts a missing server by itself | partial | `--autostart=false` refuses when the socket file is missing. the path comes from `DC_SOCKET`, `socket` in dactyl-core's `config.toml`, or `XDG_RUNTIME_DIR` and `DC_SESSION` |
 | `-C, --client` | the window | partial | one client exists. `dactyl`, `app`, `window` or its id name it; any other value exits 3 on every command that reaches the window |
 | `--color` | none | partial | the value is checked; output is never colored |
-| `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path or a machine name. a machine name limits lists and new terminals to that machine (ran against a second throwaway core reached through a stand-in ssh). host:port and https addresses are not possible: dactyl-core has no such listener |
+| `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path, a machine name, or a host with a rex server and no dactyl-core (see below). a machine name limits lists and new terminals to that machine (ran against a second throwaway core reached through a stand-in ssh). host:port and https addresses are not possible: dactyl-core has no such listener |
 | `--timeout` | reply deadline | works | default 10s. also ends send, send-key, kill and api call. run with `--timeout` ends too. `hosts add` has no default limit |
 | `-v, --verbose` | notes on stderr | works | says what was sent to the window and which flags were not applied |
 | `REX_BLOCK` | set in every terminal dactyl-core starts | works | also falls back to `DC_TERMINAL_ID`, for a terminal of an older core. the terminal's own block is not used when the command talks to another core |
@@ -258,12 +258,19 @@ flags
 | `rex config`, `rex config check [PATH]`, `rex config reload` | `dactyl-lua config check`, `config reload` | partial | `config check` is the lua runner's report, with `plugins`, `plugins_incomplete` and `diagnostics` in `--json`. `reload` has running blocks and plugins read the file again |
 | `rex keymap` | the window's `keys.json` | partial | lists the window's bindings as `keys`, `action`, `args`, `mode`. `rex.bind` in the configuration file is listed too, with its file and line, and under a `BLOCK TYPE` column on a lua block's method. empty when no window has run. no layering, no `problems` |
 | `rex login-server` | none | not possible yet | dactyl-core has no multi-account server |
-| `rex hosts`, `rex hosts list` | `machine.list` | works | ran with the stand-in machine and, read-only, against the real server |
-| `rex hosts add LABEL ENDPOINT...` | `machine.add` | partial | one `ssh://` endpoint; other endpoint kinds are refused. a socket path in it is kept and not used: dactyl-core has to be on the machine |
+| `rex hosts`, `rex hosts list` | `machine.list` and the hosts the bridge reaches | works | the `WAY` column and `way` in `--json` are dactyl's own: `dactyl-core`, `rex` or `ssh` |
+| `rex hosts add LABEL ENDPOINT...` | `machine.add`, else `compat/rex-bridge` | partial | one `ssh://` endpoint; other endpoint kinds are refused. a machine without dactyl-core is reached through its rex server, else over plain ssh |
 | `rex hosts edit LABEL` | `machine.rename` | partial | `--label` only |
 | `rex hosts remove LABEL` | `machine.rm` | works | |
 | `rex hosts check [LABEL...]` | `machine.connect` | partial | reports `reachable` or `not reachable from here`, not `down`. it redials the machine |
 | `rex whoami` | `server.status` and this process | works | user, server address, and the session, window and block of the terminal it runs in. `--json` has the three ids at the top level too |
+
+on a rex server (`-S HOST` or `REX_SERVER`, where the host has a rex server and no dactyl-core, or `-S ssh://[USER@]HOST`), through `compat/rex-bridge`
+
+- carried out there: `new`, `ls`, `kill`, `session ls`, `inspect`, `rename`, `window ls`, `inspect`, `new`, `rename`, `close`, `block ls`, `rename`, `close`, `send`, `capture`, `wait` and `api call`, with their `--json`
+- every other command is refused, `send-key` among them: `rex: 'block zoom' is not supported on cabin, which has no dactyl-core and is reached through its Rex server`. it is never run on this computer instead
+- `new` and `window new` refuse `--interactive` and `--host`
+- a host reached over plain ssh has no server to ask, and exits 4
 
 flags
 
