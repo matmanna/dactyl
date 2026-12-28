@@ -11,6 +11,7 @@ python3 -B "$here/keyevent.py"
 python3 -B "$here/plugincheck.py"
 python3 -B "$here/installed.py"
 python3 -B "$here/keys.py"
+python3 -B "$here/managers.py"
 sh "$here/ext/run.sh"
 dir=$(mktemp -d)
 mkdir -p "$dir/config" "$dir/state" "$dir/run"

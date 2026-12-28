@@ -358,7 +358,8 @@ rex publishes no plugin protocol. "from" says where a behaviour comes from: rex'
 | fields | `name`, `command` or `module`, `env`, `settings`, `enabled`. an entry with any other field or a mistake is left out with a warning | rex preview.4 |
 | `name` | lowercase letters, digits, `.` `-` `_`, up to 64. the first use of a name wins | rex preview.4 |
 | `command` | a list: the program's absolute path, then arguments. no `PATH` search, no `~` | rex preview.4 |
-| `module` | a lua file beside the configuration file. its `rex.block_type` calls are the plugin's blocks | rex preview.4 |
+| `module` | a lua file beside the configuration file, or in a folder that was on `package.path` when `rex.plugin` was called. its `rex.block_type` calls are the plugin's blocks | beside the file: rex preview.4. `package.path`: plugin managers written for rex rely on it |
+| `rex.settings` | a `module` plugin's `settings`, `{}` without any. there while the module loads and in its running blocks | plugins written for rex read it |
 | `flavors` | for `command` only: names, or `{ flavor, title, description, options_schema }`. without it, `dactyl.plugin.<name>`. rex leaves out an entry that has it | dactyl |
 | `probe` | for `command` only. `false`: the program is not started before one of its blocks opens, see [the probe](#the-probe). rex leaves out an entry that has it | dactyl |
 | creators | a flavor is its creator's name plus one label (`example.demo.clock`) | rex preview.4 |

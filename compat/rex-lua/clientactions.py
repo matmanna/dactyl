@@ -37,7 +37,7 @@ ARGS = {
 }
 # actions with no entry in the host's table of window commands
 MODES = {"client.mode.enter", "client.mode.exit", "client.mode.exit_all"}
-OWN = {"client.url.open", "client.tab.move"} | MODES
+OWN = {"client.url.open", "client.tab.move", "client.mode.enter", "client.mode.exit", "client.mode.exit_all"}
 # the actions that can be told which block to act on, and how the window takes it
 ON_PANE = {"pane.split", "pane.zoom", "pane.close", "pane.resize", "pane.rename", "pane.swap", "pane.go", "pane.focus"}
 TYPES = {"string": lambda v: isinstance(v, str), "boolean": lambda v: isinstance(v, bool),

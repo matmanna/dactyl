@@ -24,6 +24,7 @@ import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from 
 import { shortReason, restartable } from "./dactyl-blocks.js";
 import { layersOf } from "./dactyl-layers.js";
 import { listed, loadList, setLayer, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
+import { plugins, loadPlugins } from "./dactyl-plugins.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -344,7 +345,7 @@ function screenEntries(list, bound) {
     key: section ? "" : keyFor(bound, "mod.open", { name: "dactyl-settings" }), fn: () => { openSettings(section); },
   });
   add(undefined, "Open settings", ["preferences"], 0);
-  for (const [section, label] of SECTIONS) if (section !== "blocks" || blocks().length) add(section, `Settings: ${label.toLowerCase()}`, [section], -20);
+  for (const [section, label] of SECTIONS) if (section !== "blocks" || blocks().length || plugins()) add(section, `Settings: ${label.toLowerCase()}`, [section], -20);
   for (const b of blocks()) {
     if (!b.settings?.length) continue;
     list.push({
@@ -430,6 +431,20 @@ function layerEntries(list) {
   }
 }
 
+function pluginEntries(list) {
+  const now = plugins();
+  if (!now) return;
+  const add = (id, title, more, words = [], value = "") => list.push({
+    id: `plugin:${id}`, scope: "command", group: "Blocks", title, where: "blocks", topics: ["blocks"], words: ["plugin", ...words], value, boost: -10,
+    fn: () => { openSettings("blocks", undefined, more); },
+  });
+  add("add", "Add plugin", { plugin: "add" }, ["install", "github", "link"]);
+  for (const p of now.plugins) {
+    add(`update:${p.name}`, `Update ${p.name}`, { plugin: p.name, press: "commit" }, ["upgrade", "version"], p.error ? "Did not load" : "");
+    add(`remove:${p.name}`, `Remove ${p.name}`, { plugin: p.name, press: "remove" }, ["uninstall", "delete"]);
+  }
+}
+
 function buildIndex() {
   const bound = boundKeys();
   const list = [];
@@ -442,6 +457,7 @@ function buildIndex() {
   blockEntries(list);
   actionEntries(list, bound);
   layerEntries(list);
+  pluginEntries(list);
   for (const e of list) {
     e.aliases = aliasesFor(e.topics, e.words);
     e.keyLabel = formatChord(e.key);
@@ -510,7 +526,7 @@ export default class DactylPalette extends View {
       cx.notify();
     });
     cx.spawn(async (cx) => {
-      if (!(await loadBlocks())) return;
+      if (!(await Promise.all([loadBlocks(), loadPlugins()])).some(Boolean)) return;
       this.index = buildIndex();
       this.rowsFor = null;
       cx.notify();

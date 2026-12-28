@@ -13,8 +13,6 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKIP = {"node_modules", "tests", "test", "spec", "specs", "meta", "types", "typings", "fixtures", "target", "dist", "vendor"}
 LARGEST = 2 << 20
-# known names that are only recorded, or that answer nothing yet
-RECORDED = {"rex.mode"}
 API_GROUPS = ("session.", "client.", "server.", "hosts.", "block.", "block_creator.", "target.")
 ACTION = re.compile(r"(?:client|pane|session)\.[a-z_]+(?:\.[a-z_]+)*$")
 STRING = r"""(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')"""
@@ -53,7 +51,7 @@ class Known:
     """what this copy of dactyl answers"""
 
     def __init__(self, root=HERE):
-        lua, host = source("rex.lua", root), source("luahost.py", root)
+        lua, host = source("rex.lua", root) + "\n" + source("helpers.lua", root), source("luahost.py", root)
         names = constants(host, {"SESSION_METHODS", "NOT_YET", "API", "CLIENT_ACTIONS"})
         own = constants(source("clientactions.py", root), {"OWN"})
         self.session = names.get("SESSION_METHODS", set()) - names.get("NOT_YET", set())
@@ -69,7 +67,6 @@ class Known:
             for name in fields(code, m.end() - 1):
                 self.rex.add("rex.%s.%s" % (m[1], name))
         self.rex |= {"rex.json." + n for n in ("encode", "decode", "null", "array")}
-        self.rex -= RECORDED
         if "rex.ui.pick" not in self.rex:
             self.rex.discard("rex.ui")
         # any client method is passed on as client.NAME
@@ -218,7 +215,7 @@ def calls_in(code):
     found = set()
     for m in re.finditer(r"(?<![\w.:])rex((?:\.[a-zA-Z_]\w*)+)", re.sub(STRING, '""', code)):
         parts = m[1][1:].split(".")
-        if parts[0] in ("args", "session_id", "block_id", "client_id"):
+        if parts[0] in ("args", "settings", "session_id", "block_id", "client_id"):
             parts = parts[:1]
         found.add("rex." + ".".join(parts[:2]))
     for m in re.finditer(r"\bcall" + CALL + STRING, code):

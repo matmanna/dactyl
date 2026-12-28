@@ -81,6 +81,15 @@ a block is a program with your full permissions: it can read and write your file
   - `logtail.go` (go): follow and filter a log. build it first: `go build -o logtail logtail.go`
   - add `dofile("/full/path/to/examples/plugins/init.lua")` to your `init.lua`, then `rex block new example.demo.clock` from a dactyl terminal
 
+## plugins from a repository
+
+`dactyl plugin add owner/repo` installs lua plugins written for rex. [how to use it and write one](../../site/content/docs/plugins.mdx)
+
+- `pluginstore.py` says where plugins are and which file of a repository is loaded. `compat/rex-cli/pluginmanager.py` is the command
+- they load before the configuration file, each on its own: one that raises, calls `os.exit` or runs for more than 5 s is a warning, and the rest go on
+- only with your own configuration file. a file named on the command line is loaded without them
+- the steps of amber, lazy.rex and clutch.rex that a configuration file goes through are in [tests/managers.py](tests/managers.py), with stand-ins for the managers
+
 ## safety
 
 `dactyl-lua` and `dactyl-block` run lua in its own process, with limits. they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read.

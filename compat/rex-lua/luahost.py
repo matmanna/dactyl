@@ -20,6 +20,7 @@ import blockapi
 import clientactions
 import coreconn
 import keyevent
+import pluginstore
 import rexasks
 import rexkeys
 import rexlayers
@@ -279,7 +280,11 @@ def config_file():
         path = os.path.join(config_home(), folder, "init.lua")
         if os.path.isfile(path):
             return path
-    return None
+    return pluginstore.stub()
+
+
+def has_lua():
+    return bool(os.environ.get("DACTYL_LUA_BIN") or any(which(name) for name in ("luajit", "lua5.1", "lua51", "lua")))
 
 
 def find_lua():
@@ -866,6 +871,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
         os._exit(code)
 
     def run(self, boot):
+        own = config_file()
+        if boot.get("config") and own and os.path.abspath(boot["config"]) == os.path.abspath(own):
+            boot["managed"] = pluginstore.enabled()
         self.boot = boot
         self.box = sandbox.Box(boot)
         interpreter = find_lua()
