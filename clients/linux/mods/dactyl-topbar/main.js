@@ -17,6 +17,7 @@ import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { openLink } from "./dactyl-web.js";
 import { SelectionWatch } from "./dactyl-selection.js";
+import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { tabsInBar } from "./dactyl-bar.js";
@@ -55,9 +56,12 @@ function toggleSidebar(cx) {
   else toggleSide(Boolean(side) && !side.hidden, cx);
 }
 
-function toggleActivity() {
+// from a key, activity takes the keyboard: the first press goes there, the next one leaves
+function toggleActivity(keyed) {
+  if (keyed) setShared(ASKED, Date.now());
   if (sidebarShown()) {
-    setShared("dactyl.sidebar.mode", (shared("dactyl.sidebar.mode") ?? "studio") === "activity" ? "studio" : "activity");
+    const shown = (shared("dactyl.sidebar.mode") ?? "studio") === "activity";
+    if (!(shown && keyed)) setShared("dactyl.sidebar.mode", shown ? "studio" : "activity");
     return;
   }
   if (closePopup("dactyl-activity")) return;
@@ -139,7 +143,7 @@ export default class DactylTopbar extends View {
         if (c === "restart_block") { cx.spawn(async () => restartAndOpen()); continue; }
         if (c?.startsWith("open_url:")) { cx.spawn(async (cx) => openLink(c.slice(9), cx)); continue; }
         if (c?.startsWith("watch_selection:")) { this.selections.watch(c.slice(16), cx); continue; }
-        if (c === "activity") toggleActivity();
+        if (c === "activity") toggleActivity(true);
         if (c === "layout") toggleSidebar(cx);
         if (c === "filter") focusFilter(cx);
         this.keys.run(c, cx);

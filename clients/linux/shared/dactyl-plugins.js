@@ -1,7 +1,7 @@
 // the plugins `dactyl plugin` manages, and what the settings page says about one
 import { shared, setShared, checking } from "herdr";
-import { dactyl } from "./dactyl-cli.js";
-import { onCore, loadBlocks } from "./dactyl-blockopen.js";
+import { dactyl, onCore } from "./dactyl-command.js";
+import { loadBlocks } from "./dactyl-blockopen.js";
 
 const KEY = "dactyl.plugins";
 // a clone from a slow network, and the limit the command itself has

@@ -17,6 +17,7 @@ export const revealed = [];
 export const ScrollHandle = { new: () => ({ scroll_to_item: (i) => revealed.push(i) }) };
 export const at = { checking: true, space: null, ran: [], fail: false };
 export const readTextFile = async (path, o) => { at.ran.push(["read", path, o?.on ?? null]); return "text of " + path; };
+export const writeTextFile = async () => {};
 export const checking = () => at.checking, appHome = () => "/app";
 export const theme = () => ({}), home = () => "/h", settings = () => ({});
 export const exec = async (cmd, args, o) => {

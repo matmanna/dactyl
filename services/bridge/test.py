@@ -81,25 +81,102 @@ def until(test, seconds=10):
 
 # draws a saved screen, says it is blocked, and writes down each key it gets. the file it is given names the next screen
 AGENT = r'''#!/usr/bin/env python3
-import json, os, select, sys, tty
+import json, os, select, signal, subprocess, sys, time, tty
 screens = {x["label"]: x for x in json.load(open(sys.argv[2]))}
-box, seen = sys.argv[1], None
+box, seen, typed = sys.argv[1], None, None
 tty.setraw(0)
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+children = []
+
+def child(kind):
+    """an editor or pager that has the terminal, or a helper that does not"""
+    more = {"less": {"stdin": subprocess.PIPE, "pass_fds": [os.open("/dev/tty", os.O_RDWR)]}, "helper": {"stdin": subprocess.DEVNULL}, "job": {"preexec_fn": os.setpgrp}}.get(kind, {})
+    children.append(subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **more))
+    if kind == "job":
+        os.tcsetpgrp(0, children[-1].pid)
+
+def size():
+    return tuple(os.get_terminal_size(0))
+
+def draw(held, hint=""):
+    """an input between two rules, as claude code draws it"""
+    rule = "\x1b[38;2;136;136;136m" + "\u2500" * size()[0] + "\x1b[0m"
+    inside = "\x1b[7m%s\x1b[0m\x1b[2m%s\x1b[0m" % (hint[0], hint[1:]) if hint else held.replace("\n", "\r\n  ") + "\x1b[7m \x1b[0m"
+    os.write(1, ("\x1b[2J\x1b[Hat work\r\n%s\r\n\u276f\u00a0%s\r\n%s\r\n  ready" % (rule, inside, rule)).encode())
+
 while True:
     want = open(box).read().strip()
     if want != seen:
         seen = want
-        label = want.split("#")[0]
+        label, _, how = want.partition("#")
+        if label == "leave":
+            os.execvp("cat", ["cat"])
+        os.write(1, b"\x1b[?2004l" if how == "plain" else b"\x1b[?2004h")
+        for c in children:
+            c.kill()
+            c.wait()
+        if children:
+            os.tcsetpgrp(0, os.getpgrp())
+        children, held = [], None
         s = screens.get(label) or {"screen": "at work", "status": {"state": label}}
         said = s["status"]
         if said:
             fields = "".join(":%s=%s" % (k, said[k]) for k in ("kind", "app") if k in said)
             os.write(1, ("\x1b]7501;state=%s%s\x1b\\" % (said["state"], fields)).encode())
         os.write(1, ("\x1b[2J\x1b[H" + s["screen"].strip("\n").replace("\n", "\r\n")).encode())
-    if select.select([0], [], [], 0.05)[0]:
+        if label in ("done", "idle", "error") and not how.startswith("bare"):
+            held, wide = "half a thought" if how == "draft" else "", size()
+            draw(held, "Try something" if how == "hint" else "")
+        if how in ("vi", "less", "job", "helper", "bare-vi"):
+            child(how.split("-")[-1])
+    if held is not None and size() != wide:
+        wide = size()
+        draw(held)
+    if children and how.endswith("job"):
+        time.sleep(0.05)
+    elif select.select([0], [], [], 0.05)[0]:
         got = os.read(0, 100)
         open(box + ".keys", "a").write("%s:%s\n" % (seen, got.decode()))
-        if got in (b"1", b"3", b"4", b"\r"):
+        if held is not None:
+            if got.startswith(b"\x1b[200~"):
+                held += got[6:-6].decode()
+                if how == "late-draft":
+                    held = "and mine " + held
+                draw("[Pasted text #1 +%d lines]" % held.count("\n") if held.count("\n") > 2 else held)
+                if how in ("late-vi", "late-less", "late-job"):
+                    child(how[5:])
+                if how == "late-exit":
+                    os.execvp("sh", ["sh"])
+                if how == "late-turn":
+                    os.write(1, b"\x1b]7501;state=working\x1b\\")
+            elif got == b"\r":
+                held = held + " more" if how == "complete" else ""
+                draw(held)
+            elif got not in (b"\x1b[I", b"\x1b[O"):
+                held += got.decode()
+                draw(held)
+            continue
+        if label == "claude queue":
+            if got == b"3":
+                typed = "Type something else"
+            elif typed and got.startswith(b"\x1b[200~") and how != "deaf":
+                typed = got[6:-6].decode().replace("\n", "\r\n       ")
+            else:
+                typed = None
+                open(box, "w").write("working")
+                continue
+            text = screens["claude queue typed"]["screen"].strip("\n").replace("\n", "\r\n").replace("use both queues, 1 first", typed)
+            os.write(1, ("\x1b[2J\x1b[H" + text).encode())
+        elif how.startswith("bare"):
+            if got == b"\r" and how == "bare-starts":
+                os.write(1, b"\x1b]7501;state=working\x1b\\")
+            if got.startswith(b"\x1b[200~") and how == "bare-late-vi":
+                child("vi")
+            if got.startswith(b"\x1b[200~") and how == "bare-late-turn":
+                os.write(1, b"\x1b]7501;state=working\x1b\\")
+            if got.startswith(b"\x1b[200~") and how == "bare-late-exit":
+                os.execvp("sh", ["sh"])
+        elif got in (b"1", b"3", b"4", b"\r"):
             open(box, "w").write("idle")
 '''
 
@@ -189,7 +266,7 @@ def agent(name, program, shows):
         box.write_text(label)
         time.sleep(0.4)
     time.sleep(0.6)
-    return made["address"], show, lambda: Path(f"{box}.keys").read_text()
+    return made["address"], show, lambda: Path(f"{box}.keys").read_bytes().decode()
 
 
 # used before there were tokens, so a server without one keeps working
@@ -398,7 +475,7 @@ try:
     for label, want in (("claude bash", "4"), ("claude lines", "4"), ("claude write", "3"), ("claude edit", "3"), ("claude rule in command", "4"),
                         ("claude too tall", None), ("claude question", None), ("claude amending", None), ("codex", None), ("opencode", None), ("crush", None)):
         found = agentprompts.parse(SCREENS[label]["screen"])
-        check(f"reads the {label} screen", (found and found[1:]) == (want and ("1", want)), found)
+        check(f"reads the {label} screen", (found and found[1:3]) == (want and ("1", want)), found)
         check(f"sees that {label} waits", agentprompts.shows_prompt(SCREENS[label]["screen"]))
     bash = SCREENS["claude bash"]["screen"]
     check("shows the whole command", "rm -rf /tmp/x; echo" in agentprompts.parse(SCREENS["claude rule in command"]["screen"])[0])
@@ -409,6 +486,27 @@ try:
                          ("a title it does not know", bash.replace("Bash command", "Web command")),
                          ("text under the prompt", bash + "\nmore")):
         check(f"does not answer {what}", screen != bash and agentprompts.parse(screen) is None)
+
+    for label, options, own in (("claude queue", ["webhooks", "mail", "Type something else"], "3"), ("claude two questions", ["webhooks", "mail", "Type something else"], "3"),
+                                ("claude submit answers", ["Submit answers", "Cancel"], None),
+                                ("claude plan", ["Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"], "3")):
+        found = agentprompts.parse_question(SCREENS[label]["screen"])
+        check(f"reads the {label} screen", found and [o[0] for o in found[1]] == options and found[2:] == (own, False), found)
+    for label in ("claude checkboxes", "claude bash", "claude too tall", "claude amending", "codex", "opencode", "crush"):
+        check(f"{label} is not a question it answers", agentprompts.parse_question(SCREENS[label]["screen"]) is None)
+    check("names a question as the window does", agentprompts.tag(1700000000000, "Which queue?", "caf\u00e9", "mail") == "1700000000000-cd1a2ca3",
+          agentprompts.tag(1700000000000, "Which queue?", "caf\u00e9", "mail"))
+
+    for x in json.loads((HERE / "inputs.json").read_text()):
+        check(f"what an input holds: {x['label']}", agentprompts.input_of(x["styled"]) == x["holds"], agentprompts.input_of(x["styled"]))
+    for short, text, same in (("[Pasted Text: 12 lines]", "a\n" * 11 + "a", True), ("[Pasted Text: 12 lines]", "a\nb", False), ("[Pasted Text: 700 chars]", "y" * 700, True), ("[Pasted Text: 700 chars]", "y" * 699, False)):
+        check(f"a long paste as gemini shows it: {short} {same}", agentprompts.holds(short, text) == same)
+    tall = SCREENS["claude tall plan"]["screen"]
+    check("a plan cut to fit the screen is not one it reads", agentprompts.parse_question(tall) is None)
+    plan = SCREENS["claude plan"]["screen"]
+    rule = "  " + "\u254c" * 86
+    for what, screen in (("without its last rule", rule.join(plan.split(rule)[:2]) + plan.split(rule)[2]), ("with an arrow", plan.replace("cover both with tests", "cover both with tests  \u2193"))):
+        check(f"nor one {what}", screen != plan and agentprompts.parse_question(screen) is None)
 
     who, show, keys = agent("ada", "claude", "claude bash")
     ok, r = reader.call("prompt_list")
@@ -466,11 +564,191 @@ try:
         code, said = person("prompts", "deny", "ada")
         check("a person denies", code == 0 and keys()[len(before):] == f"{label}:{key}\n", (said, keys()))
     check("a program that does not wait has no prompt", person("prompts", "approve", "ada")[0] == 3)
-    for label in ("claude too tall", "claude question", "claude amending"):
+    for label in ("claude too tall", "claude checkboxes", "claude amending"):
         show(label)
         before = keys()
         code, said = person("prompts", "approve", "ada")
         check(f"{label}: only its pane", code == 1 and "in its pane" in said and keys() == before, said)
+        check(f"{label}: no option to pick", dactyl("prompts", "pick", "ada", "1")[0] == 1 and keys() == before)
+
+    # ---- picking an option, and text
+    def prompt(name="ada"):
+        found = [p for p in json.loads(dactyl("prompts", "list", "--all", "--json")[1])["prompts"] if p["name"] == name]
+        return found[0] if found else {}
+
+    def sent(code_said, before, want, name):
+        check(name, code_said[0] == 0 and until(lambda: keys()[len(before):] == want), (code_said, keys()[len(before):]))
+
+    def refused(code_said, before, why, name):
+        time.sleep(0.2)
+        check(name, code_said[0] != 0 and why in code_said[1] and keys() == before, (code_said, keys()[len(before):]))
+
+    show("claude queue#1")
+    one = prompt()
+    check("a question lists its options", one["can_answer"] and one["can_reply"] and one["options"] == ["webhooks: Shares the existing workers", "mail: Slower, but isolated", "Type something else"], one)
+    check("and not how it is answered", not {"yes", "no", "own"} & set(one), one)
+    before = keys()
+    sent(dactyl("prompts", "pick", "ada", "2", "--id", one["id"]), before, "claude queue#1:2\n", "a script picks an answer to a question")
+    show("claude queue#2")
+    before = keys()
+    refused(dactyl("prompts", "pick", "ada", "1", "--id", one["id"]), before, "the prompt changed", "the same question asked again is not the one it read")
+    refused(dactyl("prompts", "pick", "ada", "3"), before, "takes text", "the option that takes text is not picked")
+    for number in ("0", "4", "x"):
+        refused(dactyl("prompts", "pick", "ada", number), before, "from 1 to 3", f"there is no option {number}")
+    refused(person("prompts", "approve", "ada"), before, "no plain yes or no", "a question is not approved")
+    sent(dactyl("prompts", "reply", "ada", "both, 1 first\nmail second"), before,
+         "claude queue#2:3\nclaude queue#2:\x1b[200~both, 1 first\nmail second\x1b[201~\nclaude queue#2:\r\n", "text answers a question")
+    show("claude queue#deaf")
+    before = keys()
+    code, said = dactyl("prompts", "reply", "ada", "both")
+    check("no enter when the text does not show up", code == 1 and "does not show that text alone" in said and "\r" not in keys()[len(before):], (said, keys()[len(before):]))
+    show("claude queue#3")
+    before = keys()
+    refused(dactyl("prompts", "reply", "ada", "both", "--id", one["id"]), before, "moved on", "text for an earlier question is not sent")
+
+    for label in ("claude bash#5", "claude submit answers", "claude checkboxes", "claude too tall"):
+        show(label)
+        before = keys()
+        refused(dactyl("prompts", "reply", "ada", "yes"), before, "could answer the prompt", f"{label}: no text")
+    show("claude bash#6")
+    before = keys()
+    refused(dactyl("prompts", "pick", "ada", "1"), before, "only a person", "a script does not pick for a permission prompt")
+    refused(person("prompts", "pick", "ada", "1", answer=swap("claude rule in command")), before, "the prompt changed", "a pick does not reach another prompt")
+    show("claude bash#7")
+    before = keys()
+    sent(person("prompts", "pick", "ada", "3"), before, "claude bash#7:3\n", "a person picks any of its options")
+    show("claude plan")
+    before = keys()
+    refused(dactyl("prompts", "pick", "ada", "1"), before, "only a person", "nor for a plan")
+
+    show("working#5")
+    before = keys()
+    refused(dactyl("prompts", "reply", "ada", "next"), before, "the agent is working", "an agent at work gets no text")
+    for state in ("done", "idle", "error"):
+        show(f"{state}#1")
+        before = keys()
+        one = prompt()
+        check(f"{state}: listed with --all", one.get("can_reply") and one["state"] == state, one)
+        got = dactyl("prompts", "reply", "ada", "--id", one["id"], "--", "-n next")
+        sent(got, before, f"{state}#1:\x1b[200~-n next\x1b[201~\n{state}#1:\r\n", f"{state}: text and enter")
+        show("working")
+    check("one at work is not listed", prompt() == {})
+    show("done#2")
+    old = prompt()["id"]
+    show("working")
+    show("done#3")
+    before = keys()
+    refused(dactyl("prompts", "reply", "ada", "next", "--id", old), before, "moved on", "text for an earlier turn is not sent")
+    for text, why in (("", "no text"), (" \n", "no text"), ("a\x1b[201~b", "control characters"), ("a\rb", "control characters"), ("a\x9bb", "control characters")):
+        refused(dactyl("prompts", "reply", "ada", text), before, why, f"{text!r} is not sent")
+    show("done#plain")
+    before = keys()
+    refused(dactyl("prompts", "reply", "ada", "one\ntwo"), before, "does not take pasted text", "lines are not sent where each would be entered")
+
+    show("done#hint")
+    before = keys()
+    sent(dactyl("prompts", "reply", "ada", "next"), before, "done#hint:\x1b[200~next\x1b[201~\ndone#hint:\r\n", "a hint in an empty input is not a draft")
+    show("done#helper")
+    before = keys()
+    sent(dactyl("prompts", "reply", "ada", "next"), before, "done#helper:\x1b[200~next\x1b[201~\ndone#helper:\r\n", "nor is a helper of the agent another program")
+    show("done#long")
+    before = keys()
+    sent(dactyl("prompts", "reply", "ada", "a\nb\nc\nd"), before, "done#long:\x1b[200~a\nb\nc\nd\x1b[201~\ndone#long:\r\n", "a long text that shows as a number of lines is sent")
+    show("done#draft")
+    before = keys()
+    refused(dactyl("prompts", "reply", "ada", "next"), before, "unsent text in its input", "nothing is typed after someone's draft")
+    # someone types in the pane and leaves it there
+    show("done#4")
+    pid, fd = pty.fork()
+    if not pid:
+        os.execve(DCORE, [DCORE, "attach", "ada"], env)
+    time.sleep(1)
+    os.write(fd, b"half a line")
+    time.sleep(1)
+    code, said = dactyl("prompts", "reply", "ada", "next")
+    check("text someone typed in the pane is a draft", code == 1 and "unsent text in its input" in said and "next" not in keys()[len(before):], (said, keys()[len(before):]))
+    os.close(fd)
+    os.kill(pid, 15)
+    os.waitpid(pid, 0)
+    show("done#complete")
+    before = keys()
+    code, said = dactyl("prompts", "reply", "ada", "next")
+    check("enter that leaves text in the input is not called sent", code == 1 and "still has text" in said, (said, keys()[len(before):]))
+    show("done#bare")
+    before = keys()
+    refused(dactyl("prompts", "reply", "ada", "next"), before, "could not be read", "nor where no input is found")
+    anyway = ("prompts", "reply", "ada", "next", "--unread-input")
+    show("done#bare-starts")
+    before = keys()
+    refused(dactyl("prompts", "reply", "ada", "next"), before, "could not be read", "it is refused until someone says so")
+    sent(dactyl(*anyway), before, "done#bare-starts:\x1b[200~next\x1b[201~\ndone#bare-starts:\r\n", "--unread-input sends where no input is found")
+    show("done#bare")
+    before = keys()
+    code, said = dactyl(*anyway)
+    check("without a change of state it is not called sent", code == 1 and "could not be confirmed" in said and keys()[len(before):] == "done#bare:\x1b[200~next\x1b[201~\ndone#bare:\r\n", (said, keys()[len(before):]))
+    show("done#bare-vi")
+    before = keys()
+    refused(dactyl(*anyway), before, "another program runs", "--unread-input does not send to another program")
+    show("working#bare")
+    before = keys()
+    refused(dactyl(*anyway), before, "is working", "nor to an agent at work")
+    show("done#bare-2")
+    before = keys()
+    refused(dactyl(*anyway, "--id", "1-00000000"), before, "moved on", "nor to another turn")
+    show("done#draft")
+    before = keys()
+    refused(dactyl(*anyway), before, "unsent text in its input", "nor after a draft that is seen")
+    for how, why in (("late-vi", "another program runs"), ("late-turn", "moved on")):
+        show(f"done#bare-{how}")
+        before = keys()
+        code, said = dactyl(*anyway)
+        time.sleep(0.2)
+        check(f"--unread-input, {how} after the text: no enter", code == 1 and "typed in its pane but was not sent" in said and why in said and keys()[len(before):] == f"done#bare-{how}:\x1b[200~next\x1b[201~\n", (said, keys()[len(before):]))
+    for how in ("vi", "less", "job"):
+        show(f"done#{how}")
+        before = keys()
+        refused(dactyl("prompts", "reply", "ada", "next"), before, "another program runs", f"nor while the agent runs one like {how}")
+    for how, why in (("late-draft", "does not show that text alone"), ("late-vi", "another program runs"), ("late-less", "another program runs"), ("late-job", "another program runs"),
+                     ("late-turn", "moved on"), ("late-exit", "another program runs")):
+        show(f"done#{how}")
+        before = keys()
+        code, said = dactyl("prompts", "reply", "ada", "next")
+        time.sleep(0.2)
+        check(f"{how} after the text: no enter", code == 1 and "typed in its pane but was not sent" in said and why in said
+              and keys()[len(before):] == f"done#{how}:\x1b[200~next\x1b[201~\n", (said, keys()[len(before):]))
+
+    _, show2, _ = agent("eve", "claude", "done")
+    show2("leave")
+    code, said = dactyl("prompts", "reply", "eve", "next")
+    check("another program in the pane gets no text", code == 1 and "nothing was sent" in said
+          and "next" not in rpc("terminal.read", terminal="eve", lines=0, unwrap=False)["text"], said)
+    _, _, keys = agent("gus", "claude", "done#bare-late-exit")
+    code, said = dactyl("prompts", "reply", "gus", "next", "--unread-input")
+    time.sleep(0.2)
+    check("--unread-input, an exit after the text: no enter", code == 1 and "typed in its pane but was not sent" in said and "another program runs" in said and "\r" not in keys(), (said, keys()))
+
+    # the text goes in on standard input, and no command that a send starts has it as an argument
+    who, show, keys = agent("fay", "claude", "done")
+    (tmp / "bin/args").write_text(f'#!/bin/sh\necho "$0 $@" >> {tmp}/args.log\nexec {tmp}/home/.local/bin/dactyl-core "$@"\n')
+    (tmp / "bin/args").chmod(0o755)
+    (tmp / "bin/ps").write_text(f'#!/bin/sh\necho "$0 $@" >> {tmp}/args.log\nexec /usr/bin/ps "$@"\n')
+    (tmp / "bin/ps").chmod(0o755)
+    for given in (["-"], []):
+        show("done#stdin")
+        before = keys()
+        r = subprocess.run([sys.executable, "-B", CLI, "prompts", "reply", "fay", *given], env=dict(env, REX_DCORE=str(tmp / "bin/args")),
+                           input="hush now\n", capture_output=True, text=True, timeout=30)
+        sent((r.returncode, r.stdout + r.stderr), before, "done#stdin:\x1b[200~hush now\x1b[201~\ndone#stdin:\r\n", f"text on standard input is sent {given}")
+        show("working")
+    log = (tmp / "args.log").read_text()
+    check("the text is no command's argument", "args connect" in log and "ps -A" in log and "hush" not in log, log)
+    (tmp / "bin/ps").unlink()
+
+    rpc("terminal.kill", terminal="eve")
+    code, said = dactyl("prompts", "reply", "eve", "next")
+    check("nor does a pane that is gone", code != 0, said)
+    code, said = dactyl("prompts", "reply", "desk", "next")
+    check("nor a program that says nothing of its state", code == 1 and "does not report" in said, said)
 
     # agents that do not say they wait
     for program in ("codex", "opencode", "crush"):

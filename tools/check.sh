@@ -46,6 +46,7 @@ mods() {
   node clients/linux/tools/test-ports-buttons.mjs
   node clients/linux/tools/test-ports-list.mjs
   node clients/linux/tools/test-repeat.mjs
+  node clients/linux/tools/test-reply.mjs
   node clients/linux/tools/test-rexask.mjs
   node clients/linux/tools/test-rexkeys.mjs
   node clients/linux/tools/test-retry.mjs
@@ -56,6 +57,7 @@ mods() {
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs
+  node clients/linux/tools/test-worktrees.mjs
   python3 clients/linux/tools/test_colors.py
   python3 clients/linux/tools/test_coreconfig.py
   node clients/linux/tools/test-glass.mjs

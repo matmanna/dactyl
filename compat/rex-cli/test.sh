@@ -1308,6 +1308,40 @@ mkdir -p "$D/app"; printf '{"worktrees":{"directory":"%s/set"}}' "$WD" >"$D/app/
 eq "worktree folder from settings.json" "$(RW new near --json -- sleep 600 | J "d['path']")" "$WD/set/shop/near"
 R kill near
 rm "$D/app/settings.json"
+W="$WD/shop.worktrees"
+RW new feat/tea --json -- sleep 600 >/dev/null
+touch "$W/feat-tea/new.txt"
+eq "worktree rename" "$(RW rename feat/tea feat/pot --json | J "(d['branch'], d['path'], len(d['session_ids']))")" "('feat/pot', '$W/feat-pot', 1)"
+eq "renames the branch and moves the folder with its changes" "$(G -C "$W/feat-pot" branch --show-current) $(ls "$W/feat-pot")" "feat/pot new.txt"
+has "and the session" "$(R ls --json)" '"label":"feat/pot"'
+eq "whose terminal is found in the new folder" "$(RW ls --json | J "[len(w['session_ids']) for w in d['worktrees'] if w['branch'] == 'feat/pot']")" "[1]"
+has "and still keeps it from being removed" "$(RW rm feat/pot 2>&1)" "terminals still run there"
+code "worktree rename to a branch that exists" 1 RW rename feat/pot feat/cart
+eq "puts the folder back" "$(ls "$W/feat-pot")" "new.txt"
+mkdir "$W/feat-cup"
+code "worktree rename onto a folder" 1 RW rename feat/pot feat/cup
+code "worktree rename of the main one" 1 RW rename main other
+code "worktree rename of an unknown one" 3 RW rename nope other
+code "worktree rename to a bad name" 2 RW rename feat/pot "a..b"
+code "worktree rename without a new name" 2 RW rename feat/pot
+G -C "$WD/shop" worktree lock "$W/feat-pot"
+code "worktree rename of a locked one" 1 RW rename feat/pot feat/x
+G -C "$WD/shop" worktree unlock "$W/feat-pot"
+G -C "$WD/shop" update-ref refs/remotes/origin/feat/pot feat/pot
+has "a remote branch keeps its name, and it says so" "$(RW rename feat/pot feat/jug 2>&1)" "origin/feat/pot keeps its name"
+G -C "$WD/shop" update-ref -d refs/remotes/origin/feat/pot
+R kill feat/jug
+rm "$W/feat-jug/new.txt"
+G -C "$W/feat-jug" commit -q --allow-empty -m own
+has "worktree rm --branch with commits of its own" "$(RW rm --branch feat/jug 2>&1)" "has 1 commit found nowhere else"
+eq "deletes nothing" "$(ls -d "$W/feat-jug") $(G -C "$WD/shop" branch --list feat/jug --format='%(refname:short)')" "$W/feat-jug feat/jug"
+G -C "$WD/shop" tag keep feat/jug
+code "worktree rm --branch" 0 RW rm --branch feat/jug
+eq "deletes the branch too" "$(G -C "$WD/shop" branch --list feat/jug)" ""
+G -C "$WD/shop" worktree add -q --detach "$W/loose"
+G -C "$W/loose" commit -q --allow-empty -m loose
+has "worktree rm of commits on no branch" "$(RW rm "$W/loose" 2>&1)" "1 commit on no branch"
+G -C "$WD/shop" worktree remove "$W/loose"
 has "worktree outside a repository" "$(cd "$D/home" && R worktree ls 2>&1)" "not a git repository"
 
 R kill "$SID"

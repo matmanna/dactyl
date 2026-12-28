@@ -1,17 +1,21 @@
-export const REMOVE = "dactyl.worktree.remove";
+// the list hands renames and deletes to the top bar, which outlives it
+export const START = "dactyl.worktrees.start";
+export const JOB = "dactyl.worktree.job";
+export const DONE = "dactyl.worktree.done";
+export const WATCHED = "dactyl.worktree.watched";
 
 const lines = (text) => String(text ?? "").split("\n").filter(Boolean);
 
 // git worktree list --porcelain: the main worktree is always first
 export function parseWorktrees(text) {
   return String(text ?? "").split("\n\n").map((block) => {
-    const w = { path: "", branch: null, head: "", bare: false, locked: false, missing: false };
+    const w = { path: "", branch: null, head: "", commit: "", bare: false, locked: false, missing: false };
     for (const line of lines(block)) {
       const cut = line.indexOf(" ");
       const key = cut < 0 ? line : line.slice(0, cut);
       const value = cut < 0 ? "" : line.slice(cut + 1);
       if (key === "worktree") w.path = value;
-      else if (key === "HEAD") w.head = value.slice(0, 7);
+      else if (key === "HEAD") { w.commit = value; w.head = value.slice(0, 7); }
       else if (key === "branch") w.branch = value.replace(/^refs\/heads\//, "");
       else if (key === "bare") w.bare = true;
       else if (key === "locked") w.locked = true;
@@ -67,6 +71,21 @@ export function folderFor(main, branch, base) {
   return `${parent}/${branch.replace(/\//g, "-")}`;
 }
 
+// git keeps branches as files, so a branch cannot also be the start of another's name
+export function nameProblem(name, branches, old = null) {
+  if (!validBranch(name)) return "Git does not take that as a branch name";
+  const others = branches.filter((b) => b !== old);
+  if (others.includes(name)) return `There is already a branch called ${name}`;
+  const hit = others.find((b) => b.startsWith(`${name}/`) || name.startsWith(`${b}/`));
+  return hit ? `The branch ${hit} is in the way of that name` : "";
+}
+
+// a folder named after its branch gets the new name, any other stays where it is
+export function folderAfter(path, old, name) {
+  const cut = path.lastIndexOf("/");
+  return path.slice(cut + 1) === old.replace(/\//g, "-") ? `${path.slice(0, cut)}/${name.replace(/\//g, "-")}` : path;
+}
+
 export function addArgs({ name, from, fresh }, path) {
   if (fresh) return ["worktree", "add", "-b", name, "--", path];
   return from ? ["worktree", "add", "--track", "-b", name, "--", path, from] : ["worktree", "add", "--", path, name];
@@ -77,15 +96,28 @@ export function worktreeAt(worktrees, folder) {
   return worktrees.filter((w) => !w.bare && holds(w)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 
-export function sessionsIn(worktrees, path, spaces, machine) {
-  return spaces.filter((s) => (s.machine ?? null) === (machine ?? null) && worktreeAt(worktrees, s.folder)?.path === path);
+// where a session's panes are now comes before the folder it started in, which a rename leaves behind
+export function sessionsIn(worktrees, path, spaces, machine, panes = []) {
+  const place = (s) => {
+    const tabs = new Set((s.tabs ?? []).map((t) => t.id));
+    return [...panes.filter((p) => tabs.has(p.tab)).map((p) => p.cwd), s.folder].map((at) => worktreeAt(worktrees, at)).find(Boolean);
+  };
+  return spaces.filter((s) => (s.machine ?? null) === (machine ?? null) && place(s)?.path === path);
 }
 
 export const titleOf = (w) => w.branch ?? (w.head ? `detached at ${w.head}` : w.path.split("/").pop());
 
 export const changes = (status) => lines(status).length;
 
+const SAID = [
+  [/contains modified or untracked files/, "It has changes that are not committed"],
+  [/containing submodules cannot be/, "It has submodules, and git cannot move or delete a worktree with those"],
+  [/a locked working tree/, "This worktree is locked"],
+];
+
 export function gitError(result) {
+  const plain = SAID.find(([said]) => said.test(result?.stderr ?? ""));
+  if (plain) return plain[1];
   const said = lines(result?.stderr).filter((l) => /^(fatal|error):/.test(l)).pop() ?? lines(result?.stderr).pop();
   return (said ?? "git failed").replace(/^(fatal|error):\s*/, "");
 }
