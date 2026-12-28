@@ -331,10 +331,10 @@ def typed(text):
     return text
 
 
-def duration(text):
+def duration(text, name="--for"):
     m = re.fullmatch(r"(\d+(?:\.\d+)?)(ms|s|m|h)?", text)
     if not m:
-        die("--for takes a duration such as 30s, 10m or 1h")
+        die(name + " takes a duration such as 30s, 10m or 1h")
     return float(m.group(1)) * {"ms": 0.001, "s": 1, "m": 60, "h": 3600, None: 1}[m.group(2)]
 
 
@@ -345,6 +345,9 @@ class Failure(Exception):
 
 
 class Conn:
+    # seconds a script waits for one answer, None for as long as it takes
+    limit = None
+
     def __init__(self, dcore):
         self.next_id = 0
         self.buf = b""
@@ -367,7 +370,10 @@ class Conn:
     def call(self, method, params=None):
         try:
             want = self.send(method, params or {})
+            end = time.monotonic() + self.limit if self.limit else None
             while True:
+                if end and not select.select([self.proc.stdout], [], [], max(0, end - time.monotonic()))[0]:
+                    raise Failure("timeout: dactyl-core did not answer within %g s" % self.limit)
                 line = self.proc.stdout.readline()
                 if not line:
                     raise Failure("dactyl-core closed the connection")
@@ -2609,6 +2615,7 @@ options for do and run:
   --origin ORIGIN       reported as ctx.origin (default cli)
   --all                 hear events from every session
   --for DURATION        stop listening after 30s, 10m, 1h
+  --timeout DURATION    how long one call may take
   --fail-fast           exit at the first handler or timer that fails
   --json                indent the printed result
   --window              also send focus, zoom and client actions to the window
@@ -2655,6 +2662,8 @@ def parse_do(argv):
             o["key"] = value()
         elif a == "--origin":
             o["origin"] = value()
+        elif a == "--timeout":
+            Conn.limit = duration(value(), a)
         elif a == "--for":
             o["for"] = duration(value())
         elif a == "--all":
