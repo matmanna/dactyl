@@ -251,19 +251,20 @@ def compare():
     raw, end = ready("typing", "exec od -An -c -v"), "~" * 40
 
     def typed(b):
-        out = shows(b, "   ~   ~")
-        time.sleep(0.2)
-        return shows(b, "   ~   ~") if "never" not in out else out
+        """all that arrived before a mark typed after it. od prints lines of 16 bytes, so one of 32 marks is full"""
+        run([CLI, "send", "-b", b, "#" * 32], ASIDE)
+        line = "   #" * 16
+        return shows(b, line).split(line)[0]
     for name, argv, stdin in (("text", ["a b\u00e9'\"$x\x1b[A" + end], b""), ("stdin", [], b"one\ntwo\r\nthree\r" + end.encode()), ("block send", ["-s", "typing", end], b""),
                               ("submit", ["--submit", "line\n" + end], b""), ("submit stdin", ["--submit"], b"piped\n\n" + end.encode() + b"\n")):
         pair("send " + name, raw, lambda env, b: run([CLI, "send", "-b", b, *(argv[2:] if "-s" in argv else argv)], env, stdin), typed)
     for name, argv in (("dash", ["-"]), ("empty", [""]), ("nothing on stdin", [])):
-        pair("send " + name, raw, lambda env, b: run([CLI, "send", "-b", b, *argv], env), lambda b: (time.sleep(0.3), shows(b, "ready"))[1])
+        pair("send " + name, raw, lambda env, b: run([CLI, "send", "-b", b, *argv], env), typed)
     for argv in ([], ["--submit"]):
         def crash(env, b):
             code, out, err = run([CLI, "send", "-b", b, *argv], env, b"ok \xff\xfe no")
             return code, out, err
-        pair(f"send {argv} bytes that are not text", raw, crash, lambda b: (time.sleep(0.2), shows(b, "ready"))[1], fast=False)
+        pair(f"send {argv} bytes that are not text", raw, crash, typed, fast=False)
     long = b"0123456789" * 20000
     pair("send 200 kb to a program that is not reading yet", ready("sink", "sleep 1; head -c 200000 | cksum", "--keep-open"),
          lambda env, b: run([CLI, "send", "-b", b], env, long), lambda b: shows(b, " 200000"))
@@ -303,6 +304,30 @@ def compare():
         pair("wait for a " + kind, lambda: new("new", "goes", "--", "sleep", "600"), act, fast=kind == "removed")
     for argv in ([kept], ["--json", kept], ["-s", "keeper", kept]):
         both("wait", *argv, fast=True)
+
+    def killed(b, how):
+        """b's program, by a signal, and then the shell that the core starts in its place"""
+        def pid():
+            return call("terminal.get", {"terminal": b[6:]})["pid"]
+        was = pid()
+        os.kill(was, how)
+        for name, done in (("just now", lambda: pid() != was), ("and replaced by a shell", lambda: pid() not in (was, None))):
+            end = time.monotonic() + 30
+            while not done() and time.monotonic() < end:
+                time.sleep(0.02)
+            yield name
+    ended = (1, b'{"exit_code":1,"error":"exit status 1"}\n', b"")
+    for how in (signal.SIGKILL, signal.SIGTERM):
+        b = new("new", "killed", "--", "sleep", "600")["block_ids"][0]
+        for when in killed(b, how):
+            for env in (SLOW, {}):
+                started()
+                check(f"wait for a program ended by {how.name} {when} {env}", ended, run([CLI, "wait", "--json", "--for", "20s", b], env))
+                check(f"wait for a program ended by {how.name} {when} {env}: answered by the core", not env, not started())
+    b = new("new", "plain")["block_ids"][0]
+    for when in ("at first", *list(killed(b, signal.SIGKILL))[1:]):
+        for env in (SLOW, {}):
+            check(f"wait for a plain shell, {when} {env}", (1, b"", b""), run([CLI, "wait", "--json", "--for", "300ms", b], env))
     for argv in (["nothere"], [], ["logs", "b"], ["--for", "1x", "logs"], ["-s", "work", "nothere"], ["-s", "nothere", "logs"], ["-s", "dup", "logs"], ["dup"],
                  ["--for", "200ms", "work"], ["--for", "200ms", "--json", "-s", "work", "1"], ["--help"], ["--for", "200ms", "-w", "9", "logs"]):
         both("wait", *argv, fast=False)
@@ -314,6 +339,23 @@ def compare():
         return p.communicate(timeout=60), p.returncode
     check("ctrl+c during wait", interrupted(SLOW), interrupted({}))
     check("ctrl+c that the caller ignores", interrupted(SLOW, True), interrupted({}, True))
+
+    def quit_at(ms):
+        p = subprocess.Popen([CLI, "wait", "--for", "5s", "logs"], env=full(SLOW), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(ms / 1000)
+        p.send_signal(signal.SIGINT)
+        return p.communicate(timeout=60)[1], p.returncode
+    # python can print a traceback, or drop the signal, until the script has set its own handler
+    with open(CLI) as f:
+        guard = next(n for n, line in enumerate(f, 1) if "_signal.signal(" in line)
+    for ms in (0, 5, 10, 20, 40, 80, 160, 320):
+        said = [quit_at(ms) for _ in range(20)]
+        late = [err for err, _ in said if b'rex-cli/rex"' in err or any(int(n) > guard for n in re.findall(rb'rex-cli/dactyl", line (\d+)', err))]
+        check(f"ctrl+c {ms} ms after rex starts", [], late)
+
+    for argv in (["ls"], ["config", "check"], ["skill", "show"], ["help"]):
+        p = subprocess.run(["sh", "-c", 'exec "$@" >&-', "sh", CLI, *argv], env=full(SLOW), stderr=subprocess.PIPE)
+        check(f"{argv} with stdout closed", (0, b""), (p.returncode, p.stderr))
 
     def into(env, target, *argv):
         if target == "closed":
@@ -327,6 +369,8 @@ def compare():
     for target in ("closed", "/dev/full"):
         for argv in (["ls"], ["ls", "--json"], ["capture", "-b", "logs"], ["wait", "--json", kept]):
             check(f"{argv} into {target}", into(SLOW, target, *argv), into({}, target, *argv))
+    for argv in (["skill", "show"], ["ls", "--help"], ["config", "check"]):
+        check(f"{argv} into closed", (b"", 0), into(SLOW, "closed", *argv))
 
     def on_terminal(env, *argv):
         import pty

@@ -783,6 +783,8 @@ def command(rex, verb, ctx, opts, pos):
         raise rex.Fail(rex.FAILED, "dactyl: %s" % e)
     except plugins.Error as e:
         raise rex.Fail(rex.FAILED, "dactyl: %s" % e)
+    except BrokenPipeError:
+        raise
     except OSError as e:
         raise rex.Fail(rex.FAILED, "dactyl: %s: %s" % (e.filename, e.strerror))
 

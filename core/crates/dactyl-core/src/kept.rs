@@ -1,7 +1,7 @@
 //! Lost kept terminals stay live without a holder until recovery starts.
 use crate::holder_proto as proto;
 use crate::runtime::{Core, now_ms};
-use crate::terminals::{KEEP_RETRY_MS, Terminal};
+use crate::terminals::{Ended, KEEP_RETRY_MS, Terminal};
 use std::io::{self, Write};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -23,6 +23,19 @@ impl Terminal {
         };
         self.restart_after_ms = now + self.restart_delay_ms;
         self.program_started_ms = None;
+    }
+
+    /// Before a replacement starts. A program that is resumed has not ended, nor has a plain shell.
+    fn remember_end(&mut self, shell: &[String], resuming: bool) {
+        if resuming || self.ended.is_some() || self.argv == shell {
+            return;
+        }
+        self.ended = self.reason.clone().map(|reason| Ended {
+            reason,
+            exit_code: self.exit_code,
+            signal: self.signal,
+            at_ms: self.restart_after_ms.saturating_sub(self.restart_delay_ms),
+        });
     }
 }
 
@@ -119,6 +132,7 @@ impl Core {
                 resume.rearmed = resuming;
                 resume.launch = launch;
             }
+            t.remember_end(&shell, resuming);
             t.resume = resume;
             t.scope = Some(scope);
             t.holder = Some(instance);
@@ -183,7 +197,29 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
-    use crate::terminals::{NewTerminal, Registry};
+    use crate::terminals::{Ended, NewTerminal, Registry};
+
+    #[test]
+    fn the_first_program_s_end_is_remembered_but_not_a_shell_s_or_a_resumed_program_s() {
+        let shell = vec!["sh".to_string()];
+        let lost = |argv: &str, resuming: bool| {
+            let mut reg = Registry::default();
+            let new = NewTerminal { argv: vec![argv.into()], keep: true, ..Default::default() };
+            let id = reg.create(new, 0).unwrap();
+            reg.finish(id, None, Some(9), "signaled", 100_000);
+            let t = reg.terminals.get_mut(&id).unwrap();
+            t.remember_end(&shell, resuming);
+            t.argv = shell.clone();
+            reg.finish(id, None, Some(15), "signaled", 200_000);
+            let t = reg.terminals.get_mut(&id).unwrap();
+            t.remember_end(&shell, false);
+            t.ended.clone()
+        };
+        let first = Ended { reason: "signaled".into(), exit_code: None, signal: Some(9), at_ms: 100_000 };
+        assert_eq!(lost("agent", false), Some(first));
+        assert_eq!(lost("sh", false), None);
+        assert_eq!(lost("agent", true), None);
+    }
 
     #[test]
     fn retries_back_off_forever_and_reset_only_after_a_stable_program() {

@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """rex-compatible command line for dactyl-core"""
 
+import posix
+import _signal
+
+# until rex can clean up after itself, ctrl+c only ends it
+if __name__ == "__main__" and _signal.getsignal(2) is _signal.default_int_handler:
+    _signal.signal(2, lambda *_: posix._exit(130))
+
 import glob
 import importlib
 import json
@@ -703,6 +710,13 @@ def exit_status(record):
     return 1 if code is None else code % 256
 
 
+def exit_payload(record):
+    payload = {"exit_code": exit_status(record)}
+    if payload["exit_code"]:
+        payload["error"] = f"exit status {payload['exit_code']}"
+    return payload, payload["exit_code"]
+
+
 def wait_exit(ctx, addr, deadline):
     stream = Core(ctx)
     try:
@@ -710,6 +724,12 @@ def wait_exit(ctx, addr, deadline):
         rec = next((t for t in snap.get("terminals", []) if t["address"] == addr), None)
         if rec is None:
             rec = ctx.core.call("terminal.get", {"terminal": addr})
+        ended = rec.get("ended")
+        # a killed program is live until a shell takes its place
+        if not ended and rec.get("state") == "live" and rec.get("reason") not in (None, "spawn_pending"):
+            ended = rec
+        if ended:
+            return exit_payload(ended)
         if rec.get("state") != "live":
             return {"exit_code": exit_status(rec)}, exit_status(rec)
         for message in stream.notifications(deadline):
@@ -717,10 +737,7 @@ def wait_exit(ctx, addr, deadline):
             if message["method"] != "event" or p.get("terminal") != addr:
                 continue
             if p.get("type") in ("finished", "lost"):
-                payload = {"exit_code": exit_status(p.get("data") or {})}
-                if payload["exit_code"]:
-                    payload["error"] = f"exit status {payload['exit_code']}"
-                return payload, payload["exit_code"]
+                return exit_payload(p.get("data") or {})
             if p.get("type") == "removed":
                 return {"exit_code": 1}, 1
         return None, FAILED
@@ -3417,8 +3434,22 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    quits = signal.getsignal(signal.SIGINT)
     try:
-        sys.exit(main(sys.argv[1:]))
+        if quits is not signal.SIG_IGN:
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+        # a caller can start it with these closed
+        sys.stdout = sys.stdout or open(os.devnull, "w")
+        sys.stderr = sys.stderr or open(os.devnull, "w")
+        try:
+            try:
+                code = main(sys.argv[1:])
+            except SystemExit as e:
+                code = e.code
+            sys.stdout.flush()
+            sys.exit(code)
+        finally:
+            signal.signal(signal.SIGINT, quits)
     except Fail as e:
         sys.stderr.write(shown(e.message, "\n\t") + "\n")
         sys.exit(e.code)
