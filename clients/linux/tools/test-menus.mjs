@@ -22,7 +22,7 @@ const herdr = {
   notify: (n) => app.notices.push(n),
   props: () => app.props,
   closeOverlay: () => { app.closed = true; },
-  openOverlay: () => "o1",
+  openOverlay: (o) => { app.opened = o; return "o1"; },
   shared: (k) => app.shared[k],
   setShared: (k, v) => { app.shared[k] = v; },
   appHome: () => "/app",
@@ -215,6 +215,10 @@ eq("one that needs options opens the form", [calls.length, app.ran, app.shared["
 view = opening([block]);
 view.options(view.items().find((i) => i.label === "Clock"));
 eq("any block's options can be asked for", [app.closed, app.ran.at(-1)?.[1].name, app.shared["dactyl.blocks.form"]?.flavor], [true, "dactyl-block-form", "a.b.clock"]);
+
+view = opening([{ ...block, settings: [{ name: "city" }] }]);
+view.options(view.items().find((i) => i.label === "Clock"));
+eq("one with settings of its own opens them", [app.opened?.mod, app.opened?.props], ["dactyl-settings", { section: "blocks", block: "a.b.clock" }]);
 
 const tabMenu = (list) => {
   const v = menu({ kind: "tab", target: { id: "tb1", space: "s1" } }, {}, { shared: { "dactyl.blocks": list } });

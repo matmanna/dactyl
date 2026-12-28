@@ -99,6 +99,15 @@ eq("a wrong one is refused and the old ones stay", [world.toasts.at(-1).title, f
 
 view.key({ key: "escape" }, cx);
 eq("escape goes back to the list", view.shown().map((r) => r.title), ["Browser", "Clock"]);
+host.props = () => ({ section: "blocks", block: "dev.dactyl.browser" });
+const asked = new Settings();
+host.checking = () => true;
+asked.init({}, cx);
+host.checking = () => false;
+asked.showAsked(cx);
+await Promise.all(jobs.splice(0));
+eq("opened for one block, settings start on its page", [asked.block?.flavor, asked.shown().map((r) => r.title).slice(0, 2)], ["dev.dactyl.browser", ["Browser", "Logins"]]);
+
 world.shared["dactyl.blocks"] = [];
 check("no blocks, no section", !view.sections().some(([id]) => id === "blocks"));
 

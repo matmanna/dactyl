@@ -8,6 +8,7 @@ import { askClose } from "./dactyl-close.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { blockRows } from "./dactyl-blocks.js";
+import { openSettings } from "./dactyl-open-settings.js";
 
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
@@ -42,7 +43,7 @@ export default class DactylPaneMenu extends View {
           run("mod.open", { name: "dactyl-palette" });
         },
         keep: Boolean(r.block),
-        options: r.block && !r.block.reason ? () => askOptions(r.block, { pane }) : null,
+        options: r.block && !r.block.reason ? () => (r.block.settings?.length ? openSettings("blocks", r.block.flavor) : askOptions(r.block, { pane })) : null,
       })),
       { id: "pm-close", label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) },
     ];

@@ -342,6 +342,13 @@ function screenEntries(list, bound) {
   });
   add(undefined, "Open settings", ["preferences"], 0);
   for (const [section, label] of SECTIONS) if (section !== "blocks" || blocks().length) add(section, `Settings: ${label.toLowerCase()}`, [section], -20);
+  for (const b of blocks()) {
+    if (!b.settings?.length) continue;
+    list.push({
+      id: `settings:block:${b.flavor}`, scope: "command", group: "Commands", title: `${b.title} settings`, where: "commands / app", topics: ["settings", "blocks"],
+      words: ["block", "options", ...b.settings.flatMap((f) => [f.label, ...(f.names ?? [])])], boost: -20, key: "", fn: () => { openSettings("blocks", b.flavor); },
+    });
+  }
 }
 
 function lookEntries(list) {

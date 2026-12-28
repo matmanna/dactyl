@@ -13,17 +13,19 @@ async function settingsOf(flavor, ...change) {
   return { fields: fieldsOf(schema), values };
 }
 
+export const showBlock = (screen, cx, b) => cx.spawn(async (cx) => {
+  try {
+    const found = await settingsOf(b.flavor);
+    if (!screen.pick && !screen.block && (screen.section === "blocks" || screen.query)) screen.openBlock(cx, { flavor: b.flavor, title: b.title, about: b.about, ...found });
+  } catch (e) {
+    notify({ title: `Could not read the settings of ${b.title}`, body: String(e?.message ?? e), level: "error" });
+  }
+});
+
 export function blockListRows(screen, add, button) {
   for (const b of blocks()) {
     const fields = b.settings ?? [];
-    const open = (cx) => cx.spawn(async (cx) => {
-      try {
-        const found = await settingsOf(b.flavor);
-        if (!screen.pick && !screen.block && (screen.section === "blocks" || screen.query)) screen.openBlock(cx, { flavor: b.flavor, title: b.title, about: b.about, ...found });
-      } catch (e) {
-        notify({ title: `Could not read the settings of ${b.title}`, body: String(e?.message ?? e), level: "error" });
-      }
-    });
+    const open = (cx) => showBlock(screen, cx, b);
     add("blocks", `block-${b.flavor}`, b.title, fields.length ? button("Change", open) : { type: "info" },
       { note: b.about, words: fields.flatMap((f) => [f.label, f.about, ...f.names]).join(" ") });
   }

@@ -13,6 +13,7 @@ import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { blockRows } from "./dactyl-blocks.js";
+import { openSettings } from "./dactyl-open-settings.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -126,7 +127,7 @@ export default class DactylMenu extends View {
         setShared("dactyl.palette.start", { query: ">", group: "Blocks", at: Date.now() });
         run("mod.open", { name: "dactyl-palette" });
       } }),
-      options: r.block && !r.block.reason ? () => askOptions(r.block, where) : null,
+      options: r.block && !r.block.reason ? () => (r.block.settings?.length ? openSettings("blocks", r.block.flavor) : askOptions(r.block, where)) : null,
     }));
   }
 

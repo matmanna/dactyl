@@ -15,8 +15,9 @@ export const SECTIONS = [
   ["about", "About"],
 ];
 
-export function openSettings(section) {
+// block is a block type's flavor: the blocks section then opens at that block's settings
+export function openSettings(section, block) {
   const open = shared("dactyl.settings.open");
   if (open) closeOverlay(open);
-  openOverlay({ mod: "dactyl-settings", kind: "dialog", width: 1, height: 1, frame: "none", props: { section } });
+  openOverlay({ mod: "dactyl-settings", kind: "dialog", width: 1, height: 1, frame: "none", props: { section, block } });
 }

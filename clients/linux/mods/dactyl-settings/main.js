@@ -18,7 +18,7 @@ import { KeysPanel } from "./keys-panel.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
 import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { behaviorRows } from "./rows-behavior.js";
-import { blockListRows, blockSettingRows } from "./rows-blocks.js";
+import { blockListRows, blockSettingRows, showBlock } from "./rows-blocks.js";
 import { blocks, loadBlocks } from "./dactyl-blockopen.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
@@ -82,7 +82,16 @@ export default class DactylSettings extends View {
       cx.notify();
       await loadSystem(this, cx);
     });
-    cx.spawn(async (cx) => { if (await loadBlocks()) cx.notify(); });
+    cx.spawn(async (cx) => {
+      if (await loadBlocks()) cx.notify();
+      this.showAsked(cx);
+    });
+  }
+
+  // a menu's Options button opens settings at one block
+  showAsked(cx) {
+    const asked = blocks().find((b) => b.flavor === props()?.block);
+    if (asked?.settings?.length) showBlock(this, cx, asked);
   }
 
   // a herdr-core window has no blocks
@@ -577,7 +586,7 @@ export default class DactylSettings extends View {
     const heading = this.pick ? this.pick.row.title : this.block ? this.block.title : searching ? "Results" : SECTIONS.find(([id]) => id === this.section)[1];
     // a wash of the text color, so the tile reads on every theme, see-through ones too
     const tile = `${t.foreground.slice(0, 7)}12`;
-    const nav = navItems(this.sections()).map(({ id, label, icon, gap }) => {
+    const nav = navItems(this.sections()).map(({ id, label, icon, gap, beta }) => {
       const on = id === this.section && !searching;
       return h_flex().id(`nav-${id}`).h(32).pl(4).pr(10).gap(10).flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
         .when(gap && !this.narrow, (e) => e.mt(10))
@@ -586,7 +595,9 @@ export default class DactylSettings extends View {
         .on_click((_e, cx) => this.go(cx, id))
         .child(div().size(24).flex_none().flex().items_center().justify_center().rounded(6).bg(tile)
           .child(svg(`mods/dactyl-settings/${icon}.svg`).size(14).text_color(on ? t.foreground : t.muted)))
-        .child(label);
+        .child(label)
+        .when(beta, (e) => e.child(div().id(`nav-${id}-beta`).h(16).px(5).flex().flex_none().items_center().rounded(4).bg(tile)
+          .text_size(10).font_medium().text_color(t.muted).child("Beta")));
     });
     if (this.reveal && rows.length && !this.keyboard()) {
       this.reveal = false;
