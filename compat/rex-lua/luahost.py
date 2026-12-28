@@ -2345,12 +2345,25 @@ class Host(rexasks.Asks, rexlayers.Layers):
             return {"records": termstate.records(t)}
         raise Failure("terminal." + name + " is not possible yet: dactyl-core has no such call")
 
+    def holds_pastes(self, addr):
+        if not {"terminal_modes", "terminal_write"} <= set(self.features):
+            return False
+        modes = self.core.call("terminal.modes", {"terminal": addr}).get("modes") or []
+        return any(m.get("mode") == 2004 and m.get("on") for m in modes)
+
     def block_event(self, args):
         addr = self.resolve(args.get("block_id"))
         ev = args.get("event") or {}
         payload = ev.get("payload") or {}
         if ev.get("type") == "paste":
             text = str(payload.get("text") or "")
+            if not self.holds_pastes(addr):
+                # without the paste marks a program takes these as keys, and a shell runs each line
+                text = text.rstrip("\r\n")
+                if re.search(r"[\x00-\x08\x0a-\x1f\x7f]", text):
+                    raise Failure("paste_refused: the program has not turned on bracketed paste, so it would act on the line breaks or control keys in this text. nothing was sent")
+            if not text:
+                return {}
             if "terminal_write" in self.features:
                 self.core.call("terminal.write", {"terminal": addr, "parts": [{"paste": text}], "force": True})
             else:

@@ -124,7 +124,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | `rex.call("hosts.list")` | `machine.list`, as `{ hosts }` | partial: the fields are dactyl's |
 | `rex.call("server.whoami")` | the user of this process | partial: `principal` has `display`, `transport` and `uid`, `account` is that user's name |
 | `rex.call("block.close", ...)` | `terminal.kill` then `terminal.rm` | works |
-| `rex.call("block.event", ...)` | `paste` and `key` events. a key takes rex's names (`key_h`, `digit_1`, `arrow_up`) with `mods` and `text` | partial: a `release` does nothing. no `mouse`, `wheel`, `focus` |
+| `rex.call("block.event", ...)` | `paste` and `key` events. a key takes rex's names (`key_h`, `digit_1`, `arrow_up`) with `mods` and `text`. a paste is not submitted: with bracketed paste off its final line ends are dropped, and text with more lines or control keys gives `paste_refused` | partial: a `release` does nothing. no `mouse`, `wheel`, `focus` |
 | `rex.call("block.method", ...)` | the terminal methods below | works |
 | `rex.block.call(creator, method, args)` | same | works |
 | `rex.block()` | the current block, raises when there is none | works |
