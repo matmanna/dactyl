@@ -7,7 +7,7 @@ import {
 } from "herdr";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
-import { paneLabel } from "./dactyl-bar.js";
+import { eachOnce, paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -175,7 +175,7 @@ function setAppearance(value) {
 
 function placeEntries(list) {
   const all = panes().map(asBlock);
-  for (const s of spaces()) {
+  for (const s of eachOnce(spaces())) {
     const tabs = s.tabs ?? [];
     const words = [s.branch, baseName(s.folder), s.machine];
     const shown = tabs.find((t) => t.active) ?? tabs[0];

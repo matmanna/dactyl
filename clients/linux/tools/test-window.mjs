@@ -1,5 +1,5 @@
 // run: node clients/linux/tools/test-window.mjs
-import { tabsInBar, unlistedSession, dismissedByThisPress, paneLabel } from "../shared/dactyl-bar.js";
+import { eachOnce, tabsInBar, unlistedSession, dismissedByThisPress, paneLabel } from "../shared/dactyl-bar.js";
 import { noticeOf } from "../shared/dactyl-notice.js";
 import { eq, finish } from "./harness.mjs";
 
@@ -14,6 +14,10 @@ eq("folded with two tabs is unlisted", unlistedSession(two, true, false), "s");
 eq("unfolded is listed", unlistedSession(two, false, false), null);
 eq("folded with one tab is listed: the row is the tab", unlistedSession({ id: "s", tabs: [{}] }, true, false), null);
 eq("a folded group unlists its session", unlistedSession({ id: "s", tabs: [{}] }, false, true), "s");
+
+const near = { id: "sp1" }, far = { id: "box/sp1", machine: "box" }, own = { id: "box/sp2", machine: "box" };
+eq("a session with a tab on a machine is listed once", eachOnce([near, far, own]), [near, own]);
+eq("unless it is the one shown there", eachOnce([near, { ...far, active: true }]).length, 2);
 
 eq("the press that dismissed a popup does not reopen it", dismissedByThisPress({ at: 1000 }, undefined, 1000), true);
 eq("shared state turns a missing owner into null", dismissedByThisPress({ at: 1000, of: null }, undefined, 1000), true);

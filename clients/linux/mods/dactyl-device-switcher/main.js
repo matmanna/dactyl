@@ -8,6 +8,7 @@ import { agentStates, mostUrgent, lineOf, rowMark, aboveBar, thisComputer } from
 import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
+import { eachOnce } from "./dactyl-bar.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -74,7 +75,7 @@ export default class DactylDeviceSwitcher extends View {
 
   panel(cx) {
     const t = theme();
-    const list = spaces();
+    const list = eachOnce(spaces());
     const allPanes = panes();
     const bySpace = new Map();
     for (const a of agents()) if (a.space) bySpace.set(a.space, [...(bySpace.get(a.space) ?? []), a]);

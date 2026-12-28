@@ -8,7 +8,7 @@ import { activityCards } from "./dactyl-activity-cards.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
-import { unlistedSession } from "./dactyl-bar.js";
+import { eachOnce, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
@@ -72,7 +72,7 @@ export default class DactylStudioSidebar extends View {
     this.filter = InputState.new({ placeholder: "Filter sessions" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.filter.on("submit", (_e, cx) => {
-      const first = spaces().find((s) => matchesFilter(s, this.needle()));
+      const first = eachOnce(spaces()).find((s) => matchesFilter(s, this.needle()));
       if (first) run("space.select", { id: first.id });
       this.endFilter(cx);
     });
@@ -339,7 +339,7 @@ export default class DactylStudioSidebar extends View {
     }
     this.tellBar();
     const needle = this.needle();
-    const list = spaces().filter((s) => matchesFilter(s, needle));
+    const list = eachOnce(spaces()).filter((s) => matchesFilter(s, needle));
     const allPanes = panes();
     const agentList = agents();
     const agentsBySpace = new Map();
