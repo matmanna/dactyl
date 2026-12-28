@@ -339,6 +339,20 @@ def compare():
     check("ctrl+c during wait", interrupted(SLOW), interrupted({}))
     check("ctrl+c that the caller ignores", interrupted(SLOW, True), interrupted({}, True))
 
+    def quit_at(ms):
+        p = subprocess.Popen([CLI, "wait", "logs"], env=full(SLOW), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(ms / 1000)
+        p.send_signal(signal.SIGINT)
+        return p.communicate(timeout=60)[1], p.returncode
+    # python starting, up to the first line of its script (line 0), is not rex's to guard
+    ours = re.compile(rb'rex-cli/(rex|dactyl)", line [1-9]')
+    for ms in (0, 5, 10, 20, 40, 80, 160, 320):
+        check(f"ctrl+c {ms} ms after rex starts", [], [err for err, _ in (quit_at(ms) for _ in range(20)) if ours.search(err)])
+
+    for argv in (["ls"], ["config", "check"], ["skill", "show"], ["help"]):
+        p = subprocess.run(["sh", "-c", 'exec "$@" >&-', "sh", CLI, *argv], env=full(SLOW), stderr=subprocess.PIPE)
+        check(f"{argv} with stdout closed", (0, b""), (p.returncode, p.stderr))
+
     def into(env, target, *argv):
         if target == "closed":
             r, out = os.pipe()
@@ -351,6 +365,8 @@ def compare():
     for target in ("closed", "/dev/full"):
         for argv in (["ls"], ["ls", "--json"], ["capture", "-b", "logs"], ["wait", "--json", kept]):
             check(f"{argv} into {target}", into(SLOW, target, *argv), into({}, target, *argv))
+    for argv in (["skill", "show"], ["ls", "--help"]):
+        check(f"{argv} into closed", (b"", 0), into(SLOW, "closed", *argv))
 
     def on_terminal(env, *argv):
         import pty

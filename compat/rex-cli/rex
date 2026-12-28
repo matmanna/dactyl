@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """rex-compatible command line for dactyl-core"""
 
+import posix
+import _signal
+
+# until rex can clean up after itself, ctrl+c only ends it
+if __name__ == "__main__" and _signal.getsignal(2) is _signal.default_int_handler:
+    _signal.signal(2, lambda *_: posix._exit(130))
+
 import glob
 import importlib
 import json
@@ -3224,8 +3231,22 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    quits = signal.getsignal(signal.SIGINT)
     try:
-        sys.exit(main(sys.argv[1:]))
+        if quits is not signal.SIG_IGN:
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+        # a caller can start it with these closed
+        sys.stdout = sys.stdout or open(os.devnull, "w")
+        sys.stderr = sys.stderr or open(os.devnull, "w")
+        try:
+            try:
+                code = main(sys.argv[1:])
+            except SystemExit as e:
+                code = e.code
+            sys.stdout.flush()
+            sys.exit(code)
+        finally:
+            signal.signal(signal.SIGINT, quits)
     except Fail as e:
         sys.stderr.write(shown(e.message, "\n\t") + "\n")
         sys.exit(e.code)
