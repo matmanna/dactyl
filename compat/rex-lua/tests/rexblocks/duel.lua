@@ -31,6 +31,7 @@ rex.block_type{
     end,
   },
   methods = {
+    ping = function(self) self:emit("moved", { square = "ping" }) end,
     history = { title = "History", run = function(self, _, ctx) return { moves = self.state.moves, ctx = type(ctx) } end },
   },
   draw = function(self, frame)

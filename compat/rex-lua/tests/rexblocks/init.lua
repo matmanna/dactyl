@@ -5,4 +5,5 @@ rex.plugin{ name = "deck", module = "deck" }
 rex.plugin{ name = "ask-card", module = "card" }
 rex.plugin{ name = "duel", module = "duel", settings = { engine = { "sh", "-c", "read a; echo reply $a; read b" } } }
 rex.plugin{ name = "panes", module = "panes" }
+rex.plugin{ name = "late", module = "late" }
 rex.plugin{ name = "broken", module = "broken" }
