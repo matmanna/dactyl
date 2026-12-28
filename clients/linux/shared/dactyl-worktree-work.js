@@ -25,7 +25,13 @@ export async function removeWorktree({ path, main, machine, branch, withBranch }
   if (gone.code !== 0) throw new Error(`The worktree is deleted. Its branch ${branch} stays: ${gitError(gone)}`);
 }
 
-export async function renameWorktree({ path, to, main, machine, branch, name }) {
+// the core looks at its terminals' folders twice a second, and until then they seem to be in none
+async function settled(path, cx) {
+  const old = (p) => p.cwd === path || p.cwd?.startsWith(`${path}/`);
+  for (let i = 0; i < 40 && panes().some(old); i++) await cx.sleep(50);
+}
+
+export async function renameWorktree({ path, to, main, machine, branch, name }, cx) {
   const at = { cwd: main, on: machine, timeout: 120000 };
   const inside = sessionsIn(await listed(at), path, spaces(), machine, panes());
   const move = (from, into) => git(["worktree", "move", "--", from, into], at);
@@ -42,4 +48,5 @@ export async function renameWorktree({ path, to, main, machine, branch, name }) 
     throw new Error(back ? gitError(done) : `Its folder is now ${to.split("/").pop()}, but the branch kept its name: ${gitError(done)}`);
   }
   for (const s of inside) if (s.named && s.name === branch) run("space.rename", { id: s.id, name });
+  if (to !== path && !machine) await settled(path, cx);
 }

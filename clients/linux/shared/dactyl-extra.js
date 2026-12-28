@@ -216,12 +216,12 @@ export class ExtraCommands {
     run("mod.open", { name: "dactyl-worktrees" });
   }
 
-  async worktreeGo() {
+  async worktreeGo(cx) {
     const job = shared(JOB);
     setShared(JOB, null);
     if (!job || Date.now() - job.at > 60000) return;
     let error = "";
-    try { await (job.verb === "rename" ? renameWorktree : removeWorktree)(job); } catch (e) { error = String(e?.message ?? e); }
+    try { await (job.verb === "rename" ? renameWorktree : removeWorktree)(job, cx); } catch (e) { error = String(e?.message ?? e); }
     setShared(DONE, { at: job.at, error });
     if (error && shared(WATCHED) !== job.at) say(job.verb === "rename" ? `${job.branch} not renamed` : `Deleting ${job.title}`, error, "error");
   }
@@ -248,7 +248,7 @@ export class ExtraCommands {
     else if (command === "worktree_new") this.worktrees("new");
     else if (command === "worktree_rename") this.worktrees("rename");
     else if (command === "worktree_delete") this.worktrees("delete");
-    else if (command === "worktree_go") this.worktreeGo();
+    else if (command === "worktree_go") cx.spawn((cx) => this.worktreeGo(cx));
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimizeFloat();
     else if (command === "float_min_all") this.minimizeAll();

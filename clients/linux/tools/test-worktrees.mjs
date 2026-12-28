@@ -35,11 +35,13 @@ globalThis.H = {
   exec: async (command, args, { cwd } = {}) => {
     const r = sh(command, args, cwd);
     if (r.error) throw r.error;
+    const [from, to] = args.includes("move") && r.status === 0 ? args.slice(-2) : [];
+    if (from) for (const p of state.panes) if (p.cwd === from) setTimeout(() => { p.cwd = to; }, 5);
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   },
   run: (command, args) => {
     state.ran.push([command, args]);
-    if (command.startsWith("dactyl-topbar.")) commands.run(command.slice(14));
+    if (command.startsWith("dactyl-topbar.")) commands.run(command.slice(14), cx);
     if (command === "space.close") state.spaces = state.spaces.filter((s) => s.id !== args.id);
     if (command === "space.rename") state.spaces.find((s) => s.id === args.id).name = args.name;
   },
@@ -66,7 +68,7 @@ class Driver {
   static async open(cwd, start) {
     state.focus = { cwd, space: null, pane: null };
     state.closed = false;
-    if (start) commands.run(start);
+    if (start) commands.run(start, cx);
     const d = new Driver();
     d.view = new List();
     d.view.appear = {};
@@ -172,6 +174,7 @@ const commit = (at) => G(at, "commit", "-q", "--allow-empty", "-m", `more ${++sa
   const to = folder(at, "feat/basket");
   check("enter renames the branch and the folder, with its changes", !d.view.problem && !existsSync(folder(at, "feat/cart")) && existsSync(join(to, "new.txt")) && G(to, "branch", "--show-current") === "feat/basket" && !branches(at).includes("feat/cart"), d.view.problem);
   check("and the session named after the branch, no other", state.spaces.map((s) => s.name).join() === "shop,feat/basket,my name");
+  check("whose terminal is found there at once", d.view.sessions(to).length === 2);
   check("the list stays open on it", !state.closed && d.view.rows()[d.view.sel].title === "feat/basket" && d.view.rows()[d.view.sel].here);
 
   await d.pick("fix/totals");
@@ -329,7 +332,7 @@ const commit = (at) => G(at, "commit", "-q", "--allow-empty", "-m", `more ${++sa
   G(at, "worktree", "add", "-q", folder(at, "feat/cart"), "feat/cart");
   writeFileSync(join(folder(at, "feat/cart"), "late.txt"), "");
   state.shared["dactyl.worktree.job"] = { verb: "delete", path: folder(at, "feat/cart"), main: at, machine: null, branch: "feat/cart", title: "feat/cart", at: Date.now() };
-  await commands.worktreeGo();
+  await commands.worktreeGo(cx);
   check("a failure after the list is closed is a notice", state.told.at(-1)?.body === "It has changes that are not committed", state.told);
 }
 finish();
