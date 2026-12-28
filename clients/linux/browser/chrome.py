@@ -4,8 +4,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 NAMES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge-stable")
+
+
+# dash, the sh of debian and ubuntu, takes one digit in 3<&10
+MOVE = "import os, sys; r, w = int(sys.argv[1]), int(sys.argv[2]); os.dup2(r, 3); os.dup2(w, 4); os.close(r); os.close(w); os.execv(sys.argv[3], sys.argv[3:])"
 
 
 class Closed(Exception):
@@ -35,12 +40,12 @@ class Chrome:
     def __init__(self, binary, profile, width, height):
         to_r, to_w = os.pipe()
         from_r, from_w = os.pipe()
-        # chrome reads 3 and writes 4. numbers from 10 up cannot be the shell's own 3 or 4
+        # chrome reads 3 and writes 4. numbers from 10 up cannot be 3 or 4 themselves
         r = fcntl.fcntl(to_r, fcntl.F_DUPFD, 10)
         w = fcntl.fcntl(from_w, fcntl.F_DUPFD, 10)
         try:
             self.proc = subprocess.Popen(
-                ["sh", "-c", f'exec "$@" 3<&{r} 4>&{w}', "sh", binary, *arguments(profile, width, height)],
+                [sys.executable, "-I", "-S", "-c", MOVE, str(r), str(w), binary, *arguments(profile, width, height)],
                 pass_fds=(r, w), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 start_new_session=True)
         finally:
