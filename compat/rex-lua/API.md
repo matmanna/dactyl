@@ -229,7 +229,7 @@ the limits are checked between calls to dactyl-core, so one call that blocks in 
 
 rex calls this experimental and has not documented it. its changelog for server 1.1.0-preview.2 to preview.4 gives names and a few behaviours, and no signatures. the shapes marked "as preview.4" were seen on 2026-12-24 by loading block files of our own in rex 1.1.0-preview.4 on this laptop. `dactyl-block` runs a block as a program in a dactyl terminal.
 
-blocks of public rex plugins were read, and not run, to learn the shapes they use. rows marked "from notes" follow what other people wrote down about preview.4 ([beads.rex](https://github.com/majorgreys/beads.rex), [clutch.rex](https://github.com/kevinswiber/clutch.rex), [joshblack/dotfiles](https://github.com/joshblack/dotfiles)), and were not compared with rex here. blocks of the same shapes, written for dactyl, run in [tests/rex_blocks.py](tests/rex_blocks.py).
+blocks of public rex plugins were read to learn the shapes they use. the one of [rex-pack](https://github.com/boundsj/rex-pack) ran unchanged in a sandbox on 2026-12-28: it drew, answered a call and took a key. the others were not run. rows marked "from notes" follow what other people wrote down about preview.4 ([beads.rex](https://github.com/majorgreys/beads.rex), [clutch.rex](https://github.com/kevinswiber/clutch.rex), [joshblack/dotfiles](https://github.com/joshblack/dotfiles)), and were not compared with rex here. blocks of the same shapes, written for dactyl, run in [tests/rex_blocks.py](tests/rex_blocks.py).
 
 states in this section:
 
