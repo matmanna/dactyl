@@ -5,7 +5,7 @@ import { check, eq, fakeClock, fakeHost, finish } from "./harness.mjs";
 
 const screens = Object.fromEntries(JSON.parse(readFileSync(new URL("../../../services/bridge/screens.json", import.meta.url))).map((s) => [s.label, s]));
 const clock = fakeClock();
-const world = { all: [], screen: {}, ran: [], execs: [], result: { code: 0, stdout: "sent\n", stderr: "" }, shared: {}, core: "dactyl" };
+const world = { all: [], screen: {}, ran: [], execs: [], argv: [], files: {}, result: { code: 0, stdout: "sent\n", stderr: "" }, shared: {}, core: "dactyl" };
 globalThis.H = {
   terminals: () => world.all.map((t) => ({ ...t, status_ms: null })), agents: () => world.all.map((t) => ({ address: t.address, space_name: t.address, since: t.status_ms, report: t.report, status: t.report?.state })),
   panes: () => [{ pane: "p9", focused: true, terminal: "t9" }], spaces: () => [], machines: () => [], theme: () => ({}),
@@ -15,7 +15,14 @@ globalThis.H = {
   },
   run: (name, args) => world.ran.push([name, args]),
   shared: (k) => world.shared[k], setShared: (k, v) => { world.shared[k] = v; },
-  exec: async (command, args) => { world.execs.push([command, ...args]); return world.result; },
+  exec: async (command, args) => {
+    world.argv.push([command, ...args]);
+    if (args[1]?.includes("mktemp")) return { code: 0, stdout: "/run/dactyl-reply.1\n", stderr: "" };
+    if (command === "rm") { delete world.files[`${args[1]}/text`]; return { code: 0, stdout: "", stderr: "" }; }
+    world.execs.push([...args.slice(4), world.files[args[3]]]);
+    return world.result;
+  },
+  writeTextFile: async (path, text) => { world.files[path] = text; },
   window: () => ({}), appHome: () => "/app", home: () => "/home/demo", checking: () => false, settings: () => ({}), layoutOptions: () => ({}), layout: () => null,
   readTextFile: async (f) => (f.endsWith("/core") ? world.core : null),
 };
@@ -126,7 +133,9 @@ r.send(cx);
 await settle();
 const id = `${H.agents().find((a) => a.address === "t3").since}-00000000`;
 eq("one enter runs the command once, for the turn that was read", world.execs.splice(0),
-  [["/home/demo/.local/bin/dactyl", "prompts", "reply", `--id=${id}`, "--", "t3", "add a test\nthen push"]]);
+  [["/home/demo/.local/bin/dactyl", "prompts", "reply", `--id=${id}`, "t3", "-", "add a test\nthen push"]]);
+check("the text is on no command line", world.argv.length === 3 && !world.argv.flat().some((a) => a.includes("add a test")), world.argv);
+eq("and in no file afterwards", world.files, {});
 check("a refusal is in the card", words(card("t3")).includes("The agent is working, so nothing was sent"));
 eq("and the text stays", [r.open, r.input.value()], ["t3", "add a test\nthen push"]);
 world.result = { code: 0, stdout: "sent\n", stderr: "" };

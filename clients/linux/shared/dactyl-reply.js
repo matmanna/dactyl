@@ -1,7 +1,7 @@
 // the keyboard in the activity list, and text typed in a card and sent to its agent
 import { TextareaState } from "gpui-base";
 import { run, panes, shared, checking } from "herdr";
-import { dactyl, onCore, lastLine } from "./dactyl-command.js";
+import { dactylWith, onCore, lastLine } from "./dactyl-command.js";
 import { answer, promptOf, replyTo } from "./dactyl-prompt.js";
 
 export const ASKED = "dactyl.activity.keys";
@@ -138,7 +138,7 @@ export class Replies {
     cx.spawn(async (cx) => {
       let wrong = null;
       try {
-        const r = await dactyl(["prompts", "reply", ...(read ? [`--id=${read}`] : []), "--", address, text], { timeout: 45000 });
+        const r = await dactylWith(text, ["prompts", "reply", ...(read ? [`--id=${read}`] : []), address, "-"], { timeout: 45000 });
         if (r.code !== 0) wrong = lastLine(r) || "nothing was sent";
       } catch (e) {
         wrong = String(e?.message ?? e);
