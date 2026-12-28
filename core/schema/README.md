@@ -220,7 +220,8 @@ the claim and retries if kept, or finishes if keep was disabled.
 
 `reason` on a finished terminal: `exited`, `killed`, `server_stop`,
 `host_shutdown`, `holder_lost`, `stopped_by_restart`. Kept live records may
-also have `reason: "signaled"` while waiting for a new shell. `seq` rises by one per event, in order. A `heartbeat`
+also have `reason: "signaled"` while waiting for a new shell. Once a shell has replaced its
+first program, `ended` says how that one was lost: `{reason, exit_code, signal, at_ms}`. `seq` rises by one per event, in order. A `heartbeat`
 arrives every 15 s with the current `seq` (when no events are queued for you). A subscriber that falls behind
 gets `missed` with a fresh snapshot: drop events whose `seq` is not above
 it. `seq` restarts with each core process; take a fresh snapshot after

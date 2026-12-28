@@ -10,6 +10,15 @@ pub const RETAIN_MS: u64 = 24 * 60 * 60 * 1000;
 pub const MAX_FINISHED: usize = 500;
 pub const KEEP_RETRY_MS: u64 = 1500;
 
+/// The end of a kept terminal's first program (`reason` as in the terminal).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Ended {
+    pub reason: String,
+    pub exit_code: Option<i32>,
+    pub signal: Option<i32>,
+    pub at_ms: u64,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 pub struct Terminal {
     /// `t7`: this terminal forever on this core.
@@ -48,6 +57,9 @@ pub struct Terminal {
     /// died by signal without an exit code), holder_lost (its holder
     /// died), stopped_by_restart (nothing ran it any more after a restart).
     pub reason: Option<String>,
+    /// How the program it was started with was lost, once a shell has taken its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Ended>,
     pub created_ms: u64,
     pub finished_ms: Option<u64>,
     /// "exact", or "inexact" after a core crash (older history may be missing).
@@ -305,6 +317,7 @@ impl Registry {
                 exit_code: None,
                 signal: None,
                 reason: None,
+                ended: None,
                 created_ms: now_ms,
                 finished_ms: None,
                 screen: "exact".into(),

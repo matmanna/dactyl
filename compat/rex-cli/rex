@@ -697,6 +697,13 @@ def exit_status(record):
     return 1 if code is None else code % 256
 
 
+def exit_payload(record):
+    payload = {"exit_code": exit_status(record)}
+    if payload["exit_code"]:
+        payload["error"] = f"exit status {payload['exit_code']}"
+    return payload, payload["exit_code"]
+
+
 def wait_exit(ctx, addr, deadline):
     stream = Core(ctx)
     try:
@@ -704,6 +711,12 @@ def wait_exit(ctx, addr, deadline):
         rec = next((t for t in snap.get("terminals", []) if t["address"] == addr), None)
         if rec is None:
             rec = ctx.core.call("terminal.get", {"terminal": addr})
+        ended = rec.get("ended")
+        # a killed program is live until a shell takes its place
+        if not ended and rec.get("state") == "live" and rec.get("reason") not in (None, "spawn_pending"):
+            ended = rec
+        if ended:
+            return exit_payload(ended)
         if rec.get("state") != "live":
             return {"exit_code": exit_status(rec)}, exit_status(rec)
         for message in stream.notifications(deadline):
@@ -711,10 +724,7 @@ def wait_exit(ctx, addr, deadline):
             if message["method"] != "event" or p.get("terminal") != addr:
                 continue
             if p.get("type") in ("finished", "lost"):
-                payload = {"exit_code": exit_status(p.get("data") or {})}
-                if payload["exit_code"]:
-                    payload["error"] = f"exit status {payload['exit_code']}"
-                return payload, payload["exit_code"]
+                return exit_payload(p.get("data") or {})
             if p.get("type") == "removed":
                 return {"exit_code": 1}, 1
         return None, FAILED

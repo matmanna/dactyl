@@ -167,6 +167,38 @@
       "Empty": {
         "type": "object"
       },
+      "Ended": {
+        "description": "The end of a kept terminal's first program (`reason` as in the terminal).",
+        "properties": {
+          "at_ms": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "exit_code": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "signal": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "at_ms"
+        ],
+        "type": "object"
+      },
       "ExecResult": {
         "properties": {
           "code": {
@@ -1569,6 +1601,17 @@
             "default": false,
             "type": "boolean"
           },
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ended"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the program it was started with was lost, once a shell has taken its place."
+          },
           "exit_code": {
             "format": "int32",
             "type": [
@@ -2094,6 +2137,17 @@
           "die_with_parent": {
             "default": false,
             "type": "boolean"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ended"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the program it was started with was lost, once a shell has taken its place."
           },
           "exit_code": {
             "format": "int32",

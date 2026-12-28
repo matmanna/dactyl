@@ -160,6 +160,9 @@ fn signal_death_is_lost_only_when_kept() {
     assert_eq!(event["params"]["data"]["reason"], "signaled");
     assert_pending_input(&s, &t);
     wait_until("fresh shell after signal", || get(&s, &t)["pid"].as_i64().is_some_and(|p| p != old));
+    let r = get(&s, &t);
+    assert_eq!((&r["state"], &r["signal"], &r["reason"]), (&"live".into(), &().into(), &().into()));
+    assert_eq!((&r["ended"]["signal"], &r["ended"]["reason"]), (&libc::SIGTERM.into(), &"signaled".into()));
     let t = run(&s, &["sleep", "100"]);
     unsafe {
         libc::kill(get(&s, &t)["pid"].as_i64().unwrap() as i32, libc::SIGTERM);

@@ -303,6 +303,30 @@ def compare():
         pair("wait for a " + kind, lambda: new("new", "goes", "--", "sleep", "600"), act, fast=kind == "removed")
     for argv in ([kept], ["--json", kept], ["-s", "keeper", kept]):
         both("wait", *argv, fast=True)
+
+    def killed(b, how):
+        """b's program, by a signal, and then the shell that the core starts in its place"""
+        def pid():
+            return call("terminal.get", {"terminal": b[6:]})["pid"]
+        was = pid()
+        os.kill(was, how)
+        for name, done in (("just now", lambda: pid() != was), ("and replaced by a shell", lambda: pid() not in (was, None))):
+            end = time.monotonic() + 30
+            while not done() and time.monotonic() < end:
+                time.sleep(0.02)
+            yield name
+    ended = (1, b'{"exit_code":1,"error":"exit status 1"}\n', b"")
+    for how in (signal.SIGKILL, signal.SIGTERM):
+        b = new("new", "killed", "--", "sleep", "600")["block_ids"][0]
+        for when in killed(b, how):
+            for env in (SLOW, {}):
+                started()
+                check(f"wait for a program ended by {how.name} {when} {env}", ended, run([CLI, "wait", "--json", "--for", "20s", b], env))
+                check(f"wait for a program ended by {how.name} {when} {env}: answered by the core", not env, not started())
+    b = new("new", "plain")["block_ids"][0]
+    for when in ("at first", *list(killed(b, signal.SIGKILL))[1:]):
+        for env in (SLOW, {}):
+            check(f"wait for a plain shell, {when} {env}", (1, b"", b""), run([CLI, "wait", "--json", "--for", "300ms", b], env))
     for argv in (["nothere"], [], ["logs", "b"], ["--for", "1x", "logs"], ["-s", "work", "nothere"], ["-s", "nothere", "logs"], ["-s", "dup", "logs"], ["dup"],
                  ["--for", "200ms", "work"], ["--for", "200ms", "--json", "-s", "work", "1"], ["--help"], ["--for", "200ms", "-w", "9", "logs"]):
         both("wait", *argv, fast=False)
