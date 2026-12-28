@@ -54,7 +54,7 @@ export default class DactylMenu extends View {
       } catch {}
       cx.notify();
     });
-    if (props()?.tab === "pane" || props()?.kind === "tab") cx.spawn(async (cx) => {
+    if (props()?.tab === "pane" || ["tab", "open"].includes(props()?.kind)) cx.spawn(async (cx) => {
       if (await loadBlocks()) cx.notify();
     });
   }
@@ -146,6 +146,14 @@ export default class DactylMenu extends View {
           : { label: "Put tab away", go: () => run("tab.settle", { id }) },
         ...this.blockItems({ space: p.target.space, place: "tab" }, "New tab with"),
         { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },
+      ];
+    }
+    if (p.kind === "open") {
+      const { place = "right", pane, space } = p.target ?? {};
+      const [command, args] = place === "tab" ? ["tab.new", space ? { space } : {}] : ["pane.split", { direction: place, pane }];
+      return [
+        { label: "Terminal", key: shortcut(command, args), go: () => run(command, args) },
+        ...this.blockItems({ pane, space, place }, "Blocks"),
       ];
     }
     if (p.kind === "away") {

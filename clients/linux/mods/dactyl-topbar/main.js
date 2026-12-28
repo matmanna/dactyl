@@ -327,6 +327,10 @@ export default class DactylTopbar extends View {
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .active((s) => s.opacity(0.8))
         .on_click(() => run("tab.new"))
+        .on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "open", target: { place: "tab", space: active?.id } } });
+        })
         .child(svg("mods/dactyl-topbar/plus.svg").size(16))
     );
     if (inBar && away.length) {
