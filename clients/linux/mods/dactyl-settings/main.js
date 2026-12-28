@@ -27,6 +27,7 @@ import { loadSystem, systemRows } from "./rows-system.js";
 
 const NARROW = 600;
 const TILE = 100;
+const UNREAD_MS = 1000;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
 const settingsFile = () => `${appHome()}/settings.json`;
 const OPTION_WORDS = { auto: "When sidebar is hidden", system: "System" };
@@ -492,8 +493,9 @@ export default class DactylSettings extends View {
       this.go(cx, turned(this.sections().map(([id]) => id), this.section, k === "pageup" ? -1 : 1, true));
     } else if (this.sel >= 0 && this.handle.is_focused() && (k === "left" || k === "right")) {
       if (rows[this.sel]) this.nudge(cx, rows[this.sel], k === "right" ? 1 : -1);
-    } else if (this.sel >= 0 && this.handle.is_focused() && (k === "enter" || k === "space")) this.act(cx, rows[this.sel]);
-    else if (this.handle.is_focused() && (e.key_char || k === "backspace")) {
+    } else if (this.sel >= 0 && this.handle.is_focused() && (k === "enter" || k === "space")) {
+      if (!rows[this.sel]?.pinned || this.fresh(e)) this.act(cx, rows[this.sel]);
+    } else if (this.handle.is_focused() && (e.key_char || k === "backspace")) {
       const next = k === "backspace" ? this.query.slice(0, -1) : this.query + e.key_char;
       this.input.set_value(next);
       this.input.set_selected_range({ start: next.length, end: next.length });
@@ -503,6 +505,14 @@ export default class DactylSettings extends View {
       cx.notify();
     } else return;
     cx.stop_propagation();
+  }
+
+  // the press that opened the page can still be down, and x11 sends a held key as new presses:
+  // one counts after a second with the page drawn and no other press
+  fresh(e) {
+    const { quiet = Infinity } = this.block;
+    this.block.quiet = Date.now();
+    return !e.is_held && Date.now() - quiet >= UNREAD_MS;
   }
 
   control(t, row) {
@@ -627,6 +637,7 @@ export default class DactylSettings extends View {
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.back(cx)).child("Back")));
     const said = this.pick ? this.pick.row.message : this.block?.about;
     const inList = rows.filter((r) => !r.pinned);
+    if (inList.length < rows.length) this.block.quiet ??= Date.now();
     const foot = rows.slice(inList.length).map((r, i) => this.line(t, r, inList.length + i, true));
     const list = this.keyboard() ? this.keys.render(t, cx) : this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : this.block ? "block" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
       .overflow_y_scroll())
