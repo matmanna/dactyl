@@ -71,7 +71,8 @@ code, out, err = run(BLOCK, "types", "--json", "--config", CONFIG)
 types = {t["flavor"]: t for t in json.loads(out)["block_types"]}
 check("types with a dash and types added to are all listed", set(types) == {
     "test.pack.board", "test.crew.roster", "test.meters.cpu", "test.meters.memory", "test.meters.disk",
-    "test-music.deck.player", "test.ask-card.card", "test.duel.game", "test.panes.view"}, sorted(types))
+    "test-music.deck.player", "test.ask-card.card", "test.duel.game", "test.panes.view",
+    "test.late.view"}, sorted(types))
 check("a type that never gets a draw is an error", "draw must be a function" in err, err)
 check("nothing else is reported", len(err.strip().splitlines()) == 1, err)
 check("a method added later is listed with its arguments",
@@ -165,12 +166,24 @@ t.quit()
 # fields given in the call, a key function, events, a mouse and an engine in the background
 t = opened("test.duel.game", "duel")
 t.has("at 1,1")
-events = subprocess.Popen([BLOCK, "events", "--id", "duel"], stdout=subprocess.PIPE, text=True)
-time.sleep(0.5)
+events = subprocess.Popen([BLOCK, "events", "--id", "duel"], stdout=subprocess.PIPE)
+heard = b""
+
+
+def hears(want):
+    global heard
+    while select.select([events.stdout], [], [], 0)[0]:
+        data = os.read(events.stdout.fileno(), 4096)
+        if not data:
+            break
+        heard += data
+    return want in heard
+
+
+check("a listener attaches", until(lambda: (call("duel", "ping"), hears(b'"ping"'))[1]), heard)
 t.press("\x1b[C\r")
 check("key gets the keys", t.has("moves b1") and t.has("reply reply b1"), t.frame())
-got = events.stdout.readline() if until(lambda: select.select([events.stdout], [], [], 0)[0]) else ""
-check("an event it declares goes out", '"b1"' in got, got)
+check("an event it declares goes out", until(lambda: hears(b'"b1"')), heard)
 events.kill()
 events.wait()
 t.press("\x1b[<0;5;4M")
@@ -178,6 +191,13 @@ check("a mouse press has the cell", t.has("at 5,4"), t.frame())
 check("a method's third argument", call("duel", "history") == {"moves": ["b1"], "ctx": "table"}, call("duel", "history"))
 check("ctrl+c closes it while its plugin sleeps", (t.press("\x03"), t.quit(0))[1] == 0
       and os.path.exists("duel-closed.txt") and open("duel-closed.txt").read() == "1")
+
+# output that comes between a drawing and the wait for the next event
+t = opened("test.late.view", "late")
+t.has("got nothing")
+t.press("g")
+check("output that comes during a draw is drawn after it", t.has("got arrived", 4), t.frame())
+t.quit()
 
 # frames cut into parts, each with its own edges
 t = opened("test.panes.view", "panes", "--options", '{"path": "here"}')

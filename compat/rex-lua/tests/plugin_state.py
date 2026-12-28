@@ -156,6 +156,26 @@ check("one of the plugin in all of them", left.has("a mistake of the plugin") an
 left.press(" ")
 check("and they go on", left.has("taps 4") and left.lacks("mistake"), left.frame())
 
+# output for one block that comes while another draws
+near, far = Term("test.late.view", "near"), Term("test.late.view", "far")
+near.has("got nothing")
+far.has("got nothing")
+far.press("x")
+far.has("busy")
+for n in range(3):
+    near.press("g")
+    far.press("x")
+    check("output that comes while another block draws is drawn, try %d" % (n + 1), near.has("got arrived", 4), near.frame())
+    near.quit()
+    near = Term("test.late.view", "near")
+    near.has("got nothing")
+near.press("x")
+near.has("busy")
+near.press("g")
+check("and while its own block does", near.has("got arrived busy", 4), near.frame())
+near.quit()
+far.quit()
+
 # one plugin beside another
 calm = Term("test.calm.view", "calm")
 check("a plugin runs beside one that does not load", calm.has("calm"), calm.frame())
