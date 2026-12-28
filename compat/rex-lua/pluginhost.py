@@ -134,6 +134,7 @@ class Block:
     def __init__(self, join, client):
         self.ident, self.block_id, self.address = join["ident"], join["block_id"], join.get("address")
         self.flavor, self.options, self.session_id = join["flavor"], join["options"], join["session_id"]
+        self.folder = join.get("folder") or "/"
         self.client, self.offer = client, None
         self.ready = False
         self.seq, self.acks = 0, {}
@@ -631,7 +632,7 @@ class Host:
             args.setdefault("session_id", block.session_id)
         try:
             done = subprocess.run([sys.executable, "-B", CLI, "api", "call", method, json.dumps(args)], env=env,
-                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=API)
+                                  cwd=block.folder if os.path.isdir(block.folder) else "/", stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=API)
             if done.returncode:
                 text = done.stderr.strip().removeprefix("Error: ")
                 code, _, rest = text.partition(": ")

@@ -3,6 +3,7 @@
 
 echo      says its size, then every key it reads. d ends it, s stops it, f fails it, h hangs up without a word
 picture   sends one kitty picture and says what the terminal answered
+gallery   draws its picture when paint is called, and again only when its size changes, as a curses program does
 viewer    claims text files, and says what it was given
 anything  takes any file no other block does. neither takes a file whose name starts with no
 web       has a ui no terminal can show
@@ -50,6 +51,7 @@ def welcome(hello):
         "flavors": [flavor("echo", ["terminal"], options_schema={"type": "object", "additionalProperties": False, "properties": {
                         "word": {"type": "string"}}}),
                     flavor("picture", ["terminal"], methods=[]),
+                    flavor("gallery", ["terminal"], methods=["paint"]),
                     flavor("viewer", ["terminal"], open=claims, methods=["open", "drop"]),
                     flavor("anything", ["terminal"], open=[{"types": ["*/*"], "rank": "fallback"}], methods=["open"]),
                     flavor("web", ["com.example.web"])],
@@ -58,6 +60,7 @@ def welcome(hello):
             "say": {"title": "Say", "input_schema": {"type": "object", "properties": {"text": {"type": "string"}},
                                                      "required": ["text"]}},
             "api": {"input_schema": {"type": "object"}},
+            "paint": {"input_schema": NO_ARGS},
             "fault": {"input_schema": NO_ARGS},
             "finish": {"input_schema": NO_ARGS},
             "wait": {"input_schema": NO_ARGS},
@@ -116,6 +119,10 @@ def call(message):
     elif method == "api":
         reply(message)
         act(block, "api", target="server", method=args["method"], id="r1", args=args.get("args") or {})
+    elif method == "paint":
+        held["painted"] = True
+        draw(block, PICTURE + "\r\n")
+        reply(message)
     elif method == "fault":
         reply(message)
         send(type="block.fault", block_id=block, message="it broke", stack="line 1")
@@ -173,7 +180,13 @@ def handle(message):
 def frame(number, kind, payload):
     s = streams[number]
     if kind == 2:
-        write(s, "size %dx%d cell %dx%d\r\n" % struct.unpack(">IIII", payload))
+        size, held = struct.unpack(">IIII", payload), blocks[s["block"]]
+        if held["flavor"] == "gallery":
+            if held.get("painted") and size != held.get("size"):
+                write(s, "\x1b[2J\x1b[Hdrawn for %d rows\r\n" % size[1] + PICTURE + "\r\n")
+            held["size"] = size
+        else:
+            write(s, "size %dx%d cell %dx%d\r\n" % size)
     if kind != 1:
         return
     held = blocks[s["block"]]

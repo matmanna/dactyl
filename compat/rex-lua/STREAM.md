@@ -23,7 +23,7 @@ _what a `rex.plugin{ command = ... }` program written for rex and dactyl say to 
 | `REX_PLUGIN_PIPES` | `3,4`: read descriptor 3, write descriptor 4 |
 | `REX_SERVER` | `unix://` and dactyl-core's socket. the `rex` below accepts it. it does not speak rex's http api, for that see [rex-serve](../rex-serve) |
 | `REX_RUNTIME_DIR` | dactyl's folder for running plugins |
-| `PATH` | starts with a folder whose `rex` is dactyl's, so a plugin that runs `rex open`, `rex split` or `rex api call` reaches dactyl |
+| `PATH` | starts with a folder whose `rex` is dactyl's, so a plugin that runs `rex split` or `rex api call` reaches dactyl |
 | `TERM` | `dumb`. the terminal's own comes with `terminal.open` |
 
 - the working folder is the plugin's state folder
@@ -59,7 +59,7 @@ events sent: `session_attached`, `focus` (`action` is `in` or `out`), `block_eve
 | `ping` | answers |
 | `block.action` (`block_id`, `seq`, `action`) | sends `ack` with the `seq`, then acts on the `type` |
 | -> `event` (`name`, `payload`) | passes it to whoever subscribed to the block, and to the plugin's other blocks in the session |
-| -> `api` (`method`, `args`, `id`) | runs `rex api call`, and answers with the event `api_response` (`id`, `result` or `error`) |
+| -> `api` (`method`, `args`, `id`) | runs `rex api call` in the block's folder, and answers with the event `api_response` (`id`, `result` or `error`) |
 | -> `close`, `checkpoint` | closes the block, or takes a snapshot |
 | `block.fault` (`block_id`, `message`, `stack`) | that block shows the message and takes no calls until the plugin restarts. the others go on |
 | `data.closed` (`block_id`, `stream_id`, `count`, `terminal_result`, `message`) | see [the end of a stream](#the-end-of-a-stream) |
@@ -92,7 +92,8 @@ events sent: `session_attached`, `focus` (`action` is `in` or `out`), `block_eve
 - mouse, bracketed paste, the kitty keyboard and focus reports work as in any terminal: the program turns them on
 - kitty pictures pass through both ways. whether one shows, and whether a query is answered, is up to the program that shows the pane
   - dactyl-core drops a picture sent while nobody shows the pane, so a new block waits up to 2 s for a connected window to show it before `terminal.open`
-  - a picture sent later while the pane is hidden is lost until the program draws it again
+  - after a program has sent a picture, each window that comes to the pane makes dactyl resize the program to one row less and back, so it draws again
+  - a program that does not draw its pictures again after a resize shows none until it next sends them
 
 ## the end of a stream
 
@@ -117,12 +118,17 @@ events sent: `session_attached`, `focus` (`action` is `in` or `out`), `block_eve
 ## files
 
 - `open` in a flavor lists claims: `types` (`text/*`, `image/png`, `*/*`), `rank` (`default`, `fallback` or none) and `many`
-- `rex open FILE` tries the claims before the desktop's app: `default` first, then no rank, then `fallback`. among equals the closest type wins
+- `session.open_items` with `items`, `index` and `direction` opens files in blocks, for scripts and plugins
   - it creates the block, then calls its method `open` with `items` (`kind`, `name`, `mime`, `path`, `size`) and `index`
   - with `many`, one block gets all the files it claims
-  - an error or `{"declined":true}` closes the block and tries the next claim, then the desktop's app
-- addresses always go to the desktop's app
-- `session.open_items` with `items`, `index` and `direction` does the same for scripts and plugins
+  - an error or `{"declined":true}` closes the block and tries the next one
+- which block is tried first
+  - the one `rex.set("open.handlers.text/csv", FLAVOR)` names. `open.handlers.image/*` works too, which is dactyl's own
+  - then claims by rank: `default`, none, `fallback`
+  - in one rank the closest type: `image/png`, then `image/*`, then `*/*`
+  - after that the plugin named first in `init.lua`
+- `rex open FILE` never asks a claim. it uses the desktop's default app, as [rex's docs](https://www.superlogical.com/rex/docs/reference/cli) say
+- to open a file in a block of your choice: `rex block new FLAVOR`, then `rex block call open '{"items":[...],"index":0}' -b BLOCK`
 - drops: a file dropped on a pane is typed as its path. the window keeps drops on a terminal to itself, so it never calls `drag` or `drop`. `rex block call drop '{"items":[...]}'` works
 
 ## where sources disagree

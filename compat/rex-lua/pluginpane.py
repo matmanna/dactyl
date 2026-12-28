@@ -24,10 +24,12 @@ from rexplugin import MAX_LINE
 INPUT, RESIZE = 1, 2
 CONNECT, CELL_WAIT, NO_REASON = 20.0, 0.3, 2.0
 SHOWN_WAIT, SHOWN_POLL, SETTLE = 2.0, 0.1, 0.2
+SHRUNK = 0.1
 MAX_WAITING = 1 << 20
 CELL = re.compile(rb"\x1b\[6;(\d+);(\d+)t")
 CELL_PART = re.compile(rb"\x1b(\[(6(;\d*){0,2})?)?$")
 FOCUS_MODE = re.compile(rb"\x1b\[\?(?:\d+;)*1004(?:;\d+)*([hl])")
+PICTURE = re.compile(rb"\x1b_G(?![^;\x1b]*a=[qd])[^;\x1b]*[;\x1b]")
 PICTURES = "\x1b_Ga=d,d=A,q=2;\x1b\\"
 LEAVE = (PICTURES + "\x1b[?1049l\x1b[<99u\x1b[>4;0m\x1b[?1004l\x1b[?1015l\x1b[?1016l\x1b[?2026l\x1b[?1l\x1b>\x1b[r\x1b[0 q"
          + plugins.RESET)
@@ -65,6 +67,7 @@ class Block(plugins.Block):
         self.want_open = False
         self.may_open, self.next_look, self.first_look = not os.environ.get("DC_TERMINAL_ID"), 0.0, None
         self.program_focus, self.tail = False, b""
+        self.viewers, self.heard, self.shrink_at, self.grow_at = None, b"", None, None
         self.intro = self.closing = False
 
     # ---- the pane
@@ -101,6 +104,41 @@ class Block(plugins.Block):
     def resized(self):
         if self.stream:
             self.frame(RESIZE, struct.pack(">IIII", *self.size, *self.cell))
+
+    def watch_viewers(self):
+        """ask dactyl-core to say when a window comes to this pane. it keeps no pictures, so each has to be drawn again"""
+        self.viewers = blockapi.connect(self.core, 1)
+        if self.viewers:
+            wanted = {"extras": ["client"], "terminal": os.environ["DC_TERMINAL_ID"]}
+            with contextlib.suppress(OSError):
+                self.viewers.sendall(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "events.subscribe", "params": wanted}).encode() + b"\n")
+
+    def from_viewers(self):
+        try:
+            data = self.viewers.recv(65536)
+        except OSError:
+            data = b""
+        if not data:
+            self.viewers.close()
+            self.viewers = None
+            return
+        *lines, self.heard = (self.heard + data).split(b"\n")
+        for line in lines:
+            said = json.loads(line).get("params") or {}
+            if said.get("type") == "client" and said["data"].get("change") == "attached":
+                self.shrink_at = time.monotonic() + SETTLE
+
+    def redraw(self):
+        """one row less and back: programs skip a resize to the size they have"""
+        now = time.monotonic()
+        if self.shrink_at and now >= self.shrink_at:
+            self.shrink_at = None
+            if self.stream and self.size[1] > 1:
+                self.frame(RESIZE, struct.pack(">IIII", self.size[0], self.size[1] - 1, *self.cell))
+                self.grow_at = now + SHRUNK
+        elif self.grow_at and now >= self.grow_at:
+            self.grow_at = None
+            self.resized()
 
     def frame(self, kind, payload):
         self.out += struct.pack(">BI", kind, len(payload)) + payload
@@ -199,6 +237,8 @@ class Block(plugins.Block):
             return
         s.count += len(data)
         self.write(data)
+        if not self.viewers and os.environ.get("DC_TERMINAL_ID") and PICTURE.search(self.tail + data):
+            self.watch_viewers()
         found = FOCUS_MODE.findall(self.tail + data)
         self.tail = data[-24:]
         if found:
@@ -260,7 +300,7 @@ class Block(plugins.Block):
         address = os.environ.get("DC_TERMINAL_ID")
         self.buffer = b""
         self.ask({"do": "join", "ident": self.ident, "block_id": self.block_id, "address": address, "flavor": self.flavor,
-                  "options": self.options, "session_id": self.session_id,
+                  "options": self.options, "session_id": self.session_id, "folder": os.getcwd(),
                   "stamp": [plugins.fingerprint(self.decl), self.built]})
 
     def from_host(self):
@@ -425,15 +465,17 @@ class Block(plugins.Block):
         if not self.host and not self.closing:
             self.reach_host()
         self.look_at_size()
+        self.redraw()
         if self.want_open and self.joined and time.monotonic() - self.asked_cell > CELL_WAIT and self.on_show():
             self.open()
         reads = [wake, *([0] if len(self.out) < MAX_WAITING else []), *([self.host] if self.host else []),
+                 *([self.viewers] if self.viewers else []),
                  *([self.server, *self.callers] if self.server else [])]
         writes = []
         if self.stream:
             reads += [] if self.stream.over else [self.stream.fd]
             writes += [self.stream.fd] if self.out else []
-        soon = self.want_open or self.stream and (self.stream.over or self.stream.end)
+        soon = self.want_open or self.shrink_at or self.grow_at or self.stream and (self.stream.over or self.stream.end)
         ready, room, _ = select.select(reads, writes, [], 0.05 if soon else plugins.POLL)
         if wake in ready:
             os.read(wake, 64)
@@ -447,6 +489,8 @@ class Block(plugins.Block):
             if not data:
                 self.leaving = True
             self.typed(data)
+        if self.viewers and self.viewers in ready:
+            self.from_viewers()
         if self.host and self.host in ready:
             self.from_host()
         self.check_stream()

@@ -22,6 +22,7 @@ PLUGIN = os.path.join(HERE, "stream_plugin.py")
 if os.environ.get("DC_SESSION") != "rexlua" or os.environ["XDG_RUNTIME_DIR"].startswith("/run/"):
     sys.exit("run this through smoke.sh")
 sys.path.insert(0, TOP)
+import openclaims  # noqa: E402
 import plugins  # noqa: E402
 
 
@@ -253,7 +254,7 @@ t.press(b"d")
 check("the pictures are removed at the end", t.has(b"\x1b_Ga=d,d=A"), t.seen)
 check("with status 0", os.waitstatus_to_exitcode(os.waitpid(t.pid, 0)[1]) == 0)
 
-# files that a block claims, and the ones it does not
+# files: rex open leaves them to the desktop's app, and session.open_items gives them to the block that claims them
 opener = root + "/opener"
 with open(opener, "w") as f:
     f.write('#!/bin/sh\necho "$1" >> %s/opened\n' % root)
@@ -274,9 +275,24 @@ def opened_by(*argv):
     return {k: v for k, v in listed().items() if k not in before}, done
 
 
-got, done = opened_by("open", root + "/a.txt", root + "/b.md", root + "/words")
+def open_items(*names):
+    return opened_by("api", "call", "session.open_items", json.dumps({"items": [{"path": os.path.join(root, n)} for n in names]}))
+
+
+def close_all(blocks):
+    for one in blocks:
+        rex("block", "close", one)
+
+
+got, done = opened_by("open", root + "/a.txt", root + "/c.bin", "https://example.com/")
+with open(root + "/opened") as f:
+    outside = f.read().split()
+check("rex open uses the desktop's app, claimed type or not", not got and done[0] == 0
+      and outside == [root + "/a.txt", root + "/c.bin", "https://example.com/"], (got, outside))
+got, done = open_items("a.txt", "b.md", "words")
 viewer = next(iter(got), "")
-check("rex open gives text files to the block that claims text", list(got.values()) == ["example.stream.viewer"], (got, done))
+check("open_items gives text files to the block that claims text", list(got.values()) == ["example.stream.viewer"]
+      and json.loads(done[1])["block_ids"] == list(got), (got, done))
 check("all in one block, as the claim takes many", shows(viewer, "opened file a.txt text/plain")
       and "opened file b.md text/markdown" in screen(viewer) and "opened file words text/plain" in screen(viewer), screen(viewer))
 sent = [m for m in wire("block.call") if m["method"] == "open"][-1]["args"]
@@ -284,20 +300,66 @@ check("each item with its path and size", sent["items"][0] == {"kind": "file", "
       "path": root + "/a.txt"} and sent["index"] == 0, sent)
 code, out, err = call(viewer, "drop", '{"at": {"x": 1, "y": 2}, "items": [{"kind": "file", "name": "d.txt", "mime": "text/plain"}]}')
 check("a drop is a method call like any other", code == 0 and shows(viewer, "dropped file d.txt"), err)
-rex("block", "close", viewer)
-got, done = opened_by("open", root + "/c.bin")
+close_all(got)
+got, done = open_items("c.bin")
 check("a fallback claim takes the rest", list(got.values()) == ["example.stream.anything"] and done[0] == 0, (got, done))
-for one_block in got:
-    rex("block", "close", one_block)
-got, done = opened_by("open", root + "/no.txt", "https://example.com/")
-with open(root + "/opened") as f:
-    outside = f.read().split()
-check("a declined file and an address go to the desktop's app", not got and outside == [root + "/no.txt", "https://example.com/"], (got, outside))
-got, done = opened_by("api", "call", "session.open_items", json.dumps({"items": [{"path": root + "/a.txt"}]}))
-check("session.open_items does the same", list(got.values()) == ["example.stream.viewer"]
-      and json.loads(done[1])["block_ids"] == list(got), (got, done))
-for one_block in got:
-    rex("block", "close", one_block)
+close_all(got)
+got, done = opened_by("api", "call", "session.open_items", json.dumps({"items": [{"path": root + "/c.bin"}], "direction": "vertical"}))
+check("a direction is taken", list(got.values()) == ["example.stream.anything"], (got, done))
+close_all(got)
+got, done = open_items("no.txt")
+check("a file every block declines is not opened", not got and done[0] != 0, (got, done))
+found = {"block_types": [], "settings": [], "plugins": [
+    {"name": n, "flavors": [{"flavor": n + ".view", "open": [{"types": t}]}]}
+    for n, t in (("b", ["image/*"]), ("a", ["image/*"]), ("any", ["*/*"]), ("png", ["image/png"]))]}
+order = [f for f, _ in openclaims.claims(found, "image/png")]
+check("the closest claim is first, then the plugin named first", order == ["png.view", "b.view", "a.view", "any.view"], order)
+found["settings"] = [{"key": "open.handlers.image/*", "value": "any.view"}, {"key": "open.handlers.image/png", "value": "a.view"},
+                     {"key": "open.handlers.text/csv", "value": "b.view"}, {"key": "open.handlers.image/png", "value": "b.view"}]
+order = [f for f, _ in openclaims.claims(found, "image/png")]
+check("open.handlers comes before every claim", order == ["b.view", "any.view", "png.view", "a.view"], order)
+declare(settings='rex.set("open.handlers.text/plain", "example.stream.anything")')
+rex("config", "reload")
+got, done = open_items("a.txt")
+check("and picks the block when the file sets it", list(got.values()) == ["example.stream.anything"], (got, done))
+close_all(got)
+declare()
+rex("config", "reload")
+
+# a block a plugin starts opens in the folder of the block that asked
+before = listed()
+call(echo, "api", json.dumps({"method": "session.new_split", "args": {"anchor_id": echo, "direction": "vertical", "side": "after",
+                              "layout": {"block": {"flavor": "com.superlogical.terminal.shell"}}}}))
+until(lambda: len(listed()) > len(before))
+made = next((b for b in rexj("block", "list", "-A", "--json")["blocks"] if b["block_id"] not in before), {})
+check("a split asked for by a plugin starts in its block's folder", made.get("cwd") == os.getcwd(), made)
+rex("block", "close", made.get("block_id", ""))
+
+# pictures sent while nobody shows the pane
+gallery = new("gallery")
+time.sleep(1)
+call(gallery, "paint")
+time.sleep(0.5)
+check("a painted gallery draws once", "drawn for" not in screen(gallery), screen(gallery))
+terminal, side = pty.openpty()
+fcntl.ioctl(side, termios.TIOCSWINSZ, struct.pack("HHHH", 120, 200, 0, 0))
+viewer = subprocess.Popen(["dcore", "attach", address(gallery)], stdin=side, stdout=side, stderr=side, start_new_session=True)
+os.close(side)
+seen = bytearray()
+
+
+def viewer_sees(text):
+    if select.select([terminal], [], [], 0.1)[0]:
+        seen.extend(os.read(terminal, 65536))
+    return text in seen
+
+
+check("a viewer that comes later gets the picture drawn again", until(lambda: viewer_sees(b"\x1b_Ga=T,f=24"), 10), bytes(seen[-600:]))
+check("at the size the pane has", until(lambda: viewer_sees(b"drawn for ") and "drawn for " in screen(gallery), 5), screen(gallery))
+viewer.kill()
+viewer.wait()
+os.close(terminal)
+rex("block", "close", gallery)
 del os.environ["REX_BLOCK"]
 check("rex block list shows each block's flavor", "example.stream.echo" in rex("block", "list", "-A")[1]
       and listed()[base] == "com.superlogical.terminal.shell", rex("block", "list", "-A"))
