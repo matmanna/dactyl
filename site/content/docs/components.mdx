@@ -310,11 +310,40 @@ open settings (<Keys>ctrl-,</Keys>).
 - resume comes from the background reporter: `bob chat --resume <task id>`, else `bob chat --resume latest`
 - not run against a real Bob Shell yet
 
+## answering agents
+
+in the [activity list](/keys#activity) and with `dactyl prompts`. activity shows the agents that report their state over `OSC 7501`.
+
+| agent | pick an option | send text |
+| --- | --- | --- |
+| Claude Code | requests to run a command, create a file or edit a file; questions; plans | when its turn has ended, to a question, or to a plan as what to change |
+| IBM Bob Shell | in its pane | when its turn has ended, with [its hook](#bob-hook). not run against a real Bob Shell yet |
+| another agent that reports its state | in its pane | when its turn has ended |
+| Codex, OpenCode, Crush | in its pane. `dactyl prompts ls` lists what they wait for | in its pane: they do not report when they are ready |
+
+- these always need the pane: checkbox questions, prompts that do not fit on their screen, agents on another machine
+- text is sent only when all of this holds, else the card says why and keeps your text:
+  - the agent's turn has ended, or it asks a question that takes text. never while it works, and never to a request for permission
+  - nothing changed since you read it
+  - the agent is still the program in front in its terminal
+- it is pasted, then entered. if someone is typing in that terminal it waits up to 12 seconds
+- a window on herdr-core can pick options but not send text
+
+| command | what it does |
+| --- | --- |
+| `dactyl prompts ls` | lists agents that wait for you. `--all` adds those whose turn has ended, `--json` has the text, the options and an `id` for each |
+| `dactyl prompts show TERMINAL` | prints one prompt and its options |
+| `dactyl prompts approve TERMINAL`, `deny` | yes or no to a request for permission. you type the number it shows, so a script cannot |
+| `dactyl prompts pick TERMINAL NUMBER` | picks an option. a request for permission or a plan asks you to type a number too |
+| `dactyl prompts reply TERMINAL TEXT` | sends text. without `TEXT` it reads standard input |
+
+- `pick` and `reply` take `--id ID` from `ls --json`: if the agent moved on since, nothing is sent
+
 ## bridge and relay
 
 - `services/bridge/dactyl-mcp.py`: an MCP server over stdio with tools to list, read, start, send to and stop terminals, plus a kill switch file and an audit log
   - it runs `dactyl-core`, so an app you let in can use your Dactyl terminals. `DACTYL_CORE=hc` points it at herdr-core instead
   - `dactyl apps add NAME` gives an app its own token: read only, read and type, or everything, and optionally only some sessions or folders. `dactyl apps ls`, `change` and `revoke` manage them
-  - apps can read what a waiting agent asks, but only you can answer: with `dactyl prompts approve` and `deny`, or in the window's activity list. this works for claude code; other agents are answered in their pane
+  - apps can read what a waiting agent asks, but not answer it. you can, [in the activity list or with `dactyl prompts`](#answering-agents)
   - not built: a remote path, a "Connect an app" screen
 - `services/relay/`: a placeholder README. nothing is implemented

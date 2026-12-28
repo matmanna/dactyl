@@ -203,8 +203,26 @@ description: every shortcut in the recommended setup, and how to change them
 | increase, decrease, reset font size | <Keys>ctrl-=</Keys>, <Keys>ctrl--</Keys>, <Keys>ctrl-0</Keys> | zooms the whole interface, terminal text included, as [rex-rune](https://github.com/shuv1337/rex-rune), an unofficial linux window for Rex, does |
 | toggle sidebar | <Keys>ctrl-shift-b</Keys> | hiding the sidebar moves the tabs into the top bar |
 | toggle toolbar layout | <Keys>ctrl-shift-s</Keys> | Rex has above, left and right; dactyl has above and left |
-| toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | sidebar shown: the sidebar switches to activity. sidebar hidden: activity opens as a popup |
+| toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | shows activity in the sidebar, or as a popup when the sidebar is hidden, and puts [the keyboard](#activity) in it. press again to leave |
 | focus tab filter | <Keys>ctrl-alt-f</Keys> | shows the sidebar and a filter field over the session list. <Keys>enter</Keys> shows the first match, <Keys>esc</Keys> clears it |
+
+## activity
+
+- the selected card shows the keys that work on it
+- a click on an option or on `Reply` does the same as its key
+
+| action | keys | note |
+| --- | --- | --- |
+| move between cards | <Keys>up</Keys> and <Keys>down</Keys>, or <Keys>k</Keys> and <Keys>j</Keys> |  |
+| pick an option | <Keys>1</Keys> to <Keys>9</Keys> | the options are worded as the agent words them |
+| approve, deny | <Keys>a</Keys>, <Keys>d</Keys> | for a request for permission: its plain yes and its no |
+| show a long prompt | <Keys>space</Keys> | options show once all of it does |
+| reply | <Keys>r</Keys> | opens a field in the card. <Keys>enter</Keys> sends, <Keys>shift-enter</Keys> adds a line, <Keys>esc</Keys> cancels |
+| go to the pane | <Keys>enter</Keys> |  |
+| leave | <Keys>esc</Keys> | the keyboard goes back to the terminal |
+
+- after an answer, the next card that waits for you is selected
+- [what each agent can be answered with](/components#answering-agents)
 
 ## zoom
 
