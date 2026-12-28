@@ -3100,7 +3100,7 @@ COMMANDS = {
     ("prompts", "approve"): (cmd_in("agentprompts", "approve"), {}, "TERMINAL", "read what an agent asks and say yes once (claude code)"),
     ("prompts", "deny"): (cmd_in("agentprompts", "deny"), {}, "TERMINAL", "read what an agent asks and say no (claude code)"),
     ("prompts", "pick"): (cmd_in("agentprompts", "pick"), spec("--id="), "TERMINAL NUMBER", "pick an option an agent offers (claude code)"),
-    ("prompts", "reply"): (cmd_in("agentprompts", "reply"), spec("--id="), "TERMINAL [TEXT]", "send text to an agent that ended its turn or asks a question"),
+    ("prompts", "reply"): (cmd_in("agentprompts", "reply"), spec("--id= --unread-input!"), "TERMINAL [TEXT]", "send text to an agent that ended its turn or asks a question"),
     ("help",): (cmd_help, {}, "[COMMAND]", "list commands, or describe one"),
 }
 

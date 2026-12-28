@@ -22,6 +22,8 @@ OWN = {"question": "Type something else", "plan": "Tell Claude what to change"}
 RULE = re.compile("[\u256d\u2570]?[\u2500\u2501\u2550\u2580\u2584]{10,}.*")
 MARKS = "\u276f\u203a>"
 PASTED = re.compile(r"\[Pasted text #\d+(?: \+(\d+) lines)?\]")
+GEMINI_HINT = "Type your message or @path/to/file"
+GEMINI_PASTED = re.compile(r"\[Pasted Text: (\d+) (lines|chars)\]")
 SGR = re.compile("\x1b\\[([\\d;:]*)m")
 READY = ("done", "idle", "error")
 RUNNERS = re.compile(r"(node|bun|deno|python[\d.]*|sh|bash|env)")
@@ -249,48 +251,81 @@ def in_front(rec):
     return bool(agents) and not any(reads_terminal(pid, name) for pid, name in names.items() if pid not in own)
 
 
-def plain(line):
-    """a styled line as (its text, its text without what is dim, as a hint in an empty input is)"""
-    text = typed = cursor = ""
-    dim = block = False
+def cells(line):
+    """a styled line as (character, whether it is dim, whether it has the block cursor)"""
+    out = []
+    faint = grey = block = False
     for i, part in enumerate(SGR.split(line.rstrip("\r"))):
         if not i % 2:
-            text += part
-            if part:
-                # the block cursor is on the first letter of a hint
-                typed += "" if dim else cursor + ("" if block else part)
-                cursor = part if block else ""
+            out += [(c, faint or grey, block) for c in part]
             continue
-        codes = part.replace(":", ";").split(";")
-        block = "7" in codes[:1]
-        if codes[:2] == ["38", "2"]:
-            dim = len(codes) == 5 and len(set(codes[2:])) == 1 and 60 <= int(codes[2]) <= 190
-        elif codes[:2] == ["38", "5"]:
-            dim = 232 <= int(codes[2]) < 250
-        else:
-            dim = "2" in codes or "90" in codes or dim and "0" not in codes and codes != [""]
-    return text, typed + cursor
+        codes = [int(c or 0) for c in part.replace(":", ";").split(";")]
+        while codes:
+            code = codes.pop(0)
+            if code in (38, 48, 58):
+                size = {2: 4, 5: 2}.get(codes[0] if codes else 0, 0)
+                color = codes[1:size]
+                del codes[:size]
+                if code == 38:
+                    grey = size == 4 and len(set(color)) == 1 and 60 <= color[0] <= 190 or size == 2 and 232 <= max(color, default=0) < 250
+            elif code == 0:
+                faint = grey = block = False
+            elif code in (2, 22):
+                faint = code == 2
+            elif code in (7, 27):
+                block = code == 7
+            elif 30 <= code <= 39 or 90 <= code <= 97:
+                grey = code == 90
+    return out
 
 
-def input_of(styled, typed=True):
+def trim(row):
+    ends = [i for i, (c, _, _) in enumerate(row) if c.strip("\u2502\u2503").strip()]
+    return row[ends[0]:ends[-1] + 1] if ends else []
+
+
+def input_of(styled):
     """what the agent's input holds: the last part of the screen between two rules that starts with a prompt mark.
-    None when there is none. typed: leave out a dim hint"""
-    rows = [plain(line) for line in styled.split("\n")]
-    rules = [i for i, (text, _) in enumerate(rows) if RULE.fullmatch(text.strip())]
+    None when there is none, or when a hint and a draft look the same there"""
+    rows = [cells(line) for line in styled.split("\n")]
+    texts = ["".join(c for c, _, _ in row).strip() for row in rows]
+    rules = [i for i, text in enumerate(texts) if RULE.fullmatch(text)]
     for top, end in reversed(list(zip(rules, rules[1:]))):
-        inside = [row[1 if typed else 0].strip().strip("\u2502\u2503").strip() for row in rows[top + 1:end]]
-        whole = [row[0].strip().strip("\u2502\u2503").strip() for row in rows[top + 1:end]]
-        if whole and whole[0][:1] and whole[0][0] in MARKS:
-            return "\n".join([inside[0].lstrip(MARKS), *inside[1:]]).strip()
+        inside = [trim(row) for row in rows[top + 1:end]]
+        mark = inside[0][0][0] if inside and inside[0] else ""
+        if mark == "!":
+            # text there is a command for a shell
+            return "\n".join(texts[top + 1:end])
+        if not mark or mark not in MARKS:
+            continue
+        first = inside[0][1:]
+        if first and first[0][0].isspace() and not first[0][2]:
+            first = first[1:]
+        inside[0] = first
+        if mark == ">":
+            text = "\n".join("".join(c for c, _, _ in row).strip() for row in inside).strip()
+            # gemini cli's hint has a color of the theme, and starts after the cursor
+            if first and first[0][2] and len(text) > 1:
+                return "" if first[0][0].isspace() and text == GEMINI_HINT else None
+            return text
+        # claude code's hint is dim, but for its first letter under the cursor
+        after = [cell for row in inside for cell in row if cell[0].strip()]
+        if after and after[0][2]:
+            after = after[1:]
+        if after and all(dim for _, dim, _ in after):
+            return ""
+        return "\n".join("".join(c for c, dim, _ in row if not dim).strip() for row in inside).strip()
     return None
 
 
 def holds(found, text):
-    """whether an input holds this text and nothing else. a long paste shows as its number of lines"""
+    """whether an input holds this text and nothing else. a long paste shows as its number of lines or characters"""
     if found is None:
         return False
-    if (short := PASTED.fullmatch(found)):
-        return int(short[1] or 0) == text.count("\n") or "".join(found.split()) == "".join(text.split())
+    if (short := PASTED.fullmatch(found)) and int(short[1] or 0) == text.count("\n"):
+        return True
+    if (short := GEMINI_PASTED.fullmatch(found)) and int(short[1]) == (text.count("\n") + 1 if short[2] == "lines" else len(text)):
+        return True
     return "".join(found.split()) == "".join(text.split())
 
 
@@ -356,6 +391,9 @@ def until(test, seconds):
     return False
 
 
+# the window looks for this one
+UNREAD = "rex: its input could not be read, so nothing was sent"
+KEPT = "enter was pressed, but its input still has text. go to its pane"
 TYPED = "the text is typed in its pane but was not sent"
 
 
@@ -363,7 +401,7 @@ def modes(call, address):
     return {m["mode"] for m in call("terminal.modes", {"terminal": address})["modes"] if m["on"]}
 
 
-def paste_and_enter(rex, ctx, address, text, before, written, enter, gone):
+def paste_and_enter(rex, ctx, address, text, before, written, enter, gone, kept=lambda: KEPT):
     """before() raises when the text must not be typed. written(call): whether the text, and only it, is in the input.
     enter(call) raises when it must not be sent. gone(call): whether the input let go of it.
     enter is what sends it, so the program in front and the input are looked at again right before that"""
@@ -395,7 +433,7 @@ def paste_and_enter(rex, ctx, address, text, before, written, enter, gone):
     rex.raw_input(ctx, address, paste)
     rex.raw_input(ctx, address, press)
     if not until(lambda: gone(ctx.core.call), 5):
-        raise rex.Fail(rex.FAILED, "rex: enter was pressed, but its input still has text. go to its pane")
+        raise rex.Fail(rex.FAILED, f"rex: {kept()}")
 
 
 def answer_question(rex, ctx, p, text):
@@ -425,8 +463,10 @@ def answer_question(rex, ctx, p, text):
                     lambda call: on_own(call) is None)
 
 
-def next_turn(rex, ctx, rec, text):
+def next_turn(rex, ctx, rec, text, unread):
+    """unread: type also where the input cannot be read. a draft that is seen is refused all the same"""
     address, was = rec["address"], tag(rec["status_ms"], "")
+    blind = False
 
     def held(call):
         return input_of(call("terminal.read", {"terminal": address, "lines": 0, "unwrap": False, "format": "vt"})["text"])
@@ -437,12 +477,18 @@ def next_turn(rex, ctx, rec, text):
             raise rex.Fail(rex.FAILED, "rex: the agent moved on since you read it, so nothing was sent")
 
     def before(call):
+        nonlocal blind
+        same(call)
         found = held(call)
-        if found is None:
-            raise rex.Fail(rex.FAILED, "rex: its input could not be read, so nothing was sent")
         if found:
             raise rex.Fail(rex.FAILED, "rex: there is unsent text in its input, so nothing was sent")
-        same(call)
+        blind = found is None
+        if blind and not unread:
+            raise rex.Fail(rex.FAILED, UNREAD)
+
+    def written(call):
+        found = held(call)
+        return blind and found is None or holds(found, text)
 
     def enter(call):
         try:
@@ -452,12 +498,20 @@ def next_turn(rex, ctx, rec, text):
 
     def gone(call):
         now = call("terminal.get", {"terminal": address})
-        return now.get("state") != "live" or tag(now["status_ms"], "") != was or not held(call)
+        return tag(now["status_ms"], "") != was or not blind and (now.get("state") != "live" or not held(call))
 
-    paste_and_enter(rex, ctx, address, text, before, lambda call: holds(held(call), text), enter, gone)
+    def pressed(call):
+        enter(call)
+        if blind:
+            # nothing on the screen says that the paste was taken in
+            time.sleep(max(0.5, (rec.get("paste_gap_ms") or 0) / 1000))
+            enter(call)
+
+    paste_and_enter(rex, ctx, address, text, before, written, pressed, gone,
+                    lambda: "the text is typed in its pane, but it could not be confirmed that it was sent" if blind else KEPT)
 
 
-def reply(rex, ctx, address, text, ident):
+def reply(rex, ctx, address, text, ident, unread=False):
     """send text to an agent that ended its turn or asks a question, or raise and say why not"""
     call = ctx.core.call
     text = text.rstrip("\n")
@@ -484,7 +538,7 @@ def reply(rex, ctx, address, text, ident):
         raise rex.Fail(rex.FAILED, "rex: another program runs in its pane now, so nothing was sent")
     if p:
         return answer_question(rex, ctx, p, text)
-    next_turn(rex, ctx, rec, text)
+    next_turn(rex, ctx, rec, text, unread)
 
 
 def command(rex, verb, ctx, opts, pos):
@@ -503,7 +557,8 @@ def command(rex, verb, ctx, opts, pos):
         raise rex.Fail(rex.USAGE, f"rex: prompts {verb} takes one TERMINAL" + {"reply": " and one TEXT (quote it)", "pick": " and one NUMBER"}.get(verb, ""))
     addr = rex.pick_block(ctx, {}, pos[0])["addr"]
     if verb == "reply":
-        reply(rex, ctx, addr, pos[1] if len(pos) > 1 and pos[1] != "-" else sys.stdin.read(), opts.get("id"))
+        reply(rex, ctx, addr, pos[1] if len(pos) > 1 and pos[1] != "-" else sys.stdin.read(), opts.get("id"),
+              bool(opts.get("unread_input")))
         return rex.emit("sent")
     p = look(ctx.core.call, addr)
     if not p:
