@@ -5,7 +5,7 @@
   run.py --fetch [PLUGIN...]      download the pinned sources and programs
   run.py --list                   print the plugin names
 """
-import argparse, datetime, fcntl, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
+import argparse, datetime, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, urllib.request
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 STORE = os.environ.get("DACTYL_ACCEPTANCE_DIR") or os.path.expanduser("~/.cache/dactyl/acceptance")
@@ -187,6 +187,10 @@ def test(plugin, tree, out, keep):
             p.kill()
             said, _ = p.communicate()
             said += "\nstopped after %d seconds" % LIMIT
+        except BaseException:
+            p.kill()
+            p.wait()
+            raise
         try:
             with open(os.path.join(scratch, "checks.jsonl")) as f:
                 for line in f:
@@ -243,6 +247,8 @@ def main():
         ap.error("name a dactyl checkout")
     if not shutil.which("bwrap"):
         sys.exit("needs bwrap (bubblewrap): plugins are only run inside it")
+    # so a stopped run also clears its folders
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     chosen = pick(a.plugin)
     for p in chosen:
         for path in [source_of(p)] + [os.path.join(STORE, "bin", x["name"]) for x in p.get("programs", [])]:
