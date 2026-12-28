@@ -108,7 +108,7 @@ try:
     path = folder + "/browser.json"
     shutil.rmtree(folder)
     said = json.loads(tool().stdout)
-    check("the command prints the defaults", said["values"], {"browser": "auto", "profile": "own", "sites": [], "primary_profile": None})
+    check("the command prints the defaults", said["values"], {"browser": "auto", "profile": "own", "scope": "listed", "sites": [], "primary_profile": None})
     check("and what is installed", (said["installed"], said["schema"]["properties"]["browser"]["enum"], said["schema"]["properties"]["browser"]["enumNames"]),
           (["chromium", "helium"], ["auto", "chromium", "helium"], ["Automatic", "Chromium", "Helium"]))
     check("reading makes no file", os.path.exists(folder), False)
@@ -169,6 +169,9 @@ try:
 
     c.sites = []
     count, said = config.bring(c, None, pane, run)
+    wide = config.parse({"profile": "primary", "scope": "all", "sites": ["a.test"]})
+    check("scope all copies every site and keeps the list for later", (wide.wanted, wide.sites, wide.problems), (["*"], ["a.test"], []))
+    check("a scope that is neither is named", config.parse({"scope": "some"}).wrong, ["scope takes all or listed"])
     check("no sites copies nothing, says so, and drops the last copy", (count, "sites is empty" in said, os.path.exists(copy)), (0, True, False))
     c.sites = ["*"]
     with open(scratch + "/wal/Cookies", "wb") as f:

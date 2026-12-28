@@ -896,7 +896,7 @@ def check():
     cell = seen.get("cell")
     said = lambda e, show: show(e) if e else "not answered"  # noqa: E731
     print(f"chromium       {binary or 'none found'}")
-    print(f"profile        {asked.profile}" + (f", sites {', '.join(asked.sites) or 'none'}" if asked.profile == "primary" else ""))
+    print(f"profile        {asked.profile}" + (f", sites {', '.join(asked.wanted) or 'none'}" if asked.profile == "primary" else ""))
     for problem in asked.problems:
         print(f"               {problem}")
     print(f"pane           {cols} by {rows} cells")

@@ -23,11 +23,17 @@ class Config:
     def __init__(self):
         self.browser = "auto"
         self.profile = "own"
+        self.scope = "listed"
         self.sites = []
         self.primary_profile = None
         self.problems = []
         # the same without what is used instead
         self.wrong = []
+
+    @property
+    def wanted(self):
+        """the sites whose cookies primary copies"""
+        return ["*"] if self.scope == "all" else self.sites
 
 
 def home():
@@ -94,6 +100,11 @@ def parse(asked):
                 found.profile = value
             else:
                 bad("profile takes own or primary", ", using own")
+        elif key == "scope":
+            if value in ("all", "listed"):
+                found.scope = value
+            else:
+                bad("scope takes all or listed", ", using listed")
         elif key == "primary_profile":
             folder = os.path.expanduser(value) if isinstance(value, str) else ""
             if os.path.isabs(folder):
@@ -128,7 +139,7 @@ def settings():
         choices.append(now.browser)
     return {
         "schema": schema(choices),
-        "values": {"browser": now.browser, "profile": now.profile, "sites": now.sites, "primary_profile": now.primary_profile},
+        "values": {"browser": now.browser, "profile": now.profile, "scope": now.scope, "sites": now.sites, "primary_profile": now.primary_profile},
         "installed": installed,
         "problems": now.problems,
     }
@@ -138,10 +149,12 @@ def schema(browsers=("auto", *BROWSERS)):
     return {"type": "object", "properties": {
         "browser": {"type": "string", "title": "Browser", "description": "For new browser panes", "enum": list(browsers),
                     "enumNames": [TITLES.get(b) or os.path.basename(b) for b in browsers]},
-        "profile": {"type": "string", "title": "Logins", "description": "From my browser copies its cookies for the sites you list",
+        "profile": {"type": "string", "title": "Logins", "description": "From my browser copies its cookies each time a pane opens",
                     "enum": ["own", "primary"], "enumNames": ["Its own", "From my browser"]},
-        "sites": {"type": "array", "items": {"type": "string"}, "title": "Sites", "description": "github.com also covers its subdomains",
+        "scope": {"type": "string", "title": "Sites", "enum": ["all", "listed"], "enumNames": ["All", "Only listed"],
                   "show_when": {"profile": "primary"}},
+        "sites": {"type": "array", "items": {"type": "string"}, "title": "Listed sites", "description": "github.com also covers its subdomains",
+                  "show_when": {"profile": "primary", "scope": "listed"}},
     }}
 
 
@@ -255,7 +268,7 @@ def bring(found, brand, profile, scratch):
                 os.unlink(os.path.join(default, inside + part))
             except FileNotFoundError:
                 pass
-    if not found.sites:
+    if not found.wanted:
         return 0, "browser.json: profile is primary but sites is empty, so nothing was copied"
     folder = found.primary_profile or (os.path.join(home(), PRIMARY[brand]) if brand else None)
     if not folder:
@@ -266,7 +279,7 @@ def bring(found, brand, profile, scratch):
     work = tempfile.mkdtemp(prefix="cookies-", dir=scratch)
     try:
         copy = snapshot(source, work)
-        count = keep_only(copy, found.sites)
+        count = keep_only(copy, found.wanted)
         target = os.path.join(default, "Network" if os.path.basename(os.path.dirname(source)) == "Network" else "")
         for path in (profile, default, target):
             os.makedirs(path, mode=0o700, exist_ok=True)

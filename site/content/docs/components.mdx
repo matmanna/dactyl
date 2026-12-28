@@ -197,7 +197,7 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
   - `dactyl block settings dev.dactyl.browser` shows them, and `dactyl block settings dev.dactyl.browser browser chromium` changes one
 - they are kept in `~/.config/dactyl/browser.json`
   - `"browser"`: `auto`, `chrome`, `chromium`, `brave`, `edge`, `helium`, or a path
-  - `"profile": "primary"` with `"sites": ["github.com"]` copies your main browser's cookies for those sites each time a pane starts. no `sites` copies nothing
+  - `"profile": "primary"` with `"sites": ["github.com"]` copies your main browser's cookies for those sites each time a pane starts. no `sites` copies nothing, and `"scope": "all"` copies every site
   - cookies only, and only between two copies of the same browser
 - `dactyl browser --check` says what the terminal answers, for a pane that stays empty
 - needs Chrome, Chromium, Brave, Edge or Helium installed. this computer only: a session on another machine uses your own browser

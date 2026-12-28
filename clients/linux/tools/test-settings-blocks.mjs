@@ -81,21 +81,27 @@ eq("a choice is written", [file(), row("Browser").shown], [{ browser: "helium" }
 
 row("Logins").set(cx, "primary");
 await settle();
-eq("the sites come with the main browser's logins", [row("Sites")?.shown, row("Sites")?.note], ["None", "github.com also covers its subdomains"]);
-check("and draw", has("Sites"));
+eq("all sites or a list is asked with the main browser's logins", [row("Sites")?.options.map((o) => o.label), row("Sites")?.value], [["All", "Only listed"], "listed"]);
+eq("and the list with it", [row("Listed sites")?.shown, row("Listed sites")?.note], ["None", "github.com also covers its subdomains"]);
+check("and draw", has("Listed sites") && has("Only listed"));
+row("Sites").set(cx, "all");
+await settle();
+eq("all sites needs no list", [file().scope, row("Listed sites")], ["all", undefined]);
+row("Sites").set(cx, "listed");
+await settle();
 
-view.act(cx, row("Sites"));
+view.act(cx, row("Listed sites"));
 view.query = "GitHub.com x.org";
 check("the text page draws", has("Use GitHub.com x.org") && has("Separate more than one with a comma"));
 view.act(cx, view.shown()[0]);
 await settle();
-eq("typed sites are written", [file().sites, row("Sites").shown], [["github.com", "x.org"], "github.com, x.org"]);
-view.act(cx, row("Sites"));
+eq("typed sites are written", [file().sites, row("Listed sites").shown], [["github.com", "x.org"], "github.com, x.org"]);
+view.act(cx, row("Listed sites"));
 eq("and are there to edit the next time", view.query, "github.com, x.org");
 view.query = "https://x.org/";
 view.act(cx, view.shown()[0]);
 await settle();
-eq("a wrong one is refused and the old ones stay", [world.toasts.at(-1).title, file().sites, row("Sites").shown], ["Not saved", ["github.com", "x.org"], "github.com, x.org"]);
+eq("a wrong one is refused and the old ones stay", [world.toasts.at(-1).title, file().sites, row("Listed sites").shown], ["Not saved", ["github.com", "x.org"], "github.com, x.org"]);
 
 view.key({ key: "escape" }, cx);
 eq("escape goes back to the list", view.shown().map((r) => r.title), ["Browser", "Clock"]);
