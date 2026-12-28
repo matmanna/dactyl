@@ -2,7 +2,7 @@
 import { exec, run, panes, spaces, terminals, shared, setShared, checking } from "herdr";
 import { targetFor, placeCommand } from "./dactyl-blocks.js";
 import { isBrowser, STARTING } from "./dactyl-bar.js";
-import { dactyl } from "./dactyl-cli.js";
+import { dactyl } from "./dactyl-command.js";
 
 const BROWSER = "dev.dactyl.browser";
 const LINKS_IN_PANE = "dactyl.links.pane";

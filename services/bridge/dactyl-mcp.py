@@ -531,7 +531,7 @@ def run_tool(app, name, args):
             else:
                 records = visible(app, link).values()
             found = agentprompts.waiting(link, records)
-        return {"pending": [{k: v for k, v in p.items() if k not in ("yes", "no")} for p in found],
+        return {"pending": [agentprompts.public(p) for p in found],
                 "note": "only the user can answer these, in Dactyl"}
 
     if name == "dactyl_approve_prompt":

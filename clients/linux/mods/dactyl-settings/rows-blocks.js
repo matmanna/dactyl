@@ -2,7 +2,7 @@
 import { notify } from "herdr";
 import { blocks } from "./dactyl-blockopen.js";
 import { fieldsOf, choiceName } from "./dactyl-blockform.js";
-import { dactyl } from "./dactyl-cli.js";
+import { dactyl } from "./dactyl-command.js";
 
 const BUTTONS = 3;
 const BROWSER = "dev.dactyl.browser";

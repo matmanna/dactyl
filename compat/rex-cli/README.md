@@ -21,12 +21,13 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `rex events --json` prints one json object per line in rex's wrapping
 - `rex-apps on`, `off` and `status`, dactyl's own addition: lets rex's apps reach these terminals over ssh. experimental, off by default: see [rex serve](../rex-serve/README.md)
 - `apps add`, `ls`, `change` and `revoke`, dactyl's own addition: which apps may use the mcp server, and for what: see [the bridge](../../services/bridge/README.md)
-- `prompts ls`, `show`, `approve` and `deny`, dactyl's own addition: read what a waiting agent asks and answer it. answering works for claude code
+- `prompts ls`, `show`, `approve`, `deny`, `pick` and `reply`, dactyl's own addition: read what a waiting agent asks, answer it, or send text to one that ended its turn (as an argument, or on standard input with `-`)
 - `plugin add`, `check`, `list`, `info`, `update`, `enable`, `disable`, `options` and `remove`, dactyl's own addition: lua plugins from git repositories. `plugin list --tried` prints published ones that were tried in dactyl: see [plugins](../../site/content/docs/plugins.mdx)
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
   - `worktree ls` shows which sessions are in which worktree
-  - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch
+  - `worktree rename BRANCH NAME` renames the branch, and the folder and session named after it. a remote branch keeps its name
+  - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch. `--branch` deletes the branch too, unless it has commits found nowhere else
   - only for repositories on this machine
 - targets as in rex: a full id, a label, a window position, or the end of an id
 - exit statuses as in rex: 0 ok, 1 failed, 2 bad command line, 3 target not found, 4 server unreachable

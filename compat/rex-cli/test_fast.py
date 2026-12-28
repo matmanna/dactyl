@@ -3,6 +3,8 @@
 output, standard error, exit status and typed bytes, on a throwaway dactyl-core. needs dcore on PATH
     test_fast.py            compare
     test_fast.py bench      time both, taking turns. with another compat/rex-cli/dactyl as BEFORE=, that one too"""
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -15,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CLI = os.path.join(HERE, "dactyl")
@@ -120,6 +123,48 @@ def shows(target, text, timeout=10):
             return out
         time.sleep(0.03)
     return f"never showed {text}: {out[-500:]}"
+
+
+class Relay(threading.Thread):
+    """the core's socket by another path, to know when a wait has subscribed"""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.path = f"{D}/r/relay{len(os.listdir(D + '/r'))}.sock"
+        self.subscribed = threading.Event()
+        self.listener = socket.socket(socket.AF_UNIX)
+        self.listener.bind(self.path)
+        self.listener.listen(16)
+        self.start()
+
+    def run(self):
+        while True:
+            near, far = self.listener.accept()[0], socket.socket(socket.AF_UNIX)
+            far.connect(SOCK)
+            asked = threading.Event()
+            threading.Thread(target=self.copy, args=(near, far, asked, None), daemon=True).start()
+            threading.Thread(target=self.copy, args=(far, near, None, asked), daemon=True).start()
+
+    def copy(self, source, to, asking, asked):
+        try:
+            while data := source.recv(65536):
+                if asking and b"events.subscribe" in data:
+                    asking.set()
+                to.sendall(data)
+                if asked and asked.is_set():
+                    self.subscribed.set()
+            to.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+def waiting(env, *argv, **options):
+    """rex wait, once the core will tell it what happens"""
+    relay = Relay()
+    p = subprocess.Popen([CLI, "wait", *argv], env=full({**env, "DC_SOCKET": relay.path}), stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+    while p.poll() is None and not relay.subscribed.wait(0.02):
+        pass
+    return p
 
 
 def listing_checks(sock):
@@ -232,16 +277,19 @@ def compare():
         both("send", *argv)
 
     # waiting
-    for name, body, argv in (("7", "sleep 0.4; exit 7", ["--json"]), ("0", "sleep 0.4", ["--json"]), ("plain", "sleep 0.4; exit 2", []), ("200", "sleep 0.4; exit 200", []),
-                             ("signal", "sleep 0.4; kill -9 $$", ["--json"]), ("--for", "sleep 600", ["--for", "300ms", "--json"]), ("--for 0", "sleep 600", ["--for", "0"]),
-                             ("--for in time", "sleep 0.4; exit 4", ["--for=5s"]), ("-s", "sleep 0.4; exit 5", ["-s", "waits"])):
+    for name, body, argv in (("7", "read x; exit 7", ["--json"]), ("0", "read x", ["--json"]), ("plain", "read x; exit 2", []), ("200", "read x; exit 200", []),
+                             ("signal", "read x; kill -9 $$", ["--json"]), ("--for", "sleep 600", ["--for", "300ms", "--json"]), ("--for 0", "sleep 600", ["--for", "0"]),
+                             ("--for in time", "read x; exit 4", ["--for=30s"]), ("-s", "read x; exit 5", ["-s", "waits"])):
         made = []
         make = lambda: (made.append(new("new", "waits", "--", "sh", "-c", body)), made[-1]["block_ids"][0])[1]
 
         def act(env, b):
-            got = run([CLI, "wait", *argv, b], env)
+            p = waiting(env, *argv, b)
+            if body.startswith("read"):
+                call("terminal.send", {"terminal": b[6:], "text": "\n", "force": True})
+            out, err = p.communicate(timeout=60)
             run([CLI, "kill", made[-1]["session_id"]], ASIDE)
-            return got
+            return p.returncode, out, err
         pair("wait " + name, make, act)
     for kind in ("session", "window", "removed"):
         def act(env, made):
@@ -261,10 +309,9 @@ def compare():
 
     def interrupted(env, ignored=False):
         ignore = (lambda: signal.signal(signal.SIGINT, signal.SIG_IGN)) if ignored else None
-        p = subprocess.Popen([CLI, "wait", "--for", "2s", "logs"], env=full(env), stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=ignore)
-        time.sleep(0.7)
+        p = waiting(env, "--for", "2s" if ignored else "30s", "logs", preexec_fn=ignore)
         p.send_signal(signal.SIGINT)
-        return p.communicate(timeout=5), p.returncode
+        return p.communicate(timeout=60), p.returncode
     check("ctrl+c during wait", interrupted(SLOW), interrupted({}))
     check("ctrl+c that the caller ignores", interrupted(SLOW, True), interrupted({}, True))
 
@@ -340,6 +387,23 @@ def cores():
     noisy = script("noisy-dcore", 'echo yes no')
     both("capture", "-b", "x", env={"REX_DCORE": noisy}, fast=False, name="a dcore that says something else")
     both("ls", env={"REX_DCORE": D + "/bin/no-such"}, fast=False, name="no dcore")
+    # the same words whether it was gone before the request or read it first
+    loader = importlib.machinery.SourceFileLoader("rexcli", HERE + "/rex")
+    rex = importlib.util.module_from_spec(importlib.util.spec_from_loader("rexcli", loader))
+    loader.exec_module(rex)
+    for name, body, want in (("something else", "echo yes no", "rex: {} did not answer as dactyl-core does"),
+                             ("why it cannot", "echo because >&2; exit 2", "rex: dactyl-core closed the connection: because")):
+        for early in (True, False):
+            path = script("brief-dcore", body if early else "read x; " + body)
+            core = rex.Core(types.SimpleNamespace(dcore=path, core_env=lambda: full(None), opts={}, timeout=10))
+            if early:
+                core.proc.wait()
+            try:
+                got = core.call("hello")
+            except (rex.Fail, ValueError) as e:
+                got = getattr(e, "code", None), str(e)
+            core.close()
+            check(f"a dcore that says {name} and is gone {'before' if early else 'after'} the request", (4, want.format(path)), got)
     check("another edition", (1, b"no\n", b""), run([CORE, "dactyl-cli", "check", "0"]))
     check("used by hand", 2, run([CORE, "dactyl-cli"])[0])
     away = {"PATH": D + "/only:/usr/bin:/bin"}

@@ -87,7 +87,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes | <S v="partial" /> |
 | `dactyl-ports` | lists the tcp ports the session's terminals listen on; open, copy, forward from a remote machine | <S v="partial" /> |
 | `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path | <S v="partial" /> |
-| `dactyl-worktrees` | lists a repository's git worktrees; opens, creates and removes them, each with its own session | <S v="partial" /> |
+| `dactyl-worktrees` | lists a repository's git worktrees; opens, creates, renames and deletes them, each with its own session | <S v="partial" /> |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys | <S v="partial" /> |
 | `dactyl-float` | title bar of a floating pane: minimize, dock, close. no resizing, and the pane takes the keyboard after a click | <S v="works" /> |
 | `dactyl-layer` | title bar of a floating pane a lua plugin opened: minimize, close | <S v="works" /> |
@@ -341,11 +341,45 @@ open settings (<Keys>ctrl-,</Keys>).
 - resume comes from the background reporter: `bob chat --resume <task id>`, else `bob chat --resume latest`
 - not run against a real Bob Shell yet
 
+## answering agents
+
+in the [activity list](/keys#activity) and with `dactyl prompts`. activity shows the agents that report their state over `OSC 7501`.
+
+| agent | pick an option | send text |
+| --- | --- | --- |
+| Claude Code | requests to run a command, create a file or edit a file; questions; plans | when its turn has ended, to a question, or to a plan as what to change |
+| IBM Bob Shell | in its pane | when its turn has ended, with [its hook](#bob-hook). not run against a real Bob Shell, so its input may not be readable: then a second enter sends anyway |
+| another agent that reports its state | in its pane | when its turn has ended. if its input is drawn as Claude Code or Gemini CLI draw theirs, one enter. if it cannot be read, a second enter sends anyway |
+| Codex, OpenCode, Crush | in its pane. `dactyl prompts ls` lists what they wait for | in its pane: they do not report when they are ready |
+| Gemini CLI | in its pane | in its pane: its input can be read, but it does not report when it is ready |
+
+- these always need the pane: checkbox questions, prompts and plans that do not fit on their screen, agents on another machine
+- text is sent only when all of this holds, else the card says why and keeps your text:
+  - the agent's turn has ended, or it asks a question that takes text. never while it works, and never to a request for permission
+  - nothing changed since you read it
+  - the agent is the program in front in its terminal. an editor or pager it started is not the agent
+  - its input is empty. it is read from the screen: the text between two horizontal lines, after a `❯` or `>`. a hint counts as empty
+- it is pasted, then all of this is looked at again before enter is pressed. if the input shows more than your text, or another program has the terminal, the text stays in the pane without enter and the card says so
+- if only the input cannot be read, the card says that unsent text there would be sent too, and a second enter sends anyway
+  - every other check stays. text that was seen in the input is never sent along
+  - it says sent only when the agent's state changes within 5 seconds, else that it could not be confirmed
+- a window on herdr-core can pick options but not send text
+
+| command | what it does |
+| --- | --- |
+| `dactyl prompts ls` | lists agents that wait for you. `--all` adds those whose turn has ended, `--json` has the text, the options and an `id` for each |
+| `dactyl prompts show TERMINAL` | prints one prompt and its options |
+| `dactyl prompts approve TERMINAL`, `deny` | yes or no to a request for permission. you type the number it shows, so a script cannot |
+| `dactyl prompts pick TERMINAL NUMBER` | picks an option. a request for permission or a plan asks you to type a number too |
+| `dactyl prompts reply TERMINAL TEXT` | sends text. without `TEXT`, or with `-`, it reads standard input. `--unread-input` sends also when its input cannot be read |
+
+- `pick` and `reply` take `--id ID` from `ls --json`: if the agent moved on since, nothing is sent
+
 ## bridge and relay
 
 - `services/bridge/dactyl-mcp.py`: an MCP server over stdio with tools to list, read, start, send to and stop terminals, plus a kill switch file and an audit log
   - it runs `dactyl-core`, so an app you let in can use your Dactyl terminals. `DACTYL_CORE=hc` points it at herdr-core instead
   - `dactyl apps add NAME` gives an app its own token: read only, read and type, or everything, and optionally only some sessions or folders. `dactyl apps ls`, `change` and `revoke` manage them
-  - apps can read what a waiting agent asks, but only you can answer: with `dactyl prompts approve` and `deny`, or in the window's activity list. this works for claude code; other agents are answered in their pane
+  - apps can read what a waiting agent asks, but not answer it. you can, [in the activity list or with `dactyl prompts`](#answering-agents)
   - not built: a remote path, a "Connect an app" screen
 - `services/relay/`: a placeholder README. nothing is implemented

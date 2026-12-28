@@ -48,7 +48,7 @@ const palette = mods.flatMap((p) => json(p).palette ?? []).map((p) => (p.args ? 
 eq("every command a mod lists has one", palette.filter(guessed), []);
 const source = (p) => readFileSync(here + p, "utf8");
 const handled = [...source("shared/dactyl-extra.js").matchAll(/command === "(\w+)"/g), ...source("shared/dactyl-keys.js").matchAll(/command === "(\w+)"/g)]
-  .map((x) => `dactyl-topbar.${x[1]}`).filter((c) => !["update_go", "relaunch_go", "worktree_remove_go"].some((s) => c.endsWith(s)));
+  .map((x) => `dactyl-topbar.${x[1]}`).filter((c) => !["update_go", "relaunch_go", "worktree_go"].some((s) => c.endsWith(s)));
 eq("every top bar command has one", handled.filter(guessed), []);
 const stock = [...COMMANDS.map(([command, args]) => (Object.keys(args).length ? JSON.stringify({ command, args }) : command)), ...HIDDEN];
 eq("every herdr-app command has one", stock.filter(guessed), []);
