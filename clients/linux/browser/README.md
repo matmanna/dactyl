@@ -42,6 +42,12 @@ _web pages in a pane, next to the terminals that serve them_
 
 ## config
 
+- in the window: settings > blocks > browser has the browser, the logins and the sites
+- from a terminal
+  - `dactyl block settings dev.dactyl.browser` shows them, with `--json` also the schema the window draws them from
+  - `dactyl block settings dev.dactyl.browser sites "github.com, example.com"` changes one
+  - `clients/linux/browser/dactyl-browser config` and `config set KEY VALUE` do the same without the `dactyl` command, and `set` also takes `primary_profile`
+  - a wrong value is refused and nothing is written. keys it does not know stay in the file
 - `~/.config/dactyl/browser.json`, or under `XDG_CONFIG_HOME`. read when a browser pane starts
 - no file means the defaults. a part that is wrong gets its default, and the address row says which until you press enter
 
@@ -106,17 +112,19 @@ what `primary` does:
 ## tests
 
 - `python3 -B clients/linux/browser/test.py`: keys, mouse, addresses and picture bytes, with no browser
-- `python3 -B clients/linux/browser/test_config.py`: `browser.json`, the choice of browser and the cookie copy, with no browser
+- `python3 -B clients/linux/browser/test_config.py`: `browser.json`, the choice of browser, `dactyl-browser config` and the cookie copy, with no browser
 - `python3 -B clients/linux/browser/real-test.py`: a real chromium in a pty, against pages the test serves. skips itself when none is installed
 - `node clients/linux/tools/test-web.mjs`: where the window sends a link
+- `node clients/linux/tools/test-settings-blocks.mjs`: the blocks section of settings, against the real command and a scratch config folder
 
 ## code map
 
 - `dactyl-browser`: the program: the rows, input, tabs, the socket
 - `draw.py`: the buttons' shapes, and a png writer
 - `chrome.py`: starts chromium and speaks the devtools protocol over its pipe
-- `config.py`: reads `browser.json`, and copies the main browser's cookies
+- `config.py`: reads and writes `browser.json`, has the schema of its settings, and copies the main browser's cookies
 - `termio.py`: what the terminal sends as events, picture bytes, addresses
 - `../shared/dactyl-web.js`: the window's side, used by ports, quick look and link clicks
 - `../mods/dactyl-links/`: takes a ctrl-click on a web link in a terminal. the layouts name it in `link_handlers`
-- `compat/rex-cli/rex`: the `dev.dactyl.browser` block type and `dactyl browser`
+- `../mods/dactyl-settings/rows-blocks.js`: the blocks section of settings. it draws any block type that has a `settings_schema`
+- `compat/rex-cli/rex`: the `dev.dactyl.browser` block type, `dactyl browser` and `dactyl block settings`

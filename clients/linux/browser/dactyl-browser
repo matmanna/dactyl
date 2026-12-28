@@ -928,6 +928,19 @@ def main(argv):
             sys.stderr.write("dactyl-browser: open takes one address of a web page or a file\n")
             return 2
         return 0 if hand_over(url, pid) else 3
+    if argv == ["config"]:
+        print(json.dumps(config.settings(), indent=2))
+        return 0
+    if argv and argv[0] == "config":
+        if len(argv) != 4 or argv[1] != "set":
+            sys.stderr.write("dactyl-browser: config takes nothing, or set KEY VALUE\n")
+            return 2
+        try:
+            config.put(*argv[2:])
+        except (ValueError, OSError) as e:
+            sys.stderr.write(f"dactyl-browser: {e}\n")
+            return 1
+        return 0
     if len(argv) > 1:
         sys.stderr.write("dactyl-browser: takes at most one address\n")
         return 2

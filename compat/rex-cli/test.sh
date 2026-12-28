@@ -374,6 +374,14 @@ eq "the browser is a block type" "$(R block types --json | J "[t['title'] for t 
 eq "block new --print gives the browser's command" "$(R block new --print dev.dactyl.browser '{"url":"localhost:3000"}' | J "(d['argv'][0].rsplit('/', 1)[1], d['argv'][1:])")" "('dactyl-browser', ['http://localhost:3000'])"
 eq "browser --print takes a bare host" "$(R browser --print example.com | J "d['argv'][1:]")" "['https://example.com']"
 code "browser refuses what is not an address" 1 R browser --print "two words"
+eq "block settings gives the values" "$(R block settings dev.dactyl.browser --json | J "(d['values']['browser'], d['values']['profile'], sorted(d['schema']['properties']))")" "('auto', 'own', ['browser', 'profile', 'sites'])"
+eq "block settings changes one" "$(R block settings dev.dactyl.browser sites "github.com, x.org" --json | J "d['values']['sites']")" "['github.com', 'x.org']"
+eq "in browser.json" "$(J "d" <"$D/config/dactyl/browser.json")" "{'sites': ['github.com', 'x.org']}"
+code "block settings refuses a wrong value" 1 R block settings dev.dactyl.browser profile mine
+code "block settings refuses an unknown key" 2 R block settings dev.dactyl.browser url x
+eq "a block without settings has an empty schema" "$(R block settings com.superlogical.terminal.shell --json | J "d['schema']['properties']")" "{}"
+code "block settings of an unknown type" 3 R block settings com.example.notes.page
+rm "$D/config/dactyl/browser.json"
 code "a browser block takes only url" 2 R block new --print dev.dactyl.browser '{"profile":"x"}'
 # block plugins
 mkdir -p "$D/config/dactyl"

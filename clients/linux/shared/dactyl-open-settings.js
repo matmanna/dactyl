@@ -6,6 +6,7 @@ export const SECTIONS = [
   ["layout", "Layout"],
   ["closing", "Closing"],
   ["terminal", "Terminal"],
+  ["blocks", "Blocks"],
   ["keyboard", "Keyboard"],
   ["notifications", "Notifications"],
   ["machines", "Machines"],

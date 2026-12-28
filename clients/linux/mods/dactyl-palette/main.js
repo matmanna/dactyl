@@ -341,7 +341,7 @@ function screenEntries(list, bound) {
     key: section ? "" : keyFor(bound, "mod.open", { name: "dactyl-settings" }), fn: () => { openSettings(section); },
   });
   add(undefined, "Open settings", ["preferences"], 0);
-  for (const [section, label] of SECTIONS) add(section, `Settings: ${label.toLowerCase()}`, [section], -20);
+  for (const [section, label] of SECTIONS) if (section !== "blocks" || blocks().length) add(section, `Settings: ${label.toLowerCase()}`, [section], -20);
 }
 
 function lookEntries(list) {

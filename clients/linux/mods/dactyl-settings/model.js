@@ -12,6 +12,7 @@ const MARKS = {
   layout: ["panels", 0],
   closing: ["close", 0],
   terminal: ["terminal", 1],
+  blocks: ["blocks", 1],
   keyboard: ["keyboard", 1],
   notifications: ["bell", 1],
   machines: ["server", 1],

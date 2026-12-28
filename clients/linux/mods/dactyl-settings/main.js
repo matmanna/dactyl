@@ -18,6 +18,8 @@ import { KeysPanel } from "./keys-panel.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
 import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { behaviorRows } from "./rows-behavior.js";
+import { blockListRows, blockSettingRows } from "./rows-blocks.js";
+import { blocks, loadBlocks } from "./dactyl-blockopen.js";
 import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
 
@@ -45,6 +47,7 @@ export default class DactylSettings extends View {
     this.query = "";
     this.sel = -1;
     this.pick = null;
+    this.block = null;
     this.narrow = false;
     this.person = {};
     this.themeNow = {};
@@ -79,6 +82,12 @@ export default class DactylSettings extends View {
       cx.notify();
       await loadSystem(this, cx);
     });
+    cx.spawn(async (cx) => { if (await loadBlocks()) cx.notify(); });
+  }
+
+  // a herdr-core window has no blocks
+  sections() {
+    return SECTIONS.filter(([id]) => id !== "blocks" || blocks().length);
   }
 
   // the Keyboard section has its own list and search
@@ -232,6 +241,7 @@ export default class DactylSettings extends View {
       { note: "When an agent needs you, or finishes while you are away", words: "alert mute audio bell" });
     add("notifications", "test_sound", "Test the sound", button("Play", () => playSound("blocked")), { words: "alert audio" });
     terminalRows(this, add, { toggle, step, pick, button });
+    blockListRows(this, add, button);
 
     add("keyboard", "keys", "Keyboard shortcuts", button("Change", (cx) => this.go(cx, "keyboard")), { words: "keys bindings keybindings rebind hotkeys help" });
     add("keyboard", "sequences", "Key sequences", button("Edit file", (cx) => this.edit(cx, "key sequences", `${appHome()}/dactyl/sequences.json`)), { words: "leader chord prefix" });
@@ -329,13 +339,14 @@ export default class DactylSettings extends View {
       return (row.typed ? row.typed(this.query.trim()) : options.filter((o) => o.label.toLowerCase().includes(q)))
         .map((o, i) => ({ id: `choice-${i}`, type: "choice", title: o.label, option: o, current: !row.confirm && o.value === row.value }));
     }
-    return filterRows(this.rows(), this.query.trim(), this.section);
+    return filterRows(this.block ? blockSettingRows(this) : this.rows(), this.query.trim(), this.section);
   }
 
   go(cx, section) {
     this.section = section;
     this.sel = -1;
     this.pick = null;
+    this.block = null;
     this.clear();
     this.keys.clearState();
     this.field().focus();
@@ -350,10 +361,31 @@ export default class DactylSettings extends View {
     this.reveal = true;
   }
 
+  openBlock(cx, block) {
+    this.block = { ...block, back: { query: this.query, sel: this.sel } };
+    this.clear();
+    this.sel = -1;
+    this.input.focus();
+    cx.notify();
+  }
+
+  back(cx) {
+    if (this.pick) return this.closePick(cx);
+    const { back } = this.block;
+    this.block = null;
+    this.restore(cx, back);
+  }
+
   openPick(cx, row) {
-    const options = row.typed ? row.typed("") : typeof row.options === "function" ? row.options() : row.options;
+    const text = row.text ?? "";
+    const options = row.typed ? row.typed(text) : typeof row.options === "function" ? row.options() : row.options;
     this.pick = { row, options, back: this.pick?.back ?? { query: this.query, sel: this.sel } };
     this.clear();
+    if (text) {
+      this.query = text;
+      this.input.set_value(text);
+      this.input.set_selected_range({ start: text.length, end: text.length });
+    }
     this.sel = Math.max(0, options.findIndex((o) => o.value === row.value));
     this.reveal = true;
     this.input.focus();
@@ -363,6 +395,10 @@ export default class DactylSettings extends View {
   closePick(cx) {
     const { back } = this.pick;
     this.pick = null;
+    this.restore(cx, back);
+  }
+
+  restore(cx, back) {
     this.query = back.query;
     this.input.set_value(back.query);
     this.sel = back.sel;
@@ -430,12 +466,13 @@ export default class DactylSettings extends View {
     if (k === "escape") {
       if (this.pick) this.closePick(cx);
       else if (this.query) { this.clear(); this.sel = -1; this.input.focus(); cx.notify(); }
+      else if (this.block) this.back(cx);
       else this.dismiss();
     } else if (k === "down") this.select(cx, this.sel + 1, rows.length);
     else if (k === "up") this.select(cx, this.sel - 1, rows.length);
     else if (k === "tab") this.select(cx, this.sel + (mods.shift ? -1 : 1), rows.length);
     else if ((k === "pageup" || k === "pagedown") && !this.pick) {
-      this.go(cx, turned(SECTIONS.map(([id]) => id), this.section, k === "pageup" ? -1 : 1, true));
+      this.go(cx, turned(this.sections().map(([id]) => id), this.section, k === "pageup" ? -1 : 1, true));
     } else if (this.sel >= 0 && this.handle.is_focused() && (k === "left" || k === "right")) {
       if (rows[this.sel]) this.nudge(cx, rows[this.sel], k === "right" ? 1 : -1);
     } else if (this.sel >= 0 && this.handle.is_focused() && (k === "enter" || k === "space")) this.act(cx, rows[this.sel]);
@@ -536,11 +573,11 @@ export default class DactylSettings extends View {
     // the keyboard list is long, so the other sections' rows are not built with it
     const rows = this.keyboard() ? [] : this.shown();
     if (!this.keyboard()) this.sel = Math.min(this.sel, rows.length - 1);
-    const searching = Boolean(this.query.trim()) && !this.pick;
-    const heading = this.pick ? this.pick.row.title : searching ? "Results" : SECTIONS.find(([id]) => id === this.section)[1];
+    const searching = Boolean(this.query.trim()) && !this.pick && !this.block;
+    const heading = this.pick ? this.pick.row.title : this.block ? this.block.title : searching ? "Results" : SECTIONS.find(([id]) => id === this.section)[1];
     // a wash of the text color, so the tile reads on every theme, see-through ones too
     const tile = `${t.foreground.slice(0, 7)}12`;
-    const nav = navItems(SECTIONS).map(({ id, label, icon, gap }) => {
+    const nav = navItems(this.sections()).map(({ id, label, icon, gap }) => {
       const on = id === this.section && !searching;
       return h_flex().id(`nav-${id}`).h(32).pl(4).pr(10).gap(10).flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
         .when(gap && !this.narrow, (e) => e.mt(10))
@@ -562,10 +599,10 @@ export default class DactylSettings extends View {
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
-      .when(Boolean(this.pick), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.closePick(cx)).child("Back")));
-    const said = this.pick?.row.message;
-    const list = this.keyboard() ? this.keys.render(t, cx) : this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
+      .when(Boolean(this.pick ?? this.block), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.back(cx)).child("Back")));
+    const said = this.pick ? this.pick.row.message : this.block?.about;
+    const list = this.keyboard() ? this.keys.render(t, cx) : this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : this.block ? "block" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
       .overflow_y_scroll())
       .children(rows.length ? this.elastic.rows(rows.map((r, i) => (r.type === "themes"
         ? this.previews(t, r, i, i < rows.length - 1 && !(rows[i + 1].type === "themes" && !rows[i + 1].title))

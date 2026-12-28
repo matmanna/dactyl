@@ -4,7 +4,7 @@ import { theme, closeOverlay, props, shared, panes, spaces, home, checking } fro
 import { switchControl } from "./dactyl-switch.js";
 import { blocks, loadBlocks, startBlock, offerRestart, FORM } from "./dactyl-blockopen.js";
 import { PLACES, targetFor } from "./dactyl-blocks.js";
-import { initialValues, checkValues } from "./dactyl-blockform.js";
+import { initialValues, checkValues, choiceName } from "./dactyl-blockform.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
@@ -124,7 +124,7 @@ export default class DactylBlockForm extends View {
       })));
     }
     if (f.kind === "choice") {
-      const options = f.choices.map((c, n) => [n, typeof c === "string" ? c : JSON.stringify(c)]);
+      const options = f.choices.map((_c, n) => [n, choiceName(f, n)]);
       return box.child(head).child(this.segments(t, `bf-${f.name}`, options, this.values[f.name], (n) => {
         this.values[f.name] = this.values[f.name] === n && !f.required ? -1 : n;
       }));

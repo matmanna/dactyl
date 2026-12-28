@@ -193,7 +193,9 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 - one row has back, forward, reload, the address and `+`. tabs get a row once there are two
 - <Keys>ctrl+l</Keys> address, <Keys>alt+left</Keys> back, <Keys>ctrl+r</Keys> reload, <Keys>ctrl+t</Keys> new tab, <Keys>ctrl+w</Keys> close tab, <Keys>ctrl+q</Keys> quit
 - logins and cookies stay in a profile of its own, apart from your browser's: `~/.local/state/dactyl/browser/profile`
-- `~/.config/dactyl/browser.json` picks the browser and the logins
+- settings > blocks > browser picks the browser, the logins and the sites. they apply to new browser panes
+  - `dactyl block settings dev.dactyl.browser` shows them, and `dactyl block settings dev.dactyl.browser browser chromium` changes one
+- they are kept in `~/.config/dactyl/browser.json`
   - `"browser"`: `auto`, `chrome`, `chromium`, `brave`, `edge`, `helium`, or a path
   - `"profile": "primary"` with `"sites": ["github.com"]` copies your main browser's cookies for those sites each time a pane starts. no `sites` copies nothing
   - cookies only, and only between two copies of the same browser

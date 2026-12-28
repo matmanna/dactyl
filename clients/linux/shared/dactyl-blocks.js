@@ -42,6 +42,7 @@ export function parseBlocks(text) {
       options,
       needs,
       fields: fieldsOf(schema),
+      settings: fieldsOf(t.settings_schema),
     });
   }
   return out;

@@ -35,6 +35,7 @@ mods() {
   node clients/linux/tools/test-menus.mjs
   node clients/linux/tools/test-motion.mjs
   node clients/linux/tools/test-settings.mjs
+  node clients/linux/tools/test-settings-blocks.mjs
   node clients/linux/tools/test-shortcuts.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-notify.mjs

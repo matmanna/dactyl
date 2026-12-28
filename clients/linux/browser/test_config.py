@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -34,6 +35,22 @@ def asked(text):
         f.write(text if isinstance(text, bytes) else json.dumps(text).encode())
     c = config.load()
     return c.browser, c.profile, c.sites, c.primary_profile, len(c.problems)
+
+
+def tool(*args):
+    """dactyl-browser config, as another program runs it"""
+    program = os.path.join(os.path.dirname(os.path.realpath(__file__)), "dactyl-browser")
+    return subprocess.run([sys.executable, "-B", program, "config", *args], capture_output=True, text=True, timeout=30)
+
+
+def refused(*args):
+    """exit status, lines on stderr, and whether the file stayed as it was"""
+    path = os.path.join(scratch, "config", "dactyl", "browser.json")
+    with open(path, "rb") as f:
+        was = f.read()
+    r = tool(*args)
+    with open(path, "rb") as f:
+        return r.returncode, len(r.stderr.splitlines()), f.read() == was
 
 
 def cookies(folder, rows, mode="DELETE"):
@@ -86,6 +103,34 @@ try:
     del os.environ["DACTYL_BROWSER_CHROME"]
     check("a program's brand", [chrome.brand(b) for b in ("/usr/bin/helium-browser", "/usr/bin/brave", "/opt/mine")], ["helium", "brave", None])
     check("every brand has names and a folder", (set(chrome.NAMES), set(config.PRIMARY)), (set(config.BROWSERS),) * 2)
+
+    folder = scratch + "/config/dactyl"
+    path = folder + "/browser.json"
+    shutil.rmtree(folder)
+    said = json.loads(tool().stdout)
+    check("the command prints the defaults", said["values"], {"browser": "auto", "profile": "own", "sites": [], "primary_profile": None})
+    check("and what is installed", (said["installed"], said["schema"]["properties"]["browser"]["enum"], said["schema"]["properties"]["browser"]["enumNames"]),
+          (["chromium", "helium"], ["auto", "chromium", "helium"], ["Automatic", "Chromium", "Helium"]))
+    check("reading makes no file", os.path.exists(folder), False)
+    check("set makes the folder and the file", (tool("set", "browser", "helium").returncode, os.stat(path).st_mode & 0o777, os.listdir(folder)), (0, 0o600, ["browser.json"]))
+    asked({"later": {"a": 1}, "browser": "/opt/b", "primary_profile": "~/p"})
+    check("a browser that is not in the list is still a choice", json.loads(tool().stdout)["schema"]["properties"]["browser"]["enumNames"][-1], "b")
+    check("sites split at commas and spaces", tool("set", "sites", "GitHub.com, *.x.org b.com").returncode, 0)
+    with open(path) as f:
+        check("the other keys stay", json.load(f), {"later": {"a": 1}, "browser": "/opt/b", "primary_profile": "~/p", "sites": ["github.com", "*.x.org", "b.com"]})
+    check("sites as a list", (tool("set", "sites", '["a.com"]').returncode, config.load().sites), (0, ["a.com"]))
+    for args in (("browser", "netscape"), ("profile", "mine"), ("sites", "a.com https://b.com/"), ("sites", "[1"), ("primary_profile", "p"), ("site", "a.com")):
+        check(f"{args} is refused", refused("set", *args), (1, 1, True))
+    check("set without a value is refused", refused("set", "browser"), (2, 1, True))
+    check("no sites", (tool("set", "sites", "").returncode, config.load().sites), (0, []))
+    os.rename(path, scratch + "/kept.json")
+    os.symlink(scratch + "/kept.json", path)
+    check("a link to the file stays a link", (tool("set", "profile", "primary").returncode, os.path.islink(path), config.load().profile), (0, True, "primary"))
+    os.unlink(path)
+    with open(path, "w") as f:
+        f.write("{nope")
+    check("a file that is not json is not written over", refused("set", "profile", "own"), (1, 1, True))
+    os.unlink(path)
 
     for host, sites, want in [
         ("example.com", ["example.com"], True), (".example.com", ["example.com"], True), ("a.example.com", ["example.com"], True),

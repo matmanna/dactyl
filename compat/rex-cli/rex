@@ -1162,6 +1162,12 @@ def cmd_split(ctx, opts, pos, command):
     creation(ctx, opts, rec, anchor["window"]["id"], anchor["session"]["id"], anchor=anchor, split=split)
 
 
+def browser_module(name):
+    if BROWSER_HOME not in sys.path:
+        sys.path.insert(0, BROWSER_HOME)
+    return importlib.import_module(name)
+
+
 def browser_argv(options):
     """the command of a browser block, from its options"""
     program = os.path.normpath(os.path.join(BROWSER_HOME, "dactyl-browser"))
@@ -1175,9 +1181,7 @@ def browser_argv(options):
         return [program]
     if not isinstance(url, str):
         raise Fail(FAILED, "Error: bad_request: options: url must be a string")
-    if BROWSER_HOME not in sys.path:
-        sys.path.insert(0, BROWSER_HOME)
-    found = importlib.import_module("termio").address(url)
+    found = browser_module("termio").address(url)
     if not found:
         raise Fail(FAILED, f"Error: bad_request: options: {shown(url)} is not an address the browser opens")
     return [program, found]
@@ -1240,7 +1244,8 @@ def lua_block(ctx, b):
     return (path, found) if found and found.get("api") else (None, None)
 
 
-def cmd_block_types(ctx, opts, pos, command):
+def block_types():
+    """every block type, the plugins module and its report"""
     types = [{"flavor": FLAVOR, "creator_name": CREATOR, "description": "a terminal that runs a shell or a command",
               "title": "Shell", "state": "available",
               "options": {"argv": "list of strings, the program and its arguments", "cwd": "string",
@@ -1248,6 +1253,7 @@ def cmd_block_types(ctx, opts, pos, command):
     if os.path.isfile(os.path.join(BROWSER_HOME, "dactyl-browser")):
         types.append({"flavor": BROWSER, "title": "Browser", "state": "available",
                       "description": "web pages in a pane, drawn by Chrome or Chromium",
+                      "settings_schema": browser_module("config").schema(),
                       "options_schema": {"type": "object", "properties": {
                           "url": {"type": "string", "title": "Address", "description": "the page to open first"}}}})
     _, config, lua_types = lua_block_types()
@@ -1263,6 +1269,11 @@ def cmd_block_types(ctx, opts, pos, command):
                           "description": entry.get("description") or "a block of the plugin " + decl["name"],
                           "state": "unavailable: " + down["reason"] if down else "available",
                           "plugin": decl["name"], "options_schema": entry.get("options_schema")})
+    return types, module, found
+
+
+def cmd_block_types(ctx, opts, pos, command):
+    types, module, found = block_types()
     if opts.get("json"):
         out = {"block_types": types}
         if module:
@@ -1271,6 +1282,36 @@ def cmd_block_types(ctx, opts, pos, command):
         return emit_json(out)
     table(["FLAVOR", "TITLE", "STATE", "DESCRIPTION"],
           [[t["flavor"], t["title"], t["state"], t["description"]] for t in types])
+
+
+def cmd_block_settings(ctx, opts, pos, command):
+    """what a block type can be set to and its values, or one of them changed"""
+    if len(pos) not in (1, 3):
+        raise Fail(USAGE, "rex: block settings takes FLAVOR, or FLAVOR KEY VALUE")
+    if ctx.machine:
+        raise unsupported("block settings on another machine")
+    flavor = pos[0]
+    if flavor != BROWSER and flavor != CREATOR_ALIAS + ".shell" and flavor not in [t["flavor"] for t in block_types()[0]]:
+        raise Fail(NOT_FOUND, f'Error: block type "{flavor}" not found (see rex block types)')
+    now = {"schema": {"type": "object", "properties": {}}, "values": {}, "problems": []}
+    config = None
+    if flavor == BROWSER:
+        browser_argv({})
+        config = browser_module("config")
+        now = config.settings()
+    if len(pos) == 3:
+        if pos[1] not in now["schema"]["properties"]:
+            raise Fail(USAGE, f"Error: {flavor} has no setting {pos[1]}")
+        try:
+            config.put(pos[1], pos[2])
+        except (ValueError, OSError) as e:
+            raise Fail(FAILED, f"Error: {e}")
+        now = config.settings()
+    if opts.get("json"):
+        return emit_json({"flavor": flavor, **{k: now[k] for k in ("schema", "values", "problems")}})
+    if len(pos) == 1:
+        table(["KEY", "VALUE"], [[k, ", ".join(v) if isinstance(v, list) else v]
+                                 for k, v in now["values"].items() if k in now["schema"]["properties"]])
 
 
 def cmd_block_new(ctx, opts, pos, command):
@@ -3092,6 +3133,7 @@ COMMANDS = {
     ("block", "inspect"): (cmd_block_inspect, spec(SW, "--json!"), "[BLOCK]", "show one block and its methods"),
     ("block", "focus"): (cmd_block_focus, spec(SW), "[BLOCK]", "focus a block in the dactyl window"),
     ("block", "types"): (cmd_block_types, spec("--json!"), "", "list block types"),
+    ("block", "settings"): (cmd_block_settings, spec("--json!"), "FLAVOR [KEY VALUE]", "show or change the settings of a block type"),
     ("block", "send"): (cmd_send, SEND, "[TEXT]", "type text into a terminal (stdin without TEXT)"),
     ("block", "send-key"): (cmd_send_key, KEYS, "KEY...", "press keys such as enter or ctrl+c"),
     ("block", "capture"): (cmd_capture, CAPTURE, "", "print a terminal's screen and scrollback"),

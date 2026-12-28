@@ -7,9 +7,12 @@ import sqlite3
 import tempfile
 import time
 
+import chrome
+
 BROWSERS = ("chrome", "chromium", "brave", "edge", "helium")
 PRIMARY = {"chrome": "google-chrome", "chromium": "chromium", "brave": "BraveSoftware/Brave-Browser",
            "edge": "microsoft-edge", "helium": "net.imput.helium"}
+TITLES = {"auto": "Automatic", "chrome": "Chrome", "chromium": "Chromium", "brave": "Brave", "edge": "Edge", "helium": "Helium"}
 SITE = re.compile(r"(\*\.)?([a-z0-9_-]+\.)+[a-z0-9_-]+|localhost|\*")
 PARTS = ("", "-journal", "-wal")
 # chromium counts microseconds from 1601
@@ -23,6 +26,8 @@ class Config:
         self.sites = []
         self.primary_profile = None
         self.problems = []
+        # the same without what is used instead
+        self.wrong = []
 
 
 def home():
@@ -40,63 +45,138 @@ def site(pattern):
     return name if SITE.fullmatch(name) else None
 
 
-def load(path=None):
-    path = path or os.path.join(home(), "dactyl", "browser.json")
-    found = Config()
-    unsure = False
+def file():
+    return os.path.join(home(), "dactyl", "browser.json")
 
-    def bad(text):
-        found.problems.append(f"browser.json: {text}")
 
+def read(path):
+    """the file's object, {} when there is no file. ValueError says why it has none"""
     try:
         with open(path, encoding="utf-8") as f:
             asked = json.load(f)
     except FileNotFoundError:
-        return found
+        return {}
     except OSError as e:
-        bad(f"cannot be read ({e.strerror}), using the defaults")
-        return found
+        raise ValueError(f"cannot be read ({e.strerror})")
     except (ValueError, RecursionError):
-        bad("is not valid json, using the defaults")
-        return found
+        raise ValueError("is not valid json")
     if not isinstance(asked, dict):
-        bad("is not a json object, using the defaults")
+        raise ValueError("is not a json object")
+    return asked
+
+
+def load(path=None):
+    try:
+        return parse(read(path or file()))
+    except ValueError as e:
+        found = Config()
+        found.problems.append(f"browser.json: {e}, using the defaults")
         return found
+
+
+def parse(asked):
+    found = Config()
+    unsure = False
+
+    def bad(text, instead=""):
+        found.wrong.append(text)
+        found.problems.append(f"browser.json: {text}{instead}")
+
     for key, value in asked.items():
         if key == "browser":
             if isinstance(value, str) and (value in ("auto", *BROWSERS) or os.path.isabs(value)):
                 found.browser = value
             else:
                 unsure = True
-                bad(f"browser takes auto, {', '.join(BROWSERS)} or an absolute path, using auto and the pane's own profile")
+                bad(f"browser takes auto, {', '.join(BROWSERS)} or an absolute path", ", using auto and the pane's own profile")
         elif key == "profile":
             if value in ("own", "primary"):
                 found.profile = value
             else:
-                bad("profile takes own or primary, using own")
+                bad("profile takes own or primary", ", using own")
         elif key == "primary_profile":
             folder = os.path.expanduser(value) if isinstance(value, str) else ""
             if os.path.isabs(folder):
                 found.primary_profile = folder
             else:
                 unsure = True
-                bad("primary_profile takes the path of a folder, using the pane's own profile")
+                bad("primary_profile takes the path of a folder", ", using the pane's own profile")
         elif key == "sites":
             if not isinstance(value, list):
-                bad("sites takes a list of host names, using none")
+                bad("sites takes a list of host names", ", using none")
                 continue
             for entry in value:
                 name = site(entry)
                 if name:
                     found.sites.append(name)
                 else:
-                    bad(f"sites: {json.dumps(entry)[:60]} is not a host name, left out")
+                    bad(f"sites: {json.dumps(entry)[:60]} is not a host name", ", left out")
         else:
             bad(f"{json.dumps(key)[:60]} is not a setting")
     # the defaults could copy from another browser than the one that was meant
     if unsure:
         found.profile = "own"
     return found
+
+
+def settings():
+    """what a form for these settings needs: the schema with this machine's browsers, and the values in use"""
+    now = load()
+    installed = [b for b in BROWSERS if any(map(shutil.which, chrome.NAMES[b]))]
+    choices = ["auto", *installed]
+    if now.browser not in choices:
+        choices.append(now.browser)
+    return {
+        "schema": schema(choices),
+        "values": {"browser": now.browser, "profile": now.profile, "sites": now.sites, "primary_profile": now.primary_profile},
+        "installed": installed,
+        "problems": now.problems,
+    }
+
+
+def schema(browsers=("auto", *BROWSERS)):
+    return {"type": "object", "properties": {
+        "browser": {"type": "string", "title": "Browser", "description": "For new browser panes", "enum": list(browsers),
+                    "enumNames": [TITLES.get(b) or os.path.basename(b) for b in browsers]},
+        "profile": {"type": "string", "title": "Logins", "description": "From my browser copies its cookies for the sites you list",
+                    "enum": ["own", "primary"], "enumNames": ["Its own", "From my browser"]},
+        "sites": {"type": "array", "items": {"type": "string"}, "title": "Sites", "description": "github.com also covers its subdomains",
+                  "show_when": {"profile": "primary"}},
+    }}
+
+
+def put(key, text):
+    """writes one key and keeps the others. ValueError says why nothing was written"""
+    value = text
+    if key == "sites":
+        value = [s for s in re.split(r"[,\s]+", text) if s]
+        if text.lstrip().startswith("["):
+            try:
+                value = json.loads(text)
+            except (ValueError, RecursionError):
+                raise ValueError("sites is not a valid json list")
+    checked = parse({key: value})
+    if checked.wrong:
+        raise ValueError(checked.wrong[0])
+    if key == "sites":
+        value = checked.sites
+    # a link to a file kept elsewhere stays a link
+    path = os.path.realpath(file())
+    try:
+        asked = read(path)
+    except ValueError as e:
+        raise ValueError(f"{path} {e}")
+    asked[key] = value
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, new = tempfile.mkstemp(prefix=".browser-", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(asked, indent=2) + "\n")
+        os.replace(new, path)
+    except BaseException:
+        os.unlink(new)
+        raise
 
 
 def allowed(host, sites):
