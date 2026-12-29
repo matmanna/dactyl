@@ -501,7 +501,8 @@ def main():
     os.environ.update(env)
     pane = Pane(env, f"{site}/one")
     try:
-        pane.until("the first page is drawn", lambda: pane.title == "one" and pane.pictures)
+        # a slow machine may be shown the page at chromium's own size for a moment first
+        pane.until("the first page is drawn", lambda: pane.title == "one" and pane.pictures and pane.pictures[-1]["height"] == (ROWS - 1) * CELL_H - GAP)
         shot = pane.pictures[-1]
         assert shot["png"] and (shot["width"], shot["height"]) == (COLS * CELL_W, (ROWS - 1) * CELL_H - GAP), shot
         assert (shot["cols"], shot["rows"]) == (COLS, ROWS - 1), shot

@@ -251,7 +251,7 @@ class Browser:
         self.known, self.redrawn, self.busy = [], [], False
         self.sizing = self.fitted = self.cast = 0.0
         self.framed, self.reasked = True, 0
-        self.early = None
+        self.early, self.fits = None, False
         self.grabbing, self.kept = 0.0, []
         self.answered = 0.0
         self.away = False
@@ -369,7 +369,7 @@ class Browser:
             return
         tab.sized, self.sizing = size, time.monotonic()
         if size != tab.given:
-            tab.given, self.fitted = size, self.sizing
+            tab.given, self.fitted, self.fits = size, self.sizing, False
         metrics = {"width": size[0], "height": size[1], "deviceScaleFactor": s, "mobile": False}
         self.send("Emulation.setDeviceMetricsOverride", {**metrics, "scale": k} if k != 1 else metrics, tab)
         # the first call takes this size back, so it comes second
@@ -410,9 +410,9 @@ class Browser:
 
     def late(self, now):
         """no frame of the right size came: the one kept back is drawn after all, and the size is given once more"""
-        if not self.early or now - self.fitted <= 0.5:
+        if not self.early or now - max(self.fitted, self.early[2]) <= 0.5:
             return
-        (data, size), self.early, tab = self.early, None, self.tab
+        (data, size, _), self.early, tab, self.fits = self.early, None, self.tab, True
         if not tab or tab.problem:
             return
         if self.moved(data, size):
@@ -686,9 +686,10 @@ class Browser:
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
             self.early = None
-            if off and not self.asking and now - self.fitted <= 0.5:
-                # chromium's first frame can show the page before it got its size
-                self.early = p["data"], size
+            self.fits = self.fits or not off
+            if off and not self.asking and (now - self.fitted <= 0.5 or not self.fits):
+                # chromium's first frame can show the page before it got its size, and on a slow machine it comes late
+                self.early = p["data"], size, now
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
             # a page that takes the whole screen makes chromium forget the size it was given
