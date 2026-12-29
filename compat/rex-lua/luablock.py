@@ -362,9 +362,10 @@ def render_frame(ops, width, height):
 class Prompt:
     """the line a block asks for text on"""
 
-    def __init__(self, ident, title):
+    def __init__(self, ident, title, text=""):
         self.ident, self.title = ident, title
         self.text, self.at = [], 0
+        self.paste(text)
 
     def press(self, key):
         """returns "done" or "cancel" when the key ends the prompt"""
@@ -989,7 +990,7 @@ class Block(lua.Host):
         if req.get("cancel"):
             self.prompts = [p for p in self.prompts if p.ident != req.get("id")]
             return
-        self.prompts.append(Prompt(req.get("id"), str(req.get("title") or "")))
+        self.prompts.append(Prompt(req.get("id"), str(req.get("title") or ""), str(req.get("text") or "")))
         typed = req.get("typed")
         if isinstance(typed, list) and typed:
             self.type_into_prompt(typed)

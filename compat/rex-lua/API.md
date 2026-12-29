@@ -294,10 +294,12 @@ states in this section:
 | `frame:cut_top(n)`, `cut_bottom`, `cut_left`, `cut_right` | two frames, the upper or left one first. each draws inside its own edges | supported, from notes |
 | `frame:print_right(y, ...)` | as `print`, ending at the right edge | supported, from notes |
 | `frame:apply(style)` | adds a style to what is in the frame | supported, from notes |
-| `frame:list{ items, row, selected, selected_style }` | from the top of the frame, scrolled to the selected item. `row(item, i)` is called only for the rows in view | supported |
+| `frame:list{ items, row, columns, selected, selected_style, last }` | from the top of the frame, scrolled to the selected item. an item, or what `row(item, i)` gives, is a string, a number, a span, or a table of cells. a cell is one of those or a list of spans. the selected row keeps its cells' own styles, with the selected style on top | supported |
+| `columns` | a width, `"auto"`, or `{ width, min_width, max_width, align }`, where `{}` is `"auto"`. one blank column stands between two, as in a screenshot of a rex plugin. `row` is then called for every item of a list of up to 500, and otherwise for the rows in view | partial: how rex measures `"auto"`, and what it does with a row that is too wide, is not known. here the widest cell counts, and the widest column without a width of its own gives way first |
+| what `frame:list` returns | `move(selected, n)`, `at(x, y)`, `scroll(n)`, `top`, `height`, `selected`. given back as `last` it keeps its place. after `scroll` the list stays there until another item is selected | supported, from notes. that `scroll` holds until then is a guess |
 | `frame:hints{ { key, label }, ... }` | on the frame's first row, a dim dot between hints. returns an object whose `at(x, y)` gives the key of the hint at a cell of the block, or nil | supported, `at` from notes |
 | `rex.tui.field{ text }`, `frame:field(field)` | `text`, `insert`, `key(ev)`. one line that scrolls sideways, with the cursor drawn as a reversed cell. the editing keys preview.4 took | supported |
-| `rex.tui.text_view{ text, wrap }`, `frame:text_view(view)` | `text`, `wrap`, `line_count`, `scroll(n)`, `key(ev)`. wraps at spaces and scrolls with the keys preview.4 took | supported |
+| `rex.tui.text_view{ text, wrap, line_numbers }`, `frame:text_view(view)` | `text`, `wrap`, `line_numbers`, `line_count`, `scroll(n)`, `key(ev)`. wraps at spaces and scrolls with the keys preview.4 took. the numbers are dim, on the right of their column, once for a line that wraps | supported. how the numbers look in rex is not known |
 | a block that returns widgets | `draw` returns `rex.tui.list`, `text`, `input`, `hints` | a dactyl addition |
 | none | `rex.tui.list{ count, row, selected }`, a virtual list: `row(i)` returns item `i` and is called during `draw`, only for the rows in view | a dactyl addition |
 | `rex.tui` images | none. notes say preview.4 has no `rex.tui.image` | missing |
@@ -311,7 +313,7 @@ states in this section:
 | method `keys` | one key, or a list of keys and `{ key, args, title }`. needs a `title`. sequences are ignored with a warning. `shift+g` is `G`, `escape` is `esc`, `page_up` is `pageup` | supported |
 | block `keys` | `{ ["ctrl+r"] = function }`. a method's key wins | supported |
 | block `keys` naming a method | `{ x = "remove" }` | a dactyl addition |
-| `self:input{ title }` | a prompt on the bottom row. returns the text, or nil on `esc` or `ctrl+c`. works from `create`, `key`, `keys`, methods and timers, not from `draw`. a paste loses its newlines and tabs | supported |
+| `self:input{ title, text }` | a prompt on the bottom row, with `text` already in it. returns the text, or nil on `esc` or `ctrl+c`. works from `create`, `key`, `keys`, methods and timers, not from `draw`. a paste loses its newlines and tabs | supported |
 | `rex.exec`, `rex.sleep`, server calls and `self:input` pause inside `pcall` and metamethods | same | supported |
 | while a callback waits | keys, calls and timers queue and run after it, so two questions are asked in order. the block is drawn and resized during `rex.sleep`, `rex.exec` and `self:input` | partial: outside a plugin it is drawn once, before the call, during a server call or `rex.exec.session` |
 | `rex.bind`, `rex.unbind` on `flavor.method` | read from your `init.lua` when a block starts, and again when the file changes | partial: there are no clients with their own keys. see [window keys](#window-keys) |
