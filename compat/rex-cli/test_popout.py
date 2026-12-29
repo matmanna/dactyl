@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -96,6 +97,16 @@ def until(test, seconds=10):
     return test()
 
 
+def says(follower, seconds=20):
+    """the next thing a --follow --json prints, or {} when it ends or prints nothing in time, which stops it"""
+    late = threading.Timer(seconds, follower.kill)
+    late.start()
+    try:
+        return json.loads(follower.stdout.readline() or "{}")
+    finally:
+        late.cancel()
+
+
 def windows():
     found = []
     for name in sorted(os.listdir(WINDOWS)):
@@ -160,15 +171,15 @@ def many():
 
     follower = subprocess.Popen([CLI, "popout", "-s", "shop", "--follow", "--json"], env=ENV, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=D + "/work")
-    said = [json.loads(follower.stdout.readline()) for _ in range(3)]
-    check("--follow starts with the panes there are", [(x["block_id"], x["opened"]) for x in said], [(a, False), (b, False), (c, False)])
+    said = [says(follower) for _ in range(3)]
+    check("--follow starts with the panes there are", [(x.get("block_id"), x.get("opened")) for x in said], [(a, False), (b, False), (c, False)])
     later = new("split", "-b", a)
-    check("and opens one started later", json.loads(follower.stdout.readline()), {"block_id": later, "opened": True})
+    check("and opens one started later", says(follower), {"block_id": later, "opened": True})
     new("split", "-b", elsewhere)
     before = {w["pid"] for w in windows()}
     close(max(windows(), key=lambda w: os.stat(f"{WINDOWS}/{w['pid']}.json").st_mtime))
     last = new("split", "-b", a)
-    check("a closed window stays closed, and other sessions stay out", json.loads(follower.stdout.readline()), {"block_id": last, "opened": True})
+    check("a closed window stays closed, and other sessions stay out", says(follower), {"block_id": last, "opened": True})
     check("so there is one window more and one less", len(windows()), len(before))
     ok("kill", "shop")
     try:
@@ -205,8 +216,7 @@ def quiet():
         pass
     check("--follow waits in a session whose panes have all ended", follower.poll(), None)
     later = new("window", "new", "-s", "brief")
-    said = follower.stdout.readline()
-    check("and opens the next one", said and json.loads(said), {"block_id": later, "opened": True})
+    check("and opens the next one", says(follower), {"block_id": later, "opened": True})
     ok("kill", "brief")
     try:
         check("until the session is gone", follower.wait(10), 0)
