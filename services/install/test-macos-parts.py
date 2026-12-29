@@ -251,7 +251,7 @@ def launchd():
     check("a second install replaces it", until(lambda: "state = running" in shown()), shown()[:1500])
     shutil.copy(REPO / "services/install/uninstall.sh", share)
     print(out("sh", share / "uninstall.sh", env=env))
-    check("the uninstall ends it and removes its file", not shown() and not agents.unit_file().exists() and not list(home.glob("Library/LaunchAgents/*")), shown())
+    check("the uninstall ends it and removes its file", not shown() and not list(home.glob("Library/LaunchAgents/*")), shown())
 
 
 @part
@@ -469,6 +469,9 @@ def main():
     if sys.platform != "darwin":
         sys.exit("needs a mac")
     dist, folder, *wanted = sys.argv[1:]
+    unknown = set(wanted) - {f.__name__ for f in PARTS}
+    if unknown:
+        sys.exit("no part called %s. the parts are %s" % (", ".join(sorted(unknown)), ", ".join(f.__name__ for f in PARTS)))
     OUT = Path(folder).resolve()
     OUT.mkdir(parents=True, exist_ok=True)
     prepare(Path(dist).resolve())

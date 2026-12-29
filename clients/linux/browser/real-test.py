@@ -177,6 +177,8 @@ class Pane:
             os.kill(self.pid, 15)
         while self.code is None:
             self.pump()
+        if self in panes:
+            panes.remove(self)
 
     def wait(self, seconds):
         end = time.time() + seconds
@@ -268,7 +270,7 @@ def apart(one, two):
         return 0, 0, None
     (a, step), (b, other) = rows_of(one), rows_of(two)
     if (len(a), len(a[0]), step) != (len(b), len(b[0]), other):
-        return 255, len(a) * len(a[0]), None
+        return 255, len(a) * len(a[0]) // step, None
     most, count, where = 0, 0, []
     for n, (x, y) in enumerate(zip(a, b)):
         if x != y:

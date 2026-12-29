@@ -1,7 +1,7 @@
 // run: node clients/linux/tools/test-desktop.mjs
 // what is run to open a file and to show a notice, on linux and on macos
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check, fakeHost, finish } from "./harness.mjs";
@@ -32,6 +32,7 @@ await openOutside("file:///tmp/a%20b.txt");
 check("a file address is opened as its path", last()[0] === "sh" && last().at(-1) === "/tmp/a b.txt", last());
 
 const dir = mkdtempSync(join(tmpdir(), "desktop-"));
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 mkdirSync(join(dir, "bin"));
 writeFileSync(join(dir, "bin", "open"), '#!/bin/sh\nprintf "%s|" "$@"\n');
 writeFileSync(join(dir, "notes.txt"), "");

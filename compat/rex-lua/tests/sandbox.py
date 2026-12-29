@@ -65,8 +65,8 @@ def gone(path, seconds=5):
     return False
 
 
-# writes the interpreter's pid, so a test can see that it ended
-PID = '' if MAC else 'do local f = io.open("/proc/self/stat") local s = f:read("*a") f:close() local out = io.open("pid", "w") out:write(s) out:close() end\n'
+# writes the interpreter's pid, so a test can see that it ended. on macos the file only says that the script runs
+PID = 'do local out = io.open("pid", "w") out:write("up") out:close() end\n' if MAC else 'do local f = io.open("/proc/self/stat") local s = f:read("*a") f:close() local out = io.open("pid", "w") out:write(s) out:close() end\n'
 
 ESCAPES = r'''
 local out = {}
@@ -293,12 +293,12 @@ rex.after(0, again)''')
 check("a timer that is always due does not keep events out", p.stdout.split() == ["true", "true"], (p.stdout, p.stderr))
 
 write("orphan.lua", PID + "while true do end")
-if not MAC:
-    os.remove("pid")
+os.remove("pid")
 host = subprocess.Popen([LUA, "do", "./orphan.lua"], stdin=subprocess.DEVNULL)
 end = time.monotonic() + 8
 while not (os.path.exists("pid") and os.path.getsize("pid")) and time.monotonic() < end:
     time.sleep(0.05)
+check("a script in a loop has started", os.path.exists("pid"))
 host.kill()
 host.wait()
 if MAC:

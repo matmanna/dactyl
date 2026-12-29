@@ -40,10 +40,11 @@ with tempfile.TemporaryDirectory() as base:
 
     writable = install("writable")
     runs("writable", writable)
-    cached = os.path.join(writable, "__pycache__")
-    found = os.listdir(cached) if os.path.isdir(cached) else []
     # apple's python keeps what it compiled in a folder of its own
-    for module in () if sys.pycache_prefix else ("luahost", "luablock"):
+    prefix = subprocess.run([sys.executable, "-c", "import sys; print(sys.pycache_prefix or '')"], env=env, capture_output=True, text=True).stdout.strip()
+    cached = prefix + os.path.realpath(writable) if prefix else os.path.join(writable, "__pycache__")
+    found = os.listdir(cached) if os.path.isdir(cached) else []
+    for module in ("luahost", "luablock"):
         check(module + " is cached", any(n.startswith(module + ".") for n in found), found)
 
     links = os.path.join(base, "links")
