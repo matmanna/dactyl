@@ -3,7 +3,7 @@ title: browser pane
 description: web pages in a pane, next to the terminals that serve them
 ---
 
-![a terminal on the left ran dactyl browser dactyl.fly, and the page shows in a pane on the right](/img/browser-split.webp)
+![a terminal on the left ran dactyl browser localhost:5173, and the page shows in a pane on the right](/img/browser-split.webp)
 
 - a headless Chrome or Chromium draws the page. the pane shows each frame as a picture, and the mouse and keys go back to the page
 - state: <S v="partial" />. what is missing is in [not there yet](#not-there-yet)
@@ -35,11 +35,13 @@ to use your own browser for all of them, turn off settings > terminal > `Open li
 
 ## the pane
 
-![two tabs above the address field, with the compare page open](/img/browser-tabs.webp)
+![two tabs above the address, with the stock page open](/img/browser-tabs.webp)
 
 - one row has back, forward, reload (stop while a page loads), the address and `+` for a new tab
 - tabs get a row above it once there are two. a middle click closes one
 - the pane header and the window's tab show the page's title
+- pages are told whether Dactyl is dark or light
+- a page that does not open says why, with `Try again`. a page that crashed has `Reload`
 - addresses
   - `localhost:3000` and ip addresses open over http, any other bare host over https
   - a path that starts with `/` opens as a file
@@ -51,7 +53,7 @@ to use your own browser for all of them, turn off settings > terminal > `Open li
 | <Keys>ctrl-r</Keys> or <Keys>f5</Keys> | reload |
 | <Keys>ctrl-t</Keys> | new tab |
 | <Keys>ctrl-w</Keys> | close the tab, and the pane with its last one |
-| <Keys>ctrl-q</Keys> | quit |
+| <Keys>ctrl-q</Keys> | quit, and close the pane |
 | <Keys>ctrl-c</Keys>, <Keys>ctrl-x</Keys> | also copy the page's selection to your clipboard |
 | <Keys>alt-,</Keys>, <Keys>alt-.</Keys> | back, forward |
 | <Keys>alt-pageup</Keys>, <Keys>alt-pagedown</Keys> | previous, next tab |
@@ -112,8 +114,10 @@ dactyl block settings dev.dactyl.browser sites "github.com, example.com"
 
 ## not there yet
 
-- file choosers, downloads, http sign-in prompts and permission prompts
+- file choosers, http sign-in prompts and permission prompts
+- downloads are saved in `~/Downloads`, and the pane does not say so
+- lists from a `<select>`, date pickers and colour pickers do not show
+- right-click menus and find in page
 - a browser pane for a session on another machine
-- closing the window and opening it again with a browser pane in it has not been tried
 
 files, the environment variables and what a login copy does step by step: [the browser's readme](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md).

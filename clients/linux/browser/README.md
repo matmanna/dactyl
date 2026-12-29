@@ -16,12 +16,23 @@ _web pages in a pane, next to the terminals that serve them_
 - the pane
   - one row with back, forward, reload (stop while a page loads), the address and `+` for a new tab
   - a row of tabs above it once there are two
-  - the buttons are small pictures drawn in the terminal's text colour, at the size of its cells, and the address has a faint background mixed from the terminal's two colours
+  - the buttons are small pictures drawn in the terminal's text colour, at the size of its cells. back and forward are faint when there is nowhere to go
+  - the address shows the host in the text colour and the rest dimmer, without `http://` or `https://`. it gets a background under the mouse and while you type in it
+  - a narrow pane drops forward, then `+` and reload, then back, and keeps the end of the host
+  - the page has round corners and a thin line around it, and no scrollbar
+  - a line over the page grows while it loads
+  - the toolbar follows a theme change within about a second, and pages are told whether the pane is dark or light
   - the pane's title is the page's title, so the pane header and the tab show it
 - addresses
   - `localhost:3000`, an ip address or `name.localhost` open over http
   - any other bare host opens over https, and a path that starts with `/` opens as a file
   - an address handed over by another program is opened only when it is http, https or a file
+- a page that does not open: the pane says why, with `Try again` (enter works too). a page that crashed says so, with `Reload`
+  - chromium's own page stays for a certificate it does not trust
+- sharpness
+  - a page pixel takes as many pixels as the cell is high, over 18, from 1 to 2, so the page's text grows with the terminal's
+  - from 1.5 on, a page that scrolls or moves is drawn with one pixel per page pixel, and with all of them once it has been still for a quarter of a second
+- a page's own copy button fills your clipboard, for five seconds after a press or a key in the page
 - pages see an ordinary chrome: headless chromium names itself `HeadlessChrome`, and some sites then serve an empty page, so that word is taken out of the user agent
 - a page's `alert` and `confirm` wait in the address row: enter or `y` for ok, esc or `n` for cancel
 
@@ -33,13 +44,14 @@ _web pages in a pane, next to the terminals that serve them_
 | alt-comma, alt-period | back, forward. alt-left and alt-right too, once the window's shortcuts for them are removed |
 | ctrl-r, f5 | reload |
 | ctrl-t | new tab |
-| ctrl-w | close the tab, and the browser with its last one |
+| ctrl-w | close the tab, and the pane with its last one |
 | alt-pageup, alt-pagedown | previous, next tab. ctrl-pageup and ctrl-pagedown too, once the window's shortcuts for them are removed |
-| ctrl-q | quit |
+| ctrl-q | quit, and close the pane |
 | ctrl-c, ctrl-x | also copy the page's selection to your clipboard |
 
 - dactyl's window takes alt-left, alt-right, ctrl-pageup and ctrl-pagedown for its own panes and tabs, so by default they do not reach the browser there
   - removing them in settings > keyboard gives them to the browser, and to every other program in a terminal
+- `ctrl-w` and `ctrl-q` close the pane only when it was opened for the browser. a browser started in a shell gives the shell back
 - every other key goes to the page
 - text pasted into the pane is typed into the page
 
@@ -105,13 +117,17 @@ what `primary` does:
 - the profile (cookies, logins, history): `~/.local/state/dactyl/browser/profile`, or under `XDG_STATE_HOME`. with `primary` it is `primary` next to it
   - one browser pane uses it at a time. a second pane gets a spare profile that is removed when it closes
 - one socket per browser in `$XDG_RUNTIME_DIR/dactyl-browser/`, in a folder only you can open. `dactyl-browser open URL` talks to it
-- `DACTYL_BROWSER_SCALE` sets how many pixels a page pixel takes. unset, it is 2 when a cell is 28 pixels high or more, else 1
+- `DACTYL_BROWSER_SCALE` sets how many pixels a page pixel takes. unset, it follows the cell height, from 1 to 2
 
 ## not there yet
 
-- file choosers, downloads, http sign-in prompts and permission prompts: nothing handles them
-- every frame is a png, and a frame rate on video or heavy animation has not been measured
-- closing the window and opening it again with a browser pane in it has not been tried. the server does not keep pictures, so the page comes back only when the browser draws again
+- file choosers, http sign-in prompts and permission prompts: nothing handles them
+- downloads: the pane says nothing about them, and chromium saves the file in `~/Downloads`
+- a list a page opens from a `<select>`, and date and colour pickers, do not show
+- a key held down reaches the page as presses, so a game that waits for its release does not work
+- no menu on a right click, and no find in page
+- a pane behind another tab still draws a page that moves, since the window does not tell a program that its pane is hidden. with the window closed it stops
+- on cells 27 pixels high or more, the first frame after a page was still takes longer, since it is drawn sharp
 - chromium's own pages (`chrome://`) open only when you type them
 
 ## tests
