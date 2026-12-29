@@ -103,7 +103,7 @@ rex ls --json
 
 - python 3 and `dcore` on `PATH`
 - `compat/rex-lua` beside this folder, for the layout code and the lua runner
-- optional: `git` repository for `rex skill --project`, `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open`
+- optional: `git` repository for `rex skill --project`, `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open` (on macos `lsof` and `open`, which come with it)
 
 ## settings
 
@@ -116,7 +116,7 @@ rex ls --json
 | `REX_HERDR_APP` | the window program to run (default `herdr-app`) |
 | `HERDR_APP_HOME`, `DACTYL_APP_HOME` | the window's home (default `~/.herdr-app-dactyl`) |
 | `REX_LUA` | the lua runner (default `../rex-lua/dactyl-lua`, then `dactyl-lua` on `PATH`) |
-| `REX_OPENER` | the program `rex open` uses (default `xdg-open`) |
+| `REX_OPENER` | the program `rex open` uses (default `xdg-open`, on macos `open`) |
 | `REX_APP` | the launcher `rex app` starts (default `clients/linux/setup/run-dactyl.sh`) |
 
 ## tests

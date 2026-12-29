@@ -152,7 +152,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run`, for you only
 - what is missing there
   - an icon in applications and the dock: the window is opened with `dactyl-app`, and macos calls it Herdr
-  - a click on a notification that opens its terminal: macos gives that to signed apps only
+  - a click on a notification that opens its terminal: `osascript` cannot tell of a click, that takes an app of our own
   - ports of a program that left its terminal's process tree, when macos hides the environment of that program
   - for lua scripts and plugins, some of what linux adds: the memory limit, no new privileges, and an end with their host when that is killed
   - knowing that another app is full screen, and the system's reduce motion setting
