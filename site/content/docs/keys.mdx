@@ -62,7 +62,7 @@ description: every shortcut in the recommended setup, and how to change them
 | move tab right | <Keys>ctrl-shift-down</Keys> | wraps at the ends |
 | mark as unread | <Keys>ctrl-alt-u</Keys> | flags the tab until you come back to it. press again to clear |
 
-- a right click on the new tab button lists a terminal and the [blocks](/components#lua-scripts-and-blocks) a tab can open with
+- a right click on the new tab button lists a terminal and the [blocks](/blocks) a tab can open with
 - drag a tab along the bar to move it: a line marks where it lands. <Keys>esc</Keys>, or letting go away from the bar, leaves it where it was
 - a right click on a tab has Move tab left and Move tab right too
 - drag a file from another program and hold it over a tab or a session for half a second to open it, then drop it in the terminal
@@ -283,7 +283,7 @@ description: every shortcut in the recommended setup, and how to change them
 | go to directory | not documented what <Keys>enter</Keys> does | `cd` in a shell pane, a new tab elsewhere |
 | insert path | inserts at the cursor | pastes at the cursor through the clipboard |
 | copy mode selection | character, line and block | character and line |
-| key sequences | any key starts one | <Keys>ctrl-alt-space</Keys> starts one, or a chord bound to `dactyl-topbar.leader_<chord>` |
+| key sequences | any key starts one | the same for [keys of an `init.lua`](#keys-from-a-rex-config). for `sequences.json`, <Keys>ctrl-alt-space</Keys> starts one, or a chord bound to `dactyl-topbar.leader_<chord>` |
 | undo close | reopens the last closed pane | reopens a tab or session as well; pane layout inside a tab is not restored |
 | mark as unread | marks a tab or pane | marks a tab |
 | float pane | floats the pane or docks it | the same, in a window with a title bar |
@@ -302,7 +302,18 @@ description: every shortcut in the recommended setup, and how to change them
 | send key (5 keys) | `terminal.send_key` can send them, but Rex's docs do not say what each key sends |
 | reveal toolbar, reveal pane header | nothing to reveal: the top bar and pane headers are always shown |
 
-- Rex's key sequences (`ctrl+b>c`) and key modes work through the bar on <Keys>ctrl-alt-space</Keys>. in `keys.json` a sequence is its chords with a space between: `"ctrl-b c"`
+- Rex's key modes work through the bar on <Keys>ctrl-alt-space</Keys>. in `keys.json` a sequence is its chords with a space between: `"ctrl-b c"`
+
+## keys from a Rex config
+
+- `rex.bind` in `init.lua` sets keys in the window, sequences included: `rex.bind("ctrl+x>2", "pane.split", { direction = "down" })` splits on <Keys>ctrl-x</Keys> then <Keys>2</Keys>
+- a shifted symbol is written as the key and `shift`, as in Rex: `ctrl+x>shift+=` is <Keys>ctrl-x</Keys> then <Keys>+</Keys>
+- after the first key the window waits for the next one. it still waited after 4 seconds
+- a second key that nothing is bound to goes to the program in the pane, together with the first. <Keys>esc</Keys> does too; in Rex it cancels the sequence
+- a key for closing a pane, tab, session or the window asks first when Dactyl's own shortcut would. a Lua function that closes one does not ask
+- a key bound to an action Dactyl does not have does nothing. the window says so once, and `rex config check` lists each one with its line
+  - new window (`client.window.new`) is one of them, see the table above
+- a key that runs Lua starts a program on each press. that took about 50 ms on the computer it was measured on, and a letter typed in that time reaches the program before what the key sends
 
 ## change a key
 

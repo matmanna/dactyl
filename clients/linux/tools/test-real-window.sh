@@ -103,6 +103,15 @@ until_status 's["focused_pane"] is not None' || fail "no terminal pane after spa
 sleep 2
 no_errors "after opening a space"
 
+step "what's new after an update"
+# this home has seen no version yet, so the window takes it for an updated one
+until_status "s['overlays'] == ['dactyl-whats-new']" || fail "the card did not appear"
+app do mod.open --name dactyl-whats-new >/dev/null
+until_status "s['overlays'].count('dactyl-whats-new') == 1" || fail "the card stayed beside the view it offers"
+app do overlay.close >/dev/null
+until_status "s['overlays'] == []" || fail "the card came back"
+no_errors "after what's new"
+
 step "check each mod"
 for mod in "$REPO"/clients/linux/mods/*/; do
   name="$(basename "$mod")"

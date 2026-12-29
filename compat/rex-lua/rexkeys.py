@@ -145,6 +145,15 @@ def merge(keys, shipped, record, wanted):
     return new
 
 
+def lacking(summary, window_command):
+    """the bindings that name one of rex's own actions that dactyl does not have"""
+    known = {a["name"] for a in summary.get("actions") or []}
+    flavors = tuple(t["flavor"] + "." for t in summary.get("block_types") or [])
+    return [b for b in summary.get("bindings") or []
+            if re.match(r"(client|pane|session)\.", b.get("action") or "") and b["action"] not in known
+            and not b["action"].startswith(flavors) and window_command(b["action"], b.get("args") or {}) is None]
+
+
 def sync(home, summary, window_command):
     """bring the window's keys.json up to date with a configuration, and write the list the palette and settings read"""
     paths = {name: os.path.join(home, name) for name in (KEYS, SHIPPED, RECORD, LIST)}
@@ -183,5 +192,7 @@ def sync(home, summary, window_command):
             if not entry["mode"] and entry["keys"] not in new:
                 entry["typed" if typing(entry["keys"]) else "taken"] = True
     write(paths[LIST], {"config": summary.get("config"), "actions": [{k: a.get(k) for k in ("name", "title", "description", "category", "keywords", "repeats")}
-                                    for a in actions.values()], "bindings": listed, "modes": modes})
+                                    for a in actions.values()], "bindings": listed, "modes": modes,
+                        "lacking": [{"id": binding_id(b), "keys": window_key(b["key"]), "mode": b.get("mode"), "action": b["action"], "managed": b.get("managed")}
+                                    for b in lacking(summary, window_command)]})
     return listed

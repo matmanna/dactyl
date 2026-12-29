@@ -11,7 +11,7 @@ process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
 const stubs = {
   herdr: ["keys", "shared", "appHome", "readTextFile", "writeTextFile", "notify", "checking", "layout", "layoutOptions", "setShared", "run", "exec", "focused",
-    "home", "openOverlay", "closeOverlay", "window"]
+    "home", "openOverlay", "closeOverlay", "window", "spaces", "panes", "terminals"]
     .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"),
   "gpui-kit": "export const div = () => {};",
   "gpui-base": "export const v_flex = () => {}, h_flex = () => {}; export const InputState = { new: () => ({ on() {}, focus() {}, set_value() {}, set_selected_range() {}, value: () => '' }) }; export const ScrollHandle = { new: () => ({}) };",
@@ -19,7 +19,7 @@ const stubs = {
 };
 for (const [name, text] of Object.entries(stubs)) writeFileSync(join(out, `${name}.js`), text);
 const copy = (from) => writeFileSync(join(out, from.split("/").pop()), readFileSync(here + from, "utf8").replace(/from "(herdr|gpui-kit|gpui-base)";/g, 'from "./$1.js";'));
-for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
+for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-close.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
   "mods/dactyl-settings/keys-panel.js"]) copy(f);
 copy("mods/dactyl-palette/catalog.js");
 const load = (name) => import(join(out, name));

@@ -92,7 +92,7 @@ class Bench:
         self.write(HOME + "/.bashrc", ". ~/.profile\n")
         self.write(HOME + "/.gitconfig", "[user]\n\tname = Ada Example\n\temail = ada@example.com\n[init]\n\tdefaultBranch = main\n[safe]\n\tdirectory = *\n")
         self.write(APP + "/settings.json", '{"telemetry": false, "appearance": "light"}')
-        self.write(APP + "/shared.json", '{"frame.welcomed": "done"}')
+        self.write(APP + "/shared.json", '{"frame.welcomed": "done", "dactyl.news.offer": false}')
         self.write(APP + "/dactyl/telemetry.json", '{"share": false, "chosen": true}')
         for name in ("rex", "dactyl"):
             os.symlink("/tmp/dactyl/compat/rex-cli/dactyl", HOME + "/.local/bin/" + name)

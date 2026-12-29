@@ -254,7 +254,7 @@ the installer does add resume hooks to claude code's and bob's settings (when th
 yes. your window stays herdr's, and dactyl-core runs the terminals, with relaunch rules, the `rex` command and lua. after [installing](/#install):
 
 1. copy the switch mod into your herdr window: `mkdir -p ~/.config/herdr-app/mods && cp -R ~/.herdr-app-dactyl/mods/dactyl-core-switch ~/.config/herdr-app/mods/`
-2. set `"updates": "off"` in `~/.config/herdr-app/settings.json`. an app update calls `hc update`, which dactyl-core refuses
+2. set `"updates": "off"` in `~/.config/herdr-app/settings.json`. an app update also runs `hc update`, and that call reaches dactyl-core
 3. open the command palette, run "Switch core", pick dactyl-core and press Restart
 
 - your herdr-core terminals keep running, but the window does not show them while dactyl-core is chosen. the same dialog switches back

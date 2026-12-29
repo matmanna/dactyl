@@ -16,6 +16,7 @@ import { following, setFollowing } from "./dactyl-colors.js";
 import { DETAILS_URL, readChoice, choose } from "./dactyl-telemetry.js";
 import { KeysPanel } from "./keys-panel.js";
 import { installedVersion, checkUpdate, installUpdate } from "./dactyl-update.js";
+import { offering, setOffering } from "./dactyl-news.js";
 import { terminalRows, loadTerminalRows } from "./rows-terminal.js";
 import { behaviorRows } from "./rows-behavior.js";
 import { blockListRows, blockSettingRows, showBlock } from "./rows-blocks.js";
@@ -70,6 +71,11 @@ export default class DactylSettings extends View {
     this.input.on("change", (_e, cx) => this.typed(cx));
     this.input.on("submit", (_e, cx) => this.enter(cx));
     this.keys = new KeysPanel(this, cx);
+    this.asked = props()?.row ?? null;
+    if (this.section === "keyboard" && props()?.find) {
+      this.keys.query = props().find;
+      this.keys.input.set_value(props().find);
+    }
     this.field().focus();
     cx.timer.after(300, () => { if (this.sel < 0 && this.keys.sel < 0) this.field().focus(); });
     if (checking()) return;
@@ -77,13 +83,14 @@ export default class DactylSettings extends View {
     setShared("dactyl.settings.open", this.overlay);
     cx.spawn(async (cx) => {
       await this.load(cx);
-      cx.notify();
+      this.showRow(cx);
       this.followThemes(cx);
       try { this.rex = await rexApps("status"); } catch {}
-      cx.notify();
+      this.showRow(cx);
       try { this.version = await installedVersion(); } catch { this.version = null; }
-      cx.notify();
+      this.showRow(cx);
       await loadSystem(this, cx);
+      this.showRow(cx);
     });
     cx.spawn(async (cx) => {
       if (await loadBlocks()) cx.notify();
@@ -96,6 +103,17 @@ export default class DactylSettings extends View {
   showAsked(cx) {
     const asked = blocks().find((b) => b.flavor === props()?.block);
     if (asked?.settings?.length) showBlock(this, cx, asked);
+  }
+
+  // a link in what's new opens settings at one row, and rows before it can come late
+  showRow(cx) {
+    const at = this.asked && !this.pick && !this.block ? this.shown().findIndex((r) => r.id === this.asked) : -1;
+    if (at >= 0 && at !== this.sel) {
+      this.sel = at;
+      this.reveal = true;
+      this.handle.focus();
+    }
+    cx.notify();
   }
 
   // a herdr-core window has no blocks
@@ -284,6 +302,11 @@ export default class DactylSettings extends View {
     } else {
       add("about", "version", version || "Dactyl", { type: "info", shown: updates()?.app?.version ? `herdr-app ${updates().app.version}` : "" }, { words: "version" });
     }
+    add("about", "whats_new", "What's new", button("Open", (cx) => this.command(cx, "mod.open", { name: "dactyl-whats-new" })), { words: "release notes changes changelog" });
+    add("about", "whats_new_offer", "Offer what's new after an update", toggle(offering(), (cx, on) => {
+      setOffering(on);
+      cx.notify();
+    }), { words: "release notes changes changelog card popup" });
     if (this.choice) add("about", "telemetry", "Share anonymous usage data", toggle(this.choice.share, (cx, on) => {
       this.choice = { ...this.choice, share: on };
       cx.spawn(async (cx) => {
@@ -339,6 +362,7 @@ export default class DactylSettings extends View {
   }
 
   typed(cx) {
+    this.asked = null;
     this.query = this.input.value();
     this.sel = this.query ? 0 : -1;
     this.reveal = true;
@@ -358,6 +382,7 @@ export default class DactylSettings extends View {
   }
 
   go(cx, section) {
+    this.asked = null;
     this.section = section;
     this.sel = -1;
     this.pick = null;
@@ -464,6 +489,7 @@ export default class DactylSettings extends View {
 
   // the arrows leave the search box for the rows, where left, right and space change them
   select(cx, at, count) {
+    this.asked = null;
     // from a pinned row, down goes on to the first row and so through the page
     this.sel = this.block?.sheet && !this.pick ? (at + count) % count : Math.max(-1, Math.min(count - 1, at));
     if (this.sel < 0) this.input.focus();

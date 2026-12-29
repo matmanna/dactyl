@@ -8,6 +8,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+import clientactions  # noqa: E402
 import rexkeys  # noqa: E402
 
 failed = 0
@@ -22,7 +23,7 @@ def eq(name, got, want):
 
 for rex, window in (("cmd+shift+d", "shift-super-d"), ("ctrl+space>f", "ctrl-space f"), ("ctrl+[keyx]>[digit1]", "ctrl-x 1"),
                     ("ctrl+shift+/", "ctrl-?"), ("alt+return", "alt-enter"), ("ctrl+-", "ctrl--"), ("ctrl+=", "ctrl-="),
-                    ("ctrl+>", "ctrl->"), ("ctrl+[arrowleft]", "ctrl-left"), ("G", "shift-g")):
+                    ("ctrl+>", "ctrl->"), ("ctrl+a>shift+=", "ctrl-a +"), ("ctrl+a>shift+6", "ctrl-a ^"), ("ctrl+a>w>shift+n", "ctrl-a w shift-n"), ("ctrl+[arrowleft]", "ctrl-left"), ("G", "shift-g")):
     eq(rex, rexkeys.window_key(rex), window)
 eq("two spellings of a press are one key", rexkeys.norm("ctrl-?"), rexkeys.norm("shift-ctrl-/"))
 ids = [rexkeys.binding_id({"key": k}) for k in ("ctrl+[", "ctrl+]", "ctrl+b>c", "ctrl+b", "ctrl+-", "ctrl+_")]
@@ -55,6 +56,23 @@ eq("a key the person gave to a plugin stays", (keys, record), (chosen, {"ctrl-sh
 keys, record = merged({}, chosen, record)
 eq("and goes back to the window with the plugin", rexkeys.held(keys, "ctrl-shift-t"), [("global", "ctrl-shift-t", "tab.new")])
 
+
+
+def tree(node):
+    return [round(node.get("size", {}).get("weight", 1), 3)] + [tree(c) for c in node.get("children", [])]
+
+
+pane = {"size": {"weight": 0.7}}
+beside = {"type": "row", "children": [dict(pane), {"type": "column", "size": {"weight": 0.3}, "children": [dict(pane), dict(pane), dict(pane)]}]}
+clientactions.even(beside)
+eq("balance halves a row of a pane and a stack", tree(beside), [1, [0.5], [0.5, [0.333], [0.333], [0.333]]])
+nested = {"type": "row", "children": [dict(pane), {"type": "row", "children": [dict(pane), dict(pane)]}]}
+clientactions.even(nested)
+eq("balance counts the panes of a row inside a row", tree(nested), [1, [0.333], [0.667, [0.5], [0.5]]])
+alone = dict(pane)
+clientactions.even(alone)
+eq("balance leaves a single pane alone", alone, pane)
+
 root = tempfile.mkdtemp(prefix="rexkeys-")
 try:
     app = os.path.join(root, "app")
@@ -74,11 +92,22 @@ rex.bind("ctrl+alt+s", "pane.split", { direction = "left" })
 rex.bind("ctrl+alt+u", "client.url.open", { url = "https://example.com" })
 rex.mode("resize", { exclusive = true })
 rex.bind("resize/h", "pane.resize", { direction = "left" })
+rex.bind("ctrl+a>n", "pane.focus_next")
+rex.bind("ctrl+a>p", "pane.focus_previous")
+rex.bind("ctrl+a>g", "pane.go_to_directory")
+rex.bind("ctrl+a>shift+=", "pane.balance")
+rex.bind("ctrl+a>w>n", "client.window.new")
+rex.bind("resize/z", "pane.no_such")
+rex.block_type{ name = "pane.clock", title = "Clock", draw = function() return rex.tui.text("") end }
+rex.bind("ctrl+a>c", "pane.clock.reset")
 ''')
 
+    def lua(*args):
+        return subprocess.run([sys.executable, "-B", os.path.join(os.path.dirname(HERE), "dactyl-lua"), *args], check=True, text=True,
+                              stdout=subprocess.PIPE, env={**os.environ, "HERDR_APP_HOME": app, "DACTYL_LUA_CONFIG": config, "XDG_RUNTIME_DIR": root}).stdout
+
     def sync():
-        subprocess.run([sys.executable, "-B", os.path.join(os.path.dirname(HERE), "dactyl-lua"), "sync-keys"], check=True,
-                       stdout=subprocess.DEVNULL, env={**os.environ, "HERDR_APP_HOME": app, "DACTYL_LUA_CONFIG": config})
+        lua("sync-keys")
         return [rexkeys.read(os.path.join(app, n)) for n in (rexkeys.KEYS, rexkeys.LIST)]
 
     keys, listed = sync()
@@ -90,6 +119,19 @@ rex.bind("resize/h", "pane.resize", { direction = "left" })
     eq("one that takes more than a window command runs on the host", ["run" in by[k] for k in ("ctrl-alt-s", "ctrl-alt-u")], [False, False])
     eq("a mode's key is listed and not written", (by["h"]["mode"], "h" in keys["global"]), ("resize", False))
     eq("the palette gets the action", [(a["title"], a["category"]) for a in listed["actions"]], [("Pick a project", "Projects")])
+    eq("the next pane, the one before and go to directory are the window's own", [by["ctrl-a " + k]["run"][0] for k in "npg"],
+       ["dactyl-topbar.pane_next", "dactyl-topbar.pane_prev", "dactyl-topbar.go_dir"])
+    eq("balance runs on the host", (keys["global"].get("ctrl-a +"), "run" in by["ctrl-a +"]), (by["ctrl-a +"]["command"], False))
+    eq("the actions dactyl does not have are listed", [(b["keys"], b["mode"], b["action"]) for b in listed["lacking"]],
+       [("ctrl-a w n", None, "client.window.new"), ("z", "resize", "pane.no_such")])
+    eq("and get no key", "ctrl-a w n" in keys["global"], False)
+    said = ["rex.bind: ctrl+a>w>n does nothing, dactyl has no action client.window.new", "rex.bind: resize/z does nothing, dactyl has no action pane.no_such"]
+    for command in ("check", "reload"):
+        got = json.loads(lua("config", command, "--json"))["diagnostics"]
+        eq("config %s warns about them, with the line" % command, [(d["severity"], d["message"]) for d in got], [("warning", s) for s in said])
+        eq("config %s names the line" % command, got[0]["source"].rpartition(":")[2], "15")
+    eq("config check prints it", "warning init.lua:15: " + said[0] in lua("config", "check").splitlines(), True)
+    eq("keymap knows balance", "not bound" in next(line for line in lua("keymap").splitlines() if "pane.balance" in line), False)
     with open(config) as f:
         whole = f.read()
     with open(config, "w") as f:

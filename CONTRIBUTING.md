@@ -60,6 +60,8 @@ one at a time:
 
 ## pull requests
 
+- a change a person would notice goes in `clients/linux/mods/dactyl-whats-new/releases/next/notes.json` in the same pull request: [how](clients/linux/mods/dactyl-whats-new/README.md)
+  - link the setting that turns it off when it changes something people already do
 - branch from `main`
 - keep it small, and say what you ran and what you did not
 - short lowercase commit subjects with an area prefix, such as `readme: fix the install line`

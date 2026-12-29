@@ -12,6 +12,7 @@ import { welcomeOnce } from "./dactyl-welcome.js";
 import { followOptions } from "./dactyl-arrange.js";
 import { watchUpdates } from "./dactyl-update.js";
 import { watchMissed } from "./dactyl-missed.js";
+import { NewsOffer } from "./dactyl-news.js";
 import { Layers } from "./dactyl-layers.js";
 import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
@@ -122,7 +123,11 @@ export default class DactylTopbar extends View {
     this.slots = new Slots();
     this.hops = new Hops();
     const first = welcomeOnce();
-    if (first) watchSystemMotion(cx);
+    this.news = new NewsOffer();
+    if (first) {
+      watchSystemMotion(cx);
+      this.news.start(cx, true);
+    }
     this.recency = new Recency();
     this.hoverTab = null;
     this.drag = new DragHold();
@@ -134,7 +139,10 @@ export default class DactylTopbar extends View {
     // each of these runs a command at once, which puts off the first drawing of the terminal
     cx.spawn(async (cx) => {
       await cx.sleep(1000);
-      if (!first) watchSystemMotion(cx);
+      if (!first) {
+        watchSystemMotion(cx);
+        this.news.start(cx, false);
+      }
       watchTelemetry(cx, { ask: !first });
       watchUpdates(cx);
       watchMissed(cx);
@@ -516,6 +524,7 @@ export default class DactylTopbar extends View {
       .on_size_change((size, cx) => {
         if (size.width === this.barWidth) return;
         this.barWidth = size.width;
+        this.news.resized(size.width, cx);
         cx.notify();
       })
       .children(parts);
