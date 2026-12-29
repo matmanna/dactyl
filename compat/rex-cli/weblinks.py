@@ -257,7 +257,7 @@ def ask(name, request, wait=3):
 
 
 # what a script's first line names. any other program's first argument is a file it has open
-INTERPRETER = re.compile(r"([Pp]ython|pypy|ruby|perl|php|lua|luajit|node|nodejs|bun|deno|env|(ba|da|z|fi|k)?sh)[\d.]*")
+INTERPRETER = re.compile(r"([Pp]ython|pypy|ruby|perl|php|lua|luajit|node|nodejs|bun|deno|tsx|Rscript|julia|tclsh|wish|guile|racket|raku|elixir|escript|swift|osascript|pwsh|env|(ba|da|z|fi|k|c|tc)?sh)[\d.]*")
 
 
 def names(argv):

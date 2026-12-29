@@ -150,7 +150,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - ports: `lsof` and `netstat`
   - desktop notifications: `osascript`. macos files them under script editor, and a click does not go to the terminal
   - links and files: `open`. an app, a script or another program is shown in finder and not started
-  - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run` (under `XDG_STATE_HOME` when that is set), for you only. the browser pane and `pane-api` keep theirs in `~/.local/state/dactyl/browser/dactyl-browser` and `~/.local/state/dactyl/pane-api`, as on linux
+  - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run` (under `XDG_STATE_HOME` when that is set), for you only. the browser pane keeps its own in `~/.local/state/dactyl/browser/dactyl-browser` (also under `XDG_STATE_HOME` when that is set) and `pane-api` in `~/.local/state/dactyl/pane-api`, as on linux
   - screenshots of the browser pane: `~/Pictures/Dactyl`
 - what is missing there
   - an icon in applications and the dock: the window is opened with `dactyl-app`, and macos calls it Herdr

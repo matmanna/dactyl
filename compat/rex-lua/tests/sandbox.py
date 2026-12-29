@@ -298,7 +298,7 @@ host = subprocess.Popen([LUA, "do", "./orphan.lua"], stdin=subprocess.DEVNULL)
 end = time.monotonic() + 8
 while not (os.path.exists("pid") and os.path.getsize("pid")) and time.monotonic() < end:
     time.sleep(0.05)
-check("a script in a loop has started", os.path.exists("pid"))
+check("a script in a loop has started", os.path.exists("pid") and os.path.getsize("pid") > 0)
 host.kill()
 host.wait()
 if MAC:
