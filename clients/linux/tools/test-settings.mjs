@@ -72,6 +72,7 @@ const r = await import(join(out, "rows-terminal.js"));
 check("only what is off is kept", [r.withChoice({ done: false }, "needs", false), r.withChoice({ done: false }, "done", true)], [{ done: false, needs: false }, {}]);
 check("a chosen sound is listed by its file name", r.soundChoices("/a/bell.mp3", "/q.mp3").map((c) => c.label), ["Default", "Silent", "bell.mp3", "Choose an MP3 file"]);
 check("silent is not listed twice", r.soundChoices("/q.mp3", "/q.mp3").length, 3);
+check("a web link choice shows before it is saved", [r.linksWith({ open: "browser", pane: [] }, "open", "outside").open, r.linksWith({ open: "browser", pane: [] }, "pane", "localhost, example.com,").pane], ["outside", ["localhost", "example.com"]]);
 check("a shell set by hand is still offered", r.shellChoices(["/bin/sh"], ["nu", "-l"]).map((c) => c.label), ["Your login shell", "/bin/sh", "nu -l"]);
 
 const opened = [];

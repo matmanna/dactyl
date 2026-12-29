@@ -15,7 +15,7 @@ The API only grows. `released.openrpc.json` is the API as last released;
 a test fails on any change that would break a client of it: a removed
 method, param or result field, a new required input, an input that accepts
 less, or an answer that can carry a new kind of value or loses its type.
-At each release, copy `hc.openrpc.json` over it (it now holds v0.1.0-beta.12's).
+At each release, copy `hc.openrpc.json` over it (it now holds v0.1.0-beta.13's).
 With Dactyl's tags in the checkout, the last tag's schema is checked too. A real break needs a new
 protocol generation, decided on purpose.
 
