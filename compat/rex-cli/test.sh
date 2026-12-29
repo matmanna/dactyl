@@ -727,16 +727,11 @@ if [ -n "$PORT" ]; then
   sleep 0.8
   eq "forward share" "$(curl -s "$(cat "$D/fs.out")")" "a"
   kill "$FW"; wait "$FW"; eq "stopped forward status" "$?" "130"
-  BP="$(R run -s "$SID" --label web --json -- python3 -m http.server 0 --bind 127.0.0.1 --directory "$D/work" | J "d['block_ids'][0]")"
+  # python -m http.server looks up a name before it listens. on the mac runner it did not listen within 26 s
+  WEB='import functools, http.server as h, socketserver, sys
+socketserver.TCPServer(("127.0.0.1", 0), functools.partial(h.SimpleHTTPRequestHandler, directory=sys.argv[1])).serve_forever()'
+  BP="$(R run -s "$SID" --label web --json -- python3 -c "$WEB" "$D/work" | J "d['block_ids'][0]")"
   for _ in $(seq 40); do [ "$(R block call -b web ports 2>/dev/null | J "len(d['ports'])")" = 1 ] && break; sleep 0.25; done
-  if [ "$(R block call -b web ports | J "len(d['ports'])")" != 1 ]; then
-    echo "note: no port in $BP"
-    R block capture -b web || true
-    WEB_PID="$(DC get "${BP#block:}" --json | J "d['pid']")"
-    ps -axo pid,ppid,stat,etime,command | grep -e "^ *$WEB_PID " -e "http.server" | cut -c1-200
-    lsof -nP -iTCP -sTCP:LISTEN 2>&1 | tail -20
-    "${BASE[@]}" /usr/sbin/lsof -nP -a -p "$WEB_PID" -iTCP -sTCP:LISTEN -Fn 2>&1; echo "lsof ended with $?"
-  fi
   eq "block call ports" "$(R block call -b web ports | J "len(d['ports'])")" "1"
   "${NOAPP[@]}" "$REX" forward open web --url-only >"$D/fb.out" &
   FW=$!
