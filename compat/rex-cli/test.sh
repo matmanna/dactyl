@@ -504,7 +504,7 @@ STARTER="$(dirname "$REX")/pagestart.py"
 BROWSER_DIR="$(cd "$(dirname "$REX")/../../clients/linux/browser" && pwd)"
 eq "a program starts once the terminal says it shows images" "$(timeout 30 python3 "$D/starts" "$STARTER" 3)" "True True"
 eq "and starts anyway when it never does" "$(timeout 30 python3 "$D/starts" "$STARTER" 0)" "True True"
-eq "keys typed while it starts reach it" "$(for wait in 0.002 0.01 0.03; do timeout 30 python3 "$D/typed" "$STARTER" $wait; done | sort | uniq -c | xargs)" "3 True"
+eq "keys typed while it starts reach it" "$(for wait in 0 0 0.01; do timeout 30 python3 "$D/typed" "$STARTER" $wait; done | sort | uniq -c | xargs)" "3 True"
 eq "with no runtime folder, pages are found where the browser listens" "$(env -u XDG_RUNTIME_DIR XDG_STATE_HOME="$D/bare" python3 -B - "$(dirname "$REX")" "$BROWSER_DIR" <<'EOF'
 import importlib.machinery, importlib.util, os, sys
 sys.path[:0] = sys.argv[1:3]

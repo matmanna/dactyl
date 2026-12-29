@@ -26,7 +26,8 @@ def shows_images(fd):
     os.write(fd, ASK)
     got = b""
     while not DONE.search(got) and select.select([fd], [], [], 0.5)[0]:
-        got += os.read(fd, 4096)
+        # no further than the answer: what was typed after it is the program's
+        got += os.read(fd, 1)
     return b"_Gi=31;OK" in got, bool(DONE.search(got)), REPLY.sub(b"", got)
 
 
