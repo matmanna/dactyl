@@ -490,7 +490,7 @@ while b"\x1b[c" not in out and time.time() < end:
 os.write(fd, b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22c")
 time.sleep(float(sys.argv[2]))
 os.write(fd, b"hello\n")
-while b"got" not in out and time.time() < end:
+while b"got hello" not in out and time.time() < end:
     if select.select([fd], [], [], 0.1)[0]:
         out += os.read(fd, 4096)
 print(b"got hello" in out)
@@ -505,7 +505,7 @@ if pid == 0:
     os.environ.pop("DC_TERMINAL_ID", None)
     os.execv(sys.executable, [sys.executable, "-B", starter, "/bin/sh", "-c", "echo began $$ $1", "sh", "a b"])
 asked, out, end = 0, b"", time.time() + 15
-while b"began" not in out and time.time() < end:
+while not re.search(rb"began.*\n", out) and time.time() < end:
     if select.select([fd], [], [], 0.1)[0]:
         out += os.read(fd, 4096)
         while b"\x1b[c" in out:
@@ -610,10 +610,9 @@ EOF
 chmod +x "$D/bin/closer"
 GOES="$(R run -s pages --shell none --json -- /bin/sh -c '"$0"; exec sleep 600' "$D/bin/closer" | J "d['block_ids'][0]")"
 STAYS="$(R run -s pages --shell none --json -- /bin/sh -c "'$D/bin/closer'; exec sleep 600" | J "d['block_ids'][0]")"
-is_there() { R api call terminal.get "{\"terminal\":\"${1#block:}\"}" >/dev/null 2>&1; }
-for _ in $(seq 40); do is_there "$GOES" || break; sleep 0.25; done
-if is_there "$GOES"; then bad "a pane made for the browser goes with it"; else ok; fi
-if is_there "$STAYS"; then ok; else bad "a shell the browser was started from stays"; fi
+state_of() { R api call terminal.get "{\"terminal\":\"${1#block:}\"}" | J "d['state']"; }
+for _ in $(seq 40); do [ "$(state_of "$GOES")" = finished ] && break; sleep 0.25; done
+eq "a pane made for the browser goes with it, a shell it was started from stays" "$(state_of "$GOES") $(state_of "$STAYS")" "finished live"
 R block close "$STAYS"
 rm -f "$D/config/dactyl/links.json" "$D/app/shared.json"
 : >"$D/app/opened.log"

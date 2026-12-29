@@ -150,7 +150,8 @@ curl -fsSL https://get.dactyl.fly | sh
   - ports: `lsof` and `netstat`
   - desktop notifications: `osascript`. macos files them under script editor, and a click does not go to the terminal
   - links and files: `open`. an app, a script or another program is shown in finder and not started
-  - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run`, for you only
+  - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run`, for you only. the browser pane and `pane-api` keep theirs in `~/.local/state/dactyl/browser/dactyl-browser` and `~/.local/state/dactyl/pane-api`, as on linux
+  - screenshots of the browser pane: `~/Pictures/Dactyl`
 - what is missing there
   - an icon in applications and the dock: the window is opened with `dactyl-app`, and macos calls it Herdr
   - a click on a notification that opens its terminal: `osascript` cannot tell of a click, that takes an app of our own
@@ -160,6 +161,6 @@ curl -fsSL https://get.dactyl.fly | sh
 - `test-macos.sh` runs on linux with stand-ins for macos, dactyl-core and the window app
 - `.github/workflows/macos.yml` runs on a github mac (macos 15, apple silicon) when a pull request gets the `macos` label, and by hand. nothing here has run on another mac
   - `test-macos.sh` with real files: install, update, the window with a screenshot, the resume service, uninstall
-  - `test-macos-parts.py`: processes, launchd, `osascript`, `open`, the ports list, lua blocks and plugins without `XDG_RUNTIME_DIR`, the browser pane with chrome, and the suites of the command line, lua and rex's server
+  - `test-macos-parts.py`: processes, launchd, `osascript`, `open`, the ports list, lua blocks and plugins without `XDG_RUNTIME_DIR`, the browser pane with chrome, `dactyl page` (address, pick, screenshot) on such a pane, `pane-api`, and the suites of the command line, lua and rex's server
 - not checked: seeing a notification, a click in the window, a logout and login, the cookies of your own browser in the browser pane, a phone with rex's app
 - dactyl-core is ad hoc signed and not notarized. the installer removes no quarantine mark: files that curl downloads do not get one, so macos does not check them the way it checks a browser's downloads

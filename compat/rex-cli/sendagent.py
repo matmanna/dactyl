@@ -6,7 +6,7 @@ import sys
 
 import rexhosts
 import rexlayout
-from agentprompts import in_front, look, modes
+from agentprompts import in_front, look, modes, program
 
 PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -126,7 +126,7 @@ def command(rex, verb, ctx, opts, pos):
     except rex.Fail as e:
         focused = False
         sys.stderr.write(f"rex: sent, but the pane was not focused: {rex.shown(e.message.removeprefix('rex: '))}\n")
-    program = (b["rec"].get("foreground") or {}).get("name") or os.path.basename((b["rec"].get("argv") or [""])[0])
+    name = program(b["rec"])
     if opts.get("json"):
-        return rex.emit_json({"block_id": b["id"], "program": program, "agent": agent, "focused": focused})
-    rex.emit(f"sent to {b['addr']} ({rex.shown(program)})" + ("" if agent else ", where no agent runs"))
+        return rex.emit_json({"block_id": b["id"], "program": name, "agent": agent, "focused": focused})
+    rex.emit(f"sent to {b['addr']} ({rex.shown(name)})" + ("" if agent else ", where no agent runs"))

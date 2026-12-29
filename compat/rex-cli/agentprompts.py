@@ -28,7 +28,7 @@ GEMINI_HINT = "Type your message or @path/to/file"
 GEMINI_PASTED = re.compile(r"\[Pasted Text: (\d+) (lines|chars)\]")
 SGR = re.compile("\x1b\\[([\\d;:]*)m")
 READY = ("done", "idle", "error")
-RUNNERS = re.compile(r"(node|bun|deno|python[\d.]*|sh|bash|env)")
+RUNNERS = re.compile(r"(node|bun|deno|[Pp]ython[\d.]*|sh|bash|env)")
 # where /proc does not say who reads the terminal
 FULL_SCREEN = re.compile(r"(n?vim?|view|nano|pico|emacs(client)?|hx|helix|micro|kak|ed|less|more|most|man|fzf|top|htop)")
 AGENTS = {"aider", "amp", "bob", "claude", "codex", "copilot", "crush", "droid", "gemini", "goose", "kimi", "opencode", "pi", "qwen"}
@@ -232,6 +232,14 @@ def reads_terminal(pid, name):
         except OSError:
             pass
     return False
+
+
+def program(rec):
+    """the name of the program in front. macos gives a script its interpreter's name, linux the script's"""
+    front = rec.get("foreground") or {}
+    name, argv = front.get("name") or os.path.basename((rec.get("argv") or [""])[0]), front.get("argv") or []
+    script = os.path.basename(argv[1]) if len(argv) > 1 else ""
+    return script if script in AGENTS and RUNNERS.fullmatch(name) else name
 
 
 def in_front(rec):

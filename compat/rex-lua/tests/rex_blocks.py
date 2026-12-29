@@ -16,7 +16,10 @@ if os.environ.get("DC_SESSION") != "rexlua" or os.environ["XDG_RUNTIME_DIR"].sta
 
 
 class Term:
+    last = None
+
     def __init__(self, *argv):
+        Term.last = self
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.execv(sys.executable, [sys.executable, "-B", BLOCK, "run"] + list(argv))
@@ -63,7 +66,13 @@ def opened(flavor, ident, *more):
 
 
 def call(ident, method, args=None):
-    code, out, err = run(BLOCK, "call", "--id", ident, method, json.dumps(args or {}))
+    """its terminal is read meanwhile. macos holds little of what is not read, and a block that waits to draw cannot answer"""
+    p = subprocess.Popen([BLOCK, "call", "--id", ident, method, json.dumps(args or {})], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    while p.poll() is None:
+        Term.last.pump(0.02)
+    out, err = p.communicate()
+    code = p.returncode
     return (json.loads(out) if out.strip() else None) if code == 0 else err
 
 

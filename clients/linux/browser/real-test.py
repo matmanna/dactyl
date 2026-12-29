@@ -57,6 +57,7 @@ PAGES = {
 
 
 served = []
+panes = []
 
 
 class Pages(http.server.BaseHTTPRequestHandler):
@@ -94,6 +95,7 @@ class Pane:
         self.part = b""
         self.title = None
         self.code = None
+        panes.append(self)
 
     def pump(self, wait=0.1):
         if select.select([self.fd], [], [], wait)[0]:
@@ -198,11 +200,16 @@ class Pane:
 
 
 def said(env, pid, request):
-    """the browser's reply on its socket. nothing it does before it answers needs the pane read"""
+    """the browser's reply on its socket. its pane is read meanwhile: macos holds little of what is not read, and a browser that waits to draw cannot answer"""
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(10)
         s.connect(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{pid}.sock")
         s.sendall(json.dumps(request).encode() + b"\n")
+        end = time.time() + 10
+        while time.time() < end and not select.select([s], [], [], 0)[0]:
+            for pane in panes:
+                if pane.pid == pid and pane.code is None:
+                    pane.pump(0.02)
         return json.loads(s.makefile().readline())
 
 
