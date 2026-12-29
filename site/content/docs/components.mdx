@@ -62,7 +62,7 @@ action = "never"
 ### not finished
 
 - ask before relaunching on a remote machine: no "waiting for the user" state exists in the core yet
-- macos and windows: built for each release. the macos build is ad hoc signed, the windows build is not signed
+- macos and windows: dactyl-core is built for each release. there is no Dactyl window for them yet. the macos build is ad hoc signed, the windows build is not signed
 - `dcore network` still points at Herdr's hosted service; whether Dactyl should use it is undecided
 
 ## mods
@@ -109,7 +109,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
   - other words work too (`text size` finds zoom); the table is `SYNONYMS` in `clients/linux/mods/dactyl-palette/catalog.js`
   - recent entries are kept in `dactyl/palette-recent.json` in the app home
   - matcher test: `node clients/linux/tools/test-palette-match.mjs`
-  - the browser and custom blocks from `init.lua` are listed as `Open <title>`, with `Options` on the selected row; see [lua scripts and blocks](#lua-scripts-and-blocks)
+  - the browser and custom blocks from `init.lua` are listed as `Open <title>`, with `Options` on the selected row; see [blocks](/blocks)
 - shortcuts: split left, up and best fit, focus next and previous pane, navigate back and forward run in `dactyl-topbar`, from `clients/linux/shared/dactyl-keys.js`
   - test: `node clients/linux/tools/test-keys.mjs`
 - tabs are listed in one place: under their session in the sidebar, or else in the top bar
@@ -119,7 +119,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 - tabs can be dragged to a new place, in the bar and in the sidebar
   - the order is kept in the core's layout document, so every window shows it and it outlasts a restart
   - an end of the bar with more tabs behind it scrolls while a tab is held there
-  - tabs from a [Rex server](/setups#rex) move on that server too
+  - tabs from a [Rex server](/setups#a-rex-server) move on that server too
   - test: `node clients/linux/tools/test-tabdrag.mjs`
 - toast: an agent's shows its program icon, where it is and what it said. errors with nowhere to go, and machine logins, have a Copy button
   - herdr-app owns the place, size and lifetime: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
@@ -179,25 +179,7 @@ this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and
 
 `dactyl-lua` and `dactyl-block` run lua in its own process, with limits. <S v="partial" />
 
-- open a block from the window
-  - `Open <title>` in the command palette, or `Blocks` in a pane's `...` and right-click menus: opens in a split to the right
-  - `New tab with` in a tab's menu: opens in a new tab
-  - a right click on a split button in a pane header, or on the new tab button: `Terminal` and the blocks, opened where that button points
-  - `Options` on the selected row (<Keys>shift+enter</Keys> in the palette, <Keys>right</Keys> in a menu): a form for split right, split down or new tab, and for the options a block declares in `options_schema`
-    - in the menus, `Options` on a block that has settings opens its settings instead
-  - a block with a required option and no default opens the form first
-  - a plugin that crashed or was stopped is listed as `Restart <title>`
-  - if it stopped after the list was read, choosing `Open <title>` shows a toast: clicking it restarts the plugin and opens the block
-  - when `init.lua` has an error, the blocks list says so and opens the file
-  - a block is not opened in a session on another machine
-- settings > blocks (marked Beta) has these groups, each shown when it has something in it
-  - `Built in`: the browser. `Change` opens [its settings](/browser#settings). no other block has settings there
-  - `From your own files`: the block types of your `init.lua`
-  - `Plugins`: a switch and `Details` for each [plugin](/plugins), and `Add plugin` to add blocks and commands from a git repository. when the list cannot be read, it says so and has `Try again`
-  - `Tried in Dactyl`: published plugins that were [tried in dactyl](/plugins#tried-in-dactyl)
-  - `From your Rex setup`: plugins [a Rex setup brought](/plugins#coming-from-rex)
-- the palette has `Settings: blocks`, `Browser settings` and `Add plugin`
-- from a terminal: `dactyl block types` lists block types, `dactyl block settings FLAVOR` shows a block's settings and `dactyl block settings FLAVOR KEY VALUE` changes one
+- [how to open a block, its options and settings > blocks](/blocks)
 - the limits on lua catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
