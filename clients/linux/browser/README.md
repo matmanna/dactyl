@@ -39,7 +39,7 @@ _web pages in a pane, next to the terminals that serve them_
   - every picture too while a page tool runs or a screenshot is made
   - then at most 30 a second, until nobody has touched the pane for 2 minutes
   - then 4 a second. also as soon as the window says that another pane has the focus
-  - a video that plays and is not muted keeps up to 30 a second for 10 minutes, also beside another pane. one in a frame of another page is not seen, and gets the rates above
+  - a video that plays and is not muted keeps up to 30 a second for 10 minutes, also beside another pane. one in a frame counts too, except a frame of another origin that chromium runs in the page's own process, such as another port of the same host
   - a page that is still and changes now and then is drawn at once
 - with no window
   - no pictures from 2.5 seconds on. 10 seconds later the page is hidden, like one in a tab at the back of a browser: it stops drawing, and chromium runs its timers less often

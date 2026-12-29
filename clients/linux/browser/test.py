@@ -197,7 +197,7 @@ def browser(**more):
     """a pane program with no chromium, that keeps what it would have sent"""
     made = object.__new__(pane.Browser)
     made.send = lambda method, params=None, tab=None, then=None: (sent.append(method), waits.update({method: then}))
-    made.__dict__.update({"rate": 0, "using": 0.0, "looked": 0.0, "elsewhere": False, "film": False, "owed": 0, "acked": 0.0, "due": 0.0, "one": False,
+    made.__dict__.update({"rate": 0, "using": 0.0, "looked": 0.0, "elsewhere": False, "owed": 0, "acked": 0.0, "due": 0.0, "one": False,
                           "moving": 0, "last": None, "hidden": False, "away": False, "shot": False, "tools": SimpleNamespace(busy=False, now=None), "agent": None, "secret": "_x", "bg": None, "cell": None, "at": None, "redraw": False, "edit": None, "tabs": [], **more})
     return made
 
@@ -269,14 +269,27 @@ def still(**more):
 check("a page in use gets every picture, one that was used fewer, and one left alone the fewest",
       [still(using=110, looked=100).pace(now) for now in (105, 111, 219, 221)], [0, pane.WATCHED, pane.WATCHED, pane.LEFT])
 check("with the person in another pane it is left alone at once", still(looked=100, elsewhere=True).pace(101), pane.LEFT)
+films = still(looked=100, elsewhere=True)
+films.filmed(films.tab, films.tab, True)
 check("a video with sound goes on for longer, also beside another pane",
-      [still(looked=100, film=True, elsewhere=True).pace(now) for now in (400, 701)], [pane.WATCHED, pane.LEFT])
+      [films.pace(now) for now in (400, 701)], [pane.WATCHED, pane.LEFT])
 check("a page tool gets every picture", still(tools=SimpleNamespace(busy=True)).pace(9999), 0)
 loads = still()
 loads.tab.loading, loads.tab.began = True, 9990
 check("and so does a page that loads, for a while", [loads.pace(now) for now in (9995, 10001)], [0, pane.LEFT])
 
 asked = lambda: [m.partition(".")[2] for m in sent if "creencast" in m]  # noqa: E731
+holds = still()
+holds.tab.session = "S6"
+holds.event({"method": "Target.attachedToTarget", "sessionId": "S6", "params": {"sessionId": "F1", "targetInfo": {"targetId": "I1"}}})
+holds.event({"method": "Target.attachedToTarget", "sessionId": "F1", "params": {"sessionId": "F2", "targetInfo": {"targetId": "I2"}}})
+holds.looked, inner = 100, holds.tab.inside["F2"]
+holds.filmed(holds.tab, inner, True)
+plays = holds.pace(400)
+holds.event({"method": "Target.detachedFromTarget", "sessionId": "F1", "params": {"sessionId": "F2"}})
+gone = holds.pace(400)
+holds.filmed(holds.tab, inner, True)
+check("a video in a frame of another site counts too, until the frame is gone", (plays, gone, holds.pace(400)), (pane.WATCHED, pane.LEFT, pane.LEFT))
 clock = [1000.0]
 real_time, pane.time = pane.time, SimpleNamespace(monotonic=lambda: clock[0])
 animated = pane.Tab("T7")

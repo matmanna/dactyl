@@ -74,8 +74,10 @@ WATCHED, LEFT = 30, 4
 USED, HOVERED, SEEN, FILM = 10, 2, 120, 600
 # this many pictures in a row, none of them later than APART, are a page that keeps moving
 RUN, APART = 4, 0.6
-PLAYS = """(() => { try { return Array.from(document.getElementsByTagName("video")).some((v) => !v.paused && !v.muted && v.volume > 0 && v.readyState > 2) ? 1 : 0; }
-  catch { return 0; } })()"""
+# a frame of another origin has no contentDocument
+PLAYS = """(() => { const plays = (d) => Array.from(d.getElementsByTagName("video")).some((v) => !v.paused && !v.muted && v.volume > 0 && v.readyState > 2)
+  || Array.from(d.getElementsByTagName("iframe")).some((f) => f.contentDocument && plays(f.contentDocument));
+  try { return plays(document) ? 1 : 0; } catch { return 0; } })()"""
 GAP = 4
 # each button is a picture two cells wide. the letters stand in where pictures cannot be shown
 ICON = {"back": 11, "forward": 12, "reload": 13, "stop": 14, "plus": 15, "close": 16, "pick": 17, "screenshot": 18}
@@ -200,6 +202,8 @@ class Tab:
         self.problem = None
         self.began = 0.0
         self.parsed = False
+        # the frames of other sites in it, by their session, and which sessions have a video that plays
+        self.inside, self.plays = {}, set()
 
 
 class PageState:
@@ -257,7 +261,7 @@ class Browser:
         self.picture = None
         self.shown = 0
         self.ack, self.owed, self.acked = None, 0, 0.0
-        self.rate, self.using, self.looked, self.elsewhere, self.film = 0, 0.0, self.started, False, False
+        self.rate, self.using, self.looked, self.elsewhere = 0, 0.0, self.started, False
         # when a page that keeps moving is asked for its next picture, and whether that one was asked for
         self.due, self.one = 0.0, False
         self.moving, self.last = 0, None
@@ -391,6 +395,7 @@ class Browser:
     def frames(self, tab, one=False):
         """asks for frames. with one, only for the next"""
         _, _, w, h = self.page_size()
+        # chromium counts the pictures that wait for their acknowledgement from zero again
         self.due, self.one, self.owed = 0.0, one, 0
         self.cast, self.framed = time.monotonic(), False
         self.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1, "maxWidth": w, "maxHeight": h}, tab)
@@ -401,7 +406,7 @@ class Browser:
         tab = self.tab
         if now < self.using or self.tools.busy or self.shot or tab and tab.loading and now - tab.began < USED:
             return 0
-        if now - self.looked < (FILM if self.film else 0 if self.elsewhere else SEEN):
+        if now - self.looked < (FILM if tab and tab.plays else 0 if self.elsewhere else SEEN):
             return WATCHED
         return LEFT
 
@@ -554,6 +559,7 @@ class Browser:
         self.send("Page.enable", tab=tab, then=lambda *_: first and self.send("Page.navigate", {"url": first}, tab))
         self.send("Page.addScriptToEvaluateOnNewDocument", {"source": COPIES % (SELECTION, json.dumps(self.secret))}, tab)
         self.dress(tab)
+        self.look_inside(tab)
 
         # a tab made with an address starts loading before the events are on
         def got(result, error):
@@ -571,7 +577,7 @@ class Browser:
             self.send("Page.stopScreencast", tab=old)
         self.at = target
         self.picture = self.early = self.last = None
-        self.due, self.one, self.owed, self.moving, self.film = 0.0, False, 0, 0, False
+        self.due, self.one, self.owed, self.moving = 0.0, False, 0, 0
         self.edit = None
         self.sharp, self.moves, self.rolling, self.plain, self.asking = False, [], None, None, 0.0
         self.known, self.redrawn, self.busy = [], [], False
@@ -617,8 +623,7 @@ class Browser:
         def got(result, error):
             title, _, text = (((result or {}).get("result") or {}).get("value") or "").partition("\0")
             film, text = text[:1] == "1", text[1:]
-            if tab.target == self.at:
-                self.film = film
+            self.filmed(tab, tab, film)
             if result and title != tab.title and not tab.problem:
                 tab.title = title
                 self.redraw = True
@@ -626,6 +631,20 @@ class Browser:
             if text and tab.target == self.at and time.monotonic() - self.pressed < 5:
                 self.clip(text)
         self.send("Runtime.evaluate", {"expression": f"document.title + '\\0' + {PLAYS} + (window.{self.secret} ? {self.secret}() : '')", "returnByValue": True}, tab, got)
+        for inner in tab.inside.values():
+            self.send("Runtime.evaluate", {"expression": PLAYS, "returnByValue": True}, inner,
+                      lambda r, _, inner=inner: self.filmed(tab, inner, ((r or {}).get("result") or {}).get("value") == 1))
+
+    def filmed(self, tab, where, plays):
+        """an answer can come after its frame is gone"""
+        if plays and (where is tab or where.session in tab.inside):
+            tab.plays.add(where.session)
+        else:
+            tab.plays.discard(where.session)
+
+    def look_inside(self, holder):
+        """a frame of another site runs in a process of its own, and is spoken to apart from its page"""
+        self.send("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True, "filter": [{"type": "iframe"}]}, holder)
 
     def start(self, tab):
         """a page was asked for: the line over it starts"""
@@ -713,6 +732,15 @@ class Browser:
                 if gone.target == self.at:
                     self.clear_page()
                 self.redraw = True
+        elif method in ("Target.attachedToTarget", "Target.detachedFromTarget"):
+            holder = next((t for t in self.tabs if e.get("sessionId") and e["sessionId"] in (t.session, *t.inside)), None)
+            if holder and method == "Target.detachedFromTarget":
+                holder.inside.pop(p["sessionId"], None)
+                holder.plays.discard(p["sessionId"])
+            elif holder:
+                inner = holder.inside[p["sessionId"]] = Tab(p["targetInfo"]["targetId"])
+                inner.session = p["sessionId"]
+                self.look_inside(inner)
         elif not tab:
             return
         elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):

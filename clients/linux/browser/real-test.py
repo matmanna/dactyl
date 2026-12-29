@@ -48,7 +48,9 @@ PAGES = {
             "const beat = () => fetch('/beat').then(beat); beat()</script>",
     "/film": "<title>film</title><body style='margin:0'><canvas id=c width=300 height=200></canvas><video id=v width=300 height=200></video>"
              "<script>const x = c.getContext('2d'); let t = 0; const step = () => { x.fillStyle = `hsl(${t++ % 360} 70% 50%)`; x.fillRect(0, 0, 300, 200); requestAnimationFrame(step) }; step(); "
-             "v.srcObject = c.captureStream(); onkeydown = () => { v.muted = !v.paused; v.play().then(() => { document.title = v.muted ? 'muted' : 'plays' }) }</script>",
+             "v.srcObject = c.captureStream(); onkeydown = onmousedown = () => { v.muted = !v.paused; v.play().then(() => { document.title = v.muted ? 'muted' : 'plays'; parent.postMessage(document.title, '*') }) }</script>",
+    "/framed": "<title>framed</title><body style='margin:0'><iframe style='border:0;width:700px;height:400px'></iframe><script>onmessage = (e) => { document.title = 'inside ' + e.data }; "
+               "document.querySelector('iframe').src = location.search ? '/film' : 'http://localhost:' + location.port + '/film'</script>",
     "/pick": "<title>pick</title><body style='margin:0;font:16px/20px sans-serif'><style>.w{color:red}</style><main><table><tr><td>one<td class=w>two</table>"
              "<button id=go style='position:absolute;left:0;top:100px;width:200px;height:60px'>Go <b>now</b></button></main><div style='height:3000px'></div><p>end</p>"
              "<i data-testid='anb' style='position:absolute;left:0;top:200px;width:100px;height:40px'>1</i>"
@@ -74,7 +76,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
         served.append(self.path)
         if self.path == "/beat":
             time.sleep(0.5)
-        body = PAGES.get(self.path)
+        body = PAGES.get(self.path.partition("?")[0])
         self.send_response(200 if body else 404)
         self.send_header("content-type", "text/html")
         if self.path == "/set":
@@ -558,6 +560,28 @@ def video_beside(env, site):
         pane.end()
 
 
+def video_in_a_frame(env, site):
+    """the same for a video in a frame of this site and of another one"""
+    for page, whose in (("framed?own", "the page's own"), ("framed", "another site's")):
+        pane = Pane(env, f"{site}/{page}")
+        try:
+            pane.until(f"a page with a video in {whose} frame", lambda: pane.title == "framed" and pane.pictures)
+            pane.wait(1)
+            rates = {}
+            for word in ("plays", "muted"):
+                pane.press(10, 8)
+                pane.until(f"the video is said to be: {word}", lambda: pane.title == "inside " + word)
+                pane.keys(b"\x1b[O")
+                pane.wait(2.5)
+                pane.pictures.clear()
+                pane.wait(3)
+                rates[word] = len(pane.pictures) / 3
+            assert 15 < rates["plays"] < 40 and rates["muted"] <= 6, rates
+            print(f"ok   {rates['plays']:.0f} pictures a second, and {rates['muted']:.1f} once it is muted")
+        finally:
+            pane.end()
+
+
 def press_while_sharp(env, site):
     """a press at any moment after the pointer stopped, also while chromium makes the picture with every pixel"""
     cell = (CELL_W * 2, CELL_H * 2)
@@ -729,6 +753,7 @@ def main():
         left_alone(env, site, (CELL_W, CELL_H))
         left_alone(env, site, (CELL_W * 2, CELL_H * 2))
         video_beside(env, site)
+        video_in_a_frame(env, site)
         press_while_sharp(env, site)
         between_sizes(env, site)
         page_tools(env, site)
