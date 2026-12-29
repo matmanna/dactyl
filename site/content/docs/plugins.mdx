@@ -139,3 +139,27 @@ dactyl plugin check owner/repo --json
 - `check` prints what the plugin adds and runs, and exits 1 when a call it uses is missing from Dactyl or when nothing in it can be loaded. calls that work in part are listed too
 - the calls Dactyl has: [API.md](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md)
 - more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex
+
+## send to the agent beside a pane
+
+any program in a Dactyl terminal, a plugin's block included, can put text and a picture in the input of the agent next to it:
+
+```sh
+echo '<button class="save">Save</button>' | dactyl send-to-agent --image shot.png
+```
+
+- nothing is submitted. the text is pasted, the agent's pane gets the focus, and you press enter
+- which pane gets it: the one this pane was opened from when an agent runs there, else an agent in the same tab, else the terminal beside it. `-b` names one
+- it prints which pane got it, or exits 3 when there is none. `--json` prints the same for a program
+- the picture is pasted as its path, the way a terminal passes on a dropped file. your clipboard is not touched. keep the file until the agent has read it
+- an agent that waits for an answer gets nothing, as the text could give one. a pane on another machine is refused
+
+a program that wants to find and split panes itself can ask over a socket:
+
+```sh
+dactyl pane-api -- my-program
+```
+
+- `TERMINAL_BROWSER_TERMINAL_SOCKET` in the program's environment is the path of the socket. each connection takes one line of json and answers with one
+- methods: `hello`, `getCurrentPane`, `listPanes`, `neighbor`, `split`, `sendText`, `pasteKey`, `focusPane`. none of them presses enter
+- checked with Dactyl's own test client only. programs written for this protocol were not tried
