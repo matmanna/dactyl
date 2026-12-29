@@ -728,7 +728,7 @@ if [ -n "$PORT" ]; then
   eq "forward share" "$(curl -s "$(cat "$D/fs.out")")" "a"
   kill "$FW"; wait "$FW"; eq "stopped forward status" "$?" "130"
   BP="$(R run -s "$SID" --label web --json -- python3 -m http.server 0 --bind 127.0.0.1 --directory "$D/work" | J "d['block_ids'][0]")"
-  sleep 1.2
+  for _ in $(seq 40); do [ "$(R block call -b web ports 2>/dev/null | J "len(d['ports'])")" = 1 ] && break; sleep 0.25; done
   eq "block call ports" "$(R block call -b web ports | J "len(d['ports'])")" "1"
   "${NOAPP[@]}" "$REX" forward open web --url-only >"$D/fb.out" &
   FW=$!
@@ -993,7 +993,8 @@ kill -9 "$PEER_PID"
 heard "availability.$FAR.block:far/.*unavailable" && ok || bad "block_availability_changed: $(cat "$D/work/heard")"
 eq "a lost host's blocks keep their places" "$(R block ls -s "$FAR" --json | J "[(b['host'], b['availability']['state']) for b in d['blocks']]")" "[('$FH', 'unavailable'), ('$FH', 'unavailable')]"
 eq "ls counts them" "$(R ls --json | J "[s['label'] for s in d['sessions'] if s['session_id'] == '$FAR']")" "['waits']"
-has "a new block there says why not" "$(R api call session.new_window "{\"session_id\":\"$FAR\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"far\"}}}" 2>&1)" "host far has not been reached"
+ASK="{\"session_id\":\"$FAR\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"far\"}}}"
+has "a new block there says why not" "$(R api call session.new_window "$ASK" 2>&1)" "host far has not been reached"
 FB="$(R block ls -s "$FAR" -q | tail -1)"
 rm "$D/app/ssh-off"
 R hosts check far >/dev/null
@@ -1086,7 +1087,9 @@ has "rex-server ls" "$(R rex-server ls -S ssh://cabin 2>&1)" cabin
 kill "$CABIN_PID"
 settle where "['unavailable']" "a rex server that stopped"
 code "-S of a server that stopped" 4 "${NOAPP[@]}" "$REX" -S cabin ls
-has "a new block there says why not" "$(R api call session.new_window "{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}" 2>&1)" "not running"
+# the bash of macos splits braces that are written inside "$(...)"
+ASK="{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}"
+has "a new block there says why not" "$(R api call session.new_window "$ASK" 2>&1)" "not running"
 rm -f "$D/c/r/rex/server.sock"
 cabin
 R hosts check cabin >/dev/null
@@ -1102,7 +1105,8 @@ R hosts remove cabin
 LS="$(R api call session.create '{"label":"tent"}' | J "d['session_id']")"
 R hosts add cabin ssh://cabin >/dev/null
 eq "plain ssh is said" "$(R hosts list --json | J "[(h['label'], h['way']) for h in d['hosts']]")" "[('cabin', 'ssh')]"
-PB="$(R api call session.new_window "{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}" | J "d['block_ids'][0]")"
+ASK="{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}"
+PB="$(R api call session.new_window "$ASK" | J "d['block_ids'][0]")"
 settle 'R capture -b "$PB" --unwrap | grep -c "Plain ssh connection to cabin. Its programs end if the connection drops."' 1 "a plain ssh tab says what it is"
 settle where "['available']" "and names its host"
 code "-S of a host with no server" 4 "${NOAPP[@]}" "$REX" -S cabin ls
@@ -1198,7 +1202,8 @@ has "whoami has the endpoint" "$(R whoami --json | J "d['endpoint']")" "unix://$
 eq "api call hosts.list" "$(R api call hosts.list)" '{"hosts":[]}'
 eq "api call server.whoami" "$(R api call server.whoami | J "d['principal']['uid']")" "$(id -u)"
 LYT='{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["sleep","600"]}}}'
-out="$(R api call session.create "{\"label\":\"made\",\"initial_windows\":[$LYT,\"window_label\":\"one\"},$LYT}]}")"
+ASK="{\"label\":\"made\",\"initial_windows\":[$LYT,\"window_label\":\"one\"},$LYT}]}"
+out="$(R api call session.create "$ASK")"
 MADE="$(echo "$out" | J "d['session_id']")"
 eq "session.create windows" "$(R window ls -s made --json | J "[(w['window_id'], w['label']) for w in d['windows']]")" "$(echo "$out" | J "[(w['window_id'], l) for w, l in zip(d['initial_windows'], ['one', ''])]")"
 NOWIN="$(R api call session.create '{"label":"x"}' | J "d['session_id']")"
@@ -1248,7 +1253,8 @@ if command -v luajit >/dev/null; then
   has "block inspect lists them" "$(R block inspect "$NB")" "selects a note by its number"
   eq "block inspect --json" "$(R block inspect "$NB" --json | J "d['api']['methods']['go']['input_schema']['required']")" "['n']"
   eq "do a block type's method" "$(R do -b "$NB" "$(R block inspect "$NB" --json | J "d['flavor'].rsplit('.', 1)[0]").count" | J "d['notes']")" "2"
-  eq "api call block.method" "$(R api call block.method "{\"block_id\":\"${NB#block:}\",\"method\":\"count\"}" | J "d['notes']")" "2"
+  ASK="{\"block_id\":\"${NB#block:}\",\"method\":\"count\"}"
+  eq "api call block.method" "$(R api call block.method "$ASK" | J "d['notes']")" "2"
   eq "describe_block" "$(R api call session.describe_block "{\"block_id\":\"${NB#block:}\"}" | J "(sorted(d['api']['methods']), list(d['api']['events']))")" "(['add', 'ask', 'count', 'go'], ['added'])"
   R block close "$NB"
   printf 'rex.block_type{ name = "test.closer", draw = function() end, close = function() rex.fs.write("%s/work/closed", "closed") end }\n' "$D" >"$D/config/dactyl/init.lua"

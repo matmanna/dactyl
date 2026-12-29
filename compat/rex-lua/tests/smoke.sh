@@ -31,6 +31,8 @@ stop() {
   for t in $(dcore ls --json | python3 -c 'import json,sys; print(*[t["address"] for t in json.load(sys.stdin)["terminals"]])'); do
     dcore kill "$t" >/dev/null 2>&1 || true
   done
+  # a test may have started it again
+  pid=$(dcore server status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["pid"])')
   if [ "$(uname -s)" = Darwin ]; then
     dcore server stop >/dev/null 2>&1 || true
   elif tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$dir/run"; then

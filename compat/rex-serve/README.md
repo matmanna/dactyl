@@ -37,7 +37,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 
 ## turn it on for rex's apps
 
-- `dactyl rex-apps on`, `off` or `status`, or settings > machines > "Let Rex's apps connect". off by default, linux only
+- `dactyl rex-apps on`, `off` or `status`, or settings > machines > "Let Rex's apps connect". off by default. on macos its tests ran on a github mac, a phone was not tried
 - `on` sets `~/.local/bin/rex` to the dactyl cli (`../rex-cli/dactyl`), which then hands these calls to `rex` here:
   - `server status`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
   - every other command, and every call made as `dactyl`, stays the cli's

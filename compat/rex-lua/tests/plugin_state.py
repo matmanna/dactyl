@@ -270,6 +270,10 @@ ids = [subprocess.run([REX, "block", "new", "-b", anchor, "test.team." + side], 
 
 
 def shown(ident):
+    # a block whose terminal nobody reads waits there, and macos's holds little
+    for t in terms:
+        if t.code is None:
+            t.pump()
     return run("dcore", "read", ident.split(":")[-1])[1]
 
 

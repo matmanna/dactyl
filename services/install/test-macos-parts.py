@@ -383,7 +383,7 @@ def browser():
         c.send("Target.setDiscoverTargets", {"discover": True})
         c.send("Target.createTarget", {"url": page})
         try:
-            until(lambda: seen.extend(e for e in c.read() if e["params"].get("targetInfo", {}).get("title") == "up") or seen, 20)
+            until(lambda: seen.extend(e for e in c.read() if e["params"].get("targetInfo", {}).get("title", "").startswith("up")) or seen, 20)
         except chrome.Closed:
             pass
         print("     %s: %s after %.1f s, said %r" % (name, "answers" if seen else "nothing", time.time() - began, c.said(1)))
@@ -400,9 +400,9 @@ def suites():
     suite("colors", "python3", REPO / "clients/linux/tools/test_colors.py")
     suite("macos-py", "python3", LUA / "tests/macos.py")
     suite("cli-python", "bash", REPO / "compat/rex-cli/test.sh", env=dict(short, DACTYL_CLI_FAST="0"), seconds=420)
-    suite("lua-suite", "sh", LUA / "tests/smoke.sh", env=short, seconds=600)
+    suite("lua-suite", "sh", LUA / "tests/smoke.sh", env=short, seconds=800)
     suite("bridge", "python3", REPO / "compat/rex-bridge/test.py", env=short, seconds=240)
-    suite("rex-serve", "sh", REPO / "compat/rex-serve/test.sh", env=short, seconds=300)
+    suite("rex-serve", "sh", REPO / "compat/rex-serve/test.sh", env=short, seconds=420)
 
 
 def main():

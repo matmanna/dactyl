@@ -251,6 +251,13 @@ fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 21, 61, 61 * 8, 21 * 1
 check("a pty that knows its pixels is not asked", t.has(b"size 61x21 cell 8x16"), t.seen)
 t.press(b"d")
 check("the pictures are removed at the end", t.has(b"\x1b_Ga=d,d=A"), t.seen)
+# macos keeps a program that ended until its terminal is read
+while select.select([t.fd], [], [], 2)[0]:
+    try:
+        if not os.read(t.fd, 65536):
+            break
+    except OSError:
+        break
 check("with status 0", os.waitstatus_to_exitcode(os.waitpid(t.pid, 0)[1]) == 0)
 
 # files: rex open leaves them to the desktop's app, and session.open_items gives them to the block that claims them
