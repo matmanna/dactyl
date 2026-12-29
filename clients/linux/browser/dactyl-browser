@@ -20,9 +20,11 @@ import shutil
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 import tty
 
@@ -115,6 +117,39 @@ class Tab:
         self.sized = None
 
 
+class PageState:
+    """tells the window what the page is doing, off the main loop. a load that ends at once is left out"""
+
+    def __init__(self):
+        self.command = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "compat", "rex-cli", "dactyl"))
+        self.on = bool(os.environ.get("DC_TERMINAL_ID")) and os.path.isfile(self.command)
+        self.want = self.said = None
+        self.changed = threading.Condition()
+
+    def say(self, word):
+        if not self.on or word == self.want:
+            return
+        with self.changed:
+            first, self.want = self.want is None, word
+            self.changed.notify()
+        if first:
+            threading.Thread(target=self.tell, daemon=True).start()
+
+    def tell(self):
+        while True:
+            with self.changed:
+                self.changed.wait_for(lambda: self.want != self.said)
+                if self.want == "loading" and self.said and self.changed.wait_for(lambda: self.want != "loading", 0.3):
+                    continue
+                word = self.want
+            try:
+                subprocess.run([sys.executable, "-B", self.command, "page", "state", word], timeout=10,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self.said = word
+
+
 class Browser:
     def __init__(self, first, asked):
         self.first = first
@@ -149,6 +184,7 @@ class Browser:
         self.code = 0
         self.spare = None
         self.keys = termio.Input()
+        self.state = PageState()
 
     # the terminal
 
@@ -223,6 +259,12 @@ class Browser:
         if self.agent:
             self.send("Emulation.setUserAgentOverride", self.agent, tab)
         self.send("Page.enable", tab=tab)
+
+        # a tab made with an address starts loading before the events are on
+        def got(result, error):
+            if ((result or {}).get("result") or {}).get("value") in ("loading", "interactive"):
+                tab.loading = self.redraw = True
+        self.send("Runtime.evaluate", {"expression": "document.readyState", "returnByValue": True}, tab, got)
         self.fit(tab)
         if tab.target == self.at:
             self.send("Page.bringToFront", tab=tab)
@@ -675,6 +717,9 @@ class Browser:
             conn.settimeout(1)
             try:
                 asked = json.loads(conn.makefile().readline(8192) or "{}")
+                if "do" in asked:
+                    conn.sendall(json.dumps(self.asked_to(asked["do"])).encode() + b"\n")
+                    return
                 url = termio.address(str(asked.get("open", "")), typed=False)
                 if url:
                     tab = self.tab
@@ -684,8 +729,17 @@ class Browser:
                     else:
                         self.new_tab(url)
                 conn.sendall(json.dumps({"ok": bool(url)}).encode() + b"\n")
-            except (OSError, ValueError):
+            except (OSError, ValueError, AttributeError, TypeError):
                 pass
+
+    def asked_to(self, what):
+        tab = self.tab
+        if what == "reload" and tab:
+            self.send("Page.reload", tab=tab)
+            return {"ok": True}
+        if what == "address":
+            return {"ok": True, "address": tab.url if tab and tab.url != "about:blank" else ""}
+        return {"ok": False}
 
     # running
 
@@ -783,6 +837,7 @@ class Browser:
                 if self.hover and time.monotonic() - self.sent_hover >= 0.016:
                     self.send("Input.dispatchMouseEvent", {**self.hover, "type": "mouseMoved", "button": "none", "buttons": self.held}, self.tab)
                     self.hover, self.sent_hover = None, time.monotonic()
+                self.state.say("loading" if self.tab and self.tab.loading else "ready")
                 if self.redraw:
                     self.draw()
                 if self.repaint:

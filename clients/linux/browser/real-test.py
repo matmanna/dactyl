@@ -12,6 +12,7 @@ import pty
 import re
 import select
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -31,14 +32,19 @@ PAGES = {
     "/two": "<title>two</title><p>second</p>",
     "/three": "<title>three</title><input autofocus oninput='document.title = this.value'>",
     "/four": "<title>four</title><p>fourth</p>",
+    "/slow": "<title>slow</title>" + " " * 4096,
     "/ask": "<title>ask</title><script>onload = () => setTimeout(() => { document.title = confirm('sure?') ? 'yes' : 'no' }, 50)</script>",
     "/set": "<title>set</title>",
     "/who": "<title>none</title><script>document.title = document.cookie || 'none'</script>",
 }
 
 
+served = []
+
+
 class Pages(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        served.append(self.path)
         body = PAGES.get(self.path)
         self.send_response(200 if body else 404)
         self.send_header("content-type", "text/html")
@@ -46,6 +52,9 @@ class Pages(http.server.BaseHTTPRequestHandler):
             self.send_header("set-cookie", "who=main; Max-Age=8640000")
         self.end_headers()
         self.wfile.write((body or "missing").encode())
+        if self.path == "/slow":
+            self.wfile.flush()
+            time.sleep(3)
 
     def log_message(self, *args):
         pass
@@ -148,6 +157,15 @@ class Pane:
 
     def press(self, col, row):
         self.keys(b"\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (col, row, col, row))
+
+
+def said(env, pid, request):
+    """the browser's reply on its socket. nothing it does before it answers needs the pane read"""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10)
+        s.connect(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{pid}.sock")
+        s.sendall(json.dumps(request).encode() + b"\n")
+        return json.loads(s.makefile().readline())
 
 
 def main_browser(binary, folder, port):
@@ -258,6 +276,11 @@ def main():
         assert mine == 0, mine
         print("ok   open --to reaches only the browser with that process id")
         pane.until("and that browser opens it", lambda: pane.pictures[-1]["rows"] == ROWS - 2 and pane.title == "four")
+        assert said(env, pane.pid, {"do": "address"}) == {"ok": True, "address": f"http://{site}/four"}
+        before = served.count("/four")
+        assert said(env, pane.pid, {"do": "reload"}) == {"ok": True}
+        pane.until("the socket gives the address, and reload asks for the page again", lambda: served.count("/four") > before)
+        assert said(env, pane.pid, {"do": "dance"}) == {"ok": False}
         pane.keys(b"\x17")
         pane.until("ctrl-w closes that tab", lambda: pane.title == "four" and pane.pictures[-1]["rows"] == ROWS - 2)
         refused = pane.run(env, "open", "chrome://settings")
@@ -265,6 +288,14 @@ def main():
         print("ok   open takes only web pages and files")
         pane.keys(b"\x17")
         pane.until("ctrl-w closes the tab", lambda: pane.title == "two" and pane.pictures[-1]["rows"] == ROWS - 1)
+        mark = len(pane.out)
+        assert said(env, pane.pid, {"open": f"http://{site}/slow"}) == {"ok": True}
+        placed = lambda name: re.search(rb"\x1b_G(?=[^;\x1b]*a=p)[^;\x1b]*i=%d\b" % name, pane.out[mark:])
+        pane.until("a page handed over is loading from the start", lambda: placed(14), 2.5)
+        mark = len(pane.out)
+        pane.until("and stops when it is there", lambda: placed(13), 10)
+        pane.keys(b"\x17")
+        pane.until("ctrl-w closes it", lambda: pane.title == "two" and pane.pictures[-1]["rows"] == ROWS - 1)
         pane.keys(b"\x0c")
         pane.keys(f"{site}/ask\r".encode())
         pane.until("a page's question waits", lambda: pane.title == "ask" and b"sure?" in pane.out)
