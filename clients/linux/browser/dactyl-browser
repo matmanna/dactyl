@@ -250,6 +250,7 @@ class Browser:
         self.asking = self.touched = 0.0
         self.known, self.redrawn, self.busy = [], [], False
         self.sizing = self.fitted = self.cast = 0.0
+        self.framed, self.reasked = True, 0
         self.early = None
         self.grabbing, self.kept = 0.0, []
         self.answered = 0.0
@@ -323,7 +324,8 @@ class Browser:
     def send(self, method, params=None, tab=None, then=None):
         if tab is not None and not tab.session:
             return
-        if method.startswith("Input.") and (self.grabbing or self.shot):
+        # what a copy reads has to follow the keys that chose it
+        if (method.startswith("Input.") or then == self.copied) and (self.grabbing or self.shot):
             self.kept.append((method, params, tab, then))
             return
         self.chrome.send(method, params, tab.session if tab else None, then)
@@ -355,7 +357,7 @@ class Browser:
         self.size(tab)
         if tab.target == self.at and not self.away:
             _, _, w, h = self.page_size()
-            self.sharp, self.plain, self.cast = False, None, time.monotonic()
+            self.sharp, self.plain, self.cast, self.framed = False, None, time.monotonic(), False
             self.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1, "maxWidth": w, "maxHeight": h}, tab)
 
     def size(self, tab):
@@ -401,8 +403,9 @@ class Browser:
     def missed(self, now):
         """chromium can lose the request for frames while it changes to another page, and then sends none"""
         tab = self.tab
-        if self.picture or self.early or now - self.cast < 1 or self.away or not tab or not tab.sized or tab.problem or tab.dialog:
+        if self.framed or self.reasked >= 3 or self.early or now - self.cast < 1 or self.away or not tab or not tab.sized or tab.problem or tab.dialog:
             return
+        self.reasked += 1
         self.fit(tab)
 
     def late(self, now):
@@ -677,6 +680,7 @@ class Browser:
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
             size, now = struct.unpack(">II", base64.b64decode(p["data"][:44])[16:24]), time.monotonic()
+            self.framed, self.reasked = True, 0
             off = tab.sized and max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2
             if off and self.shot:
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)

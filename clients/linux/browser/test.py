@@ -221,7 +221,7 @@ def frame(width, height):
 sized = pane.Tab("T4")
 sized.session = "S"
 slow = browser(tabs=[sized], at="T4", cell=(8, 18), scale=1.0, zoom=1.0, away=False, shot=False, asking=0.0, picture=None, early=None,
-               known=[], moves=[], plain=None, sharp=False, busy=False, touched=0.0, ack=None, sizing=0.0, fitted=0.0, cast=0.0,
+               known=[], moves=[], plain=None, sharp=False, busy=False, touched=0.0, ack=None, sizing=0.0, fitted=0.0, cast=0.0, framed=True, reasked=0,
                page_size=lambda: (100, 29, 800, 518))
 slow.fit(sized)
 slow.event(frame(800, 479))
@@ -238,11 +238,20 @@ check("with no other it is drawn, and the size is given again", (slow.picture, "
       (frame(800, 479)["params"]["data"].encode(), True, given))
 sent.clear()
 slow.missed(slow.cast + 2)
-drawn, slow.picture = list(sent), None
+drawn = list(sent)
+slow.fit(sized)
+sent.clear()
 slow.missed(slow.cast + 0.5)
 early = list(sent)
 slow.missed(slow.cast + 2)
-check("frames are asked for again when none came", (drawn, early, sent), ([], [], ["Page.startScreencast"]))
+check("frames are asked for again when none came, also over an older picture", (drawn, early, sent, bool(slow.picture)), ([], [], ["Page.startScreencast"], True))
+for _ in range(5):
+    slow.missed(slow.cast + 2)
+check("and not for ever", sent.count("Page.startScreencast"), 3)
+slow.event(frame(800, 518))
+sent.clear()
+slow.missed(slow.cast + 2)
+check("nor once one came", sent, [])
 
 ended = []
 one = pane.Tab("T3")
@@ -288,12 +297,13 @@ held = browser(tabs=[quick], at="T5", grabbing=1.0, shot=False, kept=[], ask_cop
 del held.send
 held.send("Input.dispatchMouseEvent", {}, quick)
 held.send("Input.dispatchKeyEvent", {}, quick)
+held.send("Runtime.evaluate", {}, quick, held.copied)
 held.send("Page.reload", {}, quick)
 before = list(went)
 held.grabbing = 0.0
 held.let_go()
-check("input waits while a picture is made, and keeps its order", (before, went[1:], held.kept),
-      (["Page.reload"], ["Input.dispatchMouseEvent", "Input.dispatchKeyEvent"], []))
+check("input waits while a picture is made, and keeps its order, with the copy that follows its keys", (before, went[1:], held.kept),
+      (["Page.reload"], ["Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Runtime.evaluate"], []))
 
 check("a terminal says its theme changed", termio.Input().feed(b"\x1b[?997;1n"), [("theme",)])
 
