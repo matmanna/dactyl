@@ -13,6 +13,7 @@ const answer = (args) => {
   if (line.startsWith("block types")) return ok(JSON.stringify({ block_types: [{ ...clock, state: world.stopped ? "unavailable: plugin_failed" : "available" }] }));
   if (line.startsWith("config check")) return ok('{"path":"/i.lua","issues":[]}');
   if (line.startsWith("api call server.plugin_restart")) { world.stopped = false; return ok("{}"); }
+  if (line === "open --among=") return ok('{"open":"pane","argv":["surf"],"title":"surf"}');
   return world.stopped ? { code: 1, stdout: "", stderr: refused } : ok('{"argv":["x"]}');
 };
 globalThis.H = {
@@ -45,5 +46,10 @@ world.stopped = true;
 world.toasts.length = 0;
 await openBlock({ ...old, plugin: "" }, { pane: "p1" });
 check("other errors are only shown", world.toasts.length === 1 && !world.toasts[0].action, world.toasts);
+
+world.ran.length = 0;
+await openBlock(parseBlocks('{"block_types":[{"flavor":"dev.dactyl.browser","title":"Browser","state":"available"}]}')[0], { pane: "p1", place: "tab" });
+check("the browser row starts the program that shows pages", world.calls.at(-1) === "open --among="
+  && world.ran[0]?.[0] === "tab.new" && world.ran[0][1].argv[0] === "surf", [world.calls, world.ran]);
 
 finish();

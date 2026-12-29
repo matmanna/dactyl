@@ -35,6 +35,7 @@ const NAMES = {
     "dactyl-topbar.pane_next": "Focus the next pane", "dactyl-topbar.pane_prev": "Focus the previous pane",
     "dactyl-topbar.back": "Go back to the last pane", "dactyl-topbar.forward": "Go forward again",
     "dactyl-topbar.go_dir": "Go to directory", "dactyl-topbar.insert_path": "Insert a file path",
+    "dactyl-topbar.page_reload": "Reload page", "dactyl-topbar.page_address": "Copy page address", "dactyl-topbar.page_outside": "Open page in my own browser",
     "dactyl-topbar.quick_look": "Quick look", "mod.open:dactyl-quicklook": "Quick look",
     "mod.open:dactyl-go": "Go to directory", "dactyl-topbar.float": "Float pane or dock it back",
     "dactyl-topbar.float_min": "Minimize floating window",

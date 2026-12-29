@@ -4,7 +4,7 @@ import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShar
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
-import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
+import { deck, deckWidth, Recency, watchUserPrograms, tabLabel, asBlock } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
@@ -352,7 +352,7 @@ export default class DactylTopbar extends View {
       const progs = order.programs.length ? order.programs : [null];
       const state = markState(mostUrgent(agentStates(agentList.filter((a) => a.tab === tab.id)))?.state ?? tab.status ?? null, Boolean(shared("dactyl.unread")?.[tab.id]));
       this.hops.see(tab.id, state, cx, still);
-      return { id: tab.id, data: { tab, label, progs, ring, state, at } };
+      return { id: tab.id, data: { tab, label, progs, ring, state, loading: asBlock(p)?.page === "loading", at } };
     });
     const entries = this.slots.update(active?.id, shownTabs, cx, still);
     const { ids, widths, offset } = this.tabsAt();
@@ -370,9 +370,9 @@ export default class DactylTopbar extends View {
       cx.timer.after(300, (cx) => { if (place === this.tabPlace && !this.tabDrag.on) { this.showTab(activeTab?.id); cx.notify(); } });
     }
     for (const entry of entries) {
-      const { tab, label, progs, ring, state, at } = entry.data;
+      const { tab, label, progs, ring, state, loading, at } = entry.data;
       const leaving = gone(entry);
-      const mark = state && state !== "idle" ? indicator(state, t, 6) : null;
+      const mark = state && state !== "idle" ? indicator(state, t, 6) : loading ? indicator("working", t, 6) : null;
       const icon = div().relative().w(deckWidth(progs.length, DECK_H)).h(DECK_H).flex_none()
         .child(this.hops.place(div().absolute().left(0), tab.id, 0, still)
           .child(deck(progs, DECK_H, { id: `tb-deck-${tab.id}`, ring, ...deckMark(state, t) })));

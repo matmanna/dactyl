@@ -29,6 +29,13 @@ export const STARTING = "dactyl.blocks.starting";
 // a pane that runs Dactyl's browser: by the name core reports, or by what the pane was started with
 export const isBrowser = (terminal) => terminal?.foreground?.name === "dactyl-browser" || (terminal?.argv ?? []).some((a) => /(^|\/)dactyl-browser$/.test(a));
 
+// what the program in front said with `dactyl page state`: loading, ready, or null when it shows no page
+export function pageState(terminal) {
+  const [state, pid] = (terminal?.labels?.["dactyl.page"] ?? "").split(" ");
+  if (state && Number(pid) === Number(terminal.foreground?.pid ?? terminal.pid)) return state;
+  return isBrowser(terminal) ? "ready" : null;
+}
+
 // a plugin block is labelled with its title. a lua block's runner sets it as the terminal title, which says more than the runner's name
 export const blockTitle = (p) => p?.labels?.["dactyl.block"] || (p?.program?.key === "dactyl-block" && p.title !== p.terminal && p.title) || null;
 

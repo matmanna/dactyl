@@ -80,7 +80,7 @@ each mod is a folder with `mod.json` and `main.js`, run by herdr-app. each one p
 | `dactyl-pane-menu` | split, zoom, rename, close for one pane, and the blocks that can open beside it | <S v="works" /> |
 | `dactyl-menu` | right-click menus for sessions, tabs, groups, split buttons and the new tab button; theme and appearance | <S v="works" /> |
 | `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back | <S v="partial" /> |
-| `dactyl-links` | sends a ctrl-click on a web link in a terminal to the browser pane | <S v="partial" /> |
+| `dactyl-links` | sends a ctrl-click on a web link in a terminal where the [links setting](/browser#links) says | <S v="partial" /> |
 | `dactyl-raise` | asks for the window to come forward after a click on a desktop notification | <S v="partial" /> |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core | <S v="partial" /> |
 | `dactyl-welcome` | the first start of a new install: pick a look, arrange the sidebar, tab bar and panes, open a terminal | <S v="works" /> |
@@ -146,7 +146,7 @@ in settings, under Terminal and Notifications. open it with <Keys>ctrl-,</Keys>.
 | bold text weight (not shown with JetBrains Mono or Geist Mono) | `font_weight_bold` in `settings.json` | at once |
 | right-to-left text (experimental) | `terminal_rtl` | at once |
 | name agent tabs after their task | the window's `shared.json` | at once |
-| open links in a browser pane | the window's `shared.json` | the next link |
+| open web links in, and the sites that always open in your own browser or in a pane | `~/.config/dactyl/links.json` | the next link |
 | sound when an agent needs you, or finishes: default, silent or an mp3 | `sounds.blocked`, `sounds.done` | at once |
 | notify for each of those, on the desktop, in the window | `shared.json` | the next notification |
 

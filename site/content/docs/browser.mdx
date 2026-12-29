@@ -20,18 +20,68 @@ description: web pages in a pane, next to the terminals that serve them
 dactyl browser localhost:3000
 ```
 
-- the command hands the page to a browser pane that is already open, or splits a new one to the right
+- the command hands the page to a browser pane that is already open: the one in the terminal's own tab first, then one in the same worktree or folder. with none, it splits a new one to the right
+  - a pane that took the page is not focused, and the command prints which one it was. `--focus` goes there
   - `--new` always opens another pane. `--split below` puts it under the terminal (`left`, `right` and `above` work too)
 
 ## links
 
-these open in the browser pane of the tab you are in, or split a new one:
+one setting says where web pages open: settings > terminal > `Open web links in`.
 
-- ctrl-click on a web link in a terminal
-- `Open` on a port in the [ports list](/components#mods)
-- a web link in [quick look](/keys#quick-look)
+| choice | what opens a page |
+| --- | --- |
+| `Browser` (default) | the browser pane on this page |
+| another block | a [block of your own](/plugins#a-block-that-shows-pages) that takes an address |
+| `My own browser` | your browser, outside Dactyl |
+| `Another program...` | a command in a pane, such as `w3m {url}`. `{url}` stands for the address |
 
-to use your own browser for all of them, turn off settings > terminal > `Open links in a browser pane`. a session on another machine always uses your own browser.
+- it is used by
+  - ctrl-click on a web link in a terminal
+  - `Open` on a port in the [ports list](/components#mods), and a web link in [quick look](/keys#quick-look)
+  - `dactyl open URL` and `dactyl browser URL`
+  - `Open Browser` in the palette and `Browser` in the menus. with `My own browser` these two and `dactyl browser` still open the browser pane, as you asked for a pane
+- a page goes to a pane of the tab you are in that shows pages already, else a new pane is split off
+- two lists win over the choice, in the same place in settings
+  - `Sites that always open in my own browser`, for a site where you need the logins you have there: `accounts.google.com`
+  - `Sites that always open in a pane`
+  - `example.com` is that host and every host under it. `*.example.com` is only the hosts under it
+  - a host in both lists goes by the closer rule. when they are equal it opens in your own browser
+- a session on another machine always uses your own browser
+- a program that is no longer installed is named in a notice, and the page opens in your own browser
+
+from a terminal:
+
+```sh
+dactyl links
+dactyl links open "w3m {url}"
+dactyl links outside "accounts.google.com, github.com"
+dactyl links open dev.dactyl.browser
+```
+
+both write `~/.config/dactyl/links.json`, which you can also edit:
+
+```json
+{
+  "open": "dev.dactyl.browser",
+  "outside": ["accounts.google.com"],
+  "pane": ["localhost"]
+}
+```
+
+- `open` is a block type from `dactyl block types`, `outside` for your own browser, or a command
+- without `open`, a window that had `Open links in a browser pane` turned off keeps using your own browser
+
+### programs that open a page
+
+a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-open`, which goes to your own browser. to send those pages through the setting too, add this to your shell's startup file:
+
+```sh
+[ -n "$DC_TERMINAL_ID" ] && export BROWSER=rex-open
+```
+
+- `rex-open` is on the `PATH` of terminals in the window. it does what `dactyl open` does
+- whether `xdg-open` reads `$BROWSER` depends on your desktop. on some it asks the desktop first
+- Dactyl does not set `BROWSER` by itself yet
 
 ## the pane
 
@@ -39,9 +89,12 @@ to use your own browser for all of them, turn off settings > terminal > `Open li
 
 - one row has back, forward, reload (stop while a page loads), the address and `+` for a new tab
 - tabs get a row above it once there are two. a middle click closes one
-- the pane header and the window's tab show the page's title
+- the pane header and the window's tab show the page's title, and a spinner while a page loads
 - pages are told whether Dactyl is dark or light
 - a page that does not open says why, with `Try again`. a page that crashed has `Reload`
+- in the palette, for the page in the focused pane, else the first one in its tab
+  - `Reload page`, `Copy page address` and `Open page in my own browser`
+  - from a terminal: `dactyl page reload`, `dactyl page address`, `dactyl page outside`
 - addresses
   - `localhost:3000` and ip addresses open over http, any other bare host over https
   - a path that starts with `/` opens as a file

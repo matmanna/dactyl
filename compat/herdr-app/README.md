@@ -20,6 +20,10 @@ read in herdr-app source at commit `11ca88ff` (2026-12-16):
 - everything else runs `dactyl-core` with the same arguments
 - `HC_SOCKET` is not mapped: it could name herdr-core's socket
 
+## what else is here
+
+- `rex-open`: `dactyl open` by one name, for `BROWSER`. this folder is on the `PATH` of terminals the window starts
+
 ## use it
 
 1. build dactyl-core and put it on `PATH` as `dactyl-core` or at `~/.local/bin/dactyl-core`, or export `DACTYL_CORE=/path/to/dactyl-core`
