@@ -38,6 +38,12 @@ jobs:
           want="v$(tr -d ' \r\n' < VERSION)"
           [ "$want" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but VERSION says $want"; exit 1; }
 
+      - name: What's new has this version
+        if: github.ref_type == 'tag'
+        run: |
+          notes="clients/linux/mods/dactyl-whats-new/releases/$(tr -d ' \r\n' < VERSION)/notes.json"
+          [ -f "$notes" ] || { echo "no $notes: move releases/next there"; exit 1; }
+
       - name: Builds of the last release
         id: find
         if: github.event_name == 'push' && github.ref_type == 'tag'

@@ -34,6 +34,19 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
 - `browser [ADDRESS]`, dactyl's own addition: opens a web page in [a browser pane](../../clients/linux/browser/README.md), or in the one that is already open
   - `--new` always opens another pane, `--check` says what the terminal can draw, `--print` prints the program and arguments and starts nothing
   - it takes the placement flags of `rex split`. not on another machine
+- `send-to-agent [TEXT]`, dactyl's own addition: puts text in the input of the agent beside this pane and focuses it. it never presses enter
+  - text comes from standard input without TEXT. `--image FILE` adds a picture, `-b` names the pane, `--json` prints what got it
+  - the pane: the one this pane was opened from when an agent runs there, else an agent in the same tab, else the terminal beside it
+  - an agent is found as `prompts reply` finds it, by the program in the front of the terminal
+  - control characters are taken out. a program that takes no pastes gets the text on one line
+  - refused: a pane on another machine, and an agent that waits for an answer, as the text could give one
+  - a picture is pasted as its path, on its own, the way a terminal passes on a dropped file. the clipboard is not used, and the file must stay until the agent has read it
+- `pane-api -- COMMAND`, dactyl's own addition: runs a program with a socket on which it can find, split, focus and type into panes
+  - `TERMINAL_BROWSER_TERMINAL_SOCKET` holds its path, and it speaks protocol 1 of that variable: one json request and one json answer per connection
+  - methods: `hello`, `getCurrentPane`, `listPanes`, `neighbor`, `split`, `sendText`, `pasteKey`, `focusPane`
+  - `sendText` follows the rules of `send-to-agent`. `pasteKey` types ctrl+v. no method presses enter
+  - the program is started without `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET`, since clients of the protocol leave the socket alone when the first is set
+  - the socket is in `$XDG_RUNTIME_DIR/dactyl-pane-api/`, which only you can open, and is removed when the program ends. a pane made with `split` gets its own
 - `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema
   - only `dev.dactyl.browser` has settings today
 - targets as in rex: a full id, a label, a window position, or the end of an id
@@ -132,5 +145,6 @@ rex ls --json
   - keep the path short: a unix socket path is limited to 107 bytes
 - `compat/rex-cli/test_fast.py` runs `ls`, `send`, `wait` and `capture` with and without python and compares output, errors, exit status and typed bytes
   - needs a `dcore` built from this tree. `test_fast.py bench` times both
+- `compat/rex-cli/test_agent_pane.py` runs `send-to-agent` and every method of `pane-api` against stand-ins that write down what is typed into them
 - the dactyl window is replaced by a stand-in that records the commands it is sent
 - another machine is a second throwaway core reached through a stand-in `ssh`

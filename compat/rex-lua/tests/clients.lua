@@ -79,6 +79,14 @@ check("pane.resize", perform("pane.resize", { direction = "right", amount = 10 }
 local ratio = window(rex.session.view{}, one.window_id).layers[1].layout.split.ratio
 check("pane.resize moves the divider by a share of the split", math.abs(ratio - 0.6) < 0.001, ratio)
 fails("pane.resize with no divider that way", "refused", perform("pane.resize", { direction = "up" }))
+check("pane.balance", perform("pane.balance") ~= nil)
+ratio = window(rex.session.view{}, one.window_id).layers[1].layout.split.ratio
+check("pane.balance makes the panes the same size", math.abs(ratio - 0.5) < 0.001, ratio)
+fails("pane.balance takes no argument", "bad_request", perform("pane.balance", { amount = 1 }))
+perform("pane.focus_next")
+check("pane.focus_next", last() == "do dactyl-topbar.pane_next", last())
+perform("client.palette.toggle")
+check("client.palette.toggle opens dactyl's palette", last() == 'do mod.open {"name": "dactyl-palette"}', last())
 local info = rex.call("client.inspect", { client_id = rex.client_id })
 check("client.inspect", info and info.client.client_id == rex.client_id and #info.actions > 40, info)
 fails("client.inspect of no client", "bad_request", rex.call("client.inspect", {}))

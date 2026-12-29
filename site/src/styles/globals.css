@@ -363,44 +363,6 @@ button[data-theme-toggle] {
   border-inline-start-width: 0;
 }
 
-/* home table: the dactyl column */
-.dx-setups th:nth-child(5),
-.dx-setups td:nth-child(5) {
-  background: color-mix(in srgb, var(--color-fd-primary) 9%, transparent);
-  border-left: 1.6px solid var(--color-fd-primary);
-  border-right: 1.6px solid var(--color-fd-primary);
-}
-.dx-setups th:nth-child(5) {
-  color: var(--color-fd-primary);
-  border-top: 1.6px solid var(--color-fd-primary);
-  white-space: nowrap;
-}
-.dx-setups tr:last-child td:nth-child(5) {
-  border-bottom: 1.6px solid var(--color-fd-primary);
-}
-.dx-setups th:nth-child(5)::before {
-  content: "";
-  display: inline-block;
-  width: 0.85em;
-  height: 0.85em;
-  margin-right: 0.4em;
-  vertical-align: -0.06em;
-  background: currentColor;
-  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
-}
-
-/* home table: fits one laptop screen */
-.dx-setups table {
-  font-size: 13px;
-  line-height: 1.3;
-  margin: 0;
-}
-.dx-setups th,
-.dx-setups td {
-  padding: 8px 10px;
-  white-space: nowrap;
-}
-
 .dx-install {
   margin: 20px 0;
   border: 1px solid var(--color-fd-border);
