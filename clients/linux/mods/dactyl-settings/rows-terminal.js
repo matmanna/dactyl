@@ -37,13 +37,21 @@ async function links(...change) {
 export const linksWith = (now, key, value) => ({ ...now, [key]: key === "open" ? value : value.split(",").map((s) => s.trim()).filter(Boolean) });
 
 function saveLinks(screen, cx, key, value) {
+  // with nothing on its way, what shows is what is saved
+  if (!screen.linksLeft) screen.linksSaved = screen.links;
+  screen.linksLeft = (screen.linksLeft ?? 0) + 1;
   // the command takes a moment, and the row would show the old value until it is back
   screen.links = linksWith(screen.links, key, value);
   screen.writing = screen.writing
-    .then(async () => { screen.links = await links(key, value); })
+    .then(async () => { screen.linksSaved = await links(key, value); })
     .catch(async (e) => {
       notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
-      try { screen.links = await links(); } catch {}
+      try { screen.linksSaved = await links(); } catch {}
+    })
+    .then(() => {
+      screen.linksLeft -= 1;
+      // a later change still on its way keeps what its row shows
+      if (!screen.linksLeft) screen.links = screen.linksSaved;
     });
   screen.writing.then(() => cx.notify());
   cx.notify();
