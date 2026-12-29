@@ -142,7 +142,11 @@ dactyl popout -s shop --follow   # and each one started later, until the session
 dactyl popout "$(dactyl split -s shop)"   # a new pane, in its own window
 ```
 
-- the app id is `dev.dactyl.pane.` and the session's name, in lowercase with `_` for spaces and signs. rules can use it
+- the app id is `dev.dactyl.pane.` and the session's name, so rules can use it
+  - the name is in lowercase, and each run of anything but `a` to `z` and `0` to `9` is one `_`, with none at the ends: `Shop API` gives `shop_api`
+  - a name that starts with a digit gets a `_` in front: `3d-viewer` gives `_3d_viewer`
+  - a name with none of those letters or digits gives `session`
+  - names that differ only in case or signs share an app id. rename one to give it its own rule
 
 ```text
 # sway

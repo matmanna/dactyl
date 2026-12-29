@@ -51,7 +51,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - the socket is in `$XDG_RUNTIME_DIR/dactyl-pane-api/`, or in `~/.local/state/dactyl/pane-api/` when that is unset. only you can open it, and it is removed when the program ends. a pane made with `split` gets its own
 - `popout [BLOCK]`, dactyl's own addition: shows a pane in a desktop window of its own, so the window manager places it. `-w` takes every pane of a window, `-s` every pane of a session
   - each is a window of your own terminal program that runs `dcore attach`. the pane stays in the dactyl window too, and closing the new window ends nothing
-  - the app id is `dev.dactyl.pane.SESSION`: the session's name in lowercase, with `_` for everything but a to z and digits
+  - the app id is `dev.dactyl.pane.SESSION`: the session's name in lowercase, with one `_` for each run of anything but a to z and digits, and a `_` in front of a first digit. a name with none of those is `session`. names that differ only in case or signs share an app id
   - `--follow` keeps running and opens a window for each pane started later in that session or window. it ends when they are gone. a window you closed stays closed
   - a pane gets one window. asking again says so, and exits 0
   - the terminal program is `$TERMINAL` when it is foot, kitty, alacritty or ghostty, else the first of those that is installed
