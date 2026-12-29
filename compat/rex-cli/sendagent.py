@@ -112,13 +112,13 @@ def command(rex, verb, ctx, opts, pos):
     if opts.get("block") is not None:
         b = rex.pick_block(ctx, opts)
         agent = here(b) and in_front(b["rec"])
-        if opts.get("agents-only") and not agent:
+        if opts.get("agents_only") and not agent:
             raise rex.Fail(rex.NOT_FOUND, f"Error: no agent runs in {b['addr']}")
     else:
         me = rex.env_block(ctx, ctx.world.visible_blocks())
         if not me:
             raise rex.Fail(rex.NOT_FOUND, "Error: this does not run in a dactyl terminal, name the pane to send to with -b")
-        b, agent = target(rex, ctx, me, opts.get("agents-only"))
+        b, agent = target(rex, ctx, me, opts.get("agents_only"))
     deliver(rex, ctx, b, text, path, agent)
     focused = True
     try:
