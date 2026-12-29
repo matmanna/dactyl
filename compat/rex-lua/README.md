@@ -266,6 +266,7 @@ start-up time
   - it looks for `dactyl-lua` on `PATH`, then at `~/.local/bin/dactyl-lua`
 - key bindings: the window runs `dactyl-lua sync-keys` when `init.lua` changes, which writes them to the app's `keys.json`
   - a key the window already uses is left alone and listed in Settings > Keyboard, where you can give it to the plugin
+  - a key for an action the window does not have is not written. `dactyl/rex-actions.json` lists it under `lacking`, and the window says so once
   - `dactyl/rex-keys.json` in the app home records what was written, so a binding you remove from `init.lua` goes away again
   - `dactyl-lua keymap --keys-json` prints the bindings without writing them
 - floating layers: `session.new_layer` draws a pane over the tab, which `clients/linux/shared/dactyl-layers.js` keeps in place

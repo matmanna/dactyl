@@ -208,6 +208,9 @@ CLIENT_ACTIONS = {
     "pane.focus.right": ("pane.go", {"=direction": "right"}),
     "pane.focus.up": ("pane.go", {"=direction": "up"}),
     "pane.focus.down": ("pane.go", {"=direction": "down"}),
+    "pane.focus_next": ("dactyl-topbar.pane_next", {}),
+    "pane.focus_previous": ("dactyl-topbar.pane_prev", {}),
+    "pane.go_to_directory": ("dactyl-topbar.go_dir", {}),
     "pane.move": ("pane.swap", {"direction": "direction"}),
     "pane.move.left": ("pane.swap", {"=direction": "left"}),
     "pane.move.right": ("pane.swap", {"=direction": "right"}),
@@ -231,7 +234,7 @@ CLIENT_ACTIONS = {
     "client.font.increase": ("app.zoom_in", {}),
     "client.font.decrease": ("app.zoom_out", {}),
     "client.font.reset": ("app.zoom_reset", {}),
-    "client.palette.toggle": ("app.palette", {}),
+    "client.palette.toggle": ("mod.open", {"=name": "dactyl-palette"}),
     "client.settings": ("app.settings", {"section": "section"}),
     "client.theme.change": ("app.theme", {"name": "name"}),
     "client.update.check": ("app.check_updates", {}),
@@ -948,7 +951,12 @@ class Host(rexasks.Asks, rexlayers.Layers):
         sandbox.stop_commands(self.procs.values())
 
     def op_report(self, req):
-        self.opts["on_report"](req.get("summary") or {})
+        summary = req.get("summary") or {}
+        summary["issues"] = list(summary.get("issues") or []) + [
+            {"level": "warning", "at": b.get("source") or "?", "managed": b.get("managed"),
+             "text": "rex.bind: %s does nothing, dactyl has no action %s" % ((b["mode"] + "/" if b.get("mode") else "") + b["key"], b["action"])}
+            for b in rexkeys.lacking(summary, window_command)]
+        self.opts["on_report"](summary)
 
     def op_on(self, req):
         self.subscribe([req["event"]])
@@ -2992,7 +3000,7 @@ def main():
                 e["keys"] = herdr_key(b["key"])
                 if b.get("mode"):
                     e["command"] = None
-                elif b.get("fn") or b.get("action") in names:
+                elif b.get("fn") or b.get("action") in names or b.get("action") in clientactions.OWN:
                     e["command"] = rexkeys.RUN_KEY + e["id"]
                 elif b.get("action") in CLIENT_ACTIONS:
                     command, spec = CLIENT_ACTIONS[b["action"]]

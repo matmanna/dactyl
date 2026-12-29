@@ -41,7 +41,7 @@ ARGS = {
 # actions with no entry in the host's table of window commands
 MODES = {"client.mode.enter", "client.mode.exit", "client.mode.exit_all"}
 HOSTS = {"client.host.connect", "client.host.disconnect"}
-OWN = {"client.host.connect", "client.host.disconnect", "client.url.open", "client.tab.move", "client.mode.enter", "client.mode.exit", "client.mode.exit_all"}
+OWN = {"client.host.connect", "client.host.disconnect", "client.url.open", "client.tab.move", "client.mode.enter", "client.mode.exit", "client.mode.exit_all", "pane.balance"}
 # the actions that can be told which block to act on, and how the window takes it
 ON_PANE = {"pane.split", "pane.zoom", "pane.close", "pane.resize", "pane.rename", "pane.swap", "pane.go", "pane.focus"}
 TYPES = {"string": lambda v: isinstance(v, str), "boolean": lambda v: isinstance(v, bool),
@@ -165,6 +165,8 @@ def perform(host, table, args, failure):
         do("dactyl-topbar.split_" + (given.get("direction") or action[11:]), {})
     elif action == "pane.resize":
         resize(host, block or focused(host, failure), given["direction"], given.get("amount") or 5, failure)
+    elif action == "pane.balance":
+        balance(host, block or focused(host, failure), failure)
     elif action == "pane.focus" and given.get("wrap") is not False:
         host.window_call("focus_direction", {"session_id": session_of(host, block), "direction": given["direction"], "wrap": True})
     else:
@@ -219,16 +221,28 @@ def select(host, given, do):
 
 def resize(host, addr, side, percent, failure):
     """move the divider beside a pane by a share of the split it divides"""
-    def change(doc):
-        held = rexlayout.locate(doc, addr)
-        if not held or not move_divider(held[1].get("root") or {}, addr, side, percent / 100):
+    def change(root):
+        if not move_divider(root, addr, side, percent / 100):
             raise rexlayout.LayoutError("no divider to move " + side)
+    edit_tab(host, addr, change, failure)
+
+
+def balance(host, addr, failure):
+    """give the panes side by side in a tab the same width, and the ones on top of each other the same height"""
+    edit_tab(host, addr, even, failure)
+
+
+def edit_tab(host, addr, change, failure):
+    """change the layout of the tab a pane is in"""
     session = next((b["session"] for b in host.world().blocks if b["addr"] == addr), None)
 
     def edit(doc):
         if session:
             rexlayout.materialize(doc, session)
-        change(doc)
+        held = rexlayout.locate(doc, addr)
+        if not held:
+            raise rexlayout.LayoutError("the pane is not in a tab")
+        change(held[1].get("root") or {})
     try:
         rexlayout.edit(host.core.call, edit)
     except rexlayout.LayoutError as e:
@@ -262,6 +276,20 @@ def move_divider(root, addr, side, share):
             child["size"] = {"weight": weight / total}
         return True
     return False
+
+
+def across(node, kind):
+    """how many panes a part of the layout has along a row or a column"""
+    return sum(across(c, kind) for c in node["children"]) if node.get("type") == kind and node.get("children") else 1
+
+
+def even(node):
+    children = node.get("children") or []
+    total = sum(across(c, node.get("type")) for c in children)
+    for child in children:
+        if len(children) > 1:
+            child["size"] = {"weight": across(child, node.get("type")) / total}
+        even(child)
 
 
 def open_url(host, url, failure):
