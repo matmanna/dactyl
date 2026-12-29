@@ -31,9 +31,13 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `worktree rename BRANCH NAME` renames the branch, and the folder and session named after it. a remote branch keeps its name
   - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch. `--branch` deletes the branch too, unless it has commits found nowhere else
   - only for repositories on this machine
-- `browser [ADDRESS]`, dactyl's own addition: opens a web page in [a browser pane](../../clients/linux/browser/README.md), or in the one that is already open
+- `browser [ADDRESS]`, dactyl's own addition: opens a web page in [a browser pane](../../clients/linux/browser/README.md): the one open in the same tab, else in the same worktree or folder, else a new one
   - `--new` always opens another pane, `--check` says what the terminal can draw, `--print` prints the program and arguments and starts nothing
   - it takes the placement flags of `rex split`. not on another machine
+- `links [KEY VALUE]`, dactyl's own addition: where web links open. `open` is a block type, `outside` or a command with `{url}`; `outside` and `pane` are lists of hosts. kept in `~/.config/dactyl/links.json`
+- `page reload`, `page address`, `page outside`, dactyl's own additions: for the page in a pane, the nearest one or the BLOCK named
+  - `page state loading|ready|none` is for the program that shows the page
+- `open URL` follows `links` while the window is open, and uses `xdg-open` when it is not. `--among` is for the window: it prints what to do as json
 - `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema
   - only `dev.dactyl.browser` has settings today
 - targets as in rex: a full id, a label, a window position, or the end of an id
@@ -116,7 +120,7 @@ rex ls --json
 | `REX_HERDR_APP` | the window program to run (default `herdr-app`) |
 | `HERDR_APP_HOME`, `DACTYL_APP_HOME` | the window's home (default `~/.herdr-app-dactyl`) |
 | `REX_LUA` | the lua runner (default `../rex-lua/dactyl-lua`, then `dactyl-lua` on `PATH`) |
-| `REX_OPENER` | the program `rex open` uses (default `xdg-open`) |
+| `REX_OPENER` | the program that opens files, and pages outside dactyl (default `xdg-open`) |
 | `REX_APP` | the launcher `rex app` starts (default `clients/linux/setup/run-dactyl.sh`) |
 
 ## tests

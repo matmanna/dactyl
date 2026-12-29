@@ -9,15 +9,16 @@ _web pages in a pane, next to the terminals that serve them_
 - open it
   - `Open Browser` in the command palette, or `Blocks` in a pane's `...` and right-click menus
   - a right click on a pane header's split buttons or on the new tab button, then `Browser`
-  - `dactyl browser [ADDRESS]` from a terminal: splits a browser pane to the right, or hands the page to a browser that is already open
+  - `dactyl browser [ADDRESS]` from a terminal: splits a browser pane to the right, or hands the page to a browser that is already open in the same tab, else in the same worktree or folder
   - ctrl-click on a link in a terminal, `Open` on a port in the ports list, and a link in quick look, use the browser pane in that tab, or split a new one
-    - `Open links in a browser pane` in settings turns that off, and links go to your own browser again
+    - `Open web links in` in settings > terminal has other choices, and lists of sites that always go to your own browser or to a pane. they are in `~/.config/dactyl/links.json`, and `dactyl links` shows them
     - a session on another machine always uses your own browser
 - the pane
   - one row with back, forward, reload (stop while a page loads), the address and `+` for a new tab
   - a row of tabs above it once there are two
   - the buttons are small pictures drawn in the terminal's text colour, at the size of its cells, and the address has a faint background mixed from the terminal's two colours
   - the pane's title is the page's title, so the pane header and the tab show it
+  - it runs `dactyl page state` when a page starts and stops loading, for the spinner in the header. a load that ends within 0.3 seconds is left out
 - addresses
   - `localhost:3000`, an ip address or `name.localhost` open over http
   - any other bare host opens over https, and a path that starts with `/` opens as a file
@@ -105,6 +106,7 @@ what `primary` does:
 - the profile (cookies, logins, history): `~/.local/state/dactyl/browser/profile`, or under `XDG_STATE_HOME`. with `primary` it is `primary` next to it
   - one browser pane uses it at a time. a second pane gets a spare profile that is removed when it closes
 - one socket per browser in `$XDG_RUNTIME_DIR/dactyl-browser/`, in a folder only you can open. `dactyl-browser open URL` talks to it
+  - it takes `open`, `reload` and `address`, as [a block that shows pages](../../../site/content/docs/plugins.mdx) describes
 - `DACTYL_BROWSER_SCALE` sets how many pixels a page pixel takes. unset, it is 2 when a cell is 28 pixels high or more, else 1
 
 ## not there yet
@@ -130,6 +132,7 @@ what `primary` does:
 - `config.py`: reads and writes `browser.json`, has the schema of its settings, and copies the main browser's cookies
 - `termio.py`: what the terminal sends as events, picture bytes, addresses
 - `../shared/dactyl-web.js`: the window's side, used by ports, quick look and link clicks
+- `../../../compat/rex-cli/weblinks.py`: `links.json`, the rules, and the sockets of panes that show pages
 - `../mods/dactyl-links/`: takes a ctrl-click on a web link in a terminal. the layouts name it in `link_handlers`
 - `../mods/dactyl-settings/rows-blocks.js`: the blocks section of settings. it draws any block type that has a `settings_schema`
 - `compat/rex-cli/rex`: the `dev.dactyl.browser` block type, `dactyl browser` and `dactyl block settings`
