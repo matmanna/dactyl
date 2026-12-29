@@ -28,6 +28,8 @@ const reset = () => { Object.assign(world, { ran: [], calls: [], toasts: [], cop
 check("a pane is the browser by its process name", isBrowser({ foreground: { name: "dactyl-browser" } }));
 check("or by what it was started with", isBrowser({ argv: ["/x/clients/linux/browser/dactyl-browser", "https://a"] }));
 check("or by its script, where the process has the interpreter's name", isBrowser({ foreground: { name: "Python", argv: ["python3", "/x/dactyl-browser"] }, argv: ["zsh"] }));
+check("or by a shell that was given it", isBrowser({ argv: ["/usr/bin/zsh", "-ic", '"$@"; exec zsh', "zsh", "/x/dactyl-browser", "https://a"] }));
+check("an editor with that file is not", [{ foreground: { name: "vim", argv: ["vim", "/x/dactyl-browser"] } }, { argv: ["vim", "/x/dactyl-browser"] }].every((t) => !isBrowser(t) && pageState(t) === null));
 check("a file of that name in an editor is not", !isBrowser({ foreground: { name: "vi", argv: ["vi", "-R", "/x/dactyl-browser"] }, argv: ["zsh"] }));
 check("a shell is not", !isBrowser({ foreground: { name: "zsh" }, argv: ["zsh"] }) && !isBrowser(null));
 

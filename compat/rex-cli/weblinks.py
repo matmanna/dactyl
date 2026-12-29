@@ -256,20 +256,28 @@ def ask(name, request, wait=3):
     return reply if isinstance(reply, dict) else None
 
 
+# what a script's first line names. any other program's first argument is a file it has open
+INTERPRETER = re.compile(r"([Pp]ython|pypy|ruby|perl|php|lua|luajit|node|nodejs|bun|deno|env|(ba|da|z|fi|k)?sh)[\d.]*")
+
+
+def names(argv):
+    """what a command line may be called: its program, and the script when that is an interpreter"""
+    first = os.path.basename(argv[0]) if argv else ""
+    return [first] + ([os.path.basename(argv[1])] if len(argv) > 1 and INTERPRETER.fullmatch(first) else [])
+
+
 def runs(rec, value, flavor):
     """whether the terminal runs the program the setting names"""
     front = rec.get("foreground") or {}
     if not is_command(value):
         # on macos the program in front has the interpreter's name
-        own = [front.get("name") or "", *(front.get("argv") or [])[:2]]
-        return flavor == value or value == BUILT_IN and "dactyl-browser" in [os.path.basename(s) for s in own]
+        own = [front.get("name"), *names(front.get("argv") or [])]
+        return flavor == value or value == BUILT_IN and "dactyl-browser" in own
     name = os.path.basename((words(value) or [""])[0])
     began = rec.get("argv") or []
     if STARTER in began:
         began = began[began.index(STARTER) + 1:]
-    # a script is its interpreter's first argument
-    seen = [*began[:2], *(front.get("argv") or [])[:2], front.get("name") or ""]
-    return name in [os.path.basename(s) for s in seen]
+    return name in [*names(began), *names(front.get("argv") or []), os.path.basename(front.get("name") or "")]
 
 
 def project(folder):
