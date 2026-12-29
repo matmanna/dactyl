@@ -17,8 +17,8 @@
       "seconds": 6.6,
       "setting": {
         "section": "terminal",
-        "row": "links_pane",
-        "label": "Open links in a browser pane"
+        "row": "links_open",
+        "label": "Open web links in"
       }
     },
     {
