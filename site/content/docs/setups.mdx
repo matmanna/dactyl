@@ -12,6 +12,7 @@ Dactyl is a window and a server. the window draws, and the server (dactyl-core) 
 | Dactyl on this computer | [Dactyl, recommended](#dactyl-recommended) | Dactyl | dactyl-core |
 | terminals on another computer too | [another computer over ssh](#another-computer-over-ssh) | Dactyl | dactyl-core, there |
 | the sessions of a Rex server | [a Rex server](#a-rex-server) | Dactyl | Rex, there |
+| panes placed by sway, niri or another tiling window manager | [a tiling window manager](#a-tiling-window-manager) | your terminal program | dactyl-core |
 | terminals that stay, with no window | [no window](#no-window) | none | dactyl-core |
 | to keep your Herdr window, with Dactyl's server | [dactyl-core behind Herdr](#dactyl-core-behind-herdr) | Herdr | dactyl-core |
 | to keep Herdr's server, with Dactyl's look | [dactyl layout on Herdr](#dactyl-layout-on-herdr) | Herdr, restyled | herdr-core |
@@ -124,6 +125,52 @@ what does not
 - Rex's pairing and tailscale connections. a Rex server on a mac has not been tried
 
 more: [the bridge's readme](https://github.com/matmanna/dactyl/blob/main/compat/rex-bridge/README.md)
+
+## a tiling window manager
+
+for people who want the window manager to place, focus and move each pane.
+
+![four windows tiled by sway, all panes of the session shop-api: a coding agent editing a file, a dev server log, a git log and a finished test run. each title bar ends in the app id dev.dactyl.pane.shop_api](/img/popout-sway.webp)
+
+you need
+
+- Dactyl [installed](/#install), and foot, kitty, alacritty or ghostty
+
+```sh
+dactyl popout -s shop            # every pane of the session shop
+dactyl popout -s shop --follow   # and each one started later, until the session ends
+dactyl popout "$(dactyl split -s shop)"   # a new pane, in its own window
+```
+
+- the app id is `dev.dactyl.pane.` and the session's name, so rules can use it
+  - the name is in lowercase, and each run of anything but `a` to `z` and `0` to `9` is one `_`, with none at the ends: `Shop API` gives `shop_api`
+  - a name that starts with a digit gets a `_` in front: `3d-viewer` gives `_3d_viewer`
+  - a name with none of those letters or digits gives `session`
+  - names that differ only in case or signs share an app id. rename one to give it its own rule
+
+```text
+# sway
+assign [app_id="^dev\.dactyl\.pane\.shop$"] workspace number 3
+
+// niri
+window-rule {
+    match app-id=r#"^dev\.dactyl\.pane\.shop$"#
+    open-on-workspace "shop"
+}
+```
+
+what works
+
+- tried on sway and niri with alacritty, and on sway with ghostty
+- closing a window, or `ctrl-\` in it, leaves the pane running. closing the pane closes its window
+- the Dactyl window can stay open beside them, or be closed
+
+what does not
+
+- where you put the windows is not saved in Dactyl, and the splits of a tab are not copied to the window manager
+- Dactyl's shortcuts, palette and themes are not in these windows. they have your terminal program's
+- nothing starts `--follow` for you. put the command in the window manager's config to have it at login
+- Hyprland, i3, foot and kitty have not been tried. x11 has not been tried either
 
 ## no window
 

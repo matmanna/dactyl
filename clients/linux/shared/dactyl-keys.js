@@ -2,6 +2,7 @@ import { panes, focused, run, terminalRows, settings, setShared } from "herdr";
 import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "./dactyl-nav.js";
 import { ExtraCommands } from "./dactyl-extra.js";
 import { RexActions } from "./dactyl-rexkeys.js";
+import { popOut } from "./dactyl-popout.js";
 
 const OVERLAYS = { host: "host", go_dir: "dir", insert_path: "path" };
 
@@ -90,6 +91,7 @@ export class KeyCommands {
     else if (command === "pane_prev") this.cycle(-1);
     else if (command === "back") this.travel(-1);
     else if (command === "forward") this.travel(1);
+    else if (command === "popout") cx.spawn(async () => popOut());
     else if (command === "go") {
       setShared("dactyl.palette.start", { query: "@", at: Date.now() });
       run("mod.open", { name: "dactyl-palette" });

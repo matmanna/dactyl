@@ -134,6 +134,9 @@ has "nothing newer" "$(dactyl update)" "is the latest"
 CLI="$SHARE/client/compat/rex-cli"
 eq "the commands start the cached cli" "$(readlink "$H/.local/bin/dactyl") $(readlink "$H/.local/bin/rex")" "$CLI/dactyl $CLI/dactyl"
 has "dactyl apps add names the installed mcp server" "$(dactyl apps add probe)" "python3 $SHARE/client/services/bridge/dactyl-mcp.py"
+ENTRY="$H/.local/share/applications/dactyl.desktop"
+eq "the launcher entry names the window's class" "$(grep '^StartupWMClass=' "$ENTRY")" "StartupWMClass=herdr-app"
+sed -i -e 's/^StartupWMClass=.*/StartupWMClass=Dactyl/' -e 's/^Name=.*/Name=My Dactyl/' "$ENTRY"
 # as an install from before the dactyl file left them
 ln -sfn "$CLI/rex" "$H/.local/bin/dactyl"
 ln -sfn "$CLI/rex" "$H/.local/bin/rex"
@@ -176,12 +179,16 @@ EOF
 out="$(dactyl update)"
 has "update finishes" "$out" "updated from 0.1.0-beta.1"
 eq "the new version is recorded" "$(version)" 0.1.0-beta.2
+eq "an update corrects the class in an older launcher entry" "$(grep '^StartupWMClass=' "$ENTRY")" "StartupWMClass=herdr-app"
+eq "and keeps the rest of it" "$(grep '^Name=' "$ENTRY")" "Name=My Dactyl"
+sed -i 's/^StartupWMClass=.*/StartupWMClass=mine/' "$ENTRY"
 eq "an unchanged core is not restarted" "$(updates)" "$before"
 case "$out" in *"downloading the window app"*) app=yes ;; *) app=no ;; esac
 eq "an unchanged window app is not downloaded" "$app" no
 
 release 0.1.0 0.1.24 0.1.22
 has "a final release follows a beta" "$(dactyl update)" "updated from 0.1.0-beta.2"
+eq "a class someone chose stays" "$(grep '^StartupWMClass=' "$ENTRY")" "StartupWMClass=mine"
 eq "an update moves older links" "$(readlink "$H/.local/bin/dactyl") $(readlink "$H/.local/bin/rex")" "$CLI/dactyl $CLI/dactyl"
 eq "a changed core is updated" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
 eq "through its own updater, once" "$(updates)" "$((before + 1))"

@@ -20,7 +20,7 @@ globalThis.H = {
   home: () => "/h", appHome: () => "/a", props: () => ({}), nextCommand: () => new Promise(() => {}),
   exec: async (cmd, args) => { world.ran.push([cmd, ...args].join(" ")); return { code: 0, stdout: args.includes("state-dir") ? "/rex\n" : cmd === "sh" ? "/run" : "", stderr: "" }; },
   readTextFile: async (path) => { world.reads.push(path); return world.files[path] ?? null; }, writeTextFile: async () => {},
-  run() {}, openOverlay: () => "", closeOverlay() {}, notify: (n) => world.notes.push(n), fetch: async () => null,
+  run() {}, openOverlay: () => "", closeOverlay() {}, setWindowTitle: (t) => { (world.titles ??= []).push(t); }, notify: (n) => world.notes.push(n), fetch: async () => null,
 };
 
 const clock = fakeClock();
@@ -67,6 +67,9 @@ const Topbar = (await load("topbar.js")).default;
 const Sidebar = (await load("sidebar.js")).default;
 const views = [Topbar, Sidebar].map((View) => { const v = new View(); v.init({}, cx); return v; });
 const draw = async () => { for (const v of views) v.render(cx); await settle(); };
+await draw();
+await draw();
+check("the desktop shows the window as Dactyl, told once", JSON.stringify(world.titles) === '["Dactyl"]', world.titles);
 const reads = (path) => world.reads.filter((p) => p === path).length;
 const started = (name) => world.ran.filter((c) => c.startsWith(name)).length;
 const LIST = "/rex/servers.json";

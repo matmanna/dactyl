@@ -61,3 +61,6 @@ export function eachOnce(spaces) {
   const here = new Set(spaces.filter((s) => !s.machine).map((s) => s.id));
   return spaces.filter((s) => !s.machine || s.active || !here.has(s.id.slice(s.machine.length + 1)));
 }
+
+// what the desktop's window lists show
+export const windowTitle = (session) => (session ? `${session} - Dactyl` : "Dactyl");

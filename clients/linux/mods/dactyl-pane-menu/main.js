@@ -9,6 +9,7 @@ import { Appear, MENU } from "./dactyl-motion.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { popOut } from "./dactyl-popout.js";
 
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
@@ -35,6 +36,7 @@ export default class DactylPaneMenu extends View {
       item("pm-split-r", "Split right", "pane.split", { direction: "right", pane }),
       item("pm-split-d", "Split down", "pane.split", { direction: "down", pane }),
       item("pm-zoom", "Zoom pane", "pane.zoom", { pane }),
+      { id: "pm-popout", label: "Open in its own window", keep: true, go: (cx) => this.whenDone(cx, () => popOut(pane)) },
       item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
       ...blockRows(blocks(), problem()).map((r, i) => ({
         id: `pm-block-${i}`, label: r.label, head: r.head, note: r.note,
@@ -49,12 +51,16 @@ export default class DactylPaneMenu extends View {
     ];
   }
 
-  // closing the popup drops whatever it was still waiting on, so close after the block opens
   open(block, pane, cx) {
+    this.whenDone(cx, () => openBlock(block, { pane }));
+  }
+
+  // closing the popup drops whatever it was still waiting on, so close after the work is done
+  whenDone(cx, work) {
     if (this.opening) return;
     this.opening = true;
     cx.spawn(async () => {
-      await openBlock(block, { pane });
+      await work();
       closeOverlay(props()?.overlay);
     });
   }

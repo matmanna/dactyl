@@ -7,4 +7,4 @@ Exec=/path/to/dactyl/clients/linux/setup/run-dactyl.sh
 Icon=/path/to/dactyl/clients/linux/assets/dactyl.png
 Terminal=false
 Categories=Development;System;TerminalEmulator;
-StartupWMClass=Dactyl
+StartupWMClass=herdr-app

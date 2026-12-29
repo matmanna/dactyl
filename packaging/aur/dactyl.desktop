@@ -6,4 +6,4 @@ Exec=/usr/bin/dactyl-app
 Icon=dactyl
 Terminal=false
 Categories=Development;System;TerminalEmulator;
-StartupWMClass=Dactyl
+StartupWMClass=herdr-app

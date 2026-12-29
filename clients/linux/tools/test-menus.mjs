@@ -248,5 +248,20 @@ view = withBlocks([]);
 app.shared["dactyl.blocks.problem"] = { file: "init.lua", path: "/h/init.lua", line: "init.lua:2: oops" };
 await pick(view, "init.lua has an error");
 eq("a broken init.lua opens from the menu", app.ran.map((r) => [r[0], r[1].argv?.at(-1)]), [["terminal.open", "/h/init.lua"]]);
+
+const { default: PaneMenu } = await import(load("mods/dactyl-pane-menu/main.js"));
+const popOut = async (answer) => {
+  reset({ props: { pane: "p2" }, panes: [{ pane: "p1", terminal: "t1", focused: true }, { pane: "p2", terminal: "box/t2" }] });
+  app.exec = (_command, args) => { app.ran.push(args.slice(-2)); return answer; };
+  const view = new PaneMenu();
+  view.choose(view.items().find((i) => i.label === "Open in its own window"), cx);
+  await settle();
+};
+await popOut({ code: 0, stdout: "block:box/t2\n", stderr: "" });
+eq("the pane menu opens its own pane in a window, then closes", [app.ran, app.notices, app.closed], [[["popout", "block:box/t2"]], [], true]);
+await popOut({ code: 0, stdout: "", stderr: "block:box/t2 is already in its own window\n" });
+eq("it says when the pane has one already", app.notices.map((n) => n.title), ["This pane is already in its own window"]);
+await popOut({ code: 3, stdout: "", stderr: "Error: popout opens windows of foot, and none is installed\n" });
+eq("and why a window did not open", app.notices.map((n) => [n.title, n.body, n.level]), [["The pane did not open in its own window", "popout opens windows of foot, and none is installed", "error"]]);
 rmSync(dir, { recursive: true, force: true });
 finish();
