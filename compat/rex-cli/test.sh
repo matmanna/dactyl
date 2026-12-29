@@ -409,6 +409,7 @@ os.makedirs("$D/r/dactyl-browser", mode=0o700, exist_ok=True)
 s = socket.socket(socket.AF_UNIX)
 s.bind(f"$D/r/dactyl-browser/{os.getpid()}.sock")
 s.listen()
+open("$D/page/" + sys.argv[1] + ".up", "w").close()
 at = sys.argv[-1]
 while True:
     c, _ = s.accept()
@@ -428,6 +429,7 @@ EOF
 chmod +x "$D/bin/surf"
 block() { (cd "$1" && R "${@:2}" --json -- cat) | J "d['block_ids'][0]"; }
 page() { (cd "$1" && AT "$2" split -b "$2" --shell none --json -- "$D/bin/surf" "${@:3}") | J "d['block_ids'][0]"; }
+listens() { for _ in $(seq 100); do [ -e "$D/page/$1.up" ] && return; sleep 0.1; done; bad "the page program $1 did not start"; }
 HERE1="$(block "$D/wt/a" session new pages)"
 FAR="$(block "$D/wt/b" run -s pages)"
 SAME="$(block "$D/wt/a/sub" run -s pages)"
@@ -440,6 +442,8 @@ eq "a site for a pane goes there anyway" "$(win "$HERE1" https://docs.dev/x | J 
 eq "a pattern with a star leaves out the host itself" "$(win "$HERE1" https://wild.dev/ | J "d['open']") $(win "$HERE1" https://x.wild.dev/ | J "d['open']")" "outside pane"
 R links open dev.dactyl.browser
 eq "the new setting wins over the old switch" "$(win "$HERE1" https://a.dev/x | J "d['open']")" "pane"
+R links outside "bücher.example"
+eq "a host with other letters" "$(win "$HERE1" https://Bücher.example/ | J "d['open']") $(win "$HERE1" https://xn--bcher-kva.example/ | J "d['open']")" "outside outside"
 R links outside "accounts.google.com, docs.dev"
 eq "a site for your own browser" "$(win "$HERE1" 'https://Accounts.Google.com:443/o?x=1' | J "d['open']")" "outside"
 eq "its parent is not one" "$(win "$HERE1" https://google.com/ | J "d['open']")" "pane"
@@ -457,6 +461,28 @@ R links open "surf here"
 eq "a command gets the address at its end" "$(J "d['open']" <"$D/config/dactyl/links.json")" "surf here {url}"
 eq "the address stays one word" "$(win "$HERE1" 'https://a.dev/$(id) x' | J "d['argv'][4:] == ['here', 'https://a.dev/' + chr(36) + '(id) x']")" "True"
 eq "open browser starts it without an address" "$(AT "$HERE1" open --among= | J "(d['argv'][3:], d['title'])")" "(['$D/bin/surf', 'here'], 'surf')"
+echo '{"open": "surf here"}' >"$D/config/dactyl/links.json"
+eq "also in a file written by hand" "$(win "$HERE1" https://a.dev/x | J "d['argv'][4:]")" "['here', 'https://a.dev/x']"
+R links open "surf here"
+cat >"$D/typed" <<'EOF'
+# keys typed right after the terminal's answer, before the program runs
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ.pop("DC_TERMINAL_ID", None)
+    os.execv(sys.executable, [sys.executable, "-B", sys.argv[1], "/bin/sh", "-c", "read line; echo got $line"])
+out, end = b"", time.time() + 15
+while b"\x1b[c" not in out and time.time() < end:
+    out += os.read(fd, 4096)
+os.write(fd, b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22c")
+time.sleep(float(sys.argv[2]))
+os.write(fd, b"hello\n")
+while b"got" not in out and time.time() < end:
+    if select.select([fd], [], [], 0.1)[0]:
+        out += os.read(fd, 4096)
+print(b"got hello" in out)
+os.kill(pid, 9) if b"got" not in out else None
+EOF
 cat >"$D/starts" <<'EOF'
 # a terminal that shows no images until its second or later question, or never
 import os, pty, re, select, sys, time
@@ -475,16 +501,33 @@ while b"began" not in out and time.time() < end:
 print(asked == late if late else asked > 2, re.sub(rb"\s+", b" ", out).strip().decode() == f"began {pid} a b")
 EOF
 STARTER="$(dirname "$REX")/pagestart.py"
+BROWSER_DIR="$(cd "$(dirname "$REX")/../../clients/linux/browser" && pwd)"
 eq "a program starts once the terminal says it shows images" "$(timeout 30 python3 "$D/starts" "$STARTER" 3)" "True True"
 eq "and starts anyway when it never does" "$(timeout 30 python3 "$D/starts" "$STARTER" 0)" "True True"
+eq "keys typed while it starts reach it" "$(for wait in 0.002 0.01 0.03; do timeout 30 python3 "$D/typed" "$STARTER" $wait; done | sort | uniq -c | xargs)" "3 True"
+eq "with no runtime folder, pages are found where the browser listens" "$(env -u XDG_RUNTIME_DIR XDG_STATE_HOME="$D/bare" python3 -B - "$(dirname "$REX")" "$BROWSER_DIR" <<'EOF'
+import importlib.machinery, importlib.util, os, sys
+sys.path[:0] = sys.argv[1:3]
+import weblinks
+loader = importlib.machinery.SourceFileLoader("pane", sys.argv[2] + "/dactyl-browser")
+pane = importlib.util.module_from_spec(importlib.util.spec_from_loader("pane", loader))
+loader.exec_module(pane)
+open(pane.runtime_dir() + "/7.sock", "w").close()
+print(weblinks.sockets() == {7: pane.runtime_dir() + "/7.sock"})
+rec = {"address": "t1", "pid": 7}
+print(weblinks.socket_of(rec, {7: "x"}), weblinks.socket_of({**rec, "address": "box/t1"}, {7: "x"}))
+EOF
+)" "True
+x None"
 P_SAME="$(page "$D/wt/a/sub" "$SAME" same https://old.dev/)"
 P_FAR="$(page "$D/wt/b" "$FAR" far https://far.dev/)"
-sleep 1
+listens same
+listens far
 eq "a click leaves pages in other tabs alone" "$(win "$HERE1" https://a.dev/1 "${HERE1#block:}" | J "d['open']")" "pane"
 eq "browser takes the pane of the same worktree" "$(cd "$D/wt/a" && AT "$HERE1" browser https://a.dev/2)" "opened in $P_SAME"
 eq "which was handed the page" "$(tail -1 "$D/page/same" | J "d")" "{'open': 'https://a.dev/2'}"
 P_HERE="$(page "$D/wt/a" "$HERE1" here https://here.dev/)"
-sleep 1
+listens here
 eq "the pane in the same tab comes first" "$(cd "$D/wt/a" && AT "$HERE1" browser --json https://a.dev/3 | J "d['block_ids'][0]")" "$P_HERE"
 eq "a click hands it the page" "$(win "$HERE1" https://a.dev/4 "${HERE1#block:},${P_HERE#block:}" | J "(d['open'], d['terminal'])")" "('taken', '${P_HERE#block:}')"
 eq "page address" "$(AT "$HERE1" page address)" "https://a.dev/4"
@@ -500,7 +543,7 @@ eq "page pick for the agent prints nothing" "$(AT "$HERE1" page pick --send)$(ta
 eq "page screenshot prints the path" "$(AT "$HERE1" page screenshot)" "$D/page/made.png"
 eq "page screenshot asks for a kept picture" "$(tail -1 "$D/page/here" | J "d")" "{'do': 'screenshot', 'full': False, 'keep': True}"
 eq "page screenshot -o moves it" "$(cd "$D/page" && AT "$HERE1" page screenshot --full -o there.png 2>"$D/page/err")" "$D/page/there.png"
-eq "and says when the page was cut" "$(cat "$D/page/there.png" "$D/page/err")" "pngthe page is longer than a picture can be, so its end is cut off"
+eq "and says when the page was cut" "$(cat "$D/page/there.png" "$D/page/err")" "pngthe page is larger than a picture can be, so part of it is cut off"
 code "page screenshot into no folder" 3 AT "$HERE1" page screenshot -o "$D/none/a.png"
 code "page screenshot with -o and --send" 2 AT "$HERE1" page screenshot --send -o a.png
 mkdir -p "$D/config/dactyl/page-tools"
@@ -526,7 +569,11 @@ chmod +x "$D/bin/opener2"
 eq "the opener is not sent back here" "$(opened)" "https://a.dev/8 unset"
 "${NOAPP[@]}" REX_OPENER="$D/bin/opener2" BROWSER=firefox "$REX" open https://a.dev/9
 eq "another BROWSER is left alone" "$(opened)" "https://a.dev/9 firefox"
+"${NOAPP[@]}" REX_OPENER="$D/bin/no-opener" "$REX" open https://a.dev/10 2>"$D/said"
+eq "an opener that is not there" "$? $(cat "$D/said")" "1 rex: could not open https://a.dev/10"
 rm "$D/bin/surf"
+AT "$HERE1" browser https://a.dev/11 2>"$D/said"
+eq "browser does what a click does when the program is gone" "$(opened) $(grep -c 'surf was not found' "$D/said")" "https://a.dev/11 1"
 eq "a program that is gone is named, and the page goes outside" "$(win "$HERE1" https://a.dev/ | J "(d['open'], d['problem'])")" "('outside', 'surf was not found on this computer')"
 echo '{"open": 3' >"$D/config/dactyl/links.json"
 has "a broken links.json is named" "$(R links 2>&1)" "links.json is not valid json"

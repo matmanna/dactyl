@@ -80,6 +80,8 @@ def settings(app_home):
         if key == "open":
             if isinstance(value, str) and value.strip() and (not is_command(value) or words(value)):
                 now["open"] = value.strip()
+                if is_command(now["open"]) and "{url}" not in value:
+                    now["open"] += " {url}"
             else:
                 now["problems"].append("links.json: open takes outside, a block type or a command with {url}")
         elif key in KEYS:
@@ -133,11 +135,16 @@ def put(key, text, choices):
 
 
 def host_of(url):
+    """the url's host, in the form site() gives a rule"""
     from urllib.parse import urlsplit
     try:
-        return (urlsplit(url).hostname or "").rstrip(".").lower()
+        host = (urlsplit(url).hostname or "").rstrip(".").lower()
     except ValueError:
         return ""
+    try:
+        return host if host.isascii() else host.encode("idna").decode()
+    except UnicodeError:
+        return host
 
 
 def closest(host, sites):
@@ -185,14 +192,19 @@ def open_outside(url):
     # xdg-open runs $BROWSER, which would ask here again
     if os.path.basename(named[0]) in ("rex-open", "dactyl", "rex"):
         del env["BROWSER"]
-    return subprocess.run([opener, url], env=env).returncode == 0
+    try:
+        return subprocess.run([opener, url], env=env).returncode == 0
+    except OSError:
+        return False
 
 
 # ---- the panes that show pages
 
 def sockets():
     """{process id: path} for each page program that listens"""
-    folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "dactyl-browser")
+    # where dactyl-browser puts them
+    state = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "dactyl", "browser")
+    folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or state, "dactyl-browser")
     try:
         info = os.lstat(folder)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
@@ -213,7 +225,8 @@ def parent(pid):
 def socket_of(rec, socks):
     """the socket of the page program that is in front in this terminal"""
     front = (rec.get("foreground") or {}).get("pid") or rec.get("pid")
-    if not front:
+    # a process id of another machine means nothing here
+    if not front or "/" in str(rec.get("address")) or rec.get("remote"):
         return None
     for pid, name in socks.items():
         at = pid

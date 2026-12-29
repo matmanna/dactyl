@@ -1321,6 +1321,14 @@ def browser_module(name):
     return importlib.import_module(name)
 
 
+def page_url(text):
+    """the address in the form every page program is given, or None when it is none"""
+    try:
+        return browser_module("termio").address(text)
+    except ImportError:
+        return text if weblinks.WEB.match(text) else None
+
+
 def browser_argv(options):
     """the command of a browser block, from its options"""
     program = os.path.normpath(os.path.join(BROWSER_HOME, "dactyl-browser"))
@@ -1334,7 +1342,7 @@ def browser_argv(options):
         return [program]
     if not isinstance(url, str):
         raise Fail(FAILED, "Error: bad_request: options: url must be a string")
-    found = browser_module("termio").address(url)
+    found = page_url(url)
     if not found:
         raise Fail(FAILED, f"Error: bad_request: options: {shown(url)} is not an address the browser opens")
     return [program, found]
@@ -1346,11 +1354,12 @@ def cmd_browser(ctx, opts, pos, command):
         raise Fail(USAGE, "rex: browser takes at most one address")
     if ctx.machine or opts.get("host"):
         raise unsupported("a browser on another machine")
-    # every page program is given the address in the form the built-in one takes
-    argv = browser_argv({"url": pos[0]} if pos else {})
     if opts.get("check"):
-        os.execv(argv[0], [argv[0], "check"])
-    url = argv[1] if len(argv) > 1 else None
+        program = browser_argv({})[0]
+        os.execv(program, [program, "check"])
+    url = page_url(pos[0]) if pos and pos[0] else None
+    if pos and pos[0] and not url:
+        raise Fail(FAILED, f"Error: bad_request: options: {shown(pos[0])} is not an address the browser opens")
     now = weblinks.settings(ctx.app_home())
     if url and not opts.get("print") and weblinks.WEB.match(url) and weblinks.goes(url, now) == weblinks.OUTSIDE:
         if not weblinks.open_outside(url):
@@ -1359,6 +1368,12 @@ def cmd_browser(ctx, opts, pos, command):
     value = weblinks.BUILT_IN if now["open"] == weblinks.OUTSIDE else now["open"]
     if opts.get("print"):
         return emit_json({"argv": page_argv(value, url)})
+    try:
+        page_argv(value, url)
+    except Fail as e:
+        if not url or not weblinks.WEB.match(url) or not weblinks.open_outside(url):
+            raise
+        return sys.stderr.write(f"{shown(e.message)}, so your own browser opens the page\n")
     open_page(ctx, opts, value, url)
 
 
@@ -1457,7 +1472,7 @@ def cmd_links(ctx, opts, pos, command):
     choices = []
     if opts.get("json") or pos and pos[0] == "open":
         choices = [{"value": t["flavor"], "title": t["title"]} for t in block_types()[0]
-                   if (((t.get("options_schema") or {}).get("properties") or {}).get("url") or {}).get("type") == "string"
+                   if t["state"] == "available" and (((t.get("options_schema") or {}).get("properties") or {}).get("url") or {}).get("type") == "string"
                    and set((t["options_schema"].get("required") or [])) <= {"url"}]
         choices.append({"value": weblinks.OUTSIDE, "title": "My own browser"})
     if pos:
@@ -1574,7 +1589,7 @@ def cmd_page_screenshot(ctx, opts, pos, command):
         except (OSError, shutil.Error) as e:
             raise Fail(FAILED, f"Error: the picture was not written: {shown(str(e))}")
     if made.get("cut"):
-        sys.stderr.write("the page is longer than a picture can be, so its end is cut off\n")
+        sys.stderr.write("the page is larger than a picture can be, so part of it is cut off\n")
     emit(path)
 
 

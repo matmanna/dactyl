@@ -285,6 +285,7 @@ def api_tests(agent, other, page):
     shape = rects(layer["layout"])
     check("a quarter of the height, which window inspect shows", (layer["kind"], round(shape[made[0]][3] / (shape[made[0]][3] + shape[program][3]), 3)), ("tiled", 0.25))
     has("split without a command", ask(path, "split", {"from": here, "direction": "down", "command": []})["error"]["message"], "command is")
+    has("split with an empty program", ask(path, "split", {"from": here, "direction": "down", "command": ["", "x"]})["error"]["message"], "command is")
     has("split with a wrong size", ask(path, "split", {"from": here, "direction": "down", "command": ["true"], "size": 7})["error"]["message"], "size is")
 
     os.kill(pid, signal.SIGKILL)

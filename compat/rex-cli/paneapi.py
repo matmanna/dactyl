@@ -97,8 +97,8 @@ class Panes:
 
     def split(self, params):
         b, side, argv, size = self.pane(params.get("from")), self.side(params), params.get("command"), params.get("size")
-        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and "\0" not in a for a in argv):
-            raise Refused("command is a list of strings")
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and "\0" not in a for a in argv) or not argv[0]:
+            raise Refused("command is a list of strings, and the first is a program")
         if size is not None and (isinstance(size, bool) or not isinstance(size, (int, float)) or not 0 < size < 1):
             raise Refused("size is a fraction between 0 and 1, or null")
         me = os.path.join(self.rex.HERE, "dactyl")
