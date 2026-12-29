@@ -146,14 +146,14 @@ Dactyl's browser pane is a block like any other, and yours can take its place. a
 - take links
   - a block type: declare a string option named `url`, and no other required option. it is then a choice in settings > terminal > `Open web links in`
 
-```lua
-rex.block_type{
-  name = "example.reader.page",
-  title = "Reader",
-  options = { url = "string?" },
-  draw = function(self) return rex.tui.text(self.options.url or "no page yet") end,
-}
-```
+    ```lua
+    rex.block_type{
+      name = "example.reader.page",
+      title = "Reader",
+      options = { url = "string?" },
+      draw = function(self) return rex.tui.text(self.options.url or "no page yet") end,
+    }
+    ```
 
   - a program: choose `Another program...` there and type its command. the address takes the place of `{url}`, as one argument
     - it is started once the window shows its pane, or after 2 seconds, so a question about kitty graphics at the start is answered. a program started with `dactyl split` has to wait by itself
@@ -164,6 +164,7 @@ rex.block_type{
   - run it inside the pane. it holds until the program in front of that terminal ends, or says `dactyl page state none`
   - a pane that said either has no folder in its header, and a spinner while it loads
 - take a page while it runs, and answer the palette: listen on the unix socket `$XDG_RUNTIME_DIR/dactyl-browser/<process id>.sock`
+  - with `XDG_RUNTIME_DIR` unset the folder is `~/.local/state/dactyl/browser/dactyl-browser/`, or `dactyl/browser/dactyl-browser/` under `XDG_STATE_HOME`
   - the folder is private to the user (mode 700). make it when it is not there, and remove the socket at the end
   - the process is the one in front in the terminal, or one it started
   - each connection sends one line of json and reads one line back

@@ -22,7 +22,7 @@ read in herdr-app source at commit `11ca88ff` (2026-12-16):
 
 ## what else is here
 
-- `rex-open`: `dactyl open` by one name, for `BROWSER`. this folder is on the `PATH` of terminals the window starts
+- `rex-open`: `dactyl open` by one name, for `BROWSER`. it is on the `PATH` of a terminal when the window started dactyl-core
 
 ## use it
 
@@ -36,7 +36,8 @@ HERDR_CORE_DIRS=/path/to/dactyl/compat/herdr-app HERDR_APP_NO_UPDATE=1 herdr-app
 - `HERDR_APP_NO_UPDATE=1` stops the app from running `hc update` after an app update. without it the call reaches dactyl-core, which looks for a dactyl-core release with herdr-app's version number
 - do not use the `core` key in the app's `settings.json` alone: if that binary fails the version check the app falls back to its normal search and finds the real `hc`
   - the core switch mod (`clients/linux/mods/dactyl-core-switch`) does set `core`, and only after this shim answered `--version`
-- the app's agent guide tells agents to run `hc` with `$HC_TERMINAL_ID`. inside a dactyl-core terminal that variable is set to the dactyl terminal's address, and the app puts this folder on its `PATH`, so `hc` there is the shim. i'm guessing terminals started by the app inherit that `PATH`; not checked
+- the app's agent guide tells agents to run `hc` with `$HC_TERMINAL_ID`. inside a dactyl-core terminal that variable is set to the dactyl terminal's address, and the app puts this folder on its `PATH`, so `hc` there is the shim
+  - terminals get the `PATH` dactyl-core was started with. when the window started it, `hc` and `rex-open` are found there. when it was already running, they are not
 
 ## what was checked
 

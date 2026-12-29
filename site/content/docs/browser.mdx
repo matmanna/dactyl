@@ -38,16 +38,16 @@ one setting says where web pages open: settings > terminal > `Open web links in`
 - it is used by
   - ctrl-click on a web link in a terminal
   - `Open` on a port in the [ports list](/components#mods), and a web link in [quick look](/keys#quick-look)
-  - `dactyl open URL` and `dactyl browser URL`
+  - `dactyl browser URL`, and `dactyl open URL` while the window is open. without a window, `dactyl open` uses your own browser
   - `Open Browser` in the palette and `Browser` in the menus. with `My own browser` these two and `dactyl browser` still open the browser pane, as you asked for a pane
-- a page goes to a pane of the tab you are in that shows pages already, else a new pane is split off
+- a click uses a pane of the tab you are in that shows pages already, else a new pane is split off. the two commands also take one in the same worktree or folder
 - two lists win over the choice, in the same place in settings
   - `Sites that always open in my own browser`, for a site where you need the logins you have there: `accounts.google.com`
   - `Sites that always open in a pane`
   - `example.com` is that host and every host under it. `*.example.com` is only the hosts under it
   - a host in both lists goes by the closer rule. when they are equal it opens in your own browser
 - a session on another machine always uses your own browser
-- a program that is no longer installed is named in a notice, and the page opens in your own browser
+- when the program is no longer installed, a notice or the command names it, and the page opens in your own browser
 
 from a terminal:
 
@@ -58,7 +58,7 @@ dactyl links outside "accounts.google.com, github.com"
 dactyl links open dev.dactyl.browser
 ```
 
-both write `~/.config/dactyl/links.json`, which you can also edit:
+both write `~/.config/dactyl/links.json` (or under `XDG_CONFIG_HOME`), which you can also edit:
 
 ```json
 {
@@ -76,10 +76,11 @@ both write `~/.config/dactyl/links.json`, which you can also edit:
 a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-open`, which goes to your own browser. to send those pages through the setting too, add this to your shell's startup file:
 
 ```sh
-[ -n "$DC_TERMINAL_ID" ] && export BROWSER=rex-open
+[ -n "$DC_TERMINAL_ID" ] && command -v rex-open >/dev/null && export BROWSER=rex-open
 ```
 
-- `rex-open` is on the `PATH` of terminals in the window. it does what `dactyl open` does
+- `rex-open` does what `dactyl open` does. it is on the `PATH` of terminals when the window started dactyl-core
+  - when dactyl-core was already running, for example from a `dactyl` command, it is not, and the line above leaves `BROWSER` as it was
 - whether `xdg-open` reads `$BROWSER` depends on your desktop. on some it asks the desktop first
 - Dactyl does not set `BROWSER` by itself yet
 
@@ -166,7 +167,7 @@ a javascript file in `~/.config/dactyl/page-tools/` is a command for the page. `
 - `page.on("move", (x, y) => {})` and `page.on("click", (x, y) => {})` give the pointer in the page's pixels. `page.on("end", () => {})` runs when the tool is over
 - `page.element = el` adds a picture of that element
 - one tool runs at a time. <Keys>esc</Keys> or another page ends it
-- file names use small letters, digits, `-` and `_`
+- file names use small letters, digits, `-` and `_`. `pick` and `screenshot` are taken
 
 ## settings
 

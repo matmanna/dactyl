@@ -11,7 +11,7 @@ _web pages in a pane, next to the terminals that serve them_
   - a right click on a pane header's split buttons or on the new tab button, then `Browser`
   - `dactyl browser [ADDRESS]` from a terminal: splits a browser pane to the right, or hands the page to a browser that is already open in the same tab, else in the same worktree or folder
   - ctrl-click on a link in a terminal, `Open` on a port in the ports list, and a link in quick look, use the browser pane in that tab, or split a new one
-    - `Open web links in` in settings > terminal has other choices, and lists of sites that always go to your own browser or to a pane. they are in `~/.config/dactyl/links.json`, and `dactyl links` shows them
+    - `Open web links in` in settings > terminal has other choices, and lists of sites that always go to your own browser or to a pane. they are in `~/.config/dactyl/links.json` (or under `XDG_CONFIG_HOME`), and `dactyl links` shows them
     - a session on another machine always uses your own browser
 - the pane
   - one row with back, forward, reload (stop while a page loads), the address, pick element, screenshot and `+` for a new tab
@@ -136,8 +136,8 @@ what `primary` does:
 - the profile (cookies, logins, history): `~/.local/state/dactyl/browser/profile`, or under `XDG_STATE_HOME`. with `primary` it is `primary` next to it
   - one browser pane uses it at a time. a second pane gets a spare profile that is removed when it closes
 - screenshots: `Dactyl` in your pictures folder (`XDG_PICTURES_DIR`, from the environment or `~/.config/user-dirs.dirs`, else `~/Pictures`)
-- pictures of picked elements: `~/.local/state/dactyl/browser/picked`. the newest 20 are kept
-- one socket per browser in `$XDG_RUNTIME_DIR/dactyl-browser/`, in a folder only you can open. `dactyl-browser open URL` talks to it
+- pictures of picked elements: `~/.local/state/dactyl/browser/picked`, or under `XDG_STATE_HOME`. the newest 20 are kept
+- one socket per browser in `$XDG_RUNTIME_DIR/dactyl-browser/` (in `~/.local/state/dactyl/browser/dactyl-browser/` when that is unset), in a folder only you can open. `dactyl-browser open URL` talks to it
   - it takes `open`, `reload` and `address`, as [a block that shows pages](../../../site/content/docs/plugins.mdx) describes
   - `pick`, `screenshot` and `tool` are for `dactyl page`. they answer when the tool is done, and closing the connection stops it
 - `DACTYL_BROWSER_SCALE` sets how many pixels a page pixel takes. unset, it follows the cell height, from 1 to 2
