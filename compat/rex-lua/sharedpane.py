@@ -50,7 +50,7 @@ class Pane(luablock.Block):
         self.host, self.parked, self.asked, self.program = {}, None, None, b""
         self.opened_at = time.monotonic()
         self.pipe = sharedhost.Pipe(self.sel, self.sock.fileno(), lambda: None, self.on_host)
-        width, height = self.size()
+        width, height = self.told_size = self.size()
         self.send({"open": {
             "flavor": self.type_name, "id": self.ident, "options": self.options, "state": self.state, "width": width,
             "height": height, "session_id": self.space, "block_id": self.block_id, "keys": self.keys,

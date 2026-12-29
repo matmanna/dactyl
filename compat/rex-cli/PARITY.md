@@ -36,7 +36,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
-| `--autostart` | dcore starts a missing server by itself | partial | `--autostart=false` refuses when the socket file is missing. the path comes from `DC_SOCKET`, `socket` in dactyl-core's `config.toml`, or `XDG_RUNTIME_DIR` and `DC_SESSION` |
+| `--autostart` | dcore starts a missing server by itself | partial | `--autostart=false` refuses when the socket file is missing, also after `do`. the path comes from `DC_SOCKET`, `socket` in dactyl-core's `config.toml`, or `XDG_RUNTIME_DIR` and `DC_SESSION` |
 | `-C, --client` | the window | partial | one client exists. `dactyl`, `app`, `window` or its id name it; any other value exits 3 on every command that reaches the window |
 | `--color` | none | partial | the value is checked; output is never colored |
 | `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path, a machine name, or a host with a rex server and no dactyl-core (see below). a machine name limits lists and new terminals to that machine (ran against a second throwaway core reached through a stand-in ssh). host:port and https addresses are not possible: dactyl-core has no such listener |

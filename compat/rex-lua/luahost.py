@@ -161,6 +161,15 @@ def coded(text):
     return "%s (status=%d code=%s)" % (text, STATUS[code], code) if code in STATUS else text
 
 
+def flavor_of(t):
+    """a block's type, read from the command line it was started with"""
+    argv = t.get("argv") or []
+    for program, word, flavor in zip(argv[:4], argv[1:], argv[2:]):
+        if word == "run" and os.path.basename(program) in ("plugins.py", "dactyl-block") and "/" not in flavor and not flavor.endswith(".lua"):
+            return flavor
+    return SHELL
+
+
 def of_blocks(name):
     """is this event one that a plugin's block emits"""
     return name == "block_event" or "." in name and not name.startswith(("terminal.", "dactyl.", TERMINAL + "."))
@@ -760,8 +769,12 @@ class Host(rexasks.Asks, rexlayers.Layers):
 
     def block_fields(self, t):
         labels = t.get("labels") or {}
+        flavor, creator = flavor_of(t), TERMINAL
+        if flavor != SHELL:
+            import plugins
+            creator = plugins.creator_of(flavor)[0]
         return {
-            "block_id": "block:" + str(t.get("address")), "creator_name": TERMINAL, "flavor": SHELL,
+            "block_id": "block:" + str(t.get("address")), "creator_name": creator, "flavor": flavor,
             "label": labels.get("rex.label") or t.get("name") or "shell", **self.host_of(t),
         }
 

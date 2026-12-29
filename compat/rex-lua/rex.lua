@@ -1749,7 +1749,7 @@ rex.fs = {
   symlink = function(target, path) return fs("symlink", { target = target, path = path }) end,
   exists = function(path) return fs("exists", { path = path }) end,
   realpath = function(path) return fs("realpath", { path = path }) end,
-  home_dir = function() return fs("home") end,
+  home_dir = function() return answer(request("fs_home")) end,
   -- the configuration file's folder, and nil in a script
   script_dir = function()
     if boot.mode ~= "config" and MODE ~= "config" or not boot.config then return nil end

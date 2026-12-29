@@ -155,7 +155,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | rex | dactyl | state |
 | --- | --- | --- |
 | `view` | session id, label, revision, `active_window_id`, windows with `focused_block_id`, `zoomed_block_id`, `block_ids`, `blocks`, a tiled layer that holds the layout tree and the floating layers over it | partial: the active window, focus and zoom are the window's, and without `--window` the first of each is given. a floating block is not given as the focused one. revision counts only what this run saw |
-| `list_blocks` | every terminal, `placed` or `detached` | works |
+| `list_blocks` | every terminal, `placed` or `detached`. a plugin's block has its own `creator_name` and `flavor` | works |
 | `list_clients` | as `client.list` | partial: same limits |
 | `describe_block` | label, placement, window, and `block` with the same fields. `api.methods` is keyed by name. a lua block has `api.keys` and `api.events` too | partial: a terminal block has an `input_schema` for `format`, `blob_read`, `write` and `input` only |
 | `new_window` | starts the layout's terminals and draws them as a new tab. in a session the window is not showing, only `focus = true` switches to it | works |
@@ -329,7 +329,7 @@ states in this section:
 | `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` and `stat` give `kind` (`file`, `directory`, `link`, `other`) and dactyl's older `type`. `stat` follows a link unless `follow = false`. `read` stops at 1 MiB | signature not confirmed |
 | `rex.fs.exists`, `realpath`, `home_dir` | the same names | signature not confirmed |
 | `rex.fs.script_dir()` | the configuration file's folder, nil in a script given to `rex do` | signature not confirmed |
-| `rex.fs` is not usable in `draw` | same | supported |
+| `rex.fs` is not usable in `draw` | same, but for `home_dir`, which reads nothing | supported |
 | the 250 ms limit on `rex.fs` | none | missing |
 | `rex.fs.mkdir(path, { exclusive })` | creates parents. `exclusive` refuses an existing folder | signature not confirmed |
 | `rex.fs.remove(path, { recursive })` | a link is removed, never followed. a folder with contents needs `recursive`. true when nothing was there | signature not confirmed |

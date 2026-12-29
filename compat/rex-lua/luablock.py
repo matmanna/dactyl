@@ -541,6 +541,7 @@ class Block(lua.Host):
         self.notice_until = None
         self.shown = None
         self.shown_size = None
+        self.told_size = None
         self.give_up_at = None
         self.prompts = []
         self.idle = False
@@ -940,6 +941,10 @@ class Block(lua.Host):
         for number in (signal.SIGWINCH, signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             signal.signal(number, lambda *_: None)
         self.sel.register(self.wake, selectors.EVENT_READ, self.on_signal)
+        # a change from before the handler was there went unheard
+        width, height = self.size()
+        if (width, height) != self.told_size:
+            self.incoming.append({"kind": "size", "width": width, "height": height})
         self.old_tty = termios.tcgetattr(0)
         tty.setraw(0)
         self.sel.register(0, selectors.EVENT_READ, self.on_keys)
@@ -1204,7 +1209,7 @@ def run(argv):
         import sharedpane
         return sharedpane.Pane(ident, plugin, config, flavor, options, keys, user_files).run()
     host = Block(ident)
-    width, height = host.size()
+    width, height = host.told_size = host.size()
     boot = {
         "mode": "block", "kind": "block", "config": config, "flavor": flavor, "id": ident,
         "options": options, "state": host.load_state(), "width": width, "height": height,

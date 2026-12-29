@@ -213,7 +213,8 @@ check("a span and a text of its own in a list of one column", t.row(8)[34:] == "
 check("line numbers", [t.row(n)[34:].rstrip() for n in range(2, 7)] == ["1 alpha", "2 beta gamma", "  delta", "3", "4 last"]
       and styles(2)[34] == "2", t.frame())
 check("the list says where it is", call("table", "info") == {
-    "top": 1, "height": 6, "selected": 1, "kind": "rex.tui.list", "outside": True, "first": 1}, call("table", "info"))
+    "top": 1, "height": 6, "selected": 1, "kind": "rex.tui.list", "outside": True, "first": 1,
+    "home": os.path.expanduser("~")}, call("table", "info"))
 t.press("j" * 7)
 check("move, with last keeping the place", t.has("item 8") and call("table", "info")["top"] == 3 and styles(7)[0] == "7", t.frame())
 t.press("k")
@@ -250,6 +251,19 @@ for columns, why in ((["wide"], 'column 1 must be a width, "auto" or a table'), 
     call("table", "bad", {"columns": columns})
     check("a column that is not one: %s" % why, t.has(why[:36]), t.frame())
 t.quit()
+
+# a terminal that gets its size while the plugin still loads, as a new split does
+os.environ["TABLE_SLOW"] = "1"
+for how in (["test.table.view", "--config", CONFIG], [os.path.join(HERE, "rexblocks", "table_view.lua")]):
+    t = Term(*how, "--id", "slow")
+    time.sleep(0.7)
+    fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 11, 50, 0, 0))
+    t.screen.resize(50, 11)
+    check("a size that came while it loaded is used", t.has("hit") and call("slow", "info")["height"] == 6
+          and until(lambda: (t.pump(), "9" in t.row(8))[1], 3) and call("slow", "size") == {"width": 50, "height": 11},
+          (call("slow", "size"), t.frame()))
+    t.quit()
+del os.environ["TABLE_SLOW"]
 
 # frames cut into parts, each with its own edges
 t = opened("test.panes.view", "panes", "--options", '{"path": "here"}')

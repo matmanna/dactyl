@@ -1,5 +1,6 @@
 local Table = rex.block_type{ name = "test.table.view" }
 local paint = rex.tui.style
+if os.getenv("TABLE_SLOW") then local till = os.clock() + 1 while os.clock() < till do end end
 local rows = {}
 for i = 1, 30 do rows[i] = { tostring(i), "item " .. i .. (i == 3 and " with a long name" or ""), { paint{ fg = "red" }("p"), i % 4 } } end
 local notes = { { name = "one.md", size = 9 }, { name = "a longer name.md", size = 1200 } }
@@ -20,7 +21,7 @@ Table.on = { mouse = function(self, ev)
 end }
 Table.methods.info = function(self)
   local l = self.cache.list
-  return { top = l.top, height = l.height, selected = l.selected, kind = tostring(l),
+  return { top = l.top, height = l.height, selected = l.selected, kind = tostring(l), home = self.cache.home,
     outside = l:at(1, 1) == nil and l:at(40, 3) == nil and l:at(1, 8) == nil, first = l:at(1, 2) }
 end
 Table.methods.size = function(self) return { width = self.width, height = self.height } end
@@ -29,6 +30,7 @@ Table.methods.bad = function(self, args)
 end
 
 function Table:draw(frame)
+  self.cache.home = rex.fs.home_dir()
   local head, rest = frame:cut_top(1)
   local left, right = rest:cut_left(self.cache.narrow and 14 or 34)
   local main, foot = left:cut_top(6)

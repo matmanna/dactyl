@@ -2033,6 +2033,9 @@ def cmd_do(ctx, opts, pos, command, original=()):
             raise unsupported("lua scripts and custom actions (no dactyl-lua program was found)")
         if ctx.socket:
             os.environ["DC_SOCKET"] = ctx.socket
+        if opts.get("autostart") is False and not os.path.exists(ctx.socket_path()):
+            raise Fail(UNREACHABLE, "rex: no dactyl-core is running and --autostart=false was given")
+        original = [a for a in original if a.partition("=")[0] != "--autostart"]
         extra = ["--window"] if os.environ.get("DACTYL_LUA_WINDOW") != "0" and ctx.app_status() else []
         if extra:
             os.environ.setdefault("DACTYL_LUA_HERDR_APP", ctx.app)

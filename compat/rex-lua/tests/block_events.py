@@ -147,6 +147,14 @@ call(tally, "bump")
 asking.p.wait(15)
 check("rex.wait in a plugin's method", '"n":4' in asking.end().replace(" ", ""), asking.text())
 
+code, out, err = run(LUA, "do", "-s", "orchard", "-e", """local out = {}
+for _, b in ipairs(rex.call("session.list_blocks", {}).blocks) do out[b.block_id] = b.creator_name .. " " .. b.flavor end
+return out""")
+kinds = json.loads(out or "{}")
+check("a list of blocks says what made each", (kinds.get(tally), kinds.get(light), kinds.get(one["block_ids"][0])) == (
+    "test.tally test.tally.counter", "test.signal test.signal.light",
+    "com.superlogical.terminal com.superlogical.terminal.shell"), (kinds, err))
+
 # opened, restarted and ended while something listens
 late = Running("late", sys.executable, "-B", REX, "events", "-s", "orchard", "--json")
 time.sleep(1)
