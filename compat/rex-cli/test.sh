@@ -395,6 +395,112 @@ eq "a block without settings has an empty schema" "$(R block settings com.superl
 code "block settings of an unknown type" 3 R block settings com.example.notes.page
 rm "$D/config/dactyl/browser.json"
 code "a browser block takes only url" 2 R block new --print dev.dactyl.browser '{"profile":"x"}'
+
+# where web links open
+AT() { "${NOAPP[@]}" REX_BLOCK="$1" "$REX" "${@:2}"; }
+win() { AT "$1" open "$2" --among="${3:-}"; }
+opened() { tail -1 "$D/app/opened.log"; }
+mkdir -p "$D/page" "$D/wt/a/.git" "$D/wt/a/sub" "$D/wt/b"
+cat >"$D/bin/surf" <<EOF
+#!$(command -v python3)
+# a page program: takes pages on its socket and writes down what it was asked
+import json, os, socket, sys
+os.makedirs("$D/r/dactyl-browser", mode=0o700, exist_ok=True)
+s = socket.socket(socket.AF_UNIX)
+s.bind(f"$D/r/dactyl-browser/{os.getpid()}.sock")
+s.listen()
+at = sys.argv[-1]
+while True:
+    c, _ = s.accept()
+    asked = json.loads(c.makefile().readline())
+    with open("$D/page/" + sys.argv[1], "a") as f:
+        print(json.dumps(asked), file=f)
+    at = asked.get("open", at)
+    print(json.dumps({"ok": True, "address": at}), file=c.makefile("w"), flush=True)
+    c.close()
+EOF
+chmod +x "$D/bin/surf"
+block() { (cd "$1" && R "${@:2}" --json -- cat) | J "d['block_ids'][0]"; }
+page() { (cd "$1" && AT "$2" split -b "$2" --shell none --json -- "$D/bin/surf" "${@:3}") | J "d['block_ids'][0]"; }
+HERE1="$(block "$D/wt/a" session new pages)"
+FAR="$(block "$D/wt/b" run -s pages)"
+SAME="$(block "$D/wt/a/sub" run -s pages)"
+eq "links at first" "$(R links --json | J "(d['open'], d['outside'], d['pane'], [c['value'] for c in d['choices']])")" "('dev.dactyl.browser', [], [], ['dev.dactyl.browser', 'outside'])"
+eq "a click starts the browser" "$(win "$HERE1" https://a.dev/x | J "(d['open'], d['argv'][0].rsplit('/', 1)[1], d['argv'][1:], d['title'])")" "('pane', 'dactyl-browser', ['https://a.dev/x'], 'Browser')"
+echo '{"dactyl.links.pane": false}' >"$D/app/shared.json"
+eq "the old switch still means your own browser" "$(win "$HERE1" https://a.dev/x | J "d")" "{'open': 'outside'}"
+R links pane "docs.dev, *.wild.dev"
+eq "a site for a pane goes there anyway" "$(win "$HERE1" https://docs.dev/x | J "d['open']")" "pane"
+eq "a pattern with a star leaves out the host itself" "$(win "$HERE1" https://wild.dev/ | J "d['open']") $(win "$HERE1" https://x.wild.dev/ | J "d['open']")" "outside pane"
+R links open dev.dactyl.browser
+eq "the new setting wins over the old switch" "$(win "$HERE1" https://a.dev/x | J "d['open']")" "pane"
+R links outside "accounts.google.com, docs.dev"
+eq "a site for your own browser" "$(win "$HERE1" 'https://Accounts.Google.com:443/o?x=1' | J "d['open']")" "outside"
+eq "its parent is not one" "$(win "$HERE1" https://google.com/ | J "d['open']")" "pane"
+eq "outside wins a tie" "$(win "$HERE1" https://docs.dev/ | J "d['open']")" "outside"
+R links pane "a.docs.dev"
+eq "a closer rule wins" "$(win "$HERE1" https://b.a.docs.dev/ | J "d['open']") $(win "$HERE1" https://b.docs.dev/ | J "d['open']")" "pane outside"
+eq "a user name is not the host" "$(win "$HERE1" https://accounts.google.com@a.dev/ | J "d['open']")" "pane"
+code "links refuses what is not a host" 1 R links outside https://x.dev/
+code "links refuses a program that is not here" 1 R links open "no-such-program {url}"
+code "links has no other setting" 2 R links color red
+R browser https://accounts.google.com/login 2>"$D/said"
+eq "browser keeps to the rule too" "$(opened)" "https://accounts.google.com/login"
+has "and says why" "$(cat "$D/said")" "accounts.google.com is set to open in your own browser"
+R links open "surf here"
+eq "a command gets the address at its end" "$(J "d['open']" <"$D/config/dactyl/links.json")" "surf here {url}"
+eq "the address stays one word" "$(win "$HERE1" 'https://a.dev/$(id) x' | J "d['argv'][1:] == ['here', 'https://a.dev/' + chr(36) + '(id) x']")" "True"
+eq "open browser starts it without an address" "$(AT "$HERE1" open --among= | J "(d['argv'][1:], d['title'])")" "(['here'], 'surf')"
+P_SAME="$(page "$D/wt/a/sub" "$SAME" same https://old.dev/)"
+P_FAR="$(page "$D/wt/b" "$FAR" far https://far.dev/)"
+sleep 1
+eq "a click leaves pages in other tabs alone" "$(win "$HERE1" https://a.dev/1 "${HERE1#block:}" | J "d['open']")" "pane"
+eq "browser takes the pane of the same worktree" "$(cd "$D/wt/a" && AT "$HERE1" browser https://a.dev/2)" "opened in $P_SAME"
+eq "which was handed the page" "$(tail -1 "$D/page/same" | J "d")" "{'open': 'https://a.dev/2'}"
+P_HERE="$(page "$D/wt/a" "$HERE1" here https://here.dev/)"
+sleep 1
+eq "the pane in the same tab comes first" "$(cd "$D/wt/a" && AT "$HERE1" browser --json https://a.dev/3 | J "d['block_ids'][0]")" "$P_HERE"
+eq "a click hands it the page" "$(win "$HERE1" https://a.dev/4 "${HERE1#block:},${P_HERE#block:}" | J "(d['open'], d['terminal'])")" "('taken', '${P_HERE#block:}')"
+eq "page address" "$(AT "$HERE1" page address)" "https://a.dev/4"
+eq "page address of a block" "$(AT "$HERE1" page address "$P_FAR")" "https://far.dev/"
+AT "$HERE1" page reload
+eq "page reload" "$(tail -1 "$D/page/here" | J "d")" "{'do': 'reload'}"
+AT "$HERE1" page outside
+eq "page outside" "$(opened)" "https://a.dev/4"
+code "page address of a block with no page" 3 AT "$HERE1" page address "$HERE1"
+NEW="$(cd "$D/wt/a" && AT "$HERE1" browser --new --json https://a.dev/5 | J "d['block_ids'][0]")"
+case "$NEW" in "$P_HERE" | "$P_SAME" | "") bad "browser --new starts another: got '$NEW'" ;; *) ok ;; esac
+R block close "$P_HERE" "$NEW" "$P_SAME"
+sleep 1
+NEXT="$(cd "$D/wt/a" && AT "$HERE1" browser --json https://a.dev/6 | J "d['block_ids'][0]")"
+case "$NEXT" in "$P_FAR" | "") bad "a page pane of another project is not taken: got '$NEXT'" ;; *) ok ;; esac
+AT "$HERE1" open https://a.dev/7
+eq "open without a window uses your own browser" "$(opened)" "https://a.dev/7"
+cat >"$D/bin/opener2" <<'EOF'
+#!/bin/sh
+echo "$1 ${BROWSER:-unset}" >>"$STUB_DIR/opened.log"
+EOF
+chmod +x "$D/bin/opener2"
+"${NOAPP[@]}" REX_OPENER="$D/bin/opener2" BROWSER=rex-open "$REX" open https://a.dev/8
+eq "the opener is not sent back here" "$(opened)" "https://a.dev/8 unset"
+"${NOAPP[@]}" REX_OPENER="$D/bin/opener2" BROWSER=firefox "$REX" open https://a.dev/9
+eq "another BROWSER is left alone" "$(opened)" "https://a.dev/9 firefox"
+rm "$D/bin/surf"
+eq "a program that is gone is named, and the page goes outside" "$(win "$HERE1" https://a.dev/ | J "(d['open'], d['problem'])")" "('outside', 'surf was not found on this computer')"
+echo '{"open": 3' >"$D/config/dactyl/links.json"
+has "a broken links.json is named" "$(R links 2>&1)" "links.json is not valid json"
+echo '{"open": 3, "outside": ["x y", "ok.dev"], "color": 1}' >"$D/config/dactyl/links.json"
+eq "a wrong part gets its default" "$(R links --json | J "(d['open'], d['outside'], len(d['problems']))")" "('dev.dactyl.browser', ['ok.dev'], 3)"
+W="$(R run -s pages --shell none --json -- sh -c "'$REX' page state loading; exec sleep 600" | J "d['block_ids'][0]")"
+label() { R api call terminal.get "{\"terminal\":\"${W#block:}\"}" | J "$1"; }
+for _ in $(seq 20); do [ "$(label "'dactyl.page' in d['labels']")" = True ] && break; sleep 0.25; done
+eq "page state is kept with the program's process id" "$(label "d['labels'].get('dactyl.page') == 'loading %d' % (d.get('foreground') or d)['pid']")" "True"
+code "page state takes three words" 2 AT "$W" page state busy
+code "page state is for a program in a terminal" 1 R page state ready
+rm -f "$D/config/dactyl/links.json" "$D/app/shared.json"
+: >"$D/app/opened.log"
+R block close "$HERE1" "$FAR" "$SAME" "$P_FAR" "$NEXT" "$W" >/dev/null 2>&1
+
 # block plugins
 mkdir -p "$D/config/dactyl"
 cat >"$D/config/dactyl/init.lua" <<'EOF'
