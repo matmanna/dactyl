@@ -147,6 +147,26 @@ del os.environ["DACTYL_PLUGIN_TEST_FILE_URLS"]
 check("a file link is refused outside these tests", isinstance(parsed("file:///tmp/me/clock"), str), parsed("file:///tmp/me/clock"))
 os.environ["DACTYL_PLUGIN_TEST_FILE_URLS"] = "1"
 
+# ---- a folder of this computer
+near = repo("near/rex-lamp", {"lua/lamp.lua": "return { setup = function() end }\n"})
+spot = REPOS + "/near/rex-lamp"
+PLAIN = {"DACTYL_PLUGIN_TEST_FILE_URLS": ""}
+with open(spot + "/lua/loose.lua", "w") as f:
+    f.write("return {}\n")
+code, out, err = plugin("add", spot, "--off", "--yes", **PLAIN)
+check("a path is added", code == 0 and listed("local/rex-lamp") and listed("local/rex-lamp")["commit"] == near, out + err)
+check("from where it is", "from: " + spot in out and listed("local/rex-lamp")["source"] == spot, out)
+check("without what is not committed", files(PLUGINS + "/local/rex-lamp/lua") == ["lamp.lua"], files(PLUGINS + "/local/rex-lamp"))
+check("not twice", "already installed" in plugin("add", spot, "--off", "--yes", **PLAIN)[2])
+near = repo("near/rex-lamp", {"lua/lamp.lua": "return { setup = function() return 1 end }\n"})
+code, out, err = plugin("update", "rex-lamp", "--yes", **PLAIN)
+check("a newer commit there is an update", code == 0 and listed("local/rex-lamp")["commit"] == near, out + err)
+check("and it is removed like the others", plugin("remove", "rex-lamp")[0] == 0 and not listed("local/rex-lamp"))
+check("the repository itself stays", os.path.isfile(spot + "/lua/lamp.lua"))
+for text, want in ((REPOS + "/near", "not a git repository"), (REPOS + "/none", "there is no folder"), ("file://" + spot, "use an https link")):
+    code, out, err = plugin("add", text, "--yes", **PLAIN)
+    check("refused: " + want, code and want in err and not data("list")["plugins"], out + err)
+
 # ---- add
 CLOCK = '''local M = {}
 function M.setup(opts)

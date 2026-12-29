@@ -40,6 +40,7 @@ class Stop(Exception):
 class Source:
     def __init__(self, name, url, ref=None, commit=None, sub="", tree=None):
         self.name, self.url, self.ref, self.commit, self.sub, self.tree = name, url, ref, commit, sub, tree
+        self.near = bool(url) and url.startswith("/")
 
 
 def file_urls():
@@ -92,12 +93,29 @@ def parse(text):
     return Source(name, url, ref, commit, "", tree)
 
 
+def local(text):
+    """a repository of this computer, named by its path"""
+    folder = os.path.realpath(os.path.expanduser(text))
+    if not folder.isprintable() or not os.path.isdir(folder):
+        raise Stop("there is no folder %s" % ascii(text)[1:-1])
+    if not os.path.exists(os.path.join(folder, ".git")):
+        raise Stop("%s is not a git repository. run git init and commit there first" % folder)
+    name = "local/" + re.sub(r"\.git$", "", os.path.basename(folder))
+    if not store.valid(name):
+        raise Stop("that folder's name cannot be used")
+    return Source(name, folder)
+
+
+def source_of(text):
+    return local(text) if text.startswith(("/", "./", "../", "~")) or text in (".", "..") else parse(text)
+
+
 # ---- git, with nothing of the user's own setup and no hook of anyone's
 
-def git(args, cwd=None, seconds=30, watch=None):
+def git(args, cwd=None, seconds=30, watch=None, near=False):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "SSH_ASKPASS"}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0", GIT_LFS_SKIP_SMUDGE="1",
-               GIT_ALLOW_PROTOCOL="https:file" if file_urls() else "https", GIT_ASKPASS="true", LC_ALL="C")
+               GIT_ALLOW_PROTOCOL="file" if near else "https:file" if file_urls() else "https", GIT_ASKPASS="true", LC_ALL="C")
     argv = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false", "-c", "credential.helper=",
             "-c", "submodule.recurse=false", "-c", "gc.auto=0", *args]
     try:
@@ -134,7 +152,7 @@ def resolve(source):
     if source.commit:
         return
     refs = {}
-    for line in git(["ls-remote", "--", source.url, "HEAD", "refs/heads/*", "refs/tags/*"]).decode("utf-8", "replace").splitlines():
+    for line in git(["ls-remote", "--", source.url, "HEAD", "refs/heads/*", "refs/tags/*"], near=source.near).decode("utf-8", "replace").splitlines():
         commit, _, ref = line.partition("\t")
         refs[ref] = commit
     def of(name):
@@ -184,7 +202,7 @@ def fetch(source, into):
     git(["init", "-q", "--template=", into])
     big = "it is larger than the %d MB a plugin may be" % (MAX_BYTES >> 20)
     git(["fetch", "-q", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--", source.url, source.commit], into, FETCH_SECONDS,
-        lambda: big if size_of(into) > MAX_BYTES else None)
+        lambda: big if size_of(into) > MAX_BYTES else None, source.near)
     check_tree(into, source.commit)
     git(["checkout", "-q", "--detach", source.commit], into)
     if source.sub and not os.path.isdir(os.path.join(into, source.sub)):
@@ -625,7 +643,7 @@ def outcome(rex, opts, name, found, on, new, error):
 
 
 def add(rex, opts, text):
-    source = parse(text)
+    source = source_of(text)
     want = opts.get("commit")
     if want and not COMMIT.fullmatch(want):
         raise Stop("give the whole commit, all 40 characters of it")
@@ -673,7 +691,7 @@ def current(name, entry):
 
 def update(rex, opts, name, entry):
     """True when there was something newer"""
-    source = parse(entry.get("source") or "")
+    source = source_of(entry.get("source") or "")
     source.name, source.sub, source.ref = name, entry.get("path") or "", entry.get("ref")
     place, old = store.folder(name), entry.get("commit") or ""
     if source.ref and COMMIT.fullmatch(source.ref):

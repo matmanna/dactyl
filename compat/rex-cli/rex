@@ -3709,7 +3709,7 @@ COMMANDS = {
     ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and give its token once, in a private file when run in a terminal"),
     ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
     ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
-    ("plugin", "add"): (cmd_in("pluginmanager", "add"), spec("--yes! --off! --commit= --json!"), "LINK|OWNER/REPO[@REF] [--yes] [--off]", "show what a plugin does, ask, then add it and turn it on"),
+    ("plugin", "add"): (cmd_in("pluginmanager", "add"), spec("--yes! --off! --commit= --json!"), "LINK|OWNER/REPO[@REF]|FOLDER [--yes] [--off]", "show what a plugin does, ask, then add it and turn it on"),
     ("plugin", "check"): (cmd_in("pluginmanager", "check"), spec("--commit= --json!"), "FOLDER|LINK|OWNER/REPO", "say what a plugin adds, runs and is missing here, without running it"),
     ("plugin", "list"): (cmd_in("pluginmanager", "list"), spec("--tried! --json!"), "[--tried]", "list plugins and the ones a rex setup brought, or published ones that were tried in dactyl"),
     ("plugin", "info"): (cmd_in("pluginmanager", "info"), spec("--json!"), "NAME", "show a plugin's source, commit, state and what it adds"),
