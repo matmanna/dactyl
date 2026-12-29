@@ -16,7 +16,11 @@ def socket_dir():
 
 
 def core_path():
-    return os.path.realpath(os.environ.get("DC_SOCKET") or coreconn.config_socket(os.environ) or hostos.core_socket())
+    """the socket of this core, or an empty string for a session that dactyl-core refuses"""
+    try:
+        return os.path.realpath(os.environ.get("DC_SOCKET") or coreconn.config_socket(os.environ) or hostos.core_socket())
+    except ValueError:
+        return ""
 
 
 def connect(path, timeout=35):

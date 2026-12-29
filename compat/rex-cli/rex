@@ -397,8 +397,10 @@ class Ctx:
             return configured
         if os.environ.get("DC_TERMINAL_SOCKET") and not os.environ.get("DC_SESSION"):
             return os.environ["DC_TERMINAL_SOCKET"]
-        session = os.environ.get("DC_SESSION", "").strip() or "default"
-        return hostos.core_socket(dict(os.environ, DC_SOCKET="", DC_SESSION=session))
+        try:
+            return hostos.core_socket(dict(os.environ, DC_SOCKET=""))
+        except ValueError as e:
+            raise Fail(USAGE, f"rex: {e}")
 
     def state_dir(self):
         base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")

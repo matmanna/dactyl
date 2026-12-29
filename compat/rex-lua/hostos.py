@@ -1,5 +1,6 @@
 """what linux and macos do differently: the folder for sockets, who is at the other end of one, and the program that opens a link"""
 import os
+import re
 import struct
 import sys
 
@@ -35,12 +36,21 @@ def runtime_dir(env=None):
     return run
 
 
+def session_name(env):
+    """DC_SESSION as dactyl-core's paths.rs takes it. raises ValueError for one that it refuses"""
+    raw = env.get("DC_SESSION") or ""
+    name = raw.strip() or "default"
+    if name in (".", "..") or re.search(r"[\x00-\x1f\x7f-\x9f/\\:*?\"<>|]", name) or re.search(r"[\x1c-\x1f]", raw):
+        raise ValueError("DC_SESSION %r can't be a folder name: use letters, digits, - _ ." % name)
+    return name
+
+
 def core_socket(env=None):
-    """where dactyl-core listens, as its paths.rs has it"""
+    """where dactyl-core listens, as its paths.rs has it. raises ValueError for a session it refuses"""
     env = os.environ if env is None else env
     if env.get("DC_SOCKET"):
         return env["DC_SOCKET"]
-    session = env.get("DC_SESSION", "").strip() or "default"
+    session = session_name(env)
     run = given_runtime(env)
     folder = os.path.join(run, "dactyl-core") if run else os.path.join(state_home(env), "dactyl-core", session)
     return os.path.join(folder, session + ".sock")

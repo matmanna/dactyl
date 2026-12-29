@@ -202,6 +202,7 @@ code "unknown subcommand" 1 R block stream x
 code "bad flag" 2 R ls --nope
 code "missing target" 3 R capture -b nothere
 code "no server program" 4 "${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" ls
+code "a session name that dactyl-core refuses" 2 "${NOAPP[@]}" DC_SESSION=../x "$REX" --autostart=false ls
 code "autostart off" 4 "${NOAPP[@]}" DC_SESSION=absent$$ "$REX" --autostart=false ls
 if command -v luajit >/dev/null; then
   code "autostart off for a script" 4 "${NOAPP[@]}" DC_SESSION=absent$$ "$REX" do --autostart=false -e 'return 1'
