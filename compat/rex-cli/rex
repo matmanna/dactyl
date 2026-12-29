@@ -1161,9 +1161,21 @@ def cmd_window_ls(ctx, opts, pos, command):
             len(w["blocks"])] for w in windows])
 
 
+def tiled_layer(ctx, w):
+    """where the window's blocks are, as rex's session view gives it"""
+    root = (ctx.world.doc_tabs.get(w["raw"]) or {}).get("root") or {}
+    listed = rexlayout.leaves(root)
+    extra = [{"type": "block", "content": {"terminal": b["addr"]}} for b in w["blocks"] if b["addr"] not in listed]
+    if extra:
+        root = {"id": w["raw"], "type": "row", "children": ([root] if listed else []) + extra}
+    layout = rexlayout.tree(root, {b["addr"]: b["id"] for b in w["blocks"]},
+                            lambda node, n, nested: f"split:{node}/{n}" if nested else f"split:{node}")
+    return {"layer_id": "layer:" + w["raw"], "kind": "tiled", "bounds": [0, 0, 1, 1], "layout": layout}
+
+
 def cmd_window_inspect(ctx, opts, pos, command):
     w = pick_window(ctx, opts, pos[0] if pos else None)
-    info = {**window_view(w), "blocks": [block_view(b) for b in w["blocks"]]}
+    info = {**window_view(w), "blocks": [block_view(b) for b in w["blocks"]], "layers": [tiled_layer(ctx, w)]}
     if opts.get("json"):
         return emit_json(info)
     emit(f"window   {w['id']}")

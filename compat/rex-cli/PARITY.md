@@ -159,7 +159,7 @@ flags
 | `rex window` | none | works | prints the group's commands |
 | `rex window new [-s SESSION] [LABEL] [-- COMMAND...]` | `terminal.run` with a new tab id | works | prints the window id |
 | `rex window ls` | `terminal.list` and the window's document | works | |
-| `rex window inspect [WINDOW]` | same | works | |
+| `rex window inspect [WINDOW]` | same | works | `--json` has `layers` with the tiled layout, as rects and splits. floating layers are not listed there |
 | `rex window focus [WINDOW\|next\|prev]` | `tab.select` | works | window. `next` and `prev` follow the session's order and stop at the end without `--wrap` |
 | `rex window move [WINDOW] (--before W \| --after W \| --index N \| --to SESSION)` | `tab.move`, or an edit of the window's document | works | window. positions use `tab.move` for a window an open window shows. `--to` and unshown windows are edits of the document |
 | `rex window rename [WINDOW] LABEL` | `terminal.label`, and `tab.rename` when the window shows it | works | window |
