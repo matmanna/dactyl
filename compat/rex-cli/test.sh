@@ -598,6 +598,23 @@ for _ in $(seq 20); do [ "$(label "'dactyl.page' in d['labels']")" = True ] && b
 eq "page state is kept with the program's process id" "$(label "d['labels'].get('dactyl.page') == 'loading %d' % (d.get('foreground') or d)['pid']")" "True"
 code "page state takes three words" 2 AT "$W" page state busy
 code "page state is for a program in a terminal" 1 R page state ready
+cat >"$D/bin/closer" <<EOF
+#!$(command -v python3)
+# ends as the browser does
+import importlib.machinery, importlib.util
+loader = importlib.machinery.SourceFileLoader("pane", "$BROWSER_DIR/dactyl-browser")
+pane = importlib.util.module_from_spec(importlib.util.spec_from_loader("pane", loader))
+loader.exec_module(pane)
+pane.close_pane()
+EOF
+chmod +x "$D/bin/closer"
+GOES="$(R run -s pages --shell none --json -- /bin/sh -c '"$0"; exec sleep 600' "$D/bin/closer" | J "d['block_ids'][0]")"
+STAYS="$(R run -s pages --shell none --json -- /bin/sh -c "'$D/bin/closer'; exec sleep 600" | J "d['block_ids'][0]")"
+is_there() { R api call terminal.get "{\"terminal\":\"${1#block:}\"}" >/dev/null 2>&1; }
+for _ in $(seq 40); do is_there "$GOES" || break; sleep 0.25; done
+if is_there "$GOES"; then bad "a pane made for the browser goes with it"; else ok; fi
+if is_there "$STAYS"; then ok; else bad "a shell the browser was started from stays"; fi
+R block close "$STAYS"
 rm -f "$D/config/dactyl/links.json" "$D/app/shared.json"
 : >"$D/app/opened.log"
 R block close "$HERE1" "$FAR" "$SAME" "$P_FAR" "$NEXT" "$W" >/dev/null 2>&1

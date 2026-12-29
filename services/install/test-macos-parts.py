@@ -25,7 +25,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 LUA = REPO / "compat" / "rex-lua"
 sys.dont_write_bytecode = True
-sys.path[:0] = [str(LUA), str(REPO / "clients" / "linux" / "setup")]
+sys.path[:0] = [str(LUA), str(REPO / "clients" / "linux" / "setup"), str(REPO / "clients" / "linux" / "browser")]
 
 D = Path(tempfile.mkdtemp(prefix="dmp.", dir="/tmp")).resolve()
 ENV = {}
@@ -365,7 +365,6 @@ def lua():
 
 @part
 def browser():
-    sys.path.insert(0, str(REPO / "clients/linux/browser"))
     import chrome
     print("     found:", chrome.find())
     check("a browser is found in Applications", chrome.find())
@@ -392,6 +391,65 @@ def browser():
     suite("browser-real", "python3", REPO / "clients/linux/browser/real-test.py", seconds=240, env=dict(ENV, DACTYL_BROWSER_CHROME=str(wrapper)))
 
 
+HOLDER = """import importlib.util, os, sys
+s = importlib.util.spec_from_file_location("r", sys.argv[1]); r = importlib.util.module_from_spec(s); s.loader.exec_module(r)
+pane = r.Pane(dict(os.environ), sys.argv[2])
+while pane.code is None:
+    pane.pump()
+    if pane.title and pane.pictures and not os.path.exists(sys.argv[3] + ".up"):
+        open(sys.argv[3] + ".up", "w").close()
+    if os.path.exists(sys.argv[3] + ".press"):
+        os.unlink(sys.argv[3] + ".press")
+        pane.press(10, 5)
+"""
+
+
+@part
+def pages():
+    """dactyl page and send-to-agent with no XDG_RUNTIME_DIR. the browser runs below the terminal's own program, which answers for a window"""
+    import termios
+    import chrome
+    check("this python can put typed keys back", isinstance(getattr(termios, "TIOCSTI", None), int))
+    wrapper = D / "bin" / "mock-chrome"
+    wrapper.write_text('#!/bin/sh\nexec "%s" --use-mock-keychain "$@"\n' % chrome.find())
+    wrapper.chmod(0o755)
+    page = "file://%s/pick.html" % D
+    (D / "pick.html").write_text("<title>pick</title><button id=go style='position:fixed;inset:0;width:100%;height:100%'>Go</button>")
+    (D / "holder.py").write_text(HOLDER)
+    env = dict(server("pages"), DACTYL_BROWSER_CHROME=str(wrapper))
+    dactyl = REPO / "compat/rex-cli/dactyl"
+    try:
+        one = out(dactyl, "run", "--shell", "none", "--env", "DACTYL_BROWSER_CHROME=%s" % wrapper, "--", "python3", D / "holder.py",
+                  REPO / "clients/linux/browser/real-test.py", page, D / "holder", env=env).strip()
+        check("the browser draws a page in a terminal", until(lambda: (D / "holder.up").exists(), 40), run(dactyl, "capture", "-b", one, env=env))
+        folder = D / "h/.local/state/dactyl/browser/dactyl-browser"
+        socks = list(folder.glob("*.sock"))
+        check("its socket is beside its state, in a private folder", len(socks) == 1 and folder.stat().st_mode & 0o777 == 0o700 and len(str(socks[0])) < 104, socks)
+        code, said, wrong = run(dactyl, "page", "address", one, env=env)
+        check("dactyl page finds it below the terminal's program", said.strip() == page, (code, said, wrong))
+        asked = subprocess.Popen([str(dactyl), "page", "pick", one], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        for _ in range(10):
+            time.sleep(2)
+            if asked.poll() is not None:
+                break
+            (D / "holder.press").touch()
+        else:
+            asked.kill()
+        said, wrong = asked.communicate()
+        found = json.loads(said or "{}")
+        print("     picked:", {k: v for k, v in found.items() if k != "html"}, wrong)
+        check("a pick gives the element and its picture", found.get("selector") == "#go" and Path(found.get("picture") or "/none").is_file(), said + wrong)
+        code, said, wrong = run(dactyl, "page", "screenshot", one, env=env)
+        shot = Path(said.strip() or "/none")
+        check("a screenshot is in Dactyl in Pictures", shot.parent == D / "h/Pictures/Dactyl" and shot.read_bytes()[:4] == b"\x89PNG", (code, said, wrong))
+        beside = out(dactyl, "split", "-b", one, "--shell", "none", "--", "sleep", "600", env=env).strip()
+        code, said, wrong = run(dactyl, "send-to-agent", "--agents-only", "words", env=dict(env, REX_BLOCK=beside))
+        check("with no agent there, send-to-agent says so", (code, said) == (3, "") and "Traceback" not in wrong, (code, said, wrong))
+        print("     it said:", wrong.strip())
+    finally:
+        stop(env)
+
+
 @part
 def suites():
     short = dict(ENV, XDG_RUNTIME_DIR=str(D / "r"), XDG_STATE_HOME=str(D / "s"), DC_SESSION="check")
@@ -400,6 +458,7 @@ def suites():
     suite("colors", "python3", REPO / "clients/linux/tools/test_colors.py")
     suite("macos-py", "python3", LUA / "tests/macos.py")
     suite("cli-python", "bash", REPO / "compat/rex-cli/test.sh", env=dict(short, DACTYL_CLI_FAST="0"), seconds=420)
+    suite("agent-pane", "python3", REPO / "compat/rex-cli/test_agent_pane.py", env=short)
     suite("lua-suite", "sh", LUA / "tests/smoke.sh", env=short, seconds=800)
     suite("bridge", "python3", REPO / "compat/rex-bridge/test.py", env=short, seconds=240)
     suite("rex-serve", "sh", REPO / "compat/rex-serve/test.sh", env=short, seconds=420)

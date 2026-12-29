@@ -14,6 +14,9 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "rex-lua", "tests"))
+from harness import MAC, program as running_program  # noqa: E402
+
 CLI = os.path.join(HERE, "dactyl")
 D = tempfile.mkdtemp(prefix="da-")
 CORE = D + "/bin/dcore"
@@ -212,9 +215,11 @@ def ask(path, method, params=None, caller=None, raw=None):
     return reply
 
 
-def env_of(pid):
-    with open(f"/proc/{pid}/environ", "rb") as f:
-        return dict(v.split("=", 1) for v in f.read().decode().split("\0") if "=" in v)
+def tty_of(pid):
+    if MAC:
+        import macproc
+        return macproc.tty(macproc.process(pid).device)
+    return os.readlink(f"/proc/{pid}/fd/0")
 
 
 def record(pane):
@@ -227,19 +232,19 @@ def api_tests(agent, other, page):
                             "--", CLI, "pane-api", "--", "page"))["block_ids"][0]
     until(lambda: "ready" in ok("capture", "-b", program))
     pid = record(program)["pid"]
-    env = env_of(pid)
+    argv, env = running_program(pid)
     path = env.get(VARIABLE, "")
     check("the program gets a socket", stat.S_ISSOCK(os.stat(path).st_mode))
     check("which only its user can open", (oct(os.stat(path).st_mode & 0o777), oct(os.stat(os.path.dirname(path)).st_mode & 0o777)), ("0o600", "0o700"))
     check("and not herdr's variables", [k for k in env if k.startswith("HC_TERMINAL")], [])
-    check("the program is the pane's own process", os.readlink(f"/proc/{pid}/exe"), os.path.realpath(sys.executable))
+    check("the program is the pane's own process", os.path.basename(argv[-1]), "page")
 
     reply = ask(path, "hello", {"protocol": 1})["result"]
     check("hello", reply, {"name": "dactyl", "methods": ["getCurrentPane", "split", "listPanes", "neighbor", "sendText", "pasteKey", "focusPane"]})
     panes = {p["id"]: p for p in ask(path, "listPanes", {"tty": None})["result"]["panes"]}
     check("listPanes has the panes", {program, agent.id, other.id, page.id} <= set(panes))
     check("with a tab each", panes[program]["tab"] == panes[agent.id]["tab"] and panes[program]["tab"].startswith("window:"))
-    check("a tty", panes[program]["tty"], os.readlink(f"/proc/{pid}/fd/0"))
+    check("a tty", panes[program]["tty"], tty_of(pid))
     has("and a command", panes[agent.id]["command"], "claude")
 
     here = {"id": program, "tab": panes[program]["tab"]}

@@ -135,13 +135,22 @@ def hand_over(url, pid=None):
     return False
 
 
+def command_line(pid):
+    """a process's arguments, as bytes. raises OSError"""
+    if sys.platform == "darwin":
+        sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "compat", "rex-lua"))
+        import macproc
+        return [os.fsencode(a) for a in macproc.arguments(pid)[0]]
+    with open(f"/proc/{pid}/cmdline", "rb") as f:
+        return f.read().split(b"\0")
+
+
 def close_pane():
     """the window runs a pane's program inside a shell that stays. a pane made for the browser goes with it"""
     ident, core = os.environ.get("DC_TERMINAL_ID"), shutil.which("dcore") or shutil.which("dactyl-core")
     try:
-        with open(f"/proc/{os.getppid()}/cmdline", "rb") as f:
-            shell = f.read().split(b"\0")
-    except OSError:
+        shell = command_line(os.getppid())
+    except (ImportError, OSError):
         return
     if ident and core and os.getppid() == os.getsid(0) and os.fsencode(sys.argv[0]) in shell:
         subprocess.run([core, "kill", ident], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)

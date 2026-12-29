@@ -7,6 +7,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
 
 STARTER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pagestart.py")
 BUILT_IN = "dev.dactyl.browser"
@@ -184,7 +185,7 @@ def command_argv(value, url):
 
 def open_outside(url):
     """hands the url to the system's opener. False when there is none, or it failed"""
-    opener = os.environ.get("REX_OPENER") or shutil.which("xdg-open")
+    opener = os.environ.get("REX_OPENER") or shutil.which("open" if sys.platform == "darwin" else "xdg-open")
     if not opener:
         return False
     env = dict(os.environ)
@@ -216,6 +217,9 @@ def sockets():
 
 def parent(pid):
     try:
+        if sys.platform == "darwin":
+            import macproc
+            return macproc.process(pid).ppid
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as f:
             return int(f.read().rpartition(")")[2].split()[1])
     except (OSError, ValueError, IndexError):
@@ -256,7 +260,9 @@ def runs(rec, value, flavor):
     """whether the terminal runs the program the setting names"""
     front = rec.get("foreground") or {}
     if not is_command(value):
-        return flavor == value or value == BUILT_IN and front.get("name") == "dactyl-browser"
+        # on macos the program in front has the interpreter's name
+        own = [front.get("name") or "", *(front.get("argv") or [])[:2]]
+        return flavor == value or value == BUILT_IN and "dactyl-browser" in [os.path.basename(s) for s in own]
     name = os.path.basename((words(value) or [""])[0])
     began = rec.get("argv") or []
     if STARTER in began:

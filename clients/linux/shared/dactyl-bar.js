@@ -26,8 +26,10 @@ export function pluginTitle(terminal) {
 
 export const STARTING = "dactyl.blocks.starting";
 
-// a pane that runs Dactyl's browser: by the name core reports, or by what the pane was started with
-export const isBrowser = (terminal) => terminal?.foreground?.name === "dactyl-browser" || (terminal?.argv ?? []).some((a) => /(^|\/)dactyl-browser$/.test(a));
+// a pane that runs Dactyl's browser: by the name core reports, or by what the pane or the program in front was started with
+const isPage = (word) => /(^|\/)dactyl-browser$/.test(word);
+export const isBrowser = (terminal) => terminal?.foreground?.name === "dactyl-browser"
+  || (terminal?.foreground?.argv ?? []).slice(0, 2).some(isPage) || (terminal?.argv ?? []).some(isPage);
 
 // what the program in front said with `dactyl page state`: loading, ready, or null when it shows no page
 export function pageState(terminal) {

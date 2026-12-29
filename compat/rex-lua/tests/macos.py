@@ -118,6 +118,16 @@ check("its files and how far it is in them", list(macproc.files(11)) == [(7, "/h
 check("its time on the processor", macproc.cpu_seconds(11) == 2.0, macproc.cpu_seconds(11))
 check("the parents of all", dict(sandbox.parents()) == {10: 1, 11: 10})
 
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "rex-cli"))
+import weblinks
+real_platform, sys.platform = sys.platform, "darwin"
+check("a page program is found below the program in front", weblinks.socket_of({"address": "t1", "foreground": {"pid": 10}}, {11: "x"}) == "x")
+check("and not below another", weblinks.socket_of({"address": "t1", "foreground": {"pid": 12}}, {11: "x"}) is None)
+sys.platform = real_platform
+script = {"foreground": {"name": "Python", "argv": ["/usr/bin/python3", "/x/dactyl-browser", "https://a"]}}
+check("the browser is known by its script", weblinks.runs(script, weblinks.BUILT_IN, "") is True)
+check("an editor with that script is not one", not weblinks.runs({"foreground": {"name": "vi", "argv": ["vi", "-R", "/x/dactyl-browser"]}}, weblinks.BUILT_IN, ""))
+
 
 class Output:
     def fileno(self):

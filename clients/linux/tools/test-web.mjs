@@ -27,6 +27,8 @@ const reset = () => { Object.assign(world, { ran: [], calls: [], toasts: [], cop
 
 check("a pane is the browser by its process name", isBrowser({ foreground: { name: "dactyl-browser" } }));
 check("or by what it was started with", isBrowser({ argv: ["/x/clients/linux/browser/dactyl-browser", "https://a"] }));
+check("or by its script, where the process has the interpreter's name", isBrowser({ foreground: { name: "Python", argv: ["python3", "/x/dactyl-browser"] }, argv: ["zsh"] }));
+check("a file of that name in an editor is not", !isBrowser({ foreground: { name: "vi", argv: ["vi", "-R", "/x/dactyl-browser"] }, argv: ["zsh"] }));
 check("a shell is not", !isBrowser({ foreground: { name: "zsh" }, argv: ["zsh"] }) && !isBrowser(null));
 
 const paged = (label, more) => pageState({ pid: 5, labels: { "dactyl.page": label }, ...more });
