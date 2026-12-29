@@ -446,8 +446,8 @@ eq "a site for a pane goes there anyway" "$(win "$HERE1" https://docs.dev/x | J 
 eq "a pattern with a star leaves out the host itself" "$(win "$HERE1" https://wild.dev/ | J "d['open']") $(win "$HERE1" https://x.wild.dev/ | J "d['open']")" "outside pane"
 R links open dev.dactyl.browser
 eq "the new setting wins over the old switch" "$(win "$HERE1" https://a.dev/x | J "d['open']")" "pane"
-R links outside "bücher.example"
-eq "a host with other letters" "$(win "$HERE1" https://Bücher.example/ | J "d['open']") $(win "$HERE1" https://xn--bcher-kva.example/ | J "d['open']")" "outside outside"
+R links outside "$(printf 'b\303\274cher.example')"
+eq "a host with other letters" "$(win "$HERE1" "$(printf 'https://B\303\274cher.example/')" | J "d['open']") $(win "$HERE1" https://xn--bcher-kva.example/ | J "d['open']")" "outside outside"
 R links outside "accounts.google.com, docs.dev"
 eq "a site for your own browser" "$(win "$HERE1" 'https://Accounts.Google.com:443/o?x=1' | J "d['open']")" "outside"
 eq "its parent is not one" "$(win "$HERE1" https://google.com/ | J "d['open']")" "pane"
