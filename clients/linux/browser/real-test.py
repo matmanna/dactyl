@@ -216,7 +216,7 @@ def page_tools(env, site):
                        ("peek", "(page) => [typeof Row, typeof globalThis.dactylTool]")):
         with open(env["XDG_CONFIG_HOME"] + f"/dactyl/page-tools/{name}.js", "w") as f:
             f.write(text)
-    for width, height, scale in ((8, 18, 1), (10, 23, 1.28), (16, 36, 2)):
+    for width, height, scale in ((8, 18, 1), (10, 25, 1.39), (16, 36, 2)):
         pane = Pane(env, f"{site}/pick", (width, height))
         try:
             pane.until(f"a page at {scale}", lambda: pane.title == "pick" and pane.pictures)
