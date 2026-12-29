@@ -100,10 +100,17 @@ class Windows:
 
     def open(self, b):
         """False when the pane already has a window. returns once the new window shows the pane"""
-        rex = self.rex
         path = lock_file(self.folder, self.sock, b["addr"])
-        if is_out(path):
-            return False
+        # the pane's own lock is taken only in the new window, so popouts of one pane take turns until then
+        with open(path + ".opening", "w") as turn:
+            fcntl.flock(turn, fcntl.LOCK_EX)
+            if is_out(path):
+                return False
+            self.start(b, path)
+        return True
+
+    def start(self, b, path):
+        rex = self.rex
         session = b["session"]["label"]
         title = rex.shown(" - ".join(x for x in (b["label"] or b["window"]["label"], session) if x))
         ident = app_id(session)
@@ -121,7 +128,6 @@ class Windows:
             if time.monotonic() > until:
                 raise rex.Fail(rex.FAILED, f"rex: {self.words[0]} did not show {b['id']} within {WAIT} seconds")
             time.sleep(0.03)
-        return True
 
 
 def live(blocks):
@@ -136,7 +142,7 @@ def follow(rex, ctx, windows, find, seen, report):
         while True:
             ctx.refresh()
             blocks = find()
-            if not blocks:
+            if blocks is None:
                 return
             for b in blocks:
                 # a window that was closed stays closed
@@ -177,12 +183,13 @@ def command(rex, verb, ctx, opts, pos):
         target = (rex.pick_window if by_window else rex.pick_session)(ctx, opts)["id"]
 
         def find():
+            """the panes with a program, or None when the session or window is gone"""
             found = next((x for x in (ctx.world.windows() if by_window else ctx.world.sessions) if x["id"] == target), None)
             if not found:
-                return []
+                return None
             return live(b for w in ([found] if by_window else found["windows"]) for b in w["blocks"])
 
-        blocks = find()
+        blocks = find() or []
     windows = Windows(rex, ctx, opts)
     opened, already = [], []
 

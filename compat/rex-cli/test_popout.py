@@ -109,8 +109,11 @@ def windows():
 
 
 def drawn(window):
-    with open(f"{WINDOWS}/{window['pid']}.drawn", "rb") as f:
-        return f.read().decode(errors="replace")
+    try:
+        with open(f"{WINDOWS}/{window['pid']}.drawn", "rb") as f:
+            return f.read().decode(errors="replace")
+    except FileNotFoundError:
+        return ""
 
 
 def close(window):
@@ -163,7 +166,7 @@ def many():
     check("and opens one started later", json.loads(follower.stdout.readline()), {"block_id": later, "opened": True})
     new("split", "-b", elsewhere)
     before = {w["pid"] for w in windows()}
-    close(max(windows(), key=lambda w: os.stat(f"{WINDOWS}/{w['pid']}.drawn").st_mtime))
+    close(max(windows(), key=lambda w: os.stat(f"{WINDOWS}/{w['pid']}.json").st_mtime))
     last = new("split", "-b", a)
     check("a closed window stays closed, and other sessions stay out", json.loads(follower.stdout.readline()), {"block_id": last, "opened": True})
     check("so there is one window more and one less", len(windows()), len(before))
@@ -175,6 +178,42 @@ def many():
         check("it ends with the session", "still running", "ended")
     check("and the windows close", until(lambda: not windows()))
     ok("kill", "docs")
+
+
+def together():
+    block = new("new", "twice")
+    asked = [subprocess.Popen([CLI, "popout", block, "--json", "--terminal", "slow"], env=ENV, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, text=True, cwd=D + "/work") for _ in range(3)]
+    said = [json.loads(p.communicate(timeout=60)[0]) for p in asked]
+    check("of popouts at the same time one opens the window", sorted(len(x["opened"]) for x in said), [0, 0, 1])
+    check("and the others say it is open", sorted(len(x["already_open"]) for x in said), [0, 1, 1])
+    check("the terminal was started once", len(os.listdir(D + "/slow")), 1)
+    ok("kill", "twice")
+    until(lambda: not windows())
+
+
+def quiet():
+    ok("new", "brief", "--keep-open", "--json", "--shell", "none", "--", "true")
+    until(lambda: json.loads(ok("popout", "-s", "brief", "--json")) == {"opened": [], "already_open": []})
+    for window in windows():
+        close(window)
+    follower = subprocess.Popen([CLI, "popout", "-s", "brief", "--follow", "--json"], env=ENV, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, text=True, cwd=D + "/work")
+    try:
+        follower.wait(2)
+    except subprocess.TimeoutExpired:
+        pass
+    check("--follow waits in a session whose panes have all ended", follower.poll(), None)
+    later = new("window", "new", "-s", "brief")
+    said = follower.stdout.readline()
+    check("and opens the next one", said and json.loads(said), {"block_id": later, "opened": True})
+    ok("kill", "brief")
+    try:
+        check("until the session is gone", follower.wait(10), 0)
+    except subprocess.TimeoutExpired:
+        follower.kill()
+        check("until the session is gone", "still running", "ended")
+    until(lambda: not windows())
 
 
 def programs():
@@ -199,17 +238,20 @@ def programs():
 
 
 def main():
-    for folder in ("bin", "home", "work", "config", "state", "data", "cache", "r", "tmp", "app", "windows"):
+    for folder in ("bin", "home", "work", "config", "state", "data", "cache", "r", "tmp", "app", "windows", "slow"):
         os.mkdir(f"{D}/{folder}", 0o700)
     os.symlink(shutil.which("dcore") or shutil.which("dactyl-core"), CORE)
     for name in ("foot", "kitty", "alacritty", "ghostty", "myterm"):
         script(name, WINDOW)
+    script("slow", f'#!/bin/sh\n: > "{D}/slow/$$"\nsleep 1\nexec "{D}/bin/foot" "$@"\n')
     said = subprocess.run([CORE, "server", "start", "--json"], env=ENV, capture_output=True, text=True, timeout=30).stdout
     core = json.loads(said)["pid"]
     try:
         names()
         one()
         many()
+        together()
+        quiet()
         programs()
     finally:
         for session in ok("ls", "-q").splitlines():
