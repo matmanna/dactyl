@@ -138,4 +138,69 @@ dactyl plugin check owner/repo --json
 
 - `check` prints what the plugin adds and runs, and exits 1 when a call it uses is missing from Dactyl or when nothing in it can be loaded. calls that work in part are listed too
 - the calls Dactyl has: [API.md](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md)
-- more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex
+
+### a block that shows pages
+
+Dactyl's browser pane is a block like any other, and yours can take its place. a block type or any terminal program can do these, each on its own:
+
+- take links
+  - a block type: declare a string option named `url`, and no other required option. it is then a choice in settings > terminal > `Open web links in`
+
+    ```lua
+    rex.block_type{
+      name = "example.reader.page",
+      title = "Reader",
+      options = { url = "string?" },
+      draw = function(self) return rex.tui.text(self.options.url or "no page yet") end,
+    }
+    ```
+
+  - a program: choose `Another program...` there and type its command. the address takes the place of `{url}`, as one argument
+    - it is started once the window shows its pane, or after 2 seconds, so a question about kitty graphics at the start is answered. a program started with `dactyl split` has to wait by itself
+    - its pane counts as a page pane from the start, with the terminal's title as its name
+    - images are taken as data in the escape sequence. shared memory, files and temporary files are refused
+- show the page's title: set the terminal's title, `printf '\033]2;%s\033\\' "the title"`. the pane header and the tab show it
+- say what the page is doing: run `dactyl page state loading`, and `dactyl page state ready` once it is there
+  - run it inside the pane. it holds until the program in front of that terminal ends, or says `dactyl page state none`
+  - a pane that said either has no folder in its header, and a spinner while it loads
+- take a page while it runs, and answer the palette: listen on the unix socket `$XDG_RUNTIME_DIR/dactyl-browser/<process id>.sock`
+  - with `XDG_RUNTIME_DIR` unset the folder is `~/.local/state/dactyl/browser/dactyl-browser/`, or `dactyl/browser/dactyl-browser/` under `XDG_STATE_HOME`
+  - the folder is private to the user (mode 700). make it when it is not there, and remove the socket at the end
+  - the process is the one in front in the terminal, or one it started
+  - each connection sends one line of json and reads one line back
+
+| request | what to do | reply |
+| --- | --- | --- |
+| `{"open": "https://..."}` | show that page | `{"ok": true}` |
+| `{"do": "reload"}` | reload the page | `{"ok": true}` |
+| `{"do": "address"}` | nothing | `{"ok": true, "address": "https://..."}` |
+
+  - answer `{"ok": false}` to anything else. more requests can be added
+  - without a socket, each link opens another pane, and `Reload page`, `Copy page address` and `Open page in my own browser` say that no page is open
+- icons: a page pane has Dactyl's web page icon. a site's own icon is not shown
+
+## send to the agent beside a pane
+
+any program in a Dactyl terminal, a plugin's block included, can put text and a picture in the input of the agent next to it:
+
+```sh
+echo '<button class="save">Save</button>' | dactyl send-to-agent --image shot.png
+```
+
+- nothing is submitted. the text is pasted, the agent's pane gets the focus, and you press enter
+- which pane gets it: the one this pane was opened from when an agent runs there, else an agent in the same tab, else the terminal beside it. `-b` names one
+- it prints which pane got it, or exits 3 when there is none. `--json` prints the same for a program
+- the picture is pasted as its path, the way a terminal passes on a dropped file. your clipboard is not touched. keep the file until the agent has read it
+- an agent that waits for an answer gets nothing, as the text could give one. a pane on another machine is refused
+
+a program that wants to find and split panes itself can ask over a socket:
+
+```sh
+dactyl pane-api -- my-program
+```
+
+- `TERMINAL_BROWSER_TERMINAL_SOCKET` in the program's environment is the path of the socket. each connection takes one line of json and answers with one
+- methods: `hello`, `getCurrentPane`, `listPanes`, `neighbor`, `split`, `sendText`, `pasteKey`, `focusPane`. none of them presses enter
+- checked with Dactyl's own test client only. programs written for this protocol were not tried
+
+more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex

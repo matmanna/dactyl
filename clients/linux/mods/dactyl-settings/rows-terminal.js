@@ -1,5 +1,6 @@
 // the rows for dactyl-core's config, sounds, notifications and terminal text
 import { exec, appHome, readTextFile, notify, playSound, pickFiles, shared, setShared } from "herdr";
+import { dactyl, lastLine } from "./dactyl-command.js";
 import { range } from "./model.js";
 import { notifyOutside } from "./dactyl-desktop.js";
 
@@ -16,13 +17,57 @@ async function core(args) {
   return JSON.parse(r.stdout);
 }
 
-export async function loadTerminalRows(screen) {
+export async function loadTerminalRows(screen, cx) {
   try { screen.core = await core(["get"]); } catch { screen.core = null; }
+  // it reads every block type, which can take a moment
+  links().then((found) => { screen.links = found; }, () => { screen.links = null; }).then(() => cx?.notify());
   try {
     const seen = new Set();
     screen.shells = ((await readTextFile("/etc/shells")) ?? "").split("\n").map((l) => l.trim())
       .filter((l) => l.startsWith("/") && !NOT_SHELLS.includes(base(l)) && !seen.has(base(l)) && seen.add(base(l)));
   } catch { screen.shells = []; }
+}
+
+async function links(...change) {
+  const r = await dactyl(["links", ...change, "--json"], { timeout: 20000 });
+  if (r.code !== 0) throw new Error(lastLine(r));
+  return JSON.parse(r.stdout);
+}
+
+function saveLinks(screen, cx, key, value) {
+  screen.writing = screen.writing
+    .then(async () => { screen.links = await links(key, value); })
+    .catch((e) => notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }));
+  screen.writing.then(() => cx.notify());
+}
+
+const TYPED = "another program";
+
+function linkRows(screen, add, pick) {
+  const now = screen.links;
+  if (!now) return;
+  const known = now.choices.find((c) => c.value === now.open);
+  const options = [...now.choices.map((c) => ({ value: c.value, label: c.title })),
+    ...(known ? [] : [{ value: now.open, label: now.open }]), { value: TYPED, label: "Another program..." }];
+  const command = {
+    section: "terminal", id: "links_command", title: "Open web links in another program", value: null, text: known ? "" : now.open,
+    message: "Type its command. {url} stands for the address",
+    typed: (q) => (q ? [{ value: q, label: `Use ${q}` }] : []), set: (cx, v) => saveLinks(screen, cx, "open", v),
+  };
+  add("terminal", "links_open", "Open web links in", pick(now.open, known?.title ?? now.open, options, (cx, v) => {
+    if (v === TYPED) screen.openPick(cx, command);
+    else saveLinks(screen, cx, "open", v);
+  }), { note: now.problems[0] ?? "From a click, the ports list, quick look or a command", bad: now.problems.length > 0, words: "browser pane page url localhost preview chrome link click" });
+  const list = (key, title, note, words) => {
+    const text = now[key].join(", ");
+    add("terminal", `links_${key}`, title, {
+      ...pick(text, text || "None", null, (cx, v) => saveLinks(screen, cx, key, v)), text,
+      message: "Separate more than one with a comma. example.com also covers its subdomains",
+      typed: (q) => [{ value: q, label: q ? `Use ${q}` : "None" }],
+    }, { note, words });
+  };
+  list("outside", "Sites that always open in my own browser", "Such as accounts.google.com, to sign in with the logins you have there", "web links rule always outside login host domain");
+  list("pane", "Sites that always open in a pane", undefined, "web links rule always browser host domain");
 }
 
 function saveCore(screen, cx, key, value) {
@@ -104,10 +149,7 @@ export function terminalRows(screen, add, { toggle, step, pick, button }) {
     setShared("dactyl.tabs.task", on);
     cx.notify();
   }), { words: "tab title program agent name" });
-  add("terminal", "links_pane", "Open links in a browser pane", toggle(shared("dactyl.links.pane") !== false, (cx, on) => {
-    setShared("dactyl.links.pane", on);
-    cx.notify();
-  }), { note: "Ctrl-click on a link, Ports and Quick Look open pages beside the terminal. Off uses your own browser", words: "browser web page url localhost preview chrome link click" });
+  linkRows(screen, add, pick);
 
   const sounds = screen.person.sounds ?? {};
   const quiet = silent();

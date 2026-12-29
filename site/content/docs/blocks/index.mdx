@@ -1,0 +1,56 @@
+---
+title: blocks
+description: what a block is, where blocks come from, how to open one and where its settings are
+---
+
+a block is a kind of pane. a terminal is one, and others can sit beside it in the same tab.
+
+## where they come from
+
+- Dactyl brings the terminal and the [browser pane](/browser)
+- [plugins](/plugins) add their own, from a git repository. works with plugins written for Rex, [tried with these](/plugins#tried-in-dactyl)
+- your own `init.lua` can define some with `rex.block_type`. experimental, but yes: [the lua calls](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md)
+
+`dactyl block types` lists the ones you have.
+
+## open one
+
+- `Open <title>` in the command palette (<Keys>ctrl-shift-p</Keys>): a split to the right
+- `Blocks` in a pane's `...` and right-click menus: a split to the right of that pane
+- a right click on a split button in a pane header, or on the new tab button: `Terminal` and the blocks, opened where that button points
+- `New tab with` in a tab's right-click menu: a new tab
+- from a terminal: `dactyl block new FLAVOR`, with the name from the first column of `dactyl block types`. the browser also has `dactyl browser ADDRESS`
+
+when it does not just open
+
+- a block that needs an option first shows a form for it
+- a plugin that crashed or was stopped is listed as `Restart <title>`
+  - if it stopped after the list was read, `Open <title>` shows a toast: clicking it restarts the plugin and opens the block
+- when `init.lua` has an error, the list says so and opens the file
+- in a session on another machine, or a window on herdr-core, these menus open no blocks
+
+## options
+
+the selected row has an `Options` button: <Keys>shift-enter</Keys> in the palette, <Keys>right</Keys> in a menu.
+
+- it asks where to open the block (split right, split down or new tab) and for the options the block declares
+- in a menu, `Options` on a block that has settings opens those settings instead. today that is the browser
+
+## settings
+
+settings > blocks (marked Beta), or `Settings: blocks` in the palette. a group shows when it has something in it.
+
+| group | what is in it |
+| --- | --- |
+| `Built in` | the browser. `Change` opens [its settings](/browser#settings) |
+| `From your own files` | the block types of your `init.lua` |
+| `Plugins` | a switch and `Details` for each [plugin](/plugins#look-after-them), and `Add plugin` |
+| `Tried in Dactyl` | published plugins that were [tried in dactyl](/plugins#tried-in-dactyl) |
+| `From your Rex setup` | plugins [a Rex setup brought](/plugins#coming-from-rex) |
+
+from a terminal, `dactyl block settings` shows a block's settings, or changes one:
+
+```sh
+dactyl block settings dev.dactyl.browser
+dactyl block settings dev.dactyl.browser browser chromium
+```

@@ -224,8 +224,9 @@ try {
     if (-not (Test-Path "$appHome\shared.json") -and -not (Test-Path "$appHome\view.json")) {
         $utf8 = New-Object Text.UTF8Encoding $false
         [IO.File]::WriteAllText("$appHome\shared.json", '{"layout": "dactyl", "frame.welcomed": "dactyl", "dactyl.first_run": true}' + "`n", $utf8)
-        [IO.File]::WriteAllText("$appHome\update-notes.json", '{"last_run": "' + $app.version + '", "presented": []}' + "`n", $utf8)
     }
+    # herdr-app announces its own version when it differs from last_run. Dactyl's what's new is the one notice after an update
+    [IO.File]::WriteAllText("$appHome\update-notes.json", '{"last_run": "' + $app.version + '", "presented": []}' + "`n", (New-Object Text.UTF8Encoding $false))
     # layouts, keys, programs and settings are merged into what the home already holds
     powershell -NoProfile -ExecutionPolicy Bypass -File "$src\setup\merge.ps1" $src $appHome
     if ($LASTEXITCODE) { Fail "setting up $appHome failed (see above)" }

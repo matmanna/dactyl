@@ -3,7 +3,7 @@ title: browser pane
 description: web pages in a pane, next to the terminals that serve them
 ---
 
-![a terminal on the left ran dactyl browser dactyl.fly, and the page shows in a pane on the right](/img/browser-split.webp)
+![a terminal on the left ran dactyl browser localhost:5173/bookings, and the page shows in a pane on the right](/img/browser-split.webp)
 
 - a headless Chrome or Chromium draws the page. the pane shows each frame as a picture, and the mouse and keys go back to the page
 - state: <S v="partial" />. what is missing is in [not there yet](#not-there-yet)
@@ -20,26 +20,82 @@ description: web pages in a pane, next to the terminals that serve them
 dactyl browser localhost:3000
 ```
 
-- the command hands the page to a browser pane that is already open, or splits a new one to the right
+- the command hands the page to a browser pane that is already open: the one in the terminal's own tab first, then one in the same worktree or folder. with none, it splits a new one to the right
+  - a pane that took the page is not focused, and the command prints which one it was. `--focus` goes there
   - `--new` always opens another pane. `--split below` puts it under the terminal (`left`, `right` and `above` work too)
 
 ## links
 
-these open in the browser pane of the tab you are in, or split a new one:
+one setting says where web pages open: settings > terminal > `Open web links in`.
 
-- ctrl-click on a web link in a terminal
-- `Open` on a port in the [ports list](/components#mods)
-- a web link in [quick look](/keys#quick-look)
+| choice | what opens a page |
+| --- | --- |
+| `Browser` (default) | the browser pane on this page |
+| another block | a [block of your own](/plugins#a-block-that-shows-pages) that takes an address |
+| `My own browser` | your browser, outside Dactyl |
+| `Another program...` | a command in a pane, such as `w3m {url}`. `{url}` stands for the address |
 
-to use your own browser for all of them, turn off settings > terminal > `Open links in a browser pane`. a session on another machine always uses your own browser.
+- it is used by
+  - ctrl-click on a web link in a terminal
+  - `Open` on a port in the [ports list](/components#mods), and a web link in [quick look](/keys#quick-look)
+  - `dactyl browser URL`, and `dactyl open URL` while the window is open. without a window, `dactyl open` uses your own browser
+  - `Open Browser` in the palette and `Browser` in the menus. with `My own browser` these two and `dactyl browser` still open the browser pane, as you asked for a pane
+- a click uses a pane of the tab you are in that shows pages already, else a new pane is split off. the two commands also take one in the same worktree or folder
+- two lists win over the choice, in the same place in settings
+  - `Sites that always open in my own browser`, for a site where you need the logins you have there: `accounts.google.com`
+  - `Sites that always open in a pane`
+  - `example.com` is that host and every host under it. `*.example.com` is only the hosts under it
+  - a host in both lists goes by the closer rule. when they are equal it opens in your own browser
+- a session on another machine always uses your own browser
+- when the program is no longer installed, a notice or the command names it, and the page opens in your own browser
+
+from a terminal:
+
+```sh
+dactyl links
+dactyl links open "w3m {url}"
+dactyl links outside "accounts.google.com, github.com"
+dactyl links open dev.dactyl.browser
+```
+
+both write `~/.config/dactyl/links.json` (or under `XDG_CONFIG_HOME`), which you can also edit:
+
+```json
+{
+  "open": "dev.dactyl.browser",
+  "outside": ["accounts.google.com"],
+  "pane": ["localhost"]
+}
+```
+
+- `open` is a block type from `dactyl block types`, `outside` for your own browser, or a command
+- without `open`, a window that had `Open links in a browser pane` turned off keeps using your own browser
+
+### programs that open a page
+
+a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-open`, which goes to your own browser. to send those pages through the setting too, add this to your shell's startup file:
+
+```sh
+[ -n "$DC_TERMINAL_ID" ] && command -v rex-open >/dev/null && export BROWSER=rex-open
+```
+
+- `rex-open` does what `dactyl open` does. it is on the `PATH` of terminals when the window started dactyl-core
+  - when dactyl-core was already running, for example from a `dactyl` command, it is not, and the line above leaves `BROWSER` as it was
+- whether `xdg-open` reads `$BROWSER` depends on your desktop. on some it asks the desktop first
+- Dactyl does not set `BROWSER` by itself yet
 
 ## the pane
 
-![two tabs above the address field, with the compare page open](/img/browser-tabs.webp)
+![two tabs above the address, with the boats page open](/img/browser-tabs.webp)
 
-- one row has back, forward, reload (stop while a page loads), the address and `+` for a new tab
+- one row has back, forward, reload (stop while a page loads), the address, [pick element and screenshot](#pick-an-element), and `+` for a new tab
 - tabs get a row above it once there are two. a middle click closes one
-- the pane header and the window's tab show the page's title
+- the pane header and the window's tab show the page's title, and a spinner while a page loads
+- pages are told whether Dactyl is dark or light
+- a page that does not open says why, with `Try again`. a page that crashed has `Reload`
+- in the palette, for the page in the focused pane, else the first one in its tab
+  - `Reload page`, `Copy page address` and `Open page in my own browser`
+  - from a terminal: `dactyl page reload`, `dactyl page address`, `dactyl page outside`
 - addresses
   - `localhost:3000` and ip addresses open over http, any other bare host over https
   - a path that starts with `/` opens as a file
@@ -49,9 +105,10 @@ to use your own browser for all of them, turn off settings > terminal > `Open li
 | --- | --- |
 | <Keys>ctrl-l</Keys> or <Keys>f6</Keys> | type an address |
 | <Keys>ctrl-r</Keys> or <Keys>f5</Keys> | reload |
+| <Keys>alt-shift-c</Keys> | [pick an element](#pick-an-element) |
 | <Keys>ctrl-t</Keys> | new tab |
 | <Keys>ctrl-w</Keys> | close the tab, and the pane with its last one |
-| <Keys>ctrl-q</Keys> | quit |
+| <Keys>ctrl-q</Keys> | quit, and close the pane |
 | <Keys>ctrl-c</Keys>, <Keys>ctrl-x</Keys> | also copy the page's selection to your clipboard |
 | <Keys>alt-,</Keys>, <Keys>alt-.</Keys> | back, forward |
 | <Keys>alt-pageup</Keys>, <Keys>alt-pagedown</Keys> | previous, next tab |
@@ -59,7 +116,58 @@ to use your own browser for all of them, turn off settings > terminal > `Open li
 - the window's own [shortcuts](/keys) come first
   - <Keys>alt-left</Keys> and <Keys>alt-right</Keys> move between panes, <Keys>ctrl-pageup</Keys> and <Keys>ctrl-pagedown</Keys> between the window's tabs, so the browser has its own keys for those
   - remove them in settings > keyboard and the browser takes them as well: back, forward, previous and next tab
+  - <Keys>ctrl-shift-c</Keys> copies in a terminal. removed there, it picks an element too
 - every other key goes to the page
+
+## pick an element
+
+![a table cell in a bookings page has a blue outline and the label td.w 114 x 40, with an agent in the pane on the left](/img/browser-pick.webp)
+
+shows an agent which part of a page you mean.
+
+- start it with the pointer button in the browser's row, <Keys>alt-shift-c</Keys>, or `Pick element` in the command palette
+- the element under the mouse has an outline, with its tag, its id or first class, and its size. click to pick it, <Keys>esc</Keys> to stop
+  - the page gets no clicks or keys until then. the wheel still scrolls
+- the agent beside the pane gets these in its input, and nothing is submitted
+  - the page's address, a selector, the element's text, its size and its html. long text and html are cut
+  - a picture of only that element
+  - on a page built with react's development build: the component's name, and its file when the page has it
+- with no agent beside the pane, the same text and the picture's path are copied
+- from a terminal, `dactyl page pick` waits for the click and prints the element as json. nothing is sent
+
+```sh
+dactyl page pick | jq -r .selector
+```
+
+## take a screenshot
+
+- the camera button and `Screenshot page` in the palette take the part of the page you see. `Screenshot full page` takes all of it
+- pictures have the pane's full sharpness and leave out the browser's row
+- they are saved in the `Dactyl` folder of your pictures folder, as `localhost-5173-2026-12-28-141502.png`
+- the agent beside the pane gets the picture. with none, its path is copied
+- a picture is at most 16384 pixels long. a longer page is drawn with fewer pixels, and cut when that is not enough
+- from a terminal, the path is printed
+
+```sh
+dactyl page screenshot
+dactyl page screenshot --full -o page.png
+```
+
+## page tools of your own
+
+a javascript file in `~/.config/dactyl/page-tools/` is a command for the page. `missing-alt.js` shows as `Missing alt` in the palette:
+
+```js
+(page) => [...document.images].filter((i) => !i.alt).map((i) => i.src)
+```
+
+- the file is one function. what it returns, or what its promise gives, goes to the agent beside the pane as json, or is copied
+- `dactyl page tool` lists your tools, and `dactyl page tool missing-alt` prints the result
+- it can read and change the page, and does not see the page's own variables
+- `page.on("move", (x, y) => {})` and `page.on("click", (x, y) => {})` give the pointer in the page's pixels. `page.on("end", () => {})` runs when the tool is over
+- `page.element = el` adds a picture of that element
+- one tool runs at a time. <Keys>esc</Keys> or another page ends it
+- file names use small letters, digits, `-` and `_`. `pick` and `screenshot` are taken
 
 ## settings
 
@@ -112,8 +220,10 @@ dactyl block settings dev.dactyl.browser sites "github.com, example.com"
 
 ## not there yet
 
-- file choosers, downloads, http sign-in prompts and permission prompts
+- file choosers, http sign-in prompts and permission prompts
+- downloads are saved in `~/Downloads`, and the pane does not say so
+- lists from a `<select>`, date pickers and colour pickers do not show
+- right-click menus and find in page
 - a browser pane for a session on another machine
-- closing the window and opening it again with a browser pane in it has not been tried
 
 files, the environment variables and what a login copy does step by step: [the browser's readme](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md).

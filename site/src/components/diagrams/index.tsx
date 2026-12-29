@@ -170,51 +170,6 @@ export function SurvivalDiagram() {
   );
 }
 
-const SETUPS: { name: string; app: string; appSub: string; appKind: 'ours' | 'theirs' | 'later'; core: string; coreKind: 'ours' | 'theirs' | 'later' }[] = [
-  { name: 'herdr', app: 'herdr-app', appSub: 'stock layouts', appKind: 'theirs', core: 'herdr-core', coreKind: 'theirs' },
-  { name: 'dactyl layout on herdr', app: 'herdr-app', appSub: '+ dactyl layout, themes, mods', appKind: 'ours', core: 'herdr-core', coreKind: 'theirs' },
-  { name: 'dactyl-core drop-in', app: 'herdr-app', appSub: '+ core switch mod', appKind: 'ours', core: 'dactyl-core', coreKind: 'ours' },
-  { name: 'dactyl, recommended', app: 'separate app home', appSub: 'layout, themes, mods', appKind: 'ours', core: 'dactyl-core', coreKind: 'ours' },
-  { name: 'full forks', app: 'forked app', appSub: 'not started', appKind: 'later', core: 'dactyl-core', coreKind: 'ours' },
-];
-
-export function SetupsDiagram() {
-  const f = 'setups';
-  const rh = 70;
-  return (
-    <Figure
-      id={f}
-      width={760}
-      height={SETUPS.length * rh + 20}
-      title="which app talks to which server in each setup"
-      desc="five setups, each an app connected to a server: herdr-core for the first two, dactyl-core for the rest."
-      text={
-        <ul>
-          {SETUPS.map((s) => (
-            <li key={s.name}>
-              {s.name}: {s.app} ({s.appSub}) on {s.core}
-            </li>
-          ))}
-        </ul>
-      }
-    >
-      {SETUPS.map((s, i) => {
-        const y = 10 + i * rh;
-        return (
-          <g key={s.name}>
-            <Label x={20} y={y + 31} anchor="start">
-              {s.name}
-            </Label>
-            <Node x={230} y={y} w={250} h={54} kind={s.appKind} title={s.app} sub={[s.appSub]} />
-            <Edge fig={f} d={`M480 ${y + 27} L560 ${y + 27}`} />
-            <Node x={562} y={y + 5} w={178} h={44} kind={s.coreKind} title={s.core} />
-          </g>
-        );
-      })}
-    </Figure>
-  );
-}
-
 export function ResumeDiagram() {
   const f = 'resume';
   const box = (y: number, t: string, sub?: string) => <Node x={40} y={y} w={330} h={sub ? 56 : 44} title={t} sub={sub ? [sub] : undefined} />;

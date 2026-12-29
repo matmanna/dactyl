@@ -76,6 +76,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 - `VERSION` at the repo root holds the dactyl version; `core/crates/dactyl-core/Cargo.toml` holds dactyl-core's
 - when `core/` changed since the last tag, raise dactyl-core's version (and `core/Cargo.lock`), or `dcore update` says it is up to date. `tools/check.sh core` fails until then
+- move `clients/linux/mods/dactyl-whats-new/releases/next` to `releases/<version>`, then write its `summary` and pick its highlights: [how](../../clients/linux/mods/dactyl-whats-new/README.md). `tools/check.sh mods` and the release workflow fail without that folder
 - copy `core/schema/hc.openrpc.json` over `core/schema/released.openrpc.json`
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`

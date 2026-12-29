@@ -4,7 +4,7 @@ import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShar
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
-import { deck, deckWidth, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
+import { deck, deckWidth, Recency, watchUserPrograms, tabLabel, asBlock } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
@@ -12,6 +12,7 @@ import { welcomeOnce } from "./dactyl-welcome.js";
 import { followOptions } from "./dactyl-arrange.js";
 import { watchUpdates } from "./dactyl-update.js";
 import { watchMissed } from "./dactyl-missed.js";
+import { NewsOffer } from "./dactyl-news.js";
 import { Layers } from "./dactyl-layers.js";
 import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
@@ -122,7 +123,11 @@ export default class DactylTopbar extends View {
     this.slots = new Slots();
     this.hops = new Hops();
     const first = welcomeOnce();
-    if (first) watchSystemMotion(cx);
+    this.news = new NewsOffer();
+    if (first) {
+      watchSystemMotion(cx);
+      this.news.start(cx, true);
+    }
     this.recency = new Recency();
     this.hoverTab = null;
     this.drag = new DragHold();
@@ -134,7 +139,10 @@ export default class DactylTopbar extends View {
     // each of these runs a command at once, which puts off the first drawing of the terminal
     cx.spawn(async (cx) => {
       await cx.sleep(1000);
-      if (!first) watchSystemMotion(cx);
+      if (!first) {
+        watchSystemMotion(cx);
+        this.news.start(cx, false);
+      }
       watchTelemetry(cx, { ask: !first });
       watchUpdates(cx);
       watchMissed(cx);
@@ -352,7 +360,7 @@ export default class DactylTopbar extends View {
       const progs = order.programs.length ? order.programs : [null];
       const state = markState(mostUrgent(agentStates(agentList.filter((a) => a.tab === tab.id)))?.state ?? tab.status ?? null, Boolean(shared("dactyl.unread")?.[tab.id]));
       this.hops.see(tab.id, state, cx, still);
-      return { id: tab.id, data: { tab, label, progs, ring, state, at } };
+      return { id: tab.id, data: { tab, label, progs, ring, state, loading: tabPanes.some((x) => asBlock(x)?.page === "loading"), at } };
     });
     const entries = this.slots.update(active?.id, shownTabs, cx, still);
     const { ids, widths, offset } = this.tabsAt();
@@ -370,9 +378,9 @@ export default class DactylTopbar extends View {
       cx.timer.after(300, (cx) => { if (place === this.tabPlace && !this.tabDrag.on) { this.showTab(activeTab?.id); cx.notify(); } });
     }
     for (const entry of entries) {
-      const { tab, label, progs, ring, state, at } = entry.data;
+      const { tab, label, progs, ring, state, loading, at } = entry.data;
       const leaving = gone(entry);
-      const mark = state && state !== "idle" ? indicator(state, t, 6) : null;
+      const mark = state && state !== "idle" ? indicator(state, t, 6) : loading ? indicator("working", t, 6) : null;
       const icon = div().relative().w(deckWidth(progs.length, DECK_H)).h(DECK_H).flex_none()
         .child(this.hops.place(div().absolute().left(0), tab.id, 0, still)
           .child(deck(progs, DECK_H, { id: `tb-deck-${tab.id}`, ring, ...deckMark(state, t) })));
@@ -516,6 +524,7 @@ export default class DactylTopbar extends View {
       .on_size_change((size, cx) => {
         if (size.width === this.barWidth) return;
         this.barWidth = size.width;
+        this.news.resized(size.width, cx);
         cx.notify();
       })
       .children(parts);

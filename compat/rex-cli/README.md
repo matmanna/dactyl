@@ -31,9 +31,34 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `worktree rename BRANCH NAME` renames the branch, and the folder and session named after it. a remote branch keeps its name
   - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch. `--branch` deletes the branch too, unless it has commits found nowhere else
   - only for repositories on this machine
-- `browser [ADDRESS]`, dactyl's own addition: opens a web page in [a browser pane](../../clients/linux/browser/README.md), or in the one that is already open
+- `browser [ADDRESS]`, dactyl's own addition: opens a web page in [a browser pane](../../clients/linux/browser/README.md): the one open in the same tab, else in the same worktree or folder, else a new one
+  - a site that `links` sends to your own browser opens there, and so does a page whose program is not installed
   - `--new` always opens another pane, `--check` says what the terminal can draw, `--print` prints the program and arguments and starts nothing
   - it takes the placement flags of `rex split`. not on another machine
+- `send-to-agent [TEXT]`, dactyl's own addition: puts text in the input of the agent beside this pane and focuses it. it never presses enter
+  - text comes from standard input without TEXT. `--image FILE` adds a picture, `-b` names the pane, `--json` prints what got it
+  - the pane: the one this pane was opened from when an agent runs there, else an agent in the same tab, else the terminal beside it
+  - `--agents-only` leaves out a terminal without an agent, and exits 3 when there is no other pane
+  - an agent is found as `prompts reply` finds it, by the program in the front of the terminal
+  - control characters are taken out. a program that takes no pastes gets the text on one line
+  - refused: a pane on another machine, and an agent that waits for an answer, as the text could give one
+  - a picture is pasted as its path, on its own, the way a terminal passes on a dropped file. the clipboard is not used, and the file must stay until the agent has read it
+- `pane-api -- COMMAND`, dactyl's own addition: runs a program with a socket on which it can find, split, focus and type into panes
+  - `TERMINAL_BROWSER_TERMINAL_SOCKET` holds its path, and it speaks protocol 1 of that variable: one json request and one json answer per connection
+  - methods: `hello`, `getCurrentPane`, `listPanes`, `neighbor`, `split`, `sendText`, `pasteKey`, `focusPane`
+  - `sendText` follows the rules of `send-to-agent`. `pasteKey` types ctrl+v. no method presses enter
+  - the program is started without `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET`, since clients of the protocol leave the socket alone when the first is set
+  - the socket is in `$XDG_RUNTIME_DIR/dactyl-pane-api/`, or in `~/.local/state/dactyl/pane-api/` when that is unset. only you can open it, and it is removed when the program ends. a pane made with `split` gets its own
+- `links [KEY VALUE]`, dactyl's own addition: where web links open. `open` is a block type, `outside` or a command with `{url}`; `outside` and `pane` are lists of hosts. kept in `~/.config/dactyl/links.json`, or under `XDG_CONFIG_HOME`
+  - a command is started by `pagestart.py`, which waits up to 2 seconds for a window to show the pane. before that, the terminal says it shows no images
+- `page reload`, `page address`, `page outside`, dactyl's own additions: for the page in a pane, the nearest one or the BLOCK named
+  - `page state loading|ready|none` is for the program that shows the page
+- `page pick`, `page screenshot`, `page tool`, dactyl's own additions: the browser pane's page tools, in the pane that `page reload` would take
+  - `page pick` waits for a click on an element and prints it as json. it exits 1 when picking is cancelled in the pane, and ctrl-c stops it
+  - `page screenshot` prints the path of the png. `--full` has the whole page, `-o FILE` says where it goes
+  - `page tool` lists your own tools, `page tool NAME` runs one and prints its result
+  - `--send` gives the result to the agent beside the browser pane, prints nothing and does not wait. the palette uses it
+- `open URL` follows `links` while the window is open, and uses `REX_OPENER`, else `xdg-open` (`open` on macos), when it is not. `--among` is for the window: it prints what to do as json
 - `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema
   - only `dev.dactyl.browser` has settings today
 - targets as in rex: a full id, a label, a window position, or the end of an id
@@ -116,7 +141,7 @@ rex ls --json
 | `REX_HERDR_APP` | the window program to run (default `herdr-app`) |
 | `HERDR_APP_HOME`, `DACTYL_APP_HOME` | the window's home (default `~/.herdr-app-dactyl`) |
 | `REX_LUA` | the lua runner (default `../rex-lua/dactyl-lua`, then `dactyl-lua` on `PATH`) |
-| `REX_OPENER` | the program `rex open` uses (default `xdg-open`, on macos `open`) |
+| `REX_OPENER` | the program that opens files, and pages outside dactyl (default `xdg-open`, on macos `open`) |
 | `REX_APP` | the launcher `rex app` starts (default `clients/linux/setup/run-dactyl.sh`) |
 
 ## tests
@@ -132,5 +157,6 @@ rex ls --json
   - keep the path short: a unix socket path is limited to 107 bytes
 - `compat/rex-cli/test_fast.py` runs `ls`, `send`, `wait` and `capture` with and without python and compares output, errors, exit status and typed bytes
   - needs a `dcore` built from this tree. `test_fast.py bench` times both
+- `compat/rex-cli/test_agent_pane.py` runs `send-to-agent` and every method of `pane-api` against stand-ins that write down what is typed into them
 - the dactyl window is replaced by a stand-in that records the commands it is sent
 - another machine is a second throwaway core reached through a stand-in `ssh`

@@ -1,155 +1,225 @@
 ---
 title: the setups
-description: five ways to run Dactyl's parts, what each gives and costs, and how to move between them
+description: which way of running Dactyl fits you, how to start it, and what works in each
 ---
 
-<SetupsDiagram />
-<Key />
+Dactyl is a window and a server. the window draws, and the server (dactyl-core) owns the terminals. most people want both on one linux computer: [Dactyl, recommended](#dactyl-recommended).
 
-## at a glance
+## find yours
 
-<div className="dx-setups">
+| you want | setup | window | terminals run in |
+| --- | --- | --- | --- |
+| Dactyl on this computer | [Dactyl, recommended](#dactyl-recommended) | Dactyl | dactyl-core |
+| terminals on another computer too | [another computer over ssh](#another-computer-over-ssh) | Dactyl | dactyl-core, there |
+| the sessions of a Rex server | [a Rex server](#a-rex-server) | Dactyl | Rex, there |
+| terminals that stay, with no window | [no window](#no-window) | none | dactyl-core |
+| to keep your Herdr window, with Dactyl's server | [dactyl-core behind Herdr](#dactyl-core-behind-herdr) | Herdr | dactyl-core |
+| to keep Herdr's server, with Dactyl's look | [dactyl layout on Herdr](#dactyl-layout-on-herdr) | Herdr, restyled | herdr-core |
+| your terminals on a phone | [a phone](#a-phone) | a phone app | dactyl-core |
 
-|  | Herdr | Herdr + Dactyl theme | Herdr + dactyl-core | Dactyl | Rex |
-| --- | --- | --- | --- | --- | --- |
-| app | herdr-app | herdr-app + mods | herdr-app + mod | own app home | Rex |
-| server | herdr-core | herdr-core | dactyl-core | dactyl-core | Rex server |
-| for | the base | the look only | server only | most readers | the reference |
-| Studio sidebar and Activity | <S v="partial" /> | <S v="yes" /> | <S v="partial" /> | <S v="yes" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| program icon decks | <S v="no" /> | <S v="yes" href="/components#program-icons" /> | <S v="no" /> | <S v="yes" href="/components#program-icons" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| terminals outlive the window | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| programs outlive a server restart | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | <S v="yes" href="/architecture#what-survives-what" /> | not stated |
-| relaunches silent programs | <S v="no" /> | <S v="no" /> | <S v="yes" href="/components#relaunch-rules" /> | <S v="yes" href="/components#relaunch-rules" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| your own relaunch rules | <S v="no" /> | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| releases and app updates | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/setups#rex" /> |
-| telemetry off by default | <S v="no" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="no" /> | <S v="yes" href="/setups#dactyl-recommended" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| Rex's keyboard shortcuts | <S v="no" /> | <S v="partial" href="/keys" /> | <S v="no" /> | <S v="partial" href="/keys" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| port forwarding | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| Rex-compatible cli | <S v="no" /> | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| runs Rex's lua scripts | <S v="no" /> | <S v="no" /> | <S v="partial" /> | <S v="partial" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| linux desktop | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="yes" href="/setups#dactyl-core-as-a-drop-in" /> | <S v="yes" href="/build#what-you-need" /> | <S v="no" /> |
-| phone client | <S v="yes" href="https://herdr.dev/mobile/" /> | <S v="yes" href="https://herdr.dev/mobile/" /> | <S v="yes" href="/#mobile" /> | <S v="yes" href="/#mobile" /> | <S v="yes" href="/compare#feature-by-feature" /> |
-| open source | <S v="yes" href="/setups#herdr" /> | <S v="yes" href="/setups#dactyl-layout-on-herdr" /> | <S v="yes" href="/contribute#dactyl-core" /> | <S v="yes" href="/contribute#repo-map" /> | <S v="no" /> |
+- dactyl-core and herdr-core keep separate sessions. both can run on one computer, and nothing moves between them
+- Dactyl, Herdr and Rex feature by feature: [compare](/compare)
 
-</div>
+## Dactyl, recommended
 
-- phones: yes, with Herdr's official app ([how](/#mobile)). rex's app can connect too: experimental, but yes ([how](/#rex-clients)). a Dactyl phone app is planned
+for most people, with or without Herdr installed.
 
-- Herdr's sidebar: herdr-app has spaces and an agents sidebar, laid out differently. the drop-in keeps whatever layout you already use
+you need
 
-## how they pair
+- linux on x86_64 or arm (aarch64). there is no build for macos or windows yet
+- a vulkan driver
 
-- each setup pairs one app with one server. the app draws the window; the server owns the terminals
-- herdr-core and dactyl-core keep separate sessions. a program running in one is not visible from the other, and nothing moves between them
+```sh
+curl -fsSL https://get.dactyl.fly | sh
+~/.local/bin/dactyl-app   # or open Dactyl from the app menu
+dactyl update             # later
+```
 
-## Herdr
+- debian, ubuntu, fedora and nix have [packages](/#install). those are updated by apt, dnf or nix, and `dactyl update` says how
+- on nixos or with home-manager there is [a module](https://github.com/matmanna/dactyl#install)
+- on arch, use the one-line install. the AUR package is not published yet
+- the install also adds hooks to Claude Code's and Bob's settings, and [a user service](/#herdr-beside)
 
-stock herdr-app on stock herdr-core. the base Dactyl builds on.
+what works
 
-| you get | you give up |
-| --- | --- |
-| upstream releases and updates | the Dactyl window |
-| desktop builds beyond linux | relaunch rules for programs that do not report how to resume |
-| no extra moving parts | telemetry off by default; Herdr releases send usage telemetry |
-| Herdr's own layouts (herdr, terminals, herdr 98) | Dactyl's program icon set |
+- everything in these docs, unless a page says otherwise. start with [getting started](/start)
+- it runs beside a Herdr window and leaves Herdr's settings alone
 
-how to get here: install Herdr from its own site. to leave a Dactyl setup, see the "back" line under each setup below.
+what does not
+
+- your Herdr sessions are not in it. a script [makes them again as empty shells](/#herdr-sessions)
+- to see herdr-core's own terminals in this window, close it and run `DACTYL_CORE_KIND=herdr ~/.local/bin/dactyl-app`
+
+## another computer over ssh
+
+for terminals that run on a server or a second computer, shown beside your local ones.
+
+you need
+
+- the Dactyl window here, and ssh access to the other computer
+- dactyl-core there. `machine add` asks before copying it
+  - for a different system or cpu it downloads a build. that has not been tried between two real machines
+
+in the window, run `Add remote host` from the command palette. or from a terminal:
+
+```sh
+dactyl-core machine add user@host --name box
+dactyl-core machine ls
+```
+
+what works
+
+- sessions, tabs and splits there, which keep running when you disconnect. `machine ls` warns when they would stop at logout
+- [worktrees](/keys#worktrees) with that computer's git, and [ports](/components#mods) forwarded from it
+
+what does not
+
+- blocks and the [browser pane](/browser) do not open in a session on another computer
+- agents there are answered in their pane, not from the [activity list](/keys#activity)
+
+more: [machines](https://github.com/matmanna/dactyl/blob/main/core/docs/machines.md)
+
+### a computer without dactyl-core
+
+`hosts add` also takes a computer that has only a Rex server, or only ssh. [plugins](/plugins) can then open tabs on it, and nothing is installed there.
+
+```sh
+dactyl hosts add box ssh://user@host
+dactyl hosts list
+```
+
+| it has | a plugin's tab there is | `dactyl -S box ls` |
+| --- | --- | --- |
+| dactyl-core | a terminal of that dactyl-core | <S v="yes" /> |
+| a Rex server | a terminal on that Rex server | <S v="yes" /> |
+| ssh only | a plain ssh connection. its programs end if the connection drops | <S v="no" /> |
+
+- with a Rex server or ssh only, the computer is not listed in the sidebar
+
+## a Rex server
+
+for people who already run Rex on another computer and want its sessions in the Dactyl window.
+
+you need
+
+- the Dactyl window here, on dactyl-core
+- a running Rex server there, and an ssh key or agent that logs in without a password prompt
+
+run `Connect to a Rex server` from the command palette. or from a terminal:
+
+```sh
+dactyl rex-server connect user@host
+dactyl rex-server status
+dactyl rex-server disconnect user@host
+```
+
+what works
+
+- its sessions, tabs and splits, with changes followed both ways. each pane has its program, folder, title, agent status and ports
+- `ls`, `new`, `send`, `capture`, `wait` and some others from a terminal, as in `dactyl -S ssh://user@host ls`
+
+what does not
+
+- zoom, moving a pane to another tab, and reopening a closed pane
+- Rex's pairing and tailscale connections. a Rex server on a mac has not been tried
+
+more: [the bridge's readme](https://github.com/matmanna/dactyl/blob/main/compat/rex-bridge/README.md)
+
+## no window
+
+for terminals and agents that you start and read from any shell.
+
+you need
+
+- dactyl-core. the [install](/#install) brings it, and [adding a computer over ssh](#another-computer-over-ssh) copies it there
+- on a computer that cannot run the window app the one-line install stops. add that computer from another one, or [build dactyl-core](/build#1-build-dactyl-core)
+
+```sh
+dactyl-core run --bg --keep --name web npm run dev
+dactyl-core ls
+dactyl-core attach web   # ctrl-\ leaves it running
+```
+
+what works
+
+- terminals outlive the shell that started them, and [relaunch rules](/components#relaunch-rules) start programs again after a reboot
+- with the install, the `dactyl` command: Rex's command line, [plugins](/plugins) and [answering agents](/components#answering-agents) with `dactyl prompts`
+
+what does not
+
+- commands that act on the window, such as `dactyl zoom`
+
+## dactyl-core behind Herdr
+
+for people who like their Herdr window as it is and want relaunch rules, the `dactyl` command and lua.
+
+you need
+
+- herdr-app, and Dactyl [installed](/#install). from a package, run `dactyl-app --setup` once first
+
+```sh
+mkdir -p ~/.config/herdr-app/mods
+cp -R ~/.herdr-app-dactyl/mods/dactyl-core-switch ~/.config/herdr-app/mods/
+```
+
+1. set `"updates": "off"` in `~/.config/herdr-app/settings.json`. an app update also tries to update the server, which is dactyl-core now
+2. run `Switch core` from the command palette, pick dactyl-core and press `Restart`
+
+what works
+
+- your layout, themes and mods stay
+- the same dialog switches back
+
+what does not
+
+- your herdr-core terminals keep running, but are not shown while dactyl-core is chosen
+- Dactyl's sidebar, activity list and Rex server connection are not in this window
 
 ## dactyl layout on Herdr
 
-your normal herdr-app with the dactyl layout, themes and mods installed into it. the server stays herdr-core.
+for people who want Dactyl's look on the Herdr sessions they already have.
 
-| you get | you give up |
-| --- | --- |
-| the Studio sidebar, Activity, top bar, pane headers, palette and program icons | relaunch rules (they live in dactyl-core) |
-| the same terminals and spaces you had | a clean upstream app home: Dactyl files sit beside Herdr's |
-| one window | |
-| no new server to run | |
+you need
+
+- herdr-app and python 3
+- a checkout of [the repository](https://github.com/matmanna/dactyl)
 
 ```sh
 clients/linux/setup/install.sh --apply
 ```
 
-- `--apply` installs into `~/.config/herdr-app` (or `$HERDR_APP_HOME`)
-- it also appends `restore_screen = true` to `~/.config/herdr-core/config.toml` when that key is missing, and reloads herdr-core's config
-- it merges Dactyl's `keys.json` and `programs.json` into the app's own, and sets `telemetry` to false if unset
-- like the plain install, it also changes things outside the app home:
-  - writes `~/.config/dactyl-core/config.toml` when there is none
-  - puts the hook scripts in `~/.local/share/dactyl` and adds them to Claude Code's and Bob's settings, when those exist
-  - starts a user service, `dactyl-agent-resume.service`
-  - links `dactyl` in `~/.local/bin`, and `rex` when no other `rex` is installed. `DACTYL_NO_LINKS=1` skips the links
-- back: pick another layout in herdr-app's settings. the installed files stay in the app home. for the rest:
+what works
+
+- Dactyl's sidebar, top bar, palette, themes and program icons, on your herdr-core sessions
+- picking an option for an agent from the activity list
+
+what does not
+
+- relaunch rules and Rex servers, which need dactyl-core
+- sending text to an agent from the activity list
+- `dactyl update`. pull the checkout and run the script again
+
+what it changes
+
+- `~/.config/herdr-app`: adds Dactyl's files, merges its shortcuts and programs into yours, and turns herdr-app's telemetry off if you had not set it
+- `~/.config/herdr-core/config.toml`: adds `restore_screen = true` when the key is missing
+- `~/.config/dactyl-core/config.toml`: written when there is none
+- Claude Code's and Bob's settings: hooks, when those programs are there. a user service, `dactyl-agent-resume.service`, reports how to reopen other agents
+- `~/.local/bin`: links `dactyl`, and `rex` when there is no other `rex`. `DACTYL_NO_LINKS=1` skips both
+
+to go back, pick another layout in herdr-app's settings. this removes the hooks and stops the service:
 
 ```sh
 for id in claude bob reporter; do python3 clients/linux/setup/agents.py off $id; done
 ```
 
-- that removes the hooks and stops the service, and a later install leaves them off. delete the `dactyl` and `rex` links, the dactyl-core config and the `restore_screen` line by hand if you do not want them
+- the other files, links and config lines stay until you delete them
 
-## dactyl-core as a drop-in
+## a phone
 
-your normal herdr-app, with one mod that switches its server between herdr-core and dactyl-core.
+for looking in on agents, and typing to them, away from the computer.
 
-| you get | you give up |
-| --- | --- |
-| dactyl-core's relaunch rules inside your usual window and layout | your herdr-core sessions while dactyl-core is chosen |
-| a "Switch core" dialog in the palette | app updates: they call `hc update`, which would reach dactyl-core, so turn them off |
-
-```sh
-mkdir -p ~/.config/herdr-app/mods
-cp -R clients/linux/mods/dactyl-core-switch ~/.config/herdr-app/mods/
-cp clients/linux/shared/*.js ~/.config/herdr-app/mods/dactyl-core-switch/
-install -m 755 compat/herdr-app/hc ~/.config/herdr-app/mods/dactyl-core-switch/hc
-```
-
-- then open the palette, run "Switch core", pick dactyl-core and press Restart. the mod never restarts the app by itself
-- choosing writes only the `core` key of the app's `settings.json`
-- set `"updates": "off"` in settings, or start the app with `HERDR_APP_NO_UPDATE=1`
-- back: the same dialog, pick herdr-core
-
-## Dactyl, recommended
-
-a separate app home with the layout, themes and mods, on dactyl-core. this is what the [installer](/#install) sets up, and what [build from source](/build) runs from a checkout.
-
-| you get | you give up |
-| --- | --- |
-| a Dactyl window that runs beside your Herdr window and never touches its home | one window: you have two while you keep Herdr |
-| dactyl-core's relaunch rules | a window for anything but linux |
-| telemetry off in that home | herdr-app's own updates, which are turned off for this window; `dactyl update` updates an installed copy |
-| a one-variable switch back to herdr-core's terminals | your Herdr spaces: they are made again as shells by a script, not moved |
-
-```sh
-clients/linux/setup/run-dactyl.sh                        # on dactyl-core
-DACTYL_CORE_KIND=herdr clients/linux/setup/run-dactyl.sh # on herdr-core
-```
-
-- sidebar groups are kept per server, in `dactyl/groups.herdr-core.json` and `dactyl/groups.dactyl-core.json` inside the app home
-
-## full forks
-
-a forked herdr-app and a forked herdr-core, so no shim, mod or separate home is needed.
-
-| part | today |
-| --- | --- |
-| server fork (dactyl-core) | <S v="works" /> runs beside herdr-core; see [components](/components#dactyl-core) |
-| app fork | <S v="planned" /> not started |
-
-- the smallest app change is known: accept `dcore ` as well as `hc ` in herdr-app's version check, and look for `dactyl-core` by name (`compat/herdr-app/README.md`)
-- the app is forked only when the mod api blocks something Dactyl needs to ship. the known limits are in [decisions](/decisions#mods-and-a-layout-before-an-app-fork). nothing to install yet
-
-## Rex
-
-Rex is a separate product with its own clients and server. see [compare](/compare).
-
-the Dactyl window can connect to a Rex server over ssh: run "Connect to a Rex server" from the palette.
-
-| you get | you give up |
-| --- | --- |
-| the server's sessions, windows and splits in the Dactyl window, followed both ways | zoom, pane moves between tabs and reopening a closed pane |
-| agent status, folder, title and ports on each pane | program arguments, which Rex does not report |
-| nothing to install on the server, which is never started for you | a window on herdr-core: dactyl-core is needed |
-
-- from a terminal: `dactyl rex-server connect HOST`, `dactyl rex-server status`, `dactyl rex-server disconnect HOST`
-- `dactyl hosts add NAME ssh://HOST` registers a machine for plugins and for `-S`, and does not put it in the sidebar. it uses dactyl-core there, else the Rex server, else plain ssh
-  - then `dactyl -S NAME ls` and `dactyl -S NAME send -s SESSION 'ls'` run on it
-- details and limits: `compat/rex-bridge/README.md`
+- with [Herdr's official app](https://herdr.dev/mobile/): yes. it connects over ssh, and [two commands](/#mobile) on the computer let it find dactyl-core
+  - where Herdr is installed too, it reaches herdr-core's terminals instead
+- with Rex's app: experimental, but yes, and not tried on a phone yet. `dactyl rex-apps on` turns it on ([how, and what is missing](/#rex-clients))
+- a Dactyl phone app is planned

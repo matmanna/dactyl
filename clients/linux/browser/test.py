@@ -2,7 +2,9 @@
 """run: python3 -B clients/linux/browser/test.py
 the parts of the browser that need no chromium: what the terminal sends, addresses, picture bytes"""
 import os
+import struct
 import sys
+import zlib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -36,6 +38,11 @@ check("alt-left carries its modifier", events(b"\x1b[1;3D"), [("key", "left", AL
 check("ctrl-pageup", events(b"\x1b[5;5~"), [("key", "pageup", CTRL, "")])
 check("f5", events(b"\x1b[15~"), [("key", "f5", 0, "")])
 check("shift-tab", events(b"\x1b[Z"), [("key", "tab", SHIFT, "")])
+check("ctrl-enter", events(b"\x1b[27;5;13~"), [("key", "enter", CTRL, "")])
+check("shift-enter", events(b"\x1b[27;2;13~"), [("key", "enter", SHIFT, "")])
+check("a letter sent that way", events(b"\x1b[27;6;65~"), [("key", "char", CTRL | SHIFT, "A")])
+check("a control code sent that way is dropped", events(b"\x1b[27;5;1~"), [])
+check("ctrl-space and shift-space sent that way", events(b"\x1b[27;5;32~", b"\x1b[27;2;32~"), [("key", "char", CTRL, " "), ("key", "char", SHIFT, " ")])
 check("a sequence split across reads waits", events(b"\x1b[1;", b"3D"), [("key", "left", ALT, "")])
 
 reader = termio.Input()
@@ -86,6 +93,18 @@ for text, want in [("https://example.com", "https://example.com"), ("file:///tmp
                    ("data:text/html,x", None), ("view-source:https://example.com", None)]:
     check(f"handed over {text!r}", termio.address(text, typed=False), want)
 
+for url, width, want in [
+    ("https://example.com/", 40, ("example.com", "")),
+    ("http://localhost:3000/orders?id=4", 40, ("localhost:3000", "/orders?id=4")),
+    ("http://localhost:3000/orders?id=4", 22, ("localhost:3000", "/orde...")),
+    ("http://localhost:3000/orders?id=4", 16, ("localhost:3000", "")),
+    ("https://good.example@other.example/a", 40, ("other.example", "/a")),
+    ("https://good.example.other.example/", 16, ("...other.example", "")),
+    ("file:///srv/pages/a.html", 40, ("", "/srv/pages/a.html")),
+    ("file:///srv/pages/a.html", 10, ("", ".../a.html")),
+]:
+    check(f"{url} in {width} cells", termio.shown(url, width), want)
+
 small = termio.picture(b"QUJD", 2, 80, 24)
 check("a small picture is one piece", small, b"\x1b_Ga=T,f=100,q=2,C=1,i=2,p=1,c=80,r=24,m=0;QUJD\x1b\\")
 big = termio.picture(b"A" * 9000, 1, 10, 5).split(b"\x1b\\")[:-1]
@@ -93,8 +112,12 @@ check("a large one is cut in pieces of 4096", [len(p.split(b";", 1)[1]) for p in
 check("only the last piece ends it", [p.split(b";", 1)[0].rsplit(b"m=", 1)[1] for p in big], [b"1", b"1", b"0"])
 check("only the first piece says where it goes", [b"c=10" in p for p in big], [True, False, False])
 
+check("the page starts some pixels down", b"r=24,Y=4,m=0" in termio.picture(b"QUJD", 2, 80, 24, 4), True)
+
 check("a kept picture is shown nowhere", termio.keep(b"QUJD", 11), b"\x1b_Ga=t,f=100,q=2,i=11;QUJD\x1b\\")
 check("and is put at the cursor, which stays", termio.put(11, 1, 2, 1), b"\x1b_Ga=p,q=2,C=1,i=11,p=1,c=2,r=1\x1b\\")
+
+check("over the page, and only its left part", termio.put(60, 1, 5, 1, 2, 40), b"\x1b_Ga=p,q=2,C=1,i=60,p=1,c=5,r=1,z=2,w=40\x1b\\")
 
 import base64  # noqa: E402
 import draw  # noqa: E402
@@ -103,14 +126,194 @@ check("a button's mask has a value for every pixel", (len(cover), min(cover) == 
 check("the arrow's shaft is inked and its corner is not", (cover[9 * 16 + 8] > 0.5, cover[0]), (True, 0.0))
 made = base64.b64decode(draw.icon(cover, 16, 18, (255, 255, 255), 0.85))
 check("a button is a png of the size asked for", (made[:8], int.from_bytes(made[16:20], "big"), int.from_bytes(made[20:24], "big")), (b"\x89PNG\r\n\x1a\n", 16, 18))
-check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "forward", "plus", "reload", "stop"])
+check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "forward", "pick", "plus", "reload", "screenshot", "stop"])
 check("a tint is between the two colours", draw.mix((0, 0, 0), (200, 100, 50), 0.1), (20, 10, 5))
+
+wide, edges = draw.rim((8, 18), 40, 10, 4, 8, 1, (0, 0, 0), (90, 90, 90))
+sizes = {at: struct.unpack(">II", base64.b64decode(data)[16:24]) for at, data in edges.items()}
+check("the edges have the page's size", (wide, sizes[0, 0], sizes[0, 1], sizes[1, 0], sizes[2, 2], len(sizes)), (1, (8, 18), (304, 18), (8, 144), (8, 18), 8))
+pixels = zlib.decompress(base64.b64decode(edges[0, 0])[41:-16])
+check("a corner is the pane's colour outside and clear inside", (pixels[1:5], pixels[-4:]), (bytes((0, 0, 0, 255)), bytes((90, 90, 90, 0))))
+
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+loader = importlib.machinery.SourceFileLoader("pane", os.path.join(os.path.dirname(os.path.realpath(__file__)), "dactyl-browser"))
+pane = importlib.util.module_from_spec(importlib.util.spec_from_loader("pane", loader))
+loader.exec_module(pane)
+check("the page's scale follows the cell", [pane.fitting(cell) for cell in (None, (7, 16), (8, 18), (10, 25), (16, 36), (24, 54))], [1, 1, 1, 1.39, 2, 2])
+check("a move names the button that is down", [pane.holding(held) for held in (0, 1, 2, 4, 3)], ["none", "left", "right", "middle", "left"])
+left, steps = 120, []
+for _ in range(9):
+    if not left:
+        break
+    steps.append(pane.eased(left))
+    left -= steps[-1]
+check("a notch is scrolled in smaller and smaller steps", (round(sum(steps), 6), steps == sorted(steps, reverse=True), 3 < len(steps) < 9), (120, True, True))
+check("and the other way", pane.eased(-120), -48)
 
 check("wide characters take two cells", termio.cells("a漢"), 3)
 check("a title that fits is kept", termio.clip("hello", 5), "hello")
 check("a long one is cut with dots", termio.clip("hello world", 8), "hello...")
 check("a wide one is cut on a character", termio.clip("漢漢漢漢", 6), "漢...")
 check("a title cannot move the cursor", termio.plain("a\x1b[2Jb\nc\x07"), "a[2Jb c")
+
+import tempfile  # noqa: E402
+import pagetools  # noqa: E402
+found = {"tag": "td", "selector": "tr > td.w", "text": "Deposit due", "html": "<td class=\"w\">Deposit due</td>", "box": {"x": 1, "y": 2, "width": 90, "height": 40},
+         "url": "http://localhost:5173/bookings", "component": "Row", "file": "src/Row.tsx"}
+check("an agent is told what was picked", pagetools.told("pick", found).splitlines(),
+      ["<td> on http://localhost:5173/bookings", "selector: tr > td.w", "react: Row in src/Row.tsx", "text: Deposit due", "size: 90 x 40", "html:", "<td class=\"w\">Deposit due</td>"])
+check("and what one's own tool gave", pagetools.told("missing-alt", {"url": "http://a", "result": ["b.png"]}), 'Missing alt on http://a\n[\n  "b.png"\n]')
+check("characters that do not show are left out", pagetools.readable({"a": ["x\x1b[2J\u200b\u202ey\n\U000e0041z", 1]}), {"a": ["x[2Jy\nz", 1]})
+check("an address loses its password", pagetools.address("https://me:secret@a.dev:8/x?y#z"), "https://a.dev:8/x?y#z")
+with tempfile.TemporaryDirectory() as d:
+    os.environ["XDG_CONFIG_HOME"] = d
+    os.environ.pop("XDG_PICTURES_DIR", None)
+    check("no folder means no tools", pagetools.own(), {})
+    os.makedirs(pagetools.folder())
+    for name in ("links.js", "Bad.js", "notes.txt", "-x.js"):
+        with open(os.path.join(pagetools.folder(), name), "w") as f:
+            f.write("(page) => 1;\n")
+    for name in pagetools.BUILT_IN:
+        open(os.path.join(pagetools.folder(), name + ".js"), "w").close()
+    check("a tool is a .js file with a plain name, and not a built-in one", list(pagetools.own()), ["links"])
+    check("its last semicolon is taken off", pagetools.script("links"), "(page) => 1")
+    with open(d + "/user-dirs.dirs", "w") as f:
+        f.write('XDG_PICTURES_DIR="$HOME/Bilder"\n')
+    check("pictures go where the desktop keeps them", pagetools.pictures(), os.path.expanduser("~/Bilder/Dactyl"))
+    names = [os.path.basename(pagetools.saved(d + "/p", "http://me:x@LocalHost:5173/../a", b"x")) for _ in range(2)]
+    check("named after the host and the time", [names[0][:15], names[0][-4:], "me" in names[0], names[0] != names[1]], ["localhost-5173-", ".png", False, True])
+    check("for this user only", [os.stat(d + "/p").st_mode & 0o777, os.stat(d + "/p/" + names[0]).st_mode & 0o777], [0o700, 0o600])
+    for _ in range(22):
+        pagetools.saved(d + "/p", "http://b", b"x")
+    pagetools.prune(d + "/p")
+    check("the newest are kept", len(os.listdir(d + "/p")), pagetools.KEPT)
+
+from types import SimpleNamespace  # noqa: E402
+sent, waits = [], {}
+
+
+def browser(**more):
+    """a pane program with no chromium, that keeps what it would have sent"""
+    made = object.__new__(pane.Browser)
+    made.send = lambda method, params=None, tab=None, then=None: (sent.append(method), waits.update({method: then}))
+    made.__dict__.update({"agent": None, "secret": "_x", "bg": None, "cell": None, "at": None, "redraw": False, "edit": None, "tabs": [], **more})
+    return made
+
+
+tab = pane.Tab("T1")
+tab.first = "http://a.dev/"
+browser().attached(tab, {"sessionId": "S"})
+check("a page is asked for once chromium tells of pages", ("Page.navigate" in sent, tab.loading), (False, True))
+waits["Page.enable"]({}, None)
+check("and then it is", (sent[-1], tab.frame), ("Page.navigate", "T1"))
+check("a reload before the page can be asked is refused", browser(tabs=[pane.Tab("T2")], at="T2").asked_to({"do": "reload"}, None), {"ok": False})
+
+import base64  # noqa: E402
+import struct  # noqa: E402
+
+
+def frame(width, height):
+    data = base64.b64encode(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", width, height) + bytes(9)).decode()
+    return {"method": "Page.screencastFrame", "sessionId": "S", "params": {"data": data, "sessionId": 1}}
+
+
+sized = pane.Tab("T4")
+sized.session = "S"
+slow = browser(tabs=[sized], at="T4", cell=(8, 18), scale=1.0, zoom=1.0, away=False, shot=False, asking=0.0, picture=None, early=None,
+               known=[], moves=[], plain=None, sharp=False, busy=False, touched=0.0, ack=None, sizing=0.0, fitted=0.0, cast=0.0, framed=True, reasked=0,
+               page_size=lambda: (100, 29, 800, 518))
+slow.fit(sized)
+slow.event(frame(800, 479))
+kept = slow.picture
+slow.late(slow.fitted + 0.1)
+check("a first frame of another size is not drawn", (kept, slow.picture), (None, None))
+slow.event(frame(800, 518))
+check("the one of the right size is", (slow.picture, slow.early), (frame(800, 518)["params"]["data"].encode(), None))
+slow.picture, given = None, slow.fitted
+slow.event(frame(800, 479))
+sent.clear()
+slow.late(given + 0.6)
+check("with no other it is drawn, and the size is given again", (slow.picture, "Emulation.setDeviceMetricsOverride" in sent, slow.fitted),
+      (frame(800, 479)["params"]["data"].encode(), True, given))
+slow.picture, sized.fits, slow.fitted = None, False, slow.fitted - 2
+slow.event(frame(800, 479))
+held, first = (slow.picture, bool(slow.early)), slow.early[2]
+slow.event(frame(800, 479))
+check("more of them do not put off when it is drawn after all", slow.early[2], first)
+slow.event(frame(800, 518))
+check("on a slow machine the first frame comes late, and is still kept back until one fits", (held, slow.picture, slow.early, sized.fits),
+      ((None, True), frame(800, 518)["params"]["data"].encode(), None, True))
+sent.clear()
+slow.missed(slow.cast + 2)
+drawn = list(sent)
+slow.fit(sized)
+sent.clear()
+slow.missed(slow.cast + 0.5)
+early = list(sent)
+slow.missed(slow.cast + 2)
+check("frames are asked for again when none came, also over an older picture", (drawn, early, sent, bool(slow.picture)), ([], [], ["Page.startScreencast"], True))
+for _ in range(5):
+    slow.missed(slow.cast + 2)
+check("and not for ever", sent.count("Page.startScreencast"), 3)
+slow.event(frame(800, 518))
+sent.clear()
+slow.missed(slow.cast + 2)
+check("nor once one came", sent, [])
+
+ended = []
+one = pane.Tab("T3")
+one.session = "S"
+last = browser(tabs=[one], at="T3", tab_rows=0, tools=SimpleNamespace(now=SimpleNamespace(tab=one), end=lambda why, quiet=False: ended.append(why)))
+last.event({"method": "Target.targetDestroyed", "params": {"targetId": "T3"}})
+check("a tool in the last tab is ended before the pane leaves", (ended, last.running), (["the page went away"], False))
+
+wrote = []
+clip = browser(write=wrote.append).clip
+check("a text that is too long is not copied, and that is said", (clip("a"), clip("a" * 200000), len(wrote)), (True, False, 1))
+told = []
+hand = pagetools.Tools(SimpleNamespace(clip=lambda text: len(text) < 9, redraw=False), None)
+hand.say = told.append
+hand.keep("links", "0123456789", None, "No agent")
+check("in the address row", told, ["No agent. The result is too long to copy"])
+
+wide = pagetools.Tools(SimpleNamespace(scale=2, shooting=lambda on: None), lambda: tempfile.gettempdir())
+steps = wide.shoot(None, True, True)
+next(steps)
+ask = steps.send({"cssContentSize": {"width": 9000, "height": 100}})[1]
+check("a wide page is cut", (ask["clip"]["width"], steps.gi_frame.f_locals["cut"]), (8192, True))
+
+import subprocess  # noqa: E402
+import time  # noqa: E402
+os.environ["DC_TERMINAL_ID"] = "t1"
+words, run = [], subprocess.run
+pane.subprocess.run = lambda argv, **_: words.append(argv[-1])
+state = pane.PageState()
+state.on = True
+state.say("loading")
+state.say("ready")
+time.sleep(0.6)
+state.say("loading")
+time.sleep(0.6)
+pane.subprocess.run = run
+check("a first load that ends at once does not turn the spinner", words, ["ready", "loading"])
+
+went = []
+quick = pane.Tab("T5")
+quick.session = "S"
+held = browser(tabs=[quick], at="T5", grabbing=1.0, shot=False, kept=[], ask_copy=0.0, chrome=SimpleNamespace(send=lambda method, *_: went.append(method)))
+del held.send
+held.send("Input.dispatchMouseEvent", {}, quick)
+held.send("Input.dispatchKeyEvent", {}, quick)
+held.send("Runtime.evaluate", {}, quick, held.copied)
+held.send("Page.reload", {}, quick)
+before = list(went)
+held.grabbing = 0.0
+held.let_go()
+check("input waits while a picture is made, and keeps its order, with the copy that follows its keys", (before, went[1:], held.kept),
+      (["Page.reload"], ["Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Runtime.evaluate"], []))
+
+check("a terminal says its theme changed", termio.Input().feed(b"\x1b[?997;1n"), [("theme",)])
 
 print("passed" if not bad else f"{bad} failed")
 sys.exit(1 if bad else 0)

@@ -1,5 +1,5 @@
 // run: node clients/linux/tools/test-settings-blocks.mjs
-// the Blocks section, drawn with stand-ins for herdr-app and reading and writing through the real rex command
+// the Blocks section and the rows for web links, drawn with stand-ins for herdr-app and reading and writing through the real rex command
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +22,7 @@ const world = { shared: {}, toasts: [], broken: false };
 const colors = Object.fromEntries("background foreground muted dim border accent selected hover popover chrome needs blocked".split(" ").map((k) => [k, "#808080ff"]));
 const host = {
   exec: async (_command, args) => {
-    if (args[0] !== "block") return { code: 1, stdout: "", stderr: "" };
+    if (args[0] !== "block" && args[0] !== "links") return { code: 1, stdout: "", stderr: "" };
     if (world.broken) return { code: 3, stdout: "", stderr: "Error: this copy of dactyl has no browser\n" };
     const r = spawnSync(python, ["-B", rex, ...args], { env, encoding: "utf8" });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
@@ -102,6 +102,49 @@ eq("a wrong one is refused and the old ones stay", [world.toasts.at(-1).title, f
 
 view.key({ key: "escape" }, cx);
 eq("escape goes back to the list", view.shown().map((r) => r.title), ["Browser", "Clock"]);
+
+const { loadTerminalRows } = await load("rows-terminal.js");
+const links = () => JSON.parse(readFileSync(join(dir, "config/dactyl/links.json"), "utf8"));
+view.go(cx, "terminal");
+check("the rows for links wait for the command", !row("Open web links in"));
+await loadTerminalRows(view, { notify() {} });
+for (let i = 0; i < 100 && !view.links; i++) await new Promise((done) => setTimeout(done, 50));
+eq("links open in the browser pane at first", row("Open web links in").shown, "Browser");
+eq("the choices are the blocks that take an address, the person's own browser and a command",
+  row("Open web links in").options.map((o) => o.label), ["Browser", "My own browser", "Another program..."]);
+check("the rows draw", has("Open web links in") && has("Sites that always open in my own browser") && has("Sites that always open in a pane"));
+view.act(cx, row("Open web links in"));
+view.act(cx, view.shown().find((r) => r.title === "My own browser"));
+await settle();
+eq("a choice is written and shown", [links(), row("Open web links in").shown], [{ open: "outside" }, "My own browser"]);
+
+view.act(cx, row("Open web links in"));
+view.act(cx, view.shown().find((r) => r.title === "Another program..."));
+view.query = "helium --app={url}";
+check("a command is asked for on its own page", has("Type its command. {url} stands for the address") && has("Use helium --app={url}"));
+view.act(cx, view.shown()[0]);
+await settle();
+eq("and is written", [links().open, row("Open web links in").shown, view.pick], ["helium --app={url}", "helium --app={url}", null]);
+view.act(cx, row("Open web links in"));
+view.act(cx, view.shown().find((r) => r.title === "Another program..."));
+eq("it is there to edit the next time", view.query, "helium --app={url}");
+view.query = "no-such-program {url}";
+view.act(cx, view.shown()[0]);
+await settle();
+eq("a program that is not installed is refused", [world.toasts.at(-1).title, links().open], ["Not saved", "helium --app={url}"]);
+
+view.act(cx, row("Sites that always open in my own browser"));
+view.query = "accounts.google.com, github.com";
+view.act(cx, view.shown()[0]);
+await settle();
+eq("sites are written", [links().outside, row("Sites that always open in my own browser").shown], [["accounts.google.com", "github.com"], "accounts.google.com, github.com"]);
+view.act(cx, row("Sites that always open in my own browser"));
+view.query = "";
+view.act(cx, view.shown()[0]);
+await settle();
+eq("an empty list removes them", [links().outside, row("Sites that always open in my own browser").shown], [[], "None"]);
+view.go(cx, "blocks");
+
 host.props = () => ({ section: "blocks", block: "dev.dactyl.browser" });
 const asked = new Settings();
 host.checking = () => true;

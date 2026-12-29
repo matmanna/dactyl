@@ -799,8 +799,8 @@ class Plugin(lua.Host):
     def op_listen(self, req):
         self.hear(self.pane, req.get("events") or [])
 
-    def emit(self, name, payload, block_id=None, space=None, server=False):
-        super().emit(name, payload, block_id, space, server)
+    def emit(self, name, payload, block_id=None, space=None, server=False, **more):
+        super().emit(name, payload, block_id, space, server, **more)
         self.events[-1]["space"] = None if server else space
 
     def hand_out_events(self):

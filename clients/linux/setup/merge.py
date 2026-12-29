@@ -33,12 +33,18 @@ def first_run(home):
     if any(os.path.exists(os.path.join(home, f)) for f in ("shared.json", "view.json")):
         return
     save(os.path.join(home, "shared.json"), {"layout": "dactyl", "frame.welcomed": "dactyl", "dactyl.first_run": True})
+
+
+def app_version_seen(home):
+    """herdr-app announces its own version when it differs from last_run. Dactyl's what's new is the one notice after an update"""
+    path = os.path.join(home, "update-notes.json")
     try:
         version = subprocess.run(["herdr-app", "--version"], capture_output=True, text=True, timeout=10).stdout.split()[-1]
-    except (OSError, IndexError, subprocess.SubprocessError):
+        notes = load(path)
+    except (OSError, IndexError, ValueError, subprocess.SubprocessError):
         return
-    # without this, herdr-app takes the new home for one that was just updated and says so
-    save(os.path.join(home, "update-notes.json"), {"last_run": version, "presented": []})
+    if isinstance(notes, dict) and notes.get("last_run") != version:
+        save(path, {"presented": [], **notes, "last_run": version})
 
 
 def herdr_defaults():
@@ -114,6 +120,7 @@ def layouts(src, dst):
 def main(src, home, own):
     if own:
         first_run(home)
+        app_version_seen(home)
     keys = load(os.path.join(home, "keys.json"))
     shipped = os.path.join(home, "dactyl", "keys-shipped.json")
     record = shipped_record(shipped)

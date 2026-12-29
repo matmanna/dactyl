@@ -155,7 +155,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | rex | dactyl | state |
 | --- | --- | --- |
 | `view` | session id, label, revision, `active_window_id`, windows with `focused_block_id`, `zoomed_block_id`, `block_ids`, `blocks`, a tiled layer that holds the layout tree and the floating layers over it | partial: the active window, focus and zoom are the window's, and without `--window` the first of each is given. a floating block is not given as the focused one. revision counts only what this run saw |
-| `list_blocks` | every terminal, `placed` or `detached` | works |
+| `list_blocks` | every terminal, `placed` or `detached`. a plugin's block has its own `creator_name` and `flavor` | works |
 | `list_clients` | as `client.list` | partial: same limits |
 | `describe_block` | label, placement, window, and `block` with the same fields. `api.methods` is keyed by name. a lua block has `api.keys` and `api.events` too | partial: a terminal block has an `input_schema` for `format`, `blob_read`, `write` and `input` only |
 | `new_window` | starts the layout's terminals and draws them as a new tab. in a session the window is not showing, only `focus = true` switches to it | works |
@@ -215,9 +215,11 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | `session.select` | `session_id`, with `window_id` for one of its windows. dactyl also takes `index` | works |
 | `client.url.open` | an http address goes where a ctrl-clicked link goes, to a browser block or the system's browser. others go to `xdg-open` | works |
 | `pane.resize` | moves the divider on that side by `amount` percent of the split, 5 when left out. a key bound without an `amount` moves it by the window's own step | partial: rex's docs do not name the unit |
+| `pane.balance` | panes side by side in the tab get the same width, and panes on top of each other the same height | partial: rex's docs name the action and do not say how it counts nested splits. a stack next to a pane counts as one |
+| `client.palette.toggle` | opens dactyl's command palette, and closes it when it is open | works |
 | an argument an action does not take, or of another type | `bad_request`, and nothing happens | works |
 | errors | `nil` and a message that starts with the code and ends in `(status=400 code=bad_request)` | partial: the ending was taken from what plugins look for. the texts are dactyl's |
-| action names | `client.tab.*` (new, close, rename, next, previous, goto, move, move.backward, move.forward), `pane.split*`, `pane.focus*`, `pane.move*`, `pane.zoom`, `pane.close`, `pane.resize`, `pane.rename`, `pane.paste`, `pane.copy`, `pane.select_all`, `pane.send_key`, `client.scroll.*`, `client.find.open`, `client.font.*`, `client.palette.toggle`, `client.settings`, `client.theme.change`, `client.update.check`, `client.url.open`, `client.window.close`, `client.window.fullscreen.toggle`, `session.new`, `session.new.on_host`, `session.next`, `session.previous`, `session.select`, `session.rename`, `session.close` | partial: `session.*` actions act on the window's spaces |
+| action names | `client.tab.*` (new, close, rename, next, previous, goto, move, move.backward, move.forward), `pane.split*`, `pane.focus*` (`focus_next` and `focus_previous` too), `pane.go_to_directory`, `pane.balance`, `pane.move*`, `pane.zoom`, `pane.close`, `pane.resize`, `pane.rename`, `pane.paste`, `pane.copy`, `pane.select_all`, `pane.send_key`, `client.scroll.*`, `client.find.open`, `client.font.*`, `client.palette.toggle`, `client.settings`, `client.theme.change`, `client.update.check`, `client.url.open`, `client.window.close`, `client.window.fullscreen.toggle`, `session.new`, `session.new.on_host`, `session.next`, `session.previous`, `session.select`, `session.rename`, `session.close` | partial: `session.*` actions act on the window's spaces |
 | `client.close`, `client.navigate.back`, `client.navigate.forward`, `client.notice.dismiss`, `client.diagnostics`, `client.key_hints.show`, `client.host.switch`, `client.host.connect`, `client.host.disconnect`, `client.block.reveal`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`, `pane.float`, `pane.minimize_floating`, `pane.copy_mode.enter`, `session.undo_close`, `session.switch` | the matching dactyl command | partial: the mapping is tested, not every command from lua. `session.switch` opens the palette. the window shows every host's sessions, so `client.host.connect` only dials again (at once, for a host the bridge or plain ssh reaches) and `client.host.disconnect` does nothing |
 | every other client action (`client.setting.*`, the other `pane.copy_mode.*`, ...) | none | not possible yet: the window has no matching command |
 | `rex.client.set_label`, `undo_close` and other client methods | none | not possible yet: the window has no such calls |
@@ -244,6 +246,8 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | `rex.bindings(filter)`, `rex.modes()` | same | works |
 | `repeats` | recorded | not possible yet: nothing repeats a held key |
 | binding to a client action | mapped as in the client table | partial: one argument is carried into the fragment |
+| a key bound to `pane.close`, `client.tab.close`, `session.close` or `client.window.close` | asks first when dactyl's own shortcut would, by the settings under closing | works. `rex.client.perform` and `rex.client.queue` close without asking |
+| a key bound to a `client.`, `pane.` or `session.` action dactyl does not have | does nothing. `config check`, `config reload` and `client.keymap` give a warning with the key, the action and the line, and the window shows one notice | works |
 | `rex.time_left()` in an action | seconds left, `math.huge` where nothing limits the run | works |
 | `rex.sleep` in an action | pauses the action, the wait counts toward its limit | works |
 
@@ -294,24 +298,26 @@ states in this section:
 | `frame:cut_top(n)`, `cut_bottom`, `cut_left`, `cut_right` | two frames, the upper or left one first. each draws inside its own edges | supported, from notes |
 | `frame:print_right(y, ...)` | as `print`, ending at the right edge | supported, from notes |
 | `frame:apply(style)` | adds a style to what is in the frame | supported, from notes |
-| `frame:list{ items, row, selected, selected_style }` | from the top of the frame, scrolled to the selected item. `row(item, i)` is called only for the rows in view | supported |
+| `frame:list{ items, row, columns, selected, selected_style, last }` | from the top of the frame, scrolled to the selected item. an item, or what `row(item, i)` gives, is a string, a number, a span, or a table of cells. a cell is one of those or a list of spans. the selected row keeps its cells' own styles, with the selected style on top | supported |
+| `columns` | a width, `"auto"`, or `{ width, min_width, max_width, align }`, where `{}` is `"auto"`. one blank column stands between two, as in a screenshot of a rex plugin. with a column that has no width of its own, `row` is called for every item of a list of up to 500, to measure it. otherwise only for the rows in view | partial: how rex measures `"auto"`, and what it does with a row that is too wide, is not known. here the widest cell counts, and the widest column without a width of its own gives way first |
+| what `frame:list` returns | `move(selected, n)`, `at(x, y)`, `scroll(n)`, `top`, `height`, `selected`. given back as `last` it keeps its place. after `scroll` the list stays there until another item is selected | supported, from notes. that `scroll` holds until then is a guess |
 | `frame:hints{ { key, label }, ... }` | on the frame's first row, a dim dot between hints. returns an object whose `at(x, y)` gives the key of the hint at a cell of the block, or nil | supported, `at` from notes |
 | `rex.tui.field{ text }`, `frame:field(field)` | `text`, `insert`, `key(ev)`. one line that scrolls sideways, with the cursor drawn as a reversed cell. the editing keys preview.4 took | supported |
-| `rex.tui.text_view{ text, wrap }`, `frame:text_view(view)` | `text`, `wrap`, `line_count`, `scroll(n)`, `key(ev)`. wraps at spaces and scrolls with the keys preview.4 took | supported |
+| `rex.tui.text_view{ text, wrap, line_numbers }`, `frame:text_view(view)` | `text`, `wrap`, `line_numbers`, `line_count`, `scroll(n)`, `key(ev)`. wraps at spaces and scrolls with the keys preview.4 took. the numbers are dim, on the right of their column, once for a line that wraps | supported. how the numbers look in rex is not known |
 | a block that returns widgets | `draw` returns `rex.tui.list`, `text`, `input`, `hints` | a dactyl addition |
 | none | `rex.tui.list{ count, row, selected }`, a virtual list: `row(i)` returns item `i` and is called during `draw`, only for the rows in view | a dactyl addition |
 | `rex.tui` images | none. notes say preview.4 has no `rex.tui.image` | missing |
 | `self.state` | a table saved as json about two seconds after it changes, and on exit | supported |
 | `self.cache`, `self.id`, `self.options` | a table that is not saved, the block's id and its options | supported |
 | `self:close`, `self:every`, `self:after`, `self:set_title`, `self:redraw` | timer functions are given `self`, timers have `stop()`. every callback is followed by a draw of its block, and `self:redraw` draws one of the plugin's other blocks at once | supported |
-| `self:emit(name, fields)` | heard by `dactyl-block events`, `rex.wait` and `rex.on` | supported |
+| `self:emit(name, fields)` | heard by `rex.on`, `rex.wait`, `rex events -s` and `rex events --all` as a `block_event`, see [events](#events), and by `dactyl-block events`. nothing keeps an event that no one hears | supported |
 | `self:copy(text)` | written to the terminal as OSC 52 | supported |
 | block methods | a function `(self, args, caller)`, or `{ run, title, description, category, keywords, args, repeats, keys }`. returns a result, or nil and a message | partial: `caller` has only `client_id`, and that only when the call came with one. rex's has `principal` too |
 | method `args` | the shorthand or a json schema, checked before the method runs. extra arguments pass. a key runs the method with its own `args` or none, unchecked | partial: the error text is dactyl's, and `enum`, `minimum`, `maximum`, `required`, `type` and `items` are the keywords checked |
 | method `keys` | one key, or a list of keys and `{ key, args, title }`. needs a `title`. sequences are ignored with a warning. `shift+g` is `G`, `escape` is `esc`, `page_up` is `pageup` | supported |
 | block `keys` | `{ ["ctrl+r"] = function }`. a method's key wins | supported |
 | block `keys` naming a method | `{ x = "remove" }` | a dactyl addition |
-| `self:input{ title }` | a prompt on the bottom row. returns the text, or nil on `esc` or `ctrl+c`. works from `create`, `key`, `keys`, methods and timers, not from `draw`. a paste loses its newlines and tabs | supported |
+| `self:input{ title, text }` | a prompt on the bottom row, with `text` already in it. returns the text, or nil on `esc` or `ctrl+c`. works from `create`, `key`, `keys`, methods and timers, not from `draw`. a paste loses its newlines and tabs | supported |
 | `rex.exec`, `rex.sleep`, server calls and `self:input` pause inside `pcall` and metamethods | same | supported |
 | while a callback waits | keys, calls and timers queue and run after it, so two questions are asked in order. the block is drawn and resized during `rex.sleep`, `rex.exec` and `self:input` | partial: outside a plugin it is drawn once, before the call, during a server call or `rex.exec.session` |
 | `rex.bind`, `rex.unbind` on `flavor.method` | read from your `init.lua` when a block starts, and again when the file changes | partial: there are no clients with their own keys. see [window keys](#window-keys) |
@@ -327,7 +333,7 @@ states in this section:
 | `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` and `stat` give `kind` (`file`, `directory`, `link`, `other`) and dactyl's older `type`. `stat` follows a link unless `follow = false`. `read` stops at 1 MiB | signature not confirmed |
 | `rex.fs.exists`, `realpath`, `home_dir` | the same names | signature not confirmed |
 | `rex.fs.script_dir()` | the configuration file's folder, nil in a script given to `rex do` | signature not confirmed |
-| `rex.fs` is not usable in `draw` | same | supported |
+| `rex.fs` is not usable in `draw` | same, but for `home_dir`, which reads nothing | supported |
 | the 250 ms limit on `rex.fs` | none | missing |
 | `rex.fs.mkdir(path, { exclusive })` | creates parents. `exclusive` refuses an existing folder | signature not confirmed |
 | `rex.fs.remove(path, { recursive })` | a link is removed, never followed. a folder with contents needs `recursive`. true when nothing was there | signature not confirmed |
@@ -502,6 +508,8 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `rex.sleep`, `rex.stop` | same | works |
 | `ev.type`, `ev.session_id`, `ev.payload`, `ev.block_id`, `ev.creator_name`, `ev.name` | same | works |
 | long and short names (`terminal.x`, `com.superlogical.terminal.x`), `block_event` | same | works |
+| `CREATOR.EVENT`, what a plugin's block emits, as `com.example.todo.changed` | the same fields, also at the top of `ev` as for a terminal's events. `creator_name` is the block type's name without its last part. for blocks of `rex.block_type` and of a `command` plugin | partial: a name without its creator is not taken. a block is heard from up to 0.25 s after it opens, so what it emits while it opens can be missed. blocks on another machine are heard only by scripts there |
+| which blocks a script hears | those of its own session, or of the one `-s` names. with `--all`, every session's. a plugin's module hears the sessions its blocks are open in, and a block type's `on` its own | works |
 | `window_created`, `window_closed` | the first and last terminal of a tab | works |
 | `window_label_changed` | a change of the window's label | works |
 | `active_window_changed` | the tab the window shows in a session, read from its saved state | partial: needs `--window` |

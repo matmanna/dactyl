@@ -12,6 +12,7 @@ LETTERS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left", b"H": "home", 
 TILDES = {1: "home", 2: "insert", 3: "delete", 4: "end", 5: "pageup", 6: "pagedown", 7: "home", 8: "end",
           11: "f1", 12: "f2", 13: "f3", 14: "f4", 15: "f5", 17: "f6", 18: "f7", 19: "f8", 20: "f9", 21: "f10",
           23: "f11", 24: "f12"}
+OTHERS = {8: "backspace", 9: "tab", 13: "enter", 27: "escape", 127: "backspace"}
 BUTTONS = {0: "left", 1: "middle", 2: "right"}
 COLOR = re.compile(rb"(1[01]);rgb:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})$")
 COLORS = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\"
@@ -34,7 +35,7 @@ class Input:
     ("mouse", kind, button, x, y, mods)   kind is press, release, move or wheel; wheel's button is (dx, dy)
     ("paste", text)
     ("cell", height, width)   ("area", height, width)   ("mode", number, state)
-    ("picture", id, ok)   ("focus", bool)   ("color", 10 for text or 11 for background, (r, g, b))
+    ("picture", id, ok)   ("focus", bool)   ("theme",)   ("color", 10 for text or 11 for background, (r, g, b))
     """
 
     def __init__(self):
@@ -161,12 +162,21 @@ class Input:
                 events.append(("mouse", "press" if final == b"M" else "release", BUTTONS[base], x, y, mods))
         elif lead == b"?" and final == b"y" and len(n) >= 2:
             events.append(("mode", n[0], n[1]))
+        elif lead == b"?" and final == b"n" and n[:1] == [997]:
+            events.append(("theme",))
         elif lead:
             return
         elif final == b"t" and len(n) >= 3 and n[0] in (4, 6):
             events.append(("area" if n[0] == 4 else "cell", n[1], n[2]))
         elif final in (b"I", b"O") and not n:
             events.append(("focus", final == b"I"))
+        elif final == b"~" and len(n) >= 3 and n[0] == 27:
+            # xterm's modifyOtherKeys: enter and friends with a modifier, which have no byte of their own
+            name = OTHERS.get(n[2])
+            if name:
+                events.append(("key", name, mods_of(n[1]), ""))
+            elif 0x20 <= n[2] < 0x110000 and not 0x7f <= n[2] < 0xa0 and not 0xd800 <= n[2] < 0xe000:
+                events.append(("key", "char", mods_of(n[1]), chr(n[2])))
         elif final == b"~" and n:
             name = TILDES.get(n[0])
             if name:
@@ -179,10 +189,10 @@ class Input:
 CHUNK = 4096
 
 
-def picture(data, ident, cols, rows):
-    """a png, already base64, drawn at the cursor over that many cells. the cursor stays"""
+def picture(data, ident, cols, rows, down=0):
+    """a png, already base64, drawn at the cursor over that many cells, less the pixels it starts down. the cursor stays"""
     out = []
-    head = b"a=T,f=100,q=2,C=1,i=%d,p=1,c=%d,r=%d," % (ident, cols, rows)
+    head = b"a=T,f=100,q=2,C=1,i=%d,p=1,c=%d,r=%d," % (ident, cols, rows) + (b"Y=%d," % down if down else b"")
     for at in range(0, len(data), CHUNK):
         more = 1 if at + CHUNK < len(data) else 0
         out.append(b"\x1b_G" + head + b"m=%d;" % more + data[at:at + CHUNK] + b"\x1b\\")
@@ -199,9 +209,10 @@ def keep(data, ident):
     return b"\x1b_Ga=t,f=100,q=2,i=%d;" % ident + data + b"\x1b\\"
 
 
-def put(ident, where, cols, rows):
-    """a kept picture drawn at the cursor. the same number and place moves it"""
-    return b"\x1b_Ga=p,q=2,C=1,i=%d,p=%d,c=%d,r=%d\x1b\\" % (ident, where, cols, rows)
+def put(ident, where, cols, rows, over=0, wide=0):
+    """a kept picture drawn at the cursor. the same number and place moves it. over 0 is above the page, under 0 below the text.
+    wide takes only that many pixels from its left"""
+    return b"\x1b_Ga=p,q=2,C=1,i=%d,p=%d,c=%d,r=%d%s\x1b\\" % (ident, where, cols, rows, (b",z=%d" % over if over else b"") + (b",w=%d" % wide if wide else b""))
 
 
 def lift(ident, where):
@@ -253,6 +264,27 @@ def clip(text, width):
         out += c
         used += w
     return out + "..."[:max(width - used, 0)]
+
+
+def shown(url, width):
+    """an address as the toolbar has it: the host, then the rest, cut to that many cells. the host's end is never cut"""
+    scheme, _, rest = url.partition("://")
+    if scheme not in ("http", "https") or not rest:
+        host, rest = "", url[7:] if url.startswith("file:///") else url
+        return host, clip(rest, width) if not url.startswith("file:") else tail(rest, width)
+    at = min((rest.find(c) for c in "/?#" if c in rest), default=len(rest))
+    host, rest = rest[:at].rpartition("@")[2], rest[at:]
+    host = tail(host, width)
+    return host, "" if rest == "/" else clip(rest, width - cells(host)) if width - cells(host) > 3 else ""
+
+
+def tail(text, width):
+    """the end of the text, with dots when the start was cut"""
+    if cells(text) <= width:
+        return text
+    while text and cells(text) > max(width - 3, 0):
+        text = text[1:]
+    return "..."[:width] + text
 
 
 def plain(text):

@@ -186,6 +186,7 @@ py blocks.py
 py rex_blocks.py
 py plugin_state.py
 py plugin_blocks.py
+py block_events.py
 py streams.py
 py sandbox.py
 for f in api events more window; do grep -q '^ok' $f.out || echo "FAIL $f.lua printed no results" >> $f.out; done

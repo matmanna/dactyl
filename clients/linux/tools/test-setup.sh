@@ -131,6 +131,16 @@ EOF
 [ "$before" = "$(written "$D/b/$icon")" ] || code=1
 check "a picked theme, an own shortcut and first-run settings survive a launch that copies nothing" "$code"
 
+# herdr-app was updated: its own notice stays away, and what it showed before is kept
+printf '#!/bin/sh\n[ "${1:-}" != --version ] || echo "herdr-app 9.9.9"\n' >"$D/stubs/herdr-app"
+echo '{"last_run": "0.0.1", "presented": ["0.0.1"]}' >"$D/b/update-notes.json"
+code=0; launch "$C" || code=1
+python3 -I -c 'import json, sys; assert json.load(open(sys.argv[1])) == {"last_run": "9.9.9", "presented": ["0.0.1"]}' "$D/b/update-notes.json" || code=1
+check "one notice after an update: herdr-app does not add its own" "$code"
+code=0; for f in $(cd "$SETUP/../mods/dactyl-whats-new" && find releases -type f); do cmp -s "$SETUP/../mods/dactyl-whats-new/$f" "$D/b/mods/dactyl-whats-new/$f" || code=1; done
+[ -n "$(ls "$D/b/mods/dactyl-whats-new/releases")" ] || code=1
+check "release notes and their pictures are installed" "$code"
+
 # a window that is not open yet: it answers after a second, or ends at once
 cat >"$D/stubs/herdr-app" <<'EOF'
 #!/bin/sh

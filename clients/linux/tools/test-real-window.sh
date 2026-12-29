@@ -82,7 +82,8 @@ cp "$DACTYL_HERDR_APP" "$D/bin/herdr-app"
 cp "$DACTYL_CORE" "$D/bin/dactyl-core"
 ln -s dactyl-core "$D/bin/dcore"
 printf '#!/bin/sh\nexit 0\n' >"$D/stub/systemctl"
-chmod +x "$D/stub/systemctl"
+printf '#!/bin/sh\necho "$1" >>"%s/outside.log"\n' "$D" >"$D/stub/xdg-open"
+chmod +x "$D/stub/systemctl" "$D/stub/xdg-open"
 echo '{"telemetry": false, "appearance": "light"}' >"$A/settings.json"
 echo '{"frame.welcomed": "done"}' >"$A/shared.json"
 echo '{"share": false, "chosen": true}' >"$A/dactyl/telemetry.json"
@@ -101,6 +102,15 @@ app do space.new >/dev/null
 until_status 's["focused_pane"] is not None' || fail "no terminal pane after space.new"
 sleep 2
 no_errors "after opening a space"
+
+step "what's new after an update"
+# this home has seen no version yet, so the window takes it for an updated one
+until_status "s['overlays'] == ['dactyl-whats-new']" || fail "the card did not appear"
+app do mod.open --name dactyl-whats-new >/dev/null
+until_status "s['overlays'].count('dactyl-whats-new') == 1" || fail "the card stayed beside the view it offers"
+app do overlay.close >/dev/null
+until_status "s['overlays'] == []" || fail "the card came back"
+no_errors "after what's new"
 
 step "check each mod"
 for mod in "$REPO"/clients/linux/mods/*/; do
@@ -127,4 +137,72 @@ for mod in "$REPO"/clients/linux/mods/*/; do
   fi
   echo "ok   $name"
 done
+
+step "open web links"
+dactyl() { run timeout 60 python3 -B "$REPO/compat/rex-cli/dactyl" "$@"; }
+# terminals <python expression over ts, every terminal's record>
+terminals() { dactyl api call terminal.list '{"all": true}' | python3 -I -c 'import json, sys; ts = json.load(sys.stdin)["terminals"]; print(eval(sys.argv[1]))' "$1"; }
+until_terminals() {
+  for _ in $(seq 60); do
+    [ "$(terminals "$1")" = True ] && return 0
+    sleep 0.25
+  done
+  return 1
+}
+# a stand-in for a browser program: it does what the docs ask of a block that shows pages, and draws nothing
+cat >"$D/bin/pages" <<EOF
+#!/usr/bin/env python3
+import json, os, select, socket, subprocess, sys, termios, tty
+# a browser program asks about images first, and ends when there are none
+before = termios.tcgetattr(0)
+tty.setcbreak(0)
+os.write(1, b"\\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\\x1b\\\\\\x1b[c")
+got = b""
+while not got.endswith(b"c") and select.select([0], [], [], 2)[0]:
+    got += os.read(0, 4096)
+termios.tcsetattr(0, termios.TCSANOW, before)
+if b"_Gi=31;OK" not in got:
+    sys.exit("no images")
+def state(word):
+    subprocess.run([sys.executable, "-B", "$REPO/compat/rex-cli/dactyl", "page", "state", word], check=True)
+folder = os.environ["XDG_RUNTIME_DIR"] + "/dactyl-browser"
+os.makedirs(folder, mode=0o700, exist_ok=True)
+s = socket.socket(socket.AF_UNIX)
+s.bind(f"{folder}/{os.getpid()}.sock")
+s.listen()
+at = sys.argv[1]
+state("loading")
+while True:
+    print(f"\x1b]2;page {at}\x1b\\\\", end="", flush=True)
+    c, _ = s.accept()
+    asked = json.loads(c.makefile().readline())
+    at = asked.get("open", at)
+    c.sendall(json.dumps({"ok": True, "address": at}).encode() + b"\n")
+    c.close()
+    if asked.get("do") == "reload":
+        state("ready")
+EOF
+chmod +x "$D/bin/pages"
+dactyl links open "$D/bin/pages {url}" || fail "the links setting was not written"
+app do dactyl-topbar.open_url:https://a.example/one >/dev/null
+until_terminals 'len(ts) == 2 and any(t["title"] == "page https://a.example/one" and t["labels"].get("dactyl.page", "").startswith("loading ") for t in ts)' || fail "a link did not open the chosen program: $(terminals ts)"
+no_errors "with a page loading"
+echo "ok   a link opens the chosen program, which is told of images and says its page is loading"
+app do dactyl-topbar.open_url:https://a.example/two >/dev/null
+until_terminals 'len(ts) == 2 and any(t["title"] == "page https://a.example/two" for t in ts)' || fail "the open pane did not take the next link: $(terminals ts)"
+echo "ok   the next link goes to the same pane"
+app do dactyl-topbar.page_reload >/dev/null
+until_terminals 'any(t["labels"].get("dactyl.page", "").startswith("ready ") for t in ts)' || fail "reload page did not reach the program"
+echo "ok   reload page reaches it"
+app do dactyl-topbar.page_outside >/dev/null
+for _ in $(seq 40); do [ -s "$D/outside.log" ] && break; sleep 0.25; done
+[ "$(cat "$D/outside.log" 2>/dev/null)" = https://a.example/two ] || fail "open page in my own browser: $(cat "$D/outside.log" 2>/dev/null)"
+echo "ok   open page in my own browser hands over its address"
+dactyl links outside b.example || fail "the list of sites was not written"
+app do dactyl-topbar.open_url:https://b.example/ >/dev/null
+for _ in $(seq 40); do grep -q b.example "$D/outside.log" && break; sleep 0.25; done
+grep -qx https://b.example/ "$D/outside.log" || fail "a listed site did not go outside"
+[ "$(terminals 'len(ts)')" = 2 ] || fail "a listed site opened a pane"
+no_errors "after opening links"
+echo "ok   a listed site opens outside"
 echo "passed"

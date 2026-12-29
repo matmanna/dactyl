@@ -1,6 +1,5 @@
 // Dactyl's own updates: the app's updater is off, because it would fetch Herdr's build.
 import { appHome, readTextFile, exec, notify, shared, setShared, updates, checking } from "herdr";
-import process from "process";
 import { parseInfo, startedWith } from "./dactyl-system.js";
 
 export const STATE = "dactyl.update";
@@ -27,10 +26,15 @@ export const checkUpdate = () => read("--check");
 
 export const installedVersion = async () => (await read("--installed"))?.installed ?? null;
 
+// a mod is not told the window's process id, so ask a child for its parent. unknown counts as another window
+export async function windowPid() {
+  try { return (await exec("sh", ["-c", "echo $PPID"], { timeout: 5000 })).stdout.trim() || null; } catch { return null; }
+}
+
 async function sayInstalled() {
   const info = await read("--installed");
   if (!info) return null;
-  const { state, changed } = startedWith(shared(STATE), process.pid, info.installed);
+  const { state, changed } = startedWith(shared(STATE), await windowPid(), info.installed);
   if (changed) {
     state.finished = info.installed;
     notify({ title: `Dactyl ${info.installed} is installed`, body: "Close and reopen the window to use it", level: "success", timeout: 12000 });

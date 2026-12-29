@@ -85,6 +85,15 @@ async function loadDisk() {
       for (const p of Array.isArray(json.palette) ? json.palette : []) if (isObject(p)) found.push({ ...p, mod });
     } catch {}
   }
+  try {
+    // the person's own page tools: dactyl page tool
+    const files = await exec("sh", ["-c", 'ls -1 "${XDG_CONFIG_HOME:-$HOME/.config}/dactyl/page-tools"'], { timeout: 5000 });
+    for (const [, name] of files.stdout.matchAll(/^([a-z0-9][a-z0-9_-]{0,63})\.js$/gm)) {
+      if (name === "pick" || name === "screenshot") continue;
+      const title = name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+      found.push({ title, command: `dactyl-topbar.page_tool:${name}`, group: "Page tools", words: "browser web page tool", mod: "dactyl-topbar" });
+    }
+  } catch {}
   cache.modNames = present;
   cache.modTitles = titles;
   cache.mods = found;

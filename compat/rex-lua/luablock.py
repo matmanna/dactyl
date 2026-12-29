@@ -362,9 +362,10 @@ def render_frame(ops, width, height):
 class Prompt:
     """the line a block asks for text on"""
 
-    def __init__(self, ident, title):
+    def __init__(self, ident, title, text=""):
         self.ident, self.title = ident, title
         self.text, self.at = [], 0
+        self.paste(text)
 
     def press(self, key):
         """returns "done" or "cancel" when the key ends the prompt"""
@@ -540,6 +541,7 @@ class Block(lua.Host):
         self.notice_until = None
         self.shown = None
         self.shown_size = None
+        self.told_size = None
         self.give_up_at = None
         self.prompts = []
         self.idle = False
@@ -667,7 +669,7 @@ class Block(lua.Host):
                     self.answer(number, self.describe())
                 elif msg.get("subscribe"):
                     self.subscribers.add(number)
-                    self.answer(number, {"ok": True}, False)
+                    self.answer(number, self.describe(), False)
                 elif isinstance(msg.get("method"), str):
                     refused = self.refusal(msg["method"], args)
                     if refused:
@@ -928,6 +930,7 @@ class Block(lua.Host):
     def op_block_start(self, req):
         if not os.isatty(0) or not os.isatty(1):
             raise lua.Failure("dactyl-block run needs a terminal", True)
+        self.api, self.flavor, self.redraw_cb = req.get("api"), req["flavor"], req.get("redraw")
         self.listen()
         if req.get("events"):
             self.subscribe(req["events"])
@@ -938,10 +941,13 @@ class Block(lua.Host):
         for number in (signal.SIGWINCH, signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             signal.signal(number, lambda *_: None)
         self.sel.register(self.wake, selectors.EVENT_READ, self.on_signal)
+        # a change from before the handler was there went unheard
+        width, height = self.size()
+        if (width, height) != self.told_size:
+            self.incoming.append({"kind": "size", "width": width, "height": height})
         self.old_tty = termios.tcgetattr(0)
         tty.setraw(0)
         self.sel.register(0, selectors.EVENT_READ, self.on_keys)
-        self.api, self.flavor, self.redraw_cb = req.get("api"), req["flavor"], req.get("redraw")
         modes = ASK + (MOUSE_ON if req.get("mouse") else "") + (FOCUS_ON if req.get("focus") else "")
         os.write(1, (ENTER + modes + "\x1b]2;%s\x07" % fit(req.get("title") or req["flavor"], 80)).encode())
         self.screen = True
@@ -989,7 +995,7 @@ class Block(lua.Host):
         if req.get("cancel"):
             self.prompts = [p for p in self.prompts if p.ident != req.get("id")]
             return
-        self.prompts.append(Prompt(req.get("id"), str(req.get("title") or "")))
+        self.prompts.append(Prompt(req.get("id"), str(req.get("title") or ""), str(req.get("text") or "")))
         typed = req.get("typed")
         if isinstance(typed, list) and typed:
             self.type_into_prompt(typed)
@@ -1203,7 +1209,7 @@ def run(argv):
         import sharedpane
         return sharedpane.Pane(ident, plugin, config, flavor, options, keys, user_files).run()
     host = Block(ident)
-    width, height = host.size()
+    width, height = host.told_size = host.size()
     boot = {
         "mode": "block", "kind": "block", "config": config, "flavor": flavor, "id": ident,
         "options": options, "state": host.load_state(), "width": width, "height": height,

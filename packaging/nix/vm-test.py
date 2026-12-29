@@ -4,7 +4,7 @@ import shlex
 home = "/home/alice/.herdr-app-dactyl"
 mine = {
     f"{home}/settings.json": '{"telemetry": false, "appearance": "light"}',
-    f"{home}/shared.json": '{"frame.welcomed": "done"}',
+    f"{home}/shared.json": '{"frame.welcomed": "done", "dactyl.news.offer": false}',
     f"{home}/dactyl/telemetry.json": '{"share": false, "chosen": true}',
     "/home/alice/.config/dactyl-core/config.toml": "# alice wrote this\nrestore_screen = false\n",
 }

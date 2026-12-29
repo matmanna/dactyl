@@ -72,7 +72,7 @@ types = {t["flavor"]: t for t in json.loads(out)["block_types"]}
 check("types with a dash and types added to are all listed", set(types) == {
     "test.pack.board", "test.crew.roster", "test.meters.cpu", "test.meters.memory", "test.meters.disk",
     "test-music.deck.player", "test.ask-card.card", "test.duel.game", "test.panes.view",
-    "test.late.view"}, sorted(types))
+    "test.late.view", "test.table.view"}, sorted(types))
 check("a type that never gets a draw is an error", "draw must be a function" in err, err)
 check("nothing else is reported", len(err.strip().splitlines()) == 1, err)
 check("a method added later is listed with its arguments",
@@ -198,6 +198,72 @@ t.has("got nothing")
 t.press("g")
 check("output that comes during a draw is drawn after it", t.has("got arrived", 4), t.frame())
 t.quit()
+
+# lists of several cells, the list a draw gives back, line numbers and a prompt that starts with text
+t = opened("test.table.view", "table")
+styles = lambda n: [s for _, s in t.screen.shown[n - 1]]
+check("cells stand in columns, one of them on the right", t.has("4 last") and " 30" not in t.frame() and t.row(2)[:34].rstrip() == "  1 item 1                  p1"
+      and t.row(4)[:34].rstrip() == "  3 item 3 with a long name p3", t.frame())
+check("the selected row keeps its cells' own styles", styles(2)[0] == "7" and set(styles(2)[28:29]) == {"31;7"}
+      and styles(2)[33] == "7" and styles(3)[28] == "31" and styles(2)[34] != "7", styles(2))
+check("the widest a column gets, the least, and row's cells", t.row(8)[:34].rstrip() == "one.md        9"
+      and t.row(9)[:34].rstrip() == "a longer   1200", (t.row(8), t.row(9)))
+check("a span and a text of its own in a list of one column", t.row(8)[34:] == "ready" and styles(8)[34] == "32;7"
+      and t.row(10)[34:] == "old" and styles(10)[34] == "1", (t.row(8), styles(8)[34], t.row(10)))
+check("line numbers", [t.row(n)[34:].rstrip() for n in range(2, 7)] == ["1 alpha", "2 beta gamma", "  delta", "3", "4 last"]
+      and styles(2)[34] == "2", t.frame())
+check("the list says where it is", call("table", "info") == {
+    "top": 1, "height": 6, "selected": 1, "kind": "rex.tui.list", "outside": True, "first": 1,
+    "home": os.path.expanduser("~")}, call("table", "info"))
+t.press("j" * 7)
+check("move, with last keeping the place", t.has("item 8") and call("table", "info")["top"] == 3 and styles(7)[0] == "7", t.frame())
+t.press("k")
+check("moving back inside the view does not scroll", until(lambda: call("table", "info")["selected"] == 7)
+      and call("table", "info")["top"] == 3, call("table", "info"))
+t.press("\x1b[<0;5;4M")
+check("at gives the item under the mouse", t.has("hit 5"), t.frame())
+t.press("\x1b[<0;50;4M")
+check("and nothing beside the list", t.has("hit nil"), t.frame())
+t.press("s")
+check("scroll moves the view and leaves the selection", until(lambda: call("table", "info")["top"] == 8)
+      and call("table", "info")["selected"] == 7, call("table", "info"))
+t.press("j")
+check("which comes back into view when it moves", until(lambda: call("table", "info")["selected"] == 8)
+      and call("table", "info")["top"] == 8, call("table", "info"))
+t.press("J")
+check("move stops at the last", until(lambda: call("table", "info")["selected"] == 30) and call("table", "info")["top"] == 25)
+t.press("K")
+check("and the first", until(lambda: call("table", "info")["selected"] == 1) and call("table", "info")["top"] == 1)
+t.press("n")
+check("a narrow frame takes from the widest column", t.has("  1 item 1  p1") and t.row(4)[:14] == "  3 item 3  p3", t.frame())
+t.press("w")
+check("line numbers can be turned off", until(lambda: (t.pump(), t.row(2)[14:].rstrip() == "alpha")[1]), t.frame())
+t.press("e")
+check("a prompt starts with its text", t.has("Name") and "old" in t.row(12), t.frame())
+t.press("er\r")
+check("which is typed on", t.has("said older"), t.frame())
+t.press("e")
+until(lambda: (t.pump(), "older" in t.row(12))[1])
+t.press("\x15new\r")
+check("or replaced", t.has("said new"), t.frame())
+for columns, why in ((["wide"], 'column 1 must be a width, "auto" or a table'), ([{"align": "middle"}], "align must be"),
+                     ([{"min_width": "2"}], "min_width must be a number")):
+    call("table", "bad", {"columns": columns})
+    check("a column that is not one: %s" % why, t.has(why[:36]), t.frame())
+t.quit()
+
+# a terminal that gets its size while the plugin still loads, as a new split does
+os.environ["TABLE_SLOW"] = "1"
+for how in (["test.table.view", "--config", CONFIG], [os.path.join(HERE, "rexblocks", "table_view.lua")]):
+    t = Term(*how, "--id", "slow")
+    time.sleep(0.7)
+    fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 11, 50, 0, 0))
+    t.screen.resize(50, 11)
+    check("a size that came while it loaded is used", t.has("hit") and call("slow", "info")["height"] == 6
+          and until(lambda: (t.pump(), "9" in t.row(8))[1], 3) and call("slow", "size") == {"width": 50, "height": 11},
+          (call("slow", "size"), t.frame()))
+    t.quit()
+del os.environ["TABLE_SLOW"]
 
 # frames cut into parts, each with its own edges
 t = opened("test.panes.view", "panes", "--options", '{"path": "here"}')

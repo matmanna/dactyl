@@ -5,12 +5,16 @@ import { repeat } from "./dactyl-repeat.js";
 import { runtimeDir } from "./dactyl-desktop.js";
 import { formatChord } from "./dactyl-shortcut.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { askClose, isClose } from "./dactyl-close.js";
 
 export const RUN_KEY = "dactyl-topbar.rex_key-";
 export const RUN_ACTION = "dactyl-topbar.rex_do-";
 export const LISTED = "dactyl.rex.actions";
 const TOLD = "dactyl.rex.told";
-const EMPTY = { actions: [], bindings: [], modes: [] };
+const TOLD_LACKING = "dactyl.rex.told.lacking";
+const EMPTY = { actions: [], bindings: [], modes: [], lacking: [] };
+// these also know a floating pane and the setting for closing the window
+const ASKS = { "pane.close": "dactyl-topbar.close_pane", "tab.close": "dactyl-topbar.close_tab", "window.close": "dactyl-topbar.close_window" };
 const POLL_MS = 2000;
 // longer than any prompt an action shows by default, and as long as the window lets a program run
 const LONGEST = 600000;
@@ -19,7 +23,7 @@ export function parseList(text) {
   try {
     const found = JSON.parse(text ?? "null");
     const list = (key) => (Array.isArray(found?.[key]) ? found[key].filter((x) => x && typeof x === "object") : []);
-    return found ? { config: found.config ?? null, actions: list("actions"), bindings: list("bindings"), modes: list("modes") } : EMPTY;
+    return found ? { config: found.config ?? null, actions: list("actions"), bindings: list("bindings"), modes: list("modes"), lacking: list("lacking") } : EMPTY;
   } catch {
     return EMPTY;
   }
@@ -65,6 +69,25 @@ function tell(list) {
   });
 }
 
+// says once that a key of init.lua names an action the window does not have
+function tellLacking({ lacking }) {
+  const idOf = (b) => `${b.id} ${b.action}`;
+  const now = lacking.map(idOf).sort();
+  const known = shared(TOLD_LACKING) ?? [];
+  if (JSON.stringify(now) === JSON.stringify(known)) return;
+  setShared(TOLD_LACKING, now);
+  const fresh = lacking.filter((b) => !known.includes(idOf(b)));
+  if (!fresh.length) return;
+  const chord = (b) => formatChord(b.keys) + (b.mode ? ` in ${b.mode}` : "");
+  const more = fresh.length - 2;
+  notify({
+    title: fresh.length === 1 ? `${chord(fresh[0])} does nothing` : `${fresh.length} keys do nothing`,
+    body: fresh.length === 1 ? `${fresh[0].managed ? `The plugin ${fresh[0].managed}` : "Your Lua configuration"} binds it to ${fresh[0].action}, which Dactyl does not have.`
+      : `Dactyl does not have ${fresh.slice(0, 2).map((b) => `${b.action} (${chord(b)})`).join(more > 0 ? ", " : " or ")}${more > 0 ? ` and ${more} more` : ""}. "rex config check" lists them.`,
+    level: "warning", timeout: 12000,
+  });
+}
+
 export const setLayer = (layer, state, cx) => cx.spawn(async () => {
   const r = await lua(["layer", layer.session, layer.id, state], 20000).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
   if (r.code !== 0) notify({ title: "Floating pane", body: said(r).split("\n")[0], level: "error" });
@@ -105,7 +128,9 @@ export class RexActions {
         const now = await read();
         if (now === seen) return;
         try { await lua(["sync-keys"], 20000); } catch {}
-        tell(await loadList());
+        const list = await loadList();
+        tell(list);
+        tellLacking(list);
         seen = await read();
         cx.notify();
       });
@@ -133,7 +158,13 @@ export class RexActions {
     const entry = listed().bindings.find((b) => b.id === id);
     if (entry?.action === "client.mode.enter") return void enterMode(entry.args.name, entry.args.once);
     if (entry?.action?.startsWith("client.mode.exit")) return void leaveMode();
-    if (entry?.run) return void run(entry.run[0], entry.run[1]);
+    if (entry?.run) {
+      const [name, args] = entry.run;
+      if (ASKS[name]) run(ASKS[name]);
+      else if (isClose(name)) askClose(name, args);
+      else run(name, args);
+      return;
+    }
     this.start(["do", "--key", id], entry?.title ?? id, id, cx);
   }
 

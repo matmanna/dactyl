@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { appHome, readTextFile, checking, terminals, theme, shared, settings } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
-import { blockTitle, pluginTitle, isBrowser, STARTING } from "./dactyl-bar.js";
+import { blockTitle, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
 import { repeat } from "./dactyl-repeat.js";
 
 const BASE = "dactyl/icons";
@@ -108,8 +108,9 @@ function startingTitle(pane) {
 export function asBlock(pane) {
   if (!pane?.terminal) return pane;
   const terminal = terminalOf(pane.terminal);
-  // the browser names its terminal after the page
-  if (isBrowser(terminal)) return { ...pane, program: { ...WEB, name: pane.title && pane.title !== pane.terminal ? pane.title : "Browser" } };
+  const page = pageState(terminal);
+  // a page program names its terminal after the page
+  if (page) return { ...pane, page, labels: {}, program: { ...WEB, name: pane.title && pane.title !== pane.terminal ? pane.title : "Browser" } };
   const title = terminal ? pluginTitle(terminal) : startingTitle(pane);
   if (!title || pane.program?.key === "dactyl-block") return pane;
   return { ...pane, labels: { ...terminal?.labels, "dactyl.block": title }, program: { ...BLOCK, name: title } };
