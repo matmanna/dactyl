@@ -224,15 +224,16 @@ def socket_of(rec, socks):
     return None
 
 
-def ask(name, request):
-    """the program's reply, None when it gave none"""
+def ask(name, request, wait=3):
+    """the program's reply, None when it gave none. it has that many seconds, or as long as it takes with None"""
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(3)
         try:
             s.connect(name)
             s.sendall(json.dumps(request).encode() + b"\n")
+            s.settimeout(wait)
             with s.makefile("rb") as f:
-                reply = json.loads(f.readline(65536) or b"null")
+                reply = json.loads(f.readline(1 << 20) or b"null")
         except (OSError, ValueError):
             return None
     return reply if isinstance(reply, dict) else None

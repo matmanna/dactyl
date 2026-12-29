@@ -416,7 +416,13 @@ while True:
     with open("$D/page/" + sys.argv[1], "a") as f:
         print(json.dumps(asked), file=f)
     at = asked.get("open", at)
-    print(json.dumps({"ok": True, "address": at}), file=c.makefile("w"), flush=True)
+    reply = {"ok": True, "address": at}
+    if asked.get("do") == "pick" and not asked.get("send"):
+        reply = {"ok": True, "tag": "h1"} if "far" not in at else {"ok": False, "why": "cancelled\\x1b[2J"}
+    if asked.get("do") == "screenshot" and not asked.get("send"):
+        open("$D/page/made.png", "w").write("png")
+        reply = {"ok": True, "path": "$D/page/made.png", "cut": bool(asked["full"])}
+    print(json.dumps(reply), file=c.makefile("w"), flush=True)
     c.close()
 EOF
 chmod +x "$D/bin/surf"
@@ -487,6 +493,21 @@ AT "$HERE1" page reload
 eq "page reload" "$(tail -1 "$D/page/here" | J "d")" "{'do': 'reload'}"
 AT "$HERE1" page outside
 eq "page outside" "$(opened)" "https://a.dev/4"
+eq "page pick prints what was picked" "$(AT "$HERE1" page pick)" '{"tag":"h1"}'
+eq "page pick that ended in the pane" "$(AT "$HERE1" page pick "$P_FAR" 2>&1)" 'Error: cancelled\x1b[2J'
+code "and its status" 1 AT "$HERE1" page pick "$P_FAR"
+eq "page pick for the agent prints nothing" "$(AT "$HERE1" page pick --send)$(tail -1 "$D/page/here" | J "d")" "{'do': 'pick', 'send': True}"
+eq "page screenshot prints the path" "$(AT "$HERE1" page screenshot)" "$D/page/made.png"
+eq "page screenshot asks for a kept picture" "$(tail -1 "$D/page/here" | J "d")" "{'do': 'screenshot', 'full': False, 'keep': True}"
+eq "page screenshot -o moves it" "$(cd "$D/page" && AT "$HERE1" page screenshot --full -o there.png 2>"$D/page/err")" "$D/page/there.png"
+eq "and says when the page was cut" "$(cat "$D/page/there.png" "$D/page/err")" "pngthe page is longer than a picture can be, so its end is cut off"
+code "page screenshot into no folder" 3 AT "$HERE1" page screenshot -o "$D/none/a.png"
+code "page screenshot with -o and --send" 2 AT "$HERE1" page screenshot --send -o a.png
+mkdir -p "$D/config/dactyl/page-tools"
+echo '(page) => 1' >"$D/config/dactyl/page-tools/links.js"
+eq "page tool lists one's own" "$(AT "$HERE1" page tool)" "links"
+AT "$HERE1" page tool links --send
+eq "page tool names it" "$(tail -1 "$D/page/here" | J "d")" "{'do': 'tool', 'name': 'links', 'send': True}"
 code "page address of a block with no page" 3 AT "$HERE1" page address "$HERE1"
 NEW="$(cd "$D/wt/a" && AT "$HERE1" browser --new --json https://a.dev/5 | J "d['block_ids'][0]")"
 case "$NEW" in "$P_HERE" | "$P_SAME" | "") bad "browser --new starts another: got '$NEW'" ;; *) ok ;; esac
