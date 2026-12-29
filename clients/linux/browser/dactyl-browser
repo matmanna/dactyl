@@ -101,6 +101,11 @@ def hand_over(url, pid=None):
     return False
 
 
+def holding(held):
+    """the button chromium wants named on a move while it is down"""
+    return next((name for name, bit in HELD.items() if held & bit), "none")
+
+
 class Tab:
     def __init__(self, target, url="", title=""):
         self.target = target
@@ -781,7 +786,7 @@ class Browser:
                 if not ready and self.keys.pending():
                     self.typed(self.keys.flush())
                 if self.hover and time.monotonic() - self.sent_hover >= 0.016:
-                    self.send("Input.dispatchMouseEvent", {**self.hover, "type": "mouseMoved", "button": "none", "buttons": self.held}, self.tab)
+                    self.send("Input.dispatchMouseEvent", {**self.hover, "type": "mouseMoved", "button": holding(self.held), "buttons": self.held}, self.tab)
                     self.hover, self.sent_hover = None, time.monotonic()
                 if self.redraw:
                     self.draw()

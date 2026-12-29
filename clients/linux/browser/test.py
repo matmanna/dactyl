@@ -36,6 +36,10 @@ check("alt-left carries its modifier", events(b"\x1b[1;3D"), [("key", "left", AL
 check("ctrl-pageup", events(b"\x1b[5;5~"), [("key", "pageup", CTRL, "")])
 check("f5", events(b"\x1b[15~"), [("key", "f5", 0, "")])
 check("shift-tab", events(b"\x1b[Z"), [("key", "tab", SHIFT, "")])
+check("ctrl-enter", events(b"\x1b[27;5;13~"), [("key", "enter", CTRL, "")])
+check("shift-enter", events(b"\x1b[27;2;13~"), [("key", "enter", SHIFT, "")])
+check("a letter sent that way", events(b"\x1b[27;6;65~"), [("key", "char", CTRL | SHIFT, "A")])
+check("a control code sent that way is dropped", events(b"\x1b[27;5;1~"), [])
 check("a sequence split across reads waits", events(b"\x1b[1;", b"3D"), [("key", "left", ALT, "")])
 
 reader = termio.Input()
@@ -105,6 +109,13 @@ made = base64.b64decode(draw.icon(cover, 16, 18, (255, 255, 255), 0.85))
 check("a button is a png of the size asked for", (made[:8], int.from_bytes(made[16:20], "big"), int.from_bytes(made[20:24], "big")), (b"\x89PNG\r\n\x1a\n", 16, 18))
 check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "forward", "plus", "reload", "stop"])
 check("a tint is between the two colours", draw.mix((0, 0, 0), (200, 100, 50), 0.1), (20, 10, 5))
+
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+loader = importlib.machinery.SourceFileLoader("pane", os.path.join(os.path.dirname(os.path.realpath(__file__)), "dactyl-browser"))
+pane = importlib.util.module_from_spec(importlib.util.spec_from_loader("pane", loader))
+loader.exec_module(pane)
+check("a move names the button that is down", [pane.holding(held) for held in (0, 1, 2, 4, 3)], ["none", "left", "right", "middle", "left"])
 
 check("wide characters take two cells", termio.cells("a漢"), 3)
 check("a title that fits is kept", termio.clip("hello", 5), "hello")

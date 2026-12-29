@@ -12,6 +12,7 @@ LETTERS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left", b"H": "home", 
 TILDES = {1: "home", 2: "insert", 3: "delete", 4: "end", 5: "pageup", 6: "pagedown", 7: "home", 8: "end",
           11: "f1", 12: "f2", 13: "f3", 14: "f4", 15: "f5", 17: "f6", 18: "f7", 19: "f8", 20: "f9", 21: "f10",
           23: "f11", 24: "f12"}
+OTHERS = {8: "backspace", 9: "tab", 13: "enter", 27: "escape", 127: "backspace"}
 BUTTONS = {0: "left", 1: "middle", 2: "right"}
 COLOR = re.compile(rb"(1[01]);rgb:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})$")
 COLORS = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\"
@@ -167,6 +168,13 @@ class Input:
             events.append(("area" if n[0] == 4 else "cell", n[1], n[2]))
         elif final in (b"I", b"O") and not n:
             events.append(("focus", final == b"I"))
+        elif final == b"~" and len(n) >= 3 and n[0] == 27:
+            # xterm's modifyOtherKeys: enter and friends with a modifier, which have no byte of their own
+            name = OTHERS.get(n[2])
+            if name:
+                events.append(("key", name, mods_of(n[1]), ""))
+            elif 0x20 < n[2] < 0x110000 and not 0x7f <= n[2] < 0xa0 and not 0xd800 <= n[2] < 0xe000:
+                events.append(("key", "char", mods_of(n[1]), chr(n[2])))
         elif final == b"~" and n:
             name = TILDES.get(n[0])
             if name:
