@@ -185,6 +185,10 @@ try:
 
     # no core: dcore starts it
     proc = coreconn.connect(DCORE, env())
+    # a child has connected once it has answered
+    proc.stdin.write(HELLO % b"hello")
+    proc.stdin.flush()
+    proc.stdout.readline()
     os.kill(one, signal.SIGKILL)
     check("a core that ended is noticed", until(lambda: proc.poll() is not None if MAC else proc.poll() == 0))
     check("its socket is still there", os.path.exists(SOCK))

@@ -102,6 +102,10 @@ def prepare(dist):
     for tool in ("node", "luajit"):
         if shutil.which(tool):
             (D / "bin" / tool).symlink_to(shutil.which(tool))
+    # linux's script command takes the command another way
+    (D / "bin" / "script").write_text("#!/usr/bin/python3\nimport os, sys\nsys.path.insert(0, %r)\nfrom harness import IN_TTY\n"
+                                      "os.execv(sys.executable, [sys.executable, '-c', IN_TTY, 'sh', '-c', sys.argv[2]])\n" % str(LUA / "tests"))
+    (D / "bin" / "script").chmod(0o755)
     # macos has no timeout or setsid command, and the tests use both
     (D / "bin" / "setsid").write_text("#!/usr/bin/python3\nimport os, sys\nif os.getpgrp() == os.getpid() and os.fork():\n    os._exit(0)\n"
                                       "os.setsid()\nos.execvp(sys.argv[1], sys.argv[1:])\n")
@@ -167,7 +171,9 @@ time.sleep(60)"""
     child = subprocess.Popen(["/bin/sleep", "60"], stdout=subprocess.PIPE)
     try:
         import sandbox
-        check("the shells and tools of macos hide their environment", macproc.arguments(child.pid)[1] == {}, sorted(macproc.arguments(child.pid)[1]))
+        # with system integrity protection on, macos hides the environment of its own programs. hosted macs have it off
+        print("     %s its own programs' environment is %s" % (run("csrutil", "status")[1].strip(),
+                                                                "shown" if macproc.arguments(child.pid)[1] else "hidden"))
         check("who holds the other end of a pipe", list(sandbox.mac_holders([child.stdout])) == [child.pid], list(sandbox.mac_holders([child.stdout])))
         check("what a process started", child.pid in [int(x) for x in sandbox.descendants(os.getpid())])
     finally:
@@ -369,17 +375,19 @@ def browser():
     wrapper = D / "bin" / "mock-chrome"
     wrapper.write_text('#!/bin/sh\nexec "%s" --use-mock-keychain "$@"\n' % chrome.find())
     wrapper.chmod(0o755)
-    page = "data:text/html,<title>up</title>"
+    (D / "up.html").write_text("<title>up</title>up")
+    page = "file://%s/up.html" % D
     for name, program in (("chrome", chrome.find()), ("chrome with a stand-in keychain", str(wrapper))):
         c = chrome.Chrome(program, str(D / ("profile-" + name.replace(" ", "-"))), 800, 600)
         began, seen = time.time(), []
         c.send("Target.setDiscoverTargets", {"discover": True})
         c.send("Target.createTarget", {"url": page})
         try:
-            until(lambda: seen.extend(e for e in c.read() if e["params"].get("targetInfo", {}).get("title") == "up") or seen, 30)
+            until(lambda: seen.extend(e for e in c.read() if e["params"].get("targetInfo", {}).get("title") == "up") or seen, 20)
         except chrome.Closed:
             pass
-        print("     %s: %s after %.1f s, said %r" % (name, "answers" if seen else "nothing", time.time() - began, c.said()))
+        print("     %s: %s after %.1f s, said %r" % (name, "answers" if seen else "nothing", time.time() - began, c.said(1)))
+        check(name + " draws a page over its pipe", seen)
         c.close()
     suite("browser-real", "python3", REPO / "clients/linux/browser/real-test.py", seconds=240, env=dict(ENV, DACTYL_BROWSER_CHROME=str(wrapper)))
 

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 
 DOC = "herdr-app"
 SPACE, TAB = "herdr.space", "herdr.tab"
@@ -468,9 +469,21 @@ def neighbor(root, addr, direction, wrap=False):
     return None
 
 
+def mac_ports(family):
+    """macos has no ss"""
+    try:
+        out = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-p", ",".join(map(str, family)), "-iTCP", "-sTCP:LISTEN", "-Fn"],
+                             capture_output=True, text=True).stdout
+    except OSError:
+        raise LayoutError("finding ports needs the lsof program")
+    return sorted({int(p) for p in re.findall(r"^n.*:(\d+)$", out, re.M)})
+
+
 def listening_ports(pid):
     from sandbox import descendants
     family = {pid, *descendants(pid)}
+    if sys.platform == "darwin":
+        return mac_ports(family)
     try:
         out = subprocess.run(["ss", "-Hltnp"], capture_output=True, text=True).stdout
     except OSError:

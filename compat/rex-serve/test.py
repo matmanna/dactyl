@@ -684,7 +684,8 @@ try:
     else:
         check("html needs a newer core", "not_supported" in ctl.fails("com.superlogical.terminal.format",
                                                                      at("one", args={"format": "html"})))
-    dcore("send", one, "printf '\\033[?2004h'; sleep 3")
+    # turned off again at the end: the bash of a mac is too old to do that itself, and would not take what is pasted next
+    dcore("send", one, "sh -c \"trap 'exit 0' INT; printf '\\033[?2004h'; sleep 3\"; printf '\\033[?2004l'")
     check("bracketed paste mode is reported", wait(lambda: any(
         m["name"] == "bracketed_paste" and m["set"]
         for m in ctl.call("com.superlogical.terminal.modes", at("one"))["modes"]), 3))

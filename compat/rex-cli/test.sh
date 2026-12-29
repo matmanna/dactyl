@@ -62,7 +62,15 @@ bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
 eq() { if [ "$2" = "$3" ]; then ok; else bad "$1: got '$2', want '$3'"; fi; }
 has() { case "$2" in *"$3"*) ok ;; *) bad "$1: '$3' not in '$(printf %s "$2" | head -c 300)'" ;; esac; }
 unfocused() { if [ -n "$FN" ]; then lacks "$1" "$(last)" "\"${FN#block:}\""; else bad "$1: no block was made"; fi; }
-if [ "$(uname -s)" = Darwin ]; then mode_of() { stat -f %Lp "$@"; }; else mode_of() { stat -c %a "$@"; }; fi
+if [ "$(uname -s)" = Darwin ]; then
+  mode_of() { stat -f %Lp "$@"; }
+  # it puts spaces before a count
+  wc() { command wc "$@" | tr -d ' '; }
+  port_of() { lsof -nP -a -p "$1" -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n.*://p' | head -n 1; }
+else
+  mode_of() { stat -c %a "$@"; }
+  port_of() { ss -Hltnp 2>/dev/null | grep "pid=$1," | awk '{print $4}' | sed 's/.*://' | head -1; }
+fi
 lacks() { case "$2" in *"$3"*) bad "$1: '$3' found" ;; *) ok ;; esac; }
 code() { local name="$1" want="$2"; shift 2; "$@" >/dev/null 2>&1; eq "$name (exit status)" "$?" "$want"; }
 
@@ -677,7 +685,7 @@ python3 -m http.server 0 --bind 127.0.0.1 --directory "$D/work" >"$D/http.log" 2
 BG+=($!)
 HTTP_PID=$!
 sleep 0.8
-PORT="$(ss -Hltnp 2>/dev/null | grep "pid=$HTTP_PID," | awk '{print $4}' | sed 's/.*://' | head -1)"
+PORT="$(port_of "$HTTP_PID")"
 if [ -n "$PORT" ]; then
   "${NOAPP[@]}" "$REX" forward new -L "0:127.0.0.1:$PORT" -R "$D/work/fw.sock:127.0.0.1:$PORT" &
   FW=$!
@@ -778,7 +786,7 @@ if [ -n "$PORT" ]; then
   code "forward new needs -L or -R" 2 R forward new
   code "bad forward spec" 2 R forward new -L nonsense
 else
-  bad "could not find the scratch http server's port (ss missing?)"
+  bad "could not find the scratch http server's port (ss or lsof missing?)"
 fi
 
 # completion
@@ -896,21 +904,27 @@ code "cp to a machine, directory over a file" 1 R cp -r odd/new site box:far/m/
 [ -e "$D/home/far/m/new" ] && bad "a refused cp to a machine left something" || ok
 code "cp to a machine, two sources to a name" 1 R cp a.txt big box:far/one
 mkdir "$D/work/got"
+# the python 3.9 that comes with macos cannot check what an archive holds, and cp says so
+if python3 -c 'import tarfile; tarfile.tar_filter' 2>/dev/null; then GETS=1; else GETS=; echo "note: this python cannot copy from a machine, those checks are left out"; fi
+if [ -n "$GETS" ]; then
 R cp 'box:far/in/*' "$D/work/got"
 eq "cp from a machine, pattern" "$(ls "$D/work/got" | wc -l) $(cat "$D/work/got/a.txt")" "3 a"
 cmp -s "$D/work/big" "$D/work/got/big" && ok || bad "cp of 9 MB from a machine"
+else
+has "cp from a machine with an older python" "$(R cp 'box:far/in/*' "$D/work/got" 2>&1)" "needs a newer python"
+fi
 code "cp from a machine, directory needs -r" 1 R cp box:far/renamed "$D/work/got"
-R cp -r box:far/renamed "$D/work/got/"
-eq "cp -r from a machine" "$(readlink "$D/work/got/renamed/ln") $(cat "$D/work/got/renamed/n")" "n n"
+[ -z "$GETS" ] || R cp -r box:far/renamed "$D/work/got/"
+[ -z "$GETS" ] || eq "cp -r from a machine" "$(readlink "$D/work/got/renamed/ln") $(cat "$D/work/got/renamed/n")" "n n"
 code "cp from a machine, missing" 1 R cp 'box:far/none*' "$D/work/got"
 two "cp twice to a machine" two box:far/two "$D/home/far/two"
 R cp -r two box:far/from
 mkdir "$D/work/got/two"
-two "cp twice from a machine" box:far/from "$D/work/got/two" "$D/work/got/two"
+[ -z "$GETS" ] || two "cp twice from a machine" box:far/from "$D/work/got/two" "$D/work/got/two"
 R cp "box:far/in/\$(touch owned)*" "$D/work/got" 2>/dev/null
 [ -e "$D/work/owned" ] || [ -e "$D/home/owned" ] && bad "a name was run by a shell" || ok
 eq "cp with machines leaves no hidden folder" "$(hidden)" ""
-eq "cp checks an archive's names" "$(cd "$D/work" && python3 -B - "$(dirname "$REX")" <<'EOF'
+[ -z "$GETS" ] || eq "cp checks an archive's names" "$(cd "$D/work" && python3 -B - "$(dirname "$REX")" <<'EOF'
 import io, os, sys, tarfile, tempfile
 sys.path.insert(0, sys.argv[1])
 import machinecp

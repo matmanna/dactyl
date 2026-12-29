@@ -4,6 +4,7 @@ import errno
 import os
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -12,6 +13,7 @@ from harness import check, finish
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
 import hostos
 import macproc
+import rexlayout
 import sandbox
 
 real_isdir = os.path.isdir
@@ -125,4 +127,15 @@ class Output:
 macproc_pipe = macproc.pipe
 macproc.pipe = lambda pid, fd: macproc_pipe(10 if pid == os.getpid() else pid, fd)
 check("who holds the other end of a pipe", list(sandbox.mac_holders([Output()])) == [11], list(sandbox.mac_holders([Output()])))
+asked = []
+
+
+def lsof(argv, **_):
+    asked.append(argv)
+    return subprocess.CompletedProcess(argv, 0, "p10\nf5\nn127.0.0.1:3000\nf6\nn[::1]:3000\np11\nf3\nn*:8080\n", "")
+
+
+rexlayout.subprocess.run, real_run = lsof, subprocess.run
+check("the ports of a terminal's programs", rexlayout.mac_ports([10, 11]) == [3000, 8080] and "10,11" in asked[0], asked)
+rexlayout.subprocess.run = real_run
 finish("macos")

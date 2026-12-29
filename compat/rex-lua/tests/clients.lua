@@ -92,7 +92,7 @@ fails("client.url.open needs a url", "bad_request", perform("client.url.open", {
 
 -- the server
 local version = rex.call("server.version")
-check("server.version", type(version.rex_version) == "string" and version.api_revision > 10 and version.platform:find("linux_") == 1, version)
+check("server.version", type(version.rex_version) == "string" and version.api_revision > 10 and (version.platform:find("linux_") or version.platform:find("darwin_")) == 1, version)
 local status = rex.call("server.status")
 check("server.status", status.pid and status.instance_id and status.host_id and status.session_count == 2 and status.started_at:find("^%d+%-%d%d%-%d%dT") and status.config.generation, status)
 check("server.whoami", rex.call("server.whoami").principal.transport == "unix")
@@ -149,7 +149,7 @@ rex.after(0.6, function()
   for _, ev in ipairs(seen["terminal.program_status_changed"] or {}) do reports[ev.id] = ev end
   check("program_status_changed", reports[""] and reports[""].record.app == "build" and reports["job/step"].record.progress == 40 and reports[""].reason == "report", reports)
   check("the window is asked to watch selections", did("do dactyl-topbar.watch_selection:60"))
-  local mode = rex.exec{ "stat", "-c", "%a", rex.args.app .. "/dactyl/selection" }
+  local mode = rex.exec{ "sh", "-c", 'stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"', "sh", rex.args.app .. "/dactyl/selection" }
   check("only this user can read selections", tostring(mode.stdout):match("^%d+") == "700", mode)
   rex.fs.write(rex.args.app .. "/dactyl/selection/copied.json", rex.json.encode({ terminal = sid:sub(7), text = "picked", at = 1 }))
 end)

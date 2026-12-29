@@ -11,7 +11,7 @@ TASKS = os.path.abspath(os.path.join(HERE, "..", "examples", "tasks.lua"))
 READING = os.path.abspath(os.path.join(HERE, "..", "examples", "reading.lua"))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
-from harness import check, finish, run, until, ended, pids, program
+from harness import IN_TTY, check, finish, run, until, ended, pids, program
 from screen import Screen
 RUNTIME, STATE = os.environ["XDG_RUNTIME_DIR"], os.environ["XDG_STATE_HOME"]
 if os.environ.get("DC_SESSION") != "rexlua" or RUNTIME.startswith("/run/"):
@@ -128,7 +128,7 @@ check("socket removed", not os.path.exists(sock))
 t = Term(FILES, "--id", "files")
 check("state restored", t.expect("> beta/") and root[:50] in t.frame(), t.frame())
 check("state file is owner only", stat.S_IMODE(os.stat(saved).st_mode) == 0o600)
-second = run(sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+second = run(sys.executable, "-c", IN_TTY,
              BLOCK, "run", FILES, "--id", "files")
 check("a second block with the same id is refused", second[0] != 0 and "already running" in second[1], second)
 os.kill(t.pid, signal.SIGTERM)
@@ -218,7 +218,7 @@ t = Term("test.named", "--config", real)
 check("a type name is not read as a file", t.expect("genuine") and "planted" not in t.frame(), t.frame())
 t.press("\x03")
 t.wait()
-code, out, err = run(sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+code, out, err = run(sys.executable, "-c", IN_TTY,
                      BLOCK, "run", "test.named")
 check("without --config a bare name is still a type", "planted" not in out and "no such file" in out + err, out + err)
 os.unlink("test.named")
@@ -395,7 +395,7 @@ check("a command ends with its block", until(lambda: pid_gone(child)), child)
 
 lost = dict(os.environ, DACTYL_LUA_BIN="/nonexistent/lua")
 for argv in (("types", "--config", busy), ("run", busy)):
-    p = subprocess.run([sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+    p = subprocess.run([sys.executable, "-c", IN_TTY,
                         BLOCK] + list(argv), env=lost, capture_output=True, text=True, timeout=30)
     check("%s without lua says so" % argv[0], p.returncode != 0 and "cannot start" in p.stdout + p.stderr
           and "Traceback" not in p.stdout + p.stderr, p.stdout + p.stderr)

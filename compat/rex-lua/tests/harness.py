@@ -24,6 +24,22 @@ def finish(label):
     sys.exit(1 if failed else 0)
 
 
+# runs a command in a terminal of its own and prints what it said. pty.spawn never ends on a mac with python 3.9
+IN_TTY = """import os, pty, sys
+pid, fd = pty.fork()
+if not pid:
+    os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    try:
+        said = os.read(fd, 65536)
+    except OSError:
+        break
+    if not said:
+        break
+    os.write(1, said)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))"""
+
+
 def run(*argv):
     p = subprocess.run(list(argv), capture_output=True, text=True, timeout=60)
     return p.returncode, p.stdout, p.stderr

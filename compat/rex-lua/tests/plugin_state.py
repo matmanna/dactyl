@@ -38,6 +38,8 @@ class Term:
                 data = os.read(self.fd, 65536)
             except OSError:
                 return
+            if not data:
+                return
             self.seen += data
             self.screen.feed(data)
 

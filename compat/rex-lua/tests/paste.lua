@@ -37,7 +37,10 @@ local function try(name, command, marked)
 end
 
 inputrc("on")
-try("bash", { "env", "INPUTRC=" .. rc, "bash", "--norc", "--noprofile" }, true)
+-- the bash of a mac is 3.2, from before bracketed paste
+local old = rex.exec{ "bash", "-c", "[ ${BASH_VERSINFO[0]} -lt 5 ]" }.ok
+if old then print("skip paste: bash is too old to mark what is pasted")
+else try("bash", { "env", "INPUTRC=" .. rc, "bash", "--norc", "--noprofile" }, true) end
 inputrc("off")
 try("bash, bracketed paste off", { "env", "INPUTRC=" .. rc, "bash", "--norc", "--noprofile" }, false)
 try("bash without line editing", { "bash", "--norc", "--noprofile", "--noediting" }, false)
