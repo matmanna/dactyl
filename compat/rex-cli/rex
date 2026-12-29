@@ -3692,6 +3692,7 @@ COMMANDS = {
     ("browser",): (cmd_browser, spec(PLACE, "-H|--host= --label= --focus! --json! --new! --print! --check!"), "[ADDRESS]", "open a web page in a browser pane: one in this window or worktree that is already open, else a new one"),
     ("send-to-agent",): (cmd_in("sendagent", "send-to-agent"), spec("-b|--block= --image= --json! --agents-only!"), "[TEXT]", "put text, and a picture with --image, in the input of the agent beside this pane, without submitting it (stdin without TEXT)"),
     ("pane-api",): (cmd_in("paneapi", "pane-api"), {}, "-- COMMAND...", "run a program with a socket on which it can find, split, focus and type into panes"),
+    ("popout",): (cmd_in("popout", "popout"), spec(SW, "--follow! --terminal= --json!"), "[BLOCK] [-w WINDOW | -s SESSION] [--follow]", "show a pane, or every pane of a window or session, in desktop windows that the window manager places. --follow does the same for panes started later"),
     ("version",): (cmd_version, spec("--json!"), "", "print version information"),
     ("update",): (cmd_update, spec("--check! --installed! --json!"), "", "update dactyl-core, the window app and dactyl's files"),
     ("rex-apps", "on"): (cmd_rex_apps("on"), spec("--json!"), "", "let rex's apps reach these terminals over ssh (experimental)"),
