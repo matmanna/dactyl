@@ -40,6 +40,10 @@ PAGES = {
               "<script>document.onselectionchange = () => { document.title = 'chose ' + getSelection() }</script>",
     "/dark": "<title>dark</title><script>const q = matchMedia('(prefers-color-scheme: dark)'), say = () => { document.title = (q.matches ? 'dark' : 'light') + devicePixelRatio }; q.onchange = say; say()</script>",
     "/moving": "<title>moving</title><script>let n = 0; setInterval(() => { document.documentElement.style.background = n++ % 2 ? '#fff' : '#eee' }, 30)</script>",
+    "/pick": "<title>pick</title><body style='margin:0;font:16px/20px sans-serif'><style>.w{color:red}</style><main><table><tr><td>one<td class=w>two</table>"
+             "<button id=go style='position:absolute;left:0;top:100px;width:200px;height:60px'>Go <b>now</b></button></main><div style='height:3000px'></div><p>end</p>"
+             "<script>for (const k of ['mousedown', 'mouseup', 'click', 'pointerdown', 'keydown']) addEventListener(k, () => { document.title = 'got ' + k }, true);"
+             "function Row() {} const go = document.getElementById('go'); go.__reactFiber$x = { _debugSource: { fileName: 'src/Go.tsx', lineNumber: 7 }, _debugOwner: { type: Row } }</script>",
     "/field": "<title>field</title><input autofocus>",
     "/set": "<title>set</title>",
     "/who": "<title>none</title><script>document.title = document.cookie || 'none'</script>",
@@ -139,7 +143,7 @@ class Pane:
         if keys.get(b"a") in (b"T", None):
             self.part += data
             if keys.get(b"m") != b"1":
-                png = base64.b64decode(self.part)
+                png = self.last = base64.b64decode(self.part)
                 self.pictures.append({"png": png[:8] == b"\x89PNG\r\n\x1a\n", "width": int.from_bytes(png[16:20], "big"),
                                       "height": int.from_bytes(png[20:24], "big"), "cols": int(self.now[b"c"]), "rows": int(self.now[b"r"])})
                 self.part = b""
@@ -179,6 +183,106 @@ def said(env, pid, request):
         s.connect(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{pid}.sock")
         s.sendall(json.dumps(request).encode() + b"\n")
         return json.loads(s.makefile().readline())
+
+
+def asks(env, pane, request, meanwhile=lambda: None):
+    """the reply to a request that is answered later, with the pane read until it comes"""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{pane.pid}.sock")
+        s.sendall(json.dumps(request).encode() + b"\n")
+        end = time.time() + 1
+        while time.time() < end:
+            pane.pump()
+        meanwhile()
+        end = time.time() + 15
+        while time.time() < end and not select.select([s], [], [], 0)[0]:
+            pane.pump(0.02)
+        s.settimeout(1)
+        return json.loads(s.makefile().readline())
+
+
+def png_size(path):
+    with open(path, "rb") as f:
+        head = f.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:], "big")
+
+
+def page_tools(env, site):
+    """picking and pictures, at one, one and a quarter and two pixels for a page pixel"""
+    os.makedirs(env["XDG_CONFIG_HOME"] + "/dactyl/page-tools")
+    for name, text in (("cells", "async (page) => [...document.querySelectorAll('td')].map((c) => c.textContent);"), ("broken", "(page) => { nope() }"),
+                       ("peek", "(page) => [typeof Row, typeof globalThis.dactylTool]")):
+        with open(env["XDG_CONFIG_HOME"] + f"/dactyl/page-tools/{name}.js", "w") as f:
+            f.write(text)
+    for width, height, scale in ((8, 18, 1), (10, 23, 1.28), (16, 36, 2)):
+        pane = Pane(env, f"{site}/pick", (width, height))
+        try:
+            pane.until(f"a page at {scale}", lambda: pane.title == "pick" and pane.pictures)
+            # the middle of a page pixel's place, in cells
+            place = lambda x, y: (int(x * scale / width) + 1, int((y * scale + round(GAP * max(height / CELL_H, 1))) / height) + 2)
+            end = time.time() + 2
+            while time.time() < end:
+                pane.pump()
+            start, clean = time.time(), pane.last
+            got = asks(env, pane, {"do": "pick"}, lambda: pane.press(*place(150, 130)))
+            assert got["ok"] and (got["tag"], got["selector"], got["text"], got["box"]) == ("button", "#go", "Go now", {"x": 0, "y": 100, "width": 200, "height": 60}), got
+            assert (got["component"], got["file"], got["url"]) == ("Row", "src/Go.tsx:7", f"http://{site}/pick"), got
+            assert max(abs(a - b * scale) for a, b in zip(png_size(got["picture"]), (200, 60))) <= 1.5, (png_size(got["picture"]), scale)
+            assert os.stat(got["picture"]).st_mode & 0o777 == 0o600
+            pane.until("the outline is gone from the pane", lambda: pane.last == clean)
+            got = asks(env, pane, {"do": "pick"}, lambda: pane.press(*place(45, 12)))
+            assert got["selector"] == "td.w" and got["text"] == "two" and "component" not in got, got
+            assert "Row" not in json.dumps(got) and "position:fixed" not in got["html"], got
+            got = asks(env, pane, {"do": "pick"}, lambda: pane.keys(b"\x1b"))
+            assert got == {"ok": False, "why": "cancelled"}, got
+            pane.pump(0.5)
+            assert pane.title == "pick", pane.title
+            print(f"ok   a pick gives the element and its picture, escape ends one, and the page sees no click or key ({time.time() - start:.1f} s)")
+            shot = asks(env, pane, {"do": "screenshot", "keep": False})
+            want = (COLS * width, (ROWS - 1) * height - round(GAP * max(height / CELL_H, 1)))
+            assert max(abs(a - b) for a, b in zip(png_size(shot["path"]), want)) <= 2 and "/state/dactyl/browser/picked/" in shot["path"], (png_size(shot["path"]), want, shot)
+            full = asks(env, pane, {"do": "screenshot", "full": True})
+            assert png_size(full["path"])[1] > 3000 * scale and not full["cut"] and full["path"].startswith(env["HOME"] + "/Pictures/Dactyl/127.0.0.1-"), full
+            print("ok   a screenshot has the visible page, or all of it")
+            pane.pictures.clear()
+            pane.keys(b"\x0c")
+            pane.keys(f"{site}/two\r".encode())
+            pane.until("and the next page has the pane's size", lambda: pane.title == "two" and pane.pictures and abs(pane.pictures[-1]["width"] - want[0]) <= 2)
+            pane.keys(b"\x1b,")
+            pane.until("and back", lambda: pane.title == "pick")
+            if scale == 2:
+                got = asks(env, pane, {"do": "tool", "name": "cells"})
+                assert got == {"ok": True, "tool": "cells", "url": f"http://{site}/pick", "result": ["one", "two"]}, got
+                assert asks(env, pane, {"do": "tool", "name": "peek"})["result"] == ["undefined", "object"]
+                got = asks(env, pane, {"do": "tool", "name": "broken"})
+                assert not got["ok"] and "nope is not defined" in got["why"], got
+                assert said(env, pane.pid, {"do": "tool", "name": "../pick"}) == {"ok": False, "why": "there is no page tool ../pick"}
+                print("ok   one's own tool gives its result, away from the page's own script, and says what is wrong with it")
+                assert said(env, pane.pid, {"do": "pick", "send": True}) == {"ok": True}
+                pane.until("the address row says how to leave", lambda: b"Click an element" in pane.out and b"esc: cancel" in pane.out)
+                assert said(env, pane.pid, {"do": "pick"}) == {"ok": False, "why": "pick is already on"}
+                pane.press(*place(150, 130))
+                pane.until("with no agent the element is copied", lambda: re.search(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)", pane.out)
+                           and base64.b64decode(re.findall(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)", pane.out)[-1]).startswith(b"<button> on http://"))
+                pane.until("and it says so", lambda: b"No agent is beside this pane. The element is copied" in pane.out)
+                got = asks(env, pane, {"do": "pick"}, lambda: pane.keys(b"\x0c\x1bC"))
+                assert got["why"] == "cancelled", got
+                gone = asks(env, pane, {"do": "pick"}, lambda: said(env, pane.pid, {"do": "reload"}))
+                assert gone == {"ok": False, "why": "the page went away"}, gone
+                pane.until("a page that goes ends a pick", lambda: pane.title == "pick")
+                with socket.socket(socket.AF_UNIX) as s:
+                    s.connect(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{pane.pid}.sock")
+                    s.sendall(b'{"do": "pick"}\n')
+                    for _ in range(10):
+                        pane.pump()
+                for _ in range(10):
+                    pane.pump()
+                pane.press(*place(150, 130))
+                pane.until("a command that stops waiting ends it too, and clicks go to the page again", lambda: (pane.title or "").startswith("got "))
+        finally:
+            os.kill(pane.pid, 15)
+            os.waitpid(pane.pid, 0)
+    shutil.rmtree(env["XDG_CONFIG_HOME"])
 
 
 def main_browser(binary, folder, port):
@@ -391,6 +495,7 @@ def main():
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.endswith(".sock")]
         print("ok   the terminal is put back and the socket is gone")
         looks_and_works(env, site)
+        page_tools(env, site)
         keeps_logins(env, server.server_address[1])
         with_main_browser(env, server.server_address[1])
     finally:

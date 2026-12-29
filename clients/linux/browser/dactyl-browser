@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import chrome  # noqa: E402
 import config  # noqa: E402
 import draw as icons  # noqa: E402
+import pagetools  # noqa: E402
 import termio  # noqa: E402
 from termio import ALT, CTRL, META, SHIFT  # noqa: E402
 
@@ -67,8 +68,8 @@ OFTEN, LONG = 5, 3
 AWAY = 2.5
 GAP = 4
 # each button is a picture two cells wide. the letters stand in where pictures cannot be shown
-ICON = {"back": 11, "forward": 12, "reload": 13, "stop": 14, "plus": 15, "close": 16}
-LETTER = {"back": "<", "forward": ">", "reload": "r", "stop": "x", "plus": "+", "close": "x"}
+ICON = {"back": 11, "forward": 12, "reload": 13, "stop": 14, "plus": 15, "close": 16, "pick": 17, "screenshot": 18}
+LETTER = {"back": "<", "forward": ">", "reload": "r", "stop": "x", "plus": "+", "close": "x", "pick": "p", "screenshot": "s"}
 FAINT, BRIGHT = 10, 20
 PLATE, ENDS, RIM, LINE = 41, 42, 50, 60
 SAID = {
@@ -264,6 +265,9 @@ class Browser:
         self.spare = None
         self.keys = termio.Input()
         self.state = PageState()
+        self.tools = pagetools.Tools(self, state_dir)
+        self.shot = False
+        self.sel = None
 
     # the terminal
 
@@ -398,6 +402,19 @@ class Browser:
         self.sharp = False
         return True
 
+    def shooting(self, on):
+        """while a picture of the page is made, chromium also sends frames of another size"""
+        if not on and not self.shot:
+            return
+        self.shot, now = on, time.monotonic()
+        self.sizing = now
+        if not on and self.tab:
+            # a change of the page may have been in one of those frames, so it is asked for again
+            if self.scale < QUICK:
+                self.fit(self.tab)
+            else:
+                self.sharp, self.plain, self.asking, self.moves = False, None, 0.0, [now - LONG]
+
     def dress(self, tab):
         """a page is told whether the pane is dark, and an empty one has the pane's colour"""
         if not self.bg:
@@ -434,6 +451,7 @@ class Browser:
     def show(self, target):
         old = self.tab
         if old and old.target != target:
+            self.tools.cancel("the page went away")
             self.send("Page.stopScreencast", tab=old)
         self.at = target
         self.picture = None
@@ -555,6 +573,8 @@ class Browser:
             if not self.tabs:
                 self.running = False
                 return
+            if self.tools.now and self.tools.now.tab is gone:
+                self.tools.end("the page went away", quiet=True)
             if gone.target == self.at:
                 self.show(self.tabs[min(at, len(self.tabs) - 1)].target)
             if self.top != before:
@@ -565,6 +585,8 @@ class Browser:
             if gone:
                 gone.problem = {"said": "This page stopped working.", "code": ""}
                 gone.loading, gone.sized = False, None
+                if self.tools.now and self.tools.now.tab is gone:
+                    self.tools.end("the page went away", quiet=True)
                 if gone.target == self.at:
                     self.clear_page()
                 self.redraw = True
@@ -572,6 +594,8 @@ class Browser:
             return
         elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):
             tab.frame = p["frame"]["id"]
+            if self.tools.now and self.tools.now.tab is tab:
+                self.tools.end("the page went away", quiet=True)
             missing = p["frame"].get("unreachableUrl")
             tab.url = missing or p["frame"]["url"] + p["frame"].get("urlFragment", "")
             tab.title = ""
@@ -614,8 +638,11 @@ class Browser:
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
             size, now = struct.unpack(">II", base64.b64decode(p["data"][:44])[16:24]), time.monotonic()
+            if tab.sized and self.shot and max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2:
+                self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
+                return
             # a page that takes the whole screen makes chromium forget the size it was given
-            if tab.sized and not self.asking and now - self.sizing > 0.5:
+            if tab.sized and not self.asking and not self.shot and now - self.sizing > 0.5:
                 if max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2:
                     tab.sized = None
                     self.size(tab)
@@ -716,6 +743,9 @@ class Browser:
             keys = "enter: ok   esc: cancel" if tab.dialog["kind"] != "alert" else "enter: ok"
             said = termio.clip(tab.dialog["message"], max(self.cols - len(keys) - 4, 4))
             return f" {said}  {self.color(0.55, keys)}", [], [], None, None
+        if self.tools.busy or self.tools.notice:
+            text, keys = (self.tools.label(), "esc: cancel") if self.tools.busy else (self.tools.notice[0], "")
+            return f" {self.color(1, termio.clip(text, max(self.cols - len(keys) - 4, 4)))}  {self.color(0.55, keys)}", [], [], None, None
         again = "stop" if tab and tab.loading else "reload"
         left = [("back", not (tab and tab.back)), ("forward", not (tab and tab.forward)), (again, False)]
         # a narrow pane keeps the address before the buttons
@@ -729,8 +759,9 @@ class Browser:
             out += f" {self.slot(name, off)} "
             marks.append((n * 4 + 1, name, FAINT if off else BRIGHT if self.over == what else 0, 1))
             hits.append((n * 4, n * 4 + 4, what))
-        plus = self.cols >= 30
-        at, end = len(left) * 4 + 1, self.cols - (5 if plus else 1)
+        right = (("pick",), ("screenshot",)) if self.cols >= 56 else ()
+        right += (("new",),) if self.cols >= 30 else ()
+        at, end = len(left) * 4 + 1, self.cols - 4 * len(right) - 1
         width = max(end - at - 2, 4)
         cursor = None
         if self.edit:
@@ -743,11 +774,14 @@ class Browser:
             field, size = (self.color(1, host) if host else "") + (self.color(0.55 if host else 1, rest) if rest else ""), termio.cells(host + rest)
         pad = " " * max(width - size, 0)
         hits.append((at, at + width + 2, ("address",)))
-        if plus:
-            marks.append((self.cols - 3, "plus", BRIGHT if self.over == ("new",) else 0, 1))
-            hits.append((self.cols - 4, self.cols, ("new",)))
+        ends = ""
+        for n, what in enumerate(right):
+            name, start = "plus" if what == ("new",) else what[0], self.cols - 4 * (len(right) - n)
+            ends += f" {self.slot(name)} "
+            marks.append((start + 1, name, BRIGHT if self.over == what else 0, 1))
+            hits.append((start, start + 4, what))
         filled = (at, at + width + 1) if self.edit or self.over == ("address",) else None
-        return f"{out}  {field}{pad}  {self.slot('plus') if plus else ''}", hits, marks, cursor, filled
+        return f"{out}  {field}{pad}  {ends}".rstrip(), hits, marks, cursor, filled
 
     def draw(self):
         if self.pictures:
@@ -914,6 +948,18 @@ class Browser:
             elif name == "escape" or (name == "char" and text == "n"):
                 self.send("Page.handleJavaScriptDialog", {"accept": tab.dialog["kind"] == "alert"}, tab)
             return
+        picks = name == "char" and (mods == CTRL | SHIFT and text in "cC" or mods == ALT and text == "C")
+        if self.tools.busy:
+            if name == "escape" or picks:
+                self.tools.cancel()
+            elif mods == CTRL and text == "q":
+                self.running, self.left = False, True
+            return
+        if self.tools.notice:
+            self.tools.notice, self.redraw = None, True
+        if picks:
+            self.use("pick")
+            return
         if self.edit:
             done = self.edit.key(name, mods, text)
             if done is not None:
@@ -952,6 +998,14 @@ class Browser:
             return
         self.redraw = True
 
+    def use(self, name, conn=None, **how):
+        """starts a page tool. a command that cannot have it is told why, the person reads it in the address row"""
+        self.edit = None
+        why = self.tools.start(name, conn, **how)
+        if why and not conn:
+            self.tools.say(why[:1].upper() + why[1:])
+        return why
+
     def press_chrome(self, row, col, button):
         tab = self.tab
         what = next((w for r, a, b, w in self.hits if r == row and a <= col < b), None)
@@ -981,6 +1035,8 @@ class Browser:
             self.edit = Edit(tab.url if tab.url != "about:blank" else "")
         elif what[0] == "new":
             self.new_tab()
+        elif what[0] in ("pick", "screenshot"):
+            self.use(what[0])
         self.redraw = True
 
     def mouse(self, kind, button, x, y, mods):
@@ -1002,6 +1058,13 @@ class Browser:
             return
         s = self.scale
         at = {"x": round(px / s, 1), "y": round(max(py - self.top * ch - self.gap, 0) / s, 1), "modifiers": mods}
+        if self.tools.busy and kind != "wheel":
+            if kind == "move":
+                self.hover = at
+            elif kind == "press" and button == "left":
+                self.hover = None
+                self.tools.tell("click", at)
+            return
         if kind == "wheel":
             dx, dy = button
             if mods & SHIFT:
@@ -1020,7 +1083,7 @@ class Browser:
             self.held |= HELD[button]
             self.pressed = now
             self.point(at, type="mousePressed", button=button, buttons=self.held, clickCount=count)
-        elif kind == "release":
+        elif kind == "release" and self.held & HELD[button]:
             self.held &= ~HELD[button]
             self.point(at, type="mouseReleased", button=button, buttons=self.held, clickCount=self.clicks[4])
             self.pressed = time.monotonic()
@@ -1062,6 +1125,8 @@ class Browser:
                 if self.edit:
                     self.edit.insert(termio.plain(e[1]))
                     self.redraw = True
+                elif self.tools.busy:
+                    pass
                 elif self.tab and not self.tab.dialog:
                     self.send("Input.insertText", {"text": e[1]}, self.tab)
             elif kind in ("cell", "area"):
@@ -1117,32 +1182,55 @@ class Browser:
         self.resized()
 
     def taken(self, conn):
+        conn.settimeout(1)
+        try:
+            asked = json.loads(conn.makefile().readline(8192) or "{}")
+            answer = self.asked_to(asked, conn) if "do" in asked else {"ok": self.opened(str(asked.get("open", "")))}
+        except (OSError, ValueError, AttributeError, TypeError):
+            conn.close()
+            return
+        if answer:
+            self.reply(conn, answer)
+        elif conn.fileno() >= 0:
+            # its answer comes later, and it may stop waiting
+            self.sel.register(conn, selectors.EVENT_READ, "waits")
+
+    def reply(self, conn, answer):
+        if self.sel.get_map().get(conn):
+            self.sel.unregister(conn)
         with conn:
-            conn.settimeout(1)
             try:
-                asked = json.loads(conn.makefile().readline(8192) or "{}")
-                if "do" in asked:
-                    conn.sendall(json.dumps(self.asked_to(asked["do"])).encode() + b"\n")
-                    return
-                url = termio.address(str(asked.get("open", "")), typed=False)
-                if url:
-                    tab = self.tab
-                    if tab and tab.url in ("", "about:blank") and not tab.loading and len(self.tabs) == 1:
-                        self.edit = None
-                        self.go(tab, url)
-                    else:
-                        self.new_tab(url)
-                conn.sendall(json.dumps({"ok": bool(url)}).encode() + b"\n")
-            except (OSError, ValueError, AttributeError, TypeError):
+                conn.sendall(json.dumps(answer).encode() + b"\n")
+            except OSError:
                 pass
 
-    def asked_to(self, what):
-        tab = self.tab
+    def opened(self, address):
+        url = termio.address(address, typed=False)
+        if url:
+            tab = self.tab
+            if tab and tab.url in ("", "about:blank") and not tab.loading and len(self.tabs) == 1:
+                self.edit = None
+                self.go(tab, url)
+            else:
+                self.new_tab(url)
+        return bool(url)
+
+    def asked_to(self, asked, conn):
+        """the answer to a command, None when it comes once a page tool is done"""
+        tab, what = self.tab, asked["do"]
         if what == "reload" and tab:
             self.again(tab)
             return {"ok": True}
         if what == "address":
             return {"ok": True, "address": tab.url if tab and tab.url != "about:blank" else ""}
+        if what in ("pick", "screenshot", "tool"):
+            name = str(asked.get("name")) if what == "tool" else what
+            if what == "tool" and name not in pagetools.own():
+                return {"ok": False, "why": f"there is no page tool {name}"}
+            how = {"full": asked.get("full") is True, "keep": asked.get("keep") is not False} if what == "screenshot" else {}
+            send = asked.get("send") is True
+            why = self.use(name, None if send else conn, **how)
+            return {"ok": False, "why": why} if why else {"ok": True} if send else None
         return {"ok": False}
 
     # running
@@ -1192,7 +1280,7 @@ class Browser:
             signal.signal(sig, lambda *_: None)
         saved = termios.tcgetattr(0)
         tty.setraw(0)
-        sel = selectors.DefaultSelector()
+        sel = self.sel = selectors.DefaultSelector()
         for fd, name in ((0, "keys"), (self.chrome.inp, "chrome"), (server.fileno(), "open"), (wake_r, "signal")):
             sel.register(fd, selectors.EVENT_READ, name)
         try:
@@ -1221,8 +1309,9 @@ class Browser:
                     for tab in self.tabs:
                         self.fit(tab)
                 loading = self.tab and self.tab.loading
+                working = self.tools.poll(now)
                 soon = self.moves and not self.sharp and self.scale >= QUICK if self.cell else False
-                wait = 0.03 if self.keys.pending() else 0.016 if self.hover or self.rolling else 0.1 if loading or soon or self.ask_copy else 1.0
+                wait = 0.03 if self.keys.pending() else 0.016 if self.hover or self.rolling else 0.1 if loading or soon or self.ask_copy or working else 1.0
                 ready = sel.select(wait)
                 for key, _ in ready:
                     if key.data == "keys":
@@ -1235,6 +1324,8 @@ class Browser:
                             self.event(e)
                     elif key.data == "open":
                         self.taken(server.accept()[0])
+                    elif key.data == "waits":
+                        self.tools.cancel()
                     else:
                         for sig in os.read(wake_r, 64):
                             if sig == signal.SIGWINCH:
@@ -1244,7 +1335,10 @@ class Browser:
                 if not ready and self.keys.pending():
                     self.typed(self.keys.flush())
                 now = time.monotonic()
-                if self.hover and now - self.sent_hover >= 0.016:
+                if self.hover and now - self.sent_hover >= 0.016 and self.tools.busy:
+                    self.tools.tell("move", self.hover)
+                    self.hover, self.sent_hover = None, now
+                elif self.hover and now - self.sent_hover >= 0.016:
                     self.point(self.hover, type="mouseMoved", button=holding(self.held), buttons=self.held)
                     self.hover, self.sent_hover = None, now
                 if self.rolling:

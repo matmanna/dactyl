@@ -125,7 +125,7 @@ check("a button's mask has a value for every pixel", (len(cover), min(cover) == 
 check("the arrow's shaft is inked and its corner is not", (cover[9 * 16 + 8] > 0.5, cover[0]), (True, 0.0))
 made = base64.b64decode(draw.icon(cover, 16, 18, (255, 255, 255), 0.85))
 check("a button is a png of the size asked for", (made[:8], int.from_bytes(made[16:20], "big"), int.from_bytes(made[20:24], "big")), (b"\x89PNG\r\n\x1a\n", 16, 18))
-check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "forward", "plus", "reload", "stop"])
+check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "forward", "pick", "plus", "reload", "screenshot", "stop"])
 check("a tint is between the two colours", draw.mix((0, 0, 0), (200, 100, 50), 0.1), (20, 10, 5))
 
 wide, edges = draw.rim((8, 18), 40, 10, 4, 8, 1, (0, 0, 0), (90, 90, 90))
@@ -153,6 +153,36 @@ check("a title that fits is kept", termio.clip("hello", 5), "hello")
 check("a long one is cut with dots", termio.clip("hello world", 8), "hello...")
 check("a wide one is cut on a character", termio.clip("漢漢漢漢", 6), "漢...")
 check("a title cannot move the cursor", termio.plain("a\x1b[2Jb\nc\x07"), "a[2Jb c")
+
+import tempfile  # noqa: E402
+import pagetools  # noqa: E402
+found = {"tag": "td", "selector": "tr > td.w", "text": "Deposit due", "html": "<td class=\"w\">Deposit due</td>", "box": {"x": 1, "y": 2, "width": 90, "height": 40},
+         "url": "http://localhost:5173/bookings", "component": "Row", "file": "src/Row.tsx"}
+check("an agent is told what was picked", pagetools.told("pick", found).splitlines(),
+      ["<td> on http://localhost:5173/bookings", "selector: tr > td.w", "react: Row in src/Row.tsx", "text: Deposit due", "size: 90 x 40", "html:", "<td class=\"w\">Deposit due</td>"])
+check("and what one's own tool gave", pagetools.told("missing-alt", {"url": "http://a", "result": ["b.png"]}), 'Missing alt on http://a\n[\n  "b.png"\n]')
+check("characters that do not show are left out", pagetools.readable({"a": ["x\x1b[2J\u200b\u202ey\n\U000e0041z", 1]}), {"a": ["x[2Jy\nz", 1]})
+check("an address loses its password", pagetools.address("https://me:secret@a.dev:8/x?y#z"), "https://a.dev:8/x?y#z")
+with tempfile.TemporaryDirectory() as d:
+    os.environ["XDG_CONFIG_HOME"] = d
+    os.environ.pop("XDG_PICTURES_DIR", None)
+    check("no folder means no tools", pagetools.own(), {})
+    os.makedirs(pagetools.folder())
+    for name in ("links.js", "Bad.js", "notes.txt", "-x.js"):
+        with open(os.path.join(pagetools.folder(), name), "w") as f:
+            f.write("(page) => 1;\n")
+    check("a tool is a .js file with a plain name", list(pagetools.own()), ["links"])
+    check("its last semicolon is taken off", pagetools.script("links"), "(page) => 1")
+    with open(d + "/user-dirs.dirs", "w") as f:
+        f.write('XDG_PICTURES_DIR="$HOME/Bilder"\n')
+    check("pictures go where the desktop keeps them", pagetools.pictures(), os.path.expanduser("~/Bilder/Dactyl"))
+    names = [os.path.basename(pagetools.saved(d + "/p", "http://me:x@LocalHost:5173/../a", b"x")) for _ in range(2)]
+    check("named after the host and the time", [names[0][:15], names[0][-4:], "me" in names[0], names[0] != names[1]], ["localhost-5173-", ".png", False, True])
+    check("for this user only", [os.stat(d + "/p").st_mode & 0o777, os.stat(d + "/p/" + names[0]).st_mode & 0o777], [0o700, 0o600])
+    for _ in range(22):
+        pagetools.saved(d + "/p", "http://b", b"x")
+    pagetools.prune(d + "/p")
+    check("the newest are kept", len(os.listdir(d + "/p")), pagetools.KEPT)
 
 print("passed" if not bad else f"{bad} failed")
 sys.exit(1 if bad else 0)
