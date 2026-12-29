@@ -83,7 +83,7 @@ stdenv.mkDerivation (finalAttrs: {
         "System"
         "TerminalEmulator"
       ];
-      startupWMClass = "Dactyl";
+      startupWMClass = "herdr-app";
     })
   ];
 

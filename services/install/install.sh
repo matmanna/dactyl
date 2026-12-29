@@ -181,7 +181,7 @@ Exec=$bin/dactyl-app
 Icon=$share/client/clients/linux/assets/dactyl.png
 Terminal=false
 Categories=Development;System;TerminalEmulator;
-StartupWMClass=Dactyl
+StartupWMClass=herdr-app
 EOF
 fi
 
