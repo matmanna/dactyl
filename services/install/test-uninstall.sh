@@ -154,8 +154,17 @@ eq "the uninstall stops it" "$(there "$D/loaded")" no
 eq "and removes its file" "$(there "$AGENT")" no
 mkdir -p "$H/.claude" && onmac resume.py >/dev/null
 echo '<!-- mine -->' >>"$AGENT"
+: >"$D/launchctl.log"
 has "a changed file stays" "$(remove)" "left $AGENT"
 eq "but is stopped" "$(there "$D/loaded")" no
+has "and is not started at the next login" "$(cat "$D/launchctl.log")" "disable gui/$(id -u)/dev.dactyl.agent-resume"
+has "an install turns it on again" "$(onmac resume.py; tail -n 2 "$D/launchctl.log")" "enable gui/$(id -u)/dev.dactyl.agent-resume"
+fresh "a & <b>"
+AGENT="$H/Library/LaunchAgents/dev.dactyl.agent-resume.plist"
+onmac resume.py >/dev/null
+has "a path with characters that xml writes in another way" "$(onmac agents.py status)" '"reporter": {"ready": true, "on": true}'
+remove >/dev/null
+eq "is uninstalled too" "$(there "$AGENT")$(there "$D/loaded")" nono
 rm "$D/stubs/launchctl"
 
 fresh later

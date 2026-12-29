@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 SERVICE = "dactyl-agent-resume.service"
 LABEL = "dev.dactyl.agent-resume"
@@ -210,9 +211,11 @@ def switch_service(on):
 
 
 def reporter_ready(share):
+    script = f"{share}/dactyl-agent-resume.py"
     try:
-        ours = f"{share}/dactyl-agent-resume.py" in unit_file().read_text()
-    except OSError:
+        # a plist writes some characters of a path in another way
+        ours = script in (plistlib.loads(unit_file().read_bytes())["ProgramArguments"] if MAC else unit_file().read_text())
+    except (OSError, ValueError, KeyError, TypeError, ExpatError):
         return False
     return ours and shutil.which("launchctl" if MAC else "systemctl") is not None
 
