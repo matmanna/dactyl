@@ -22,6 +22,7 @@ globalThis.H = {
 };
 const { openInBrowser, startBrowser, pageCommand, pageTool } = await load("dactyl-web.js");
 const { isBrowser, pageState } = await load("dactyl-bar.js");
+const { asBlock, tabLabel } = await load("dactyl-icons.js");
 const reset = () => { Object.assign(world, { ran: [], calls: [], toasts: [], copied: [], reply: null, code: 0 }); };
 
 check("a pane is the browser by its process name", isBrowser({ foreground: { name: "dactyl-browser" } }));
@@ -32,9 +33,11 @@ const paged = (label, more) => pageState({ pid: 5, labels: { "dactyl.page": labe
 check("a program says its page is loading, then ready", paged("loading 5") === "loading" && paged("ready 9", { foreground: { pid: 9 } }) === "ready");
 check("what it said ends with the program", paged("loading 9", { foreground: { pid: 5 } }) === null);
 check("dactyl's browser shows a page before it says so", pageState({ pid: 5, foreground: { name: "dactyl-browser", pid: 5 } }) === "ready");
+check("a pane whose program ended shows none", pageState({ state: "finished", pid: 5, argv: ["/x/dactyl-browser"], labels: { "dactyl.page": "ready 5" } }) === null
+  && pageState({ state: "live", pid: 5, argv: ["/x/dactyl-browser"] }) === "ready");
+check("a pane that is not listed yet is no page", asBlock({ terminal: "t77", program: { key: "program", name: "sh" } }).page === undefined);
 check("a shell shows none", pageState({ pid: 5, labels: {} }) === null && pageState(null) === null);
 
-const { asBlock, tabLabel } = await load("dactyl-icons.js");
 world.terminals = [{ address: "t2", pid: 5, labels: { "dactyl.page": "loading 5", "dactyl.block": "Reader" } }];
 const reader = { pane: "p2", terminal: "t2", title: "Release notes", cwd: "/h/x", program: { key: "program", name: "python3" } };
 check("any program's page pane has the page's title and its state", asBlock(reader).program.name === "Release notes" && asBlock(reader).page === "loading", asBlock(reader));
@@ -94,6 +97,12 @@ check("the full page is asked for", world.calls[0].endsWith("page screenshot --f
 world.code = 3;
 await pageTool("tool", ["links"]);
 check("a tool with no page says so", world.toasts[0]?.title === "Page tool not started" && world.toasts[0].body === "No page is open in this tab", world.toasts);
+
+reset();
+world.remote = true;
+await pageTool("pick");
+await pageCommand("reload", {});
+check("pages of a session on another machine are not looked for here", !world.calls.length && world.toasts.map((n) => n.title).join() === "No element picked,Page not reloaded", world);
 
 reset();
 world.remote = true;

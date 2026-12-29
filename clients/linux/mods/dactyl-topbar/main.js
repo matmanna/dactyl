@@ -360,7 +360,7 @@ export default class DactylTopbar extends View {
       const progs = order.programs.length ? order.programs : [null];
       const state = markState(mostUrgent(agentStates(agentList.filter((a) => a.tab === tab.id)))?.state ?? tab.status ?? null, Boolean(shared("dactyl.unread")?.[tab.id]));
       this.hops.see(tab.id, state, cx, still);
-      return { id: tab.id, data: { tab, label, progs, ring, state, loading: asBlock(p)?.page === "loading", at } };
+      return { id: tab.id, data: { tab, label, progs, ring, state, loading: tabPanes.some((x) => asBlock(x)?.page === "loading"), at } };
     });
     const entries = this.slots.update(active?.id, shownTabs, cx, still);
     const { ids, widths, offset } = this.tabsAt();

@@ -60,6 +60,7 @@ export async function openLink(url, cx) {
   else exec("xdg-open", [url]).catch(() => {});
 }
 
+const ELSEWHERE = "This session is on another machine, and its pages cannot be reached from here.";
 const FAILED = { reload: "Page not reloaded", address: "Address not copied", outside: "Page not opened", pick: "No element picked", screenshot: "No screenshot made", tool: "Page tool not started" };
 
 // a tool of the page in the focused pane, else the first one in its tab. the pane hands the result to the agent beside it
@@ -67,6 +68,7 @@ export async function pageTool(what, more = []) {
   const to = targetFor(panes(), spaces());
   const near = inTab(to.pane?.tab, to.pane?.pane);
   try {
+    if (to.space?.machine) throw new Error(ELSEWHERE);
     const r = await dactyl(["page", what, ...more, "--send", `--among=${near.join(",")}`], { timeout: 15000 });
     if (r.code !== 0) throw new Error(lastLine(r));
   } catch (e) {
@@ -78,6 +80,7 @@ export async function pageTool(what, more = []) {
 export async function pageCommand(what, cx) {
   const to = targetFor(panes(), spaces());
   try {
+    if (to.space?.machine) throw new Error(ELSEWHERE);
     const r = await dactyl(["page", what, `--among=${inTab(to.pane?.tab, to.pane?.pane).join(",")}`], { timeout: 15000 });
     if (r.code !== 0) throw new Error(lastLine(r));
     if (what !== "address") return;

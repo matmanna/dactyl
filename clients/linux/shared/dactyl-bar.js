@@ -31,6 +31,7 @@ export const isBrowser = (terminal) => terminal?.foreground?.name === "dactyl-br
 
 // what the program in front said with `dactyl page state`: loading, ready, or null when it shows no page
 export function pageState(terminal) {
+  if (terminal?.state && terminal.state !== "live") return null;
   const [state, pid] = (terminal?.labels?.["dactyl.page"] ?? "").split(" ");
   if (state && Number(pid) === Number(terminal.foreground?.pid ?? terminal.pid)) return state;
   return isBrowser(terminal) ? "ready" : null;
