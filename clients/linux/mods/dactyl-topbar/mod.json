@@ -36,6 +36,7 @@
     { "title": "Screenshot page", "command": "dactyl-topbar.page_screenshot", "group": "Panes", "words": "browser web picture capture image agent" },
     { "title": "Screenshot full page", "command": "dactyl-topbar.page_screenshot_full", "group": "Panes", "words": "browser web picture capture image long agent" },
     { "title": "Float pane or dock it back", "command": "dactyl-topbar.float", "group": "Panes", "words": "floating window detach" },
+    { "title": "Open pane in its own window", "command": "dactyl-topbar.popout", "group": "Panes", "words": "pop out detach window manager monitor workspace tiling" },
     { "title": "Minimize floating window", "command": "dactyl-topbar.float_min", "group": "Panes", "words": "hide restore" },
     { "title": "Minimize all floating windows", "command": "dactyl-topbar.float_min_all", "group": "Panes", "words": "hide restore" },
     { "title": "Diagnostics", "command": "dactyl-topbar.diagnostics", "group": "Dactyl", "words": "status logs errors versions troubleshooting core" },
