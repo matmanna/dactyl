@@ -156,6 +156,9 @@ rex.block_type{
 ```
 
   - a program: choose `Another program...` there and type its command. the address takes the place of `{url}`, as one argument
+    - it is started once the window shows its pane, or after 2 seconds, so a question about kitty graphics at the start is answered. a program started with `dactyl split` has to wait by itself
+    - its pane counts as a page pane from the start, with the terminal's title as its name
+    - images are taken as data in the escape sequence. shared memory, files and temporary files are refused
 - show the page's title: set the terminal's title, `printf '\033]2;%s\033\\' "the title"`. the pane header and the tab show it
 - say what the page is doing: run `dactyl page state loading`, and `dactyl page state ready` once it is there
   - run it inside the pane. it holds until the program in front of that terminal ends, or says `dactyl page state none`

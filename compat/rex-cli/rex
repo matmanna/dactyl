@@ -1353,7 +1353,7 @@ def page_argv(value, url):
     argv = weblinks.command_argv(value, url)
     if not argv:
         raise Fail(NOT_FOUND, f"Error: {shown((weblinks.words(value) or [value])[0])} was not found on this computer")
-    return argv
+    return [sys.executable, "-B", weblinks.STARTER] + argv
 
 
 def page_title(value):

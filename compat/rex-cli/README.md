@@ -35,6 +35,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `--new` always opens another pane, `--check` says what the terminal can draw, `--print` prints the program and arguments and starts nothing
   - it takes the placement flags of `rex split`. not on another machine
 - `links [KEY VALUE]`, dactyl's own addition: where web links open. `open` is a block type, `outside` or a command with `{url}`; `outside` and `pane` are lists of hosts. kept in `~/.config/dactyl/links.json`
+  - a command is started by `pagestart.py`, which waits up to 2 seconds for a window to show the pane. before that, the terminal says it shows no images
 - `page reload`, `page address`, `page outside`, dactyl's own additions: for the page in a pane, the nearest one or the BLOCK named
   - `page state loading|ready|none` is for the program that shows the page
 - `open URL` follows `links` while the window is open, and uses `xdg-open` when it is not. `--among` is for the window: it prints what to do as json

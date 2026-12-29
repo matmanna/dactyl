@@ -449,8 +449,28 @@ eq "browser keeps to the rule too" "$(opened)" "https://accounts.google.com/logi
 has "and says why" "$(cat "$D/said")" "accounts.google.com is set to open in your own browser"
 R links open "surf here"
 eq "a command gets the address at its end" "$(J "d['open']" <"$D/config/dactyl/links.json")" "surf here {url}"
-eq "the address stays one word" "$(win "$HERE1" 'https://a.dev/$(id) x' | J "d['argv'][1:] == ['here', 'https://a.dev/' + chr(36) + '(id) x']")" "True"
-eq "open browser starts it without an address" "$(AT "$HERE1" open --among= | J "(d['argv'][1:], d['title'])")" "(['here'], 'surf')"
+eq "the address stays one word" "$(win "$HERE1" 'https://a.dev/$(id) x' | J "d['argv'][4:] == ['here', 'https://a.dev/' + chr(36) + '(id) x']")" "True"
+eq "open browser starts it without an address" "$(AT "$HERE1" open --among= | J "(d['argv'][3:], d['title'])")" "(['$D/bin/surf', 'here'], 'surf')"
+cat >"$D/starts" <<'EOF'
+# a terminal that shows no images until its second or later question, or never
+import os, pty, re, select, sys, time
+starter, late = sys.argv[1], int(sys.argv[2])
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ.pop("DC_TERMINAL_ID", None)
+    os.execv(sys.executable, [sys.executable, "-B", starter, "/bin/sh", "-c", "echo began $$ $1", "sh", "a b"])
+asked, out, end = 0, b"", time.time() + 15
+while b"began" not in out and time.time() < end:
+    if select.select([fd], [], [], 0.1)[0]:
+        out += os.read(fd, 4096)
+        while b"\x1b[c" in out:
+            asked, out = asked + 1, out.split(b"\x1b[c", 1)[1]
+            os.write(fd, (b"\x1b_Gi=31;OK\x1b\\" if late and asked >= late else b"") + b"\x1b[?62;22c")
+print(asked == late if late else asked > 2, re.sub(rb"\s+", b" ", out).strip().decode() == f"began {pid} a b")
+EOF
+STARTER="$(dirname "$REX")/pagestart.py"
+eq "a program starts once the terminal says it shows images" "$(timeout 30 python3 "$D/starts" "$STARTER" 3)" "True True"
+eq "and starts anyway when it never does" "$(timeout 30 python3 "$D/starts" "$STARTER" 0)" "True True"
 P_SAME="$(page "$D/wt/a/sub" "$SAME" same https://old.dev/)"
 P_FAR="$(page "$D/wt/b" "$FAR" far https://far.dev/)"
 sleep 1

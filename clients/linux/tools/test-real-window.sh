@@ -143,7 +143,17 @@ until_terminals() {
 # a stand-in for a browser program: it does what the docs ask of a block that shows pages, and draws nothing
 cat >"$D/bin/pages" <<EOF
 #!/usr/bin/env python3
-import json, os, socket, subprocess, sys
+import json, os, select, socket, subprocess, sys, termios, tty
+# a browser program asks about images first, and ends when there are none
+before = termios.tcgetattr(0)
+tty.setcbreak(0)
+os.write(1, b"\\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\\x1b\\\\\\x1b[c")
+got = b""
+while not got.endswith(b"c") and select.select([0], [], [], 2)[0]:
+    got += os.read(0, 4096)
+termios.tcsetattr(0, termios.TCSANOW, before)
+if b"_Gi=31;OK" not in got:
+    sys.exit("no images")
 def state(word):
     subprocess.run([sys.executable, "-B", "$REPO/compat/rex-cli/dactyl", "page", "state", word], check=True)
 folder = os.environ["XDG_RUNTIME_DIR"] + "/dactyl-browser"
@@ -168,7 +178,7 @@ dactyl links open "$D/bin/pages {url}" || fail "the links setting was not writte
 app do dactyl-topbar.open_url:https://a.example/one >/dev/null
 until_terminals 'len(ts) == 2 and any(t["title"] == "page https://a.example/one" and t["labels"].get("dactyl.page", "").startswith("loading ") for t in ts)' || fail "a link did not open the chosen program: $(terminals ts)"
 no_errors "with a page loading"
-echo "ok   a link opens the chosen program, which says its page is loading"
+echo "ok   a link opens the chosen program, which is told of images and says its page is loading"
 app do dactyl-topbar.open_url:https://a.example/two >/dev/null
 until_terminals 'len(ts) == 2 and any(t["title"] == "page https://a.example/two" for t in ts)' || fail "the open pane did not take the next link: $(terminals ts)"
 echo "ok   the next link goes to the same pane"

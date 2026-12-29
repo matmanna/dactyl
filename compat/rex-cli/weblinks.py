@@ -8,6 +8,7 @@ import socket
 import stat
 import subprocess
 
+STARTER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pagestart.py")
 BUILT_IN = "dev.dactyl.browser"
 OUTSIDE = "outside"
 KEYS = ("open", "outside", "pane")
@@ -243,8 +244,11 @@ def runs(rec, value, flavor):
     if not is_command(value):
         return flavor == value or value == BUILT_IN and front.get("name") == "dactyl-browser"
     name = os.path.basename((words(value) or [""])[0])
+    began = rec.get("argv") or []
+    if STARTER in began:
+        began = began[began.index(STARTER) + 1:]
     # a script is its interpreter's first argument
-    seen = [*(rec.get("argv") or [])[:2], *(front.get("argv") or [])[:2], front.get("name") or ""]
+    seen = [*began[:2], *(front.get("argv") or [])[:2], front.get("name") or ""]
     return name in [os.path.basename(s) for s in seen]
 
 
