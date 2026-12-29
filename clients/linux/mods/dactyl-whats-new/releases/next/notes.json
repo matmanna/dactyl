@@ -23,6 +23,9 @@
     "The browser pane has a toolbar of icons, round corners and sharp text on hi-dpi screens. A page that does not open says why.",
     "Pick an element in the browser pane, and the agent beside it gets its selector, text, html and picture.",
     "Take a screenshot of the visible page or the full page, from the toolbar, the command palette or dactyl page screenshot.",
-    "A javascript file in ~/.config/dactyl/page-tools/ adds a page command of your own."
+    "A javascript file in ~/.config/dactyl/page-tools/ adds a page command of your own.",
+    {
+      "text": "Scripts and agents can wait for what a plugin's block emits, and lists with columns, prefilled prompts and line numbers work in plugins written for Rex."
+    }
   ]
 }

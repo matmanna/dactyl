@@ -161,6 +161,20 @@ def coded(text):
     return "%s (status=%d code=%s)" % (text, STATUS[code], code) if code in STATUS else text
 
 
+def flavor_of(t):
+    """a block's type, read from the command line it was started with"""
+    argv = t.get("argv") or []
+    for program, word, flavor in zip(argv[:4], argv[1:], argv[2:]):
+        if word == "run" and os.path.basename(program) in ("plugins.py", "dactyl-block") and "/" not in flavor and not flavor.endswith(".lua"):
+            return flavor
+    return SHELL
+
+
+def of_blocks(name):
+    """is this event one that a plugin's block emits"""
+    return name == "block_event" or "." in name and not name.startswith(("terminal.", "dactyl.", TERMINAL + "."))
+
+
 def extra_kinds(names):
     """the extra notifications these event names need. clipboard only when a handler names it"""
     kinds = set()
@@ -459,6 +473,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         self.revision = 0
         self.events_conn = None
         self.plugin_changes = None
+        self.block_events = None
         self.extra_conns = []
         self.extra_kinds = set()
         self.core_gone = False
@@ -495,6 +510,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
             self.plugin_changes = plugins.changes()
         self.window_watch.want(names)
         self.subscribe_core()
+        if any(map(of_blocks, names)):
+            self.hear_blocks()
         kinds = extra_kinds(names) - self.extra_kinds
         if not kinds or "extra_events" not in self.features:
             return
@@ -509,6 +526,24 @@ class Host(rexasks.Asks, rexlayers.Layers):
         end = time.monotonic() + 5
         while not conn.ready and time.monotonic() < end and not self.core_gone:
             self.pump(0.2)
+
+    def hear_blocks(self):
+        if self.block_events is None and not self.machine:
+            self.block_events = blockapi.Listener()
+            self.sel.register(self.block_events, selectors.EVENT_READ, self.on_block_events)
+            self.on_block_events()
+
+    def on_block_events(self):
+        import plugins
+        for block, name, payload in self.block_events.heard():
+            addr = block["block_id"].partition(":")[2]
+            known = self.terms.get(addr)
+            if known is None:
+                try:
+                    known = self.core.call("terminal.get", {"terminal": addr})
+                except Failure:
+                    known = {}
+            self.emit(name, payload, addr, self.space_of(known), creator=plugins.creator_of(block["flavor"])[0])
 
     def messages(self, conn):
         fd = conn.proc.stdout.fileno()
@@ -559,12 +594,12 @@ class Host(rexasks.Asks, rexlayers.Layers):
             elif msg.get("method") == "event":
                 self.on_core_event(msg["params"])
 
-    def emit(self, name, payload, block_id=None, space=None, server=False):
+    def emit(self, name, payload, block_id=None, space=None, server=False, creator=TERMINAL):
         # a script hears its own session unless --all, and terminals that belong to none
         if space and not server and not self.hears(space, block_id is not None):
             return
         self.seq += 1
-        ev = dict(payload)
+        ev = dict(payload) if isinstance(payload, dict) else {}
         sid = "session:" + (space or self.home_session())
         ev["session_id"] = sid
         ev["payload"] = payload
@@ -576,9 +611,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
             names = [name]
         else:
             block_id = "block:" + block_id
-            ev.update({"type": "block_event", "block_id": block_id, "creator_name": TERMINAL, "name": name})
+            ev.update({"type": "block_event", "block_id": block_id, "creator_name": creator, "name": name})
             ctx["block_id"] = block_id
-            names = ["terminal." + name, TERMINAL + "." + name, "block_event"]
+            names = [creator + "." + name, "block_event"] + (["terminal." + name] if creator == TERMINAL else [])
         self.events.append({"seq": self.seq, "names": names, "ev": ev, "ctx": ctx})
         if len(self.events) > 4096:
             del self.events[:1024]
@@ -737,8 +772,12 @@ class Host(rexasks.Asks, rexlayers.Layers):
 
     def block_fields(self, t):
         labels = t.get("labels") or {}
+        flavor, creator = flavor_of(t), TERMINAL
+        if flavor != SHELL:
+            import plugins
+            creator = plugins.creator_of(flavor)[0]
         return {
-            "block_id": "block:" + str(t.get("address")), "creator_name": TERMINAL, "flavor": SHELL,
+            "block_id": "block:" + str(t.get("address")), "creator_name": creator, "flavor": flavor,
             "label": labels.get("rex.label") or t.get("name") or "shell", **self.host_of(t),
         }
 
@@ -797,6 +836,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
         if self.plugin_changes is not None:
             self.plugin_events()
             timeout = 0.25 if timeout is None else min(timeout, 0.25)
+        if self.block_events:
+            self.on_block_events()
+            timeout = self.block_events.RESCAN if timeout is None else min(timeout, self.block_events.RESCAN)
         if self.window_watch.on:
             self.window_watch.poll()
             timeout = 0.25 if timeout is None else min(timeout, 0.25)
@@ -1447,6 +1489,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
                 return self.window_call(name, args)
             return getattr(self, "session_" + name)(args)
         if method == "block.method":
+            # a script may call first and then wait for what the block emits
+            if self.boot.get("kind") not in ("report", "block"):
+                self.hear_blocks()
             return self.block_method(args)
         if method == "block.close":
             if args.get("window_id") and not args.get("block_id"):

@@ -1163,33 +1163,174 @@ function FRAME:hints(list)
   return drawn
 end
 
+local LIST = {}
+LIST.__index = LIST
+LIST.__tostring = function() return "rex.tui.list" end
+
+local function index_of(value, name, method)
+  if type(value) ~= "number" or value ~= value then
+    error("list:" .. method .. ": " .. name .. " must be a number, got " .. type(value), 3)
+  end
+  return math.floor(value)
+end
+
+function LIST:move(selected, n)
+  local at = index_of(selected == nil and self.selected or selected or 0, "selected", "move") + index_of(n, "n", "move")
+  return math.max(1, math.min(at, self.count))
+end
+
+-- x and y are cells of the block, as a mouse event gives them
+function LIST:at(x, y)
+  local row = index_of(y, "y", "at") - self._y
+  x = index_of(x, "x", "at") - self._x
+  if x < 1 or x > self.width or row < 1 or row > self.height then return nil end
+  local i = self.top + row - 1
+  return i <= self.count and i or nil
+end
+
+function LIST:scroll(n)
+  self.top = math.max(1, math.min(self.top + index_of(n, "n", "scroll"), self.count - self.height + 1))
+  self._scrolled = true
+end
+
+local function pieces(cell, out)
+  local mt = type(cell) == "table" and getmetatable(cell)
+  if mt == SPAN then out[#out + 1] = { cell.text, cell.sgr }
+  elseif type(cell) == "table" and mt ~= STYLE then
+    for _, part_of in ipairs(cell) do pieces(part_of, out) end
+  elseif type(cell) == "string" or type(cell) == "number" then out[#out + 1] = { tostring(cell), "" }
+  elseif cell ~= nil then
+    error("frame:list: a cell must be a string, a number, a span or a list of those, got "
+      .. (mt == STYLE and "a style, call it with the text" or type(cell)), 3)
+  end
+  return out
+end
+
+local function cells_of(item, columns_given)
+  if type(item) ~= "table" or getmetatable(item) == SPAN then return { item } end
+  if item.text ~= nil and item[1] == nil then
+    local style = item.style
+    return { setmetatable({ text = tostring(item.text), sgr = type(style) == "table" and style.sgr or style == "bold" and "1"
+      or style == "dim" and "2" or style == "reverse" and "7" or style == "accent" and "36" or "" }, SPAN) }
+  end
+  if not columns_given and item[2] ~= nil and not warned.list_columns then
+    warned.list_columns = true
+    rex.log("warn", "frame:list: rows of several cells need columns in rex")
+  end
+  return item
+end
+
+local function column_of(c, n)
+  if c == nil or c == "auto" then return {} end
+  if type(c) == "number" then return { width = math.max(0, math.floor(c)) } end
+  if type(c) ~= "table" then error("frame:list: column " .. n .. ' must be a width, "auto" or a table, got ' .. tostring(c), 3) end
+  for _, field in ipairs{ "width", "min_width", "max_width" } do
+    if c[field] ~= nil and type(c[field]) ~= "number" and not (field == "width" and c[field] == "auto") then
+      error("frame:list: column " .. n .. ": " .. field .. " must be a number, got " .. type(c[field]), 3)
+    end
+  end
+  if c.align ~= nil and c.align ~= "left" and c.align ~= "right" then
+    error("frame:list: column " .. n .. ': align must be "left" or "right"', 3)
+  end
+  return { width = type(c.width) == "number" and math.max(0, math.floor(c.width)) or nil, right = c.align == "right",
+    low = math.max(0, math.floor(c.min_width or 0)), high = c.max_width and math.floor(c.max_width) }
+end
+
+local function width_of(cell)
+  local width = 0
+  for _, piece in ipairs(pieces(cell, {})) do width = width + columns(piece[1]) end
+  return width
+end
+
+-- a longer list is measured by its rows in view, as making every row on each draw would be slow
+local MEASURED = 500
+
+local function widths_of(list, room, first, last, cells)
+  local out, loose, used = {}, {}, 0
+  for n, c in ipairs(list) do
+    out[n] = c.width or 0
+    if not c.width then loose[#loose + 1] = n end
+  end
+  if loose[1] then
+    for i = first, last do
+      local row = cells(i)
+      for _, n in ipairs(loose) do
+        if row[n] ~= nil then out[n] = math.max(out[n], width_of(row[n])) end
+      end
+    end
+  end
+  for _, n in ipairs(loose) do out[n] = math.max(list[n].low or 0, math.min(out[n], list[n].high or math.huge)) end
+  for n = 1, #out do used = used + out[n] + (n > 1 and 1 or 0) end
+  while used > room do
+    local widest
+    for _, n in ipairs(loose) do
+      if out[n] > math.max(1, list[n].low or 0) and (not widest or out[n] >= out[widest]) then widest = n end
+    end
+    if not widest then break end
+    out[widest], used = out[widest] - 1, used - 1
+  end
+  return out
+end
+
 function FRAME:list(t)
   if type(t) ~= "table" or type(t.items) ~= "table" then error("frame:list takes a table, as frame:list{ items = items }", 2) end
+  if t.columns ~= nil and type(t.columns) ~= "table" then
+    error("frame:list: columns must be a table, got " .. type(t.columns), 2)
+  end
   self._ops.used = true
   local rows, total = self.height, #t.items
-  if rows < 1 then return self end
   local chosen = tonumber(t.selected) or 0
   local place = self._left == 0 and self._top or self._top .. "," .. self._left
-  local top = self._scrolls[place] or 0
-  if chosen >= 1 then top = math.max(math.min(top, chosen - 1), chosen - rows) end
+  local before = getmetatable(t.last or 0) == LIST and t.last or nil
+  local top = before and before.top - 1 or self._scrolls[place] or 0
+  -- a list that was scrolled stays there until another item is selected
+  local held = before and before._scrolled and before.selected == t.selected
+  if chosen >= 1 and rows >= 1 and not held then top = math.max(math.min(top, chosen - 1), chosen - rows) end
   top = math.max(0, math.min(top, total - rows))
   self._scrolls[place] = top
-  for n = 1, math.min(rows, total - top) do
-    local i = top + n
-    local item = t.items[i]
-    if t.row then item = t.row(item, i) end
-    local text, style = item, nil
-    if type(item) == "table" then
-      if getmetatable(item) == SPAN then text, style = item.text, item
-      else text, style = item.text or "", item.style end
+  local list = setmetatable({ top = top + 1, height = rows, width = self.width, count = total, selected = t.selected,
+    _x = self._left, _y = self._top, _scrolled = held }, LIST)
+  if rows < 1 then return list end
+
+  local made = {}
+  local function cells(i)
+    if not made[i] then
+      local item = t.items[i]
+      if t.row then item = t.row(item, i) end
+      made[i] = cells_of(item, t.columns)
     end
-    if i == chosen then style = t.selected_style or { sgr = "7" } end
-    local sgr = type(style) == "table" and style.sgr or style == "bold" and "1" or style == "dim" and "2"
-      or style == "reverse" and "7" or style == "accent" and "36" or ""
-    if i == chosen then put_rows(self, n, 1, sgr) end
-    put(self, 1, n, tostring(text == nil and "" or text), sgr)
+    return made[i]
   end
-  return self
+  local last, count = math.min(total, top + rows), t.columns and #t.columns or 1
+  if not t.columns then
+    for i = top + 1, last do count = math.max(count, #cells(i)) end
+  end
+  local layout = {}
+  for n = 1, count do layout[n] = column_of(t.columns and t.columns[n], n) end
+  if count == 1 and not t.columns then layout[1].width = self.width end
+  local all = total <= MEASURED
+  local widths = widths_of(layout, self.width, all and 1 or top + 1, all and total or last, cells)
+  for i = top + 1, last do
+    local y, x, row = i - top, 1, cells(i)
+    for n = 1, count do
+      local left = widths[n]
+      local at = x
+      if layout[n].right and row[n] ~= nil then at = x + math.max(0, left - width_of(row[n])) end
+      for _, piece in ipairs(row[n] ~= nil and pieces(row[n], {}) or {}) do
+        if left < 1 then break end
+        local text = columns(piece[1]) > left and rex.text.truncate(piece[1], left) or piece[1]
+        put(self, at, y, text, piece[2])
+        at, left = at + columns(text), left - columns(text)
+      end
+      x = x + widths[n] + 1
+    end
+    if i == chosen then
+      local style = t.selected_style
+      put_rows(self, y, 1, type(style) == "table" and style.sgr or type(style) == "string" and cells_of{ text = "", style = style }[1].sgr
+        or "7", true)
+    end
+  end
+  return list
 end
 
 -- ---- the text field and the text view
@@ -1382,9 +1523,12 @@ end
 
 local function rows_of(v, width)
   if v.rows and v.width == width and v.wrapped == v.wrap then return v.rows end
-  local out = {}
-  for _, line in ipairs(v.lines) do broken(printable(line), width, v.wrap, out) end
-  v.rows, v.width, v.wrapped = out, width, v.wrap
+  local out, starts = {}, {}
+  for n, line in ipairs(v.lines) do
+    starts[#out + 1] = n
+    broken(printable(line), width, v.wrap, out)
+  end
+  v.rows, v.starts, v.width, v.wrapped = out, starts, width, v.wrap
   return out
 end
 
@@ -1426,13 +1570,18 @@ VIEW.__index = function(self, k)
   local v = views[self]
   if k == "text" then return v.text end
   if k == "wrap" then return v.wrap end
+  if k == "line_numbers" then return v.numbers end
   if k == "line_count" then return #v.lines end
   return view_methods[k]
 end
 VIEW.__newindex = function(self, k, value)
   local v = views[self]
   if k == "text" then return view_text(v, value, 2) end
-  if k ~= "wrap" then error('a text_view has no "' .. tostring(k) .. '" to set, only text and wrap', 2) end
+  if k == "line_numbers" then
+    v.numbers = value and true or false
+    return
+  end
+  if k ~= "wrap" then error('a text_view has no "' .. tostring(k) .. '" to set, only text, wrap and line_numbers', 2) end
   v.wrap = value and true or false
 end
 
@@ -1462,8 +1611,8 @@ function rex.tui.field(t)
 end
 
 function rex.tui.text_view(t)
-  t = known_fields("rex.tui.text_view", t, { text = true, wrap = true })
-  local v = { top = 0, height = 10, wrap = t.wrap ~= false }
+  t = known_fields("rex.tui.text_view", t, { text = true, wrap = true, line_numbers = true })
+  local v = { top = 0, height = 10, wrap = t.wrap ~= false, numbers = t.line_numbers and true or false }
   view_text(v, t.text ~= nil and t.text or "", 2)
   local self = setmetatable({}, VIEW)
   views[self] = v
@@ -1520,10 +1669,14 @@ function FRAME:text_view(view)
   self._ops.used = true
   if self.height < 1 or self.width < 1 then return end
   v.height = self.height
-  local rows = rows_of(v, self.width)
+  local gutter = v.numbers and #tostring(#v.lines) + 1 or 0
+  if gutter >= self.width then gutter = 0 end
+  local rows = rows_of(v, self.width - gutter)
   v.top = math.max(0, math.min(v.top, #rows - self.height))
   for i = 1, math.min(self.height, #rows - v.top) do
-    if rows[v.top + i] ~= "" then put(self, 1, i, rows[v.top + i], "") end
+    local number = gutter > 0 and v.starts[v.top + i]
+    if number then put(self, gutter - #tostring(number), i, tostring(number), DIM) end
+    if rows[v.top + i] ~= "" then put(self, gutter + 1, i, rows[v.top + i], "") end
   end
 end
 
@@ -1596,7 +1749,7 @@ rex.fs = {
   symlink = function(target, path) return fs("symlink", { target = target, path = path }) end,
   exists = function(path) return fs("exists", { path = path }) end,
   realpath = function(path) return fs("realpath", { path = path }) end,
-  home_dir = function() return fs("home") end,
+  home_dir = function() return answer(request("fs_home")) end,
   -- the configuration file's folder, and nil in a script
   script_dir = function()
     if boot.mode ~= "config" and MODE ~= "config" or not boot.config then return nil end
@@ -2842,14 +2995,16 @@ local function live_block(name, found, boot, listening, drive)
     if drawing then error("self:input: draw cannot wait", 2) end
     if type(opts) ~= "table" then error('self:input takes a table, as self:input{ title = "Filter" }, got ' .. type(opts), 2) end
     for k in pairs(opts) do
-      if k ~= "title" then rex.log("warn", "self:input: field " .. tostring(k) .. " is not supported and was ignored") end
+      if k ~= "title" and k ~= "text" then rex.log("warn", "self:input: field " .. tostring(k) .. " is not supported and was ignored") end
     end
+    local text = opts.text == nil and "" or opts.text
+    if type(text) ~= "string" and type(text) ~= "number" then error("self:input: text must be a string, got " .. type(text), 2) end
     if closing then return nil end
     start()
     asked = asked + 1
     local id, typed = asked, queue
     queue = {}
-    request("block_prompt", { id = id, title = tostring(opts.title or ""), typed = setmetatable(typed, ARRAY) })
+    request("block_prompt", { id = id, title = tostring(opts.title or ""), text = tostring(text), typed = setmetatable(typed, ARRAY) })
     while not closing do
       local m = draw_and_wait({ input = true })
       if m.kind == "input" and m.id == id then return m.value end

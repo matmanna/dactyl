@@ -443,14 +443,14 @@ class Block(plugins.Block):
             name, args = message.get("method"), message.get("args") or {}
         except (ValueError, AttributeError):
             return self.answer(conn, {"ok": False, "error": "expected a method"})
-        if message.get("info"):
+        if message.get("info") or message.get("subscribe"):
+            if message.get("subscribe"):
+                self.subscribers.add(conn)
             seen = self.joined or {}
             return self.answer(conn, {"ok": True, "block_id": self.block_id, "flavor": self.flavor, "core": self.core,
                                       "plugin": self.decl["name"], "creator": seen.get("creator"),
-                                      "api": {"methods": seen.get("methods") or {}, "events": seen.get("events") or {}}})
-        if message.get("subscribe"):
-            self.subscribers.add(conn)
-            return self.answer(conn, {"ok": True}, False)
+                                      "api": {"methods": seen.get("methods") or {}, "events": seen.get("events") or {}}},
+                               conn not in self.subscribers)
         if not isinstance(name, str):
             return self.answer(conn, {"ok": False, "error": "expected a method, info or subscribe"})
         if not self.joined or not self.host:
