@@ -142,7 +142,9 @@ loader.exec_module(pane)
 check("the page's scale follows the cell", [pane.fitting(cell) for cell in (None, (7, 16), (8, 18), (10, 25), (16, 36), (24, 54))], [1, 1, 1, 1.39, 2, 2])
 check("a move names the button that is down", [pane.holding(held) for held in (0, 1, 2, 4, 3)], ["none", "left", "right", "middle", "left"])
 left, steps = 120, []
-while left:
+for _ in range(9):
+    if not left:
+        break
     steps.append(pane.eased(left))
     left -= steps[-1]
 check("a notch is scrolled in smaller and smaller steps", (round(sum(steps), 6), steps == sorted(steps, reverse=True), 3 < len(steps) < 9), (120, True, True))
