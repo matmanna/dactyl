@@ -41,8 +41,8 @@ _web pages in a pane, next to the terminals that serve them_
   - a video that plays and is not muted keeps up to 30 a second for 10 minutes, also beside another pane. one in a frame of another page is not seen, and gets the rates above
   - a page that is still and changes now and then is drawn at once
 - with no window
-  - no pictures from 2.5 seconds on. 10 seconds later the page is hidden, like one in a tab at the back of a browser: it stops drawing and its timers slow down
-  - it keeps its connections. it is not frozen, so a dev server's page still reloads
+  - no pictures from 2.5 seconds on. 10 seconds later the page is hidden, like one in a tab at the back of a browser: it stops drawing, and chromium runs its timers less often
+  - it keeps its connections. it is not frozen, so what its server sends still reaches it
   - a page tool, a screenshot and an address handed over still work, and a window that comes back shows the page again
 - pick element: the element under the mouse gets an outline, a click picks it, and the agent beside the pane gets its selector, text, html and picture
   - the click never reaches the page: the pane tells the picker where the pointer is, and sends the page no mouse events meanwhile

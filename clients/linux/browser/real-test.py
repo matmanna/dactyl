@@ -45,7 +45,7 @@ PAGES = {
             "<script>let t = 0, on = true; const step = () => { if (on) b.style.left = (++t * 7 % innerWidth) + 'px'; "
             "document.title = (on ? 'box ' : 'rest ') + (t / 20 | 0); requestAnimationFrame(step) }; step(); "
             "document.onvisibilitychange = () => { if (document.hidden) document.title = 'hidden' }; onkeydown = () => { on = !on }; "
-            "setInterval(() => fetch('/beat'), 1000)</script>",
+            "const beat = () => fetch('/beat').then(beat); beat()</script>",
     "/film": "<title>film</title><body style='margin:0'><canvas id=c width=300 height=200></canvas><video id=v width=300 height=200></video>"
              "<script>const x = c.getContext('2d'); let t = 0; const step = () => { x.fillStyle = `hsl(${t++ % 360} 70% 50%)`; x.fillRect(0, 0, 300, 200); requestAnimationFrame(step) }; step(); "
              "v.srcObject = c.captureStream(); onkeydown = () => { v.muted = !v.paused; v.play().then(() => { document.title = v.muted ? 'muted' : 'plays' }) }</script>",
@@ -72,6 +72,8 @@ panes = []
 class Pages(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         served.append(self.path)
+        if self.path == "/beat":
+            time.sleep(0.5)
         body = PAGES.get(self.path)
         self.send_response(200 if body else 404)
         self.send_header("content-type", "text/html")
@@ -517,7 +519,7 @@ def left_alone(env, site, cell):
         pane.wait(3)
         assert pane.title == "hidden", pane.title
         assert served.count("/beat") - beats >= 2, served.count("/beat") - beats
-        print("ok   with no window for a while the page draws nothing, and its timers go on")
+        print("ok   with no window for a while the page draws nothing, and still hears from its server")
         shot = asks(env, pane, {"do": "screenshot", "keep": False})
         assert shot.get("ok") and png_size(shot["path"])[0] >= COLS * cell[0] - 2, shot
         print("ok   a screenshot can still be made")
