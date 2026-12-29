@@ -466,7 +466,8 @@ def looks_and_works(env, site):
         pane.keys(b"\x0c")
         pane.keys(f"localhost:{closed}/a\r".encode())
         pane.until("an address nothing listens at is said in words", lambda: f"Nothing is listening at localhost:{closed}.".encode() in pane.out)
-        assert pane.title == f"localhost:{closed}", pane.title
+        # the words are drawn before the title is set
+        pane.until("and its title is the place", lambda: pane.title == f"localhost:{closed}", 5)
         pane.keys(b"\x1b,")
         pane.until("and back leaves it", lambda: (pane.title or "").startswith(("tools", "chose")))
         pane.keys(b"\x17")
