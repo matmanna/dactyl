@@ -20,7 +20,7 @@ globalThis.H = {
   focused: () => null, window: () => ({ visible: true, active: true, ...world.window, platform: "linux", buttons: false }), checking: () => true,
   home: () => "/h", appHome: () => "/a", props: () => ({}), updates: () => null,
   nextCommand: () => new Promise(() => {}), exec: async () => ({ code: 1, stdout: "", stderr: "" }), readTextFile: async () => null, writeTextFile: async () => {},
-  run: () => {}, openOverlay: () => "", closeOverlay: () => {}, notify: () => {}, fetch: async () => null,
+  run: () => {}, openOverlay: () => "", closeOverlay: () => {}, setWindowTitle: () => {}, notify: () => {}, fetch: async () => null,
 };
 
 const clock = fakeClock();

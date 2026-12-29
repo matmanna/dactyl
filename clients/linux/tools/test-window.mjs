@@ -1,5 +1,5 @@
 // run: node clients/linux/tools/test-window.mjs
-import { eachOnce, tabsInBar, unlistedSession, dismissedByThisPress, paneLabel } from "../shared/dactyl-bar.js";
+import { windowTitle, eachOnce, tabsInBar, unlistedSession, dismissedByThisPress, paneLabel } from "../shared/dactyl-bar.js";
 import { noticeOf } from "../shared/dactyl-notice.js";
 import { eq, finish } from "./harness.mjs";
 
@@ -43,5 +43,7 @@ eq("a finished agent that said nothing", noticeOf({ title: "x" }, { where: "web"
 eq("an error with nowhere to go can be copied", noticeOf({ title: "t", body: "boom", level: "error" }, null).copy, "boom");
 eq("an error that goes somewhere cannot", noticeOf({ title: "t", body: "boom", level: "error", action: { name: "a" } }, null).copy, null);
 eq("a machine login offers the command", noticeOf({ body: "box needs login; run hc machine login box" }, null).copy, "hc machine login box");
+
+eq("the desktop's window list names the session", [windowTitle("web"), windowTitle(null)], ["web - Dactyl", "Dactyl"]);
 
 finish();

@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, focused, layoutOptions, settings } from "herdr";
+import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, focused, layoutOptions, settings, setWindowTitle } from "herdr";
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
@@ -21,7 +21,7 @@ import { SelectionWatch } from "./dactyl-selection.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
-import { tabsInBar } from "./dactyl-bar.js";
+import { tabsInBar, windowTitle } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
@@ -280,6 +280,8 @@ export default class DactylTopbar extends View {
     const rexId = serverIdOf(active);
     const machineName = (m) => (rexId ? serverName(rexId) : m ? m : here.pending ? "" : here.laptop ? "This laptop" : "This computer");
     const project = active?.name ?? (active?.folder ? active.folder.split("/").pop() : "session");
+    const title = windowTitle(active ? project : null);
+    if (title !== this.title && !checking()) setWindowTitle(this.title = title);
     const inBar = tabsInBar({
       always: layoutOptions().bar_tabs === "always",
       shown: sidebarShown(),
