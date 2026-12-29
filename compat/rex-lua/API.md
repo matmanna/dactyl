@@ -145,7 +145,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | option `shell` | `sh`, `bash`, `zsh`, `fish` or a path. `none` starts `command` itself | works |
 | option `cwd` | same. default is where `dactyl-lua` runs | works |
 | option `initial_input` | typed once the terminal starts; a line ending in return is pasted and submitted | works |
-| option `exit = { on_completion = false }` | the finished terminal stays (`rm` off) | works |
+| option `exit = { on_completion = false }` | the finished terminal stays (`rm` off), and `format` still reads it | partial: the window does not draw a finished terminal, so its pane goes from the tab or layer |
 | `host` beside `flavor` | the terminal runs on that machine, by the host's id or label, and stays in this session. the block has `host` and `availability`, and keeps its place while the machine is out of reach | partial: terminals only. with dactyl-core there, a terminal of that core. with a rex server there, a terminal of that server, shown through `compat/rex-bridge`: `env`, `cwd`, `command`, `shell` and `initial_input` are passed on, `exit` is not. with neither, a plain ssh connection that says so, whose programs end with it |
 | option `size = { columns, rows }` | the size it starts with | works |
 | option `env` | passed to the terminal | works: a dactyl addition |
