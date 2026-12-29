@@ -517,7 +517,9 @@ pub struct AttachParams {
     #[arg(skip)]
     #[serde(default)]
     pub display: crate::viewers::Display,
-    /// Join passively. With no leader, take control only if the grid matches or has never been set.
+    /// Join passively. With no leader, take control if the grid matches or has never been set, or if
+    /// nobody else is attached and no client that lost its connection is still expected back. Also take
+    /// it from a viewer of the same connection that was handed it and was never typed in or focused.
     #[arg(skip)]
     #[serde(default)]
     pub resumed: bool,

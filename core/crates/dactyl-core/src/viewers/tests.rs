@@ -120,3 +120,89 @@ fn a_writer_with_no_repaint_waiting_does_not_wait_for_the_state_lock() {
     drop(core);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_lone_viewer_and_the_last_to_lead_get_the_size_back() {
+    let root = crate::test_tmp().join(format!("dcore-vacant-{}", crate::platform::random_hex()));
+    let paths = crate::paths::Paths {
+        socket: root.join("core.sock"),
+        holder_socket: root.join("holder.sock"),
+        state: root.clone(),
+        config: root.join("config.toml"),
+    };
+    paths.create_dirs().unwrap();
+    let core = Core::start(paths, crate::api::CoreInfo { id: "test".into(), name: "test".into() }).unwrap();
+    let id = {
+        let mut st = core.lock();
+        let new = crate::terminals::NewTerminal { argv: vec!["sh".into()], cols: 80, rows: 24, ..Default::default() };
+        let id = st.reg.create(new, 0).unwrap();
+        st.screens.insert(id, ghostty_vt::Terminal::new(80, 24, 1 << 20));
+        id
+    };
+    let attach = |conn: &Arc<Conn>, cols, resumed| {
+        let request = AttachRequest {
+            observe: false,
+            resize_notifications: false,
+            size_control: true,
+            history: 0,
+            size: (cols, 24),
+            display: Display::default(),
+            resumed,
+        };
+        core.attach(conn, id, request).unwrap()
+    };
+    let cols = || core.lock().screens[&id].size().0;
+    let wait_out = || {
+        let mut st = core.lock();
+        let (at, _) = st.vacant.get_mut(&id).expect("nobody leads");
+        *at = at.checked_sub(RETURN).unwrap();
+        core.fill_vacant(&mut st, id);
+    };
+    let (window, phone) = (Arc::new(Conn::default()), Arc::new(Conn::default()));
+
+    let first = attach(&window, 80, false);
+    core.detach(&window, Some(first));
+    let second = attach(&window, 100, true);
+    assert_eq!(cols(), 100, "a view closed and drawn again at another size");
+    let third = attach(&window, 110, true);
+    core.detach(&window, Some(second));
+    assert_eq!(cols(), 110, "also when the new one is there before the old one is closed");
+    let second = attach(&window, 100, true);
+    core.detach(&window, Some(third));
+    assert_eq!(cols(), 100);
+
+    attach(&window, 90, true);
+    core.detach(&window, Some(second));
+    let second = attach(&window, 100, true);
+    assert_eq!(cols(), 100, "a view that was given the lead and never detached");
+    core.viewer_focus(&window, second, true);
+    let peek = attach(&window, 60, true);
+    assert_eq!(cols(), 100, "a second view does not take a lead that a person gave");
+    core.detach(&window, Some(peek));
+    assert_eq!(cols(), 100);
+
+    let on_phone = attach(&phone, 50, false);
+    assert_eq!(cols(), 50);
+    core.detach(&phone, Some(on_phone));
+    assert_eq!(cols(), 100, "the client that led before gets the size back");
+
+    attach(&phone, 50, false);
+    core.detach(&phone, None);
+    assert_eq!(cols(), 50, "a lost connection may come back");
+    let again = attach(&phone, 50, true);
+    assert!(core.lock().viewers[&id].last().unwrap().leads);
+    core.viewer_focus(&phone, again, true);
+    core.detach(&phone, None);
+    wait_out();
+    assert_eq!(cols(), 100, "it did not");
+
+    core.detach(&window, None);
+    let passive = attach(&window, 120, true);
+    assert_eq!(cols(), 100, "too early to say the old one is gone");
+    wait_out();
+    assert_eq!(cols(), 120);
+    core.detach(&window, Some(passive));
+    core.detach(&window, Some(second));
+    drop(core);
+    let _ = std::fs::remove_dir_all(root);
+}

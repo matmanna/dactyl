@@ -2498,7 +2498,7 @@
       "name": "Apache-2.0"
     },
     "title": "dactyl-core",
-    "version": "0.1.27"
+    "version": "0.1.28"
   },
   "methods": [
     {
@@ -4052,12 +4052,12 @@
           }
         },
         {
-          "description": "Join passively. With no leader, take control only if the grid matches or has never been set.",
+          "description": "Join passively. With no leader, take control if the grid matches or has never been set, or if\nnobody else is attached and no client that lost its connection is still expected back. Also take\nit from a viewer of the same connection that was handed it and was never typed in or focused.",
           "name": "resumed",
           "required": false,
           "schema": {
             "default": false,
-            "description": "Join passively. With no leader, take control only if the grid matches or has never been set.",
+            "description": "Join passively. With no leader, take control if the grid matches or has never been set, or if\nnobody else is attached and no client that lost its connection is still expected back. Also take\nit from a viewer of the same connection that was handed it and was never typed in or focused.",
             "type": "boolean"
           }
         },

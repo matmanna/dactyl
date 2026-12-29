@@ -36,6 +36,10 @@ pub struct Viewer {
     resize_notifications: bool,
     size_control: bool,
     leads: bool,
+    /// When it last took the lead, if it ever did.
+    led: Option<Instant>,
+    /// When it was handed the lead, until it is typed in, focused or resized.
+    given: bool,
     repaint_pending: bool,
     size: (u16, u16),
     display: Display,
@@ -50,6 +54,9 @@ pub(crate) struct Facts {
     display: Display,
     pub size: Option<proto::Size>,
 }
+
+/// How long a grid waits for a leader that lost its connection.
+const RETURN: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub(crate) type RecoveryPaints = [Option<Vec<u8>>; 2];
 
@@ -129,6 +136,8 @@ impl Core {
             resize_notifications: req.observe && req.resize_notifications && !req.size_control,
             size_control: req.size_control,
             leads: false,
+            led: None,
+            given: false,
             repaint_pending: false,
             size: req.size,
             display: req.display,
@@ -137,6 +146,15 @@ impl Core {
         });
         if claim {
             self.apply_size(&mut st, id, index);
+        } else if !req.observe {
+            // a view closed while it is still being attached is never detached by herdr-app
+            let given = |v: &&mut Viewer| v.leads && v.given && Arc::ptr_eq(&v.conn, conn);
+            if let Some(stale) = st.viewers.get_mut(&id).into_iter().flatten().find(given) {
+                stale.leads = false;
+                self.hand_on(&mut st, id, Some(conn));
+            } else if self.returns_over(&st, id) {
+                self.hand_on(&mut st, id, Some(conn));
+            }
         }
         let paint = first_paint(&st, id, req.history, req.size_control);
         let t = &st.reg.terminals[&id];
@@ -365,6 +383,7 @@ impl Core {
             return None;
         }
         f(v);
+        v.given = false;
         self.apply_size(st, id, index);
         Some(id)
     }
@@ -389,6 +408,7 @@ impl Core {
             }
             st.viewers.get_mut(&id).unwrap()[index].answers.input(bytes, true)
         } else {
+            viewer.given = false;
             let input = viewer.answers.input(bytes, false);
             self.apply_size(&mut st, id, index);
             input
@@ -450,15 +470,53 @@ impl Core {
         }
     }
 
+    /// Whether a client that lost its connection, or this core, has had time to come back and lead.
+    fn returns_over(&self, st: &State, id: u32) -> bool {
+        match st.vacant.get(&id) {
+            Some(&(at, dropped)) => !dropped || at.elapsed() >= RETURN,
+            None => self.started.elapsed() >= RETURN,
+        }
+    }
+
+    /// With no leader, one is chosen: the newest view of the client that just opened or closed one (`by`),
+    /// as it draws a view again at a new size, else the viewer that led last, else the only one there is.
+    fn hand_on(&self, st: &mut State, id: u32, by: Option<&Arc<Conn>>) {
+        let viewers = st.viewers.get(&id).map(Vec::as_slice).unwrap_or_default();
+        if viewers.iter().any(|v| v.leads) {
+            return;
+        }
+        let sized = || viewers.iter().enumerate().filter(|(_, v)| !v.observe && v.size.0 > 0 && v.size.1 > 0);
+        let next = by
+            .and_then(|conn| sized().rfind(|(_, v)| Arc::ptr_eq(&v.conn, conn)))
+            .or_else(|| sized().filter(|(_, v)| v.led.is_some()).max_by_key(|(_, v)| v.led))
+            .or_else(|| sized().next().filter(|_| sized().count() == 1));
+        if let Some(index) = next.map(|(index, _)| index) {
+            self.apply_size(st, id, index);
+            st.viewers.get_mut(&id).expect("has a leader")[index].given = true;
+        }
+    }
+
+    /// Terminals whose leader is gone for good, looked at with the foreground.
+    pub(crate) fn fill_vacant(&self, st: &mut State, id: u32) {
+        let since = st.vacant.get(&id).map_or(self.started, |&(at, _)| at);
+        if since.elapsed() >= RETURN {
+            self.hand_on(st, id, None);
+        }
+    }
+
     /// A viewer left (`channel` = None: the whole connection went away).
     pub fn detach(&self, conn: &Arc<Conn>, channel: Option<u32>) {
         let mut st = self.lock();
         self.unsubscribe(&mut st, conn, channel);
         let mut touched = Vec::new();
+        let mut vacated = Vec::new();
         for (id, vs) in st.viewers.iter_mut() {
             let mut answering_left = false;
             vs.retain(|v| {
                 let leaves = Arc::ptr_eq(&v.conn, conn) && channel.is_none_or(|c| c == v.channel);
+                if leaves && v.leads {
+                    vacated.push(*id);
+                }
                 answering_left |= leaves && !v.observe;
                 !leaves
             });
@@ -467,6 +525,12 @@ impl Core {
             }
         }
         st.viewers.retain(|_, vs| !vs.is_empty());
+        for id in vacated {
+            st.vacant.insert(id, (Instant::now(), channel.is_none()));
+            if channel.is_some() {
+                self.hand_on(&mut st, id, Some(conn));
+            }
+        }
         crate::extras::viewers_changed(self, &mut st);
         for id in touched {
             self.answer_display_change(&mut st, id, false);
@@ -498,6 +562,9 @@ impl Core {
             let leads = leader == i;
             let changed = v.leads != leads;
             v.leads = leads;
+            if leads {
+                v.led = Some(Instant::now());
+            }
             if v.size_control {
                 if resized || changed {
                     v.conn.with(|out| out.size_marker(v.channel, wire::SIZE_CONTROL, &v.size_notice(cols, rows)));

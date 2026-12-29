@@ -61,6 +61,8 @@ pub struct State {
     /// One deadline per terminal; image streams replace it instead of spawning timers.
     pub image_deadlines: HashMap<u32, (u64, tokio::time::Instant)>,
     pub viewers: HashMap<u32, Vec<Viewer>>,
+    /// When the last leader left, and whether its connection was lost.
+    pub vacant: HashMap<u32, (Instant, bool)>,
     pub events: crate::events::Events,
     pub gates: HashMap<u32, crate::input::Gate>,
     pub queues: HashMap<u32, Arc<tokio::sync::Mutex<()>>>,
@@ -421,6 +423,7 @@ impl Core {
             relay.flush(screen);
         }
         self.queue_resize_paints(st, id, None);
+        st.vacant.remove(&id);
         for v in st.viewers.remove(&id).unwrap_or_default() {
             v.conn.with(|out| out.finish(v.channel, end.to_string().as_bytes()));
         }
