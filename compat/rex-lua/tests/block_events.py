@@ -155,17 +155,28 @@ check("a list of blocks says what made each", (kinds.get(tally), kinds.get(light
     "test.tally test.tally.counter", "test.signal test.signal.light",
     "com.superlogical.terminal com.superlogical.terminal.shell"), (kinds, err))
 
-# opened, restarted and ended while something listens
+# opened, ended and restarted while something listens
 late = Running("late", sys.executable, "-B", REX, "events", "-s", "orchard", "--json")
 time.sleep(1)
 new = made(one["block_ids"][0], "test.tally.counter")
 time.sleep(0.6)
 call(new, "bump")
 check("a block opened later is heard", late.has(new) and late.has('"name":"bumped"'), late.text())
+rex("block", "send-key", "-b", new, "b")
+check("and what a key of it does", late.has('"n":2'), late.text())
 rex("block", "close", new)
 time.sleep(0.6)
 call(tally, "bump")
 check("the others are heard after one ends", late.has('"n":5'), late.text())
+path = blockapi.find(tally.partition(":")[2])[0]
+before = os.stat(path).st_ctime_ns
+with open(os.path.join(config, "init.lua"), "a") as f:
+    f.write("-- changed\n")
+check("a changed file restarts the block on a new socket", until(lambda: os.path.exists(path) and os.stat(path).st_ctime_ns != before))
+until(lambda: call(tally, "heard") == {"lights": 0, "last": ""})
+time.sleep(0.6)
+call(tally, "bump")
+check("a block that restarted is heard", late.has('"n":6'), late.text())
 
 # sockets that are not a block of this core
 folder = blockapi.socket_dir()
@@ -181,9 +192,36 @@ conn.sendall(b'{"ok": true, "core": "/elsewhere", "block_id": "%s", "flavor": "t
              b'{"event": "bumped", "payload": {"n": 99}}\n' % tally.encode())
 time.sleep(0.4)
 call(tally, "bump")
-check("a block that ended without a word does no harm", late.has('"n":6'), late.text())
+check("a block that ended without a word does no harm", late.has('"n":7'), late.text())
 check("a block of another core is not heard", '"n":99' not in late.end(), late.text())
 quiet.close()
+
+# a core whose socket is named in config.toml, beside the first one
+own = os.path.join(os.getcwd(), "own")
+os.makedirs(os.path.join(own, "config", "dactyl-core"))
+shutil.copytree(config, os.path.join(own, "config", "dactyl"))
+os.mkdir(os.path.join(own, "run"), 0o700)
+with open(os.path.join(own, "config", "dactyl-core", "config.toml"), "w") as f:
+    f.write("socket = %s\n" % json.dumps(os.path.join(own, "run", "own.sock")))
+kept = dict(os.environ)
+os.environ.update(XDG_CONFIG_HOME=os.path.join(own, "config"), XDG_STATE_HOME=os.path.join(own, "state"))
+core = json.loads(run("dcore", "server", "status", "--json")[1])["pid"]
+try:
+    check("config.toml chooses the other core", "orchard" not in json.dumps(rexj("ls", "--json")))
+    block = made(rexj("new", "cove", "--json", "--", "sleep", "600")["block_ids"][0], "test.tally.counter")
+    listening = {"rex events": Running("own-events", sys.executable, "-B", REX, "events", "--all", "--json"),
+                 "rex.wait": script("own-wait", 'print("n is", rex.wait("test.tally.bumped", nil, 10).n)', "-s", "cove")}
+    time.sleep(1.5)
+    check("a method of a block there", call(block, "bump") == 1)
+    check("rex events there", listening["rex events"].has('"name":"bumped"'), listening["rex events"].text())
+    check("rex.wait there", listening["rex.wait"].has("n is"), listening["rex.wait"].text())
+    for listener in listening.values():
+        listener.end()
+    rex("kill", "cove")
+finally:
+    os.kill(core, signal.SIGTERM)
+    os.environ.clear()
+    os.environ.update(kept)
 
 for session in ("orchard", "harbor"):
     rex("kill", session)

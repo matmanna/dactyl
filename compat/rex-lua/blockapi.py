@@ -7,6 +7,8 @@ import selectors
 import socket
 import time
 
+import coreconn
+
 
 def socket_dir():
     runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
@@ -14,7 +16,7 @@ def socket_dir():
 
 
 def core_path():
-    ours = os.environ.get("DC_SOCKET")
+    ours = os.environ.get("DC_SOCKET") or coreconn.config_socket(os.environ)
     if not ours:
         runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
         ours = os.path.join(runtime, "dactyl-core", (os.environ.get("DC_SESSION") or "default") + ".sock")

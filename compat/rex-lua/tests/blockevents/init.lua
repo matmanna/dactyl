@@ -14,6 +14,6 @@ rex.block_type{
     end,
     heard = function(self) return { lights = self.cache.lights or 0, last = self.cache.last or "" } end,
   },
-  keys = { b = function(self) self:call("bump") end },
+  keys = { b = "bump" },
   draw = function(self, frame) frame:print(1, 1, "count ", self.state.n or 0) end,
 }
