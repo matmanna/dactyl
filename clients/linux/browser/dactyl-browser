@@ -20,6 +20,7 @@ import shutil
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import termios
@@ -101,6 +102,18 @@ def hand_over(url, pid=None):
     return False
 
 
+def close_pane():
+    """the window runs a pane's program inside a shell that stays. a pane made for the browser goes with it"""
+    ident, core = os.environ.get("DC_TERMINAL_ID"), shutil.which("dcore") or shutil.which("dactyl-core")
+    try:
+        with open(f"/proc/{os.getppid()}/cmdline", "rb") as f:
+            shell = f.read().split(b"\0")
+    except OSError:
+        return
+    if ident and core and os.getppid() == os.getsid(0) and os.fsencode(sys.argv[0]) in shell:
+        subprocess.run([core, "kill", ident], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+
 def holding(held):
     """the button chromium wants named on a move while it is down"""
     return next((name for name, bit in HELD.items() if held & bit), "none")
@@ -152,6 +165,7 @@ class Browser:
         self.repaint = False
         self.running = True
         self.code = 0
+        self.left = False
         self.spare = None
         self.keys = termio.Input()
 
@@ -256,7 +270,7 @@ class Browser:
 
     def close_tab(self, tab):
         if len(self.tabs) <= 1:
-            self.running = False
+            self.running, self.left = False, True
             return
         self.send("Target.closeTarget", {"targetId": tab.target})
 
@@ -562,7 +576,7 @@ class Browser:
         elif mods == CTRL and char == "w":
             self.close_tab(tab)
         elif mods == CTRL and char == "q":
-            self.running = False
+            self.running, self.left = False, True
         elif mods in (CTRL, ALT) and name in ("pageup", "pagedown") and len(self.tabs) > 1:
             step = -1 if name == "pageup" else 1
             self.show(self.tabs[(self.tabs.index(tab) + step) % len(self.tabs)].target)
@@ -810,6 +824,8 @@ class Browser:
                 shutil.rmtree(self.spare, ignore_errors=True)
         if self.code:
             sys.stderr.write("dactyl-browser: chromium stopped\n")
+        elif self.left:
+            close_pane()
         return self.code
 
     def failed(self):
