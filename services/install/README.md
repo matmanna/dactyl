@@ -154,7 +154,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - an icon in applications and the dock: the window is opened with `dactyl-app`, and macos calls it Herdr
   - a click on a notification that opens its terminal: macos gives that to signed apps only
   - ports of a program that left its terminal's process tree, when macos hides the environment of that program
-  - for lua plugins, the memory limit and the block on gaining privileges that linux gives them
+  - for lua scripts and plugins, some of what linux adds: the memory limit, no new privileges, and an end with their host when that is killed
   - knowing that another app is full screen, and the system's reduce motion setting
 - `test-macos.sh` runs on linux with stand-ins for macos, dactyl-core and the window app
 - `.github/workflows/macos.yml` runs on a github mac (macos 15, apple silicon) when a pull request gets the `macos` label, and by hand. nothing here has run on another mac

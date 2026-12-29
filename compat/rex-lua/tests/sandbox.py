@@ -146,7 +146,7 @@ for interpreter in ("luajit", "lua5.1", "lua"):
     wrong = {k: v for k, v in found.items() if v is not True}
     check("escapes are refused on " + interpreter, p.returncode == 0 and len(found) >= 13 and not wrong, wrong or p.stderr)
 
-p = script("native.lua", 'return { loadlib = type(package.loadlib("libc.so.6", "system")) }', {"DACTYL_LUA_NATIVE": "1"})
+p = script("native.lua", 'return { loadlib = type(package.loadlib("%s", "system")) }' % ("/usr/lib/libSystem.B.dylib" if MAC else "libc.so.6"), {"DACTYL_LUA_NATIVE": "1"})
 check("native=1 allows loading native code", result(p).get("loadlib") == "function", p.stderr)
 
 ENV = 'return { token = os.getenv("GH_TOKEN"), key = os.getenv("ANTHROPIC_API_KEY"), agent = os.getenv("SSH_AUTH_SOCK"), plain = os.getenv("PLAIN") }'
@@ -188,7 +188,7 @@ if not MAC:
     check("file size limit", limit("Max file size") == str(4096 << 20), limits)
     check("no forking", limit("Max processes") == "0", limits)
 
-if shutil.which("luajit") and os.getuid():
+if not MAC and shutil.which("luajit") and os.getuid():
     p = script("fork.lua", '''local ffi = require("ffi") ffi.cdef("int fork(void); void _exit(int);")
 local pid = ffi.C.fork() if pid == 0 then ffi.C._exit(0) end return pid''',
                {"DACTYL_LUA_NATIVE": "1", "DACTYL_LUA_BIN": shutil.which("luajit")})
@@ -204,10 +204,12 @@ for name, code in (("loop.lua", "while true do end"), ("timer.lua", "rex.after(0
 p = script("sleeper.lua", "local n = 0 local t t = rex.every(0.5, function() n = n + 1 if n == 8 then t:cancel() print('slept') end end)", short)
 check("a script that mostly sleeps is not ended", p.returncode == 0 and "slept" in p.stdout, p.stderr)
 
-p = script("hog.lua", PID + 'local t = {} for i = 1, 1e9 do t[i] = string.rep("x", 1e6) .. i end',
-           {"DACTYL_LUA_MEMORY_MB": "200"})
-check("memory growth is stopped", p.returncode != 0 and "not enough memory" in p.stderr, (p.returncode, p.stderr))
-check("no interpreter is left after memory", gone("pid"))
+# macos holds a process to no memory limit
+if not MAC:
+    p = script("hog.lua", PID + 'local t = {} for i = 1, 1e9 do t[i] = string.rep("x", 1e6) .. i end',
+               {"DACTYL_LUA_MEMORY_MB": "200"})
+    check("memory growth is stopped", p.returncode != 0 and "not enough memory" in p.stderr, (p.returncode, p.stderr))
+    check("no interpreter is left after memory", gone("pid"))
 
 p = script("big.lua", PID + 'local f = io.open("big", "w") for i = 1, 100 do f:write(string.rep("x", 1e5)) f:flush() end',
            {"DACTYL_LUA_FILE_MB": "1"})
@@ -291,74 +293,83 @@ rex.after(0, again)''')
 check("a timer that is always due does not keep events out", p.stdout.split() == ["true", "true"], (p.stdout, p.stderr))
 
 write("orphan.lua", PID + "while true do end")
-os.remove("pid")
+if not MAC:
+    os.remove("pid")
 host = subprocess.Popen([LUA, "do", "./orphan.lua"], stdin=subprocess.DEVNULL)
 end = time.monotonic() + 8
 while not (os.path.exists("pid") and os.path.getsize("pid")) and time.monotonic() < end:
     time.sleep(0.05)
 host.kill()
 host.wait()
-check("the interpreter dies with a killed host", gone("pid"))
+if MAC:
+    # nothing there ends a child with its parent, so one in a loop stays
+    left = lua_left()
+    print("skip the interpreter dies with a killed host: %d left" % len(left))
+    for pid in left:
+        os.kill(pid, signal.SIGKILL)
+else:
+    check("the interpreter dies with a killed host", gone("pid"))
 
-# the cgroup, with a stand-in systemd-run that records how it was called
-os.makedirs("fake/run/systemd")
-os.makedirs("fake/bin")
-write("fake/run/systemd/private", "")
-write("fake/bin/systemd-run", '''#!/bin/sh
+if not MAC:
+    # the cgroup, with a stand-in systemd-run that records how it was called
+    os.makedirs("fake/run/systemd")
+    os.makedirs("fake/bin")
+    write("fake/run/systemd/private", "")
+    write("fake/bin/systemd-run", '''#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 [ -z "$FAKE_FAIL" ] || { echo "Failed to connect to bus" >&2; exit 1; }
 while [ "$1" != -- ]; do shift; done
 shift
 exec "$@"
 ''')
-os.chmod("fake/bin/systemd-run", 0o755)
-write("check.lua", "")
-fake = {"XDG_RUNTIME_DIR": os.path.abspath("fake/run"), "PATH": os.path.abspath("fake/bin") + ":" + os.environ["PATH"],
-        "FAKE_LOG": os.path.abspath("fake/log")}
+    os.chmod("fake/bin/systemd-run", 0o755)
+    write("check.lua", "")
+    fake = {"XDG_RUNTIME_DIR": os.path.abspath("fake/run"), "PATH": os.path.abspath("fake/bin") + ":" + os.environ["PATH"],
+            "FAKE_LOG": os.path.abspath("fake/log")}
 
 
-def with_fake(extra, keep=False):
-    write("fake/log", "")
-    if not keep and os.path.exists("fake/run/dactyl-lua.scope"):
-        os.remove("fake/run/dactyl-lua.scope")
-    p = subprocess.run([LUA, "config", "check", os.path.abspath("check.lua")], capture_output=True, text=True, timeout=30,
-                       env=dict(os.environ, **fake, **extra))
-    with open("fake/log") as f:
-        return p, f.read().splitlines()
+    def with_fake(extra, keep=False):
+        write("fake/log", "")
+        if not keep and os.path.exists("fake/run/dactyl-lua.scope"):
+            os.remove("fake/run/dactyl-lua.scope")
+        p = subprocess.run([LUA, "config", "check", os.path.abspath("check.lua")], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, **fake, **extra))
+        with open("fake/log") as f:
+            return p, f.read().splitlines()
 
 
-p, calls = with_fake({})
-want = "--user --scope --quiet --collect -p MemoryMax=1024M -p MemorySwapMax=0 -p TasksMax=16 -- "
-check("runs in a scope with limits", p.returncode == 0 and len(calls) == 2 and calls[0] == want + "true"
-      and calls[1].startswith(want) and calls[1].endswith("rex.lua"), (p.stderr, calls))
-p, calls = with_fake({}, keep=True)
-check("a yes is remembered", p.returncode == 0 and len(calls) == 1 and calls[0].endswith("rex.lua"), (p.stderr, calls))
-p, calls = with_fake({"DACTYL_LUA_MEMORY_MB": "300", "DACTYL_LUA_TASKS": "0", "DACTYL_LUA_CPU_PERCENT": "50"}, keep=True)
-check("limits change the scope", len(calls) == 2 and "MemoryMax=300M" in calls[-1] and "Tasks" not in calls[-1]
-      and "CPUQuota=50%" in calls[-1], calls)
-p, calls = with_fake({"FAKE_FAIL": "1"})
-check("a failing systemd-run is passed over quietly", p.returncode == 0 and "exists: yes" in p.stdout and p.stderr == ""
-      and len(calls) == 1, (p.returncode, p.stdout, p.stderr, calls))
-p, calls = with_fake({"DACTYL_LUA_CGROUP": "0"})
-check("cgroup=0 does not call it", p.returncode == 0 and calls == [], calls)
+    p, calls = with_fake({})
+    want = "--user --scope --quiet --collect -p MemoryMax=1024M -p MemorySwapMax=0 -p TasksMax=16 -- "
+    check("runs in a scope with limits", p.returncode == 0 and len(calls) == 2 and calls[0] == want + "true"
+          and calls[1].startswith(want) and calls[1].endswith("rex.lua"), (p.stderr, calls))
+    p, calls = with_fake({}, keep=True)
+    check("a yes is remembered", p.returncode == 0 and len(calls) == 1 and calls[0].endswith("rex.lua"), (p.stderr, calls))
+    p, calls = with_fake({"DACTYL_LUA_MEMORY_MB": "300", "DACTYL_LUA_TASKS": "0", "DACTYL_LUA_CPU_PERCENT": "50"}, keep=True)
+    check("limits change the scope", len(calls) == 2 and "MemoryMax=300M" in calls[-1] and "Tasks" not in calls[-1]
+          and "CPUQuota=50%" in calls[-1], calls)
+    p, calls = with_fake({"FAKE_FAIL": "1"})
+    check("a failing systemd-run is passed over quietly", p.returncode == 0 and "exists: yes" in p.stdout and p.stderr == ""
+          and len(calls) == 1, (p.returncode, p.stdout, p.stderr, calls))
+    p, calls = with_fake({"DACTYL_LUA_CGROUP": "0"})
+    check("cgroup=0 does not call it", p.returncode == 0 and calls == [], calls)
 
-conf = os.path.join(os.environ["XDG_CONFIG_HOME"], "dactyl", "lua.conf")
-os.makedirs(os.path.dirname(conf), exist_ok=True)
-write(conf, "# test\nmemory_mb = 512\nfile_mb = off\nnonsense = 1\n")
-p = script("process.lua", PROCESS)
-limits = result(p).get("limits", "")
-check("lua.conf changes a limit", limit("Max data size") == str(512 << 20) and limit("Max file size") == "unlimited", limits)
-check("lua.conf says what it ignores", "ignoring nonsense = 1" in p.stderr, p.stderr)
-p = script("process.lua", PROCESS, {"DACTYL_LUA_MEMORY_MB": "256"})
-limits = result(p).get("limits", "")
-check("the environment wins over lua.conf", limit("Max data size") == str(256 << 20), limits)
-write(conf, "sandbox = off\n")
-p = script("process.lua", PROCESS)
-found = result(p)
-limits = found.get("limits", "")
-check("sandbox=off removes it all", "NoNewPrivs:\t0" in found.get("status", "") and limit("Max processes") != "0"
-      and found.get("group") is False, found.get("status"))
-os.remove(conf)
+    conf = os.path.join(os.environ["XDG_CONFIG_HOME"], "dactyl", "lua.conf")
+    os.makedirs(os.path.dirname(conf), exist_ok=True)
+    write(conf, "# test\nmemory_mb = 512\nfile_mb = off\nnonsense = 1\n")
+    p = script("process.lua", PROCESS)
+    limits = result(p).get("limits", "")
+    check("lua.conf changes a limit", limit("Max data size") == str(512 << 20) and limit("Max file size") == "unlimited", limits)
+    check("lua.conf says what it ignores", "ignoring nonsense = 1" in p.stderr, p.stderr)
+    p = script("process.lua", PROCESS, {"DACTYL_LUA_MEMORY_MB": "256"})
+    limits = result(p).get("limits", "")
+    check("the environment wins over lua.conf", limit("Max data size") == str(256 << 20), limits)
+    write(conf, "sandbox = off\n")
+    p = script("process.lua", PROCESS)
+    found = result(p)
+    limits = found.get("limits", "")
+    check("sandbox=off removes it all", "NoNewPrivs:\t0" in found.get("status", "") and limit("Max processes") != "0"
+          and found.get("group") is False, found.get("status"))
+    os.remove(conf)
 
 # a block that never comes back from a key
 write("stuck.lua", '''rex.block_type{ name = "test.stuck", init = function() end,

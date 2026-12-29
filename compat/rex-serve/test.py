@@ -843,7 +843,8 @@ try:
     check("attach over dial-stdio shows the screen", tty_until(fd, shown, b"written-42"), bytes(shown[-300:]))
     time.sleep(0.5)
     os.write(fd, b"clear; echo typed-$((6*7))\r")
-    check("typing in the attached client reaches dactyl", screen_has(one, "typed-42"))
+    check("typing in the attached client reaches dactyl", wait(lambda: "typed-42" in (rpc("terminal.read", {"terminal": one, "lines": 200}).get("text") or ""), 15),
+          rpc("terminal.read", {"terminal": one, "lines": 200}).get("text"))
     check("and comes back to it", tty_until(fd, shown, b"typed-42"), bytes(shown[-300:]))
     check("attaching did not resize the pane", size_of(one) == before, size_of(one))
     drop(pid, fd)
