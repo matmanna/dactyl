@@ -20,7 +20,7 @@ globalThis.H = {
   terminals: () => world.terminals, notify: (n) => { world.toasts.push(n); return "id"; },
   readTextFile: async () => null, appHome: () => "/a", home: () => "/h", checking: () => world.checking,
 };
-const { openInBrowser, startBrowser, pageCommand } = await load("dactyl-web.js");
+const { openInBrowser, startBrowser, pageCommand, pageTool } = await load("dactyl-web.js");
 const { isBrowser, pageState } = await load("dactyl-bar.js");
 const reset = () => { Object.assign(world, { ran: [], calls: [], toasts: [], copied: [], reply: null, code: 0 }); };
 
@@ -84,6 +84,16 @@ check("a reload says nothing", world.calls[0].endsWith("page reload --among=t1,t
 world.code = 3;
 await pageCommand("reload", cx);
 check("with no page open, it says so", world.toasts[0]?.title === "Page not reloaded" && world.toasts[0].body === "No page is open in this tab", world.toasts);
+
+reset();
+await pageTool("pick");
+check("a page tool is started in the pane, which hands on what it finds", world.calls[0].endsWith("page pick --send --among=t1,t2") && !world.toasts.length, world);
+reset();
+await pageTool("screenshot", ["--full"]);
+check("the full page is asked for", world.calls[0].endsWith("page screenshot --full --send --among=t1,t2"), world.calls);
+world.code = 3;
+await pageTool("tool", ["links"]);
+check("a tool with no page says so", world.toasts[0]?.title === "Page tool not started" && world.toasts[0].body === "No page is open in this tab", world.toasts);
 
 reset();
 world.remote = true;
