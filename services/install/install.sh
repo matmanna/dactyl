@@ -183,6 +183,9 @@ Terminal=false
 Categories=Development;System;TerminalEmulator;
 StartupWMClass=herdr-app
 EOF
+elif [ "$os" = linux ] && [ ! -L "$apps/dactyl.desktop" ] && grep -q "^Exec=$bin/dactyl-app" "$apps/dactyl.desktop"; then
+  # what this script wrote before it knew the class of the window
+  sed -i 's/^StartupWMClass=Dactyl$/StartupWMClass=herdr-app/' "$apps/dactyl.desktop"
 fi
 
 # the window app draws with vulkan and has no other renderer
