@@ -99,7 +99,7 @@ read line
 exit 0
 """, 0o755)
 
-BASE = '''rex.set("dactyl.plugin_backoff", "0.4,0.4")
+BASE = '''rex.set("dactyl.plugin_backoff", "1.5,0.4")
 rex.plugin{ name = "probe", command = { %s, "one", "{flavor}", %s },
   env = { PROBE_DIR = %s, PROBE_WORD = %s }, settings = { token = "s3cret" },
   flavors = { { flavor = "test.probe", options_schema = { type = "object" } } } }

@@ -315,7 +315,6 @@ def page_tools(env, site):
 
             pane.until("the pane shows the page again", settled)
             far = apart(clean, pane.last)
-            # two drawings of a page need not be the same to the last bit
             assert far[0] < 16, f"the outline is still in the pane: {far}"
             print(f"ok   the outline is gone from the pane {far}")
             got = asks(env, pane, {"do": "pick"}, lambda: pane.press(*place(45, 12)))
