@@ -134,8 +134,12 @@ def processes():
     held = D / "held.txt"
     held.write_text("x" * 100)
     Path(str(held) + ".log").write_text("z" * 10)
-    code = "import sys, time; f = open(sys.argv[1]); f.seek(42); a = open(sys.argv[1] + '.log', 'a'); a.write('y' * 7); a.flush(); "
-            "import os; print('up', os.ttyname(0), flush=True); x = sum(range(20000000)); time.sleep(60)"
+    code = """import os, sys, time
+f = open(sys.argv[1]); f.seek(42)
+a = open(sys.argv[1] + ".log", "a"); a.write("y" * 7); a.flush()
+print("up", os.ttyname(0), flush=True)
+x = sum(range(20000000))
+time.sleep(60)"""
     pid, fd = pty.fork()
     if not pid:
         os.chdir("/usr")
