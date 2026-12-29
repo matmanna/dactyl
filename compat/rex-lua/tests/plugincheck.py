@@ -15,9 +15,9 @@ known = plugincheck.Known()
 # taken from the code, so a call that is added later counts without an edit here
 for name in ("rex.session.view", "rex.exec.start", "rex.fs.read", "rex.json.encode", "rex.client.queue", "call server.version",
              "action session.select", "action client.url.open", "action client.host.connect", "call hosts.put", "event block_availability_changed", "event active_window_changed", "event terminal.bell",
-             "event com.example.todo.changed"):
+             "event com.example.todo.changed", "event dactyl.finished", "event dactyl.pwd"):
     check("has " + name, known.has(name))
-for name in ("rex.no_such", "rex.session.no_such", "call client.no_such", "action pane.no_such", "event no_such", "event terminal.no_such", "rex.fs.no_such"):
+for name in ("rex.no_such", "rex.session.no_such", "call client.no_such", "action pane.no_such", "event no_such", "event terminal.no_such", "event dactyl.finnished", "rex.fs.no_such"):
     check("lacks " + name, not known.has(name))
 
 with tempfile.TemporaryDirectory() as top:

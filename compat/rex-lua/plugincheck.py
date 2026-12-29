@@ -17,6 +17,9 @@ API_GROUPS = ("session.", "client.", "server.", "hosts.", "block.", "block_creat
 ACTION = re.compile(r"(?:client|pane|session)\.[a-z_]+(?:\.[a-z_]+)*$")
 STRING = r"""(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')"""
 CALL = r"\s*\(?\s*"
+# what dactyl-core's events and extra notifications have as their type, heard as dactyl.TYPE
+CORE_EVENTS = {"created", "finished", "lost", "removed", "restarted", "title", "labels", "keep", "size", "foreground", "turn", "doc",
+               "bell", "notification", "progress", "clipboard", "status_removed", "resume", "pwd", "client"}
 MAC = {
     "osascript": (r"\bosascript\b", ("notify-send", "zenity", "kdialog", "xdg-open")),
     "pbcopy": (r"\bpbcopy\b", ("wl-copy", "xclip", "xsel")),
@@ -90,7 +93,7 @@ class Known:
             return name in self.actions
         if kind == "event":
             # a name that still has a dot is an event of some plugin's block
-            return bare(name) in self.events or "." in bare(name)
+            return name[7:] in CORE_EVENTS if name.startswith("dactyl.") else bare(name) in self.events or "." in bare(name)
         parts = call.split(".")
         if parts[1] == "session" and len(parts) > 2:
             return parts[2] in self.session
