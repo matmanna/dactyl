@@ -9,6 +9,9 @@
         "row": "whats_new_offer",
         "label": "Offer what's new after an update"
       }
+    },
+    {
+      "text": "Scripts and agents can wait for what a plugin's block emits, and lists with columns, prefilled prompts and line numbers work in plugins written for Rex."
     }
   ]
 }
