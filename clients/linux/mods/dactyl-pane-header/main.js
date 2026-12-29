@@ -50,7 +50,7 @@ export default class DactylPaneHeader extends View {
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const st = p.status;
-    const loc = tilde(p.cwd, home());
+    const loc = p.page ? "" : tilde(p.cwd, home());
     const menu = () => {
       const b = this.menuAt;
       const at = below(b, 220, "right", 4);
@@ -71,7 +71,7 @@ export default class DactylPaneHeader extends View {
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .child(div().flex_1().truncate().text_color(t.dim).child(loc ? `${loc}${p.branch ? " · " + p.branch : ""}` : ""))
-      .when(st === "working", (el) => el.child(spinner(t)))
+      .when(st === "working" || p.page === "loading", (el) => el.child(spinner(t)))
       .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(st === "failed", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.failed)))

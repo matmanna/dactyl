@@ -76,7 +76,7 @@ export default class DactylSettings extends View {
     retryRender(this, cx, () => { if (this.sel < 0 && this.keys.sel < 0) this.field().focus(); });
     setShared("dactyl.settings.open", this.overlay);
     cx.spawn(async (cx) => {
-      await this.load();
+      await this.load(cx);
       cx.notify();
       this.followThemes(cx);
       try { this.rex = await rexApps("status"); } catch {}
@@ -112,11 +112,11 @@ export default class DactylSettings extends View {
     return this.keyboard() ? this.keys.input : this.input;
   }
 
-  async load() {
+  async load(cx) {
     try { this.person = JSON.parse((await readTextFile(settingsFile())) ?? "{}") ?? {}; } catch { this.person = {}; }
     await this.readTheme();
     try { this.choice = await readChoice(); } catch {}
-    await loadTerminalRows(this);
+    await loadTerminalRows(this, cx);
   }
 
   async readTheme() {

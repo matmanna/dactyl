@@ -3,6 +3,7 @@ import { exec, run, panes, spaces, shared, setShared, notify, appHome, readTextF
 import { parseBlocks, parseProblem, refusal, restartable, restartArgs, stoppedSince, printArgs, targetFor, placeCommand, editorArgs } from "./dactyl-blocks.js";
 import { dactyl, onCore, lastLine } from "./dactyl-command.js";
 import { STARTING } from "./dactyl-icons.js";
+import { startBrowser } from "./dactyl-web.js";
 import { repeat } from "./dactyl-repeat.js";
 
 const KEY = "dactyl.blocks";
@@ -10,6 +11,7 @@ const PROBLEM = "dactyl.blocks.problem";
 export const FORM = "dactyl.blocks.form";
 const AGAIN = "dactyl.blocks.again";
 const POLL_MS = 2000;
+const BROWSER = "dev.dactyl.browser";
 
 export const blocks = () => (Array.isArray(shared(KEY)) ? shared(KEY) : []);
 
@@ -138,7 +140,7 @@ export async function openBlock(block, where = {}) {
   const no = refusal(block);
   if (no) return failed(no.title, no.body);
   if (block.needs.length) return askOptions(block, where);
-  const error = await startBlock(block, where);
+  const error = await (block.flavor === BROWSER ? startBrowser(where) : startBlock(block, where));
   if (!error || (await offerRestart(block, where, undefined, error))) return null;
   return failed(`${block.title} did not open`, error);
 }
