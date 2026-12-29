@@ -2,32 +2,6 @@
   "summary": "",
   "highlights": [],
   "also": [
-    {
-      "text": "After an update, a card offers what's new. What's new in the command palette opens it at any time.",
-      "setting": {
-        "section": "about",
-        "row": "whats_new_offer",
-        "label": "Offer what's new after an update"
-      }
-    },
-    "dactyl send-to-agent puts text or a picture in the input of the agent beside a pane, and dactyl pane-api lets a program find, split and type into panes.",
-    "Keys from a Rex config can move between panes, go to a folder and balance panes. A key that closes a pane, a tab or a session asks first.",
-    {
-      "text": "Web links open in the browser pane, another block, a program or your own browser. Two lists of sites win over that choice.",
-      "setting": {
-        "section": "terminal",
-        "row": "links_open",
-        "label": "Open web links in"
-      }
-    },
-    "The browser pane has a toolbar of icons, round corners and sharp text on hi-dpi screens. A page that does not open says why.",
-    "Pick an element in the browser pane, and the agent beside it gets its selector, text, html and picture.",
-    "Take a screenshot of the visible page or the full page, from the toolbar, the command palette or dactyl page screenshot.",
-    "A javascript file in ~/.config/dactyl/page-tools/ adds a page command of your own.",
-    {
-      "text": "Scripts and agents can wait for what a plugin's block emits, and lists with columns, prefilled prompts and line numbers work in plugins written for Rex."
-    },
-    "On macOS (Apple silicon, still behind DACTYL_MACOS=1), the ports list, notifications, links, the resume service, Lua blocks and plugins, and the browser pane now have macOS versions, tested on a GitHub-hosted Mac.",
     "Open a pane in its own window from the pane menu, or a whole session with dactyl popout, and your window manager places it.",
     "The desktop's window list shows the session's name and Dactyl where it said Herdr."
   ]
