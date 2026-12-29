@@ -265,12 +265,14 @@ def rows_of(png):
 
 
 def apart(one, two):
-    """(how far the channels of two pictures are apart at most, how many pixels differ, the first and last of their rows)"""
+    """(how far the channels of two pictures are apart at most, how many pixels differ, the first and last of their rows),
+    or with pictures of two sizes: the width, height and bytes for a pixel of each"""
     if one == two:
         return 0, 0, None
     (a, step), (b, other) = rows_of(one), rows_of(two)
-    if (len(a), len(a[0]), step) != (len(b), len(b[0]), other):
-        return 255, len(a) * len(a[0]) // step, None
+    sizes = (len(a[0]) // step, len(a), step), (len(b[0]) // other, len(b), other)
+    if sizes[0] != sizes[1]:
+        return 255, sizes[0][0] * sizes[0][1], sizes
     most, count, where = 0, 0, []
     for n, (x, y) in enumerate(zip(a, b)):
         if x != y:
