@@ -20,6 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 DACTYL = os.path.normpath(os.path.join(HERE, "..", "..", "..", "compat", "rex-cli", "dactyl"))
+BUILT_IN = ("pick", "screenshot")
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 # chromium draws no picture with a longer side
 LONGEST = 16384
@@ -81,9 +82,9 @@ def folder():
 
 
 def own():
-    """the person's own tools, by name"""
+    """the person's own tools, by name. a file cannot take the name of a built-in tool"""
     try:
-        return {n[:-3]: os.path.join(folder(), n) for n in sorted(os.listdir(folder())) if n.endswith(".js") and NAME.fullmatch(n[:-3])}
+        return {n[:-3]: os.path.join(folder(), n) for n in sorted(os.listdir(folder())) if n.endswith(".js") and n[:-3] not in BUILT_IN and NAME.fullmatch(n[:-3])}
     except OSError:
         return {}
 
@@ -315,7 +316,7 @@ class Tools:
             tall, dots = max(page["height"], 1), max(self.browser.scale, 1)
             # a long page is drawn with fewer pixels before it is cut
             share = min(1, max(LONGEST / (tall * dots), 1 / dots))
-            cut = tall * dots * share > LONGEST + 1
+            cut = tall * dots * share > LONGEST + 1 or page["width"] * dots > LONGEST + 1
             ask.update(captureBeyondViewport=True, clip={
                 "x": 0, "y": 0, "width": min(page["width"], LONGEST / dots), "height": min(tall, LONGEST / dots / share), "scale": share})
         self.browser.shooting(True)
@@ -375,5 +376,5 @@ class Tools:
             self.browser.clip(path)
             self.say(f"{why}. The picture's path is copied")
         else:
-            self.browser.clip(text + (f"\npicture: {path}" if path else ""))
-            self.say(f"{why}. The {'element' if name == 'pick' else 'result'} is copied")
+            copied = self.browser.clip(text + (f"\npicture: {path}" if path else ""))
+            self.say(f"{why}. The {'element' if name == 'pick' else 'result'} is {'copied' if copied else 'too long to copy'}")

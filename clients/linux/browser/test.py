@@ -174,7 +174,9 @@ with tempfile.TemporaryDirectory() as d:
     for name in ("links.js", "Bad.js", "notes.txt", "-x.js"):
         with open(os.path.join(pagetools.folder(), name), "w") as f:
             f.write("(page) => 1;\n")
-    check("a tool is a .js file with a plain name", list(pagetools.own()), ["links"])
+    for name in pagetools.BUILT_IN:
+        open(os.path.join(pagetools.folder(), name + ".js"), "w").close()
+    check("a tool is a .js file with a plain name, and not a built-in one", list(pagetools.own()), ["links"])
     check("its last semicolon is taken off", pagetools.script("links"), "(page) => 1")
     with open(d + "/user-dirs.dirs", "w") as f:
         f.write('XDG_PICTURES_DIR="$HOME/Bilder"\n')
@@ -186,6 +188,63 @@ with tempfile.TemporaryDirectory() as d:
         pagetools.saved(d + "/p", "http://b", b"x")
     pagetools.prune(d + "/p")
     check("the newest are kept", len(os.listdir(d + "/p")), pagetools.KEPT)
+
+from types import SimpleNamespace  # noqa: E402
+sent, waits = [], {}
+
+
+def browser(**more):
+    """a pane program with no chromium, that keeps what it would have sent"""
+    made = object.__new__(pane.Browser)
+    made.send = lambda method, params=None, tab=None, then=None: (sent.append(method), waits.update({method: then}))
+    made.__dict__.update({"agent": None, "secret": "_x", "bg": None, "cell": None, "at": None, "redraw": False, "edit": None, "tabs": [], **more})
+    return made
+
+
+tab = pane.Tab("T1")
+tab.first = "http://a.dev/"
+browser().attached(tab, {"sessionId": "S"})
+check("a page is asked for once chromium tells of pages", ("Page.navigate" in sent, tab.loading), (False, True))
+waits["Page.enable"]({}, None)
+check("and then it is", (sent[-1], tab.frame), ("Page.navigate", "T1"))
+check("a reload before the page can be asked is refused", browser(tabs=[pane.Tab("T2")], at="T2").asked_to({"do": "reload"}, None), {"ok": False})
+
+ended = []
+one = pane.Tab("T3")
+one.session = "S"
+last = browser(tabs=[one], at="T3", tab_rows=0, tools=SimpleNamespace(now=SimpleNamespace(tab=one), end=lambda why, quiet=False: ended.append(why)))
+last.event({"method": "Target.targetDestroyed", "params": {"targetId": "T3"}})
+check("a tool in the last tab is ended before the pane leaves", (ended, last.running), (["the page went away"], False))
+
+wrote = []
+clip = browser(write=wrote.append).clip
+check("a text that is too long is not copied, and that is said", (clip("a"), clip("a" * 200000), len(wrote)), (True, False, 1))
+told = []
+hand = pagetools.Tools(SimpleNamespace(clip=lambda text: len(text) < 9, redraw=False), None)
+hand.say = told.append
+hand.keep("links", "0123456789", None, "No agent")
+check("in the address row", told, ["No agent. The result is too long to copy"])
+
+wide = pagetools.Tools(SimpleNamespace(scale=2, shooting=lambda on: None), lambda: tempfile.gettempdir())
+steps = wide.shoot(None, True, True)
+next(steps)
+ask = steps.send({"cssContentSize": {"width": 9000, "height": 100}})[1]
+check("a wide page is cut", (ask["clip"]["width"], steps.gi_frame.f_locals["cut"]), (8192, True))
+
+import subprocess  # noqa: E402
+import time  # noqa: E402
+os.environ["DC_TERMINAL_ID"] = "t1"
+words, run = [], subprocess.run
+pane.subprocess.run = lambda argv, **_: words.append(argv[-1])
+state = pane.PageState()
+state.on = True
+state.say("loading")
+state.say("ready")
+time.sleep(0.6)
+state.say("loading")
+time.sleep(0.6)
+pane.subprocess.run = run
+check("a first load that ends at once does not turn the spinner", words, ["ready", "loading"])
 
 print("passed" if not bad else f"{bad} failed")
 sys.exit(1 if bad else 0)

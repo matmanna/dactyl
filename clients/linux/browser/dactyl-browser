@@ -169,7 +169,8 @@ class Tab:
         self.session = None
         self.url = url
         self.title = title
-        self.frame = None
+        # chromium gives a page and its main frame the same id
+        self.frame = target
         self.loading = False
         self.back = self.forward = None
         self.dialog = None
@@ -202,7 +203,7 @@ class PageState:
         while True:
             with self.changed:
                 self.changed.wait_for(lambda: self.want != self.said)
-                if self.want == "loading" and self.said and self.changed.wait_for(lambda: self.want != "loading", 0.3):
+                if self.want == "loading" and self.changed.wait_for(lambda: self.want != "loading", 0.3):
                     continue
                 word = self.want
             try:
@@ -431,7 +432,11 @@ class Browser:
         tab.session = result["sessionId"]
         if self.agent:
             self.send("Emulation.setUserAgentOverride", self.agent, tab)
-        self.send("Page.enable", tab=tab)
+        first, tab.first = tab.first, None
+        if first:
+            self.start(tab)
+        # asked for before the events are on, a page can come without the event that says so
+        self.send("Page.enable", tab=tab, then=lambda *_: first and self.send("Page.navigate", {"url": first}, tab))
         self.send("Page.addScriptToEvaluateOnNewDocument", {"source": COPIES % (SELECTION, json.dumps(self.secret))}, tab)
         self.dress(tab)
 
@@ -443,10 +448,6 @@ class Browser:
         self.fit(tab)
         if tab.target == self.at:
             self.send("Page.bringToFront", tab=tab)
-        if tab.first:
-            self.start(tab)
-            self.send("Page.navigate", {"url": tab.first}, tab)
-            tab.first = None
 
     def show(self, target):
         old = self.tab
@@ -570,11 +571,11 @@ class Browser:
             at = self.tabs.index(gone)
             before = self.top
             self.tabs.remove(gone)
+            if self.tools.now and self.tools.now.tab is gone:
+                self.tools.end("the page went away", quiet=True)
             if not self.tabs:
                 self.running = False
                 return
-            if self.tools.now and self.tools.now.tab is gone:
-                self.tools.end("the page went away", quiet=True)
             if gone.target == self.at:
                 self.show(self.tabs[min(at, len(self.tabs) - 1)].target)
             if self.top != before:
@@ -928,8 +929,11 @@ class Browser:
             self.clip(text)
 
     def clip(self, text):
-        if len(text) < 200000:
-            self.write(b"\x1b]52;c;" + base64.b64encode(text.encode()) + b"\x1b\\")
+        """False for a text that is too long to copy"""
+        if len(text) >= 200000:
+            return False
+        self.write(b"\x1b]52;c;" + base64.b64encode(text.encode()) + b"\x1b\\")
+        return True
 
     def key(self, name, mods, text):
         tab = self.tab
@@ -1219,7 +1223,7 @@ class Browser:
     def asked_to(self, asked, conn):
         """the answer to a command, None when it comes once a page tool is done"""
         tab, what = self.tab, asked["do"]
-        if what == "reload" and tab:
+        if what == "reload" and tab and tab.session:
             self.again(tab)
             return {"ok": True}
         if what == "address":

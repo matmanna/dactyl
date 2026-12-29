@@ -72,6 +72,11 @@
     return el.localName + (el.id ? `#${el.id}` : el.classList.length ? `.${el.classList[0]}` : "");
   }
 
+  // JSON writes a line break in a way that css reads as the letter n
+  function quoted(value) {
+    return value.replace(/["\\]/g, "\\$&").replace(/[\x01-\x1f\x7f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `);
+  }
+
   // one that names only this element in its document or shadow root. " >>> " goes into a shadow root
   function selector(el) {
     const root = el.getRootNode();
@@ -94,10 +99,11 @@
     const marks = [el.id && `#${CSS.escape(el.id)}`];
     for (const name of ["data-testid", "data-test", "name", "aria-label"]) {
       const value = el.getAttribute(name);
-      if (value && value.length < 80) marks.push(`${el.localName}[${name}=${JSON.stringify(value)}]`);
+      if (value && value.length < 80) marks.push(`${CSS.escape(el.localName)}[${name}="${quoted(value)}"]`);
     }
     for (const mark of marks) {
-      if (mark && root.querySelectorAll(mark).length === 1) return [mark, true];
+      const found = mark ? root.querySelectorAll(mark) : [];
+      if (found.length === 1 && found[0] === el) return [mark, true];
     }
     const own = CSS.escape(el.localName) + [...el.classList].slice(0, 2).map((c) => `.${CSS.escape(c)}`).join("");
     const beside = [...(el.parentNode?.children ?? [])];

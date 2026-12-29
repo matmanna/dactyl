@@ -42,6 +42,8 @@ PAGES = {
     "/moving": "<title>moving</title><script>let n = 0; setInterval(() => { document.documentElement.style.background = n++ % 2 ? '#fff' : '#eee' }, 30)</script>",
     "/pick": "<title>pick</title><body style='margin:0;font:16px/20px sans-serif'><style>.w{color:red}</style><main><table><tr><td>one<td class=w>two</table>"
              "<button id=go style='position:absolute;left:0;top:100px;width:200px;height:60px'>Go <b>now</b></button></main><div style='height:3000px'></div><p>end</p>"
+             "<i data-testid='anb' style='position:absolute;left:0;top:200px;width:100px;height:40px'>1</i>"
+             "<i data-testid='a&#10;b' style='position:absolute;left:200px;top:200px;width:100px;height:40px'>2</i>"
              "<script>for (const k of ['mousedown', 'mouseup', 'click', 'pointerdown', 'keydown']) addEventListener(k, () => { document.title = 'got ' + k }, true);"
              "function Row() {} const go = document.getElementById('go'); go.__reactFiber$x = { _debugSource: { fileName: 'src/Go.tsx', lineNumber: 7 }, _debugOwner: { type: Row } }</script>",
     "/field": "<title>field</title><input autofocus>",
@@ -235,6 +237,8 @@ def page_tools(env, site):
             got = asks(env, pane, {"do": "pick"}, lambda: pane.press(*place(45, 12)))
             assert got["selector"] == "td.w" and got["text"] == "two" and "component" not in got, got
             assert "Row" not in json.dumps(got) and "position:fixed" not in got["html"], got
+            got = asks(env, pane, {"do": "pick"}, lambda: pane.press(*place(250, 220)))
+            assert got["text"] == "2" and got["selector"] == 'i[data-testid="a\\a b"]', got
             got = asks(env, pane, {"do": "pick"}, lambda: pane.keys(b"\x1b"))
             assert got == {"ok": False, "why": "cancelled"}, got
             pane.pump(0.5)
@@ -282,8 +286,9 @@ def page_tools(env, site):
                 pane.press(*place(150, 130))
                 pane.until("a command that stops waiting ends it too, and clicks go to the page again", lambda: (pane.title or "").startswith("got "))
         finally:
-            os.kill(pane.pid, 15)
-            os.waitpid(pane.pid, 0)
+            if pane.code is None:
+                os.kill(pane.pid, 15)
+                os.waitpid(pane.pid, 0)
     shutil.rmtree(env["XDG_CONFIG_HOME"])
 
 
