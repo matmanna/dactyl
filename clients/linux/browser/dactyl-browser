@@ -59,6 +59,10 @@ CELL = 18
 # from this scale on, a page that moves is drawn with a pixel per page pixel, and sharp once it is still
 QUICK = 1.5
 STILL = 0.25
+# a key pressed while the sharp picture is made waits for it, so it is not asked for between two keys
+TYPED = 0.6
+# a page that changes by itself this often in ten seconds is drawn like one that moves, until it is still this long
+OFTEN, LONG = 5, 3
 AWAY = 2.5
 GAP = 4
 # each button is a picture two cells wide. the letters stand in where pictures cannot be shown
@@ -206,6 +210,9 @@ class Browser:
         self.rolling = None
         self.sharp = False
         self.moves = []
+        self.plain = None
+        self.asking = self.touched = 0.0
+        self.known, self.redrawn, self.busy = [], [], False
         self.sizing = 0.0
         self.answered = 0.0
         self.away = False
@@ -260,9 +267,8 @@ class Browser:
 
     @property
     def zoom(self):
-        """how many pixels chromium draws for a page pixel now"""
-        s = self.scale
-        return 1 if s >= QUICK and not self.sharp else s
+        """how many pixels chromium's frames have for a page pixel"""
+        return 1 if self.scale >= QUICK else self.scale
 
     def page_size(self):
         """the page's part of the terminal: cells across, cells down, pixels across, pixels down"""
@@ -294,6 +300,7 @@ class Browser:
         self.size(tab)
         if tab.target == self.at and not self.away:
             _, _, w, h = self.page_size()
+            self.sharp, self.plain = False, None
             self.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1, "maxWidth": w, "maxHeight": h}, tab)
 
     def size(self, tab):
@@ -309,23 +316,52 @@ class Browser:
         # the first call takes this size back, so it comes second
         self.send("Emulation.setVisibleSize", {"width": round(size[0] * k), "height": round(size[1] * k)}, tab)
 
-    def sharpen(self, on):
-        if self.sharp != on:
-            self.sharp = on
-            self.moves = []
-            if self.tab and self.tab.session and self.cell:
-                self.size(self.tab)
-
-    def moved(self, now):
-        """counts the frames, and gives up sharp ones while they come fast"""
-        self.moves = [t for t in self.moves if now - t < 0.35] + [now]
-        if self.sharp and self.scale >= QUICK and len(self.moves) > 5:
-            self.sharpen(False)
-
     def settle(self, now):
-        """a page that has been still for a moment is drawn sharp"""
-        if self.moves and not self.sharp and not self.rolling and self.scale >= QUICK and now - self.moves[-1] >= STILL:
-            self.sharpen(True)
+        """a page that has been still for a moment is asked for once with every pixel"""
+        if self.scale < QUICK or self.sharp or not self.moves or self.rolling or now - self.asking < 2:
+            return
+        if now - self.moves[-1] < (LONG if self.busy else STILL) or now - self.pressed < TYPED:
+            return
+        tab, last, plain = self.tab, self.moves[-1], self.plain
+        if not tab or not tab.session or tab.problem or tab.dialog or self.away:
+            return
+        if self.busy:
+            self.busy, self.redrawn = False, []
+        elif now - self.touched > 2:
+            self.redrawn = [t for t in self.redrawn if now - t < 10] + [now]
+            self.busy = len(self.redrawn) > OFTEN
+        self.asking = self.sizing = now
+
+        def got(result, error):
+            self.asking = 0.0
+            self.sizing = time.monotonic()
+            if result and self.moves and self.moves[-1] == last and tab.target == self.at and not tab.problem:
+                self.picture, self.sharp, self.repaint = result["data"].encode(), True, True
+                self.known = [(plain, self.picture), *self.known[:1]]
+        self.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True}, tab, got)
+
+    def moved(self, data, size):
+        """False for a frame that is not to be drawn"""
+        now, tab = time.monotonic(), self.tab
+        if self.scale >= QUICK and tab.sized:
+            want = [round(n * tab.sized[3]) for n in tab.sized[:2]]
+            # asking for every pixel makes chromium send that frame too, and then the last one again
+            if data == self.plain or (self.asking or now - self.sizing < 0.3) and size[0] > want[0] + 2:
+                return False
+        self.plain = data
+        slow = not self.moves or now - self.moves[-1] > STILL
+        self.moves = [now]
+        # a caret that blinks goes back and forth between two pictures
+        again = next((p for d, p in self.known if d == data), None) if slow else None
+        if again:
+            self.picture, self.sharp, self.repaint = again, True, True
+            return False
+        if self.sharp and slow and not self.busy and now - self.touched > 0.4:
+            # nothing the person did, so the page stays as it is until it is there with every pixel
+            self.sharp, self.moves = False, [now - STILL]
+            return False
+        self.sharp = False
+        return True
 
     def dress(self, tab):
         """a page is told whether the pane is dark, and an empty one has the pane's colour"""
@@ -361,7 +397,8 @@ class Browser:
         self.at = target
         self.picture = None
         self.edit = None
-        self.sharp, self.moves, self.rolling = False, [], None
+        self.sharp, self.moves, self.rolling, self.plain, self.asking = False, [], None, None, 0.0
+        self.known, self.redrawn, self.busy = [], [], False
         tab = self.tab
         if tab:
             self.send("Page.bringToFront", tab=tab)
@@ -535,20 +572,20 @@ class Browser:
             if tab.target != self.at or tab.problem:
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
+            size, now = struct.unpack(">II", base64.b64decode(p["data"][:44])[16:24]), time.monotonic()
+            # a page that takes the whole screen makes chromium forget the size it was given
+            if tab.sized and not self.asking and now - self.sizing > 0.5:
+                if max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2:
+                    tab.sized = None
+                    self.size(tab)
+            if not self.moved(p["data"], size):
+                self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
+                return
             if self.ack:
                 self.send("Page.screencastFrameAck", {"sessionId": self.ack}, tab)
             self.picture = p["data"].encode()
             self.ack = p["sessionId"]
             self.repaint = True
-            now = time.monotonic()
-            self.moved(now)
-            # a page that takes the whole screen makes chromium forget the size it was given
-            head = base64.b64decode(p["data"][:44])
-            if tab.sized and now - self.sizing > 0.5:
-                want = [round(n * tab.sized[3]) for n in tab.sized[:2]]
-                if max(abs(a - b) for a, b in zip(struct.unpack(">II", head[16:24]), want)) > 2:
-                    tab.sized = None
-                    self.size(tab)
 
     # drawing
 
@@ -955,8 +992,6 @@ class Browser:
 
     def wheel(self, at, dx, dy):
         """a turn of the wheel is spread over a few frames"""
-        if self.scale >= QUICK:
-            self.sharpen(False)
         if at["modifiers"] & CTRL:
             self.point(at, type="mouseWheel", deltaX=dx, deltaY=dy)
             return
@@ -976,6 +1011,8 @@ class Browser:
     def typed(self, events):
         for e in events:
             kind = e[0]
+            if kind in ("key", "mouse", "paste"):
+                self.touched = time.monotonic()
             if kind == "key":
                 self.key(*e[1:])
             elif kind == "mouse":
@@ -1035,7 +1072,7 @@ class Browser:
         """a window shows it again, and has none of the pictures"""
         self.away = False
         self.inked = None
-        self.sharp, self.moves = False, []
+        self.sharp, self.moves, self.plain, self.known = False, [], None, []
         self.resized()
 
     def taken(self, conn):

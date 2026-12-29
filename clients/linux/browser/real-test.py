@@ -39,6 +39,7 @@ PAGES = {
               "<script>document.onselectionchange = () => { document.title = 'chose ' + getSelection() }</script>",
     "/dark": "<title>dark</title><script>const q = matchMedia('(prefers-color-scheme: dark)'), say = () => { document.title = (q.matches ? 'dark' : 'light') + devicePixelRatio }; q.onchange = say; say()</script>",
     "/moving": "<title>moving</title><script>let n = 0; setInterval(() => { document.documentElement.style.background = n++ % 2 ? '#fff' : '#eee' }, 30)</script>",
+    "/field": "<title>field</title><input autofocus>",
     "/set": "<title>set</title>",
     "/who": "<title>none</title><script>document.title = document.cookie || 'none'</script>",
 }
@@ -205,6 +206,19 @@ def looks_and_works(env, site):
         pane.keys(b"\x0c")
         pane.keys(f"{site}/moving\r".encode())
         pane.until("a page that moves is drawn with one pixel for one", lambda: pane.title == "moving" and pane.pictures[-1]["width"] == size[0] // 2)
+        pane.keys(b"\x0c")
+        pane.keys(f"{site}/field\r".encode())
+        pane.until("a page with a caret is drawn sharp", lambda: pane.title == "field" and pane.pictures[-1]["width"] == size[0])
+        for wait in (1.5, 3):
+            pane.pictures.clear()
+            end = time.time() + wait
+            while time.time() < end:
+                pane.pump()
+        assert {p["width"] for p in pane.pictures} <= {size[0]}, pane.pictures
+        print("ok   and stays sharp while the caret blinks")
+        pane.keys(b"\x0c")
+        pane.keys(f"{site}/moving\r".encode())
+        pane.until("back to the page that moves", lambda: pane.title == "moving")
         pane.shows = False
         for wait in (3.5, 1):
             pane.pictures.clear()

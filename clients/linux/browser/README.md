@@ -31,7 +31,8 @@ _web pages in a pane, next to the terminals that serve them_
   - chromium's own page stays for a certificate it does not trust
 - sharpness
   - a page pixel takes as many pixels as the cell is high, over 18, from 1 to 2, so the page's text grows with the terminal's
-  - from 1.5 on, a page that scrolls or moves is drawn with one pixel per page pixel, and with all of them once it has been still for a quarter of a second
+  - from 1.5 on, a page that scrolls or moves is drawn with one pixel per page pixel, and with all of them once it has been still for a quarter of a second (0.6 after a key)
+  - a page that keeps changing by itself, such as one with a clock, stays at one pixel per page pixel after a few changes, until it is still for three seconds
 - a page's own copy button fills your clipboard, for five seconds after a press or a key in the page
 - pages see an ordinary chrome: headless chromium names itself `HeadlessChrome`, and some sites then serve an empty page, so that word is taken out of the user agent
 - a page's `alert` and `confirm` wait in the address row: enter or `y` for ok, esc or `n` for cancel
@@ -127,7 +128,7 @@ what `primary` does:
 - a key held down reaches the page as presses, so a game that waits for its release does not work
 - no menu on a right click, and no find in page
 - a pane behind another tab still draws a page that moves, since the window does not tell a program that its pane is hidden. with the window closed it stops
-- on cells 27 pixels high or more, the first frame after a page was still takes longer, since it is drawn sharp
+- on cells 27 pixels high or more, a page is softer while you type or scroll, until it has been still for a moment
 - chromium's own pages (`chrome://`) open only when you type them
 
 ## tests
