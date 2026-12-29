@@ -34,11 +34,19 @@ async function links(...change) {
   return JSON.parse(r.stdout);
 }
 
+export const linksWith = (now, key, value) => ({ ...now, [key]: key === "open" ? value : value.split(",").map((s) => s.trim()).filter(Boolean) });
+
 function saveLinks(screen, cx, key, value) {
+  // the command takes a moment, and the row would show the old value until it is back
+  screen.links = linksWith(screen.links, key, value);
   screen.writing = screen.writing
     .then(async () => { screen.links = await links(key, value); })
-    .catch((e) => notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }));
+    .catch(async (e) => {
+      notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
+      try { screen.links = await links(); } catch {}
+    });
   screen.writing.then(() => cx.notify());
+  cx.notify();
 }
 
 const TYPED = "another program";
