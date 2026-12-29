@@ -1,6 +1,7 @@
 // the rows for dactyl-core's config, sounds, notifications and terminal text
 import { exec, appHome, readTextFile, notify, playSound, pickFiles, shared, setShared } from "herdr";
 import { range } from "./model.js";
+import { notifyOutside } from "./dactyl-desktop.js";
 
 const HISTORY = [1, 5, 10, 25, 50, 100];
 const ONE_BOLD = ["JetBrains Mono", "Geist Mono"];
@@ -130,7 +131,7 @@ export function terminalRows(screen, add, { toggle, step, pick, button }) {
   notice("notify_window", "window", "Notifications in the window", "While Dactyl is in front", "toast popup corner focus");
   add("notifications", "notify_test", "Test a desktop notification", button("Send", async () => {
     try {
-      const r = await exec("notify-send", ["--app-name=Dactyl", `--icon=${appHome()}/dactyl/icons/app.png`, "--", "Dactyl", "Test notification"]);
+      const r = await notifyOutside({ title: "Dactyl", body: "Test notification" });
       if (r.code !== 0) throw new Error(r.stderr.trim());
     } catch (e) {
       notify({ title: "Not sent", body: String(e?.message ?? e), level: "error" });

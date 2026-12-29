@@ -1,9 +1,13 @@
 name: macos
 
-# installs, updates, runs and removes Dactyl on a mac, with the last release's dactyl-core and this checkout's files.
+# installs, updates, runs and removes Dactyl on a mac, then tries the parts that ask macos something, with the last release's dactyl-core and this checkout's files.
 # publishes nothing. a macos minute costs ten linux ones, so linux puts the files together
 on:
   workflow_dispatch:
+    inputs:
+      parts:
+        description: "parts of test-macos-parts.py to run, with spaces between. empty runs all"
+        default: ""
   pull_request:
     types: [labeled]
 
@@ -57,7 +61,7 @@ jobs:
   macos:
     needs: files
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +78,19 @@ jobs:
           sw_vers
           /usr/bin/python3 --version
           /bin/bash services/install/test-macos.sh dist "$RUNNER_TEMP/out"
+
+      # luajit is for the lua blocks and plugins. node and chrome are on the image
+      - name: Luajit
+        if: always()
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet luajit
+
+      - name: Processes, ports, notices, launchd, lua and the browser pane
+        if: always()
+        env:
+          PARTS: ${{ inputs.parts }}
+        run: |
+          # shellcheck disable=SC2086
+          /usr/bin/python3 services/install/test-macos-parts.py dist "$RUNNER_TEMP/out" $PARTS
 
       - name: Screenshot and logs
         if: always()

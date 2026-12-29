@@ -18,6 +18,7 @@ import traceback
 import uuid
 
 import blockapi
+import hostos
 import luablock
 import luahost as lua
 import plugins
@@ -89,6 +90,15 @@ def log_path(name):
 
 def end_strays(pid, instance):
     """the commands of a plugin process that was killed. they are in its session and carry its mark"""
+    if hostos.MAC:
+        import macproc
+        for entry in macproc.pids():
+            try:
+                if os.getsid(entry) == pid and macproc.arguments(entry)[1].get(MARK) == instance:
+                    os.kill(entry, signal.SIGTERM)
+            except OSError:
+                continue
+        return
     mark = ("%s=%s" % (MARK, instance)).encode()
     for entry in os.listdir("/proc") if os.path.isdir("/proc") else []:
         try:

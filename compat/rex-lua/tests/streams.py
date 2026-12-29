@@ -12,7 +12,7 @@ import sys
 import termios
 import time
 
-from harness import check, finish, run, until
+from harness import check, finish, run, until, program
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.join(HERE, "..")
@@ -167,8 +167,7 @@ check("closing a pane closes that block alone", until(lambda: [m["block_id"] for
 check("the other goes on", json.loads(call(echo, "count")[1])["pid"] == one["pid"])
 
 # what a program finds when it runs rex, as plugins do to open files and splits
-with open("/proc/%d/environ" % one["pid"]) as f:
-    env = dict(v.split("=", 1) for v in f.read().split("\0") if "=" in v)
+env = program(one["pid"])[1]
 check("it is not taken for a program of the first block", not {"DC_TERMINAL_ID", "DC_SCOPE", "OSC7577_TOKEN"} & set(env)
       and env["TERM"] == "dumb" and env["REX_SERVER"].startswith("unix:///"), env)
 env.pop("DC_SOCKET")

@@ -120,6 +120,44 @@ has "a file that is not json is not changed" "$(agents off claude || true)" "sti
 eq "and stays as it was" "$(cat "$CLAUDE")" "not json"
 remove >/dev/null
 
+# as on a mac, with stand-ins for launchctl and python's platform
+fresh launchd
+echo '{}' >"$CLAUDE"
+AGENT="$H/Library/LaunchAgents/dev.dactyl.agent-resume.plist"
+printf '#!/bin/sh\necho "$*" >>"%s/launchctl.log"\ncase $1 in bootstrap) : >"%s/loaded" ;; bootout) rm -f "%s/loaded" ;; print) [ -e "%s/loaded" ] ;; esac\n' "$D" "$D" "$D" "$D" >"$D/stubs/launchctl"
+chmod +x "$D/stubs/launchctl"
+: >"$D/launchctl.log"
+: >"$D/systemctl.log"
+onmac() { run python3 -B -c 'import os, runpy, sys
+sys.platform = "darwin"
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")' "$REPO/clients/linux/setup/$@"; }
+has "a mac's reporter is started by launchd" "$(onmac resume.py)" "started dev.dactyl.agent-resume.plist"
+has "in the person's own session" "$(cat "$D/launchctl.log")" "bootstrap gui/$(id -u) $AGENT"
+eq "its file runs the reporter" "$(python3 -c 'import plistlib, sys
+p = plistlib.load(open(sys.argv[1], "rb"))
+print(p["Label"], p["ProgramArguments"][-1], p["RunAtLoad"], p["KeepAlive"])' "$AGENT")" \
+  "dev.dactyl.agent-resume $H/.local/share/dactyl/dactyl-agent-resume.py True {'SuccessfulExit': False}"
+eq "what it reads processes with is beside it" "$(there "$H/.local/share/dactyl/macproc.py")" yes
+eq "no systemd file is made" "$(there "$UNIT")$(cat "$D/systemctl.log")" no
+has "status says on" "$(onmac agents.py status)" '"reporter": {"ready": true, "on": true}'
+onmac agents.py off reporter
+has "off stops it" "$(onmac agents.py status)" '"reporter": {"ready": true, "on": false}'
+has "and keeps it off at the next login" "$(cat "$D/launchctl.log")" "disable gui/$(id -u)/dev.dactyl.agent-resume"
+has "an install leaves it off" "$(onmac resume.py)" "is switched off, not started"
+onmac agents.py on reporter
+has "on starts it again" "$(onmac agents.py status)" '"reporter": {"ready": true, "on": true}'
+cp "$AGENT" "$D/agent.plist"
+out="$(remove)"
+eq "the uninstall stops it" "$(there "$D/loaded")" no
+eq "and removes its file" "$(there "$AGENT")" no
+mkdir -p "$H/.claude" && onmac resume.py >/dev/null
+echo '<!-- mine -->' >>"$AGENT"
+has "a changed file stays" "$(remove)" "left $AGENT"
+eq "but is stopped" "$(there "$D/loaded")" no
+rm "$D/stubs/launchctl"
+
 fresh later
 printf '{\n    "model": "opus"\n}\n' >"$CLAUDE"
 add

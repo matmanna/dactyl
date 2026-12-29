@@ -2,6 +2,7 @@
 import { exec, run, focused, closeOverlay, notify, home, appHome, readTextFile, shared, setShared, checking } from "herdr";
 import { openAsk } from "./dactyl-rexask.js";
 import { repeat } from "./dactyl-repeat.js";
+import { runtimeDir } from "./dactyl-desktop.js";
 import { formatChord } from "./dactyl-shortcut.js";
 import { openSettings } from "./dactyl-open-settings.js";
 
@@ -93,8 +94,7 @@ export class RexActions {
   watch(cx) {
     if (checking()) return;
     cx.spawn(async (cx) => {
-      const r = await exec("sh", ["-c", 'printf %s "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"'], { timeout: 5000 }).catch(() => null);
-      const reloads = `${r?.stdout}/dactyl-plugins/reload.json`;
+      const reloads = `${await runtimeDir().catch(() => "")}/dactyl-plugins/reload.json`;
       const places = [`${home()}/.config/dactyl/init.lua`, `${home()}/.config/rex/init.lua`];
       const read = async () => {
         const files = [reloads, ...new Set([listed().config, ...places].filter(Boolean))];

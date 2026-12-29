@@ -3,6 +3,7 @@ import { exec, run, panes, spaces, terminals, shared, setShared, checking } from
 import { targetFor, placeCommand } from "./dactyl-blocks.js";
 import { isBrowser, STARTING } from "./dactyl-bar.js";
 import { dactyl } from "./dactyl-command.js";
+import { openOutside } from "./dactyl-desktop.js";
 
 const BROWSER = "dev.dactyl.browser";
 const LINKS_IN_PANE = "dactyl.links.pane";
@@ -43,5 +44,5 @@ export async function openInBrowser(url, where = {}) {
 export async function openLink(url, cx) {
   if (await openInBrowser(url)) return;
   if (typeof cx.open_url === "function") cx.open_url(url);
-  else exec("xdg-open", [url]).catch(() => {});
+  else openOutside(url).catch(() => {});
 }

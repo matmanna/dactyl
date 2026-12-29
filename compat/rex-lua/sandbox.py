@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 
+import hostos
+
 # 0 turns a limit off
 LIMITS = {
     "memory_mb": 1024, "cpu_seconds": 60, "file_mb": 4096, "tasks": 16, "cpu_percent": 0,
@@ -82,16 +84,25 @@ def script_name(boot):
     return os.path.basename(boot.get("config") or "the script")
 
 
-def descendants(pid):
-    children = {}
+def parents():
+    """(pid, parent) of every process that can be read"""
+    if hostos.MAC:
+        import macproc
+        yield from ((p.pid, p.ppid) for p in macproc.processes())
+        return
     for entry in os.listdir("/proc") if os.path.isdir("/proc") else []:
         if entry.isdigit():
             try:
                 with open("/proc/%s/stat" % entry, "rb") as f:
-                    parent = int(f.read().rpartition(b")")[2].split()[1])
+                    yield int(entry), int(f.read().rpartition(b")")[2].split()[1])
             except (OSError, ValueError, IndexError):
                 continue
-            children.setdefault(parent, []).append(int(entry))
+
+
+def descendants(pid):
+    children = {}
+    for child, parent in parents():
+        children.setdefault(parent, []).append(child)
     found, todo = [], [pid]
     while todo:
         new = children.get(todo.pop(), [])
@@ -100,8 +111,28 @@ def descendants(pid):
     return found
 
 
+def mac_holders(outputs):
+    """the processes that have the other end of one of these pipes open"""
+    import macproc
+    wanted = {macproc.pipe(os.getpid(), f.fileno())[1] for f in outputs}
+    for pid in macproc.pids() if wanted else []:
+        try:
+            if pid != os.getpid() and any(mine in wanted for mine, _ in macproc.pipes(pid)):
+                yield pid
+        except OSError:
+            continue
+
+
 def holders(procs):
     """(pid, whether it is in the command's group) of the processes that have the output of these commands open"""
+    if hostos.MAC:
+        groups, found = {p.group for p in procs}, []
+        for pid in mac_holders([f for p in procs for f in (p.popen.stdout, p.popen.stderr) if f and not f.closed]):
+            try:
+                found.append((pid, os.getpgid(pid) in groups))
+            except OSError:
+                continue
+        return found
     pipes = {"pipe:[%d]" % os.fstat(f.fileno()).st_ino for p in procs for f in (p.popen.stdout, p.popen.stderr)
              if f and not f.closed}
     groups = {p.group for p in procs}
@@ -300,6 +331,12 @@ class Box:
         return prepare
 
     def cpu(self):
+        if hostos.MAC:
+            import macproc
+            try:
+                return macproc.cpu_seconds(self.proc.pid)
+            except OSError:
+                return 0.0
         try:
             with open("/proc/%d/stat" % self.proc.pid, "rb") as f:
                 fields = f.read().rpartition(b")")[2].split()

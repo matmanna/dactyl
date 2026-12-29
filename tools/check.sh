@@ -24,6 +24,7 @@ mods() {
   node clients/linux/tools/test-arrange.mjs
   node clients/linux/tools/test-blocks.mjs
   node clients/linux/tools/test-blockopen.mjs
+  node clients/linux/tools/test-desktop.mjs
   node clients/linux/tools/test-extras.mjs
   node clients/linux/tools/test-colors.mjs
   node clients/linux/tools/test-hold.mjs
@@ -69,6 +70,7 @@ mods() {
   python3 clients/linux/tools/test_remote_input.py
   python3 clients/linux/tools/test_settings_keys.py
   python3 -B agents/resume/test.py
+  python3 -B compat/rex-lua/tests/macos.py
   python3 -B clients/linux/browser/test.py
   python3 -B clients/linux/browser/test_config.py
   # skips itself where no chromium is installed

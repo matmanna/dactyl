@@ -1,0 +1,57 @@
+// run: node clients/linux/tools/test-desktop.mjs
+// what is run to open a file and to show a notice, on linux and on macos
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { check, fakeHost, finish } from "./harness.mjs";
+
+const load = fakeHost({});
+const world = { platform: "linux", ran: [], code: 0 };
+globalThis.H = {
+  exec: async (...a) => { world.ran.push(a); return { code: world.code, stdout: "/run/x", stderr: "" }; },
+  window: () => ({ platform: world.platform }), appHome: () => "/a",
+};
+const { openOutside, notifyOutside, canNotifyOutside, noticeArgs, runtimeDir, MAC_OPEN } = await load("dactyl-desktop.js");
+const last = () => world.ran.at(-1).slice(0, 2).flat();
+
+await openOutside("https://example.com/a?b");
+check("linux opens with xdg-open", last().join(" ") === "xdg-open https://example.com/a?b", last());
+await notifyOutside({ title: "-t", body: "<b>&", level: "error" });
+check("linux shows a notice with its urgency, and markup as text", last().join(" ") === "notify-send --app-name=Dactyl --icon=/a/dactyl/icons/app.png --urgency=critical -- -t &lt;b&gt;&amp;", last());
+check("one with no level has no urgency", !noticeArgs({ title: "t" }).some((a) => a.startsWith("--urgency")));
+check("linux needs notify-send", await canNotifyOutside());
+world.code = 1;
+check("and says when it is missing", !(await canNotifyOutside()));
+
+world.platform = "macos";
+await notifyOutside({ title: "-t", body: 'a "quote" & <b>', level: "error" });
+check("macos passes the text as arguments, not as script", last()[0] === "osascript" && last().slice(-3).join("|") === '--|-t|a "quote" & <b>' && !last().slice(0, -2).join(" ").includes("quote"), last());
+check("macos can always show one", await canNotifyOutside());
+await openOutside("file:///tmp/a%20b.txt");
+check("a file address is opened as its path", last()[0] === "sh" && last().at(-1) === "/tmp/a b.txt", last());
+
+const dir = mkdtempSync(join(tmpdir(), "desktop-"));
+mkdirSync(join(dir, "bin"));
+writeFileSync(join(dir, "bin", "open"), '#!/bin/sh\nprintf "%s|" "$@"\n');
+writeFileSync(join(dir, "notes.txt"), "");
+writeFileSync(join(dir, "run.sh"), "");
+for (const f of ["bin/open", "run.sh"]) chmodSync(join(dir, f), 0o755);
+const opened = (target) => spawnSync("/bin/sh", ["-c", MAC_OPEN, "sh", target], { env: { PATH: `${join(dir, "bin")}:/usr/bin:/bin` }, encoding: "utf8" }).stdout;
+check("macos opens a link", opened("https://example.com/x.command") === "https://example.com/x.command|");
+check("a text file", opened(join(dir, "notes.txt")) === `${join(dir, "notes.txt")}|`);
+check("and a folder", opened(dir) === `${dir}|`);
+check("it shows a program where it is instead of running it", opened(join(dir, "run.sh")) === `-R|${join(dir, "run.sh")}|`);
+check("and an app or a script by its name", ["/x/A.app", "/x/a.command", "/x/a.terminal"].every((f) => opened(f) === `-R|${f}|`));
+
+const folder = async (env) => {
+  await runtimeDir();
+  return spawnSync("/bin/sh", world.ran.at(-1)[1], { env: { PATH: "/usr/bin:/bin", HOME: "/h", ...env }, encoding: "utf8" }).stdout;
+};
+check("the runtime folder that is set", (await folder({ XDG_RUNTIME_DIR: "/r" })) === "/r");
+writeFileSync(join(dir, "bin", "id"), "#!/bin/sh\necho 987654\n");
+chmodSync(join(dir, "bin", "id"), 0o755);
+const none = { PATH: `${join(dir, "bin")}:/usr/bin:/bin` };
+check("beside the state with none", (await folder(none)) === "/h/.local/state/dactyl/run");
+check("and where the state is moved to", (await folder({ ...none, XDG_STATE_HOME: "/s" })) === "/s/dactyl/run");
+finish();

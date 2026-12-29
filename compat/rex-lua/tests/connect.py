@@ -15,7 +15,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 import coreconn
-from harness import check, finish, until
+from harness import check, finish, until, ended, program
 
 DCORE = shutil.which("dcore")
 if not DCORE:
@@ -199,11 +199,10 @@ try:
 finally:
     for pid in started:
         try:
-            with open("/proc/%d/environ" % pid, "rb") as f:
-                if b"XDG_RUNTIME_DIR=" + root.encode() + b"/r\0" in f.read():
-                    os.kill(pid, signal.SIGTERM)
+            if program(pid)[1].get("XDG_RUNTIME_DIR") == root + "/r":
+                os.kill(pid, signal.SIGTERM)
         except OSError:
             pass
-    until(lambda: not any(os.path.exists("/proc/%d" % p) for p in started), 5)
+    until(lambda: all(map(ended, started)), 5)
     shutil.rmtree(root, ignore_errors=True)
 finish("connect")

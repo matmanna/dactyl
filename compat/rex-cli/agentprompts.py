@@ -10,6 +10,8 @@ import sys
 import time
 import zlib
 
+import hostos
+
 TITLES = ("Bash command", "Create file", "Edit file")
 FOOT = "tab to amend \u00b7 esc to cancel"
 OPTION = re.compile(r" (?:\u276f| ) (\d)\. (.+)")
@@ -209,6 +211,14 @@ def public(p):
 
 def reads_terminal(pid, name):
     """whether this process takes keys from a terminal. a pager may have its text on 0 and the keys on another number"""
+    if hostos.MAC:
+        import macproc
+        try:
+            return any(n not in (1, 2) and path.startswith("/dev/tty") for n, path, _ in macproc.files(pid))
+        except PermissionError:
+            return True
+        except OSError:
+            return False
     try:
         numbers = [n for n in os.listdir(f"/proc/{pid}/fd") if n not in ("1", "2")]
     except PermissionError:

@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+import agents
 from agents import AGENTS, add_hooks, turned_off
 
 here = Path(__file__).resolve().parent
@@ -36,23 +37,28 @@ print(f"wrote {hook}")
 reporter = share / "dactyl-agent-resume.py"
 shutil.copyfile(repo / "agents" / "resume" / "dactyl-agent-resume.py", reporter)
 reporter.chmod(0o755)
-unit = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "systemd" / "user" / "dactyl-agent-resume.service"
-if shutil.which("systemctl"):
+# what it reads processes with on macos
+shutil.copyfile(repo / "compat" / "rex-lua" / "macproc.py", share / "macproc.py")
+unit = agents.unit_file()
+if shutil.which("launchctl" if agents.MAC else "systemctl"):
     unit.parent.mkdir(parents=True, exist_ok=True)
-    unit.write_text(
-        "[Unit]\nDescription=Dactyl: report resume commands for coding agents\n\n"
-        f"[Service]\nExecStart=/usr/bin/env python3 {reporter}\nRestart=on-failure\nRestartSec=10\n\n"
-        "[Install]\nWantedBy=default.target\n"
-    )
-    subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+    text = agents.unit_text(share)
+    unit.write_text(text)
+    if agents.MAC:
+        # uninstall.sh removes the one in LaunchAgents only while it is the same as this
+        (share / unit.name).write_text(text)
+    else:
+        agents.systemctl("daemon-reload")
     if "reporter" in off:
         print(f"{unit.name} is switched off, not started")
+    elif agents.MAC:
+        print(f"started {unit.name}" if agents.switch_service(True) else f"{unit.name} starts at your next login")
     else:
-        subprocess.run(["systemctl", "--user", "enable", "--now", "dactyl-agent-resume.service"], check=False)
-        subprocess.run(["systemctl", "--user", "restart", "dactyl-agent-resume.service"], check=False)
+        subprocess.run(["systemctl", "--user", "enable", "--now", unit.name], check=False)
+        subprocess.run(["systemctl", "--user", "restart", unit.name], check=False)
         print(f"started {unit.name}")
 else:
-    print("systemctl not found, agent reporter not started")
+    print(f"{'launchctl' if agents.MAC else 'systemctl'} not found, agent reporter not started")
 
 bob_hook = share / "dactyl-bob-hook.sh"
 shutil.copyfile(repo / "agents" / "bob" / "dactyl-bob-hook.sh", bob_hook)

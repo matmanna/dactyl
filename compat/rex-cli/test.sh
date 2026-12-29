@@ -62,6 +62,7 @@ bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
 eq() { if [ "$2" = "$3" ]; then ok; else bad "$1: got '$2', want '$3'"; fi; }
 has() { case "$2" in *"$3"*) ok ;; *) bad "$1: '$3' not in '$(printf %s "$2" | head -c 300)'" ;; esac; }
 unfocused() { if [ -n "$FN" ]; then lacks "$1" "$(last)" "\"${FN#block:}\""; else bad "$1: no block was made"; fi; }
+if [ "$(uname -s)" = Darwin ]; then mode_of() { stat -f %Lp "$@"; }; else mode_of() { stat -c %a "$@"; }; fi
 lacks() { case "$2" in *"$3"*) bad "$1: '$3' found" ;; *) ok ;; esac; }
 code() { local name="$1" want="$2"; shift 2; "$@" >/dev/null 2>&1; eq "$name (exit status)" "$?" "$want"; }
 
@@ -755,7 +756,7 @@ if [ -n "$PORT" ]; then
       "share $FREE") eq "forward $how says nothing" "$(cat "$D/fi.err")" "" ;;
       *) has "forward $how says so" "$(cat "$D/fi.err")" "listens on every network interface, not only this computer" ;;
     esac
-    eq "forward state is this user's only" "$(stat -c %a "$D/state/dactyl-rex/forwards" "$D"/state/dactyl-rex/forwards/*.json | tr '\n' ' ')" "700 600 "
+    eq "forward state is this user's only" "$(mode_of "$D/state/dactyl-rex/forwards" "$D"/state/dactyl-rex/forwards/*.json | tr '\n' ' ')" "700 600 "
     kill "$FW"; wait "$FW"
   done
   "${NOAPP[@]}" "$REX" -v forward new -L "$D/work/o"$'\033'"dd.sock:127.0.0.1:$FREE" 2>"$D/fi.err" &
@@ -884,7 +885,7 @@ printf 'x%.0s' $(seq 9000) >"$D/work/big"; for _ in 1 2 3 4 5 6 7 8 9 10; do cat
 echo '; touch owned' >"$D/work/q'\"; \$(touch owned) z"; chmod 750 "$D/work/a.txt"
 R cp a.txt big "q'\"; \$(touch owned) z" box:far/in/
 eq "cp to a machine" "$(cat "$D/home/far/in/a.txt")" "a"
-eq "cp to a machine keeps the mode" "$(stat -c %a "$D/home/far/in/a.txt")" "750"
+eq "cp to a machine keeps the mode" "$(mode_of "$D/home/far/in/a.txt")" "750"
 cmp -s "$D/work/big" "$D/home/far/in/big" && ok || bad "cp of 9 MB to a machine"
 eq "cp to a machine, awkward name" "$(cat "$D/home/far/in/q'\"; \$(touch owned) z")" "; touch owned"
 R -S box cp -r odd/new :far/renamed

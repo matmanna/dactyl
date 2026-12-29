@@ -11,7 +11,7 @@ TASKS = os.path.abspath(os.path.join(HERE, "..", "examples", "tasks.lua"))
 READING = os.path.abspath(os.path.join(HERE, "..", "examples", "reading.lua"))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
-from harness import check, finish, run, until
+from harness import check, finish, run, until, ended, pids, program
 from screen import Screen
 RUNTIME, STATE = os.environ["XDG_RUNTIME_DIR"], os.environ["XDG_STATE_HOME"]
 if os.environ.get("DC_SESSION") != "rexlua" or RUNTIME.startswith("/run/"):
@@ -204,11 +204,7 @@ def lua_file(name, text):
 
 
 def pid_gone(pid):
-    try:
-        with open("/proc/%d/stat" % pid) as f:
-            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
-    except OSError:
-        return True
+    return ended(pid)
 
 
 def reaches(t, want, seconds=8):
@@ -253,7 +249,7 @@ bad = lua_file("bad.lua", r"""rex.block_type{
     log = function() print("seen \27[2J") end,
     fds = function()
       for _ = 1, 30 do rex.exec({ "true" }) end
-      return { n = #rex.fs.list("/proc/self/fd") }
+      return { n = #rex.fs.list("/dev/fd") }
     end,
   },
   draw = function(self)
@@ -413,13 +409,11 @@ check("a file that never loads is given up on", p.returncode != 0 and "did not f
 
 def loops():
     found = []
-    for pid in filter(str.isdigit, os.listdir("/proc")):
+    for pid in pids():
         try:
-            with open("/proc/%s/environ" % pid, "rb") as f:
-                env = f.read()
-            with open("/proc/%s/cmdline" % pid, "rb") as f:
-                if f.read().endswith(b"rex.lua\0") and ("XDG_RUNTIME_DIR=" + RUNTIME).encode() in env:
-                    found.append(pid)
+            argv, env = program(pid)
+            if argv and argv[-1].endswith("rex.lua") and env.get("XDG_RUNTIME_DIR") == RUNTIME:
+                found.append(pid)
         except OSError:
             pass
     return found

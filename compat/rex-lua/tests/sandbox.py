@@ -2,7 +2,7 @@
 """escapes are refused and runaway scripts are ended. run by smoke.sh, which sets up the throwaway server"""
 import json, os, pty, shutil, signal, subprocess, sys, time
 
-from harness import check, finish
+from harness import check, finish, ended
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LUA = os.path.join(HERE, "..", "dactyl-lua")
@@ -43,11 +43,7 @@ def gone(path, seconds=5):
         pid = int(f.read().split()[0])
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        try:
-            with open("/proc/%d/stat" % pid) as f:
-                if f.read().rpartition(")")[2].split()[0] == "Z":
-                    return True
-        except OSError:
+        if ended(pid):
             return True
         time.sleep(0.05)
     os.kill(pid, signal.SIGKILL)
@@ -246,7 +242,7 @@ while h:running() do rex.sleep(0.05) end''')
 with open("child3") as f:
     daemon = int(f.read())
 time.sleep(0.3)
-check("but not a daemon", p.returncode == 0 and os.path.exists("/proc/%d" % daemon), p.stderr)
+check("but not a daemon", p.returncode == 0 and not ended(daemon), p.stderr)
 os.kill(daemon, signal.SIGTERM)
 
 for name, code, said in (("exits first", "sleep 20 & echo $! > late; echo hi", "hi\n"),

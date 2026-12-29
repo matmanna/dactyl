@@ -6,6 +6,7 @@ colors.py ready PID...   only shells, each once its prompt is up, so its startup
 PID is the first process of a terminal
 """
 import os
+import subprocess
 import sys
 import termios
 import time
@@ -14,10 +15,17 @@ import time
 CLEAR = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\"
 SHELLS = {"bash", "zsh", "fish", "sh", "dash", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh"}
 WAIT, STEP, STEADY = 15, 0.1, 4
+MAC = sys.platform == "darwin"
 
 
 def stat(pid):
     """name, process group, terminal device and that terminal's foreground group"""
+    if MAC:
+        said = subprocess.run(["ps", "-o", "pgid=", "-o", "tpgid=", "-o", "tty=", "-o", "ucomm=", "-p", str(pid)],
+                              capture_output=True, text=True).stdout.split(None, 3)
+        if len(said) < 4 or not said[2].startswith("tty"):
+            raise OSError("no terminal")
+        return said[3].strip(), int(said[0]), os.stat("/dev/" + said[2]).st_rdev, int(said[1])
     with open(f"/proc/{pid}/stat") as f:
         text = f.read()
     name = text[text.index("(") + 1:text.rindex(")")]
@@ -25,11 +33,17 @@ def stat(pid):
     return name, int(rest[2]), int(rest[4]), int(rest[5])
 
 
-def open_tty(pid):
-    device = stat(pid)[2]
+def path_of(device):
+    if MAC:
+        return f"/dev/ttys{os.minor(device):03d}"
     if not 136 <= os.major(device) <= 143:
         raise OSError("not a pseudo-terminal")
-    path = f"/dev/pts/{(os.major(device) - 136) * 256 + os.minor(device)}"
+    return f"/dev/pts/{(os.major(device) - 136) * 256 + os.minor(device)}"
+
+
+def open_tty(pid):
+    device = stat(pid)[2]
+    path = path_of(device)
     # nonblocking, since a terminal paused with ctrl+s would hold the write
     fd = os.open(path, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
     info = os.fstat(fd)
@@ -47,9 +61,15 @@ def clear(pid):
         os.close(fd)
 
 
-def is_shell(pid):
+def arguments(pid):
+    if MAC:
+        return subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True).stdout.split()[1:]
     with open(f"/proc/{pid}/cmdline", "rb") as f:
-        argv = f.read().split(b"\0")[1:]
+        return f.read().split(b"\0")[1:]
+
+
+def is_shell(pid):
+    argv = arguments(pid)
     return stat(pid)[0] in SHELLS and b"-c" not in argv and not any(a[:1] == b"-" and a[1:2] != b"-" and a.endswith(b"c") for a in argv)
 
 

@@ -5,9 +5,10 @@ import os
 import shutil
 import signal
 import socket
-import struct
 import sys
 import time
+
+import hostos
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CLI = os.path.join(HERE, "dactyl")
@@ -135,7 +136,7 @@ def listener(path):
         s.settimeout(2)
         try:
             s.connect(path)
-            return struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[:2]
+            return hostos.peer(s)[:2]
         except OSError:
             return None
 
@@ -174,8 +175,8 @@ def installed_path():
 
 def turn_on():
     """returns why not, or None once on"""
-    if not sys.platform.startswith("linux"):
-        return "Rex's apps can only connect to Dactyl on linux"
+    if not sys.platform.startswith(("linux", "darwin")):
+        return "Rex's apps can only connect to Dactyl on linux and macos"
     if not os.path.isfile(STANDIN):
         return "This copy of Dactyl has no bridge for Rex's apps"
     why = problem()

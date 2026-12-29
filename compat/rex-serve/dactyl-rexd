@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(HERE, "..", "rex-lua"))
 sys.path.insert(0, HERE)
 import coreconn  # noqa: E402
+import hostos  # noqa: E402
 import pastes  # noqa: E402
 import rexlayout  # noqa: E402
 import snapshot  # noqa: E402
@@ -1684,7 +1685,7 @@ class Server:
 
     def serve(self, sock):
         try:
-            peer = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            peer = hostos.peer(sock)
             if peer[1] != os.getuid():
                 return self.log("refused a connection from uid %d" % peer[1])
             ws = Socket(sock)

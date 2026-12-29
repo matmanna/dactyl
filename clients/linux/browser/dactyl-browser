@@ -202,7 +202,8 @@ class Browser:
         major = full.split(".")[0]
         self.agent = {"userAgent": said.replace("HeadlessChrome", "Chrome"), "userAgentMetadata": {
             "brands": [{"brand": "Chromium", "version": major}, {"brand": "Not.A/Brand", "version": "99"}],
-            "fullVersion": full, "platform": "Linux", "platformVersion": "", "architecture": "x86", "model": "", "mobile": False}}
+            "fullVersion": full, "platform": "macOS" if sys.platform == "darwin" else "Linux", "platformVersion": "",
+            "architecture": "arm" if os.uname().machine in ("arm64", "aarch64") else "x86", "model": "", "mobile": False}}
 
     def fit(self, tab):
         if not self.cell or not tab.session:

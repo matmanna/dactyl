@@ -5,18 +5,15 @@ import os
 import re
 import socket
 
+import hostos
+
 
 def socket_dir():
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
-    return os.path.join(runtime, "dactyl-block")
+    return os.path.join(hostos.runtime_dir(), "dactyl-block")
 
 
 def core_path():
-    ours = os.environ.get("DC_SOCKET")
-    if not ours:
-        runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
-        ours = os.path.join(runtime, "dactyl-core", (os.environ.get("DC_SESSION") or "default") + ".sock")
-    return os.path.realpath(ours)
+    return os.path.realpath(hostos.core_socket())
 
 
 def connect(path, timeout=35):

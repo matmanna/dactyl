@@ -103,6 +103,19 @@ try:
     del os.environ["DACTYL_BROWSER_CHROME"]
     check("a program's brand", [chrome.brand(b) for b in ("/usr/bin/helium-browser", "/usr/bin/brave", "/opt/mine")], ["helium", "brave", None])
     check("every brand has names and a folder", (set(chrome.NAMES), set(config.PRIMARY)), (set(config.BROWSERS),) * 2)
+    check("on macos too", (set(chrome.APPS), set(config.MAC_PRIMARY)), (set(config.BROWSERS),) * 2)
+    platform, folders, chrome.APP_FOLDERS, sys.platform = sys.platform, chrome.APP_FOLDERS, (scratch + "/Applications",), "darwin"
+    try:
+        program = scratch + "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
+        os.makedirs(os.path.dirname(program))
+        shutil.copy(scratch + "/bin/mine", program)
+        check("macos finds a browser inside its app", chrome.find("brave"), program)
+        check("and still a command", found("helium"), "helium")
+        check("one that is not installed is none there", found("edge"), "none")
+        check("an app's brand", chrome.brand(program), "brave")
+        check("where it keeps its profiles", config.primary_folder("brave"), os.path.expanduser("~/Library/Application Support/BraveSoftware/Brave-Browser"))
+    finally:
+        chrome.APP_FOLDERS, sys.platform = folders, platform
 
     folder = scratch + "/config/dactyl"
     path = folder + "/browser.json"
