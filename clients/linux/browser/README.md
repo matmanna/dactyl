@@ -123,6 +123,7 @@ what `primary` does:
 ## what you need
 
 - chrome, chromium, brave, edge or helium on `PATH`, or its path in `DACTYL_BROWSER_CHROME`
+  - on macos also their apps in `/Applications` and `~/Applications`
 - a terminal that shows kitty graphics pictures. dactyl's window does; elsewhere the pane says that it cannot draw pages
 - python 3
 

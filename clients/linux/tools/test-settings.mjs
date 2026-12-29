@@ -6,10 +6,10 @@ import { join } from "node:path";
 const here = new URL("..", import.meta.url).pathname;
 const out = mkdtempSync(join(tmpdir(), "settings-"));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
-writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run", "writeTextFile"]
+writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run", "writeTextFile", "window"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
-for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js", "dactyl-command.js"]) copy(`${here}shared/${f}`, f);
+for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js", "dactyl-command.js", "dactyl-desktop.js"]) copy(`${here}shared/${f}`, f);
 for (const f of ["model.js", "rows-terminal.js", "system.js", "rows-behavior.js"]) copy(`${here}mods/dactyl-settings/${f}`, f);
 
 let bad = 0;

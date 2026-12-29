@@ -93,6 +93,24 @@ if [ -f "$unit" ] && grep -qxF "$run" "$unit"; then
   fi
 fi
 
+# the same reporter on macos, where launchd runs it
+agent=$HOME/Library/LaunchAgents/dev.dactyl.agent-resume.plist
+in_plist=$(printf '%s\n' "$share" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+if [ -f "$agent" ] && grep -qF "<string>$in_plist/dactyl-agent-resume.py</string>" "$agent"; then
+  if command -v launchctl >/dev/null 2>&1; then
+    launchctl bootout "gui/$(id -u)/dev.dactyl.agent-resume" >/dev/null 2>&1 || true
+  fi
+  if cmp -s "$agent" "$share/dev.dactyl.agent-resume.plist"; then
+    gone "$agent"
+  else
+    # launchd loads what is in that folder at the next login
+    if command -v launchctl >/dev/null 2>&1; then
+      launchctl disable "gui/$(id -u)/dev.dactyl.agent-resume" >/dev/null 2>&1 || true
+    fi
+    say "stopped dev.dactyl.agent-resume, switched it off and left $agent: it was changed after the install"
+  fi
+fi
+
 if command -v python3 >/dev/null 2>&1; then
   python3 -I - "$share" <<'EOF' || say "could not edit the agent settings: remove the hooks that run scripts in $share by hand"
 import json, os, re, sys, tempfile

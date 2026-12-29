@@ -6,19 +6,17 @@ import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.j
 import { noticeOf, kindOf, wanted } from "./dactyl-notice.js";
 import { keepMissed, noDesktop } from "./dactyl-missed.js";
 import { onPopover } from "./dactyl-look.js";
+import { onMac, noticeArgs, notifyOutside } from "./dactyl-desktop.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
-const URGENCY = { error: "critical", warning: "normal", success: "low", info: "low" };
 
-// on the desktop; one that leads somewhere goes through notify.sh, which waits for the click
-function desktop(args, action) {
-  if (!action?.name) return exec("notify-send", args);
+// on the desktop; one that leads somewhere goes through notify.sh, which waits for the click.
+// a click on what osascript shows opens apple's script editor, and nothing tells us of it
+function desktop(notice, action) {
+  if (!action?.name || onMac()) return notifyOutside(notice);
   const key = String(action.args?.terminal ?? action.name).replace(/[^\w.-]/g, "_");
-  return exec("sh", [`${appHome()}/mods/dactyl-toast/notify.sh`, key, action.name, JSON.stringify(action.args ?? {}), ...args]);
+  return exec("sh", [`${appHome()}/mods/dactyl-toast/notify.sh`, key, action.name, JSON.stringify(action.args ?? {}), ...noticeArgs(notice)]);
 }
-
-// notification bodies may hold markup: a link or an image url in a terminal's text must stay text
-const plain = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // what the agent itself said, when the notification points at one
 function said(p) {
@@ -74,14 +72,7 @@ export default class DactylToast extends View {
       return;
     }
     const body = [p.body, said(p)].filter(Boolean).join("\n");
-    desktop([
-      "--app-name=Dactyl",
-      `--icon=${appHome()}/dactyl/icons/app.png`,
-      `--urgency=${URGENCY[p.level] ?? "normal"}`,
-      "--",
-      p.title ?? "Dactyl",
-      plain(body),
-    ], p.action).catch(() => {});
+    desktop({ title: p.title ?? "Dactyl", body, level: p.level ?? "" }, p.action).catch(() => {});
     closeOverlay(p.overlay);
   }
 

@@ -26,7 +26,7 @@ if not DCORE:
     sys.exit("needs dactyl-core on PATH, or DCORE=path")
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(HERE.parents[1] / "compat/rex-cli"))
+sys.path[:0] = [str(HERE.parents[1] / "compat/rex-cli"), str(HERE.parents[1] / "compat/rex-lua")]
 import agentprompts
 
 SCREENS = {x["label"]: x for x in json.loads((HERE / "screens.json").read_text())}

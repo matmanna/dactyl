@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import time
 
@@ -12,6 +13,8 @@ import chrome
 BROWSERS = ("chrome", "chromium", "brave", "edge", "helium")
 PRIMARY = {"chrome": "google-chrome", "chromium": "chromium", "brave": "BraveSoftware/Brave-Browser",
            "edge": "microsoft-edge", "helium": "net.imput.helium"}
+MAC_PRIMARY = {"chrome": "Google/Chrome", "chromium": "Chromium", "brave": "BraveSoftware/Brave-Browser",
+               "edge": "Microsoft Edge", "helium": "net.imput.helium"}
 TITLES = {"auto": "Automatic", "chrome": "Chrome", "chromium": "Chromium", "brave": "Brave", "edge": "Edge", "helium": "Helium"}
 SITE = re.compile(r"(\*\.)?([a-z0-9_-]+\.)+[a-z0-9_-]+|localhost|\*")
 PARTS = ("", "-journal", "-wal")
@@ -38,6 +41,13 @@ class Config:
 
 def home():
     return os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+
+def primary_folder(brand):
+    """where the main browser of this brand keeps its profiles"""
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~/Library/Application Support"), MAC_PRIMARY[brand])
+    return os.path.join(home(), PRIMARY[brand])
 
 
 def site(pattern):
@@ -138,7 +148,7 @@ def parse(asked):
 def settings():
     """what a form for these settings needs: the schema with this machine's browsers, and the values in use"""
     now = load()
-    installed = [b for b in BROWSERS if any(map(shutil.which, chrome.NAMES[b]))]
+    installed = [b for b in BROWSERS if chrome.installed(b)]
     choices = ["auto", *installed]
     if now.browser not in choices:
         choices.append(now.browser)
@@ -275,7 +285,7 @@ def bring(found, brand, profile, scratch):
                 pass
     if not found.wanted:
         return 0, "browser.json: scope is listed but sites is empty, so nothing was copied"
-    folder = found.primary_profile or (os.path.join(home(), PRIMARY[brand]) if brand else None)
+    folder = found.primary_profile or (primary_folder(brand) if brand else None)
     if not folder:
         return 0, "browser.json: set primary_profile, this browser's own folder is not known"
     source = cookie_file(folder)

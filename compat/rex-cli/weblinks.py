@@ -7,6 +7,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
 
 STARTER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pagestart.py")
 BUILT_IN = "dev.dactyl.browser"
@@ -184,7 +185,7 @@ def command_argv(value, url):
 
 def open_outside(url):
     """hands the url to the system's opener. False when there is none, or it failed"""
-    opener = os.environ.get("REX_OPENER") or shutil.which("xdg-open")
+    opener = os.environ.get("REX_OPENER") or shutil.which("open" if sys.platform == "darwin" else "xdg-open")
     if not opener:
         return False
     env = dict(os.environ)
@@ -216,6 +217,9 @@ def sockets():
 
 def parent(pid):
     try:
+        if sys.platform == "darwin":
+            import macproc
+            return macproc.process(pid).ppid
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as f:
             return int(f.read().rpartition(")")[2].split()[1])
     except (OSError, ValueError, IndexError):
@@ -252,18 +256,28 @@ def ask(name, request, wait=3):
     return reply if isinstance(reply, dict) else None
 
 
+# what a script's first line names. any other program's first argument is a file it has open
+INTERPRETER = re.compile(r"([Pp]ython|pypy|ruby|perl|php|lua|luajit|node|nodejs|bun|deno|tsx|Rscript|julia|tclsh|wish|guile|racket|raku|elixir|escript|swift|osascript|pwsh|env|(ba|da|z|fi|k|c|tc)?sh)[\d.]*")
+
+
+def names(argv):
+    """what a command line may be called: its program, and the script when that is an interpreter"""
+    first = os.path.basename(argv[0]) if argv else ""
+    return [first] + ([os.path.basename(argv[1])] if len(argv) > 1 and INTERPRETER.fullmatch(first) else [])
+
+
 def runs(rec, value, flavor):
     """whether the terminal runs the program the setting names"""
     front = rec.get("foreground") or {}
     if not is_command(value):
-        return flavor == value or value == BUILT_IN and front.get("name") == "dactyl-browser"
+        # on macos the program in front has the interpreter's name
+        own = [front.get("name"), *names(front.get("argv") or [])]
+        return flavor == value or value == BUILT_IN and "dactyl-browser" in own
     name = os.path.basename((words(value) or [""])[0])
     began = rec.get("argv") or []
     if STARTER in began:
         began = began[began.index(STARTER) + 1:]
-    # a script is its interpreter's first argument
-    seen = [*began[:2], *(front.get("argv") or [])[:2], front.get("name") or ""]
-    return name in [os.path.basename(s) for s in seen]
+    return name in [*names(began), *names(front.get("argv") or []), os.path.basename(front.get("name") or "")]
 
 
 def project(folder):

@@ -26,6 +26,7 @@
     "A javascript file in ~/.config/dactyl/page-tools/ adds a page command of your own.",
     {
       "text": "Scripts and agents can wait for what a plugin's block emits, and lists with columns, prefilled prompts and line numbers work in plugins written for Rex."
-    }
+    },
+    "On macOS (Apple silicon, still behind DACTYL_MACOS=1), the ports list, notifications, links, the resume service, Lua blocks and plugins, and the browser pane now have macOS versions, tested on a GitHub-hosted Mac."
   ]
 }

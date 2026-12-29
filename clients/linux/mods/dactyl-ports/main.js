@@ -5,10 +5,11 @@ import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { LIST, START, STATUS, STOP, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
+import { LIST, START, STATUS, STOP, TAKEN, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { openInBrowser } from "./dactyl-web.js";
+import { openOutside } from "./dactyl-desktop.js";
 
 const KEY = "dactyl.ports.forwards";
 const WIDTH = 380;
@@ -131,7 +132,9 @@ export default class DactylPorts extends View {
     cx.notify();
     try {
       const listed = server ? [{ name: server.name, target: server.target }] : JSON.parse((await hc(["machine", "ls", "--json"])).stdout).machines ?? [];
-      const taken = takenPorts((await exec("ss", ["-ltnH"], { timeout: 5000 })).stdout);
+      const listening = await script(TAKEN, [], { timeout: 5000 });
+      if (listening.code === 127) throw new Error(lastLine(listening.stderr));
+      const taken = takenPorts(listening.stdout);
       for (const f of forwards()) if (f.state !== "ended") taken.add(f.local);
       const local = pickLocalPort(row.port, taken);
       if (!local) throw new Error("No free port on this computer");
@@ -164,7 +167,7 @@ export default class DactylPorts extends View {
     cx.spawn(async (cx) => {
       if (!(await openInBrowser(url))) {
         if (typeof cx.open_url === "function") cx.open_url(url);
-        else exec("xdg-open", [url]).catch(() => {});
+        else openOutside(url).catch(() => {});
       }
       closeOverlay(this.overlay);
     });

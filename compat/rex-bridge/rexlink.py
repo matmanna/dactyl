@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 for folder in ("rex-lua", "lua"):
     sys.path.insert(0, os.path.join(HERE, "..", folder))
 import coreconn  # noqa: E402
+import hostos  # noqa: E402
 import rexlayout  # noqa: E402
 import sandbox  # noqa: E402
 
@@ -126,7 +127,7 @@ def running(state, ident):
 
 def control_path(state, ident):
     """one ssh connection per server: the bridge holds it and the panes go through it"""
-    base = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or state, "dactyl-rex")
+    base = os.path.join(hostos.given_runtime(os.environ) or state, "dactyl-rex")
     path = os.path.join(base, "ssh-" + hashlib.sha1((state + ident).encode()).hexdigest()[:12])
     # ssh adds a suffix, and a unix socket path has to stay short
     if len(path) > 85:

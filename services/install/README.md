@@ -120,7 +120,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
 - `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
 - `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, older releases, kept edits, refused files, and uninstall from its own, a shared and a chosen folder (in one step and in two) in a scratch profile, with stand-ins for dactyl-core and the window app
-- not checked: running the macos and windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
+- not checked: running the windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
 
 ## linux arm (aarch64)
 
@@ -135,20 +135,32 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## macos (apple silicon)
 
-- not supported yet: nothing here has run on a mac. `install.sh` stops there and says so
+- not supported yet: nobody has used it on their own mac. `install.sh` stops there and says so
 - `DACTYL_MACOS=1` in front of `sh` goes on anyway. the same rules apply as on linux: the signature first, then every checksum, never an older version, and what you changed is kept
 - needs
   - an apple silicon mac, and a terminal that does not run under rosetta
-  - python3, from `xcode-select --install` or another place
+  - python3, from `xcode-select --install` or another place. the 3.9 that apple gives is enough, except for copying files from a machine with `dactyl cp`, which needs 3.12 or a patched older one
+  - `luajit` or `lua5.1` for lua scripts, blocks and plugins, for example from `brew install luajit`
 - what it installs
   - dactyl-core as an app bundle in `~/.local/share/dactyl-core`, with `dactyl-core` and `dcore` in `~/.local/bin` as links into it
   - the window app, as its maker signed it, as `Dactyl.app` in `~/.local/share/dactyl/app`. in a folder called `Herdr.app` it would point `~/.local/bin/herdr-app` at itself
   - the `dactyl` and `rex` commands and `dactyl-app`, which opens the window
+  - the resume service, as the launchd agent `dev.dactyl.agent-resume` in `~/Library/LaunchAgents`. `uninstall.sh` stops and removes it
+- what stands in for the linux parts
+  - ports: `lsof` and `netstat`
+  - desktop notifications: `osascript`. macos files them under script editor, and a click does not go to the terminal
+  - links and files: `open`. an app, a script or another program is shown in finder and not started
+  - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run` (under `XDG_STATE_HOME` when that is set), for you only. the browser pane keeps its own in `~/.local/state/dactyl/browser/dactyl-browser` (also under `XDG_STATE_HOME` when that is set) and `pane-api` in `~/.local/state/dactyl/pane-api`, as on linux
+  - screenshots of the browser pane: `~/Pictures/Dactyl`
 - what is missing there
   - an icon in applications and the dock: the window is opened with `dactyl-app`, and macos calls it Herdr
-  - the resume service: it reads `/proc`. claude code and bob report through their hooks
-  - the ports list, desktop notifications, opening links from ports and quick look, clearing a program's colors, and rex's apps: they use `/proc`, `notify-send`, `xdg-open` or linux sockets
-  - lua blocks and plugins when `XDG_RUNTIME_DIR` is not set, as it is not on macos
+  - a click on a notification that opens its terminal: `osascript` cannot tell of a click, that takes an app of our own
+  - ports of a program that left its terminal's process tree, when macos hides the environment of that program
+  - for lua scripts and plugins, some of what linux adds: the memory limit, no new privileges, and an end with their host when that is killed
+  - knowing that another app is full screen, and the system's reduce motion setting
 - `test-macos.sh` runs on linux with stand-ins for macos, dactyl-core and the window app
-- `.github/workflows/macos.yml` runs the same script with real files on a github mac when a pull request gets the `macos` label, and by hand
+- `.github/workflows/macos.yml` runs on a github mac (macos 15, apple silicon) when a pull request gets the `macos` label, and by hand. nothing here has run on another mac
+  - `test-macos.sh` with real files: install, update, the window with a screenshot, the resume service, uninstall
+  - `test-macos-parts.py`: processes, launchd, `osascript`, `open`, the ports list, lua blocks and plugins without `XDG_RUNTIME_DIR`, the browser pane with chrome, `dactyl page` (address, pick, screenshot) on such a pane, `pane-api`, and the suites of the command line, lua and rex's server
+- not checked: seeing a notification, a click in the window, a logout and login, the cookies of your own browser in the browser pane, a phone with rex's app
 - dactyl-core is ad hoc signed and not notarized. the installer removes no quarantine mark: files that curl downloads do not get one, so macos does not check them the way it checks a browser's downloads

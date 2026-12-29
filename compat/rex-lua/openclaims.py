@@ -20,7 +20,8 @@ SIDES = {"horizontal": "right", "vertical": "below"}
 def mime_of(path):
     if os.path.isdir(path):
         return "inode/directory"
-    found = mimetypes.guess_type(path)[0]
+    # the lists of macos do not have it
+    found = mimetypes.guess_type(path)[0] or ("text/markdown" if path.lower().endswith((".md", ".markdown")) else None)
     if found:
         return found
     try:

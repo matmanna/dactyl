@@ -13,6 +13,9 @@ NAMES = {
     "brave": ("brave-browser", "brave"), "edge": ("microsoft-edge-stable", "microsoft-edge"),
     "helium": ("helium-browser", "helium"),
 }
+# macos has no command for these: the program is inside the app
+APPS = {"chrome": "Google Chrome", "chromium": "Chromium", "brave": "Brave Browser", "edge": "Microsoft Edge", "helium": "Helium"}
+APP_FOLDERS = ("/Applications", "~/Applications")
 
 
 # dash, the sh of debian and ubuntu, takes one digit in 3<&10
@@ -23,20 +26,32 @@ class Closed(Exception):
     pass
 
 
+def places(browser):
+    """the commands and files that can be this browser, a key of NAMES"""
+    found = list(NAMES[browser])
+    if sys.platform == "darwin":
+        app = APPS[browser]
+        found += [os.path.join(os.path.expanduser(folder), app + ".app", "Contents", "MacOS", app) for folder in APP_FOLDERS]
+    return found
+
+
+def installed(browser):
+    return next(filter(None, map(shutil.which, places(browser))), None)
+
+
 def find(browser="auto"):
     """the program to run: the environment's, else the asked one (a key of NAMES or a path), else the first installed"""
     for asked in (os.environ.get("DACTYL_BROWSER_CHROME"), os.environ.get("CHROME")):
         if asked:
             return shutil.which(asked)
     if browser == "auto":
-        names = [name for some in NAMES.values() for name in some]
-    else:
-        names = NAMES.get(browser, (browser,))
-    return next(filter(None, map(shutil.which, names)), None)
+        return next(filter(None, map(installed, NAMES)), None)
+    return installed(browser) if browser in NAMES else shutil.which(browser)
 
 
 def brand(binary):
-    return next((b for b, names in NAMES.items() if os.path.basename(binary) in names), None)
+    name = os.path.basename(binary)
+    return next((b for b, names in NAMES.items() if name in names or name == APPS[b]), None)
 
 
 def arguments(profile, width, height):

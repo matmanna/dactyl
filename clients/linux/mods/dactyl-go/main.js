@@ -17,7 +17,8 @@ const MAX_FILES = 5000;
 const FIND = `find . -maxdepth 4 '(' -name .git -o -name node_modules ')' -prune -o -print | head -n ${MAX_FILES + 1}`;
 const PLACEHOLDER = { host: "New session on host", dir: "Go to directory", path: "Insert path" };
 // the clipboard tools keep a child running; without the redirects exec would wait for it
-const CLIP = 'if [ -n "$WAYLAND_DISPLAY" ] && command -v wl-copy >/dev/null 2>&1; then wl-copy -- "$1" </dev/null >/dev/null 2>&1; '
+const CLIP = 'if [ "$(uname -s)" = Darwin ]; then printf %s "$1" | pbcopy; '
+  + 'elif [ -n "$WAYLAND_DISPLAY" ] && command -v wl-copy >/dev/null 2>&1; then wl-copy -- "$1" </dev/null >/dev/null 2>&1; '
   + 'elif command -v xclip >/dev/null 2>&1; then printf %s "$1" | xclip -selection clipboard >/dev/null 2>&1; '
   + 'elif command -v xsel >/dev/null 2>&1; then printf %s "$1" | xsel --clipboard --input >/dev/null 2>&1; else exit 3; fi';
 

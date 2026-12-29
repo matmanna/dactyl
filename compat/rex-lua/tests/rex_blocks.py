@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """block plugins shaped like the public ones for rex: a type table that is added to, methods with keys, cut frames and
 callbacks that wait. run by smoke.sh, which sets up the throwaway server"""
-import fcntl, json, os, pty, select, signal, struct, subprocess, sys, termios, time
+import fcntl, json, os, pty, select, signal, struct, subprocess, sys, termios, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BLOCK = os.path.join(HERE, "..", "dactyl-block")
@@ -16,7 +16,10 @@ if os.environ.get("DC_SESSION") != "rexlua" or os.environ["XDG_RUNTIME_DIR"].sta
 
 
 class Term:
+    last = None
+
     def __init__(self, *argv):
+        Term.last = self
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.execv(sys.executable, [sys.executable, "-B", BLOCK, "run"] + list(argv))
@@ -63,8 +66,20 @@ def opened(flavor, ident, *more):
 
 
 def call(ident, method, args=None):
-    code, out, err = run(BLOCK, "call", "--id", ident, method, json.dumps(args or {}))
-    return (json.loads(out) if out.strip() else None) if code == 0 else err
+    """its terminal is read meanwhile. macos holds little of what is not read, and a block that waits to draw cannot answer"""
+    p = subprocess.Popen([BLOCK, "call", "--id", ident, method, json.dumps(args or {})], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    said, end = [], time.monotonic() + 60
+    reader = threading.Thread(target=lambda: said.extend(p.communicate()), daemon=True)
+    reader.start()
+    while reader.is_alive():
+        Term.last.pump(0.02)
+        if time.monotonic() > end:
+            p.kill()
+            reader.join()
+            raise subprocess.TimeoutExpired(p.args, 60)
+    out, err = said
+    return (json.loads(out) if out.strip() else None) if p.returncode == 0 else err
 
 
 code, out, err = run(BLOCK, "types", "--json", "--config", CONFIG)

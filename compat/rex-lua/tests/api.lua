@@ -218,7 +218,7 @@ check("servers", type(rex.servers()) == "table" and #rex.servers() == 0)
 check("server unknown raises", not pcall(rex.server, "studio"))
 
 local r = rex.exec({ "sh", "-c", "cat; echo $FOO $HOME; pwd" }, { cwd = "/tmp", env = { FOO = "bar", HOME = false }, stdin = "in\n" })
-check("exec opts", r.ok and r.stdout == "in\nbar\n/tmp\n", j(r))
+check("exec opts", r.ok and r.stdout:gsub("/private/", "/") == "in\nbar\n/tmp\n", j(r))
 local r2 = rex.exec({ "sleep", "30" }, { timeout = 0.5 })
 check("exec timeout", r2.timed_out and r2.code == -1 and r2.signal == "SIGTERM" and not r2.ok, j(r2))
 local r3, e3 = rex.exec{ "/no/such/program" }

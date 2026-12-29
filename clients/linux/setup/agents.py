@@ -5,14 +5,19 @@ agents.py status | on ID | off ID
 """
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 SERVICE = "dactyl-agent-resume.service"
+LABEL = "dev.dactyl.agent-resume"
+MAC = sys.platform == "darwin"
 AGENTS = {
     "claude": ("claude code", ".claude/settings.json", "claude-resume-hook.sh",
                (("SessionStart", "start"), ("SessionEnd", "end"))),
@@ -27,7 +32,23 @@ def share_dir():
 
 
 def unit_file():
+    if MAC:
+        return Path.home() / "Library" / "LaunchAgents" / (LABEL + ".plist")
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user" / SERVICE
+
+
+def unit_text(share):
+    run = ["/usr/bin/env", "python3", f"{share}/dactyl-agent-resume.py"]
+    if MAC:
+        # launchd gives a program only the system's folders, and python3 can be elsewhere
+        found = os.path.dirname(shutil.which("python3") or "")
+        path = list(dict.fromkeys(filter(None, [found, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])))
+        return plistlib.dumps({"Label": LABEL, "ProgramArguments": run, "EnvironmentVariables": {"PATH": ":".join(path)},
+                               "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 10,
+                               "ProcessType": "Background"}).decode()
+    return ("[Unit]\nDescription=Dactyl: report resume commands for coding agents\n\n"
+            f"[Service]\nExecStart={' '.join(run)}\nRestart=on-failure\nRestartSec=10\n\n"
+            "[Install]\nWantedBy=default.target\n")
 
 
 def turned_off(share):
@@ -163,12 +184,40 @@ def systemctl(*args):
     return subprocess.run(["systemctl", "--user", *args], capture_output=True).returncode
 
 
+def launchctl(*args):
+    return subprocess.run(["launchctl", *args], capture_output=True).returncode
+
+
+def service_on():
+    if MAC:
+        return launchctl("print", f"gui/{os.getuid()}/{LABEL}") == 0
+    return systemctl("is-enabled", SERVICE) == 0
+
+
+def switch_service(on):
+    if not MAC:
+        return systemctl("enable" if on else "disable", "--now", SERVICE) == 0
+    domain = f"gui/{os.getuid()}"
+    launchctl("bootout", f"{domain}/{LABEL}")
+    launchctl("enable" if on else "disable", f"{domain}/{LABEL}")
+    if not on:
+        return not service_on()
+    # a job that was just taken out is refused until it has ended
+    for _ in range(20):
+        if launchctl("bootstrap", domain, str(unit_file())) == 0:
+            return True
+        time.sleep(0.25)
+    return False
+
+
 def reporter_ready(share):
+    script = f"{share}/dactyl-agent-resume.py"
     try:
-        ours = f"{share}/dactyl-agent-resume.py" in unit_file().read_text()
-    except OSError:
+        # a plist writes some characters of a path in another way
+        ours = script in (plistlib.loads(unit_file().read_bytes())["ProgramArguments"] if MAC else unit_file().read_text())
+    except (OSError, ValueError, KeyError, TypeError, ExpatError):
         return False
-    return ours and shutil.which("systemctl") is not None
+    return ours and shutil.which("launchctl" if MAC else "systemctl") is not None
 
 
 def status(share):
@@ -189,15 +238,15 @@ def status(share):
                     "on": any(found), "file": f"~/{rel}", "events": [e for e, _ in events], "script": script}
     ready = reporter_ready(share)
     short = str(share).replace(str(home), "~", 1)
-    return {"share": short, "agents": out, "reporter": {"ready": ready, "on": ready and systemctl("is-enabled", SERVICE) == 0}}
+    return {"share": short, "agents": out, "reporter": {"ready": ready, "on": ready and service_on()}}
 
 
 def switch(share, key, on):
     if key == "reporter":
         if not reporter_ready(share):
             sys.exit("the background reporter is not installed")
-        if systemctl("enable" if on else "disable", "--now", SERVICE) != 0:
-            sys.exit(f"systemctl could not change {SERVICE}")
+        if not switch_service(on):
+            sys.exit(f"launchctl could not change {LABEL}" if MAC else f"systemctl could not change {SERVICE}")
     else:
         name, rel, script, events = AGENTS[key]
         path = Path.home() / rel

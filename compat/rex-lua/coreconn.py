@@ -161,7 +161,7 @@ class Direct:
             try:
                 while self.sock.recv(65536):
                     pass
-            except TimeoutError:
+            except socket.timeout:
                 raise subprocess.TimeoutExpired("dactyl-core", timeout)
             except OSError:
                 pass

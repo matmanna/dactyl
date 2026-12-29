@@ -3,6 +3,7 @@ import os
 import re
 import time
 
+import hostos
 from clientactions import stamp, user_name
 
 INTERPRETERS = re.compile(r"(node|bun|deno|python|ruby|perl|php|lua|luajit|sh|bash|zsh|dash|ksh|fish)[0-9.]*$")
@@ -25,8 +26,31 @@ def script_of(name, argv, cwd):
     return path if os.path.isfile(path) else None
 
 
+def about(pid, uid, name, path, argv, cwd):
+    out = {"pid": pid, "user_id": uid, "user": user_name(uid), "name": name}
+    for key, value in (("path", path), ("argv0", argv[0][:256]), ("script", script_of(name, argv, cwd)), ("cwd", cwd)):
+        if value:
+            out[key] = value
+    return out
+
+
+def mac_proc(pid):
+    import macproc
+    try:
+        p, path, argv = macproc.process(pid), macproc.program(pid), macproc.arguments(pid)[0]
+    except OSError:
+        return None
+    try:
+        cwd = macproc.folder(pid)
+    except OSError:
+        cwd = None
+    return about(pid, p.uid, os.path.basename(path) or p.name, path, argv or [""], cwd), p.ppid
+
+
 def proc(pid):
     """a process of this machine and its parent's pid, or None. never its arguments, since they can hold secrets"""
+    if hostos.MAC:
+        return mac_proc(pid)
     base = "/proc/%d" % pid
     try:
         with open(base + "/stat") as f:
@@ -38,12 +62,7 @@ def proc(pid):
         return None
     comm, rest = stat[stat.index("(") + 1:stat.rindex(")")], stat[stat.rindex(")") + 2:].split()
     path = (link(base + "/exe") or "").removesuffix(" (deleted)") or None
-    out = {"pid": pid, "user_id": uid, "user": user_name(uid), "name": os.path.basename(path) if path else comm}
-    cwd = link(base + "/cwd")
-    for key, value in (("path", path), ("argv0", argv[0][:256]), ("script", script_of(out["name"], argv, cwd)), ("cwd", cwd)):
-        if value:
-            out[key] = value
-    return out, int(rest[1])
+    return about(pid, uid, os.path.basename(path) if path else comm, path, argv, link(base + "/cwd")), int(rest[1])
 
 
 def described(pid, known, here=True):
@@ -159,18 +178,27 @@ def changed(before, now):
     return [(ident, record(now, ident, status, holder)) for ident, status in statuses(now).items() if old.get(ident) != status]
 
 
+def terminal_path(pid):
+    """the pseudo-terminal a process runs in, or None"""
+    if hostos.MAC:
+        import macproc
+        return macproc.tty(macproc.process(pid).device)
+    with open("/proc/%d/stat" % pid) as f:
+        tty = int(f.read().rpartition(")")[2].split()[4])
+    major, minor = tty >> 8 & 0xfff, tty & 0xff | tty >> 12 & 0xfff00
+    return "/dev/pts/%d" % ((major - 136) * 256 + minor) if 136 <= major <= 143 else None
+
+
 def input_mode(t):
     """how the terminal takes input, read from the tty of the program it started. None when that cannot be read"""
     import termios
     if not local(t) or not t.get("pid"):
         return None
     try:
-        with open("/proc/%d/stat" % t["pid"]) as f:
-            tty = int(f.read().rpartition(")")[2].split()[4])
-        major, minor = tty >> 8 & 0xfff, tty & 0xff | tty >> 12 & 0xfff00
-        if not 136 <= major <= 143:
+        path = terminal_path(t["pid"])
+        if not path:
             return None
-        fd = os.open("/dev/pts/%d" % ((major - 136) * 256 + minor), os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             flags = termios.tcgetattr(fd)[3]
         finally:

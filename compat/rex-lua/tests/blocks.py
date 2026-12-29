@@ -11,7 +11,7 @@ TASKS = os.path.abspath(os.path.join(HERE, "..", "examples", "tasks.lua"))
 READING = os.path.abspath(os.path.join(HERE, "..", "examples", "reading.lua"))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
-from harness import check, finish, run, until
+from harness import IN_TTY, MAC, check, finish, run, until, ended, pids, program
 from screen import Screen
 RUNTIME, STATE = os.environ["XDG_RUNTIME_DIR"], os.environ["XDG_STATE_HOME"]
 if os.environ.get("DC_SESSION") != "rexlua" or RUNTIME.startswith("/run/"):
@@ -128,7 +128,7 @@ check("socket removed", not os.path.exists(sock))
 t = Term(FILES, "--id", "files")
 check("state restored", t.expect("> beta/") and root[:50] in t.frame(), t.frame())
 check("state file is owner only", stat.S_IMODE(os.stat(saved).st_mode) == 0o600)
-second = run(sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+second = run(sys.executable, "-c", IN_TTY,
              BLOCK, "run", FILES, "--id", "files")
 check("a second block with the same id is refused", second[0] != 0 and "already running" in second[1], second)
 os.kill(t.pid, signal.SIGTERM)
@@ -204,11 +204,7 @@ def lua_file(name, text):
 
 
 def pid_gone(pid):
-    try:
-        with open("/proc/%d/stat" % pid) as f:
-            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
-    except OSError:
-        return True
+    return ended(pid)
 
 
 def reaches(t, want, seconds=8):
@@ -222,7 +218,7 @@ t = Term("test.named", "--config", real)
 check("a type name is not read as a file", t.expect("genuine") and "planted" not in t.frame(), t.frame())
 t.press("\x03")
 t.wait()
-code, out, err = run(sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+code, out, err = run(sys.executable, "-c", IN_TTY,
                      BLOCK, "run", "test.named")
 check("without --config a bare name is still a type", "planted" not in out and "no such file" in out + err, out + err)
 os.unlink("test.named")
@@ -253,7 +249,7 @@ bad = lua_file("bad.lua", r"""rex.block_type{
     log = function() print("seen \27[2J") end,
     fds = function()
       for _ = 1, 30 do rex.exec({ "true" }) end
-      return { n = #rex.fs.list("/proc/self/fd") }
+      return { n = #(rex.fs.list("/dev/fd") or {}) }
     end,
   },
   draw = function(self)
@@ -289,7 +285,10 @@ call("bad", "log")
 log = open(os.path.join(STATE, "dactyl", "blocks", "bad.log")).read()
 check("the log holds no escapes", "seen ?[2J" in log and "\x1b" not in log, repr(log))
 first, second = call("bad", "fds"), call("bad", "fds")
-check("commands do not leak descriptors", isinstance(second, dict) and second["n"] - first["n"] < 10, (first, second))
+if MAC:
+    print("skip commands do not leak descriptors: macos does not let /dev/fd be listed like a folder")
+else:
+    check("commands do not leak descriptors", isinstance(second, dict) and second["n"] - first["n"] < 10, (first, second))
 s = __import__("socket").socket(__import__("socket").AF_UNIX)
 s.settimeout(5)
 s.connect(os.path.join(RUNTIME, "dactyl-block", "bad.sock"))
@@ -399,7 +398,7 @@ check("a command ends with its block", until(lambda: pid_gone(child)), child)
 
 lost = dict(os.environ, DACTYL_LUA_BIN="/nonexistent/lua")
 for argv in (("types", "--config", busy), ("run", busy)):
-    p = subprocess.run([sys.executable, "-c", "import pty,sys,os; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+    p = subprocess.run([sys.executable, "-c", IN_TTY,
                         BLOCK] + list(argv), env=lost, capture_output=True, text=True, timeout=30)
     check("%s without lua says so" % argv[0], p.returncode != 0 and "cannot start" in p.stdout + p.stderr
           and "Traceback" not in p.stdout + p.stderr, p.stdout + p.stderr)
@@ -413,13 +412,11 @@ check("a file that never loads is given up on", p.returncode != 0 and "did not f
 
 def loops():
     found = []
-    for pid in filter(str.isdigit, os.listdir("/proc")):
+    for pid in pids():
         try:
-            with open("/proc/%s/environ" % pid, "rb") as f:
-                env = f.read()
-            with open("/proc/%s/cmdline" % pid, "rb") as f:
-                if f.read().endswith(b"rex.lua\0") and ("XDG_RUNTIME_DIR=" + RUNTIME).encode() in env:
-                    found.append(pid)
+            argv, env = program(pid)
+            if argv and argv[-1].endswith("rex.lua") and env.get("XDG_RUNTIME_DIR") == RUNTIME:
+                found.append(pid)
         except OSError:
             pass
     return found

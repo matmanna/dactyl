@@ -5,6 +5,7 @@ import { dactyl, onCore, lastLine } from "./dactyl-command.js";
 import { STARTING } from "./dactyl-icons.js";
 import { startBrowser } from "./dactyl-web.js";
 import { repeat } from "./dactyl-repeat.js";
+import { runtimeDir } from "./dactyl-desktop.js";
 
 const KEY = "dactyl.blocks";
 const PROBLEM = "dactyl.blocks.problem";
@@ -96,8 +97,7 @@ export function watchBlocks(cx) {
   cx.spawn(async (cx) => {
     let file;
     try {
-      const r = await exec("sh", ["-c", 'printf %s "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"'], { timeout: 5000 });
-      file = `${r.stdout}/dactyl-plugins/changes.json`;
+      file = `${await runtimeDir()}/dactyl-plugins/changes.json`;
     } catch {
       return;
     }

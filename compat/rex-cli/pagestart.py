@@ -16,7 +16,7 @@ WAIT = 2
 ASK = b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c"
 
 
-REPLY = re.compile(rb"\x1b_G[^\x1b]*\x1b\\\\|\x1b\[\?[0-9;]*c")
+REPLY = re.compile(rb"\x1b_G[^\x1b]*\x1b\\|\x1b\[\?[0-9;]*c")
 DONE = re.compile(rb"\x1b\[\?[0-9;]*c")
 
 

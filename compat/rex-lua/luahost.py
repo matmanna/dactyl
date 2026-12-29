@@ -1443,7 +1443,12 @@ class Host(rexasks.Asks, rexlayers.Layers):
         return os.path.exists(self.fs_path(req))
 
     def op_fs_realpath(self, req):
-        return self.fs_call(lambda: os.path.realpath(self.fs_path(req), strict=True))
+        def work():
+            path = self.fs_path(req)
+            # python 3.9 has no strict=True, which refuses a path that is not there
+            os.stat(path)
+            return os.path.realpath(path)
+        return self.fs_call(work)
 
     def op_fs_home(self, req):
         return os.path.expanduser("~")

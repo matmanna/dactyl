@@ -8,19 +8,19 @@ import socket
 import time
 
 import coreconn
+import hostos
 
 
 def socket_dir():
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
-    return os.path.join(runtime, "dactyl-block")
+    return os.path.join(hostos.runtime_dir(), "dactyl-block")
 
 
 def core_path():
-    ours = os.environ.get("DC_SOCKET") or coreconn.config_socket(os.environ)
-    if not ours:
-        runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
-        ours = os.path.join(runtime, "dactyl-core", (os.environ.get("DC_SESSION") or "default") + ".sock")
-    return os.path.realpath(ours)
+    """the socket of this core, or an empty string for a session that dactyl-core refuses"""
+    try:
+        return os.path.realpath(os.environ.get("DC_SOCKET") or coreconn.config_socket(os.environ) or hostos.core_socket())
+    except ValueError:
+        return ""
 
 
 def connect(path, timeout=35):

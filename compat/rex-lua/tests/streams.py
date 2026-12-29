@@ -12,7 +12,7 @@ import sys
 import termios
 import time
 
-from harness import check, finish, run, until
+from harness import check, finish, run, until, program
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.join(HERE, "..")
@@ -170,8 +170,7 @@ check("closing a pane closes that block alone", until(lambda: [m["block_id"] for
 check("the other goes on", json.loads(call(echo, "count")[1])["pid"] == one["pid"])
 
 # what a program finds when it runs rex, as plugins do to open files and splits
-with open("/proc/%d/environ" % one["pid"]) as f:
-    env = dict(v.split("=", 1) for v in f.read().split("\0") if "=" in v)
+env = program(one["pid"])[1]
 check("it is not taken for a program of the first block", not {"DC_TERMINAL_ID", "DC_SCOPE", "OSC7577_TOKEN"} & set(env)
       and env["TERM"] == "dumb" and env["REX_SERVER"].startswith("unix:///"), env)
 env.pop("DC_SOCKET")
@@ -255,6 +254,13 @@ fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 21, 61, 61 * 8, 21 * 1
 check("a pty that knows its pixels is not asked", t.has(b"size 61x21 cell 8x16"), t.seen)
 t.press(b"d")
 check("the pictures are removed at the end", t.has(b"\x1b_Ga=d,d=A"), t.seen)
+# macos keeps a program that ended until its terminal is read
+while select.select([t.fd], [], [], 2)[0]:
+    try:
+        if not os.read(t.fd, 65536):
+            break
+    except OSError:
+        break
 check("with status 0", os.waitstatus_to_exitcode(os.waitpid(t.pid, 0)[1]) == 0)
 
 # files: rex open leaves them to the desktop's app, and session.open_items gives them to the block that claims them

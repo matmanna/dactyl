@@ -3,6 +3,7 @@ import { exec, run, panes, spaces, shared, setShared, notify, checking } from "h
 import { targetFor, placeCommand } from "./dactyl-blocks.js";
 import { STARTING } from "./dactyl-bar.js";
 import { dactyl, lastLine } from "./dactyl-command.js";
+import { openOutside } from "./dactyl-desktop.js";
 
 // a herdr-core window has no blocks, and its list is empty. until the list is known the command line answers
 const noBlocks = () => Array.isArray(shared("dactyl.blocks")) && !shared("dactyl.blocks").length;
@@ -57,7 +58,7 @@ export async function startBrowser(where = {}) {
 export async function openLink(url, cx) {
   if (await openInBrowser(url)) return;
   if (typeof cx.open_url === "function") cx.open_url(url);
-  else exec("xdg-open", [url]).catch(() => {});
+  else openOutside(url).catch(() => {});
 }
 
 const ELSEWHERE = "This session is on another machine, and its pages cannot be reached from here.";

@@ -4,6 +4,7 @@ import os
 import re
 import time
 
+import hostos
 import rexhosts
 import rexkeys
 import rexlayout
@@ -300,9 +301,9 @@ def open_url(host, url, failure):
             return
         except failure:
             pass
-    opener = which("xdg-open")
+    opener = which(hostos.opener())
     if not opener:
-        raise failure("refused: no xdg-open on this machine to open the address with")
+        raise failure("refused: no %s on this machine to open the address with" % hostos.opener())
     import subprocess
     try:
         subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

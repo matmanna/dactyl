@@ -15,7 +15,7 @@ syntax() {
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py clients/linux/browser/*.py clients/linux/browser/dactyl-browser \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/*.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/weblinks.py compat/rex-cli/pagestart.py compat/rex-cli/rexremote.py compat/rex-bridge/rex*.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/sendagent.py compat/rex-cli/paneapi.py compat/rex-cli/test_agent_pane.py compat/rex-cli/pluginmanager.py compat/rex-cli/test_plugins.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py compat/acceptance/*.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py services/install/test-windows.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/*.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/weblinks.py compat/rex-cli/pagestart.py compat/rex-cli/rexremote.py compat/rex-bridge/rex*.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/sendagent.py compat/rex-cli/paneapi.py compat/rex-cli/test_agent_pane.py compat/rex-cli/pluginmanager.py compat/rex-cli/test_plugins.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py compat/acceptance/*.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py services/install/test-windows.py services/install/test-macos-parts.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }
@@ -24,6 +24,7 @@ mods() {
   node clients/linux/tools/test-arrange.mjs
   node clients/linux/tools/test-blocks.mjs
   node clients/linux/tools/test-blockopen.mjs
+  node clients/linux/tools/test-desktop.mjs
   node clients/linux/tools/test-extras.mjs
   node clients/linux/tools/test-colors.mjs
   node clients/linux/tools/test-hold.mjs
@@ -70,6 +71,7 @@ mods() {
   python3 clients/linux/tools/test_remote_input.py
   python3 clients/linux/tools/test_settings_keys.py
   python3 -B agents/resume/test.py
+  python3 -B compat/rex-lua/tests/macos.py
   python3 -B clients/linux/browser/test.py
   python3 -B clients/linux/browser/test_config.py
   # skips itself where no chromium is installed

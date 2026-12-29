@@ -58,7 +58,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `page screenshot` prints the path of the png. `--full` has the whole page, `-o FILE` says where it goes
   - `page tool` lists your own tools, `page tool NAME` runs one and prints its result
   - `--send` gives the result to the agent beside the browser pane, prints nothing and does not wait. the palette uses it
-- `open URL` follows `links` while the window is open, and uses `REX_OPENER`, else `xdg-open`, when it is not. `--among` is for the window: it prints what to do as json
+- `open URL` follows `links` while the window is open, and uses `REX_OPENER`, else `xdg-open` (`open` on macos), when it is not. `--among` is for the window: it prints what to do as json
 - `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema
   - only `dev.dactyl.browser` has settings today
 - targets as in rex: a full id, a label, a window position, or the end of an id
@@ -128,7 +128,7 @@ rex ls --json
 
 - python 3 and `dcore` on `PATH`
 - `compat/rex-lua` beside this folder, for the layout code and the lua runner
-- optional: `git` repository for `rex skill --project`, `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open`
+- optional: `git` repository for `rex skill --project`, `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open` (on macos `lsof` and `open`, which come with it)
 
 ## settings
 
@@ -141,7 +141,7 @@ rex ls --json
 | `REX_HERDR_APP` | the window program to run (default `herdr-app`) |
 | `HERDR_APP_HOME`, `DACTYL_APP_HOME` | the window's home (default `~/.herdr-app-dactyl`) |
 | `REX_LUA` | the lua runner (default `../rex-lua/dactyl-lua`, then `dactyl-lua` on `PATH`) |
-| `REX_OPENER` | the program that opens files, and pages outside dactyl (default `xdg-open`) |
+| `REX_OPENER` | the program that opens files, and pages outside dactyl (default `xdg-open`, on macos `open`) |
 | `REX_APP` | the launcher `rex app` starts (default `clients/linux/setup/run-dactyl.sh`) |
 
 ## tests

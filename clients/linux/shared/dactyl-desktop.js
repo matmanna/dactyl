@@ -1,0 +1,43 @@
+// what the window asks of the desktop, on linux and on macos
+import { exec, window, appHome } from "herdr";
+
+export const onMac = () => window()?.platform === "macos";
+
+// where plugins.py and the lua blocks keep their files, as hostos.py picks it
+const RUNTIME = 'd=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; [ -n "${XDG_RUNTIME_DIR:-}" ] || [ -d "$d" ] || d=${XDG_STATE_HOME:-$HOME/.local/state}/dactyl/run; printf %s "$d"';
+export const runtimeDir = async () => (await exec("sh", ["-c", RUNTIME], { timeout: 5000 })).stdout;
+
+// macos runs a program or an app that is opened, so those are shown in the finder instead
+export const MAC_OPEN = `
+case "$1" in
+  *://* | mailto:*) exec open "$1" ;;
+  *.app | *.app/ | *.command | *.tool | *.terminal | *.workflow | *.action | *.pkg | *.mpkg | *.jar | *.scpt | *.applescript | *.fileloc | *.inetloc | *.webloc) exec open -R "$1" ;;
+esac
+if [ -f "$1" ] && [ -x "$1" ]; then exec open -R "$1"; fi
+exec open "$1"
+`;
+
+const pathOf = (target) => {
+  const m = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(target);
+  if (!m) return target;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+};
+
+// a link, a file or a folder, with the program the person uses for it
+export const openOutside = (target) => (onMac() ? exec("sh", ["-c", MAC_OPEN, "sh", pathOf(target)]) : exec("xdg-open", [target]));
+
+const URGENCY = { error: "critical", warning: "normal", success: "low", info: "low" };
+// notification bodies may hold markup on linux: a link or an image url in a terminal's text must stay text
+const plain = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export function noticeArgs({ title, body = "", level }) {
+  if (onMac()) {
+    return ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", "--", title, body];
+  }
+  const urgency = level === undefined ? [] : [`--urgency=${URGENCY[level] ?? "normal"}`];
+  return ["--app-name=Dactyl", `--icon=${appHome()}/dactyl/icons/app.png`, ...urgency, "--", title, plain(body)];
+}
+
+export const notifyOutside = (notice) => exec(onMac() ? "osascript" : "notify-send", noticeArgs(notice));
+export const canNotifyOutside = () => (onMac() ? Promise.resolve(true)
+  : exec("notify-send", ["--version"], { timeout: 5000 }).then((r) => r.code === 0, () => false));

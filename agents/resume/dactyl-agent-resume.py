@@ -16,11 +16,33 @@ import sys
 import time
 from pathlib import Path
 
-TICK = os.sysconf("SC_CLK_TCK")
-BOOT = time.time() - float(open("/proc/uptime").read().split()[0])
+MAC = sys.platform == "darwin"
+if MAC:
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import macproc
+else:
+    TICK = os.sysconf("SC_CLK_TCK")
+    BOOT = time.time() - float(open("/proc/uptime").read().split()[0])
+
+
+def mac_processes():
+    for p in macproc.processes():
+        if p.uid != os.getuid() or p.group != p.front:
+            continue
+        try:
+            tty = macproc.tty(p.device)
+            argv, env = macproc.arguments(p.pid)
+            token = env.get("OSC7577_TOKEN", "")
+            if tty and argv and token:
+                yield {"pid": p.pid, "argv": argv, "token": token, "cwd": macproc.folder(p.pid), "started": p.started, "tty": tty}
+        except OSError:
+            continue
 
 
 def processes():
+    if MAC:
+        yield from mac_processes()
+        return
     for entry in os.listdir("/proc"):
         if not entry.isdigit():
             continue
@@ -49,6 +71,12 @@ def processes():
 
 
 def open_files(pid):
+    if MAC:
+        try:
+            yield from ((fd, path) for fd, path, _ in macproc.files(pid))
+        except OSError:
+            pass
+        return
     try:
         for fd in os.listdir(f"/proc/{pid}/fd"):
             try:
@@ -59,29 +87,51 @@ def open_files(pid):
         pass
 
 
+def children(pid):
+    if MAC:
+        yield from (p.pid for p in macproc.processes() if p.ppid == pid)
+        return
+    for f in Path(f"/proc/{pid}/task").glob("*/children"):
+        try:
+            yield from map(int, f.read_text().split())
+        except OSError:
+            pass
+
+
 def job(pid):
     """the process and its children in the same process group, so not the tools an agent runs"""
     yield pid
-    for f in Path(f"/proc/{pid}/task").glob("*/children"):
+    for child in children(pid):
         try:
-            for child in map(int, f.read_text().split()):
-                if os.getpgid(child) == os.getpgid(pid):
-                    yield from job(child)
+            if os.getpgid(child) == os.getpgid(pid):
+                yield from job(child)
         except OSError:
             pass
+
+
+def positions(pid, name):
+    """(path, position) of the files with this end to their name that a process holds open"""
+    if MAC:
+        try:
+            yield from ((path, at) for _, path, at in macproc.files(pid) if path.endswith(name))
+        except OSError:
+            pass
+        return
+    for fd, link in open_files(pid):
+        if not link.endswith(name):
+            continue
+        try:
+            yield link, int(Path(f"/proc/{pid}/fdinfo/{fd}").read_text().split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
 
 
 def last_write(pid, name):
     """an appended file the process holds open, and where its own last write to it ended"""
     path, end = None, 0
-    for fd, link in open_files(pid):
-        if link.endswith(name):
-            try:
-                pos = int(Path(f"/proc/{pid}/fdinfo/{fd}").read_text().split()[1])
-            except (OSError, ValueError, IndexError):
-                continue
-            if pos >= end:
-                path, end = link, pos
+    for link, pos in positions(pid, name):
+        if pos >= end:
+            path, end = link, pos
     return path, end
 
 
@@ -113,7 +163,8 @@ RUNTIMES = ("node", "bun", "deno", "python")
 
 def agent(argv):
     at = 0
-    if Path(argv[0]).name.startswith(RUNTIMES):
+    # the python of a mac is a program called Python
+    if Path(argv[0]).name.lower().startswith(RUNTIMES):
         words = (i for i, a in enumerate(argv) if i and not a.startswith("-") and a not in ("run", "x"))
         at = next(words, 0)
     name = Path(argv[at]).name

@@ -7,6 +7,7 @@ import { Elastic } from "./dactyl-scroll.js";
 import { onPopover } from "./dactyl-look.js";
 import { serverIdOf } from "./dactyl-rexhost.js";
 import { openInBrowser } from "./dactyl-web.js";
+import { openOutside } from "./dactyl-desktop.js";
 
 const CHECK = 'for p in "$@"; do if [ -d "$p" ]; then echo d; elif [ -f "$p" ]; then echo f; else echo n; fi; done';
 const PREVIEW_LINES = 40;
@@ -101,7 +102,7 @@ export default class DactylQuickLook extends View {
   open() {
     const it = this.items?.[this.at];
     if (!it || (this.machine && it.kind !== "url")) return;
-    const system = () => exec("xdg-open", [it.target]).catch(() => {});
+    const system = () => openOutside(it.target).catch(() => {});
     if (it.kind !== "url" || !/^https?:/i.test(it.target)) {
       system();
       return this.close();

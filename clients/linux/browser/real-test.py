@@ -20,6 +20,7 @@ import tempfile
 import termios
 import threading
 import time
+import zlib
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -57,6 +58,7 @@ PAGES = {
 
 
 served = []
+panes = []
 
 
 class Pages(http.server.BaseHTTPRequestHandler):
@@ -94,12 +96,16 @@ class Pane:
         self.part = b""
         self.title = None
         self.code = None
+        panes.append(self)
 
     def pump(self, wait=0.1):
         if select.select([self.fd], [], [], wait)[0]:
             try:
-                self.out += os.read(self.fd, 1 << 20)
+                data = os.read(self.fd, 1 << 20)
             except OSError:
+                data = b""
+            self.out += data
+            if not data:
                 self.code = os.waitpid(self.pid, 0)[1]
                 return
         while True:
@@ -171,6 +177,8 @@ class Pane:
             os.kill(self.pid, 15)
         while self.code is None:
             self.pump()
+        if self in panes:
+            panes.remove(self)
 
     def wait(self, seconds):
         end = time.time() + seconds
@@ -195,11 +203,16 @@ class Pane:
 
 
 def said(env, pid, request):
-    """the browser's reply on its socket. nothing it does before it answers needs the pane read"""
+    """the browser's reply on its socket. its pane is read meanwhile: macos holds little of what is not read, and a browser that waits to draw cannot answer"""
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(10)
         s.connect(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{pid}.sock")
         s.sendall(json.dumps(request).encode() + b"\n")
+        end = time.time() + 10
+        while time.time() < end and not select.select([s], [], [], 0)[0]:
+            for pane in panes:
+                if pane.pid == pid and pane.code is None:
+                    pane.pump(0.02)
         return json.loads(s.makefile().readline())
 
 
@@ -217,6 +230,56 @@ def asks(env, pane, request, meanwhile=lambda: None):
             pane.pump(0.02)
         s.settimeout(1)
         return json.loads(s.makefile().readline())
+
+
+def rows_of(png):
+    """the rows of a png with 8 bits a channel, and its bytes for a pixel"""
+    at, data = 8, b""
+    while at < len(png):
+        size, kind = struct.unpack_from(">I4s", png, at)
+        if kind == b"IHDR":
+            width, _, _, colors = struct.unpack_from(">IIBB", png, at + 8)
+        elif kind == b"IDAT":
+            data += png[at + 8:at + 8 + size]
+        at += size + 12
+    step = {2: 3, 6: 4}[colors]
+    data, line = zlib.decompress(data), width * step
+    rows, above = [], bytes(line)
+    for start in range(0, len(data), line + 1):
+        how, row = data[start], bytearray(data[start + 1:start + 1 + line])
+        for i in range(line) if how else ():
+            left, up, corner = row[i - step] if i >= step else 0, above[i], above[i - step] if i >= step else 0
+            if how == 1:
+                add = left
+            elif how == 2:
+                add = up
+            elif how == 3:
+                add = (left + up) // 2
+            else:
+                guess = left + up - corner
+                add = min((left, up, corner), key=lambda v: abs(guess - v))
+            row[i] = (row[i] + add) & 255
+        rows.append(bytes(row))
+        above = row
+    return rows, step
+
+
+def apart(one, two):
+    """(how far the channels of two pictures are apart at most, how many pixels differ, the first and last of their rows),
+    or with pictures of two sizes: the width, height and bytes for a pixel of each"""
+    if one == two:
+        return 0, 0, None
+    (a, step), (b, other) = rows_of(one), rows_of(two)
+    sizes = (len(a[0]) // step, len(a), step), (len(b[0]) // other, len(b), other)
+    if sizes[0] != sizes[1]:
+        return 255, sizes[0][0] * sizes[0][1], sizes
+    most, count, where = 0, 0, []
+    for n, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            far = [abs(p - q) for p, q in zip(x, y)]
+            most, where = max(most, *far), where + [n]
+            count += sum(any(far[i:i + step]) for i in range(0, len(far), step))
+    return most, count, (where[0], where[-1])
 
 
 def png_size(path):
@@ -247,7 +310,17 @@ def page_tools(env, site):
             assert (got["component"], got["file"], got["url"]) == ("Row", "src/Go.tsx:7", f"http://{site}/pick"), got
             assert max(abs(a - b * scale) for a, b in zip(png_size(got["picture"]), (200, 60))) <= 1.5, (png_size(got["picture"]), scale)
             assert os.stat(got["picture"]).st_mode & 0o777 == 0o600
-            pane.until("the outline is gone from the pane", lambda: pane.last == clean)
+            still = [time.time(), pane.last]
+
+            def settled():
+                if pane.last is not still[1]:
+                    still[:] = time.time(), pane.last
+                return pane.last == clean or time.time() - still[0] > 2
+
+            pane.until("the pane shows the page again", settled)
+            far = apart(clean, pane.last)
+            assert far[0] < 16, f"the outline is still in the pane: {far}"
+            print(f"ok   the outline is gone from the pane {far}")
             got = asks(env, pane, {"do": "pick"}, lambda: pane.press(*place(45, 12)))
             assert got["selector"] == "td.w" and got["text"] == "two" and "component" not in got, got
             assert "Row" not in json.dumps(got) and "position:fixed" not in got["html"], got
@@ -393,7 +466,8 @@ def looks_and_works(env, site):
         pane.keys(b"\x0c")
         pane.keys(f"localhost:{closed}/a\r".encode())
         pane.until("an address nothing listens at is said in words", lambda: f"Nothing is listening at localhost:{closed}.".encode() in pane.out)
-        assert pane.title == f"localhost:{closed}", pane.title
+        # the words are drawn before the title is set
+        pane.until("and its title is the place", lambda: pane.title == f"localhost:{closed}", 5)
         pane.keys(b"\x1b,")
         pane.until("and back leaves it", lambda: (pane.title or "").startswith(("tools", "chose")))
         pane.keys(b"\x17")

@@ -31,6 +31,7 @@ a small background program. every 5 seconds it looks for these agents in termina
 ## set it up
 
 - `clients/linux/setup/install.sh` runs `clients/linux/setup/resume.py`, which copies the script to `~/.local/share/dactyl/` and starts the user service `dactyl-agent-resume.service`
+  - on macos the launchd agent `dev.dactyl.agent-resume`, from `~/Library/LaunchAgents`
 - run it once by hand: `python3 agents/resume/dactyl-agent-resume.py --once`
 
 ## what was tried
@@ -47,11 +48,13 @@ a small background program. every 5 seconds it looks for these agents in termina
 - dactyl-core 0.1.23, linux 7.2.9
 - crush's session is read from a line its skills write after a turn; with that line missing it falls back to the command line, then `--continue`
 - a resume counts when the next request to the model carries the earlier prompt
-- not tried: a real reboot, a real model or login, macos, the systemd service
+- not tried: a real reboot, a real model or login, the systemd service, a real agent on macos
 - not tried: codex subagents, opencode child sessions and crush's agent tool while a report is made
 - not tried: the other agents in the table above
 - `python3 -B agents/resume/test.py` covers the session lookup with stand-ins; `tools/check.sh mods` runs it
 
 ## needs
 
-- linux (`/proc`), python 3, systemd for the service
+- python 3
+- linux: `/proc`, and systemd for the service
+- macos: `macproc.py` beside the script, which `resume.py` copies there, and launchd for the service. see [macos](../../services/install/README.md#macos-apple-silicon) for what was run

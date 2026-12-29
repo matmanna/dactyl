@@ -37,14 +37,14 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 
 ## turn it on for rex's apps
 
-- `dactyl rex-apps on`, `off` or `status`, or settings > machines > "Let Rex's apps connect". off by default, linux only
+- `dactyl rex-apps on`, `off` or `status`, or settings > machines > "Let Rex's apps connect". off by default. on macos its tests ran on a github mac, a phone was not tried
 - `on` sets `~/.local/bin/rex` to the dactyl cli (`../rex-cli/dactyl`), which then hands these calls to `rex` here:
   - `server status`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
   - every other command, and every call made as `dactyl`, stays the cli's
 - it refuses, and changes nothing, when `~/.local/bin/rex` is not Dactyl's or another `rex` is on `PATH`
 - `off` ends the bridge that was started this way, and removes the link if `on` made it
 - the setting is `~/.local/state/dactyl/rex-apps.json`
-- `sudo loginctl enable-linger "$USER"` keeps dactyl-core running after you log out
+- on linux, `sudo loginctl enable-linger "$USER"` keeps dactyl-core running after you log out. logging out was not tried on macos
 - on nix, `python3` has to be on the ssh `PATH`
 - the download and the packages include the bridge
 

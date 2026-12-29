@@ -24,6 +24,8 @@ import time
 import tty
 import uuid
 
+import hostos
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 ME = os.path.join(HERE, "plugins.py")
 POLL, DEBOUNCE, GRACE = 0.25, 0.3, 2.0
@@ -170,8 +172,7 @@ def digest(path):
 # ---- state shared by the blocks and the command line
 
 def runtime_dir():
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
-    path = os.path.join(runtime, "dactyl-plugins")
+    path = os.path.join(hostos.runtime_dir(), "dactyl-plugins")
     os.makedirs(path, mode=0o700, exist_ok=True)
     st = os.lstat(path)
     if st.st_uid != os.getuid() or os.path.islink(path):

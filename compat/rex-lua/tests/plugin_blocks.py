@@ -2,7 +2,7 @@
 """block plugins and reloading, in a pty and in dactyl-core terminals. run by smoke.sh, which sets up the throwaway server"""
 import fcntl, json, os, pty, select, shutil, signal, stat, struct, subprocess, sys, termios, time
 
-from harness import check, finish, run, until
+from harness import check, finish, run, until, ended
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.join(HERE, "..")
@@ -99,7 +99,7 @@ read line
 exit 0
 """, 0o755)
 
-BASE = '''rex.set("dactyl.plugin_backoff", "0.4,0.4")
+BASE = '''rex.set("dactyl.plugin_backoff", "1.5,0.4")
 rex.plugin{ name = "probe", command = { %s, "one", "{flavor}", %s },
   env = { PROBE_DIR = %s, PROBE_WORD = %s }, settings = { token = "s3cret" },
   flavors = { { flavor = "test.probe", options_schema = { type = "object" } } } }
@@ -235,14 +235,14 @@ t.clear()
 put(config, open(config).read() + "-- a comment\n")
 time.sleep(1.5)
 t.pump(0.2)
-check("an unchanged declaration is left running", b"up pid=" not in t.seen and os.path.exists("/proc/" + first), t.seen)
+check("an unchanged declaration is left running", b"up pid=" not in t.seen and not ended(int(first)), t.seen)
 t.clear()
 configure(word="second")
 check("a changed declaration restarts in place", t.has("second"), t.seen)
 second = pids(t)[-1]
 t.clear()
 put(config, "rex.plugin{ name = \n")
-check("a broken file keeps the old version", t.has("Still running the old version") and os.path.exists("/proc/" + second), t.seen)
+check("a broken file keeps the old version", t.has("Still running the old version") and not ended(int(second)), t.seen)
 code, out, err = rex("config", "reload")
 check("reload reports the error", code == 1 and "error" in out, out + err)
 configure(word="second", more='rex.set("dactyl.watch", false)\n')
@@ -268,7 +268,7 @@ check("a removed plugin stops and keeps its pane", t.has("no longer declared"), 
 configure()
 check("declaring it again brings it back", t.has("up pid="), t.seen)
 t.end()
-check("closing the terminal ends the program", until(lambda: not os.path.exists("/proc/" + pids(t)[-1])))
+check("closing the terminal ends the program", until(lambda: ended(int(pids(t)[-1]))))
 
 # in dactyl-core terminals
 base = rexj("new", "plugins", "--json", "--", "sleep", "600")["block_ids"][0]

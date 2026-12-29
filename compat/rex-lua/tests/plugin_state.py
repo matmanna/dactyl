@@ -8,7 +8,7 @@ BLOCK = os.path.join(HERE, "..", "dactyl-block")
 REX = os.path.join(HERE, "..", "..", "rex-cli", "rex")
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
-from harness import check, finish, run, until
+from harness import check, finish, run, until, pids, program
 from screen import Screen
 if os.environ.get("DC_SESSION") != "rexlua" or os.environ["XDG_RUNTIME_DIR"].startswith("/run/"):
     sys.exit("run this through smoke.sh")
@@ -37,6 +37,8 @@ class Term:
             try:
                 data = os.read(self.fd, 65536)
             except OSError:
+                return
+            if not data:
                 return
             self.seen += data
             self.screen.feed(data)
@@ -84,12 +86,12 @@ def call(ident, method, args=None):
 
 def processes():
     """pid -> arguments of what runs here"""
-    mark = ("XDG_RUNTIME_DIR=" + os.environ["XDG_RUNTIME_DIR"]).encode()
     out = {}
-    for entry in os.listdir("/proc"):
+    for pid in pids():
         try:
-            if entry.isdigit() and mark in open("/proc/%s/environ" % entry, "rb").read().split(b"\0"):
-                out[int(entry)] = open("/proc/%s/cmdline" % entry, "rb").read().decode("utf-8", "replace").split("\0")[:-1]
+            argv, env = program(pid)
+            if env.get("XDG_RUNTIME_DIR") == os.environ["XDG_RUNTIME_DIR"]:
+                out[pid] = argv
         except OSError:
             continue
     return out
@@ -268,6 +270,10 @@ ids = [subprocess.run([REX, "block", "new", "-b", anchor, "test.team." + side], 
 
 
 def shown(ident):
+    # a block whose terminal nobody reads waits there, and macos's holds little
+    for t in terms:
+        if t.code is None:
+            t.pump()
     return run("dcore", "read", ident.split(":")[-1])[1]
 
 

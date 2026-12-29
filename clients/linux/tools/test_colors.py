@@ -18,7 +18,7 @@ CLEARED = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\"
 SET = "\\e]11;#203040\\a"
 
 
-@unittest.skipUnless(sys.platform == "linux" and shutil.which("bash"), "needs linux and bash")
+@unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("bash"), "needs linux or macos, and bash")
 class Colors(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()

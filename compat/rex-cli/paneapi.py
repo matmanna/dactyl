@@ -7,12 +7,12 @@ import re
 import secrets
 import signal
 import socket
-import struct
 import subprocess
 import threading
 import time
 
 import coreconn
+import hostos
 import rexlayout
 from sendagent import deliver, focus, here, type_into
 
@@ -155,11 +155,8 @@ def answer(rex, line):
 
 
 def mine(connection):
-    """whether the program at the other end belongs to this user. elsewhere than on linux the folder's mode says so"""
-    if not hasattr(socket, "SO_PEERCRED"):
-        return True
-    said = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-    return struct.unpack("3i", said)[1] == os.geteuid()
+    """whether the program at the other end belongs to this user"""
+    return hostos.peer(connection)[1] == os.geteuid()
 
 
 def talk(rex, connection):
@@ -232,7 +229,7 @@ def serve(rex, server, path, program):
         while running(program):
             try:
                 connection, _ = server.accept()
-            except TimeoutError:
+            except socket.timeout:
                 continue
             threading.Thread(target=talk, args=(rex, connection), daemon=True).start()
     finally:

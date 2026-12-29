@@ -282,6 +282,13 @@ if [ -n "$MAC" ]; then
     spctl --assess --type execute --verbose=2 "$bundle" 2>&1 || true
   done
 
+  step "resume reporter"
+  agent="$H/Library/LaunchAgents/dev.dactyl.agent-resume.plist"
+  job="gui/$(id -u)/dev.dactyl.agent-resume"
+  eq "launchd has its file" "$(there "$agent")" yes
+  for _ in $(seq 20); do launchctl print "$job" 2>/dev/null | grep -q 'state = running' && break; sleep 0.5; done
+  has "and runs it" "$(launchctl print "$job" 2>&1 || true)" "state = running"
+
   step "server: start, run, restart"
   dcore() { run "$BIN/dactyl-core" "$@"; }
   dcore server start
@@ -375,6 +382,9 @@ app do app.quit >/dev/null || true
 for _ in $(seq 50); do app status >/dev/null || break; sleep 0.2; done
 out="$(run sh "$SHARE/uninstall.sh" --all --yes)" || { echo "$out"; fail "the uninstall stopped"; }
 echo "$out"
+if [ -n "$MAC" ]; then
+  eq "launchd has no file or job of it" "$(there "$agent")$(launchctl print "$job" >/dev/null 2>&1 && echo yes)" no
+fi
 eq "claude code's settings are as before" "$(cat "$H/.claude/settings.json")" "$(cat "$D/claude.before")"
 # macos keeps its own notes about an app in Library
 left="$(cd "$H" && find . ! -type d ! -path './.config/dactyl-core/*' ! -path './.local/state/dactyl-core/*' ! -path './.claude/settings.json' ! -path './Library/*')"

@@ -1,6 +1,7 @@
 // notices for a desktop that cannot show them (no notify-send), kept until the window is in front again
-import { exec, shared, setShared, notify, window, checking } from "herdr";
+import { shared, setShared, notify, window, checking } from "herdr";
 import { behind, repeat } from "./dactyl-repeat.js";
+import { canNotifyOutside } from "./dactyl-desktop.js";
 
 const KEY = "dactyl.notices.missed";
 const NONE = "dactyl.notices.no_desktop";
@@ -13,7 +14,7 @@ export const noDesktop = () => shared(NONE) === true;
 
 // asked ahead of time: a toast that waited for the answer would be on screen, empty
 export async function findDesktop() {
-  const none = await exec("notify-send", ["--version"], { timeout: 5000 }).then((r) => r.code !== 0, () => true);
+  const none = !(await canNotifyOutside());
   if (none !== noDesktop()) setShared(NONE, none);
 }
 

@@ -6,7 +6,7 @@ set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REX="$HERE/dactyl"
-ROOT="${REX_TEST_DIR:-$(mktemp -d)}"
+ROOT="${REX_TEST_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX")}"
 # short names: a unix socket path is limited to 107 bytes
 D="$ROOT/r$$"
 SESSION="rt"
@@ -62,6 +62,15 @@ bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
 eq() { if [ "$2" = "$3" ]; then ok; else bad "$1: got '$2', want '$3'"; fi; }
 has() { case "$2" in *"$3"*) ok ;; *) bad "$1: '$3' not in '$(printf %s "$2" | head -c 300)'" ;; esac; }
 unfocused() { if [ -n "$FN" ]; then lacks "$1" "$(last)" "\"${FN#block:}\""; else bad "$1: no block was made"; fi; }
+if [ "$(uname -s)" = Darwin ]; then
+  mode_of() { stat -f %Lp "$@"; }
+  # it puts spaces before a count
+  wc() { command wc "$@" | tr -d ' '; }
+  port_of() { lsof -nP -a -p "$1" -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n.*://p' | head -n 1; }
+else
+  mode_of() { stat -c %a "$@"; }
+  port_of() { ss -Hltnp 2>/dev/null | grep "pid=$1," | awk '{print $4}' | sed 's/.*://' | head -1; }
+fi
 lacks() { case "$2" in *"$3"*) bad "$1: '$3' found" ;; *) ok ;; esac; }
 code() { local name="$1" want="$2"; shift 2; "$@" >/dev/null 2>&1; eq "$name (exit status)" "$?" "$want"; }
 
@@ -193,6 +202,7 @@ code "unknown subcommand" 1 R block stream x
 code "bad flag" 2 R ls --nope
 code "missing target" 3 R capture -b nothere
 code "no server program" 4 "${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" ls
+code "a session name that dactyl-core refuses" 2 "${NOAPP[@]}" DC_SESSION=../x "$REX" --autostart=false ls
 code "autostart off" 4 "${NOAPP[@]}" DC_SESSION=absent$$ "$REX" --autostart=false ls
 if command -v luajit >/dev/null; then
   code "autostart off for a script" 4 "${NOAPP[@]}" DC_SESSION=absent$$ "$REX" do --autostart=false -e 'return 1'
@@ -481,7 +491,7 @@ while b"\x1b[c" not in out and time.time() < end:
 os.write(fd, b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22c")
 time.sleep(float(sys.argv[2]))
 os.write(fd, b"hello\n")
-while b"got" not in out and time.time() < end:
+while b"got hello" not in out and time.time() < end:
     if select.select([fd], [], [], 0.1)[0]:
         out += os.read(fd, 4096)
 print(b"got hello" in out)
@@ -496,7 +506,7 @@ if pid == 0:
     os.environ.pop("DC_TERMINAL_ID", None)
     os.execv(sys.executable, [sys.executable, "-B", starter, "/bin/sh", "-c", "echo began $$ $1", "sh", "a b"])
 asked, out, end = 0, b"", time.time() + 15
-while b"began" not in out and time.time() < end:
+while not re.search(rb"began.*\n", out) and time.time() < end:
     if select.select([fd], [], [], 0.1)[0]:
         out += os.read(fd, 4096)
         while b"\x1b[c" in out:
@@ -509,6 +519,11 @@ BROWSER_DIR="$(cd "$(dirname "$REX")/../../clients/linux/browser" && pwd)"
 eq "a program starts once the terminal says it shows images" "$(timeout 30 python3 "$D/starts" "$STARTER" 3)" "True True"
 eq "and starts anyway when it never does" "$(timeout 30 python3 "$D/starts" "$STARTER" 0)" "True True"
 eq "keys typed while it starts reach it" "$(for wait in 0 0 0.01; do timeout 30 python3 "$D/typed" "$STARTER" $wait; done | sort | uniq -c | xargs)" "3 True"
+eq "the answer itself is not taken for typed keys" "$(python3 -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import pagestart
+print(pagestart.REPLY.sub(b"", b"a\x1b_Gi=31;OK\x1b\\\x1b[?62;22cb"))' "$(dirname "$REX")")" "b'ab'"
 eq "with no runtime folder, pages are found where the browser listens" "$(env -u XDG_RUNTIME_DIR XDG_STATE_HOME="$D/bare" python3 -B - "$(dirname "$REX")" "$BROWSER_DIR" <<'EOF'
 import importlib.machinery, importlib.util, os, sys
 sys.path[:0] = sys.argv[1:3]
@@ -589,6 +604,22 @@ for _ in $(seq 20); do [ "$(label "'dactyl.page' in d['labels']")" = True ] && b
 eq "page state is kept with the program's process id" "$(label "d['labels'].get('dactyl.page') == 'loading %d' % (d.get('foreground') or d)['pid']")" "True"
 code "page state takes three words" 2 AT "$W" page state busy
 code "page state is for a program in a terminal" 1 R page state ready
+cat >"$D/bin/closer" <<EOF
+#!$(command -v python3)
+# ends as the browser does
+import importlib.machinery, importlib.util
+loader = importlib.machinery.SourceFileLoader("pane", "$BROWSER_DIR/dactyl-browser")
+pane = importlib.util.module_from_spec(importlib.util.spec_from_loader("pane", loader))
+loader.exec_module(pane)
+pane.close_pane()
+EOF
+chmod +x "$D/bin/closer"
+GOES="$(R run -s pages --shell none --json -- /bin/sh -c '"$0"; exec sleep 600' "$D/bin/closer" | J "d['block_ids'][0]")"
+STAYS="$(R run -s pages --shell none --json -- /bin/sh -c "'$D/bin/closer'; exec sleep 600" | J "d['block_ids'][0]")"
+state_of() { R api call terminal.get "{\"terminal\":\"${1#block:}\"}" | J "d['state']"; }
+for _ in $(seq 40); do [ "$(state_of "$GOES")" = finished ] && break; sleep 0.25; done
+eq "a pane made for the browser goes with it, a shell it was started from stays" "$(state_of "$GOES") $(state_of "$STAYS")" "finished live"
+R block close "$STAYS"
 rm -f "$D/config/dactyl/links.json" "$D/app/shared.json"
 : >"$D/app/opened.log"
 R block close "$HERE1" "$FAR" "$SAME" "$P_FAR" "$NEXT" "$W" >/dev/null 2>&1
@@ -874,7 +905,7 @@ python3 -m http.server 0 --bind 127.0.0.1 --directory "$D/work" >"$D/http.log" 2
 BG+=($!)
 HTTP_PID=$!
 sleep 0.8
-PORT="$(ss -Hltnp 2>/dev/null | grep "pid=$HTTP_PID," | awk '{print $4}' | sed 's/.*://' | head -1)"
+PORT="$(port_of "$HTTP_PID")"
 if [ -n "$PORT" ]; then
   "${NOAPP[@]}" "$REX" forward new -L "0:127.0.0.1:$PORT" -R "$D/work/fw.sock:127.0.0.1:$PORT" &
   FW=$!
@@ -916,8 +947,11 @@ if [ -n "$PORT" ]; then
   sleep 0.8
   eq "forward share" "$(curl -s "$(cat "$D/fs.out")")" "a"
   kill "$FW"; wait "$FW"; eq "stopped forward status" "$?" "130"
-  BP="$(R run -s "$SID" --label web --json -- python3 -m http.server 0 --bind 127.0.0.1 --directory "$D/work" | J "d['block_ids'][0]")"
-  sleep 1.2
+  # python -m http.server looks up a name before it listens. on the mac runner it did not listen within 26 s
+  WEB='import functools, http.server as h, socketserver, sys
+socketserver.TCPServer(("127.0.0.1", 0), functools.partial(h.SimpleHTTPRequestHandler, directory=sys.argv[1])).serve_forever()'
+  BP="$(R run -s "$SID" --label web --json -- python3 -c "$WEB" "$D/work" | J "d['block_ids'][0]")"
+  for _ in $(seq 40); do [ "$(R block call -b web ports 2>/dev/null | J "len(d['ports'])")" = 1 ] && break; sleep 0.25; done
   eq "block call ports" "$(R block call -b web ports | J "len(d['ports'])")" "1"
   "${NOAPP[@]}" "$REX" forward open web --url-only >"$D/fb.out" &
   FW=$!
@@ -953,7 +987,7 @@ if [ -n "$PORT" ]; then
       "share $FREE") eq "forward $how says nothing" "$(cat "$D/fi.err")" "" ;;
       *) has "forward $how says so" "$(cat "$D/fi.err")" "listens on every network interface, not only this computer" ;;
     esac
-    eq "forward state is this user's only" "$(stat -c %a "$D/state/dactyl-rex/forwards" "$D"/state/dactyl-rex/forwards/*.json | tr '\n' ' ')" "700 600 "
+    eq "forward state is this user's only" "$(mode_of "$D/state/dactyl-rex/forwards" "$D"/state/dactyl-rex/forwards/*.json | tr '\n' ' ')" "700 600 "
     kill "$FW"; wait "$FW"
   done
   "${NOAPP[@]}" "$REX" -v forward new -L "$D/work/o"$'\033'"dd.sock:127.0.0.1:$FREE" 2>"$D/fi.err" &
@@ -975,7 +1009,7 @@ if [ -n "$PORT" ]; then
   code "forward new needs -L or -R" 2 R forward new
   code "bad forward spec" 2 R forward new -L nonsense
 else
-  bad "could not find the scratch http server's port (ss missing?)"
+  bad "could not find the scratch http server's port (ss or lsof missing?)"
 fi
 
 # completion
@@ -1082,7 +1116,7 @@ printf 'x%.0s' $(seq 9000) >"$D/work/big"; for _ in 1 2 3 4 5 6 7 8 9 10; do cat
 echo '; touch owned' >"$D/work/q'\"; \$(touch owned) z"; chmod 750 "$D/work/a.txt"
 R cp a.txt big "q'\"; \$(touch owned) z" box:far/in/
 eq "cp to a machine" "$(cat "$D/home/far/in/a.txt")" "a"
-eq "cp to a machine keeps the mode" "$(stat -c %a "$D/home/far/in/a.txt")" "750"
+eq "cp to a machine keeps the mode" "$(mode_of "$D/home/far/in/a.txt")" "750"
 cmp -s "$D/work/big" "$D/home/far/in/big" && ok || bad "cp of 9 MB to a machine"
 eq "cp to a machine, awkward name" "$(cat "$D/home/far/in/q'\"; \$(touch owned) z")" "; touch owned"
 R -S box cp -r odd/new :far/renamed
@@ -1093,21 +1127,27 @@ code "cp to a machine, directory over a file" 1 R cp -r odd/new site box:far/m/
 [ -e "$D/home/far/m/new" ] && bad "a refused cp to a machine left something" || ok
 code "cp to a machine, two sources to a name" 1 R cp a.txt big box:far/one
 mkdir "$D/work/got"
+# the python 3.9 that comes with macos cannot check what an archive holds, and cp says so
+if python3 -c 'import tarfile; tarfile.tar_filter' 2>/dev/null; then GETS=1; else GETS=; echo "note: this python cannot copy from a machine, those checks are left out"; fi
+if [ -n "$GETS" ]; then
 R cp 'box:far/in/*' "$D/work/got"
 eq "cp from a machine, pattern" "$(ls "$D/work/got" | wc -l) $(cat "$D/work/got/a.txt")" "3 a"
 cmp -s "$D/work/big" "$D/work/got/big" && ok || bad "cp of 9 MB from a machine"
+else
+has "cp from a machine with an older python" "$(R cp 'box:far/in/*' "$D/work/got" 2>&1)" "needs a newer python"
+fi
 code "cp from a machine, directory needs -r" 1 R cp box:far/renamed "$D/work/got"
-R cp -r box:far/renamed "$D/work/got/"
-eq "cp -r from a machine" "$(readlink "$D/work/got/renamed/ln") $(cat "$D/work/got/renamed/n")" "n n"
+[ -z "$GETS" ] || R cp -r box:far/renamed "$D/work/got/"
+[ -z "$GETS" ] || eq "cp -r from a machine" "$(readlink "$D/work/got/renamed/ln") $(cat "$D/work/got/renamed/n")" "n n"
 code "cp from a machine, missing" 1 R cp 'box:far/none*' "$D/work/got"
 two "cp twice to a machine" two box:far/two "$D/home/far/two"
 R cp -r two box:far/from
 mkdir "$D/work/got/two"
-two "cp twice from a machine" box:far/from "$D/work/got/two" "$D/work/got/two"
+[ -z "$GETS" ] || two "cp twice from a machine" box:far/from "$D/work/got/two" "$D/work/got/two"
 R cp "box:far/in/\$(touch owned)*" "$D/work/got" 2>/dev/null
 [ -e "$D/work/owned" ] || [ -e "$D/home/owned" ] && bad "a name was run by a shell" || ok
 eq "cp with machines leaves no hidden folder" "$(hidden)" ""
-eq "cp checks an archive's names" "$(cd "$D/work" && python3 -B - "$(dirname "$REX")" <<'EOF'
+[ -z "$GETS" ] || eq "cp checks an archive's names" "$(cd "$D/work" && python3 -B - "$(dirname "$REX")" <<'EOF'
 import io, os, sys, tarfile, tempfile
 sys.path.insert(0, sys.argv[1])
 import machinecp
@@ -1176,7 +1216,8 @@ kill -9 "$PEER_PID"
 heard "availability.$FAR.block:far/.*unavailable" && ok || bad "block_availability_changed: $(cat "$D/work/heard")"
 eq "a lost host's blocks keep their places" "$(R block ls -s "$FAR" --json | J "[(b['host'], b['availability']['state']) for b in d['blocks']]")" "[('$FH', 'unavailable'), ('$FH', 'unavailable')]"
 eq "ls counts them" "$(R ls --json | J "[s['label'] for s in d['sessions'] if s['session_id'] == '$FAR']")" "['waits']"
-has "a new block there says why not" "$(R api call session.new_window "{\"session_id\":\"$FAR\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"far\"}}}" 2>&1)" "host far has not been reached"
+ASK="{\"session_id\":\"$FAR\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"far\"}}}"
+has "a new block there says why not" "$(R api call session.new_window "$ASK" 2>&1)" "host far has not been reached"
 FB="$(R block ls -s "$FAR" -q | tail -1)"
 rm "$D/app/ssh-off"
 R hosts check far >/dev/null
@@ -1269,7 +1310,9 @@ has "rex-server ls" "$(R rex-server ls -S ssh://cabin 2>&1)" cabin
 kill "$CABIN_PID"
 settle where "['unavailable']" "a rex server that stopped"
 code "-S of a server that stopped" 4 "${NOAPP[@]}" "$REX" -S cabin ls
-has "a new block there says why not" "$(R api call session.new_window "{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}" 2>&1)" "not running"
+# the bash of macos splits braces that are written inside "$(...)"
+ASK="{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}"
+has "a new block there says why not" "$(R api call session.new_window "$ASK" 2>&1)" "not running"
 rm -f "$D/c/r/rex/server.sock"
 cabin
 R hosts check cabin >/dev/null
@@ -1285,7 +1328,8 @@ R hosts remove cabin
 LS="$(R api call session.create '{"label":"tent"}' | J "d['session_id']")"
 R hosts add cabin ssh://cabin >/dev/null
 eq "plain ssh is said" "$(R hosts list --json | J "[(h['label'], h['way']) for h in d['hosts']]")" "[('cabin', 'ssh')]"
-PB="$(R api call session.new_window "{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}" | J "d['block_ids'][0]")"
+ASK="{\"session_id\":\"$LS\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"host\":\"cabin\"}}}"
+PB="$(R api call session.new_window "$ASK" | J "d['block_ids'][0]")"
 settle 'R capture -b "$PB" --unwrap | grep -c "Plain ssh connection to cabin. Its programs end if the connection drops."' 1 "a plain ssh tab says what it is"
 settle where "['available']" "and names its host"
 code "-S of a host with no server" 4 "${NOAPP[@]}" "$REX" -S cabin ls
@@ -1381,7 +1425,8 @@ has "whoami has the endpoint" "$(R whoami --json | J "d['endpoint']")" "unix://$
 eq "api call hosts.list" "$(R api call hosts.list)" '{"hosts":[]}'
 eq "api call server.whoami" "$(R api call server.whoami | J "d['principal']['uid']")" "$(id -u)"
 LYT='{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["sleep","600"]}}}'
-out="$(R api call session.create "{\"label\":\"made\",\"initial_windows\":[$LYT,\"window_label\":\"one\"},$LYT}]}")"
+ASK="{\"label\":\"made\",\"initial_windows\":[$LYT,\"window_label\":\"one\"},$LYT}]}"
+out="$(R api call session.create "$ASK")"
 MADE="$(echo "$out" | J "d['session_id']")"
 eq "session.create windows" "$(R window ls -s made --json | J "[(w['window_id'], w['label']) for w in d['windows']]")" "$(echo "$out" | J "[(w['window_id'], l) for w, l in zip(d['initial_windows'], ['one', ''])]")"
 NOWIN="$(R api call session.create '{"label":"x"}' | J "d['session_id']")"
@@ -1431,7 +1476,8 @@ if command -v luajit >/dev/null; then
   has "block inspect lists them" "$(R block inspect "$NB")" "selects a note by its number"
   eq "block inspect --json" "$(R block inspect "$NB" --json | J "d['api']['methods']['go']['input_schema']['required']")" "['n']"
   eq "do a block type's method" "$(R do -b "$NB" "$(R block inspect "$NB" --json | J "d['flavor'].rsplit('.', 1)[0]").count" | J "d['notes']")" "2"
-  eq "api call block.method" "$(R api call block.method "{\"block_id\":\"${NB#block:}\",\"method\":\"count\"}" | J "d['notes']")" "2"
+  ASK="{\"block_id\":\"${NB#block:}\",\"method\":\"count\"}"
+  eq "api call block.method" "$(R api call block.method "$ASK" | J "d['notes']")" "2"
   eq "describe_block" "$(R api call session.describe_block "{\"block_id\":\"${NB#block:}\"}" | J "(sorted(d['api']['methods']), list(d['api']['events']))")" "(['add', 'ask', 'count', 'go'], ['added'])"
   R block close "$NB"
   printf 'rex.block_type{ name = "test.closer", draw = function() end, close = function() rex.fs.write("%s/work/closed", "closed") end }\n' "$D" >"$D/config/dactyl/init.lua"

@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIST, parseListing } from "../mods/dactyl-ports/ports.js";
+import { LIST, START, STATUS, STOP, TAKEN, parseListing, parseStatus, sessionPorts, takenPorts } from "../mods/dactyl-ports/ports.js";
 
 if (process.platform !== "linux") { console.log("skip: needs /proc"); process.exit(0); }
 
@@ -96,6 +96,51 @@ for (const folders of [["ss"], ["noz", "ss"]]) {
 }
 const broken = run(["broken"], [], terms);
 check("a failing ss reports its message", broken.code === 1 && broken.err.includes("no netlink"));
+
+// macos, with stand-ins that print what its lsof, ps and netstat do
+tool("mac", "uname", "echo Darwin");
+tool("mac", "lsof", `case "$*" in *-t*) case "$*" in *"-p 300 -iTCP:4000 "*) echo 300;; esac;; *) cat "$LSOF_OUT";; esac`);
+tool("mac", "ps", `case "$*" in *lstart*) case "$*" in *300) echo "Mon Dec 28 10:00:00 2026    ";; esac;; *-A*) printf '  1 0\n100 1\n200 100\n300 200\n400 1\n500 1\n';; *) echo "$*" >"$PS_LOG"; cat "$PS_OUT";; esac`);
+tool("mac", "netstat", `printf 'Proto Recv-Q Send-Q Local Foreign (state)\ntcp4 0 0 127.0.0.1.4000 *.* LISTEN\ntcp6 0 0 *.5173 *.* LISTEN\ntcp6 0 0 ::1.6000 *.* LISTEN\ntcp4 0 0 10.0.0.2.51000 1.2.3.4.443 ESTABLISHED\n'`);
+const mac = (script, args, files = {}) => {
+  for (const [name, text] of Object.entries({ LSOF_OUT: "", PS_OUT: "", ...files })) writeFileSync(join(dir, name), text);
+  const env = { PATH: `${join(dir, "mac")}:${path}`, LSOF_OUT: join(dir, "LSOF_OUT"), PS_OUT: join(dir, "PS_OUT"), PS_LOG: join(dir, "PS_LOG") };
+  const r = spawnSync(shell[0], [...shell.slice(1), "-c", script, "sh", ...args.map(String)], { env, encoding: "utf8" });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+};
+const heard = mac(LIST, [100, 400, 999], {
+  LSOF_OUT: "p300\ncnode\nf12\nn127.0.0.1:4000\nf13\nn[::1]:4000\np500\ncGoogle\\x20Chrome\nf7\nn*:5173\n",
+  PS_OUT: "  100 /bin/zsh\n  300 node server.js HOME=/h\n  400 bash DC_TERMINAL_ID=t2 DC_TERMINAL_SOCKET=/s/two A=b\n  500 chrome DC_TERMINAL_ID=t2 DC_TERMINAL_SOCKET=/s/two\n",
+});
+const macList = parseListing(heard.out);
+check("macos: every process is asked about at once", readFileSync(join(dir, "PS_LOG"), "utf8").includes("-p 100,400,999,300,500"));
+check("macos: terminals, one with a hidden environment and one that ended", heard.code === 0 && macList.terminals.map((t) => `${t.pid}:${t.id}:${t.socket}`).join() === "100:-:,400:t2:/s/two,999::");
+check("macos: a name with a space", macList.listeners.at(-1).name === "Google Chrome");
+check("macos: ports by descent and by environment", JSON.stringify(sessionPorts(macList, [{ pid: 100, address: "a" }, { pid: 400, address: "b" }]))
+  === JSON.stringify([{ port: 4000, name: "node", pid: 300, terminal: "a", reach: "loopback" }, { port: 5173, name: "Google Chrome", pid: 500, terminal: "b", reach: "any" }]));
+const spaced = parseListing(mac(LIST, [400, 500], { PS_OUT: "  400 bash DC_TERMINAL_ID=t2 DC_TERMINAL_SOCKET=/my files/one.sock A=b\n  500 bash DC_TERMINAL_ID=t2 DC_TERMINAL_SOCKET=/my files/two.sock\n" }).out);
+check("macos: a socket path with a space is read to its end", spaced.terminals.map((t) => t.socket).join() === "/my files/one.sock,/my files/two.sock", spaced.terminals);
+check("macos: nothing listens", mac(LIST, []).code === 0);
+check("macos: ports in use", [...takenPorts(mac(TAKEN, []).out)].join() === "4000,5173,6000");
+const state = parseStatus(mac(STATUS, ["300:4000:/none", "300:4001:/none", "301:4000:/none"]).out);
+check("macos: a forward's start time", state.get(300).start === "Mon Dec 28 10:00:00 2026" && state.get(301).start === "");
+check("macos: a forward that listens", mac(STATUS, ["300:4000:/none"]).out.includes("2026|1|") && mac(STATUS, ["300:4001:/none"]).out.includes("2026|0|"));
+
+// a forward started, asked about and stopped, with setsid and as macos does without it
+for (const [name, folders] of [["with setsid", null], ["without", "bare"]]) {
+  if (folders) for (const t of ["sh", "python3", "mkdir", "dirname", "sleep", "uname", "sed", "cut", "tail", "tr", "rm", "grep"]) tool("bare", t, `exec ${real(t)} "$@"`);
+  const env = { PATH: folders ? join(dir, folders) : path };
+  const sh = (script, ...args) => spawnSync("/bin/sh", ["-c", script, "sh", ...args.map(String)], { env, encoding: "utf8" }).stdout;
+  const log = join(dir, "logs", name);
+  const pid = Number(sh(START, log, "sleep", "60").trim());
+  const now = parseStatus(sh(STATUS, `${pid}:1:${log}`)).get(pid);
+  check(`${name}: a forward runs in a session of its own`, pid > 0 && now?.start !== "" && spawnSync("ps", ["-o", "sid=", "-p", pid], { encoding: "utf8" }).stdout.trim() === String(pid));
+  sh(STOP, pid, "0", log);
+  check(`${name}: another start time stops nothing`, spawnSync("kill", ["-0", String(pid)]).status === 0);
+  sh(STOP, pid, now?.start, log);
+  await new Promise((done) => setTimeout(done, 200));
+  check(`${name}: its own does`, parseStatus(sh(STATUS, `${pid}:1:${log}`)).get(pid).start === "" || spawnSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).stdout.startsWith("Z"));
+}
 
 for (const k of kids) k.stdin.end();
 console.log(bad ? `${bad} failed` : "all passed");
