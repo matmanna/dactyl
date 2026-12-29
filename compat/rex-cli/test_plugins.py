@@ -77,9 +77,9 @@ def link(name):
     return "file://%s/%s" % (REPOS, name)
 
 
-def plugin(*args, **more):
+def plugin(*args, cwd=None, **more):
     p = subprocess.run([sys.executable, "-B", REX, "plugin", *args], env=dict(ENV, **more), capture_output=True, text=True, timeout=60,
-                       stdin=subprocess.DEVNULL)
+                       stdin=subprocess.DEVNULL, cwd=cwd)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -166,6 +166,63 @@ check("the repository itself stays", os.path.isfile(spot + "/lua/lamp.lua"))
 for text, want in ((REPOS + "/near", "not a git repository"), (REPOS + "/none", "there is no folder"), ("file://" + spot, "use an https link")):
     code, out, err = plugin("add", text, "--yes", **PLAIN)
     check("refused: " + want, code and want in err and not data("list")["plugins"], out + err)
+
+os.makedirs(REPOS + "/near/empty")
+git(REPOS + "/near/empty", "init", "-q")
+code, out, err = plugin("add", REPOS + "/near/empty", "--yes", **PLAIN)
+check("refused: nothing committed", code and "the repository is empty" in err and not data("list")["plugins"], out + err)
+
+for text, cwd, more in (("../rex-lamp", REPOS + "/near/empty", {}), ("./rex-lamp", REPOS + "/near", {}), (".", spot, {}), ("..", spot + "/lua", {}),
+                        ("~/rex-lamp", None, {"HOME": REPOS + "/near"})):
+    code, out, err = plugin("add", text, "--off", "--yes", cwd=cwd, **PLAIN, **more)
+    found = listed("local/rex-lamp") or {}
+    check("added as " + text, code == 0 and found.get("source") == spot and found.get("commit") == near, out + err)
+    plugin("remove", "rex-lamp")
+
+git(REPOS, "clone", "-q", "--bare", spot, REPOS + "/near/lamp.git")
+code, out, err = plugin("add", REPOS + "/near/lamp.git", "--off", "--yes", **PLAIN)
+check("a bare repository is added", code == 0 and (listed("local/lamp") or {}).get("commit") == near, out + err)
+plugin("remove", "local/lamp")
+git(spot, "worktree", "add", "-q", "-b", "side", REPOS + "/tree/lamp")
+code, out, err = plugin("add", REPOS + "/tree/lamp", "--off", "--yes", **PLAIN)
+check("and a worktree", code == 0 and (listed("local/lamp") or {}).get("commit") == near, out + err)
+plugin("remove", "local/lamp")
+
+os.makedirs(REPOS + "/near/lamp/.git")
+code, out, err = plugin("add", REPOS + "/near/lamp", "--off", "--yes", **PLAIN)
+check("a broken one does not become the one beside it", code and not data("list")["plugins"], out + err)
+plugin("remove", "local/lamp")
+
+repo("near/bulb-source", {"lua/rex-lamp.lua": "return {}\n"})
+git(REPOS + "/near/empty", "config", "url.%s.insteadOf" % (REPOS + "/near/bulb-source"), spot)
+code, out, err = plugin("add", spot, "--off", "--yes", cwd=REPOS + "/near/empty", **PLAIN)
+check("the settings of the folder it runs in do not count", code == 0 and (listed("local/rex-lamp") or {}).get("commit") == near, out + err)
+
+shutil.rmtree(PLUGINS + "/local/rex-lamp", ignore_errors=True)
+code, out, err = plugin("enable", "rex-lamp", **PLAIN)
+repo("local/rex-lamp", {"lua/lamp.lua": "return {}\n"})
+other = plugin("add", link("local/rex-lamp"), "--off", "--yes")
+check("another source of that name does not take its place", other[0] and "already installed from " + spot in other[2], other)
+check("lost files: it names the path to add", "dactyl plugin add %s fetches" % spot in err, out + err)
+code, out, err = plugin("add", spot, "--off", "--yes", **PLAIN)
+check("which brings them back", code == 0 and os.path.isdir(PLUGINS + "/local/rex-lamp"), out + err)
+
+os.rename(spot, spot + ".away")
+last = repo("me/last", {"lua/last.lua": "return { setup = function() end }\n"})
+plugin("add", link("me/last"), "--off", "--yes")
+last = repo("me/last", {"lua/last.lua": "return { setup = function() return 1 end }\n"})
+code, out, err = plugin("update", "--yes")
+check("a folder that is gone does not hold back the others", code and "there is no folder" in err and listed("me/last")["commit"] == last, out + err)
+plugin("remove", "me/last")
+os.symlink(REPOS + "/near/bulb-source", spot)
+code, out, err = plugin("update", "rex-lamp", "--yes", **PLAIN)
+check("nor is another one taken through a link", code and "leads to" in err and listed("local/rex-lamp")["commit"] == near
+      and listed("local/rex-lamp")["source"] == spot, out + err)
+os.unlink(spot)
+plugin("remove", "rex-lamp")
+deep = repo("near/many", {"README.md": "x\n", "plugins/a/init.lua": 'rex.action{ name = "a" }\n', "b/x.lua": "", "c/y.lua": ""})
+code, out, err = plugin("add", REPOS + "/near/many", "--yes", **PLAIN)
+check("a plugin deeper down is named without a link", code and "plugins/a" in err and "/tree/" not in err, out + err)
 
 # ---- add
 CLOCK = '''local M = {}

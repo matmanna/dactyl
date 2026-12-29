@@ -8,6 +8,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -93,12 +94,22 @@ def parse(text):
     return Source(name, url, ref, commit, "", tree)
 
 
+def bare_repository(folder):
+    return os.path.isfile(folder + "/HEAD") and os.path.isdir(folder + "/objects") and os.path.isdir(folder + "/refs")
+
+
+def address(source):
+    """what git is given. of a bare path it also tries path.git, which is another folder"""
+    inner = source.url + "/.git"
+    return inner if source.near and os.path.exists(inner) else source.url
+
+
 def local(text):
     """a repository of this computer, named by its path"""
     folder = os.path.realpath(os.path.expanduser(text))
     if not folder.isprintable() or not os.path.isdir(folder):
         raise Stop("there is no folder %s" % ascii(text)[1:-1])
-    if not os.path.exists(os.path.join(folder, ".git")):
+    if not os.path.exists(os.path.join(folder, ".git")) and not bare_repository(folder):
         raise Stop("%s is not a git repository. run git init and commit there first" % folder)
     name = "local/" + re.sub(r"\.git$", "", os.path.basename(folder))
     if not store.valid(name):
@@ -152,7 +163,9 @@ def resolve(source):
     if source.commit:
         return
     refs = {}
-    for line in git(["ls-remote", "--", source.url, "HEAD", "refs/heads/*", "refs/tags/*"], near=source.near).decode("utf-8", "replace").splitlines():
+    # not where the person is: a repository there can have settings that change addresses
+    for line in git(["ls-remote", "--", address(source), "HEAD", "refs/heads/*", "refs/tags/*"], os.path.sep,
+                    near=source.near).decode("utf-8", "replace").splitlines():
         commit, _, ref = line.partition("\t")
         refs[ref] = commit
     def of(name):
@@ -201,7 +214,7 @@ def check_tree(folder, commit):
 def fetch(source, into):
     git(["init", "-q", "--template=", into])
     big = "it is larger than the %d MB a plugin may be" % (MAX_BYTES >> 20)
-    git(["fetch", "-q", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--", source.url, source.commit], into, FETCH_SECONDS,
+    git(["fetch", "-q", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--", address(source), source.commit], into, FETCH_SECONDS,
         lambda: big if size_of(into) > MAX_BYTES else None, source.near)
     check_tree(into, source.commit)
     git(["checkout", "-q", "--detach", source.commit], into)
@@ -366,6 +379,8 @@ def refuse_empty(found, folder):
     if found["loads"]:
         return
     hints = entry_hints(folder)
+    if hints and (found["source"] or "").startswith("/"):
+        raise Stop("no plugin at the top of %s. there is one in %s, and a path takes only the top of a repository" % (found["name"], hints[0]))
     if hints:
         at = "%s/tree/%s/%s" % (found["source"], found["ref"] or found["commit"], hints[0])
         raise Stop("no plugin at the top of %s. there is one in %s: use %s" % (found["name"], hints[0], at))
@@ -655,9 +670,9 @@ def add(rex, opts, text):
     if not store.valid(source.name):
         raise Stop("that folder's name cannot be used")
     same = next((n for n in lock if store.folder(n).lower() == store.folder(source.name).lower()), None)
+    if same and lock[same].get("source") != source.url:
+        raise Stop("%s is already installed from %s. remove it first" % (same, lock[same].get("source")))
     if same and os.path.isdir(store.folder(same)):
-        if lock[same].get("source") != source.url:
-            raise Stop("%s is already installed from %s. remove it first" % (same, lock[same].get("source")))
         raise Stop("%s is already installed. dactyl plugin update %s fetches a newer one" % (same, same))
     if same:
         # the lock file came from another computer, and says which commit was in use there
@@ -691,7 +706,10 @@ def current(name, entry):
 
 def update(rex, opts, name, entry):
     """True when there was something newer"""
-    source = source_of(entry.get("source") or "")
+    kept = entry.get("source") or ""
+    source = local(kept) if kept.startswith("/") else parse(kept)
+    if source.near and source.url != kept:
+        raise Stop("%s leads to %s now. to use that one, remove %s and add it again" % (kept, source.url, name))
     source.name, source.sub, source.ref = name, entry.get("path") or "", entry.get("ref")
     place, old = store.folder(name), entry.get("commit") or ""
     if source.ref and COMMIT.fullmatch(source.ref):
@@ -833,8 +851,15 @@ def run(rex, verb, opts, pos):
     if verb == "update" and not pos:
         if opts.get("commit") or opts.get("json"):
             raise rex.Fail(rex.USAGE, "dactyl: --commit and --json go with one NAME")
+        failed = False
         for name, entry in store_safe(store.locked).items():
-            update(rex, opts, name, entry)
+            try:
+                update(rex, opts, name, entry)
+            except Stop as e:
+                failed = True
+                sys.stderr.write(rex.shown("dactyl: %s: %s" % (name, e)) + "\n")
+        if failed:
+            sys.exit(rex.FAILED)
         return
 
     if verb == "options" and len(pos) not in (1, 2):
@@ -863,7 +888,8 @@ def run(rex, verb, opts, pos):
             return
         return rex.emit(json.dumps(wish.get("options") or {}, indent=2))
     if not os.path.isdir(store.folder(name)):
-        raise Stop("the files of %s are gone. dactyl plugin add %s fetches them again" % (name, name))
+        raise Stop("the files of %s are gone. dactyl plugin add %s fetches them again"
+                   % (name, shlex.quote(entry["source"]) if str(entry.get("source")).startswith("/") else name))
     if verb in ("enable", "disable"):
         with plugins.locked("plugin-manager"):
             new, error = turn(name, verb == "enable")
