@@ -89,7 +89,8 @@ class Known:
         if kind == "action":
             return name in self.actions
         if kind == "event":
-            return bare(name) in self.events
+            # a name that still has a dot is an event of some plugin's block
+            return bare(name) in self.events or "." in bare(name)
         parts = call.split(".")
         if parts[1] == "session" and len(parts) > 2:
             return parts[2] in self.session

@@ -667,7 +667,7 @@ class Block(lua.Host):
                     self.answer(number, self.describe())
                 elif msg.get("subscribe"):
                     self.subscribers.add(number)
-                    self.answer(number, {"ok": True}, False)
+                    self.answer(number, self.describe(), False)
                 elif isinstance(msg.get("method"), str):
                     refused = self.refusal(msg["method"], args)
                     if refused:
@@ -928,6 +928,7 @@ class Block(lua.Host):
     def op_block_start(self, req):
         if not os.isatty(0) or not os.isatty(1):
             raise lua.Failure("dactyl-block run needs a terminal", True)
+        self.api, self.flavor, self.redraw_cb = req.get("api"), req["flavor"], req.get("redraw")
         self.listen()
         if req.get("events"):
             self.subscribe(req["events"])
@@ -941,7 +942,6 @@ class Block(lua.Host):
         self.old_tty = termios.tcgetattr(0)
         tty.setraw(0)
         self.sel.register(0, selectors.EVENT_READ, self.on_keys)
-        self.api, self.flavor, self.redraw_cb = req.get("api"), req["flavor"], req.get("redraw")
         modes = ASK + (MOUSE_ON if req.get("mouse") else "") + (FOCUS_ON if req.get("focus") else "")
         os.write(1, (ENTER + modes + "\x1b]2;%s\x07" % fit(req.get("title") or req["flavor"], 80)).encode())
         self.screen = True

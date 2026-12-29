@@ -304,7 +304,7 @@ states in this section:
 | `self.state` | a table saved as json about two seconds after it changes, and on exit | supported |
 | `self.cache`, `self.id`, `self.options` | a table that is not saved, the block's id and its options | supported |
 | `self:close`, `self:every`, `self:after`, `self:set_title`, `self:redraw` | timer functions are given `self`, timers have `stop()`. every callback is followed by a draw of its block, and `self:redraw` draws one of the plugin's other blocks at once | supported |
-| `self:emit(name, fields)` | heard by `dactyl-block events`, `rex.wait` and `rex.on` | supported |
+| `self:emit(name, fields)` | heard by `rex.on`, `rex.wait`, `rex events -s` and `rex events --all` as a `block_event`, see [events](#events), and by `dactyl-block events`. nothing keeps an event that no one hears | supported |
 | `self:copy(text)` | written to the terminal as OSC 52 | supported |
 | block methods | a function `(self, args, caller)`, or `{ run, title, description, category, keywords, args, repeats, keys }`. returns a result, or nil and a message | partial: `caller` has only `client_id`, and that only when the call came with one. rex's has `principal` too |
 | method `args` | the shorthand or a json schema, checked before the method runs. extra arguments pass. a key runs the method with its own `args` or none, unchecked | partial: the error text is dactyl's, and `enum`, `minimum`, `maximum`, `required`, `type` and `items` are the keywords checked |
@@ -502,6 +502,8 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `rex.sleep`, `rex.stop` | same | works |
 | `ev.type`, `ev.session_id`, `ev.payload`, `ev.block_id`, `ev.creator_name`, `ev.name` | same | works |
 | long and short names (`terminal.x`, `com.superlogical.terminal.x`), `block_event` | same | works |
+| `CREATOR.EVENT`, what a plugin's block emits, as `com.example.todo.changed` | the same fields, also at the top of `ev` as for a terminal's events. `creator_name` is the block type's name without its last part. for blocks of `rex.block_type` and of a `command` plugin | partial: a name without its creator is not taken. a block is heard from up to 0.25 s after it opens, so what it emits while it opens can be missed. blocks on another machine are heard only by scripts there |
+| which blocks a script hears | those of its own session, or of the one `-s` names. with `--all`, every session's. a plugin's module hears the sessions its blocks are open in, and a block type's `on` its own | works |
 | `window_created`, `window_closed` | the first and last terminal of a tab | works |
 | `window_label_changed` | a change of the window's label | works |
 | `active_window_changed` | the tab the window shows in a session, read from its saved state | partial: needs `--window` |

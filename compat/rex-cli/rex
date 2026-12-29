@@ -2207,6 +2207,16 @@ def plugin_events(as_json, scope):
         seen = found
 
 
+def lua_block_events(ctx, heard):
+    """what the blocks of plugins emit. heard gets the block's address, its creator, the event's name and the payload"""
+    if ctx.socket:
+        os.environ["DC_SOCKET"] = ctx.socket
+    listener, creator_of = sibling("blockapi").Listener(), sibling("plugins").creator_of
+    while True:
+        for block, name, payload in listener.heard(listener.RESCAN):
+            heard(block["block_id"].partition(":")[2], creator_of(block["flavor"])[0], name, payload)
+
+
 def cmd_events(ctx, opts, pos, command):
     scope = pick_session(ctx, opts)["raw"] if opts.get("session") is not None else None
     everything = bool(opts.get("all"))
@@ -2242,9 +2252,14 @@ def cmd_events(ctx, opts, pos, command):
             where = f"  session {short('session:' + space)}" if space and kind.startswith("block") else ""
             emit(f"{time.strftime('%H:%M:%S')}  {kind.ljust(20)}  {ident.ljust(8)}{where}  {shown(detail)}".rstrip())
 
-    def term(addr, name, payload, space):
-        body = {"block_id": "block:" + addr, "creator_name": CREATOR, "name": name, "payload": payload}
-        out("block_event", body, space, addr, f"{CREATOR}.{name} {json.dumps(payload, separators=(',', ':'))}")
+    def term(addr, name, payload, space, creator=CREATOR):
+        body = {"block_id": "block:" + addr, "creator_name": creator, "name": name, "payload": payload}
+        out("block_event", body, space, addr, f"{creator}.{name} {json.dumps(payload, separators=(',', ':'))}")
+
+    def emitted(addr, creator, name, payload):
+        space = ((known.get(addr) or {}).get("labels") or {}).get(SPACE)
+        if space:
+            term(addr, name, payload, space, creator)
 
     def base(addr, rec):
         return {"block_id": "block:" + addr, "creator_name": CREATOR, "flavor": FLAVOR,
@@ -2282,6 +2297,9 @@ def cmd_events(ctx, opts, pos, command):
             if kind == "clipboard" and not opts.get("clipboard_text"):
                 fields = ()
             term(addr, name, {k: data[k] for k in fields if data.get(k) is not None}, space)
+
+    if (everything or scope is not None) and sibling("blockapi") and not ctx.machine:
+        threading.Thread(target=lua_block_events, args=(ctx, emitted), daemon=True).start()
 
     try:
         for message in stream.notifications():
