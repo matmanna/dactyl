@@ -202,7 +202,7 @@ t.quit()
 # lists of several cells, the list a draw gives back, line numbers and a prompt that starts with text
 t = opened("test.table.view", "table")
 styles = lambda n: [s for _, s in t.screen.shown[n - 1]]
-check("cells stand in columns, one of them on the right", t.has(" 30") is False and t.row(2)[:34].rstrip() == "  1 item 1                  p1"
+check("cells stand in columns, one of them on the right", t.has("4 last") and " 30" not in t.frame() and t.row(2)[:34].rstrip() == "  1 item 1                  p1"
       and t.row(4)[:34].rstrip() == "  3 item 3 with a long name p3", t.frame())
 check("the selected row keeps its cells' own styles", styles(2)[0] == "7" and set(styles(2)[28:29]) == {"31;7"}
       and styles(2)[33] == "7" and styles(3)[28] == "31" and styles(2)[34] != "7", styles(2))
