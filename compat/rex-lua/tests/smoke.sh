@@ -16,7 +16,8 @@ py installed.py
 py keys.py
 py managers.py
 sh "$here/ext/run.sh"
-dir=$(mktemp -d)
+# macos's mktemp does not look at TMPDIR by itself
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX")
 mkdir -p "$dir/config" "$dir/state" "$dir/run"
 chmod 700 "$dir/run" "$dir/state"
 export DACTYL_LUA_HERDR_APP=false HERDR_APP_HOME="$dir/app"

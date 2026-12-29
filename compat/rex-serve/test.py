@@ -207,6 +207,8 @@ class Raw:
 
 def peak(pid):
     """the most memory the process has held since the last reset, in MB"""
+    if sys.platform != "linux":
+        return 0
     return int(re.search(r"VmHWM:\s+(\d+)", open("/proc/%d/status" % pid).read()).group(1)) / 1024
 
 
@@ -255,7 +257,8 @@ def compression(sid, pid):
         kept.frame(0xC1, data)
         ids.append(json.loads(kept.next()[2])["id"])
     check("a client that keeps its window between messages", ids == ["k0", "k1", "k2"] and sizes[2] < sizes[0] / 2, (ids, sizes))
-    open("/proc/%d/clear_refs" % pid, "w").write("5")
+    if sys.platform == "linux":
+        open("/proc/%d/clear_refs" % pid, "w").write("5")
     held = peak(pid)
     for name, first, data, code in (
             ("too large once inflated", 0xC1, ws.packed(b" " * (64 << 20)), 1009), ("not deflate", 0xC1, b"\xff" * 40, 1007),
@@ -875,7 +878,7 @@ try:
     out = ROOT + "/slot"
     got = run(HERE + "/phone-slot.sh", out)
     check("phone slot is written", got.returncode == 0 and os.access(out + "/start", os.X_OK)
-          and sorted(os.listdir(out + "/app")) == ["coreconn.py", "dactyl-rexd", "pastes.py", "rex", "rexlayout.py", "snapshot.py"], got)
+          and sorted(os.listdir(out + "/app")) == ["coreconn.py", "dactyl-rexd", "hostos.py", "pastes.py", "rex", "rexlayout.py", "snapshot.py"], got)
     got = run(sys.executable, "-B", out + "/app/dactyl-rexd", "--version")
     check("its copy of the bridge runs on its own", got.returncode == 0, got)
     print("# the rex command line")

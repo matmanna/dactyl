@@ -339,6 +339,9 @@ def follow_busy(env, server, fake):
     os.write(fd, b"hi")
     seen = read_until(fd, b"wrote:hi", seen)
     check("and typed into", b"wrote:hi" in seen, seen[-300:])
+    for _ in range(20):
+        if not re.search(rb"line \d+\r\n", seen):
+            seen += read_until(fd, b"\n")
     last = max(map(int, re.findall(rb"line (\d+)\r\n", seen)), default=0) + 50
     seen = read_until(fd, b"line %d\r\n" % last, seen)
     rows = [int(n) for n in re.findall(rb"line (\d+)\r\n", seen)]
@@ -535,7 +538,8 @@ def no_answer(root):
         full[-1].setblocking(False)
         full[-1].connect_ex(path)
     error, took = timed(lambda: rx.Control(target, "rex"))
-    check("a server that takes no connection", error and "cannot reach" in error and 0.4 < took < 3, (error, took))
+    # macos lets a connection past a full queue, so there it is the answer that does not come
+    check("a server that takes no connection", error and ("cannot reach" in error or sys.platform == "darwin" and "stopped answering" in error) and 0.4 < took < 3, (error, took))
     for one in full + [held]:
         one.close()
     os.unlink(path)

@@ -163,7 +163,8 @@ RUNTIMES = ("node", "bun", "deno", "python")
 
 def agent(argv):
     at = 0
-    if Path(argv[0]).name.startswith(RUNTIMES):
+    # the python of a mac is a program called Python
+    if Path(argv[0]).name.lower().startswith(RUNTIMES):
         words = (i for i, a in enumerate(argv) if i and not a.startswith("-") and a not in ("run", "x"))
         at = next(words, 0)
     name = Path(argv[at]).name

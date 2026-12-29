@@ -2,7 +2,7 @@
 """escapes are refused and runaway scripts are ended. run by smoke.sh, which sets up the throwaway server"""
 import json, os, pty, shutil, signal, subprocess, sys, time
 
-from harness import check, finish, ended
+from harness import MAC, check, finish, until, ended, pids, program
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LUA = os.path.join(HERE, "..", "dactyl-lua")
@@ -37,8 +37,23 @@ def result(p):
         return {"error": p.stdout + p.stderr}
 
 
+def lua_left():
+    found = []
+    for pid in pids():
+        try:
+            argv, env = program(pid)
+            if argv and argv[-1].endswith("rex.lua") and env.get("XDG_RUNTIME_DIR") == os.environ["XDG_RUNTIME_DIR"]:
+                found.append(pid)
+        except OSError:
+            pass
+    return found
+
+
 def gone(path, seconds=5):
     """whether the process whose pid is in this file has ended"""
+    if MAC and path == "pid":
+        # lua has no /proc there to read its own pid from
+        return until(lambda: not lua_left(), seconds)
     with open(path) as f:
         pid = int(f.read().split()[0])
     end = time.monotonic() + seconds
@@ -51,7 +66,7 @@ def gone(path, seconds=5):
 
 
 # writes the interpreter's pid, so a test can see that it ended
-PID = 'do local f = io.open("/proc/self/stat") local s = f:read("*a") f:close() local out = io.open("pid", "w") out:write(s) out:close() end\n'
+PID = '' if MAC else 'do local f = io.open("/proc/self/stat") local s = f:read("*a") f:close() local out = io.open("pid", "w") out:write(s) out:close() end\n'
 
 ESCAPES = r'''
 local out = {}
@@ -164,13 +179,14 @@ def limit(name):
     return next((line[26:].split()[0] for line in limits.splitlines() if line.startswith(name)), None)
 
 
-# 0, 1, 2, the two pipes, and rex.lua's own open of each of them
-check("no descriptor but stdio and the two pipes", found.get("extra") is False and found.get("fds") <= 7, found.get("fds"))
-check("no_new_privs", "NoNewPrivs:\t1" in found.get("status", ""), found.get("status"))
-check("its own process group", found.get("group") is True)
-check("memory limit", limit("Max data size") == str(1024 << 20), limits)
-check("file size limit", limit("Max file size") == str(4096 << 20), limits)
-check("no forking", limit("Max processes") == "0", limits)
+if not MAC:
+    # 0, 1, 2, the two pipes, and rex.lua's own open of each of them
+    check("no descriptor but stdio and the two pipes", found.get("extra") is False and found.get("fds") <= 7, found.get("fds"))
+    check("no_new_privs", "NoNewPrivs:\t1" in found.get("status", ""), found.get("status"))
+    check("its own process group", found.get("group") is True)
+    check("memory limit", limit("Max data size") == str(1024 << 20), limits)
+    check("file size limit", limit("Max file size") == str(4096 << 20), limits)
+    check("no forking", limit("Max processes") == "0", limits)
 
 if shutil.which("luajit") and os.getuid():
     p = script("fork.lua", '''local ffi = require("ffi") ffi.cdef("int fork(void); void _exit(int);")

@@ -69,8 +69,11 @@ class Pane:
     def pump(self, wait=0.1):
         if select.select([self.fd], [], [], wait)[0]:
             try:
-                self.out += os.read(self.fd, 1 << 20)
+                data = os.read(self.fd, 1 << 20)
             except OSError:
+                data = b""
+            self.out += data
+            if not data:
                 self.code = os.waitpid(self.pid, 0)[1]
                 return
         while True:
@@ -133,6 +136,13 @@ class Pane:
         print("the pane showed:", shown.decode("utf-8", "replace").strip()[-900:] or "nothing")
         sys.exit(f"FAIL {what}: title {self.title!r}, pictures {len(self.pictures)}, exit {self.code}")
 
+    def stop(self):
+        if self.code is None:
+            os.kill(self.pid, 15)
+            # macos keeps a program from ending while its terminal holds what it wrote
+            os.close(self.fd)
+            os.waitpid(self.pid, 0)
+
     def run(self, env, *args):
         """dactyl-browser's exit status. the pane is read meanwhile, as a terminal would: a browser that cannot draw cannot answer"""
         child = subprocess.Popen([sys.executable, "-B", BROWSER, *args], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -174,9 +184,7 @@ def keeps_logins(env, port):
             pane.keys(b"\x11")
             pane.until("and leaves", lambda: pane.code is not None, 10)
         finally:
-            if pane.code is None:
-                os.kill(pane.pid, 15)
-                os.waitpid(pane.pid, 0)
+            pane.stop()
 
 
 def with_main_browser(env, port):
@@ -201,9 +209,7 @@ def with_main_browser(env, port):
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.startswith("cookies-")]
         print("ok   the main browser's folder is untouched, the copy is private")
     finally:
-        if pane.code is None:
-            os.kill(pane.pid, 15)
-            os.waitpid(pane.pid, 0)
+        pane.stop()
 
 
 def main():
@@ -279,9 +285,7 @@ def main():
         keeps_logins(env, server.server_address[1])
         with_main_browser(env, server.server_address[1])
     finally:
-        if pane.code is None:
-            os.kill(pane.pid, 15)
-            os.waitpid(pane.pid, 0)
+        pane.stop()
         server.shutdown()
         shutil.rmtree(scratch, ignore_errors=True)
     print("passed")

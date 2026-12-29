@@ -73,7 +73,13 @@ def suite(name, *argv, seconds=300, env=None):
         try:
             code = p.wait(seconds)
         except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)
+            # python says where it was
+            os.killpg(p.pid, signal.SIGABRT)
+            time.sleep(2)
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
             code = "none in %d s" % seconds
     text = log.read_text(errors="replace")
     lines = text.splitlines()
@@ -96,12 +102,15 @@ def prepare(dist):
     for tool in ("node", "luajit"):
         if shutil.which(tool):
             (D / "bin" / tool).symlink_to(shutil.which(tool))
-    # macos has no timeout command, and the tests use one
+    # macos has no timeout or setsid command, and the tests use both
+    (D / "bin" / "setsid").write_text("#!/usr/bin/python3\nimport os, sys\nif os.getpgrp() == os.getpid() and os.fork():\n    os._exit(0)\n"
+                                      "os.setsid()\nos.execvp(sys.argv[1], sys.argv[1:])\n")
+    (D / "bin" / "setsid").chmod(0o755)
     (D / "bin" / "timeout").write_text("#!/usr/bin/python3\nimport subprocess, sys\ntry:\n    sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)\n"
                                        "except subprocess.TimeoutExpired:\n    sys.exit(124)\n")
     (D / "bin" / "timeout").chmod(0o755)
     ENV.update(HOME=str(D / "h"), USER=os.environ.get("USER", ""), LOGNAME=os.environ.get("USER", ""), TMPDIR=str(D / "t"), LANG="en_US.UTF-8",
-               TERM="xterm-256color", SHELL="/bin/bash", PATH="%s/bin:/usr/bin:/bin:/usr/sbin:/sbin" % D, PYTHONDONTWRITEBYTECODE="1")
+               TERM="xterm-256color", SHELL="/bin/bash", PATH="%s/bin:/usr/bin:/bin:/usr/sbin:/sbin" % D, PYTHONDONTWRITEBYTECODE="1", PYTHONFAULTHANDLER="1", PYTHONUNBUFFERED="1")
 
 
 @part
@@ -124,25 +133,27 @@ def processes():
     import macproc
     held = D / "held.txt"
     held.write_text("x" * 100)
-    code = "import sys, time; f = open(sys.argv[1]); f.seek(42); print('up', flush=True); x = sum(range(20000000)); time.sleep(60)"
+    Path(str(held) + ".log").write_text("z" * 10)
+    code = "import sys, time; f = open(sys.argv[1]); f.seek(42); a = open(sys.argv[1] + '.log', 'a'); a.write('y' * 7); a.flush(); "
+            "import os; print('up', os.ttyname(0), flush=True); x = sum(range(20000000)); time.sleep(60)"
     pid, fd = pty.fork()
     if not pid:
         os.chdir("/usr")
         os.execve("/usr/bin/python3", ["python3", "-c", code, str(held), ""], dict(ENV, OSC7577_TOKEN="a=b c"))
     try:
-        os.read(fd, 100)
+        tty = os.read(fd, 100).decode().split()[1]
         p = macproc.process(pid)
         print("    ", p, macproc.program(pid))
         check("a process, its parent, user and group", (p.pid, p.ppid, p.uid, p.group, p.front) == (pid, os.getpid(), os.getuid(), pid, pid), p)
         check("when it started", abs(p.started - time.time()) < 20, p.started)
-        check("its terminal", macproc.tty(p.device) and os.stat(macproc.tty(p.device)).st_rdev == os.stat(os.ptsname(fd)).st_rdev, macproc.tty(p.device))
+        check("its terminal", macproc.tty(p.device) == tty, (macproc.tty(p.device), tty))
         check("its folder", macproc.folder(pid) == "/usr", macproc.folder(pid))
         args, env = macproc.arguments(pid)
         check("its arguments", args[-2:] == [str(held), ""], args)
         check("its environment", env.get("OSC7577_TOKEN") == "a=b c", sorted(env))
         files = [(path, at) for _, path, at in macproc.files(pid)]
-        check("a file it has open and how far it is in it", any(path == str(held) for path, at in files), files)
-        print("     positions:", [at for path, at in files if path == str(held)])
+        check("a file it has open and how far it is in it", (str(held), 42) in files, files)
+        check("one it adds lines to", (str(held) + ".log", 17) in files, files)
         until(lambda: macproc.cpu_seconds(pid) > 0.05, 5)
         check("its time on the processor", 0.05 < macproc.cpu_seconds(pid) < 60, macproc.cpu_seconds(pid))
     finally:
@@ -274,7 +285,7 @@ def ports():
         for command in ("exec python3 -u -m http.server 48123 --bind 127.0.0.1", "python3 -u -m http.server 48124; :"):
             out("dcore", "run", "--bg", command, env=env)
         listed = lambda: json.loads(out("dcore", "ls", "--json", env=env))["terminals"]  # noqa: E731
-        terms = [{"address": t["address"], "pid": t["pid"]} for t in listed()]
+        terms = [{"address": t["address"], "pid": json.loads(out("dcore", "get", t["address"], "--json", env=env))["pid"]} for t in listed()]
         code = """import * as p from "%s";
 import { spawnSync } from "node:child_process";
 const sh = (s, ...a) => spawnSync("sh", ["-c", s, "sh", ...a.map(String)], { encoding: "utf8" });
@@ -326,8 +337,9 @@ def lua():
         rex = REPO / "compat/rex-cli/rex"
         types = out("python3", rex, "block", "types", env=env)
         check("the block and the plugin are listed", "t.hello" in types and "t.plug" in types, types)
+        anchor = out("python3", rex, "run", "--", "sleep", "600", env=env).strip()
         for flavor, want in (("t.hello", "drawn by lua"), ("t.plug", "plugin up")):
-            code, said, wrong = run("python3", rex, "block", "new", flavor, env=env)
+            code, said, wrong = run("python3", rex, "block", "new", "-b", anchor, flavor, env=env)
             screens = lambda: "".join(run("dcore", "read", t["address"], env=env)[1]  # noqa: E731
                                       for t in json.loads(out("dcore", "ls", "--json", env=env))["terminals"])
             check("%s is drawn in a terminal" % flavor, code == 0 and until(lambda: want in screens(), 15), (code, said, wrong, screens()))
@@ -349,7 +361,23 @@ def browser():
     check("a browser is found in Applications", chrome.find())
     suite("browser-config", "python3", REPO / "clients/linux/browser/test_config.py")
     suite("browser-test", "python3", REPO / "clients/linux/browser/test.py")
-    suite("browser-real", "python3", REPO / "clients/linux/browser/real-test.py", seconds=240)
+    # a home of its own has no keychain, and chrome waits for one
+    wrapper = D / "bin" / "mock-chrome"
+    wrapper.write_text('#!/bin/sh\nexec "%s" --use-mock-keychain "$@"\n' % chrome.find())
+    wrapper.chmod(0o755)
+    page = "data:text/html,<title>up</title>"
+    for name, program in (("chrome", chrome.find()), ("chrome with a stand-in keychain", str(wrapper))):
+        c = chrome.Chrome(program, str(D / ("profile-" + name.replace(" ", "-"))), 800, 600)
+        began, seen = time.time(), []
+        c.send("Target.setDiscoverTargets", {"discover": True})
+        c.send("Target.createTarget", {"url": page})
+        try:
+            until(lambda: seen.extend(e for e in c.read() if e["params"].get("targetInfo", {}).get("title") == "up") or seen, 30)
+        except chrome.Closed:
+            pass
+        print("     %s: %s after %.1f s, said %r" % (name, "answers" if seen else "nothing", time.time() - began, c.said()))
+        c.close()
+    suite("browser-real", "python3", REPO / "clients/linux/browser/real-test.py", seconds=240, env=dict(ENV, DACTYL_BROWSER_CHROME=str(wrapper)))
 
 
 @part

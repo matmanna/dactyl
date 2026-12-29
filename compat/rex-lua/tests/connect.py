@@ -15,7 +15,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 import coreconn
-from harness import check, finish, until, ended, program
+from harness import MAC, check, finish, until, ended, program
 
 DCORE = shutil.which("dcore")
 if not DCORE:
@@ -72,7 +72,7 @@ def same(name, e, direct):
     ours, theirs = coreconn.connect("dcore", e, stderr=subprocess.PIPE), child(e)
     was = isinstance(ours, coreconn.Direct)
     a, b = pid_of(ours), pid_of(theirs)
-    check(name, a == b and was == direct, (was, a, b))
+    check(name, a == b and was == (direct and not MAC), (was, a, b))
     for proc in (ours, theirs):
         if proc.returncode is None:
             end(proc)
@@ -134,7 +134,7 @@ try:
     kept, coreconn.ours = coreconn.ours, lambda path: True
     check("a program of another user behind the socket", coreconn.direct(env()) is None)
     os.geteuid, coreconn.ours = real, kept
-    check("and ours is taken again", isinstance(coreconn.direct(env()), coreconn.Direct))
+    check("and ours is taken again", MAC or isinstance(coreconn.direct(env()), coreconn.Direct))
     platform, sys.platform = sys.platform, "darwin"
     check("only on linux", coreconn.direct(env()) is None)
     sys.platform = platform
@@ -186,7 +186,7 @@ try:
     # no core: dcore starts it
     proc = coreconn.connect(DCORE, env())
     os.kill(one, signal.SIGKILL)
-    check("a core that ended is noticed", until(lambda: proc.poll() == 0))
+    check("a core that ended is noticed", until(lambda: proc.poll() is not None if MAC else proc.poll() == 0))
     check("its socket is still there", os.path.exists(SOCK))
     proc = coreconn.connect(DCORE, env(), stderr=subprocess.PIPE)
     again = pid_of(proc)

@@ -10,6 +10,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 here = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("reporter", here / "dactyl-agent-resume.py")
@@ -57,6 +59,7 @@ class Resume(unittest.TestCase):
             ("bun run opencode", "opencode", []),
             ("node /usr/bin/gemini --resume x", "gemini", ["--resume", "x"]),
             ("python3 -m aider", "aider", []),
+            ("/x/Python.app/Contents/MacOS/Python /opt/homebrew/bin/aider --yes", "aider", ["--yes"]),
         ):
             self.assertEqual(reporter.agent(line.split()), (name, rest), line)
 
@@ -118,6 +121,26 @@ class Resume(unittest.TestCase):
         os.close(fd)
         os.waitpid(pid, 0)
         return seen
+
+    def test_on_a_mac_processes_come_from_macproc(self):
+        me = os.getuid()
+        kinds = {1: (me, 1, 1), 2: (me, 2, 2), 3: (me, 3, 9), 4: (me + 1, 4, 4), 5: (me, 1, 1)}
+        proc = {pid: SimpleNamespace(pid=pid, ppid=1 if pid == 5 else 0, uid=uid, group=group, front=front, device=pid, started=7.0)
+                for pid, (uid, group, front) in kinds.items()}
+
+        def arguments(pid):
+            if pid == 2:
+                raise PermissionError
+            return ["codex"], {"OSC7577_TOKEN": "tok%d" % pid} if pid < 5 else {}
+
+        mac = SimpleNamespace(processes=lambda: iter(proc.values()), tty=lambda device: "/dev/ttys%03d" % device, arguments=arguments,
+                              folder=lambda pid: "/work", files=lambda pid: iter([(3, "/a.jsonl", 5), (4, "/b.jsonl", 9), (5, "/c.txt", 99)]))
+        with mock.patch.multiple(reporter, create=True, MAC=True, macproc=mac), mock.patch.object(os, "getpgid", lambda pid: proc[pid].group):
+            self.assertEqual(list(reporter.processes()),
+                             [{"pid": 1, "argv": ["codex"], "token": "tok1", "cwd": "/work", "started": 7.0, "tty": "/dev/ttys001"}])
+            self.assertEqual(list(reporter.job(1)), [1, 5])
+            self.assertEqual(list(reporter.open_files(1))[0], (3, "/a.jsonl"))
+            self.assertEqual(reporter.last_write(1, ".jsonl"), ("/b.jsonl", 9))
 
     def bob(self, event, folder, **env):
         pid, fd = pty.fork()

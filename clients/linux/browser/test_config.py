@@ -94,6 +94,8 @@ try:
             f.write("#!/bin/sh\n")
         os.chmod(f"{scratch}/bin/{name}", 0o755)
     found = lambda *a: os.path.basename(chrome.find(*a) or "none")  # noqa: E731
+    # this machine's own apps are left out
+    apps, chrome.APP_FOLDERS = chrome.APP_FOLDERS, ()
     check("auto takes the first installed", found(), "chromium")
     check("a name takes that browser", found("helium"), "helium")
     check("a name that is not installed is none", found("brave"), "none")
@@ -104,7 +106,7 @@ try:
     check("a program's brand", [chrome.brand(b) for b in ("/usr/bin/helium-browser", "/usr/bin/brave", "/opt/mine")], ["helium", "brave", None])
     check("every brand has names and a folder", (set(chrome.NAMES), set(config.PRIMARY)), (set(config.BROWSERS),) * 2)
     check("on macos too", (set(chrome.APPS), set(config.MAC_PRIMARY)), (set(config.BROWSERS),) * 2)
-    platform, folders, chrome.APP_FOLDERS, sys.platform = sys.platform, chrome.APP_FOLDERS, (scratch + "/Applications",), "darwin"
+    platform, chrome.APP_FOLDERS, sys.platform = sys.platform, (scratch + "/Applications",), "darwin"
     try:
         program = scratch + "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
         os.makedirs(os.path.dirname(program))
@@ -115,15 +117,17 @@ try:
         check("an app's brand", chrome.brand(program), "brave")
         check("where it keeps its profiles", config.primary_folder("brave"), os.path.expanduser("~/Library/Application Support/BraveSoftware/Brave-Browser"))
     finally:
-        chrome.APP_FOLDERS, sys.platform = folders, platform
+        chrome.APP_FOLDERS, sys.platform = apps, platform
 
     folder = scratch + "/config/dactyl"
     path = folder + "/browser.json"
     shutil.rmtree(folder)
     said = json.loads(tool().stdout)
     check("the command prints the defaults", said["values"], {"browser": "auto", "profile": "own", "scope": "all", "sites": [], "primary_profile": None})
+    chrome.APP_FOLDERS = apps
+    here = [b for b in config.BROWSERS if chrome.installed(b)]
     check("and what is installed", (said["installed"], said["schema"]["properties"]["browser"]["enum"], said["schema"]["properties"]["browser"]["enumNames"]),
-          (["chromium", "helium"], ["auto", "chromium", "helium"], ["Automatic", "Chromium", "Helium"]))
+          (here, ["auto", *here], ["Automatic", *map(str.capitalize, here)]))
     check("reading makes no file", os.path.exists(folder), False)
     check("set makes the folder and the file", (tool("set", "browser", "helium").returncode, os.stat(path).st_mode & 0o777, os.listdir(folder)), (0, 0o600, ["browser.json"]))
     asked({"later": {"a": 1}, "browser": "/opt/b", "primary_profile": "~/p"})
@@ -197,7 +201,7 @@ try:
     check("nor is a folder that is not there", config.bring(c, None, pane, run)[0], 0)
     c.primary_profile = None
     check("a program with no known folder asks for one", "primary_profile" in config.bring(c, None, pane, run)[1], True)
-    cookies(scratch + "/config/net.imput.helium/Default", rows).close()
+    cookies(config.primary_folder("helium") + "/Default", rows).close()
     check("helium's own folder", config.bring(c, "helium", pane, run), (3, None))
 finally:
     shutil.rmtree(scratch, ignore_errors=True)

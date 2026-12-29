@@ -26,6 +26,9 @@ PR_SET_PDEATHSIG, PR_SET_NO_NEW_PRIVS = 1, 38
 # shutil.which, without importing shutil on every run
 def which(name):
     folders = [""] if os.path.dirname(name) else os.environ.get("PATH", os.defpath).split(os.pathsep)
+    if hostos.MAC and folders != [""]:
+        # launchd and ssh leave homebrew's folder out of PATH
+        folders += ["/opt/homebrew/bin", "/usr/local/bin"]
     for folder in folders:
         path = os.path.join(folder or ".", name)
         if os.access(path, os.X_OK) and not os.path.isdir(path):

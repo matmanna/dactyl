@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from harness import check, finish
@@ -41,7 +42,8 @@ with tempfile.TemporaryDirectory() as base:
     runs("writable", writable)
     cached = os.path.join(writable, "__pycache__")
     found = os.listdir(cached) if os.path.isdir(cached) else []
-    for module in ("luahost", "luablock"):
+    # apple's python keeps what it compiled in a folder of its own
+    for module in () if sys.pycache_prefix else ("luahost", "luablock"):
         check(module + " is cached", any(n.startswith(module + ".") for n in found), found)
 
     links = os.path.join(base, "links")
