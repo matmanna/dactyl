@@ -42,6 +42,7 @@ check("ctrl-enter", events(b"\x1b[27;5;13~"), [("key", "enter", CTRL, "")])
 check("shift-enter", events(b"\x1b[27;2;13~"), [("key", "enter", SHIFT, "")])
 check("a letter sent that way", events(b"\x1b[27;6;65~"), [("key", "char", CTRL | SHIFT, "A")])
 check("a control code sent that way is dropped", events(b"\x1b[27;5;1~"), [])
+check("ctrl-space and shift-space sent that way", events(b"\x1b[27;5;32~", b"\x1b[27;2;32~"), [("key", "char", CTRL, " "), ("key", "char", SHIFT, " ")])
 check("a sequence split across reads waits", events(b"\x1b[1;", b"3D"), [("key", "left", ALT, "")])
 
 reader = termio.Input()
@@ -142,7 +143,9 @@ loader.exec_module(pane)
 check("the page's scale follows the cell", [pane.fitting(cell) for cell in (None, (7, 16), (8, 18), (10, 25), (16, 36), (24, 54))], [1, 1, 1, 1.39, 2, 2])
 check("a move names the button that is down", [pane.holding(held) for held in (0, 1, 2, 4, 3)], ["none", "left", "right", "middle", "left"])
 left, steps = 120, []
-while left:
+for _ in range(9):
+    if not left:
+        break
     steps.append(pane.eased(left))
     left -= steps[-1]
 check("a notch is scrolled in smaller and smaller steps", (round(sum(steps), 6), steps == sorted(steps, reverse=True), 3 < len(steps) < 9), (120, True, True))
