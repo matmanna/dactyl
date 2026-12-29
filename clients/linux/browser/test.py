@@ -2,7 +2,9 @@
 """run: python3 -B clients/linux/browser/test.py
 the parts of the browser that need no chromium: what the terminal sends, addresses, picture bytes"""
 import os
+import struct
 import sys
+import zlib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -90,6 +92,18 @@ for text, want in [("https://example.com", "https://example.com"), ("file:///tmp
                    ("data:text/html,x", None), ("view-source:https://example.com", None)]:
     check(f"handed over {text!r}", termio.address(text, typed=False), want)
 
+for url, width, want in [
+    ("https://example.com/", 40, ("example.com", "")),
+    ("http://localhost:3000/orders?id=4", 40, ("localhost:3000", "/orders?id=4")),
+    ("http://localhost:3000/orders?id=4", 22, ("localhost:3000", "/orde...")),
+    ("http://localhost:3000/orders?id=4", 16, ("localhost:3000", "")),
+    ("https://good.example@other.example/a", 40, ("other.example", "/a")),
+    ("https://good.example.other.example/", 16, ("...other.example", "")),
+    ("file:///srv/pages/a.html", 40, ("", "/srv/pages/a.html")),
+    ("file:///srv/pages/a.html", 10, ("", ".../a.html")),
+]:
+    check(f"{url} in {width} cells", termio.shown(url, width), want)
+
 small = termio.picture(b"QUJD", 2, 80, 24)
 check("a small picture is one piece", small, b"\x1b_Ga=T,f=100,q=2,C=1,i=2,p=1,c=80,r=24,m=0;QUJD\x1b\\")
 big = termio.picture(b"A" * 9000, 1, 10, 5).split(b"\x1b\\")[:-1]
@@ -97,8 +111,12 @@ check("a large one is cut in pieces of 4096", [len(p.split(b";", 1)[1]) for p in
 check("only the last piece ends it", [p.split(b";", 1)[0].rsplit(b"m=", 1)[1] for p in big], [b"1", b"1", b"0"])
 check("only the first piece says where it goes", [b"c=10" in p for p in big], [True, False, False])
 
+check("the page starts some pixels down", b"r=24,Y=4,m=0" in termio.picture(b"QUJD", 2, 80, 24, 4), True)
+
 check("a kept picture is shown nowhere", termio.keep(b"QUJD", 11), b"\x1b_Ga=t,f=100,q=2,i=11;QUJD\x1b\\")
 check("and is put at the cursor, which stays", termio.put(11, 1, 2, 1), b"\x1b_Ga=p,q=2,C=1,i=11,p=1,c=2,r=1\x1b\\")
+
+check("over the page, and only its left part", termio.put(60, 1, 5, 1, 2, 40), b"\x1b_Ga=p,q=2,C=1,i=60,p=1,c=5,r=1,z=2,w=40\x1b\\")
 
 import base64  # noqa: E402
 import draw  # noqa: E402
@@ -110,12 +128,25 @@ check("a button is a png of the size asked for", (made[:8], int.from_bytes(made[
 check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "forward", "plus", "reload", "stop"])
 check("a tint is between the two colours", draw.mix((0, 0, 0), (200, 100, 50), 0.1), (20, 10, 5))
 
+wide, edges = draw.rim((8, 18), 40, 10, 4, 8, 1, (0, 0, 0), (90, 90, 90))
+sizes = {at: struct.unpack(">II", base64.b64decode(data)[16:24]) for at, data in edges.items()}
+check("the edges have the page's size", (wide, sizes[0, 0], sizes[0, 1], sizes[1, 0], sizes[2, 2], len(sizes)), (1, (8, 18), (304, 18), (8, 144), (8, 18), 8))
+pixels = zlib.decompress(base64.b64decode(edges[0, 0])[41:-16])
+check("a corner is the pane's colour outside and clear inside", (pixels[1:5], pixels[-4:]), (bytes((0, 0, 0, 255)), bytes((90, 90, 90, 0))))
+
 import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
 loader = importlib.machinery.SourceFileLoader("pane", os.path.join(os.path.dirname(os.path.realpath(__file__)), "dactyl-browser"))
 pane = importlib.util.module_from_spec(importlib.util.spec_from_loader("pane", loader))
 loader.exec_module(pane)
+check("the page's scale follows the cell", [pane.fitting(cell) for cell in (None, (7, 16), (8, 18), (10, 25), (16, 36), (24, 54))], [1, 1, 1, 1.39, 2, 2])
 check("a move names the button that is down", [pane.holding(held) for held in (0, 1, 2, 4, 3)], ["none", "left", "right", "middle", "left"])
+left, steps = 120, []
+while left:
+    steps.append(pane.eased(left))
+    left -= steps[-1]
+check("a notch is scrolled in smaller and smaller steps", (round(sum(steps), 6), steps == sorted(steps, reverse=True), 3 < len(steps) < 9), (120, True, True))
+check("and the other way", pane.eased(-120), -48)
 
 check("wide characters take two cells", termio.cells("a漢"), 3)
 check("a title that fits is kept", termio.clip("hello", 5), "hello")

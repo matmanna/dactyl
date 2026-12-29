@@ -187,10 +187,10 @@ class Input:
 CHUNK = 4096
 
 
-def picture(data, ident, cols, rows):
-    """a png, already base64, drawn at the cursor over that many cells. the cursor stays"""
+def picture(data, ident, cols, rows, down=0):
+    """a png, already base64, drawn at the cursor over that many cells, less the pixels it starts down. the cursor stays"""
     out = []
-    head = b"a=T,f=100,q=2,C=1,i=%d,p=1,c=%d,r=%d," % (ident, cols, rows)
+    head = b"a=T,f=100,q=2,C=1,i=%d,p=1,c=%d,r=%d," % (ident, cols, rows) + (b"Y=%d," % down if down else b"")
     for at in range(0, len(data), CHUNK):
         more = 1 if at + CHUNK < len(data) else 0
         out.append(b"\x1b_G" + head + b"m=%d;" % more + data[at:at + CHUNK] + b"\x1b\\")
@@ -207,9 +207,10 @@ def keep(data, ident):
     return b"\x1b_Ga=t,f=100,q=2,i=%d;" % ident + data + b"\x1b\\"
 
 
-def put(ident, where, cols, rows):
-    """a kept picture drawn at the cursor. the same number and place moves it"""
-    return b"\x1b_Ga=p,q=2,C=1,i=%d,p=%d,c=%d,r=%d\x1b\\" % (ident, where, cols, rows)
+def put(ident, where, cols, rows, over=0, wide=0):
+    """a kept picture drawn at the cursor. the same number and place moves it. over 0 is above the page, under 0 below the text.
+    wide takes only that many pixels from its left"""
+    return b"\x1b_Ga=p,q=2,C=1,i=%d,p=%d,c=%d,r=%d%s\x1b\\" % (ident, where, cols, rows, (b",z=%d" % over if over else b"") + (b",w=%d" % wide if wide else b""))
 
 
 def lift(ident, where):
@@ -261,6 +262,27 @@ def clip(text, width):
         out += c
         used += w
     return out + "..."[:max(width - used, 0)]
+
+
+def shown(url, width):
+    """an address as the toolbar has it: the host, then the rest, cut to that many cells. the host's end is never cut"""
+    scheme, _, rest = url.partition("://")
+    if scheme not in ("http", "https") or not rest:
+        host, rest = "", url[7:] if url.startswith("file:///") else url
+        return host, clip(rest, width) if not url.startswith("file:") else tail(rest, width)
+    at = min((rest.find(c) for c in "/?#" if c in rest), default=len(rest))
+    host, rest = rest[:at].rpartition("@")[2], rest[at:]
+    host = tail(host, width)
+    return host, "" if rest == "/" else clip(rest, width - cells(host)) if width - cells(host) > 3 else ""
+
+
+def tail(text, width):
+    """the end of the text, with dots when the start was cut"""
+    if cells(text) <= width:
+        return text
+    while text and cells(text) > max(width - 3, 0):
+        text = text[1:]
+    return "..."[:width] + text
 
 
 def plain(text):

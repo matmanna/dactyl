@@ -58,5 +58,51 @@ def icon(cover, width, height, color, strength):
     return base64.b64encode(png(width, height, rgba))
 
 
+def box(width, height, radius):
+    """how far each pixel is outside a rounded box of that size, row by row. under 0 is inside"""
+    out = []
+    for y in range(height):
+        for x in range(width):
+            qx, qy = abs(x + 0.5 - width / 2) - width / 2 + radius, abs(y + 0.5 - height / 2) - height / 2 + radius
+            out.append(math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - radius)
+    return out
+
+
+def plate(width, height, radius, margin=0):
+    """a mask like an icon's: a rounded box, with empty columns on both sides"""
+    row = [0.0] * margin
+    inner = width - 2 * margin
+    cover = [max(0.0, min(1.0, 0.5 - d)) for d in box(inner, height, radius)]
+    return [c for y in range(height) for c in row + cover[y * inner:(y + 1) * inner] + row]
+
+
+def part(cover, width, left, right):
+    """some columns of a mask"""
+    return [c for at in range(0, len(cover), width) for c in cover[at + left:at + right]]
+
+
+def rim(cell, cols, rows, gap, radius, line, ground, edge):
+    """the eight pictures that go over a page of that many cells, by where they go: a line along a rounded box, and
+    the pane's own colour outside it. gap is how many pixels under its first row the page starts.
+    they have the size they are shown at, since a stretched one is smeared"""
+    cw, ch = cell
+    wide = max(-(-radius // cw), 1)
+    width, height = (2 * wide + 1) * cw, 3 * ch
+    rgba = [bytes((*ground, 255))] * (width * gap)
+    for d in box(width, height - gap, radius):
+        out, on = max(0.0, min(1.0, d + 0.5)), max(0.0, min(1.0, line / 2 + 0.5 - abs(d + line / 2)))
+        alpha = out + on * (1 - out)
+        color = mix(edge, ground, out / alpha) if alpha else edge
+        rgba.append(bytes((*color, round(alpha * 255))))
+    made = {}
+    for down, times in enumerate((1, rows - 2, 1)):
+        for across, (left, size) in enumerate(((0, wide * cw), (wide * cw, cw), ((wide + 1) * cw, wide * cw))):
+            if (down, across) != (1, 1):
+                more = cols - 2 * wide if across == 1 else 1
+                lines = [b"".join(rgba[y * width + left:y * width + left + size]) * more for y in range(down * ch, (down + 1) * ch)]
+                made[down, across] = base64.b64encode(png(size * more, ch * times, b"".join(lines) * times))
+    return wide, made
+
+
 def mix(under, over, share):
     return tuple(round(u + (o - u) * share) for u, o in zip(under, over))

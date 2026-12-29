@@ -43,7 +43,7 @@ def arguments(profile, width, height):
     return [
         "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={profile}", f"--window-size={width},{height}",
         "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync",
-        "--disable-features=Translate,MediaRouter", "--hide-crash-restore-bubble", "about:blank",
+        "--disable-features=Translate,MediaRouter", "--hide-crash-restore-bubble", "--hide-scrollbars", "about:blank",
     ]
 
 

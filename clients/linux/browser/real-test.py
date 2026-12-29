@@ -12,6 +12,7 @@ import pty
 import re
 import select
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -25,13 +26,19 @@ sys.path.insert(0, HERE)
 import chrome  # noqa: E402
 
 BROWSER = os.path.join(HERE, "dactyl-browser")
-ROWS, COLS, CELL_W, CELL_H = 30, 100, 8, 18
+ROWS, COLS, CELL_W, CELL_H, GAP = 30, 100, 8, 18, 4
 PAGES = {
     "/one": "<title>one</title><a href='/two' style='display:block;height:100vh'>next</a>",
     "/two": "<title>two</title><p>second</p>",
     "/three": "<title>three</title><input autofocus oninput='document.title = this.value'>",
     "/four": "<title>four</title><p>fourth</p>",
     "/ask": "<title>ask</title><script>onload = () => setTimeout(() => { document.title = confirm('sure?') ? 'yes' : 'no' }, 50)</script>",
+    "/keys": "<title>keys</title><script>onkeydown = (e) => { document.title = (e.ctrlKey ? 'ctrl ' : '') + (e.shiftKey ? 'shift ' : '') + e.key }</script>",
+    "/tools": "<title>tools</title><body style='margin:0;font:16px monospace'><div style='height:40px'>some words to choose</div>"
+              "<button style='width:300px;height:100px' onclick=\"navigator.clipboard.writeText('from the page')\">copy</button>"
+              "<script>document.onselectionchange = () => { document.title = 'chose ' + getSelection() }</script>",
+    "/dark": "<title>dark</title><script>const q = matchMedia('(prefers-color-scheme: dark)'), say = () => { document.title = (q.matches ? 'dark' : 'light') + devicePixelRatio }; q.onchange = say; say()</script>",
+    "/moving": "<title>moving</title><script>let n = 0; setInterval(() => { document.documentElement.style.background = n++ % 2 ? '#fff' : '#eee' }, 30)</script>",
     "/set": "<title>set</title>",
     "/who": "<title>none</title><script>document.title = document.cookie || 'none'</script>",
 }
@@ -54,7 +61,10 @@ class Pages(http.server.BaseHTTPRequestHandler):
 class Pane:
     """the terminal's side: answers what dactyl-browser asks and keeps what it drew"""
 
-    def __init__(self, env, first):
+    def __init__(self, env, first, cell=(CELL_W, CELL_H)):
+        self.cell = cell
+        self.ground = "1717/1818/1b1b"
+        self.shows = True
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.execve(sys.executable, [sys.executable, "-B", BROWSER, first], env)
@@ -88,6 +98,8 @@ class Pane:
                 self.done = end + 2
                 if kind == b"]" and body.startswith(b"2;"):
                     self.title = body[2:].decode()
+                elif kind == b"]" and body.startswith(b"1") and body.endswith(b";?"):
+                    os.write(self.fd, b"\x1b]%s;rgb:%s\x1b\\" % (body[:2], (self.ground if body[:2] == b"11" else "8080/8080/8080").encode()))
                 elif kind == b"_" and body.startswith(b"G"):
                     self.picture(body[1:])
             elif kind == b"[":
@@ -97,7 +109,7 @@ class Pane:
                     return
                 self.done = found.end()
                 if found.group() == b"\x1b[16t":
-                    os.write(self.fd, b"\x1b[6;%d;%dt" % (CELL_H, CELL_W))
+                    os.write(self.fd, b"\x1b[6;%d;%dt" % (self.cell[1], self.cell[0]))
                 elif found.group() == b"\x1b[?1016$p":
                     os.write(self.fd, b"\x1b[?1016;2$y")
             elif not kind:
@@ -110,7 +122,8 @@ class Pane:
         head, _, data = body.partition(b";")
         keys = dict(p.split(b"=") for p in head.split(b",") if b"=" in p)
         if keys.get(b"a") == b"q":
-            os.write(self.fd, b"\x1b_Gi=%s;OK\x1b\\" % keys[b"i"])
+            if self.shows:
+                os.write(self.fd, b"\x1b_Gi=%s;OK\x1b\\" % keys[b"i"])
             return
         if keys.get(b"a") == b"T":
             self.now = keys
@@ -179,6 +192,63 @@ def keeps_logins(env, port):
                 os.waitpid(pane.pid, 0)
 
 
+def looks_and_works(env, site):
+    """a terminal with cells twice as large, that changes its theme and goes away"""
+    cell = (CELL_W * 2, CELL_H * 2)
+    pane = Pane(env, f"{site}/dark", cell)
+    size = (COLS * cell[0], (ROWS - 1) * cell[1] - 2 * GAP)
+    try:
+        pane.until("a dark terminal's page is dark, with two pixels for one", lambda: pane.title == "dark2")
+        pane.until("a still page has every pixel", lambda: pane.pictures and (pane.pictures[-1]["width"], pane.pictures[-1]["height"]) == size)
+        pane.ground = "ffff/ffff/ffff"
+        pane.until("and turns light with the terminal", lambda: pane.title == "light2")
+        pane.keys(b"\x0c")
+        pane.keys(f"{site}/moving\r".encode())
+        pane.until("a page that moves is drawn with one pixel for one", lambda: pane.title == "moving" and pane.pictures[-1]["width"] == size[0] // 2)
+        pane.shows = False
+        for wait in (3.5, 1):
+            pane.pictures.clear()
+            end = time.time() + wait
+            while time.time() < end:
+                pane.pump()
+        assert not pane.pictures, len(pane.pictures)
+        print("ok   with no window to show it no frames are drawn")
+        pane.shows = True
+        pane.until("and a window that comes back gets the page", lambda: pane.pictures)
+        pane.keys(b"\x0c")
+        pane.keys(f"{site}/keys\r".encode())
+        pane.until("the next page", lambda: pane.title == "keys")
+        pane.keys(b"\x1b[27;5;13~")
+        pane.until("ctrl-enter reaches the page", lambda: pane.title == "ctrl Enter")
+        pane.keys(b"\x0c")
+        pane.keys(f"{site}/tools\r".encode())
+        pane.until("a page with a button", lambda: pane.title == "tools")
+        time.sleep(0.5)
+        pane.keys(b"\x1b[<0;1;2M")
+        for col in (4, 8, 12):
+            pane.keys(b"\x1b[<32;%d;2M" % col)
+            pane.pump(0.1)
+        pane.keys(b"\x1b[<0;12;2m")
+        pane.until("a drag chooses text", lambda: (pane.title or "").startswith("chose som"))
+        pane.press(8, 5)
+        pane.until("a page's copy button fills the clipboard", lambda: b"\x1b]52;c;" + base64.b64encode(b"from the page") in pane.out)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            closed = s.getsockname()[1]
+        pane.keys(b"\x0c")
+        pane.keys(f"localhost:{closed}/a\r".encode())
+        pane.until("an address nothing listens at is said in words", lambda: f"Nothing is listening at localhost:{closed}.".encode() in pane.out)
+        assert pane.title == f"localhost:{closed}", pane.title
+        pane.keys(b"\x1b,")
+        pane.until("and back leaves it", lambda: (pane.title or "").startswith(("tools", "chose")))
+        pane.keys(b"\x17")
+        pane.until("ctrl-w on the last tab leaves", lambda: pane.code is not None, 10)
+    finally:
+        if pane.code is None:
+            os.kill(pane.pid, 15)
+            os.waitpid(pane.pid, 0)
+
+
 def with_main_browser(env, port):
     folder = env["HOME"] + "/main"
     main_browser(chrome.find(), folder, port)
@@ -227,9 +297,9 @@ def main():
     try:
         pane.until("the first page is drawn", lambda: pane.title == "one" and pane.pictures)
         shot = pane.pictures[-1]
-        assert shot["png"] and (shot["width"], shot["height"]) == (COLS * CELL_W, (ROWS - 1) * CELL_H), shot
+        assert shot["png"] and (shot["width"], shot["height"]) == (COLS * CELL_W, (ROWS - 1) * CELL_H - GAP), shot
         assert (shot["cols"], shot["rows"]) == (COLS, ROWS - 1), shot
-        print("ok   the picture is a png of the pane's size, one row below the top")
+        print("ok   the picture is a png of the pane's size, one row and a small gap below the top")
         pane.press(50, 15)
         pane.until("a press on the page follows its link", lambda: pane.title == "two")
         pane.keys(b"\x0c")
@@ -247,7 +317,7 @@ def main():
         took = pane.run(env, "open", f"http://{site}/four")
         assert took == 0, took
         pane.until("open hands an address to the running browser, in a new tab", lambda: pane.title == "four")
-        pane.until("with two tabs the page is one row shorter", lambda: pane.pictures[-1]["rows"] == ROWS - 2 and pane.pictures[-1]["height"] == (ROWS - 2) * CELL_H)
+        pane.until("with two tabs the page is one row shorter", lambda: pane.pictures[-1]["rows"] == ROWS - 2 and pane.pictures[-1]["height"] == (ROWS - 2) * CELL_H - GAP)
         pane.keys(b"\x1b[5;3~")
         pane.until("alt-pageup shows the tab before", lambda: pane.title == "two")
         pane.keys(b"\x1b[6;3~")
@@ -276,6 +346,7 @@ def main():
         assert pane.out.rstrip().endswith(b"\x1b[?1049l"), pane.out[-40:]
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.endswith(".sock")]
         print("ok   the terminal is put back and the socket is gone")
+        looks_and_works(env, site)
         keeps_logins(env, server.server_address[1])
         with_main_browser(env, server.server_address[1])
     finally:
