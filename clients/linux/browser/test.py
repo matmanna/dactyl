@@ -221,7 +221,7 @@ def frame(width, height):
 sized = pane.Tab("T4")
 sized.session = "S"
 slow = browser(tabs=[sized], at="T4", cell=(8, 18), scale=1.0, zoom=1.0, away=False, shot=False, asking=0.0, picture=None, early=None,
-               known=[], moves=[], plain=None, sharp=False, busy=False, touched=0.0, ack=None, sizing=0.0, fitted=0.0, cast=0.0, framed=True, reasked=0, fits=False,
+               known=[], moves=[], plain=None, sharp=False, busy=False, touched=0.0, ack=None, sizing=0.0, fitted=0.0, cast=0.0, framed=True, reasked=0,
                page_size=lambda: (100, 29, 800, 518))
 slow.fit(sized)
 slow.event(frame(800, 479))
@@ -236,12 +236,14 @@ sent.clear()
 slow.late(given + 0.6)
 check("with no other it is drawn, and the size is given again", (slow.picture, "Emulation.setDeviceMetricsOverride" in sent, slow.fitted),
       (frame(800, 479)["params"]["data"].encode(), True, given))
-slow.picture, slow.fits, slow.fitted = None, False, slow.fitted - 2
+slow.picture, sized.fits, slow.fitted = None, False, slow.fitted - 2
 slow.event(frame(800, 479))
-held = (slow.picture, bool(slow.early))
+held, first = (slow.picture, bool(slow.early)), slow.early[2]
+slow.event(frame(800, 479))
+check("more of them do not put off when it is drawn after all", slow.early[2], first)
 slow.event(frame(800, 518))
-check("on a slow machine the first frame comes late, and is still kept back until one fits", (held, slow.picture, slow.early),
-      ((None, True), frame(800, 518)["params"]["data"].encode(), None))
+check("on a slow machine the first frame comes late, and is still kept back until one fits", (held, slow.picture, slow.early, sized.fits),
+      ((None, True), frame(800, 518)["params"]["data"].encode(), None, True))
 sent.clear()
 slow.missed(slow.cast + 2)
 drawn = list(sent)
