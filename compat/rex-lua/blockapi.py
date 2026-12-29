@@ -3,7 +3,11 @@ import copy
 import json
 import os
 import re
+import selectors
 import socket
+import time
+
+import coreconn
 
 
 def socket_dir():
@@ -12,7 +16,7 @@ def socket_dir():
 
 
 def core_path():
-    ours = os.environ.get("DC_SOCKET")
+    ours = os.environ.get("DC_SOCKET") or coreconn.config_socket(os.environ)
     if not ours:
         runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
         ours = os.path.join(runtime, "dactyl-core", (os.environ.get("DC_SESSION") or "default") + ".sock")
@@ -55,6 +59,84 @@ def find(address):
         if found and found.get("block_id") == "block:" + address and found.get("core") == core:
             return path, found
     return None, None
+
+
+class Listener:
+    """hears what the running blocks of this core emit. ask again within RESCAN seconds for the blocks opened since"""
+    RESCAN = 0.25
+    LONGEST = 8 << 20
+
+    def __init__(self):
+        self.sel = selectors.DefaultSelector()
+        self.folder, self.core = socket_dir(), core_path()
+        # by socket path: [inode, connection or None for a block of another core, bytes read, what it says it is]
+        self.blocks = {}
+        self.look_at = 0.0
+
+    def fileno(self):
+        return self.sel.fileno()
+
+    def look(self):
+        self.look_at = time.monotonic() + self.RESCAN
+        here = {}
+        try:
+            with os.scandir(self.folder) as entries:
+                here = {e.path: e.inode() for e in entries if e.name.endswith(".sock")}
+        except OSError:
+            pass
+        for path in [p for p, b in self.blocks.items() if b[1] is None and here.get(p) != b[0]]:
+            del self.blocks[path]
+        for path, inode in here.items():
+            if path not in self.blocks:
+                s = socket.socket(socket.AF_UNIX)
+                s.setblocking(False)
+                try:
+                    s.connect(path)
+                    s.sendall(b'{"subscribe": true}\n')
+                except OSError:
+                    s.close()
+                    continue
+                self.blocks[path] = [inode, s, b"", None]
+                self.sel.register(s, selectors.EVENT_READ, path)
+
+    def drop(self, path, forget=True):
+        block = self.blocks[path]
+        self.sel.unregister(block[1])
+        block[1].close()
+        block[1:3] = None, b""
+        if forget:
+            del self.blocks[path]
+
+    def read(self, path):
+        block = self.blocks[path]
+        try:
+            data = block[1].recv(262144)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        block[2] += data
+        if not data or len(block[2]) > self.LONGEST:
+            return self.drop(path)
+        *lines, block[2] = block[2].split(b"\n")
+        for line in lines:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                return self.drop(path, False)
+            if block[3] is None:
+                block[3] = message
+                if message.get("core") != self.core or not message.get("block_id") or not message.get("flavor"):
+                    return self.drop(path, False)
+            elif isinstance(message.get("event"), str):
+                yield block[3], message["event"], message.get("payload")
+
+    def heard(self, timeout=0):
+        """(what the block says it is, event name, payload) of each event that came"""
+        if time.monotonic() >= self.look_at:
+            self.look()
+        for key, _ in self.sel.select(timeout):
+            yield from self.read(key.data)
 
 
 # ---- json schemas

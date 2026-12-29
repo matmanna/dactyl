@@ -194,6 +194,10 @@ code "bad flag" 2 R ls --nope
 code "missing target" 3 R capture -b nothere
 code "no server program" 4 "${NOAPP[@]}" REX_DCORE="$D/bin/no-dcore" "$REX" ls
 code "autostart off" 4 "${NOAPP[@]}" DC_SESSION=absent$$ "$REX" --autostart=false ls
+if command -v luajit >/dev/null; then
+  code "autostart off for a script" 4 "${NOAPP[@]}" DC_SESSION=absent$$ "$REX" do --autostart=false -e 'return 1'
+  eq "a script with autostart=false" "$(R do --autostart=false -e 'return 7')" "7"
+fi
 [ -e "$D/r/dactyl-core/absent$$.sock" ] && bad "autostart=false started a server" || ok
 
 # sessions, windows, blocks

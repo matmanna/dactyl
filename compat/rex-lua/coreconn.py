@@ -42,6 +42,27 @@ def names_socket(env):
     return any(b"socket" in line or b"\\" in line for line in lines if not line.lstrip().startswith(b"#"))
 
 
+def config_socket(env):
+    """`socket` in dactyl-core's config.toml, or None"""
+    base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME") or "", ".config")
+    try:
+        with open(os.path.join(base, "dactyl-core", "config.toml"), encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, ValueError):
+        return None
+    try:
+        import tomllib
+    except ImportError:  # python before 3.11
+        top = re.split(r"(?m)^[ \t]*\[", text)[0]
+        found = re.search(r"""(?m)^[ \t]*(["']?)socket\1[ \t]*=[ \t]*(["'])(.*?)\2""", top)
+        return found[3] if found else None
+    try:
+        path = tomllib.loads(text).get("socket")
+    except ValueError:
+        return None
+    return path if isinstance(path, str) else None
+
+
 def socket_path(env):
     """the path `dcore connect` opens (core's paths.rs), or None when that is for dcore to say"""
     session = env.get("DC_SESSION", "").strip(" \t\r\n") or "default"
