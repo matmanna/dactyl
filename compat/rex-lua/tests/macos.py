@@ -64,6 +64,12 @@ try:
     check("an answer in another form is refused", False)
 except OSError:
     check("an answer in another form is refused", True)
+for bad in (".", "..", "a/b", "../x", "a\\b", "a:b", "a\tb", "a\x85b", "\x1ca"):
+    try:
+        check("a session dactyl-core refuses is refused: %r" % bad, False, hostos.core_socket({"XDG_RUNTIME_DIR": "/r", "DC_SESSION": bad}))
+    except ValueError:
+        check("a session dactyl-core refuses is refused: %r" % bad, True)
+check("one it takes is taken", hostos.core_socket({"XDG_RUNTIME_DIR": "/r", "DC_SESSION": " my \u00e9 one. "}) == "/r/dactyl-core/my \u00e9 one..sock")
 check("macos opens links with open", hostos.opener() == "open")
 
 ENV = (b"\3\0\0\0/usr/local/bin/node\0\0\0\0node\0/opt/bin/codex\0\0HOME=/h\0OSC7577_TOKEN=a=b\0\0ptr_munge=\0")
@@ -116,6 +122,17 @@ check("its environment, up to where it ends", macproc.arguments(11)[1] == {"HOME
 check("its folder", macproc.folder(11) == "/h/work")
 check("its files and how far it is in them", list(macproc.files(11)) == [(7, "/h/log.jsonl", 4096)], list(macproc.files(11)))
 check("its time on the processor", macproc.cpu_seconds(11) == 2.0, macproc.cpu_seconds(11))
+raw_info, asked_sizes = macproc.lib.info, []
+
+
+def many(pid, kind, size):
+    asked_sizes.append(size)
+    return struct.pack("=iI", 7, macproc.FD_VNODE) * min(9000, size // 8)
+
+
+macproc.lib.info = many
+check("a process with many open files is read whole", len(macproc.descriptors(11)) == 9000 and len(asked_sizes) == 3, asked_sizes)
+macproc.lib.info = raw_info
 check("the parents of all", dict(sandbox.parents()) == {10: 1, 11: 10})
 
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "rex-cli"))
@@ -126,6 +143,9 @@ check("and not below another", weblinks.socket_of({"address": "t1", "foreground"
 sys.platform = real_platform
 script = {"foreground": {"name": "Python", "argv": ["/usr/bin/python3", "/x/dactyl-browser", "https://a"]}}
 check("the browser is known by its script", weblinks.runs(script, weblinks.BUILT_IN, "") is True)
+for argv in (["vim", "/x/dactyl-browser"], ["/usr/bin/less", "/x/dactyl-browser"]):
+    check("nor is " + argv[0], not weblinks.runs({"foreground": {"name": "vim", "argv": argv}}, weblinks.BUILT_IN, "")
+          and not weblinks.runs({"argv": argv, "foreground": {"name": "vim", "argv": argv}}, "dactyl-browser {url}", ""))
 check("an editor with that script is not one", not weblinks.runs({"foreground": {"name": "vi", "argv": ["vi", "-R", "/x/dactyl-browser"]}}, weblinks.BUILT_IN, ""))
 
 
@@ -148,4 +168,33 @@ def lsof(argv, **_):
 rexlayout.subprocess.run, real_run = lsof, subprocess.run
 check("the ports of a terminal's programs", rexlayout.mac_ports([10, 11]) == [3000, 8080] and "10,11" in asked[0], asked)
 rexlayout.subprocess.run = real_run
+
+import sharedhost
+hostos.MAC = True
+ended, killed = set(), []
+real = {n: getattr(macproc, n) for n in ("pids", "arguments", "process")}
+environments = {50: {}, 51: {sharedhost.MARK: "one"}, 52: {}, 53: {sharedhost.MARK: "two"}, 54: {"A": "b"}, 60: {}}
+macproc.pids = lambda: list(environments)
+macproc.arguments = lambda pid: (["x"], environments[pid])
+
+
+def process(pid):
+    if pid in ended:
+        raise ProcessLookupError(errno.ESRCH, "gone")
+    return macproc.Process(pid, 1, 0, "x", pid, 0, 0, 0, False)
+
+
+macproc.process = process
+real_sid, real_kill, os.getsid = os.getsid, os.kill, lambda pid: 60 if pid == 60 else 50
+os.kill = lambda pid, sig: killed.append(pid)
+sharedhost.end_strays(50, "one")
+check("while a plugin's process runs, only what carries its mark is ended", killed == [51], killed)
+ended.add(50)
+killed.clear()
+sharedhost.end_strays(50, "one")
+check("once it is over, also what hides its environment, and nothing else", sorted(killed) == [51, 52], killed)
+os.getsid, os.kill = real_sid, real_kill
+for name, value in real.items():
+    setattr(macproc, name, value)
+
 finish("macos")

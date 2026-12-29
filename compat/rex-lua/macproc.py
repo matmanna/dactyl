@@ -142,7 +142,10 @@ def folder(pid):
 
 
 def descriptors(pid):
-    raw = lib.info(pid, FDS, 8 * 4096)
+    size = 8 * 4096
+    # a full answer may have been cut
+    while len(raw := lib.info(pid, FDS, size)) >= size:
+        size *= 2
     return list(struct.iter_unpack("=iI", raw[:len(raw) // 8 * 8]))
 
 

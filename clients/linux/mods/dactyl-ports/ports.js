@@ -15,10 +15,12 @@ if [ "$(uname -s)" = Darwin ]; then
     ps -Eww -o pid= -o command= -p "$(echo "$@" $pids | tr ' ' ',')" 2>/dev/null | sed 's/^/E /'
   } | awk -v terms="$*" -v pids="$(echo $pids)" '
     function value(name,  at, text) {
-      at = match($0, " (HC|DC)_TERMINAL_" name "=[^ ]*")
+      at = match($0, " (HC|DC)_TERMINAL_" name "=")
       if (!at) return ""
-      text = substr($0, at, RLENGTH)
-      return substr(text, index(text, "=") + 1)
+      text = substr($0, at + RLENGTH)
+      # ps puts one space between variables, and a path can have some too
+      if (match(text, / [A-Za-z_][A-Za-z0-9_]*=/)) text = substr(text, 1, RSTART - 1)
+      return text
     }
     $1 == "U" { up[$2] = $3 }
     $1 == "E" && !($2 in id) { id[$2] = value("ID"); socket[$2] = value("SOCKET") }

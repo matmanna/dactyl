@@ -118,6 +118,8 @@ check("macos: terminals, one with a hidden environment and one that ended", hear
 check("macos: a name with a space", macList.listeners.at(-1).name === "Google Chrome");
 check("macos: ports by descent and by environment", JSON.stringify(sessionPorts(macList, [{ pid: 100, address: "a" }, { pid: 400, address: "b" }]))
   === JSON.stringify([{ port: 4000, name: "node", pid: 300, terminal: "a", reach: "loopback" }, { port: 5173, name: "Google Chrome", pid: 500, terminal: "b", reach: "any" }]));
+const spaced = parseListing(mac(LIST, [400, 500], { PS_OUT: "  400 bash DC_TERMINAL_ID=t2 DC_TERMINAL_SOCKET=/my files/one.sock A=b\n  500 bash DC_TERMINAL_ID=t2 DC_TERMINAL_SOCKET=/my files/two.sock\n" }).out);
+check("macos: a socket path with a space is read to its end", spaced.terminals.map((t) => t.socket).join() === "/my files/one.sock,/my files/two.sock", spaced.terminals);
 check("macos: nothing listens", mac(LIST, []).code === 0);
 check("macos: ports in use", [...takenPorts(mac(TAKEN, []).out)].join() === "4000,5173,6000");
 const state = parseStatus(mac(STATUS, ["300:4000:/none", "300:4001:/none", "301:4000:/none"]).out);

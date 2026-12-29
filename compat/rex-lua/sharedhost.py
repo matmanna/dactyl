@@ -88,13 +88,38 @@ def log_path(name):
     return os.path.join(luablock.private_dir(luablock.state_dir()), "plugin-%s.log" % name)
 
 
+def over(macproc, pid):
+    try:
+        return macproc.process(pid).zombie
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+
+
 def end_strays(pid, instance):
     """the commands of a plugin process that was killed. they are in its session and carry its mark"""
     if hostos.MAC:
         import macproc
+        hidden = []
         for entry in macproc.pids():
             try:
-                if os.getsid(entry) == pid and macproc.arguments(entry)[1].get(MARK) == instance:
+                if entry == pid or os.getsid(entry) != pid:
+                    continue
+                env = macproc.arguments(entry)[1]
+                if env.get(MARK) == instance:
+                    os.kill(entry, signal.SIGTERM)
+                elif not env:
+                    hidden.append(entry)
+            except OSError:
+                continue
+        # macos hides the environment of its own programs. the session of a process that has ended can only be the old one
+        end = time.monotonic() + 1
+        while hidden and not over(macproc, pid) and time.monotonic() < end:
+            time.sleep(0.02)
+        for entry in hidden if hidden and over(macproc, pid) else []:
+            try:
+                if os.getsid(entry) == pid:
                     os.kill(entry, signal.SIGTERM)
             except OSError:
                 continue
