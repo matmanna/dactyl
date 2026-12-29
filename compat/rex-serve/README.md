@@ -44,7 +44,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 - it refuses, and changes nothing, when `~/.local/bin/rex` is not Dactyl's or another `rex` is on `PATH`
 - `off` ends the bridge that was started this way, and removes the link if `on` made it
 - the setting is `~/.local/state/dactyl/rex-apps.json`
-- `sudo loginctl enable-linger "$USER"` keeps dactyl-core running after you log out
+- on linux, `sudo loginctl enable-linger "$USER"` keeps dactyl-core running after you log out. logging out was not tried on macos
 - on nix, `python3` has to be on the ssh `PATH`
 - the download and the packages include the bridge
 
