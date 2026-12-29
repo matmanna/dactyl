@@ -173,7 +173,7 @@ class Input:
             name = OTHERS.get(n[2])
             if name:
                 events.append(("key", name, mods_of(n[1]), ""))
-            elif 0x20 < n[2] < 0x110000 and not 0x7f <= n[2] < 0xa0 and not 0xd800 <= n[2] < 0xe000:
+            elif 0x20 <= n[2] < 0x110000 and not 0x7f <= n[2] < 0xa0 and not 0xd800 <= n[2] < 0xe000:
                 events.append(("key", "char", mods_of(n[1]), chr(n[2])))
         elif final == b"~" and n:
             name = TILDES.get(n[0])

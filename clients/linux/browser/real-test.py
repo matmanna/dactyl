@@ -33,13 +33,15 @@ PAGES = {
     "/three": "<title>three</title><input autofocus oninput='document.title = this.value'>",
     "/four": "<title>four</title><p>fourth</p>",
     "/ask": "<title>ask</title><script>onload = () => setTimeout(() => { document.title = confirm('sure?') ? 'yes' : 'no' }, 50)</script>",
-    "/keys": "<title>keys</title><script>onkeydown = (e) => { document.title = (e.ctrlKey ? 'ctrl ' : '') + (e.shiftKey ? 'shift ' : '') + e.key }</script>",
+    "/keys": "<title>keys</title><script>onkeydown = (e) => { document.title = (e.ctrlKey ? 'ctrl ' : '') + (e.shiftKey ? 'shift ' : '') + (e.key == ' ' ? 'Space' : e.key) }</script>",
     "/tools": "<title>tools</title><body style='margin:0;font:16px monospace'><div style='height:40px'>some words to choose</div>"
               "<button style='width:300px;height:100px' onclick=\"navigator.clipboard.writeText('from the page')\">copy</button>"
               "<script>document.onselectionchange = () => { document.title = 'chose ' + getSelection() }</script>",
     "/dark": "<title>dark</title><script>const q = matchMedia('(prefers-color-scheme: dark)'), say = () => { document.title = (q.matches ? 'dark' : 'light') + devicePixelRatio }; q.onchange = say; say()</script>",
     "/moving": "<title>moving</title><script>let n = 0; setInterval(() => { document.documentElement.style.background = n++ % 2 ? '#fff' : '#eee' }, 30)</script>",
     "/field": "<title>field</title><input autofocus>",
+    "/where": "<title>where</title><body style='margin:0;height:4000px'><script>onclick = (e) => { document.title = 'at ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY) }; "
+              "let far = 0; onwheel = (e) => { far += e.deltaY; document.title = 'rolled ' + Math.round(far) }</script>",
     "/set": "<title>set</title>",
     "/who": "<title>none</title><script>document.title = document.cookie || 'none'</script>",
 }
@@ -234,6 +236,8 @@ def looks_and_works(env, site):
         pane.until("the next page", lambda: pane.title == "keys")
         pane.keys(b"\x1b[27;5;13~")
         pane.until("ctrl-enter reaches the page", lambda: pane.title == "ctrl Enter")
+        pane.keys(b"\x1b[27;5;32~")
+        pane.until("and ctrl-space", lambda: pane.title == "ctrl Space")
         pane.keys(b"\x0c")
         pane.keys(f"{site}/tools\r".encode())
         pane.until("a page with a button", lambda: pane.title == "tools")
@@ -257,6 +261,33 @@ def looks_and_works(env, site):
         pane.until("and back leaves it", lambda: (pane.title or "").startswith(("tools", "chose")))
         pane.keys(b"\x17")
         pane.until("ctrl-w on the last tab leaves", lambda: pane.code is not None, 10)
+    finally:
+        if pane.code is None:
+            os.kill(pane.pid, 15)
+            os.waitpid(pane.pid, 0)
+
+
+def between_sizes(env, site):
+    """cells a little larger than usual, where chromium's frames are stretched: presses and the wheel still land where they point"""
+    cell = (10, 25)
+    scale = round(cell[1] / CELL_H, 2)
+    pane = Pane(env, f"{site}/where", cell)
+    try:
+        pane.until("a page in a terminal with larger cells", lambda: pane.title == "where" and pane.pictures)
+        col, row = 30, 11
+        pane.press(col, row)
+        pane.until("a press says where it landed", lambda: (pane.title or "").startswith("at "))
+        x, y = map(int, pane.title.split()[1:])
+        want = ((col - 0.5) * cell[0] / scale, ((row - 0.5) * cell[1] - cell[1] - round(GAP * cell[1] / CELL_H)) / scale)
+        assert abs(x - want[0]) <= cell[0] and abs(y - want[1]) <= cell[1], (x, y, want)
+        print("ok   and it is the place under the pointer")
+        pane.keys(b"\x1b[<65;%d;%dM" % (col, row))
+        pane.until("the wheel turns the page", lambda: (pane.title or "").startswith("rolled "))
+        time.sleep(0.6)
+        pane.pump(0.2)
+        far = int(pane.title.split()[1])
+        assert far == 40, far
+        print("ok   by the same distance as in a terminal with usual cells")
     finally:
         if pane.code is None:
             os.kill(pane.pid, 15)
@@ -361,6 +392,7 @@ def main():
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.endswith(".sock")]
         print("ok   the terminal is put back and the socket is gone")
         looks_and_works(env, site)
+        between_sizes(env, site)
         keeps_logins(env, server.server_address[1])
         with_main_browser(env, server.server_address[1])
     finally:

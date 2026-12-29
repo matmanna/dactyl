@@ -1003,7 +1003,8 @@ class Browser:
         if now - last < 0.015:
             return
         dx, dy = eased(x), eased(y)
-        k = self.zoom
+        # chromium divides a wheel's distance by both, so the page moves by as many of its own pixels at any cell size
+        k = self.zoom * self.scale
         self.point(at, type="mouseWheel", deltaX=dx * k, deltaY=dy * k)
         x, y = x - dx, y - dy
         self.rolling = (at, x, y, now) if x or y else None
