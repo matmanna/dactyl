@@ -41,6 +41,14 @@ PAGES = {
               "<script>document.onselectionchange = () => { document.title = 'chose ' + getSelection() }</script>",
     "/dark": "<title>dark</title><script>const q = matchMedia('(prefers-color-scheme: dark)'), say = () => { document.title = (q.matches ? 'dark' : 'light') + devicePixelRatio }; q.onchange = say; say()</script>",
     "/moving": "<title>moving</title><script>let n = 0; setInterval(() => { document.documentElement.style.background = n++ % 2 ? '#fff' : '#eee' }, 30)</script>",
+    "/box": "<title>box</title><body style='margin:0;overflow:hidden'><div id=b style='position:absolute;width:160px;height:160px;background:#d9643a'></div>"
+            "<script>let t = 0, on = true; const step = () => { if (on) b.style.left = (++t * 7 % innerWidth) + 'px'; "
+            "document.title = (on ? 'box ' : 'rest ') + (t / 20 | 0); requestAnimationFrame(step) }; step(); "
+            "document.onvisibilitychange = () => { if (document.hidden) document.title = 'hidden' }; onkeydown = () => { on = !on }; "
+            "setInterval(() => fetch('/beat'), 1000)</script>",
+    "/film": "<title>film</title><body style='margin:0'><canvas id=c width=300 height=200></canvas><video id=v width=300 height=200></video>"
+             "<script>const x = c.getContext('2d'); let t = 0; const step = () => { x.fillStyle = `hsl(${t++ % 360} 70% 50%)`; x.fillRect(0, 0, 300, 200); requestAnimationFrame(step) }; step(); "
+             "v.srcObject = c.captureStream(); onkeydown = () => { v.muted = !v.paused; v.play().then(() => { document.title = v.muted ? 'muted' : 'plays' }) }</script>",
     "/pick": "<title>pick</title><body style='margin:0;font:16px/20px sans-serif'><style>.w{color:red}</style><main><table><tr><td>one<td class=w>two</table>"
              "<button id=go style='position:absolute;left:0;top:100px;width:200px;height:60px'>Go <b>now</b></button></main><div style='height:3000px'></div><p>end</p>"
              "<i data-testid='anb' style='position:absolute;left:0;top:200px;width:100px;height:40px'>1</i>"
@@ -476,6 +484,78 @@ def looks_and_works(env, site):
         pane.end()
 
 
+def left_alone(env, site, cell):
+    """a page that keeps moving: many pictures while it is used, a few when it is not, and none of its own work with no window"""
+    pane = Pane(env, f"{site}/box", cell)
+    count = lambda seconds: (pane.pictures.clear(), pane.wait(seconds), len(pane.pictures))[2] / seconds  # noqa: E731
+    try:
+        pane.until("a page that keeps moving", lambda: (pane.title or "").startswith("box") and pane.pictures)
+        pane.keys(b"\x1b[<35;50;12M")
+        pane.wait(0.5)
+        used = count(1)
+        pane.keys(b"\x1b[O")
+        pane.wait(1)
+        left = count(3)
+        assert 2 <= left <= 6 and used > 2 * left, (used, left)
+        print(f"ok   {used:.0f} pictures a second under the pointer, {left:.1f} once the person is in another pane")
+        pane.keys(b"\x1b[<65;50;12M")
+        back = count(1)
+        assert back > 2 * left, (back, left)
+        print(f"ok   and {back:.0f} as soon as the wheel turns")
+        pane.keys(b"k\x1b[O")
+        pane.until("it comes to rest", lambda: pane.title.startswith("rest"))
+        pane.wait(5)
+        calm = count(2)
+        assert calm == 0, calm
+        print("ok   and then no more are drawn")
+        pane.keys(b"k\x1b[O")
+        pane.until("it moves again", lambda: pane.title.startswith("box"))
+        pane.shows = False
+        pane.wait(15)
+        assert pane.title == "hidden", pane.title
+        beats = served.count("/beat")
+        pane.wait(3)
+        assert pane.title == "hidden", pane.title
+        assert served.count("/beat") - beats >= 2, served.count("/beat") - beats
+        print("ok   with no window for a while the page draws nothing, and its timers go on")
+        shot = asks(env, pane, {"do": "screenshot", "keep": False})
+        assert shot.get("ok") and png_size(shot["path"])[0] >= COLS * cell[0] - 2, shot
+        print("ok   a screenshot can still be made")
+        assert said(env, pane.pid, {"open": f"http://{site}/two"}) == {"ok": True}
+        pane.until("and a page opened", lambda: pane.title == "two")
+        pane.wait(12)
+        pane.pictures.clear()
+        pane.shows = True
+        pane.until("a window that comes back gets that page", lambda: pane.pictures, 5)
+        pane.keys(b"\x17")
+        pane.until("and once it is closed the one before", lambda: len(pane.pictures) > 3 and pane.pictures[-1]["rows"] == ROWS - 1, 5)
+        pane.until("and it moves on", lambda: pane.title.startswith("box"), 5)
+        size = (pane.pictures[-1]["width"], pane.pictures[-1]["height"])
+        assert size == (COLS * CELL_W, (ROWS - 1) * CELL_H - GAP), size
+        print("ok   at the size it had")
+    finally:
+        pane.end()
+
+
+def video_beside(env, site):
+    """a video that is not muted keeps more pictures while the person is in another pane"""
+    pane = Pane(env, f"{site}/film")
+    try:
+        pane.until("a page with a video", lambda: pane.title == "film" and pane.pictures)
+        rates = {}
+        for word in ("plays", "muted"):
+            pane.keys(b"k\x1b[O")
+            pane.until(f"the video is said to be: {word}", lambda: pane.title == word)
+            pane.wait(2.5)
+            pane.pictures.clear()
+            pane.wait(3)
+            rates[word] = len(pane.pictures) / 3
+        assert 15 < rates["plays"] < 40 and rates["muted"] <= 6, rates
+        print(f"ok   {rates['plays']:.0f} pictures a second, and {rates['muted']:.1f} once it is muted")
+    finally:
+        pane.end()
+
+
 def press_while_sharp(env, site):
     """a press at any moment after the pointer stopped, also while chromium makes the picture with every pixel"""
     cell = (CELL_W * 2, CELL_H * 2)
@@ -644,6 +724,9 @@ def main():
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.endswith(".sock")]
         print("ok   the terminal is put back and the socket is gone")
         looks_and_works(env, site)
+        left_alone(env, site, (CELL_W, CELL_H))
+        left_alone(env, site, (CELL_W * 2, CELL_H * 2))
+        video_beside(env, site)
         press_while_sharp(env, site)
         between_sizes(env, site)
         page_tools(env, site)

@@ -21,6 +21,7 @@
       }
     },
     "The browser pane has a toolbar of icons, round corners and sharp text on hi-dpi screens. A page that does not open says why.",
+    "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it.",
     "Pick an element in the browser pane, and the agent beside it gets its selector, text, html and picture.",
     "Take a screenshot of the visible page or the full page, from the toolbar, the command palette or dactyl page screenshot.",
     "A javascript file in ~/.config/dactyl/page-tools/ adds a page command of your own.",

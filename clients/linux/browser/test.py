@@ -197,7 +197,8 @@ def browser(**more):
     """a pane program with no chromium, that keeps what it would have sent"""
     made = object.__new__(pane.Browser)
     made.send = lambda method, params=None, tab=None, then=None: (sent.append(method), waits.update({method: then}))
-    made.__dict__.update({"agent": None, "secret": "_x", "bg": None, "cell": None, "at": None, "redraw": False, "edit": None, "tabs": [], **more})
+    made.__dict__.update({"rate": 0, "using": 0.0, "looked": 0.0, "elsewhere": False, "film": False, "owed": 0, "acked": 0.0, "due": 0.0, "one": False,
+                          "moving": 0, "last": None, "hidden": False, "away": False, "shot": False, "tools": SimpleNamespace(busy=False, now=None), "agent": None, "secret": "_x", "bg": None, "cell": None, "at": None, "redraw": False, "edit": None, "tabs": [], **more})
     return made
 
 
@@ -260,6 +261,89 @@ slow.event(frame(800, 518))
 sent.clear()
 slow.missed(slow.cast + 2)
 check("nor once one came", sent, [])
+
+def still(**more):
+    return browser(tabs=[pane.Tab("T6")], at="T6", **more)
+
+
+check("a page in use gets every picture, one that was used fewer, and one left alone the fewest",
+      [still(using=110, looked=100).pace(now) for now in (105, 111, 219, 221)], [0, pane.WATCHED, pane.WATCHED, pane.LEFT])
+check("with the person in another pane it is left alone at once", still(looked=100, elsewhere=True).pace(101), pane.LEFT)
+check("a video with sound goes on for longer, also beside another pane",
+      [still(looked=100, film=True, elsewhere=True).pace(now) for now in (400, 701)], [pane.WATCHED, pane.LEFT])
+check("a page tool gets every picture", still(tools=SimpleNamespace(busy=True)).pace(9999), 0)
+loads = still()
+loads.tab.loading, loads.tab.began = True, 9990
+check("and so does a page that loads, for a while", [loads.pace(now) for now in (9995, 10001)], [0, pane.LEFT])
+
+asked = lambda: [m.partition(".")[2] for m in sent if "creencast" in m]  # noqa: E731
+clock = [1000.0]
+real_time, pane.time = pane.time, SimpleNamespace(monotonic=lambda: clock[0])
+animated = pane.Tab("T7")
+animated.session = "S"
+alone = browser(tabs=[animated], at="T7", cell=(8, 18), scale=1.0, zoom=1.0, asking=0.0, picture=None, early=None, known=[], moves=[], plain=None,
+                sharp=False, busy=False, touched=0.0, ack=None, sizing=0.0, fitted=0.0, cast=0.0, framed=True, reasked=0, held=0, page_size=lambda: (100, 29, 800, 518))
+
+
+def comes(n, wait=0.02):
+    """a frame that looks like number n, a moment later, and the turn of the loop after it"""
+    clock[0] += wait
+    one = frame(800, 518)
+    one["params"]["data"] += f"{n:04}"
+    alone.event(one)
+    alone.step(clock[0])
+    alone.release(clock[0])
+
+
+alone.fit(animated)
+alone.using = clock[0] + 1
+alone.step(clock[0])
+sent.clear()
+for n in range(5):
+    comes(n)
+check("while a page is used each picture is followed by the next", asked(), ["screencastFrameAck"] * 5)
+alone.using, alone.looked = 0.0, clock[0]
+alone.step(clock[0])
+sent.clear()
+comes(6)
+held_back = asked()
+alone.release(clock[0] + 1 / pane.WATCHED)
+check("while it is watched the next one waits for its turn", (held_back, asked()), ([], ["screencastFrameAck"]))
+alone.looked = 0.0
+alone.step(clock[0])
+sent.clear()
+comes(7)
+check("left alone, a page that keeps moving is drawn and its frames stop", (asked(), alone.due > clock[0]), (["stopScreencast"], True))
+sent.clear()
+comes(8)
+check("one more that was on its way is not drawn", (asked(), alone.picture[-4:]), ([], b"0007"))
+clock[0] += 1 / pane.LEFT
+alone.step(clock[0])
+comes(9)
+check("then one is asked for at a time", (asked(), alone.picture[-4:]), (["startScreencast", "stopScreencast"], b"0009"))
+sent.clear()
+alone.touch(("key", "char", 0, "a"), clock[0])
+check("a key turns them on again before it reaches the page", (asked(), alone.rate), (["startScreencast"], 0))
+alone.using = alone.looked = 0.0
+alone.step(clock[0])
+for n in range(10, 14):
+    comes(n)
+clock[0] += 1 / pane.LEFT
+alone.step(clock[0])
+sent.clear()
+last = alone.last
+comes(13)
+check("a page that came to rest keeps its frames on, for the next change", (asked(), alone.due, alone.last == last), (["screencastFrameAck"], 0.0, True))
+clock[0] += 5
+sent.clear()
+comes(14)
+check("and that change is drawn at once", (asked(), alone.picture[-4:]), (["screencastFrameAck"], b"0014"))
+sent.clear()
+alone.hide(True)
+waits["Browser.getWindowForTarget"]({"windowId": 1}, None)
+alone.hide(True)
+check("a page no window shows is hidden once", sent, ["Browser.getWindowForTarget", "Browser.setWindowBounds"])
+pane.time = real_time
 
 ended = []
 one = pane.Tab("T3")
