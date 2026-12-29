@@ -2,6 +2,6 @@
   "summary": "",
   "highlights": [],
   "also": [
-    "dactyl plugin add takes the path of a git repository on this computer, such as ./clock."
+    "dactyl plugin add takes the path of a git repository on this computer, such as ./clock, and update takes its newer commits."
   ]
 }
