@@ -53,6 +53,7 @@ a block is a program with your full permissions: it can read and write your file
 - try the notes, with a text field, a text view, paste and copy: `./dactyl-block run examples/notes.lua`
 - drive a running block: `rex block call -b BLOCK METHOD`, or `dactyl-block list`, `call`, `send`, `events`
   - over `$XDG_RUNTIME_DIR/dactyl-block/<id>.sock`, readable by you only, one json line per message
+    - when that is unset, `/run/user/<uid>` is used if it is there, else `~/.local/state/dactyl/run`, made for you only. macos is the second case
 - a block that stops answering is ended a second after `ctrl+c` or after its terminal closes
 - what does not work yet
   - a block's `on_key` or `key` can return true for `ctrl+c` to keep it, then close its terminal instead
@@ -144,6 +145,7 @@ cgroup
 
 - when `systemd-run` and a user systemd manager are there, lua runs in a transient scope with `MemoryMax`, `MemorySwapMax=0` and `TasksMax`
 - otherwise the other limits apply and nothing is printed
+- not on macos
 - `cpu_percent` is off by default: one lua thread cannot pass 100%, and asking for a quota made each start slower on one laptop
 - the first run asks whether a scope works and keeps a yes in `$XDG_RUNTIME_DIR/dactyl-lua.scope`
 
@@ -318,6 +320,8 @@ start-up time
 - `sharedhost.py`: the process behind all open blocks of one lua plugin. it starts with the first and ends with the last
   - `shared.lua`: its lua side, which runs each block's callbacks in a coroutine
   - `sharedpane.py`: one of those blocks in its terminal, on top of `luablock.py`
+- `hostos.py`: what linux and macos do differently: the folder for sockets, who is at the other end of one, the program that opens links
+- `macproc.py`: what linux reads from `/proc`, on macos
 - `coreconn.py`: the connection to dactyl-core, shared with `compat/rex-cli`, `compat/rex-serve` and `compat/rex-bridge`
   - opens the socket `dcore connect` would open, on linux, when the socket, its folder and the program behind it belong to the user and no one else can write to the folder
   - everything else runs `dcore connect`: no core yet, `socket` in `config.toml`, a `dcore` that is a script
