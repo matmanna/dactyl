@@ -51,8 +51,8 @@ SELECTION = """(() => { const a = document.activeElement;
   if (a && typeof a.selectionStart === "number" && a.value != null && a.selectionStart !== a.selectionEnd)
     return a.value.slice(a.selectionStart, a.selectionEnd);
   return String(getSelection()); })()"""
-MODES_ON = b"\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?1016h\x1b[?2004h\x1b[?1004h"
-MODES_OFF = b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?1004l\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l"
+MODES_ON = b"\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?1016h\x1b[?2004h\x1b[?1004h\x1b[?2031h"
+MODES_OFF = b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?2031l\x1b[?1004l\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l"
 PROBE = 31
 # the window sends three wheel events for a notch, and chromium scrolls 120 pixels for one
 WHEEL_STEP = 40
@@ -175,7 +175,7 @@ class Tab:
         self.back = self.forward = None
         self.dialog = None
         self.first = None
-        self.sized = None
+        self.sized = self.given = None
         self.problem = None
         self.began = 0.0
         self.parsed = False
@@ -249,7 +249,9 @@ class Browser:
         self.plain = None
         self.asking = self.touched = 0.0
         self.known, self.redrawn, self.busy = [], [], False
-        self.sizing = 0.0
+        self.sizing = self.fitted = self.cast = 0.0
+        self.early = None
+        self.grabbing, self.kept = 0.0, []
         self.answered = 0.0
         self.away = False
         self.pressed = 0.0
@@ -321,7 +323,20 @@ class Browser:
     def send(self, method, params=None, tab=None, then=None):
         if tab is not None and not tab.session:
             return
+        if method.startswith("Input.") and (self.grabbing or self.shot):
+            self.kept.append((method, params, tab, then))
+            return
         self.chrome.send(method, params, tab.session if tab else None, then)
+
+    def let_go(self):
+        """what was pressed and typed while chromium made a picture. until it is done it reads a place on the page at another scale"""
+        if self.grabbing or self.shot or not self.kept:
+            return
+        kept, self.kept = self.kept, []
+        for each in kept:
+            self.send(*each)
+        if self.ask_copy:
+            self.ask_copy = time.monotonic() + 0.15
 
     def versioned(self, result, error):
         """headless chromium names itself HeadlessChrome, and some sites then serve nothing"""
@@ -340,7 +355,7 @@ class Browser:
         self.size(tab)
         if tab.target == self.at and not self.away:
             _, _, w, h = self.page_size()
-            self.sharp, self.plain = False, None
+            self.sharp, self.plain, self.cast = False, None, time.monotonic()
             self.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1, "maxWidth": w, "maxHeight": h}, tab)
 
     def size(self, tab):
@@ -351,6 +366,8 @@ class Browser:
         if tab.sized == size:
             return
         tab.sized, self.sizing = size, time.monotonic()
+        if size != tab.given:
+            tab.given, self.fitted = size, self.sizing
         metrics = {"width": size[0], "height": size[1], "deviceScaleFactor": s, "mobile": False}
         self.send("Emulation.setDeviceMetricsOverride", {**metrics, "scale": k} if k != 1 else metrics, tab)
         # the first call takes this size back, so it comes second
@@ -370,15 +387,36 @@ class Browser:
         elif now - self.touched > 2:
             self.redrawn = [t for t in self.redrawn if now - t < 10] + [now]
             self.busy = len(self.redrawn) > OFTEN
-        self.asking = self.sizing = now
+        self.asking = self.sizing = self.grabbing = now
 
         def got(result, error):
-            self.asking = 0.0
+            self.asking = self.grabbing = 0.0
+            self.let_go()
             self.sizing = time.monotonic()
             if result and self.moves and self.moves[-1] == last and tab.target == self.at and not tab.problem:
                 self.picture, self.sharp, self.repaint = result["data"].encode(), True, True
                 self.known = [(plain, self.picture), *self.known[:1]]
         self.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True}, tab, got)
+
+    def missed(self, now):
+        """chromium can lose the request for frames while it changes to another page, and then sends none"""
+        tab = self.tab
+        if self.picture or self.early or now - self.cast < 1 or self.away or not tab or not tab.sized or tab.problem or tab.dialog:
+            return
+        self.fit(tab)
+
+    def late(self, now):
+        """no frame of the right size came: the one kept back is drawn after all, and the size is given once more"""
+        if not self.early or now - self.fitted <= 0.5:
+            return
+        (data, size), self.early, tab = self.early, None, self.tab
+        if not tab or tab.problem:
+            return
+        if self.moved(data, size):
+            self.picture, self.repaint = data.encode(), True
+        if not self.asking and not self.shot:
+            tab.sized = None
+            self.size(tab)
 
     def moved(self, data, size):
         """False for a frame that is not to be drawn"""
@@ -409,6 +447,7 @@ class Browser:
             return
         self.shot, now = on, time.monotonic()
         self.sizing = now
+        self.let_go()
         if not on and self.tab:
             # a change of the page may have been in one of those frames, so it is asked for again
             if self.scale < QUICK:
@@ -455,7 +494,7 @@ class Browser:
             self.tools.cancel("the page went away")
             self.send("Page.stopScreencast", tab=old)
         self.at = target
-        self.picture = None
+        self.picture = self.early = None
         self.edit = None
         self.sharp, self.moves, self.rolling, self.plain, self.asking = False, [], None, None, 0.0
         self.known, self.redrawn, self.busy = [], [], False
@@ -585,7 +624,7 @@ class Browser:
             gone = next((t for t in self.tabs if t.target == p["targetId"]), None)
             if gone:
                 gone.problem = {"said": "This page stopped working.", "code": ""}
-                gone.loading, gone.sized = False, None
+                gone.loading, gone.sized, gone.given = False, None, None
                 if self.tools.now and self.tools.now.tab is gone:
                     self.tools.end("the page went away", quiet=True)
                 if gone.target == self.at:
@@ -601,8 +640,7 @@ class Browser:
             tab.url = missing or p["frame"]["url"] + p["frame"].get("urlFragment", "")
             tab.title = ""
             if tab.problem:
-                tab.problem = None
-                tab.sized = None
+                tab.problem = tab.sized = tab.given = None
                 self.fit(tab)
             self.dress(tab)
             if missing:
@@ -639,14 +677,20 @@ class Browser:
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
             size, now = struct.unpack(">II", base64.b64decode(p["data"][:44])[16:24]), time.monotonic()
-            if tab.sized and self.shot and max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2:
+            off = tab.sized and max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2
+            if off and self.shot:
+                self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
+                return
+            self.early = None
+            if off and not self.asking and now - self.fitted <= 0.5:
+                # chromium's first frame can show the page before it got its size
+                self.early = p["data"], size
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
             # a page that takes the whole screen makes chromium forget the size it was given
-            if tab.sized and not self.asking and not self.shot and now - self.sizing > 0.5:
-                if max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2:
-                    tab.sized = None
-                    self.size(tab)
+            if off and not self.asking and not self.shot and now - self.sizing > 0.5:
+                tab.sized = None
+                self.size(tab)
             if not self.moved(p["data"], size):
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
@@ -1080,6 +1124,7 @@ class Browser:
             if self.edit:
                 self.edit = None
                 self.redraw = True
+            self.moved_to()
             now = time.monotonic()
             then, was, wcol, wrow, count = self.clicks
             count = count % 3 + 1 if was == button and (wcol, wrow) == (col, row) and now - then < 0.4 else 1
@@ -1088,10 +1133,17 @@ class Browser:
             self.pressed = now
             self.point(at, type="mousePressed", button=button, buttons=self.held, clickCount=count)
         elif kind == "release" and self.held & HELD[button]:
+            self.moved_to()
             self.held &= ~HELD[button]
             self.point(at, type="mouseReleased", button=button, buttons=self.held, clickCount=self.clicks[4])
             self.pressed = time.monotonic()
             self.ask_copy = self.pressed + 0.15
+
+    def moved_to(self):
+        """the last move goes out before a button does, or a quick drag would end where it began"""
+        if self.hover:
+            self.point(self.hover, type="mouseMoved", button=holding(self.held), buttons=self.held)
+            self.hover, self.sent_hover = None, time.monotonic()
 
     def point(self, at, **event):
         """a mouse event at a place on the page. chromium counts in the pixels it draws"""
@@ -1157,6 +1209,8 @@ class Browser:
                     self.answered = time.monotonic()
                     if self.away:
                         self.back()
+            elif kind == "theme":
+                self.write(termio.COLORS)
             elif kind == "color":
                 if e[1] == 10 and e[2] != self.fg:
                     self.fg, self.redraw = e[2], True
@@ -1316,7 +1370,7 @@ class Browser:
                 loading = self.tab and self.tab.loading
                 working = self.tools.poll(now)
                 soon = self.moves and not self.sharp and self.scale >= QUICK if self.cell else False
-                wait = 0.03 if self.keys.pending() else 0.016 if self.hover or self.rolling else 0.1 if loading or soon or self.ask_copy or working else 1.0
+                wait = 0.03 if self.keys.pending() else 0.016 if self.hover or self.rolling else 0.1 if loading or soon or self.ask_copy or working or self.early else 1.0
                 ready = sel.select(wait)
                 for key, _ in ready:
                     if key.data == "keys":
@@ -1344,10 +1398,14 @@ class Browser:
                     self.tools.tell("move", self.hover)
                     self.hover, self.sent_hover = None, now
                 elif self.hover and now - self.sent_hover >= 0.016:
-                    self.point(self.hover, type="mouseMoved", button=holding(self.held), buttons=self.held)
-                    self.hover, self.sent_hover = None, now
+                    self.moved_to()
                 if self.rolling:
                     self.roll(now)
+                self.late(now)
+                self.missed(now)
+                if self.grabbing and now - self.grabbing > 2:
+                    self.grabbing = 0.0
+                    self.let_go()
                 if self.cell:
                     self.settle(now)
                 self.state.say("loading" if self.tab and self.tab.loading else "ready")

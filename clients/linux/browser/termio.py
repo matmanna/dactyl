@@ -35,7 +35,7 @@ class Input:
     ("mouse", kind, button, x, y, mods)   kind is press, release, move or wheel; wheel's button is (dx, dy)
     ("paste", text)
     ("cell", height, width)   ("area", height, width)   ("mode", number, state)
-    ("picture", id, ok)   ("focus", bool)   ("color", 10 for text or 11 for background, (r, g, b))
+    ("picture", id, ok)   ("focus", bool)   ("theme",)   ("color", 10 for text or 11 for background, (r, g, b))
     """
 
     def __init__(self):
@@ -162,6 +162,8 @@ class Input:
                 events.append(("mouse", "press" if final == b"M" else "release", BUTTONS[base], x, y, mods))
         elif lead == b"?" and final == b"y" and len(n) >= 2:
             events.append(("mode", n[0], n[1]))
+        elif lead == b"?" and final == b"n" and n[:1] == [997]:
+            events.append(("theme",))
         elif lead:
             return
         elif final == b"t" and len(n) >= 3 and n[0] in (4, 6):

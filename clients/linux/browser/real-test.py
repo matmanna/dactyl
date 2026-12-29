@@ -49,6 +49,8 @@ PAGES = {
     "/field": "<title>field</title><input autofocus>",
     "/where": "<title>where</title><body style='margin:0;height:4000px'><script>onclick = (e) => { document.title = 'at ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY) }; "
               "let far = 0; onwheel = (e) => { far += e.deltaY; document.title = 'rolled ' + Math.round(far) }</script>",
+    "/hover": "<title>hover</title><body style='margin:0'><script>let n = 0, m = 0; onmousemove = () => { document.body.style.background = m++ % 2 ? '#fff' : '#eed' }; "
+              "onmousedown = (e) => { document.title = 'at ' + (++n) + ' ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY) }</script>" + "<p style='text-shadow:0 0 30px #999'>a row of text that takes time to draw</p>" * 200,
     "/set": "<title>set</title>",
     "/who": "<title>none</title><script>document.title = document.cookie || 'none'</script>",
 }
@@ -163,6 +165,18 @@ class Pane:
         print("the pane showed:", shown.decode("utf-8", "replace").strip()[-900:] or "nothing")
         sys.exit(f"FAIL {what}: title {self.title!r}, pictures {len(self.pictures)}, exit {self.code}")
 
+    def end(self):
+        """stops the program. what it still writes is read, or it would wait for that and never leave"""
+        if self.code is None:
+            os.kill(self.pid, 15)
+        while self.code is None:
+            self.pump()
+
+    def wait(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            self.pump(0.005)
+
     def run(self, env, *args):
         """dactyl-browser's exit status. the pane is read meanwhile, as a terminal would: a browser that cannot draw cannot answer"""
         child = subprocess.Popen([sys.executable, "-B", BROWSER, *args], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -267,6 +281,7 @@ def page_tools(env, site):
                 assert said(env, pane.pid, {"do": "pick", "send": True}) == {"ok": True}
                 pane.until("the address row says how to leave", lambda: b"Click an element" in pane.out and b"esc: cancel" in pane.out)
                 assert said(env, pane.pid, {"do": "pick"}) == {"ok": False, "why": "pick is already on"}
+                pane.wait(1)
                 pane.press(*place(150, 130))
                 pane.until("with no agent the element is copied", lambda: re.search(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)", pane.out)
                            and base64.b64decode(re.findall(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)", pane.out)[-1]).startswith(b"<button> on http://"))
@@ -286,9 +301,7 @@ def page_tools(env, site):
                 pane.press(*place(150, 130))
                 pane.until("a command that stops waiting ends it too, and clicks go to the page again", lambda: (pane.title or "").startswith("got "))
         finally:
-            if pane.code is None:
-                os.kill(pane.pid, 15)
-                os.waitpid(pane.pid, 0)
+            pane.end()
     shutil.rmtree(env["XDG_CONFIG_HOME"])
 
 
@@ -316,9 +329,7 @@ def keeps_logins(env, port):
             pane.keys(b"\x11")
             pane.until("and leaves", lambda: pane.code is not None, 10)
         finally:
-            if pane.code is None:
-                os.kill(pane.pid, 15)
-                os.waitpid(pane.pid, 0)
+            pane.end()
 
 
 def looks_and_works(env, site):
@@ -388,9 +399,37 @@ def looks_and_works(env, site):
         pane.keys(b"\x17")
         pane.until("ctrl-w on the last tab leaves", lambda: pane.code is not None, 10)
     finally:
-        if pane.code is None:
-            os.kill(pane.pid, 15)
-            os.waitpid(pane.pid, 0)
+        pane.end()
+
+
+def press_while_sharp(env, site):
+    """a press at any moment after the pointer stopped, also while chromium makes the picture with every pixel"""
+    cell = (CELL_W * 2, CELL_H * 2)
+    pane = Pane(env, f"{site}/hover", cell)
+    try:
+        pane.until("a page that changes under the pointer", lambda: pane.title == "hover" and pane.pictures)
+        pane.wait(2.5)
+        count, wrong = 0, []
+        for wait in [0.26 + 0.01 * n for n in range(20)]:
+            col, row = 60 + count % 7, 20
+            pane.keys(b"\x1b[<35;%d;%dM" % (col - 3, row))
+            pane.wait(0.05)
+            pane.keys(b"\x1b[<35;%d;%dM" % (col, row))
+            pane.wait(wait)
+            pane.press(col, row)
+            count += 1
+            end = time.time() + 10
+            while time.time() < end and not (pane.title or "").startswith(f"at {count} "):
+                pane.pump(0.005)
+            assert pane.title.startswith(f"at {count} "), (wait, count, pane.title)
+            x, y = map(int, pane.title.split()[2:])
+            if abs(x - (col - 0.5) * CELL_W) > CELL_W or abs(y - ((row - 1.5) * CELL_H - GAP)) > CELL_H:
+                wrong.append((round(wait, 2), x, y))
+            pane.wait(0.8)
+        assert not wrong, wrong
+        print("ok   every press lands under the pointer while the page is made sharp")
+    finally:
+        pane.end()
 
 
 def between_sizes(env, site):
@@ -415,9 +454,7 @@ def between_sizes(env, site):
         assert far == 40, far
         print("ok   by the same distance as in a terminal with usual cells")
     finally:
-        if pane.code is None:
-            os.kill(pane.pid, 15)
-            os.waitpid(pane.pid, 0)
+        pane.end()
 
 
 def with_main_browser(env, port):
@@ -442,9 +479,7 @@ def with_main_browser(env, port):
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.startswith("cookies-")]
         print("ok   the main browser's folder is untouched, the copy is private")
     finally:
-        if pane.code is None:
-            os.kill(pane.pid, 15)
-            os.waitpid(pane.pid, 0)
+        pane.end()
 
 
 def main():
@@ -495,17 +530,20 @@ def main():
         pane.until("alt-pagedown the one after", lambda: pane.title == "four")
         other = pane.run(env, "open", "--to", "1", f"http://{site}/one")
         assert other == 3, other
+        before = served.count("/four")
         mine = pane.run(env, "open", "--to", str(pane.pid), f"http://{site}/four")
         assert mine == 0, mine
         print("ok   open --to reaches only the browser with that process id")
-        pane.until("and that browser opens it", lambda: pane.pictures[-1]["rows"] == ROWS - 2 and pane.title == "four")
+        pane.until("and that browser opens it", lambda: served.count("/four") > before and pane.title == "four")
         assert said(env, pane.pid, {"do": "address"}) == {"ok": True, "address": f"http://{site}/four"}
         before = served.count("/four")
         assert said(env, pane.pid, {"do": "reload"}) == {"ok": True}
         pane.until("the socket gives the address, and reload asks for the page again", lambda: served.count("/four") > before)
         assert said(env, pane.pid, {"do": "dance"}) == {"ok": False}
+        pane.wait(0.5)
+        drawn = len(pane.pictures)
         pane.keys(b"\x17")
-        pane.until("ctrl-w closes that tab", lambda: pane.title == "four" and pane.pictures[-1]["rows"] == ROWS - 2)
+        pane.until("ctrl-w closes that tab", lambda: len(pane.pictures) > drawn and pane.title == "four" and pane.pictures[-1]["rows"] == ROWS - 2)
         refused = pane.run(env, "open", "chrome://settings")
         assert refused == 2, refused
         print("ok   open takes only web pages and files")
@@ -531,14 +569,13 @@ def main():
         assert not [n for n in os.listdir(env["XDG_RUNTIME_DIR"] + "/dactyl-browser") if n.endswith(".sock")]
         print("ok   the terminal is put back and the socket is gone")
         looks_and_works(env, site)
+        press_while_sharp(env, site)
         between_sizes(env, site)
         page_tools(env, site)
         keeps_logins(env, server.server_address[1])
         with_main_browser(env, server.server_address[1])
     finally:
-        if pane.code is None:
-            os.kill(pane.pid, 15)
-            os.waitpid(pane.pid, 0)
+        pane.end()
         server.shutdown()
         shutil.rmtree(scratch, ignore_errors=True)
     print("passed")

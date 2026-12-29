@@ -209,6 +209,41 @@ waits["Page.enable"]({}, None)
 check("and then it is", (sent[-1], tab.frame), ("Page.navigate", "T1"))
 check("a reload before the page can be asked is refused", browser(tabs=[pane.Tab("T2")], at="T2").asked_to({"do": "reload"}, None), {"ok": False})
 
+import base64  # noqa: E402
+import struct  # noqa: E402
+
+
+def frame(width, height):
+    data = base64.b64encode(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", width, height) + bytes(9)).decode()
+    return {"method": "Page.screencastFrame", "sessionId": "S", "params": {"data": data, "sessionId": 1}}
+
+
+sized = pane.Tab("T4")
+sized.session = "S"
+slow = browser(tabs=[sized], at="T4", cell=(8, 18), scale=1.0, zoom=1.0, away=False, shot=False, asking=0.0, picture=None, early=None,
+               known=[], moves=[], plain=None, sharp=False, busy=False, touched=0.0, ack=None, sizing=0.0, fitted=0.0, cast=0.0,
+               page_size=lambda: (100, 29, 800, 518))
+slow.fit(sized)
+slow.event(frame(800, 479))
+kept = slow.picture
+slow.late(slow.fitted + 0.1)
+check("a first frame of another size is not drawn", (kept, slow.picture), (None, None))
+slow.event(frame(800, 518))
+check("the one of the right size is", (slow.picture, slow.early), (frame(800, 518)["params"]["data"].encode(), None))
+slow.picture, given = None, slow.fitted
+slow.event(frame(800, 479))
+sent.clear()
+slow.late(given + 0.6)
+check("with no other it is drawn, and the size is given again", (slow.picture, "Emulation.setDeviceMetricsOverride" in sent, slow.fitted),
+      (frame(800, 479)["params"]["data"].encode(), True, given))
+sent.clear()
+slow.missed(slow.cast + 2)
+drawn, slow.picture = list(sent), None
+slow.missed(slow.cast + 0.5)
+early = list(sent)
+slow.missed(slow.cast + 2)
+check("frames are asked for again when none came", (drawn, early, sent), ([], [], ["Page.startScreencast"]))
+
 ended = []
 one = pane.Tab("T3")
 one.session = "S"
@@ -245,6 +280,22 @@ state.say("loading")
 time.sleep(0.6)
 pane.subprocess.run = run
 check("a first load that ends at once does not turn the spinner", words, ["ready", "loading"])
+
+went = []
+quick = pane.Tab("T5")
+quick.session = "S"
+held = browser(tabs=[quick], at="T5", grabbing=1.0, shot=False, kept=[], ask_copy=0.0, chrome=SimpleNamespace(send=lambda method, *_: went.append(method)))
+del held.send
+held.send("Input.dispatchMouseEvent", {}, quick)
+held.send("Input.dispatchKeyEvent", {}, quick)
+held.send("Page.reload", {}, quick)
+before = list(went)
+held.grabbing = 0.0
+held.let_go()
+check("input waits while a picture is made, and keeps its order", (before, went[1:], held.kept),
+      (["Page.reload"], ["Input.dispatchMouseEvent", "Input.dispatchKeyEvent"], []))
+
+check("a terminal says its theme changed", termio.Input().feed(b"\x1b[?997;1n"), [("theme",)])
 
 print("passed" if not bad else f"{bad} failed")
 sys.exit(1 if bad else 0)
