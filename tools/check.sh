@@ -8,14 +8,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 syntax() {
-  for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh tools/zig-once.sh compat/herdr-app/hc compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh compat/acceptance/run.sh core/distribution/install.sh; do
+  for f in services/install/*.sh agents/*/*.sh bench/run.sh bench/lua/run.sh tools/zig-once.sh compat/herdr-app/hc compat/herdr-app/rex-open compat/rex-lua/tests/smoke.sh compat/rex-lua/tests/ext/run.sh compat/acceptance/run.sh core/distribution/install.sh; do
     sh -n "$f"
   done
   for f in clients/linux/setup/*.sh compat/rex-cli/test.sh clients/linux/tools/test-real-window.sh clients/linux/tools/test-setup.sh services/install/test-public.sh; do
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py clients/linux/browser/*.py clients/linux/browser/dactyl-browser \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/*.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/rexremote.py compat/rex-bridge/rex*.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/sendagent.py compat/rex-cli/paneapi.py compat/rex-cli/test_agent_pane.py compat/rex-cli/pluginmanager.py compat/rex-cli/test_plugins.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py compat/acceptance/*.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py services/install/test-windows.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/*.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/weblinks.py compat/rex-cli/pagestart.py compat/rex-cli/rexremote.py compat/rex-bridge/rex*.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/sendagent.py compat/rex-cli/paneapi.py compat/rex-cli/test_agent_pane.py compat/rex-cli/pluginmanager.py compat/rex-cli/test_plugins.py compat/rex-cli/test_cache.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py compat/acceptance/*.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/test_fast.py services/install/test-windows.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
 }

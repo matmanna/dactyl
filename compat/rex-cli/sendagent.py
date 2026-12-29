@@ -44,13 +44,15 @@ def beside(ctx, me):
     return sorted(pool, key=lambda b: near.index(b["addr"]) if b["addr"] in near else len(near))
 
 
-def target(rex, ctx, me):
-    """(the block to send to, whether an agent runs in it)"""
+def target(rex, ctx, me, only=False):
+    """(the block to send to, whether an agent runs in it). only leaves out a terminal without one"""
     opener = (me["rec"].get("labels") or {}).get(rex.L_OPENER)
     near = beside(ctx, me)
     for b in [b for b in ctx.world.visible_blocks() if b["addr"] == opener and b is not me and here(b)] + near:
         if in_front(b["rec"]):
             return b, True
+    if only:
+        raise rex.Fail(rex.NOT_FOUND, "Error: no agent runs in this tab or in the pane that opened this one")
     found = next((b for b in near if rex.flavor_of(b["rec"]) == rex.FLAVOR), None)
     if not found:
         raise rex.Fail(rex.NOT_FOUND, "Error: there is no agent pane: no agent runs in this tab or in the pane that opened "
@@ -110,11 +112,13 @@ def command(rex, verb, ctx, opts, pos):
     if opts.get("block") is not None:
         b = rex.pick_block(ctx, opts)
         agent = here(b) and in_front(b["rec"])
+        if opts.get("agents_only") and not agent:
+            raise rex.Fail(rex.NOT_FOUND, f"Error: no agent runs in {b['addr']}")
     else:
         me = rex.env_block(ctx, ctx.world.visible_blocks())
         if not me:
             raise rex.Fail(rex.NOT_FOUND, "Error: this does not run in a dactyl terminal, name the pane to send to with -b")
-        b, agent = target(rex, ctx, me)
+        b, agent = target(rex, ctx, me, opts.get("agents_only"))
     deliver(rex, ctx, b, text, path, agent)
     focused = True
     try:

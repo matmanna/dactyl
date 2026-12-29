@@ -39,6 +39,7 @@ import rexlayout
 sys.path.insert(1, HERE)
 import rexapps
 import rexskill
+import weblinks
 from rexlayout import EXTRA_EVENTS, L_BLOCK, L_KEEP, L_SESSION, L_WINDOW, SPACE, TAB, LayoutError, new_id
 
 VERSION = "0.1.0"
@@ -1320,6 +1321,14 @@ def browser_module(name):
     return importlib.import_module(name)
 
 
+def page_url(text):
+    """the address in the form every page program is given, or None when it is none"""
+    try:
+        return browser_module("termio").address(text)
+    except ImportError:
+        return text if weblinks.WEB.match(text) else None
+
+
 def browser_argv(options):
     """the command of a browser block, from its options"""
     program = os.path.normpath(os.path.join(BROWSER_HOME, "dactyl-browser"))
@@ -1333,7 +1342,7 @@ def browser_argv(options):
         return [program]
     if not isinstance(url, str):
         raise Fail(FAILED, "Error: bad_request: options: url must be a string")
-    found = browser_module("termio").address(url)
+    found = page_url(url)
     if not found:
         raise Fail(FAILED, f"Error: bad_request: options: {shown(url)} is not an address the browser opens")
     return [program, found]
@@ -1345,18 +1354,255 @@ def cmd_browser(ctx, opts, pos, command):
         raise Fail(USAGE, "rex: browser takes at most one address")
     if ctx.machine or opts.get("host"):
         raise unsupported("a browser on another machine")
-    argv = browser_argv({"url": pos[0]} if pos else {})
     if opts.get("check"):
-        os.execv(argv[0], [argv[0], "check"])
+        program = browser_argv({})[0]
+        os.execv(program, [program, "check"])
+    url = page_url(pos[0]) if pos and pos[0] else None
+    if pos and pos[0] and not url:
+        raise Fail(FAILED, f"Error: bad_request: options: {shown(pos[0])} is not an address the browser opens")
+    now = weblinks.settings(ctx.app_home())
+    if url and not opts.get("print") and weblinks.WEB.match(url) and weblinks.goes(url, now) == weblinks.OUTSIDE:
+        if not weblinks.open_outside(url):
+            raise Fail(FAILED, f"rex: could not open {shown(url)} outside dactyl")
+        return sys.stderr.write(f"{shown(weblinks.host_of(url))} is set to open in your own browser\n")
+    value = weblinks.BUILT_IN if now["open"] == weblinks.OUTSIDE else now["open"]
     if opts.get("print"):
-        return emit_json({"argv": argv})
-    if len(argv) > 1 and not opts.get("new"):
+        return emit_json({"argv": page_argv(value, url)})
+    try:
+        page_argv(value, url)
+    except Fail as e:
+        if not url or not weblinks.WEB.match(url) or not weblinks.open_outside(url):
+            raise
+        return sys.stderr.write(f"{shown(e.message)}, so your own browser opens the page\n")
+    open_page(ctx, opts, value, url)
+
+
+def page_argv(value, url):
+    """the command of a new page pane"""
+    if value == BROWSER:
+        return browser_argv({"url": url} if url else {})
+    if not weblinks.is_command(value):
+        return block_argv(value, {"url": url} if url else {})
+    argv = weblinks.command_argv(value, url)
+    if not argv:
+        raise Fail(NOT_FOUND, f"Error: {shown((weblinks.words(value) or [value])[0])} was not found on this computer")
+    return [sys.executable, "-B", weblinks.STARTER] + argv
+
+
+def page_title(value):
+    if value == BROWSER:
+        return "Browser"
+    if weblinks.is_command(value):
+        return os.path.basename(weblinks.words(value)[0])
+    return value.rpartition(".")[2].replace("_", " ").capitalize()
+
+
+def near(ctx, anchor):
+    """the terminals of the block's window, then those in the same worktree or folder, its own session's first"""
+    def folder(b):
+        return weblinks.project((b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd"))
+
+    mine = list(anchor["window"]["blocks"]) if anchor["window"] else [anchor]
+    mine.sort(key=lambda b: b is not anchor)
+    here = folder(anchor)
+    rest = [b for b in ctx.world.visible_blocks() if here and b not in mine and "/" not in b["addr"] and folder(b) == here]
+    rest.sort(key=lambda b: b["session"] is not anchor["session"])
+    return [b for b in mine + rest if b["live"]]
+
+
+def hand_page(recs, value, url):
+    """the terminal whose program took the page, of those that run what the setting names"""
+    socks = weblinks.sockets()
+    for rec in recs if socks else []:
+        name = weblinks.runs(rec, value, flavor_of(rec)) and weblinks.socket_of(rec, socks)
+        if name and (weblinks.ask(name, {"open": url}) or {}).get("ok"):
+            return rec["address"]
+    return None
+
+
+def open_page(ctx, opts, value, url):
+    """the page in the nearest pane that shows pages, else in a new one"""
+    if url and not opts.get("new") and weblinks.sockets():
         try:
-            if subprocess.run([argv[0], "open", argv[1]], capture_output=True, timeout=10).returncode == 0:
-                return
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    cmd_split(ctx, dict(opts, shell="none"), [], argv)
+            anchor = pick_block(ctx, opts)
+        except Fail:
+            anchor = None
+        took = anchor and hand_page([b["rec"] for b in near(ctx, anchor)], value, url)
+        if took:
+            if opts.get("json"):
+                emit_json({"block_ids": ["block:" + took]})
+            else:
+                emit("opened in block:" + took)
+            if opts.get("focus"):
+                ctx.app_do("pane.focus", {"terminal": took})
+            return
+    cmd_split(ctx, dict(opts, shell="none"), [], page_argv(value, url))
+
+
+def link_for_window(ctx, url, among):
+    """what the window does with a clicked link: the page is in one of its panes already, a pane to start, or outside"""
+    now = weblinks.settings(ctx.app_home())
+    if not url:
+        value = BROWSER if now["open"] == weblinks.OUTSIDE else now["open"]
+        return {"open": "pane", "argv": page_argv(value, None), "title": page_title(value)}
+    rule = weblinks.goes(url, now) if weblinks.WEB.match(url) else weblinks.OUTSIDE
+    if (rule or now["open"]) == weblinks.OUTSIDE:
+        return {"open": "outside"}
+    value = BROWSER if now["open"] == weblinks.OUTSIDE else now["open"]
+    try:
+        argv = page_argv(value, url)
+    except Fail as e:
+        return {"open": "outside", "problem": re.sub("^(rex|Error): ", "", e.message)}
+    if among and weblinks.sockets():
+        recs = {t["address"]: t for t in ctx.call("terminal.list", {"all": True}).get("terminals", [])}
+        took = hand_page([recs[a] for a in among if a in recs], value, url)
+        if took:
+            return {"open": "taken", "terminal": took}
+    return {"open": "pane", "argv": argv, "title": page_title(value)}
+
+
+def cmd_links(ctx, opts, pos, command):
+    """where web links open, or one of its settings changed"""
+    if len(pos) not in (0, 2):
+        raise Fail(USAGE, "rex: links takes nothing, or KEY VALUE")
+    if ctx.machine:
+        raise unsupported("the links setting of another machine")
+    if pos and pos[0] not in weblinks.KEYS:
+        raise Fail(USAGE, f"rex: links has no setting {shown(pos[0])}: it has {', '.join(weblinks.KEYS)}")
+    choices = []
+    if opts.get("json") or pos and pos[0] == "open":
+        choices = [{"value": t["flavor"], "title": t["title"]} for t in block_types()[0]
+                   if t["state"] == "available" and (((t.get("options_schema") or {}).get("properties") or {}).get("url") or {}).get("type") == "string"
+                   and set((t["options_schema"].get("required") or [])) <= {"url"}]
+        choices.append({"value": weblinks.OUTSIDE, "title": "My own browser"})
+    if pos:
+        try:
+            weblinks.put(pos[0], pos[1], choices)
+        except (ValueError, OSError) as e:
+            raise Fail(FAILED, f"Error: {e}")
+    now = weblinks.settings(ctx.app_home())
+    if opts.get("json"):
+        return emit_json({**now, "choices": choices})
+    for problem in now["problems"]:
+        sys.stderr.write(shown(problem) + "\n")
+    if not pos:
+        table(["KEY", "VALUE"], [[k, ", ".join(now[k]) if isinstance(now[k], list) else now[k]] for k in weblinks.KEYS])
+
+
+# ---- the page in a pane
+
+def shown_page(ctx, opts, pos):
+    """(terminal, socket) of the page to act on: the block named, else the nearest one"""
+    if len(pos) > 1:
+        raise Fail(USAGE, "rex: takes at most one BLOCK")
+    if ctx.machine:
+        raise unsupported("a page on another machine")
+    socks = weblinks.sockets()
+    if opts.get("among") is not None:
+        recs = {t["address"]: t for t in ctx.call("terminal.list", {"all": True}).get("terminals", [])} if socks else {}
+        found = [recs[a] for a in opts["among"].split(",") if a in recs]
+    elif pos:
+        found = [pick_block(ctx, opts, pos[0])["rec"]]
+    else:
+        found = [b["rec"] for b in near(ctx, pick_block(ctx, opts))]
+    for rec in found:
+        name = weblinks.socket_of(rec, socks)
+        if name:
+            return rec["address"], name
+    raise Fail(NOT_FOUND, "Error: no page is open there" if pos else "Error: no page is open in this tab")
+
+
+def ask_page(ctx, opts, pos, what):
+    _, name = shown_page(ctx, opts, pos)
+    reply = weblinks.ask(name, {"do": what})
+    if not reply or not reply.get("ok"):
+        raise Fail(FAILED, f"Error: the program in that pane does not answer {what}")
+    return reply
+
+
+def cmd_page_reload(ctx, opts, pos, command):
+    ask_page(ctx, opts, pos, "reload")
+
+
+def page_address(ctx, opts, pos):
+    url = ask_page(ctx, opts, pos, "address").get("address")
+    if not isinstance(url, str) or not url or re.search(r"[\x00-\x20\x7f]", url):
+        raise Fail(FAILED, "Error: no page is loaded")
+    return url
+
+
+def cmd_page_address(ctx, opts, pos, command):
+    emit(page_address(ctx, opts, pos))
+
+
+def cmd_page_outside(ctx, opts, pos, command):
+    url = page_address(ctx, opts, pos)
+    # what a page program says is handed to the desktop, which would run other kinds of address with other programs
+    if not weblinks.WEB.match(url) or not weblinks.open_outside(url):
+        raise Fail(FAILED, f"rex: could not open {shown(url)} outside dactyl")
+
+
+def use_page(ctx, opts, pos, request, wait):
+    """what a page tool made. with --send the pane hands it to the agent beside it, and nothing is waited for"""
+    if opts.get("send"):
+        request["send"] = True
+    _, name = shown_page(ctx, opts, pos)
+    reply = weblinks.ask(name, request, 3 if opts.get("send") else wait)
+    if not reply or not reply.pop("ok", None):
+        why = (reply or {}).get("why")
+        raise Fail(FAILED, f"Error: {shown(why)}" if isinstance(why, str) and why else "Error: the program in that pane gave no result")
+    return reply
+
+
+def cmd_page_pick(ctx, opts, pos, command):
+    found = use_page(ctx, opts, pos, {"do": "pick"}, None)
+    if not opts.get("send"):
+        emit_json(found)
+
+
+def cmd_page_tool(ctx, opts, pos, command):
+    """one of the person's own page tools, or their names"""
+    if not pos:
+        for name in browser_module("pagetools").own():
+            emit(name)
+        return
+    found = use_page(ctx, opts, pos[1:], {"do": "tool", "name": pos[0]}, None)
+    if not opts.get("send"):
+        emit_json(found)
+
+
+def cmd_page_screenshot(ctx, opts, pos, command):
+    to = opts.get("output")
+    if to is not None and opts.get("send"):
+        raise Fail(USAGE, "rex: page screenshot takes -o or --send")
+    if to is not None and not os.path.isdir(os.path.dirname(os.path.abspath(to))):
+        raise Fail(NOT_FOUND, f"Error: there is no folder {shown(os.path.dirname(os.path.abspath(to)))}")
+    made = use_page(ctx, opts, pos, {"do": "screenshot", "full": bool(opts.get("full")), "keep": to is None}, 60)
+    if opts.get("send"):
+        return
+    path = made.get("path")
+    if not isinstance(path, str) or not os.path.isfile(path):
+        raise Fail(FAILED, "Error: the program in that pane made no picture")
+    if to is not None:
+        try:
+            path = os.path.abspath(shutil.move(path, to))
+        except (OSError, shutil.Error) as e:
+            raise Fail(FAILED, f"Error: the picture was not written: {shown(str(e))}")
+    if made.get("cut"):
+        sys.stderr.write("the page is larger than a picture can be, so part of it is cut off\n")
+    emit(path)
+
+
+def cmd_page_state(ctx, opts, pos, command):
+    """what the program in this terminal says about its page, kept with the program's process id"""
+    if pos not in (["loading"], ["ready"], ["none"]):
+        raise Fail(USAGE, "rex: page state takes loading, ready or none")
+    own = os.environ.get("DC_TERMINAL_ID")
+    if not own or ctx.machine:
+        raise Fail(FAILED, "rex: page state is for a program in a dactyl terminal")
+    rec = ctx.call("terminal.get", {"terminal": own})
+    front = (rec.get("foreground") or {}).get("pid") or rec.get("pid")
+    ctx.call("terminal.label", {"terminal": own, "labels": {weblinks.LABEL: "" if pos == ["none"] else f"{pos[0]} {front}"}})
 
 
 def lua_block_types():
@@ -1464,40 +1710,39 @@ def cmd_block_settings(ctx, opts, pos, command):
                                  for k, v in now["values"].items() if k in now["schema"]["properties"]])
 
 
+def block_argv(flavor, options):
+    """the command that runs a block of any type but the shell"""
+    if flavor == BROWSER:
+        return browser_argv(options)
+    runner, config, types = lua_block_types()
+    declared = next((t for t in types if t["flavor"] == flavor), None)
+    if declared:
+        schema = declared.get("options_schema")
+        bad = schema and sibling("blockapi").mismatch(options, schema)
+        if bad:
+            raise Fail(FAILED, "Error: bad_request: options: " + bad)
+        ident = flavor[:55] + "-" + os.urandom(4).hex()
+        return [runner, "run", flavor, "--config", os.path.abspath(config), "--id", ident, "--options", json.dumps(options)]
+    module = sibling("plugins") if config else None
+    try:
+        argv = module and module.command(module.report(config), config, flavor, options)
+    except module.Error as e:
+        raise Fail(FAILED, "Error: " + str(e))
+    if not argv:
+        raise Fail(NOT_FOUND, f'Error: block type "{flavor}" not found (see rex block types)')
+    return argv
+
+
 def cmd_block_new(ctx, opts, pos, command):
     if not pos or len(pos) > 2:
         raise Fail(USAGE, "rex: block new takes FLAVOR [OPTIONS]")
     if opts.get("print") and pos[0] in (FLAVOR, CREATOR_ALIAS + ".shell"):
         raise Fail(USAGE, "rex: --print is for the block types of the configuration file")
     options = json_arg(pos[1] if len(pos) > 1 else None)
-    if pos[0] == BROWSER:
-        if ctx.machine or opts.get("host"):
-            raise unsupported("a browser block on another machine")
-        argv = browser_argv(options)
-        if opts.get("print"):
-            return emit_json({"argv": argv})
-        cmd_split(ctx, dict(opts, shell="none"), [], argv)
-        return
     if pos[0] not in (FLAVOR, CREATOR_ALIAS + ".shell"):
         if ctx.machine or opts.get("host"):
-            raise unsupported("a lua block on another machine")
-        runner, config, types = lua_block_types()
-        declared = next((t for t in types if t["flavor"] == pos[0]), None)
-        if declared:
-            schema = declared.get("options_schema")
-            bad = schema and sibling("blockapi").mismatch(options, schema)
-            if bad:
-                raise Fail(FAILED, "Error: bad_request: options: " + bad)
-            ident = pos[0][:55] + "-" + os.urandom(4).hex()
-            argv = [runner, "run", pos[0], "--config", os.path.abspath(config), "--id", ident, "--options", json.dumps(options)]
-        else:
-            module = sibling("plugins") if config else None
-            try:
-                argv = module and module.command(module.report(config), config, pos[0], options)
-            except module.Error as e:
-                raise Fail(FAILED, "Error: " + str(e))
-            if not argv:
-                raise Fail(NOT_FOUND, f'Error: block type "{pos[0]}" not found (see rex block types)')
+            raise unsupported("a browser block on another machine" if pos[0] == BROWSER else "a lua block on another machine")
+        argv = block_argv(pos[0], options)
         if opts.get("print"):
             return emit_json({"argv": argv})
         cmd_split(ctx, dict(opts, shell="none"), [], argv)
@@ -2846,15 +3091,36 @@ def cmd_skill(verb):
 
 # ---- files and urls
 
+def open_link(ctx, opts, url):
+    """a web link from a program in a terminal, opened as a click on it would be"""
+    now = weblinks.settings(ctx.app_home())
+    if (weblinks.goes(url, now) or now["open"]) != weblinks.OUTSIDE and ctx.app_status():
+        value = BROWSER if now["open"] == weblinks.OUTSIDE else now["open"]
+        try:
+            page_argv(value, url)
+            pick_block(ctx, opts)
+        except Fail as e:
+            sys.stderr.write(f"{shown(e.message)}, so your own browser opens the page\n")
+        else:
+            return open_page(ctx, opts, value, url)
+    if not weblinks.open_outside(url):
+        raise Fail(FAILED, f"rex: could not open {shown(url)}")
+
+
 def cmd_open(ctx, opts, pos, command):
+    if opts.get("among") is not None:
+        return emit_json(link_for_window(ctx, pos[0] if pos else None, [a for a in opts["among"].split(",") if a]))
     if not pos:
         raise Fail(USAGE, "rex: open needs a URL or a FILE")
     if ctx.machine:
         raise unsupported("open from another machine")
     opener = os.environ.get("REX_OPENER") or shutil.which("xdg-open")
-    if not opener:
-        raise Fail(FAILED, "rex: no xdg-open on this machine")
     for item in pos:
+        if weblinks.WEB.match(item):
+            open_link(ctx, opts, item)
+            continue
+        if not opener:
+            raise Fail(FAILED, "rex: no xdg-open on this machine")
         if item.startswith("-") and not os.path.exists(item):
             raise Fail(USAGE, f"rex: {item} is not a URL or a file")
         target = os.path.abspath(item) if os.path.exists(item) else item
@@ -3378,7 +3644,15 @@ COMMANDS = {
     ("api", "describe"): (cmd_api_describe, spec("--json!"), "METHOD", "describe one api method"),
     ("actions",): (cmd_actions, spec("--json!"), "", "list terminal methods, or window commands with -C"),
     ("keymap",): (cmd_keymap, spec("--request= --json!"), "", "list the dactyl window's key bindings"),
-    ("open",): (cmd_open, {}, "URL|FILE...", "open urls and files with this machine's default apps"),
+    ("open",): (cmd_open, spec("--among="), "URL|FILE...", "open web links where the links setting says, and files with this machine's default apps"),
+    ("links",): (cmd_links, spec("--json!"), "[KEY VALUE]", "show or change where web links open: open, outside and pane"),
+    ("page", "reload"): (cmd_page_reload, spec(SW, "--among="), "[BLOCK]", "reload the page in a pane"),
+    ("page", "address"): (cmd_page_address, spec(SW, "--among="), "[BLOCK]", "print the address of the page in a pane"),
+    ("page", "outside"): (cmd_page_outside, spec(SW, "--among="), "[BLOCK]", "open the page in a pane in your own browser"),
+    ("page", "pick"): (cmd_page_pick, spec(SW, "--among= --send!"), "[BLOCK]", "wait for a click on an element of the page in a pane, and print what it is. --send gives it to the agent beside that pane"),
+    ("page", "screenshot"): (cmd_page_screenshot, spec(SW, "--among= --full! -o|--output= --send!"), "[BLOCK]", "save a picture of the page in a pane, all of it with --full, and print its path"),
+    ("page", "tool"): (cmd_page_tool, spec(SW, "--among= --send!"), "[NAME [BLOCK]]", "run one of your own page tools and print its result, or list them"),
+    ("page", "state"): (cmd_page_state, {}, "loading|ready|none", "for a program that shows pages: say what its page is doing"),
     ("app",): (cmd_app, {}, "[FOLDER]", "open the dactyl window"),
     ("cp",): (cmd_cp, spec("-r|--recursive! --progress! -s|--session="), "[-r] SOURCE... DEST", "copy files to or from the server's machine (:path is there) or another one (label:path)"),
     ("forward", "new"): (cmd_forward_new, spec("-L|--local=* -R|--remote=* -s|--session="), "(-L|-R) port:host:hostport...", "forward ports and sockets until interrupted"),
@@ -3409,8 +3683,8 @@ COMMANDS = {
     ("completion", "powershell"): (cmd_completion("powershell"), {}, "", "print a powershell completion script"),
     ("theme", "import"): (cmd_theme_import, spec("--name= --replace! --glass!"), "[--name NAME] [--replace] [--glass] FILE...", "add Ghostty theme files to the dactyl window"),
     ("theme", "glass"): (cmd_theme_glass, spec("--replace!"), "[--replace] NAME", "add the glass and frost forms of a theme"),
-    ("browser",): (cmd_browser, spec(PLACE, "-H|--host= --label= --focus! --json! --new! --print! --check!"), "[ADDRESS]", "open a web page in a browser pane, or in the browser that is already open"),
-    ("send-to-agent",): (cmd_in("sendagent", "send-to-agent"), spec("-b|--block= --image= --json!"), "[TEXT]", "put text, and a picture with --image, in the input of the agent beside this pane, without submitting it (stdin without TEXT)"),
+    ("browser",): (cmd_browser, spec(PLACE, "-H|--host= --label= --focus! --json! --new! --print! --check!"), "[ADDRESS]", "open a web page in a browser pane: one in this window or worktree that is already open, else a new one"),
+    ("send-to-agent",): (cmd_in("sendagent", "send-to-agent"), spec("-b|--block= --image= --json! --agents-only!"), "[TEXT]", "put text, and a picture with --image, in the input of the agent beside this pane, without submitting it (stdin without TEXT)"),
     ("pane-api",): (cmd_in("paneapi", "pane-api"), {}, "-- COMMAND...", "run a program with a socket on which it can find, split, focus and type into panes"),
     ("version",): (cmd_version, spec("--json!"), "", "print version information"),
     ("update",): (cmd_update, spec("--check! --installed! --json!"), "", "update dactyl-core, the window app and dactyl's files"),
