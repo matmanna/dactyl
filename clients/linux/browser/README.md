@@ -14,11 +14,11 @@ _web pages in a pane, next to the terminals that serve them_
     - `Open web links in` in settings > terminal has other choices, and lists of sites that always go to your own browser or to a pane. they are in `~/.config/dactyl/links.json`, and `dactyl links` shows them
     - a session on another machine always uses your own browser
 - the pane
-  - one row with back, forward, reload (stop while a page loads), the address and `+` for a new tab
+  - one row with back, forward, reload (stop while a page loads), the address, pick element, screenshot and `+` for a new tab
   - a row of tabs above it once there are two
   - the buttons are small pictures drawn in the terminal's text colour, at the size of its cells. back and forward are faint when there is nowhere to go
   - the address shows the host in the text colour and the rest dimmer, without `http://` or `https://`. it gets a background under the mouse and while you type in it
-  - a narrow pane drops forward, then `+` and reload, then back, and keeps the end of the host
+  - a narrow pane drops pick element and screenshot, then forward, then `+` and reload, then back, and keeps the end of the host
   - the page has round corners and a thin line around it, and no scrollbar
   - a line over the page grows while it loads
   - the toolbar follows a theme change within about a second, and pages are told whether the pane is dark or light
@@ -34,6 +34,11 @@ _web pages in a pane, next to the terminals that serve them_
   - a page pixel takes as many pixels as the cell is high, over 18, from 1 to 2, so the page's text grows with the terminal's
   - from 1.5 on, a page that scrolls or moves is drawn with one pixel per page pixel, and with all of them once it has been still for a quarter of a second (0.6 after a key)
   - a page that keeps changing by itself, such as one with a clock, stays at one pixel per page pixel after a few changes, until it is still for three seconds
+- pick element: the element under the mouse gets an outline, a click picks it, and the agent beside the pane gets its selector, text, html and picture
+  - the click never reaches the page: the pane tells the picker where the pointer is, and sends the page no mouse events meanwhile
+- screenshot: the visible page, or the full page, saved and given to that agent
+- with no agent beside the pane, the text or the path is copied and the address row says so
+- your own page tools: a javascript file each, in `~/.config/dactyl/page-tools/`
 - a page's own copy button fills your clipboard, for five seconds after a press or a key in the page
 - pages see an ordinary chrome: headless chromium names itself `HeadlessChrome`, and some sites then serve an empty page, so that word is taken out of the user agent
 - a page's `alert` and `confirm` wait in the address row: enter or `y` for ok, esc or `n` for cancel
@@ -45,6 +50,7 @@ _web pages in a pane, next to the terminals that serve them_
 | ctrl-l, f6 | type an address |
 | alt-comma, alt-period | back, forward. alt-left and alt-right too, once the window's shortcuts for them are removed |
 | ctrl-r, f5 | reload |
+| alt-shift-c | pick an element, or stop picking. ctrl-shift-c too, once the window's shortcut for it is removed |
 | ctrl-t | new tab |
 | ctrl-w | close the tab, and the pane with its last one |
 | alt-pageup, alt-pagedown | previous, next tab. ctrl-pageup and ctrl-pagedown too, once the window's shortcuts for them are removed |
@@ -103,6 +109,17 @@ what `primary` does:
 - needs the same keyring as the main browser. when the cookies cannot be decrypted the address row says so
 - cookies the main browser got in the last half minute may not be in its file yet
 
+## page tools
+
+- `pagetools.py` runs a script in the page and hands on its json. the element picker is one such script, `pick.js`
+- a script is one function that gets `page`. it runs in an isolated world: it sees the page's elements and not its variables
+- `page.on("move" | "click", (x, y) => {})`: the pointer, in the page's pixels
+- `page.on("end", () => {})`: the tool is over, by its result, escape, another tab or a new page
+- `page.element = el`: the element the result is about. the pane adds a picture of it
+- the result is json of at most 200000 characters
+- one tool runs at a time, and the page gets no clicks or keys while it does. the wheel still scrolls
+- a file in `~/.config/dactyl/page-tools/` (or under `XDG_CONFIG_HOME`) goes the same way. `links.js` is `Links` in the palette and `dactyl page tool links` in a terminal
+
 ## what you need
 
 - chrome, chromium, brave, edge or helium on `PATH`, or its path in `DACTYL_BROWSER_CHROME`
@@ -118,8 +135,11 @@ what `primary` does:
 
 - the profile (cookies, logins, history): `~/.local/state/dactyl/browser/profile`, or under `XDG_STATE_HOME`. with `primary` it is `primary` next to it
   - one browser pane uses it at a time. a second pane gets a spare profile that is removed when it closes
+- screenshots: `Dactyl` in your pictures folder (`XDG_PICTURES_DIR`, from the environment or `~/.config/user-dirs.dirs`, else `~/Pictures`)
+- pictures of picked elements: `~/.local/state/dactyl/browser/picked`. the newest 20 are kept
 - one socket per browser in `$XDG_RUNTIME_DIR/dactyl-browser/`, in a folder only you can open. `dactyl-browser open URL` talks to it
   - it takes `open`, `reload` and `address`, as [a block that shows pages](../../../site/content/docs/plugins.mdx) describes
+  - `pick`, `screenshot` and `tool` are for `dactyl page`. they answer when the tool is done, and closing the connection stops it
 - `DACTYL_BROWSER_SCALE` sets how many pixels a page pixel takes. unset, it follows the cell height, from 1 to 2
 
 ## not there yet

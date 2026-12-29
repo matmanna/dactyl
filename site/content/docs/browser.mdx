@@ -87,7 +87,7 @@ a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-ope
 
 ![two tabs above the address, with the boats page open](/img/browser-tabs.webp)
 
-- one row has back, forward, reload (stop while a page loads), the address and `+` for a new tab
+- one row has back, forward, reload (stop while a page loads), the address, [pick element and screenshot](#pick-an-element), and `+` for a new tab
 - tabs get a row above it once there are two. a middle click closes one
 - the pane header and the window's tab show the page's title, and a spinner while a page loads
 - pages are told whether Dactyl is dark or light
@@ -104,6 +104,7 @@ a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-ope
 | --- | --- |
 | <Keys>ctrl-l</Keys> or <Keys>f6</Keys> | type an address |
 | <Keys>ctrl-r</Keys> or <Keys>f5</Keys> | reload |
+| <Keys>alt-shift-c</Keys> | [pick an element](#pick-an-element) |
 | <Keys>ctrl-t</Keys> | new tab |
 | <Keys>ctrl-w</Keys> | close the tab, and the pane with its last one |
 | <Keys>ctrl-q</Keys> | quit, and close the pane |
@@ -114,7 +115,58 @@ a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-ope
 - the window's own [shortcuts](/keys) come first
   - <Keys>alt-left</Keys> and <Keys>alt-right</Keys> move between panes, <Keys>ctrl-pageup</Keys> and <Keys>ctrl-pagedown</Keys> between the window's tabs, so the browser has its own keys for those
   - remove them in settings > keyboard and the browser takes them as well: back, forward, previous and next tab
+  - <Keys>ctrl-shift-c</Keys> copies in a terminal. removed there, it picks an element too
 - every other key goes to the page
+
+## pick an element
+
+![a table cell in a bookings page has a blue outline and the label td.w 114 x 40, with an agent in the pane on the left](/img/browser-pick.webp)
+
+shows an agent which part of a page you mean.
+
+- start it with the pointer button in the browser's row, <Keys>alt-shift-c</Keys>, or `Pick element` in the command palette
+- the element under the mouse has an outline, with its tag, its id or first class, and its size. click to pick it, <Keys>esc</Keys> to stop
+  - the page gets no clicks or keys until then. the wheel still scrolls
+- the agent beside the pane gets these in its input, and nothing is submitted
+  - the page's address, a selector, the element's text, its size and its html. long text and html are cut
+  - a picture of only that element
+  - on a page built with react's development build: the component's name, and its file when the page has it
+- with no agent beside the pane, the same text and the picture's path are copied
+- from a terminal, `dactyl page pick` waits for the click and prints the element as json. nothing is sent
+
+```sh
+dactyl page pick | jq -r .selector
+```
+
+## take a screenshot
+
+- the camera button and `Screenshot page` in the palette take the part of the page you see. `Screenshot full page` takes all of it
+- pictures have the pane's full sharpness and leave out the browser's row
+- they are saved in the `Dactyl` folder of your pictures folder, as `localhost-5173-2026-12-28-141502.png`
+- the agent beside the pane gets the picture. with none, its path is copied
+- a picture is at most 16384 pixels long. a longer page is drawn with fewer pixels, and cut when that is not enough
+- from a terminal, the path is printed
+
+```sh
+dactyl page screenshot
+dactyl page screenshot --full -o page.png
+```
+
+## page tools of your own
+
+a javascript file in `~/.config/dactyl/page-tools/` is a command for the page. `missing-alt.js` shows as `Missing alt` in the palette:
+
+```js
+(page) => [...document.images].filter((i) => !i.alt).map((i) => i.src)
+```
+
+- the file is one function. what it returns, or what its promise gives, goes to the agent beside the pane as json, or is copied
+- `dactyl page tool` lists your tools, and `dactyl page tool missing-alt` prints the result
+- it can read and change the page, and does not see the page's own variables
+- `page.on("move", (x, y) => {})` and `page.on("click", (x, y) => {})` give the pointer in the page's pixels. `page.on("end", () => {})` runs when the tool is over
+- `page.element = el` adds a picture of that element
+- one tool runs at a time. <Keys>esc</Keys> or another page ends it
+- file names use small letters, digits, `-` and `_`
 
 ## settings
 

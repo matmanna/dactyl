@@ -37,6 +37,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
 - `send-to-agent [TEXT]`, dactyl's own addition: puts text in the input of the agent beside this pane and focuses it. it never presses enter
   - text comes from standard input without TEXT. `--image FILE` adds a picture, `-b` names the pane, `--json` prints what got it
   - the pane: the one this pane was opened from when an agent runs there, else an agent in the same tab, else the terminal beside it
+  - `--agents-only` leaves out a terminal without an agent, and exits 3 when there is no other pane
   - an agent is found as `prompts reply` finds it, by the program in the front of the terminal
   - control characters are taken out. a program that takes no pastes gets the text on one line
   - refused: a pane on another machine, and an agent that waits for an answer, as the text could give one
@@ -51,6 +52,11 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - a command is started by `pagestart.py`, which waits up to 2 seconds for a window to show the pane. before that, the terminal says it shows no images
 - `page reload`, `page address`, `page outside`, dactyl's own additions: for the page in a pane, the nearest one or the BLOCK named
   - `page state loading|ready|none` is for the program that shows the page
+- `page pick`, `page screenshot`, `page tool`, dactyl's own additions: the browser pane's page tools, in the pane that `page reload` would take
+  - `page pick` waits for a click on an element and prints it as json. it exits 1 when picking is cancelled in the pane, and ctrl-c stops it
+  - `page screenshot` prints the path of the png. `--full` has the whole page, `-o FILE` says where it goes
+  - `page tool` lists your own tools, `page tool NAME` runs one and prints its result
+  - `--send` gives the result to the agent beside the browser pane, prints nothing and does not wait. the palette uses it
 - `open URL` follows `links` while the window is open, and uses `xdg-open` when it is not. `--among` is for the window: it prints what to do as json
 - `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema
   - only `dev.dactyl.browser` has settings today
