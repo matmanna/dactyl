@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """rexlayout on documents alone, with no dactyl-core"""
-import os, sys
+import os, pty, signal, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -27,4 +27,34 @@ for shell in ("bash", "fish"):
     check(shell + " is left out of a named one too", rexlayout.unwrapped(rexlayout.named(argv)) == ["ls", "a b"], rexlayout.unwrapped(rexlayout.named(argv)))
 check("shell none is the command itself", rexlayout.shell_argv(["ls"], "none") == (["ls"], True))
 check("other commands are left alone", rexlayout.unwrapped(["bash", "-l"]) == ["bash", "-l"])
+argv = rexlayout.named(rexlayout.held(rexlayout.shell_argv(["ls", "a b"], "bash")[0], "/bin/dcore"))
+check("what keeps the last screen is left out too", rexlayout.unwrapped(argv) == ["ls", "a b"], rexlayout.unwrapped(argv))
+rec = {"address": "t1", "state": "live", "pid": 7, "argv": rexlayout.held(["ls"], "/bin/dcore"), "labels": {"rex.ended": "4 7"}}
+now = rexlayout.settle({"terminals": [rec]})["terminals"][0]
+check("a held program that ended is finished", (now["state"], now["exit_code"], now["argv"]) == ("finished", 4, ["ls"]), now)
+check("but not one started since", rexlayout.settled(dict(rec, pid=8))["state"] == "live")
+with tempfile.TemporaryDirectory() as folder:
+    dcore, said = folder + "/dcore", folder + "/said"
+    with open(dcore, "w") as f:
+        f.write('#!/bin/sh\necho "$3" > "$0.new"; mv "$0.new" "%s"\n' % said)
+    os.chmod(dcore, 0o755)
+    for name, argv, keys, code in (("a program that ends", ["sh", "-c", "exit 4"], b"", "4"), ("ctrl+c", ["sleep", "60"], b"\x03", "130"),
+                                   ("ctrl+z and then ctrl+c", ["sleep", "60"], b"\x1a\x03", "130")):
+        pid, fd = pty.fork()
+        if not pid:
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            os.execvp("sh", rexlayout.held(argv, dcore))
+        for key in keys:
+            time.sleep(0.5)
+            os.write(fd, bytes([key]))
+        end = time.monotonic() + 5
+        while not os.path.exists(said) and time.monotonic() < end:
+            time.sleep(0.05)
+        got = open(said).read() if os.path.exists(said) else ""
+        check(name + " leaves the terminal running", got == "rex.ended=%s %s\n" % (code, pid) and os.waitpid(pid, os.WNOHANG) == (0, 0), got)
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        os.close(fd)
+        if got:
+            os.remove(said)
 finish("layout")

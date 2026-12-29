@@ -70,7 +70,11 @@ local h = rex.block(nb.block_id)
 local ev = rex.wait("terminal.child_exited", { block_id = h }, 10)
 check("wait with a handle in the filter", ev and ev.exit_code == 4)
 check("finished block stays with on_completion=false", rex.session.describe_block{ block_id = h }.state == "finished")
+local kept = rex.exec.session{ "dcore", "get", (nb.block_id:gsub("^block:", "")), "--json" }.output
+check("and its terminal is still there for the window to draw", kept:find('"state": ?"live"') and kept:find('"rex.ended": ?"4 '), kept)
 h:close()
+local gone = rex.exec.session{ "dcore", "get", (nb.block_id:gsub("^block:", "")), "--json" }.output
+check("until it is closed", not gone:find('"live"'), gone)
 local scoped = rex.exec.start{ "sleep", "30" }
 local loose = rex.exec.start({ "sleep", "2" }, { detach = true })
 local ticks = 0

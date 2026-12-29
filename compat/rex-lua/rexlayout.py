@@ -16,6 +16,7 @@ SPACE, TAB = "herdr.space", "herdr.tab"
 L_BLOCK, L_SESSION, L_WINDOW, L_KEEP = "rex.label", "rex.session", "rex.window", "rex.keep_open"
 L_WINDOW_LABEL = "rex.window.label"
 L_DETACHED = "rex.detached"
+L_ENDED = "rex.ended"
 # dactyl-core's extra notifications, as rex's terminal events and their fields
 EXTRA_EVENTS = {
     "bell": ("bell", ()),
@@ -65,10 +66,57 @@ def named(argv):
     return ["sh", "-c", NAMED, "sh"] + argv
 
 
+# the window drops the pane of a finished terminal, so this keeps the terminal running and says on a label how the program ended.
+# job control lets dactyl-core see the program in front. a program stopped with ctrl+z has nobody to continue it but this.
+# bash leaves the script when ctrl+c ends the program, so the rest is in the exit trap
+HELD = """keep() {
+code=$?; trap - EXIT; trap : INT QUIT
+set +m; stty -echo -icanon -isig 2>/dev/null; printf '\\033[?25l'
+for n in 1 2 3 4 5; do "$0" label "${DC_TERMINAL_ID:-$HC_TERMINAL_ID}" "rex.ended=$code $$" >/dev/null 2>&1 && break; sleep $n; done || exit $code
+while read -r _; do :; done
+exit $code
+}
+trap keep EXIT; set -m 2>/dev/null
+"$@"; code=$?
+while jobs %% >/dev/null 2>&1; do fg %% >/dev/null; code=$?; done
+exit $code"""
+
+
+def held(argv, dcore):
+    """argv with its last screen kept in its pane when it ends, until the terminal is closed"""
+    return ["sh", "-c", HELD, dcore] + argv
+
+
+def unheld(argv):
+    return argv[4:] if argv and argv[1:3] == ["-c", HELD] else argv
+
+
+def ended(record):
+    """the exit code of a held program that ended, else None. the pid tells a label that outlived its terminal's program"""
+    code, _, pid = str((record.get("labels") or {}).get(L_ENDED) or "").partition(" ")
+    return int(code) if code.isdigit() and record.get("state") == "live" and pid == str(record.get("pid") or pid) else None
+
+
+def settled(record):
+    """a terminal's record, finished when all that is left of it is what held() keeps"""
+    argv, code = unheld(record.get("argv")), ended(record)
+    if argv is not record.get("argv"):
+        record = dict(record, argv=argv)
+    return record if code is None else dict(record, state="finished", exit_code=code, foreground=None)
+
+
+def settle(result):
+    """what terminal.get, terminal.list or events.subscribe answered, with settled records"""
+    if isinstance(result, dict) and isinstance(result.get("terminals"), list):
+        return dict(result, terminals=[settled(t) if isinstance(t, dict) else t for t in result["terminals"]])
+    return settled(result) if isinstance(result, dict) and "labels" in result else result
+
+
 def unwrapped(argv):
     """the command shell_argv was given, for an argv it made"""
     if argv and argv[1:3] == ["-c", NAMED]:
         argv = argv[4:]
+    argv = unheld(argv)
     for run, skip in (('exec "$@"', 2), ("exec $argv", 1)):
         if argv and argv[1:2] == ["-l"] and run in argv[2:5]:
             return argv[argv.index(run) + skip:]

@@ -409,7 +409,7 @@ class Conn:
             failed = Failure(msg["error"].get("message", "the call failed"))
             failed.kind = (msg["error"].get("data") or {}).get("kind")
             raise failed
-        return msg.get("result")
+        return rexlayout.settle(msg.get("result"))
 
     def close(self):
         try:
@@ -588,7 +588,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
     def on_core_bytes(self):
         for msg in self.messages(self.events_conn):
             if "result" in msg and isinstance(msg["result"], dict) and "terminals" in msg["result"]:
-                for t in msg["result"]["terminals"]:
+                for t in rexlayout.settle(msg["result"])["terminals"]:
                     self.terms[t["address"]] = t
                 self.terms["\0ready"] = True
             elif msg.get("method") == "event":
@@ -669,7 +669,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         if not addr:
             return
         if kind == "created":
-            self.terms[addr] = data
+            data = self.terms[addr] = rexlayout.settled(data)
             labels = data.get("labels") or {}
             self.placed_in(labels)
             self.emit("block_created", self.block_fields(data), space=space)
@@ -696,7 +696,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         elif kind == "title":
             known["title"] = data.get("title")
             self.emit("title_changed", self.owned(known, {"title": data.get("title")}), addr, space)
-        elif kind == "foreground":
+        elif kind == "foreground" and known.get("state") != "finished":
             before = (known.get("foreground") or {}).get("cwd") or known.get("cwd")
             known["foreground"] = data
             self.generations[addr] = self.generations.get(addr, 0) + 1
@@ -735,6 +735,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
             if now and old.get(rexhosts.L_STATE) != new.get(rexhosts.L_STATE):
                 self.emit("block_availability_changed", {**self.block_fields(known), "availability": now[1]}, space=space)
             self.view_changed(space)
+            code = rexlayout.ended(known)
+            if code is not None:
+                self.on_core_event({"type": "finished", "terminal": addr, "data": {"exit_code": code, "signal": None}})
 
     def on_core_extra(self, p):
         kind, addr, data = p.get("type"), p.get("terminal"), p.get("data") or {}
@@ -1913,9 +1916,12 @@ class Host(rexasks.Asks, rexlayers.Layers):
             labels["rex.keep_open"] = "1"
         argv = rexlayout.shell_argv(command, shell, remote=away)[0]
         # a program that cannot be found is left for dactyl-core to report
+        held = False
         if own and command and not away and which(argv[0]):
-            argv = rexlayout.named(argv)
-        params = {"argv": argv, "labels": labels, "no_parent": True, "rm": not keep_open}
+            dcore = which(self.dcore) if keep_open else None
+            held = bool(dcore)
+            argv = rexlayout.named(rexlayout.held(argv, os.path.abspath(dcore)) if held else argv)
+        params = {"argv": argv, "labels": labels, "no_parent": True, "rm": held or not keep_open}
         if host:
             params["on"] = host["label"]
         size = options.get("size")

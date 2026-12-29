@@ -134,7 +134,7 @@ def result_of(got):
         e = got["error"]
         kind = (e.get("data") or {}).get("kind")
         raise Refused("not_found" if kind == "not_found" else "conflict", "dactyl-core: %s" % e.get("message"))
-    return got.get("result") or {}
+    return rexlayout.settle(got.get("result") or {})
 
 
 class Core:
@@ -1401,6 +1401,7 @@ class Stream:
 
     def __init__(self, server, ws):
         self.server, self.ws, self.attach, self.block, self.done = server, ws, None, None, threading.Event()
+        self.nonce, self.told = None, False
 
     def reject(self, reason):
         self.server.note("data stream refused: reason %d" % reason)
@@ -1429,7 +1430,7 @@ class Stream:
             self.attach = Attach(self.server.dcore, self.block["addr"], rec["cols"], rec["rows"], True, self.server.history)
         except (Gone, Refused, OSError):
             return self.reject(3)
-        nonce = secrets.randbits(63) | 1
+        nonce = self.nonce = secrets.randbits(63) | 1
         self.ws.send(2, struct.pack("<B16s3xIQ", 0x81, secrets.token_bytes(16), 0, nonce))
         with self.server.guard:
             self.server.streams.add(self)
@@ -1466,10 +1467,21 @@ class Stream:
         self.note(nonce, {"type": "resize", "cols": cols, "rows": rows, "cell_width_px": 0, "cell_height_px": 0,
                           "owner": self.server.desktop["client_id"]})
 
+    def exited(self, code):
+        if self.told:
+            return
+        self.told = True
+        try:
+            self.note(self.nonce, {"type": "child_exited", "exit_code": code or 0})
+        except (Gone, OSError):
+            pass
+
     def pump(self, nonce, rec):
         size = (rec["cols"], rec["rows"])
         self.output(snapshot.EMPTY)
         self.resize(nonce, *size)
+        if rec.get("state") == "finished":
+            self.exited(rec.get("exit_code"))
         for kind, payload in self.attach.frames():
             if kind == DATA:
                 self.output(payload)
@@ -1482,7 +1494,7 @@ class Stream:
             elif kind == CLOSE:
                 reason = json.loads(payload or b"{}")
                 if reason.get("reason") in ("exited", "killed", "signaled"):
-                    self.note(nonce, {"type": "child_exited", "exit_code": reason.get("exit_code") or 0})
+                    self.exited(reason.get("exit_code"))
         # rex keeps the stream open after the program ends, until the block closes
         self.done.wait()
 
@@ -1617,6 +1629,8 @@ class Server:
                 stream.ws.close(4000, "block closed")
                 stream.done.set()
                 stream.attach.close()
+            elif now_is["rec"].get("state") == "finished":
+                stream.exited(now_is["rec"].get("exit_code"))
         if not conns:
             return
 

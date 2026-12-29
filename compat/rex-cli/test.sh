@@ -360,6 +360,12 @@ sleep 0.8
 eq "keep-open stays listed" "$(R block ls -s keeper --json | J "d['blocks'][0]['state']")" "exited"
 eq "keep-open capture" "$(R capture -b "$BK" --trim)" "kept-output"
 R wait "$BK"; eq "wait on exited keep-open block" "$?" "0"
+has "keep-open keeps the terminal for the window to draw" "$(R api call terminal.read "{\"terminal\":\"${BK#block:}\"}")" "kept-output"
+BI="$(R split -s keeper --keep-open --json -- sleep 60 | J "d['block_ids'][0]")"
+sleep 0.8; (sleep 0.5; kill "$(R api call terminal.get "{\"terminal\":\"${BI#block:}\"}" | J "d['foreground']['pid']")") &
+out="$(R wait --for 5s --json "$BI")"; wait $!
+eq "a keep-open program ended by a signal" "$out" '{"exit_code":143,"error":"exit status 143"}'
+R block close "$BI"; lacks "closing it ends its terminal" "$(R api call terminal.list)" "\"${BI#block:}\""
 BX="$(R new closing --json -- sleep 600 | J "d['block_ids'][0]")"
 "${NOAPP[@]}" "$REX" wait -s closing 1 --json >"$D/waitwin.out" &
 WW=$!
