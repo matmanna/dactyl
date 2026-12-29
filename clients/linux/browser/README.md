@@ -36,6 +36,7 @@ _web pages in a pane, next to the terminals that serve them_
   - a page that keeps changing by itself, such as one with a clock, stays at one pixel per page pixel after a few changes, until it is still for three seconds
 - a page that keeps moving by itself
   - every picture for 10 seconds after a key, a press or the wheel, for 2 seconds after the pointer moves over it, and for up to 10 seconds while it loads
+  - every picture too while a page tool runs or a screenshot is made
   - then at most 30 a second, until nobody has touched the pane for 2 minutes
   - then 4 a second. also as soon as the window says that another pane has the focus
   - a video that plays and is not muted keeps up to 30 a second for 10 minutes, also beside another pane. one in a frame of another page is not seen, and gets the rates above
