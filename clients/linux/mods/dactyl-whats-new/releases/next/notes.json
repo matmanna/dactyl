@@ -1,0 +1,14 @@
+{
+  "summary": "",
+  "highlights": [],
+  "also": [
+    {
+      "text": "After an update, a card offers what's new. What's new in the command palette opens it at any time.",
+      "setting": {
+        "section": "about",
+        "row": "whats_new_offer",
+        "label": "Offer what's new after an update"
+      }
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "What's new",
+  "focusable": false,
+  "overlay": { "kind": "dialog", "width": 1, "height": 1, "frame": "none" }
+}

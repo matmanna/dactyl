@@ -213,7 +213,7 @@ class HerdrWindow(WindowMixin, HerdrLike):
         with open(os.path.join(self.app_home, "settings.json"), "w") as f:
             json.dump({"telemetry": False}, f)
         with open(os.path.join(self.app_home, "shared.json"), "w") as f:
-            json.dump({"frame.welcomed": "done"}, f)
+            json.dump({"frame.welcomed": "done", "dactyl.news.offer": False}, f)
 
     def do(self, *args):
         return subprocess.run([self.app, *args], env=self.env(), cwd=self.home, capture_output=True, text=True, timeout=30)

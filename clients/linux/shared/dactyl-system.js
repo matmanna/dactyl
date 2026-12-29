@@ -28,6 +28,6 @@ export function parseInfo(text) {
 
 // what this window should say, given what is stored and which version is on disk
 export function startedWith(stored, pid, installed) {
-  if (stored?.pid !== pid) return { state: { pid, started: installed, told: stored?.told ?? null }, changed: false };
+  if (!pid || stored?.pid !== pid) return { state: { pid, started: installed, told: stored?.told ?? null }, changed: false };
   return { state: stored, changed: stored.started !== installed && stored.finished !== installed };
 }

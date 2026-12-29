@@ -104,7 +104,7 @@ TEST_SHELL="$D/paint.sh"
 home="$H/.herdr-app-dactyl"
 mkdir -p "$home/dactyl"
 echo '{"telemetry": false}' >"$home/settings.json"
-echo '{"frame.welcomed": "done"}' >"$home/shared.json"
+echo '{"frame.welcomed": "done", "dactyl.news.offer": false}' >"$home/shared.json"
 echo '{"share": false, "chosen": true}' >"$home/dactyl/telemetry.json"
 app() { run env HERDR_APP_HOME="$home" timeout 30 "$SHARE/app/herdr-app" "$@"; }
 filled() {
