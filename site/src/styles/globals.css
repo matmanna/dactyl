@@ -457,14 +457,11 @@ button[data-theme-toggle] {
   outline-offset: 1px;
 }
 
-/* the note above the sidebar's github icon: the 16px insets are the padding fumadocs gives the bar */
-#nd-sidebar div:has(> .dx-star) {
-  position: relative;
-}
+/* the note above the sidebar's github icon: fumadocs puts the footer after the bar, order lifts it over it */
 .dx-star {
-  position: absolute;
-  z-index: 1;
-  inset: auto 16px calc(100% + 1px);
+  position: relative;
+  order: -1;
+  margin-bottom: 9px;
   border: 1px solid var(--color-fd-border);
   border-radius: 12px;
   background: var(--color-fd-popover);

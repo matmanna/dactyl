@@ -10,9 +10,15 @@ _the Dactyl docs, built with waku and fumadocs_
 
 ## analytics
 
-- page views, page leaves, presses of the install copy button, and showing and answering the two star prompts go to posthog
-- the answers to the star prompts stay in the browser's own storage, see `src/components/star-prompts.tsx`
-- no cookies or stored ids, no session recording, no click tracking; off on localhost and for browsers that send do not track or global privacy control
+- these go to posthog, and nothing else does:
+  - page views and page leaves
+  - presses of the install copy button, with the tab that was picked
+  - the star note and the copy card: shown, dismissed
+  - presses of a star link (the note, the card or the sidebar's github icon) and of the card's help links (x or issue)
+- no other clicks are collected: autocapture, heatmaps and dead clicks are off, and so is session recording
+- posthog sets no cookies and stores nothing in the browser; its visitor id is random, kept in memory and gone when the page is closed or reloaded
+- the star prompts keep their own state (when the visit started, its first page, what was shown or answered) in the browser's local and session storage; that state is not sent
+- off on localhost and for browsers that send do not track or global privacy control
 - set `WAKU_PUBLIC_POSTHOG_KEY` (project api key) at build time to turn it on; without it posthog never loads
 - `WAKU_PUBLIC_POSTHOG_HOST` is optional: `https://us.i.posthog.com` by default, `https://eu.i.posthog.com` for eu projects
 - code: `src/lib/analytics.ts`

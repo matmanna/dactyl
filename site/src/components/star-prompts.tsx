@@ -120,7 +120,7 @@ export function CopyCard() {
     const copied = () => {
       if (shown || read('localStorage', CARD)) return;
       shown = true;
-      before.current = document.activeElement as HTMLElement | null;
+      before.current = document.activeElement === document.body ? null : (document.activeElement as HTMLElement | null);
       write('sessionStorage', CARD, 'shown');
       document.dispatchEvent(new Event(END_NOTE));
       track('copy card shown');
@@ -149,10 +149,21 @@ export function CopyCard() {
     answer();
   }
 
+  // on window, so the search dialog and others handle their escape first
+  useEffect(() => {
+    if (phase !== 'on') return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.target === before.current || card.current?.contains(e.target as Node)) dismiss();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [phase]);
+
   return (
     <div role="status">
       {phase !== 'off' && (
-        <div ref={card} className="dx-copied" onKeyDown={(e) => e.key === 'Escape' && dismiss()} {...motion}>
+        <div ref={card} className="dx-copied" {...motion}>
           <div className="dx-copied-banner" aria-hidden="true">
             <Mascot size={64} />
           </div>
