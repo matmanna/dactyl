@@ -2507,7 +2507,7 @@ def cmd_events(ctx, opts, pos, command):
     pwds, joined = {}, set()
     known = {}
     for rec in snap.get("terminals", []):
-        if rec.get("state") == "live":
+        if rec.get("state") == "live" or (rec.get("labels") or {}).get(L_KEEP) == "1":
             known[rec["address"]] = rec
 
     def out(kind, payload, space=None, ident="", detail=""):
@@ -2605,6 +2605,8 @@ def cmd_events(ctx, opts, pos, command):
                 out("block_created", base(addr, data), space, addr)
             elif kind in ("finished", "removed") and addr in known:
                 kept = kind == "finished" and labels.get(L_KEEP) == "1"
+                if kept and rec.get("state") == "finished" and rexlayout.L_ENDED in labels:
+                    continue
                 if not kept:
                     del known[addr]
                 if not space:

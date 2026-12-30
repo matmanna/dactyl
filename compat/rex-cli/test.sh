@@ -722,9 +722,15 @@ has "event session_destroyed" "$all" '{"type":"session_destroyed","payload":{"se
 BKE="$(R new kept-ev --keep-open --json -- true | J "d['block_ids'][0]")"
 sleep 0.8
 lacks "keep-open block is not closed by its exit" "$(grep "$BKE\"" "$D/events-all.log")" "block_closed"
+"${NOAPP[@]}" "$REX" events --all --json >"$D/events-late.log" 2>&1 &
+EL=$!
+sleep 1
 R block close "$BKE"
 sleep 0.6
 has "closing it sends block_closed" "$(grep "$BKE\"" "$D/events-all.log")" '"reason":"request"'
+eq "and child_exited only once" "$(grep "$BKE\"" "$D/events-all.log" | grep -c child_exited)" "1"
+has "block_closed also when it had ended before the events were followed" "$(grep "$BKE\"" "$D/events-late.log")" '"reason":"request"'
+kill $EL
 has "server scope has sessions" "$(cat "$D/events-server.log")" "session_created"
 lacks "server scope has no block events" "$(cat "$D/events-server.log")" "block_event"
 has "session scope, readable lines" "$(cat "$D/events-work.log")" "child_exited {\"exit_code\":4"

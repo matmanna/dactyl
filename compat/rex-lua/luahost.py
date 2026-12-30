@@ -677,7 +677,10 @@ class Host(rexasks.Asks, rexlayers.Layers):
             return
         if known is None:
             known = self.terms[addr] = {"address": addr, "labels": {}}
-        if kind == "finished":
+        if kind == "finished" and known.get("state") == "finished" and rexlayout.L_ENDED in (known.get("labels") or {}):
+            # what kept its last screen was closed: its program had ended before
+            known["reason"] = data.get("reason")
+        elif kind == "finished":
             known.update(data)
             known["state"] = "finished"
             code = data.get("exit_code")

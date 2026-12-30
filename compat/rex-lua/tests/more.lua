@@ -73,6 +73,7 @@ check("finished block stays with on_completion=false", rex.session.describe_bloc
 local kept = rex.exec.session{ "dcore", "get", (nb.block_id:gsub("^block:", "")), "--json" }.output
 check("and its terminal is still there for the window to draw", kept:find('"state": ?"live"') and kept:find('"rex.ended": ?"4 '), kept)
 h:close()
+check("closing it is no second exit", not rex.wait("terminal.child_exited", { block_id = h }, 1))
 local gone = rex.exec.session{ "dcore", "get", (nb.block_id:gsub("^block:", "")), "--json" }.output
 check("until it is closed", not gone:find('"live"'), gone)
 local scoped = rex.exec.start{ "sleep", "30" }
