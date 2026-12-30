@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { track } from '@/lib/analytics';
 
 // add a target here when https://get.dactyl.fly/releases/core/latest.json lists it
-const PUBLISHED: string[] = ['linux-x86_64', 'linux-aarch64'];
+const PUBLISHED: string[] = ['linux-x86_64', 'linux-aarch64', 'macos-aarch64', 'windows-x86_64'];
 
 const BUILDS = [
   { system: 'linux', arch: 'x86_64', label: 'linux x86_64' },
@@ -32,8 +32,9 @@ sudo apt update && sudo apt install dactyl`,
 sudo dnf install dactyl`,
   },
   { id: 'nix', label: 'nix', note: LINUX, command: 'nix profile install github:matmanna/dactyl' },
-  { id: 'windows', label: 'windows', note: 'x86_64', command: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"' },
-].filter((way) => way.id !== 'windows' || PUBLISHED.includes('windows-x86_64'));
+  { id: 'macos', label: 'macos', note: 'apple silicon, experimental', command: 'curl -fsSL https://get.dactyl.fly | DACTYL_MACOS=1 sh' },
+  { id: 'windows', label: 'windows', note: 'x86_64, experimental', command: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"' },
+].filter((way) => !['macos', 'windows'].includes(way.id) || PUBLISHED.some((name) => name.startsWith(`${way.id}-`)));
 
 const MISSING = BUILDS.filter((b) => !PUBLISHED.includes(`${b.system}-${b.arch}`)).map((b) => b.label);
 
@@ -42,7 +43,8 @@ export function InstallBlock() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (/windows/i.test(navigator.userAgent) && WAYS.some((way) => way.id === 'windows')) setSystem('windows');
+    const found = /windows/i.test(navigator.userAgent) ? 'windows' : /macintosh/i.test(navigator.userAgent) ? 'macos' : '';
+    if (WAYS.some((way) => way.id === found)) setSystem(found);
   }, []);
 
   const { command, note } = WAYS.find((way) => way.id === system) ?? WAYS[0]!;

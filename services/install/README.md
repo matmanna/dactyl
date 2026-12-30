@@ -30,7 +30,7 @@ curl -fsSL https://get.dactyl.fly | sh
    - `DACTYL_UNSIGNED=1` skips this, for a release host of your own
    - without `ssh-keygen` it stops
    - dactyl-core's own installer is given the checked `core/latest.json`, so it installs the build that list names
-2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for linux x86_64 or aarch64
+2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for this machine
 3. reads `/releases/app/beta.json`, downloads the window app for this machine, checks the sha256, unpacks it to `~/.local/share/dactyl/app`
    - the window app is herdr-app (Apache-2.0), shipped with its `LICENSE` and `THIRD-PARTY-NOTICES`
    - it is used from that folder only: a herdr-app already on the machine is not replaced
@@ -99,7 +99,7 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## limits
 
-- `install.sh` finishes on linux x86_64 and aarch64 only; the macos dactyl-core build is published, but this script does not install it
+- `install.sh` finishes on linux x86_64 and aarch64, and on [macos](#macos-apple-silicon) with `DACTYL_MACOS=1`
 - on windows the `dactyl` command has only `update`. the command line in `compat/rex-cli` needs unix sockets, `pwd` and `os.getuid`, which python on windows does not have
 - on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen

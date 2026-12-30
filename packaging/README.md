@@ -4,12 +4,12 @@ _where dactyl can be installed from, and what each place needs_
 
 | place | state | what it needs |
 | --- | --- | --- |
-| `curl -fsSL https://get.dactyl.fly \| sh` | live | nothing, a release tag updates it |
+| `curl -fsSL https://get.dactyl.fly \| sh`, and `install.ps1` for windows | live | nothing, a release tag updates it |
 | deb and rpm | made by a release tag | the secret `RELEASE_GPG_KEY`: see below |
 | nix flake, `github:matmanna/dactyl` | updated by a release tag | a public github repo |
 | aur, `dactyl-bin` | built and tested, not published | an aur account (sign-ups are closed) and one secret: see [aur](aur/README.md) |
 | winget | not started | one real run of `install.ps1` on windows, and a release that stays at its address |
-| homebrew, own tap | not started | a window app for macos. without it a tap has only `dactyl-core` |
+| homebrew, own tap | not started | a formula or cask, and a release that stays at its address |
 
 ## deb and rpm
 

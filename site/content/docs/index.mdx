@@ -12,6 +12,7 @@ title: home
 
 - then [getting started](/start)
 - the one-line install is for one user and updates with `dactyl update`. packages are updated by apt, dnf or nix
+- macos and windows: experimental, but yes. [what is missing there](/compare)
 - have Herdr installed already? Dactyl runs beside it and leaves your herdr-app, herdr-core and settings alone
 
 ## what we are after
@@ -69,7 +70,7 @@ yes. it is a terminal with splits, tabs and sessions that stay alive. the agent 
 
 <Accordion id="platforms" title="mac? windows? raspberry pi?">
 
-linux arm (aarch64): experimental, but yes. it has run on a virtual machine and not yet on a real board, and it needs a 64-bit system. mac and windows: no, not yet. on linux you need glibc 2.39 or newer.
+experimental, but yes, to all of them. a mac needs apple silicon, windows needs x86_64, and a raspberry pi needs a 64-bit system. on linux the window needs glibc 2.35 or newer. [what is missing on macos and windows](/compare)
 
 </Accordion>
 
@@ -142,15 +143,15 @@ then add the machine over ssh in rex's app. `dactyl rex-apps status` shows the s
 partly.
 
 - scripting: `dactyl` takes rex's commands. of 208 commands and flags, 143 work fully and 49 partly
-- lua: of 295 api entries, 186 work fully and 79 partly. it needs `luajit` or `lua5.1`
+- lua: of 303 api entries, 190 work fully and 83 partly. it needs `luajit` or `lua5.1`
 - skills: `dactyl skill setup` installs dactyl's version. rex's own skill files are left alone, and they call `rex`
 - mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. others that run `rex` or talk to a rex server have not been tried. dactyl's own mcp server is early. it drives dactyl-core, so an app connected to it can read and write your terminals
 - the full counts are in [compare](/compare)
 
 the installer already links `dactyl` as `rex` when no other `rex` is on your `PATH`. if you have both, a shell alias is not enough: it only works where you type, while scripts, skills and mcp servers run a program called `rex`. give them one:
 
-<Tabs items={['linux', 'macos', 'windows']}>
-<Tab value="linux">
+<Tabs items={['linux and macos', 'windows']}>
+<Tab value="linux and macos">
 
 ```sh
 mkdir -p ~/.local/dactyl-rex
@@ -164,28 +165,9 @@ export PATH="$HOME/.local/dactyl-rex:$PATH"
 - only typing it yourself? `alias rex=dactyl` is enough
 
 </Tab>
-<Tab value="macos">
-
-there is no dactyl on macos to point at. if it runs on a linux box you can ssh to, this `rex` runs it there (change `linuxbox`). tried on linux with a stand-in for ssh, not on a mac.
-
-```sh
-mkdir -p ~/.local/dactyl-rex
-cat > ~/.local/dactyl-rex/rex <<'EOF'
-#!/bin/sh
-for a; do q="$q '$(printf %s "$a" | sed "s/'/'\\\\''/g")'"; done
-exec ssh linuxbox "PATH=\$PATH:\$HOME/.local/bin \$HOME/.local/bin/dactyl$q"
-EOF
-chmod +x ~/.local/dactyl-rex/rex
-export PATH="$HOME/.local/dactyl-rex:$PATH"
-```
-
-- put the last line in your shell's profile
-- this hides a real `rex` on the mac. to undo: delete the line and `~/.local/dactyl-rex`
-
-</Tab>
 <Tab value="windows">
 
-windows gets no `dactyl` command, and it will not run there natively. with dactyl inside wsl, a `rex.cmd` in a folder on your `PATH` can reach it. untested.
+on windows `dactyl` has only `update`, so it cannot answer for `rex`. with dactyl inside wsl, a `rex.cmd` in a folder on your `PATH` can reach it.
 
 ```bat
 @wsl.exe --exec sh -c "PATH=$PATH:$HOME/.local/bin exec $HOME/.local/bin/dactyl \"$@\"" rex %*

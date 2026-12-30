@@ -26,6 +26,7 @@ description: the repo map, how to write and check a mod, how generated files are
 ## write and check a mod
 
 - a mod is a folder with `mod.json` and `main.js`. herdr-app's mod guide is `AGENTS.md` in any app home, and the api types are in `herdr.d.ts` there
+- herdr-app mods are trusted code that runs with no sandbox
 - most Dactyl mods import files from `clients/linux/shared/`, which only exist inside an installed copy. check the installed copy, not the source folder:
 
 ```sh
