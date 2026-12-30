@@ -8,6 +8,8 @@
 # DACTYL_ALLOW_OLDER=1 installs a release that is older than the installed one.
 
 say() { printf '%s\n' "$*"; }
+# octal, so this file stays ascii
+star() { case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) printf '\342\255\220 ' ;; esac; }
 fail() { say "dactyl: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "needs $1"; }
 sha256() {
@@ -143,6 +145,7 @@ if [ "$os" = linux ]; then
 fi
 if [ -n "$new_app" ]; then
   say "downloading the window app (24 MB)"
+  [ -n "$had" ] || say "$(star)Maybe leave a star on github.com/matmanna/dactyl?"
   curl -fsSL "$(field "$tmp/app.json" targets "$target" url)" -o "$tmp/app.tar.xz" || fail "cannot download the window app"
   [ "$(sha256 "$tmp/app.tar.xz")" = "$app_sum" ] || fail "the window app download does not match its checksum"
   stage app.tar.xz "$share/app"

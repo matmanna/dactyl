@@ -5,11 +5,11 @@ import { eq, fakeHost, finish } from "./harness.mjs";
 
 const load = fakeHost();
 const shares = {}, opened = [], closed = [], ran = [];
-let list = [], tab = "tb1", tabs = ["tb1", "tb2"], n = 0;
+let list = [], tab = "tb1", tabs = ["tb1", "tb2"], n = 0, zoom = 1;
 const layoutFile = JSON.parse(readFileSync(new URL("../layout/dactyl.json", import.meta.url), "utf8"));
 globalThis.H = {
   terminals: () => list, focused: () => ({ tab }), spaces: () => [{ id: "sp", tabs: tabs.map((id) => ({ id })) }], layout: () => layoutFile,
-  shared: (k) => shares[k], setShared: (k, v) => { shares[k] = v; }, checking: () => false, run: (...a) => ran.push(a),
+  shared: (k) => shares[k], setShared: (k, v) => { shares[k] = v; }, checking: () => false, settings: () => ({ zoom }), run: (...a) => ran.push(a),
   openOverlay: (o) => { opened.push(o); return `o${++n}`; }, closeOverlay: (id) => closed.push(id),
 };
 globalThis.window = { viewport_size: () => ({ width: 1280, height: 820 }) };
@@ -43,8 +43,15 @@ shares[CLOSED] = "o1";
 eq("a press beside it leaves it open, without the keyboard", turn(), [["window"], []]);
 list = [term("t1", { ...base, focus: 1, bounds: [0, 0, 1, 1] })];
 eq("new bounds draw it again", turn(), [["window"], ["o2"]]);
+const places = () => opened.map((o) => [o.at.x, o.at.y, o.width, o.height]);
+eq("over the whole tab", places(), [[0, 52, 1272, 768]]);
+zoom = 2;
+turn();
+eq("a zoomed window draws it again: its place in window px, its size in px before zoom", places(), [[0, 104, 632, 358]]);
+zoom = 1;
+turn();
 list = [term("t1", { ...base, order: 5 }), term("t2", { ...base, id: "layer:b", order: 2 })];
-eq("raising one draws it above the other", turn(), [["window", "window"], ["o3"]]);
+eq("raising one draws it above the other", turn(), [["window", "window"], ["o5"]]);
 tab = "tb2";
 eq("another tab hides them", turn()[1].length, 2);
 tab = "tb1";

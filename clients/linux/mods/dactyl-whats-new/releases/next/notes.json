@@ -1,3 +1,12 @@
 {
-  "also": ["The window, its menus and its settings go by the name Dactyl. Feedback and usage data for the maker of the window app say who gets them."]
+  "summary": "",
+  "highlights": [],
+  "also": [
+    "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it.",
+    "dactyl plugin add takes the path of a git repository on this computer, such as ./clock, and update takes its newer commits.",
+    "A floating pane opened by a script written for Rex has the right place and size when the window is zoomed.",
+    "Panes no longer say another client is controlling them after the window was reopened at another size, or after a phone or another client has left.",
+    "A pane that a Rex script or `rex new --keep-open` asked to keep on this machine stays with its last screen when its program ends.",
+    "The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app."
+  ]
 }

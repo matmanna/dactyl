@@ -133,11 +133,15 @@ await settle();
 eq("a welcome choice made just before closing is saved", json(SETTINGS)?.layouts?.dactyl, { sidebar: "left" });
 
 const { askClose, asksForWindow, closePlan, runningName } = await import(load("shared/dactyl-close.js"));
+const { endedText, endedWith } = await import(load("shared/dactyl-bar.js"));
 const term = (address, argv, extra = {}) => ({ address, state: "live", program: { key: "program", name: argv[0] }, foreground: { name: argv[0].split("/").pop(), argv }, ...extra });
 const shell = { key: "shell", name: "bash", shell: true };
 eq("a shell at its prompt is idle", runningName(term("t1", ["/bin/bash"], { program: shell })), null);
 eq("a login shell is idle", runningName(term("t1", ["-zsh"], { program: shell })), null);
 eq("a shell with a start file is idle", runningName(term("t1", ["bash", "--rcfile", "/x", "-i"], { program: shell })), null);
+const kept = (label, pid = 7) => term("t1", ["sh", "-c", "..."], { pid, labels: { "rex.ended": label } });
+eq("a program that ended in a kept terminal is not running", [runningName(kept("4 7")), runningName(kept("4 6"))], [null, "sh -c ..."]);
+eq("and its pane says how it ended", ["0 7", "4 7"].map((label) => endedText(endedWith(kept(label)))), ["Finished", "Exited 4"]);
 eq("a shell running a script is not", runningName(term("t1", ["bash", "build.sh"], { program: shell })), "bash build.sh");
 eq("nor one running a command string", runningName(term("t1", ["sh", "-lc", "make"], { program: shell })), "sh -lc make");
 eq("a command is named with its arguments", runningName(term("t1", ["sleep", "600"])), "sleep 600");

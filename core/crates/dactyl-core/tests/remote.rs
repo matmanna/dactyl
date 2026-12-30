@@ -820,7 +820,7 @@ fn attaching_to_a_terminal_on_another_machine() {
     v.until("the relay closed", |v| v.closed.is_some());
     let mut v = Viewer::attach(&s, &t, 80, 24, json!({"size_control": true, "resumed": true}));
     v.shows("got-hi");
-    assert_eq!((v.leads, v.screen.size()), (Some(false), (100, 30)));
+    v.until("the only viewer leads", |v| v.leads == Some(true) && v.screen.size() == (80, 24));
     v.typed(b"bye\r");
     v.until("the end", |v| v.closed.is_some());
 }
@@ -981,9 +981,7 @@ fn a_viewer_back_after_a_dropped_line_does_not_take_the_size() {
 
     here.conn.send(here.channel, wire::CLOSE, b"");
     here.until("the far-end viewer detached", |v| v.closed.is_some());
-    assert_eq!(size("t1"), (80, 24), "leaving keeps the last grid");
-    away.conn.send(away.channel, wire::FOCUS, &[1]);
-    wait_until("focus claims the preferred grid", || size("t1") == (120, 40));
+    wait_until("the one still there gets its size back", || size("t1") == (120, 40));
 }
 
 #[test]

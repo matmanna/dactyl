@@ -140,6 +140,7 @@ for module in json os; do echo "open('$D/loaded', 'w')" >"$D/elsewhere/$module.p
 out="$(cd "$D/elsewhere" && run sh "$SITE/install.sh")" || { echo "$out"; exit 1; }
 eq "python files in the current folder are not loaded" "$([ -e "$D/loaded" ] && echo loaded)" ""
 has "install says how to update" "$out" "dactyl update"
+has "a first install asks for a star" "$out" "Maybe leave a star on github.com/matmanna/dactyl?"
 eq "installed version is recorded" "$(version)" 0.1.0-beta.1
 eq "the maker's name is out of the window app's texts" "$(grep -c "Herdr" "$SHARE/app/herdr-app")" 0
 has "and Dactyl's is in" "$(cat "$SHARE/app/herdr-app")" "Dactyl has no server"
@@ -199,9 +200,15 @@ eq "the new version is recorded" "$(version)" 0.1.0-beta.2
 eq "an unchanged core is not restarted" "$(updates)" "$before"
 case "$out" in *"downloading the window app"*) app=yes ;; *) app=no ;; esac
 eq "an unchanged window app is not downloaded" "$app" no
+case "$out" in *"leave a star"*) star=yes ;; *) star=no ;; esac
+eq "an update does not ask for a star" "$star" no
 
 release 0.1.0 0.1.24 0.1.22
-has "a final release follows a beta" "$(dactyl update)" "updated from 0.1.0-beta.2"
+out="$(dactyl update)"
+has "a final release follows a beta" "$out" "updated from 0.1.0-beta.2"
+has "this update downloads the window app" "$out" "downloading the window app"
+case "$out" in *"leave a star"*) star=yes ;; *) star=no ;; esac
+eq "and still does not ask for a star" "$star" no
 eq "an update moves older links" "$(readlink "$H/.local/bin/dactyl") $(readlink "$H/.local/bin/rex")" "$CLI/dactyl $CLI/dactyl"
 eq "a changed core is updated" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
 eq "through its own updater, once" "$(updates)" "$((before + 1))"

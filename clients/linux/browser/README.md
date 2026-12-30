@@ -34,6 +34,17 @@ _web pages in a pane, next to the terminals that serve them_
   - a page pixel takes as many pixels as the cell is high, over 18, from 1 to 2, so the page's text grows with the terminal's
   - from 1.5 on, a page that scrolls or moves is drawn with one pixel per page pixel, and with all of them once it has been still for a quarter of a second (0.6 after a key)
   - a page that keeps changing by itself, such as one with a clock, stays at one pixel per page pixel after a few changes, until it is still for three seconds
+- a page that keeps moving by itself
+  - every picture for 10 seconds after a key, a press or the wheel, for 2 seconds after the pointer moves over it, and for up to 10 seconds while it loads
+  - every picture too while a page tool runs or a screenshot is made
+  - then at most 30 a second, until nobody has touched the pane for 2 minutes
+  - then 4 a second. also as soon as the window says that another pane has the focus
+  - a video that plays and is not muted keeps up to 30 a second for 10 minutes, also beside another pane. one in a frame counts too, except a frame of another origin that chromium runs in the page's own process, such as another port of the same host
+  - a page that is still and changes now and then is drawn at once
+- with no window
+  - no pictures from 2.5 seconds on. 10 seconds later the page is hidden, like one in a tab at the back of a browser: it stops drawing, and chromium runs its timers less often
+  - it keeps its connections. it is not frozen, so what its server sends still reaches it
+  - a page tool, a screenshot and an address handed over still work, and a window that comes back shows the page again
 - pick element: the element under the mouse gets an outline, a click picks it, and the agent beside the pane gets its selector, text, html and picture
   - the click never reaches the page: the pane tells the picker where the pointer is, and sends the page no mouse events meanwhile
 - screenshot: the visible page, or the full page, saved and given to that agent
@@ -150,7 +161,7 @@ what `primary` does:
 - a list a page opens from a `<select>`, and date and colour pickers, do not show
 - a key held down reaches the page as presses, so a game that waits for its release does not work
 - no menu on a right click, and no find in page
-- a pane behind another tab still draws a page that moves, since the window does not tell a program that its pane is hidden. with the window closed it stops
+- a pane behind another tab still draws a page that moves, 4 times a second once nobody has touched it for 2 minutes, since the window does not tell a program that its pane is hidden. with the window closed it stops
 - on cells 27 pixels high or more, a page is softer while you type or scroll, until it has been still for a moment
 - chromium's own pages (`chrome://`) open only when you type them
 

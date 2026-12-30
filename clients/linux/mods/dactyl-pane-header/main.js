@@ -1,8 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, openOverlay, layoutOptions } from "herdr";
+import { panes, props, run, terminals, theme, home, openOverlay, layoutOptions } from "herdr";
 import { below } from "./dactyl-status.js";
-import { paneLabel, tilde } from "./dactyl-bar.js";
+import { endedText, endedWith, paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
 import { askClose } from "./dactyl-close.js";
 import { wasDismissed } from "./dactyl-popup.js";
@@ -49,7 +49,8 @@ export default class DactylPaneHeader extends View {
     const t = theme();
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
-    const st = p.status;
+    const ended = endedWith(terminals().find((x) => x.address === p.terminal));
+    const st = ended === null ? p.status : null;
     const loc = p.page ? "" : tilde(p.cwd, home());
     const menu = () => {
       const b = this.menuAt;
@@ -75,6 +76,7 @@ export default class DactylPaneHeader extends View {
       .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(st === "failed", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.failed)))
+      .when(ended !== null, (el) => el.child(div().flex_none().text_size(11.5).text_color(ended ? t.failed : t.muted).child(endedText(ended))))
       .when(this.hovered, (el) => el
         .child(this.button(t, `dh-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }, "Split right"))
         .child(this.button(t, `dh-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }, "Split down"))

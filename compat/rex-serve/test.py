@@ -4,7 +4,7 @@
   DCORE=path REX=path python3 -B test.py
 """
 import fcntl, importlib.machinery, importlib.util, json, os, pty, re, select, shutil, signal, socket, stat
-import struct, subprocess, sys, tempfile, termios, time, zlib
+import struct, subprocess, sys, tempfile, termios, threading, time, types, zlib
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 DCORE = os.environ.get("DCORE") or shutil.which("dcore") or os.path.expanduser("~/.local/bin/dcore")
@@ -825,6 +825,35 @@ try:
     read_until(data, seen, mark)
     again.call("com.superlogical.terminal.write", {"session_id": sid, "block_id": blocks["two"], "args": {"data": "exit 3\r"}})
     check("child_exited", read_until(data, seen, b'"type":"child_exited","exit_code":3'), bytes(seen[-300:]))
+
+    layout = load(os.path.join(HERE, "..", "rex-lua", "rexlayout.py"), "rexlayout")
+    first = rpc("terminal.get", {"terminal": "t1"})["labels"]
+    kept = rpc("terminal.run", {"argv": layout.held(["sh", "-c", "read x; seq 20000; echo last-line; exit 5"], DCORE), "no_parent": True, "rm": True,
+                                "labels": dict({k: first[k] for k in ("herdr.space", "herdr.tab")}, **{"rex.label": "kept", "rex.keep_open": "1"})})
+    find = lambda: next((b["block_id"] for w in again.call("session.view", {"session_id": sid})["windows"]
+                         for b in w["layers"][0]["blocks"] if b["label"] == "kept"), None)
+    data, mark, seen = stream_of(again, sid, wait(find))
+    read_until(data, seen, mark)
+    rpc("terminal.keys", {"terminal": kept["address"], "keys": ["enter"]})
+    check("child_exited of one kept open", read_until(data, seen, b'"type":"child_exited","exit_code":5'), bytes(seen[-300:]))
+    check("after its last output", 0 <= seen.find(b"last-line") < seen.find(b'"type":"child_exited"'), bytes(seen[-300:]))
+    check("which stays in its session", find())
+    data, mark, seen = stream_of(again, sid, find())
+    check("a stream opened later says so too", read_until(data, seen, b'"type":"child_exited","exit_code":5'), bytes(seen[-300:]))
+    check("after the screen it left", 0 <= seen.find(b"last-line") < seen.find(b'"type":"child_exited"'), bytes(seen[:300]))
+    check("which is still there to read", "last-line" in rpc("terminal.read", {"terminal": kept["address"]}).get("text", ""))
+    rexd = load(os.path.join(HERE, "dactyl-rexd"), "dactyl_rexd")
+    late = types.SimpleNamespace(guard=threading.Lock(), model=types.SimpleNamespace(
+        blocks={"b": {"id": "b", "rec": {"state": "finished", "exit_code": 5}}}))
+    told = types.SimpleNamespace(got=b"", send=lambda op, data: setattr(told, "got", told.got + data))
+    stream = rexd.Stream(late, told)
+    stream.block, stream.nonce, stream.resize = {"id": "b"}, 1, lambda *size: None
+    stream.attach = types.SimpleNamespace(frames=lambda: iter([(rexd.DATA, b"last-line")]), consumed=lambda n: None)
+    threading.Thread(target=stream.pump, args=(1, {"cols": 80, "rows": 24, "state": "live"}), daemon=True).start()
+    check("an end between opening a stream and listing it is told", wait(lambda: b'"exit_code":5' in told.got, 2), told.got)
+    stream.done.set()
+    dcore("kill", kept["address"])
+    check("until it is closed", wait(lambda: not find()))
 
     print("# as a remote client arrives: rex wrapper, stand-in ssh")
     os.makedirs(HOME + "/.local/bin")
