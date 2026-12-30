@@ -724,6 +724,7 @@ sleep 0.8
 lacks "keep-open block is not closed by its exit" "$(grep "$BKE\"" "$D/events-all.log")" "block_closed"
 "${NOAPP[@]}" "$REX" events --all --json >"$D/events-late.log" 2>&1 &
 EL=$!
+BG+=($EL)
 sleep 1
 R block close "$BKE"
 sleep 0.6
