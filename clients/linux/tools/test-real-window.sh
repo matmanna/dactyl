@@ -79,6 +79,9 @@ until_status() {
 mkdir -p "$D/bin" "$D/stub" "$D/run" "$D/tmp" "$H" "$A/dactyl"
 chmod 700 "$D/run"
 cp "$DACTYL_HERDR_APP" "$D/bin/herdr-app"
+# as install.sh does. a copy it has already changed is taken as it is
+names="$REPO/clients/linux/setup/names.py"
+grep -q "Dactyl has no server" "$D/bin/herdr-app" || python3 -I "$names" apply "linux-$(uname -m)" "$D/bin/herdr-app" || exit 1
 cp "$DACTYL_CORE" "$D/bin/dactyl-core"
 ln -s dactyl-core "$D/bin/dcore"
 printf '#!/bin/sh\nexit 0\n' >"$D/stub/systemctl"
@@ -111,6 +114,13 @@ until_status "s['overlays'].count('dactyl-whats-new') == 1" || fail "the card st
 app do overlay.close >/dev/null
 until_status "s['overlays'] == []" || fail "the card came back"
 no_errors "after what's new"
+
+step "the maker's name is gone from the window app's views"
+left() { grep -rnw Herdr "$A/frame" "$A/mods" --include='*.js' | grep -v "^$A/mods/dactyl-" | grep -vE '^[^:]*:[0-9]*: *(//|\*|/\*)' || true; }
+for _ in $(seq 40); do [ -z "$(left)" ] && break; sleep 0.25; done
+[ -z "$(left)" ] || fail "still there: $(left)"
+grep -q dactyl-welcome "$A/frame/welcome/main.js" || fail "the welcome screen is not Dactyl's"
+no_errors "after the names were changed"
 
 step "check each mod"
 for mod in "$REPO"/clients/linux/mods/*/; do

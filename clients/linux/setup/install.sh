@@ -50,7 +50,6 @@ echo "Installing Dactyl theme/layout/mods into $APP_HOME"
 OWN=--own-home
 [ "$APPLY" -eq 0 ] || OWN=
 python3 -I "$HERE/setup/assets.py" "$APP_HOME" $OWN
-python3 "$HERE/setup/rebrand.py" "$APP_HOME"
 
 # Only the real home touches herdr-core config (restore_screen = true, D10).
 if [ "$APPLY" -eq 1 ] && command -v hc >/dev/null 2>&1; then

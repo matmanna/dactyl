@@ -290,7 +290,7 @@ export default class DactylSettings extends View {
       words: "phone mobile iphone remote ssh",
     });
     add("machines", "edit_machines", "Rename, update or remove", button("Open", (cx) => this.command(cx, "app.settings", { section: "machines" })),
-      { note: "In Herdr's settings", words: "manage machine delete" });
+      { note: "In More settings", words: "manage machine delete" });
 
     const info = this.update;
     const newer = info?.available;
@@ -320,7 +320,7 @@ export default class DactylSettings extends View {
     }), { words: "telemetry privacy analytics tracking" });
     add("about", "shared_what", "What is shared", button("Open page", (cx) => cx.open_url(DETAILS_URL)), { words: "telemetry privacy" });
     add("about", "diagnostics", "Diagnostics", button("Open", (cx) => this.command(cx, "mod.open", { name: "dactyl-diagnostics" })), { words: "logs errors troubleshooting" });
-    add("about", "herdr", "Herdr settings", button("Open", (cx) => this.command(cx, "app.settings")), { note: "Other layouts and everything not listed here", words: "advanced" });
+    add("about", "herdr", "More settings", button("Open", (cx) => this.command(cx, "app.settings")), { note: "Other layouts and everything not listed here", words: "advanced" });
     return systemRows(this, rows, add);
   }
 

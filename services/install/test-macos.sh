@@ -169,7 +169,18 @@ case "\${1:-}" in
   do) [ "\$2" != app.quit ] || rm -f "\$open" ;;
   "") echo "\$\$ \$(ps -o sid= -p \$\$) \$HERDR_CORE_DIRS" >"\$open"; while [ -f "\$open" ]; do sleep 0.1; done ;;
 esac
-# Next LayoutHide HerdrHide OthersQuit HerdrNew Tab pane.split:rightWelcome to HerdrSend Feedback...
+EOF
+  # the texts of the real program that macapp.py changes
+  python3 -I - "$REPO/clients/linux/setup" >>"$w/app/Herdr.app/Contents/MacOS/Herdr" <<'EOF'
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import names
+body = b"exit\n"
+# some texts are part of longer ones
+for old, _, times in sorted(names.texts("macos-aarch64"), key=lambda t: -len(t[0])):
+    body += (old + b"\n") * (times - body.count(old))
+sys.stdout.buffer.write(body)
 EOF
   python3 -I - "$w/app/Herdr.app/Contents" "$2" <<'EOF'
 import os, plistlib, sys
@@ -300,6 +311,7 @@ eq "its identifier" "$(info "$WINDOW" CFBundleIdentifier)" dev.dactyl.app
 eq "its icon is Dactyl's" "$(cmp "$WINDOW/Contents/Resources/Dactyl.icns" "$REPO/clients/linux/assets/dactyl.icns" && echo same)" same
 hasnt "permission prompts do not name Herdr" "$(info "$WINDOW" NSCameraUsageDescription)" Herdr
 hasnt "and neither do the menus" "$(grep -a -o -E 'Hide.{0,8}Hide Others.{10}|.{16}Send Feedback' "$WINDOW/Contents/MacOS/Dactyl")" Herdr
+hasnt "nor the screen for a missing server" "$(grep -a -o -E 'Herdr needs herdr-core|Update herdr-core' "$WINDOW/Contents/MacOS/Dactyl" || true)" erdr
 eq "the maker's licence is with it, and a note that it was changed" \
   "$(there "$WINDOW/Contents/Resources/LICENSE")$(there "$WINDOW/Contents/Resources/THIRD-PARTY-NOTICES")$(there "$WINDOW/Contents/Resources/CHANGED")" yesyesyes
 has "macos starts it with Dactyl's home" "$(info "$WINDOW" LSEnvironment)" "'HERDR_APP_HOME': '$A'"

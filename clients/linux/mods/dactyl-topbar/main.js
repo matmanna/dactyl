@@ -27,6 +27,7 @@ import { DragHold, openHeld } from "./dactyl-hold.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
+import { useOwnName } from "./names.js";
 
 const DECK_H = 20;
 
@@ -104,7 +105,6 @@ function winButton(t, id, label, action, danger = false) {
 
 export default class DactylTopbar extends View {
   init(_props, cx) {
-    // it says Herdr until a mod sets it
     if (!checking()) setWindowTitle("Dactyl");
     forgetPopups();
     repeat(cx, 450, (cx) => {
@@ -138,6 +138,7 @@ export default class DactylTopbar extends View {
     this.tabScroll = ScrollHandle.new();
     watchUserPrograms(cx);
     watchServers(cx);
+    cx.spawn(useOwnName);
     // each of these runs a command at once, which puts off the first drawing of the terminal
     cx.spawn(async (cx) => {
       await cx.sleep(1000);

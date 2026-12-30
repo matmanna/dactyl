@@ -1,5 +1,5 @@
 // floating layers plugins open with session.new_layer. compat/rex-lua/rexlayers.py writes them on their terminals' labels
-import { openOverlay, closeOverlay, terminals, spaces, focused, layout, shared, setShared, run, checking } from "herdr";
+import { openOverlay, closeOverlay, terminals, spaces, focused, layout, shared, setShared, run, checking, settings } from "herdr";
 
 export const CLOSED = "dactyl.layers.closed";
 const LABEL = "rex.layer";
@@ -56,10 +56,11 @@ export function areaOf(node, rect) {
   return null;
 }
 
-export function frameOf(bounds, area) {
+// area is in px before zoom, as the layout's sizes and an overlay's own are. an overlay's place is in window px
+export function frameOf(bounds, area, zoom = 1) {
   const [x, y, w, h] = bounds;
   return {
-    at: { x: Math.round(area.x + x * area.w), y: Math.round(area.y + y * area.h) },
+    at: { x: Math.round((area.x + x * area.w) * zoom), y: Math.round((area.y + y * area.h) * zoom) },
     width: Math.max(120, Math.round(w * area.w)), height: Math.max(80, Math.round(h * area.h)),
   };
 }
@@ -82,14 +83,14 @@ export function layoutOf(layer) {
 }
 
 // what to close and what to open for the layers a tab shows. open: id -> { overlay, sig, focus }
-export function plan(layers, tab, open, area, now) {
+export function plan(layers, tab, open, area, now, zoom = 1) {
   const wanted = layers.filter((l) => l.window === tab && l.state !== "minimized");
   const close = [];
   const start = [];
   for (const [id, o] of open) if (!wanted.some((l) => l.id === id)) close.push([id, o.overlay]);
   let above = false;
   for (const l of wanted) {
-    const frame = frameOf(l.bounds, area);
+    const frame = frameOf(l.bounds, area, zoom);
     const sig = JSON.stringify([frame, l.terminals, l.root ?? null, l.order ?? 0]);
     const was = open.get(l.id);
     const asks = (l.focus ?? 0) > (was?.focus ?? 0) && now - l.focus < FRESH;
@@ -127,21 +128,22 @@ export class Layers {
       for (const [id, o] of this.open) if (o.overlay === closed) this.open.set(id, { ...o, overlay: null, sig: null, keyboard: false });
     }
     const size = globalThis.window?.viewport_size?.();
-    const area = size && areaOf(layout(), { x: 0, y: 0, w: size.width, h: size.height });
+    const zoom = Number(settings()?.zoom) || 1;
+    const area = size && areaOf(layout(), { x: 0, y: 0, w: size.width / zoom, h: size.height / zoom });
     if (!area) return;
-    const { close, start } = plan(layers, tab, this.open, area, Date.now());
+    const { close, start } = plan(layers, tab, this.open, area, Date.now(), zoom);
     if ((!close.length && !start.length) || this.waiting) return;
     this.waiting = true;
     // a program that ended closes its overlay before its terminal leaves the list
     cx.timer.after(this.open.size && start.some((s) => this.open.get(s.layer.id)?.sig === null) ? SETTLE : 0, (cx) => {
       this.waiting = false;
-      this.apply(area);
+      this.apply(area, zoom);
       cx.notify();
     });
   }
 
-  apply(area) {
-    const { close, start } = plan(layersOf(terminals()), focused()?.tab, this.open, area, Date.now());
+  apply(area, zoom) {
+    const { close, start } = plan(layersOf(terminals()), focused()?.tab, this.open, area, Date.now(), zoom);
     for (const [id, overlay] of close) {
       this.open.delete(id);
       if (overlay) closeOverlay(overlay);

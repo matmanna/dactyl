@@ -37,6 +37,7 @@ mods() {
   node clients/linux/tools/test-layers.mjs
   node clients/linux/tools/test-menus.mjs
   node clients/linux/tools/test-motion.mjs
+  node clients/linux/tools/test-names.mjs
   node clients/linux/tools/test-settings.mjs
   node clients/linux/tools/test-settings-blocks.mjs
   node clients/linux/tools/test-plugins.mjs

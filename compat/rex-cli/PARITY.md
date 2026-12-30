@@ -84,7 +84,7 @@ flags
 | --- | --- | --- |
 | `new -H, --host` | works | ran against the stand-in machine |
 | `new -c, --cwd` | works | default is the folder rex runs in |
-| `new --keep-open` | works | the ended terminal stays listed and readable |
+| `new --keep-open` | works | the ended terminal stays listed and readable, and its pane stays in the window. not the pane of one on another machine |
 | `new --shell` | works | `sh`, `bash`, `zsh` and `fish` ran. `none` starts COMMAND directly. another shell name starts COMMAND directly |
 | `new --interactive` | partial | adds `-i` to the shell; that the shell then read its startup files was not checked |
 | `new --env` | works | `NAME=VALUE` and `NAME` |

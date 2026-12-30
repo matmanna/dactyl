@@ -367,6 +367,9 @@ def main(d):
     has("install says how to update", out, "dactyl update")
     eq("the version is recorded", p.version(), "0.1.0-beta.9")
     eq("the shortcut is there", p.shortcut.exists(), True)
+    eq("the mod that gives the window its name is there",
+       (p.home / "mods/dactyl-topbar/names.js").read_bytes(), (REPO / "clients/linux/mods/dactyl-topbar/names.js").read_bytes())
+    eq("and the window app is the file its maker signed", sha(p.share / "app/herdr-app.exe"), sha(release.exe("herdr-app 0.1.1")))
     eq("--installed", p.dactyl("update", "--installed"), (0, "0.1.0-beta.9\r\n"))
     has("nothing newer", p.dactyl("update")[1], "is the latest")
     eq("update.ps1 itself fails on an unknown option", p.script(p.share / "update.ps1", "--chekc")[0], 1)

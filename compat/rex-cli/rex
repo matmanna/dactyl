@@ -333,7 +333,7 @@ class Core:
                 continue
             if "error" in reply:
                 raise rpc_fail(reply["error"])
-            return reply.get("result")
+            return rexlayout.settle(reply.get("result"))
 
     def notifications(self, deadline=None):
         while True:
@@ -661,6 +661,9 @@ def spawn(ctx, opts, command, space, tab, session_label=None, window_label=None,
     argv, wrapped = rexlayout.shell_argv(command, opts.get("shell"), opts.get("interactive"), remote=bool(host))
     if not wrapped:
         ctx.note("this program cannot wrap a command in that shell; starting the command directly")
+    dcore = shutil.which(ctx.dcore) if opts.get("keep_open") and not host and argv and shutil.which(argv[0]) else None
+    if dcore:
+        argv, params["rm"] = rexlayout.held(argv, os.path.abspath(dcore)), True
     if argv:
         params["argv"] = argv
     if host:
@@ -750,6 +753,10 @@ def wait_exit(ctx, addr, deadline):
                 continue
             if p.get("type") in ("finished", "lost"):
                 return exit_payload(p.get("data") or {})
+            if p.get("type") == "labels":
+                code = rexlayout.ended(dict(rec, **(p.get("data") or {})))
+                if code is not None:
+                    return exit_payload({"exit_code": code})
             if p.get("type") == "removed":
                 return {"exit_code": 1}, 1
         return None, FAILED
@@ -910,7 +917,8 @@ def end_blocks(ctx, blocks):
             rexlayout.drop(ctx.core.call, b["addr"])
     blocks = [b for b in blocks if not b["rec"].get("away")]
     for b in blocks:
-        if b["live"]:
+        # a kept one that ended still has a shell that shows its last screen
+        if b["live"] or rexlayout.L_ENDED in (b["rec"].get("labels") or {}):
             try:
                 ctx.core.call("terminal.kill", {"terminal": b["addr"]})
             except Fail as e:
@@ -2499,7 +2507,7 @@ def cmd_events(ctx, opts, pos, command):
     pwds, joined = {}, set()
     known = {}
     for rec in snap.get("terminals", []):
-        if rec.get("state") == "live":
+        if rec.get("state") == "live" or (rec.get("labels") or {}).get(L_KEEP) == "1":
             known[rec["address"]] = rec
 
     def out(kind, payload, space=None, ident="", detail=""):
@@ -2597,6 +2605,8 @@ def cmd_events(ctx, opts, pos, command):
                 out("block_created", base(addr, data), space, addr)
             elif kind in ("finished", "removed") and addr in known:
                 kept = kind == "finished" and labels.get(L_KEEP) == "1"
+                if kept and rec.get("state") == "finished" and rexlayout.L_ENDED in labels:
+                    continue
                 if not kept:
                     del known[addr]
                 if not space:
@@ -2620,7 +2630,7 @@ def cmd_events(ctx, opts, pos, command):
                     term(addr, "title_changed", {"title": data.get("title")}, space)
                 elif kind == "size":
                     term(addr, "size_changed", {"columns": data.get("cols"), "rows": data.get("rows")}, space)
-                elif kind == "foreground":
+                elif kind == "foreground" and rec.get("state") != "finished":
                     old = (rec.get("foreground") or {}).get("cwd")
                     rec["foreground"] = data or None
                     term(addr, "process_changed", {"foreground": data or None}, space)
@@ -2640,6 +2650,10 @@ def cmd_events(ctx, opts, pos, command):
                             out("window_label_changed", {"window_id": "window:" + tab, "label": label or ""}, space,
                                 short("window:" + tab))
                     rec["labels"] = new
+                    code = rexlayout.ended(rec)
+                    if code is not None:
+                        rec.update(state="finished", exit_code=code)
+                        term(addr, "child_exited", exit_payload(rec)[0], space)
     finally:
         stream.close()
 
@@ -3709,7 +3723,7 @@ COMMANDS = {
     ("apps", "add"): (cmd_in("appaccess", "add"), spec("--allow= --session=* --folder=* --json!"), "NAME [--allow read|type|full] [--session S] [--folder DIR]", "let an app in and give its token once, in a private file when run in a terminal"),
     ("apps", "change"): (cmd_in("appaccess", "change"), spec("--allow= --session=* --folder=* --anywhere! --without-token!"), "NAME|--without-token [--allow read|type|full] [--session S] [--folder DIR] [--anywhere]", "change what an app may do, at once"),
     ("apps", "revoke"): (cmd_in("appaccess", "revoke"), spec("--without-token!"), "NAME|--without-token", "take an app's access away, at once"),
-    ("plugin", "add"): (cmd_in("pluginmanager", "add"), spec("--yes! --off! --commit= --json!"), "LINK|OWNER/REPO[@REF] [--yes] [--off]", "show what a plugin does, ask, then add it and turn it on"),
+    ("plugin", "add"): (cmd_in("pluginmanager", "add"), spec("--yes! --off! --commit= --json!"), "LINK|OWNER/REPO[@REF]|FOLDER [--yes] [--off]", "show what a plugin does, ask, then add it and turn it on"),
     ("plugin", "check"): (cmd_in("pluginmanager", "check"), spec("--commit= --json!"), "FOLDER|LINK|OWNER/REPO", "say what a plugin adds, runs and is missing here, without running it"),
     ("plugin", "list"): (cmd_in("pluginmanager", "list"), spec("--tried! --json!"), "[--tried]", "list plugins and the ones a rex setup brought, or published ones that were tried in dactyl"),
     ("plugin", "info"): (cmd_in("pluginmanager", "info"), spec("--json!"), "NAME", "show a plugin's source, commit, state and what it adds"),
