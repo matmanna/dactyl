@@ -24,6 +24,8 @@ H="$D/h"
 BIN="$H/.local/bin"
 SHARE="$H/.local/share/dactyl"
 A="$H/.herdr-app-dactyl"
+WINDOW="$H/Applications/Dactyl.app"
+NOTIFIER="$SHARE/notifier/Dactyl.app"
 PASS=0
 SERVER=""
 
@@ -107,6 +109,12 @@ else
     ln -s "$path" "$TOOLS/$tool"
   done
   printf '#!/bin/bash\nexec /bin/bash --posix "$@"\n' >"$TOOLS/sh"
+  # signs nothing, and tells what it was asked
+  cat >"$TOOLS/codesign" <<EOF
+#!/bin/bash
+echo "\$*" >>"$D/signed"
+if [ "\$1" = -d ]; then echo '<plist version="1.0"><dict/></plist>'; fi
+EOF
   # unpacks xz without an xz command, as macos does
   tar="$(command -v bsdtar || command -v tar)"
   printf '#!/bin/bash\nPATH=/usr/bin:/bin exec %s "$@"\n' "$tar" >"$TOOLS/tar"
@@ -115,7 +123,7 @@ else
 case "${1:-}" in -m) cat "${0%/*}/../machine" ;; *) echo Darwin ;; esac
 EOF
   echo arm64 >"$D/machine"
-  chmod +x "$TOOLS/sh" "$TOOLS/tar" "$TOOLS/uname"
+  chmod +x "$TOOLS/sh" "$TOOLS/tar" "$TOOLS/uname" "$TOOLS/codesign"
   DIST="$D/dist"
   mkdir -p "$DIST/core" "$DIST/app" "$DIST/client"
 fi
@@ -127,6 +135,9 @@ run() {
 dactyl() { run "$BIN/dactyl" "$@"; }
 app() { run env HERDR_APP_HOME="$A" "$SHARE/app/herdr-app" "$@"; }
 recorded() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SHARE/release.json" "$1"; }
+
+# info <app> <key>: from its Info.plist
+info() { python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1] + "/Contents/Info.plist", "rb")).get(sys.argv[2], ""))' "$1" "$2"; }
 
 # standins <core version> <app version>: release files in the form build-dist.sh gives them
 standins() {
@@ -155,7 +166,21 @@ case "\${1:-}" in
   do) [ "\$2" != app.quit ] || rm -f "\$open" ;;
   "") echo "\$\$ \$(ps -o sid= -p \$\$) \$HERDR_CORE_DIRS" >"\$open"; while [ -f "\$open" ]; do sleep 0.1; done ;;
 esac
+# Next LayoutHide HerdrHide OthersQuit HerdrNew Tab
 EOF
+  python3 -I - "$w/app/Herdr.app/Contents" "$2" <<'EOF'
+import os, plistlib, sys
+contents, version = sys.argv[1:]
+os.makedirs(contents + "/Resources", exist_ok=True)
+for name in ("Herdr.icns", "LICENSE", "THIRD-PARTY-NOTICES"):
+    open(contents + "/Resources/" + name, "w").write(name)
+plistlib.dump(dict(CFBundleExecutable="Herdr", CFBundleIdentifier="dev.herdr.app", CFBundleName="Herdr", CFBundleDisplayName="Herdr", CFBundleIconFile="Herdr",
+                   CFBundleShortVersionString=version, NSCameraUsageDescription="Programs in Herdr can use the camera.", LSEnvironment={}), open(contents + "/Info.plist", "wb"))
+EOF
+  mkdir -p "$w/notifier/Dactyl.app/Contents/MacOS"
+  printf '#!/bin/bash\nprintf "%%s|" "$@" >>"%s/posted"\n' "$D" >"$w/notifier/Dactyl.app/Contents/MacOS/Dactyl"
+  chmod +x "$w/notifier/Dactyl.app/Contents/MacOS/Dactyl"
+  tar -C "$w/notifier" -czf "$DIST/app/notifier.tar.gz" Dactyl.app
   chmod +x "$w/core/dactyl-core" "$w/app/Herdr.app/Contents/MacOS/Herdr"
   cp "$w/core/dactyl-core" "$w/core/Dactyl Core.app/Contents/MacOS/"
   tar -C "$w/core" -czf "$DIST/core/core.tar.gz" dactyl-core "Dactyl Core.app"
@@ -167,7 +192,7 @@ dist, core, app = sys.argv[1:]
 def entry(name):
     return {"url": "http://x/releases/" + name, "sha256": hashlib.sha256(open(f"{dist}/{name}", "rb").read()).hexdigest()}
 json.dump({"version": core, "targets": {"macos-aarch64": entry("core/core.tar.gz")}}, open(dist + "/core/latest.json", "w"))
-json.dump({"version": app, "targets": {"macos-aarch64": entry("app/app.tar.xz")}}, open(dist + "/app/beta.json", "w"))
+json.dump({"version": app, "targets": {"macos-aarch64": entry("app/app.tar.xz")}, "shims": {"macos-aarch64": entry("app/notifier.tar.gz")}}, open(dist + "/app/beta.json", "w"))
 json.dump({"version": "0", **entry("client/client.tar.gz")}, open(dist + "/client/beta.json", "w"))
 EOF
   cp "$REPO/core/distribution/install.sh" "$DIST/core/"
@@ -257,7 +282,7 @@ step "install"
 publish 0.9.1
 out="$(run env DACTYL_MACOS=1 sh "$SITE/install.sh")" || { echo "$out"; fail "the install stopped"; }
 echo "$out"
-has "it says how to open it" "$out" "to open Dactyl, run: $BIN/dactyl-app"
+has "it says how to open it" "$out" "open Dactyl from the Applications folder in your home or with spotlight, or run: $BIN/dactyl-app"
 hasnt "nothing about vulkan" "$out" vulkan
 eq "the version is recorded" "$(recorded version)" 0.9.1
 eq "no linux app menu entry" "$(there "$H/.local/share/applications")" no
@@ -266,7 +291,17 @@ eq "dactyl-core is the app bundle" "$(there "$H/.local/share/dactyl-core/active/
 has "dactyl-core runs" "$(run "$BIN/dactyl-core" --version)" "dcore "
 has "and dcore" "$(run "$BIN/dcore" --version)" "dcore "
 has "the window app runs" "$(app --version)" "herdr-app "
-eq "it is not in a folder called Herdr.app" "$(there "$SHARE/app/Dactyl.app")$(there "$SHARE/app/Herdr.app")" yesno
+eq "it is in the person's Applications, as Dactyl" "$(there "$WINDOW")$(find "$SHARE/app" -name '*.app')" yes
+for key in CFBundleName CFBundleDisplayName CFBundleExecutable CFBundleIconFile; do eq "$key" "$(info "$WINDOW" "$key")" Dactyl; done
+eq "its identifier" "$(info "$WINDOW" CFBundleIdentifier)" dev.dactyl.app
+eq "its icon is Dactyl's" "$(cmp "$WINDOW/Contents/Resources/Dactyl.icns" "$REPO/clients/linux/assets/dactyl.icns" && echo same)" same
+hasnt "permission prompts do not name Herdr" "$(info "$WINDOW" NSCameraUsageDescription)" Herdr
+hasnt "and neither do the menus" "$(grep -a -o 'Hide.\{0,8\}Hide Others.\{12\}' "$WINDOW/Contents/MacOS/Dactyl")" Herdr
+eq "the maker's licence is with it, and a note that it was changed" \
+  "$(there "$WINDOW/Contents/Resources/LICENSE")$(there "$WINDOW/Contents/Resources/THIRD-PARTY-NOTICES")$(there "$WINDOW/Contents/Resources/CHANGED")" yesyesyes
+has "macos starts it with Dactyl's home" "$(info "$WINDOW" LSEnvironment)" "'HERDR_APP_HOME': '$A'"
+has "and with the window app's updates off" "$(info "$WINDOW" LSEnvironment)" "'HERDR_APP_NO_UPDATE': '1'"
+eq "the notifier is there" "$(there "$NOTIFIER/Contents/MacOS/Dactyl")" yes
 has "the dactyl command runs" "$(dactyl version)" "rex "
 eq "and is linked twice" "$(readlink "$BIN/dactyl")" "$(readlink "$BIN/rex")"
 has "it knows how it was installed" "$(dactyl update)" "0.9.1 is the latest"
@@ -274,13 +309,15 @@ has "claude code has its hook" "$(cat "$H/.claude/settings.json")" claude-resume
 
 if [ -n "$MAC" ]; then
   step "signatures"
-  for bundle in "$SHARE/app/Dactyl.app" "$H/.local/share/dactyl-core/active/Dactyl Core.app"; do
+  for bundle in "$WINDOW" "$NOTIFIER" "$H/.local/share/dactyl-core/active/Dactyl Core.app"; do
     codesign --verify --deep --strict "$bundle" || fail "the signature of $bundle does not verify"
     codesign -dvv "$bundle" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Signature)' || true
     eq "no quarantine mark on ${bundle##*/}" "$(xattr -r "$bundle" | grep -c com.apple.quarantine || true)" 0
     # only told, not checked: whether gatekeeper would open it had a browser downloaded it
     spctl --assess --type execute --verbose=2 "$bundle" 2>&1 || true
   done
+  allowed="$(codesign -d --entitlements - --xml "$WINDOW" 2>/dev/null)"
+  for right in cs.allow-jit device.audio-input device.camera automation.apple-events; do has "it may still ask for $right" "$allowed" "com.apple.security.$right"; done
 
   step "resume reporter"
   agent="$H/Library/LaunchAgents/dev.dactyl.agent-resume.plist"
@@ -320,6 +357,7 @@ publish 0.9.2
 out="$(dactyl update)" || { echo "$out"; fail "the update stopped"; }
 has "it finishes" "$out" "updated from 0.9.1"
 hasnt "an unchanged window app is not downloaded" "$out" "downloading the window app"
+eq "and is still there" "$(info "$WINDOW" CFBundleIdentifier)$(there "$NOTIFIER")" dev.dactyl.appyes
 eq "an unchanged dactyl-core is left alone" "$(cat "$D/bundles" 2>/dev/null || true)" "$before"
 eq "the new version is recorded" "$(recorded version)" 0.9.2
 eq "edited shortcuts are kept" "$(python3 -c 'import json, sys; k = json.load(open(sys.argv[1]))["global"]; print(k["cmd-j"], k["f2"])' "$A/keys.json")" "tab.new space.new"
@@ -336,6 +374,20 @@ else
   dactyl update >/dev/null
   eq "a changed dactyl-core is replaced" "$(run "$BIN/dactyl-core" --version)" "dcore 0.1.24"
   eq "and a changed window app" "$(app --version)" "herdr-app 0.1.22"
+  eq "which is Dactyl again" "$(info "$WINDOW" CFBundleName) $(info "$WINDOW" CFBundleShortVersionString)" "Dactyl 0.1.22"
+  rm -rf "$WINDOW"
+  publish 0.9.4
+  dactyl update >/dev/null
+  eq "a removed app comes back" "$(app --version)" "herdr-app 0.1.22"
+  mv "$WINDOW" "$D/ours.app"
+  mkdir -p "$WINDOW/Contents"
+  publish 0.9.5
+  has "another app of that name is left alone" "$(dactyl update || true)" "is another app"
+  eq "with nothing changed" "$(recorded version)$(find "$WINDOW" -type f)" 0.9.4
+  rm -rf "$WINDOW"
+  mv "$D/ours.app" "$WINDOW"
+  run sh "$A/mods/dactyl-toast/notify-mac.sh" --wait t1 t1 title body >/dev/null
+  eq "a notification goes through the notifier" "$(cat "$D/posted")" "post|t1|title|body|$A|t1|"
   # the same script told that it is on macos, on a new home and then again on that home
   mkdir "$D/keys"
   for _ in 1 2; do
@@ -374,6 +426,56 @@ else
   done
   [ "$pink" -ge 10 ] || fail "the terminal was not drawn (${pink}% of the window)"
   echo "terminal drawn: ${pink}% of the window"
+
+  step "opened as macos opens an app"
+  shut() { app do app.quit >/dev/null || true; for _ in $(seq 50); do app status >/dev/null || break; sleep 0.2; done; }
+  shut
+  # macos starts it without this shell's environment, so the scratch home has to be told
+  begin() { open --env HOME="$H" --env DC_SESSION=mt --env SHELL="$D/paint.sh" "$WINDOW"; }
+  begin
+  for _ in $(seq 60); do app status >/dev/null && break; sleep 1; done
+  app status >"$D/status" || { tail -n 40 "$A/app.log" || true; fail "the window does not answer"; }
+  eq "it has Dactyl's layout and no errors" "$(python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); print(s["layout"], s["errors"])' "$D/status")" "dactyl []"
+  app do overlay.close >/dev/null || true
+  # its processes, by the program they run
+  open_now() { ps -ax -o pid= -o comm= | W="$WINDOW/" awk 'index($0, ENVIRON["W"]) { print $1 }'; }
+  pid="$(open_now)"
+  eq "it is one process" "$(echo "$pid" | wc -w | tr -d ' ')" 1
+  eq "called Dactyl" "$(basename "$(ps -o comm= -p "$pid")")" Dactyl
+  asn="$(lsappinfo find pid="$pid")"
+  about="$(lsappinfo info -long "$asn" | grep -E '"(CFBundle(Display)?Name|CFBundleIdentifier|LSDisplayName|LSExecutableFileName)"')"
+  echo "$about"
+  hasnt "launch services does not call it Herdr" "$(echo "$about" | tr '[:upper:]' '[:lower:]')" herdr
+  events() { osascript -e "tell application \"System Events\" to $1"; }
+  dock="$(events 'tell process "Dock" to get name of every UI element of list 1')"
+  has "it is in the dock" "$dock" Dactyl
+  hasnt "and not as Herdr" "$dock" Herdr
+  menus="$(events "tell (first process whose unix id is $pid) to get name of every menu item of menu 1 of every menu bar item of menu bar 1" || true)
+$(events "tell (first process whose unix id is $pid) to get {name of every menu bar item of menu bar 1, name of every window}" || true)"
+  echo "$menus"
+  has "its menus can be read" "$menus" "Hide Others"
+  hasnt "no menu or window title says Herdr" "$menus" Herdr
+  if [ -n "$OUT" ]; then screencapture -x "$OUT/opened.png" || true; fi
+  begin
+  sleep 3
+  eq "opening it again starts no second one" "$(open_now)" "$pid"
+
+  step "a click on a notification"
+  first="$(app do space.new | python3 -c 'import json, sys; print(json.load(sys.stdin)["terminal"])')"
+  app do space.new >/dev/null
+  focused() { app status | python3 -c 'import json, sys; print(json.load(sys.stdin)["space"])'; }
+  other="$(focused)"
+  front() { events 'get unix id of first process whose frontmost is true'; }
+  open -a TextEdit
+  sleep 3
+  [ "$(front)" != "$pid" ] || echo "TextEdit did not come to the front"
+  run "$NOTIFIER/Contents/MacOS/Dactyl" focus "$A" "$first"
+  sleep 2
+  eq "the window is in front" "$(front)" "$pid"
+  [ "$(focused)" != "$other" ] || fail "the terminal that sent it is not the focused one"
+  PASS=$((PASS + 1))
+  eq "a terminal that is gone is an error" "$(run "$NOTIFIER/Contents/MacOS/Dactyl" focus "$A" t999 >/dev/null && echo yes || echo no)" no
+  osascript -e 'tell application "TextEdit" to quit' || true
 fi
 
 step "uninstall"
@@ -389,6 +491,7 @@ eq "claude code's settings are as before" "$(cat "$H/.claude/settings.json")" "$
 # macos keeps its own notes about an app in Library
 left="$(cd "$H" && find . ! -type d ! -path './.config/dactyl-core/*' ! -path './.local/state/dactyl-core/*' ! -path './.claude/settings.json' ! -path './Library/*')"
 eq "nothing else is left" "$left" ""
+eq "and Applications is gone when it is empty" "$(there "$H/Applications")" no
 for _ in $(seq 50); do [ -z "$(mine)" ] && break; sleep 0.2; done
 eq "and nothing is running" "$(mine)" ""
 

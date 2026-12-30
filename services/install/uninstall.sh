@@ -72,6 +72,19 @@ for name in dactyl rex; do
   fi
 done
 gone "$bin/dactyl-app"
+# only the app the installer made, and what macos keeps about it
+app=$HOME/Applications/Dactyl.app
+if [ -f "$app/Contents/Info.plist" ] && grep -q '<string>dev\.dactyl\.app</string>' "$app/Contents/Info.plist"; then
+  for id in dev.dactyl.app dev.dactyl.notifier; do
+    if command -v tccutil >/dev/null 2>&1; then tccutil reset All "$id" >/dev/null 2>&1 || true; fi
+    gone "$HOME/Library/Preferences/$id.plist"
+    gone "$HOME/Library/Saved Application State/$id.savedState"
+    gone "$HOME/Library/Caches/$id"
+    gone "$HOME/Library/HTTPStorages/$id"
+  done
+  gone "$app"
+  rmdir "$HOME/Applications" 2>/dev/null || true
+fi
 if [ -f "$apps/dactyl.desktop" ] && grep -q "^Exec=$bin/dactyl-app" "$apps/dactyl.desktop"; then gone "$apps/dactyl.desktop"; fi
 
 # the resume reporter and the agent hooks, as clients/linux/setup/agents.py adds them

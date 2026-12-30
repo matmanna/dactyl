@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, focused, layoutOptions, settings } from "herdr";
+import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, focused, layoutOptions, settings, setWindowTitle } from "herdr";
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
@@ -104,6 +104,8 @@ function winButton(t, id, label, action, danger = false) {
 
 export default class DactylTopbar extends View {
   init(_props, cx) {
+    // it says Herdr until a mod sets it
+    if (!checking()) setWindowTitle("Dactyl");
     forgetPopups();
     repeat(cx, 450, (cx) => {
       const open = switcherOpen();

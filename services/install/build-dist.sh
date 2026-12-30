@@ -68,7 +68,11 @@ for target in linux-x86_64 linux-aarch64 macos-aarch64 windows-x86_64; do
         macos-*)
             # the same tar, so the app keeps its maker's signature
             file=herdr-app-$target.tar.xz
-            gzip -dc "$got" | xz -6 > "$out/app/$app/$file" ;;
+            gzip -dc "$got" | xz -6 > "$out/app/$app/$file"
+            # the installer changes the program's menu texts, so they have to be there
+            mkdir "$work/$target"
+            tar -xzf "$got" -C "$work/$target"
+            python3 -I "$root/clients/linux/setup/macapp.py" check "$work/$target/Herdr.app/Contents/MacOS/Herdr" || fail "macapp.py does not fit this window app" ;;
         *)
             file=$name
             cp "$got" "$out/app/$app/$file" ;;
@@ -84,6 +88,17 @@ case $targets in
         $zigcc -target x86_64-windows-gnu -O2 -municode -o "$out/app/$app/hc-windows-x86_64.exe" "$root/compat/herdr-app/hc.c" || fail "cannot build hc.exe"
         rm -f "$out/app/$app"/*.pdb
         shims=windows-x86_64=hc-windows-x86_64.exe ;;
+esac
+# the app that shows notifications on macos: macos/build-notifier.sh makes it
+notifier=dactyl-notifier-macos-aarch64.tar.gz
+case $targets in
+    *macos-aarch64*)
+        if [ -f "$built/$notifier" ]; then
+            cp "$built/$notifier" "$out/app/$app/"
+            shims="$shims macos-aarch64=$notifier"
+        else
+            echo "build-dist: no $notifier, so notifications on macos go through osascript" >&2
+        fi ;;
 esac
 SHIMS=$shims python3 - "$app" "$base/app/$app" "$out/app/$app" $targets > "$out/app/$channel.json" <<'PY'
 import hashlib, json, os, pathlib, sys

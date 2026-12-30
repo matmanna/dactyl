@@ -21,6 +21,7 @@ same() { cmp -s "$1" "$2" || fail "$1 is not the same as $2"; }
 [ "$(files)" = "$(sed 's/^[0-9a-f]*  //' "$out/SHA256SUMS")" ] || fail "SHA256SUMS does not list the files in $out"
 (cd "$out" && sha256sum --quiet --strict -c SHA256SUMS) || fail "the files do not match SHA256SUMS"
 for f in "$out"/core/*/dactyl-core-*; do same "$f" "$built/${f##*/}"; done
+for f in "$out"/app/*/dactyl-notifier-*; do [ ! -e "$f" ] || same "$f" "$built/${f##*/}"; done
 for f in install.sh uninstall.sh install.ps1 uninstall.ps1 update.ps1; do same "$out/$f" "$here/$f"; done
 for f in install.sh install.ps1; do same "$out/core/$f" "$root/core/distribution/$f"; done
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/dactyl-sign-dist.XXXXXX")

@@ -82,7 +82,8 @@ curl -fsSL https://get.dactyl.fly | sh
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), assembles, signs, deploys this worker and creates a GitHub release
     - `dist` runs `build-dist.sh` and holds no secret. it makes the hc shim, the packages and the apt and dnf repositories, unsigned
-    - `sign` is the only job with the two signing keys. it runs `sign-dist.sh`, which checks the files against `SHA256SUMS`, the dactyl-core builds and the checkout, then signs
+    - `notifier` builds the app that shows notifications on macos, on a mac. it is built for every release, also when dactyl-core is used again
+    - `sign` is the only job with the two signing keys. it runs `sign-dist.sh`, which checks the files against `SHA256SUMS`, the dactyl-core builds, the notifier and the checkout, then signs
     - `deploy` holds the Cloudflare token and nothing else, and `publish` creates the GitHub release after it
     - `sign` and `deploy` use the github environment `release`
     - zig is downloaded and checked against the sha256 in the workflow: a new `ZIG_VERSION` needs new ones
@@ -94,7 +95,9 @@ curl -fsSL https://get.dactyl.fly | sh
 - by hand
   - `sh core/scripts/package <dactyl-core binary> built/dactyl-core-linux-x86_64.tar.gz`
   - `sh services/install/build-dist.sh built` fills `dist/releases/` (`dist/` is not in git); with `RELEASE_SIGNING_KEY_FILE=<private key>` it also signs `SHA256SUMS`, through `sign-dist.sh`
+  - for notifications as Dactyl on macos, run `sh services/install/macos/build-notifier.sh built` on a mac first. without it `build-dist.sh` says so, and macos shows them with `osascript`
   - `wrangler deploy` from this folder
+- a new version of the window app can move the menu texts that the macos installer changes. `build-dist.sh` fails then, and `clients/linux/setup/macapp.py` needs the new ones
 - a deploy replaces every file under `/releases/`: versions that are not rebuilt are gone
 
 ## limits
@@ -139,28 +142,36 @@ curl -fsSL https://get.dactyl.fly | sh
 - `DACTYL_MACOS=1` in front of `sh` goes on anyway. the same rules apply as on linux: the signature first, then every checksum, never an older version, and what you changed is kept
 - needs
   - an apple silicon mac, and a terminal that does not run under rosetta
-  - python3, from `xcode-select --install` or another place. the 3.9 that apple gives is enough, except for copying files from a machine with `dactyl cp`, which needs 3.12 or a patched older one
+  - apple's command line tools (`xcode-select --install`), to sign `Dactyl.app` on your mac
+  - python3, from those tools or another place. the 3.9 that apple gives is enough, except for copying files from a machine with `dactyl cp`, which needs 3.12 or a patched older one
   - `luajit` or `lua5.1` for lua scripts, blocks and plugins, for example from `brew install luajit`
 - what it installs
   - dactyl-core as an app bundle in `~/.local/share/dactyl-core`, with `dactyl-core` and `dcore` in `~/.local/bin` as links into it
-  - the window app, as its maker signed it, as `Dactyl.app` in `~/.local/share/dactyl/app`. in a folder called `Herdr.app` it would point `~/.local/bin/herdr-app` at itself
+  - `Dactyl.app` in `~/Applications`, for finder, spotlight, launchpad and the dock
+    - it is a changed copy of herdr's `Herdr.app`, made on your mac from the download after its checksum is checked
+    - changed: the name, identifier, icon, start environment and permission texts, the name of the program file, two menu texts, and the signature, which is made on your mac in place of the maker's
+    - herdr's apache 2.0 license and its third party notices stay in `Contents/Resources`, with a file `CHANGED` that says the same
+    - `dactyl update` makes it again when the window app, the icon or the way it is made changed. macos may then ask again for permissions you gave it, such as the microphone
+    - another app called `Dactyl.app` there stops the installer before it changes anything
+  - a second, small `Dactyl.app` in `~/.local/share/dactyl/notifier`, which shows notifications
   - the `dactyl` and `rex` commands and `dactyl-app`, which opens the window
   - the resume service, as the launchd agent `dev.dactyl.agent-resume` in `~/Library/LaunchAgents`. `uninstall.sh` stops and removes it
 - what stands in for the linux parts
   - ports: `lsof` and `netstat`
-  - desktop notifications: `osascript`. macos files them under script editor, and a click does not go to the terminal
+  - desktop notifications: the notifier. a click brings the window forward and goes to the terminal that sent it
+    - macos asks once whether Dactyl may notify. after "don't allow" nothing is shown
+    - `osascript` shows them when the notifier is missing, fails or has no answer after 30 seconds. macos files those under script editor, and a click on one does not go to the terminal
   - links and files: `open`. an app, a script or another program is shown in finder and not started
   - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run` (under `XDG_STATE_HOME` when that is set), for you only. the browser pane keeps its own in `~/.local/state/dactyl/browser/dactyl-browser` (also under `XDG_STATE_HOME` when that is set) and `pane-api` in `~/.local/state/dactyl/pane-api`, as on linux
   - screenshots of the browser pane: `~/Pictures/Dactyl`
 - what is missing there
-  - an icon in applications and the dock: the window is opened with `dactyl-app`, and macos calls it Herdr
-  - a click on a notification that opens its terminal: `osascript` cannot tell of a click, that takes an app of our own
+  - Dactyl's name everywhere in the window: palette entries and settings for herdr's own services, such as its usage data and feedback, say Herdr
   - ports of a program that left its terminal's process tree, when macos hides the environment of that program
   - for lua scripts and plugins, some of what linux adds: the memory limit, no new privileges, and an end with their host when that is killed
   - knowing that another app is full screen, and the system's reduce motion setting
 - `test-macos.sh` runs on linux with stand-ins for macos, dactyl-core and the window app
 - `.github/workflows/macos.yml` runs on a github mac (macos 15, apple silicon) when a pull request gets the `macos` label, and by hand. nothing here has run on another mac
-  - `test-macos.sh` with real files: install, update, the window with a screenshot, the resume service, uninstall
-  - `test-macos-parts.py`: processes, launchd, `osascript`, `open`, the ports list, lua blocks and plugins without `XDG_RUNTIME_DIR`, the browser pane with chrome, `dactyl page` (address, pick, screenshot) on such a pane, `pane-api`, and the suites of the command line, lua and rex's server
-- not checked: seeing a notification, a click in the window, a logout and login, the cookies of your own browser in the browser pane, a phone with rex's app
+  - `test-macos.sh` with real files: install, update, the window with a screenshot, `Dactyl.app` opened as macos opens an app (its name, menus and dock item), what a click on a notification runs, the resume service, uninstall
+  - `test-macos-parts.py`: the notifier, processes, launchd, `osascript`, `open`, the ports list, lua blocks and plugins without `XDG_RUNTIME_DIR`, the browser pane with chrome, `dactyl page` (address, pick, screenshot) on such a pane, `pane-api`, and the suites of the command line, lua and rex's server
+- not checked: seeing a notification and clicking it, the question macos asks before the first one, permissions after an update, `Dactyl.app` in launchpad and kept in the dock, a click in the window, a logout and login, the cookies of your own browser in the browser pane, a phone with rex's app
 - dactyl-core is ad hoc signed and not notarized. the installer removes no quarantine mark: files that curl downloads do not get one, so macos does not check them the way it checks a browser's downloads

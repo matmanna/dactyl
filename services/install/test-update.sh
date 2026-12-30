@@ -153,10 +153,12 @@ release 0.1.0-beta.2 0.1.24 0.1.22
 echo >>"$SITE/client/beta.json"
 has "the installer refuses a changed file" "$(run sh "$SITE/install.sh" || true)" "client/beta.json does not match the signed checksum list"
 sign
+cp "$SITE/client/client.tar.gz" "$D/client.tar.gz"
 cp "$SITE/core/core.tar.gz" "$SITE/client/client.tar.gz"
 out="$(dactyl update || true)"
 has "changed files are refused" "$out" "the download of Dactyl's files does not match its checksum"
 has "and the update says it stopped" "$out" "did not finish"
+cp "$D/client.tar.gz" "$SITE/client/client.tar.gz"
 tar -C "$D/work/app" -cJf "$SITE/app/app.tar.xz" --mtime=2020-01-01 herdr-app
 has "a changed window app is refused" "$(dactyl update || true)" "the window app download does not match its checksum"
 eq "a refused update keeps the old core" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.23"

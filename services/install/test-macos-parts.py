@@ -9,6 +9,7 @@ which failed. needs node, and luajit for the lua parts
 import ast
 import json
 import os
+import plistlib
 import pty
 import re
 import shutil
@@ -257,8 +258,8 @@ def launchd():
 @part
 def desktop():
     suite("desktop-test", "node", REPO / "clients/linux/tools/test-desktop.mjs")
-    code, said, wrong = run("osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run",
-                            "--", "-t", 'a "quote" & <b>')
+    # with no notifier in this home, osascript shows it
+    code, said, wrong = run("sh", REPO / "clients/linux/mods/dactyl-toast/notify-mac.sh", "--wait", "", "", "-t", 'a "quote" & <b>')
     check("osascript takes a notice's title and text as arguments", code == 0, said + wrong)
     code, said, wrong = run("osascript", "-e", "on run argv", "-e", 'return (item 1 of argv) & "|" & (item 2 of argv)', "-e", "end run", "--", "-t", 'a "q" <b>')
     print("     arguments as it reads them:", repr(said), wrong)
@@ -272,6 +273,94 @@ def desktop():
     clip = json.loads(out("node", "-p", "JSON.stringify(%s)" % clip))
     code, said, wrong = run("sh", "-c", clip, "sh", "copied \u00e9 text")
     check("copying reaches the clipboard", code == 0 and out("pbpaste") == "copied \u00e9 text", (code, wrong))
+
+
+# what is in the windows of the notification center. with words, presses what has one of them as its name or action
+SEEN = """function run(words) {
+  const get = (f) => { try { return f(); } catch (e) { return undefined; } };
+  const out = [];
+  let done = "";
+  const walk = (e, depth) => {
+    if (done || depth > 14 || out.length > 200) return;
+    const acts = (get(() => e.actions()) || []).map((a) => [a, String(get(() => a.name())).split("\\n")[0].replace("Name:", ""), String(get(() => a.description()))]);
+    const texts = [get(() => e.name()), get(() => e.description()), get(() => e.value())].filter((t) => typeof t === "string");
+    out.push(" ".repeat(depth) + [get(() => e.role()), get(() => e.subrole()), JSON.stringify(texts), JSON.stringify(acts.map((a) => a[1]))].join(" "));
+    const hit = acts.find((a) => words.includes(a[1]) || words.includes(a[2])) || (texts.some((t) => words.some((w) => t === w || t.includes(w + ","))) && acts.find((a) => a[1] === "AXPress"));
+    if (hit) { hit[0].perform(); done = "pressed " + hit[1]; return; }
+    for (const c of get(() => e.uiElements()) || []) walk(c, depth + 1);
+  };
+  for (const p of Application("System Events").processes.whose({ bundleIdentifier: "com.apple.notificationcenterui" })()) for (const w of get(() => p.windows()) || []) walk(w, 0);
+  return out.join("\\n") + "\\n" + done;
+}"""
+
+
+@part
+def notices():
+    """the notifier app as the installer places it, in the home of the person at the screen: macos knows apps by user, not by HOME"""
+    place = Path(os.environ["HOME"]) / ".dactyl-test"
+    shutil.rmtree(place, ignore_errors=True)
+    said = D / "clicked"
+    try:
+        def lay(name, ident=None):
+            home = place / name
+            (home / "notifier").mkdir(parents=True)
+            (home / "app").mkdir()
+            app = home / "notifier/Dactyl.app"
+            out("tar", "-xf", next(Path(sys.argv[1]).resolve().glob("app/**/dactyl-notifier-*.tar.gz")), "-C", home / "notifier")
+            stub = home / "app/herdr-app"
+            stub.write_text('#!/bin/sh\nprintf "%%s\\n" "$HERDR_APP_HOME $*" >>"%s"\n' % said)
+            stub.chmod(0o755)
+            if ident:
+                out("plutil", "-replace", "CFBundleIdentifier", "-string", ident, app / "Contents/Info.plist")
+                out("codesign", "--force", "--sign", "-", "--options", "runtime", app)
+            run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", app)
+            return app, app / "Contents/MacOS/Dactyl"
+
+        app, exe = lay("quiet")
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        check("its name, identifier and icon", (info["CFBundleName"], info["CFBundleIdentifier"], (app / "Contents/Resources/Dactyl.icns").read_bytes()[:4])
+              == ("Dactyl", "dev.dactyl.notifier", b"icns"), info)
+        check("its signature", run("codesign", "--verify", "--strict", app)[0] == 0)
+        time.sleep(3)
+        check("the person was not asked yet", out(exe, "status").strip() == "unasked", out(exe, "status"))
+        # the kind that needs no answer, which nobody gives here
+        code, _, wrong = run(exe, "post", "t1", 'a "title"', "body", "/h", "t1", env=dict(ENV, DACTYL_NOTIFY_QUIET="1"))
+        check("macos takes a notification", code == 0, wrong)
+        check("and knows it as allowed quietly", out(exe, "status").strip() == "quiet", out(exe, "status"))
+        code, _, wrong = run(exe, "focus", "/h o", 't"1')
+        asked = said.read_text() if said.exists() else ""
+        check("a click's handler asks the window for that terminal", code == 0 and asked == '/h o do agent.focus {"terminal":"t\\"1"}\n', (code, wrong, asked))
+        said.unlink()
+
+        # with the question: told and not checked, unless macos shows it here and it can be answered
+        run("launchctl", "kickstart", "gui/%d/com.apple.notificationcenterui" % os.getuid())
+        app, exe = lay("loud", "dev.dactyl.notifier.loud")
+        time.sleep(3)
+        seen = lambda *words: run("osascript", "-l", "JavaScript", "-e", SEEN, *words, timeout=90)[1].strip()  # noqa: E731
+        first = subprocess.Popen([str(exe), "post", "t2", "Dactyl test", "body", "/h", "t2"], env=ENV, stderr=subprocess.PIPE, text=True)
+        time.sleep(5)
+        run("screencapture", "-x", OUT / "notice-question.png")
+        print("     the question:\n" + seen())
+        print("     answered:", seen("Allow").splitlines()[-1:])
+        wrong = first.communicate(timeout=60)[1]
+        print("     the first notification ended with", first.returncode, wrong.strip())
+        check("it ends with an answer or gives up", first.returncode in (0, 1, 3), first.returncode)
+        print("     the answer:", out(exe, "status").strip())
+        if first.returncode == 0:
+            time.sleep(2)
+            run("screencapture", "-x", OUT / "notice.png")
+            print("     the notification:\n" + seen())
+            pressed = seen("Dactyl test").splitlines()[-1:]
+            print("     clicked:", pressed)
+            if pressed and pressed[0].startswith("pressed"):
+                until(said.exists, 10)
+                check("a real click reaches the window", said.exists() and said.read_text() == '/h do agent.focus {"terminal":"t2"}\n', said.exists() and said.read_text())
+            (app / "Contents/Resources/LICENSE").write_text("another")
+            out("codesign", "--force", "--sign", "-", "--options", "runtime", app)
+            print("     the answer after another signature:", out(exe, "status").strip())
+        print("     macos's log:\n" + run("sh", "-c", "/usr/bin/log show --last 3m --style compact --predicate 'process == \"usernoted\"' | grep -i dactyl | tail -n 30", timeout=120)[1])
+    finally:
+        shutil.rmtree(place, ignore_errors=True)
 
 
 def server(session):

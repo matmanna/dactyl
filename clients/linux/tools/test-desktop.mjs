@@ -25,8 +25,10 @@ world.code = 1;
 check("and says when it is missing", !(await canNotifyOutside()));
 
 world.platform = "macos";
-await notifyOutside({ title: "-t", body: 'a "quote" & <b>', level: "error" });
-check("macos passes the text as arguments, not as script", last()[0] === "osascript" && last().slice(-3).join("|") === '--|-t|a "quote" & <b>' && !last().slice(0, -2).join(" ").includes("quote"), last());
+await notifyOutside({ title: "-t", body: 'a "quote" & <b>', level: "error" }, "t1");
+check("macos hands the text and the terminal to a script", last().join("|") === 'sh|/a/mods/dactyl-toast/notify-mac.sh|t1|t1|-t|a "quote" & <b>', last());
+await notifyOutside({ title: "t" });
+check("one that leads nowhere has no terminal", JSON.stringify(last().slice(2)) === '["","","t",""]', last());
 check("macos can always show one", await canNotifyOutside());
 await openOutside("file:///tmp/a%20b.txt");
 check("a file address is opened as its path", last()[0] === "sh" && last().at(-1) === "/tmp/a b.txt", last());
