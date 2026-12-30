@@ -1,0 +1,7 @@
+{
+  "summary": "",
+  "highlights": [],
+  "also": [
+    "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it."
+  ]
+}

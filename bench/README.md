@@ -76,12 +76,16 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 - `bench/browser.py` runs `clients/linux/browser/dactyl-browser` in a pseudo-terminal against the chromium on this computer and pages the script serves
   - first picture: from the start of the program until its first whole picture has been read, with a new profile and again with that profile
   - key and press to picture: a page changes its background on a key or a press. each sample runs from the input being written until the picture it caused has been read. 100 samples after 10 thrown away
-  - moving page: a box that moves every frame over three columns of text, watched for 8 s: pictures and bytes per second, and processor time of the browser and its chromium
+  - moving page: a box that moves every frame over three columns of text, watched for 8 s at a time: pictures and bytes per second, and processor time of the browser and its chromium
+    - under the pointer: the pointer moves once a second, so every picture is drawn. result files from before 29 december 2026 have only this one, with no pointer
+    - nobody touches it: 12 s after the pointer's last move
+    - person in another pane: 2 s after the script says that the focus is elsewhere
+    - no window: 30 s after the script stops answering, which is also past the work chromium does for itself about a minute after it starts
   - still page: processor time over 8 s, and the proportional set size of `dactyl-browser` and of chromium's processes
 - two pane sizes with a cell of 8x18 pixels: 100x30 (an 800x522 page) and 200x60 (a 1600x1062 page)
 - the script stands in for the window: it answers what the browser asks and reads every picture, and does not decode or draw one. the window's own cost is not in these numbers
 - every start gets its own home, state and runtime folders under `~/.cache`, removed at the end
-- needs chrome or chromium (`DACTYL_BROWSER_CHROME=/path` picks one). `python3 bench/browser.py`: about three minutes
+- needs chrome or chromium (`DACTYL_BROWSER_CHROME=/path` picks one). `python3 bench/browser.py`: about four minutes
 
 ## pull requests
 

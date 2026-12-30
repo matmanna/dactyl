@@ -71,6 +71,7 @@ class Pane:
         self.pictures = []
         self.size = 0
         self.closed = False
+        self.shows = True
 
     def pump(self, wait=0.05):
         if self.closed or not select.select([self.fd], [], [], wait)[0]:
@@ -103,7 +104,8 @@ class Pane:
             self.buf = self.buf[end + 2:]
             keys = dict(p.split(b"=", 1) for p in head.split(b",") if b"=" in p)
             if keys.get(b"a") == b"q":
-                os.write(self.fd, b"\x1b_Gi=%s;OK\x1b\\" % keys[b"i"])
+                if self.shows:
+                    os.write(self.fd, b"\x1b_Gi=%s;OK\x1b\\" % keys[b"i"])
             elif keys.get(b"a") in (b"T", None):
                 self.size += len(body)
                 if keys.get(b"m") != b"1":
@@ -220,6 +222,19 @@ def answers(pane, send, times, warmup):
     return samples
 
 
+def watched(pane, seconds, keep=None):
+    """pictures, bytes and processor time over some seconds. keep is written every second"""
+    seen, used, began = len(pane.pictures), pane.cpu(), time.monotonic()
+    while (left := began + seconds - time.monotonic()) > 0 and not pane.closed:
+        if keep:
+            pane.keys(keep)
+        pane.run_for(min(left, 1))
+    took = time.monotonic() - began
+    drawn = pane.pictures[seen:]
+    return {"pictures_per_s": len(drawn) / took, "mb_per_s": sum(size for _, size in drawn) / took / 1e6,
+            "picture_bytes": statistics.median(size for _, size in drawn) if drawn else 0, "cpu_percent": (pane.cpu() - used) / took * 100}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--starts", type=int, default=5, help="starts timed for the first picture, with a new and with a used profile")
@@ -281,16 +296,21 @@ def main():
             pane = Pane(env("work"), f"{site}/moving", rows, cols)
             pane.wait_for(1)
             pane.run_for(1.5)
-            seen, used_cpu, began = len(pane.pictures), pane.cpu(), time.monotonic()
-            pane.run_for(args.seconds)
-            took = time.monotonic() - began
-            drawn = pane.pictures[seen:]
-            row["moving"] = {"pictures_per_s": len(drawn) / took, "mb_per_s": sum(size for _, size in drawn) / took / 1e6,
-                             "picture_bytes": statistics.median(size for _, size in drawn) if drawn else 0,
-                             "cpu_percent": (pane.cpu() - used_cpu) / took * 100}
+            row["moving"] = watched(pane, args.seconds, b"\x1b[<35;%d;%dM" % (cols // 2, rows // 2))
+            # longer than a page counts as in use after the pointer moved, and than its first seconds
+            pane.run_for(12)
+            row["moving_watched"] = watched(pane, args.seconds)
+            pane.keys(b"\x1b[O")
+            pane.run_for(2)
+            row["moving_left"] = watched(pane, args.seconds)
+            pane.shows = False
+            # the page is hidden after some 13 s, and chromium has work of its own about a minute after it starts
+            pane.run_for(30)
+            row["moving_no_window"] = watched(pane, args.seconds)
             pane.close()
-            print("%-5s moving %5.1f pictures/s  %5.1f MB/s  cpu %4.0f%%" % (name, row["moving"]["pictures_per_s"], row["moving"]["mb_per_s"],
-                                                                         row["moving"]["cpu_percent"]), file=sys.stderr)
+            for what in ("moving", "moving_watched", "moving_left", "moving_no_window"):
+                print("%-5s %-16s %5.1f pictures/s  %5.1f MB/s  cpu %4.0f%%" % (name, what, row[what]["pictures_per_s"], row[what]["mb_per_s"],
+                                                                              row[what]["cpu_percent"]), file=sys.stderr)
 
             pane = Pane(env("work"), f"{site}/still", rows, cols)
             pane.wait_for(1)
@@ -314,9 +334,11 @@ def main():
     line = lambda label, show: print("| %s | %s |" % (label, " | ".join(show(r) for r in result["sizes"].values())))  # noqa: E731
     line("key to picture, ms (median, p95)", lambda r: "%.0f, %.0f" % (r["key"]["median_ms"], r["key"]["p95_ms"]))
     line("press to picture, ms (median, p95)", lambda r: "%.0f, %.0f" % (r["press"]["median_ms"], r["press"]["p95_ms"]))
-    line("moving page, pictures per second", lambda r: "%.0f" % r["moving"]["pictures_per_s"])
-    line("moving page, MB per second to the terminal", lambda r: "%.1f" % r["moving"]["mb_per_s"])
-    line("moving page, cpu (% of one core)", lambda r: "%.0f" % r["moving"]["cpu_percent"])
+    for what, said in (("moving", "moving page under the pointer"), ("moving_watched", "moving page nobody touches"),
+                       ("moving_left", "moving page, person in another pane"), ("moving_no_window", "moving page, no window")):
+        line(said + ", pictures per second", lambda r: "%.0f" % r[what]["pictures_per_s"])
+        line(said + ", MB per second to the terminal", lambda r: "%.1f" % r[what]["mb_per_s"])
+        line(said + ", cpu (% of one core)", lambda r: "%.0f" % r[what]["cpu_percent"])
     line("still page, cpu (% of one core)", lambda r: "%.1f" % r["still"]["cpu_percent"])
     line("still page, memory of dactyl-browser, MB", lambda r: "%.0f" % r["still"]["memory_mb"]["dactyl_browser"])
     line("still page, memory of chromium, MB", lambda r: "%.0f" % r["still"]["memory_mb"]["chromium"])

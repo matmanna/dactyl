@@ -66,6 +66,18 @@ TYPED = 0.6
 # a page that changes by itself this often in ten seconds is drawn like one that moves, until it is still this long
 OFTEN, LONG = 5, 3
 AWAY = 2.5
+# after this long with no window the page is hidden too. pages notice that, so a window that was only slow must not do it
+HIDE = 10
+# pictures a second of a page that keeps moving: all of them while it is used, then WATCHED, then LEFT
+WATCHED, LEFT = 30, 4
+# seconds: after a key, a press or the wheel, after the pointer moved, until nobody is watching, the same for a video that is not muted
+USED, HOVERED, SEEN, FILM = 10, 2, 120, 600
+# this many pictures in a row, none of them later than APART, are a page that keeps moving
+RUN, APART = 4, 0.6
+# a frame of another origin has no contentDocument
+PLAYS = """(() => { const plays = (d) => Array.from(d.getElementsByTagName("video")).some((v) => !v.paused && !v.muted && v.volume > 0 && v.readyState > 2)
+  || Array.from(d.getElementsByTagName("iframe")).some((f) => f.contentDocument && plays(f.contentDocument));
+  try { return plays(document) ? 1 : 0; } catch { return 0; } })()"""
 GAP = 4
 # each button is a picture two cells wide. the letters stand in where pictures cannot be shown
 ICON = {"back": 11, "forward": 12, "reload": 13, "stop": 14, "plus": 15, "close": 16, "pick": 17, "screenshot": 18}
@@ -190,6 +202,8 @@ class Tab:
         self.problem = None
         self.began = 0.0
         self.parsed = False
+        # the frames of other sites in it, by their session, and which sessions have a video that plays
+        self.inside, self.plays = {}, set()
 
 
 class PageState:
@@ -246,7 +260,12 @@ class Browser:
         self.agent = None
         self.picture = None
         self.shown = 0
-        self.ack = None
+        self.ack, self.owed, self.acked = None, 0, 0.0
+        self.rate, self.using, self.looked, self.elsewhere = 0, 0.0, self.started, False
+        # when a page that keeps moving is asked for its next picture, and whether that one was asked for
+        self.due, self.one = 0.0, False
+        self.moving, self.last = 0, None
+        self.hidden, self.gone = False, 0.0
         self.edit = None
         self.hits = []
         self.over = None
@@ -369,8 +388,52 @@ class Browser:
         self.size(tab)
         if tab.target == self.at and not self.away:
             _, _, w, h = self.page_size()
-            self.sharp, self.plain, self.cast, self.framed = False, None, time.monotonic(), False
-            self.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1, "maxWidth": w, "maxHeight": h}, tab)
+            self.sharp, self.plain = False, None
+            self.moving = 0
+            self.frames(tab)
+
+    def frames(self, tab, one=False):
+        """asks for frames. with one, only for the next"""
+        _, _, w, h = self.page_size()
+        # chromium counts the pictures that wait for their acknowledgement from zero again
+        self.due, self.one, self.owed = 0.0, one, 0
+        self.cast, self.framed = time.monotonic(), False
+        self.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1, "maxWidth": w, "maxHeight": h}, tab)
+
+    def pace(self, now):
+        """how many pictures a second a page that keeps moving gets, 0 for all of them.
+        a window may not say that the person went to another pane, so time alone also slows it"""
+        tab = self.tab
+        if now < self.using or self.tools.busy or self.shot or tab and tab.loading and now - tab.began < USED:
+            return 0
+        if now - self.looked < (FILM if tab and tab.plays else 0 if self.elsewhere else SEEN):
+            return WATCHED
+        return LEFT
+
+    def step(self, now):
+        """follows the pace. frames cost chromium much even when few of them are taken, so at LEFT they are off between two pictures"""
+        self.rate, tab = self.pace(now), self.tab
+        if self.away or not tab or not self.cell:
+            return
+        if self.rate != LEFT and (self.due or self.one):
+            stopped, self.due, self.one, self.moving = self.due, 0.0, False, 0
+            if stopped:
+                self.frames(tab)
+        elif self.due and now >= self.due:
+            self.frames(tab, one=True)
+
+    def release(self, now):
+        """chromium sends another frame once one is acknowledged, so waiting with that sets the pace"""
+        while self.owed and (not self.rate or now - self.acked >= 1 / self.rate):
+            self.owed, self.acked = self.owed - 1, now
+            self.send("Page.screencastFrameAck", {"sessionId": self.ack}, self.tab)
+
+    def soon(self, now):
+        """seconds until a picture or an acknowledgement is due"""
+        due = [self.due] if self.due else []
+        if self.owed and self.rate:
+            due.append(self.acked + 1 / self.rate)
+        return max(min(due) - now, 0) if due else 1.0
 
     def size(self, tab):
         """the page's own size follows the pane and the scale. how many pixels it is drawn with follows the zoom, and the page is not told"""
@@ -390,6 +453,8 @@ class Browser:
     def settle(self, now):
         """a page that has been still for a moment is asked for once with every pixel"""
         if self.scale < QUICK or self.sharp or not self.moves or self.rolling or now - self.asking < 2:
+            return
+        if self.due or self.one or self.owed or self.rate and now - self.acked < STILL:
             return
         if now - self.moves[-1] < (LONG if self.busy else STILL) or now - self.pressed < TYPED:
             return
@@ -494,6 +559,7 @@ class Browser:
         self.send("Page.enable", tab=tab, then=lambda *_: first and self.send("Page.navigate", {"url": first}, tab))
         self.send("Page.addScriptToEvaluateOnNewDocument", {"source": COPIES % (SELECTION, json.dumps(self.secret))}, tab)
         self.dress(tab)
+        self.look_inside(tab)
 
         # a tab made with an address starts loading before the events are on
         def got(result, error):
@@ -510,7 +576,8 @@ class Browser:
             self.tools.cancel("the page went away")
             self.send("Page.stopScreencast", tab=old)
         self.at = target
-        self.picture = self.early = None
+        self.picture = self.early = self.last = None
+        self.due, self.one, self.owed, self.moving = 0.0, False, 0, 0
         self.edit = None
         self.sharp, self.moves, self.rolling, self.plain, self.asking = False, [], None, None, 0.0
         self.known, self.redrawn, self.busy = [], [], False
@@ -555,13 +622,29 @@ class Browser:
         """chromium reports a target's title once, so the page is asked"""
         def got(result, error):
             title, _, text = (((result or {}).get("result") or {}).get("value") or "").partition("\0")
+            film, text = text[:1] == "1", text[1:]
+            self.filmed(tab, tab, film)
             if result and title != tab.title and not tab.problem:
                 tab.title = title
                 self.redraw = True
             # a page may fill the clipboard only as an answer to a press or a key
             if text and tab.target == self.at and time.monotonic() - self.pressed < 5:
                 self.clip(text)
-        self.send("Runtime.evaluate", {"expression": f"document.title + '\\0' + (window.{self.secret} ? {self.secret}() : '')", "returnByValue": True}, tab, got)
+        self.send("Runtime.evaluate", {"expression": f"document.title + '\\0' + {PLAYS} + (window.{self.secret} ? {self.secret}() : '')", "returnByValue": True}, tab, got)
+        for inner in tab.inside.values():
+            self.send("Runtime.evaluate", {"expression": PLAYS, "returnByValue": True}, inner,
+                      lambda r, _, inner=inner: self.filmed(tab, inner, ((r or {}).get("result") or {}).get("value") == 1))
+
+    def filmed(self, tab, where, plays):
+        """an answer can come after its frame is gone"""
+        if plays and (where is tab or where.session in tab.inside):
+            tab.plays.add(where.session)
+        else:
+            tab.plays.discard(where.session)
+
+    def look_inside(self, holder):
+        """a frame of another site runs in a process of its own, and is spoken to apart from its page"""
+        self.send("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True, "filter": [{"type": "iframe"}]}, holder)
 
     def start(self, tab):
         """a page was asked for: the line over it starts"""
@@ -604,6 +687,9 @@ class Browser:
                 new.first, new.url = self.first, self.first
             before = self.top
             self.tabs.append(new)
+            # a page that opens with no window gets the same time to load as one a window just left
+            self.hide(False)
+            self.gone = time.monotonic()
             self.tell(new)
             self.send("Target.attachToTarget", {"targetId": new.target, "flatten": True}, then=lambda r, _: self.attached(new, r))
             self.show(new.target)
@@ -646,6 +732,15 @@ class Browser:
                 if gone.target == self.at:
                     self.clear_page()
                 self.redraw = True
+        elif method in ("Target.attachedToTarget", "Target.detachedFromTarget"):
+            holder = next((t for t in self.tabs if e.get("sessionId") and e["sessionId"] in (t.session, *t.inside)), None)
+            if holder and method == "Target.detachedFromTarget":
+                holder.inside.pop(p["sessionId"], None)
+                holder.plays.discard(p["sessionId"])
+            elif holder:
+                inner = holder.inside[p["sessionId"]] = Tab(p["targetInfo"]["targetId"])
+                inner.session = p["sessionId"]
+                self.look_inside(inner)
         elif not tab:
             return
         elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):
@@ -692,6 +787,9 @@ class Browser:
             if tab.target != self.at or tab.problem:
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
+            if self.due:
+                # sent before chromium read that no more are wanted
+                return
             size, now = struct.unpack(">II", base64.b64decode(p["data"][:44])[16:24]), time.monotonic()
             self.framed, self.reasked = True, 0
             off = tab.sized and max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2
@@ -710,14 +808,27 @@ class Browser:
             if off and not self.asking and not self.shot and now - self.sizing > 0.5:
                 tab.sized = None
                 self.size(tab)
+            asked, self.one = self.one, False
+            if asked and p["data"] == self.last:
+                # the page came to rest, so frames stay on and cost nothing until it changes
+                self.moving = 0
+                self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
+                return
+            gap = now - self.moves[-1] if self.moves else APART
             if not self.moved(p["data"], size):
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
-            if self.ack:
+            if self.owed and not self.rate:
+                self.owed -= 1
                 self.send("Page.screencastFrameAck", {"sessionId": self.ack}, tab)
+            self.last = p["data"]
             self.picture = p["data"].encode()
-            self.ack = p["sessionId"]
+            self.ack, self.owed = p["sessionId"], self.owed + 1
             self.repaint = True
+            self.moving = self.moving + 1 if gap < APART else 0
+            if self.rate == LEFT and (asked or self.moving >= RUN):
+                self.due, self.owed = now + 1 / LEFT, 0
+                self.send("Page.stopScreencast", tab=tab)
 
     # drawing
 
@@ -953,9 +1064,6 @@ class Browser:
         if first:
             # the edges go up with the first frame
             self.redraw = True
-        if self.ack:
-            self.send("Page.screencastFrameAck", {"sessionId": self.ack}, self.tab)
-            self.ack = None
 
     # input
 
@@ -1068,6 +1176,7 @@ class Browser:
     def use(self, name, conn=None, **how):
         """starts a page tool. a command that cannot have it is told why, the person reads it in the address row"""
         self.edit = None
+        self.hide(False)
         why = self.tools.start(name, conn, **how)
         if why and not conn:
             self.tools.say(why[:1].upper() + why[1:])
@@ -1193,6 +1302,7 @@ class Browser:
             kind = e[0]
             if kind in ("key", "mouse", "paste"):
                 self.touched = time.monotonic()
+                self.touch(e, self.touched)
             if kind == "key":
                 self.key(*e[1:])
             elif kind == "mouse":
@@ -1238,17 +1348,41 @@ class Browser:
                     for tab in self.tabs:
                         self.dress(tab)
             elif kind == "focus" and e[1]:
+                self.elsewhere, self.looked = False, time.monotonic()
                 # a window opened again has none of the pictures, and may have another theme
                 self.inked = None
                 self.write(termio.COLORS)
                 self.redraw = self.repaint = True
-            elif kind == "focus" and self.over:
+            elif kind == "focus":
+                self.elsewhere, self.using = True, 0.0
+                self.redraw = self.redraw or bool(self.over)
                 self.over = None
-                self.redraw = True
+
+    def touch(self, e, now):
+        """the person uses the page: frames are on again before the page gets what was pressed"""
+        moved = e[0] == "mouse" and e[1] == "move" and not self.held
+        self.using, self.looked = max(self.using, now + (HOVERED if moved else USED)), now
+        if e[0] != "mouse" or e[1] == "press":
+            self.elsewhere = False
+        self.step(now)
+
+    def hide(self, on):
+        """a hidden page is like one in a tab at the back: it draws nothing and its timers are slow, but it keeps its connections and its sound"""
+        if on == self.hidden or not self.tabs:
+            return
+        self.hidden = on
+
+        def got(result, error):
+            if result:
+                self.send("Browser.setWindowBounds", {"windowId": result["windowId"], "bounds": {"windowState": "minimized" if on else "normal"}})
+        # a page can have opened a window of its own
+        for tab in self.tabs:
+            self.send("Browser.getWindowForTarget", {"targetId": tab.target}, then=got)
 
     def leave(self):
         """no window shows this terminal, so no frames are asked for"""
-        self.away = True
+        self.away, self.gone = True, time.monotonic()
+        self.due, self.one, self.owed = 0.0, False, 0
         self.rolling = None
         self.send("Page.stopScreencast", tab=self.tab)
 
@@ -1257,6 +1391,8 @@ class Browser:
         self.away = False
         self.inked = None
         self.sharp, self.moves, self.plain, self.known = False, [], None, []
+        self.looked = time.monotonic()
+        self.hide(False)
         self.resized()
 
     def taken(self, conn):
@@ -1285,6 +1421,7 @@ class Browser:
     def opened(self, address):
         url = termio.address(address, typed=False)
         if url:
+            self.looked = time.monotonic()
             tab = self.tab
             if tab and tab.url in ("", "about:blank") and not tab.loading and len(self.tabs) == 1:
                 self.edit = None
@@ -1379,6 +1516,8 @@ class Browser:
                         self.redraw = True
                 if self.pictures and not self.away and now - self.answered > AWAY:
                     self.leave()
+                if self.away and not self.hidden and not self.tools.now and now - self.gone > HIDE:
+                    self.hide(True)
                 if self.tab and (now - self.named >= 1 or 0 < self.ask_copy <= now):
                     self.named, self.ask_copy = now, 0.0
                     self.name(self.tab)
@@ -1390,6 +1529,7 @@ class Browser:
                 working = self.tools.poll(now)
                 soon = self.moves and not self.sharp and self.scale >= QUICK if self.cell else False
                 wait = 0.03 if self.keys.pending() else 0.016 if self.hover or self.rolling else 0.1 if loading or soon or self.ask_copy or working or self.early else 1.0
+                wait = min(wait, self.soon(now))
                 ready = sel.select(wait)
                 for key, _ in ready:
                     if key.data == "keys":
@@ -1422,6 +1562,7 @@ class Browser:
                     self.roll(now)
                 self.late(now)
                 self.missed(now)
+                self.step(now)
                 if self.grabbing and now - self.grabbing > 2:
                     self.grabbing = 0.0
                     self.let_go()
@@ -1432,6 +1573,7 @@ class Browser:
                     self.draw()
                 if self.repaint:
                     self.paint()
+                self.release(time.monotonic())
                 if self.line or loading:
                     self.write(self.progress(now).encode())
         except chrome.Closed:
