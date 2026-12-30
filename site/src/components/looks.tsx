@@ -333,7 +333,16 @@ export function Looks() {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
-    if (!document.documentElement.classList.contains('dark')) setLook('light');
+    const html = document.documentElement;
+    let dark = html.classList.contains('dark');
+    if (!dark) setLook('light');
+    const themed = new MutationObserver(() => {
+      const now = html.classList.contains('dark');
+      if (now === dark) return;
+      dark = now;
+      setLook((look) => (now ? (look === 'light' ? 'dark' : look) : 'light'));
+    });
+    themed.observe(html, { attributes: true, attributeFilter: ['class'] });
     setSide(wide());
     const watch = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 999) < 560));
     if (root.current) watch.observe(root.current);
@@ -341,6 +350,7 @@ export function Looks() {
     const seen = new IntersectionObserver(([entry]) => root.current?.toggleAttribute('data-away', !entry?.isIntersecting));
     if (root.current) seen.observe(root.current);
     return () => {
+      themed.disconnect();
       watch.disconnect();
       seen.disconnect();
       clearTimeout(timer.current);
