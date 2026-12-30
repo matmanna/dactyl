@@ -61,7 +61,7 @@ jobs:
   macos:
     needs: files
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +78,13 @@ jobs:
           sw_vers
           /usr/bin/python3 --version
           /bin/bash services/install/test-macos.sh dist "$RUNNER_TEMP/out"
+
+      - name: Questions about the dock and notifications
+        if: always()
+        timeout-minutes: 35
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          /usr/bin/python3 -u services/install/macos/probe.py dist "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/out/probe.txt"
 
       # luajit is for the lua blocks and plugins. node and chrome are on the image
       - name: Luajit
