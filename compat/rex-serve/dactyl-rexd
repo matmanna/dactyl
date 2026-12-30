@@ -1401,7 +1401,7 @@ class Stream:
 
     def __init__(self, server, ws):
         self.server, self.ws, self.attach, self.block, self.done = server, ws, None, None, threading.Event()
-        self.nonce, self.told = None, False
+        self.nonce, self.told, self.ended, self.last = None, False, False, None
 
     def reject(self, reason):
         self.server.note("data stream refused: reason %d" % reason)
@@ -1476,14 +1476,32 @@ class Stream:
         except (Gone, OSError):
             pass
 
+    def held_ended(self, code):
+        """a program ended in a terminal that goes on: child_exited follows its last output, which comes on another connection"""
+        with self.server.guard:
+            if self.ended:
+                return
+            self.ended = True
+
+        def tell():
+            end = time.monotonic() + 2
+            while time.monotonic() < end and (self.last is None or time.monotonic() - self.last < 0.15):
+                if self.done.wait(0.05):
+                    return
+            self.exited(code)
+        threading.Thread(target=tell, daemon=True).start()
+
     def pump(self, nonce, rec):
         size = (rec["cols"], rec["rows"])
         self.output(snapshot.EMPTY)
         self.resize(nonce, *size)
-        if rec.get("state") == "finished":
-            self.exited(rec.get("exit_code"))
+        # it may have ended before this stream was listed for changes()
+        now_is = (self.server.model.blocks.get(self.block["id"]) or self.block)["rec"]
+        if now_is.get("state") == "finished":
+            self.held_ended(now_is.get("exit_code"))
         for kind, payload in self.attach.frames():
             if kind == DATA:
+                self.last = time.monotonic()
                 self.output(payload)
                 self.attach.consumed(len(payload))
             elif kind == RESIZE:
@@ -1630,7 +1648,7 @@ class Server:
                 stream.done.set()
                 stream.attach.close()
             elif now_is["rec"].get("state") == "finished":
-                stream.exited(now_is["rec"].get("exit_code"))
+                stream.held_ended(now_is["rec"].get("exit_code"))
         if not conns:
             return
 
