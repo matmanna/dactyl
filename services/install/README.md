@@ -113,7 +113,8 @@ curl -fsSL https://get.dactyl.fly | sh
 - the counter can miss a fetch when two arrive in the same instant (kv has no atomic add)
 - worker assets cap a file at 25 MiB; `build-dist.sh` fails above that (the window app is 22.5 to 24.3 MiB)
 - on windows the window app's own texts still name herdr: the setup screen when dactyl-core is missing, a few error notices, and the file's description. the file is signed by its maker, and a changed one would not match its signature
-- so do the window app on linux aarch64, where nobody has looked at how the program holds these texts, and the one in the deb and rpm packages, which is as its maker built it
+- so does the window app in the deb and rpm packages, which is as its maker built it
+- the window's setup screen, shown when dactyl-core is missing or does not start, has a button that installs herdr-core from its maker's host and runs this window on it. it says so, and that installing Dactyl again is the repair
 
 ## what was checked
 

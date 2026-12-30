@@ -46,7 +46,8 @@ eq("a second run changes nothing", JSON.stringify(files), before);
 
 const { texts } = JSON.parse(readFileSync(new URL("../setup/names.json", import.meta.url), "utf8"));
 const size = (text) => Buffer.byteLength(text);
-check("no new text in the program has the name", texts.every((e) => !/herdr/i.test(e.new.replace("HERDR_APP_BENCH", ""))));
+// one button installs herdr-core, and says so
+check("no new text in the program has the name", texts.every((e) => !/herdr/i.test(e.new.replace(/HERDR_APP_BENCH|^Set up herdr-core/, ""))));
 check("none is longer than the old one", texts.every((e) => size(e.new) <= size(e.old)));
 const code = Object.fromEntries(texts.filter((e) => e.code).map((e) => [e.old, e.new]));
 for (const e of texts.filter((e) => e.tail)) {

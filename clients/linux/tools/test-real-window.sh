@@ -81,7 +81,7 @@ chmod 700 "$D/run"
 cp "$DACTYL_HERDR_APP" "$D/bin/herdr-app"
 # as install.sh does. a copy it has already changed is taken as it is
 names="$REPO/clients/linux/setup/names.py"
-grep -q "There's no dactyl-core" "$D/bin/herdr-app" || python3 -I "$names" apply "linux-$(uname -m)" "$D/bin/herdr-app" || exit 1
+grep -q "Dactyl has no server" "$D/bin/herdr-app" || python3 -I "$names" apply "linux-$(uname -m)" "$D/bin/herdr-app" || exit 1
 cp "$DACTYL_CORE" "$D/bin/dactyl-core"
 ln -s dactyl-core "$D/bin/dcore"
 printf '#!/bin/sh\nexit 0\n' >"$D/stub/systemctl"

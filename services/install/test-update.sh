@@ -77,7 +77,11 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 import names
-sys.stdout.buffer.write(b"exit\n" + b"".join((old + b"\n") * times for old, _, times in names.texts(sys.argv[2])))
+body = b"exit\n"
+# some texts are part of longer ones
+for old, _, times in sorted(names.texts(sys.argv[2]), key=lambda t: -len(t[0])):
+    body += (old + b"\n") * (times - body.count(old))
+sys.stdout.buffer.write(body)
 EOF
   chmod +x "$w/core/dactyl-core" "$w/app/herdr-app"
   (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE | tar -cf - -T -) | tar -xf - -C "$w/client"
@@ -138,8 +142,11 @@ eq "python files in the current folder are not loaded" "$([ -e "$D/loaded" ] && 
 has "install says how to update" "$out" "dactyl update"
 eq "installed version is recorded" "$(version)" 0.1.0-beta.1
 eq "the maker's name is out of the window app's texts" "$(grep -c "Herdr" "$SHARE/app/herdr-app")" 0
-has "and Dactyl's is in" "$(cat "$SHARE/app/herdr-app")" "There's no dactyl-core"
+has "and Dactyl's is in" "$(cat "$SHARE/app/herdr-app")" "Dactyl has no server"
 has "a note beside it says what was changed" "$(cat "$SHARE/app/CHANGED")" "is a changed copy, made by Dactyl"
+rm "$H/.local/bin/dactyl-core"
+run sh "$SITE/install.sh" >/dev/null || true
+eq "installing again brings a deleted dactyl-core back" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.23"
 eq "--installed" "$(dactyl update --installed)" 0.1.0-beta.1
 has "nothing newer" "$(dactyl update)" "is the latest"
 CLI="$SHARE/client/compat/rex-cli"
