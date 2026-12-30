@@ -240,6 +240,9 @@ release 0.1.0 0.1.24 0.1.23
 has "a change that cannot be written is said" "$(run sh "$SITE/install.sh")" "the next install or update tries again: OSError"
 eq "the program is as it came" "$(grep -aq "Herdr needs herdr-core" "$SHARE/app/herdr-app" && "$SHARE/app/herdr-app")" "herdr-app 0.1.23"
 eq "with no half-written copy or note" "$(ls "$SHARE/app")" herdr-app
+printf '#!/bin/sh\ncase "$*" in *" apply "*) for note; do :; done; mkdir "$note" ;; esac\nexec /usr/bin/python3 "$@"\n' >"$H/bin/python3"
+has "a note that cannot be written is said" "$(run sh "$SITE/install.sh")" "the next install or update tries again: IsADirectoryError"
+eq "and the program is as it came" "$(grep -aq "Herdr needs herdr-core" "$SHARE/app/herdr-app" && "$SHARE/app/herdr-app")" "herdr-app 0.1.23"
 rm "$H/bin/python3"
 has "the next install takes it again" "$(run sh "$SITE/install.sh")" "downloading the window app"
 eq "and changes it" "$(grep -aq "Dactyl has no server" "$SHARE/app/herdr-app" && echo yes)" yes

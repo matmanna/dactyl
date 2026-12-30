@@ -109,15 +109,17 @@ def main():
         with open(path + ".new", "wb") as f:
             f.write(program)
         os.chmod(path + ".new", os.stat(path).st_mode & 0o777)
+        for name in notice:
+            os.makedirs(os.path.dirname(os.path.abspath(name)), exist_ok=True)
+            with open(name, "w") as f:
+                f.write(CHANGED)
+        # last, so a changed program always has its notice
         os.replace(path + ".new", path)
     except OSError:
-        if os.path.exists(path + ".new"):
-            os.remove(path + ".new")
+        for name in (path + ".new", *notice):
+            if os.path.isfile(name):
+                os.remove(name)
         raise
-    for name in notice:
-        os.makedirs(os.path.dirname(os.path.abspath(name)), exist_ok=True)
-        with open(name, "w") as f:
-            f.write(CHANGED)
 
 
 if __name__ == "__main__":
