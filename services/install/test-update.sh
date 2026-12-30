@@ -35,7 +35,7 @@ done
 # windows powershell reads a script without a byte order mark in the machine's own code page
 eq "the windows scripts are ascii" "$(LC_ALL=C grep -l '[^ -~]' "$HERE"/*.ps1 "$REPO/clients/linux/setup/merge.ps1" || true)" ""
 
-for name in Read-Version Compare-Version; do
+for name in Read-Version Compare-Version Assert-Signature; do
   one() { sed -n "/^function $name(/,/^}/p" "$HERE/$1.ps1"; }
   has "update.ps1 has $name" "$(one update)" "return"
   eq "install.ps1 and update.ps1 have the same $name" "$(one install)" "$(one update)"
