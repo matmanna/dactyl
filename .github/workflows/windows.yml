@@ -1,0 +1,137 @@
+name: windows
+
+# installs, runs, updates and removes the real Dactyl on a windows machine: the programs of the last release, and this
+# commit's installer and files. publishes nothing. linux puts the files together
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: "github's windows machine"
+        type: choice
+        options: [windows-2022, windows-2025]
+        default: windows-2022
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+jobs:
+  files:
+    # when the windows label is added. add it again for another run
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # builds the hc shim. version and hash are the ones in release.yml
+      - name: Zig
+        env:
+          ZIG_VERSION: 0.16.0
+          SHA256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
+        run: |
+          cd "$RUNNER_TEMP"
+          name=zig-x86_64-linux-$ZIG_VERSION
+          curl -fsSL --retry 5 --retry-all-errors -o "$name.tar.xz" "https://ziglang.org/download/$ZIG_VERSION/$name.tar.xz"
+          echo "$SHA256  $name.tar.xz" | sha256sum -c -
+          tar -xf "$name.tar.xz"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+
+      - name: Dactyl-core of the last release and of the version before this one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          get() {
+            mkdir -p "got/$2" "built/$2"
+            gh release download "$1" --dir "got/$2" --pattern 'SHA256SUMS*' --pattern dactyl-core-windows-x86_64.zip
+            ssh-keygen -Y verify -q -f services/install/release-key.pub -I dactyl-release -n dactyl-release \
+              -s "got/$2/SHA256SUMS.sig" < "got/$2/SHA256SUMS"
+            grep -q "  client/dactyl-client-${1#v}.tar.gz$" "got/$2/SHA256SUMS"
+            want=$(awk '$2 ~ /^core\/[^\/]+\/dactyl-core-windows-x86_64\.zip$/ { print $1 }' "got/$2/SHA256SUMS")
+            echo "$want  got/$2/dactyl-core-windows-x86_64.zip" | sha256sum -c -
+            mv "got/$2/dactyl-core-windows-x86_64.zip" "built/$2/"
+            # build-dist.sh asks for a tar.gz. an empty one of no platform keeps the linux and mac files out
+            : > "built/$2/dactyl-core-none.tar.gz"
+            echo "$2: dactyl-core of $1"
+          }
+          gh release list --exclude-drafts --limit 10 --json tagName --jq '.[].tagName' > tags
+          last=$(head -n 1 tags)
+          before=$(grep -vxF "v$(tr -d ' \r\n' < VERSION)" tags | head -n 1)
+          get "$last" new
+          get "$before" old
+          # core/ can be ahead of the release, and the lists take dactyl-core's version from there
+          version=$(sed -n 's|.*  core/\([^/]*\)/dactyl-core-windows-x86_64.zip$|\1|p' got/new/SHA256SUMS)
+          sed -i "0,/^version = .*/s//version = \"$version\"/" core/crates/dactyl-core/Cargo.toml
+          git fetch --quiet --depth 1 origin tag "$before"
+          git worktree add --quiet "$RUNNER_TEMP/before" "$before"
+
+      - name: Assemble the release files of both
+        env:
+          RELEASES_URL: http://127.0.0.1:8737/releases
+        run: |
+          mkdir ready
+          sh services/install/build-dist.sh built/new
+          mv services/install/dist/releases ready/new
+          sh "$RUNNER_TEMP/before/services/install/build-dist.sh" built/old
+          mv "$RUNNER_TEMP/before/services/install/dist/releases" ready/old
+          (cd ready && find . -type f | sort && cat new/client/beta.json old/client/beta.json)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-files
+          path: ready
+          if-no-files-found: error
+          retention-days: 3
+
+  windows:
+    needs: files
+    name: ${{ matrix.parts }}
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: [core, window, update, published setup]
+    runs-on: ${{ inputs.machine || 'windows-2022' }}
+    timeout-minutes: 12
+    steps:
+      # releases are made on linux
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-files
+          path: ready
+
+      - name: A larger, dark screen for the pictures
+        continue-on-error: true
+        run: |
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null }
+          Set-ItemProperty $key AppsUseLightTheme 0 -Type DWord
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Install, run and remove
+        timeout-minutes: 10
+        env:
+          PARTS: ${{ matrix.parts }}
+        run: python -X utf8 services/install/test-windows-real.py ready/new ready/old "$env:RUNNER_TEMP/out" $env:PARTS.Split(" ")
+
+      - name: Pictures and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.parts }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+          retention-days: 7

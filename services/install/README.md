@@ -127,7 +127,13 @@ curl -fsSL https://get.dactyl.fly | sh
 - a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
 - `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
 - `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, older releases, kept edits, refused files, and uninstall from its own, a shared and a chosen folder (in one step and in two) in a scratch profile, with stand-ins for dactyl-core and the window app
-- not checked: running the windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
+- `test-windows-real.py`, on windows only (`.github/workflows/windows.yml`): the real programs, when a pull request gets the `windows` label, and by hand. pictures and logs are in the run's files
+  - `published`: this checkout's `install.ps1` against get.dactyl.fly with the release key, `dactyl update`, uninstall in two steps
+  - `core`: start, run a command, a client that is killed, attach again, restart, stop, uninstall with a terminal running
+  - `window`: open from the Start menu, Dactyl's layout, a drawn terminal, every mod's check, close and open again, uninstall
+  - `setup`: the window without dactyl-core, and the install that repairs it
+  - `update`: `dactyl update` from the release before with a terminal running, and the window after it
+  - all but `published` install from a local server: dactyl-core and the window app of the releases, checked against their signatures and checksums, with this checkout's files, signed again with a key made for the run
 
 ## linux arm (aarch64)
 
