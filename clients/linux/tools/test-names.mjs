@@ -1,5 +1,6 @@
 // run: node clients/linux/tools/test-names.mjs [app home]
 // with the home of a window app that has just started without Dactyl's layout, its own files are checked too
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { check, eq, fakeHost, finish } from "./harness.mjs";
 
@@ -44,7 +45,7 @@ const before = JSON.stringify(files);
 await useOwnName();
 eq("a second run changes nothing", JSON.stringify(files), before);
 
-const { texts } = JSON.parse(readFileSync(new URL("../setup/names.json", import.meta.url), "utf8"));
+const { texts, pictures } = JSON.parse(readFileSync(new URL("../setup/names.json", import.meta.url), "utf8"));
 const size = (text) => Buffer.byteLength(text);
 // one button installs herdr-core, and says so
 check("no new text in the program has the name", texts.every((e) => !/herdr/i.test(e.new.replace(/HERDR_APP_BENCH|^Set up herdr-core/, ""))));
@@ -53,6 +54,12 @@ const code = Object.fromEntries(texts.filter((e) => e.code).map((e) => [e.old, e
 for (const e of texts.filter((e) => e.tail)) {
   const end = e.old.slice(-e.tail);
   check(`its end is in the code: ${e.new}`, size(e.new) === size(e.old) && e.new.endsWith(code[end] ?? end));
+}
+
+for (const e of pictures) {
+  const png = readFileSync(new URL(`../assets/${e.new}`, import.meta.url));
+  eq(`${e.new} is the one in the table`, createHash("sha256").update(png).digest("hex"), e.sha256);
+  check(`${e.new} fits in the old one's place, with a chunk after it`, png.length + 12 <= e.size);
 }
 
 const home = process.argv[2];

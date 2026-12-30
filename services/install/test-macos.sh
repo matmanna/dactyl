@@ -170,9 +170,9 @@ case "\${1:-}" in
   "") echo "\$\$ \$(ps -o sid= -p \$\$) \$HERDR_CORE_DIRS" >"\$open"; while [ -f "\$open" ]; do sleep 0.1; done ;;
 esac
 EOF
-  # the texts of the real program that macapp.py changes
-  python3 -I - "$REPO/clients/linux/setup" >>"$w/app/Herdr.app/Contents/MacOS/Herdr" <<'EOF'
-import sys
+  # the texts of the real program that macapp.py changes, unless a test leaves them out
+  [ -n "${NO_TEXTS:-}" ] || python3 -I - "$REPO/clients/linux/setup" "$w/names.json" >>"$w/app/Herdr.app/Contents/MacOS/Herdr" <<'EOF'
+import hashlib, json, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 import names
@@ -180,6 +180,14 @@ body = b"exit\n"
 # some texts are part of longer ones
 for old, _, times in sorted(names.texts("macos-aarch64"), key=lambda t: -len(t[0])):
     body += (old + b"\n") * (times - body.count(old))
+# the maker's logo is not in this repository, so a stand-in for each picture goes into the program and the table
+table = names.table()
+for n, entry in enumerate(table["pictures"]):
+    old = (names.PNG + b"logo %d " % n).ljust(entry["size"], b".")
+    entry["old"] = hashlib.sha256(old).hexdigest()
+    body += old + b"\n"
+with open(sys.argv[2], "w") as f:
+    json.dump(table, f)
 sys.stdout.buffer.write(body)
 EOF
   python3 -I - "$w/app/Herdr.app/Contents" "$2" <<'EOF'
@@ -199,7 +207,9 @@ EOF
   cp "$w/core/dactyl-core" "$w/core/Dactyl Core.app/Contents/MacOS/"
   tar -C "$w/core" -czf "$DIST/core/core.tar.gz" dactyl-core "Dactyl Core.app"
   tar -C "$w/app" -cJf "$DIST/app/app.tar.xz" Herdr.app
-  (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE | tar -czf "$DIST/client/client.tar.gz" -T -)
+  (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE | tar -cf - -T -) | tar -xf - -C "$w/client"
+  cp "$w/names.json" "$w/client/clients/linux/setup/names.json"
+  tar -C "$w/client" -czf "$DIST/client/client.tar.gz" .
   python3 -I - "$DIST" "$@" <<'EOF'
 import hashlib, json, sys
 dist, core, app = sys.argv[1:]
@@ -311,6 +321,7 @@ eq "its identifier" "$(info "$WINDOW" CFBundleIdentifier)" dev.dactyl.app
 eq "its icon is Dactyl's" "$(cmp "$WINDOW/Contents/Resources/Dactyl.icns" "$REPO/clients/linux/assets/dactyl.icns" && echo same)" same
 hasnt "permission prompts do not name Herdr" "$(info "$WINDOW" NSCameraUsageDescription)" Herdr
 hasnt "and neither do the menus" "$(grep -a -o -E 'Hide.{0,8}Hide Others.{10}|.{16}Send Feedback' "$WINDOW/Contents/MacOS/Dactyl")" Herdr
+eq "nor do the maker's logos" "$(grep -a -c 'logo [0-9] \.\.' "$WINDOW/Contents/MacOS/Dactyl" || true)" 0
 hasnt "nor the screen for a missing server" "$(grep -a -o -E 'Herdr needs herdr-core|Update herdr-core' "$WINDOW/Contents/MacOS/Dactyl" || true)" erdr
 eq "the maker's licence is with it, and a note that it was changed" \
   "$(there "$WINDOW/Contents/Resources/LICENSE")$(there "$WINDOW/Contents/Resources/THIRD-PARTY-NOTICES")$(there "$WINDOW/Contents/Resources/CHANGED")" yesyesyes
@@ -413,6 +424,31 @@ else
   eq "and an uninstall leaves it too" "$(find "$D/other/Applications/Dactyl.app" -type f | wc -l | tr -d ' ')" 2
   rm -rf "$WINDOW"
   mv "$D/ours.app" "$WINDOW"
+
+  NO_TEXTS=1 standins 0.1.24 0.1.23
+  publish 0.9.6
+  has "a window app without those texts is installed, and it says so" "$(dactyl update)" "keeps its maker's name and logo in a few places"
+  eq "as Dactyl" "$(app --version) $(info "$WINDOW" CFBundleName) $(info "$WINDOW" CFBundleIdentifier)" "herdr-app 0.1.23 Dactyl dev.dactyl.app"
+  hasnt "the note in it does not say they were changed" "$(cat "$WINDOW/Contents/Resources/CHANGED")" "Also changed"
+  publish 0.9.7
+  hasnt "it is not downloaded again for that" "$(dactyl update)" "downloading the window app"
+  standins 0.1.24 0.1.24
+  # what stops the change, for macapp.py build only
+  mv "$TOOLS/python3" "$TOOLS/python3-real"
+  python() { printf '#!/bin/bash\n[ "${3:-}" != build ] || %s\nexec "%s/python3-real" "$@"\n' "$1" "$TOOLS" >"$TOOLS/python3" && chmod +x "$TOOLS/python3"; }
+  python 'ulimit -f 8'
+  publish 0.9.8
+  has "an app that cannot be written stops the update" "$(dactyl update 2>&1 || true)" "cannot make Dactyl.app"
+  eq "the one before it stays" "$(recorded version) $(app --version)" "0.9.7 herdr-app 0.1.23"
+  python 'rm "${2%/setup/*}/assets/dactyl-80.png"'
+  has "a change that fails is said" "$(dactyl update)" "the next install or update tries again"
+  eq "with the program as it came" "$(app --version) $(grep -a -c 'Herdr needs herdr-core$' "$WINDOW/Contents/MacOS/Dactyl")" "herdr-app 0.1.24 1"
+  rm "$TOOLS/python3"
+  mv "$TOOLS/python3-real" "$TOOLS/python3"
+  publish 0.9.9
+  has "the next update takes it again" "$(dactyl update)" "downloading the window app"
+  eq "and changes it" "$(grep -a -c 'Herdr needs herdr-core$' "$WINDOW/Contents/MacOS/Dactyl" || true)" 0
+  has "and the note says so" "$(cat "$WINDOW/Contents/Resources/CHANGED")" "Also changed"
   run sh "$A/mods/dactyl-toast/notify-mac.sh" --wait t1 t1 title body >/dev/null
   eq "a notification goes through the notifier" "$(cat "$D/posted")" "post|t1|title|body|$A|t1|"
   # the same script told that it is on macos, on a new home and then again on that home

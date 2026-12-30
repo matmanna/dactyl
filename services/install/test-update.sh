@@ -35,7 +35,7 @@ done
 # windows powershell reads a script without a byte order mark in the machine's own code page
 eq "the windows scripts are ascii" "$(LC_ALL=C grep -l '[^ -~]' "$HERE"/*.ps1 "$REPO/clients/linux/setup/merge.ps1" || true)" ""
 
-for name in Read-Version Compare-Version; do
+for name in Read-Version Compare-Version Assert-Signature; do
   one() { sed -n "/^function $name(/,/^}/p" "$HERE/$1.ps1"; }
   has "update.ps1 has $name" "$(one update)" "return"
   eq "install.ps1 and update.ps1 have the same $name" "$(one install)" "$(one update)"
@@ -72,8 +72,8 @@ esac
 EOF
   printf '#!/bin/sh\necho "herdr-app %s"\n' "$3" >"$w/app/herdr-app"
   # the texts of the real program that the installer changes, unless a test leaves them out
-  [ -n "${NO_TEXTS:-}" ] || python3 -I - "$REPO/clients/linux/setup" "$TARGET" >>"$w/app/herdr-app" <<'EOF'
-import sys
+  [ -n "${NO_TEXTS:-}" ] || python3 -I - "$REPO/clients/linux/setup" "$TARGET" "$w/names.json" >>"$w/app/herdr-app" <<'EOF'
+import hashlib, json, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 import names
@@ -81,10 +81,19 @@ body = b"exit\n"
 # some texts are part of longer ones
 for old, _, times in sorted(names.texts(sys.argv[2]), key=lambda t: -len(t[0])):
     body += (old + b"\n") * (times - body.count(old))
+# the maker's logo is not in this repository, so a stand-in for each picture goes into the program and the table
+table = names.table()
+for n, entry in enumerate(table["pictures"]):
+    old = (names.PNG + b"logo %d " % n).ljust(entry["size"], b".")
+    entry["old"] = hashlib.sha256(old).hexdigest()
+    body += old + b"\n"
+with open(sys.argv[3], "w") as f:
+    json.dump(table, f)
 sys.stdout.buffer.write(body)
 EOF
   chmod +x "$w/core/dactyl-core" "$w/app/herdr-app"
   (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE | tar -cf - -T -) | tar -xf - -C "$w/client"
+  [ ! -f "$w/names.json" ] || cp "$w/names.json" "$w/client/clients/linux/setup/names.json"
   sed -i "s#$REAL#$KEY#" "$w/client/clients/linux/setup/update.py"
   tar -C "$w/core" -czf "$SITE/core/core.tar.gz" dactyl-core
   tar -C "$w/app" -cJf "$SITE/app/app.tar.xz" herdr-app
@@ -142,8 +151,15 @@ eq "python files in the current folder are not loaded" "$([ -e "$D/loaded" ] && 
 has "install says how to update" "$out" "dactyl update"
 has "a first install asks for a star" "$out" "Maybe leave a star on github.com/matmanna/dactyl?"
 eq "installed version is recorded" "$(version)" 0.1.0-beta.1
-eq "the maker's name is out of the window app's texts" "$(grep -c "Herdr" "$SHARE/app/herdr-app")" 0
-has "and Dactyl's is in" "$(cat "$SHARE/app/herdr-app")" "Dactyl has no server"
+eq "the maker's name is out of the window app's texts" "$(grep -ac "Herdr" "$SHARE/app/herdr-app")" 0
+eq "and Dactyl's is in" "$(grep -aq "Dactyl has no server" "$SHARE/app/herdr-app" && echo yes)" yes
+eq "its logos are out" "$(grep -ac "logo [0-9] \.\." "$SHARE/app/herdr-app")" 0
+eq "and Dactyl's icons are in" "$(python3 - "$SHARE/app/herdr-app" "$REPO/clients/linux/assets" <<'EOF'
+import sys
+program = open(sys.argv[1], "rb").read()
+print([program.count(open(f"{sys.argv[2]}/{n}", "rb").read()[:-12]) for n in ("dactyl.png", "dactyl-80.png")])
+EOF
+)" "[1, 1]"
 has "a note beside it says what was changed" "$(cat "$SHARE/app/CHANGED")" "is a changed copy, made by Dactyl"
 rm "$H/.local/bin/dactyl-core"
 run sh "$SITE/install.sh" >/dev/null || true
@@ -217,9 +233,21 @@ sed -i 's/"names_sha256": "[0-9a-f]*"/"names_sha256": "older"/' "$SHARE/release.
 has "a new table of texts takes the window app again" "$(run sh "$SITE/install.sh")" "downloading the window app"
 case "$(run sh "$SITE/install.sh")" in *"downloading the window app"*) app=yes ;; *) app=no ;; esac
 eq "once" "$app" no
-NO_TEXTS=1 release 0.1.0 0.1.24 0.1.23
-has "a window app without those texts is installed, and it says so" "$(run sh "$SITE/install.sh")" "keeps a few texts with its maker's name"
-eq "as it came" "$("$SHARE/app/herdr-app")" "herdr-app 0.1.23"
+# the change runs out of room on the disk, for real: a limit on the size of a file
+printf '#!/bin/sh\ncase "$*" in *" apply "*) ulimit -f 8 ;; esac\nexec /usr/bin/python3 "$@"\n' >"$H/bin/python3"
+chmod +x "$H/bin/python3"
+release 0.1.0 0.1.24 0.1.23
+has "a change that cannot be written is said" "$(run sh "$SITE/install.sh")" "the next install or update tries again: OSError"
+eq "the program is as it came" "$(grep -aq "Herdr needs herdr-core" "$SHARE/app/herdr-app" && "$SHARE/app/herdr-app")" "herdr-app 0.1.23"
+eq "with no half-written copy or note" "$(ls "$SHARE/app")" herdr-app
+rm "$H/bin/python3"
+has "the next install takes it again" "$(run sh "$SITE/install.sh")" "downloading the window app"
+eq "and changes it" "$(grep -aq "Dactyl has no server" "$SHARE/app/herdr-app" && echo yes)" yes
+NO_TEXTS=1 release 0.1.0 0.1.24 0.1.24
+has "a window app without those texts is installed, and it says so" "$(run sh "$SITE/install.sh")" "keeps its maker's name and logo in a few places"
+eq "as it came" "$("$SHARE/app/herdr-app")" "herdr-app 0.1.24"
+case "$(run sh "$SITE/install.sh")" in *"downloading the window app"*) app=yes ;; *) app=no ;; esac
+eq "and is not downloaded again for that" "$app" no
 
 release 0.1.0-beta.9 0.1.23 0.1.21
 has "never to an older version" "$(dactyl update)" "0.1.0 is the latest"

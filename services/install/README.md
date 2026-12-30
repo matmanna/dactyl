@@ -35,8 +35,10 @@ curl -fsSL https://get.dactyl.fly | sh
 4. does the same for the window app of this machine, `/releases/app/beta.json`, into `~/.local/share/dactyl/app`
    - the window app is herdr-app (Apache-2.0), shipped with its `LICENSE` and `THIRD-PARTY-NOTICES`
    - it is used from that folder only: a herdr-app already on the machine is not replaced
-   - after the checksum, `clients/linux/setup/names.py` swaps the texts in it that name herdr, by the table in `names.json`. each new text takes the same number of bytes, and `CHANGED` beside the program says so
-   - when a text is not where the table expects it, the program is used as it came and the installer says so. on macos the installer stops
+   - after the checksum, `clients/linux/setup/names.py` swaps the texts in it that name herdr and the pictures of its logo, by the table in `names.json`. each new one takes the same number of bytes, and `CHANGED` beside the program says so
+   - when one is not where the table expects it, the program is used as it came and the installer says so
+   - when the change fails for another reason, the program is used as it came too, and the next install or update takes it again
+   - on macos `Dactyl.app` is made in both cases, with its own name and icon around that program. when the app itself cannot be written or signed the installer stops, and the installed one stays
 5. runs `clients/linux/setup/install.sh --no-switch` from there, which fills `~/.herdr-app-dactyl`
 6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none
 7. warns when no vulkan driver is installed
@@ -81,8 +83,8 @@ curl -fsSL https://get.dactyl.fly | sh
 - move `clients/linux/mods/dactyl-whats-new/releases/next` to `releases/<version>`, then write its `summary` and pick its highlights: [how](../../clients/linux/mods/dactyl-whats-new/README.md). `tools/check.sh mods` and the release workflow fail without that folder
 - copy `core/schema/hc.openrpc.json` over `core/schema/released.openrpc.json`
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
-  - it stops when a text of `clients/linux/setup/names.json` is not in a program it changes (`targets`) as often as the table says
-  - after raising the version, look at the setup screen and for new texts with the name: the check only finds texts that moved, and not one whose last bytes the compiler now keeps elsewhere
+  - it stops when a text or picture of `clients/linux/setup/names.json` is not in a program it changes (`targets`) as often as the table says
+  - after raising the version, look at the setup screen and for new texts and pictures with the name or the logo: the check only finds those that moved, and not a text whose last bytes the compiler now keeps elsewhere
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), assembles, signs, deploys this worker and creates a GitHub release
     - `dist` runs `build-dist.sh` and holds no secret. it makes the hc shim, the packages and the apt and dnf repositories, unsigned
@@ -155,7 +157,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - dactyl-core as an app bundle in `~/.local/share/dactyl-core`, with `dactyl-core` and `dcore` in `~/.local/bin` as links into it
   - `Dactyl.app` in `~/Applications`, for finder, spotlight, launchpad and the dock
     - it is a changed copy of herdr's `Herdr.app`, made on your mac from the download after its checksum is checked
-    - changed: the name, identifier, icon, start environment and permission texts, the name of the program file, the texts of `names.json` in it, and the signature, which is made on your mac in place of the maker's
+    - changed: the name, identifier, icon, start environment and permission texts, the name of the program file, the texts and pictures of `names.json` in it, and the signature, which is made on your mac in place of the maker's
     - herdr's apache 2.0 license and its third party notices stay in `Contents/Resources`, with a file `CHANGED` that says the same
     - `dactyl update` makes it again when the window app, the icon or the way it is made changed. macos may then ask again for permissions you gave it, such as the microphone
     - another app called `Dactyl.app` there stops the installer before it changes anything

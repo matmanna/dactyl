@@ -139,7 +139,7 @@ field "$tmp/app.json" targets "$target" url >/dev/null 2>&1 || fail "no window a
 app_sum=$(field "$tmp/app.json" targets "$target" sha256)
 new_app=1
 if [ "$(recorded app_sha256)" = "$app_sum" ] && "$share/app/herdr-app" --version >/dev/null 2>&1; then new_app=; fi
-# the maker's name is taken out of the program's texts, and a new table of them needs the program as it was
+# the maker's name and logo are taken out of the program, and a new table of them needs the program as it was
 names=$share/client.new/clients/linux/setup/names
 names_sum=
 if [ "$os" = linux ]; then
@@ -157,15 +157,24 @@ if [ -n "$new_app" ]; then
   [ "$(sha256 "$tmp/app.tar.xz")" = "$app_sum" ] || fail "the window app download does not match its checksum"
   stage app.tar.xz "$share/app"
   runs=$share/app.new/herdr-app
+  named=0
   if [ "$os" = linux ]; then
-    python3 -I "$names.py" apply "$target" "$share/app.new/herdr-app" "$share/app.new/CHANGED" 2>/dev/null \
-      || say "this window app keeps a few texts with its maker's name: they are not where they were"
+    python3 -I "$names.py" apply "$target" "$share/app.new/herdr-app" "$share/app.new/CHANGED" 2>"$tmp/names.log" || named=$?
   else
-    mac_made build "$share/app.new/Herdr.app" "$share/app.new/Dactyl.app" "$mac_mark" || fail "cannot make Dactyl.app"
+    mac_made build "$share/app.new/Herdr.app" "$share/app.new/Dactyl.app" "$mac_mark" 2>"$tmp/names.log" || named=$?
+    case $named in 0 | 3 | 4) ;; *) cat "$tmp/names.log" >&2; fail "cannot make Dactyl.app" ;; esac
     printf '#!/bin/sh\nexec "%s/Contents/MacOS/Dactyl" "$@"\n' "$mac_window" > "$share/app.new/herdr-app"
     chmod 755 "$share/app.new/herdr-app"
     runs=$share/app.new/Dactyl.app/Contents/MacOS/Dactyl
   fi
+  case $named in
+    0) ;;
+    3) say "this window app keeps its maker's name and logo in a few places: they are not where they were" ;;
+    *)
+      # not recorded, so the next run of this script takes the program again
+      names_sum=
+      say "this window app keeps its maker's name and logo for now, the next install or update tries again: $(tail -n 1 "$tmp/names.log")" ;;
+  esac
   "$runs" --version >/dev/null 2>&1 || fail "the window app does not run on this machine"
 fi
 new_notifier=

@@ -1,8 +1,12 @@
 {
 "targets": ["linux-x86_64", "linux-aarch64", "macos-aarch64"],
+"pictures": [
+  {"where": "the setup screen", "old": "66be46ebed8e540bb023dbf71db04c758b2de14b64b643d7cafbcc31268fbd4c", "size": 57119, "new": "dactyl.png", "sha256": "75b6686add0db86f98012f3d17e3a4d4394171f0548025b56117861ccdc7de2a"},
+  {"where": "frame/welcome/herdr.png", "old": "a9e6710a7c41bc2d9cd16b08ae44e0e79fc99fd3ee4494dfa1b3d80c0867f167", "size": 9986, "new": "dactyl-80.png", "sha256": "8e159f9c6921525fce55eb39fc043385e05926f46bdfe6b2aacf7df329035a65"}
+],
 "texts": [
   {"old": "Herdr will reconnect automatically. Your last layout is kept.", "new": "Dactyl reconnects automatically. Your last layout is kept."},
-  {"old": "Fix the files; Herdr retries on save.", "new": "Fix the files; Dactyl retries on save"},
+  {"old": "Fix the files; Herdr retries on save.", "new": "Fix the file; Dactyl retries on save."},
   {"old": " Showing Herdr instead. Missing: ", "new": " Using default instead. Missing: "},
   {"old": "Couldn't replace Herdr's files: ", "new": "Couldn't replace shipped files: "},
   {"old": "Herdr's own layouts and mods can't be changed", "new": "The shipped layouts and mods can't be changed"},
