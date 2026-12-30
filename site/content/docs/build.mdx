@@ -43,7 +43,7 @@ dactyl-core --version # dcore 0.1.27
 clients/linux/setup/run-dactyl.sh
 ```
 
-what it does, read from the script:
+what it does:
 
 - copies the layouts, themes, mods, shared mod code, icons, the lua and Rex bridge files, `keys.json` and `programs.json` into `~/.herdr-app-dactyl` (or `$DACTYL_APP_HOME`)
 - sets `telemetry` to false in that home's `settings.json`
@@ -55,7 +55,7 @@ what it does, read from the script:
 
 besides the app home, this adds the resume hooks to claude code's and bob's settings (when those exist), starts a user service and links the `dactyl` command.
 
-into a scratch folder:
+to try it in a scratch folder:
 
 ```sh
 clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch

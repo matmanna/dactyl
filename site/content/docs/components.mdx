@@ -152,7 +152,7 @@ in settings, under Terminal and Notifications. open it with <Keys>ctrl-,</Keys>.
 | notify for each of those, on the desktop, in the window | `shared.json` | the next notification |
 
 - the `config.toml` rows are for this computer and need no server restart. comments and other keys stay as they are
-  - a file that does not parse is left alone, and so is one laid out in a way a single change would not be safe
+  - a file that does not parse is left alone. so is a setting written in a form Dactyl cannot edit, such as rules inside an inline `resume = { ... }` table
   - the rows need python 3.11 or newer; without it there is only the button that opens the file
 - history is what the server keeps, for `dactyl capture` and for a window opened again. scrolling back in an open window has its own limit
 - the notify switches do not change the sounds, and messages that are not about an agent are always shown
@@ -254,7 +254,7 @@ in settings. each is saved per layout in `settings.json`, and copied to the plai
   - programs that draw in exact colors of their own keep them, and terminals on other machines are not cleared
 - `node clients/linux/tools/test-themes.mjs` checks charcoal's contrast: 4.5:1 for text, 3:1 for controls and state dots
   - in the other built-in looks it checks the terminal: 4.5:1 for text and the colors, 3:1 for the cursor and bright black. black is not checked
-- glass on niri needs a window rule. it is the system's behind-window blur, not Apple's liquid glass material
+- the blur behind glass comes from your compositor. niri needs a window rule for it
 
 ## import a theme
 

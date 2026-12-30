@@ -53,7 +53,7 @@ works with plugins written for Rex. tried with:
 
 these install themselves and also worked: [plannotator-tui](https://github.com/plannotator/plannotator-tui), [file-viewer](https://github.com/smarzban/file-viewer), [rexboard](https://github.com/vanducng/rexboard). `Add plugin` cannot add them, so follow their readmes.
 
-[onecli/rex-sandbox](https://github.com/onecli/rex-sandbox) needs boat and onecli. its tabs run in the sandbox over ssh, through the Rex server that the plugin puts there. nothing of Dactyl is needed in the sandbox.
+[onecli/rex-sandbox](https://github.com/onecli/rex-sandbox) needs boat and onecli. its tabs run in the sandbox over ssh, through the Rex server that the plugin puts there. you do not install Dactyl in the sandbox.
 
 how
 
@@ -85,13 +85,13 @@ where things are
 - `~/.config/dactyl/plugins.json`: which are on, and their options. yours to edit
 - `~/.config/dactyl/plugins.lock.json`: where each came from and its commit
   - on another computer with this file, `dactyl plugin add owner/repo` takes the same commit
-- your `init.lua` is never made or changed. it loads after the plugins, so its keys win
+- Dactyl does not create or change your `init.lua`. it loads after the plugins, so its keys win
 
 ## coming from Rex
 
 - Dactyl reads `~/.config/rex/init.lua` when it has no `~/.config/dactyl/init.lua`. plugins added here load beside it, and nothing is written to Rex's files
 - plugins kept by Amber, lazy.rex or clutch.rex are listed under `From your Rex setup`. `Import` adds one to Dactyl's own list
-  - the Rex setup still loads its copy, so take it out there if you want one of them
+  - the Rex setup still loads its own copy. remove it there if you want only Dactyl's
 - some tools are a program that writes its own lua into Rex's configuration, for example with a `setup rex` command. install those as their readme says. they then show under `From your Rex setup`
 
 ## write a plugin
@@ -144,7 +144,7 @@ dactyl plugin check owner/repo --json
 
 ### a block that shows pages
 
-Dactyl's browser pane is a block like any other, and yours can take its place. a block type or any terminal program can do these, each on its own:
+your own block type or terminal program can take the place of Dactyl's browser pane. it can do any of these:
 
 - take links
   - a block type: declare a string option named `url`, and no other required option. it is then a choice in settings > terminal > `Open web links in`
