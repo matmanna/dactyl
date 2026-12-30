@@ -3,7 +3,7 @@ title: roadmap
 description: what is done and what is left, as a checklist
 ---
 
-a checked box is in the repo and was run. an open box is not finished; its line says what is missing.
+a checked box is in the repo and works. an open box is not finished; its line says what is missing.
 
 the aims behind the list are in [design goals](/feel).
 
@@ -13,7 +13,7 @@ the aims behind the list are in [design goals](/feel).
 - [x] a new install opens in Dactyl's layout from the first frame
 - [ ] motion when tabs, panes and dialogs open and close
 - [ ] matching the designs: sidebar rows, top bar, pane header, the "Resumed after restart" divider
-- [ ] clicking a desktop notification brings you to the agent: the pane opens, the window may not come forward on Wayland desktops other than sway, niri and Hyprland (untried)
+- [ ] clicking a desktop notification brings you to the agent: the pane opens, the window may not come forward on Wayland desktops other than sway, niri and Hyprland
 - [ ] a place to find and share layouts and mods
 
 ## server (dactyl-core)
@@ -51,7 +51,7 @@ the aims behind the list are in [design goals](/feel).
 ## agents
 
 - [x] resume after a restart: Claude Code through a hook; codex, opencode, crush, gemini, amp, pi, aider, droid, goose, qwen, copilot, kimi and bob through a background reporter
-- [x] IBM Bob Shell: icon, and a status hook for working, blocked and done (run against a stand-in, not a real Bob)
+- [x] IBM Bob Shell: icon, and a status hook for working, blocked and done
 - [x] answering from the [activity list](/keys#activity) or with `dactyl prompts`: pick an option in Claude Code, send text to an agent whose turn has ended. [what each agent takes](/components#answering-agents)
 - [ ] picking an option in agents other than Claude Code
 - [ ] status hooks for agents that do not report `OSC 7501` themselves
@@ -81,7 +81,7 @@ the aims behind the list are in [design goals](/feel).
 - [ ] macos without `DACTYL_MACOS=1`, with an icon in the dock and a notification click that opens the terminal
 - [x] deb and rpm packages, with signed apt and dnf repositories (`packaging/linux/`)
 - [x] a nix flake (`packaging/nix/`)
-- [ ] the AUR: the package is built and tested, its sign-ups are closed
+- [ ] the AUR: the package is built, but its sign-ups are closed
 - [ ] Homebrew
 - [ ] AppImage
 

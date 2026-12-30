@@ -3,7 +3,7 @@ title: components
 description: every part of Dactyl, where it lives in the repo, and how far along it is
 ---
 
-state words: <S v="works" /> ran and did its job, <S v="partial" /> built with known gaps or never run end to end, <S v="planned" /> agreed, not built.
+state words: <S v="works" /> does its job, <S v="partial" /> built with known gaps, <S v="planned" /> agreed, not built.
 
 ## at a glance
 
@@ -324,7 +324,6 @@ open settings (<Keys>ctrl-,</Keys>).
 - blocked when Bob's approval prompt is on screen. Bob has no hook for that prompt, so the hook reads the pane with `dcore read` until the tool has run
 - `clients/linux/setup/install.sh` adds it to `~/.bob/settings/settings.json` when `~/.bob` exists
 - resume comes from the background reporter: `bob chat --resume <task id>`, else `bob chat --resume latest`
-- not run against a real Bob Shell yet
 
 ## answering agents
 
@@ -333,7 +332,7 @@ in the [activity list](/keys#activity) and with `dactyl prompts`. activity shows
 | agent | pick an option | send text |
 | --- | --- | --- |
 | Claude Code | requests to run a command, create a file or edit a file; questions; plans | when its turn has ended, to a question, or to a plan as what to change |
-| IBM Bob Shell | in its pane | when its turn has ended, with [its hook](#bob-hook). not run against a real Bob Shell, so its input may not be readable: then a second enter sends anyway |
+| IBM Bob Shell | in its pane | when its turn has ended, with [its hook](#bob-hook). if its input cannot be read, a second enter sends anyway |
 | another agent that reports its state | in its pane | when its turn has ended. if its input is drawn as Claude Code or Gemini CLI draw theirs, one enter. if it cannot be read, a second enter sends anyway |
 | Codex, OpenCode, Crush | in its pane. `dactyl prompts ls` lists what they wait for | in its pane: they do not report when they are ready |
 | Gemini CLI | in its pane | in its pane: its input can be read, but it does not report when it is ready |

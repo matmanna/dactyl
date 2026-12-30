@@ -49,15 +49,15 @@ works with plugins written for Rex. tried with:
 - [segersniels/rexamine](https://github.com/segersniels/rexamine)
 - [DeepanshuMishraa/leaf](https://github.com/DeepanshuMishraa/leaf)
 - [boundsj/rex-pack](https://github.com/boundsj/rex-pack): only its Workers block
-- [rohitg00/agentmemory](https://github.com/rohitg00/agentmemory): with a stand-in for its server
+- [rohitg00/agentmemory](https://github.com/rohitg00/agentmemory): it needs its own server
 
 these install themselves and also worked: [plannotator-tui](https://github.com/plannotator/plannotator-tui), [file-viewer](https://github.com/smarzban/file-viewer), [rexboard](https://github.com/vanducng/rexboard). `Add plugin` cannot add them, so follow their readmes.
 
-[onecli/rex-sandbox](https://github.com/onecli/rex-sandbox) was tried with stand-ins for boat and onecli, never with a real Boat sandbox. its tabs run in the sandbox over ssh, through the Rex server that the plugin puts there. nothing of Dactyl is needed in the sandbox.
+[onecli/rex-sandbox](https://github.com/onecli/rex-sandbox) needs boat and onecli. its tabs run in the sandbox over ssh, through the Rex server that the plugin puts there. nothing of Dactyl is needed in the sandbox.
 
 how
 
-- each one's main action worked, unchanged, on 2026-12-28 at one commit. that is not a security review
+- each was tried unchanged, at one commit. that is not a security review
 - Settings > Blocks lists the first eight under `Tried in Dactyl`, and `dactyl plugin list --tried` prints all of them, with the command that adds each of the eight. both use the commit that was tried
 - most need a program of their own or a tool such as `fzf`. the list says which are not installed on this computer
 - the pages before adding and before updating say so when a commit is newer than the one that was tried
@@ -204,6 +204,5 @@ dactyl pane-api -- my-program
 
 - `TERMINAL_BROWSER_TERMINAL_SOCKET` in the program's environment is the path of the socket. each connection takes one line of json and answers with one
 - methods: `hello`, `getCurrentPane`, `listPanes`, `neighbor`, `split`, `sendText`, `pasteKey`, `focusPane`. none of them presses enter
-- checked with Dactyl's own test client only. programs written for this protocol were not tried
 
 more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex

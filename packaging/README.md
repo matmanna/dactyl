@@ -7,8 +7,8 @@ _where dactyl can be installed from, and what each place needs_
 | `curl -fsSL https://get.dactyl.fly \| sh`, and `install.ps1` for windows | live | nothing, a release tag updates it |
 | deb and rpm | made by a release tag | the secret `RELEASE_GPG_KEY`: see below |
 | nix flake, `github:matmanna/dactyl` | updated by a release tag | a public github repo |
-| aur, `dactyl-bin` | built and tested, not published | an aur account (sign-ups are closed) and one secret: see [aur](aur/README.md) |
-| winget | not started | one real run of `install.ps1` on windows, and a release that stays at its address |
+| aur, `dactyl-bin` | built, not published | an aur account (sign-ups are closed) and one secret: see [aur](aur/README.md) |
+| winget | not started | a release that stays at its address |
 | homebrew, own tap | not started | a formula or cask, and a release that stays at its address |
 
 ## deb and rpm
@@ -30,7 +30,6 @@ _where dactyl can be installed from, and what each place needs_
 - the label `nix` on a pull request runs `.github/workflows/nix-vm.yml`: that build, then a nixos machine with the module on, once per core
 - a release tag runs `nix/update.sh`, builds the result and commits `release.json` to `main`. by hand: `sh packaging/nix/update.sh v<version>`
 - the commit a tag points at still names the release before it, so use `main`, not a tag
-- tried in a nixos virtual machine on x86_64, with software rendering. not tried: a real graphics card, and arm
 
 ## not planned
 

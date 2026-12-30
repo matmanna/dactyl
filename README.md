@@ -156,7 +156,7 @@ dactyl/
 ## build from source
 
 - needs
-  - `herdr-app` on `PATH` (tried with 0.1.21)
+  - `herdr-app` on `PATH`. releases ship 0.1.21
   - `python3`
   - rust, zig 0.16 and curl to build the server
 - build the server

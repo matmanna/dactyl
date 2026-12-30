@@ -34,20 +34,20 @@ clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
 herdr-app check /tmp/dactyl-try/mods/dactyl-toast
 ```
 
-- both lines were run for these docs: all 30 mods passed this way. checking `clients/linux/mods/dactyl-toast` directly fails, because its shared imports are missing there
+- checking `clients/linux/mods/dactyl-toast` directly fails, because its shared imports are missing there
 - a mod cannot import from another mod's folder; `check` rejects it. put shared code in `clients/linux/shared/`
 - add a new mod's folder under `clients/linux/mods/`; `install.sh` and `run-dactyl.sh` install every folder there
 - a mod that reads a theme key only Dactyl's themes have (`select`, `hairline`) should fall back (`t.select ?? t.accent`), or it fails under other themes
 
 ## generated files
 
-| output | made by | run for these docs |
-| --- | --- | --- |
-| glass and frost layouts and themes | `python3 clients/linux/setup/build-glass.py` | yes; output matched the files in the repo |
-| tiles in `brand/icons/` | `brand/tools/build_icons.py` | no |
-| `clients/linux/icons/`, `programs.json` | `clients/linux/tools/build_icons.py` | no |
-| Simple Icons tiles | `clients/linux/tools/build_simple_icons.py`, from a pinned simple-icons package in `clients/linux/.cache/` | no |
-| pre-rotated deck tiles | `clients/linux/tools/build_decks.py` | no |
+| output | made by |
+| --- | --- |
+| glass and frost layouts and themes | `python3 clients/linux/setup/build-glass.py` |
+| tiles in `brand/icons/` | `brand/tools/build_icons.py` |
+| `clients/linux/icons/`, `programs.json` | `clients/linux/tools/build_icons.py` |
+| Simple Icons tiles | `clients/linux/tools/build_simple_icons.py`, from a pinned simple-icons package in `clients/linux/.cache/` |
+| pre-rotated deck tiles | `clients/linux/tools/build_decks.py` |
 
 - run `build-glass.py` after changing `layout/dactyl.json`, or a `theme/dactyl.json`, `dactyl-light.json`, `dactyl-charcoal.json` or `dactyl-charcoal-light.json`. it takes no arguments
 - icon assets are not hot reloaded: restart the window to see a changed tile

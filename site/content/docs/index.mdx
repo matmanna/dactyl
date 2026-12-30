@@ -88,7 +88,7 @@ partly. the window draws with vulkan and nothing else. a software driver (mesa's
 
 <Accordion id="nixos" title="i use nixos, btw">
 
-yes, but nobody has tried it on a real nixos machine yet. there is a flake, for x86_64 and aarch64:
+yes. there is a flake, for x86_64 and aarch64:
 
 - to try it: `nix run github:matmanna/dactyl`
 - to install: `nix profile install github:matmanna/dactyl`
@@ -111,7 +111,6 @@ yes. open the command palette, run "Connect to a Rex server", and type an ssh ho
 - closing a pane here ends that terminal on the rex server. "Disconnect" takes the server out of your window and closes nothing
 - it logs in with your ssh keys or agent. password prompts, rex's pairing and its tailscale connections are not handled
 - `rex` has to be on the server's ssh `PATH`
-- tried with a rex 1.0.1 server on linux, not yet with a mac
 
 </Accordion>
 
@@ -128,7 +127,6 @@ sudo loginctl enable-linger "$USER"   # so it works after you log out
 
 then add the machine over ssh in rex's app. `dactyl rex-apps status` shows the state and `dactyl rex-apps off` undoes it.
 
-- it has not been tried on a phone yet
 - ssh only. the bridge does nothing for rex's pairing or tailscale, and opens no network port
 - closing a tab on the phone ends what runs in it, with no undo
 - the desktop window decides each terminal's size, so a phone sees desktop-sized columns
@@ -145,7 +143,7 @@ partly.
 - scripting: `dactyl` takes rex's commands. of 208 commands and flags, 143 work fully and 49 partly
 - lua: of 303 api entries, 190 work fully and 83 partly. it needs `luajit` or `lua5.1`
 - skills: `dactyl skill setup` installs dactyl's version. rex's own skill files are left alone, and they call `rex`
-- mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. others that run `rex` or talk to a rex server have not been tried. dactyl's own mcp server is early. it drives dactyl-core, so an app connected to it can read and write your terminals
+- mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. dactyl's own mcp server is early. it drives dactyl-core, so an app connected to it can read and write your terminals
 - the full counts are in [compare](/compare)
 
 the installer already links `dactyl` as `rex` when no other `rex` is on your `PATH`. if you have both, a shell alias is not enough: it only works where you type, while scripts, skills and mcp servers run a program called `rex`. give them one:

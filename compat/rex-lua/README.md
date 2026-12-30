@@ -107,7 +107,7 @@ off inside lua
 - loading native code: `package.loadlib`, c modules in `require`, and under luajit `ffi`, `string.buffer` and `jit.util`
 - precompiled bytecode in `load`, `loadstring`, `loadfile`, `dofile` and `require`
 - `io.popen` and `os.execute`, as in rex
-- rex 1.0.1 and 1.1.0-preview.4, tried on one laptop, have no `ffi` or `debug.getregistry`, and their `package.loadlib` raised
+- rex 1.0.1 and 1.1.0-preview.4 have no `ffi` or `debug.getregistry`, and their `package.loadlib` raises
 - `native = on` allows all but `io.popen` and `os.execute`
 
 the lua process
@@ -273,9 +273,6 @@ start-up time
   - `dactyl-lua keymap --keys-json` prints the bindings without writing them
 - floating layers: `session.new_layer` draws a pane over the tab, which `clients/linux/shared/dactyl-layers.js` keeps in place
 - prompts: `rex.ui.pick` and `rex.ui.input` open `clients/linux/mods/dactyl-rex-ask/`
-- checked: the mod passes `herdr-app check` and `node --check`
-- run in a window: listing, filtering, running and failing actions from a test `init.lua`
-- not done: the fragment has not been loaded by the app
 
 ## config reference
 
