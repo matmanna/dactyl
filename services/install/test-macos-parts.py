@@ -300,6 +300,8 @@ SEEN = """function run(words) {
 def notices():
     """the notifier app as the installer places it, in the home of the person at the screen: macos knows apps by user, not by HOME"""
     place = Path(os.environ["HOME"]) / ".dactyl-test"
+    # macos keeps an answer for each identifier, so an earlier run on the same mac must not have used it
+    fresh = "dev.dactyl.test%d" % time.time()
     shutil.rmtree(place, ignore_errors=True)
     said = D / "clicked"
     try:
@@ -318,11 +320,12 @@ def notices():
             run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", app)
             return app, app / "Contents/MacOS/Dactyl"
 
-        app, exe = lay("quiet")
+        app, _ = lay("shipped")
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         check("its name, identifier and icon", (info["CFBundleName"], info["CFBundleIdentifier"], (app / "Contents/Resources/Dactyl.icns").read_bytes()[:4])
               == ("Dactyl", "dev.dactyl.notifier", b"icns"), info)
         check("its signature", run("codesign", "--verify", "--strict", app)[0] == 0)
+        _, exe = lay("quiet", fresh + ".quiet")
         time.sleep(3)
         check("the person was not asked yet", out(exe, "status").strip() == "unasked", out(exe, "status"))
         # the kind that needs no answer, which nobody gives here
@@ -336,8 +339,10 @@ def notices():
 
         # with the question: told and not checked, unless macos shows it here and it can be answered
         run("launchctl", "kickstart", "gui/%d/com.apple.notificationcenterui" % os.getuid())
-        app, exe = lay("loud", "dev.dactyl.notifier.loud")
+        app, exe = lay("loud", fresh + ".loud")
         time.sleep(3)
+        # an answer from before, which macos no longer has
+        out("defaults", "write", fresh + ".loud", "answered", "-bool", "true")
         seen = lambda *words: run("osascript", "-l", "JavaScript", "-e", SEEN, *words, timeout=90)[1].strip()  # noqa: E731
         first = subprocess.Popen([str(exe), "post", "t2", "Dactyl test", "body", "/h", "t2"], env=ENV, stderr=subprocess.PIPE, text=True)
         time.sleep(5)
@@ -365,9 +370,10 @@ def notices():
             code, _, wrong = run(exe, "post", "t4", "Dactyl test", "body", "/h", "t4")
             print("     a notification then ended with", code, wrong.strip(), "after %d s, asking: %s" % (time.time() - started, asks()))
             check("a question that went away is not taken for a no", code == 1, code)
+            print("     asked again:", run(exe, "ask")[2].strip())
             run("pkill", "-f", "%s ask" % exe)
             if out(exe, "status").strip() == "denied":
-                out("defaults", "write", "dev.dactyl.notifier.loud", "answered", "-bool", "true")
+                out("defaults", "write", fresh + ".loud", "answered", "-bool", "true")
                 check("after a no from the person nothing is shown", run(exe, "post", "t5", "Dactyl test", "body", "/h", "t5")[0] == 3)
         if first.returncode == 0:
             time.sleep(2)
@@ -381,10 +387,24 @@ def notices():
             (app / "Contents/Resources/LICENSE").write_text("another")
             out("codesign", "--force", "--sign", "-", "--options", "runtime", app)
             print("     the answer after another signature:", out(exe, "status").strip())
-        print("     macos's log:\n" + run("sh", "-c", "/usr/bin/log show --last 3m --style compact --predicate 'process == \"usernoted\"' | grep -iE 'dactyl|askpermissions|authoriz' | tail -n 60", timeout=120)[1])
+        _, exe = lay("gone", fresh + ".gone")
+        time.sleep(3)
+        asker = subprocess.Popen([str(exe), "ask"], env=ENV, stderr=subprocess.PIPE, text=True)
+        time.sleep(5)
+        check("the question waits", asker.poll() is None, asker.poll())
+        run("pkill", "-x", "usernoted")
+        try:
+            told = asker.communicate(timeout=15)[1].strip()
+        except subprocess.TimeoutExpired:
+            asker.kill()
+            told = "it went on waiting"
+        print("     macos's notification service restarted during the question:", asker.returncode, told)
+        check("that is not a no either", asker.returncode != 3, told)
+        print("     macos's log:\n" + run("sh", "-c", "/usr/bin/log show --last 3m --style compact --predicate 'process == \"usernoted\"' | grep -iE 'dactyl|askpermissions|authoriz' | tail -n 80", timeout=120)[1])
     finally:
         run("pkill", "-f", "%s/.*Dactyl ask" % place)
-        run("defaults", "delete", "dev.dactyl.notifier.loud")
+        for name in ("quiet", "loud", "gone"):
+            run("defaults", "delete", "%s.%s" % (fresh, name))
         shutil.rmtree(place, ignore_errors=True)
 
 

@@ -51,7 +51,7 @@ func post(_ center: UNUserNotificationCenter, _ key: String, _ title: String, _ 
         center.getNotificationSettings { now in
             DispatchQueue.main.async {
                 switch now.authorizationStatus {
-                case .denied where UserDefaults.standard.bool(forKey: answered): finish(3, "not allowed")
+                case .denied where asking == nil && UserDefaults.standard.bool(forKey: answered): finish(3, "not allowed")
                 // macos says denied too while its question is open
                 case .notDetermined, .denied:
                     if let other = asking {
@@ -76,17 +76,33 @@ func post(_ center: UNUserNotificationCenter, _ key: String, _ title: String, _ 
     look()
 }
 
+func keep(_ said: Bool) {
+    UserDefaults.standard.set(said, forKey: answered)
+    UserDefaults.standard.synchronize()
+}
+
 // its own process, one at a time: the question goes away with the process that asked it
 func ask(_ center: UNUserNotificationCenter) {
     let file = open(Bundle.main.executablePath ?? "", O_RDONLY)
     guard file >= 0, flock(file, LOCK_EX | LOCK_NB) == 0 else { finish(5); return }
-    let start = Date()
-    center.requestAuthorization(options: [.alert]) { granted, _ in
-        // a no that comes at once is macos's own, not the person's
-        guard granted || Date().timeIntervalSince(start) > 1 else { finish(1); return }
-        UserDefaults.standard.set(true, forKey: answered)
-        UserDefaults.standard.synchronize()
-        finish(granted ? 0 : 3)
+    center.getNotificationSettings { before in
+        let fresh = before.authorizationStatus == .notDetermined
+        // macos can forget an answer, for example when the signature changed
+        if fresh { keep(false) }
+        let start = Date()
+        center.requestAuthorization(options: [.alert]) { granted, problem in
+            center.getNotificationSettings { now in
+                let error = problem.map { "\($0)" } ?? "no error"
+                let told = "\(answer(before.authorizationStatus)), then \(answer(now.authorizationStatus)): \(error)"
+                if granted { keep(true); finish(0, told); return }
+                // the error does not tell a person's no from macos's own. an unasked state means a question, else only the time tells
+                let refused = problem == nil || (problem as? UNError)?.code == .notificationsNotAllowed
+                let asked = fresh ? now.authorizationStatus == .denied : Date().timeIntervalSince(start) > 1
+                guard refused && asked else { finish(1, told); return }
+                keep(true)
+                finish(3, told)
+            }
+        }
     }
 }
 

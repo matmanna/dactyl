@@ -83,6 +83,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), assembles, signs, deploys this worker and creates a GitHub release
     - `dist` runs `build-dist.sh` and holds no secret. it makes the hc shim, the packages and the apt and dnf repositories, unsigned
     - `notifier` builds the app that shows notifications on macos, on a mac. it is built for every release, also when dactyl-core is used again
+    - without the `notifier` build there is no release; another platform than linux x86_64 that failed is left out
     - `sign` is the only job with the two signing keys. it runs `sign-dist.sh`, which checks the files against `SHA256SUMS`, the dactyl-core builds, the notifier and the checkout, then signs
     - `deploy` holds the Cloudflare token and nothing else, and `publish` creates the GitHub release after it
     - `sign` and `deploy` use the github environment `release`
@@ -159,7 +160,8 @@ curl -fsSL https://get.dactyl.fly | sh
 - what stands in for the linux parts
   - ports: `lsof` and `netstat`
   - desktop notifications: the notifier. a click brings the window forward and goes to the terminal that sent it
-    - macos asks once whether Dactyl may notify. after "don't allow" nothing is shown
+    - macos asks whether Dactyl may notify. after "don't allow" nothing is shown
+    - it may ask again after an update that changes the notifier, because its signature changes with it
     - `osascript` shows them when the notifier is missing or fails, and until that question is answered. the first one waits 30 seconds for the answer. macos files those under script editor, and a click on one does not go to the terminal
   - links and files: `open`. an app, a script or another program is shown in finder and not started
   - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run` (under `XDG_STATE_HOME` when that is set), for you only. the browser pane keeps its own in `~/.local/state/dactyl/browser/dactyl-browser` (also under `XDG_STATE_HOME` when that is set) and `pane-api` in `~/.local/state/dactyl/pane-api`, as on linux

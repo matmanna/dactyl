@@ -65,7 +65,9 @@ def has(app, wanted=None):
         info = plistlib.loads(read(os.path.join(app, "Contents", "Info.plist")))
     except (OSError, ValueError, plistlib.InvalidFileException):
         return False
-    return info.get("CFBundleIdentifier") == IDENTIFIER and wanted in (None, info.get("DactylBuild"))
+    # another app may use the identifier: only build writes the other two
+    ours = info.get("CFBundleIdentifier") == IDENTIFIER and info.get("DactylBuild") and os.path.isfile(os.path.join(app, "Contents", "Resources", "CHANGED"))
+    return bool(ours) and wanted in (None, info["DactylBuild"])
 
 
 def codesign(*args):

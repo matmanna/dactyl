@@ -215,7 +215,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # ad hoc signed too. without it a release still installs, and macos shows notifications under script editor
+  # ad hoc signed too
   notifier:
     runs-on: macos-15
     timeout-minutes: 10
@@ -236,8 +236,8 @@ jobs:
   # builds everything else and holds no secret. on a tag the files go to sign, on a manual run they are the result
   dist:
     needs: [reuse, core, notifier]
-    # linux x86_64 is required. another platform that failed is left out of the release
-    if: ${{ !cancelled() && needs.reuse.result == 'success' }}
+    # linux x86_64 and the notifier are required. another platform that failed is left out of the release
+    if: ${{ !cancelled() && needs.reuse.result == 'success' && needs.notifier.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

@@ -181,7 +181,7 @@ plistlib.dump(dict(CFBundleExecutable="Herdr", CFBundleIdentifier="dev.herdr.app
                    CFBundleShortVersionString=version, NSCameraUsageDescription="Programs in Herdr can use the camera.", LSEnvironment={}), open(contents + "/Info.plist", "wb"))
 EOF
   mkdir -p "$w/notifier/Dactyl.app/Contents/MacOS"
-  printf '#!/bin/bash\nprintf "%%s|" "$@" >>"%s/posted"\n' "$D" >"$w/notifier/Dactyl.app/Contents/MacOS/Dactyl"
+  printf '#!/bin/bash\n# with %s\nprintf "%%s|" "$@" >>"%s/posted"\n' "$2" "$D" >"$w/notifier/Dactyl.app/Contents/MacOS/Dactyl"
   chmod +x "$w/notifier/Dactyl.app/Contents/MacOS/Dactyl"
   tar -C "$w/notifier" -czf "$DIST/app/notifier.tar.gz" Dactyl.app
   chmod +x "$w/core/dactyl-core" "$w/app/Herdr.app/Contents/MacOS/Herdr"
@@ -377,6 +377,7 @@ else
   dactyl update >/dev/null
   eq "a changed dactyl-core is replaced" "$(run "$BIN/dactyl-core" --version)" "dcore 0.1.24"
   eq "and a changed window app" "$(app --version)" "herdr-app 0.1.22"
+  eq "and a changed notifier" "$(grep -c '^# with 0.1.22$' "$NOTIFIER/Contents/MacOS/Dactyl")" 1
   eq "which is Dactyl again" "$(info "$WINDOW" CFBundleName) $(info "$WINDOW" CFBundleShortVersionString)" "Dactyl 0.1.22"
   rm -rf "$WINDOW"
   publish 0.9.4
@@ -387,6 +388,17 @@ else
   publish 0.9.5
   has "another app of that name is left alone" "$(dactyl update || true)" "is another app"
   eq "with nothing changed" "$(recorded version)$(find "$WINDOW" -type f)" 0.9.4
+  # not enough to be taken for ours: the identifier, and the note of what was changed without the mark of a build
+  mkdir "$WINDOW/Contents/Resources"
+  echo '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.dactyl.app</string></dict></plist>' >"$WINDOW/Contents/Info.plist"
+  has "nor one with the same identifier" "$(dactyl update || true)" "is another app"
+  touch "$WINDOW/Contents/Resources/CHANGED"
+  has "nor one with half of the installer's marks" "$(dactyl update || true)" "is another app"
+  eq "it is still there" "$(recorded version)$(find "$WINDOW" -type f | wc -l | tr -d ' ')" 0.9.42
+  mkdir -p "$D/other/Applications"
+  cp -R "$WINDOW" "$D/other/Applications/"
+  run env HOME="$D/other" sh "$HERE/uninstall.sh" >/dev/null || fail "the uninstall stopped at another app"
+  eq "and an uninstall leaves it too" "$(find "$D/other/Applications/Dactyl.app" -type f | wc -l | tr -d ' ')" 2
   rm -rf "$WINDOW"
   mv "$D/ours.app" "$WINDOW"
   run sh "$A/mods/dactyl-toast/notify-mac.sh" --wait t1 t1 title body >/dev/null

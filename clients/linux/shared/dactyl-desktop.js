@@ -36,7 +36,14 @@ export function noticeArgs({ title, body = "", level }) {
 }
 
 // on macos through Dactyl's own app when it is there. to is the terminal a click goes to
-const macNotice = ({ title, body = "" }, to = "") => exec("sh", [`${appHome()}/mods/dactyl-toast/notify-mac.sh`, to, to, title, body]);
+const macNotice = ({ title, body = "" }, to = "", wait = []) =>
+  exec("sh", [`${appHome()}/mods/dactyl-toast/notify-mac.sh`, ...wait, to, to, title, body], wait.length ? { timeout: 60000 } : undefined);
 export const notifyOutside = (notice, to) => (onMac() ? macNotice(notice, to) : exec("notify-send", noticeArgs(notice)));
+// returns once it was shown, and throws when it was not. on macos the first one waits for the person's answer
+export async function testOutside(notice) {
+  const r = await (onMac() ? macNotice(notice, "", ["--wait"]) : notifyOutside(notice));
+  if (onMac() && r.code === 3) throw new Error("Turn Dactyl on in System Settings, under Notifications");
+  if (r.code !== 0) throw new Error(r.stderr.trim());
+}
 export const canNotifyOutside = () => (onMac() ? Promise.resolve(true)
   : exec("notify-send", ["--version"], { timeout: 5000 }).then((r) => r.code === 0, () => false));
