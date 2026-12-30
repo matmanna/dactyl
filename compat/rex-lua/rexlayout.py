@@ -68,15 +68,19 @@ def named(argv):
 
 # the window drops the pane of a finished terminal, so this keeps the terminal running and says on a label how the program ended.
 # job control lets dactyl-core see the program in front. a program stopped with ctrl+z has nobody to continue it but this.
-# bash leaves the script when ctrl+c ends the program, so the rest is in the exit trap
+# when ctrl+c ends the program, bash leaves the script, so the rest is in the exit trap, and dash dies without a trap for it
 HELD = """keep() {
 code=$?; trap - EXIT; trap : INT QUIT
 set +m; stty -echo -icanon -isig 2>/dev/null; printf '\\033[?25l'
-for n in 1 2 3 4 5; do "$0" label "${DC_TERMINAL_ID:-$HC_TERMINAL_ID}" "rex.ended=$code $$" >/dev/null 2>&1 && break; sleep $n; done || exit $code
+n=0
+until "$0" label "${DC_TERMINAL_ID:-$HC_TERMINAL_ID}" "rex.ended=$code $$" >/dev/null 2>&1; do
+n=$((n + 1)); [ $n -lt 4 ] || exit $code; sleep $n
+done
 while read -r _; do :; done
 exit $code
 }
-trap keep EXIT; set -m 2>/dev/null
+trap keep EXIT; [ -n "$BASH_VERSION" ] || trap : INT QUIT
+set -m 2>/dev/null
 "$@"; code=$?
 while jobs %% >/dev/null 2>&1; do fg %% >/dev/null; code=$?; done
 exit $code"""

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """rexlayout on documents alone, with no dactyl-core"""
-import os, pty, signal, sys, tempfile, time
+import os, pty, shutil, signal, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -34,27 +34,44 @@ now = rexlayout.settle({"terminals": [rec]})["terminals"][0]
 check("a held program that ended is finished", (now["state"], now["exit_code"], now["argv"]) == ("finished", 4, ["ls"]), now)
 check("but not one started since", rexlayout.settled(dict(rec, pid=8))["state"] == "live")
 with tempfile.TemporaryDirectory() as folder:
-    dcore, said = folder + "/dcore", folder + "/said"
-    with open(dcore, "w") as f:
-        f.write('#!/bin/sh\necho "$3" > "$0.new"; mv "$0.new" "%s"\n' % said)
-    os.chmod(dcore, 0o755)
-    for name, argv, keys, code in (("a program that ends", ["sh", "-c", "exit 4"], b"", "4"), ("ctrl+c", ["sleep", "60"], b"\x03", "130"),
-                                   ("ctrl+z and then ctrl+c", ["sleep", "60"], b"\x1a\x03", "130")):
+    dcore, broken, said = folder + "/dcore", folder + "/broken", folder + "/said"
+    for path, text in ((dcore, '#!/bin/sh\necho "$3" > "$0.new"; mv "$0.new" "%s"\n' % said), (broken, "#!/bin/sh\nexit 1\n")):
+        with open(path, "w") as f:
+            f.write(text)
+        os.chmod(path, 0o755)
+
+    def hold(shell, argv, dcore):
         pid, fd = pty.fork()
         if not pid:
             signal.signal(signal.SIGINT, signal.SIG_DFL)
-            os.execvp("sh", rexlayout.held(argv, dcore))
-        for key in keys:
-            time.sleep(0.5)
-            os.write(fd, bytes([key]))
-        end = time.monotonic() + 5
-        while not os.path.exists(said) and time.monotonic() < end:
-            time.sleep(0.05)
-        got = open(said).read() if os.path.exists(said) else ""
-        check(name + " leaves the terminal running", got == "rex.ended=%s %s\n" % (code, pid) and os.waitpid(pid, os.WNOHANG) == (0, 0), got)
-        os.kill(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
-        os.close(fd)
-        if got:
-            os.remove(said)
+            os.execv(shell, rexlayout.held(argv, dcore))
+        return pid, fd
+
+    # sh is bash on some machines and dash on others
+    for shell in filter(None, map(shutil.which, ("sh", "bash", "dash", "ash"))):
+        for name, argv, keys, code in (("a program that ends", ["sh", "-c", "exit 4"], b"", "4"),
+                                       ("ctrl+c", [shutil.which("sleep"), "60"], b"\x03", "130"),
+                                       ("ctrl+z and then ctrl+c", [shutil.which("sleep"), "60"], b"\x1a\x03", "130")):
+            pid, fd = hold(shell, argv, dcore)
+            for key in keys:
+                time.sleep(0.5)
+                os.write(fd, bytes([key]))
+            end = time.monotonic() + 5
+            while not os.path.exists(said) and time.monotonic() < end:
+                time.sleep(0.05)
+            got = open(said).read() if os.path.exists(said) else ""
+            check("%s: %s leaves the terminal running" % (shell, name),
+                  got == "rex.ended=%s %s\n" % (code, pid) and os.waitpid(pid, os.WNOHANG) == (0, 0), got)
+            if got:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                os.remove(said)
+            os.close(fd)
+    pid, fd = hold(shutil.which("sh"), ["sh", "-c", "exit 4"], broken)
+    end, got = time.monotonic() + 15, (0, 0)
+    while got == (0, 0) and time.monotonic() < end:
+        time.sleep(0.1)
+        got = os.waitpid(pid, os.WNOHANG)
+    check("a program whose end cannot be told ends its terminal", got == (pid, 4 << 8), got)
+    os.close(fd)
 finish("layout")
