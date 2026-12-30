@@ -160,7 +160,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - ports: `lsof` and `netstat`
   - desktop notifications: the notifier. a click brings the window forward and goes to the terminal that sent it
     - macos asks once whether Dactyl may notify. after "don't allow" nothing is shown
-    - `osascript` shows them when the notifier is missing, fails or has no answer after 30 seconds, while the question stays open. macos files those under script editor, and a click on one does not go to the terminal
+    - `osascript` shows them when the notifier is missing or fails, and until that question is answered. the first one waits 30 seconds for the answer. macos files those under script editor, and a click on one does not go to the terminal
   - links and files: `open`. an app, a script or another program is shown in finder and not started
   - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run` (under `XDG_STATE_HOME` when that is set), for you only. the browser pane keeps its own in `~/.local/state/dactyl/browser/dactyl-browser` (also under `XDG_STATE_HOME` when that is set) and `pane-api` in `~/.local/state/dactyl/pane-api`, as on linux
   - screenshots of the browser pane: `~/Pictures/Dactyl`

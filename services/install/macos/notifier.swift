@@ -1,7 +1,7 @@
 // shows notifications as Dactyl. macos starts it again, with no arguments, when one is clicked
 //   Dactyl post <key> <title> <body> <app home> <terminal>   0 when macos took it, 3 when the person said no, 1 otherwise
 //   Dactyl focus <app home> <terminal>                       what a click does: the window comes forward, on that terminal
-//   Dactyl ask                                               asks the person and stays until there is an answer
+//   Dactyl ask                                               asks the person and stays until there is an answer: 0 yes, 3 no
 //   Dactyl status                                            the person's answer: unasked, denied, allowed or quiet
 // DACTYL_NOTIFY_QUIET=1 posts to the notification center only, which asks the person nothing
 import AppKit
@@ -10,6 +10,8 @@ import UserNotifications
 let words = Array(CommandLine.arguments.dropFirst())
 // how long the first notification waits for the person's first answer
 let patience = 30.0
+// kept once the person has answered
+let answered = "answered"
 
 func answer(_ status: UNAuthorizationStatus) -> String {
     switch status {
@@ -49,9 +51,12 @@ func post(_ center: UNUserNotificationCenter, _ key: String, _ title: String, _ 
         center.getNotificationSettings { now in
             DispatchQueue.main.async {
                 switch now.authorizationStatus {
-                case .denied: finish(3, "not allowed")
-                case .notDetermined:
-                    if asking == nil {
+                case .denied where UserDefaults.standard.bool(forKey: answered): finish(3, "not allowed")
+                // macos says denied too while its question is open
+                case .notDetermined, .denied:
+                    if let other = asking {
+                        if !other.isRunning && other.terminationStatus != 0 { finish(other.terminationStatus == 3 ? 3 : 1, "not allowed, or not asked") }
+                    } else {
                         let other = Process()
                         other.executableURL = Bundle.main.executableURL
                         other.arguments = ["ask"]
@@ -60,8 +65,6 @@ func post(_ center: UNUserNotificationCenter, _ key: String, _ title: String, _ 
                         other.standardError = FileHandle.nullDevice
                         do { try other.run() } catch { finish(1, "\(error)") }
                         asking = other
-                    } else if let other = asking, !other.isRunning, other.terminationStatus != 0 {
-                        finish(1, other.terminationStatus == 5 ? "already asked, no answer yet" : "cannot ask")
                     }
                     if Date() > end { finish(1, "no answer yet") }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { look() }
@@ -73,12 +76,17 @@ func post(_ center: UNUserNotificationCenter, _ key: String, _ title: String, _ 
     look()
 }
 
-// its own process, one at a time: the question may end with the process that asked it
+// its own process, one at a time: the question goes away with the process that asked it
 func ask(_ center: UNUserNotificationCenter) {
     let file = open(Bundle.main.executablePath ?? "", O_RDONLY)
     guard file >= 0, flock(file, LOCK_EX | LOCK_NB) == 0 else { finish(5); return }
-    center.requestAuthorization(options: [.alert]) { _, _ in
-        center.getNotificationSettings { now in finish(now.authorizationStatus == .notDetermined ? 1 : 0) }
+    let start = Date()
+    center.requestAuthorization(options: [.alert]) { granted, _ in
+        // a no that comes at once is macos's own, not the person's
+        guard granted || Date().timeIntervalSince(start) > 1 else { finish(1); return }
+        UserDefaults.standard.set(true, forKey: answered)
+        UserDefaults.standard.synchronize()
+        finish(granted ? 0 : 3)
     }
 }
 

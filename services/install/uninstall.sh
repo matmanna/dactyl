@@ -81,6 +81,7 @@ app=$HOME/Applications/Dactyl.app
 if [ -f "$app/Contents/Info.plist" ] && grep -q '<string>dev\.dactyl\.app</string>' "$app/Contents/Info.plist"; then
   for id in dev.dactyl.app dev.dactyl.notifier; do
     if command -v tccutil >/dev/null 2>&1; then tccutil reset All "$id" >/dev/null 2>&1 || true; fi
+    if command -v defaults >/dev/null 2>&1; then defaults delete "$id" >/dev/null 2>&1 || true; fi
     gone "$HOME/Library/Preferences/$id.plist"
     gone "$HOME/Library/Saved Application State/$id.savedState"
     gone "$HOME/Library/Caches/$id"

@@ -343,15 +343,17 @@ def notices():
         time.sleep(5)
         run("screencapture", "-x", OUT / "notice-question.png")
         print("     the question:\n" + seen())
-        print("     answered:", seen("Allow").splitlines()[-1:])
+        pressed = seen("Allow").splitlines()[-1:]
+        answered = bool(pressed) and pressed[0].startswith("pressed")
+        print("     answered:", pressed)
         wrong = first.communicate(timeout=60)[1]
         print("     the first notification ended with", first.returncode, wrong.strip())
         check("it ends with an answer or gives up", first.returncode in (0, 1, 3), first.returncode)
-        answer = out(exe, "status").strip()
-        print("     the answer:", answer)
+        print("     the answer:", out(exe, "status").strip())
         asks = lambda: run("pgrep", "-f", "%s ask" % exe)[1].split()  # noqa: E731
-        if first.returncode == 1:
-            check("the question stays open", answer == "unasked" and len(asks()) == 1, (answer, asks()))
+        if not answered:
+            # macos may read denied here: only the asking process knows that there is no answer
+            check("with no answer it gives up, and the question stays open", first.returncode == 1 and len(asks()) == 1, (first.returncode, asks()))
             started = time.time()
             code, _, wrong = run(exe, "post", "t3", "Dactyl test", "body", "/h", "t3")
             check("the next notification does not wait for it", code == 1 and time.time() - started < 10 and len(asks()) == 1, (code, wrong, asks()))
@@ -359,6 +361,14 @@ def notices():
                 os.kill(int(pid), signal.SIGTERM)
             time.sleep(4)
             print("     the answer once nothing asks:", out(exe, "status").strip())
+            started = time.time()
+            code, _, wrong = run(exe, "post", "t4", "Dactyl test", "body", "/h", "t4")
+            print("     a notification then ended with", code, wrong.strip(), "after %d s, asking: %s" % (time.time() - started, asks()))
+            check("a question that went away is not taken for a no", code == 1, code)
+            run("pkill", "-f", "%s ask" % exe)
+            if out(exe, "status").strip() == "denied":
+                out("defaults", "write", "dev.dactyl.notifier.loud", "answered", "-bool", "true")
+                check("after a no from the person nothing is shown", run(exe, "post", "t5", "Dactyl test", "body", "/h", "t5")[0] == 3)
         if first.returncode == 0:
             time.sleep(2)
             run("screencapture", "-x", OUT / "notice.png")
@@ -374,6 +384,7 @@ def notices():
         print("     macos's log:\n" + run("sh", "-c", "/usr/bin/log show --last 3m --style compact --predicate 'process == \"usernoted\"' | grep -iE 'dactyl|askpermissions|authoriz' | tail -n 60", timeout=120)[1])
     finally:
         run("pkill", "-f", "%s/.*Dactyl ask" % place)
+        run("defaults", "delete", "dev.dactyl.notifier.loud")
         shutil.rmtree(place, ignore_errors=True)
 
 
