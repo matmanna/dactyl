@@ -52,6 +52,7 @@ export function InstallBlock() {
   async function copy() {
     await navigator.clipboard.writeText(command);
     document.dispatchEvent(new Event('copy'));
+    document.dispatchEvent(new Event('dx-install-copied'));
     track('install command copied', { system });
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);

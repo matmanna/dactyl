@@ -42,7 +42,7 @@ command -v setsid >/dev/null 2>&1 || DETACH=(python3 -I -c 'import os, sys; os.s
 
 start_window() {
   if [ "$CORE_KIND" = herdr ]; then
-    HERDR_APP_HOME="$DEMO_HOME" "${DETACH[@]}" herdr-app >"$DEMO_HOME/app.log" 2>&1 &
+    HERDR_APP_HOME="$DEMO_HOME" HERDR_APP_ID=Dactyl "${DETACH[@]}" herdr-app >"$DEMO_HOME/app.log" 2>&1 &
     return
   fi
   local core="${DACTYL_CORE:-$(command -v dactyl-core || true)}"
@@ -53,7 +53,7 @@ start_window() {
   # a window started from a herdr-core terminal must not hand that terminal's marks to dactyl-core
   env -u HC_SCOPE -u HC_RUNTIME -u HC_TERMINAL_ID -u HC_TERMINAL_SOCKET -u HC_SOCKET \
       -u DC_SCOPE -u DC_RUNTIME -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u REX_BLOCK \
-      HERDR_APP_HOME="$DEMO_HOME" HERDR_CORE_DIRS="$SHIM_DIR" HERDR_APP_NO_UPDATE=1 DACTYL_CORE="$core" \
+      HERDR_APP_HOME="$DEMO_HOME" HERDR_CORE_DIRS="$SHIM_DIR" HERDR_APP_NO_UPDATE=1 HERDR_APP_ID=Dactyl DACTYL_CORE="$core" \
       "${DETACH[@]}" herdr-app >"$DEMO_HOME/app.log" 2>&1 &
 }
 
@@ -83,7 +83,6 @@ until state="$(HERDR_APP_HOME="$DEMO_HOME" herdr-app status 2>/dev/null)"; do
   sleep 0.05
 done
 # keep a dactyl layout the person chose (glass or plain); only switch from another one
-python3 "$HERE/setup/rebrand.py" "$DEMO_HOME" >/dev/null 2>&1 || true
 if ! grep -q '"layout": *"dactyl' <<<"$state"; then
   HERDR_APP_HOME="$DEMO_HOME" herdr-app do layout.switch --name dactyl >/dev/null 2>&1 || true
   state="$(HERDR_APP_HOME="$DEMO_HOME" herdr-app status)"

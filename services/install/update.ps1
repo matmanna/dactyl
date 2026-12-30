@@ -37,6 +37,32 @@ function Compare-Version([string]$first, [string]$second) {
     }
     return $a.pre.Count - $b.pre.Count
 }
+# stops unless ssh-keygen ran and said that the list in the folder is signed with the release key
+function Assert-Signature($keygen, $dir) {
+    [IO.File]::WriteAllText("$dir\signers", "$signer`n")
+    foreach ($try in 1..5) {
+        $code = $null
+        $why = "ssh-keygen left no exit code"
+        try {
+            # not Process.StandardInput: with a UTF-8 console, 5.1 writes a byte order mark into it and the check fails
+            $check = Start-Process -FilePath $keygen -NoNewWindow -Wait -PassThru -RedirectStandardInput "$dir\SHA256SUMS" `
+                -ArgumentList "-Y verify -q -f `"$dir\signers`" -I dactyl-release -n dactyl-release -s `"$dir\SHA256SUMS.sig`""
+            $code = $check.ExitCode
+        } catch {
+            # Start-Process throws this when the program ends before it could take hold of it
+            $e = $_.Exception
+            while ($e -and $e -isnot [InvalidOperationException]) { $e = $e.InnerException }
+            if (-not $e) { throw }
+            $why = $e.Message
+        }
+        if ($code -is [int]) {
+            if ($code -ne 0) { Fail "the release signature does not verify. nothing was changed" }
+            return
+        }
+        Start-Sleep -Milliseconds (100 * $try)
+    }
+    Fail "the release signature could not be checked. nothing was changed. $why"
+}
 
 # no redirected error output: under "Stop", 5.1 turns it into an error of its own
 function Get-Url($url, $dest) {
@@ -62,10 +88,7 @@ function Get-VerifiedInstaller {
     if (-not $keygen) { Fail "needs ssh-keygen (Windows OpenSSH client) to check the release signature. nothing was changed" }
     Get-Url "$releases/SHA256SUMS" "$tmp\SHA256SUMS"
     Get-Url "$releases/SHA256SUMS.sig" "$tmp\SHA256SUMS.sig"
-    [IO.File]::WriteAllText("$tmp\signers", "$signer`n")
-    $check = Start-Process -FilePath $keygen.Source -NoNewWindow -Wait -PassThru -RedirectStandardInput "$tmp\SHA256SUMS" `
-        -ArgumentList "-Y verify -q -f `"$tmp\signers`" -I dactyl-release -n dactyl-release -s `"$tmp\SHA256SUMS.sig`""
-    if ($check.ExitCode -ne 0) { Fail "the release signature does not verify. nothing was changed" }
+    Assert-Signature $keygen.Source $tmp
     $want = @{}
     foreach ($line in [IO.File]::ReadAllLines("$tmp\SHA256SUMS")) {
         $f = $line -split "\s+", 2

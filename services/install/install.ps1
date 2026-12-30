@@ -40,7 +40,7 @@ function Sha256($path) {
     try { return -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString("x2") }) } finally { $stream.Close() }
 }
 
-# these two are copied from update.ps1: change both
+# these three are copied from update.ps1: change both
 function Read-Version([string]$text) {
     $m = [regex]::Match($text, "\A([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?\z")
     if (-not $m.Success) { Fail "not a version: '$text'" }
@@ -68,6 +68,32 @@ function Compare-Version([string]$first, [string]$second) {
     }
     return $a.pre.Count - $b.pre.Count
 }
+# stops unless ssh-keygen ran and said that the list in the folder is signed with the release key
+function Assert-Signature($keygen, $dir) {
+    [IO.File]::WriteAllText("$dir\signers", "$signer`n")
+    foreach ($try in 1..5) {
+        $code = $null
+        $why = "ssh-keygen left no exit code"
+        try {
+            # not Process.StandardInput: with a UTF-8 console, 5.1 writes a byte order mark into it and the check fails
+            $check = Start-Process -FilePath $keygen -NoNewWindow -Wait -PassThru -RedirectStandardInput "$dir\SHA256SUMS" `
+                -ArgumentList "-Y verify -q -f `"$dir\signers`" -I dactyl-release -n dactyl-release -s `"$dir\SHA256SUMS.sig`""
+            $code = $check.ExitCode
+        } catch {
+            # Start-Process throws this when the program ends before it could take hold of it
+            $e = $_.Exception
+            while ($e -and $e -isnot [InvalidOperationException]) { $e = $e.InnerException }
+            if (-not $e) { throw }
+            $why = $e.Message
+        }
+        if ($code -is [int]) {
+            if ($code -ne 0) { Fail "the release signature does not verify. nothing was changed" }
+            return
+        }
+        Start-Sleep -Milliseconds (100 * $try)
+    }
+    Fail "the release signature could not be checked. nothing was changed. $why"
+}
 # whether the first comes before the second, false when either cannot be read
 function Test-Older([string]$first, [string]$second) {
     try { return (Compare-Version $first $second) -lt 0 } catch { return $false }
@@ -91,11 +117,7 @@ try {
         }
         $keygen = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $keygen) { Fail "needs ssh-keygen (Windows OpenSSH client) to check the release signature. DACTYL_UNSIGNED=1 installs without the check" }
-        [IO.File]::WriteAllText("$tmp\signers", "$signer`n")
-        # not Process.StandardInput: with a UTF-8 console, 5.1 writes a byte order mark into it and the check fails
-        $check = Start-Process -FilePath $keygen.Source -NoNewWindow -Wait -PassThru -RedirectStandardInput "$tmp\SHA256SUMS" `
-            -ArgumentList "-Y verify -q -f `"$tmp\signers`" -I dactyl-release -n dactyl-release -s `"$tmp\SHA256SUMS.sig`""
-        if ($check.ExitCode -ne 0) { Fail "the release signature does not verify" }
+        Assert-Signature $keygen.Source $tmp
     }
 
     # Get-Release <path> <file name>: downloads releases/<path>, and checks it when a checksum list is in use

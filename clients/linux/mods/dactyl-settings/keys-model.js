@@ -48,7 +48,7 @@ const CONTROL = new Set([..."acdehijklmruwz[", "enter", "tab", "space"]);
 
 export function refusal(chord) {
   const { mods, key } = split(chord);
-  if (norm(chord) === "ctrl-alt-shift-escape") return "Herdr keeps this one for recovery";
+  if (norm(chord) === "ctrl-alt-shift-escape") return "Dactyl keeps this one for recovery";
   if (!mods.some((m) => m === "ctrl" || m === "alt" || m === "cmd") && !/^f\d+$/.test(key)) return "The terminal needs this key for typing";
   if (mods.length === 1 && mods[0] === "ctrl" && CONTROL.has(key)) return "Programs in the terminal use this key";
   return null;
