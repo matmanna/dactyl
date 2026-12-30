@@ -191,7 +191,7 @@ start-up time
 
 ## speed
 
-- measured with `bench/lua/run.sh`; the table is on the [benchmarks page](../../site/content/docs/benchmarks.mdx)
+- measured with `bench/lua/run.sh`; the table is in [bench](../../bench/README.md#lua-scripts)
 
 ## what you need
 
