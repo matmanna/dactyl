@@ -136,7 +136,7 @@ field "$tmp/app.json" targets "$target" url >/dev/null 2>&1 || fail "no window a
 app_sum=$(field "$tmp/app.json" targets "$target" sha256)
 new_app=1
 if [ "$(recorded app_sha256)" = "$app_sum" ] && "$share/app/herdr-app" --version >/dev/null 2>&1; then new_app=; fi
-# the maker's name is taken out of the program's texts, and a new table of them needs the program as it was
+# the maker's name and logo are taken out of the program, and a new table of them needs the program as it was
 names=$share/client.new/clients/linux/setup/names
 names_sum=
 if [ "$os" = linux ]; then
@@ -150,8 +150,16 @@ if [ -n "$new_app" ]; then
   [ "$(sha256 "$tmp/app.tar.xz")" = "$app_sum" ] || fail "the window app download does not match its checksum"
   stage app.tar.xz "$share/app"
   if [ "$os" = linux ]; then
-    python3 -I "$names.py" apply "$target" "$share/app.new/herdr-app" "$share/app.new/CHANGED" 2>/dev/null \
-      || say "this window app keeps a few texts with its maker's name: they are not where they were"
+    named=0
+    python3 -I "$names.py" apply "$target" "$share/app.new/herdr-app" "$share/app.new/CHANGED" 2>"$tmp/names.log" || named=$?
+    case $named in
+      0) ;;
+      3) say "this window app keeps its maker's name and logo in a few places: they are not where they were" ;;
+      *)
+        # not recorded, so the next run of this script takes the program again
+        names_sum=
+        say "this window app keeps its maker's name and logo for now, the next install or update tries again: $(tail -n 1 "$tmp/names.log")" ;;
+    esac
   else
     mac_app "$share/app.new"
   fi

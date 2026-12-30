@@ -1,5 +1,5 @@
 // the window app writes its own views into the app home at every start, with its maker's name in them.
-// this gives them Dactyl's name after each start. texts inside the program itself are in setup/names.json
+// this gives them Dactyl's name and icon after each start. what is inside the program itself is in setup/names.json
 import { appHome, checking, readTextFile, writeTextFile } from "herdr";
 
 const handOver = (mod) => `import { View, div } from "gpui-kit";
@@ -55,11 +55,15 @@ const TEXTS = {
     ["const command = `hc machine add ${shellArg(target)}`;", "const command = `dcore machine add ${shellArg(target)}`;"],
   ],
   "mods/menu/main.js": [],
+  "mods/sheet-side/main.js": [['image("frame/welcome/herdr.png")', 'image("dactyl/icons/app.png")']],
   "mods/workspace-chrome/main.js": [['image("frame/welcome/herdr.png")', 'image("dactyl/icons/app.png")']],
-  // the name is drawn in three of its pictures
+  // the name is drawn in three of its pictures, and the logo in the icons of start and update
   "mods/win98/dialog.js": [
     ["image(`${ASSETS}/img/splash.png`)", "image(`${ASSETS}/img/clouds.png`)"],
     ["image(`${ASSETS}/img/about.png`)", 'div().flex().items_center().justify_center().text_size(u(28)).font_weight(700).child("Dactyl 98")'],
+  ],
+  "mods/win98/kit.js": [
+    ["return image(`${ASSETS}/icons/${file}.svg`)", 'return image(name === "start" || name === "update" ? "dactyl/icons/app.png" : `${ASSETS}/icons/${file}.svg`)'],
   ],
   "mods/win98/menu.js": [['image(`${ASSETS}/img/banner${scale() === 2 ? "@2x" : ""}.png`)', "div()"]],
   "mods/win98/taskbar.js": [],

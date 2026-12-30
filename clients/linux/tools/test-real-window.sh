@@ -116,10 +116,12 @@ until_status "s['overlays'] == []" || fail "the card came back"
 no_errors "after what's new"
 
 step "the maker's name is gone from the window app's views"
-left() { grep -rnw Herdr "$A/frame" "$A/mods" --include='*.js' | grep -v "^$A/mods/dactyl-" | grep -vE '^[^:]*:[0-9]*: *(//|\*|/\*)' || true; }
+# names.js holds the old texts it looks for
+left() { grep -rnw Herdr "$A/frame" "$A/mods" --include='*.js' | grep -v "^$A/mods/dactyl-topbar/names.js:" | grep -vE '^[^:]*:[0-9]*: *(//|\*|/\*)' || true; }
 for _ in $(seq 40); do [ -z "$(left)" ] && break; sleep 0.25; done
 [ -z "$(left)" ] || fail "still there: $(left)"
 grep -q dactyl-welcome "$A/frame/welcome/main.js" || fail "the welcome screen is not Dactyl's"
+[ ! -e "$A/frame/welcome/herdr.png" ] || cmp -n 3000 -s "$A/frame/welcome/herdr.png" "$REPO/clients/linux/assets/dactyl-80.png" || fail "the maker's logo is still in the app home"
 no_errors "after the names were changed"
 
 step "check each mod"

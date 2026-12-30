@@ -64,7 +64,7 @@ for target in linux-x86_64 linux-aarch64 macos-aarch64 windows-x86_64; do
             file=herdr-app-$target.tar.xz
             mkdir "$work/$target"
             tar -xzf "$got" -C "$work/$target"
-            # the installer changes these texts, so they have to be there
+            # the installer changes these texts and pictures, so they have to be there
             python3 -I "$root/clients/linux/setup/names.py" check "$target" "$work/$target/herdr-app/herdr-app" || fail "clients/linux/setup/names.json does not fit this window app"
             tar -C "$work/$target/herdr-app" -cf - herdr-app herdr-app.svg LICENSE THIRD-PARTY-NOTICES | xz -6 > "$out/app/$app/$file" ;;
         macos-*)
