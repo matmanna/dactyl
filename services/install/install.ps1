@@ -167,6 +167,11 @@ try {
     New-Item -ItemType Directory -Force $share | Out-Null
     if ($newApp) {
         Write-Host "downloading the window app (25 MB)"
+        if (-not $last.version) {
+            # from its code point, so this file stays ascii. the older console may not draw it
+            $star = if ($env:WT_SESSION) { [char]::ConvertFromUtf32(0x2B50) + " " } else { "" }
+            Write-Host "${star}Maybe leave a star on github.com/matmanna/dactyl?"
+        }
         Get-File $t.url $t.sha256 "app.tar.gz"
         Expand-Beside "$tmp\app.tar.gz" "$share\app" 1
         if (-not (Test-Path "$share\app.new\herdr-app.exe")) { Fail "the window app download holds no herdr-app.exe" }

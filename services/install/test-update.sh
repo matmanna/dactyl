@@ -128,6 +128,7 @@ for module in json os; do echo "open('$D/loaded', 'w')" >"$D/elsewhere/$module.p
 out="$(cd "$D/elsewhere" && run sh "$SITE/install.sh")" || { echo "$out"; exit 1; }
 eq "python files in the current folder are not loaded" "$([ -e "$D/loaded" ] && echo loaded)" ""
 has "install says how to update" "$out" "dactyl update"
+has "a first install asks for a star" "$out" "Maybe leave a star on github.com/matmanna/dactyl?"
 eq "installed version is recorded" "$(version)" 0.1.0-beta.1
 eq "--installed" "$(dactyl update --installed)" 0.1.0-beta.1
 has "nothing newer" "$(dactyl update)" "is the latest"
@@ -179,6 +180,8 @@ eq "the new version is recorded" "$(version)" 0.1.0-beta.2
 eq "an unchanged core is not restarted" "$(updates)" "$before"
 case "$out" in *"downloading the window app"*) app=yes ;; *) app=no ;; esac
 eq "an unchanged window app is not downloaded" "$app" no
+case "$out" in *"leave a star"*) star=yes ;; *) star=no ;; esac
+eq "an update does not ask for a star" "$star" no
 
 release 0.1.0 0.1.24 0.1.22
 has "a final release follows a beta" "$(dactyl update)" "updated from 0.1.0-beta.2"
