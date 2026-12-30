@@ -483,7 +483,7 @@ button[data-theme-toggle] {
   fill: currentColor;
   color: var(--dx-star);
   transform-origin: 50% 48%;
-  animation: dx-star-hug 2900ms 600ms infinite;
+  animation: dx-star-hug 1500ms 600ms infinite;
 }
 .dx-star[data-phase='leaving'] a svg {
   animation-play-state: paused;
@@ -554,24 +554,16 @@ div:has(+ .dx-star[data-phase='on']) > a[aria-label='GitHub'] svg {
 @keyframes dx-star-hug {
   0% {
     transform: none;
-    animation-timing-function: ease-in-out;
-  }
-  8% {
-    transform: scale(0.82, 1.12);
-  }
-  12% {
-    transform: scale(0.82, 1.12);
     animation-timing-function: ease-out;
   }
-  19% {
-    transform: scale(1.18);
-    animation-timing-function: ease-in-out;
-  }
   25% {
-    transform: scale(0.96);
+    transform: scale(0.86);
     animation-timing-function: ease-in-out;
   }
-  31%,
+  75% {
+    transform: scale(1.14);
+    animation-timing-function: ease-in;
+  }
   100% {
     transform: none;
   }
