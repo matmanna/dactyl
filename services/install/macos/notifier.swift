@@ -27,6 +27,11 @@ func finish(_ code: Int32, _ why: String = "") {
     exit(code)
 }
 
+// macos does not always answer, for example when its notification service starts again
+func within(_ seconds: Double) {
+    DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { finish(1, "no answer from macos") }
+}
+
 func send(_ center: UNUserNotificationCenter, _ key: String, _ content: UNNotificationContent) {
     // a newer one with the same key takes the older one's place
     center.add(UNNotificationRequest(identifier: key.isEmpty ? UUID().uuidString : key, content: content, trigger: nil)) { wrong in
@@ -116,6 +121,7 @@ func focus(_ home: String, _ terminal: String) -> Int32 {
     window.arguments = ["do", "agent.focus", String(decoding: which, as: UTF8.self)]
     window.environment = ProcessInfo.processInfo.environment.merging(["HERDR_APP_HOME": home]) { $1 }
     do { try window.run() } catch { return 1 }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 20) { if window.isRunning { window.terminate() } }
     window.waitUntilExit()
     return window.terminationStatus
 }
@@ -150,10 +156,12 @@ let clicks = Clicks()
 // a click goes to any copy that is running
 center.delegate = clicks
 if words.count == 6, words[0] == "post" {
+    within(patience + 10)
     post(center, words[1], words[2], words[3], words[4], words[5])
 } else if words == ["ask"] {
     ask(center)
 } else if words == ["status"] {
+    within(10)
     center.getNotificationSettings { now in
         print(answer(now.authorizationStatus))
         exit(0)

@@ -61,7 +61,7 @@ jobs:
   macos:
     needs: files
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,6 +89,7 @@ jobs:
 
       # /bin/bash is the 3.2 that macs come with
       - name: Install, update, run and uninstall
+        timeout-minutes: 12
         run: |
           sw_vers
           /usr/bin/python3 --version
@@ -97,10 +98,13 @@ jobs:
       # luajit is for the lua blocks and plugins. node and chrome are on the image
       - name: Luajit
         if: always()
+        timeout-minutes: 5
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet luajit
 
+      # each part has a limit of its own, and all of them end before this one
       - name: Processes, ports, notices, launchd, lua and the browser pane
         if: always()
+        timeout-minutes: 42
         env:
           PARTS: ${{ inputs.parts }}
         run: |
