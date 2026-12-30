@@ -15,7 +15,7 @@ _the Dactyl docs, built with waku and fumadocs_
   - presses of the install copy button, with the tab that was picked
   - the star note and the copy card: shown, dismissed
   - presses of a star link (the note, the card or the sidebar's github icon) and of the card's help links (x or issue)
-- posthog adds its usual properties to each event: page address, referrer, browser, system, language, time zone, screen size, and how far the last page was scrolled
+- posthog adds its usual properties to each event: page address, referrer, browser, system, language, time zone and screen size. page views and page leaves also carry how far the last page was scrolled
 - no other clicks are collected: autocapture, heatmaps and dead clicks are off, and so is session recording
 - posthog sets no cookies and stores nothing in the browser; its visitor and session ids are random, kept in memory and gone when the page is closed or reloaded
 - the star prompts keep their own state (when the visit started, its first page, what was shown or answered) in the browser's local and session storage; that state is not sent
