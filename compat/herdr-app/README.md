@@ -41,7 +41,8 @@ HERDR_CORE_DIRS=/path/to/dactyl/compat/herdr-app HERDR_APP_NO_UPDATE=1 herdr-app
 
 ## what it answers
 
-- `hc --version` prints herdr-core's version, and `HC_SESSION=NAME hc ls` reaches that session
+- `hc --version` prints `hc` and dactyl-core's version
+- `HC_SESSION=NAME hc ls` reaches that session. a `DC_SESSION` that is already set wins
 
 ## the smallest change in herdr-app instead
 

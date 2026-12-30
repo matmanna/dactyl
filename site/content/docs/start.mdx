@@ -5,7 +5,7 @@ description: what Dactyl needs, the first start, opening terminals and agents, g
 
 ## what you need
 
-- linux, 64-bit, on x86_64 or arm (aarch64). a raspberry pi needs a 64-bit system
+- linux on x86_64 or 64-bit arm (aarch64). a raspberry pi needs a 64-bit system
   - for the window: glibc 2.35 or newer, wayland or x11, and a vulkan driver. there is no other renderer
     - without a gpu, mesa's software driver (lavapipe) draws it. do not expect it to feel quick
     - glass blur is up to your compositor; niri needs a window rule for it
@@ -33,7 +33,7 @@ description: what Dactyl needs, the first start, opening terminals and agents, g
 
 - `ctrl-shift-d` splits right, `ctrl-alt-d` splits down
 - start a coding agent in one pane and keep a shell in the other
-- `dactyl browser localhost:3000` shows a page you are working on in a [browser pane](/browser) beside them
+- on linux and macos, `dactyl browser localhost:3000` shows a page you are working on in a [browser pane](/browser) beside them
 - `ctrl-shift-n` starts another session. `ctrl-shift-b` shows the sidebar, where each one is a row with the icons of what runs in it
 
 ## 3. close the window
