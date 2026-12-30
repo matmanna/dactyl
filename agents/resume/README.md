@@ -42,7 +42,7 @@ a small background program. every 5 seconds it looks for these agents in termina
 ## tests
 
 - `python3 -B agents/resume/real-test.py [claude codex opencode crush]` runs the real programs in a scratch dactyl-core, against a fake model server, in namespaces with no network and an empty `/home`
-  - it skips what is not installed. ci does not run it
+  - it runs on linux only and skips what is not installed. ci does not run it
   - a resume counts when the next request to the model carries the earlier prompt
 - `python3 -B agents/resume/test.py` covers the session lookup; `tools/check.sh mods` runs it
 
