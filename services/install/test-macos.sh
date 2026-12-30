@@ -30,8 +30,11 @@ PASS=0
 SERVER=""
 
 step() { printf '\n== %s\n' "$*"; }
-fail() { echo "FAIL: $*" >&2; exit 1; }
-eq() { [ "$2" = "$3" ] || fail "$1: got '$2', want '$3'"; PASS=$((PASS + 1)); }
+# with GO_ON the steps after a failed one still tell what they find
+GO_ON=""
+FAILED=""
+fail() { echo "FAIL: $*" >&2; [ -n "$GO_ON" ] || exit 1; FAILED=1; }
+eq() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else fail "$1: got '$2', want '$3'"; fi; }
 has() { case "$2" in *"$3"*) PASS=$((PASS + 1)) ;; *) fail "$1: '$3' not in '$2'" ;; esac; }
 hasnt() { case "$2" in *"$3"*) fail "$1: '$3' in '$2'" ;; *) PASS=$((PASS + 1)) ;; esac; }
 there() { if [ -e "$1" ] || [ -L "$1" ]; then echo yes; else echo no; fi; }
@@ -166,7 +169,7 @@ case "\${1:-}" in
   do) [ "\$2" != app.quit ] || rm -f "\$open" ;;
   "") echo "\$\$ \$(ps -o sid= -p \$\$) \$HERDR_CORE_DIRS" >"\$open"; while [ -f "\$open" ]; do sleep 0.1; done ;;
 esac
-# Next LayoutHide HerdrHide OthersQuit HerdrNew Tab
+# Next LayoutHide HerdrHide OthersQuit HerdrNew Tab pane.split:rightWelcome to HerdrSend Feedback...
 EOF
   python3 -I - "$w/app/Herdr.app/Contents" "$2" <<'EOF'
 import os, plistlib, sys
@@ -296,7 +299,7 @@ for key in CFBundleName CFBundleDisplayName CFBundleExecutable CFBundleIconFile;
 eq "its identifier" "$(info "$WINDOW" CFBundleIdentifier)" dev.dactyl.app
 eq "its icon is Dactyl's" "$(cmp "$WINDOW/Contents/Resources/Dactyl.icns" "$REPO/clients/linux/assets/dactyl.icns" && echo same)" same
 hasnt "permission prompts do not name Herdr" "$(info "$WINDOW" NSCameraUsageDescription)" Herdr
-hasnt "and neither do the menus" "$(grep -a -o 'Hide.\{0,8\}Hide Others.\{12\}' "$WINDOW/Contents/MacOS/Dactyl")" Herdr
+hasnt "and neither do the menus" "$(grep -a -o -E 'Hide.{0,8}Hide Others.{10}|.{16}Send Feedback' "$WINDOW/Contents/MacOS/Dactyl")" Herdr
 eq "the maker's licence is with it, and a note that it was changed" \
   "$(there "$WINDOW/Contents/Resources/LICENSE")$(there "$WINDOW/Contents/Resources/THIRD-PARTY-NOTICES")$(there "$WINDOW/Contents/Resources/CHANGED")" yesyesyes
 has "macos starts it with Dactyl's home" "$(info "$WINDOW" LSEnvironment)" "'HERDR_APP_HOME': '$A'"
@@ -445,6 +448,7 @@ else
   asn="$(lsappinfo find pid="$pid")"
   about="$(lsappinfo info -long "$asn" | grep -E '"(CFBundle(Display)?Name|CFBundleIdentifier|LSDisplayName|LSExecutableFileName)"')"
   echo "$about"
+  GO_ON=1
   hasnt "launch services does not call it Herdr" "$(echo "$about" | tr '[:upper:]' '[:lower:]')" herdr
   events() { osascript -e "tell application \"System Events\" to $1"; }
   dock="$(events 'tell process "Dock" to get name of every UI element of list 1')"
@@ -454,28 +458,40 @@ else
 $(events "tell (first process whose unix id is $pid) to get {name of every menu bar item of menu bar 1, name of every window}" || true)"
   echo "$menus"
   has "its menus can be read" "$menus" "Hide Others"
+  # the menu bar's items and the windows' titles, not what is drawn in a window
   hasnt "no menu or window title says Herdr" "$menus" Herdr
-  if [ -n "$OUT" ]; then screencapture -x "$OUT/opened.png" || true; fi
+  if [ -n "$OUT" ]; then
+    screencapture -x "$OUT/opened.png" || true
+    for menu in Dactyl Help; do
+      # an open menu holds the script that clicked it
+      events "tell (first process whose unix id is $pid) to click menu bar item \"$menu\" of menu bar 1" >/dev/null 2>&1 &
+      sleep 2
+      screencapture -x "$OUT/menu-$menu.png" || true
+      events 'key code 53' || true
+      wait $! || true
+    done
+  fi
   begin
   sleep 3
   eq "opening it again starts no second one" "$(open_now)" "$pid"
 
   step "a click on a notification"
-  first="$(app do space.new | python3 -c 'import json, sys; print(json.load(sys.stdin)["terminal"])')"
-  app do space.new >/dev/null
+  first="$(app do space.new | python3 -c 'import json, sys; print(json.load(sys.stdin)["terminal"])')" || fail "a new space has no terminal"
+  app do space.new >/dev/null || true
   focused() { app status | python3 -c 'import json, sys; print(json.load(sys.stdin)["space"])'; }
   other="$(focused)"
   front() { events 'get unix id of first process whose frontmost is true'; }
   open -a TextEdit
   sleep 3
   [ "$(front)" != "$pid" ] || echo "TextEdit did not come to the front"
-  run "$NOTIFIER/Contents/MacOS/Dactyl" focus "$A" "$first"
+  run "$NOTIFIER/Contents/MacOS/Dactyl" focus "$A" "$first" || fail "the click's handler ended with $?"
   sleep 2
   eq "the window is in front" "$(front)" "$pid"
-  [ "$(focused)" != "$other" ] || fail "the terminal that sent it is not the focused one"
-  PASS=$((PASS + 1))
+  echo "space: $other, then $(focused)"
+  eq "the terminal that sent it is focused" "$([ "$(focused)" != "$other" ] && echo yes || echo no)" yes
   eq "a terminal that is gone is an error" "$(run "$NOTIFIER/Contents/MacOS/Dactyl" focus "$A" t999 >/dev/null && echo yes || echo no)" no
   osascript -e 'tell application "TextEdit" to quit' || true
+  GO_ON=""
 fi
 
 step "uninstall"
@@ -495,5 +511,6 @@ eq "and Applications is gone when it is empty" "$(there "$H/Applications")" no
 for _ in $(seq 50); do [ -z "$(mine)" ] && break; sleep 0.2; done
 eq "and nothing is running" "$(mine)" ""
 
+[ -z "$FAILED" ] || { echo; echo "some failed, see above"; exit 1; }
 echo
 echo "passed $PASS"

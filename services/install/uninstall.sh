@@ -72,6 +72,10 @@ for name in dactyl rex; do
   fi
 done
 gone "$bin/dactyl-app"
+# it waits for as long as macos asks whether Dactyl may notify
+if [ -d "$share/notifier" ] && command -v pkill >/dev/null 2>&1; then
+  pkill -U "$(id -u)" -f "$share/notifier/Dactyl.app/Contents/MacOS/Dactyl ask" || true
+fi
 # only the app the installer made, and what macos keeps about it
 app=$HOME/Applications/Dactyl.app
 if [ -f "$app/Contents/Info.plist" ] && grep -q '<string>dev\.dactyl\.app</string>' "$app/Contents/Info.plist"; then

@@ -16,13 +16,16 @@ import tempfile
 
 IDENTIFIER = "dev.dactyl.app"
 ICON = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "assets", "dactyl.icns")
-# the program holds these texts with their length, so the new ones are as long
-MENU = b"Hide HerdrHide OthersQuit Herdr"
-NEW_MENU = b"Hide      Hide OthersQuit      "
+# the program holds these texts with their length, so a new one is as long. what is around a text makes it the only one
+TEXTS = (
+    (b"Hide HerdrHide Others", b"Hide      Hide Others"),
+    (b"OthersQuit Herdr", b"OthersQuit      "),
+    (b"Welcome to HerdrSend Feedback", b"Show the WelcomeSend Feedback"),
+)
 CHANGED = """This is a changed copy of Herdr.app, made on this machine by Dactyl's installer.
 
 Changed: the name, identifier, icon, start environment and permission texts in Info.plist, the
-name of the program file, two menu texts in the program, and the code signature.
+name of the program file, three menu texts in the program, and the code signature.
 
 Herdr is Copyright its authors and licensed under the Apache License 2.0: see LICENSE and
 THIRD-PARTY-NOTICES in this folder.
@@ -40,9 +43,12 @@ def write(path, body):
 
 
 def renamed(program):
-    if program.count(MENU) != 1:
-        sys.exit("macapp: the menu texts of this window app are not where they were")
-    return program.replace(MENU, NEW_MENU)
+    made = program
+    for old, new in TEXTS:
+        if program.count(old) != 1 or len(old) != len(new):
+            sys.exit("macapp: this window app does not have the text %r once" % old.decode())
+        made = made.replace(old, new)
+    return made
 
 
 def mark(app_sum, environment):

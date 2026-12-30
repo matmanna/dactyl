@@ -149,7 +149,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - dactyl-core as an app bundle in `~/.local/share/dactyl-core`, with `dactyl-core` and `dcore` in `~/.local/bin` as links into it
   - `Dactyl.app` in `~/Applications`, for finder, spotlight, launchpad and the dock
     - it is a changed copy of herdr's `Herdr.app`, made on your mac from the download after its checksum is checked
-    - changed: the name, identifier, icon, start environment and permission texts, the name of the program file, two menu texts, and the signature, which is made on your mac in place of the maker's
+    - changed: the name, identifier, icon, start environment and permission texts, the name of the program file, three menu texts, and the signature, which is made on your mac in place of the maker's
     - herdr's apache 2.0 license and its third party notices stay in `Contents/Resources`, with a file `CHANGED` that says the same
     - `dactyl update` makes it again when the window app, the icon or the way it is made changed. macos may then ask again for permissions you gave it, such as the microphone
     - another app called `Dactyl.app` there stops the installer before it changes anything
@@ -160,7 +160,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - ports: `lsof` and `netstat`
   - desktop notifications: the notifier. a click brings the window forward and goes to the terminal that sent it
     - macos asks once whether Dactyl may notify. after "don't allow" nothing is shown
-    - `osascript` shows them when the notifier is missing, fails or has no answer after 30 seconds. macos files those under script editor, and a click on one does not go to the terminal
+    - `osascript` shows them when the notifier is missing, fails or has no answer after 30 seconds, while the question stays open. macos files those under script editor, and a click on one does not go to the terminal
   - links and files: `open`. an app, a script or another program is shown in finder and not started
   - sockets when `XDG_RUNTIME_DIR` is not set: `~/.local/state/dactyl/run` (under `XDG_STATE_HOME` when that is set), for you only. the browser pane keeps its own in `~/.local/state/dactyl/browser/dactyl-browser` (also under `XDG_STATE_HOME` when that is set) and `pane-api` in `~/.local/state/dactyl/pane-api`, as on linux
   - screenshots of the browser pane: `~/Pictures/Dactyl`

@@ -1,13 +1,14 @@
 // shows notifications as Dactyl. macos starts it again, with no arguments, when one is clicked
 //   Dactyl post <key> <title> <body> <app home> <terminal>   0 when macos took it, 3 when the person said no, 1 otherwise
 //   Dactyl focus <app home> <terminal>                       what a click does: the window comes forward, on that terminal
+//   Dactyl ask                                               asks the person and stays until there is an answer
 //   Dactyl status                                            the person's answer: unasked, denied, allowed or quiet
 // DACTYL_NOTIFY_QUIET=1 posts to the notification center only, which asks the person nothing
 import AppKit
 import UserNotifications
 
 let words = Array(CommandLine.arguments.dropFirst())
-// how long a notification waits for the person's first answer
+// how long the first notification waits for the person's first answer
 let patience = 30.0
 
 func answer(_ status: UNAuthorizationStatus) -> String {
@@ -24,25 +25,61 @@ func finish(_ code: Int32, _ why: String = "") {
     exit(code)
 }
 
+func send(_ center: UNUserNotificationCenter, _ key: String, _ content: UNNotificationContent) {
+    // a newer one with the same key takes the older one's place
+    center.add(UNNotificationRequest(identifier: key.isEmpty ? UUID().uuidString : key, content: content, trigger: nil)) { wrong in
+        finish(wrong == nil ? 0 : 1, wrong.map { "\($0)" } ?? "")
+    }
+}
+
 func post(_ center: UNUserNotificationCenter, _ key: String, _ title: String, _ body: String, _ home: String, _ terminal: String) {
-    let quiet = ProcessInfo.processInfo.environment["DACTYL_NOTIFY_QUIET"] == "1"
-    center.requestAuthorization(options: quiet ? [.alert, .provisional] : [.alert]) { granted, problem in
-        guard granted else {
-            center.getNotificationSettings { now in
-                finish(now.authorizationStatus == .denied ? 3 : 1, problem.map { "\($0)" } ?? "not allowed")
-            }
-            return
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.userInfo = ["home": home, "terminal": terminal]
+    if ProcessInfo.processInfo.environment["DACTYL_NOTIFY_QUIET"] == "1" {
+        center.requestAuthorization(options: [.alert, .provisional]) { granted, problem in
+            if granted { send(center, key, content) } else { finish(1, problem.map { "\($0)" } ?? "not allowed") }
         }
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.userInfo = ["home": home, "terminal": terminal]
-        // a newer one with the same key takes the older one's place
-        center.add(UNNotificationRequest(identifier: key.isEmpty ? UUID().uuidString : key, content: content, trigger: nil)) { wrong in
-            finish(wrong == nil ? 0 : 1, wrong.map { "\($0)" } ?? "")
+        return
+    }
+    let end = Date(timeIntervalSinceNow: patience)
+    var asking: Process?
+    func look() {
+        center.getNotificationSettings { now in
+            DispatchQueue.main.async {
+                switch now.authorizationStatus {
+                case .denied: finish(3, "not allowed")
+                case .notDetermined:
+                    if asking == nil {
+                        let other = Process()
+                        other.executableURL = Bundle.main.executableURL
+                        other.arguments = ["ask"]
+                        other.standardInput = FileHandle.nullDevice
+                        other.standardOutput = FileHandle.nullDevice
+                        other.standardError = FileHandle.nullDevice
+                        do { try other.run() } catch { finish(1, "\(error)") }
+                        asking = other
+                    } else if let other = asking, !other.isRunning, other.terminationStatus != 0 {
+                        finish(1, other.terminationStatus == 5 ? "already asked, no answer yet" : "cannot ask")
+                    }
+                    if Date() > end { finish(1, "no answer yet") }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { look() }
+                default: send(center, key, content)
+                }
+            }
         }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + patience) { finish(1, "no answer yet") }
+    look()
+}
+
+// its own process, one at a time: the question may end with the process that asked it
+func ask(_ center: UNUserNotificationCenter) {
+    let file = open(Bundle.main.executablePath ?? "", O_RDONLY)
+    guard file >= 0, flock(file, LOCK_EX | LOCK_NB) == 0 else { finish(5); return }
+    center.requestAuthorization(options: [.alert]) { _, _ in
+        center.getNotificationSettings { now in finish(now.authorizationStatus == .notDetermined ? 1 : 0) }
+    }
 }
 
 func focus(_ home: String, _ terminal: String) -> Int32 {
@@ -68,6 +105,11 @@ final class Clicks: NSObject, UNUserNotificationCenterDelegate {
         done()
         finish(code)
     }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler show: @escaping (UNNotificationPresentationOptions) -> Void) {
+        show([.banner, .list])
+    }
 }
 
 let app = NSApplication.shared
@@ -81,17 +123,20 @@ if NSWorkspace.shared.urlForApplication(withBundleIdentifier: Bundle.main.bundle
 }
 let center = UNUserNotificationCenter.current()
 let clicks = Clicks()
+// a click goes to any copy that is running
+center.delegate = clicks
 if words.count == 6, words[0] == "post" {
     post(center, words[1], words[2], words[3], words[4], words[5])
+} else if words == ["ask"] {
+    ask(center)
 } else if words == ["status"] {
     center.getNotificationSettings { now in
         print(answer(now.authorizationStatus))
         exit(0)
     }
 } else if words.isEmpty || words[0].hasPrefix("-") {
-    center.delegate = clicks
     DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(0) }
 } else {
-    finish(2, "Dactyl post | focus | status")
+    finish(2, "Dactyl post | focus | ask | status")
 }
 app.run()

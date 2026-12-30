@@ -289,7 +289,9 @@ SEEN = """function run(words) {
     if (hit) { hit[0].perform(); done = "pressed " + hit[1]; return; }
     for (const c of get(() => e.uiElements()) || []) walk(c, depth + 1);
   };
-  for (const p of Application("System Events").processes.whose({ bundleIdentifier: "com.apple.notificationcenterui" })()) for (const w of get(() => p.windows()) || []) walk(w, 0);
+  let found = 0;
+  for (const p of Application("System Events").processes.whose({ bundleIdentifier: "com.apple.notificationcenterui" })()) { found++; for (const w of get(() => p.windows()) || []) walk(w, 0); }
+  out.push("processes of the notification center: " + found);
   return out.join("\\n") + "\\n" + done;
 }"""
 
@@ -345,7 +347,18 @@ def notices():
         wrong = first.communicate(timeout=60)[1]
         print("     the first notification ended with", first.returncode, wrong.strip())
         check("it ends with an answer or gives up", first.returncode in (0, 1, 3), first.returncode)
-        print("     the answer:", out(exe, "status").strip())
+        answer = out(exe, "status").strip()
+        print("     the answer:", answer)
+        asks = lambda: run("pgrep", "-f", "%s ask" % exe)[1].split()  # noqa: E731
+        if first.returncode == 1:
+            check("the question stays open", answer == "unasked" and len(asks()) == 1, (answer, asks()))
+            started = time.time()
+            code, _, wrong = run(exe, "post", "t3", "Dactyl test", "body", "/h", "t3")
+            check("the next notification does not wait for it", code == 1 and time.time() - started < 10 and len(asks()) == 1, (code, wrong, asks()))
+            for pid in asks():
+                os.kill(int(pid), signal.SIGTERM)
+            time.sleep(4)
+            print("     the answer once nothing asks:", out(exe, "status").strip())
         if first.returncode == 0:
             time.sleep(2)
             run("screencapture", "-x", OUT / "notice.png")
@@ -358,8 +371,9 @@ def notices():
             (app / "Contents/Resources/LICENSE").write_text("another")
             out("codesign", "--force", "--sign", "-", "--options", "runtime", app)
             print("     the answer after another signature:", out(exe, "status").strip())
-        print("     macos's log:\n" + run("sh", "-c", "/usr/bin/log show --last 3m --style compact --predicate 'process == \"usernoted\"' | grep -i dactyl | tail -n 30", timeout=120)[1])
+        print("     macos's log:\n" + run("sh", "-c", "/usr/bin/log show --last 3m --style compact --predicate 'process == \"usernoted\"' | grep -iE 'dactyl|askpermissions|authoriz' | tail -n 60", timeout=120)[1])
     finally:
+        run("pkill", "-f", "%s/.*Dactyl ask" % place)
         shutil.rmtree(place, ignore_errors=True)
 
 
