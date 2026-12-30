@@ -132,9 +132,9 @@ stdenv.mkDerivation (finalAttrs: {
       grep -q '^cp() ' "$script"
     done
     # the reporter's service gets the python that dactyl-app keeps from garbage collection
-    substituteInPlace "$share/client/clients/linux/setup/resume.py" \
-      --replace-fail 'ExecStart=/usr/bin/env python3 {reporter}' \
-      "ExecStart={os.environ.get('DACTYL_PYTHON') or '/usr/bin/env python3'} {reporter}"
+    substituteInPlace "$share/client/clients/linux/setup/agents.py" \
+      --replace-fail 'run = ["/usr/bin/env", "python3", f"{share}/dactyl-agent-resume.py"]' \
+      'run = [*([os.environ["DACTYL_PYTHON"]] if os.environ.get("DACTYL_PYTHON") else ["/usr/bin/env", "python3"]), f"{share}/dactyl-agent-resume.py"]'
 
     assets=$share/client/clients/linux/assets
     install -Dm644 "$assets/dactyl.png" "$out/share/icons/hicolor/256x256/apps/dactyl.png"
