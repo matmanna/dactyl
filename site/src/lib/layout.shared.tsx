@@ -1,5 +1,5 @@
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
-import { appName } from './shared';
+import { appName, repo, xProfile } from './shared';
 
 const github = (
   <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
@@ -31,8 +31,8 @@ export function baseOptions(): BaseLayoutProps {
       url: '/',
     },
     links: [
-      { type: 'icon', label: 'GitHub', text: 'GitHub', url: 'https://github.com/matmanna/dactyl', icon: github, external: true },
-      { type: 'icon', label: 'X', text: 'X', url: 'https://x.com/matmanna_', icon: x, external: true },
+      { type: 'icon', label: 'GitHub', text: 'GitHub', url: repo, icon: github, external: true },
+      { type: 'icon', label: 'X', text: 'X', url: xProfile, icon: x, external: true },
       { type: 'icon', label: 'Bluesky', text: 'Bluesky', url: 'https://bsky.app/profile/matmanna.dev', icon: bluesky, external: true },
     ],
   };
