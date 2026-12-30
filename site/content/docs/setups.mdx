@@ -26,8 +26,8 @@ for most people, with or without Herdr installed.
 
 you need
 
-- linux on x86_64 or arm (aarch64). there is no build for macos or windows yet
-- a vulkan driver
+- linux on x86_64 or arm (aarch64), with a vulkan driver
+- or macos on apple silicon, or windows on x86_64: experimental, but yes. [what is missing there](/compare)
 
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
@@ -35,10 +35,11 @@ curl -fsSL https://get.dactyl.fly | sh
 dactyl update             # later
 ```
 
+- those lines are for linux. the ones for macos and windows are in [install](/#install)
 - debian, ubuntu, fedora and nix have [packages](/#install). those are updated by apt, dnf or nix, and `dactyl update` says how
 - on nixos or with home-manager there is [a module](https://github.com/matmanna/dactyl#install)
-- on arch, use the one-line install. the AUR package is not published yet
-- the install also adds hooks to Claude Code's and Bob's settings, and [a user service](/#herdr-beside)
+- on arch, use the one-line install. there is no AUR package
+- on linux and macos the install also adds hooks to Claude Code's and Bob's settings, and [a user service](/#herdr-beside)
 
 what works
 
@@ -58,7 +59,7 @@ you need
 
 - the Dactyl window here, and ssh access to the other computer
 - dactyl-core there. `machine add` asks before copying it
-  - for a different system or cpu it downloads a build. that has not been tried between two real machines
+  - for a different system or cpu it downloads a build
 
 in the window, run `Add remote host` from the command palette. or from a terminal:
 
@@ -121,7 +122,7 @@ what works
 what does not
 
 - zoom, moving a pane to another tab, and reopening a closed pane
-- Rex's pairing and tailscale connections. a Rex server on a mac has not been tried
+- Rex's pairing and tailscale connections
 
 more: [the bridge's readme](https://github.com/matmanna/dactyl/blob/main/compat/rex-bridge/README.md)
 
@@ -221,5 +222,5 @@ for looking in on agents, and typing to them, away from the computer.
 
 - with [Herdr's official app](https://herdr.dev/mobile/): yes. it connects over ssh, and [two commands](/#mobile) on the computer let it find dactyl-core
   - where Herdr is installed too, it reaches herdr-core's terminals instead
-- with Rex's app: experimental, but yes, and not tried on a phone yet. `dactyl rex-apps on` turns it on ([how, and what is missing](/#rex-clients))
+- with Rex's app: experimental, but yes. `dactyl rex-apps on` turns it on ([how, and what is missing](/#rex-clients))
 - a Dactyl phone app is planned

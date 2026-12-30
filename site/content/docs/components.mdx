@@ -3,7 +3,7 @@ title: components
 description: every part of Dactyl, where it lives in the repo, and how far along it is
 ---
 
-state words: <S v="works" /> ran and did its job, <S v="partial" /> built with known gaps or never run end to end, <S v="planned" /> agreed, not built.
+state words: <S v="works" /> does its job, <S v="partial" /> built with known gaps, <S v="planned" /> agreed, not built.
 
 ## at a glance
 
@@ -62,7 +62,7 @@ action = "never"
 ### not finished
 
 - ask before relaunching on a remote machine: no "waiting for the user" state exists in the core yet
-- macos and windows: dactyl-core is built for each release. there is no Dactyl window for them yet. the macos build is ad hoc signed, the windows build is not signed
+- macos and windows: each release has dactyl-core and the window for both. the macos dactyl-core is ad hoc signed, the windows one is not signed. on windows, `dactyl` has only `update`
 - `dcore network` still points at Herdr's hosted service; whether Dactyl should use it is undecided
 
 ## mods
@@ -152,7 +152,7 @@ in settings, under Terminal and Notifications. open it with <Keys>ctrl-,</Keys>.
 | notify for each of those, on the desktop, in the window | `shared.json` | the next notification |
 
 - the `config.toml` rows are for this computer and need no server restart. comments and other keys stay as they are
-  - a file that does not parse is left alone, and so is one laid out in a way a single change would not be safe
+  - a file that does not parse is left alone. so is a setting written in a form Dactyl cannot edit, such as rules inside an inline `resume = { ... }` table
   - the rows need python 3.11 or newer; without it there is only the button that opens the file
 - history is what the server keeps, for `dactyl capture` and for a window opened again. scrolling back in an open window has its own limit
 - the notify switches do not change the sounds, and messages that are not about an agent are always shown
@@ -254,7 +254,7 @@ in settings. each is saved per layout in `settings.json`, and copied to the plai
   - programs that draw in exact colors of their own keep them, and terminals on other machines are not cleared
 - `node clients/linux/tools/test-themes.mjs` checks charcoal's contrast: 4.5:1 for text, 3:1 for controls and state dots
   - in the other built-in looks it checks the terminal: 4.5:1 for text and the colors, 3:1 for the cursor and bright black. black is not checked
-- glass on niri needs a window rule. it is the system's behind-window blur, not Apple's liquid glass material
+- the blur behind glass comes from your compositor. niri needs a window rule for it
 
 ## import a theme
 
@@ -324,7 +324,6 @@ open settings (<Keys>ctrl-,</Keys>).
 - blocked when Bob's approval prompt is on screen. Bob has no hook for that prompt, so the hook reads the pane with `dcore read` until the tool has run
 - `clients/linux/setup/install.sh` adds it to `~/.bob/settings/settings.json` when `~/.bob` exists
 - resume comes from the background reporter: `bob chat --resume <task id>`, else `bob chat --resume latest`
-- not run against a real Bob Shell yet
 
 ## answering agents
 
@@ -333,7 +332,7 @@ in the [activity list](/keys#activity) and with `dactyl prompts`. activity shows
 | agent | pick an option | send text |
 | --- | --- | --- |
 | Claude Code | requests to run a command, create a file or edit a file; questions; plans | when its turn has ended, to a question, or to a plan as what to change |
-| IBM Bob Shell | in its pane | when its turn has ended, with [its hook](#bob-hook). not run against a real Bob Shell, so its input may not be readable: then a second enter sends anyway |
+| IBM Bob Shell | in its pane | when its turn has ended, with [its hook](#bob-hook). if its input cannot be read, a second enter sends anyway |
 | another agent that reports its state | in its pane | when its turn has ended. if its input is drawn as Claude Code or Gemini CLI draw theirs, one enter. if it cannot be read, a second enter sends anyway |
 | Codex, OpenCode, Crush | in its pane. `dactyl prompts ls` lists what they wait for | in its pane: they do not report when they are ready |
 | Gemini CLI | in its pane | in its pane: its input can be read, but it does not report when it is ready |
