@@ -98,7 +98,7 @@ export function StarNote() {
   return (
     <div className="dx-star" {...motion}>
       <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred('note')}>
-        <Star size={16} />
+        <Star size={20} />
         <strong>Star Dactyl on GitHub</strong>
         <span>It helps other people find it.</span>
       </a>
