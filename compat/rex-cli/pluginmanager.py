@@ -858,6 +858,9 @@ def run(rex, verb, opts, pos):
             except Stop as e:
                 failed = True
                 sys.stderr.write(rex.shown("dactyl: %s: %s" % (name, e)) + "\n")
+            except rex.Fail as e:
+                failed = True
+                sys.stderr.write(rex.shown(e.message) + "\n")
         if failed:
             sys.exit(rex.FAILED)
         return
