@@ -360,6 +360,12 @@ sleep 0.8
 eq "keep-open stays listed" "$(R block ls -s keeper --json | J "d['blocks'][0]['state']")" "exited"
 eq "keep-open capture" "$(R capture -b "$BK" --trim)" "kept-output"
 R wait "$BK"; eq "wait on exited keep-open block" "$?" "0"
+has "keep-open keeps the terminal for the window to draw" "$(R api call terminal.read "{\"terminal\":\"${BK#block:}\"}")" "kept-output"
+BI="$(R split -s keeper --keep-open --json -- sleep 60 | J "d['block_ids'][0]")"
+sleep 0.8; (sleep 0.5; kill "$(R api call terminal.get "{\"terminal\":\"${BI#block:}\"}" | J "d['foreground']['pid']")") &
+out="$(R wait --for 5s --json "$BI")"; wait $!
+eq "a keep-open program ended by a signal" "$out" '{"exit_code":143,"error":"exit status 143"}'
+R block close "$BI"; lacks "closing it ends its terminal" "$(R api call terminal.list)" "\"${BI#block:}\""
 BX="$(R new closing --json -- sleep 600 | J "d['block_ids'][0]")"
 "${NOAPP[@]}" "$REX" wait -s closing 1 --json >"$D/waitwin.out" &
 WW=$!
@@ -716,9 +722,16 @@ has "event session_destroyed" "$all" '{"type":"session_destroyed","payload":{"se
 BKE="$(R new kept-ev --keep-open --json -- true | J "d['block_ids'][0]")"
 sleep 0.8
 lacks "keep-open block is not closed by its exit" "$(grep "$BKE\"" "$D/events-all.log")" "block_closed"
+"${NOAPP[@]}" "$REX" events --all --json >"$D/events-late.log" 2>&1 &
+EL=$!
+BG+=($EL)
+sleep 1
 R block close "$BKE"
 sleep 0.6
 has "closing it sends block_closed" "$(grep "$BKE\"" "$D/events-all.log")" '"reason":"request"'
+eq "and child_exited only once" "$(grep "$BKE\"" "$D/events-all.log" | grep -c child_exited)" "1"
+has "block_closed also when it had ended before the events were followed" "$(grep "$BKE\"" "$D/events-late.log")" '"reason":"request"'
+kill $EL
 has "server scope has sessions" "$(cat "$D/events-server.log")" "session_created"
 lacks "server scope has no block events" "$(cat "$D/events-server.log")" "block_event"
 has "session scope, readable lines" "$(cat "$D/events-work.log")" "child_exited {\"exit_code\":4"

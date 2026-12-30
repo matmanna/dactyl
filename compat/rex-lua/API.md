@@ -145,7 +145,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | option `shell` | `sh`, `bash`, `zsh`, `fish` or a path. `none` starts `command` itself | works |
 | option `cwd` | same. default is where `dactyl-lua` runs | works |
 | option `initial_input` | typed once the terminal starts; a line ending in return is pasted and submitted | works |
-| option `exit = { on_completion = false }` | the finished terminal stays (`rm` off) | works |
+| option `exit = { on_completion = false }` | the pane stays with the program's last screen, marked `Finished` or `Exited 4`, until it is closed. `format` still reads it | partial: a program ended by a signal exits with 128 and the signal's number. on another host the pane goes, and only `format` still reads the terminal |
 | `host` beside `flavor` | the terminal runs on that machine, by the host's id or label, and stays in this session. the block has `host` and `availability`, and keeps its place while the machine is out of reach | partial: terminals only. with dactyl-core there, a terminal of that core. with a rex server there, a terminal of that server, shown through `compat/rex-bridge`: `env`, `cwd`, `command`, `shell` and `initial_input` are passed on, `exit` is not. with neither, a plain ssh connection that says so, whose programs end with it |
 | option `size = { columns, rows }` | the size it starts with | works |
 | option `env` | passed to the terminal | works: a dactyl addition |
@@ -521,7 +521,7 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `session_view_changed` | after created, removed and label changes | partial: `revision` counts from the script's start |
 | `client_connected`, `client_disconnected`, `client_connection_changed` | a viewer attaching to or detaching from a terminal | partial: `client_id` only, no principal. no `client_connection_changed` |
 | `creator_changed` | none, see `block_creators_changed` under [block plugins](#block-plugins-experimental) | not possible yet |
-| `terminal.child_exited` | core `finished`, with `exit_code` and `error` | works |
+| `terminal.child_exited` | core `finished`, or the `rex.ended` label of a terminal kept with `on_completion = false`, with `exit_code` and `error` | works |
 | `terminal.pwd_changed` | the foreground program's folder, and core `pwd` (OSC 7) | partial: fires on a program change, and on each OSC 7 report a shell sends. `pwd` is a `file://` url |
 | `terminal.title_changed` | core `title`, with `owner` | works |
 | `terminal.process_changed` | core `foreground`, with the fields of `process` and a `generation` | partial: `generation` counts from the script's start |

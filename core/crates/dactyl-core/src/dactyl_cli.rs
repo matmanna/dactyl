@@ -705,6 +705,14 @@ fn capture(opts: &Opts) -> Got<i32> {
     Ok(0)
 }
 
+/// How a program ended whose terminal `rexlayout.held` keeps running for its last screen: `rex.ended` is its
+/// exit code and the terminal's pid, which tells a label that outlived its terminal's program.
+fn held_end(labels: &Value, pid: &Value) -> Option<i32> {
+    let (code, of) = labels["rex.ended"].as_str()?.split_once(' ')?;
+    let code: i32 = code.parse().ok()?;
+    pid.as_u64().is_none_or(|pid| of == pid.to_string()).then_some(code.rem_euclid(256))
+}
+
 fn wait(opts: &Opts) -> Got<i32> {
     let limit = match opts.values.get("for") {
         Some(text) => Some(duration(text).ok_or(Python)?),
@@ -740,6 +748,9 @@ fn wait(opts: &Opts) -> Got<i32> {
     if record["state"] != "live" {
         return finish(status(&record), false);
     }
+    if let Some(code) = held_end(&record["labels"], &record["pid"]) {
+        return finish(code, false);
+    }
     drop(link);
     loop {
         let message = match events.line(deadline) {
@@ -757,6 +768,11 @@ fn wait(opts: &Opts) -> Got<i32> {
                 return finish(code, code != 0);
             }
             Some("removed") => return finish(1, false),
+            Some("labels") => {
+                if let Some(code) = held_end(&event["data"]["labels"], &record["pid"]) {
+                    return finish(code, code != 0);
+                }
+            }
             _ => {}
         }
     }
@@ -769,6 +785,14 @@ mod tests {
     fn record(addr: &str, space: &str, created: u64) -> Value {
         json!({"address": addr, "state": "live", "created_ms": created, "cwd": "/srv/api/",
                "labels": {"herdr.space": space, "herdr.tab": "tb1", "rex.label": format!("L-{addr}")}})
+    }
+
+    #[test]
+    fn a_held_program_has_ended_only_for_the_terminals_own_pid() {
+        let labels = json!({"rex.ended": "4 70"});
+        assert_eq!(held_end(&labels, &json!(70)), Some(4));
+        assert_eq!(held_end(&labels, &json!(71)), None);
+        assert_eq!(held_end(&json!({}), &json!(70)), None);
     }
 
     #[test]

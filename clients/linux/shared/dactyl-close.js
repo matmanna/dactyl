@@ -1,5 +1,6 @@
 // closing asks first when the person's setting says to; by default, when a program is running
 import { run, spaces, panes, terminals, focused, setShared, layoutOptions } from "herdr";
+import { endedWith } from "./dactyl-bar.js";
 
 const SHELLS = new Set(["bash", "zsh", "fish", "sh", "dash", "ash", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh", "pwsh", "powershell.exe", "pwsh.exe", "cmd.exe"]);
 const TAKES_VALUE = new Set(["--rcfile", "--init-file", "-o"]);
@@ -19,7 +20,7 @@ function atPrompt(args) {
 
 // what a terminal is running, or null for an idle shell or a finished one
 export function runningName(t) {
-  if (!t || t.state !== "live") return null;
+  if (!t || t.state !== "live" || endedWith(t) !== null) return null;
   const program = t.program ?? {};
   const front = t.foreground;
   if (!front) return program.shell ? null : program.name ?? "a program";

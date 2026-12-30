@@ -24,6 +24,14 @@ export function pluginTitle(terminal) {
   return at >= 0 && argv[at + 1] === "run" && argv[at + 3] === "--title" ? argv[at + 4] || null : null;
 }
 
+// the exit code of a program that ended in a terminal kept to show its last screen (held in compat/rex-lua/rexlayout.py), or null
+export function endedWith(terminal) {
+  const [code, pid] = (terminal?.labels?.["rex.ended"] ?? "").split(" ");
+  return terminal?.state === "live" && /^\d+$/.test(code) && Number(pid) === Number(terminal.pid ?? pid) ? Number(code) : null;
+}
+
+export const endedText = (code) => (code ? `Exited ${code}` : "Finished");
+
 export const STARTING = "dactyl.blocks.starting";
 
 // a pane that runs Dactyl's browser: by the name core reports, or by what the pane or the program in front was started with

@@ -266,6 +266,7 @@ impl Core {
                     }
                 });
                 let mut st = self.lock();
+                self.fill_vacant(&mut st, id);
                 let Some(t) = st.reg.terminals.get_mut(&id).filter(|t| t.is_live()) else {
                     continue;
                 };

@@ -304,28 +304,22 @@ fn mode_2048_stays_quiet_on_same_geometry_handoffs() {
     let negotiating = |resumed| json!({"size_control": true, "resumed": resumed, "display": {"cell": [8, 16]}});
     let mut leader = Viewer::attach(&s, &t, 52, 38, negotiating(false));
     leader.shows("ready");
-    let mut desktop = Viewer::attach(&s, &t, 140, 45, negotiating(true));
+    let mut desktop = Viewer::attach(&s, &t, 52, 38, negotiating(true));
     desktop.shows("ready");
     assert_eq!(desktop.leads, Some(false));
-    desktop.conn.send(desktop.channel, wire::FACTS, br#"{"cell":[9,18]}"#);
-    desktop.conn.call("terminal.get", json!({"terminal": t}));
+
+    go(&s);
+    desktop.shows("subscribed");
+    let geometry = b"\x1b[48;38;52;608;416t";
+    wait_until("initial mode 2048 report", || std::fs::read(&received).is_ok_and(|bytes| bytes == geometry));
 
     leader.conn.send(leader.channel, wire::CLOSE, b"");
     leader.until("leader closed", |v| v.closed.is_some());
-    go(&s);
-    desktop.shows("subscribed");
-    assert_eq!((desktop.leads, desktop.screen.size()), (Some(false), (52, 38)));
-    let geometry = b"\x1b[48;38;52;608;416t";
-    wait_until("initial mode 2048 report while ownership is vacant", || {
-        std::fs::read(&received).is_ok_and(|bytes| bytes == geometry)
-    });
-
-    let mut phone = Viewer::attach(&s, &t, 52, 38, negotiating(true));
-    phone.shows("subscribed");
-    assert_eq!((phone.leads, phone.screen.size()), (Some(true), (52, 38)));
+    desktop.until("the one left leads", |v| v.leads == Some(true) && v.screen.size() == (52, 38));
     let mut replacement = Viewer::attach(&s, &t, 52, 38, negotiating(false));
-    phone.until("same-size active handoff", |v| v.leads == Some(false));
+    desktop.until("same-size active handoff", |v| v.leads == Some(false));
 
+    desktop.conn.send(desktop.channel, wire::FACTS, br#"{"cell":[9,18],"size":{"cols":140,"rows":45}}"#);
     desktop.conn.send(desktop.channel, wire::FOCUS, &[1]);
     desktop.until("desktop claims its grid", |v| v.leads == Some(true) && v.screen.size() == (140, 45));
     replacement.until("replacement follows the new grid", |v| v.leads == Some(false) && v.screen.size() == (140, 45));
