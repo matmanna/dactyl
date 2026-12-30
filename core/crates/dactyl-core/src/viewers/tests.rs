@@ -171,10 +171,23 @@ fn a_lone_viewer_and_the_last_to_lead_get_the_size_back() {
     core.detach(&window, Some(third));
     assert_eq!(cols(), 100);
 
-    attach(&window, 90, true);
+    let stale = attach(&window, 90, true);
     core.detach(&window, Some(second));
     let second = attach(&window, 100, true);
     assert_eq!(cols(), 100, "a view that was given the lead and never detached");
+    let facts = |channel, cols| {
+        let size = Some(proto::Size { cols, rows: 24 });
+        core.viewer_facts(&window, channel, Facts { display: Display::default(), size });
+    };
+    facts(second, 95);
+    assert_eq!(cols(), 95);
+    let redrawn = attach(&window, 100, true);
+    assert_eq!(cols(), 100, "a layout pass is not a person giving it the lead");
+    core.detach(&window, Some(second));
+    let second = redrawn;
+    attach(&window, 0, true);
+    assert_eq!(cols(), 100, "a view with no size never takes the lead");
+    core.detach(&window, Some(stale));
     core.viewer_focus(&window, second, true);
     let peek = attach(&window, 60, true);
     assert_eq!(cols(), 100, "a second view does not take a lead that a person gave");
@@ -184,7 +197,25 @@ fn a_lone_viewer_and_the_last_to_lead_get_the_size_back() {
     let on_phone = attach(&phone, 50, false);
     assert_eq!(cols(), 50);
     core.detach(&phone, Some(on_phone));
+    wait_out();
     assert_eq!(cols(), 100, "the client that led before gets the size back");
+
+    let on_phone = attach(&phone, 50, false);
+    core.viewer_focus(&window, second, true);
+    core.detach(&window, Some(second));
+    assert_eq!(cols(), 100, "a phone that looks on does not get the size while the window draws its view again");
+    attach(&window, 0, true);
+    assert_eq!(cols(), 100, "nor because of a view with no size");
+    let second = attach(&window, 105, true);
+    assert_eq!(cols(), 105);
+    core.detach(&phone, Some(on_phone));
+    assert_eq!(cols(), 105);
+    core.viewer_facts(
+        &window,
+        second,
+        Facts { display: Display::default(), size: Some(proto::Size { cols: 100, rows: 24 }) },
+    );
+    core.viewer_focus(&window, second, true);
 
     attach(&phone, 50, false);
     core.detach(&phone, None);

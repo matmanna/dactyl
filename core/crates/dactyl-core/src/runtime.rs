@@ -61,8 +61,8 @@ pub struct State {
     /// One deadline per terminal; image streams replace it instead of spawning timers.
     pub image_deadlines: HashMap<u32, (u64, tokio::time::Instant)>,
     pub viewers: HashMap<u32, Vec<Viewer>>,
-    /// When the last leader left, and whether its connection was lost.
-    pub vacant: HashMap<u32, (Instant, bool)>,
+    /// When the last leader left, and its connection if that is still there.
+    pub vacant: HashMap<u32, (Instant, Option<std::sync::Weak<crate::wire::Conn>>)>,
     pub events: crate::events::Events,
     pub gates: HashMap<u32, crate::input::Gate>,
     pub queues: HashMap<u32, Arc<tokio::sync::Mutex<()>>>,

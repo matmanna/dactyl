@@ -38,7 +38,8 @@ pub struct Viewer {
     leads: bool,
     /// When it last took the lead, if it ever did.
     led: Option<Instant>,
-    /// When it was handed the lead, until it is typed in, focused or resized.
+    /// Handed the lead, and not typed in, focused or resized since. Clients send facts unasked, so a size in
+    /// those does not count.
     given: bool,
     repaint_pending: bool,
     size: (u16, u16),
@@ -57,6 +58,8 @@ pub(crate) struct Facts {
 
 /// How long a grid waits for a leader that lost its connection.
 const RETURN: std::time::Duration = std::time::Duration::from_secs(3);
+/// And for one that closed its view, which herdr-app does before it draws a layer again.
+const REDRAW: std::time::Duration = std::time::Duration::from_millis(500);
 
 pub(crate) type RecoveryPaints = [Option<Vec<u8>>; 2];
 
@@ -67,6 +70,10 @@ impl Viewer {
 
     pub(crate) fn leads(&self) -> bool {
         self.leads
+    }
+
+    fn can_lead(&self) -> bool {
+        !self.observe && self.size.0 > 0 && self.size.1 > 0
     }
 
     fn size_notice(&self, cols: u16, rows: u16) -> [u8; 5] {
@@ -146,13 +153,13 @@ impl Core {
         });
         if claim {
             self.apply_size(&mut st, id, index);
-        } else if !req.observe {
+        } else if st.viewers[&id][index].can_lead() {
             // a view closed while it is still being attached is never detached by herdr-app
             let given = |v: &&mut Viewer| v.leads && v.given && Arc::ptr_eq(&v.conn, conn);
             if let Some(stale) = st.viewers.get_mut(&id).into_iter().flatten().find(given) {
                 stale.leads = false;
                 self.hand_on(&mut st, id, Some(conn));
-            } else if self.returns_over(&st, id) {
+            } else if self.returns_over(&st, id, Some(conn)) {
                 self.hand_on(&mut st, id, Some(conn));
             }
         }
@@ -470,10 +477,13 @@ impl Core {
         }
     }
 
-    /// Whether a client that lost its connection, or this core, has had time to come back and lead.
-    fn returns_over(&self, st: &State, id: u32) -> bool {
+    /// Whether the last leader has had time to come back. One that comes back itself (`by`) need not wait.
+    fn returns_over(&self, st: &State, id: u32, by: Option<&Arc<Conn>>) -> bool {
         match st.vacant.get(&id) {
-            Some(&(at, dropped)) => !dropped || at.elapsed() >= RETURN,
+            Some((at, Some(left))) => {
+                at.elapsed() >= REDRAW || by.is_some_and(|conn| std::ptr::eq(left.as_ptr(), Arc::as_ptr(conn)))
+            }
+            Some((at, None)) => at.elapsed() >= RETURN,
             None => self.started.elapsed() >= RETURN,
         }
     }
@@ -485,7 +495,7 @@ impl Core {
         if viewers.iter().any(|v| v.leads) {
             return;
         }
-        let sized = || viewers.iter().enumerate().filter(|(_, v)| !v.observe && v.size.0 > 0 && v.size.1 > 0);
+        let sized = || viewers.iter().enumerate().filter(|(_, v)| v.can_lead());
         let next = by
             .and_then(|conn| sized().rfind(|(_, v)| Arc::ptr_eq(&v.conn, conn)))
             .or_else(|| sized().filter(|(_, v)| v.led.is_some()).max_by_key(|(_, v)| v.led))
@@ -498,8 +508,7 @@ impl Core {
 
     /// Terminals whose leader is gone for good, looked at with the foreground.
     pub(crate) fn fill_vacant(&self, st: &mut State, id: u32) {
-        let since = st.vacant.get(&id).map_or(self.started, |&(at, _)| at);
-        if since.elapsed() >= RETURN {
+        if self.returns_over(st, id, None) {
             self.hand_on(st, id, None);
         }
     }
@@ -526,8 +535,9 @@ impl Core {
         }
         st.viewers.retain(|_, vs| !vs.is_empty());
         for id in vacated {
-            st.vacant.insert(id, (Instant::now(), channel.is_none()));
-            if channel.is_some() {
+            st.vacant.insert(id, (Instant::now(), channel.map(|_| Arc::downgrade(conn))));
+            // another client waits, as this one may be drawing the view again
+            if st.viewers.get(&id).into_iter().flatten().any(|v| v.can_lead() && Arc::ptr_eq(&v.conn, conn)) {
                 self.hand_on(&mut st, id, Some(conn));
             }
         }
