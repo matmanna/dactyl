@@ -2,6 +2,7 @@
   "summary": "",
   "highlights": [],
   "also": [
-    "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it."
+    "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it.",
+    "dactyl plugin add takes the path of a git repository on this computer, such as ./clock, and update takes its newer commits."
   ]
 }
