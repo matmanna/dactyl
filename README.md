@@ -118,7 +118,7 @@ programs.dactyl.enable = true;
 
 ## benchmarks
 
-the servers on one laptop, same workload. lower is better, except output rate.
+the servers on one computer, same workload. lower is better, except output rate.
 
 | | dactyl | herdr | rex |
 | --- | --- | --- | --- |
