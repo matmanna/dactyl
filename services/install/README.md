@@ -31,10 +31,12 @@ curl -fsSL https://get.dactyl.fly | sh
    - without `ssh-keygen` it stops
    - dactyl-core's own installer is given the checked `core/latest.json`, so it installs the build that list names
 2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for linux x86_64 or aarch64
-3. reads `/releases/app/beta.json`, downloads the window app for this machine, checks the sha256, unpacks it to `~/.local/share/dactyl/app`
+3. reads `/releases/client/beta.json`, downloads Dactyl's files, checks the sha256, unpacks them to `~/.local/share/dactyl/client`
+4. does the same for the window app of this machine, `/releases/app/beta.json`, into `~/.local/share/dactyl/app`
    - the window app is herdr-app (Apache-2.0), shipped with its `LICENSE` and `THIRD-PARTY-NOTICES`
    - it is used from that folder only: a herdr-app already on the machine is not replaced
-4. does the same for `/releases/client/beta.json`, into `~/.local/share/dactyl/client`
+   - after the checksum, `clients/linux/setup/names.py` swaps the texts in it that name herdr, by the table in `names.json`. each new text takes the same number of bytes, and `CHANGED` beside the program says so
+   - when a text is not where the table expects it, the program is used as it came and the installer says so
 5. runs `clients/linux/setup/install.sh --no-switch` from there, which fills `~/.herdr-app-dactyl`
 6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none
 7. warns when no vulkan driver is installed
@@ -79,6 +81,8 @@ curl -fsSL https://get.dactyl.fly | sh
 - move `clients/linux/mods/dactyl-whats-new/releases/next` to `releases/<version>`, then write its `summary` and pick its highlights: [how](../../clients/linux/mods/dactyl-whats-new/README.md). `tools/check.sh mods` and the release workflow fail without that folder
 - copy `core/schema/hc.openrpc.json` over `core/schema/released.openrpc.json`
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
+  - it stops when a text of `clients/linux/setup/names.json` is not in a program it changes (`targets`) as often as the table says
+  - after raising the version, look at the setup screen and for new texts with the name: the check only finds texts that moved, and not one whose last bytes the compiler now keeps elsewhere
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), assembles, signs, deploys this worker and creates a GitHub release
     - `dist` runs `build-dist.sh` and holds no secret. it makes the hc shim, the packages and the apt and dnf repositories, unsigned
@@ -101,14 +105,15 @@ curl -fsSL https://get.dactyl.fly | sh
 
 - `install.sh` finishes on linux x86_64 and aarch64 only; the macos dactyl-core build is published, but this script does not install it
 - on windows the `dactyl` command has only `update`. the command line in `compat/rex-cli` needs unix sockets, `pwd` and `os.getuid`, which python on windows does not have
-- on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
+- on windows the claude code and bob hooks and the `rex` command are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
 - the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature
 - the signature key sits in the script, which comes from the same host: it protects the files and the checksum list from a swapped download, not from a host takeover
 - the linux binary is static musl; the 0.1.23 binary currently on the host was built on one arch machine and needs glibc 2.39
 - the counter can miss a fetch when two arrive in the same instant (kv has no atomic add)
 - worker assets cap a file at 25 MiB; `build-dist.sh` fails above that (the window app is 22.5 to 24.3 MiB)
-- the window app still shows Herdr's name in places Dactyl's files do not cover
+- on windows the window app's own texts still name herdr: the setup screen when dactyl-core is missing, a few error notices, and the file's description. the file is signed by its maker, and a changed one would not match its signature
+- so do the window app on linux aarch64, where nobody has looked at how the program holds these texts, and the one in the deb and rpm packages, which is as its maker built it
 
 ## what was checked
 

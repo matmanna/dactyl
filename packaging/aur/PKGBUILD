@@ -20,7 +20,7 @@ optdepends=('git: git status and worktrees'
             'luajit: rex lua scripts')
 provides=("dactyl=$pkgver" 'dactyl-core')
 conflicts=('dactyl' 'dactyl-core')
-# the binaries ship as their publishers built them
+# dactyl-core ships as it was built, and the window app with a few texts changed
 options=('!strip' '!debug')
 install=$pkgname.install
 
@@ -58,6 +58,9 @@ package() {
 
   install -Dm755 core/dactyl-core "$pkgdir/usr/bin/dactyl-core"
   install -Dm755 herdr-app/herdr-app "$pkgdir/usr/lib/dactyl/herdr-app"
+  # clients up to 0.1.0-beta.13 do not have it
+  local names=$share/client/clients/linux/setup/names.py
+  [ ! -f "$names" ] || python3 -I "$names" apply "linux-$CARCH" "$pkgdir/usr/lib/dactyl/herdr-app" "$licenses/herdr-app/CHANGED"
   ln -s ../../bin/dactyl-core "$pkgdir/usr/lib/dactyl/dcore"
   install -Dm755 dactyl-app "$pkgdir/usr/bin/dactyl-app"
   install -Dm755 dactyl "$pkgdir/usr/bin/dactyl"

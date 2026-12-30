@@ -71,6 +71,14 @@ case "\$1" in
 esac
 EOF
   printf '#!/bin/sh\necho "herdr-app %s"\n' "$3" >"$w/app/herdr-app"
+  # the texts of the real program that the installer changes, unless a test leaves them out
+  [ -n "${NO_TEXTS:-}" ] || python3 -I - "$REPO/clients/linux/setup" "$TARGET" >>"$w/app/herdr-app" <<'EOF'
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import names
+sys.stdout.buffer.write(b"exit\n" + b"".join((old + b"\n") * times for old, _, times in names.texts(sys.argv[2])))
+EOF
   chmod +x "$w/core/dactyl-core" "$w/app/herdr-app"
   (cd "$REPO" && git ls-files -co --exclude-standard clients/linux agents compat services/bridge/dactyl-mcp.py LICENSE | tar -cf - -T -) | tar -xf - -C "$w/client"
   sed -i "s#$REAL#$KEY#" "$w/client/clients/linux/setup/update.py"
@@ -129,6 +137,9 @@ out="$(cd "$D/elsewhere" && run sh "$SITE/install.sh")" || { echo "$out"; exit 1
 eq "python files in the current folder are not loaded" "$([ -e "$D/loaded" ] && echo loaded)" ""
 has "install says how to update" "$out" "dactyl update"
 eq "installed version is recorded" "$(version)" 0.1.0-beta.1
+eq "the maker's name is out of the window app's texts" "$(grep -c "Herdr" "$SHARE/app/herdr-app")" 0
+has "and Dactyl's is in" "$(cat "$SHARE/app/herdr-app")" "There's no dactyl-core"
+has "a note beside it says what was changed" "$(cat "$SHARE/app/CHANGED")" "is a changed copy, made by Dactyl"
 eq "--installed" "$(dactyl update --installed)" 0.1.0-beta.1
 has "nothing newer" "$(dactyl update)" "is the latest"
 CLI="$SHARE/client/compat/rex-cli"
@@ -153,10 +164,12 @@ release 0.1.0-beta.2 0.1.24 0.1.22
 echo >>"$SITE/client/beta.json"
 has "the installer refuses a changed file" "$(run sh "$SITE/install.sh" || true)" "client/beta.json does not match the signed checksum list"
 sign
+cp "$SITE/client/client.tar.gz" "$D/client.tar.gz"
 cp "$SITE/core/core.tar.gz" "$SITE/client/client.tar.gz"
 out="$(dactyl update || true)"
 has "changed files are refused" "$out" "the download of Dactyl's files does not match its checksum"
 has "and the update says it stopped" "$out" "did not finish"
+cp "$D/client.tar.gz" "$SITE/client/client.tar.gz"
 tar -C "$D/work/app" -cJf "$SITE/app/app.tar.xz" --mtime=2020-01-01 herdr-app
 has "a changed window app is refused" "$(dactyl update || true)" "the window app download does not match its checksum"
 eq "a refused update keeps the old core" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.23"
@@ -186,6 +199,13 @@ eq "an update moves older links" "$(readlink "$H/.local/bin/dactyl") $(readlink 
 eq "a changed core is updated" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
 eq "through its own updater, once" "$(updates)" "$((before + 1))"
 eq "a changed window app is replaced" "$("$SHARE/app/herdr-app")" "herdr-app 0.1.22"
+sed -i 's/"names_sha256": "[0-9a-f]*"/"names_sha256": "older"/' "$SHARE/release.json"
+has "a new table of texts takes the window app again" "$(run sh "$SITE/install.sh")" "downloading the window app"
+case "$(run sh "$SITE/install.sh")" in *"downloading the window app"*) app=yes ;; *) app=no ;; esac
+eq "once" "$app" no
+NO_TEXTS=1 release 0.1.0 0.1.24 0.1.23
+has "a window app without those texts is installed, and it says so" "$(run sh "$SITE/install.sh")" "keeps a few texts with its maker's name"
+eq "as it came" "$("$SHARE/app/herdr-app")" "herdr-app 0.1.23"
 
 release 0.1.0-beta.9 0.1.23 0.1.21
 has "never to an older version" "$(dactyl update)" "0.1.0 is the latest"

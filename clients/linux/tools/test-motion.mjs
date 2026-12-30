@@ -5,7 +5,7 @@ import { check, fakeClock, fakeHost, finish } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
 const load = fakeHost({
-  "topbar.js": "mods/dactyl-topbar/main.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js", "welcome.js": "mods/dactyl-welcome/main.js",
+  "topbar.js": "mods/dactyl-topbar/main.js", "names.js": "mods/dactyl-topbar/names.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js", "welcome.js": "mods/dactyl-welcome/main.js",
   "header.js": "mods/dactyl-pane-header/main.js",
 });
 

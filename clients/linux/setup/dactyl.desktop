@@ -2,7 +2,7 @@
 Type=Application
 Name=Dactyl
 GenericName=Terminal for coding agents
-Comment=Open a separate Dactyl window (isolated from Herdr)
+Comment=Open a separate Dactyl window
 Exec=/path/to/dactyl/clients/linux/setup/run-dactyl.sh
 Icon=/path/to/dactyl/clients/linux/assets/dactyl.png
 Terminal=false

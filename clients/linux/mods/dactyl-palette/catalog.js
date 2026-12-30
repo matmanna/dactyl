@@ -88,7 +88,7 @@ export const COMMANDS = [
   ["app.update_core", {}, "Update core", "app", ["update", "core"], ""],
   ["mod.open", { name: "dactyl-whats-new" }, "What's new", "app", ["update"], "release notes, changes, changelog"],
   ["mod.open", { name: "dactyl-welcome" }, "Welcome: look and layout", "app", [], "intro, onboarding, customize, sidebar, tab bar"],
-  ["app.feedback", {}, "Send feedback to Herdr", "app", [], "report, bug"],
+  ["app.feedback", {}, "Send feedback to the window's maker", "app", [], "report, bug"],
   ["app.reset", {}, "Reset to the default screen", "app", [], "escape hatch, broken"],
   ["mod.open", { name: "dactyl-device-switcher" }, "Switch session or machine", "machines", ["machine", "session"], ""],
   ["mod.open", { name: "machine-add" }, "Add remote host", "machines", ["machine"], ""],
@@ -139,7 +139,7 @@ export const SETTINGS = [
   { key: "minimum_contrast", title: "Minimum text contrast", where: "terminal", kind: "choice", def: 1, values: [1, 1.6, 3, 4.5, 7], topics: [], words: "readability, accessibility" },
   { key: "sounds.enabled", title: "Alert sounds", where: "alerts", kind: "toggle", def: true, topics: ["alerts"], words: "mute, audio" },
   { key: "updates", title: "App updates", where: "updates", kind: "choice", def: "auto", values: ["auto", "notify", "off"], label: (v) => ({ auto: "Automatic", notify: "Notify only", off: "Off" })[v], unset: "auto", topics: ["update"] },
-  { key: "telemetry", title: "Herdr usage data", where: "privacy", kind: "toggle", def: true, unset: true, topics: ["privacy"], words: "share, anonymous" },
+  { key: "telemetry", title: "Usage data for the window's maker", where: "privacy", kind: "toggle", def: true, unset: true, topics: ["privacy"], words: "share, anonymous" },
 ];
 
 export const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-4 : a === b);
