@@ -126,8 +126,6 @@ dactyl/
 `-- tools/              the check script and the phone test setup
 ```
 
-why it is built this way: [decisions](https://dactyl.fly/decisions)
-
 ## build from source
 
 - needs

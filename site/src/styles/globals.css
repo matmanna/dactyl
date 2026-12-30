@@ -320,30 +320,6 @@ button[aria-live='polite'][data-checked] {
   }
 }
 
-.dx-key {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  font-size: 0.8125rem;
-  color: var(--color-fd-muted-foreground);
-  margin: 6px 0 0;
-}
-.dx-k {
-  display: inline-block;
-  width: 14px;
-  height: 10px;
-  border-radius: 3px;
-  border: 1px solid var(--color-fd-border);
-  background: var(--color-fd-card);
-}
-.dx-k-ours {
-  border: 1.6px solid var(--color-fd-primary);
-}
-.dx-k-later {
-  border-style: dashed;
-}
-
 /* inter turns -> into an arrow glyph; keep what was typed */
 body {
   font-feature-settings: 'calt' 0;
