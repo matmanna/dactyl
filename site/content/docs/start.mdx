@@ -1,18 +1,33 @@
 ---
 title: getting started
-description: install Dactyl, open terminals, start an agent and find the commands
+description: what Dactyl needs, the first start, opening terminals and agents, getting help and uninstalling
 ---
+
+## what you need
+
+- linux, 64-bit, on x86_64 or arm (aarch64). a raspberry pi needs a 64-bit system
+  - for the window: glibc 2.35 or newer, wayland or x11, and a vulkan driver. there is no other renderer
+    - without a gpu, mesa's software driver (lavapipe) draws it. do not expect it to feel quick
+    - glass blur is up to your compositor; niri needs a window rule for it
+  - the server needs no gpu
+  - for the one-line install: `curl`, `tar`, `xz`, `bash`, `python3` and `ssh-keygen`
+- macos: experimental, but yes. apple silicon, and python 3, which `xcode-select --install` brings
+- windows: experimental, but yes. x86_64, and the OpenSSH client, for `ssh-keygen`
+- nixos: the flake is `github:matmanna/dactyl`, for x86_64 and aarch64
+  - `nix run github:matmanna/dactyl` tries it without installing. [the module](https://github.com/matmanna/dactyl#install) puts it in a configuration, and so does the package `dactyl.packages.${system}.default`
+  - with nix on another linux the window does not find your graphics driver. use that system's own package or the one-line install
+
+[what is missing on macos and windows](/compare#feature-by-feature)
 
 ## 1. make yourself at home
 
 ![the welcome, with looks and layout to pick from](/img/welcome.webp)
 
-- Dactyl runs on linux (x86_64 and arm). macos on apple silicon and windows on x86_64: experimental, but yes
 - [install](/#install), then open Dactyl from the app menu or the Start menu. on macos, run `~/.local/bin/dactyl-app`
 - pick a look with the mouse or `left` and `right`. the window behind it changes as you go
 - the sidebar starts hidden. pick left or right to keep it open, and put the tab bar at the top or bottom. settings has the same choices
 - press `enter` to open your first terminal
-- for less movement: open the command palette, run `reduce motion` and pick `on`. it is also in settings, under look. it starts as `follow system`
+- for less movement: open the command palette, run `reduce motion` and pick `on`. it is also in settings > appearance. it starts as `follow system`
 
 ## 2. open terminals and start an agent
 
@@ -28,7 +43,7 @@ description: install Dactyl, open terminals, start an agent and find the command
 
 ## 4. see which agent needs you
 
-- `ctrl-shift-.` shows activity: the agents that need you, are working or just finished. [answer or reply from there](/keys#activity)
+- `ctrl-shift-.` shows activity: the agents that need you, are working or just finished. [answer or reply from there](/agents#activity)
 - a blocked agent also raises a notice in the corner
 
 ## 5. find a command
@@ -37,6 +52,39 @@ description: install Dactyl, open terminals, start an agent and find the command
 - `:` in the palette lists themes, layouts and look settings
 - the welcome is there too: type `welcome`
 
-the second time you open Dactyl it asks once whether to share [anonymous telemetry](/components#telemetry). nothing is sent unless you say yes.
+the second time you open Dactyl it asks once whether to share [anonymous telemetry](/settings#telemetry). nothing is sent unless you say yes.
 
-next: [every shortcut](/keys), or the [design goals](/feel).
+next: [every shortcut](/keys), [agents](/agents) or [settings](/settings).
+
+## ask a question
+
+- [open an issue](https://github.com/matmanna/dactyl/issues) for a question, a bug or an idea. for a bug, settings > about > `Debug details` copies the versions to paste in
+- a security problem goes in a [private report](https://github.com/matmanna/dactyl/security/advisories/new)
+
+## uninstall
+
+close the window first. for the one-line install, on linux and macos:
+
+```sh
+sh ~/.local/share/dactyl/uninstall.sh
+```
+
+- it removes the window, Dactyl's files, the menu entry, the `dactyl` and `rex` commands it linked, the resume service, and its hooks in Claude Code's and Bob's settings
+  - the [plugins](/plugins) you added go too. `~/.config/dactyl`, with your `init.lua` and the list of plugins, stays
+  - a hook or service file you changed is left, and it says so
+- it leaves dactyl-core with your terminals running, and the window's settings in `~/.herdr-app-dactyl`
+- `--all` removes those two as well. it stops the server, which ends every terminal in it, and asks first. dactyl-core's own settings in `~/.config/dactyl-core` stay
+
+on windows, with `-All` for the same:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\dactyl\uninstall.ps1"
+```
+
+a package goes the way it came. it does not touch your home folder, so first turn off the switches in settings > agents, which removes the hooks and stops the resume service.
+
+| installed with | remove with |
+| --- | --- |
+| apt | `sudo apt remove dactyl dactyl-window` |
+| dnf | `sudo dnf remove dactyl dactyl-window` |
+| nix | `nix profile remove dactyl` |
