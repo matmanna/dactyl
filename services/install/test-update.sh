@@ -184,7 +184,11 @@ case "$out" in *"leave a star"*) star=yes ;; *) star=no ;; esac
 eq "an update does not ask for a star" "$star" no
 
 release 0.1.0 0.1.24 0.1.22
-has "a final release follows a beta" "$(dactyl update)" "updated from 0.1.0-beta.2"
+out="$(dactyl update)"
+has "a final release follows a beta" "$out" "updated from 0.1.0-beta.2"
+has "this update downloads the window app" "$out" "downloading the window app"
+case "$out" in *"leave a star"*) star=yes ;; *) star=no ;; esac
+eq "and still does not ask for a star" "$star" no
 eq "an update moves older links" "$(readlink "$H/.local/bin/dactyl") $(readlink "$H/.local/bin/rex")" "$CLI/dactyl $CLI/dactyl"
 eq "a changed core is updated" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.24"
 eq "through its own updater, once" "$(updates)" "$((before + 1))"
