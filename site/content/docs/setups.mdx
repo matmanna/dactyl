@@ -24,10 +24,7 @@ Dactyl is a window and a server. the window draws, and the server (dactyl-core) 
 
 for most people, with or without Herdr installed.
 
-you need
-
-- linux on x86_64 or arm (aarch64), with a vulkan driver
-- or macos on apple silicon, or windows on x86_64: experimental, but yes. [what is missing there](/compare)
+you need: [the list is in getting started](/start#what-you-need).
 
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
@@ -40,6 +37,7 @@ dactyl update             # later
 - on nixos or with home-manager there is [a module](https://github.com/matmanna/dactyl#install)
 - on arch, use the one-line install. there is no AUR package
 - the install also adds hooks to Claude Code's and Bob's settings, and [a user service](/#herdr-beside)
+- to remove it: [uninstall](/start#uninstall)
 
 what works
 
@@ -48,8 +46,19 @@ what works
 
 what does not
 
-- your Herdr sessions are not in it. a script [makes them again as empty shells](/#herdr-sessions)
+- your Herdr sessions are not in it. a script [makes them again as empty shells](#bring-your-herdr-sessions-over)
 - to see herdr-core's own terminals in this window, close it and run `DACTYL_CORE_KIND=herdr ~/.local/bin/dactyl-app`
+
+### bring your Herdr sessions over
+
+a script makes your Herdr spaces again as empty shells with the same names, folders, tabs and splits. running programs stay where they are.
+
+```sh
+python3 ~/.local/share/dactyl/client/clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md
+```
+
+- `notes.md` records what ran in each pane, leaving out command lines that look like they hold a secret
+- `--scrollback` also prints each original terminal's history into its new pane
 
 ## another computer over ssh
 
@@ -71,14 +80,23 @@ dactyl-core machine ls
 what works
 
 - sessions, tabs and splits there, which keep running when you disconnect. `machine ls` warns when they would stop at logout
-- [worktrees](/keys#worktrees) with that computer's git, and [ports](/components#mods) forwarded from it
+- [worktrees](/agents#worktrees) with that computer's git, and [ports](#ports) forwarded from it
 
 what does not
 
 - blocks and the [browser pane](/browser) do not open in a session on another computer
-- agents there are answered in their pane, not from the [activity list](/keys#activity)
+- agents there are answered in their pane, not from the [activity list](/agents#activity)
 
 more: [machines](https://github.com/matmanna/dactyl/blob/main/core/docs/machines.md)
+
+### ports
+
+the plug button in the top bar, or `Ports` in the command palette, lists the tcp ports the session's terminals listen on, the focused pane's first. a port can be opened in the [browser pane](/browser#links), copied, or forwarded from another computer.
+
+- a port there forwards to `127.0.0.1` here: `ssh -N -L` for an ssh machine, `dcore forward` for a network machine
+- nothing forwards the other way, from here to the other computer
+- stop ends only a forward that this list started
+- on linux the ports are found with `ss -ltnp` on the session's machine, matched to a terminal through the process tree
 
 ### a computer without dactyl-core
 
@@ -104,9 +122,9 @@ for people who already run Rex on another computer and want its sessions in the 
 you need
 
 - the Dactyl window here, on dactyl-core
-- a running Rex server there, and an ssh key or agent that logs in without a password prompt
+- a running Rex server there, with `rex` on its ssh `PATH`, and an ssh key or agent that logs in without a password prompt
 
-run `Connect to a Rex server` from the command palette. or from a terminal:
+run `Connect to a Rex server` from the command palette, and type an ssh host or pick one from your ssh config. or from a terminal:
 
 ```sh
 dactyl rex-server connect user@host
@@ -118,6 +136,9 @@ what works
 
 - its sessions, tabs and splits, with changes followed both ways. each pane has its program, folder, title, agent status and ports
 - `ls`, `new`, `send`, `capture`, `wait` and some others from a terminal, as in `dactyl -S ssh://user@host ls`
+- `Disconnect` takes the server out of your window and closes nothing
+
+careful: closing a pane here ends that terminal on the Rex server.
 
 what does not
 
@@ -133,7 +154,7 @@ for terminals and agents that you start and read from any shell.
 you need
 
 - dactyl-core. the [install](/#install) brings it, and [adding a computer over ssh](#another-computer-over-ssh) copies it there
-- on a computer that cannot run the window app the one-line install stops. add that computer from another one, or [build dactyl-core](/build#1-build-dactyl-core)
+- on a computer that cannot run the window app the one-line install stops. add that computer from another one, or [build dactyl-core](/contribute#1-build-dactyl-core)
 
 ```sh
 dactyl-core run --bg --keep --name web npm run dev
@@ -143,8 +164,8 @@ dactyl-core attach web   # ctrl-\ leaves it running
 
 what works
 
-- terminals outlive the shell that started them, and [relaunch rules](/components#relaunch-rules) start programs again after a reboot
-- with the install, the `dactyl` command: Rex's command line, [plugins](/plugins) and [answering agents](/components#answering-agents) with `dactyl prompts`
+- terminals outlive the shell that started them, and [relaunch rules](/agents#relaunch-rules) start programs again after a reboot
+- with the install, the `dactyl` command: Rex's command line, [plugins](/plugins) and [answering agents](/agents#answering-agents) with `dactyl prompts`
 
 what does not
 
@@ -170,6 +191,7 @@ what works
 
 - your layout, themes and mods stay
 - the same dialog switches back
+- the `rex` command reads Dactyl's window by default. set `HERDR_APP_HOME=~/.config/herdr-app` to point it at yours
 
 what does not
 
@@ -220,7 +242,45 @@ for id in claude bob reporter; do python3 clients/linux/setup/agents.py off $id;
 
 for looking in on agents, and typing to them, away from the computer.
 
-- with [Herdr's official app](https://herdr.dev/mobile/): yes. it connects over ssh, and [two commands](/#mobile) on the computer let it find dactyl-core
-  - where Herdr is installed too, it reaches herdr-core's terminals instead
-- with Rex's app: experimental, but yes. `dactyl rex-apps on` turns it on ([how, and what is missing](/#rex-clients))
-- a Dactyl phone app is planned
+| app | does it work |
+| --- | --- |
+| [Herdr's official app](#with-herdrs-app) | yes |
+| [Rex's app](#with-rexs-app) | experimental, but yes. the computer has to run linux |
+| a Dactyl phone app | planned |
+
+a paired phone has a full shell on your computer. lock your phone.
+
+### with Herdr's app
+
+[the app](https://herdr.dev/mobile/) connects over ssh and looks for `herdr-core`, so give dactyl-core that name on your computer:
+
+```sh
+ln -s ~/.herdr-app-dactyl/mods/dactyl-core-switch/hc ~/.local/bin/herdr-core
+sudo loginctl enable-linger "$USER"
+```
+
+then add the computer in the app.
+
+- if `ln` says the file exists, that is Herdr's own server: the app reaches Herdr's terminals, so leave it be
+- Herdr's app page says spaces show only where Herdr's app also runs; terminals and agents show either way
+- to undo: `rm ~/.local/bin/herdr-core`. the phone can still log in over ssh: if you added a key for it, take its line out of `~/.ssh/authorized_keys`
+
+### with Rex's app
+
+off by default. a bridge answers Rex's server api with your Dactyl terminals.
+
+turn it on in settings > machines > `Let Rex's apps connect`, or:
+
+```sh
+dactyl rex-apps on
+sudo loginctl enable-linger "$USER"   # so it works after you log out
+```
+
+then add the machine over ssh in Rex's app. `dactyl rex-apps status` shows the state and `dactyl rex-apps off` undoes it.
+
+- ssh only. the bridge does nothing for Rex's pairing or tailscale, and opens no network port
+- closing a tab on the phone ends what runs in it, with no undo
+- the desktop window decides each terminal's size, so a phone sees desktop-sized columns
+- terminals only: no file blocks or floating panes
+- while on, the few calls Rex's apps make to `rex` (server status, server start, dial-stdio, version) go to the bridge. every other `rex` command, and all of `dactyl`, works as before
+- it does not turn on where `rex` is a real Rex or another program

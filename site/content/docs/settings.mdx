@@ -1,0 +1,187 @@
+---
+title: settings
+description: looks, themes, layout, motion, notifications, the server and telemetry, and where each setting is kept
+---
+
+open settings with <Keys>ctrl-,</Keys>, or type `#` in the command palette.
+
+- the sections: appearance, layout, closing, terminal, blocks, keyboard, notifications, machines, agents, server, about. a search field covers all of them
+- on their own pages: [keyboard](/keys#change-a-key), [blocks](/blocks#settings), [web links](/browser#links), [relaunch rules and agent hooks](/agents#after-a-restart)
+
+## looks
+
+settings > appearance shows every palette as a small preview, in every look. `:` in the command palette lists them too (`:charcoal`).
+
+| palette | what |
+| --- | --- |
+| `dactyl`, `dactyl-light` | the default, dark and light |
+| `dactyl-charcoal`, `dactyl-charcoal-light` | neutral black and white, with glass and frost variants |
+| `dactyl-black`, `dactyl-night`, `dactyl-catppuccin-mocha` | other dark palettes, no glass variants |
+| `dactyl-rose-pine`, `rose-pine-dawn`, `gruvbox-dark`, `gruvbox-light` | [Rose Pine](https://rosepinetheme.com) and [Gruvbox](https://github.com/morhetz/gruvbox), dark and light. window colors are theirs, adjusted where text was hard to read; terminal colors are unchanged |
+| `dactyl-alpine-milk`, `cobalt-foundry`, `glacier-mint`, `merino-dark`, `merino-light`, `midnight-tundra`, `neon-arcade`, `newsprint-fog`, `petrol-lagoon`, `saffron-nightfall`, `sonoran-dusk`, `static-noir` | palettes from [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), most added there as the Rex terminal's; credit and license in `clients/linux/theme/THIRD-PARTY-NOTICES` |
+
+- the terminal takes its text, background, cursor, selection and 16 colors from the theme
+  - a shell's startup files can set their own colors with escape codes (pywal does), and those win over the theme's
+  - so Dactyl clears them when the theme changes, and in a new shell once its prompt is up. you may see the shell's colors until then
+  - to keep them, turn off `terminals use the theme's colors` in settings > appearance. open a new terminal to get colors back that were already cleared
+  - programs that draw in exact colors of their own keep them, and terminals on other machines are not cleared
+
+## layouts
+
+a layout says which parts the window has and where they are. Dactyl brings three that differ only in how solid the window is.
+
+| layout | what |
+| --- | --- |
+| `dactyl` | the plain layout: the sidebar, top bar and pane headers, plus herdr-app's own files and changes panels |
+| `dactyl-glass` | translucent, with the desktop blurred behind it |
+| `dactyl-frost` | the same with a higher tint, for compositors that do not blur. it is what `Blur behind the glass` turned off gives |
+
+- layouts, themes and mods made for Herdr work too: put them in the `layouts`, `themes` or `mods` folder under `~/.herdr-app-dactyl`
+- a Herdr layout replaces Dactyl's sidebar and bars with its own. mods are code with your permissions, so read one before you install it
+
+## glass
+
+`Glass window` and `Blur behind the glass` are in settings > appearance.
+
+- the blur behind glass comes from your compositor. niri needs a window rule for it
+- only `dactyl`, `dactyl-charcoal` and imports made with `--glass` have glass forms. picking another palette turns glass off, and turning glass on from one shows dactyl's glass theme until glass is off again
+- if a glass layout ends up with a solid theme (set from herdr's settings, say), the top bar puts the pair right
+  - from the command line: `HERDR_APP_HOME=~/.herdr-app-dactyl herdr-app do app.theme --name dactyl-charcoal`
+  - in the glass or frost layout the names are `dactyl-glass-charcoal` and `dactyl-frost-charcoal`
+  - add `-light` for the light half
+  - turning glass on or off keeps charcoal
+
+a theme from an import, and the extra palettes Dactyl ships, start without glass forms: every theme file is one more tile in settings. make them for the themes you use.
+
+```sh
+dactyl theme glass "Merino Dark"
+```
+
+- turning glass on then keeps the theme
+- their terminal colors are the same, over a translucent background, so they read less well than in the solid window
+
+## import a theme
+
+a Ghostty theme file (16 `palette` lines, `background`, `foreground`) becomes a Dactyl theme.
+
+```sh
+dactyl theme import ~/Downloads/"My Theme"
+```
+
+- from a source checkout without the `dactyl` command: `python3 clients/linux/setup/import-theme.py FILE`
+- it shows up as `my theme` in the palette (`:my theme`), the sidebar theme menu and settings
+- one file is written: `~/.herdr-app-dactyl/themes/dactyl-my-my-theme.json`
+- updates never write over them, since no theme Dactyl ships starts with `dactyl-my-`
+- `--name` names it something else; `--replace` writes over an earlier import of the same name; `--glass` makes its glass forms too
+- terminal colors are kept as they are. window colors are worked out from them: 4.5:1 for text, 3:1 for controls and state dots. terminal colors below that are listed when you import
+- to remove one, delete its file, and its `dactyl-glass-` and `dactyl-frost-` files if you made them
+
+## motion
+
+- what moves, each for 160 ms:
+  - a tab in the top bar or a row in the sidebar opening, closing or changing place
+  - sidebar folds
+- an icon hops three times, about a second in all, when its session or tab starts to need you, fails or finishes
+- working dots and the pane header spinner move while work is in flight and the window is focused
+- `reduce motion` (settings > appearance, or the palette) is `follow system`, `off` or `on`
+  - when it applies, tabs and rows just appear and go, icons do not hop, the dots and spinner hold still, and the welcome shows its card and mascot without movement or blinking. color and the state dot still say what happened
+  - `follow system` asks the desktop portal for its reduced motion setting, or gnome's animation switch without a portal, and looks again every 15 seconds
+  - the choice is saved per layout in `settings.json`, and copied to the plain, glass and frost layouts
+
+## panes, tabs and closing
+
+each is saved per layout in `settings.json`, and copied to the plain, glass and frost layouts.
+
+| setting | where | choices (first is the default) |
+| --- | --- | --- |
+| pane headers | layout | always, when split, hidden. the pane menu stays on right click |
+| number the tabs | layout | off, on. the number is the one <Keys>ctrl-1</Keys> to <Keys>ctrl-9</Keys> take |
+| icons on tabs | layout | on, off |
+| tabs fill the bar | layout | off, on |
+| fade other panes | appearance | light, off, strong |
+| outline the focused pane | appearance | off, on |
+| ask before closing a pane, tab or session | closing | if a program is running, never, always |
+| ask before closing the window | closing | shortcut only, never, if a program is running, always |
+
+- the window setting covers Dactyl's close button, its shortcut, the palette, key sequences and keys of an `init.lua`
+- it does not cover your window manager's close key, `herdr-app do window.close`, or a key bound straight to `window.close` in `keys.json`. those close without asking
+- terminals keep running after the window closes
+- tabs are listed in one place: under their session in the sidebar, or else in the top bar
+  - the bar takes them when the sidebar is hidden or shows activity, or the shown session is folded
+  - the layout option "Tabs in the bar: Always" lists them in both
+  - the sidebar button sits at the end of the bar the sidebar is on
+- tabs can be [dragged to a new place](/keys#tabs), in the bar and in the sidebar
+  - the order is kept in the core's layout document, so every window shows it and it outlasts a restart
+  - an end of the bar with more tabs behind it scrolls while a tab is held there
+  - tabs from a [Rex server](/setups#a-rex-server) move on that server too
+
+## terminal
+
+| setting | where it is kept | takes effect |
+| --- | --- | --- |
+| padding around terminal text | the layout option `padding` | at once |
+| history kept per terminal | `history_mb` in dactyl-core's `config.toml` | new terminals |
+| show the old screen after a restart | `restore_screen` | the next recovery |
+| start programs again after a restart | a `match = ["*"]`, `never` rule put first | the next recovery |
+| default shell | `shell` | new terminals |
+| bold text weight (not shown with JetBrains Mono or Geist Mono) | `font_weight_bold` in `settings.json` | at once |
+| right-to-left text (experimental) | `terminal_rtl` | at once |
+| name agent tabs after their task | the window's `shared.json` | at once |
+| open web links in, and the sites that always open in your own browser or in a pane | `~/.config/dactyl/links.json` | the next link |
+| folder for new [worktrees](/agents#worktrees) | `worktrees.directory` in `settings.json` | the next worktree |
+
+- the `config.toml` rows are for this computer and need no server restart. comments and other keys stay as they are
+  - a file that does not parse is left alone. so is a setting written in a form Dactyl cannot edit, such as rules inside an inline `resume = { ... }` table
+  - the rows need python 3.11 or newer; without it there is only the button that opens the file
+- history is what the server keeps, for `dactyl capture` and for a window opened again. scrolling back in an open window has its own limit
+
+## notifications
+
+an agent's notice shows its program icon, where it is and what it said. it is on the desktop when the window is in the back, and in the window's corner when it is in front.
+
+| setting | where it is kept | takes effect |
+| --- | --- | --- |
+| sound when an agent needs you, or finishes: default, silent or an mp3 | `sounds.blocked`, `sounds.done` | at once |
+| notify for each of those, on the desktop, in the window | `shared.json` | the next notification |
+
+- the notify switches do not change the sounds, and messages that are not about an agent are always shown
+- clicking a desktop notification opens the agent's session, tab and pane, if the notification service has actions
+  - on X11, sway, niri and Hyprland the click also brings the window forward. on GNOME, KDE and other Wayland desktops it may stay where it is
+  - one notification per terminal: a newer one replaces it. a click is waited for up to four hours
+- desktop notifications need `notify-send`. without it a notice is kept and shown in the window once it is in front, the last five at most
+- in the window: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
+  - errors with nowhere to go, and machine logins, have a Copy button
+
+## agents, server and this app
+
+- agents
+  - which agents were found on this computer
+  - claude code and bob: a switch for Dactyl's hooks. it says what changes in the agent's settings file before changing it
+  - other agents: a switch for the background reporter that reopens them after a restart
+  - what is switched off stays off after an update
+- server
+  - which server runs, its version, uptime, sessions and running programs, and a button to change it
+- machines: rename and remove. a new address means removing the machine and adding it again
+- about
+  - copy version details, or debug details: versions, system and counts
+  - links to the source, the license and the issue tracker
+  - what's new: each change with a short clip. it is offered after an update, and the offer can be turned off here
+  - reset settings. the old file is kept as `settings.json.bak-<time>`; shortcuts, theme and server choice stay
+
+## telemetry
+
+this is Dactyl's own usage data. herdr-app's telemetry is a separate setting and stays off (`telemetry` is false in the home's `settings.json`).
+
+- off unless you say yes. a new install asks at its second start, so the first one is only the welcome. a window with no stored answer shows one dialog, "Help improve Dactyl?", with `Share anonymous telemetry` and `No thanks`
+- closing the dialog without answering counts as do not share, and it is not shown again
+- the answer is stored in `dactyl/telemetry.json` inside the app home (`~/.herdr-app-dactyl/dactyl/telemetry.json` by default)
+- to change it: settings > about > `Share anonymous usage data`, or run `Telemetry: turn on or off` from the command palette
+- a report goes to `telemetry.dactyl.fly` at most once a day, starting a minute after the app starts. it holds only:
+  - Dactyl and herdr-app versions, OS and CPU architecture
+  - how many sessions, panes, agents and remote machines, as a range: 0, 1, 2-5, 6-20 or 21+
+  - which of these are on: the glass or frost layout, the Activity sidebar mode, dactyl-core
+  - whether it is the first report ever, this month or this week
+- there is no install id, and the server keeps daily totals only: no reports, addresses or logs (`services/telemetry/`)
+- not in the report: terminal content, command lines, paths, names of folders, sessions, tabs or groups, hostnames, usernames
+- to send it elsewhere, or nowhere, change the address in `clients/linux/mods/dactyl-telemetry/endpoint.json`
+- a `DO_NOT_TRACK` value other than `0` in the app's environment stops the dialog and the sending
