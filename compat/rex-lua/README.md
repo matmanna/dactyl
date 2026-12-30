@@ -106,7 +106,7 @@ off inside lua
 - loading native code: `package.loadlib`, c modules in `require`, and under luajit `ffi`, `string.buffer` and `jit.util`
 - precompiled bytecode in `load`, `loadstring`, `loadfile`, `dofile` and `require`
 - `io.popen` and `os.execute`, as in rex
-- rex 1.0.1 and 1.1.0-preview.4 have no `ffi` or `debug.getregistry`, and their `package.loadlib` raised
+- rex 1.0.1 and 1.1.0-preview.4 have no `ffi` or `debug.getregistry`, and their `package.loadlib` raises
 - `native = on` allows all but `io.popen` and `os.execute`
 
 the lua process

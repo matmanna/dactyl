@@ -38,6 +38,6 @@ _a draft aur package, not published_
 
 - a packaging fix between releases: raise `pkgrel`, run `update.sh` again, merge, then run the workflow by hand
 
-## limits
+## with a curl install too
 
-- on a machine with a curl install too, the files in `~/.local/bin` come before `/usr/bin` when that folder is first on `PATH`
+- its files in `~/.local/bin` come before `/usr/bin` when that folder is first on `PATH`

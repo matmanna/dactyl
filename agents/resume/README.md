@@ -34,21 +34,17 @@ a small background program. every 5 seconds it looks for these agents in termina
   - on macos the launchd agent `dev.dactyl.agent-resume`, from `~/Library/LaunchAgents`
 - run it once by hand: `python3 agents/resume/dactyl-agent-resume.py --once`
 
+## what comes back
+
+- codex, opencode and crush each get their own session back, also with two in one folder and after a new session inside (`/new`, or ctrl+n in crush)
+- crush's session is read from a line its skills write after a turn; with that line missing it falls back to the command line, then `--continue`
+
 ## tests
 
-`python3 -B agents/resume/real-test.py [claude codex opencode crush]` runs the real programs in a scratch dactyl-core, against a fake model server, in namespaces with no network and an empty `/home`. it skips what is not installed. ci does not run it.
-
-| agent | version | after a core stop and start | two in one folder | after a new session inside |
-| --- | --- | --- | --- | --- |
-| claude code | 2.1.358 | yes | yes, each its own | yes (`/clear`) |
-| codex | 0.147.0 | yes | yes, each its own | yes (`/new`) |
-| opencode | 1.18.35 | yes | yes, each its own | yes (`/new`) |
-| crush | 0.87.0 | yes | yes, each its own | yes (ctrl+n) |
-
-- dactyl-core 0.1.23, linux 7.2.9
-- crush's session is read from a line its skills write after a turn; with that line missing it falls back to the command line, then `--continue`
-- a resume counts when the next request to the model carries the earlier prompt
-- `python3 -B agents/resume/test.py` covers the session lookup with stand-ins; `tools/check.sh mods` runs it
+- `python3 -B agents/resume/real-test.py [claude codex opencode crush]` runs the real programs in a scratch dactyl-core, against a fake model server, in namespaces with no network and an empty `/home`
+  - it skips what is not installed. ci does not run it
+  - a resume counts when the next request to the model carries the earlier prompt
+- `python3 -B agents/resume/test.py` covers the session lookup; `tools/check.sh mods` runs it
 
 ## needs
 

@@ -30,7 +30,7 @@ curl -fsSL https://get.dactyl.fly | sh
    - `DACTYL_UNSIGNED=1` skips this, for a release host of your own
    - without `ssh-keygen` it stops
    - dactyl-core's own installer is given the checked `core/latest.json`, so it installs the build that list names
-2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for linux x86_64 or aarch64
+2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for this machine
 3. reads `/releases/client/beta.json`, downloads Dactyl's files, checks the sha256, unpacks them to `~/.local/share/dactyl/client`
 4. does the same for the window app of this machine, `/releases/app/beta.json`, into `~/.local/share/dactyl/app`
    - the window app is herdr-app (Apache-2.0), shipped with its `LICENSE` and `THIRD-PARTY-NOTICES`
@@ -113,7 +113,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - the windows dactyl-core build is not signed, and windows may show smartscreen. the macos one is ad hoc signed: see [macos](#macos-apple-silicon)
 - the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature
 - the signature key sits in the script, which comes from the same host: it protects the files and the checksum list from a swapped download, not from a host takeover
-- the linux binary is static musl; the 0.1.23 binary currently on the host was built on one arch machine and needs glibc 2.39
+- the linux binary is static musl
 - the counter can miss a fetch when two arrive in the same instant (kv has no atomic add)
 - worker assets cap a file at 25 MiB; `build-dist.sh` fails above that (the window app is 22.5 to 24.3 MiB)
 - on windows the window app's own texts still name herdr: the setup screen when dactyl-core is missing, a few error notices, and the file's description. the file is signed by its maker, and a changed one would not match its signature
@@ -123,10 +123,10 @@ curl -fsSL https://get.dactyl.fly | sh
 ## tests
 
 - `test-update.sh`: install, check, update, tampered files and refusals against a local server, with stand-ins for dactyl-core and the window app. also: a part of `install.sh` or `uninstall.sh`, cut at many lengths, runs nothing
+- `test-uninstall.sh`: adds the hooks and the service in a scratch `HOME`, uninstalls and compares the settings files
 - `test-worker.mjs`: what is counted, and that the script is served when the limit is reached or fails
-- a run of `uninstall.sh` by hand in a scratch `HOME` needs its own `DC_SESSION` and `XDG_RUNTIME_DIR` too: without them it stops your own dactyl-core
-- `test-uninstall.sh`: adds the hooks and the service in a scratch `HOME`, uninstalls and compares the settings files, with a stand-in `systemctl`
-- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, older releases, kept edits, refused files, and uninstall from its own, a shared and a chosen folder (in one step and in two) in a scratch profile, with stand-ins for dactyl-core and the window app
+- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, older releases, kept edits, refused files, and uninstall from its own, a shared and a chosen folder, with stand-ins for dactyl-core and the window app
+- to run `uninstall.sh` by hand in a scratch `HOME`, set a scratch `DC_SESSION` and `XDG_RUNTIME_DIR` too, or it stops your own dactyl-core
 
 ## linux arm (aarch64)
 
@@ -134,7 +134,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - a 64-bit system: the installer refuses 32-bit arm, and a 32-bit system on a 64-bit kernel
   - for the window app: glibc 2.35 or newer, `libxcb`, `libxkbcommon` and a vulkan driver
   - for dactyl-core: no glibc (static musl)
-- `.github/workflows/arm.yml` checks it when a pull request gets the `arm` label, and by hand, on github's `ubuntu-24.04-arm` virtual machine
+- `.github/workflows/arm.yml` checks it when a pull request gets the `arm` label, and by hand
   - `test-machine.sh`: install into a scratch `HOME`, start, run, attach, restart, stop, draw a terminal on Xvfb with mesa's software vulkan, uninstall
   - `test-pages.sh`: ubuntu's 64K page kernel on an emulated cortex-a72 in qemu; runs the server, and only `--version` of the window app
 
@@ -172,8 +172,8 @@ curl -fsSL https://get.dactyl.fly | sh
   - ports of a program that left its terminal's process tree, when macos hides the environment of that program
   - for lua scripts and plugins, some of what linux adds: the memory limit, no new privileges, and an end with their host when that is killed
   - knowing that another app is full screen, and the system's reduce motion setting
-- `test-macos.sh` runs on linux with stand-ins for macos, dactyl-core and the window app
-- `.github/workflows/macos.yml` runs on a github mac (macos 15, apple silicon) when a pull request gets the `macos` label, and by hand
+- `test-macos.sh` also runs on linux, with stand-ins for macos, dactyl-core and the window app
+- `.github/workflows/macos.yml` runs on a github mac when a pull request gets the `macos` label, and by hand
   - `test-macos.sh` with real files: install, update, the window with a screenshot, `Dactyl.app` opened as macos opens an app (its name, menus and dock item), what a click on a notification runs, the resume service, uninstall
-  - `test-macos-parts.py`: the notifier, processes, launchd, `osascript`, `open`, the ports list, lua blocks and plugins without `XDG_RUNTIME_DIR`, the browser pane with chrome, `dactyl page` (address, pick, screenshot) on such a pane, `pane-api`, and the suites of the command line, lua and rex's server
+  - `test-macos-parts.py`: the notifier, processes, launchd, `osascript`, `open`, the ports list, lua blocks and plugins without `XDG_RUNTIME_DIR`, the browser pane with chrome, `dactyl page` (address, pick, screenshot) on such a pane, `pane-api`, and the suites of the command line, lua and rex's server. each part has a limit in seconds, and one that runs into it fails with the place it was at
 - dactyl-core is ad hoc signed and not notarized. the installer removes no quarantine mark: files that curl downloads do not get one, so macos does not check them the way it checks a browser's downloads

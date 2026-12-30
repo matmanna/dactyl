@@ -39,10 +39,9 @@ HERDR_CORE_DIRS=/path/to/dactyl/compat/herdr-app HERDR_APP_NO_UPDATE=1 herdr-app
 - the app's agent guide tells agents to run `hc` with `$HC_TERMINAL_ID`. inside a dactyl-core terminal that variable is set to the dactyl terminal's address, and the app puts this folder on its `PATH`, so `hc` there is the shim
   - terminals get the `PATH` dactyl-core was started with. when the window started it, `hc` and `rex-open` are found there. when it was already running, they are not
 
-## what works through it
+## what it answers
 
-- `hc --version` prints `hc 0.1.23`; `HC_SESSION=e2e hc ls` and `hc server status` reach the `e2e` session; `hc update --json --version 0.1.24` is refused with exit 1 by a dactyl-core from before it had a release host
-- herdr-app 0.1.21 started by `clients/linux/setup/run-dactyl.sh` with this folder in `HERDR_CORE_DIRS`: its core child is `dactyl-core connect`, `herdr-app status` has no errors, and spaces, tabs and splits can be made
+- `hc --version` prints herdr-core's version, and `HC_SESSION=NAME hc ls` reaches that session
 
 ## the smallest change in herdr-app instead
 

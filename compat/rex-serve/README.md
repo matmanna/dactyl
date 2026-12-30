@@ -64,9 +64,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 
 ## phones
 
-`-v` shows whether a phone app asks for compressed messages.
-
-- [Heeler](https://docs.heelerapp.com/rex) (iOS, third party)
+- [Heeler](https://docs.heelerapp.com/rex) (iOS, third party) is the likelier one
   - it looks for a socket in fixed places and forwards it over ssh; it does not run `rex`
   - start the bridge with `./dactyl-rexd --socket ~/.local/state/rex/run/server.sock`, on a machine without Rex
   - the ssh server must allow forwarding to a unix socket: `AllowStreamLocalForwarding` and `AllowTcpForwarding` not `no`
@@ -76,6 +74,7 @@ _Rex's clients, showing the terminals that dactyl-core runs_
   - its docs say it connects over ssh, Tailscale or pairing; the bridge does nothing for Tailscale or pairing
   - over ssh it needs `rex` on the non-interactive `PATH` or in `~/.local/bin`; `dactyl rex-apps on` is for that
   - which commands the app runs is a guess, based on what Rex's command line does
+  - it probably loads the snapshot, which is empty here
 - both: the machine must be reachable over ssh, and dactyl-core has to keep running after logout (`loginctl enable-linger`)
 
 ## in the phone test sandbox

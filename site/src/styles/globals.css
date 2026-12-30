@@ -322,30 +322,6 @@ button[aria-live='polite'][data-checked] {
   }
 }
 
-.dx-key {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  font-size: 0.8125rem;
-  color: var(--color-fd-muted-foreground);
-  margin: 6px 0 0;
-}
-.dx-k {
-  display: inline-block;
-  width: 14px;
-  height: 10px;
-  border-radius: 3px;
-  border: 1px solid var(--color-fd-border);
-  background: var(--color-fd-card);
-}
-.dx-k-ours {
-  border: 1.6px solid var(--color-fd-primary);
-}
-.dx-k-later {
-  border-style: dashed;
-}
-
 /* inter turns -> into an arrow glyph; keep what was typed */
 body {
   font-feature-settings: 'calt' 0;
@@ -366,6 +342,7 @@ button[data-theme-toggle] {
 }
 
 .dx-install {
+  container-type: inline-size;
   margin: 20px 0;
   border: 1px solid var(--color-fd-border);
   border-radius: 12px;
@@ -380,6 +357,7 @@ button[data-theme-toggle] {
   padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--color-fd-border);
   font-size: 13px;
+  white-space: nowrap;
   color: var(--color-fd-muted-foreground);
 }
 .dx-install-title {
@@ -388,11 +366,10 @@ button[data-theme-toggle] {
 .dx-install-tabs {
   display: flex;
   gap: 2px;
-  white-space: nowrap;
 }
 .dx-install-tabs button {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -442,7 +419,7 @@ button[data-theme-toggle] {
   font-size: 12.5px;
   color: var(--color-fd-muted-foreground);
 }
-@media (max-width: 640px) {
+@container (max-width: 650px) {
   .dx-install-bar {
     flex-wrap: wrap;
     padding-block: 4px 8px;
@@ -450,7 +427,7 @@ button[data-theme-toggle] {
   .dx-install-tabs {
     order: 1;
     flex-basis: 100%;
-    margin-left: -10px;
+    margin-left: -8px;
     overflow: auto hidden;
   }
 }

@@ -102,8 +102,6 @@ a plugin can add a machine (`rex hosts add NAME ssh://HOST`, `hosts.put`) and op
 
 ## tests
 
-against throwaway Rex 1.0.1 servers (api revision 31).
-
 - `python3 test.py`: `ls`, `open --dry-run` and `attach` against a fake server that reports revision 31 or 57, and how text from a server is cleaned. with dactyl-core, which local shells are moved to the server
 - `python3 real-test.py`: real openssh into the `tools/phone-test` sandbox. connecting and its failures, splits and tabs, agent status, killed connections, a dactyl-core restart, disconnect and reconnect, a stopped server. skipped without the Rex binary
 - `compat/acceptance/run.sh . rex-sandbox`: a plugin's own flow on a machine with dactyl-core, with a Rex server and with neither, over real openssh in a sandbox. with the Rex binary it is Rex's own server, else `compat/rex-serve`

@@ -11,7 +11,7 @@ export default async function RootElement({ children }: { children: ReactNode })
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <meta
           name="description"
-          content="Open source terminal multiplexer for coding agents following Herdr's base, Rex's standards, and your flow."
+          content="Open source, cross-compatible terminal multiplexer for coding agents following Herdr's base, Rex's standards, and your flow."
         />
       </head>
       <body className="flex flex-col min-h-screen">
