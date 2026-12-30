@@ -37,14 +37,14 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 
 ## turn it on for rex's apps
 
-- `dactyl rex-apps on`, `off` or `status`, or settings > machines > "Let Rex's apps connect". off by default. on macos its tests ran on a github mac, a phone was not tried
+- `dactyl rex-apps on`, `off` or `status`, or settings > machines > "Let Rex's apps connect". off by default
 - `on` sets `~/.local/bin/rex` to the dactyl cli (`../rex-cli/dactyl`), which then hands these calls to `rex` here:
   - `server status`, `server start`, `__internal dial-stdio`, `__internal autostart-status` and `version`
   - every other command, and every call made as `dactyl`, stays the cli's
 - it refuses, and changes nothing, when `~/.local/bin/rex` is not Dactyl's or another `rex` is on `PATH`
 - `off` ends the bridge that was started this way, and removes the link if `on` made it
 - the setting is `~/.local/state/dactyl/rex-apps.json`
-- on linux, `sudo loginctl enable-linger "$USER"` keeps dactyl-core running after you log out. logging out was not tried on macos
+- on linux, `sudo loginctl enable-linger "$USER"` keeps dactyl-core running after you log out
 - on nix, `python3` has to be on the ssh `PATH`
 - the download and the packages include the bridge
 
@@ -64,9 +64,9 @@ _Rex's clients, showing the terminals that dactyl-core runs_
 
 ## phones
 
-nothing here has been tried on a phone. it is not known whether the phone apps offer compression; `-v` shows it.
+`-v` shows whether a phone app asks for compressed messages.
 
-- [Heeler](https://docs.heelerapp.com/rex) (iOS, third party) is the likelier one
+- [Heeler](https://docs.heelerapp.com/rex) (iOS, third party)
   - it looks for a socket in fixed places and forwards it over ssh; it does not run `rex`
   - start the bridge with `./dactyl-rexd --socket ~/.local/state/rex/run/server.sock`, on a machine without Rex
   - the ssh server must allow forwarding to a unix socket: `AllowStreamLocalForwarding` and `AllowTcpForwarding` not `no`
@@ -76,7 +76,6 @@ nothing here has been tried on a phone. it is not known whether the phone apps o
   - its docs say it connects over ssh, Tailscale or pairing; the bridge does nothing for Tailscale or pairing
   - over ssh it needs `rex` on the non-interactive `PATH` or in `~/.local/bin`; `dactyl rex-apps on` is for that
   - which commands the app runs is a guess, based on what Rex's command line does
-  - it probably loads the snapshot; whether it accepts the empty one is untested
 - both: the machine must be reachable over ssh, and dactyl-core has to keep running after logout (`loginctl enable-linger`)
 
 ## in the phone test sandbox

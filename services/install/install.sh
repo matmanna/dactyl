@@ -1,11 +1,14 @@
 #!/bin/sh
-# Installs Dactyl on linux: dactyl-core, the window app, and Dactyl's files for it.
+# Installs Dactyl on linux and macos: dactyl-core, the window app, and Dactyl's files for it.
 #
 #   curl -fsSL https://get.dactyl.fly | sh
 #
 # DACTYL_RELEASES_URL points at another release host. DACTYL_CHANNEL picks beta (default) or stable.
 # DACTYL_UNSIGNED=1 skips the signature check, for a release host of your own.
 # DACTYL_ALLOW_OLDER=1 installs a release that is older than the installed one.
+
+# the oldest macos that every program of a release runs on. build-dist.sh checks it
+mac_least=12.0
 
 say() { printf '%s\n' "$*"; }
 # octal, so this file stays ascii
@@ -60,6 +63,9 @@ def order(version):
     return [int(m[i]) for i in (1, 2, 3)], not m[4], parts
 sys.exit(not order(sys.argv[1]) < order(sys.argv[2]))' "$1" "$2"; }
 
+# reaches <version> <version>: whether a macos version is at least the second
+reaches() { awk -v have="$1" -v least="$2" 'BEGIN { split(have, h, "."); split(least, l, "."); exit !(h[1] + 0 > l[1] + 0 || (h[1] + 0 == l[1] + 0 && h[2] + 0 >= l[2] + 0)) }'; }
+
 # called on the last line, so a download that was cut off runs nothing
 main() {
 set -eu
@@ -72,24 +78,26 @@ bin=$HOME/.local/bin
 mac_window=$HOME/Applications/Dactyl.app
 signer='dactyl-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOWete7jYfCfoctBsogzyeAr9Si/BL26/N/eXeho2FIc'
 
-need curl
-need tar
-[ "$(uname -s)" = Darwin ] || need xz
-need python3
-need bash
-
 os=linux
 case "$(uname -s)" in
   Linux) ;;
   Darwin)
     os=macos
-    [ "${DACTYL_MACOS:-}" = 1 ] || [ -f "$share/release.json" ] || fail "macos is not supported yet. DACTYL_MACOS=1 tries it anyway, on apple silicon"
-    [ "$(uname -m)" = arm64 ] || fail "no macos build for $(uname -m): dactyl needs apple silicon, and a terminal that does not run under rosetta"
-    # apple's python3 is a stand-in that opens a dialog until the command line tools are there
-    [ "$(command -v python3)" != /usr/bin/python3 ] || xcode-select -p >/dev/null 2>&1 || fail "needs python3: install apple's command line tools with xcode-select --install"
+    [ "$(uname -m)" = arm64 ] || fail "dactyl needs a mac with apple silicon, and this one reports $(uname -m). if it has apple silicon, use a terminal that does not run under rosetta"
+    mac=$(sw_vers -productVersion) || fail "cannot read the version of macos"
+    reaches "$mac" "$mac_least" || fail "dactyl needs macos $mac_least or newer, and this mac has $mac"
     ;;
-  *) fail "linux only for now" ;;
+  *) fail "no build for $(uname -s): this script installs on linux and macos" ;;
 esac
+need curl
+need tar
+[ "$os" = macos ] || need xz
+need python3
+need bash
+# apple's python3 is a stand-in that opens a dialog until the command line tools are there
+if [ "$os" = macos ] && [ "$(command -v python3)" = /usr/bin/python3 ]; then
+  xcode-select -p >/dev/null 2>&1 || fail "needs python3: install apple's command line tools with xcode-select --install"
+fi
 case "$(uname -m)" in
   x86_64 | amd64) target=linux-x86_64 ;;
   aarch64 | arm64) target=$os-aarch64 ;;

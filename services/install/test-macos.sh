@@ -26,6 +26,7 @@ SHARE="$H/.local/share/dactyl"
 A="$H/.herdr-app-dactyl"
 WINDOW="$H/Applications/Dactyl.app"
 NOTIFIER="$SHARE/notifier/Dactyl.app"
+LEAST="$(sed -n 's/^mac_least=//p' "$HERE/install.sh")"
 PASS=0
 SERVER=""
 
@@ -126,7 +127,9 @@ EOF
 case "${1:-}" in -m) cat "${0%/*}/../machine" ;; *) echo Darwin ;; esac
 EOF
   echo arm64 >"$D/machine"
-  chmod +x "$TOOLS/sh" "$TOOLS/tar" "$TOOLS/uname" "$TOOLS/codesign"
+  printf '#!/bin/bash\n[ "$*" = -productVersion ] && cat "%s/version"\n' "$D" >"$TOOLS/sw_vers"
+  echo "$LEAST" >"$D/version"
+  chmod +x "$TOOLS/sh" "$TOOLS/tar" "$TOOLS/uname" "$TOOLS/codesign" "$TOOLS/sw_vers"
   DIST="$D/dist"
   mkdir -p "$DIST/core" "$DIST/app" "$DIST/client"
 fi
@@ -280,11 +283,30 @@ publish 0.9.1
 for _ in $(seq 50); do curl -fs "$URL/install.sh" -o /dev/null && break; sleep 0.1; done
 
 step "refusals"
-has "it says macos is not supported" "$(run sh "$SITE/install.sh" || true)" "macos is not supported yet"
+eq "the installer asks for what the notifier needs" "$LEAST" "$(sed -n 's/.*<key>LSMinimumSystemVersion<\/key><string>\(.*\)<\/string>/\1/p' "$HERE/macos/build-notifier.sh")"
 if [ -z "$MAC" ]; then
+  # refused <name> <text>: that the installer says it, asks the server for nothing and changes nothing. a variable of older versions does not help
+  refused() {
+    find "$H" "$D/tmp" | sort >"$D/before"
+    asked="$(grep -c GET "$D/http.log")"
+    has "$1 is refused" "$(run sh "$SITE/install.sh" || true)" "$2"
+    has "$1 is refused with DACTYL_MACOS=1" "$(run env DACTYL_MACOS=1 sh "$SITE/install.sh" || true)" "$2"
+    eq "$1: nothing is downloaded" "$(grep -c GET "$D/http.log")" "$asked"
+    eq "$1: nothing is changed" "$(find "$H" "$D/tmp" | sort | cmp - "$D/before" && echo same)" same
+  }
   echo x86_64 >"$D/machine"
-  has "an intel mac is refused" "$(run env DACTYL_MACOS=1 sh "$SITE/install.sh" || true)" "no macos build for x86_64"
+  refused "an intel mac" "dactyl needs a mac with apple silicon, and this one reports x86_64"
   echo arm64 >"$D/machine"
+  for old in 11.7.10 "$((${LEAST%.*} - 1)).9" 9.12; do
+    echo "$old" >"$D/version"
+    refused "macos $old" "dactyl needs macos $LEAST or newer, and this mac has $old"
+  done
+  echo "$LEAST" >"$D/version"
+  # a program starts with this header. the linker writes the oldest macos into it
+  python3 -I -c 'import struct, sys
+sys.stdout.buffer.write(struct.pack("<8I", 0xfeedfacf, 0x100000c, 0, 2, 2, 40, 0, 0) + struct.pack("<4I", 0x1b, 16, 0, 0) + struct.pack("<6I", 0x32, 24, 1, 13 << 16 | 1 << 8, 0, 0))' >"$D/program"
+  has "what a program needs is read from it" "$(python3 -I "$HERE/macos/needs.py" 13.1 "$D/program")" "macos 13.1"
+  has "a program for a newer macos fails a release" "$(python3 -I "$HERE/macos/needs.py" 13.0 "$D/program" 2>&1 || true)" "not all of these run on macos 13.0"
   printf '#!/bin/bash\nexit 2\n' >"$TOOLS/xcode-select"
   chmod +x "$TOOLS/xcode-select"
   # as apple's stand-in for python3 is found
@@ -292,19 +314,20 @@ if [ -z "$MAC" ]; then
 command() { if [ "$*" = "-v python3" ]; then echo /usr/bin/python3; else builtin command "$@"; fi; }
 . "$1"
 EOF
-  has "a mac with no python3 is refused" "$(run env DACTYL_MACOS=1 bash "$D/nopython.sh" "$SITE/install.sh" || true)" "xcode-select --install"
+  has "a mac with no python3 is refused" "$(run bash "$D/nopython.sh" "$SITE/install.sh" || true)" "xcode-select --install"
   rm "$TOOLS/xcode-select"
 fi
 echo x >>"$SITE/SHA256SUMS"
-has "a bad signature is refused" "$(run env DACTYL_MACOS=1 sh "$SITE/install.sh" || true)" "signature does not verify"
+has "a bad signature is refused" "$(run sh "$SITE/install.sh" || true)" "signature does not verify"
 sign
 echo >>"$SITE/app/beta.json"
-has "a changed file is refused" "$(run env DACTYL_MACOS=1 sh "$SITE/install.sh" || true)" "app/beta.json does not match the signed checksum list"
+has "a changed file is refused" "$(run sh "$SITE/install.sh" || true)" "app/beta.json does not match the signed checksum list"
 eq "a refused install leaves nothing" "$(there "$SHARE/release.json")$(there "$BIN/dactyl")$(there "$BIN/dactyl-core")" nonono
 
 step "install"
 publish 0.9.1
-out="$(run env DACTYL_MACOS=1 sh "$SITE/install.sh")" || { echo "$out"; fail "the install stopped"; }
+# as the README has it, from this server
+out="$(run sh -c "curl -fsSL $URL/install.sh | sh")" || { echo "$out"; fail "the install stopped"; }
 echo "$out"
 has "it says how to open it" "$out" "open Dactyl from the Applications folder in your home or with spotlight, or run: $BIN/dactyl-app"
 hasnt "nothing about vulkan" "$out" vulkan
@@ -316,6 +339,10 @@ has "dactyl-core runs" "$(run "$BIN/dactyl-core" --version)" "dcore "
 has "and dcore" "$(run "$BIN/dcore" --version)" "dcore "
 has "the window app runs" "$(app --version)" "herdr-app "
 eq "it is in the person's Applications, as Dactyl" "$(there "$WINDOW")$(find "$SHARE/app" -name '*.app')" yes
+if [ -n "$MAC" ]; then
+  python3 -I "$HERE/macos/needs.py" "$LEAST" "$WINDOW/Contents/MacOS/Dactyl" "$NOTIFIER/Contents/MacOS/Dactyl" \
+    "$H/.local/share/dactyl-core/active/Dactyl Core.app/Contents/MacOS/dactyl-core" || fail "a program needs a newer macos than $LEAST"
+fi
 for key in CFBundleName CFBundleDisplayName CFBundleExecutable CFBundleIconFile; do eq "$key" "$(info "$WINDOW" "$key")" Dactyl; done
 eq "its identifier" "$(info "$WINDOW" CFBundleIdentifier)" dev.dactyl.app
 eq "its icon is Dactyl's" "$(cmp "$WINDOW/Contents/Resources/Dactyl.icns" "$REPO/clients/linux/assets/dactyl.icns" && echo same)" same
@@ -365,6 +392,7 @@ if [ -n "$MAC" ]; then
 fi
 
 step "update"
+[ -n "$MAC" ] || echo 26.1 >"$D/version"
 python3 -I - "$A/keys.json" <<'EOF'
 import json, sys
 keys = json.load(open(sys.argv[1]))

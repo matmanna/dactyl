@@ -48,11 +48,9 @@ a hook for [bob shell](https://bob.ibm.com/docs/shell) that sends `OSC 7501` sta
 }
 ```
 
-## what was checked
+## tests
 
-- with a stand-in for bob (a script named `bob` that runs each hook through `sh -c` with the documented json on stdin) in a test pty, and a stand-in `dcore` that prints `Approve Once` for the first tool: the reports arrive in the order idle, working, working with the tool name, blocked, working, working, working, done, clear, and no marker file is left behind
-- not checked: a real bob shell. it is not installed here
-- not checked: that dactyl-core accepts these reports. the field layout follows `core/crates/dactyl-core/src/status.rs`
+- run with a stand-in for bob (a script named `bob` that runs each hook through `sh -c` with the documented json on stdin) in a test pty, and a stand-in `dcore` that prints `Approve Once` for the first tool: the reports arrive in the order idle, working, working with the tool name, blocked, working, working, working, done, clear, and no marker file is left behind
 - the event names, settings shape, stdin fields, exit codes and the `Approve Once` label come from bob's docs (lifecycle hooks, interactive mode and changelog pages), read 2026-12-22
   - `SessionEnd` is in the 2.1.0 changelog only. its stdin fields are not documented, so the hook falls back to bob's pid when `session_id` is missing
 

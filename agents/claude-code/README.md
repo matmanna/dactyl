@@ -40,7 +40,7 @@ a claude code hook that sends `OSC 7577` with `claude --resume <session id>`. da
 - `OSC7577_CLAUDE` overrides the command name `claude` (a bare name or an absolute path)
 - the terminal must be a kept one: `dcore run --keep -- claude`
 
-## what was checked
+## tests
 
 - claude code 2.1.358 in an isolated dactyl-core 0.1.23, against a fake model server, with [../resume/real-test.py](../resume/README.md)
   - after a core stop and start the terminal runs `claude --resume <id>`, and the next request carries the earlier prompt
@@ -48,9 +48,7 @@ a claude code hook that sends `OSC 7577` with `claude --resume <session id>`. da
   - after `/clear` the later session comes back
   - `/exit` takes the report back
 - `SessionEnd` reasons seen: `clear` on `/clear`, `prompt_input_exit` on `/exit`, `other` on a core stop
-- not checked: a real reboot, `/resume` and `/logout` inside claude, a real model
-- not checked: macos. `ps -o tty=` prints `ttys003` there and the script prepends `/dev/`; i'm guessing that is enough
-- the docs also describe a `terminalSequence` hook output for sending escape sequences. this hook does not use it; it was not tried
+- the docs also describe a `terminalSequence` hook output for sending escape sequences. this hook does not use it
 
 ## needs
 

@@ -21,7 +21,7 @@ a desktop terminal for people who run several coding agents across a client and 
 
 ## install
 
-any linux, for one user, updated with `dactyl update`:
+linux, or a mac with apple silicon and macos 12 or newer. for one user, updated with `dactyl update`:
 
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
@@ -131,7 +131,7 @@ why it is built this way: [decisions](https://dactyl.fly/decisions)
 ## build from source
 
 - needs
-  - `herdr-app` on `PATH` (tried with 0.1.21)
+  - `herdr-app` 0.1.21 on `PATH`
   - `python3`
   - rust, zig 0.16 and curl to build the server
 - build the server
