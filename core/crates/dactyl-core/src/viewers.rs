@@ -38,7 +38,7 @@ pub struct Viewer {
     leads: bool,
     /// When it last took the lead, if it ever did.
     led: Option<Instant>,
-    /// Handed the lead, and not typed in, focused or resized since. Clients send facts unasked, so a size in
+    /// Leads without having been typed in, focused or resized since. Clients send facts unasked, so a size in
     /// those does not count.
     given: bool,
     repaint_pending: bool,
@@ -153,9 +153,12 @@ impl Core {
         });
         if claim {
             self.apply_size(&mut st, id, index);
+            st.viewers.get_mut(&id).unwrap()[index].given = req.resumed;
         } else if st.viewers[&id][index].can_lead() {
             // a view closed while it is still being attached is never detached by herdr-app
-            let given = |v: &&mut Viewer| v.leads && v.given && Arc::ptr_eq(&v.conn, conn);
+            let redraws = matches!(st.vacant.get(&id), Some((at, Some(left)))
+                if at.elapsed() < REDRAW && std::ptr::eq(left.as_ptr(), Arc::as_ptr(conn)));
+            let given = |v: &&mut Viewer| v.leads && v.given && (redraws || Arc::ptr_eq(&v.conn, conn));
             if let Some(stale) = st.viewers.get_mut(&id).into_iter().flatten().find(given) {
                 stale.leads = false;
                 self.hand_on(&mut st, id, Some(conn));

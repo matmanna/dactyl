@@ -152,6 +152,9 @@ fn a_lone_viewer_and_the_last_to_lead_get_the_size_back() {
         core.attach(conn, id, request).unwrap()
     };
     let cols = || core.lock().screens[&id].size().0;
+    let leads = |conn: &Arc<Conn>, channel| {
+        core.lock().viewers[&id].iter().any(|v| v.leads && v.channel == channel && Arc::ptr_eq(&v.conn, conn))
+    };
     let wait_out = || {
         let mut st = core.lock();
         let (at, _) = st.vacant.get_mut(&id).expect("nobody leads");
@@ -185,8 +188,8 @@ fn a_lone_viewer_and_the_last_to_lead_get_the_size_back() {
     assert_eq!(cols(), 100, "a layout pass is not a person giving it the lead");
     core.detach(&window, Some(second));
     let second = redrawn;
-    attach(&window, 0, true);
-    assert_eq!(cols(), 100, "a view with no size never takes the lead");
+    let unsized_view = attach(&window, 0, true);
+    assert!(leads(&window, second) && !leads(&window, unsized_view), "a view with no size never takes the lead");
     core.detach(&window, Some(stale));
     core.viewer_focus(&window, second, true);
     let peek = attach(&window, 60, true);
@@ -204,10 +207,16 @@ fn a_lone_viewer_and_the_last_to_lead_get_the_size_back() {
     core.viewer_focus(&window, second, true);
     core.detach(&window, Some(second));
     assert_eq!(cols(), 100, "a phone that looks on does not get the size while the window draws its view again");
-    attach(&window, 0, true);
+    let unsized_view = attach(&window, 0, true);
     assert_eq!(cols(), 100, "nor because of a view with no size");
+    assert!(!leads(&window, unsized_view));
+    let tablet = Arc::new(Conn::default());
+    let on_tablet = attach(&tablet, 100, true);
+    assert!(leads(&tablet, on_tablet), "a client that joins with the same size changes nothing");
     let second = attach(&window, 105, true);
+    assert!(leads(&window, second), "and does not keep the lead from the window that draws its view again");
     assert_eq!(cols(), 105);
+    core.detach(&tablet, None);
     core.detach(&phone, Some(on_phone));
     assert_eq!(cols(), 105);
     core.viewer_facts(

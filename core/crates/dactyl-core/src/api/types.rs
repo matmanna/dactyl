@@ -519,9 +519,10 @@ pub struct AttachParams {
     pub display: crate::viewers::Display,
     /// Join passively. With no leader, take control if the grid matches or has never been set, or once
     /// the last leader is not expected back: 3 s after its connection was lost, half a second after it
-    /// closed its view, at once for the client that closed it. Also take it from a viewer of the same
-    /// connection that was handed it and has not typed, taken focus or sent a resize since. A new size
-    /// in a viewer's facts is no such activity.
+    /// closed its view, at once for the client that closed it. Also take it from a viewer that got it
+    /// without typing, taking focus or sending a resize, if that is on the same connection or this client
+    /// closed the leading view less than half a second ago. A new size in a viewer's facts is no such
+    /// activity.
     #[arg(skip)]
     #[serde(default)]
     pub resumed: bool,
