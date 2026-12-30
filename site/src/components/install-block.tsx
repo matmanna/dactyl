@@ -32,8 +32,8 @@ sudo apt update && sudo apt install dactyl`,
 sudo dnf install dactyl`,
   },
   { id: 'nix', label: 'nix', note: LINUX, command: 'nix profile install github:matmanna/dactyl' },
-  { id: 'macos', label: 'macos', note: 'apple silicon, experimental', command: 'curl -fsSL https://get.dactyl.fly | DACTYL_MACOS=1 sh' },
-  { id: 'windows', label: 'windows', note: 'x86_64, experimental', command: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"' },
+  { id: 'macos', label: 'macos', note: 'apple silicon', command: 'curl -fsSL https://get.dactyl.fly | DACTYL_MACOS=1 sh' },
+  { id: 'windows', label: 'windows', note: 'x86_64', command: 'powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"' },
 ].filter((way) => !['macos', 'windows'].includes(way.id) || PUBLISHED.some((name) => name.startsWith(`${way.id}-`)));
 
 const MISSING = BUILDS.filter((b) => !PUBLISHED.includes(`${b.system}-${b.arch}`)).map((b) => b.label);
