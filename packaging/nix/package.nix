@@ -117,6 +117,11 @@ stdenv.mkDerivation (finalAttrs: {
         ''
     }
     install -m755 app/herdr-app/herdr-app "$out/lib/dactyl/herdr-app"
+    # clients up to 0.1.0-beta.13 do not have it
+    names=$share/client/clients/linux/setup/names.py
+    [ ! -f "$names" ] || ${python3}/bin/python3 -I "$names" apply ${
+      lib.concatStringsSep "-" (lib.reverseList (lib.splitString "-" system))
+    } "$out/lib/dactyl/herdr-app" "$licenses/herdr-app/CHANGED"
     ln -s ../../bin/dactyl-core "$out/lib/dactyl/dcore"
     for name in dactyl dactyl-app; do
       substitute ${./.}/$name.sh "$out/bin/$name" \
@@ -168,7 +173,7 @@ stdenv.mkDerivation (finalAttrs: {
       mit
       asl20
     ];
-    # herdr-app is always its publisher's binary, dactyl-core unless sourceCore is set. the rest is scripts
+    # herdr-app is always its publisher's binary with a few texts changed, dactyl-core unless sourceCore is set. the rest is scripts
     sourceProvenance = with lib.sourceTypes; [
       fromSource
       binaryNativeCode

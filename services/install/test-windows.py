@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -48,6 +49,25 @@ class P {
     File.Copy(from, to);
   }
 }
+"""
+# Start-Process as it answers when ssh-keygen ends too early, or leaves no exit code
+KEYGEN = """
+param($mode)
+$ErrorActionPreference = "Stop"
+$signer = "x"
+$tries = 0
+function Fail($why) { throw $why }
+function Start-Sleep { }
+function Start-Process {
+    $script:tries++
+    if ($mode -eq "other") { throw (New-Object ArgumentException "another error") }
+    if ($mode -eq "early" -or ($mode -eq "early twice" -and $script:tries -lt 3)) { throw (New-Object InvalidOperationException "it has exited") }
+    if ($mode -eq "no code") { return @{ ExitCode = $null } }
+    return @{ ExitCode = [int]($mode -eq "bad") }
+}
+@FUNCTION@
+Assert-Signature "ssh-keygen.exe" $env:TEMP
+Write-Host "verified, tries: $tries"
 """
 passed = failed = 0
 
@@ -344,6 +364,21 @@ def two_steps(release, d, url):
            (0, False, False, False))
 
 
+def signature(p, d):
+    """only an exit code of 0 counts as a good signature"""
+    for name in "install.ps1", "update.ps1":
+        function = re.search(r"^function Assert-Signature\(.*?^}$", (HERE / name).read_text(), re.S | re.M).group()
+        script = d / f"signature-{name}"
+        script.write_text(KEYGEN.replace("@FUNCTION@", function))
+        for mode, code, want in (("good", 0, "verified, tries: 1"), ("early twice", 0, "verified, tries: 3"), ("bad", 1, "does not verify"),
+                                 ("early", 1, "could not be checked. nothing was changed. it has exited"), ("no code", 1, "left no exit code"),
+                                 ("other", 1, "another error")):
+            got, out = p.script(script, mode)
+            eq(f"{name}, ssh-keygen: {mode}", got, code)
+            has(f"{name}, ssh-keygen: {mode}", out, want)
+            eq(f"{name}, ssh-keygen: {mode}: verified", "verified," in out, code == 0)
+
+
 def main(d):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(d / "site")))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -351,6 +386,7 @@ def main(d):
     release = Release(d, url, True)
     p = Profile(d / "A Person", url)
     install = lambda: p.script(release.site / "install.ps1")
+    signature(p, d)
 
     release.make("0.1.0-beta.9", "0.1.1", "0.1.1")
     with open(release.site / "SHA256SUMS", "ab") as f:
@@ -367,6 +403,9 @@ def main(d):
     has("install says how to update", out, "dactyl update")
     eq("the version is recorded", p.version(), "0.1.0-beta.9")
     eq("the shortcut is there", p.shortcut.exists(), True)
+    eq("the mod that gives the window its name is there",
+       (p.home / "mods/dactyl-topbar/names.js").read_bytes(), (REPO / "clients/linux/mods/dactyl-topbar/names.js").read_bytes())
+    eq("and the window app is the file its maker signed", sha(p.share / "app/herdr-app.exe"), sha(release.exe("herdr-app 0.1.1")))
     eq("--installed", p.dactyl("update", "--installed"), (0, "0.1.0-beta.9\r\n"))
     has("nothing newer", p.dactyl("update")[1], "is the latest")
     eq("update.ps1 itself fails on an unknown option", p.script(p.share / "update.ps1", "--chekc")[0], 1)

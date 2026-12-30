@@ -63,7 +63,7 @@ programs.dactyl.enable = true;
 
 - needs flakes turned on
 - the module only installs the package (and on nixos turns on `hardware.graphics`). it writes none of your settings
-- `programs.dactyl.package` picks another build: `dactyl-source-core` in the flake's packages has dactyl-core built from source. the window app is always its publisher's binary
+- `programs.dactyl.package` picks another build: `dactyl-source-core` in the flake's packages has dactyl-core built from source. the window app is always its publisher's binary. the text strings and pictures in it that `clients/linux/setup/names.json` lists are replaced
 - meant for nixos. elsewhere the window does not find your graphics driver, so use one of the others
 
 </details>

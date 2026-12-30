@@ -127,24 +127,44 @@ get core/latest.json core.json
 field "$tmp/core.json" targets "$target" url >/dev/null 2>&1 || fail "no dactyl-core build for $target in this release"
 get core/install.sh core-install.sh
 
+curl -fsSL "$(field "$tmp/client.json" url)" -o "$tmp/client.tar.gz" || fail "cannot download Dactyl's files"
+[ "$(sha256 "$tmp/client.tar.gz")" = "$(field "$tmp/client.json" sha256)" ] || fail "the download of Dactyl's files does not match its checksum"
+stage client.tar.gz "$share/client"
+
 get "app/$channel.json" app.json
 field "$tmp/app.json" targets "$target" url >/dev/null 2>&1 || fail "no window app for $target in this release"
 app_sum=$(field "$tmp/app.json" targets "$target" sha256)
 new_app=1
 if [ "$(recorded app_sha256)" = "$app_sum" ] && "$share/app/herdr-app" --version >/dev/null 2>&1; then new_app=; fi
+# the maker's name and logo are taken out of the program, and a new table of them needs the program as it was
+names=$share/client.new/clients/linux/setup/names
+names_sum=
+if [ "$os" = linux ]; then
+  names_sum=$(sha256 "$names.json")
+  [ "$(recorded names_sha256)" = "$names_sum" ] || new_app=1
+fi
 if [ -n "$new_app" ]; then
   say "downloading the window app (24 MB)"
   [ -n "$had" ] || say "$(star)Maybe leave a star on github.com/matmanna/dactyl?"
   curl -fsSL "$(field "$tmp/app.json" targets "$target" url)" -o "$tmp/app.tar.xz" || fail "cannot download the window app"
   [ "$(sha256 "$tmp/app.tar.xz")" = "$app_sum" ] || fail "the window app download does not match its checksum"
   stage app.tar.xz "$share/app"
-  [ "$os" = linux ] || mac_app "$share/app.new"
+  if [ "$os" = linux ]; then
+    named=0
+    python3 -I "$names.py" apply "$target" "$share/app.new/herdr-app" "$share/app.new/CHANGED" 2>"$tmp/names.log" || named=$?
+    case $named in
+      0) ;;
+      3) say "this window app keeps its maker's name and logo in a few places: they are not where they were" ;;
+      *)
+        # not recorded, so the next run of this script takes the program again
+        names_sum=
+        say "this window app keeps its maker's name and logo for now, the next install or update tries again: $(tail -n 1 "$tmp/names.log")" ;;
+    esac
+  else
+    mac_app "$share/app.new"
+  fi
   "$share/app.new/herdr-app" --version >/dev/null 2>&1 || fail "the window app does not run on this machine"
 fi
-
-curl -fsSL "$(field "$tmp/client.json" url)" -o "$tmp/client.tar.gz" || fail "cannot download Dactyl's files"
-[ "$(sha256 "$tmp/client.tar.gz")" = "$(field "$tmp/client.json" sha256)" ] || fail "the download of Dactyl's files does not match its checksum"
-stage client.tar.gz "$share/client"
 
 # the core installer restarts a running core, so an unchanged core is left alone. it refuses an older one
 core_sum=$(field "$tmp/core.json" targets "$target" sha256)
@@ -194,11 +214,11 @@ for icd in /usr/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json; do [ -e "$ic
 [ -n "$found" ] || [ "$os" = macos ] || say "no vulkan driver found on this machine: the window may not start until one is installed (mesa's vulkan drivers, or your gpu vendor's)"
 
 # written last: an install that stopped halfway still counts as the old version
-python3 -I - "$share/release.json" "$version" "$channel" "$releases" "$core_sum" "$app_sum" <<'EOF'
+python3 -I - "$share/release.json" "$version" "$channel" "$releases" "$core_sum" "$app_sum" "$names_sum" <<'EOF'
 import json, os, sys
 path, *values = sys.argv[1:]
 with open(path + ".new", "w") as f:
-    json.dump(dict(zip(("version", "channel", "releases", "core_sha256", "app_sha256"), values)), f, indent=2)
+    json.dump(dict(zip(("version", "channel", "releases", "core_sha256", "app_sha256", "names_sha256"), values)), f, indent=2)
 os.replace(path + ".new", path)
 EOF
 
