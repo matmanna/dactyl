@@ -39,6 +39,14 @@ function starred(from: 'card' | 'note' | 'icon') {
   endNote();
 }
 
+function Star({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 1.9l1.88 3.81 4.2.61-3.04 2.97.72 4.18L8 11.5l-3.76 1.97.72-4.18L1.92 6.32l4.2-.61z" />
+    </svg>
+  );
+}
+
 function usePhase() {
   const [phase, setPhase] = useState<Phase>('off');
   const leave = () => setPhase((now) => (now === 'on' ? 'leaving' : now));
@@ -90,6 +98,7 @@ export function StarNote() {
   return (
     <div className="dx-star" {...motion}>
       <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred('note')}>
+        <Star size={16} />
         <strong>Star Dactyl on GitHub</strong>
         <span>It helps other people find it.</span>
       </a>
@@ -194,9 +203,7 @@ export function CopyCard() {
                 answer();
               }}
             >
-              <svg viewBox="0 0 16 16" width="14" height="14" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
-                <path d="M8 1.9l1.88 3.81 4.2.61-3.04 2.97.72 4.18L8 11.5l-3.76 1.97.72-4.18L1.92 6.32l4.2-.61z" />
-              </svg>
+              <Star size={14} />
               Star on GitHub
             </a>
           </div>

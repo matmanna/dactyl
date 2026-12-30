@@ -57,12 +57,14 @@
   --dx-partial: #9a6700;
   --dx-no: #c62f2a;
   --dx-later: #5c5f68;
+  --dx-star: #b7791f;
 }
 .dark {
   --dx-yes: #6fcf97;
   --dx-partial: #ffd98a;
   --dx-no: #f2615a;
   --dx-later: #8a8e96;
+  --dx-star: #e3b341;
 }
 
 html {
@@ -471,8 +473,20 @@ button[data-theme-toggle] {
 }
 .dx-star a {
   display: block;
-  padding: 10px 34px 10px 12px;
+  padding: 10px 30px 10px 36px;
   border-radius: 11px;
+}
+.dx-star a svg {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  fill: currentColor;
+  color: var(--dx-star);
+  transform-origin: 50% 48%;
+  animation: dx-star-hug 2900ms 600ms infinite;
+}
+.dx-star[data-phase='leaving'] a svg {
+  animation-play-state: paused;
 }
 .dx-star strong {
   display: block;
@@ -535,6 +549,31 @@ div:has(+ .dx-star[data-phase='on']) > a[aria-label='GitHub'] svg {
   from {
     opacity: 0;
     transform: translateY(6px) scale(0.96);
+  }
+}
+@keyframes dx-star-hug {
+  0% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  8% {
+    transform: scale(0.82, 1.12);
+  }
+  12% {
+    transform: scale(0.82, 1.12);
+    animation-timing-function: ease-out;
+  }
+  19% {
+    transform: scale(1.18);
+    animation-timing-function: ease-in-out;
+  }
+  25% {
+    transform: scale(0.96);
+    animation-timing-function: ease-in-out;
+  }
+  31%,
+  100% {
+    transform: none;
   }
 }
 @keyframes dx-drop {
