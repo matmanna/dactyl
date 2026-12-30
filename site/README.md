@@ -10,7 +10,8 @@ _the Dactyl docs, built with waku and fumadocs_
 
 ## analytics
 
-- page views, page leaves and presses of the install copy button go to posthog
+- page views, page leaves, presses of the install copy button, and showing and answering the two star prompts go to posthog
+- the answers to the star prompts stay in the browser's own storage, see `src/components/star-prompts.tsx`
 - no cookies or stored ids, no session recording, no click tracking; off on localhost and for browsers that send do not track or global privacy control
 - set `WAKU_PUBLIC_POSTHOG_KEY` (project api key) at build time to turn it on; without it posthog never loads
 - `WAKU_PUBLIC_POSTHOG_HOST` is optional: `https://us.i.posthog.com` by default, `https://eu.i.posthog.com` for eu projects
