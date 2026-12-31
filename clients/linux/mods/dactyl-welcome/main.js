@@ -1,12 +1,13 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, nextCommand, checking, appHome, readTextFile } from "herdr";
+import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, nextCommand, checking, appHome, home, readTextFile } from "herdr";
 import { findSetups, bringOver } from "./dactyl-bring.js";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { paletteOf } from "./dactyl-look.js";
 import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme } from "./dactyl-own-theme.js";
 import { reduced } from "./dactyl-motion.js";
 import { behind } from "./dactyl-repeat.js";
+import { questions } from "./dactyl-system.js";
 import { indicator } from "./dactyl-status.js";
 import { shownTheme, storedThemes, wear } from "./dactyl-wear.js";
 import { WELCOME, FILM, LAND, LONGEST, filming, alone, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
@@ -73,6 +74,7 @@ export default class DactylWelcome extends View {
     // the opening has the keyboard until it is over
     this.behindFilm = Boolean(filming());
     if (!this.behindFilm) this.hold(cx);
+    cx.spawn((cx) => this.keep(cx));
     cx.spawn((cx) => this.search(cx));
     cx.timer.after(SEARCH, (cx) => { if (!this.step) { this.enter("look"); cx.notify(); } });
     cx.spawn(async (cx) => {
@@ -254,6 +256,24 @@ export default class DactylWelcome extends View {
     for (const ms of [50, 100, 200, 700, 1500]) cx.timer.after(ms, () => { if (panes().some((p) => p.mod === WELCOME && p.focused)) this.handle.focus(); });
   }
 
+  // nothing tells the page that a popup over it has closed, or that sessions from Rex took the keyboard as they came
+  async keep(cx) {
+    const lost = () => !behind() && !filming() && !this.handle.is_focused() && panes().some((p) => p.mod === WELCOME && p.focused);
+    for (;;) {
+      await cx.sleep(300);
+      if (lost() && (await this.overlays())?.length === 0 && lost()) this.handle.focus();
+    }
+  }
+
+  async overlays() {
+    try {
+      const r = await exec(...questions(home(), appHome()).status, { timeout: 5000 });
+      return r.code === 0 ? JSON.parse(r.stdout).overlays : null;
+    } catch {
+      return null;
+    }
+  }
+
   // what the keyboard can be on, in order. act is Enter and Space, turn the left and right arrows.
   // Enter on one without act is the page's main button
   control(id, act, turn, row) {
@@ -271,8 +291,7 @@ export default class DactylWelcome extends View {
     openOwnTheme();
     for (let open = true; open;) {
       await cx.sleep(400);
-      const r = await exec("herdr-app", ["status"], { timeout: 5000 }).catch(() => null);
-      try { open = r?.code === 0 && JSON.parse(r.stdout).overlays.includes("dactyl-own-theme"); } catch { open = false; }
+      open = Boolean((await this.overlays())?.includes("dactyl-own-theme"));
     }
     this.cards = null;
     cx.notify();

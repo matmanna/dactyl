@@ -52,6 +52,7 @@ globalThis.H = {
   readTextFile: async (path) => files[path] ?? null,
   writeTextFile: async (path, text) => { if (world.denied) throw new Error("Permission denied"); files[path] = text; return null; },
   exec: async (_cmd, args) => {
+    if (args.includes("status")) return { code: 0, stdout: JSON.stringify({ overlays: world.overlays ?? [] }), stderr: "" };
     if (args[1] === "find") return { code: 0, stdout: JSON.stringify(found), stderr: "" };
     applied.push(args[2]);
     const said = answers[args[2]] ?? { state: "done" };
@@ -356,10 +357,21 @@ world.shared["dactyl.opening"] = { at: clock.now };
 page = await start();
 world.shared["dactyl.opening"] = null;
 let taken = 0;
-page.handle = { focus() { taken++; } };
+page.handle = { focus() { taken++; }, is_focused: () => true };
 page.render(cx);
 await pass(300);
 check("an opening that ends before the page is drawn hands over the keyboard", taken > 0);
+
+reset([], { overlays: ["dactyl-palette"] });
+page = await start();
+await pass(2000);
+let has = false;
+page.handle = { focus() { has = true; }, is_focused: () => has };
+await pass(1000);
+eq("the page leaves the keyboard to what is over it", has, false);
+world.overlays = [];
+await pass(1000);
+eq("and takes it back after", has, true);
 
 {
   const Header = (await load("header.js")).default;
