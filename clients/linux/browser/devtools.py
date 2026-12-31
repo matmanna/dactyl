@@ -124,6 +124,8 @@ class Devtools:
         # by page: the devtools page made for it, None while chromium makes it
         self.fronts = {}
         self.sessions, self.windows = set(), set()
+        # pages whose devtools chromium did not make
+        self.failed = set()
         self.logs = {}
         self.told = None
         self.opening = self.used = 0.0
@@ -186,6 +188,7 @@ class Devtools:
         for session in self.sessions:
             self.browser.chrome.handed.pop(session, None)
         fronts, self.fronts = self.fronts, {}
+        self.failed = set()
         self.sessions, self.windows = set(), set()
         for front in filter(None, fronts.values()):
             self.browser.send("Target.closeTarget", {"targetId": front})
@@ -215,7 +218,12 @@ class Devtools:
             self.open_for(tab)
         front = self.fronts.get(tab.target)
         state = {"front": front, "all": [f for f in self.fronts.values() if f], "title": tab.title or pagetools.address(tab.url).replace("about:blank", "")}
-        if front and state != self.told:
+        if tab.target in self.failed:
+            state = {"front": None, "why": TOO_OLD}
+            if state != self.told:
+                self.told = state
+                self.tell({"method": "Dactyl.failed", "params": {"why": TOO_OLD}})
+        elif front and state != self.told:
             self.told = state
             self.tell({"method": "Dactyl.show", "params": state})
 
@@ -225,7 +233,7 @@ class Devtools:
 
         def opened(result, error):
             if not result:
-                self.tell({"method": "Dactyl.failed", "params": {"why": TOO_OLD}})
+                self.failed.add(tab.target)
             elif not self.on or tab.target not in self.fronts:
                 self.browser.send("Target.closeTarget", {"targetId": result["targetId"]})
             else:
@@ -237,6 +245,7 @@ class Devtools:
         log = self.logs.pop(target, None)
         if log:
             log.end()
+        self.failed.discard(target)
         if target in self.fronts:
             self.fronts.pop(target)
         elif target in self.fronts.values():
@@ -355,12 +364,12 @@ class Devtools:
                 if known is not None:
                     del rows[known]
             all_ = [r for r in rows if not asked.get("failed") or (r["status"] or 0) >= 400] + found["requests"]
-            count = pagelog.amount(asked)
-            reply({**found, "requests": all_[-count:], "older": found["older"] + max(len(all_) - count, 0)})
+            fit = pagelog.fitting(all_[-pagelog.amount(asked):])
+            reply({**found, "requests": fit, "older": found["older"] + len(all_) - len(fit)})
         if log:
             log.when_ready(lambda: log.network(asked, got))
         else:
-            got({"ok": True, "url": pagetools.address(tab.url), "requests": [], "older": 0, "whole": False})
+            got({"ok": True, "url": pagelog.shown_address(tab.url), "requests": [], "older": 0, "whole": False})
 
     def reload(self, tab, log, asked, reply):
         """loads the page again and answers once it is at rest"""

@@ -120,7 +120,7 @@ def listening(pid):
     try:
         said = subprocess.run(["ss", "-Hltnp"], capture_output=True, text=True).stdout
     except FileNotFoundError:
-        return []
+        return None
     tree, grown = {pid}, True
     rows = [tuple(map(int, line.split())) for line in subprocess.run(["ps", "-eo", "pid=,ppid="], capture_output=True, text=True).stdout.splitlines()]
     while grown:
@@ -189,7 +189,11 @@ def main():
             print("skipped the rest: this chromium does not show its devtools")
             return 0
         until("and are named after the page", lambda: tools.title == "DevTools - a", page, tools)
-        check("no port is open but the one these pages come from", [f"{site[7:]} " in line for line in listening(os.getpid())], [True])
+        ports = listening(os.getpid())
+        if ports is None:
+            print("skipped: ss is not installed, so open ports are not looked for")
+        else:
+            check("no port is open but the one these pages come from", [f"{site[7:]} " in line for line in ports], [True])
         check("the socket is for this user only", os.stat(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{page.pid}.sock").st_mode & 0o777, 0o600)
         check("a second pane is refused", ask(env, page, {"do": "devtools-pane"}, tools)["ok"], False)
         wait(2, page, tools)

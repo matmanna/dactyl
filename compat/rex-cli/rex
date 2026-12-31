@@ -1278,11 +1278,16 @@ def cmd_window_close(ctx, opts, pos, command):
 
 # ---- blocks
 
+def whole(text):
+    """the number a flag was given, None for anything else. isdigit takes characters that int does not"""
+    return int(text) if re.fullmatch("[0-9]{1,9}", text) else None
+
+
 def check_split(opts):
     if opts.get("split") is not None and opts["split"] not in DIRECTIONS:
         raise Fail(USAGE, "rex: --split takes right, left, above or below")
     if opts.get("ratio") is not None:
-        if not opts["ratio"].isdigit() or not 1 <= int(opts["ratio"]) <= 99:
+        if not 1 <= (whole(opts["ratio"]) or 0) <= 99:
             raise Fail(USAGE, "rex: --ratio takes a percentage from 1 to 99")
 
 
@@ -1618,7 +1623,7 @@ def cmd_page_devtools(ctx, opts, pos, command):
 def read_page(ctx, opts, pos, request, wait=5):
     """what a page's console or network has. the program answers it with nothing but data"""
     if opts.get("lines") is not None:
-        if not opts["lines"].isdigit() or int(opts["lines"]) < 1:
+        if not whole(opts["lines"]):
             raise Fail(USAGE, "rex: --lines takes a number")
         request["count"] = int(opts["lines"])
     _, name = shown_page(ctx, opts, pos)
@@ -1651,7 +1656,7 @@ def cmd_page_console(ctx, opts, pos, command):
 def cmd_page_network(ctx, opts, pos, command):
     """the requests of the page, or one of them"""
     if opts.get("request") is not None:
-        if not opts["request"].isdigit():
+        if whole(opts["request"]) is None:
             raise Fail(USAGE, "rex: --request takes a number from the list")
         found = read_page(ctx, opts, pos, {"do": "request", "number": int(opts["request"]), "private": bool(opts.get("private"))}).get("request")
         return emit_json(found) if opts.get("json") else emit(page_text("request_text", found))
@@ -3743,7 +3748,7 @@ COMMANDS = {
     ("page", "tool"): (cmd_page_tool, spec(SW, "--among= --send!"), "[NAME [BLOCK]]", "run one of your own page tools and print its result, or list them"),
     ("page", "devtools"): (cmd_page_devtools, spec(SW, "--among= --split= --ratio= --focus!"), "[BLOCK]", "open devtools for the page in a pane, in a pane to its right, or close them"),
     ("page", "console"): (cmd_page_console, spec(SW, "--among= --errors! -n|--lines= --json!"), "[BLOCK]", "print the newest messages of the page's console, only errors and warnings with --errors"),
-    ("page", "network"): (cmd_page_network, spec(SW, "--among= --failed! --reload! --request= --private! -n|--lines= --json!"), "[BLOCK]", "list the page's requests, only failed ones with --failed, or print one with --request. cookies, authorization headers and request bodies take --private"),
+    ("page", "network"): (cmd_page_network, spec(SW, "--among= --failed! --reload! --request= --private! -n|--lines= --json!"), "[BLOCK]", "list the page's requests, only failed ones with --failed, or print one with --request. with it, --private prints the cookies, authorization headers, request bodies and secrets in addresses that are hidden otherwise"),
     ("page", "state"): (cmd_page_state, {}, "loading|ready|none", "for a program that shows pages: say what its page is doing"),
     ("app",): (cmd_app, {}, "[FOLDER]", "open the dactyl window"),
     ("cp",): (cmd_cp, spec("-r|--recursive! --progress! -s|--session="), "[-r] SOURCE... DEST", "copy files to or from the server's machine (:path is there) or another one (label:path)"),

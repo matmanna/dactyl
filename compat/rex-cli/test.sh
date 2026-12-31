@@ -552,11 +552,11 @@ print(weblinks.sockets() == {7: pane.runtime_dir() + "/7.sock"})
 rec = {"address": "t1", "pid": 7}
 print(weblinks.socket_of(rec, {7: "x"}), weblinks.socket_of({**rec, "address": "box/t1"}, {7: "x"}))
 rec = {"address": "t2", "pid": 8, "argv": ["/x/dactyl-browser", "devtools", "7"]}
-print(weblinks.page_behind(rec, {7: "x"}), weblinks.page_behind({**rec, "argv": ["/x/dactyl-browser", "http://7"]}, {7: "x"}))
+print(weblinks.page_behind(rec, {7: "x"}), weblinks.page_behind({**rec, "argv": ["/x/dactyl-browser", "http://7"]}, {7: "x"}), weblinks.page_behind({**rec, "argv": ["/x/dactyl-browser", "devtools", "\u00b2"]}, {7: "x"}))
 EOF
 )" "True
 x None
-x None"
+x None None"
 P_SAME="$(page "$D/wt/a/sub" "$SAME" same https://old.dev/)"
 P_FAR="$(page "$D/wt/b" "$FAR" far https://far.dev/)"
 listens same
@@ -603,6 +603,11 @@ AT "$HERE1" page network --request 2 --private >/dev/null
 eq "without --private" "$(tail -1 "$D/page/here" | J "d['private']")" "True"
 code "page network with a request that is not there" 1 AT "$HERE1" page network --request 9
 code "page network --request with a word" 2 AT "$HERE1" page network --request two
+TWO="$(printf '\302\262')"
+code "page network --request with a raised two" 2 AT "$HERE1" page network --request "$TWO"
+code "page network --lines with one" 2 AT "$HERE1" page network --lines "$TWO"
+code "page console --lines with none" 2 AT "$HERE1" page console --lines 0
+code "page devtools --ratio with one" 2 AT "$HERE1" page devtools --ratio "$TWO"
 code "page network --private alone" 2 AT "$HERE1" page network --private
 eq "page devtools closes them" "$(AT "$HERE1" page devtools)$(tail -1 "$D/page/here" | J "d")" "{'do': 'devtools'}"
 eq "page devtools that did not open" "$(AT "$HERE1" page devtools "$P_FAR" 2>&1)" 'Error: no\x1b[2J devtools'

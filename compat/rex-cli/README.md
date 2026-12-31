@@ -63,7 +63,9 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `page console` prints the newest 50 messages with their place in the source. `-n` takes up to 200, `--errors` leaves only errors and warnings
   - `page network` lists requests, `--failed` only those that failed. `--reload` loads the page again first, which records all of them
   - `page network --request N` prints one request with its headers and the response's body
-  - the values of cookie, authorization and similar headers, and request bodies, read `(hidden)` without `--private`. addresses and response bodies are printed as they are
+  - without `--private` these read `(hidden)`: the values of cookie, authorization and similar headers, request bodies, and in an address the name and password, the values of parameters such as `token`, `code` or `key`, and what follows the `#` unless it is a route such as `#/rooms`
+    - `--private` goes with `--request N`. for a request without a number, `--reload` first. addresses in `page console` and the page's own address in `--json` stay hidden
+    - response bodies and the text of console messages are printed as they are
   - `--json` for both
 - `open URL` follows `links` while the window is open, and uses `REX_OPENER`, else `xdg-open` (`open` on macos), when it is not. `--among` is for the window: it prints what to do as json
 - `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema

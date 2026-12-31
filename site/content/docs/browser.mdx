@@ -159,7 +159,7 @@ dactyl page screenshot --full -o page.png
 
 the browser's own devtools, in a pane to the right of the page: console, network, elements with styles, sources and the rest.
 
-- open them with <Keys>f12</Keys> in the page, the `</>` button in its row, or `Toggle devtools` in the command palette and the pane's menus. the same again closes them
+- open them with <Keys>f12</Keys> in the page, the `</>` button in its row, `Toggle devtools` in the command palette and the pane's menus, or `dactyl page devtools` in a terminal. the same again closes them
 - they stay with the page through a reload and a new address, and change with the browser's tabs
 - they close when the page's pane does
 - a browser from before this was possible says so in the pane. a newer version of it works
@@ -173,10 +173,12 @@ dactyl page network --request 5
 ```
 
 - `console` prints the newest 50 messages, with the file and line each came from
-- `network` lists the requests that were recorded. `--reload` loads the page again first, so all of them are. `--failed` leaves only the failed ones
+- `network` lists the requests that were recorded. `--reload` loads the page again first, so all of the page's own are. `--failed` leaves only the failed ones
+- both leave out frames that show another site. devtools have those too
 - `--request` prints one request with its headers and what the server answered
-- cookies, authorization headers and what the page sent read `(hidden)` unless you add `--private`
-- addresses, answers and console messages are printed as they are, so a secret in one of those reaches the agent
+- cookies, authorization headers and what the page sent read `(hidden)`. so do the parts of an address that sign you in: a password, parameters such as `token`, `code` or `key`, and what follows the `#`, except a route such as `#/rooms`
+  - to see them, add `--private` to `--request`: `dactyl page network --request 5 --private`. a request without a number gets one after `--reload`
+- answers and the text of console messages are printed as they are, so a secret in one of those reaches the agent
 
 ## page tools of your own
 

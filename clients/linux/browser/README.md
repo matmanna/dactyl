@@ -59,7 +59,8 @@ _web pages in a pane, next to the terminals that serve them_
   - `dactyl page console` prints the newest messages of the console with their place in the source
   - `dactyl page network` lists the requests, `--request N` prints one of them, and `--reload` loads the page again to record all of them
   - control characters are taken out of what a page wrote, and a message cannot start a line of its own
-  - cookie and authorization headers and request bodies read `(hidden)` without `--private`
+  - cookie and authorization headers, request bodies, and the parts of an address that sign someone in (a password, `?token=...`, what follows `#`) read `(hidden)`. `--request N --private` prints them for one request
+  - response bodies and the text of console messages are printed as they are
 - your own page tools: a javascript file each, in `~/.config/dactyl/page-tools/`
 - a page's own copy button fills your clipboard, for five seconds after a press or a key in the page
 - pages see an ordinary chrome: headless chromium names itself `HeadlessChrome`, and some sites then serve an empty page, so that word is taken out of the user agent
@@ -82,7 +83,7 @@ _web pages in a pane, next to the terminals that serve them_
 
 - dactyl's window takes alt-left, alt-right, ctrl-pageup and ctrl-pagedown for its own panes and tabs, so by default they do not reach the browser there
   - removing them in settings > keyboard gives them to the browser, and to every other program in a terminal
-- in the devtools pane f12, ctrl-w and ctrl-q close it, and every other key goes to the devtools
+- in the devtools pane f12, ctrl-w and ctrl-q close it, ctrl-shift-i too once the window's shortcut for it is removed, and every other key goes to the devtools
 - `ctrl-w` and `ctrl-q` close the pane only when it was opened for the browser. a browser started in a shell gives the shell back
 - every other key goes to the page
 - text pasted into the pane is typed into the page

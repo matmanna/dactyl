@@ -7,14 +7,17 @@ import base64
 import json
 import re
 import time
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 import pagetools
 import termio
 
 LINES, REQUESTS = 1000, 500
-# characters: of one message, of a body, of an answer
-LONG, BODY, ANSWER = 2000, 20000, 400000
+# characters of one message, and of a body
+LONG, BODY = 2000, 20000
+# bytes of json: of an answer's rows, and of one request's headers each way. a command reads at most 4 MiB
+ANSWER, HEADERS = 3 << 20, 1 << 20
+HIDDEN = "(hidden)"
 # seconds a log goes on after the last command that read it, with no devtools
 KEEP = 60
 # seconds: for a page that was reloaded to come to rest, and how long without a request that is
@@ -22,16 +25,64 @@ SETTLE, QUIET = 10, 0.5
 MOST = 200
 BUFFER = 10 << 20
 LEVELS = {"error": "error", "assert": "error", "warning": "warning", "info": "info", "debug": "debug", "verbose": "debug"}
-PRIVATE = re.compile(r"cookie|authori[sz]ation|token|secret|password|session|api-?key|credential", re.I)
+PRIVATE = re.compile(r"cookie|authori[sz]ation|token|secret|passw(?:or)?d|passphrase|passcode|session|(?:api|access|private|auth)[-_]?key|credential|signature|assertion|samlresponse"
+                     r"|(?<![a-z])(?:auth|bearer|code|jwt|key|otp|pass|pin|pwd|sid|sig|ticket)(?![a-z])", re.I)
 RESOURCES = """JSON.stringify([...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")].slice(-%d).map((e) => ({
   url: e.name, type: e.initiatorType, status: e.responseStatus || null, size: e.transferSize || null, ms: Math.round(e.duration)})))"""
 
 
-def place(url, line, column):
+def pair(text):
+    """a name=value of an address, without the value when the name says it signs someone in, or an address in the value does"""
+    name, equals, value = text.partition("=")
+    if not value:
+        return text
+    if not PRIVATE.search(unquote_plus(name)):
+        inner = value
+        # one address in another is encoded once more each time
+        for _ in range(3):
+            if re.search("//[^/?#]*@", inner) or any(each and PRIVATE.search(n) for n, _, each in (p.partition("=") for p in re.split("[?&#;]", inner))):
+                break
+            inner, before = unquote_plus(inner), inner
+            if inner == before:
+                return text
+        else:
+            return text
+    return name + equals + HIDDEN
+
+
+def pairs(text):
+    return re.sub("[^&;]+", lambda m: pair(m[0]), text)
+
+
+def address(url, private=False):
+    """an address for a command to print. what signs someone in is left out: the name and password, the values of
+    parameters that are named after it, and what follows the # unless that is a route of the page"""
+    if private:
+        return url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    who, at, host = parts.netloc.rpartition("@")
+    path, semicolon, more = parts.path.partition(";")
+    route, question, asked = parts.fragment.partition("?")
+    if parts.fragment and not (route.startswith(("/", "!/")) and "=" not in route):
+        after = HIDDEN
+    else:
+        after = route + question + pairs(asked)
+    return urlunsplit(parts._replace(netloc=HIDDEN + at + host if at else host, path=path + semicolon + pairs(more), query=pairs(parts.query), fragment=after))
+
+
+def addresses(text):
+    """a header's value, with the addresses in it as above"""
+    return re.sub(r"""(?:[a-z][a-z0-9+.-]*:/)?/[^\s<>"']*[?#;@][^\s<>"']*""", lambda m: address(m[0]), text, flags=re.I)
+
+
+def place(url, line, column, private=False):
     """where in the page's source: the counts start at 1, and chromium's at 0"""
     if not url:
         return ""
-    return pagetools.address(url) + (f":{line + 1}" + (f":{column + 1}" if column is not None else "") if line is not None else "")
+    return address(url, private) + (f":{line + 1}" + (f":{column + 1}" if column is not None else "") if line is not None else "")
 
 
 def short(value, inside=False):
@@ -203,7 +254,7 @@ class Log:
         self.count += 1
         initiator = p.get("initiator") or {}
         frame = next(iter((initiator.get("stack") or {}).get("callFrames") or []), None)
-        started = place(frame["url"], frame.get("lineNumber"), frame.get("columnNumber")) if frame else place(initiator.get("url"), initiator.get("lineNumber"), None)
+        started = (frame["url"], frame.get("lineNumber"), frame.get("columnNumber")) if frame else (initiator.get("url"), initiator.get("lineNumber"), None)
         self.requests[ident] = {
             "number": self.count, "id": ident, "url": asked["url"] + asked.get("urlFragment", ""), "method": asked.get("method", ""), "type": p.get("type", ""),
             "started_by": started, "began": p["timestamp"], "sent": asked.get("headers", {}), "posts": bool(asked.get("hasPostData")), "post": asked.get("postData"),
@@ -281,11 +332,8 @@ class Log:
                 if line["args"] is not None:
                     line["text"], line["args"] = formatted(line["args"]), None
                 out.append({"level": line["level"], "text": cut(pagetools.readable(line["text"]), LONG), "at": pagetools.readable(line["at"])[:500], "time": round(line["time"])})
-            older = len(lines) - len(kept) + self.dropped
-            while len(out) > 1 and sum(len(o["text"]) + len(o["at"]) + 60 for o in out) > ANSWER:
-                del out[0]
-                older += 1
-            reply({"ok": True, "url": pagetools.address(self.tab.url), "messages": out, "older": older})
+            fit = fitting(out)
+            reply({"ok": True, "url": shown_address(self.tab.url), "messages": fit, "older": len(lines) - len(fit) + self.dropped})
 
         for line in kept:
             for value in line["args"] or ():
@@ -301,17 +349,13 @@ class Log:
         rows = [r for r in self.requests.values() if not asked.get("failed") or r["wrong"] or (r["status"] or 0) >= 400]
         rows.sort(key=lambda r: r["number"])
         kept = rows[-amount(asked):]
-        out = [self.row(r) for r in kept]
-        older = len(rows) - len(kept) + self.lost
-        while len(out) > 1 and sum(len(r["url"]) + 200 for r in out) > ANSWER:
-            del out[0]
-            older += 1
-        reply({"ok": True, "url": pagetools.address(self.tab.url), "requests": out, "older": older, "whole": self.whole})
+        fit = fitting([self.row(r) for r in kept])
+        reply({"ok": True, "url": shown_address(self.tab.url), "requests": fit, "older": len(rows) - len(fit) + self.lost, "whole": self.whole})
 
-    def row(self, r):
+    def row(self, r, private=False):
         return {"number": r["number"], "method": pagetools.readable(r["method"])[:20], "status": r["status"], "type": r["type"].lower(), "size": round(r["size"]),
                 "ms": round((r["done"] - r["began"]) * 1000) if r["done"] else None, "failed": pagetools.readable(r["wrong"]) if r["wrong"] else None,
-                "cached": r["cached"], "url": pagetools.readable(cut(pagetools.address(r["url"]), LONG))}
+                "cached": r["cached"], "url": shown_address(r["url"], private)}
 
     def request(self, asked, reply):
         """one request. what signs the person in is left out, and says so, unless it was asked for"""
@@ -320,7 +364,7 @@ class Log:
         if not r:
             return reply({"ok": False, "why": f"there is no request {asked.get('number')}"})
         private = asked.get("private") is True
-        found = {**self.row(r), "said": pagetools.readable(r["said"])[:200], "mime": pagetools.readable(r["mime"])[:200], "started_by": pagetools.readable(r["started_by"])[:500],
+        found = {**self.row(r, private), "said": pagetools.readable(r["said"])[:200], "mime": pagetools.readable(r["mime"])[:200], "started_by": pagetools.readable(place(*r["started_by"], private))[:500],
                  "request_headers": headers(r["sent"], private), "response_headers": headers(r["got"], private),
                  "request_body": None, "response_body": None, "hidden": not private}
 
@@ -376,11 +420,36 @@ def amount(asked):
     return min(max(count, 1), MOST) if type(count) is int else 50
 
 
+def shown_address(url, private=False):
+    return pagetools.readable(cut(address(url, private), LONG))
+
+
+def weight(value):
+    """bytes on the socket, where a character can take twelve"""
+    return len(json.dumps(value))
+
+
+def fitting(rows):
+    """the newest of them that fit in one answer"""
+    left = ANSWER
+    for n in range(len(rows) - 1, -1, -1):
+        left -= weight(rows[n]) + 2
+        if left < 0:
+            return rows[n + 1:]
+    return rows
+
+
 def headers(found, private):
-    out = {}
-    for name, value in list(found.items())[:100]:
-        name = pagetools.readable(str(name))[:200]
-        out[name] = "(hidden)" if not private and PRIVATE.search(name) else cut(pagetools.readable(str(value)), LONG)
+    out, left = {}, HEADERS
+    for n, (name, value) in enumerate(found.items()):
+        name, value = pagetools.readable(str(name))[:200], cut(pagetools.readable(str(value)), LONG)
+        if not private:
+            value = HIDDEN if PRIVATE.search(name) else addresses(value)
+        left -= weight(name) + weight(value) + 4
+        if left < 0 or n == 100:
+            out["..."] = f"{len(found) - n} more headers"
+            break
+        out[name] = value
     return out
 
 
@@ -446,5 +515,5 @@ def from_page(text):
         if web and isinstance(e.get("ms"), (int, float)):
             rows.append({"number": None, "method": None, "status": e.get("status") if isinstance(e.get("status"), int) else None, "type": pagetools.readable(str(e.get("type") or ""))[:30],
                          "size": e.get("size") if isinstance(e.get("size"), int) else 0, "ms": e["ms"], "failed": None, "cached": False,
-                         "url": pagetools.readable(cut(pagetools.address(e["url"]), LONG))})
+                         "url": shown_address(e["url"])})
     return rows

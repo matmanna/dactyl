@@ -244,9 +244,13 @@ def socket_of(rec, socks):
 def page_behind(rec, socks):
     """the socket of the page that this terminal shows the devtools of"""
     argv = rec.get("argv") or []
-    if len(argv) == 3 and os.path.basename(argv[0]) == "dactyl-browser" and argv[1] == "devtools" and argv[2].isdigit() and "/" not in str(rec.get("address")):
+    if len(argv) == 3 and os.path.basename(argv[0]) == "dactyl-browser" and argv[1] == "devtools" and re.fullmatch("[0-9]{1,10}", argv[2]) and "/" not in str(rec.get("address")):
         return socks.get(int(argv[2]))
     return None
+
+
+# bytes of an answer. the browser's pagelog.py keeps its own below that
+MOST = 4 << 20
 
 
 def ask(name, request, wait=3):
@@ -258,7 +262,7 @@ def ask(name, request, wait=3):
             s.sendall(json.dumps(request).encode() + b"\n")
             s.settimeout(wait)
             with s.makefile("rb") as f:
-                reply = json.loads(f.readline(4 << 20) or b"null")
+                reply = json.loads(f.readline(MOST) or b"null")
         except (OSError, ValueError):
             return None
     return reply if isinstance(reply, dict) else None

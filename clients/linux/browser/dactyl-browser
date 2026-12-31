@@ -1695,10 +1695,11 @@ class DevtoolsPane(Browser):
     def event(self, e):
         method, p = e["method"], e.get("params", {})
         if method == "Dactyl.failed":
-            self.why, self.redraw = p["why"], True
+            self.why = p["why"]
+            self.show(None)
         elif method == "Dactyl.show":
             self.tabs = [t for t in self.tabs if t.target in p["all"]]
-            self.about, self.redraw = p["title"], True
+            self.about, self.why, self.redraw = p["title"], None, True
             if p["front"] not in [t.target for t in self.tabs]:
                 new = Tab(p["front"], devtools.SCHEME)
                 self.tabs.append(new)
@@ -1877,7 +1878,7 @@ def main(argv):
             return 2
         return 0 if hand_over(url, pid) else 3
     if argv and argv[0] == "devtools":
-        if len(argv) != 2 or not argv[1].isdigit():
+        if len(argv) != 2 or not re.fullmatch("[0-9]{1,10}", argv[1]):
             sys.stderr.write("dactyl-browser: devtools takes the process id of a running browser\n")
             return 2
         if not (os.isatty(0) and os.isatty(1)):

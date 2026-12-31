@@ -417,6 +417,8 @@ import json  # noqa: E402
 import socket  # noqa: E402
 import devtools  # noqa: E402
 import pagelog  # noqa: E402
+sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../compat/rex-cli"))
+import weblinks  # noqa: E402
 
 asked_of = []
 
@@ -495,6 +497,46 @@ for n in range(pagelog.REQUESTS + 5):
     requested(log, f"N{n}", "http://127.0.0.1:3000/n")
 check("the requests that are kept are bounded", (len(log.requests), answer(log.network, count=1)["older"]), (pagelog.REQUESTS, pagelog.REQUESTS + 6))
 check("another page's requests start anew", (requested(log, "E", "http://127.0.0.1:3000/b", type="Document", frameId="F", loaderId="E"), [r["number"] for r in answer(log.network)["requests"]])[1], [1])
+secrets = {
+    "http://a/x?access_token=one&page=2": "http://a/x?access_token=(hidden)&page=2",
+    "http://a/cb?code=one&state=ok;sig=two": "http://a/cb?code=(hidden)&state=ok;sig=(hidden)",
+    "http://a/x?user%5Bpass%77ord%5D=one": "http://a/x?user%5Bpass%77ord%5D=(hidden)",
+    "http://me:one@a/x": "http://(hidden)@a/x",
+    "http://a/x#id_token=one": "http://a/x#(hidden)",
+    "http://a/x#one": "http://a/x#(hidden)",
+    "http://a/#/rooms?key=one&day=2": "http://a/#/rooms?key=(hidden)&day=2",
+    "http://a/x;jsessionid=one?b=1": "http://a/x;jsessionid=(hidden)?b=1",
+    "http://a/x?next=http%3A%2F%2Fb%2Fcb%3Fcode%3Done": "http://a/x?next=(hidden)",
+    "http://a/x?next=http%253A%252F%252Fme%253Aone%2540b": "http://a/x?next=(hidden)",
+    "/cb?code=one": "/cb?code=(hidden)"}
+check("what signs a person in stays out of an address", [pagelog.address(url) for url in secrets], list(secrets.values()))
+plain = ["http://a/keys/x?sort_by=author&monkey=1&zip=%C3%A9&a=b=c", "http://a/#/rooms/2", "http://a/x?q=http%3A%2F%2Fb%2F%40me", "data:text/plain;base64,aGk="]
+check("the rest of an address is as it was", [pagelog.address(url) for url in plain], plain)
+check("and all of it with --private", [pagelog.address(url, True) for url in secrets], list(secrets))
+check("the page's own list has none either", [r["url"] for r in pagelog.from_page(json.dumps([{"url": url, "ms": 1} for url in secrets if url[0] != "/"]))], [url for url in secrets.values() if url[0] != "/"])
+
+log = recorded()
+log.tab.url = "http://127.0.0.1:3000/?token=one"
+requested(log, "Q", "http://127.0.0.1:3000/go?token=one", initiator={"url": "http://127.0.0.1:3000/a.js?key=one", "lineNumber": 1})
+requested(log, "Q", "http://127.0.0.1:3000/cb?code=one", redirectResponse={"status": 302, "headers": {"Location": "/cb?code=one", "Link": "</a.css?sig=one>; rel=preload", "X-Auth-Key": "one", "Vary": "*/*;q=1"}})
+hears(log, "Runtime.consoleAPICalled", type="log", args=[text("hello")], stackTrace={"callFrames": [{"url": "http://127.0.0.1:3000/a.js?key=one", "lineNumber": 4, "columnNumber": 2}]})
+check("nor do the lists, a redirect and the page's address", "one" in json.dumps([answer(log.network), answer(log.console)]), False)
+check("nor one request, until it is asked for", [json.dumps(answer(log.request, number=1, private=private)).count("one") for private in (False, True)], [0, 6])
+check("a header that is no address stays", answer(log.request, number=1)["request"]["response_headers"]["Vary"], "*/*;q=1")
+
+check("a command reads all that an answer may have", (weblinks.MOST > pagelog.ANSWER + (1 << 16), weblinks.MOST > 2 * pagelog.HEADERS + 24 * pagelog.BODY + (1 << 17)), (True, True))
+log = recorded()
+for n in range(pagelog.MOST):
+    hears(log, "Runtime.consoleAPICalled", type="log", args=[text("\U0001f6a2" * 5000)])
+many = answer(log.console, count=pagelog.MOST)
+check("and an answer is bounded by its bytes", (len(json.dumps(many)) < weblinks.MOST, len(many["messages"]) + many["older"], many["older"] > 0), (True, pagelog.MOST, True))
+wide = pagelog.headers({f"h{n}": "\U0001f6a2" * 5000 for n in range(100)}, False)
+check("so are headers, which say how many are left out", (len(json.dumps(wide)) <= pagelog.HEADERS + 100, wide["..."]), (True, f"{101 - len(wide)} more headers"))
+kept = []
+tools = devtools.Devtools(None)
+tools.listed(SimpleNamespace(url="http://a/"), None, {"count": pagelog.MOST}, {"result": {"value": json.dumps([{"url": "http://a/" + "\U0001f6a2" * 5000, "ms": 1}] * pagelog.MOST)}}, kept.append)
+check("and the page's own list", (len(json.dumps(kept[0])) < weblinks.MOST, len(kept[0]["requests"]) + kept[0]["older"]), (True, pagelog.MOST))
+
 check("a page's own list is not taken at its word", pagelog.from_page(json.dumps([{"url": "javascript:x", "ms": 1}, {"url": "http://a/\x1b[2J", "type": "img\x07", "status": "200", "size": {}, "ms": 2}])),
       [{"number": None, "method": None, "status": None, "type": "img", "size": 0, "ms": 2, "failed": None, "cached": False, "url": "http://a/[2J"}])
 
@@ -519,8 +561,35 @@ ours, theirs = socket.socketpair()
 tools.join(ours)
 theirs.recv(100)
 host.send = lambda method, params=None, *a, then=None, **k: then and then(None, {"message": "'Target.openDevTools' wasn't found"})
-tools.open_for(SimpleNamespace(target="OLD", session="S", frame="F", url="http://a/"))
-check("a chromium that cannot show them says so in the pane", json.loads(theirs.recv(1000).strip(b"\0")), {"method": "Dactyl.failed", "params": {"why": devtools.TOO_OLD}})
+theirs.setblocking(False)
+
+
+def told(page):
+    """what the pane hears when this page comes to the front"""
+    host.tab, host.at = page, page.target
+    tools.poll(1.0)
+    tools.poll(2.0)
+    try:
+        return [json.loads(m) for m in theirs.recv(1 << 16).split(b"\0") if m]
+    except BlockingIOError:
+        return []
+
+
+old, new = (SimpleNamespace(target=name, session="S", frame="F", url="http://a/", title=name) for name in ("OLD", "NEW"))
+wrong = {"method": "Dactyl.failed", "params": {"why": devtools.TOO_OLD}}
+told(old)
+check("a chromium that cannot show them says so in the pane", (tools.failed, tools.told), ({"OLD"}, {"front": None, "why": devtools.TOO_OLD}))
+host.send = lambda method, params=None, *a, then=None, **k: then and then({"targetId": "FRONT2"} if method == "Target.openDevTools" else None, None)
+works = told(new)
+check("only for the page it was about", ([m["method"] for m in works], told(old), told(new)), (["Dactyl.show"], [wrong], works))
+beside = browser(framed=True, shown=1, sharp=False, why=None, about="", tools=SimpleNamespace(cancel=lambda why: None), fit=lambda tab: None, clear_page=lambda: sent.append("cleared"))
+beside.__class__ = pane.DevtoolsPane
+beside.event(works[0])
+beside.event(wrong)
+failing = (beside.why, beside.tab)
+sent.clear()
+beside.event(works[0])
+check("and the text goes when devtools show again", (failing, beside.why, beside.at, "cleared" in sent), ((devtools.TOO_OLD, None), None, "FRONT2", True))
 theirs.sendall(b"{}\0")
 tools.ready()
 check("a pane that says nonsense is let go", tools.on, False)
