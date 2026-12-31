@@ -12,10 +12,10 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -361,6 +361,15 @@ def consoles():
         if user32.IsWindowVisible(ctypes.c_void_p(window)):
             found.add(window)
     return found
+
+
+def scratch(letter):
+    """a new folder in the account's own profile: dactyl-core brings programs back only when its state is there"""
+    # python's mkdtemp lets in administrators and the owner, which for an administrator's folder is that group:
+    # the same account without those rights is locked out. mkdir takes the access of the profile
+    folder = pathlib.Path.home() / f"{letter}{secrets.token_hex(4)}"
+    folder.mkdir()
+    return folder.resolve()
 
 
 def held(path):
@@ -728,7 +737,7 @@ def main():
             os.environ["WITHOUT_RIGHTS"] = "1"
             print(f"\n==== {name}, without administrator rights", flush=True)
             # its files go through the profile, where this account can write without those rights too
-            summary, mine = os.environ.pop("GITHUB_STEP_SUMMARY", None), pathlib.Path(tempfile.mkdtemp(prefix="o", dir=pathlib.Path.home()))
+            summary, mine = os.environ.pop("GITHUB_STEP_SUMMARY", None), scratch("o")
             try:
                 code = unelevated([sys.executable, "-X", "utf8", pathlib.Path(__file__).resolve(), new, old, mine, name])
                 check("the part without administrator rights passes", code == 0, f"exit {code}")
@@ -741,8 +750,7 @@ def main():
                 shutil.copytree(mine, out, dirs_exist_ok=True)
                 shutil.rmtree(mine, ignore_errors=True)
             continue
-        # inside the account's own profile: dactyl-core brings programs back only when its state is there
-        folder = pathlib.Path(tempfile.mkdtemp(prefix="d", dir=pathlib.Path.home())).resolve()
+        folder = scratch("d")
         (out / name).mkdir(parents=True, exist_ok=True)
         print(f"\n==== {name}", flush=True)
         host = None
