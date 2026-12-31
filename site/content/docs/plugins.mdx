@@ -118,7 +118,7 @@ plugins, blocks and `init.lua` run lua in its own process, with limits. they cat
 
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
-- the lua process: no forking, limits on memory, cpu time, file size and calls
+- the lua process: no forking, limits on memory, cpu time, file size and calls. macos has no memory limit
 - in a transient systemd user scope when there is one to ask
 - [defaults and how to change them](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/README.md#safety)
 

@@ -21,7 +21,7 @@ description: every shortcut in the recommended setup, and how to change them
 | settings | <Keys>ctrl-,</Keys> |  |
 | keyboard shortcuts | <Keys>ctrl-shift-/</Keys> | settings > keyboard: see and change every key |
 | dismiss notice | <Keys>ctrl-alt-.</Keys> | closes the notifications on screen |
-| toggle full screen | <Keys>ctrl-alt-shift-f</Keys> | asks the window manager: niri, Hyprland, sway, or `wmctrl` on others |
+| toggle full screen | <Keys>ctrl-alt-shift-f</Keys> | on linux it asks the window manager: niri, Hyprland, sway, or `wmctrl` on others. works on windows, not on macos |
 | diagnostics | <Keys>ctrl-shift-,</Keys> | errors, versions, dactyl-core machines and the end of the log |
 | close window | <Keys>ctrl-alt-shift-w</Keys> | asks first unless set to never. closing the window quits on linux; terminals keep running |
 | install update | <Keys>ctrl-alt-shift-u</Keys> | asks first. restarts into the downloaded update. with none downloaded, it starts the download |
@@ -127,7 +127,9 @@ description: every shortcut in the recommended setup, and how to change them
 
 - lists the files, folders and links on the focused terminal's screen, and in the selection when there is one. only paths that exist are listed
 - <Keys>up</Keys> and <Keys>down</Keys> move, the right side previews the first 40 lines or the folder's entries, <Keys>enter</Keys> opens the item, <Keys>esc</Keys> closes
-- web links open in the [browser pane](/browser#links) or where you chose, everything else with `xdg-open`
+- web links open in the [browser pane](/browser#links) or where you chose, everything else with `xdg-open` on linux and `open` on macos
+  - on macos an app, a script or another program is shown in finder and not started
+  - on windows a file is shown selected in its folder in explorer, and a folder opens there
 - in a session on another machine the files are looked up and previewed there; <Keys>enter</Keys> opens only links. a Rex server's files are not listed
 
 ## key sequences and modes
@@ -170,7 +172,7 @@ description: every shortcut in the recommended setup, and how to change them
 | go to directory | folders of open panes and sessions, folders under the pane's folder, and zoxide's folders when zoxide is installed |
 | insert path | files in the pane's folder: what git tracks or would track in a repository, else everything four levels deep |
 
-- insert path needs `wl-copy`, `xclip` or `xsel`
+- on linux, insert path needs `wl-copy`, `xclip` or `xsel`
 
 ## copy mode
 

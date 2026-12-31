@@ -43,9 +43,9 @@ update it with `dactyl update`.
 
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
-~/.local/bin/dactyl-app
 ```
 
+- then open Dactyl from the Applications folder of your home, or with spotlight
 - apple silicon, and macos 12 or newer
 - it needs apple's command line tools (`xcode-select --install`), which bring python 3
 - it installs for one user
@@ -62,7 +62,7 @@ powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"
 
 - then open Dactyl from the Start menu
 - x86_64, and the OpenSSH client, for `ssh-keygen`
-- it brings the window and dactyl-core. `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane
+- it brings the window and dactyl-core. `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane. the ports list and desktop notifications are missing too
 
 </details>
 

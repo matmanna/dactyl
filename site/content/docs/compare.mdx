@@ -30,11 +30,11 @@ description: Herdr, Rex and Dactyl feature by feature
 | session switcher from the top bar | <S v="yes" /> | <S v="no" /> | <S v="yes" /> |
 | the Rex-like window | <S v="yes" /> | - | <S v="partial" /> |
 | program icons | <S v="yes" /> | - | <S v="yes" /> |
-| desktop notifications | <S v="yes" /> | - | <S v="partial" /> |
+| desktop notifications | <S v="yes" /> | - | <S v="yes" href="/settings#notifications" /> |
 | undo close | <S v="yes" /> | - | <S v="yes" href="/keys#undo-close-and-unread" /> |
 | link handling | <S v="yes" /> | - | <S v="partial" href="/browser#links" /> |
 | remote machines | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
-| port forwarding | <S v="yes" /> | <S v="partial" /> | <S v="partial" /> |
+| port forwarding | <S v="yes" /> | <S v="partial" /> | <S v="yes" href="/setups#ports" /> |
 | file upload, download and path picker | <S v="yes" /> | - | <S v="partial" href="/keys#go-to-directory-and-insert-path" /> |
 | linux desktop client | <S v="planned" /> | <S v="yes" /> | <S v="yes" /> |
 | macos desktop client | <S v="yes" /> | <S v="yes" /> | <S v="yes" /> |
@@ -54,8 +54,8 @@ description: Herdr, Rex and Dactyl feature by feature
 
 notes on the cells:
 
-- Dactyl on macos: it needs apple silicon, and `DACTYL_MACOS=1` in front of the installer's `sh`. the window opens with `dactyl-app`, not from the dock, and a click on a desktop notification does not open the terminal
-- Dactyl on windows: it needs x86_64. the installer brings the window and dactyl-core, and `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane
+- Dactyl on macos: it needs apple silicon, macos 12 or newer and apple's command line tools. `Dactyl.app` is in the Applications folder of your home, and opens from spotlight and the dock. it does not see the system's reduce motion setting
+- Dactyl on windows: it needs x86_64. the installer brings the window and dactyl-core, and `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane. the ports list and desktop notifications are missing too
 - Rex clients: mac and ios, and windows in beta for members of its Discord. [rex-rune](https://github.com/shuv1337/rex-rune) is an unofficial linux window by another developer. it connects to the Rex server, and is not part of Rex or of Dactyl
 - Dactyl phones: yes, with Herdr's official app. Rex's app can connect too: experimental, but yes ([how](/setups#a-phone)). a Dactyl phone app is planned
 - Rex server updates: a personal or login server's programs keep running through an upgrade. restarting a server ends them, and only programs that can resume come back
@@ -66,20 +66,20 @@ notes on the cells:
 - Herdr sidebar and activity: herdr-app has spaces and an agents sidebar with working, blocked, done and idle, laid out differently
 - Dactyl remote machines: `Add remote host` or `dactyl-core machine add` puts dactyl-core on a computer you reach over ssh. blocks and browser panes do not open there ([more](/setups#another-computer-over-ssh))
 - Rex servers: the Dactyl window can connect to one over ssh and show its sessions, tabs and splits ([setups](/setups#a-rex-server))
-- port forwarding: Dactyl's ports button lists what a session listens on and forwards a port from an ssh machine. nothing forwards the other way, to a remote machine. herdr-core 0.1.23 has no forward command; its newer source does
+- port forwarding: Dactyl's ports button and `dactyl forward` open a port of an ssh machine here, or a port of this computer there. a Herdr Network machine forwards one way only, from there to here. herdr-core 0.1.23 has no forward command; its newer source does
 - permissions: an app connected to Dactyl over mcp has its own token, for reading, typing or full access, and for the sessions you pick. phones and other clients have full access. Rex's docs list authorization as planned
 - scripting: Rex has lua; Herdr has the `hc` command, an openrpc schema and javascript mods
-- Dactyl cli: `dactyl` takes Rex's commands. of 208 commands and flags in its [parity list](https://github.com/matmanna/dactyl/blob/main/compat/rex-cli/PARITY.md), 143 work, 49 are partial and 16 are not possible yet. it is linked as `rex` too when no other `rex` is on `PATH`
-- Dactyl lua: of 303 rows in its [api list](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md), 190 work, 83 are partial, 19 are missing or not possible yet, 6 have no confirmed signature and 5 are Dactyl additions
+- Dactyl cli: `dactyl` takes Rex's commands. of 209 commands and flags in its [parity list](https://github.com/matmanna/dactyl/blob/main/compat/rex-cli/PARITY.md), 147 work, 46 are partial and 16 are not possible yet. it is linked as `rex` too when no other `rex` is on `PATH`
+- Dactyl lua: of 312 rows in its [api list](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md), 199 work, 89 are partial, 13 are missing or not possible yet, 6 have no confirmed signature and 5 are Dactyl additions
 - Dactyl shortcuts: 75 of Rex's 80 defaults are bound, listed in [keyboard shortcuts](/keys)
 - Rex telemetry: its privacy page says no usage analytics and no crash reporting of its own; update checks and the relay list fetch still connect out
 - licences: Herdr and dactyl-core are apache 2.0; the rest of the Dactyl repo is MIT; Rex's licence is not stated
 - the Rex-like window: sidebar rows, the top bar and pane headers are unfinished
 - resume settings: settings > terminal turns old screens and starting programs again on and off. rules are edited in the config file, and no page lists each pane's resume record
-- plugins: they load from the same repositories, as far as Dactyl has the calls they use. one that needs a build or brings its own installer is added by hand
+- plugins: they load from the same repositories, as far as Dactyl has the calls they use. for one that needs a build, `dactyl plugin add` in a terminal asks for the command and runs it once you say yes. one that brings its own installer is added by hand
 - desktop notifications: a click opens the agent's pane. on GNOME and KDE the window may stay behind the others
 - files: a local file dropped on a remote terminal is copied there, and `dactyl cp` copies both ways. the window has no download
-- links: ctrl-click on a web link opens it in a [browser pane](/browser) or your own browser. links that programs open by themselves go to your own browser
+- links: ctrl-click on a web link opens it in a [browser pane](/browser) or your own browser. links that programs open by themselves go to your own browser, and a program on another machine cannot open one here
 - the list started from [rex-rune](https://github.com/shuv1337/rex-rune), the unofficial linux window for Rex. Rex on a mac may differ
 
 planned in Dactyl, and not in Rex's docs: asking before a program starts again on a remote machine, a session history, and an audit log for every client. today only apps connected over mcp are logged.
