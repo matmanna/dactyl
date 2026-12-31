@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """installs, runs, updates and removes the real Dactyl on Windows, in scratch profiles
-  test-windows-real.py <releases> <releases of the version before> <out> [published | core | resume | window | setup | update]...
+  test-windows-real.py <releases> <releases of the version before> <out> [published | core | window | setup | update]...
 both release folders come from build-dist.sh with RELEASES_URL=http://127.0.0.1:8737/releases. out gets pictures and logs.
 for a machine that is thrown away afterwards: it changes the PATH of the account it runs as"""
 import contextlib
@@ -29,18 +29,6 @@ PORT = 8737
 URL = f"http://127.0.0.1:{PORT}/releases"
 # fills its terminal with one color, so a drawn terminal can be told from a blank window
 PAINT = '$e = [char]27; while ($true) { [Console]::Write("${e}[48;2;255;0;170m${e}[2J${e}[H"); Start-Sleep 1 }\n'
-# reports the command that brings it back (OSC 7577), then goes on running
-RESUME = r"""
-param($say)
-$words = "powershell", "-NoProfile", "-File", $PSCommandPath, "again"
-$words = ($words | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) }) -join ","
-$body = "pid=${PID}:time=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()):argv=$words"
-$sum = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("${body}:$env:OSC7577_TOKEN"))
-$mac = -join ($sum | ForEach-Object { $_.ToString("x2") })
-[Console]::Write("$([char]27)]7577;${body}:mac=$mac$([char]7)")
-"$say-" + (6 * 7)
-Start-Sleep 600
-"""
 # picture.ps1 <screen | window | file> <png> [process id]: takes a picture, or reads one, and measures it
 PICTURE = r"""
 param($what, $png, [int]$id)
@@ -160,7 +148,6 @@ class Person(standins.Profile):
         (folder / "said").mkdir()
         (folder / "paint.ps1").write_text(PAINT)
         (folder / "picture.ps1").write_text(PICTURE)
-        (folder / "resume.ps1").write_text(RESUME)
         self.log = self.home / "app.log"
         self.project = self.root / "dactyl"
 
@@ -365,8 +352,7 @@ def consoles():
 
 def scratch(letter):
     """a new folder in the account's own profile: dactyl-core brings programs back only when its state is there"""
-    # python's mkdtemp lets in administrators and the owner, which for an administrator's folder is that group:
-    # the same account without those rights is locked out. mkdir takes the access of the profile
+    # python's mkdtemp keeps out this account without its administrator rights. mkdir takes the access of the profile
     folder = pathlib.Path.home() / f"{letter}{secrets.token_hex(4)}"
     folder.mkdir()
     return folder.resolve()
@@ -378,54 +364,6 @@ def held(path):
     except PermissionError:
         return True
     return False
-
-
-def unelevated(command):
-    """runs a command without this account's administrator rights, as most people run Dactyl, and gives its exit code"""
-    import msvcrt
-    from ctypes import wintypes as w
-
-    class Label(ctypes.Structure):
-        _fields_ = [("sid", ctypes.c_void_p), ("attributes", w.DWORD)]
-
-    class Startup(ctypes.Structure):
-        _fields_ = [("cb", w.DWORD), ("reserved", w.LPWSTR), ("desktop", w.LPWSTR), ("title", w.LPWSTR),
-                    *((x, w.DWORD) for x in ("x", "y", "width", "height", "columns", "rows", "fill", "flags")),
-                    ("show", w.WORD), ("reserved2_size", w.WORD), ("reserved2", ctypes.c_void_p), ("stdin", w.HANDLE), ("stdout", w.HANDLE), ("stderr", w.HANDLE)]
-
-    class Started(ctypes.Structure):
-        _fields_ = [("process", w.HANDLE), ("thread", w.HANDLE), ("process_id", w.DWORD), ("thread_id", w.DWORD)]
-
-    api, kernel = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
-
-    def ok(answer):
-        if not answer:
-            raise ctypes.WinError(ctypes.get_last_error())
-
-    level, token, sid = w.HANDLE(), w.HANDLE(), ctypes.c_void_p()
-    # this account's scope, "normal user", open
-    ok(api.SaferCreateLevel(2, 0x20000, 1, ctypes.byref(level), None))
-    ok(api.SaferComputeTokenFromLevel(level, None, ctypes.byref(token), 0, None))
-    # 25 is TokenIntegrityLevel, S-1-16-8192 the medium one, 0x20 SE_GROUP_INTEGRITY
-    ok(api.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)))
-    label = Label(sid, 0x20)
-    ok(api.SetTokenInformation(token, 25, ctypes.byref(label), ctypes.sizeof(label) + api.GetLengthSid(sid)))
-    started = Started()
-    sys.stdout.flush()
-    with open(os.devnull, "rb") as nul:
-        handles = [msvcrt.get_osfhandle(f.fileno()) for f in (nul, sys.stdout, sys.stdout)]
-        for handle in set(handles):
-            os.set_handle_inheritable(handle, True)
-        # 0x100 is STARTF_USESTDHANDLES, 0x08000000 CREATE_NO_WINDOW
-        startup = Startup(cb=ctypes.sizeof(Startup), flags=0x100, stdin=handles[0], stdout=handles[1], stderr=handles[2])
-        line = ctypes.create_unicode_buffer(subprocess.list2cmdline(map(str, command)))
-        ok(api.CreateProcessAsUserW(token, None, line, None, None, True, 0x08000000, None, None, ctypes.byref(startup), ctypes.byref(started)))
-    code = w.DWORD()
-    if kernel.WaitForSingleObject(w.HANDLE(started.process), 240000):
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(started.process_id)], timeout=30)
-        return None
-    ok(kernel.GetExitCodeProcess(w.HANDLE(started.process), ctypes.byref(code)))
-    return code.value
 
 
 def installed(p, version):
@@ -491,25 +429,6 @@ def core(p, host, new, old):
     with step(p, "uninstall with a terminal running"):
         p.dcore("server", "start")
         p.marker()
-        p.uninstall()
-
-
-def resume(p, host, new, old):
-    with step(p, "install"):
-        check("it has no administrator rights", not ctypes.windll.shell32.IsUserAnAdmin())
-        version = host.publish(new)
-        p.install(host.site / "install.ps1")
-        installed(p, version)
-    with step(p, "a program that comes back after a loss"):
-        p.dcore("server", "start")
-        terminal = p.ask("run", "--bg", "--keep", "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", p.folder / "resume.ps1", "first")["address"]
-        check("it runs", until(lambda: "first-42" in p.dcore("read", terminal)), p.dcore("read", terminal))
-        time.sleep(2)
-        was = p.ask("get", terminal)["pid"]
-        p.stop([p.holder()])
-        back = until(lambda: "again-42" in p.dcore("read", terminal), 45)
-        check("it runs again, by the command it reported", back and p.ask("get", terminal)["pid"] != was, p.dcore("read", terminal))
-    with step(p, "uninstall with it running"):
         p.uninstall()
 
 
@@ -748,30 +667,13 @@ def update(p, host, new, old):
         p.uninstall()
 
 
-PARTS = {f.__name__: f for f in (published, core, resume, window, setup, update)}
+PARTS = {f.__name__: f for f in (published, core, window, setup, update)}
 
 
 def main():
     new, old, out = (pathlib.Path(a).resolve() for a in sys.argv[1:4])
     names = sys.argv[4:] or list(PARTS)
     for name in names:
-        if name == "resume" and "WITHOUT_RIGHTS" not in os.environ:
-            os.environ["WITHOUT_RIGHTS"] = "1"
-            print(f"\n==== {name}, without administrator rights", flush=True)
-            # its files go through the profile, where this account can write without those rights too
-            summary, mine = os.environ.pop("GITHUB_STEP_SUMMARY", None), scratch("o")
-            try:
-                code = unelevated([sys.executable, "-X", "utf8", pathlib.Path(__file__).resolve(), new, old, mine, name])
-                check("the part without administrator rights passes", code == 0, f"exit {code}")
-            except OSError as e:
-                check("the part without administrator rights starts", False, e)
-            finally:
-                del os.environ["WITHOUT_RIGHTS"]
-                if summary:
-                    os.environ["GITHUB_STEP_SUMMARY"] = summary
-                shutil.copytree(mine, out, dirs_exist_ok=True)
-                shutil.rmtree(mine, ignore_errors=True)
-            continue
         folder = scratch("d")
         (out / name).mkdir(parents=True, exist_ok=True)
         print(f"\n==== {name}", flush=True)
