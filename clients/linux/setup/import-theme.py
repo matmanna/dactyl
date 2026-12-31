@@ -333,7 +333,10 @@ def in_ghostty(ident):
     folder = {"own": ghostty.own_themes, "shipped": ghostty.shipped_themes}.get(where, lambda: None)()
     if not folder or not name or "/" in name or name.startswith("."):
         raise ValueError("no such theme")
-    return name, ghostty_source(read(Path(folder) / name))
+    text = read(Path(folder) / name)
+    if not re.search(rf"^\s*({'|'.join(ghostty.COLORS)})\s*=", text, re.M):
+        raise ValueError("the file has no colors")
+    return name, ghostty_source(text)
 
 
 def found():
@@ -341,21 +344,9 @@ def found():
     ghostty = script("ghostty")
     config = ghostty.settings(ghostty.config_files())
     halves = ghostty.picked(config)
-    now, seen = [], set()
-    for half, name in halves.items():
-        if name not in seen and ghostty.theme_file(name):
-            now.append(f"now/{half or 'one'}")
-            seen |= {name, os.path.basename(name)}
-    if not halves and ghostty.color_lines(config):
-        now = ["now/one"]
-    idents = now
-    for where, folder in (("own", ghostty.own_themes()), ("shipped", ghostty.shipped_themes())):
-        names = sorted(os.listdir(folder), key=str.lower) if folder and os.path.isdir(folder) else []
-        fresh = [n for n in names if n not in seen and not n.startswith(".") and os.path.isfile(os.path.join(folder, n))]
-        seen.update(fresh)
-        idents += [f"{where}/{n}" for n in fresh[:2000]]
-    out = []
-    for ident in idents:
+    out, used, names = [], set(), set()
+
+    def show(ident):
         with contextlib.suppress(ValueError, OSError):
             name, text = in_ghostty(ident)
             keys, ansi = parse(text)
@@ -363,6 +354,20 @@ def found():
             out.append({"id": ident, "name": printable(name), "light": is_light(bg), "colors": {
                 "background": bg, "foreground": keys["foreground"], "chrome": mix(bg, "#000000" if is_light(bg) else "#FFFFFF", 0.05),
                 "accent": accent_of(keys, ansi), **{f"ansi{i}": ansi[i] for i in range(1, 6)}}})
+            return True
+
+    for half, name in halves.items():
+        path = ghostty.theme_file(name)
+        if path and path not in used and show(f"now/{half or 'one'}"):
+            used.add(path)
+    if not halves and ghostty.color_lines(config):
+        show("now/one")
+    for where, folder in (("own", ghostty.own_themes()), ("shipped", ghostty.shipped_themes())):
+        listed = sorted(os.listdir(folder), key=str.lower) if folder and os.path.isdir(folder) else []
+        fresh = [n for n in listed if n not in names and not n.startswith(".") and os.path.isfile(os.path.join(folder, n))]
+        names.update(fresh)
+        for n in [n for n in fresh if os.path.join(folder, n) not in used][:2000]:
+            show(f"{where}/{n}")
     installed = any(map(os.path.isfile, ghostty.config_files())) or ghostty.shipped_themes() or os.path.isdir(ghostty.own_themes())
     return {"ghostty": bool(installed), "themes": out}
 

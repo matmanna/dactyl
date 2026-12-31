@@ -135,6 +135,7 @@ with tempfile.TemporaryDirectory() as d:
     (own / "Shared").write_text(sample("#202020", "#e0e4e8"))
     (own / "Few").write_text("background = navy\nforeground = #fff\npalette = 0x1=red\ncursor-color = cell-foreground\n")
     (own / "notes.txt").write_text("background = whatever\n")
+    (own / "README.md").write_text("# my themes\nfont-size = 12\n")
     (own / ".hidden").write_text(sample("#101418", "#e0e4e8"))
 
     got = ask("found")
@@ -154,6 +155,15 @@ with tempfile.TemporaryDirectory() as d:
     (config / "config.ghostty").unlink()
     (config / "config").write_text("background = #112233\npalette = 2=#00aa00\n")
     check("colors written in the config alone", ask("found")["themes"][0]["name"] == "Ghostty" and ask("found")["themes"][0]["colors"]["ansi2"] == "#00AA00")
+
+    (config / "config").write_text("theme = Shared\nbackground = typo\n")
+    check("a theme stays listed when the config has a wrong color", "own/Shared" in [t["id"] for t in ask("found")["themes"]])
+    (d / "Few").write_text(sample("#400000", "#ffffff"))
+    (config / "config").write_text(f"theme = {d}/Few\n")
+    check("a theme elsewhere does not hide one of the same name", [t["id"] for t in ask("found")["themes"]][:2] == ["now/one", "own/Few"])
+    (config / "config").write_text(f"theme = {own}/Few\n")
+    check("a theme named by its path is listed once", [t["id"] for t in ask("found")["themes"]] == ["now/one", "own/Shared", "shipped/Harbor Night"])
+    (config / "config").write_text("")
 
     check("one is added by its name", ask("add", **{"from": "shipped/Harbor Night"})["name"] == "dactyl-my-harbor-night" and there() == ["dactyl-my-harbor-night"])
     check("adding it again keeps one", ask("add", **{"from": "shipped/Harbor Night"})["name"] == "dactyl-my-harbor-night" and len(there()) == 1)
