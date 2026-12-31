@@ -135,6 +135,11 @@ def left(record):
     return bool(machinecp.OURS.fullmatch(record.get("stage") or "")) and not runs(record)
 
 
+def there(rex, ctx, record):
+    """whether its label still names the machine it was for"""
+    return bool(record.get("host")) and any((h["label"], h["id"]) == (record["machine"], record["host"]) for h in rex.hosts(ctx))
+
+
 def sweep(rex, ctx, only=None, now=False):
     """removes what copies left, in a process of its own. now: also what was tried a moment ago"""
     def due():
@@ -148,7 +153,7 @@ def sweep(rex, ctx, only=None, now=False):
         with locked(rex, "sweep.lock", now) as mine:
             for record in due() if mine else ():
                 machine = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=params["timeout"] + 30), record["machine"])
-                if machine.clean(record["stage"]):
+                if there(rex, ctx, record) and machine.clean(record["stage"]):
                     change(rex, record["file"], stage=None)
                 else:
                     change(rex, record["file"], tried_ms=int(time.time() * 1000))
@@ -304,9 +309,9 @@ def start(rex, ctx, opts, record, work):
     rex.emit(made["id"])
 
 
-def begin(rex, ctx, kind, names, terminal, to):
+def begin(rex, ctx, host, kind, names, terminal, to):
     ident = uuid.uuid4().hex[:12]
-    return {"id": ident, "file": os.path.join(folder(rex), ident + ".json"), "kind": kind, "machine": ctx.machine, "terminal": terminal,
+    return {"id": ident, "file": os.path.join(folder(rex), ident + ".json"), "kind": kind, "machine": ctx.machine, "host": host, "terminal": terminal,
             "names": names[:3], "count": len(names), "to": to, "state": "running", "done": 0, "total": 0, "size": None, "waits": None, "error": None,
             "paths": [], "typed": False, "started_ms": int(time.time() * 1000), "ended_ms": None, "pid": None, "stage": None}
 
@@ -318,6 +323,7 @@ def machine_of(rex, ctx):
     if not host:
         raise rex.Fail(rex.NOT_FOUND, f'Error: host "{ctx.machine}" not found')
     ctx.machine = host["label"]
+    return host["id"]
 
 
 def small(sources):
@@ -350,9 +356,9 @@ def send(rex, ctx, opts, pos):
     for name in [*names, to]:
         if UNTYPED.search(name):
             raise rex.Fail(rex.FAILED, f"rex: {rex.shown(name)}: a path with control characters cannot be typed into a terminal")
-    machine_of(rex, ctx)
+    host = machine_of(rex, ctx)
     terminal = opts.get("type")
-    record = begin(rex, ctx, "send", names, terminal, to)
+    record = begin(rex, ctx, host, "send", names, terminal, to)
     if opts.get("drop"):
         if not terminal:
             raise rex.Fail(rex.USAGE, "rex: --drop needs --type")
@@ -369,8 +375,8 @@ def get(rex, ctx, opts, pos):
     near = opts.get("from") or "~"
     paths = [p if p.startswith(("/", "~/")) or p == "~" else near.rstrip("/") + "/" + p for p in pos]
     to = os.path.abspath(os.path.expanduser(opts.get("to") or downloads()))
-    machine_of(rex, ctx)
-    record = begin(rex, ctx, "get", [p.rstrip("/").rpartition("/")[2] or p for p in paths], opts.get("type"), to)
+    host = machine_of(rex, ctx)
+    record = begin(rex, ctx, host, "get", [p.rstrip("/").rpartition("/")[2] or p for p in paths], opts.get("type"), to)
     start(rex, ctx, opts, record, lambda machine, progress, placing:
           machinecp.download(machine, paths, to.rstrip("/") + "/", True, progress, True, placing))
 
@@ -406,7 +412,7 @@ def stop(rex, ctx, opts, pos):
             until = time.monotonic() + 10
             while runs(r) and time.monotonic() < until:
                 time.sleep(0.05)
-        elif left(r) and any(r["machine"] == h["label"] for h in rex.hosts(ctx)):
+        elif left(r) and there(rex, ctx, r):
             change(rex, r["file"], dismissed=True)
             sweep(rex, ctx, r["machine"], True)
         elif not runs(r) or not r.get("stage"):

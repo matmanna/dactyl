@@ -394,6 +394,21 @@ try:
     check("until it is gone there", until(lambda: t["id"] not in listed(), 60) and left() == [], (left(), listed()))
 
     t = halfway()
+    os.kill(listed()[t["id"]]["pid"], 9)
+    now = until(lambda: listed()[t["id"]]["state"] == "lost" and listed()[t["id"]], 5)
+    until(lambda: not left(), 20)
+    kept = f"{D}/farhome/work/{hidden}"
+    for host in ("f" * 32, None):
+        os.makedirs(kept, exist_ok=True)
+        until(lambda: listed()[t["id"]]["stage"] is None, 10)
+        put(t["file"], json.dumps({**now, "stage": kept, "host": host}).encode())
+        run("transfers", "ls")
+        time.sleep(2)
+        check(f"nothing is run on a machine that has the label of one with {'another id' if host else 'none'}", os.path.isdir(kept) and listed()[t["id"]]["stage"] == kept, listed())
+    put(t["file"], json.dumps({**now, "stage": kept}).encode())
+    check("on the one it was for it is removed", until(lambda: listed()[t["id"]]["stage"] is None, 10) and not os.path.exists(kept), listed())
+
+    t = halfway()
     cut()
     waits = until(lambda: listed()[t["id"]]["waits"], 30)
     check("a lost line is waited for", bool(waits), listed()[t["id"]])
