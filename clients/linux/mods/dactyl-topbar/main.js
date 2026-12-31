@@ -10,6 +10,7 @@ import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
 import { welcomeOnce } from "./dactyl-welcome.js";
 import { followOptions } from "./dactyl-arrange.js";
+import { barHidden, settleReveals } from "./dactyl-reveal.js";
 import { watchUpdates } from "./dactyl-update.js";
 import { watchMissed } from "./dactyl-missed.js";
 import { NewsOffer } from "./dactyl-news.js";
@@ -271,7 +272,7 @@ export default class DactylTopbar extends View {
     const options = JSON.stringify([shared("layout"), layoutOptions()]);
     if (options !== this.options && !checking()) {
       this.options = options;
-      cx.spawn(async () => followOptions());
+      cx.spawn(async () => { settleReveals(); followOptions(); });
     }
     const list = spaces();
     const active = list.find((s) => s.active);
@@ -530,6 +531,6 @@ export default class DactylTopbar extends View {
         this.news.resized(size.width, cx);
         cx.notify();
       })
-      .children(parts);
+      .children(barHidden() ? [] : parts);
   }
 }

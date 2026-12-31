@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, layout, layouts, layoutOptions, settings, fonts, machines,
-  shared, setShared, appHome, readTextFile, exec, notify, playSound, updates, checking,
+  shared, setShared, appHome, readTextFile, exec, notify, playSound, updates, checking, window,
 } from "herdr";
 import { editJson } from "./dactyl-save.js";
 import { LAYOUTS } from "./dactyl-arrange.js";
@@ -253,7 +253,7 @@ export default class DactylSettings extends View {
     option("layout", "sidebar", "side panel position hide");
     option("layout", "bar", "tabs top bottom");
     option("layout", "bar_tabs", "tabs sidebar");
-    behaviorRows(add, options, active, (cx, id, v) => this.setOption(cx, id, v));
+    behaviorRows(add, options, active, (cx, id, v) => this.setOption(cx, id, v), { buttons: Boolean(window()?.buttons) && window()?.platform !== "macos" });
 
     add("terminal", "line_height", "Line height", step(Number(this.live("terminal_line_height", 1)), range(0.8, 2, 0.1), (cx, v) => this.save(cx, "terminal_line_height", v), percent), { words: "spacing row" });
     add("terminal", "cell_width", "Letter spacing", step(Number(this.live("terminal_cell_width", 1)), range(0.8, 2, 0.05), (cx, v) => this.save(cx, "terminal_cell_width", v), percent), { words: "cell width column" });
