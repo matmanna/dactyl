@@ -72,6 +72,14 @@ ConvertTo-Json -Compress @{ open = @($open | ForEach-Object { @{ folder = $_.Doc
 if ($env:CLOSE_THEM) { $open | ForEach-Object { $_.Quit() } }
 exit 0
 """
+# opens the folder of the file in $env:SHOW_FILE with the file selected, by the function windows has for that
+SELECT = r"""
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Show {
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr ILCreateFromPathW(string path);
+  [DllImport("shell32.dll")] public static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr items, uint flags);
+}'
+"answer $([Show]::SHOpenFolderAndSelectItems([Show]::ILCreateFromPathW($env:SHOW_FILE), 0, [IntPtr]::Zero, 0))"
+"""
 # whether windows has its animation effects on, asked of windows and not of the registry
 MOTION = r"""
 Add-Type 'using System; using System.Runtime.InteropServices; public static class Motion {
@@ -721,6 +729,37 @@ def window(p, host, new, old):
                 check("a folder with a comma is opened", right(seen, files / "c,d"), seen)
             else:
                 note(f"explorer does not tell what it shows on this machine: {json.dumps(seen)}")
+
+            def explorer(file):
+                subprocess.Popen(["explorer", "/select,", str(file)], env=p.env)
+
+            def twice(file):
+                explorer(file)
+                time.sleep(3)
+                explorer(file)
+
+            def attempt(name, start, alone=True, folder=None):
+                """starts it for a file in a folder that explorer never had open, and tells when the file was selected"""
+                file = p.folder / "select" / (folder or name) / "b.txt"
+                file.parent.mkdir(parents=True, exist_ok=True)
+                for f in "a.txt", "b.txt", "c.txt":
+                    (file.parent / f).write_text("")
+                began = time.monotonic()
+                start(file)
+                if alone:
+                    time.sleep(8)
+                    p.picture("screen", f"select-{name}.png")
+                until(lambda: right(opened(), file.parent, file), 8, 1)
+                took = time.monotonic() - began
+                seen = opened(CLOSE_THEM="1")
+                note(f"explorer, {name}: {'selected' if right(seen, file.parent, file) else 'NOT selected'} after {took:.0f} s, {len(seen)} windows")
+
+            attempt("asked-at-once", explorer, alone=False)
+            attempt("left-alone", explorer)
+            attempt("same-folder-again", explorer, folder="left-alone")
+            attempt("through-the-window", through_window)
+            attempt("started-twice", twice)
+            attempt("shell-function", lambda file: print(p.powershell(SELECT, SHOW_FILE=str(file))))
         with step(p, "worktrees"):
             code, said = p.run("git", "-C", p.project, "worktree", "add", "-q", "-b", "fix/login", p.root / "dactyl.worktrees/fix-login")
             check("git makes one", code == 0, said)
