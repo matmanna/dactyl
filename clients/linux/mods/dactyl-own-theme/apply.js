@@ -1,8 +1,9 @@
 // asks setup/import-theme.py, the one place that writes themes, and puts a theme on or takes it off
-import { appHome, exec, layouts, readTextFile, settings, setShared, shared, themes } from "herdr";
+import { appHome, exec, layouts, notify, readTextFile, settings, setShared, shared, themes } from "herdr";
 import { LOOKS, paletteOf } from "./dactyl-look.js";
 import { storedThemes, wear } from "./dactyl-wear.js";
 import { editJson } from "./dactyl-save.js";
+import { themeTitle } from "./dactyl-themes.js";
 
 const ASK_MS = 20000;
 const BACK = "dactyl.look.back";
@@ -48,11 +49,14 @@ export async function putOn(cx, made) {
   if (!seen) throw new Error("The theme was saved, but the window did not find it");
   // an edit can make a dark theme light, and then its old half must let go of it
   for (const half of await halvesOf(made.name)) if (half !== halfOf(made.light)) await letGo(cx, made.name, half);
-  if (Boolean(settings()?.dark) === made.light) {
+  const other = Boolean(settings()?.dark) === made.light;
+  const system = (settings()?.appearance ?? "system") === "system";
+  if (other && !system) {
     await editJson(`${appHome()}/settings.json`, (data) => ({ ...(data ?? {}), appearance: halfOf(made.light) }));
   }
   wear({ pick: made.name });
   await until(cx, async () => (await halvesOf(made.name)).length > 0);
+  if (other && system) notify({ title: `${themeTitle(made.name)} is now your ${halfOf(made.light)} theme` });
 }
 
 async function letGo(cx, name, half) {
