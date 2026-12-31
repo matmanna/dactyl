@@ -519,6 +519,14 @@ def window(p, host, new, old):
         p.install(host.site / "install.ps1")
         installed(p, version)
         p.dark()
+        # as in the next session of the account: PATH has dactyl-core
+        p.env["PATH"] = f"{p.env['PATH']};{p.core}"
+        # the window draws its text and tells it to nobody, so the diagnostics view also writes what it shows to a file
+        view = p.home / "mods/dactyl-diagnostics/main.js"
+        text = view.read_text(encoding="utf-8")
+        shown_text = "      cx.notify();\n    });\n"
+        assert text.count(shown_text) == 1, "the diagnostics view is drawn once its text is there"
+        view.write_text('import { writeTextFile } from "herdr";\n' + text.replace(shown_text, "      await writeTextFile(`${appHome()}/diagnostics.json`, JSON.stringify(this.data), null);\n" + shown_text), encoding="utf-8")
         # a copy to work in, so the picture shows a project and not a folder of the machine
         for args in ("clone", "-q", "-c", "core.autocrlf=false", "-c", "core.pager=cat", REPO, p.project), ("-C", p.project, "checkout", "-q", "-B", "main"):
             code, said = p.run("git", *args)
@@ -595,6 +603,20 @@ def window(p, host, new, old):
             wrong = [x for x in lines if re.search(r"ERROR.*herdr_(shell|app)", x)]
             check("no mod or part of the window failed", not wrong, "\n".join(wrong))
             shutil.copy(p.log, p.out / "app-first.log")
+        with step(p, "diagnostics"):
+            p.do("mod.open", "--name", "dactyl-diagnostics")
+            written = p.home / "diagnostics.json"
+            check("it has its text", until(written.exists, 30), (p.status() or {}).get("overlays"))
+            time.sleep(1)
+            p.shot("diagnostics.png")
+            data = {s["title"]: s["lines"] for s in json.loads(written.read_text(encoding="utf-8"))}
+            print(json.dumps(data, indent=2))
+            check("it shows lines of app.log", set(data["Log"]) & {x.rstrip() for x in p.said()}, data["Log"])
+            check("it has the window's status, and no errors", data["Errors"] == ["None"], data["Errors"])
+            versions = "\n".join(data["Versions"])
+            check("it has the versions", "herdr-app 0" in versions and re.search(r"dactyl-core dcore \d", versions), versions)
+            check("the window reports no errors", p.status()["errors"] == [], p.status())
+            p.app("do", "overlay.close")
         with step(p, "close it"):
             check("it closes", p.quit(), p.windows())
             check("its terminal goes on", p.state(terminal) == "live", p.dcore("get", terminal))

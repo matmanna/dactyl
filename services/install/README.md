@@ -128,7 +128,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - `published`: this checkout's `install.ps1` against get.dactyl.fly with the release key, `dactyl update`, uninstall in two steps
   - `core`: start, run a command, a client that is killed, attach again, restart, stop, uninstall with a terminal running
   - `resume`: without administrator rights, a program that is brought back after dactyl-core's holder is lost
-  - `window`: open from the Start menu, Dactyl's layout, a drawn terminal, every mod's check, `app.log`, no console left open, close and open again, uninstall
+  - `window`: open from the Start menu, Dactyl's layout, a drawn terminal, every mod's check, `app.log` and its lines in the diagnostics view, no console left open, close and open again, uninstall
   - `setup`: the window without dactyl-core, and the install that repairs it
   - `update`: `dactyl update` from the release before with a terminal running, and the window after it
   - all but `published` install from a local server: dactyl-core and the window app of the releases, checked against their signatures and checksums, with this checkout's files, signed again with a key made for the run
