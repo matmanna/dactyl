@@ -160,6 +160,30 @@ grep -q dactyl-glass "$D/run.log" && [ ! -e "$D/b/asked" ] || code=1
 check "a slow window is waited for, and keeps the layout the person chose" "$code"
 code=0; grep -q herdr "$D/b/dactyl/groups.json" && grep -q dactyl "$D/b/dactyl/groups.dactyl-core.json" || code=1
 check "and each core has its own groups" "$code"
+# a second start brings the window forward, and opens what it was asked for
+again() {
+  : >"$D/b/asked"; code=0
+  (cd "$D" && run env DACTYL_APP_HOME="$D/b" bash "$C/clients/linux/setup/run-dactyl.sh" "$@") >"$D/run.log" 2>&1 || code=$?
+}
+asks() { [ "$(cat "$D/b/asked")" = "$(printf '%s\n' "$@")" ] || code=1; }
+raise="do mod.open --name dactyl-raise"
+again; asks "$raise"
+check "a second start brings the window forward" "$code"
+mkdir -p "$D/my shop"
+again "my shop"; asks "$raise" "do space.new --folder $D/my shop"
+check "with a folder it opens there" "$code"
+again --new-session; asks "$raise" "do space.new"
+check "the launcher's new session" "$code"
+again --settings; asks "$raise" "do mod.open --name dactyl-settings"
+check "the launcher's settings" "$code"
+again "$D/none"; [ "$code" = 1 ] && [ ! -s "$D/b/asked" ] && grep -q "not a folder: $D/none" "$D/run.log" && code=0 || code=1
+check "a folder that is not there is an error" "$code"
+rm "$D/b/up"
+again "$D/my shop"; asks "do space.new --folder $D/my shop"
+check "a first start opens the folder too" "$code"
+code=0
+if command -v desktop-file-validate >/dev/null 2>&1; then desktop-file-validate "$REPO/packaging/aur/dactyl.desktop" "$REPO/clients/linux/setup/dactyl.desktop" >"$D/run.log" || { code=1; cat "$D/run.log"; }; fi
+check "the launcher entries are valid" "$code"
 rm "$D/b/up"
 : >"$D/b/broken"
 code=1; launch "$C" || code=0

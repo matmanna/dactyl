@@ -8,12 +8,25 @@
 # DACTYL_CORE_KIND=herdr starts the window on herdr-core instead, sharing its
 # terminals with the Herdr window. Each core has its own spaces, so the sidebar
 # groups are kept per core in <home>/dactyl/groups.<kind>-core.json.
+#
+# run-dactyl.sh [FOLDER | --new-session | --settings]
+# opens the window, or brings the open one forward. FOLDER opens as a session.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEMO_HOME="${DACTYL_APP_HOME:-$HOME/.herdr-app-dactyl}"
 CORE_KIND="${DACTYL_CORE_KIND:-dactyl}"
 SHIM_DIR="$(cd "$HERE/../../compat/herdr-app" && pwd)"
+
+action="" folder=""
+case "${1:-}" in
+  '') ;;
+  --new-session|--settings) action="${1#--}" ;;
+  -*) echo "usage: run-dactyl.sh [FOLDER | --new-session | --settings]" >&2; exit 2 ;;
+  *)
+    folder="$(cd -- "$1" 2>/dev/null && pwd)" || { echo "not a folder: $1" >&2; exit 1; }
+    action=folder ;;
+esac
 
 case "$CORE_KIND" in
   dactyl|herdr) ;;
@@ -57,14 +70,33 @@ start_window() {
       "${DETACH[@]}" herdr-app >"$DEMO_HOME/app.log" 2>&1 &
 }
 
+ask() { HERDR_APP_HOME="$DEMO_HOME" herdr-app do "$@" >/dev/null; }
+
+act() {
+  case "$action" in
+    folder) ask space.new --folder "$folder" ;;
+    new-session) ask space.new ;;
+    settings) ask mod.open --name dactyl-settings ;;
+  esac
+}
+
+window_pid() {
+  local p
+  for p in $(pgrep -u "$(id -u)" -x herdr-app 2>/dev/null || true); do
+    if tr '\0' '\n' 2>/dev/null <"/proc/$p/environ" | grep -xF "HERDR_APP_HOME=$DEMO_HOME" >/dev/null; then echo "$p"; return; fi
+  done
+}
+
 python3 -I "$HERE/setup/assets.py" "$DEMO_HOME" --own-home --if-changed
 if [ ! -e "$DEMO_HOME/dactyl/groups.json" ] && [ -e "$HOME/.config/herdr-space-folders.json" ]; then
   python3 -I "$HERE/setup/import-herdr-folders.py" "$DEMO_HOME"
 fi
 
-# Already running? Focus/print status instead of starting a second instance.
+# Already running? Bring it forward instead of starting a second instance.
 if state="$(HERDR_APP_HOME="$DEMO_HOME" herdr-app status 2>/dev/null)"; then
   echo "Dactyl window is already running (home: $DEMO_HOME, core: $(cat "$DEMO_HOME/dactyl/core" 2>/dev/null || echo herdr))"
+  HERDR_APP_HOME="$DEMO_HOME" sh "$HERE/mods/dactyl-raise/raise.sh" herdr-app "$(window_pid)" >/dev/null 2>&1 || true
+  act
   sed -n 1,12p <<<"$state"
   exit 0
 fi
@@ -87,4 +119,5 @@ if ! grep -q '"layout": *"dactyl' <<<"$state"; then
   HERDR_APP_HOME="$DEMO_HOME" herdr-app do layout.switch --name dactyl >/dev/null 2>&1 || true
   state="$(HERDR_APP_HOME="$DEMO_HOME" herdr-app status)"
 fi
+act
 sed -n 1,12p <<<"$state"
