@@ -146,6 +146,22 @@ shutil.rmtree(f"{D}/ours/{hidden}")
 os.symlink(D + "/here", f"{D}/ours/{hidden}")
 check("nor is a link with such a name", subprocess.run(["sh", "-c", machinecp.CLEAN, "sh", f"{D}/ours/{hidden}"]).returncode == 2 and os.path.isdir(D + "/here"))
 shutil.rmtree(D + "/ours")
+stage = D + "/moving/" + hidden
+for name in ("one", "two"):
+    for n in range(300):
+        put(f"{stage}/x/{name}/{n}", b"")
+tool("moving/mv", f"""#!/bin/sh
+sleep 0.3
+exec {shutil.which("mv")} "$@"
+""")
+placing = subprocess.Popen(["sh", "-c", machinecp.PLACE, "sh", stage, D + "/moving/to", "one", "two"], env={**os.environ, "PATH": f"{D}/moving:{os.environ['PATH']}"},
+                           stdout=subprocess.DEVNULL)
+time.sleep(0.15)
+removing = subprocess.Popen(["sh", "-c", machinecp.CLEAN, "sh", stage])
+code = placing.wait(), removing.wait()
+check("nothing is removed while it is moved into place", code == (0, 0) and not os.path.exists(stage)
+      and [len(os.listdir(f"{D}/moving/to/{name}")) for name in ("one", "two")] == [300, 300], code)
+shutil.rmtree(D + "/moving")
 noted = []
 machine = machinecp.Machine(lambda *_: {"code": 0}, "box", None, noted.append)
 with machine.stage("//srv/www") as path:

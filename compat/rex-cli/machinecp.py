@@ -92,6 +92,7 @@ mkdir "$1/x" && tar -xpof "$1/tar" -C "$1/x"
 PLACE = FOLDERS + r'''
 stage=$1 folder=$2
 shift 2
+mkdir "$stage/placing.$$" || exit 1
 mkdir -p "$folder" || exit 1
 taken() { [ -e "$folder/$to" ] || [ -L "$folder/$to" ]; }
 for name do
@@ -113,6 +114,7 @@ done
 FINISH = FOLDERS + r'''
 stage=$1 folder=$2
 shift 2
+mkdir "$stage/placing.$$" || exit 1
 rm -f "$stage/tar"
 clash='for f do
   if [ -d "$f" ] && [ ! -L "$f" ]; then
@@ -187,7 +189,14 @@ hex=${name#.rex-cp.}
 case $hex in *[!0-9a-f]*) exit 2 ;; esac
 [ "$name" = ".rex-cp.$hex" ] && [ "${#hex}" -eq 16 ] && [ ! -L "$1" ] || exit 2
 case $1 in *//* | */./* | */../*) exit 2 ;; /*) ;; *) exit 2 ;; esac
-for n in 1 2 3 4 5; do wipe "$1"; [ -e "$1" ] || exit 0; sleep 1; done
+for n in 1 2 3 4 5; do
+  # one that moves files out of it may still be at work after its line was lost
+  busy=
+  for at in "$1"/placing.*; do [ -d "$at" ] && kill -0 "${at##*.}" 2>/dev/null && busy=1; done
+  [ -n "$busy" ] || wipe "$1"
+  [ -e "$1" ] || exit 0
+  sleep 1
+done
 exit 1'''
 OURS = re.compile(r"/(?:.*/)?\.rex-cp\.[0-9a-f]{16}", re.S)
 
