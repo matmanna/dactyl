@@ -368,8 +368,8 @@ def page_tools(env, site):
                 assert said(env, pane.pid, {"do": "pick"}) == {"ok": False, "why": "pick is already on"}
                 pane.wait(1)
                 pane.press(*place(150, 130))
-                pane.until("with no agent the element is copied", lambda: re.search(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)", pane.out)
-                           and base64.b64decode(re.findall(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)", pane.out)[-1]).startswith(b"<button> on http://"))
+                pane.until("with no agent the element is copied", lambda: re.search(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)\x1b\\", pane.out)
+                           and base64.b64decode(re.findall(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)\x1b\\", pane.out)[-1]).startswith(b"<button> on http://"))
                 pane.until("and it says so", lambda: b"No agent is beside this pane. The element is copied" in pane.out)
                 got = asks(env, pane, {"do": "pick"}, lambda: pane.keys(b"\x0c\x1bC"))
                 assert got["why"] == "cancelled", got
