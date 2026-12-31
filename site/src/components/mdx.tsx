@@ -2,7 +2,8 @@ import { Accordion } from 'fumadocs-ui/components/accordion';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import type { MDXComponents } from 'mdx/types';
 import { ResumeDiagram } from './diagrams';
-import { Hero, S } from './bits';
+import { Hero, Released, S } from './bits';
+import { Clip } from './clip';
 import { Faq } from './faq';
 import { InstallBlock } from './install-block';
 import { Keys } from './keys';
@@ -15,6 +16,8 @@ export function getMDXComponents(components?: MDXComponents) {
     Keys,
     Hero,
     S,
+    Released,
+    Clip,
     InstallBlock,
     Looks,
     Accordion,

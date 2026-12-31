@@ -1,3 +1,4 @@
+import { repo } from '@/lib/shared';
 import { Mascot } from './mascot';
 
 export function S({ v, href }: { v: string; href?: string }) {
@@ -20,5 +21,17 @@ export function Hero() {
         </p>
       </div>
     </div>
+  );
+}
+
+export function Released({ version, date }: { version: string; date: string }) {
+  const day = new Date(date).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+  return (
+    <p className="dx-released">
+      <time dateTime={date}>{day}</time>
+      <a href={`${repo}/releases/tag/v${version}`} aria-label={`${version} on GitHub`} target="_blank" rel="noreferrer noopener">
+        on GitHub
+      </a>
+    </p>
   );
 }
