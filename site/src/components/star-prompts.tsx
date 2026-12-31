@@ -9,10 +9,14 @@ import { Mascot } from './mascot';
 
 type Phase = 'off' | 'on' | 'leaving';
 
-const WAIT = 10_000;
-const NOTE = 'dx-star-note';
+const WAIT = 2_000;
+const COUNTED = 'dx-star-note';
 const CARD = 'dx-copy-card';
 const END_NOTE = 'dx-star-note-end';
+
+// kept until the page is loaded again
+const loaded = Date.now();
+let answered = false;
 
 // a browser that blocks storage could not remember an answer, so it reads as answered
 function read(store: 'localStorage' | 'sessionStorage', key: string) {
@@ -30,7 +34,7 @@ function write(store: 'localStorage' | 'sessionStorage', key: string, value: str
 }
 
 function endNote() {
-  write('sessionStorage', NOTE, 'answered');
+  answered = true;
   document.dispatchEvent(new Event(END_NOTE));
 }
 
@@ -65,24 +69,18 @@ export function StarNote() {
   const { phase, show, leave, motion } = usePhase();
 
   useEffect(() => {
-    const now = Date.now();
-    const start = Number(read('sessionStorage', 'dx-visit-start')) || now;
-    const first = read('sessionStorage', 'dx-visit-page') ?? pathname;
-    write('sessionStorage', 'dx-visit-start', String(start));
-    write('sessionStorage', 'dx-visit-page', first);
     if (mode !== 'full' || collapsed) return;
 
     const timer = setTimeout(
       () => {
-        const seen = read('sessionStorage', NOTE);
-        if (seen === 'answered' || read('sessionStorage', CARD)) return;
-        if (!seen) {
-          write('sessionStorage', NOTE, 'shown');
+        if (answered) return;
+        if (!read('sessionStorage', COUNTED)) {
+          write('sessionStorage', COUNTED, 'shown');
           track('star note shown');
         }
         show();
       },
-      first === pathname ? Math.max(600, start + WAIT - now) : 600,
+      Math.max(600, loaded + WAIT - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [pathname, mode, collapsed]);
@@ -130,8 +128,7 @@ export function CopyCard() {
       if (shown || read('localStorage', CARD)) return;
       shown = true;
       before.current = document.activeElement === document.body ? null : (document.activeElement as HTMLElement | null);
-      write('sessionStorage', CARD, 'shown');
-      document.dispatchEvent(new Event(END_NOTE));
+      endNote();
       track('copy card shown');
       show();
     };
