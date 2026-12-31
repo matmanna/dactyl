@@ -227,6 +227,10 @@ try:
         check("a folder and a file", t["paths"] == [D + "/got/-r site", D + "/got/.env"] and os.readlink(D + "/got/-r site/broken") == "/nowhere", t)
         t = ended(begin("get", "--from", "~/work", "--to", D + "/got", "shut"))
         check("one that may not be written in", t["paths"] == [D + "/got/shut"] and os.stat(D + "/got/shut").st_mode & 0o777 == 0o555 and left() == [], t)
+        for name, data in (("[id].tsx", b"right"), ("i.tsx", b"wrong"), ("a\\b", b"slash")):
+            put(f"{WORK}/{name}", data)
+        t = ended(begin("get", "--from", "~/work", "--to", D + "/got", "[id].tsx", "a\\b"))
+        check("names that are patterns or have a backslash", [read(p) for p in t["paths"]] == [b"right", b"slash"], t)
         t = ended(begin("get", "--from", "~/work", "none.txt"))
         check("one that is not there", t["state"] == "failed" and "no such file" in t["error"], t)
         before = sorted(os.listdir(D + "/got"))

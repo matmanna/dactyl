@@ -136,6 +136,8 @@ while [ "$left" -gt 0 ]; do
   home "$1"
   shift
   left=$((left - 1))
+  # a name such as [id].tsx is a pattern too
+  [ -e "$at" ] && set -- "$@" "$at" && continue
   IFS=
   for f in $at; do
     [ -e "$f" ] || { echo "$f: no such file" >&2; exit 1; }
@@ -159,7 +161,8 @@ for f do
     case $f in */. | */.. | . | .. | */) ;; *) name=$f ;; esac
     printf 'd\0%s\0%d\0' "${name##*/}" "$(size "$stage/$n")"
   else
-    tar -chf "$stage/$n" -C "$(dirname -- "$f")" "./${f##*/}" || exit 1
+    # tar takes a backslash in a name for an escape
+    ln -s "$f" "$stage/file" && tar -chf "$stage/$n" -C "$stage" file && rm -f "$stage/file" || exit 1
     printf 'f\0%s\0%d\0' "${f##*/}" "$(size "$stage/$n")"
   fi
 done
@@ -369,10 +372,10 @@ def download(machine, patterns, dest, recursive, progress, keep=False, placing=l
                 held.seek(0)
                 folder = to if kind == "d" else to + ".d"
                 os.mkdir(folder)
-                with tarfile.open(fileobj=held) as tar:
+                with tarfile.open(fileobj=held, mode="r:") as tar:
                     tar.extractall(folder, filter=inside())
                 if kind == "f":
-                    got = os.path.join(folder, name)
+                    got = os.path.join(folder, "file")
                     if not os.path.isfile(got) or os.path.islink(got):
                         raise CopyError(f"{machine.name} sent something else than {name}")
                     os.rename(got, to)
