@@ -151,7 +151,8 @@ for f do
 done
 stage=$(mktemp -d "${TMPDIR:-/tmp}/.rex-cp.XXXXXX") || exit 1
 trap 'rm -rf "$stage"' EXIT
-trap 'exit 1' HUP INT TERM
+# what ends this one signals its rm too
+trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM
 n=0
 printf '%s\0' "$stage"
 for f do

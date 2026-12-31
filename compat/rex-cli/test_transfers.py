@@ -53,6 +53,11 @@ tool("far/dd", f"""#!/bin/sh
 [ -e "{D}/slow" ] && sleep 0.3
 exec {shutil.which("dd")} "$@"
 """)
+for name in ("rm", "tar"):
+    tool("far/" + name, f"""#!/bin/sh
+[ -e "{D}/slow" ] && sleep 0.5
+exec {shutil.which(name)} "$@"
+""")
 ENV = {"HOME": D + "/home", "PATH": f"{D}/bin:{os.environ['PATH']}", "TERM": "xterm-256color", "SHELL": "/bin/sh", "LANG": "C.UTF-8",
        "XDG_CONFIG_HOME": D + "/config", "XDG_STATE_HOME": D + "/state", "XDG_RUNTIME_DIR": D + "/r", "TMPDIR": D + "/tmp",
        "DC_SESSION": "tr", "DC_SSH": D + "/bin/ssh", "HERDR_APP_HOME": D + "/app", "REX_HERDR_APP": D + "/bin/none"}
@@ -239,6 +244,10 @@ try:
         until(lambda: listed().get(t["id"], {}).get("done"))
         check("it was still on its way", listed().get(t["id"], {}).get("state") == "running")
         run("transfers", "stop", t["id"])
+        t = begin("get", "--from", "~/work", "--to", D + "/got", "data set.bin")
+        check("its folder there is made first", bool(until(left)))
+        run("transfers", "stop", t["id"])
+        check("and goes when it is stopped that early", until(lambda: not left(), 5), left())
         flag("slow", False)
         check("stop leaves nothing here or there", sorted(os.listdir(D + "/got")) == before and left() == [], left())
     else:
