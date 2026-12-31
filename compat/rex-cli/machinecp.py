@@ -16,7 +16,9 @@ CHUNK = 4 << 20
 BLOCK = 64 << 10
 # seconds one piece should take: typing in a terminal of that machine waits behind it
 PIECE = 0.35
-STEP = 90
+STEP = 120
+# the most the core gives one step, which it ends together with all it started
+LONGEST = 600
 PREFIX = ".rex-cp."
 
 
@@ -205,11 +207,11 @@ class Machine:
         told of a hidden folder before it is made there, and holds(None) once it is gone"""
         self.call, self.name, self.again, self.holds = call, name, again, holds
 
-    def repeat(self, script, *args, data=None, timeout=600):
+    def repeat(self, script, *args, data=None, timeout=LONGEST, doing=None):
         tries = 0
         while True:
             try:
-                return self.run(script, *args, data=data, timeout=timeout)
+                return self.run(script, *args, data=data, timeout=timeout, doing=doing)
             except CopyError:
                 raise
             except Exception as e:
@@ -217,15 +219,18 @@ class Machine:
                 if not self.again or not self.again(e, tries):
                     raise
 
-    def run(self, script, *args, data=None, timeout=600):
+    def run(self, script, *args, data=None, timeout=LONGEST, doing=None):
         named(*args)
         params = {"on": self.name, "argv": ["sh", "-c", script, "rex-cp", *args], "timeout": timeout}
         if data is not None:
             params["input"] = base64.b64encode(data).decode()
         done = self.call("machine.exec", params)
+        if done.get("timed_out"):
+            raise CopyError(f"{self.name}: {doing or 'a step of the copy'} took longer than {timeout // 60} minutes there"
+                            + (". Copy it in smaller parts" if doing else ""))
         if done.get("code") != 0:
             said = base64.b64decode(done.get("stderr") or "").decode(errors="replace").strip()
-            raise CopyError(f"{self.name}: {said or ('it took too long there' if done.get('timed_out') else 'the copy failed there')}")
+            raise CopyError(f"{self.name}: {said or 'the copy failed there'}")
         if done.get("truncated"):
             raise CopyError(f"{self.name}: the answer was cut short")
         return base64.b64decode(done.get("stdout") or "")
@@ -347,7 +352,7 @@ def upload(machine, sources, dest, progress, keep=False, placing=lambda: None):
                 raise
         out.finish()
         progress("100% sent", total, total)
-        machine.repeat(UNPACK, stage, str(out.at))
+        machine.repeat(UNPACK, stage, str(out.at), doing="unpacking")
         placing()
         if keep:
             names = [n.decode("utf-8", "surrogateescape") for n in machine.run(PLACE, stage, folder, *names).split(b"\0")[:-1]]
@@ -394,7 +399,7 @@ def download(machine, patterns, dest, recursive, progress, keep=False, placing=l
 
 
 def fetched(machine, stage, patterns, dest, recursive, progress, keep, placing):
-    said = [x.decode("utf-8", "surrogateescape") for x in machine.run(GATHER, stage, "1" if recursive else "", *patterns).split(b"\0")[:-1]]
+    said = [x.decode("utf-8", "surrogateescape") for x in machine.run(GATHER, stage, "1" if recursive else "", *patterns, doing="packing").split(b"\0")[:-1]]
     found = list(zip(said[::3], said[1::3], map(int, said[2::3])))
     if any(not name or "/" in name or name in (".", "..") for _, name, _ in found):
         raise CopyError(f"{machine.name} named a file that cannot be written here")

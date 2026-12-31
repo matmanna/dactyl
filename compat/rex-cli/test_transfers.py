@@ -145,6 +145,23 @@ shutil.rmtree(f"{D}/ours/{hidden}")
 os.symlink(D + "/here", f"{D}/ours/{hidden}")
 check("nor is a link with such a name", subprocess.run(["sh", "-c", machinecp.CLEAN, "sh", f"{D}/ours/{hidden}"]).returncode == 2 and os.path.isdir(D + "/here"))
 shutil.rmtree(D + "/ours")
+asked = []
+
+
+def slow(_method, params):
+    asked.append(params["timeout"])
+    return {"code": 1, "timed_out": True, "stderr": "dHJhcA=="}
+
+
+def slowly(script, **more):
+    try:
+        machinecp.Machine(slow, "box", lambda *_: True).repeat(script, **more)
+    except machinecp.CopyError as e:
+        return str(e)
+
+
+check("a step that takes too long is said, and not tried again", slowly("x", doing="unpacking") == "box: unpacking took longer than 10 minutes there. Copy it in smaller parts"
+      and asked == [600], asked)
 check("a path with a line break is not typed", transfers.typed(None, None, "t1", ["/srv/a\nb"]) is False)
 record = {"id": "a", "file": D + "/ends/a.json", "state": "running", "pid": 1, "started_ms": 1, "ended_ms": None}
 put(record["file"], json.dumps(record).encode())

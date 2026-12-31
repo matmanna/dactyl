@@ -3282,7 +3282,7 @@ def cmd_cp(ctx, opts, pos, command):
         if opts.get("progress"):
             sys.stderr.write(shown(text) + "\n")
 
-    machine = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=600), label)
+    machine = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=params["timeout"] + 30), label)
     try:
         if label and remote[-1]:
             made = machinecp.upload(machine, here, paths[-1], progress)
