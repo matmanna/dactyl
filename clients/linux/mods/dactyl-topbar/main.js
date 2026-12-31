@@ -329,14 +329,15 @@ export default class DactylTopbar extends View {
     const swapped = Boolean(this.zoomNote) && !solo;
 
     const parts = [];
-    // Sidebar toggle, at the end of the bar the sidebar is on
+    // Sidebar toggle, at the end of the bar the sidebar is on, or first where that end is cut off
+    const first = !right || !room.tabs;
     const toggle = pill(div().id("tb-sidebar").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
       .tooltip(tip(sidebarShown() ? "Hide sidebar" : "Show sidebar", "dactyl-topbar.layout"))
       .on_click((_e, cx) => toggleSidebar(cx))
       .child(svg(`mods/dactyl-topbar/${right ? "sidebar-right" : "sidebar"}.svg`).size(16));
-    if (!right) parts.push(toggle);
+    if (first) parts.push(toggle);
     parts.push(
       soft(h_flex().id("tb-device").h(36).px(10).gap(9).items_center()).border(1).border_color("#00000000")
         .when(switcherOpen(), (e) => glass() ? e.bg(t.raised).border_color(t.border) : e.bg(t.hover))
@@ -518,7 +519,7 @@ export default class DactylTopbar extends View {
         })
         .child(svg("mods/dactyl-ports/plug.svg").size(16))
     );
-    if (right) parts.push(toggle);
+    if (!first) parts.push(toggle);
     // Window controls (Linux draws none; draw our own)
     if (window()?.buttons && window()?.platform !== "macos") {
       parts.push(h_flex().id("tb-win").gap(4).items_center().ml(4).children([

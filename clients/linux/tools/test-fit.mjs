@@ -53,6 +53,10 @@ const shows = (width) => {
 eq("a wide bar has it all", shows(900), ["sidebar", "device", "tabs", "palette", "activity", "ports"]);
 eq("a narrow one the palette", shows(260), ["sidebar", "device", "tabs", "palette"]);
 eq("a very narrow one the first ones", shows(100), ["sidebar", "device", "tabs"]);
+const ends = (width) => { shows(width); const ids = (byId(bar(), "dactyl-topbar").kids ?? []).map((k) => last(k, "id")); return [ids[0], ids.at(-2)]; };
+world.options.sidebar = "right";
+eq("the button of a sidebar at the right stays in view beside it", [ends(900), ends(60)], [["tb-device", "tb-sidebar"], ["tb-sidebar", "tb-tabs"]]);
+world.options.sidebar = undefined;
 world.window = { buttons: true };
 eq("window buttons take their part", shows(400), ["sidebar", "device", "tabs", "palette"]);
 
