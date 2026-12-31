@@ -1,12 +1,12 @@
 // renaming and deleting a worktree, with the sessions in it
 import { run, exec, spaces, panes, terminals } from "herdr";
 import { parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
-import { git, STATUS } from "./dactyl-git.js";
+import { git } from "./dactyl-git.js";
 import { onWindows, kindOf } from "./dactyl-host.js";
 import { folderName } from "./dactyl-bar.js";
-import { within } from "./dactyl-paths.js";
+import { within, samePath, joinPath } from "./dactyl-paths.js";
 
-const listed = async (at) => parseWorktrees((await git(["worktree", "list", "--porcelain"], at)).stdout);
+const listed = async (at) => parseWorktrees((await git(["worktree", "list", "--porcelain"], at)).stdout, onWindows(at.on));
 
 // commits that no other branch, tag or remote has, or null when git cannot tell
 export async function onlyHere({ commit, branch }, at) {
@@ -16,17 +16,49 @@ export async function onlyHere({ commit, branch }, at) {
 
 const close = (sessions) => { for (const s of sessions) run("space.close", { id: s.id, confirmed: true }); };
 
-// windows keeps a folder that a program was started in. git empties it first and fails then, so there the sessions go before
-async function leave(path, sessions, at, cx) {
-  if ((await kindOf(path)) === "folder") {
-    const left = await git(STATUS, { ...at, cwd: path });
-    if (left.code !== 0) throw new Error(gitError(left));
-    if (left.stdout) throw new Error("It has changes that are not committed");
+const SUBMODULES = "It has submodules, and git cannot move or delete a worktree with those";
+
+// all that git worktree remove refuses for, in its order (remove_worktree in git's builtin/worktree.c). no answer is a no too
+async function removable(worktree, at) {
+  if (!worktree) throw new Error("Git does not list this worktree");
+  const { path } = worktree;
+  if (worktree.main) throw new Error("The main worktree cannot be deleted");
+  if (worktree.locked) throw new Error("This worktree is locked");
+  const kind = await kindOf(path);
+  if (kind === null) return;
+  if (kind !== "folder") throw new Error("Its folder cannot be read");
+  const read = async (args, cwd = path) => {
+    const r = await git(args, { ...at, cwd });
+    if (r.code !== 0) throw new Error(gitError(r));
+    if (/could not open|permission denied/i.test(r.stderr)) throw new Error("Git cannot read all of its folder");
+    return r.stdout;
+  };
+  const FULL = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+  const [[common], [own, modules, up]] = (await Promise.all([read(FULL, at.cwd), read([...FULL, "--git-path", "modules", "--show-cdup"])])).map((text) => text.split("\n"));
+  if (up || !samePath(common, own)) throw new Error("Its folder is no longer this worktree");
+  if ((await kindOf(modules)) !== null) throw new Error(SUBMODULES);
+  // a submodule that was never checked out is no hindrance
+  const list = async (format) => {
+    const text = await read(["ls-files", "-z", `--format=${format}`]);
+    if (text && !text.endsWith("\0")) throw new Error("Its files are too many to check");
+    return text.split("\0");
+  };
+  if ((await list("%(objectmode)")).includes("160000")) {
+    const inside = (await list("%(objectmode) %(path)")).filter((x) => x.startsWith("160000 ")).map((x) => joinPath(path, `${x.slice(7)}/.git`));
+    if ((await Promise.all(inside.map(kindOf))).some((k) => k !== null)) throw new Error(SUBMODULES);
   }
+  if (await read(["status", "--porcelain", "--ignore-submodules=none"])) throw new Error("It has changes that are not committed");
+}
+
+// windows keeps a folder that a program was started in. git empties it first and fails then, so there the sessions go before
+async function leave(worktree, sessions, at, cx) {
+  await removable(worktree, at);
   const tabs = new Set(sessions.flatMap((s) => (s.tabs ?? []).map((t) => t.id)));
   const own = new Set(panes().filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
+  const running = () => terminals().some((t) => own.has(t.address) && t.state === "live");
   close(sessions);
-  for (let i = 0; i < 100 && terminals().some((t) => own.has(t.address) && t.state === "live"); i++) await cx.sleep(50);
+  for (let i = 0; i < 100 && running(); i++) await cx.sleep(50);
+  if (running()) throw new Error("A program in its session did not end, so its folder stays");
   if (own.size) await cx.sleep(300);
 }
 
@@ -35,7 +67,7 @@ export async function removeWorktree({ path, main, machine, branch, withBranch }
   const all = await listed(at);
   const inside = sessionsIn(all, path, spaces(), machine, panes());
   const windows = onWindows(machine);
-  if (windows) await leave(path, inside, at, cx);
+  if (windows) await leave(all.find((w) => w.path === path), inside, at, cx);
   const done = await git(["worktree", "remove", "--", path], at);
   if (done.code !== 0) throw new Error(gitError(done));
   if (!windows) close(inside);
@@ -52,7 +84,7 @@ async function settled(path, cx) {
 }
 
 async function isFree(path, at) {
-  if (onWindows(at.on)) return !["file", "folder"].includes(await kindOf(path));
+  if (onWindows(at.on)) return (await kindOf(path)) === null;
   return (await exec("sh", ["-c", '[ ! -e "$1" ] && [ ! -L "$1" ]', "sh", path], at)).code === 0;
 }
 
