@@ -3,12 +3,18 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 
 from harness import check, finish
+
+# before this folder, which has a sandbox.py too
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+import scriptclient
+import termlists
 
 RUNNER = [sys.executable, "-B", os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "dactyl-lua")]
 ANSWERS = """
@@ -78,6 +84,14 @@ try:
         got = lua('local _, e = rex.call("client.set_label", { label = "%s" }) return e' % label).stdout
         check("a label with " + why, "bad_request" in got and why in got, got)
     check("a script that is gone", "code=not_found" in lua('local _, e = rex.call("client.perform", { client_id = "client:lua-000000000000", action = "x" }) return e').stdout)
+    check("a script can declare that it answers nothing", lua('rex.on("client_perform_requested", function() end) local r, e = rex.call("client.keymap", { actions = {} }) print(type(r), e) rex.stop(0)').stdout.split()[:2] == ["table", "nil"])
+    for text in (b"[]\n", b"{}\n"):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(next(os.path.join(scriptclient.folder(), r["client_id"].partition(":")[2] + ".sock") for r in scriptclient.records() if r["label"] == "desk"))
+            s.sendall(text)
+            s.settimeout(5)
+            check("a request without an action is dropped", s.recv(100) == b"")
+    check("and the script goes on", "result" in ask("up").get("r", {}))
     script.send_signal(signal.SIGKILL)
     script.wait()
     time.sleep(5.2)
@@ -118,10 +132,18 @@ try:
                 'rex.set("resume.trust.near", { command = { "near", rex.match.under("~") }, detect = true })\nrex.set("resume.trust.asks", { command = { "asks" } })\n'
                 'rex.set("resume.trust.bad\\27[2Jname", { command = { "a\\27b" }, detect = true })\n')
     text = subprocess.run([*RUNNER, "resume-rules"], capture_output=True, text=True, env=env).stdout
-    check("trust settings as core's rules", '[[resume.rule]]\nmatch = ["claude", "*"]\naction = "never"\n\n[[resume.rule]]\nmatch = ["btop", "*"]\naction = "relaunch"' in text
+    check("trust settings as core's rules", '[[resume.rule]]\nmatch = ["claude", "*"]\naction = "never"\n\n# the * at the end fits any more words, or none\n[[resume.rule]]\nmatch = ["btop", "*"]\naction = "relaunch"' in text
           and text.count("[[resume.rule]]") == 2 and '# "near"' in text and '# "asks"' in text and "\x1b" not in text, text)
     told = subprocess.run([*RUNNER, "config", "check"], capture_output=True, text=True, env=env).stdout
     check("config check says they are not in use yet", "resume rules: 2, not in use" in told, told)
+
+    for text, want in (("127.0.0.53%lo", "127.0.0.53"), ("[::1]", "::1"), ("*", "::"), ("[::ffff:10.0.0.1]", "10.0.0.1"), ("[fe80::1]%nothere", "fe80::1%nothere"),
+                       ("[fe80::1]%" + socket.if_nameindex()[0][1], "fe80::1%%%d" % socket.if_nameindex()[0][0])):
+        check("the address " + text, termlists.plain_address(text) == want, termlists.plain_address(text))
+    for n in range(termlists.ENTRIES + 5):
+        os.mkdir(os.path.join(folder, "d%d" % n))
+    counts = [(len(r["entries"]), r["truncated"]) for r in (termlists.list_dir({}, {"path": folder, "limit": n}) for n in (0, 5000, 3, 0.5))]
+    check("a folder's list has an end", counts == [(2000, True), (2000, True), (3, True), (1, True)], counts)
 finally:
     shutil.rmtree(folder, ignore_errors=True)
 finish("askers")

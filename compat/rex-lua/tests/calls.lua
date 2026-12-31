@@ -43,6 +43,8 @@ check("own_block answers, and names no owner", owned and owned.blocks[1].block_i
 check("own_block takes all of a session's blocks", #S.own_block{ session_id = two.session_id, mode = "request" }.blocks == 3)
 _, err = S.own_block{ session_id = two.session_id, mode = "steal" }
 check("own_block wants a mode it knows", said(err, "bad_request"), err)
+_, err = S.own_block{ session_id = two.session_id, mode = "take", block_ids = 5 }
+check("own_block wants a list of blocks", said(err, "bad_request"), err)
 
 local b = rex.block(first.block_ids[1])
 local function names(r)
@@ -65,6 +67,8 @@ local quiet = b:ports()
 check("no ports", quiet.status == "ok" and #quiet.ports == 0 and #quiet.processes == 0, rex.json.encode(quiet))
 _, err = rex.call("block.method", { block_id = first.block_ids[1], method = "clipboard_read" })
 check("a copy nobody listened for is not read", said(err, "not_found"), err)
+_, err = b:clipboard_read{ max_bytes = "x" }
+check("a size that is no number is refused", said(err, "bad_request"), err)
 
 local heard, copies, hosts = {}, {}, 0
 rex.on("terminal.ports_changed", function(ctx, ev) heard[#heard + 1] = { ctx.block_id, ev } end)

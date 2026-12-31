@@ -33,7 +33,7 @@ def list_dir(t, args):
         return "bad_request: path and prefix are strings"
     if isinstance(limit, bool) or not isinstance(limit, (int, float)):
         return "bad_request: limit is a number"
-    limit = int(limit) if limit > 0 else ENTRIES
+    limit = min(max(int(limit), 1), ENTRIES) if limit > 0 else ENTRIES
     fg = t.get("foreground") or {}
     found = termstate.proc(fg.get("pid") or t.get("pid") or 0)
     home = home_of(found[0]["user_id"] if found else os.getuid())
@@ -73,7 +73,8 @@ def list_dir(t, args):
 
 def plain_address(text):
     """an address as rex writes it: no brackets, a mapped ipv4 one as ipv4, a zone by its number"""
-    text, _, zone = text.strip("[]").partition("%")
+    text, _, zone = text.partition("%")
+    text = text.strip("[]")
     if text in ("*", ""):
         return "::"
     try:

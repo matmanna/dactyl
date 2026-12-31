@@ -515,8 +515,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
         if self.plugin_changes is None and {"plugins_changed", "block_creators_changed"} & set(names):
             import plugins
             self.plugin_changes = plugins.changes()
-        self.window_watch.want(names)
         self.subscribe_core()
+        # after it, so that it starts from the terminals there are
+        self.window_watch.want(names)
         if any(map(of_blocks, names)):
             self.hear_blocks()
         kinds = extra_kinds(names) - self.extra_kinds
@@ -1892,6 +1893,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
     def session_disown_block(self, args):
         """nothing owns a dactyl block, so there is nothing to give up"""
         ids = args.get("block_ids") or [b["block_id"] for b in self.session_list_blocks(args)["blocks"]]
+        if not isinstance(ids, list):
+            raise Failure("bad_request: block_ids is a list")
         return {"blocks": [{"block_id": "block:" + self.resolve(i)} for i in ids]}
 
     def start_block(self, block, labels):
@@ -2879,15 +2882,20 @@ class Host(rexasks.Asks, rexlayers.Layers):
         except ValueError:
             return {}
 
+    def declare(self, actions):
+        """what this script answers when another one asks"""
+        # an empty lua table arrives as {}
+        actions = [] if actions == {} else actions
+        if not isinstance(actions, list) or not all(isinstance(a, dict) and isinstance(a.get("name"), str) for a in actions):
+            raise Failure("bad_request: actions is a list of actions, each with a name")
+        script = self.as_client()
+        script.record["actions"] = {a["name"]: {"title": str(a.get("title") or a["name"]), "args_schema": a.get("args") or {"type": "object"}} for a in actions}
+        script.save()
+
     def client_keymap(self, args=None):
         import plugins
-        declared = (args or {}).get("actions")
-        if declared is not None:
-            if not isinstance(declared, list) or not all(isinstance(a, dict) and isinstance(a.get("name"), str) for a in declared):
-                raise Failure("bad_request: actions is a list of actions, each with a name")
-            script = self.as_client()
-            script.record["actions"] = {a["name"]: {"title": str(a.get("title") or a["name"]), "args_schema": a.get("args") or {"type": "object"}} for a in declared}
-            script.save()
+        if (args or {}).get("actions") is not None:
+            self.declare(args["actions"])
         path = self.config_path()
         return serverinfo.keymap(plugins.report(path) if path and os.path.isfile(path) else {}, path)
 

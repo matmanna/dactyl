@@ -1,4 +1,5 @@
 """a terminal's processes and reported status, in rex's shapes"""
+import itertools
 import os
 import re
 import time
@@ -213,14 +214,14 @@ class Blobs:
     KEEP, LEAST, MOST = 32, 49152, 983040
 
     def __init__(self):
-        self.held, self.last = {}, 0
+        self.held, self.numbers = {}, itertools.count(1)
 
     def keep(self, addr, text):
-        self.last += 1
-        self.held[self.last] = (addr, text.encode())
+        ident = next(self.numbers)
+        self.held[ident] = (addr, text.encode())
         while len(self.held) > self.KEEP:
-            del self.held[min(self.held)]
-        return self.last
+            self.held.pop(min(self.held), None)
+        return ident
 
     @classmethod
     def cut(cls, data, most):
@@ -234,12 +235,12 @@ class Blobs:
 
     def read(self, addr, args):
         """a part of a held text, or a string that says what is wrong"""
-        ident, offset = args.get("id") or 0, args.get("offset") or 0
-        most = min(args.get("max_bytes") or self.LEAST, self.MOST)
+        ident, offset, most = args.get("id") or 0, args.get("offset") or 0, args.get("max_bytes") or self.LEAST
         if not all(isinstance(v, (int, float)) and v >= 0 for v in (ident, offset, most)):
             return "bad_request: id, offset and max_bytes are numbers of 0 or more"
-        ident, offset, most = int(ident), int(offset), int(most)
-        mine = [i for i, (a, _) in self.held.items() if a == addr]
+        ident, offset, most = int(ident), int(offset), min(int(most), self.MOST)
+        # a plugin's calls run on threads that share this
+        mine = [i for i, (a, _) in list(self.held.items()) if a == addr]
         ident = ident or max(mine, default=0)
         if ident not in mine:
             return "not_found: that result is gone"

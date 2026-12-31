@@ -144,7 +144,9 @@ class Script:
             return
         try:
             request.asked = json.loads(request.buf)
-        except ValueError:
+            if not isinstance(request.asked.get("action"), str):
+                raise ValueError("no action")
+        except (ValueError, AttributeError):
             return self.gone(request)
         known = self.record.get("actions")
         if known is not None and request.asked.get("action") not in known:

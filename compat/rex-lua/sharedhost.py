@@ -617,7 +617,7 @@ class Plugin(lua.Host):
                 self.tell({"ok": True, "v": value})
         except lua.Failure as e:
             if rq:
-                self.tell({"rq": rq, "ok": False, "err": str(e), "raise": e.raise_in_lua})
+                self.tell({"rq": rq, "ok": False, "err": lua.coded(str(e)), "raise": e.raise_in_lua})
             return
         if rq:
             self.tell({"rq": rq, "later": True} if value is LATER else {"rq": rq, "ok": True, "v": value})
@@ -765,13 +765,14 @@ class Plugin(lua.Host):
         host.opts = {"block": opened.get("block_id")}
         around = self.surroundings()
         host.surroundings = lambda: around
+        host.blobs, host.copies, host.script, host.ports_of = self.blobs, self.copies, self.script, self.ports_of
 
         def run():
             try:
                 reply = {"ok": True, "v": work(host)}
                 self.spare.append(host)
             except lua.Failure as e:
-                reply = {"ok": False, "err": str(e), "raise": e.raise_in_lua}
+                reply = {"ok": False, "err": lua.coded(str(e)), "raise": e.raise_in_lua}
                 self.spare.append(host)
             except (Exception, SystemExit) as e:
                 reply = {"ok": False, "err": "the call failed: %s" % e}
@@ -797,6 +798,13 @@ class Plugin(lua.Host):
                 self.tell(dict(item[1], rq=item[0]))
 
     def op_call(self, req):
+        method, args = req.get("method"), req.get("args") or {}
+        # what other scripts ask comes to this process, and a thread's host hears none of it
+        if method in ("client.set_label", "client.reply"):
+            return super().op_call(req)
+        if method == "client.keymap" and args.get("actions") is not None:
+            self.declare(args["actions"])
+            req = dict(req, args={})
         return self.offload(req, lambda host: host.op_call(req))
 
     def op_exec_session(self, req):

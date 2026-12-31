@@ -197,6 +197,43 @@ check("closing a block runs its close", third.quit() == 0 and left.has("open 2")
 check("and frees its lock", call("right", "hold") is True)
 check("a command ends with its block", len([a for a in processes().values() if a == ["sleep", "271"]]) == 2, processes())
 
+# what comes from other scripts and terminals
+LISTENS = "import socket, time; s = socket.create_server(('127.0.0.1', 0)); time.sleep(600)"
+listener = run("dcore", "run", "--bg", "--no-parent", "--", sys.executable, "-c", LISTENS)[1]
+listener = json.loads(listener)["address"]
+SCRIPT = [os.path.join(HERE, "..", "dactyl-lua"), "do", "-e"]
+PORTS = 'local b = rex.block(rex.args.id) for _ = 1, 50 do if #b:ports().ports > 0 then print("listens") return end rex.sleep(0.1) end'
+check("a program listens", run(*SCRIPT, PORTS, "id=" + listener)[1].split()[:1] == ["listens"], listener)
+asked, beside = Term("test.asked.view", "asked"), Term("test.asked.view", "beside")
+check("two blocks of a plugin that is asked", asked.has("keys 0") and beside.has("keys 0"), asked.frame())
+check("a plugin has a label and actions", call("asked", "name") == [True, True], call("asked", "name"))
+ASK = """for _, c in ipairs(rex.call("client.list", {}).clients) do if c.info.label == "plugin" then
+  local r, e = rex.call("client.perform", { client_id = c.client_id, action = "up", args = { word = "hey" }, timeout_ms = 3000 })
+  print(r and r.result.word or e) end end"""
+code, out, err = run(*SCRIPT, ASK)
+check("and answers a script, once", out.split("\n")[0] == "HEY" and call("asked", "heard")["answers"] == 1 and "problem" not in call("asked", "heard"), (out, err, call("asked", "heard")))
+check("its errors end with their code", "code=bad_request" in call("asked", "wrong") and "code=not_found" in call("asked", "unknown"), (call("asked", "wrong"), call("asked", "unknown")))
+run("dcore", "run", "--bg", "--no-parent", "--", "sh", "-c", "sleep 0.3; printf '\\033]52;c;aGVsbG8=\\007'; sleep 1")
+check("it reads a copy that it heard", until(lambda: call("asked", "heard")["copies"]) == ["hello"], call("asked", "heard"))
+time.sleep(2.5)
+check("ports that were open before it are no change", not call("asked", "heard")["ports"], call("asked", "heard"))
+run("dcore", "kill", listener)
+beside.quit()
+os.set_blocking(asked.fd, False)
+paste = b"\x1b[200~" + b"t" * 1200000
+while paste:
+    try:
+        paste = paste[os.write(asked.fd, paste[:4096]):]
+    except BlockingIOError:
+        asked.pump()
+        time.sleep(0.002)
+os.set_blocking(asked.fd, True)
+check("a paste over 1 MiB is left out in a plugin's block", asked.has("over 1 MiB"), asked.frame())
+time.sleep(1.5)
+asked.press("k")
+check("and one that never ends does not take the keys", asked.has("keys 1"), asked.frame())
+asked.quit()
+
 # a callback that never comes back
 right.press("b")
 time.sleep(0.3)
