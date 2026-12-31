@@ -191,7 +191,7 @@ def slowly(script, **more):
 check("a step that takes too long is said, and not tried again", slowly("x", doing="unpacking") == "box: unpacking took longer than 10 minutes there. Copy it in smaller parts"
       and asked == [600], asked)
 check("a path with a line break is not typed", transfers.typed(None, None, "t1", ["/srv/a\nb"]) is False)
-record = {"id": "a", "file": D + "/ends/a.json", "state": "running", "pid": 1, "started_ms": 1, "ended_ms": None}
+record = {"id": "a", "file": D + "/ends/a.json", "state": "running", "pid": 1, "machine": "box", "started_ms": 1, "ended_ms": None}
 put(record["file"], json.dumps(record).encode())
 
 
@@ -201,6 +201,12 @@ def ends(_record):
 
 
 transfers.runs, transfers.folder = ends, lambda _rex: D + "/ends"
+other = put(D + "/here/other.json", json.dumps({**record, "state": "stopped"}).encode())
+put(D + "/ends/b.json", json.dumps({**record, "id": "b", "file": other, "state": "stopped", "stage": "/srv/www"}).encode())
+put(D + "/ends/c.json", b"[]")
+check("a record names no other file, and no folder that is not a copy's", transfers.read(D + "/ends/b.json")["file"] == D + "/ends/b.json"
+      and not transfers.left({**transfers.read(D + "/ends/b.json"), "pid": None}))
+os.unlink(D + "/ends/b.json")
 check("one that ends while it is looked at is not lost", [r["state"] for r in transfers.listed(None)] == ["done"])
 try:
     # one that a command starts by itself takes the login's environment, and with it the real ssh

@@ -95,9 +95,13 @@ def remove(path):
 def read(path):
     try:
         with open(path) as f:
-            return json.load(f)
+            record = json.load(f)
     except (OSError, ValueError):
         return None
+    if not isinstance(record, dict) or not {"id", "state", "pid", "machine", "started_ms", "ended_ms"} <= record.keys():
+        return None
+    # the state folder may have been moved, and nothing else is written or removed for what a record says
+    return {**record, "file": path}
 
 
 @contextlib.contextmanager
@@ -128,7 +132,7 @@ def change(rex, path, was=None, **what):
 
 def left(record):
     """whether a hidden folder of a copy that is over may still be on its machine"""
-    return bool(record.get("stage")) and not runs(record)
+    return bool(machinecp.OURS.fullmatch(record.get("stage") or "")) and not runs(record)
 
 
 def sweep(rex, ctx, only=None, now=False):
