@@ -44,5 +44,6 @@ def toml(settings):
         if isinstance(found, str):
             out.append("# %s: %s" % (json.dumps(name), found))
         else:
-            out.append("[[resume.rule]]\nmatch = [%s]\naction = \"%s\"" % (", ".join(json.dumps(w, ensure_ascii=False) for w in found[0]), found[1]))
+            open_end = found[1] == "relaunch" and found[0][-1] == "*"
+            out.append(("# the * at the end fits any more words, or none\n" if open_end else "") + "[[resume.rule]]\nmatch = [%s]\naction = \"%s\"" % (", ".join(json.dumps(w, ensure_ascii=False) for w in found[0]), found[1]))
     return "\n\n".join(out) + "\n" if out else ""
