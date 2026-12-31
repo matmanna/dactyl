@@ -24,7 +24,7 @@ export default class DactylFiles extends View {
     this.overlay = props()?.overlay;
     if (checking()) return;
     popupOpened("dactyl-files", this.overlay);
-    if (transfers().some((t) => t.stage && t.state !== "running")) ask({ kind: "list" });
+    ask({ kind: "list" });
   }
 
   close() {

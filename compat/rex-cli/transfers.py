@@ -95,17 +95,19 @@ def locked(rex, name, wait=True):
             yield True
 
 
-def change(rex, path, **what):
-    """changes a record that no program of its own writes any more, and removes it once it says nothing"""
+def change(rex, path, was=None, **what):
+    """changes a record that no program of its own writes any more, and removes it once it says nothing.
+    was: only while it has this state. returns what is there then"""
     with locked(rex, "records.lock"):
         record = read(path)
-        if not record:
-            return
+        if not record or was not in (None, record["state"]):
+            return record
         record.update(what)
         if record.get("stage") or not (record.get("dismissed") or record["state"] == "stopped"):
             write(record)
         else:
             remove(path)
+        return record
 
 
 def left(record):
@@ -142,11 +144,9 @@ def listed(rex):
         record = read(path)
         if record and record["state"] == "running" and not runs(record["pid"]):
             # it may have ended well since
-            record = read(path)
+            record = change(rex, path, "running", state="lost", error="its program was ended from outside", ended_ms=int(time.time() * 1000))
         if not record:
             continue
-        if record["state"] == "running" and not runs(record["pid"]):
-            record.update(state="lost", error="its program was ended from outside", ended_ms=int(os.stat(path).st_mtime * 1000))
         if record["ended_ms"] and not record.get("stage") and time.time() - record["ended_ms"] / 1000 > KEPT.get(record["state"], 0):
             remove(path)
             continue
@@ -358,7 +358,7 @@ def ls(rex, ctx, opts, pos):
     found = [r for r in listed(rex) if ctx.machine in (None, r["machine"])]
     sweep(rex, ctx)
     if opts.get("json"):
-        return rex.emit_json({"transfers": found})
+        return rex.emit_json({"folder": folder(rex), "transfers": found})
     rex.table(["ID", "STATE", "MACHINE", "WHAT", "DONE", "TO"], [
         [r["id"], r["state"], r["machine"], ("send " if r["kind"] == "send" else "get ") + ", ".join(r["names"]) + (" ..." if r["count"] > 3 else ""),
          f"{r['done'] * 100 // r['total']}%" if r["total"] else "-", r["to"] or "beside the terminal"] for r in found])

@@ -1,5 +1,7 @@
 // files and folders on their way to or from another machine. the dactyl command copies them and keeps a record of each in a file
 import { shared, setShared, panes, terminals, focused, notify, readTextFile, pickFiles, pickFolder, home, checking, run } from "herdr";
+import * as fs from "fs/promises";
+import { behind } from "./dactyl-repeat.js";
 import { dactyl, onCore, corePath, withCore, lastLine } from "./dactyl-command.js";
 import { isBrowser, tilde } from "./dactyl-bar.js";
 import { onWindows } from "./dactyl-host.js";
@@ -8,6 +10,7 @@ export const TRANSFERS = "dactyl.transfers";
 const EVERY = 700;
 // a record that stays the same this long may have lost its program
 const STILL = 60000;
+let folder = null;
 
 export const transfers = () => shared(TRANSFERS) ?? [];
 
@@ -116,7 +119,29 @@ const inView = (t) => panes().some((p) => p.terminal === t.terminal && p.tab ===
 
 // reading the list also tries again to remove what is left on other machines
 async function load() {
-  try { setShared(TRANSFERS, JSON.parse(await command(["transfers", "ls", "--json"])).transfers); } catch {}
+  try {
+    const got = JSON.parse(await command(["transfers", "ls", "--json"]));
+    folder = got.folder;
+    setShared(TRANSFERS, got.transfers);
+  } catch {}
+}
+
+// those that a terminal or another window started or took off the list. the app lets a mod list only what is in the home folder
+export async function lookAround() {
+  if (!folder) return;
+  const known = transfers();
+  let names;
+  try { names = (await fs.readdir(folder)).filter((n) => n.endsWith(".json")); } catch { return; }
+  const ids = new Set(names.map((n) => n.slice(0, -5)));
+  const gone = new Set(known.filter((t) => t.state !== "running" && !ids.has(t.id)).map((t) => t.id));
+  const added = [];
+  for (const id of ids) {
+    const t = known.some((k) => k.id === id) ? null : await readOne({ file: `${folder}/${id}.json` });
+    if (t?.id) added.push(t);
+  }
+  if (!gone.size && !added.length) return;
+  const now = transfers().filter((t) => !gone.has(t.id));
+  setShared(TRANSFERS, [...now, ...added.filter((t) => !now.some((k) => k.id === t.id))]);
 }
 
 export function watchTransfers(cx) {
@@ -126,6 +151,7 @@ export function watchTransfers(cx) {
     await load();
     for (;;) {
       await cx.sleep(EVERY);
+      if (!behind()) await lookAround();
       const running = transfers().filter((t) => t.state === "running" || t.stage);
       if (!running.length) { still.clear(); continue; }
       const now = new Map();

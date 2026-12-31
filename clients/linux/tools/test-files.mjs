@@ -1,5 +1,7 @@
 // run: node clients/linux/tools/test-files.mjs
 // files for another machine: which pane takes a drop, what the dactyl command is asked, what is said at the end
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { check, eq, fakeHost, finish } from "./harness.mjs";
 
 const load = fakeHost({ "files.js": "mods/dactyl-files/main.js", "drop.js": "mods/dactyl-drop/main.js" });
@@ -77,6 +79,27 @@ await T.transfer({ kind: "stop", id: "1" });
 eq("and goes with it", T.transfers(), []);
 eq("the pane's header", [T.headLine({ ...record, done: 42, total: 100 }), T.headLine({ ...record, waits: "x" })], ["Sending a 42%", "Connection to box lost, trying again"]);
 
+const folder = mkdtempSync(`${tmpdir()}/dactyl-files-`);
+const keep = (t) => { files[`${folder}/${t.id}.json`] = JSON.stringify(t); writeFileSync(`${folder}/${t.id}.json`, ""); };
+const own = { ...record, id: "own" };
+keep(own);
+answer = () => ({ code: 0, stdout: JSON.stringify({ folder, transfers: [own] }), stderr: "" });
+await T.transfer({ kind: "list" });
+ran.length = 0;
+await T.lookAround();
+eq("a folder with nothing new changes nothing", T.transfers(), [own]);
+keep({ ...record, id: "other" });
+writeFileSync(`${folder}/other.json.new`, "");
+await T.lookAround();
+eq("one started in a terminal is noticed, without a command", [T.transfers().map((t) => t.id), ran.length], [["own", "other"], 0]);
+kept["dactyl.transfers"] = T.transfers().map((t) => (t.id === "other" ? { ...t, state: "done" } : t));
+rmSync(`${folder}/other.json`);
+await T.lookAround();
+eq("and so is one taken off the list there", T.transfers().map((t) => t.id), ["own"]);
+rmSync(folder, { recursive: true });
+await T.lookAround();
+eq("a folder that cannot be read changes nothing", T.transfers().map((t) => t.id), ["own"]);
+
 const D = await load("dactyl-drops.js");
 const at = (x, y, button = "left") => ({ pressed_button: button, position: { x, y } });
 const head = (id, x, y, width) => D.headAt(id, { pressed_button: "left", bounds: { x, y, width, height: 32 } });
@@ -124,7 +147,7 @@ const text = (el) => (typeof el === "string" ? el : Array.isArray(el) ? el.map(t
 kept["dactyl.transfers"] = [{ ...record, state: "failed", error: "x", stage: "/srv/.rex-cp.0" }];
 opened.length = 0;
 view.init({}, { spawn() {} });
-eq("opening the panel tries to remove it", opened.map((o) => o[0]), ['dactyl-topbar.transfer:{"kind":"list"}']);
+eq("opening the panel reads the list, which tries to remove it", opened.map((o) => o[0]), ['dactyl-topbar.transfer:{"kind":"list"}']);
 kept["dactyl.transfers"] = [{ ...record, done: 50, total: 209715200 }, { ...done, id: "2", total: 5 }, { ...record, id: "3", kind: "get", state: "failed", error: "gone" }];
 const drawn = text(view.panel());
 check("the panel lists them", ["0% of 200 MB", "Stop", "Copy path", "Dismiss", "gone", "Downloaded from box"].every((x) => drawn.includes(x)), drawn);

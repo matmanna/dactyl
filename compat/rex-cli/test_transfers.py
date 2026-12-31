@@ -301,6 +301,8 @@ try:
     t = halfway()
     os.kill(listed()[t["id"]]["pid"], 9)
     check("one whose program was killed is lost", until(lambda: listed()[t["id"]]["state"] == "lost", 5), listed())
+    with open(t["file"]) as f:
+        check("which its record keeps", json.load(f)["state"] == "lost")
     check("and reading the list removes what it left", until(lambda: not left(), 10) and until(lambda: listed()[t["id"]]["stage"] is None, 5), (left(), listed()))
     run("transfers", "stop", t["id"])
     check("then it can go", t["id"] not in listed())
