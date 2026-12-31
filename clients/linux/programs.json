@@ -35,6 +35,13 @@
       "tile": "#0F62FE",
       "color": "#FFFFFF"
     },
+    "omp": {
+      "name": "omp",
+      "icon": "dactyl/icons/marks/omp.svg",
+      "tint": true,
+      "tile": "#1A1524",
+      "color": "#F84FCC"
+    },
     "micro": {
       "name": "micro",
       "icon": "dactyl/icons/marks/micro.svg",
