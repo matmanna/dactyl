@@ -10,6 +10,7 @@ if __name__ == "__main__" and _signal.getsignal(2) is _signal.default_int_handle
 
 import glob
 import importlib
+import io
 import json
 import os
 import pwd
@@ -19,7 +20,6 @@ import select
 import shutil
 import signal
 import socket
-import stat
 import struct
 import subprocess
 import sys
@@ -40,6 +40,7 @@ import rexlayout
 sys.path.insert(1, HERE)
 import rexapps
 import rexskill
+import sshforward
 import weblinks
 from rexlayout import EXTRA_EVENTS, L_BLOCK, L_KEEP, L_SESSION, L_WINDOW, SPACE, TAB, LayoutError, new_id
 
@@ -3301,28 +3302,49 @@ def forward_dir():
         raise Fail(FAILED, f"rex: {path}: {e.strerror}")
 
 
-def endpoint(tokens, listen):
+def endpoint(tokens, listen, far=False):
     if len(tokens) == 1 and "/" in tokens[0]:
-        return {"socket": os.path.expanduser(tokens[0])}
+        return {"socket": tokens[0] if far else os.path.abspath(os.path.expanduser(tokens[0]))}
+    if tokens[-1:] and re.fullmatch(r"\d+", tokens[-1]) and int(tokens[-1]) > 65535:
+        return None
     if listen and len(tokens) in (1, 2) and tokens[-1].isdigit():
         bind = tokens[0] if len(tokens) == 2 else "127.0.0.1"
-        return {"host": "0.0.0.0" if bind == "*" else bind, "port": int(tokens[-1])}
+        return {"host": bind_address(bind), "port": int(tokens[-1])}
     if not listen and len(tokens) == 2 and tokens[1].isdigit():
-        return {"host": tokens[0], "port": int(tokens[1])}
+        return {"host": tokens[0].strip("[]"), "port": int(tokens[1])}
     return None
 
 
-def forward_spec(text):
-    tokens = text.split(":")
+def bind_address(text):
+    return "0.0.0.0" if text in ("", "*") else text.strip("[]")
+
+
+def forward_spec(text, far=None):
+    """far is the end on another machine, listen or connect: its paths are not this computer's"""
+    # a : inside [] belongs to an ipv6 address
+    tokens = re.split(r":(?![^\[\]]*\])", text)
     cut = 1 if "/" in tokens[-1] else 2
-    listen, connect = endpoint(tokens[:-cut], True), endpoint(tokens[-cut:], False)
+    listen, connect = endpoint(tokens[:-cut], True, far == "listen"), endpoint(tokens[-cut:], False, far == "connect")
     if not tokens[:-cut] or listen is None or connect is None:
         raise Fail(USAGE, f"rex: bad forward {text!r} (try 8080:localhost:80)")
     return listen, connect
 
 
 def show_end(end):
-    return end["socket"] if "socket" in end else f"{end['host']}:{end['port']}"
+    if "socket" in end:
+        return end["socket"]
+    return f"[{end['host']}]:{end['port']}" if ":" in end["host"] else f"{end['host']}:{end['port']}"
+
+
+def warn_wide(listen, where=None):
+    host = listen.get("host")
+    if host is None or host in ("localhost", "::1") or host.startswith("127."):
+        return
+    what = "every network interface" if host in ("0.0.0.0", "::") else host
+    if where:
+        sys.stderr.write(f"rex: port {listen['port']} is asked for on {what} of {where}, not only 127.0.0.1. its ssh server decides (GatewayPorts)\n")
+    else:
+        sys.stderr.write(f"rex: port {listen['port']} listens on {what}, not only this computer\n")
 
 
 def pump(a, b):
@@ -3342,96 +3364,282 @@ def pump(a, b):
         s.close()
 
 
-def serve_forward(listener, connect):
-    while True:
-        try:
-            conn, _ = listener.accept()
-        except OSError:
-            return
-        try:
-            if "socket" in connect:
-                out = socket.socket(socket.AF_UNIX)
-                out.connect(connect["socket"])
-            else:
-                out = socket.create_connection((connect["host"], connect["port"]))
-        except OSError:
-            conn.close()
-            continue
-        threading.Thread(target=pump, args=(conn, out), daemon=True).start()
-        threading.Thread(target=pump, args=(out, conn), daemon=True).start()
+def carry(conn, connect):
+    try:
+        if "socket" in connect:
+            out = socket.socket(socket.AF_UNIX)
+            out.connect(connect["socket"])
+        else:
+            out = socket.create_connection((connect["host"], connect["port"]))
+    except OSError:
+        return conn.close()
+    threading.Thread(target=pump, args=(conn, out), daemon=True).start()
+    pump(out, conn)
+
+
+def serve_forward(listener, listen, connect, path, held):
+    """until the forward's file is gone"""
+    listener.settimeout(0.2)
+    try:
+        while os.path.exists(path):
+            try:
+                conn, _ = listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                time.sleep(0.2)
+                continue
+            threading.Thread(target=carry, args=(conn, connect), daemon=True).start()
+    finally:
+        listener.close()
+        if "socket" in listen and os.path.lexists(listen["socket"]):
+            os.unlink(listen["socket"])
+        os.close(held)
+
+
+def forward_machine(ctx):
+    """the machine -S names, as sshforward.command takes it"""
+    if ctx.machine.startswith("ssh://"):
+        target = ctx.machine[len("ssh://"):].partition("/")[0]
+        return {"label": target.rpartition("@")[2], "target": target}
+    if ctx.machine.startswith("net:"):
+        # the window's core can be another one than this program's
+        name = ctx.machine[len("net:"):]
+        return {"label": name, "name": name, "network": True, "target": ctx.machine, "dcore": shutil.which(ctx.dcore) or ctx.dcore}
+    known = rexhosts.listed(ctx.call)
+    host = next((h for h in known if ctx.machine in (h["id"], h["label"])), None)
+    if not host:
+        raise Fail(NOT_FOUND, f'Error: host "{ctx.machine}" not found')
+    label = host["label"]
+    if host["way"] != "dactyl-core":
+        return {"label": label, "target": rexhosts.ssh_target(host["endpoints"][0])}
+    m = next(m for m in ctx.call("machine.list")["machines"] if m.get("id") == host["id"])
+    target = m.get("target") or ""
+    if m.get("via"):
+        raise Fail(FAILED, f"rex: {label} is reached with a command of its own, which cannot forward ports")
+    if m.get("network") or target.startswith("net:"):
+        return {"label": label, "name": label, "network": True, "target": target, "dcore": shutil.which(ctx.dcore) or ctx.dcore}
+    return {"label": label, "target": target.removeprefix("ssh://").partition("/")[0]}
+
+
+def add_forward(ctx, direction, listen, connect, session, **more):
+    ident = "forward:" + uuid.uuid4().hex[:12]
+    path = os.path.join(forward_dir(), ident.split(":")[1] + ".json")
+    record = {"forward_id": ident, "pid": os.getpid(), "direction": direction,
+              "listen": show_end(listen), "connect": show_end(connect), "session_id": session,
+              "created_ms": int(time.time() * 1000), "machine": None, "state": "active", "error": None, **more}
+    sshforward.write(path, record, new=True)
+    ctx.note(f"{ident} {show_end(listen)} -> {show_end(connect)}")
+    return path, record, sshforward.hold(path)
 
 
 def run_forwards(ctx, opts, entries, announce=None):
     """entries are (direction, listen, connect); runs until interrupted or closed"""
+    machine = None
     if ctx.machine:
-        raise unsupported("forwarding to another machine")
+        try:
+            machine = forward_machine(ctx)
+            for entry in entries:
+                sshforward.command(machine, *entry)
+        except sshforward.Refused as e:
+            raise Fail(USAGE, f"rex: {e}")
+        except rexhosts.BadEndpoint as e:
+            raise Fail(FAILED, f"rex: {e}")
     session = None
-    try:
-        session = pick_session(ctx, opts)["id"]
-    except Fail:
-        if opts.get("session") is not None:
+    if not machine or opts.get("session") is not None:
+        try:
+            session = pick_session(ctx, opts)["id"]
+        except Fail:
+            if opts.get("session") is not None:
+                raise
+    work = keep_forwards if machine else relay_forwards
+
+    def run(say, up):
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(number) is not signal.SIG_IGN:
+                signal.signal(number, signal.default_int_handler)
+        work(ctx, opts, entries, announce, session, say, up, *([machine] if machine else []))
+
+    if not opts.get("detach"):
+        if opts.get("json"):
+            raise Fail(USAGE, "rex: --json goes with --detach")
+        return run(emit, lambda records: None)
+    made = in_background(ctx, run)
+    for line in [] if opts.get("json") else made["lines"] or [show_id(r["forward_id"], opts) for r in made["forwards"]]:
+        emit(line)
+    if opts.get("json"):
+        emit_json({"forwards": [forward_shown(r) for r in made["forwards"]]})
+
+
+def in_background(ctx, run):
+    """run(say, up) in a process of its own, which goes on after this one. returns what it said once its forwards were open"""
+    if ctx._core is not None:
+        ctx._core.close()
+        ctx._core = None
+    sys.stdout.flush()
+    sys.stderr.flush()
+    r, w = os.pipe()
+    child = os.fork()
+    if child:
+        os.close(w)
+        try:
+            with os.fdopen(r) as f:
+                answer = json.loads(f.read() or '{"error": "rex: the forward did not start"}')
+        except KeyboardInterrupt:
+            os.kill(child, signal.SIGTERM)
             raise
-    files, sockets = [], []
+        sys.stderr.write(answer.get("warnings", ""))
+        if "error" in answer:
+            raise Fail(answer.get("code", FAILED), answer["error"])
+        return answer
+    code, lines, out = FAILED, [], [w]
+    try:
+        os.close(r)
+        os.setsid()
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+        # a lock or a pipe of the caller would be kept as long as the forward
+        for fd in map(int, os.listdir("/dev/fd")):
+            if fd > 2 and fd != w:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        sys.stderr = warnings = io.StringIO()
+
+        def answer(**what):
+            if out:
+                os.write(out[0], json.dumps({**what, "warnings": warnings.getvalue()}).encode())
+                os.close(out.pop())
+                sys.stderr = open(os.devnull, "w")
+        try:
+            run(lines.append, lambda records: answer(lines=lines, forwards=records))
+            code = OK
+        except Fail as e:
+            answer(error=e.message, code=e.code)
+        except KeyboardInterrupt:
+            code = INTERRUPTED
+        except Exception as e:
+            answer(error=f"rex: {e}")
+    finally:
+        os._exit(code)
+
+
+def keep_forwards(ctx, opts, entries, announce, session, say, up, machine):
+    """forwards to another machine: ssh carries each, and is started again when it drops"""
+    keepers, told = [], []
+
+    def tell(text):
+        try:
+            sys.stderr.write(f"rex: {shown(text)}\n")
+            sys.stderr.flush()
+        except OSError:
+            # nobody reads it any more, and the forward goes on
+            sys.stderr = open(os.devnull, "w")
     try:
         for direction, listen, connect in entries:
-            if "socket" in listen:
-                if os.path.lexists(listen["socket"]):
-                    if not stat.S_ISSOCK(os.lstat(listen["socket"]).st_mode):
-                        raise Fail(FAILED, f"rex: {listen['socket']} exists and is not a socket")
-                    probe = socket.socket(socket.AF_UNIX)
-                    try:
-                        probe.connect(listen["socket"])
-                        raise Fail(FAILED, f"rex: {listen['socket']} is in use")
-                    except ConnectionRefusedError:
-                        os.unlink(listen["socket"])
-                    except OSError as e:
-                        raise Fail(FAILED, f"rex: cannot listen on {listen['socket']}: {e.strerror}")
-                    finally:
-                        probe.close()
-                os.makedirs(os.path.dirname(os.path.abspath(listen["socket"])), exist_ok=True)
-                listener = socket.socket(socket.AF_UNIX)
-                old = os.umask(0o177)
+            listen = dict(listen)
+            here = direction == sshforward.THERE_TO_HERE
+            for old in forwards():
+                if old["state"] in ("orphaned", "failed") and (old["machine"], old["direction"], old["listen"], old["connect"]) == (
+                        machine["label"], direction, show_end(listen), show_end(connect)):
+                    sshforward.close([old])
+            if here and "host" in listen:
                 try:
-                    listener.bind(listen["socket"])
-                finally:
-                    os.umask(old)
-                sockets.append(listen["socket"])
-            else:
-                listener = socket.socket(socket.AF_INET)
-                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                try:
-                    listener.bind((listen["host"], listen["port"]))
-                except OSError as e:
-                    raise Fail(FAILED, f"rex: cannot listen on {show_end(listen)}: {e.strerror}")
-                listen = dict(listen, port=listener.getsockname()[1])
-            listener.listen(64)
-            if "host" in listen and listener.getsockname()[0] == "0.0.0.0":
-                sys.stderr.write(f"rex: port {listen['port']} listens on every network interface, not only this computer\n")
-            ident = "forward:" + uuid.uuid4().hex[:12]
-            path = os.path.join(forward_dir(), ident.split(":")[1] + ".json")
-            with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-                json.dump({"forward_id": ident, "pid": os.getpid(), "direction": direction,
-                           "listen": show_end(listen), "connect": show_end(connect), "session_id": session,
-                           "created_ms": int(time.time() * 1000)}, f)
-            files.append(path)
-            ctx.note(f"{ident} {show_end(listen)} -> {show_end(connect)}")
-            threading.Thread(target=serve_forward, args=(listener, connect), daemon=True).start()
-            if announce:
-                announce(listen)
-        signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-        while any(os.path.exists(p) for p in files):
-            time.sleep(0.3)
+                    # ssh takes no port 0 here
+                    with sshforward.tcp_listener(listen["host"], listen["port"]) as s:
+                        listen["port"] = s.getsockname()[1]
+                except sshforward.Refused as e:
+                    raise Fail(FAILED, f"rex: {e}")
+            path, record, held = add_forward(ctx, direction, listen, connect, session, machine=machine["label"], target=machine["target"],
+                                             state="starting", detached=bool(opts.get("detach")), child=None, retry_ms=None)
+            keepers.append(sshforward.Keeper(machine, record, path, held, listen, connect, tell, ctx.core_env()))
+            keepers[-1].start()
+        for k in keepers:
+            while not k.settled.wait(0.2):
+                pass
+            if k.failed:
+                raise Fail(FAILED if machine.get("network") or k.denied else UNREACHABLE, f"rex: {machine['label']}: {k.failed}")
+            if k.was_up:
+                warn_wide(k.listen, None if k.record["direction"] == sshforward.THERE_TO_HERE else machine["label"])
+                if announce:
+                    say(announce(k.listen, machine))
+        up([k.record for k in keepers])
+        while any(k.is_alive() for k in keepers):
+            time.sleep(0.2)
+            for k in keepers:
+                if k.failed and k not in told:
+                    told.append(k)
+                    tell(f"{machine['label']}: {k.failed}")
+        if told:
+            raise SystemExit(FAILED)
     finally:
-        for p in files + sockets:
+        # a second signal would leave an ssh behind
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
+        for k in keepers:
+            k.halt.set()
+        for k in keepers:
+            k.join(5)
+            # one that nobody saw fail stays in the list with its reason
+            if not (k.failed and k.was_up and opts.get("detach")):
+                try:
+                    os.unlink(k.path)
+                except OSError:
+                    pass
+
+
+def relay_forwards(ctx, opts, entries, announce, session, say, up):
+    """forwards on this computer, where both directions are the same thing"""
+    files, servers, records, bound = [], [], [], []
+    try:
+        for direction, listen, connect in entries:
+            try:
+                if "socket" in listen:
+                    sshforward.clear_socket(listen["socket"])
+                    listener = socket.socket(socket.AF_UNIX)
+                    old = os.umask(0o177)
+                    try:
+                        listener.bind(listen["socket"])
+                    finally:
+                        os.umask(old)
+                    bound.append(listen["socket"])
+                else:
+                    listener = sshforward.tcp_listener(listen["host"], listen["port"])
+                    listen = dict(listen, port=listener.getsockname()[1])
+            except sshforward.Refused as e:
+                raise Fail(FAILED, f"rex: {e}")
+            listener.listen(64)
+            warn_wide(listen)
+            path, record, held = add_forward(ctx, direction, listen, connect, session)
+            files.append(path)
+            records.append(record)
+            servers.append(threading.Thread(target=serve_forward, args=(listener, listen, connect, path, held), daemon=True))
+            servers[-1].start()
+            bound.clear()
+            if announce:
+                say(announce(listen))
+        up(records)
+        while any(s.is_alive() for s in servers):
+            time.sleep(0.2)
+    finally:
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
+        # each server removes its own socket
+        for p in files + bound:
             try:
                 os.unlink(p)
             except OSError:
                 pass
+        for s in servers:
+            s.join(1)
 
 
 def cmd_forward_new(ctx, opts, pos, command):
-    entries = [("client -> server", *forward_spec(x)) for x in opts.get("local") or []]
-    entries += [("server -> client", *forward_spec(x)) for x in opts.get("remote") or []]
+    far = bool(ctx.machine)
+    entries = [(sshforward.THERE_TO_HERE, *forward_spec(x, "connect" if far else None)) for x in opts.get("local") or []]
+    entries += [(sshforward.HERE_TO_THERE, *forward_spec(x, "listen" if far else None)) for x in opts.get("remote") or []]
     if pos or not entries:
         raise Fail(USAGE, "rex: forward new needs -L or -R")
     run_forwards(ctx, opts, entries)
@@ -3440,19 +3648,21 @@ def cmd_forward_new(ctx, opts, pos, command):
 def url_target(text, ctx=None, opts=None):
     if re.fullmatch(r"\d+", text):
         return "http", "localhost", int(text), "", None
-    m = re.fullmatch(r"([^:/]+):(\d+)", text)
+    m = re.fullmatch(r"([^:/]+|\[[^\[\]/]+\]):(\d+)", text)
     if m:
-        return "http", m.group(1), int(m.group(2)), "", None
-    m = re.fullmatch(r"([a-z][a-z0-9+.-]*)://([^/:]+)(?::(\d+))?(/.*)?", text)
+        return "http", m.group(1).strip("[]"), int(m.group(2)), "", None
+    m = re.fullmatch(r"([a-z][a-z0-9+.-]*)://([^/:]+|\[[^\[\]/]+\])(?::(\d+))?(/.*)?", text)
     if m:
         defaults = {"http": 80, "https": 443, "postgres": 5432, "postgresql": 5432, "redis": 6379, "mysql": 3306,
                     "ws": 80, "wss": 443, "ssh": 22}
         port = int(m.group(3)) if m.group(3) else defaults.get(m.group(1))
         if port is None:
             raise Fail(USAGE, f"rex: {text} needs a port")
-        return m.group(1), m.group(2), port, m.group(4) or "", None
+        return m.group(1), m.group(2).strip("[]"), port, m.group(4) or "", None
     if ctx is None:
         raise Fail(USAGE, f"rex: {text} is not a URL, a host:port or a port")
+    if ctx.machine:
+        raise unsupported("finding the port of a block on another machine (name the port)")
     block = pick_block(ctx, {**opts, "block": None}, text)
     try:
         ports = rexlayout.listening_ports(block["rec"].get("pid") or -1)
@@ -3464,37 +3674,43 @@ def url_target(text, ctx=None, opts=None):
     return "http", "localhost", ports[0], "", block
 
 
+def open_at(opts):
+    port = opts.get("port", "0")
+    if not re.fullmatch(r"\d{1,5}", port) or int(port) > 65535:
+        raise Fail(USAGE, f"rex: {port} is not a port")
+    return {"host": bind_address(opts.get("bind", "127.0.0.1")), "port": int(port)}
+
+
 def cmd_forward_open(ctx, opts, pos, command):
     if len(pos) != 1:
         raise Fail(USAGE, "rex: forward open takes a URL, a [host:]port or a BLOCK")
     scheme, host, port, rest, _ = url_target(pos[0], ctx, opts)
-    listen = {"host": "0.0.0.0" if opts.get("bind") == "*" else opts.get("bind", "127.0.0.1"),
-              "port": int(opts.get("port", 0))}
+    listen = open_at(opts)
 
-    def announce(bound):
-        url = f"{scheme}://{'127.0.0.1' if bound['host'] == '0.0.0.0' else bound['host']}:{bound['port']}{rest}"
-        emit(url)
+    def announce(bound, machine=None):
+        url = f"{scheme}://{show_end(dict(bound, host='127.0.0.1') if bound['host'] == '0.0.0.0' else bound)}{rest}"
         if not opts.get("url_only"):
             opener = os.environ.get("REX_OPENER") or shutil.which(hostos.opener())
             if opener:
                 subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return url
 
-    run_forwards(ctx, opts, [("client -> server", listen, {"host": host, "port": port})], announce)
+    run_forwards(ctx, opts, [(sshforward.THERE_TO_HERE, listen, {"host": host, "port": port})], announce)
 
 
 def cmd_forward_share(ctx, opts, pos, command):
     if len(pos) != 1:
         raise Fail(USAGE, "rex: forward share takes a URL or a [host:]port")
     scheme, host, port, rest, _ = url_target(pos[0])
-    listen = {"host": "0.0.0.0" if opts.get("bind") == "*" else opts.get("bind", "127.0.0.1"),
-              "port": int(opts.get("port", 0))}
+    listen = open_at(opts)
     is_url = "://" in pos[0]
 
-    def announce(bound):
-        shown = socket.gethostname() if bound["host"] == "0.0.0.0" else bound["host"]
-        emit(f"{scheme}://{shown}:{bound['port']}{rest}" if is_url else f"{shown}:{bound['port']}")
+    def announce(bound, machine=None):
+        name = sshforward.destination(machine["target"])[0].rpartition("@")[2] if machine else socket.gethostname()
+        at = show_end(dict(bound, host=name) if bound["host"] == "0.0.0.0" else bound)
+        return f"{scheme}://{at}{rest}" if is_url else at
 
-    run_forwards(ctx, opts, [("server -> client", listen, {"host": host, "port": port})], announce)
+    run_forwards(ctx, opts, [(sshforward.HERE_TO_THERE, listen, {"host": host, "port": port})], announce)
 
 
 def alive(pid):
@@ -3511,49 +3727,68 @@ def alive(pid):
 def forwards():
     out = []
     for path in sorted(glob.glob(os.path.join(forward_dir(), "*.json"))):
-        try:
-            with open(path) as f:
-                entry = json.load(f)
-        except (OSError, ValueError):
+        entry = sshforward.read(path)
+        if not isinstance(entry, dict):
             continue
-        entry["state"] = "active" if alive(entry.get("pid")) else "orphaned"
-        entry["path"] = path
+        entry = {"machine": None, "error": None, **entry, "path": path}
+        if entry.get("state") != "failed":
+            entry["state"] = entry.get("state") or "active" if alive(entry.get("pid")) else "orphaned"
         out.append(entry)
     return out
 
 
+def forward_shown(f):
+    return {k: v for k, v in f.items() if k not in ("path", "child", "detached")}
+
+
+def forwards_asked(ctx):
+    """all of them, or those of the machine -S names"""
+    m, found = ctx.machine, forwards()
+    if not m:
+        return found
+    if m.startswith("ssh://"):
+        return [f for f in found if f.get("target") == m[len("ssh://"):].partition("/")[0]]
+    mine = [f for f in found if m in (f["machine"], f.get("target"))]
+    if not mine and not m.startswith("net:"):
+        host = rexhosts.find(ctx.call, m)
+        if not host:
+            raise Fail(NOT_FOUND, f'Error: host "{m}" not found')
+        mine = [f for f in found if f["machine"] == host["label"]]
+    return mine
+
+
 def cmd_forward_ls(ctx, opts, pos, command):
-    found = forwards()
+    found = forwards_asked(ctx)
     if opts.get("session") is not None:
         s = pick_session(ctx, opts)
         found = [f for f in found if f.get("session_id") == s["id"]]
-    shown = [{k: v for k, v in f.items() if k != "path"} for f in found]
     if opts.get("json"):
-        return emit_json({"forwards": shown})
+        return emit_json({"forwards": [forward_shown(f) for f in found]})
     if opts.get("quiet"):
-        for f in shown:
+        for f in found:
             emit(f["forward_id"])
         return
-    table(["ID", "STATE", "DIRECTION", "LISTEN", "CONNECT"],
-          [[show_id(f["forward_id"], opts), f["state"], f["direction"], f["listen"], f["connect"]] for f in shown])
+    table(["ID", "STATE", "DIRECTION", "LISTEN", "CONNECT", "MACHINE"],
+          [[show_id(f["forward_id"], opts), f["state"], f["direction"], f["listen"], f["connect"], f["machine"] or "-"] for f in found])
+    for f in found:
+        what = {"away": "is trying again", "failed": "stopped", "orphaned": "has lost the program that ran it"}.get(f["state"])
+        if what:
+            why = f["error"] or "rex forward close --orphaned removes it"
+            sys.stderr.write(f"rex: {show_id(f['forward_id'], opts)} {what}: {shown(why)}\n")
 
 
 def cmd_forward_close(ctx, opts, pos, command):
-    found = forwards()
+    found = forwards_asked(ctx)
     if opts.get("all"):
         targets = found
     elif opts.get("orphaned"):
-        targets = [f for f in found if f["state"] == "orphaned"]
+        targets = [f for f in found if f["state"] in ("orphaned", "failed")]
     elif pos:
         items = [{"id": f["forward_id"], "label": "", "f": f} for f in found]
         targets = [need("forward", p, items)["f"] for p in pos]
     else:
         raise Fail(USAGE, "rex: forward close needs a FORWARD, --orphaned or --all")
-    for f in targets:
-        try:
-            os.unlink(f["path"])
-        except OSError:
-            pass
+    sshforward.close(targets)
 
 
 # ---- completion and help
@@ -3752,9 +3987,9 @@ COMMANDS = {
     ("page", "state"): (cmd_page_state, {}, "loading|ready|none", "for a program that shows pages: say what its page is doing"),
     ("app",): (cmd_app, {}, "[FOLDER]", "open the dactyl window"),
     ("cp",): (cmd_cp, spec("-r|--recursive! --progress! -s|--session="), "[-r] SOURCE... DEST", "copy files to or from the server's machine (:path is there) or another one (label:path)"),
-    ("forward", "new"): (cmd_forward_new, spec("-L|--local=* -R|--remote=* -s|--session="), "(-L|-R) port:host:hostport...", "forward ports and sockets until interrupted"),
-    ("forward", "open"): (cmd_forward_open, spec("-b|--bind= -p|--port= -s|--session= --url-only!"), "URL|[host:]port|BLOCK", "forward a port and open it"),
-    ("forward", "share"): (cmd_forward_share, spec("-b|--bind= -p|--port= -s|--session="), "URL|[host:]port", "listen on the server's machine for a target here"),
+    ("forward", "new"): (cmd_forward_new, spec("-L|--local=* -R|--remote=* -s|--session= --detach! --json!"), "(-L|-R) port:host:hostport...", "forward ports and sockets until interrupted"),
+    ("forward", "open"): (cmd_forward_open, spec("-b|--bind= -p|--port= -s|--session= --url-only! --detach! --json!"), "URL|[host:]port|BLOCK", "forward a port and open it"),
+    ("forward", "share"): (cmd_forward_share, spec("-b|--bind= -p|--port= -s|--session= --detach! --json!"), "URL|[host:]port", "listen on the server's machine for a target here"),
     ("forward", "ls"): (cmd_forward_ls, spec("-s|--session= -A|--all!", LIST), "", "list forwards"),
     ("forward", "close"): (cmd_forward_close, spec("-s|--session= --orphaned! --all!"), "[FORWARD...]", "close forwards"),
     ("server", "start"): (cmd_server_start, spec("--env=* --json!"), "", "start dactyl-core if it is not running"),
@@ -3908,7 +4143,7 @@ def main(argv):
     ctx = Ctx(opts)
     try:
         far = None
-        if ctx.machine and path[0] not in ("help", "completion", "rex-server"):
+        if ctx.machine and path[0] not in ("help", "completion", "rex-server", "forward"):
             import rexremote
             far = rexremote.server_of(ctx.call, ctx.machine)
         if far:

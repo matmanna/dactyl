@@ -19,6 +19,7 @@
         "find": "Close",
         "label": "Close pane, tab or window"
       }
-    }
+    },
+    "Ports can be forwarded both ways: the ports button and dactyl forward open a port of an ssh machine here, or a port of this computer there, and one that drops starts again by itself."
   ]
 }

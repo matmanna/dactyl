@@ -1,21 +1,24 @@
 import { View, div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { spaces, panes, terminals, focused, theme, exec, hc, appHome, home, checking, readTextFile, closeOverlay, props, shared, setShared } from "herdr";
 import { workingDots, aboveBar } from "./dactyl-status.js";
-import { serverOf, loadServers, rexPorts } from "./dactyl-rexhost.js";
+import { serverOf, servers, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { LIST, START, STATUS, STOP, TAKEN, CORE, parseListing, sessionPorts, hostFor, forwardCommand, pickLocalPort, parseStatus, reconcile, takenPorts, lastLine } from "./ports.js";
+import { LIST, STOP, TAKEN, CORE, parseListing, sessionPorts, hostFor, serverArgument, plainTarget, pickPort, parseForwards, toMachine, endsOf, stateLine, typedPort, takenPorts, lastLine } from "./ports.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { openInBrowser } from "./dactyl-web.js";
 import { onWindows } from "./dactyl-host.js";
 import { openOutside } from "./dactyl-desktop.js";
+import { dactyl, onCore, lastLine as said } from "./dactyl-command.js";
 
-const KEY = "dactyl.ports.forwards";
+// forwards that this popup of an earlier version ran itself
+const OLD = "dactyl.ports.forwards";
 const WIDTH = 380;
+// longer than the command waits for ssh
+const PATIENCE = 60000;
 
-const forwards = () => (Array.isArray(shared(KEY)) ? shared(KEY) : []);
 const script = (text, args = [], options = {}) => exec("sh", ["-c", text, "sh", ...args.map(String)], options);
 
 // the active session's terminals: the focused pane's first, then its tab's, then the rest
@@ -41,6 +44,8 @@ function session() {
   }
   return { space, machine: space?.machine ?? serverOf(space)?.name ?? null, list, front };
 }
+
+const OVER = new Set(["failed", "orphaned"]);
 
 const pids = new Map();
 
@@ -71,14 +76,26 @@ export default class DactylPorts extends View {
     this.busy = new Set();
     this.failed = new Map();
     this.copied = null;
+    this.forwards = [];
+    this.machines = [];
+    this.farTaken = new Set();
+    // ports here that a forward was asked for and does not have yet
+    this.asked = new Set();
+    this.sending = false;
+    this.sendError = "";
+    this.input = InputState.new({ placeholder: "5173" });
+    this.input.on("change", (_e, cx) => { this.sendError = ""; cx.notify(); });
+    this.input.on("submit", (_e, cx) => cx.spawn((cx) => this.send(cx)));
     this.overlay = props()?.overlay;
     popupOpened("dactyl-ports", this.overlay);
     if (checking()) return;
     cx.spawn(async (cx) => {
+      await this.loadMachines();
+      await this.takeOver().catch(() => {});
       for (;;) {
         await Promise.all([this.load(), this.refresh()]);
         cx.notify();
-        await cx.sleep(forwards().some((f) => f.state === "starting") ? 600 : 3000);
+        await cx.sleep(this.forwards.some((f) => f.state === "starting" || f.state === "away") ? 1000 : 3000);
       }
     });
   }
@@ -101,6 +118,7 @@ export default class DactylPorts extends View {
       const mine = (await Promise.all(list.map(async (address) => ({ address, pid: await pidOf(address) })))).filter((t) => t.pid);
       const r = await script(LIST, mine.map((t) => t.pid), { on: machine, timeout: 10000 });
       if (r.code !== 0) throw new Error(lastLine(r.stderr) || "the list command failed");
+      this.farTaken = takenPorts(r.stdout.split("\n").filter((line) => line.startsWith("L ")).map((line) => line.slice(2)).join("\n"));
       const listing = parseListing(r.stdout);
       for (const t of listing.terminals) {
         if (!t.id) for (const [address, pid] of pids) if (pid === t.pid) pids.delete(address);
@@ -113,55 +131,111 @@ export default class DactylPorts extends View {
     }
   }
 
-  async refresh() {
-    const live = forwards().filter((f) => f.state !== "ended");
-    if (!live.length) return;
-    let status;
-    try { status = parseStatus((await script(STATUS, live.map((f) => `${f.pid}:${f.local}:${f.log}`), { timeout: 5000 })).stdout); } catch { return; }
-    const before = forwards();
-    const { next, stop } = reconcile(before, status, Date.now());
-    for (const f of stop) await script(STOP, [f.pid, f.start, f.log]).catch(() => {});
-    if (JSON.stringify(next) !== JSON.stringify(before)) setShared(KEY, next);
+  async loadMachines() {
+    try { this.machines = JSON.parse((await hc(["machine", "ls", "--json"])).stdout).machines ?? []; } catch {}
   }
 
-  // forward and drop wait on commands, so they take a cx from spawn: a click's own is gone by then
-  async forward(machine, row, cx) {
+  async refresh() {
+    try {
+      const list = parseForwards((await dactyl(["forward", "ls", "--json"], { timeout: 5000 })).stdout);
+      if (list) this.forwards = list;
+    } catch {}
+  }
+
+  find(machine) {
     const server = serverOf(session().space);
+    if (server?.name === machine) return server;
+    return this.machines.find((m) => m.name === machine);
+  }
+
+  nameOf(f) {
+    return [...servers(), ...this.machines].find((m) => plainTarget(m.target) === f.target)?.name ?? f.machine;
+  }
+
+  // one forward, started by the dactyl command and left running by it
+  async start(machine, flag, spec) {
+    let entry = this.find(machine);
+    if (!entry) {
+      await this.loadMachines();
+      entry = this.find(machine);
+    }
+    const network = entry?.network || String(entry?.target ?? "").startsWith("net:");
+    const own = !servers().includes(entry) && (await onCore());
+    const { server, error } = serverArgument(entry, own);
+    if (error) throw new Error(error);
+    const core = network && !own ? await corePath() : null;
+    const through = core ? (command, args) => ["env", [`REX_DCORE=${core}`, command, ...args]] : undefined;
+    const r = await dactyl(["-S", server, "forward", "new", "--detach", "--json", flag, spec], { timeout: PATIENCE }, through);
+    if (r.code !== 0) throw new Error(said(r) || "The forward did not start");
+    await this.refresh();
+  }
+
+  async takeOver() {
+    const old = shared(OLD);
+    if (!Array.isArray(old) || !old.length) return;
+    setShared(OLD, null);
+    for (const f of old) {
+      await script(STOP, [f.pid, f.state === "ended" ? "" : f.start, f.log], { timeout: 5000 }).catch(() => {});
+      if (f.state !== "ended") await this.start(f.machine, "-L", `${f.local}:localhost:${f.remote}`).catch(() => {});
+    }
+  }
+
+  // forward, send and drop wait on commands, so they take a cx from spawn: a click's own is gone by then
+  async forward(machine, row, cx) {
     const key = `${machine}:${row.port}`;
     if (this.busy.has(key)) return;
+    let port = null;
     this.busy.add(key);
     this.failed.delete(key);
     cx.notify();
     try {
       if (onWindows()) throw new Error("This needs Linux or macOS on this computer");
-      const listed = server ? [{ name: server.name, target: server.target }] : JSON.parse((await hc(["machine", "ls", "--json"])).stdout).machines ?? [];
       const listening = await script(TAKEN, [], { timeout: 5000 });
       if (listening.code === 127) throw new Error(lastLine(listening.stderr));
-      const taken = takenPorts(listening.stdout);
-      for (const f of forwards()) if (f.state !== "ended") taken.add(f.local);
-      const local = pickLocalPort(row.port, taken);
-      if (!local) throw new Error("No free port on this computer");
-      const cmd = forwardCommand(listed.find((m) => m.name === machine), local, row.port, await corePath());
-      if (cmd.error) throw new Error(cmd.error);
-      const log = `${appHome()}/dactyl/forwards/${Date.now()}-${local}.log`;
-      const started = await script(START, [log, ...cmd.argv], { timeout: 5000 });
-      const pid = Number(started.stdout.trim());
-      if (!pid) throw new Error(lastLine(started.stderr) || "The forward did not start");
-      const first = parseStatus((await script(STATUS, [`${pid}:${local}:${log}`], { timeout: 5000 })).stdout).get(pid);
-      const record = { pid, start: first?.start ?? "", machine, remote: row.port, local, method: cmd.method, log, at: Date.now(), state: "starting", error: null };
-      const { next } = reconcile([record], new Map(first ? [[pid, first]] : []), Date.now());
-      setShared(KEY, [...forwards(), ...next]);
+      const taken = new Set([...takenPorts(listening.stdout), ...this.asked]);
+      for (const f of this.forwards) if (f.here && f.port) taken.add(f.port);
+      port = pickPort(row.port, taken);
+      if (!port) throw new Error("No free port on this computer");
+      this.asked.add(port);
+      await this.start(machine, "-L", `${port}:localhost:${row.port}`);
     } catch (e) {
       this.failed.set(key, String(e?.message ?? e));
     }
+    this.asked.delete(port);
     this.busy.delete(key);
     cx.notify();
   }
 
-  // only a pid this mod stored, and only while its start time still matches
+  async send(cx) {
+    const { machine } = session();
+    if (!machine || this.sending) return;
+    const typed = this.input.value();
+    const port = typedPort(typed);
+    this.sendError = port ? "" : "Type a port number, such as 5173";
+    this.sending = Boolean(port);
+    cx.notify();
+    if (!port) return;
+    try {
+      if (onWindows()) throw new Error("This needs Linux or macOS on this computer");
+      const taken = new Set(this.farTaken);
+      const mine = plainTarget(this.find(machine)?.target);
+      for (const f of this.forwards) if (!f.here && f.target === mine && f.port) taken.add(f.port);
+      const far = pickPort(port, taken);
+      if (!far) throw new Error(`No free port on ${machine}`);
+      await this.start(machine, "-R", `${far}:localhost:${port}`);
+      if (this.input.value() === typed) this.input.set_value("");
+    } catch (e) {
+      this.sendError = String(e?.message ?? e);
+    }
+    this.sending = false;
+    cx.notify();
+  }
+
   async drop(f, cx) {
-    await script(STOP, [f.pid, f.state === "ended" ? "" : f.start, f.log], { timeout: 5000 }).catch(() => {});
-    setShared(KEY, forwards().filter((x) => !(x.pid === f.pid && x.at === f.at)));
+    this.forwards = this.forwards.filter((x) => x.id !== f.id);
+    cx.notify();
+    await dactyl(["forward", "close", f.id], { timeout: 10000 }).catch(() => {});
+    await this.refresh();
     cx.notify();
   }
 
@@ -176,13 +250,13 @@ export default class DactylPorts extends View {
     });
   }
 
-  copy(address, cx) {
+  copy(id, address, cx) {
     cx.write_to_clipboard(address);
-    this.copied = address;
+    this.copied = id;
     cx.notify();
     cx.spawn(async (cx) => {
       await cx.sleep(1500);
-      if (this.copied === address) this.copied = null;
+      if (this.copied === id) this.copied = null;
       cx.notify();
     });
   }
@@ -196,11 +270,12 @@ export default class DactylPorts extends View {
       .child(label);
   }
 
+  copyButton(t, id, address) {
+    return this.button(t, `${id}-copy`, this.copied === id ? "Copied" : "Copy", (cx) => this.copy(id, address, cx));
+  }
+
   openCopy(t, id, address) {
-    return [
-      this.button(t, `${id}-open`, "Open", (cx) => this.open(address, cx)),
-      this.button(t, `${id}-copy`, this.copied === address ? "Copied" : "Copy", (cx) => this.copy(address, cx)),
-    ];
+    return [this.button(t, `${id}-open`, "Open", (cx) => this.open(address, cx)), this.copyButton(t, id, address)];
   }
 
   label(t, id, text) {
@@ -212,7 +287,7 @@ export default class DactylPorts extends View {
     const id = `pt-${row.terminal}-${row.port}`;
     const key = `${machine}:${row.port}`;
     const bound = row.reach === "any" ? "all interfaces" : row.reach === "loopback" ? "" : row.reach;
-    const mine = fwd.find((f) => f.machine === machine && f.remote === row.port && f.state !== "ended");
+    const mine = fwd.find((f) => f.here && f.machine && this.nameOf(f) === machine && f.to === row.port && toMachine(f) && !OVER.has(f.state));
     const el = h_flex().id(id).w_full().h(34).px(10).gap(6).items_center().flex_none().rounded(8)
       .hover((s) => s.bg(t.hover))
       .child(div().w(48).flex_none().text_size(13).font_medium().text_color(t.foreground).child(String(row.port)))
@@ -221,7 +296,7 @@ export default class DactylPorts extends View {
         .when(Boolean(bound), (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child(bound))));
     if (!machine) return [el.children(this.openCopy(t, id, `${hostFor(row.reach)}:${row.port}`))];
     const out = [];
-    if (mine?.state === "active") out.push(el.child(div().flex_none().px(8).text_size(12).text_color(t.dim).child(`localhost:${mine.local}`)));
+    if (mine?.state === "active") out.push(el.child(div().flex_none().px(8).text_size(12).text_color(t.dim).child(`localhost:${mine.port}`)));
     else if (mine || this.busy.has(key)) out.push(el.child(div().px(8).flex_none().child(workingDots(t))));
     else if (row.reach === "any" || row.reach === "loopback") out.push(el.child(this.button(t, `${id}-fwd`, "Forward", (cx) => cx.spawn((cx) => this.forward(machine, row, cx)))));
     else out.push(el);
@@ -229,33 +304,52 @@ export default class DactylPorts extends View {
     return out;
   }
 
-  note(t, id, text) {
-    return div().id(id).w_full().px(10).pb(6).flex_none().text_size(12).text_color(t.failed ?? t.blocked).child(text);
+  note(t, id, text, color = t.failed ?? t.blocked) {
+    return div().id(id).w_full().px(10).pb(6).flex_none().text_size(12).text_color(color).child(text);
   }
 
   forwardRow(t, f) {
-    const id = `pf-${f.pid}-${f.at}`;
-    const address = `localhost:${f.local}`;
-    const el = h_flex().id(id).w_full().h(34).px(10).gap(6).items_center().flex_none().rounded(8)
+    const id = `pf-${f.id}`;
+    const over = OVER.has(f.state);
+    const { from, to } = endsOf(f, this.nameOf(f));
+    const stop = this.button(t, `${id}-stop`, over ? "Dismiss" : "Stop", (cx) => cx.spawn((cx) => this.drop(f, cx)));
+    let el = h_flex().id(id).w_full().h(34).px(10).gap(6).items_center().flex_none().rounded(8)
       .hover((s) => s.bg(t.hover))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().flex_none().text_size(13).text_color(f.state === "ended" ? t.muted : t.foreground).child(address))
-        .child(div().truncate().text_size(12.5).text_color(t.muted).child(`-> ${f.machine}:${f.remote}`)));
-    if (f.state === "starting") return [el.child(div().px(8).flex_none().child(workingDots(t))).child(this.button(t, `${id}-stop`, "Stop", (cx) => cx.spawn((cx) => this.drop(f, cx))))];
-    if (f.state === "active") return [el.children([...this.openCopy(t, id, address), this.button(t, `${id}-stop`, "Stop", (cx) => cx.spawn((cx) => this.drop(f, cx)))])];
-    const out = [el.child(div().flex_none().px(4).text_size(12).text_color(t.dim).child("Ended")).child(this.button(t, `${id}-rm`, "Dismiss", (cx) => cx.spawn((cx) => this.drop(f, cx))))];
-    if (f.error) out.push(this.note(t, `${id}-err`, f.error));
+        .child(div().flex_none().text_size(13).text_color(over ? t.muted : t.foreground).child(from))
+        .child(div().truncate().text_size(12.5).text_color(t.muted).child(`-> ${to}`))
+        .when(f.reach === "any", (e) => e.child(div().flex_none().text_size(12).text_color(t.needs ?? t.blocked).child("all interfaces"))));
+    if (over) el = el.child(div().flex_none().px(4).text_size(12).text_color(t.dim).child("Ended"));
+    else if (f.state !== "active") el = el.child(div().px(8).flex_none().child(workingDots(t)));
+    else if (f.port) el = el.children(f.here ? this.openCopy(t, id, from) : [this.copyButton(t, id, `${hostFor(f.reach || "loopback")}:${f.port}`)]);
+    const line = stateLine(f, Date.now());
+    return [el.child(stop), ...(line ? [this.note(t, `${id}-note`, line, over ? undefined : t.muted)] : [])];
+  }
+
+  sendRow(t, machine) {
+    const out = [
+      this.label(t, "pt-send-label", `Send a port of this computer to ${machine}`),
+      h_flex().id("pt-send").w_full().px(10).pb(6).gap(6).items_center().flex_none()
+        .child(h_flex().flex_1().min_w(0).h(30).px(10).items_center().rounded(8).bg(t.background).border(1).border_color(t.border)
+          .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
+        .child(this.sending ? div().px(8).flex_none().child(workingDots(t)) : this.button(t, "pt-send-go", "Send", (cx) => cx.spawn((cx) => this.send(cx)))),
+    ];
+    if (this.sendError) out.push(this.note(t, "pt-send-err", this.sendError));
     return out;
   }
 
   render() {
-    return aboveBar(this.panel());
+    return aboveBar(this.panel()).on_key_down((e, cx) => {
+      if (e.key !== "escape") return;
+      cx.stop_propagation();
+      closeOverlay(this.overlay);
+    });
   }
 
   panel() {
     const t = onPopover(theme());
     const { space, machine, front } = session();
-    const fwd = forwards();
+    const fwd = this.forwards;
     const rows = [];
     const ports = this.rows ?? [];
     const first = ports.filter((r) => r.terminal === front);
@@ -266,9 +360,13 @@ export default class DactylPorts extends View {
     if (first.length) rows.push(this.label(t, "pt-first", "Focused pane"), ...first.flatMap((r) => this.portRow(t, machine, r, fwd)));
     if (first.length && rest.length) rows.push(this.label(t, "pt-rest", "Other panes"));
     rows.push(...rest.flatMap((r) => this.portRow(t, machine, r, fwd)));
+    if (machine) rows.push(...this.sendRow(t, machine));
     if (fwd.length) {
       rows.push(div().id("pt-div").h(1).my(8).mx(2).bg(t.border).flex_none());
-      rows.push(this.label(t, "pt-fwd", "Forwards"), ...fwd.flatMap((f) => this.forwardRow(t, f)));
+      for (const at of new Set(fwd.map((f) => (f.here ? "this computer" : this.nameOf(f))))) {
+        const listed = fwd.filter((f) => (f.here ? "this computer" : this.nameOf(f)) === at);
+        rows.push(this.label(t, `pt-fwd-${at}`, `Open on ${at}`), ...listed.flatMap((f) => this.forwardRow(t, f)));
+      }
     }
     return this.appear.on(v_flex().id("dactyl-ports")).w(WIDTH).max_h(560).p(8).rounded(12).bg(t.popover ?? t.chrome).border(1).border_color(t.border).overflow_hidden()
       .child(h_flex().id("pt-head").w_full().h(30).px(10).gap(8).items_center().flex_none()
