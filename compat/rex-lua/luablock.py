@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import selectors
 import signal
 import socket
@@ -45,6 +46,9 @@ MOUSE_ON, FOCUS_ON = "\x1b[?1000h\x1b[?1002h\x1b[?1006h", "\x1b[?1004h"
 LEAVE = ("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1004l\x1b[?2004l\x1b[?2031l"
          "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l")
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
+PART_OF_START = re.compile(r"\x1b\[20{0,2}\Z")
+# the rest of a paste that is too large ends after this long without input, if its end never comes
+PASTE_SILENCE = 1.0
 REPORT = re.compile(r"\x1b(?:\[200~|\]11;([^\x07\x1b]{0,80})(?:\x07|\x1b\\)|\[([IO])|\[<(\d{1,5});(\d{1,5});(\d{1,5})([Mm])"
                     r"|\[\?997;[12]n)")
 MODIFIED = re.compile(r"\[(1|[0-9]{1,2});([2-9]|1[0-6])([A-DHFPQS~])")
@@ -105,28 +109,40 @@ def mouse_event(code, x, y, last):
     return ev
 
 
-def split_input(text):
+def split_input(text, dropping=False):
     """terminal input as ("keys", text), ("paste", text), ("focus", bool), ("mouse", ev), ("background", colour)
-    and ("scheme", None) parts, and what is left of a paste or an answer that has not all arrived"""
+    and ("scheme", None) parts, what is left of a paste or an answer that has not all arrived, and whether a paste
+    larger than MAX_LINE is being dropped. one that starts to be is a ("dropped", None) part"""
     parts, at = [], 0
+    if dropping:
+        end = text.find(PASTE_END)
+        if end < 0:
+            return parts, text[1 - len(PASTE_END):], True
+        at = end + len(PASTE_END)
     while True:
         m = REPORT.search(text, at)
         if not m:
             tail = text.find("\x1b]11;", at)
+            if tail < 0:
+                begun = PART_OF_START.search(text, at)
+                tail = begun.start() if begun else -1
             end = len(text) if tail < 0 else tail
             if text[at:end]:
                 parts.append(("keys", text[at:end]))
-            return parts, text[end:]
+            return parts, text[end:], False
         if text[at:m.start()]:
             parts.append(("keys", text[at:m.start()]))
         at = m.end()
         if m.group(0) == PASTE_START:
             end = text.find(PASTE_END, at)
-            if end < 0:
-                if len(text) - m.start() > MAX_LINE:
-                    return parts, ""
-                return parts, text[m.start():]
-            parts.append(("paste", text[at:end]))
+            if (len(text) if end < 0 else end) - at > MAX_LINE:
+                parts.append(("dropped", None))
+                if end < 0:
+                    return parts, text[1 - len(PASTE_END):], True
+            elif end < 0:
+                return parts, text[m.start():], False
+            else:
+                parts.append(("paste", text[at:end]))
             at = end + len(PASTE_END)
         elif m.group(1) is not None:
             parts.append(("background", m.group(1)))
@@ -548,7 +564,7 @@ class Block(lua.Host):
         self.lines = []
         self.api = None
         self.flavor = None
-        self.unread = ""
+        self.unread, self.dropping, self.heard_at = "", False, 0.0
         self.redraw_cb = None
         self.redraw_at = None
         self.waiting = False
@@ -713,7 +729,8 @@ class Block(lua.Host):
             self.sel.unregister(0)
             self.incoming.append({"kind": "end"})
             return
-        parts, self.unread = split_input(self.unread + self.decode.decode(data))
+        parts, self.unread, self.dropping = split_input(self.unread + self.decode.decode(data), self.dropping)
+        self.heard_at = time.monotonic()
         for kind, value in parts:
             self.take(kind, value)
 
@@ -729,6 +746,11 @@ class Block(lua.Host):
         elif kind == "paste":
             text = value.replace("\r\n", "\n").replace("\r", "\n")
             self.incoming.append({"kind": "paste", "text": text, "keys": keys_of(text)})
+        elif kind == "dropped":
+            self.notice, self.notice_until = "The paste was over 1 MiB and was left out.", time.monotonic() + 5
+            self.redraw_soon()
+            width, height = self.size()
+            self.incoming.append({"kind": "size", "width": width, "height": height})
         elif kind == "focus":
             self.incoming.append({"kind": "event", "names": ["focus"], "ev": {"focused": value}})
         elif kind == "mouse":
@@ -754,7 +776,13 @@ class Block(lua.Host):
         if self.redraw_at is not None:
             left = max(0.0, self.redraw_at - time.monotonic())
             timeout = left if timeout is None else min(timeout, left)
+        if self.dropping:
+            left = max(0.0, self.heard_at + PASTE_SILENCE - time.monotonic())
+            timeout = left if timeout is None else min(timeout, left)
         super().pump(timeout)
+        # a block that was busy has input waiting, which is no silence
+        if self.dropping and time.monotonic() - self.heard_at >= PASTE_SILENCE and not select.select([0], [], [], 0)[0]:
+            self.dropping, self.unread = False, ""
         if self.redraw_at is not None and time.monotonic() >= self.redraw_at:
             self.redraw_at = None
             width, height = self.size()

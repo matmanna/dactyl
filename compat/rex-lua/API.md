@@ -330,7 +330,7 @@ states in this section:
 | `rex.bind`, `rex.unbind` on `flavor.method` | read from your `init.lua` when a block starts, and again when the file changes | partial: there are no clients with their own keys. see [window keys](#window-keys) |
 | `rex keymap` BLOCK TYPE column | `rex keymap` adds your bindings on block methods under that column | supported |
 | default keys in `rex block types --json` and `block_creator.list` | `keys` on each lua block type, and `api.keys` and `api.methods` on its creator. also in `rex block inspect` and `session.describe_block` | supported |
-| `on.mouse`, `on.paste`, `on.focus`, `on.resize` | with the fields preview.4 sent. without `on.paste`, a block with `on_key` gets a paste as keys | partial: the direction of `dy` for the wheel was not compared |
+| `on.mouse`, `on.paste`, `on.focus`, `on.resize` | with the fields preview.4 sent. without `on.paste`, a block with `on_key` gets a paste as keys. one of more than 1 MiB is left out whole, and the block says so | partial: the direction of `dy` for the wheel was not compared |
 | other `on = { name = fn }` | from `dactyl-block send` or the script events below (of those, only `block_created` was run in a block) | a dactyl addition |
 | `rex block call -b BLOCK METHOD [ARGS]` | reaches the lua block in that terminal and prints the result as json. exit 1 for an unknown method, bad arguments, a raised error or `--timeout` (10s), 2 for arguments that are not an object, 3 for no such block. also `block.method` | partial: error messages are dactyl's. `--json` is accepted and changes nothing, preview.4 refuses it |
 | `rex block types` | lists the types in the configuration file | supported |
