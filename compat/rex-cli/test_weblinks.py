@@ -87,7 +87,7 @@ class Links(unittest.TestCase):
         """the same for dactyl open"""
         self.pane, self.outside[:], started = pane, [], []
         with mock.patch.object(rex, "hand_page", lambda recs, value, url: "t2" if pane else None), \
-                mock.patch.object(rex, "pick_block", lambda *a: {"id": "block:t1"}), mock.patch.object(rex, "near", lambda *a: []), \
+                mock.patch.object(rex, "pick_block", lambda *a: {"id": "block:t1", "window": {"blocks": []}}), mock.patch.object(rex, "near", lambda *a: []), \
                 mock.patch.object(rex, "cmd_split", lambda *a: started.append(a)), contextlib.redirect_stdout(io.StringIO()):
             rex.cmd_open(Ctx(self.home, window), opts, [url], None)
         self.assertLessEqual(len(self.outside) + len(started), 1)
@@ -114,6 +114,8 @@ class Links(unittest.TestCase):
             self.assertEqual((url, self.click(url), self.click(url, True)), (url, "pane", "taken"))
         for url in ELSEWHERE:
             self.assertEqual((url, self.click(url), self.click(url, True)), (url, "outside", "outside"))
+        self.assertEqual(self.click("mailto:a@localhost"), "outside")
+        self.write({"open": "sh -c {url}", "click": "all"})
         self.assertEqual(self.click("mailto:a@localhost"), "outside")
 
     def test_no_window(self):
@@ -196,9 +198,47 @@ class Links(unittest.TestCase):
         self.assertEqual((self.command("https://a.dev"), self.click("http://localhost")), ("outside", "outside"))
         self.put("click", "localhost")
         self.assertEqual((self.command("https://a.dev"), self.click("http://localhost")), ("pane", "pane"))
+        self.write({"click": "localhost"}, switch=False)
+        self.assertEqual((self.command("https://a.dev"), self.click("http://localhost")), ("pane", "pane"))
         self.write(switch=False)
         self.put("open", "sh -c {url}")
         self.assertEqual((self.now()["click"], self.now()["open"]), ("none", "sh -c {url}"))
+
+    def test_a_programs_link_stays_in_its_tab(self):
+        def block(name, tab):
+            return {"id": "block:" + name, "addr": name, "rec": {"address": name, "cwd": "/work"}, "session": None, "window": tab, "live": True}
+
+        tab, other = {}, {}
+        own, page = block("t1", tab), block("t2", other)
+        tab["blocks"], other["blocks"] = [own], [page]
+        self.pane = True
+        for as_click, new, want in ((True, True, "pane"), (True, False, "outside"), (False, True, "taken")):
+            self.outside[:], started = [], []
+            self.write({"click": "all", "new": new})
+            ctx = Ctx(self.home)
+            ctx.world = mock.Mock(visible_blocks=lambda: [own, page])
+            with mock.patch.object(rex, "pick_block", lambda *a: own), mock.patch.object(rex, "cmd_split", lambda *a: started.append(a)), \
+                    mock.patch.object(rex, "hand_page", lambda recs, value, url: next((r["address"] for r in recs if r["address"] == "t2"), None)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rex.cmd_open(ctx, {"as_click": as_click}, ["https://a.dev"], None)
+            self.assertEqual("outside" if self.outside else "pane" if started else "taken", want, (as_click, new))
+
+    def test_a_terminal_in_no_window(self):
+        self.write({"click": "all"})
+        with mock.patch.object(rex, "pick_block", lambda *a: {"id": "block:t1", "window": None}):
+            for opts in ({}, {"as_click": True}):
+                self.outside[:] = []
+                rex.cmd_open(Ctx(self.home), opts, ["https://a.dev"], None)
+                self.assertEqual(self.outside, ["https://a.dev"])
+
+    def test_rex_open_is_a_click(self):
+        asked = []
+        with mock.patch.object(sys, "argv", ["/x/rex-open"]), mock.patch.object(rex, "route", lambda argv: asked.append(argv) or (None, [])), \
+                mock.patch.object(rex, "cmd_help", lambda *a: None):
+            rex.main(["https://a.dev"])
+        self.assertEqual(asked, [["open", "--as-click", "https://a.dev"]])
+        with open(os.path.join(HERE, "..", "herdr-app", "rex-open")) as f:
+            self.assertIn('dactyl" open --as-click "$@"', f.read())
 
     def test_wrong_parts(self):
         self.write({"click": ["all"], "new": "off", "open": 3})

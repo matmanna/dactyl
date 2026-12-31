@@ -1411,14 +1411,14 @@ def page_title(value):
     return value.rpartition(".")[2].replace("_", " ").capitalize()
 
 
-def near(ctx, anchor):
-    """the terminals of the block's window, then those in the same worktree or folder, its own session's first"""
+def near(ctx, anchor, only_window=False):
+    """the terminals of the block's window, then unless only those are asked for, the ones in the same worktree or folder, its own session's first"""
     def folder(b):
         return weblinks.project((b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd"))
 
     mine = list(anchor["window"]["blocks"]) if anchor["window"] else [anchor]
     mine.sort(key=lambda b: b is not anchor)
-    here = folder(anchor)
+    here = None if only_window else folder(anchor)
     rest = [b for b in ctx.world.visible_blocks() if here and b not in mine and "/" not in b["addr"] and folder(b) == here]
     rest.sort(key=lambda b: b["session"] is not anchor["session"])
     return [b for b in mine + rest if b["live"]]
@@ -1441,7 +1441,7 @@ def open_page(ctx, opts, value, url, fresh=True):
             anchor = pick_block(ctx, opts)
         except Fail:
             anchor = None
-        took = anchor and hand_page([b["rec"] for b in near(ctx, anchor)], value, url)
+        took = anchor and hand_page([b["rec"] for b in near(ctx, anchor, opts.get("as_click"))], value, url)
         if took:
             if opts.get("json"):
                 emit_json({"block_ids": ["block:" + took]})
@@ -3194,11 +3194,12 @@ def open_link(ctx, opts, url):
         value = BROWSER if now["open"] == weblinks.OUTSIDE else now["open"]
         try:
             page_argv(value, url)
-            pick_block(ctx, opts)
+            anchor = pick_block(ctx, opts)
         except Fail as e:
             sys.stderr.write(f"{shown(e.message)}, so your own browser opens the page\n")
         else:
-            if open_page(ctx, opts, value, url, now["new"] or not as_click):
+            # a terminal in no window has nothing to split
+            if open_page(ctx, opts, value, url, bool(anchor["window"]) and (now["new"] or not as_click)):
                 return
     if not weblinks.open_outside(url):
         raise Fail(FAILED, f"rex: could not open {shown(url)}")

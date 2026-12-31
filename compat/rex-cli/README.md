@@ -68,7 +68,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
     - `--private` goes with `--request N`. for a request without a number, `--reload` first. addresses in `page console` and the page's own address in `--json` stay hidden
     - response bodies and the text of console messages are printed as they are
   - `--json` for both
-- `open URL` follows `links` while the window is open, and uses `REX_OPENER`, else `xdg-open` (`open` on macos), when it is not. `--among` is for the window: it prints what to do as json
+- `open URL` opens a pane while the window is open, except for the sites in `outside` and when `open` in `links` is `outside`. `--as-click` opens it where a click would. your own browser is `REX_OPENER`, else `xdg-open` (`open` on macos). `--among` is for the window: it prints what to do as json
 - `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema
   - only `dev.dactyl.browser` has settings today
 - targets as in rex: a full id, a label, a window position, or the end of an id
