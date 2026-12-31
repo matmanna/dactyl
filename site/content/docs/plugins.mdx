@@ -175,7 +175,7 @@ dactyl plugin check owner/repo --json
 your own block type or terminal program can take the place of Dactyl's browser pane. it can do any of these:
 
 - take links
-  - a block type: declare a string option named `url`, and no other required option. it is then a choice in settings > terminal > `Open web links in`
+  - a block type: declare a string option named `url`, and no other required option. it is then a choice in settings > terminal > `Open browser panes with`
 
     ```lua
     rex.block_type{
@@ -207,7 +207,7 @@ your own block type or terminal program can take the place of Dactyl's browser p
 | `{"do": "address"}` | nothing | `{"ok": true, "address": "https://..."}` |
 
   - answer `{"ok": false}` to anything else. more requests can be added
-  - without a socket, each link opens another pane, and `Reload page`, `Copy page address` and `Open page in my own browser` say that no page is open
+  - without a socket, each link opens another pane (or your own browser, when links may not open a new one), and `Reload page`, `Copy page address` and `Open page in my own browser` say that no page is open
 - icons: a page pane has Dactyl's web page icon. a site's own icon is not shown
 
 ## send to the agent beside a pane

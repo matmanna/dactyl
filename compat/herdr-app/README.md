@@ -22,7 +22,7 @@ read in herdr-app source at commit `11ca88ff` (2026-12-16):
 
 ## what else is here
 
-- `rex-open`: `dactyl open` by one name, for `BROWSER`. it is on the `PATH` of a terminal when the window started dactyl-core
+- `rex-open`: `dactyl open --as-click` by one name, for `BROWSER`. it is on the `PATH` of a terminal when the window started dactyl-core
 
 ## use it
 

@@ -1411,14 +1411,14 @@ def page_title(value):
     return value.rpartition(".")[2].replace("_", " ").capitalize()
 
 
-def near(ctx, anchor):
-    """the terminals of the block's window, then those in the same worktree or folder, its own session's first"""
+def near(ctx, anchor, only_window=False):
+    """the terminals of the block's window, then unless only those are asked for, the ones in the same worktree or folder, its own session's first"""
     def folder(b):
         return weblinks.project((b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd"))
 
     mine = list(anchor["window"]["blocks"]) if anchor["window"] else [anchor]
     mine.sort(key=lambda b: b is not anchor)
-    here = folder(anchor)
+    here = None if only_window else folder(anchor)
     rest = [b for b in ctx.world.visible_blocks() if here and b not in mine and "/" not in b["addr"] and folder(b) == here]
     rest.sort(key=lambda b: b["session"] is not anchor["session"])
     return [b for b in mine + rest if b["live"]]
@@ -1434,14 +1434,14 @@ def hand_page(recs, value, url):
     return None
 
 
-def open_page(ctx, opts, value, url):
-    """the page in the nearest pane that shows pages, else in a new one"""
+def open_page(ctx, opts, value, url, fresh=True):
+    """the page in the nearest pane that shows pages, else in a new one. False when that would take a new one and none is allowed"""
     if url and not opts.get("new") and weblinks.sockets():
         try:
             anchor = pick_block(ctx, opts)
         except Fail:
             anchor = None
-        took = anchor and hand_page([b["rec"] for b in near(ctx, anchor)], value, url)
+        took = anchor and hand_page([b["rec"] for b in near(ctx, anchor, opts.get("as_click"))], value, url)
         if took:
             if opts.get("json"):
                 emit_json({"block_ids": ["block:" + took]})
@@ -1449,8 +1449,10 @@ def open_page(ctx, opts, value, url):
                 emit("opened in block:" + took)
             if opts.get("focus"):
                 ctx.app_do("pane.focus", {"terminal": took})
-            return
-    cmd_split(ctx, dict(opts, shell="none"), [], page_argv(value, url))
+            return True
+    if fresh:
+        cmd_split(ctx, dict(opts, shell="none"), [], page_argv(value, url))
+    return fresh
 
 
 def link_for_window(ctx, url, among):
@@ -1459,8 +1461,7 @@ def link_for_window(ctx, url, among):
     if not url:
         value = BROWSER if now["open"] == weblinks.OUTSIDE else now["open"]
         return {"open": "pane", "argv": page_argv(value, None), "title": page_title(value)}
-    rule = weblinks.goes(url, now) if weblinks.WEB.match(url) else weblinks.OUTSIDE
-    if (rule or now["open"]) == weblinks.OUTSIDE:
+    if not weblinks.WEB.match(url) or weblinks.clicked(url, now) == weblinks.OUTSIDE:
         return {"open": "outside"}
     value = BROWSER if now["open"] == weblinks.OUTSIDE else now["open"]
     try:
@@ -1472,6 +1473,8 @@ def link_for_window(ctx, url, among):
         took = hand_page([recs[a] for a in among if a in recs], value, url)
         if took:
             return {"open": "taken", "terminal": took}
+    if not now["new"]:
+        return {"open": "outside"}
     return {"open": "pane", "argv": argv, "title": page_title(value)}
 
 
@@ -1491,7 +1494,7 @@ def cmd_links(ctx, opts, pos, command):
         choices.append({"value": weblinks.OUTSIDE, "title": "My own browser"})
     if pos:
         try:
-            weblinks.put(pos[0], pos[1], choices)
+            weblinks.put(pos[0], pos[1], choices, ctx.app_home())
         except (ValueError, OSError) as e:
             raise Fail(FAILED, f"Error: {e}")
     now = weblinks.settings(ctx.app_home())
@@ -1500,7 +1503,7 @@ def cmd_links(ctx, opts, pos, command):
     for problem in now["problems"]:
         sys.stderr.write(shown(problem) + "\n")
     if not pos:
-        table(["KEY", "VALUE"], [[k, ", ".join(now[k]) if isinstance(now[k], list) else now[k]] for k in weblinks.KEYS])
+        table(["KEY", "VALUE"], [[k, ", ".join(now[k]) if isinstance(now[k], list) else {True: "on", False: "off"}.get(now[k], now[k])] for k in weblinks.KEYS])
 
 
 # ---- the page in a pane
@@ -3184,17 +3187,20 @@ def cmd_skill(verb):
 # ---- files and urls
 
 def open_link(ctx, opts, url):
-    """a web link from a program in a terminal, opened as a click on it would be"""
+    """a web link the caller asked for, or one a program opened, which goes where a click on it would"""
     now = weblinks.settings(ctx.app_home())
-    if (weblinks.goes(url, now) or now["open"]) != weblinks.OUTSIDE and ctx.app_status():
+    as_click = opts.get("as_click")
+    if (weblinks.clicked if as_click else weblinks.asked_for)(url, now) != weblinks.OUTSIDE and ctx.app_status():
         value = BROWSER if now["open"] == weblinks.OUTSIDE else now["open"]
         try:
             page_argv(value, url)
-            pick_block(ctx, opts)
+            anchor = pick_block(ctx, opts)
         except Fail as e:
             sys.stderr.write(f"{shown(e.message)}, so your own browser opens the page\n")
         else:
-            return open_page(ctx, opts, value, url)
+            # a terminal in no window has nothing to split
+            if open_page(ctx, opts, value, url, bool(anchor["window"]) and (now["new"] or not as_click)):
+                return
     if not weblinks.open_outside(url):
         raise Fail(FAILED, f"rex: could not open {shown(url)}")
 
@@ -3973,8 +3979,8 @@ COMMANDS = {
     ("api", "describe"): (cmd_api_describe, spec("--json!"), "METHOD", "describe one api method"),
     ("actions",): (cmd_actions, spec("--json!"), "", "list terminal methods, or window commands with -C"),
     ("keymap",): (cmd_keymap, spec("--request= --json!"), "", "list the dactyl window's key bindings"),
-    ("open",): (cmd_open, spec("--among="), "URL|FILE...", "open web links where the links setting says, and files with this machine's default apps"),
-    ("links",): (cmd_links, spec("--json!"), "[KEY VALUE]", "show or change where web links open: open, outside and pane"),
+    ("open",): (cmd_open, spec("--among= --as-click!"), "URL|FILE...", "open web links in a pane, or with --as-click where a click would, and files with this machine's default apps"),
+    ("links",): (cmd_links, spec("--json!"), "[KEY VALUE]", "show or change where web links open: click, new, pane, outside and open"),
     ("page", "reload"): (cmd_page_reload, spec(SW, "--among="), "[BLOCK]", "reload the page in a pane"),
     ("page", "address"): (cmd_page_address, spec(SW, "--among="), "[BLOCK]", "print the address of the page in a pane"),
     ("page", "outside"): (cmd_page_outside, spec(SW, "--among="), "[BLOCK]", "open the page in a pane in your own browser"),
@@ -4119,7 +4125,7 @@ def route(argv):
 
 def main(argv):
     if os.path.basename(sys.argv[0]) == "rex-open":
-        argv = ["open"] + argv
+        argv = ["open", "--as-click"] + argv
     if rexapps.delegates(sys.argv[0], argv):
         os.execv(sys.executable, [sys.executable, "-B", rexapps.STANDIN, *argv])
     path, rest = route(["version"] if argv in (["--version"], ["-V"]) else argv)

@@ -471,13 +471,21 @@ HERE1="$(block "$D/wt/a" session new pages)"
 FAR="$(block "$D/wt/b" run -s pages)"
 SAME="$(block "$D/wt/a/sub" run -s pages)"
 eq "links at first" "$(R links --json | J "(d['open'], d['outside'], d['pane'], [c['value'] for c in d['choices']])")" "('dev.dactyl.browser', [], [], ['dev.dactyl.browser', 'outside'])"
-eq "a click starts the browser" "$(win "$HERE1" https://a.dev/x | J "(d['open'], d['argv'][0].rsplit('/', 1)[1], d['argv'][1:], d['title'])")" "('pane', 'dactyl-browser', ['https://a.dev/x'], 'Browser')"
+eq "a click on a page of this computer starts the browser" "$(win "$HERE1" http://localhost:3000/x | J "(d['open'], d['argv'][0].rsplit('/', 1)[1], d['argv'][1:], d['title'])")" "('pane', 'dactyl-browser', ['http://localhost:3000/x'], 'Browser')"
+eq "a click on any other goes to your own browser" "$(win "$HERE1" https://a.dev/x | J "d")" "{'open': 'outside'}"
+eq "links prints what is set" "$(R links | tr -s ' ' | xargs)" "KEY VALUE click localhost new on pane outside open dev.dactyl.browser"
+R links new off
+eq "a click starts no pane when told so" "$(win "$HERE1" http://localhost:3000/x "${HERE1#block:}" | J "d")" "{'open': 'outside'}"
+R links new on
+code "new is on or off" 1 R links new maybe
+code "click is one of a few words" 1 R links click some
+rm "$D/config/dactyl/links.json"
 echo '{"dactyl.links.pane": false}' >"$D/app/shared.json"
-eq "the old switch still means your own browser" "$(win "$HERE1" https://a.dev/x | J "d")" "{'open': 'outside'}"
+eq "the old switch still means your own browser" "$(win "$HERE1" http://localhost:3000/x | J "d")" "{'open': 'outside'}"
 R links pane "docs.dev, *.wild.dev"
 eq "a site for a pane goes there anyway" "$(win "$HERE1" https://docs.dev/x | J "d['open']")" "pane"
 eq "a pattern with a star leaves out the host itself" "$(win "$HERE1" https://wild.dev/ | J "d['open']") $(win "$HERE1" https://x.wild.dev/ | J "d['open']")" "outside pane"
-R links open dev.dactyl.browser
+R links click all
 eq "the new setting wins over the old switch" "$(win "$HERE1" https://a.dev/x | J "d['open']")" "pane"
 R links outside "$(printf 'b\303\274cher.example')"
 eq "a host with other letters" "$(win "$HERE1" "$(printf 'https://B\303\274cher.example/')" | J "d['open']") $(win "$HERE1" https://xn--bcher-kva.example/ | J "d['open']")" "outside outside"
