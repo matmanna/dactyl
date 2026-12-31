@@ -55,9 +55,9 @@ class Known:
 
     def __init__(self, root=HERE):
         lua, host = source("rex.lua", root) + "\n" + source("helpers.lua", root), source("luahost.py", root)
-        names = constants(host, {"SESSION_METHODS", "NOT_YET", "API", "CLIENT_ACTIONS"})
+        names = constants(host, {"SESSION_METHODS", "API", "CLIENT_ACTIONS"})
         own = constants(source("clientactions.py", root), {"OWN"})
-        self.session = names.get("SESSION_METHODS", set()) - names.get("NOT_YET", set())
+        self.session = names.get("SESSION_METHODS", set())
         self.api = names.get("API", set()) | {"target.resolve"} | {"session." + n for n in self.session}
         self.actions = names.get("CLIENT_ACTIONS", set()) | own.get("OWN", set())
         code = strip(lua)
@@ -75,7 +75,7 @@ class Known:
         # any client method is passed on as client.NAME
         self.client = {n[7:] for n in self.api if n.startswith("client.")}
         self.events = set()
-        for name in ("luahost.py", "viewstate.py", "rexplugin.py", "blockapi.py"):
+        for name in ("luahost.py", "viewstate.py", "scriptclient.py", "rexplugin.py", "blockapi.py"):
             self.events |= {bare(n) for n in re.findall(r'\bemit\(\s*"([\w.]+)"', source(name, root))}
         if "client_disconnected" in host:
             self.events |= {"client_disconnected"}
