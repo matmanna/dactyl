@@ -102,8 +102,12 @@ def items_in(value):
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
+def one_line(value):
+    return "".join(c for c in value if c.isprintable()) if isinstance(value, str) else ""
+
+
 def text(value):
-    return "".join(c for c in value if c.isprintable())[:80] if isinstance(value, str) else ""
+    return one_line(value)[:80]
 
 
 def shown(names):
@@ -241,21 +245,28 @@ def bring_sessions(places, spaces, folders):
     left = missing_spaces(places, spaces)
     if not left:
         return {"state": "already"}
+    keep = Backup(places)
+    keep.file(places.own("dactyl", "groups.json"))
     if not os.path.exists(places.own("dactyl", "groups.json")):
         run([sys.executable, "-I", os.path.join(SETUP, "import-herdr-folders.py"), places.home], 30)
+    named = [{**s, "name": one_line(s.get("name")), "folder": near(s.get("folder")), "tabs": [{**t, "name": one_line(t.get("name"))} for t in s["tabs"]]} for s in spaces]
     with tempfile.TemporaryDirectory(prefix="bring-over-") as scratch:
         layout, terminals = os.path.join(scratch, "layout.json"), os.path.join(scratch, "terminals")
         with open(layout, "w") as f:
-            json.dump({"herdr-app": {"value": {"spaces": [{**s, "folder": near(s.get("folder"))} for s in spaces]}}}, f)
+            json.dump({"herdr-app": {"value": {"spaces": named}}}, f)
         with open(terminals, "w") as f:
             f.writelines(json.dumps({"address": a, "cwd": near(cwd)}) + "\n" for a, cwd in folders.items() if cwd)
         done = run([sys.executable, "-B", os.path.join(SETUP, "migrate-to-dactyl-core.py"), "--home", places.home,
                     "--layout", layout, "--terminals", terminals], 540, app_env(places))
-    made = sum(line.startswith("made ") for line in done.stdout.splitlines())
+    said = done.stdout.splitlines()
+    made, there = (sum(line.startswith(word) for line in said) for word in ("made ", "skip "))
     if done.returncode and not made:
         raise Failed("failed", last(done))
-    short = len(left) - made
-    return {"state": "partly" if short else "done", "count": made, "failed": short, **({"message": last(done)} if short else {})}
+    # dactyl-core's own file can be older than what the window shows
+    short = len(spaces) - made - there
+    if not made and not short:
+        return {"state": "already"}
+    return {"state": "partly" if short else "done", "count": made, "failed": short, **({"message": last(done)} if short else {}), **keep.said()}
 
 
 # ---- theme

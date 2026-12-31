@@ -51,6 +51,9 @@ else:
     elif name == "tab.new":
         if a["folder"].endswith("refused"):
             sys.exit("no such folder")
+        if a["folder"].endswith("cut-short"):
+            os.kill(os.getppid(), 9)
+            sys.exit()
         out = {"tab": tab(next(s for s in w["spaces"] if s["id"] == a["space"]), a)["id"]}
     elif name == "pane.split":
         t = next(t for s in w["spaces"] for t in s["tabs"] if any(x["pane"] == a["pane"] for x in t["terminals"]))
@@ -316,6 +319,65 @@ class BringOver(unittest.TestCase):
         write(path, terminals)
         self.assertEqual(self.apply("herdr.sessions")["count"], 1)
         self.assertEqual(sorted(s["name"] for s in self.window()["spaces"]), ["gone", "site"])
+
+    def failing(self, name):
+        """the second tab of the first session is in a folder of this name"""
+        self.herdr()
+        self.dactyl()
+        (self.home / "work" / name).mkdir()
+        path = self.home / ".state/herdr-core/default/terminals.json"
+        terminals = json.loads(path.read_text())
+        terminals["terminals"]["3"]["foreground"]["cwd"] = str(self.home / "work" / name)
+        write(path, terminals)
+
+    def shown(self):
+        write(self.home / ".state/dactyl-core/default/docs.json", {"herdr-app": {"value": {"spaces": self.window()["spaces"]}}})
+
+    def test_a_run_that_was_cut_short(self):
+        self.failing("cut-short")
+        self.assertEqual(self.apply("herdr.sessions")["state"], "failed")
+        self.assertEqual(len(self.window()["spaces"]), 1)
+        self.shown()
+        (self.home / "work/cut-short").rmdir()
+        self.assertEqual(self.apply("herdr.sessions")["count"], 2)
+        half, site, gone = self.window()["spaces"]
+        self.assertEqual([(s["name"], len(s["tabs"])) for s in (half, site, gone)], [("site", 1), ("site", 2), ("gone", 1)])
+        self.assertEqual(json.loads((self.app / "dactyl/groups.json").read_text())["of"], {site["id"]: "g1"})
+
+    def test_what_was_rearranged_stays(self):
+        self.failing("refused")
+        write(self.home / ".config/herdr-space-folders.json", {"list": [{"id": "g1", "name": "Clients"}, {"id": "g2", "name": "Mine"}], "of": {"old1": "g1", "old2": "g1"}})
+        self.assertEqual(self.apply("herdr.sessions")["state"], "partly")
+        self.shown()
+        gone, = self.window()["spaces"]
+        path = self.app / "dactyl/groups.json"
+        moved = {**json.loads(path.read_text()), "of": {gone["id"]: "g2"}}
+        write(path, moved)
+        (self.home / "work/refused").rmdir()
+        window = self.window()
+        write(self.app / "window.json", {**window, "spaces": [{"id": "mine", "name": "", "folder": "/", "tabs": []}, gone], "did": []})
+        got = self.apply("herdr.sessions")
+        self.assertEqual((got["state"], got["count"]), ("done", 1))
+        site = self.window()["spaces"][-1]
+        self.assertEqual(json.loads(path.read_text())["of"], {gone["id"]: "g2", site["id"]: "g1"})
+        self.assertEqual([a["id"] for name, a in self.window()["did"] if name == "space.move"], [site["id"]])
+        self.assertEqual(json.loads(Path(got["backup"], "dactyl/groups.json").read_text()), moved)
+
+    def test_the_window_knows_better_than_the_saved_layout(self):
+        self.herdr()
+        self.dactyl()
+        self.assertEqual(self.apply("herdr.sessions")["count"], 2)
+        self.assertEqual(self.apply("herdr.sessions"), {"item": "herdr.sessions", "state": "already"})
+
+    def test_odd_names(self):
+        self.herdr()
+        self.dactyl()
+        path = self.home / ".state/herdr-core/default/docs.json"
+        docs = json.loads(path.read_text())
+        docs["herdr-app"]["value"]["spaces"][0]["name"] = 'it\'s "odd"\nmade \x1b]2;x\x07\ud800'
+        write(path, docs)
+        self.assertEqual(self.apply("herdr.sessions"), {"item": "herdr.sessions", "state": "done", "count": 2, "failed": 0})
+        self.assertEqual(self.window()["spaces"][0]["name"], 'it\'s "odd"made ]2;x')
 
     def test_no_window(self):
         self.herdr()
