@@ -5,7 +5,7 @@ import process from "process";
 import { buildReport } from "./dactyl-usage.js";
 import { installedVersion } from "./dactyl-update.js";
 
-export const DETAILS_URL = "https://dactyl.fly/components#telemetry";
+export const DETAILS_URL = "https://dactyl.fly/settings#telemetry";
 
 const SEND_DELAY_MS = 60000;
 const AGAIN_MS = 6 * 3600000;
