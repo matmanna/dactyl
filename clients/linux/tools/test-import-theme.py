@@ -186,6 +186,9 @@ with tempfile.TemporaryDirectory() as d:
         c = seen["colors"]
         check(f"{name}: own colors read", tool.ratio(seen["foreground"], seen["background"]) >= 4.5 and window_reads({"colors": c}, [c[k] for k in ("well", "background", "chrome", "popover", "hover", "selected")]))
     check("what was changed is said", ask("preview", colors={**colors, "foreground": "#111111"})["changed"].get("foreground") not in (None, "#111111"))
+    grey = ask("preview", colors={**colors, "background": "#777777"})
+    check("a window on another background than the one typed is said", grey["changed"].get("background") == grey["colors"]["background"] != "#777777" == grey["background"])
+    check("a color name is refused, and short hex is not", list(ask("preview", colors={**colors, "background": "navy", "accent": "19f"})["wrong"]) == ["background"])
     check("faint terminal colors are listed", ask("preview", colors={**colors, "ansi": ["#101418"] * 16})["faint"] == [i for i in range(16) if i not in (0, 8)])
 
     saved = ask("save", colors=colors, name="Ocean Floor")

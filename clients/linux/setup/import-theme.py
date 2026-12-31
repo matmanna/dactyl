@@ -379,10 +379,11 @@ def own(colors):
     given = {**{k: colors.get(k) for k in ("background", "foreground", "accent")}, **{f"ansi{i}": c for i, c in enumerate(colors["ansi"])}}
     wrong = {}
     for field, value in given.items():
-        try:
-            given[field] = color(str(value or ""))
-        except ValueError:
-            wrong[field] = "Type a color, such as #1E90FF" if not str(value or "").strip() else "Not a color. Use six digits, such as #1E90FF"
+        typed = str(value or "").strip()
+        if re.fullmatch(r"#?([0-9a-fA-F]{3}){1,2}", typed):
+            given[field] = color(typed)
+        else:
+            wrong[field] = "Not a color. Use six digits, such as #1E90FF" if typed else "Type a color, such as #1E90FF"
     if wrong:
         raise Refused(json.dumps(wrong), "colors")
     bg, ink = given["background"], "#000000" if is_light(given["background"]) else "#FFFFFF"
@@ -393,7 +394,7 @@ def own(colors):
     if "cursor-color" in keys:
         keys["cursor-color"] = readable(keys["cursor-color"], [bg], 3, ink)
     theme = build(keys, [given[f"ansi{i}"] for i in range(16)])
-    changed = {k: c for k, c in (("foreground", theme["foreground"]), ("accent", theme["colors"]["accent"])) if c != given[k]}
+    changed = {k: c for k, c in (("background", theme["colors"]["background"]), ("foreground", theme["foreground"]), ("accent", theme["colors"]["accent"])) if c != given[k]}
     # black on a dark background and white on a light one are meant to be faint
     faint = (7, 15) if is_light(bg) else (0, 8)
     return theme, {"changed": changed, "faint": [i for i, c in enumerate(theme["ansi"]) if i not in faint and ratio(c, bg) < 3]}
