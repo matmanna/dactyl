@@ -25,6 +25,7 @@ import { blocks, loadBlocks } from "./dactyl-blockopen.js";
 import { plugins, unread } from "./dactyl-plugins.js";
 import { TILE, SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, fitted, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
+import { bringRows, loadBringRows } from "./rows-bring.js";
 
 const UNREAD_MS = 1000;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
@@ -96,6 +97,10 @@ export default class DactylSettings extends View {
       this.showAsked(cx);
     });
     loadPluginRows(this, cx, props() ?? {});
+    cx.spawn(async (cx) => {
+      await loadBringRows(this, cx);
+      this.showRow(cx);
+    });
   }
 
   // a menu's Options button opens settings at one block
@@ -306,6 +311,7 @@ export default class DactylSettings extends View {
       setOffering(on);
       cx.notify();
     }), { words: "release notes changes changelog card popup" });
+    bringRows(this, add);
     if (this.choice) add("about", "telemetry", "Share anonymous usage data", toggle(this.choice.share, (cx, on) => {
       this.choice = { ...this.choice, share: on };
       cx.spawn(async (cx) => {
