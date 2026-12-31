@@ -14,7 +14,7 @@ const ATTENTION = "#2F6FD6";
 // lighter top edge on stack slivers so dark ones stay visible on a dark row
 export const SLIVER_EDGE = "#FFFFFF24";
 
-function lightTheme() {
+export function lightTheme() {
   const hex = theme()?.chrome ?? "#000000";
   const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return (v[0] * 299 + v[1] * 587 + v[2] * 114) / 1000 > 140;
