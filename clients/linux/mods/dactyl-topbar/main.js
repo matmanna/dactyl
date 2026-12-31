@@ -23,6 +23,7 @@ import { SelectionWatch } from "./dactyl-selection.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
+import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { folderName, tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
@@ -423,7 +424,8 @@ export default class DactylTopbar extends View {
             cx.stop_propagation();
             openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "tab", target: { id: tab.id, space: active.id } } });
           })
-          .on_click(() => { if (!this.tabDrag.moved) run("tab.select", { id: tab.id }); });
+          .on_click((e) => { if (!this.tabDrag.moved) run(clickedTwice(tab.id, e) ? "tab.rename" : "tab.select", { id: tab.id }); });
+        middleCloses(el, tab.id);
       }
       // the space between tabs belongs to the slot, so a closed one leaves nothing behind
       const stretch = (e) => (fill ? e.flex_1().min_w(96) : e.flex_none());
@@ -527,7 +529,10 @@ export default class DactylTopbar extends View {
     }
     // macos draws its window buttons over the window's top left corner
     const lights = window()?.platform === "macos" && (right || !sidebarShown());
-    return h_flex().id("dactyl-topbar").size_full().h(52).pl(lights ? 76 : 12).pr(12).gap(8).items_center().bg(t.chrome)
+    return h_flex().id("dactyl-topbar")
+      .on_window_mouse_up("back", (_e, cx) => this.keys.run("back", cx))
+      .on_window_mouse_up("forward", (_e, cx) => this.keys.run("forward", cx))
+      .size_full().h(52).pl(lights ? 76 : 12).pr(12).gap(8).items_center().bg(t.chrome)
       .on_size_change((size, cx) => {
         if (size.width === this.barWidth) return;
         this.barWidth = size.width;

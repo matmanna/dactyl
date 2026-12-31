@@ -9,6 +9,7 @@ import { Replies } from "./dactyl-reply.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
+import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { eachOnce, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
@@ -110,6 +111,8 @@ export default class DactylStudioSidebar extends View {
   }
 
   renderRow(space, status, allPanes, t, section = "", leaving = false, tucked = false) {
+    // the row of a lone tab stands for that tab
+    const lone = !leaving && !this.listsTabs(space) ? space.tabs?.[0]?.id : null;
     // with its tabs listed below, the shown tab carries the selection
     const active = space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space));
     const name = space.name ?? pathLabel(space) ?? "session";
@@ -144,8 +147,9 @@ export default class DactylStudioSidebar extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(12)
         .text_color(state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : t.dim)
         .child(urgent || line ? line : p))
-      .when(Boolean(mark), (el) => el.child(mark)), "space", space.id, `${space.machine ?? ""}/${section}`, space.index, t,
-      () => run("space.select", { id: space.id }),
+      .when(Boolean(mark), (el) => el.child(mark))
+      .when(Boolean(lone), (el) => middleCloses(el, lone)), "space", space.id, `${space.machine ?? ""}/${section}`, space.index, t,
+      (e) => run(clickedTwice(space.id, e) ? "space.rename" : "space.select", { id: space.id }),
       (from) => run("space.move", { id: from, index: space.index }),
       () => this.menu("space", { id: space.id }),
       { open: () => openHeld(spaces(), run, space.id), current: space.active });
@@ -219,11 +223,11 @@ export default class DactylStudioSidebar extends View {
         const over = cur.kind === kind && cur.group === group ? id : null;
         if (this.over !== over) { this.over = over; cx.notify(); }
       })
-      .on_mouse_up("left", (_e, cx) => {
+      .on_mouse_up("left", (e, cx) => {
         const from = this.pressed, over = this.over;
         this.pressed = null;
         this.over = null;
-        if (from && from.id === id) select();
+        if (from && from.id === id) select(e);
         else if (from && over === id && from.kind === kind && from.group === group) move(from.id);
         cx.notify();
       });
@@ -288,8 +292,12 @@ export default class DactylStudioSidebar extends View {
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => { cx.stop_propagation(); if (!closing) askClose("tab.close", { id: tab.id }); })
             .child(svg("mods/dactyl-studio-sidebar/x.svg").size(11))
-        ), "tab", tab.id, space.id, tab.index, t,
-        () => { if (!space.active) run("space.select", { id: space.id }); run("tab.select", { id: tab.id }); },
+        ).when(!leaving, (el) => middleCloses(el, tab.id)), "tab", tab.id, space.id, tab.index, t,
+        (e) => {
+          if (clickedTwice(tab.id, e)) return run("tab.rename", { id: tab.id });
+          if (!space.active) run("space.select", { id: space.id });
+          run("tab.select", { id: tab.id });
+        },
         (from) => run("tab.move", { id: from, index: tab.index }),
         () => this.menu("tab", { id: tab.id, space: space.id }),
         away ? null : { open: () => openHeld(spaces(), run, space.id, tab.id), current: space.active && tab.active });

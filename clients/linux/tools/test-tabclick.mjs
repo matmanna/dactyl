@@ -1,0 +1,44 @@
+// run: node clients/linux/tools/test-tabclick.mjs
+// middle click closes a tab and a double click renames it, in the sidebar and in the top bar; the side buttons go back and forward
+import { eq, finish } from "./harness.mjs";
+import { world, draw, load, byId, fire, ran } from "./drawn.mjs";
+
+world.options.bar_tabs = "always";
+const bar = await draw("topbar.js"), side = await draw("sidebar.js");
+const at = (click_count) => ({ click_count, position: { x: 0, y: 0 } });
+const middle = (view, id) => { fire(byId(view(), id), "on_mouse_down", "middle"); fire(byId(view(), id), "on_mouse_up", "middle"); return ran(); };
+const left = {
+  side: (id, n) => { fire(byId(side(), id), "on_mouse_down", "left", at(n)); fire(byId(side(), id), "on_mouse_up", "left", at(n)); return ran(); },
+  bar: (id, n) => { fire(byId(bar(), id), "on_mouse_down", "left", at(n)); fire(byId(bar(), id), "on_click", at(n)); return ran(); },
+};
+bar(); side(); ran();
+
+eq("sidebar: middle click closes the tab", middle(side, "tab-two"), ["tab.close two"]);
+eq("top bar: too", middle(bar, "tb-tab-two"), ["tab.close two"]);
+eq("sidebar: the row of a session's only tab closes that tab", middle(side, "space-s2"), ["space.close s2"]);
+eq("the row above listed tabs closes nothing", middle(side, "space-s1"), []);
+fire(byId(side(), "tab-one"), "on_mouse_down", "middle");
+fire(byId(side(), "tab-two"), "on_mouse_up", "middle");
+eq("letting go over another tab closes neither", ran(), []);
+fire(byId(side(), "tab-one"), "on_mouse_down_out");
+fire(byId(side(), "tab-one"), "on_mouse_up", "middle");
+eq("nor does a press that began elsewhere", ran(), []);
+
+world.terminals = world.terminals.map((t) => (t.address === "t-two" ? { ...t, foreground: { name: "npm", argv: ["npm", "test"] } } : t));
+eq("a running program is asked about first", [middle(side, "tab-two"), world.shared["dactyl.confirm"]?.body], [["mod.open dactyl-confirm"], "npm test is still running. Closing ends it."]);
+eq("top bar: too", middle(bar, "tb-tab-two"), ["mod.open dactyl-confirm"]);
+
+eq("sidebar: one click chooses, the second renames", [left.side("tab-two", 1), left.side("tab-two", 2)], [["tab.select two"], ["tab.rename two"]]);
+eq("top bar: too", [left.bar("tb-tab-two", 1), left.bar("tb-tab-two", 2)], [["tab.select two"], ["tab.rename two"]]);
+eq("a session's row renames the session", [left.side("space-s2", 1), left.side("space-s2", 2)], [["space.select s2"], ["space.rename s2"]]);
+eq("a second click that lands on another row chooses it", [left.side("space-s2", 1), left.side("space-s1", 2)], [["space.select s2"], ["space.select s1"]]);
+
+const { KeyCommands } = await load("dactyl-keys.js");
+const pressed = [];
+KeyCommands.prototype.run = (command) => pressed.push(command);
+for (const hidden of [false, true]) {
+  world.options.bar_hidden = hidden;
+  for (const button of ["back", "forward"]) fire(byId(bar(), "dactyl-topbar"), "on_window_mouse_up", button);
+  eq(`the side buttons go back and forward${hidden ? " with the bar hidden" : ""}`, pressed.splice(0), ["back", "forward"]);
+}
+finish();
