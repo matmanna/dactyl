@@ -79,8 +79,8 @@ export function summaryOf(source) {
     } else if (r.kind === "keys") parts.push(count(r.count, "shortcut"));
     else parts.push(count(r.count, r.kind.slice(0, -1)));
   }
-  if (parts.length) return upper(parts.join(", "));
-  return source.rows.some((r) => r.state === "away") ? "Not running" : "Nothing chosen";
+  if (away([source]) && !ready([source])) return "Not running";
+  return parts.length ? upper(parts.join(", ")) : "Nothing chosen";
 }
 
 // what to copy, in order: [{ row, id }]

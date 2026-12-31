@@ -38,19 +38,25 @@ const TABS = [["tab", "dactyl-welcome-next"], ["shift-tab", "dactyl-welcome-prev
 const glassOn = () => /^dactyl-(glass|frost)$/.test(shared("layout") ?? "");
 const wash = (t, alpha) => (/^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? t.foreground.slice(0, 7) + alpha : t.selected);
 
+// set when the page is asked for again: the dialog that asked had the keyboard
+const ASKED = "dactyl.welcome.asked";
+
 export default class DactylWelcome extends View {
   init(_props, cx) {
     if (checking()) return;
-    if (props()?.overlay) {
+    const { overlay } = props() ?? {};
+    if (overlay) {
       // a key, the palette or the window's own welcome asked for the page as a dialog
       cx.spawn(async (cx) => {
         await openWelcome(cx);
-        closeOverlay(props()?.overlay);
+        closeOverlay(overlay);
+        setShared(ASKED, Date.now());
       });
       this.asked = true;
       return;
     }
     this.handle = cx.focus_handle();
+    this.asking = shared(ASKED);
     this.scroll = ScrollHandle.new();
     this.cardScroll = ScrollHandle.new();
     this.sources = [];
@@ -381,7 +387,7 @@ export default class DactylWelcome extends View {
       return [76, this.ring(t, on, h_flex().id(`welcome-source-${source.id}`).w(Math.min(560, width)).h(76).flex_none().px(4).items_center()
         .when(i > 0, (e) => e.border_t(1).border_color(t.hairline ?? t.border))
         .when(can && !this.copying, (e) => e.cursor_pointer().on_click((_e, cx) => { flip(); cx.notify(); }))
-        .child(this.mark(t, progress, this.tick(t, some)))
+        .child(this.mark(t, progress ?? (can || away([source]) ? null : { state: "done" }), can ? this.tick(t, some) : div().size(22).flex_none()))
         .child(v_flex().flex_1().min_w(0).pl(18).pr(12).gap(3)
           .child(div().text_size(16).line_height("21px").font_semibold().text_color(t.foreground).child(source.name))
           .child(div().text_size(14).line_height("19px").truncate().text_color(wrong.length && !working ? t.failed : t.muted).child(text)))
@@ -517,6 +523,10 @@ export default class DactylWelcome extends View {
 
   render(cx) {
     if (this.asked || checking()) return div();
+    if (shared(ASKED) !== this.asking) {
+      this.asking = shared(ASKED);
+      this.hold(cx);
+    }
     const t = theme();
     const root = div().id("welcome").relative().size_full().bg(t.background).track_focus(this.handle).key_context(CONTEXT)
       .on_action(TABS[0][1], (_e, cx) => { this.move(1); cx.notify(); })

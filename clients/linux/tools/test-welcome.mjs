@@ -128,7 +128,7 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
   eq("new shells are another item", [planOf([r]).map((p) => p.id), summaryOf(r)], [["rex.sessions:copy"], "3 sessions, keys and actions"]);
   eq("a choice stays when it looks again", sourcesOf(setups(rex), [r])[0].rows[0].way, "copy");
   const [off] = sourcesOf(setups(asleep));
-  eq("Rex that does not run is said so and asks nothing", [summaryOf(off), ready([off]), away([off])], ["Keys and actions", false, true]);
+  eq("Rex that does not run is said so and asks nothing", [summaryOf(off), ready([off]), away([off])], ["Not running", false, true]);
   const row = h.rows[0];
   eq("an item says how it goes", [
     progressOf(row, new Map(), "herdr.sessions"), progressOf(row, new Map([["herdr.sessions", { state: "done" }]])),
