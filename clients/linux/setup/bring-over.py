@@ -293,6 +293,14 @@ def is_light(theme):
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 127
 
 
+def one_each(themes):
+    """[(where it was picked for, half, ...)] without the second dark or light one: one of each can show"""
+    out = {}
+    for asked, half, *rest in sorted(themes, key=lambda t: t[0] != t[1]):
+        out.setdefault(half, (half, *rest))
+    return [out[h] for h in ("dark", "light") if h in out]
+
+
 def herdr_themes(places):
     """[(half, the name in Herdr, its file or None)] of what the person picked, and whether it shows in light and dark alike"""
     layout = maybe(os.path.join(places.herdr, "shared.json")).get("layout")
@@ -300,19 +308,19 @@ def herdr_themes(places):
     layouts = os.path.join(places.herdr, "layouts")
     picked = pair_of(layouts, layout) or maybe(os.path.join(places.herdr, "settings.json")).get("theme")
     single = isinstance(picked, str)
-    names = [picked] if single else [picked[h] for h in ("dark", "light") if isinstance(picked.get(h), str)] if isinstance(picked, dict) else []
+    names = {None: picked} if single else {h: picked[h] for h in ("dark", "light") if isinstance(picked.get(h), str)} if isinstance(picked, dict) else {}
     out = []
-    for name in names:
+    for asked, name in names.items():
         # a theme named like a layout belongs to that layout
         if name in STANDARD or not re.fullmatch(r"[\w .-]+", name) or os.path.exists(os.path.join(layouts, name + ".json")):
             continue
         path = os.path.join(places.herdr, "themes", name + ".json")
         if name in BUILT_IN:
-            out.append((BUILT_IN[name], name, None))
+            out.append((asked, BUILT_IN[name], name, None))
         elif os.path.isfile(path):
             with contextlib.suppress(ValueError, KeyError, TypeError):
-                out.append(("light" if is_light(read(path)) else "dark", name, path))
-    return out, single
+                out.append((asked, "light" if is_light(read(path)) else "dark", name, path))
+    return one_each(out), single
 
 
 def target_name(name, path):
@@ -385,8 +393,13 @@ def bring_theme(places, themes, single):
                 saved(os.path.join(folder, form + ".json"), tool.glass(read(file), look))
             target = form
         done.append(target)
-    for name in (f"{layout}.json", os.path.join(".state", f"{layout}.json")):
-        keep.file(places.own("layouts", name))
+    picked = os.path.join("layouts", ".state", f"{layout}.json")
+    keep.file(places.own("layouts", f"{layout}.json"))
+    keep.file(places.own(picked))
+    shipped = maybe(places.own("layouts", f"{layout}.json")).get("theme")
+    if shipped and not os.path.exists(places.own(picked)):
+        # the window makes this file when a theme is picked, so putting the backup back has to replace it
+        keep.write(picked, {"theme": shipped})
     # a theme file made just now is not in the window's list until it has looked at the folder again
     for target in done:
         for attempt in range(20):
@@ -887,7 +900,7 @@ def ghostty_themes(places):
     folders += ["/usr/share/ghostty/themes", "/usr/local/share/ghostty/themes", "/Applications/Ghostty.app/Contents/Resources/ghostty/themes"]
     tool, out = script("import-theme"), []
     own = [f"{k} = {v}" for k in ("palette", "background", "foreground", "cursor-color", "selection-background") for v in config.get(k, [])]
-    for name in halves.values():
+    for asked, name in halves.items():
         name = name.strip()
         path = name if os.path.isabs(name) else next((p for f in folders if "/" not in name and os.path.isfile(p := os.path.join(f, name))), None)
         if not path:
@@ -897,8 +910,8 @@ def ghostty_themes(places):
             colors = {"background": keys["background"], "foreground": keys["foreground"], "ansi": ansi,
                       **{k: keys[v] for k, v in (("cursor", "cursor-color"), ("selection", "selection-background")) if v in keys}}
             label = os.path.basename(name)
-            out.append(("light" if is_light(colors) else "dark", label, colors, "dactyl-my-" + tool.slug(label)))
-    return out, len(halves) == 1 and None in halves
+            out.append((asked, "light" if is_light(colors) else "dark", label, colors, "dactyl-my-" + tool.slug(label)))
+    return one_each(out), len(halves) == 1 and None in halves
 
 
 def ghostty_look(places):
@@ -974,16 +987,21 @@ class Backup:
     def __init__(self, places):
         self.places, self.folder = places, None
 
-    def file(self, path):
-        if not os.path.isfile(path):
-            return
+    def place(self, name):
         if not self.folder:
             root = self.places.own("dactyl", "backups")
             os.makedirs(root, mode=0o700, exist_ok=True)
             self.folder = tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root)
-        target = os.path.join(self.folder, os.path.relpath(path, self.places.home))
+        target = os.path.join(self.folder, name)
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copy2(path, target)
+        return target
+
+    def file(self, path):
+        if os.path.isfile(path):
+            shutil.copy2(path, self.place(os.path.relpath(path, self.places.home)))
+
+    def write(self, name, value):
+        script("merge").save(self.place(name), value)
 
     def said(self):
         return {"backup": self.folder} if self.folder else {}

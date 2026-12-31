@@ -402,6 +402,31 @@ class BringOver(unittest.TestCase):
         kept = self.apply("herdr.theme")["backup"]
         self.assertEqual(json.loads(Path(kept, "layouts/.state/dactyl.json").read_text())["theme"], {"dark": "dactyl-night"})
 
+    def test_the_backup_brings_the_theme_back(self):
+        self.herdr()
+        self.dactyl()
+        kept = self.apply("herdr.theme")["backup"]
+        write(self.app / "layouts/.state/dactyl.json", {"theme": {"dark": "dactyl-my-harbor"}})
+        shutil.copytree(kept, self.app, dirs_exist_ok=True)
+        self.find()
+        self.assertEqual(self.items["herdr.theme"]["state"], "ready")
+        self.assertEqual(json.loads((self.app / "layouts/.state/dactyl.json").read_text()), {"theme": {"dark": "dactyl", "light": "dactyl-light"}})
+
+    def test_two_dark_themes(self):
+        self.herdr()
+        self.dactyl()
+        write(self.home / ".config/herdr-app/layouts/.state/main.json", {"theme": {"dark": "harbor", "light": "moss"}})
+        self.find()
+        self.assertEqual(self.items["herdr.theme"]["names"], ["harbor"])
+        self.apply("herdr.theme")
+        self.assertEqual(self.window()["did"], [["app.theme", {"name": "dactyl-my-harbor"}]])
+        lines = [f"palette = {i}={c}" for i, c in enumerate(ANSI)]
+        for name in ("One", "Two"):
+            write(self.home / f".config/ghostty/themes/{name}", "\n".join([*lines, "background = #101418", "foreground = #e0e4e8"]))
+        write(self.home / ".config/ghostty/config", "theme = light:One,dark:Two\n")
+        self.find()
+        self.assertEqual(self.items["ghostty.theme"]["names"], ["Two"])
+
     def test_theme_in_a_glass_window(self):
         self.herdr()
         self.dactyl("dactyl-glass")
