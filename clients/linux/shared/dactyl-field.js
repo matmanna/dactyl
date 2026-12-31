@@ -9,7 +9,7 @@ const CONTEXT = "DactylField";
 const MENU = "DactylFieldMenu";
 const UNDO = "dactyl-field-undo";
 const REDO = "dactyl-field-redo";
-const STEPS = { up: -1, down: 1 };
+const STEPS = { up: -1, down: 1, "shift-tab": -1, tab: 1 };
 // letters typed, or taken back, within this long of each other are one undo step
 const PAUSE = 1000;
 const fields = new WeakMap();

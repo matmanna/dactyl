@@ -72,6 +72,8 @@ fire(byId(popup(), "field-menu-x"), "on_click");
 eq("cut", [f.value(), clip, popup()], ["", "other", null]);
 press(); fire(byId(popup(), "field-menu-v"), "on_click");
 eq("paste", f.value(), "other");
+press(); act("tab"); act("tab"); act("shift-tab"); act("tab"); act("enter");
+eq("tab moves along the menu as the arrows do", [f.selected_range(), popup()], [{ start: 0, end: 5 }, null]);
 press(); act("escape");
 eq("escape closes the menu", popup(), null);
 press(); fire(popup(), "on_mouse_down_out");
