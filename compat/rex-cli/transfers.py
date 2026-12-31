@@ -58,7 +58,24 @@ def write(record):
     os.replace(new, record["file"])
 
 
-def runs(pid):
+def beside(path):
+    """the file that the program of a record keeps locked"""
+    return path.removesuffix(".json") + ".lock"
+
+
+def runs(record):
+    """whether its program is at work. another computer with this home folder, or a sandbox, does not see its pid"""
+    try:
+        with open(beside(record["file"])) as f:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def seen(pid):
     try:
         if hostos.MAC:
             import macproc
@@ -70,10 +87,9 @@ def runs(pid):
 
 
 def remove(path):
-    try:
-        os.unlink(path)
-    except OSError:
-        pass
+    for name in (path, path + ".new", beside(path)):
+        with contextlib.suppress(OSError):
+            os.unlink(name)
 
 
 def read(path):
@@ -112,7 +128,7 @@ def change(rex, path, was=None, **what):
 
 def left(record):
     """whether a hidden folder of a copy that is over may still be on its machine"""
-    return bool(record.get("stage")) and not runs(record["pid"])
+    return bool(record.get("stage")) and not runs(record)
 
 
 def sweep(rex, ctx, only=None, now=False):
@@ -142,7 +158,7 @@ def listed(rex):
     out = []
     for path in glob.glob(os.path.join(folder(rex), "*.json")):
         record = read(path)
-        if record and record["state"] == "running" and not runs(record["pid"]):
+        if record and record["state"] == "running" and not runs(record):
             # it may have ended well since
             record = change(rex, path, "running", state="lost", error="its program was ended from outside", ended_ms=int(time.time() * 1000))
         if not record:
@@ -233,6 +249,8 @@ def start(rex, ctx, opts, record, work):
                 closing.clear()
             return ctx.core.call(method, params, limit=params["timeout"] + 30)
 
+        own = open(beside(record["file"]), "w")
+        fcntl.flock(own, fcntl.LOCK_EX)
         write(record)
         up([record])
         try:
@@ -273,7 +291,6 @@ def start(rex, ctx, opts, record, work):
             write(record)
         else:
             remove(record["file"])
-            remove(record["file"] + ".new")
         raise Stopped
 
     sweep(rex, ctx, record["machine"], True)
@@ -376,17 +393,19 @@ def stop(rex, ctx, opts, pos):
             raise rex.Fail(rex.NOT_FOUND, f'Error: transfer "{ident}" not found')
     for r in (known[i] for i in pos):
         if r["state"] == "running":
+            if runs(r) and not seen(r["pid"]):
+                raise rex.Fail(rex.FAILED, f"rex: {r['id']} runs on another computer or in a sandbox, so it can only be stopped there")
             try:
                 os.kill(r["pid"], signal.SIGTERM)
             except OSError:
                 pass
             until = time.monotonic() + 10
-            while runs(r["pid"]) and time.monotonic() < until:
+            while runs(r) and time.monotonic() < until:
                 time.sleep(0.05)
         elif left(r) and any(r["machine"] == h["label"] for h in rex.hosts(ctx)):
             change(rex, r["file"], dismissed=True)
             sweep(rex, ctx, r["machine"], True)
-        elif not runs(r["pid"]) or not r.get("stage"):
+        elif not runs(r) or not r.get("stage"):
             remove(r["file"])
 
 

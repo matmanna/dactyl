@@ -195,7 +195,7 @@ record = {"id": "a", "file": D + "/ends/a.json", "state": "running", "pid": 1, "
 put(record["file"], json.dumps(record).encode())
 
 
-def ends(_pid):
+def ends(_record):
     put(record["file"], json.dumps({**record, "state": "done", "ended_ms": int(time.time() * 1000)}).encode())
     return False
 
@@ -346,6 +346,11 @@ try:
 
     flag("slow", True)
     t = halfway()
+    # a computer that shares the home folder sees another program, or none, under the number
+    with open(t["file"]) as f:
+        now = json.load(f)
+    transfers.folder, transfers.runs = lambda _rex: os.path.dirname(t["file"]), transfers_run
+    check("one that runs is known by its lock, not by its number", transfers.runs({**now, "pid": 1}) and not transfers.left({**now, "pid": 1}), now)
     os.kill(listed()[t["id"]]["pid"], 9)
     check("one whose program was killed is lost", until(lambda: listed()[t["id"]]["state"] == "lost", 5), listed())
     with open(t["file"]) as f:
@@ -360,7 +365,7 @@ try:
     run("transfers", "stop", t["id"])
     now = until(lambda: listed()[t["id"]], 1)
     check("one stopped while the line is down stays listed", now["state"] == "stopped" and left() == [now["stage"]], (now, left()))
-    until(lambda: not transfers_run(now["pid"]), 60)
+    until(lambda: not transfers_run(now), 60)
     began = time.monotonic()
     check("the list says so, at once", "unfinished copy is still on box" in run("transfers", "ls").stdout and time.monotonic() - began < 3, time.monotonic() - began)
     began = time.monotonic()
