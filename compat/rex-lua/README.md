@@ -88,6 +88,9 @@ a block is a program with your full permissions: it can read and write your file
 - `pluginstore.py` says where plugins are and which file of a repository is loaded. `compat/rex-cli/pluginmanager.py` is the command
 - they load before the configuration file, each on its own: one that raises, calls `os.exit` or runs for more than 5 s is a warning, and the rest go on
 - only with your own configuration file. a file named on the command line is loaded without them
+- one that needs a build: `dactyl plugin add`, in a terminal, asks for the command its readme gives and shows it. it runs only after you say yes, in the plugin's folder, before the plugin is put in place
+  - a build that fails adds nothing. `plugin update` shows the command and asks again
+  - with `--yes` or `--json` nothing is built, and an update of a built plugin is refused
 - the steps of amber, lazy.rex and clutch.rex that a configuration file goes through are in [tests/managers.py](tests/managers.py), with stand-ins for the managers
 
 ## safety
@@ -210,6 +213,7 @@ start-up time
 3. put actions and key bindings in `~/.config/dactyl/init.lua`
    - when that file is absent, `~/.config/rex/init.lua` is read, so one file can serve both
 4. check the file: `dactyl-lua config check`
+5. for `resume.trust` settings: `dactyl-lua resume-rules` prints them as rules. add those you want to `~/.config/dactyl-core/config.toml`
 
 ## use it
 
@@ -299,7 +303,7 @@ start-up time
   - checks rex's key names (`tests/keyevent.py`), the plugin reader (`tests/plugincheck.py`) and that setup installs every module (`tests/installed.py`)
   - checks how a command is waited for, with and without `pidfd_open` (`tests/waiting.py`)
   - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
-  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/window.lua`, `tests/layers.lua`, `tests/clients.lua`, `tests/cli.py`, `tests/asks.py`, `examples/checks.lua`, `tests/blocks.py`, `tests/rex_blocks.py`, `tests/plugin_state.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
+  - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/calls.lua`, `tests/askers.py`, `tests/window.lua`, `tests/layers.lua`, `tests/clients.lua`, `tests/cli.py`, `tests/asks.py`, `examples/checks.lua`, `tests/blocks.py`, `tests/rex_blocks.py`, `tests/plugin_state.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
   - set `TMPDIR` to a short path when the default makes the socket path longer than 107 bytes
 
 ## code map
