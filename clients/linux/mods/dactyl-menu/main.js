@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme, themes, layout, spaces, panes, terminals, appHome, readTextFile, setShared, notify } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { editJson } from "./dactyl-save.js";
 import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
@@ -66,11 +67,11 @@ export default class DactylMenu extends View {
     closeOverlay(props()?.overlay);
   }
 
-  ask(mode, value, done) {
+  ask(cx, mode, value, done) {
     this.mode = mode;
     this.done = done;
     this.text = value;
-    this.input = InputState.new({ value });
+    this.input = newField(cx, { value });
     if (value) this.input.set_selected_range({ start: 0, end: value.length });
     this.input.on("change", () => { this.text = this.input.value(); });
     this.input.on("submit", (_e, cx) => this.finish(cx));
@@ -195,7 +196,7 @@ export default class DactylMenu extends View {
     if (p.kind === "group") {
       const group = this.groups.find((g) => g.id === id);
       return [
-        { label: "Rename group", keep: true, go: () => this.ask("name", group?.name ?? "", (g, name) => {
+        { label: "Rename group", keep: true, go: (cx) => this.ask(cx, "name", group?.name ?? "", (g, name) => {
           const it = g.list.find((x) => x.id === id);
           if (it) it.name = name;
         }) },
@@ -213,7 +214,7 @@ export default class DactylMenu extends View {
       this.groups.filter((g) => g.id !== current).forEach((g, i) => out.push({
         label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => { d.of[id] = g.id; }),
       }));
-      out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: () => this.ask("name", "", (g, name) => {
+      out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: (cx) => this.ask(cx, "name", "", (g, name) => {
         const gid = newId();
         g.list.push({ id: gid, name, color: null, folded: false });
         g.of[id] = gid;
@@ -229,7 +230,7 @@ export default class DactylMenu extends View {
     if (!it || this.saving) return;
     if (it.work) return this.save(cx, it.work);
     if (!it.keep) this.close();
-    it.go();
+    it.go(cx);
     cx.notify();
   }
 
@@ -246,7 +247,7 @@ export default class DactylMenu extends View {
       return box.p(10).gap(10)
         .on_key_down((e) => { if (e.key === "escape") this.close(); })
         .child(div().text_color(t.muted).child("Group name"))
-        .child(Input.new(this.input))
+        .child(h_flex().w_full().h(24).child(field(t, this.input)))
         .child(h_flex().gap(4).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
           .child(button("dm-save", "Save", (_e, cx) => this.finish(cx), true)));

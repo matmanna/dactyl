@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, theme, run, closeOverlay, props, setShared, agents } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
@@ -26,7 +27,7 @@ export default class DactylDeviceSwitcher extends View {
     this.picks = [];
     this.scroll = ScrollHandle.new();
     this.elastic = new Elastic(this.scroll);
-    this.input = InputState.new({ placeholder: "Filter or create" });
+    this.input = newField(cx, { placeholder: "Filter or create" });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = this.query.trim() ? 0 : null; cx.notify(); });
     this.input.on("submit", () => this.picks[this.sel]?.go());
     this.input.focus();
@@ -104,7 +105,7 @@ export default class DactylDeviceSwitcher extends View {
     rows.push(
       h_flex().id("ds-filter").h(34).px(10).gap(8).items_center().rounded(8).bg(t.background).flex_none()
         .child(svg("mods/dactyl-device-switcher/search.svg").size(14).text_color(t.dim))
-        .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground))
+        .child(field(t, this.input))
     );
 
     for (const [mkey, arr] of byMachine) {

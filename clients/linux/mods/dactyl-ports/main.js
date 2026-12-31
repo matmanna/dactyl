@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, terminals, focused, theme, exec, hc, appHome, home, checking, readTextFile, closeOverlay, props, shared, setShared } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, servers, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
@@ -83,7 +84,7 @@ export default class DactylPorts extends View {
     this.asked = new Set();
     this.sending = false;
     this.sendError = "";
-    this.input = InputState.new({ placeholder: "5173" });
+    this.input = newField(cx, { placeholder: "5173" });
     this.input.on("change", (_e, cx) => { this.sendError = ""; cx.notify(); });
     this.input.on("submit", (_e, cx) => cx.spawn((cx) => this.send(cx)));
     this.overlay = props()?.overlay;
@@ -331,7 +332,7 @@ export default class DactylPorts extends View {
       this.label(t, "pt-send-label", `Send a port of this computer to ${machine}`),
       h_flex().id("pt-send").w_full().px(10).pb(6).gap(6).items_center().flex_none()
         .child(h_flex().flex_1().min_w(0).h(30).px(10).items_center().rounded(8).bg(t.background).border(1).border_color(t.border)
-          .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
+          .child(field(t, this.input)))
         .child(this.sending ? div().px(8).flex_none().child(workingDots(t)) : this.button(t, "pt-send-go", "Send", (cx) => cx.spawn((cx) => this.send(cx)))),
     ];
     if (this.sendError) out.push(this.note(t, "pt-send-err", this.sendError));

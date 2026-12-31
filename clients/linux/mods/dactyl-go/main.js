@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
 import { uniq, order } from "./paths.js";
 import { shellQuote, windowsQuote, windowsCd, notTyped, backslashed, isAbsolute, joinPath, splitTyped } from "./dactyl-paths.js";
@@ -49,7 +50,7 @@ export default class DactylGo extends View {
     this.sel = 0;
     this.top = 0;
     this.seed(all, space);
-    this.input = InputState.new({ placeholder: PLACEHOLDER[this.kind] });
+    this.input = newField(cx, { placeholder: PLACEHOLDER[this.kind] });
     this.input.on("change", (_e, cx) => {
       this.query = this.input.value();
       this.sel = 0;
@@ -262,7 +263,7 @@ export default class DactylGo extends View {
       .child(
         h_flex().id("dg-head").h(48).px(16).gap(10).items_center().flex_none()
           .child(svg("mods/dactyl-go/search.svg").size(16).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
+          .child(field(t, this.input, 15))
           .child(div().text_size(11).text_color(t.dim).child("Esc"))
       )
       .when(Boolean(under), (x) => x.child(

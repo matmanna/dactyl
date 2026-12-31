@@ -1,8 +1,9 @@
 // Single-line rows: 22px icon tile, title, right-aligned status or dim path.
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { stack, stackSize, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { Replies } from "./dactyl-reply.js";
@@ -71,7 +72,7 @@ export default class DactylStudioSidebar extends View {
     this.drag = new DragHold();
     this.filterAt = shared("dactyl.sidebar.filter") ?? null;
     this.filtering = false;
-    this.filter = InputState.new({ placeholder: "Filter sessions" });
+    this.filter = newField(cx, { placeholder: "Filter sessions" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.filter.on("submit", (_e, cx) => {
       const first = eachOnce(spaces()).find((s) => matchesFilter(s, this.needle()));
@@ -480,7 +481,7 @@ export default class DactylStudioSidebar extends View {
             this.endFilter(cx);
           })
           .child(svg("mods/dactyl-studio-sidebar/search.svg").size(14).flex_none().text_color(t.dim))
-          .child(Input.new(this.filter).flex_1().h_full().text_size(13).text_color(t.foreground))))
+          .child(field(t, this.filter))))
       .child(div().flex_1().min_h(0).relative()
         .when(activity, (e) => this.replies.attach(e))
         .child(this.elastic.attach(v_flex().id("studio-list").absolute().inset_0().overflow_y_scroll()).children(this.elastic.rows(rows))))

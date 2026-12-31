@@ -1,9 +1,10 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, layout, layouts, layoutOptions, settings, fonts, machines,
   shared, setShared, appHome, readTextFile, exec, notify, playSound, updates, checking, window,
 } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { editJson } from "./dactyl-save.js";
 import { LAYOUTS } from "./dactyl-arrange.js";
 import { switchControl } from "./dactyl-switch.js";
@@ -66,7 +67,7 @@ export default class DactylSettings extends View {
     this.scroller = ScrollHandle.new();
     this.elastic = new Elastic(this.scroller);
     this.handle = cx.focus_handle();
-    this.input = InputState.new({ placeholder: "Search settings" });
+    this.input = newField(cx, { placeholder: "Search settings" });
     this.input.on("change", (_e, cx) => this.typed(cx));
     this.input.on("submit", (_e, cx) => this.enter(cx));
     this.keys = new KeysPanel(this, cx);
@@ -664,7 +665,7 @@ export default class DactylSettings extends View {
     }
     const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
-      .child(Input.new(this.field()).flex_1().h_full().text_size(14).text_color(t.foreground))
+      .child(field(t, this.field(), 14))
       .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()

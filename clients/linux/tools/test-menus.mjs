@@ -66,7 +66,7 @@ function load(path) {
   return file;
 }
 
-const cx = { spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
+const cx = { spawn: (fn) => { fn(cx); }, bind_keys: () => {}, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((done) => setImmediate(done)); };
 const json = (p) => JSON.parse(app.files[p] ?? "null");
 const GROUPS = "/app/dactyl/groups.json";
@@ -94,14 +94,14 @@ await pick(menu(space, grouped()), "Remove from group");
 eq("removing from a group is saved", json(GROUPS)?.of, {});
 
 let view = menu(space);
-view.ask = function (_mode, _value, done) { this.done = done; this.text = "client work"; };
+view.ask = function (_cx, _mode, _value, done) { this.done = done; this.text = "client work"; };
 await pick(view, "Move to new group");
 view.finish(cx);
 await settle();
 eq("a new group is saved", json(GROUPS)?.list.map((g) => g.name), ["client work"]);
 
 view = menu({ kind: "group", target: { id: "g1" } }, grouped());
-view.ask = function (_mode, _value, done) { this.done = done; this.text = "office"; };
+view.ask = function (_cx, _mode, _value, done) { this.done = done; this.text = "office"; };
 await pick(view, "Rename group");
 view.finish(cx);
 await settle();

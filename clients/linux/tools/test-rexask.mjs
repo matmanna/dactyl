@@ -46,7 +46,7 @@ await openAsk("../ab12");
 eq("a name that is no id opens nothing", ran.length, 0);
 await openAsk("ab12");
 eq("a question opens the popup", [ran, disk["/app/dactyl/asks/ab12.open.json"]], [[["mod.open", { name: "dactyl-rex-ask" }]], "{}"]);
-const cx = { spawn() {}, notify() {}, focus_handle: () => ({ focus() {} }), timer: { after() {}, every() {} }, sleep: async () => {} };
+const cx = { spawn() {}, bind_keys() {}, notify() {}, focus_handle: () => ({ focus() {} }), timer: { after() {}, every() {} }, sleep: async () => {} };
 const open = () => { const v = new Question(); v.init({}, cx); v.render(cx); return v; };
 let v = open();
 v.take(0, cx);

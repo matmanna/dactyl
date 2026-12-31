@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { theme, closeOverlay, props, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { aboveBar, workingDots } from "./dactyl-status.js";
 import { rex, servers, loadServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { Appear } from "./dactyl-motion.js";
@@ -21,7 +22,7 @@ export default class DactylRex extends View {
     this.query = "";
     this.error = "";
     this.waiting = null;
-    this.input = InputState.new({ placeholder: "ssh host, or user@host" });
+    this.input = newField(cx, { placeholder: "ssh host, or user@host" });
     this.input.on("change", (_e, cx) => {
       this.query = this.input.value().trim();
       this.error = "";
@@ -132,7 +133,7 @@ export default class DactylRex extends View {
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Connect to a Rex server")))
       .child(h_flex().id("rx-add").w_full().gap(6).pb(6).items_center().flex_none()
         .child(h_flex().flex_1().min_w(0).h(34).px(10).items_center().rounded(8).bg(t.background).border(1).border_color(t.border)
-          .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
+          .child(field(t, this.input)))
         .child(this.button(t, "rx-go", "Connect", (cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
       .child(this.elastic.attach(v_flex().id("rx-list").w_full().max_h(440).overflow_y_scroll()).children(this.elastic.rows(rows)));

@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, appHome, readTextFile, notify, shared, setShared, terminals, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
 import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
 import { onlyHere } from "./dactyl-worktree-work.js";
@@ -41,7 +42,7 @@ export default class DactylWorktrees extends View {
     const start = checking() ? null : shared(START);
     if (start) setShared(START, null);
     this.start = start && Date.now() - start.at < 3000 ? start.verb : "";
-    this.ask(this.start === "new");
+    this.ask(cx, this.start === "new");
     this.handle = cx.focus_handle();
     if (checking()) return;
     cx.timer.after(300, () => (this.act?.input ?? this.input).focus());
@@ -52,11 +53,11 @@ export default class DactylWorktrees extends View {
   }
 
   // naming: every name typed is a new worktree's, and nothing is searched
-  ask(naming) {
+  ask(cx, naming) {
     this.naming = naming;
     this.act = null;
     this.problem = "";
-    this.input = InputState.new({ placeholder: naming ? NAME : FIND });
+    this.input = newField(cx, { placeholder: naming ? NAME : FIND });
     this.input.on("change", (_e, cx) => {
       this.sel = 0;
       this.top = 0;
@@ -175,7 +176,7 @@ export default class DactylWorktrees extends View {
   create(cx) {
     const name = typedName(this.input.value());
     if (this.busy || this.act?.input) return;
-    if (!name) { this.bindEscape(cx); this.ask(true); }
+    if (!name) { this.bindEscape(cx); this.ask(cx, true); }
     else if (!this.named(name)) this.problem = this.state || "Git does not take that as a branch name";
     else {
       const at = this.rows().findIndex((r) => r.title === name);
@@ -248,7 +249,7 @@ export default class DactylWorktrees extends View {
 
   back(cx) {
     if (this.act) return this.stop(cx);
-    this.ask(false);
+    this.ask(cx, false);
     cx.notify();
   }
 
@@ -273,7 +274,7 @@ export default class DactylWorktrees extends View {
     const no = r.w.main ? "The main worktree keeps its name" : !r.w.branch ? "It has no branch to rename" : r.w.missing ? "Its folder is gone"
       : r.w.locked ? "This worktree is locked" : twice ? `${r.w.branch} is checked out in another worktree too` : "";
     if (no) return this.refuse(no, cx);
-    const input = InputState.new({ value: r.w.branch });
+    const input = newField(cx, { value: r.w.branch });
     input.set_selected_range({ start: 0, end: r.w.branch.length });
     input.on("change", (_e, cx) => { this.problem = ""; cx.notify(); });
     input.on("submit", (_e, cx) => this.finishRename(cx));
@@ -435,7 +436,7 @@ export default class DactylWorktrees extends View {
         .hover((h) => h.bg(lit ? selectedBg : selected ? t.selected : t.hover)).cursor_pointer()
         .on_click((_e, cx) => { if (!act) this.runAt(i, cx); })
         .child(h_flex().h(ROW_H).gap(8).items_center()
-          .child(act?.input ? Input.new(act.input).flex_1().h_full().text_size(13).text_color(ink)
+          .child(act?.input ? field(t, act.input, 13, { color: ink })
             : div().flex_1().min_w(0).truncate().text_size(13).text_color(ink).child(act ? `Delete ${r.title}?` : r.title))
           .when(!act, (x) => x.child(div().flex_none().text_size(12).text_color(selected ? onSelected : t.dim).child(this.detail(r))))
           .when(r.branch?.fresh && !this.naming && !selected, (x) => x.child(div().flex_none().text_size(11).text_color(t.dim).child("Ctrl+N")))
@@ -478,7 +479,7 @@ export default class DactylWorktrees extends View {
       .child(
         h_flex().id("dw-head").h(48).px(16).gap(10).items_center().flex_none()
           .child(svg("mods/dactyl-worktrees/search.svg").size(16).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
+          .child(field(t, this.input, 15))
           .child(div().text_size(11).text_color(t.dim).child("Esc"))
       )
       .when(Boolean(under), (x) => x.child(

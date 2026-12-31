@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
 import { agents, panes, run, spaces } from "herdr";
+import { field } from "./dactyl-field.js";
 import { deck, paneProgram, tabLabel } from "./dactyl-icons.js";
 import { promptIn, forgetPrompt, wasRefused } from "./dactyl-prompt.js";
 import { long, SHORT } from "./dactyl-reply.js";
@@ -41,10 +42,10 @@ function question(t, address, p, ground, replies) {
     .when(wasRefused(address), (e) => e.child(wrong(t, "The question changed, so nothing was sent")));
 }
 
-function field(t, address, ground, replies) {
+function replyBox(t, address, ground, replies) {
   return quiet(v_flex().id(`reply-${address}`)).on_click((_e, cx) => cx.stop_propagation()).mt(6).w_full().gap(6)
     .child(div().w_full().px(10).py(6).rounded(10).border(1).border_color(t.select ?? t.accent).bg(ground).opacity(replies.busy ? 0.6 : 1)
-      .child(Textarea.new(replies.input).w_full().text_size(12.5).text_color(t.foreground)))
+      .child(field(t, replies.input, 12.5, { draw: (s) => Textarea.new(s) })))
     .when(Boolean(replies.refused), (e) => e.child(wrong(t, replies.refused)));
 }
 
@@ -117,7 +118,7 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
             .when(Boolean(said) && !ask, (x) => x.child(
               h_flex().mt(5).self_start().max_w_full().px(10).py(3).rounded(10).bg(ground)
                 .child(div().truncate().text_size(12).text_color(chip).child(said))))
-            .when(open, (x) => x.child(field(t, a.address, ground, replies)))
+            .when(open, (x) => x.child(replyBox(t, a.address, ground, replies)))
             .when(chosen, (x) => x.child(hints(t, keysFor(ask, takes, open, Boolean(ask) && long(ask) && !replies.whole.has(ask.key), Boolean(replies.anyway))))))
       );
     }

@@ -1,10 +1,11 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, commands, keys, spaces, machines, panes, terminals, layout, layouts,
   layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
   notify, checking,
 } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
 import { eachOnce, folderName, paneLabel } from "./dactyl-bar.js";
@@ -518,7 +519,7 @@ export default class DactylPalette extends View {
     this.pick = null;
     this.rowsFor = null;
     this.index = buildIndex();
-    this.input = InputState.new({ placeholder: "Search commands, sessions and settings", value: this.query });
+    this.input = newField(cx, { placeholder: "Search commands, sessions and settings", value: this.query });
     if (this.query) this.input.set_selected_range({ start: this.query.length, end: this.query.length });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
     // shift or ctrl with enter asks for the row's options. the input keeps tab to itself
@@ -711,7 +712,7 @@ export default class DactylPalette extends View {
       .child(
         h_flex().id("dp-head").h(48).px(16).gap(10).items_center().flex_none()
           .child(svg("mods/dactyl-palette/search.svg").size(16).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
+          .child(field(t, this.input, 15))
           .child(div().text_size(11).text_color(t.dim).child("Esc"))
       )
       .when(Boolean(under), (x) => x.child(

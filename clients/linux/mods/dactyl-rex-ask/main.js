@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { theme, props, closeOverlay, shared, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -28,7 +29,7 @@ export default class DactylRexAsk extends View {
     this.scroll = 0;
     this.maxScroll = 0;
     const { placeholder, value } = this.ask.spec;
-    this.input = InputState.new({ placeholder: placeholder ?? (this.ask.spec.kind === "pick" ? "Filter" : ""), value: value ?? "" });
+    this.input = newField(cx, { placeholder: placeholder ?? (this.ask.spec.kind === "pick" ? "Filter" : ""), value: value ?? "" });
     if (value) this.input.set_selected_range({ start: 0, end: value.length });
     this.input.on("change", (_e, cx) => { this.ask.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
     this.input.on("submit", (e, cx) => {
@@ -138,7 +139,7 @@ export default class DactylRexAsk extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(spec.title))
         .child(div().flex_none().text_size(11).text_color(t.dim).child("Esc")))
       .child(h_flex().h(40).px(18).items_center().flex_none()
-        .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground)))
+        .child(field(t, this.input, 15)))
       .child(n
         ? div().id("ra-rows").relative().when(fixed, (el) => el.h(LIST_H).overflow_hidden())
             .on_scroll_wheel((e, cx) => {

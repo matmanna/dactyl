@@ -1,7 +1,8 @@
 // the Keyboard section: every action with its keys, changed in place
 import { div } from "gpui-kit";
-import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { keys, shared, appHome, readTextFile, notify, checking } from "herdr";
+import { newField } from "./dactyl-field.js";
 import { editJson } from "./dactyl-save.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { listed, loadList } from "./dactyl-rexkeys.js";
@@ -27,7 +28,7 @@ export class KeysPanel {
     this.clearState();
     this.scroller = ScrollHandle.new();
     this.elastic = new Elastic(this.scroller);
-    this.input = InputState.new({ placeholder: "Search shortcuts" });
+    this.input = newField(cx, { placeholder: "Search shortcuts" });
     this.input.on("change", (_e, cx) => {
       this.query = this.input.value();
       this.clearState();

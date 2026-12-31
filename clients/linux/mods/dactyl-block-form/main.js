@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { theme, closeOverlay, props, shared, panes, spaces, home, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { switchControl } from "./dactyl-switch.js";
 import { blocks, loadBlocks, startBlock, offerRestart, FORM } from "./dactyl-blockopen.js";
 import { PLACES, targetFor } from "./dactyl-blocks.js";
@@ -39,7 +40,7 @@ export default class DactylBlockForm extends View {
     cx.bind_keys(TABS.flatMap(([keystroke, action]) => [{ keystroke, action, context: CONTEXT }, { keystroke, action, context: `${CONTEXT} > Input` }]));
     for (const [i, f] of this.fields.entries()) {
       if (!TYPED.includes(f.kind)) continue;
-      const input = InputState.new({ value: this.values[f.name] });
+      const input = newField(cx, { value: this.values[f.name] });
       input.on("change", (_e, cx) => { this.values[f.name] = input.value(); this.error = ""; cx.notify(); });
       input.on("submit", (_e, cx) => this.open(cx));
       this.inputs[f.name] = input;
@@ -131,7 +132,7 @@ export default class DactylBlockForm extends View {
     }
     return box.child(head)
       .child(div().w_full().h(30).px(8).flex().items_center().rounded(7).border(1).border_color(this.at === i ? t.accent : t.border)
-        .child(Input.new(this.inputs[f.name]).flex_1().h_full().text_size(13).text_color(t.foreground)))
+        .child(field(t, this.inputs[f.name])))
       .when(Boolean(errors[f.name]), (e) => e.child(div().text_size(12).text_color(t.needs ?? t.blocked).child(errors[f.name])));
   }
 

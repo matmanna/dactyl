@@ -16,6 +16,7 @@ const stubs = {
   "gpui-kit": "export const div = () => {};",
   "gpui-base": "export const v_flex = () => {}, h_flex = () => {}; export const InputState = { new: () => ({ on() {}, focus() {}, set_value() {}, set_selected_range() {}, value: () => '' }) }; export const ScrollHandle = { new: () => ({}) };",
   "dactyl-scroll": "export class Elastic {}",
+  "dactyl-field": "import { InputState } from './gpui-base.js'; export const newField = (_cx, o) => InputState.new(o), field = () => {};",
 };
 for (const [name, text] of Object.entries(stubs)) writeFileSync(join(out, `${name}.js`), text);
 const copy = (from) => writeFileSync(join(out, from.split("/").pop()), readFileSync(here + from, "utf8").replace(/from "(herdr|gpui-kit|gpui-base)";/g, 'from "./$1.js";'));

@@ -27,6 +27,7 @@ mods() {
   node clients/linux/tools/test-desktop.mjs
   node clients/linux/tools/test-extras.mjs
   node clients/linux/tools/test-colors.mjs
+  node clients/linux/tools/test-field.mjs
   node clients/linux/tools/test-hold.mjs
   node clients/linux/tools/test-icons.mjs
   node --experimental-strip-types site/src/components/window-layout.test.mjs
