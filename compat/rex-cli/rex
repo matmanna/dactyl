@@ -3462,9 +3462,15 @@ def run_forwards(ctx, opts, entries, announce=None):
     work = keep_forwards if machine else relay_forwards
 
     def run(say, up):
-        for number in (signal.SIGTERM, signal.SIGHUP):
-            if signal.getsignal(number) is not signal.SIG_IGN:
-                signal.signal(number, signal.default_int_handler)
+        heard = [n for n in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP) if signal.getsignal(n) is not signal.SIG_IGN]
+
+        def stop(*_):
+            # a second signal before the end of the first would leave an ssh behind
+            for number in heard:
+                signal.signal(number, lambda *_: None)
+            raise KeyboardInterrupt
+        for number in heard:
+            signal.signal(number, stop)
         work(ctx, opts, entries, announce, session, say, up, *([machine] if machine else []))
 
     if not opts.get("detach"):
