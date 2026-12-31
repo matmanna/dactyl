@@ -1,0 +1,135 @@
+{
+  "dates": {
+    "0.1.0-beta.14": "2026-12-31T16:30:12Z",
+    "0.1.0-beta.13": "2026-12-29T18:39:54Z",
+    "0.1.0-beta.12": "2026-12-28T19:37:29Z",
+    "0.1.0-beta.11": "2026-12-27T03:04:50Z",
+    "0.1.0-beta.10": "2026-12-27T02:35:24Z",
+    "0.1.0-beta.9": "2026-12-25T21:41:08Z",
+    "0.1.0-beta.8": "2026-12-25T05:35:01Z",
+    "0.1.0-beta.7": "2026-12-24T06:45:43Z",
+    "0.1.0-beta.6": "2026-12-24T04:58:47Z",
+    "0.1.0-beta.5": "2026-12-24T01:37:43Z",
+    "0.1.0-beta.3": "2026-12-24T00:24:27Z"
+  },
+  "pictures": {
+    "0.1.0-beta.13": {
+      "Pick an element for your agent": {
+        "still": "/img/browser-pick.webp",
+        "alt": "a table cell in a bookings page has a blue outline and a label with its tag and size, with an agent in the pane on the left"
+      },
+      "A toolbar and sharp pages": {
+        "still": "/img/browser-tabs.webp",
+        "alt": "the browser pane with two tabs above one row of buttons and the address"
+      }
+    },
+    "0.1.0-beta.12": {
+      "Web pages in a pane": {
+        "still": "/img/browser-split.webp",
+        "alt": "a terminal on the left ran dactyl browser localhost:5173/bookings, and the page shows in a pane on the right"
+      }
+    }
+  },
+  "older": {
+    "0.1.0-beta.11": {
+      "also": [
+        "A fix to how releases are built. The app is the same as in 0.1.0-beta.10."
+      ]
+    },
+    "0.1.0-beta.10": {
+      "also": [
+        "The window opens sooner when nothing was updated since the last start.",
+        "An idle window redraws and polls less.",
+        "The questions before closing or deleting something look the same everywhere, and the welcome card is smaller.",
+        "Git calls from the window run a repository's own programs only after asking.",
+        "dcore machine callbacks lists which machines may reach your terminals here, and takes that access away."
+      ]
+    },
+    "0.1.0-beta.9": {
+      "also": [
+        "The activity list shows what Claude Code is asking, with Approve and Deny.",
+        "Apps that connect over MCP get only the access you give them. dactyl apps adds, lists, changes and revokes it.",
+        "The window uses far less processor time while agents work.",
+        "Four more themes: Rose Pine, Rose Pine Dawn, Gruvbox Dark and Gruvbox Light.",
+        "A right click on a tab in the top bar opens its menu.",
+        "rex cp copies files to and from other machines.",
+        "On Windows, dactyl update works, and an install keeps your shortcuts, programs and settings.",
+        "Nix has a NixOS module and a home-manager module."
+      ]
+    },
+    "0.1.0-beta.8": {
+      "also": [
+        "Custom blocks open from the command palette, the pane menu and the terminal's right-click menu.",
+        "A block restarts in the same pane when its files change, and keeps its state.",
+        "rex.plugin works in init.lua: a plugin is a program or a Lua file that adds blocks.",
+        "A click on a desktop notification raises the window and goes to that agent's pane."
+      ]
+    },
+    "0.1.0-beta.7": {
+      "also": [
+        "Settings > Keyboard lists every shortcut. Click a key and press the new one to change it.",
+        "Settings > Appearance shows every theme as a small preview.",
+        "Settings has new sections for closing, agents and the server, and more choices for terminals and notifications.",
+        "Claude Code, Codex, OpenCode and Crush each come back in their own session after a restart.",
+        "Rex's apps can connect over ssh. This is experimental and off by default: Settings > Machines turns it on."
+      ]
+    },
+    "0.1.0-beta.6": {
+      "also": [
+        "Dactyl has its own settings screen, with a search over every section. Ctrl+, opens it.",
+        "The sidebar slides in and out, and the command palette, menus and switches move. Reduce motion turns that off.",
+        "Dactyl installs with apt, dnf and nix."
+      ]
+    },
+    "0.1.0-beta.5": {
+      "highlights": [
+        {
+          "title": "Git worktrees",
+          "text": "Press Ctrl+Alt+G and pick or name a branch to get a session in its own worktree. dactyl worktree does the same from a terminal.",
+          "clip": "worktrees.webp",
+          "still": "worktrees-still.webp",
+          "seconds": 8,
+          "alt": "the worktree list makes a session for a new branch called rate-limits, then removes it"
+        },
+        {
+          "title": "Custom blocks in Lua",
+          "text": "A Lua script can draw its own block in a pane, with text, lists, a text field and key hints. This is experimental.",
+          "still": "lua-blocks-still.webp",
+          "alt": "a deploy board drawn by a Lua script in a pane beside a terminal"
+        }
+      ],
+      "also": [
+        "Closing a pane, tab or session with a program running asks first and names the program.",
+        "Connect to a Rex server in the command palette shows that server's sessions, tabs and splits in the window.",
+        "A charcoal theme, dark and light. dactyl theme import takes a Ghostty theme file.",
+        "Ctrl with + and - zooms the window in every install.",
+        "Tabs and sidebar rows move when they open, close or change place. Reduce motion turns that off.",
+        "Hold a dragged file over a tab for half a second to open it, then drop the file in its terminal."
+      ]
+    },
+    "0.1.0-beta.3": {
+      "highlights": [
+        {
+          "title": "A palette that keeps up with typing",
+          "text": "Fast typing no longer breaks the command palette, and it names panes as their headers do.",
+          "clip": "palette.webp",
+          "still": "palette-still.webp",
+          "seconds": 5.4,
+          "alt": "typing in the command palette narrows the list to Zoom pane, which fills the window with one pane"
+        },
+        {
+          "title": "Clearer notifications",
+          "text": "An agent's notification shows its program icon, its session and what it said. A click goes to the agent.",
+          "clip": "notification.webp",
+          "still": "notification-still.webp",
+          "seconds": 6.9,
+          "alt": "a notification says an agent needs permission, and a click opens its pane"
+        }
+      ],
+      "also": [
+        "Tabs sit under their session while the sidebar is open, and in the top bar while it is closed.",
+        "The activity, ports, search and pane menu buttons close their popup on a second click."
+      ]
+    }
+  }
+}

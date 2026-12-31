@@ -273,8 +273,7 @@ export default class DactylWelcome extends View {
     return v_flex().w_full().max_h_full().px(24).pt(8).pb(16).gap(16).rounded(12).bg(t.popover).text_size(13).border(1).border_color(t.border)
       .child(v_flex().items_center().gap(6).flex_none()
         .child(div().size(STAGE).flex_none())
-        .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Make yourself at home"))
-        .child(div().text_color(t.muted).child("Close Dactyl any time. Your terminals keep running.")))
+        .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Make yourself at home")))
       .child(this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).pt(10).children(this.elastic.rows([rows])))
       .child(h_flex().justify_center().flex_none().child(start));
   }

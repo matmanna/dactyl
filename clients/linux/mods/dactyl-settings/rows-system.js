@@ -6,9 +6,9 @@ import {
 import { onWindows, programName } from "./dactyl-host.js";
 import { fullPath } from "./dactyl-paths.js";
 import { questions } from "./dactyl-system.js";
+import { REPO, openStar } from "./dactyl-star.js";
 import { count, uptime, versionText, debugText, resetSettings, hookText } from "./system.js";
 
-const REPO = "https://github.com/matmanna/dactyl";
 // the agents the background reporter covers, by the program it runs
 const REPORTED = ["codex", "opencode", "crush", "gemini", "amp", "pi", "omp", "aider", "droid", "goose", "qwen", "copilot", "kimi"];
 const NAMES = { claude: "Claude Code", bob: "Bob" };
@@ -220,6 +220,7 @@ function aboutRows(view, add) {
   copy("copy_version", "Version details", false);
   copy("copy_debug", "Debug details", true, "Versions, system and counts. No names, paths or addresses.");
   link("source", "Source code", REPO, "github repository");
+  add("about", "star", "Star Dactyl on GitHub", { type: "button", label: "Open page", press: openStar }, { words: "support repository" });
   link("license", "License", `${REPO}/blob/main/LICENSE`, "mit legal");
   link("problem", "Report a problem", `${REPO}/issues`, "bug issue feedback");
   add("about", "reset", "Reset settings", {

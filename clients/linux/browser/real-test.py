@@ -569,6 +569,8 @@ def video_beside(env, site):
     pane = Pane(env, f"{site}/film")
     try:
         pane.until("a page with a video", lambda: pane.title == "film" and pane.pictures)
+        # chromium may drop a key in the first moment of a page
+        pane.wait(1)
         rates = {}
         for word in ("plays", "muted"):
             pane.keys(b"k\x1b[O")
