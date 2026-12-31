@@ -9,7 +9,10 @@ on:
       - compat/**
       - services/bridge/**
       - clients/linux/setup/**
+      - bench/lua/**
       - "!**/*.md"
+      # rex prints it
+      - compat/rex-cli/SKILL.md
       - .github/workflows/compat.yml
 
 permissions:

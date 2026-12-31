@@ -11,6 +11,8 @@ on:
       - tools/zig-once.sh
       - tools/nextest.toml
       - "!**/*.md"
+      # built into dactyl-core
+      - core/**/SKILL.md
 
 permissions:
   contents: read
