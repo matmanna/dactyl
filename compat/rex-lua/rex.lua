@@ -2093,10 +2093,13 @@ function rex.bind(key, target, args)
   local k, mode = norm_key(key)
   if mode and type(target) == "function" then return issue("error", "rex.bind: a function cannot be bound in a mode", at) end
   if mode and not modes[mode] then modes[mode] = { name = mode, exclusive = false, source = at } end
+  local under
   for i = #bindings, 1, -1 do
-    if bindings[i].key == k and bindings[i].mode == mode then table.remove(bindings, i) end
+    if bindings[i].key == k and bindings[i].mode == mode then under = table.remove(bindings, i) end
   end
+  if not (under and under.fn and type(target) == "function") then under = nil end
   bindings[#bindings + 1] = {
+    under = under,
     key = k, mode = mode, source = at, args = args, block_key = not mode and block_key(key) or nil,
     action = type(target) == "string" and target or nil,
     fn = type(target) == "function" and target or nil, managed = managing and managing.name,
@@ -2107,10 +2110,20 @@ function rex.unbind(key, target)
   local removed = 0
   local function drop(test)
     for i = #bindings, 1, -1 do
-      if test(bindings[i]) then
-        table.remove(bindings, i)
-        removed = removed + 1
+      local kept, last
+      local b = bindings[i]
+      while b do
+        local older = b.under
+        b.under = nil
+        if test(b) then
+          removed = removed + 1
+        else
+          if last then last.under = b else kept = b end
+          last = b
+        end
+        b = older
       end
+      if kept then bindings[i] = kept else table.remove(bindings, i) end
     end
   end
   if type(key) == "table" and key.mode and key.key == nil then
@@ -3244,7 +3257,12 @@ local function main()
         local ctx = { session_id = current.session_id, block_id = current.block_id, client_id = current.client_id, origin = "key" }
         request("limit", { kind = "key", what = found.key })
         queued = {}
-        local ok, handled = pcall(found.fn, ctx, { keybinding = found.key, prefix = found.key:match("^(.+)>[^>]+$") })
+        local ok, handled
+        local b = found
+        repeat
+          ok, handled = pcall(b.fn, ctx, { keybinding = found.key, prefix = found.key:match("^(.+)>[^>]+$") })
+          b = b.under
+        until not ok or handled == true or not b
         request("limit")
         if not ok then fail(brief(error_text(handled))) end
         local problem = flush_queue(queued)

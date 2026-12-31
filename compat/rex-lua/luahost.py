@@ -111,11 +111,13 @@ API = {
     "client.action": ("run an action of the configuration file, or a block's method",
                       {"action": "string", "args": "object?", "origin": "string?", **{"session_id": "string?", "block_id": "string?"}}),
     "client.inspect": ("one client and the actions it offers", {"client_id": "string"}),
-    "client.keymap": ("the keys and actions of the configuration file", {}),
+    "client.keymap": ("the keys and actions of the configuration file", {"actions": "array?"}),
     "client.list": ("list the window and the connections attached to terminals", {"session_id": "string?", "kinds": "array?"}),
     "client.perform": ("run one of the window's actions", {"client_id": "string?", "action": "string", "args": "object?",
                                                            "block_id": "string?", "session_id": "string?", "origin": "string?",
                                                            "timeout_ms": "number?"}),
+    "client.reply": ("answer what another script asked with client.perform: a result of any type, or an error", {"call_id": "string", "error": "object?"}),
+    "client.set_label": ("the name other scripts find this one by", {"label": "string", "client_id": "string?"}),
     "hosts.list": ("list the machines dactyl-core knows", {}),
     "hosts.put": ("add a machine that dactyl-core reaches over ssh", {"host": "object"}),
     "hosts.remove": ("forget a machine", {"id": "string"}),
@@ -152,13 +154,15 @@ EXTRA_BY_NAME.update(pwd_changed="pwd", client_connected="client", client_discon
                      client_joined="client", client_left="client")
 
 
-STATUS = {"bad_request": 400, "not_supported": 400, "not_found": 404, "session_not_found": 404, "method_not_found": 404, "conflict": 409}
+STATUS = {"bad_request": 400, "not_supported": 400, "not_found": 404, "session_not_found": 404, "method_not_found": 404, "conflict": 409,
+          "client_unavailable": 503, "timeout": 504}
 
 
 def coded(text):
     """an error with the ending scripts look for in rex's messages"""
     code = text.partition(":")[0]
-    return "%s (status=%d code=%s)" % (text, STATUS[code], code) if code in STATUS else text
+    # a wait that ran out says only timeout, in rex too
+    return "%s (status=%d code=%s)" % (text, STATUS[code], code) if code in STATUS and text != "timeout" else text
 
 
 def flavor_of(t):
@@ -197,11 +201,6 @@ WINDOW_ONLY = {
     "focus_window", "focus_next_pane", "focus_previous_pane",
 }
 
-NOT_YET = {
-    "own_block": "block owners",
-    "transfer_window": "call for this yet (use rex window move --to)",
-}
-
 CLIENT_ACTIONS = {
     "client.tab.new": ("tab.new", {}),
     "client.tab.close": ("tab.close", {}),
@@ -211,6 +210,8 @@ CLIENT_ACTIONS = {
     "client.tab.goto": ("tab.select", {"index": "index"}),
     "client.tab.move.backward": ("tab.move", {"=by": -1}),
     "client.tab.move.forward": ("tab.move", {"=by": 1}),
+    "client.tab.unread": ("dactyl-topbar.unread", {}),
+    "client.sidebar.toggle": ("layout.toggle", {"=id": "sidebar"}),
     "pane.split": ("pane.split", {"direction": "direction"}),
     "pane.split.right": ("pane.split", {"=direction": "right"}),
     "pane.split.down": ("pane.split", {"=direction": "down"}),
@@ -225,6 +226,8 @@ CLIENT_ACTIONS = {
     "pane.focus_next": ("dactyl-topbar.pane_next", {}),
     "pane.focus_previous": ("dactyl-topbar.pane_prev", {}),
     "pane.go_to_directory": ("dactyl-topbar.go_dir", {}),
+    "pane.go_to": ("dactyl-topbar.go", {}),
+    "pane.insert_path": ("dactyl-topbar.insert_path", {}),
     "pane.move": ("pane.swap", {"direction": "direction"}),
     "pane.move.left": ("pane.swap", {"=direction": "left"}),
     "pane.move.right": ("pane.swap", {"=direction": "right"}),
@@ -266,6 +269,7 @@ CLIENT_ACTIONS = {
     "client.block.reveal": ("pane.focus", {"block_id": "terminal"}),
     "pane.float": ("dactyl-topbar.float", {}),
     "pane.minimize_floating": ("dactyl-topbar.float_min", {}),
+    "pane.minimize_all_floating": ("dactyl-topbar.float_min_all", {}),
     "pane.copy_mode.enter": ("mod.open", {"=name": "dactyl-copy-mode"}),
     "session.undo_close": ("dactyl-topbar.undo_close", {}),
     "session.switch": ("mod.open", {"=name": "dactyl-palette"}),
@@ -490,6 +494,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         self.host_ids = {}
         self.generations = {}
         self.blobs, self.window_watch, self.remotes = termstate.Blobs(), viewstate.Watch(self), {}
+        self.copies, self.port_lists, self.script = termstate.Blobs(), None, None
 
     @property
     def core(self):
@@ -508,11 +513,14 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure(what + " needs a newer dactyl-core than the one running")
 
     def subscribe(self, names=()):
+        if "client_perform_requested" in names:
+            self.as_client()
         if self.plugin_changes is None and {"plugins_changed", "block_creators_changed"} & set(names):
             import plugins
             self.plugin_changes = plugins.changes()
-        self.window_watch.want(names)
         self.subscribe_core()
+        # after it, so that it starts from the terminals there are
+        self.window_watch.want(names)
         if any(map(of_blocks, names)):
             self.hear_blocks()
         kinds = extra_kinds(names) - self.extra_kinds
@@ -777,7 +785,10 @@ class Host(rexasks.Asks, rexlayers.Layers):
                 self.emit("pwd_changed", {"pwd": data.get("pwd")}, addr, space)
         elif addr and kind in EXTRA_EVENTS:
             name, fields = EXTRA_EVENTS[kind]
-            self.emit(name, {k: data[k] for k in fields if data.get(k) is not None}, addr, space)
+            payload = {k: data[k] for k in fields if data.get(k) is not None}
+            if kind == "clipboard" and isinstance(payload.get("text"), str):
+                payload["id"] = self.copies.keep(addr, payload["text"])
+            self.emit(name, payload, addr, space)
 
     def block_fields(self, t):
         labels = t.get("labels") or {}
@@ -945,6 +956,8 @@ class Host(rexasks.Asks, rexlayers.Layers):
                 self.write_lua({"ok": False, "err": coded(str(e)), "raise": e.raise_in_lua})
 
     def shutdown(self, code):
+        if self.script:
+            self.script.close()
         sandbox.stop_commands(self.procs.values())
         sandbox.keep_reading(self.procs.values())
         if self.lua and self.lua.poll() is None:
@@ -1497,8 +1510,6 @@ class Host(rexasks.Asks, rexlayers.Layers):
                 near = difflib.get_close_matches(name, SESSION_METHODS, 1)
                 hint = " Did you mean " + near[0] + "?" if near else ""
                 raise Failure(method + ": no such method." + hint, True)
-            if name in NOT_YET:
-                raise Failure(method + " is not possible yet: dactyl has no " + NOT_YET[name])
             if name in WINDOW_ONLY:
                 return self.window_call(name, args)
             return getattr(self, "session_" + name)(args)
@@ -1532,7 +1543,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
         if method == "client.inspect":
             return clientactions.inspect(self, CLIENT_ACTIONS, args, Failure)
         if method == "client.keymap":
-            return self.client_keymap()
+            return self.client_keymap(args)
+        if method in ("client.set_label", "client.reply"):
+            return getattr(self, method.replace(".", "_"))(args)
         if group == "client":
             raise Failure(method + " is not possible yet: the window has no such call")
         if method in ("server.status", "server.plugin_restart", "server.config_reload", "block_creator.list"):
@@ -1575,9 +1588,12 @@ class Host(rexasks.Asks, rexlayers.Layers):
         rexhosts.remove(self.core.call, self.host_named(args.get("id")))
         return {}
 
+    def config_path(self):
+        return self.boot.get("config") or config_file()
+
     def plugin_call(self, method, args):
         import plugins
-        path = getattr(self, "boot", {}).get("config") or config_file()
+        path = self.config_path()
         try:
             if method == "server.config_reload":
                 return plugins.reload(path)
@@ -1812,7 +1828,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         missing = next((i["path"] for i in items if not os.path.exists(i["path"])), None)
         if missing:
             raise Failure("not_found: no file " + missing)
-        path = getattr(self, "boot", {}).get("config") or config_file()
+        path = self.config_path()
         blocks, left = openclaims.open_items([dict(openclaims.item_of(i["path"]), **i) for i in items], path,
                                              int(args.get("index") or 0), args.get("direction"))
         if left and not blocks:
@@ -1871,9 +1887,17 @@ class Host(rexasks.Asks, rexlayers.Layers):
             out["selected_session"] = self.session_attach({"session_id": first if first in known else known[0]})
         return out
 
+    def session_own_block(self, args):
+        """a block's size follows the pane that shows it, so nobody becomes its owner and the answer names none"""
+        if args.get("mode") not in ("take", "request"):
+            raise Failure("bad_request: mode is take or request")
+        return self.session_disown_block(args)
+
     def session_disown_block(self, args):
         """nothing owns a dactyl block, so there is nothing to give up"""
         ids = args.get("block_ids") or [b["block_id"] for b in self.session_list_blocks(args)["blocks"]]
+        if not isinstance(ids, list):
+            raise Failure("bad_request: block_ids is a list")
         return {"blocks": [{"block_id": "block:" + self.resolve(i)} for i in ids]}
 
     def start_block(self, block, labels):
@@ -1888,7 +1912,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure("not_supported: only terminals can run on another host")
         if not own:
             import plugins
-            path = getattr(self, "boot", {}).get("config") or config_file()
+            path = self.config_path()
             found = plugins.report(path)
             declared = next((t for t in found["block_types"] if t["flavor"] == flavor), None)
             if declared:
@@ -2359,6 +2383,72 @@ class Host(rexasks.Asks, rexlayers.Layers):
         _, version = self.edit(change)
         return {"revision": version}
 
+    def session_transfer_window(self, args):
+        for key in ("window_id", "to_session_id"):
+            if not args.get(key):
+                raise Failure("bad_request: %s is required" % key)
+        world, session, window = self.window_in(args)
+        _, raw, _ = self.target({"session_id": args["to_session_id"]})
+        there = next((s for s in world.sessions if s["raw"] == raw), None)
+        if there is session:
+            raise Failure("bad_request: the window is already in that session")
+        before = args.get("before_window_id")
+        if before and not any(w["id"] == before for w in (there["windows"] if there else [])):
+            raise Failure("not_found: no window " + str(before))
+        waits = None if there else self.waiting().get(raw)
+        if not there and not waits:
+            raise Failure("session_not_found: no session " + str(args["to_session_id"]))
+        label = there["label"] if there else waits["label"]
+        floating = [b for x in self.layers_of(world, session) if x["window"] == window["raw"] for b in x["blocks"]]
+
+        def change(doc):
+            rexlayout.materialize(doc, session)
+            if there:
+                rexlayout.materialize(doc, there)
+            elif rexlayout.find_space(doc, raw) is None:
+                doc["spaces"].append({"id": raw, "name": label, "folder": (rexlayout.find_space(doc, session["raw"]) or {}).get("folder") or "",
+                                      "machine": None, "tabs": []})
+            tabs = rexlayout.find_space(doc, raw)["tabs"]
+            at = next((i for i, t in enumerate(tabs) if "window:" + t["id"] == before), None)
+            rexlayout.move_tab(doc, window["raw"], raw, at)
+
+        _, version = self.edit(change)
+        for b in window["blocks"]:
+            self.label(b["addr"], {"herdr.space": raw, "rex.session": label})
+        for b in floating:
+            self.label(b["addr"], {rexlayout.L_DETACHED: raw})
+        if waits:
+            self.wait_for_window(raw, None)
+        if args.get("focus") and self.window:
+            self.show_moved(raw, window["raw"])
+        return {"revision": version}
+
+    def show_moved(self, raw, tab):
+        clientactions.select(self, {"session_id": "session:" + raw, "window_id": "window:" + tab},
+                             lambda command, params: self.herdr(["do", command, json.dumps(params)]))
+
+    def move_to_new_window(self, addr):
+        """a pane into a window of its own, after the one it was in"""
+        block = next((b for b in self.world().blocks if b["addr"] == addr), None)
+        window, session = (block or {}).get("window"), (block or {}).get("session")
+        if not window:
+            raise Failure("conflict: the pane is not in a window's layout")
+        if len(window["blocks"]) == 1:
+            raise Failure("conflict: the pane already has a window of its own")
+        tab = rexlayout.new_id("tb")
+
+        def change(doc):
+            rexlayout.materialize(doc, session)
+            space, old = rexlayout.find_tab(doc, window["raw"])
+            at = space["tabs"].index(old) + 1
+            rexlayout.remove(doc, addr)
+            space["tabs"].insert(at, {"id": tab, "name": "", "root": {"id": tab, "type": "row", "children": [rexlayout._leaf(addr)]}})
+
+        self.edit(change)
+        self.label(addr, {"herdr.tab": tab, "rex.window.label": "", "rex.window": ""})
+        self.show_moved(session["raw"], tab)
+        self.focus_made(addr)
+
     def session_resize_pane(self, args):
         axis = args.get("direction")
         if axis not in ("horizontal", "vertical"):
@@ -2524,15 +2614,27 @@ class Host(rexasks.Asks, rexlayers.Layers):
             self.need_feature("resume_records", "terminal.program_resume_records")
             r = self.core.call("terminal.resume_records", {"terminal": addr})
             return {"records": r.get("records") or []}
+        if name == "clipboard_read":
+            got = self.copies.read(addr, a)
+            if isinstance(got, str):
+                raise Failure("not_found: this script heard no such copy. one reads the copies made while it listens for terminal.clipboard_written"
+                              if got.startswith("not_found") else got)
+            return got
         t = self.core.call("terminal.get", {"terminal": addr})
         fg = t.get("foreground") or {}
         if name == "ports":
-            if not termstate.local(t) or not t.get("pid"):
-                raise Failure("terminal.ports is not possible for a terminal on another machine")
             try:
-                return {"ports": rexlayout.listening_ports(t["pid"])}
-            except rexlayout.LayoutError as e:
-                raise Failure(str(e))
+                return self.ports_of([dict(t, address=addr)])[addr]
+            except (OSError, subprocess.SubprocessError) as e:
+                raise Failure("not_supported: " + str(e))
+        if name == "list_dir":
+            if not termstate.local(t):
+                raise Failure("not_supported: folders are listed only for a terminal of this machine")
+            import termlists
+            got = termlists.list_dir(t, a)
+            if isinstance(got, str):
+                raise Failure(got)
+            return got
         if name == "process":
             out = termstate.process(t)
             # rex gives no arguments. scripts written for dactyl read them
@@ -2555,6 +2657,12 @@ class Host(rexasks.Asks, rexlayers.Layers):
         if name == "program_status":
             return {"records": termstate.records(t)}
         raise Failure("terminal." + name + " is not possible yet: dactyl-core has no such call")
+
+    def ports_of(self, terminals):
+        if self.port_lists is None:
+            import termlists
+            self.port_lists = termlists.Ports()
+        return self.port_lists.scan(terminals)
 
     def holds_pastes(self, addr):
         if not {"terminal_modes", "terminal_write"} <= set(self.features):
@@ -2701,7 +2809,32 @@ class Host(rexasks.Asks, rexlayers.Layers):
     def zoomed(self, tab):
         return viewstate.tab_state(viewstate.read("view.json"), tab).get("zoomed")
 
+    def as_client(self):
+        if self.script is None:
+            import scriptclient
+            self.script = scriptclient.Script(self)
+        return self.script
+
+    def client_set_label(self, args):
+        import scriptclient
+        label = scriptclient.label_of(args.get("label"), Failure)
+        # rex.client fills in the client the script acts for
+        if args.get("client_id") not in (None, clientactions.WINDOW, self.script.ident if self.script else None):
+            raise Failure("bad_request: a script can only label itself")
+        if label or self.script:
+            self.as_client().record["label"] = label
+            self.script.save()
+        return {}
+
+    def client_reply(self, args):
+        if not self.script:
+            raise Failure("not_found: nothing waits for the call %s" % args.get("call_id"))
+        return self.script.reply(args)
+
     def client_perform(self, args):
+        if str(args.get("client_id")).startswith("client:lua-"):
+            import scriptclient
+            return scriptclient.perform(self, args)
         if not self.window:
             raise Failure("no client: " + str(args.get("action")) + " needs the window, pass --window or set DACTYL_LUA_WINDOW=1",
                           bool(args.get("queued")))
@@ -2728,7 +2861,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
             if not block:
                 raise Failure("conflict: no block has focus")
             return {"result": self.block_method({"block_id": block, "creator": creator, "method": method, "args": given})}
-        path = getattr(self, "boot", {}).get("config") or config_file()
+        path = self.config_path()
         argv = [sys.executable, "-B", os.path.join(HERE, "dactyl-lua"), "do", action, "--args", "-", "--origin", args.get("origin") or "api"]
         for flag, key in (("-s", "session_id"), ("-b", "block_id")):
             argv += [flag, str(args[key])] if args.get(key) else []
@@ -2752,9 +2885,21 @@ class Host(rexasks.Asks, rexlayers.Layers):
         except ValueError:
             return {}
 
-    def client_keymap(self):
+    def declare(self, actions):
+        """what this script answers when another one asks"""
+        # an empty lua table arrives as {}
+        actions = [] if actions == {} else actions
+        if not isinstance(actions, list) or not all(isinstance(a, dict) and isinstance(a.get("name"), str) for a in actions):
+            raise Failure("bad_request: actions is a list of actions, each with a name")
+        script = self.as_client()
+        script.record["actions"] = {a["name"]: {"title": str(a.get("title") or a["name"]), "args_schema": a.get("args") or {"type": "object"}} for a in actions}
+        script.save()
+
+    def client_keymap(self, args=None):
         import plugins
-        path = getattr(self, "boot", {}).get("config") or config_file()
+        if (args or {}).get("actions") is not None:
+            self.declare(args["actions"])
+        path = self.config_path()
         return serverinfo.keymap(plugins.report(path) if path and os.path.isfile(path) else {}, path)
 
 
@@ -2792,6 +2937,7 @@ usage:
   dactyl-lua sync-keys                   put those bindings in the window's keys.json, except on keys it already uses
   dactyl-lua config check [PATH] [--json] load a configuration file and report on it
   dactyl-lua config reload [--json]      have running blocks and plugins read it again
+  dactyl-lua resume-rules                print the file's resume.trust settings as rules for dactyl-core's config.toml
   dactyl-lua palette [--out FILE]        write the action list the dactyl-scripts mod reads
 
 options for do and run:
@@ -2999,6 +3145,10 @@ def main():
             print("actions: %d" % len(s.get("actions") or []))
             print("settings: %d" % len(s.get("settings") or []))
             print("hosts: %d" % len(s.get("hosts") or []))
+            import resumerules
+            usable = [r for _, r in resumerules.rules(s.get("settings")) if not isinstance(r, str)]
+            if usable:
+                print("resume rules: %d, not in use until they are in dactyl-core's config.toml. see dactyl-lua resume-rules" % len(usable))
             print("plugins: %d" % len(found))
             for p in found:
                 what = "Lua module %s, %s" % (p["module"], p["module_file"]) if p.get("module") else p["program"]
@@ -3030,6 +3180,9 @@ def main():
         except (Failure, IndexError) as e:
             die(str(e))
         return
+    if cmd == "resume-rules":
+        import resumerules
+        return run_report(path, lambda s: sys.stdout.write(resumerules.toml(s.get("settings")))) if path else None
     if cmd == "sync-keys":
         home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl")
 
