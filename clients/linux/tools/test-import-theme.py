@@ -89,8 +89,8 @@ with tempfile.TemporaryDirectory() as d:
     for name, data, message in (
         ("half", "background = #000000\n", "missing foreground, palette 0"),
         ("empty", "", "missing background"),
-        ("named", sample("black", "#ffffff"), "line 17: not a color: black"),
-        ("short", sample("#000000", "#ffffff", "palette = 3=#fff"), "not a color: #fff"),
+        ("named", sample("blackish", "#ffffff"), "line 17: not a color: blackish"),
+        ("short", sample("#000000", "#ffffff", "palette = 3=#ffff"), "not a color: #ffff"),
         ("binary", b"\x89PNG\0\0", "not a text file"),
         ("latin", b"\xff\xfe\xfa", "not a text file"),
         ("huge", "#" * 70000, "too large"),
@@ -112,6 +112,88 @@ with tempfile.TemporaryDirectory() as d:
     run(good, HERDR_APP_HOME=str(d / "h"), DACTYL_APP_HOME=str(d / "dh"))
     run(good)
     check("the themes folder follows the app home", all((d / p / "themes" / names[0]).exists() for p in ("h", "dh", "user/.herdr-app-dactyl")))
+
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    out, config, prefix = d / "app/themes", d / "config/ghostty", d / "opt/ghostty"
+    for folder in (config / "themes", prefix / "bin", prefix / "share/ghostty/themes"):
+        folder.mkdir(parents=True)
+    (prefix / "bin/ghostty").write_text("")
+    (prefix / "bin/ghostty").chmod(0o755)
+    env = {"HOME": str(d / "user"), "XDG_CONFIG_HOME": str(d / "config"), "PATH": str(prefix / "bin")}
+
+    def ask(do, **more):
+        done = subprocess.run([sys.executable, "-I", TOOL, "--out", out, "--window", json.dumps({"do": do, **more})], capture_output=True, text=True, env=env, timeout=60)
+        return json.loads(done.stdout) if done.returncode == 0 else {"error": done.stderr}
+
+    def there():
+        return sorted(p.stem for p in out.glob("*.json"))
+
+    own, shipped = config / "themes", prefix / "share/ghostty/themes"
+    (shipped / "Harbor Night").write_text(sample("#101418", "#e0e4e8"))
+    (shipped / "Shared").write_text(sample("#101418", "#e0e4e8"))
+    (own / "Shared").write_text(sample("#202020", "#e0e4e8"))
+    (own / "Few").write_text("background = navy\nforeground = #fff\npalette = 0x1=red\ncursor-color = cell-foreground\n")
+    (own / "notes.txt").write_text("background = whatever\n")
+    (own / ".hidden").write_text(sample("#101418", "#e0e4e8"))
+
+    got = ask("found")
+    by = {t["id"]: t for t in got["themes"]}
+    check("the person's themes come before the shipped ones, one of each name", got["ghostty"] and list(by) == ["own/Few", "own/Shared", "shipped/Harbor Night"])
+    check("color names, short colors and what a file leaves out", by["own/Few"]["colors"]["background"] == "#000080" and by["own/Few"]["colors"]["ansi1"] == "#FF0000"
+          and by["own/Few"]["colors"]["ansi2"] == "#B5BD68" and by["own/Few"]["colors"]["foreground"] == "#FFFFFF")
+    (config / "config").write_text("theme = dark:Harbor Night,light:Shared\nconfig-file = more\n")
+    (config / "more").write_text("background = #181818\ncommand = secret-words\n")
+    got = ask("found")
+    now = [(t["id"], t["name"], t["colors"]["background"]) for t in got["themes"][:2]]
+    check("the ones in use come first, with the config's own colors", sorted(now) == [("now/dark", "Harbor Night", "#181818"), ("now/light", "Shared", "#181818")])
+    check("a theme in use is not listed again", [t["id"] for t in got["themes"][2:]] == ["own/Few"])
+    check("nothing else of the config is told", "secret-words" not in json.dumps(got))
+    (config / "config.ghostty").write_text("theme = Shared\n")
+    check("config.ghostty wins over config", [t["id"] for t in ask("found")["themes"]][0] == "now/one")
+    (config / "config.ghostty").unlink()
+    (config / "config").write_text("background = #112233\npalette = 2=#00aa00\n")
+    check("colors written in the config alone", ask("found")["themes"][0]["name"] == "Ghostty" and ask("found")["themes"][0]["colors"]["ansi2"] == "#00AA00")
+
+    check("one is added by its name", ask("add", **{"from": "shipped/Harbor Night"})["name"] == "dactyl-my-harbor-night" and there() == ["dactyl-my-harbor-night"])
+    check("adding it again keeps one", ask("add", **{"from": "shipped/Harbor Night"})["name"] == "dactyl-my-harbor-night" and len(there()) == 1)
+    (shipped / "Harbor Night").write_text(sample("#304050", "#e0e4e8"))
+    check("another of the same name gets a number", ask("add", **{"from": "shipped/Harbor Night"}, glass=True)["name"] == "dactyl-my-harbor-night-2")
+    check("on glass it has its glass forms", "dactyl-glass-my-harbor-night-2" in there() and "dactyl-frost-my-harbor-night-2" in there())
+    for bad in ("own/../../config", "own/.hidden", "shipped/", "elsewhere/x", "/etc/passwd", "now/dark"):
+        check(f"{bad} is refused", "error" in ask("add", **{"from": bad}))
+    check("a file can be added", ask("add", file=str(own / "Few"))["name"] == "dactyl-my-few")
+    check("a file that is no theme says what is missing", "missing foreground" in ask("add", file=str(config / "more"))["error"] and "no such file" in ask("add", file=str(d / "gone"))["error"])
+
+    ansi = [f"#{i:x}{i:x}8080" for i in range(16)]
+    colors = {"background": "#101418", "foreground": "#e0e4e8", "accent": "#1E90FF", "ansi": ansi}
+    seen = ask("preview", colors=colors)
+    check("a preview writes nothing", seen["colors"]["accent"] == "#1E90FF" and seen["changed"] == {} and len(there()) == 5)
+    wrong = ask("preview", colors={**colors, "accent": "#12", "ansi": ["", *ansi[1:]]})["wrong"]
+    check("each wrong color is named", set(wrong) == {"accent", "ansi0"})
+    for name, bg, fg in SAMPLES:
+        seen = ask("preview", colors={"background": bg, "foreground": fg, "accent": bg, "ansi": [fg] * 16})
+        c = seen["colors"]
+        check(f"{name}: own colors read", tool.ratio(seen["foreground"], seen["background"]) >= 4.5 and window_reads({"colors": c}, [c[k] for k in ("well", "background", "chrome", "popover", "hover", "selected")]))
+    check("what was changed is said", ask("preview", colors={**colors, "foreground": "#111111"})["changed"].get("foreground") not in (None, "#111111"))
+    check("faint terminal colors are listed", ask("preview", colors={**colors, "ansi": ["#101418"] * 16})["faint"] == [i for i in range(16) if i not in (0, 8)])
+
+    saved = ask("save", colors=colors, name="Ocean Floor")
+    check("own colors are saved", saved["name"] == "dactyl-my-ocean-floor" and not saved["light"])
+    check("a name in use is refused at the name", ask("save", colors=colors, name="ocean floor")["field"] == "name" and ask("save", colors=colors, name="  ")["field"] == "name")
+    check("an edit writes over its own theme", ask("save", colors={**colors, "background": "#000000"}, name="Ocean Floor", was=saved["name"])["name"] == saved["name"]
+          and json.loads((out / f"{saved['name']}.json").read_text())["background"] == "#000000")
+    ask("save", colors=colors, name="Ocean Floor", was=saved["name"], glass=True)
+    ask("save", colors={**colors, "background": "#300000"}, name="Ocean Floor", was=saved["name"])
+    check("an edit keeps its glass forms up to date", json.loads((out / "dactyl-glass-my-ocean-floor.json").read_text())["ansi"] == json.loads((out / f"{saved['name']}.json").read_text())["ansi"]
+          and json.loads((out / "dactyl-glass-my-ocean-floor.json").read_text())["colors"]["well"].startswith("#300000"))
+    check("a new name is a new theme until the old one is removed", ask("save", colors=colors, name="Deep", was=saved["name"])["name"] == "dactyl-my-deep" and saved["name"] in there())
+    check("removing takes the glass forms along", ask("remove", name=saved["name"]) == {} and not [n for n in there() if "ocean" in n])
+    (out / "dactyl-black.json").write_text("{}")
+    for bad in ("dactyl-black", "dactyl", "dactyl-my-../dactyl-black", "../x", None):
+        check(f"{bad} cannot be removed or edited", "error" in ask("remove", name=bad) and "error" in ask("save", colors=colors, name="x", was=bad or "dactyl"))
+    check("a shipped theme stays", (out / "dactyl-black.json").exists())
+    check("a request that makes no sense", "error" in ask("nothing") and "error" in ask("save", colors=[1]))
 
 with tempfile.TemporaryDirectory() as d:
     dst = Path(d)

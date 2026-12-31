@@ -59,6 +59,13 @@ check("a small window has fewer", [m.fitted(500), m.fitted(500, 0.8)], [{ narrow
 check("a name searched for leaves that preview", lines("charc", 5), [["Dark theme", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
 check("the search finds them by name", m.filterRows(m.themeRows(groups("dactyl", "dark"), "charcoal", 5), "charcoal", "about").length, 1);
 
+const withAdd = (query, half = "system") => m.themeRows(groups("dactyl", half), query, 5, "Add your own").map((r) => [r.title, r.items.map((i) => i.label)]);
+check("adding your own comes once, after the last theme", withAdd(""), [["Dark theme", ["Dactyl", "Charcoal"]], ["Light theme", ["Dactyl", "Add your own"]]]);
+check("it is there with one half as well", withAdd("", "dark"), [["Dark theme", ["Dactyl", "Charcoal", "Add your own"]]]);
+const search = (q) => m.filterRows(m.themeRows(groups("dactyl", "system"), q, 5, "Add your own"), q, "about").map((r) => r.items.map((i) => i.label));
+check("the search finds it alone", ["ghostty", "custom theme", "import", "colors"].map(search), Array(4).fill([["Add your own"]]));
+check("a search for all themes keeps it last", search("theme"), [["Dactyl", "Charcoal"], ["Dactyl", "Add your own"]]);
+
 const nav = m.navItems(m.SECTIONS);
 check("sections are set apart in three groups", nav.filter((n) => n.gap).map((n) => n.id), ["terminal", "about"]);
 check("every section has its own icon", [new Set(nav.map((n) => n.icon)).size, nav.some((n) => n.icon === "dot")], [nav.length, false]);
