@@ -10,6 +10,7 @@
     "The browser pane has devtools: F12 opens them in a pane to the right of the page, and an agent beside it can read the page's console and requests with dactyl page console and dactyl page network.",
     "The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app.",
     "Dactyl installs on a Mac with Apple silicon and macOS 12 or newer, with the same command as on Linux. Dactyl.app goes into the Applications folder of your home, and notifications come from Dactyl.",
+    "The theme previews in settings fill the row at every zoom.",
     {
       "text": "Ctrl+Shift+W closes the pane you are in, as in Rex, and the tab once no other pane is left. It closed the whole tab before, which Ctrl+Alt+W still does. On a Mac, Cmd+W and Cmd+Option+W do the same. New shortcuts refresh the sessions, delete to the start of a line, go to its start or end, and reveal a tab bar or pane headers you have hidden.",
       "setting": {
