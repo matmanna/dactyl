@@ -390,6 +390,29 @@ def page_tools(env, site):
     shutil.rmtree(env["XDG_CONFIG_HOME"])
 
 
+def after_a_restart(env, site):
+    """the tabs of before, first with no window"""
+    pane = Pane(env, ["resume", "2", *(f"http://{site}/{page}" for page in ("one", "box", "four"))])
+    pane.shows = False
+    try:
+        pane.until("the tab that was in front is there again", lambda: (pane.title or "").startswith("box") and b"four" not in pane.out)
+        pane.wait(18)
+        pane.pictures.clear()
+        pane.wait(2)
+        assert pane.title == "hidden" and not pane.pictures, (pane.title, len(pane.pictures))
+        print("ok   and stops drawing while there is no window")
+        pane.shows = True
+        pane.until("then it does", lambda: pane.title.startswith("box") and pane.pictures and pane.pictures[-1]["rows"] == ROWS - 2, 5)
+        pane.keys(b"\x1b[5;3~")
+        pane.until("the tab before it", lambda: pane.title == "one")
+        pane.keys(b"\x1b[5;3~")
+        pane.until("and the last one", lambda: pane.title == "four")
+        pane.keys(b"\x11")
+        pane.until("ctrl-q leaves them", lambda: pane.code is not None, 10)
+    finally:
+        pane.end()
+
+
 def main_browser(binary, folder, port):
     """a profile with a cookie for 127.0.0.1 and one for localhost, standing in for the person's main browser"""
     run = chrome.Chrome(binary, folder, 800, 600)
@@ -756,6 +779,7 @@ def main():
         video_in_a_frame(env, site)
         press_while_sharp(env, site)
         between_sizes(env, site)
+        after_a_restart(env, site)
         page_tools(env, site)
         keeps_logins(env, server.server_address[1])
         with_main_browser(env, server.server_address[1])
