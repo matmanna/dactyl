@@ -16,7 +16,7 @@ export function Hero() {
       <div>
         <h1>Dactyl</h1>
         <p className="text-fd-muted-foreground text-lg">
-          Open source terminal multiplexer for coding agents following Herdr's base, Rex's standards, and your flow in mind.
+          Open source, cross-compatible terminal multiplexer for coding agents following Herdr's base, Rex's standards, and your flow in mind.
         </p>
       </div>
     </div>

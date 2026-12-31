@@ -28,6 +28,33 @@ curl -fsSL https://get.dactyl.fly | sh
 ```
 
 <details>
+<summary>macos <i>[experimental]</i></summary>
+
+for apple silicon. it needs python 3, which `xcode-select --install` brings:
+
+```sh
+curl -fsSL https://get.dactyl.fly | DACTYL_MACOS=1 sh
+~/.local/bin/dactyl-app
+```
+
+- [what it installs and what is missing there](services/install/README.md#macos-apple-silicon)
+
+</details>
+
+<details>
+<summary>windows <i>[experimental]</i></summary>
+
+for x86_64. then open Dactyl from the Start menu:
+
+```sh
+powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"
+```
+
+- it brings the window and dactyl-core. `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane
+
+</details>
+
+<details>
 <summary>debian, ubuntu</summary>
 
 ```sh
@@ -91,7 +118,7 @@ programs.dactyl.enable = true;
 
 ## benchmarks
 
-the servers on one laptop, same workload. lower is better, except output rate.
+the servers on one computer, same workload. lower is better, except output rate.
 
 | | dactyl | herdr | rex |
 | --- | --- | --- | --- |
@@ -129,7 +156,7 @@ dactyl/
 ## build from source
 
 - needs
-  - `herdr-app` on `PATH` (tried with 0.1.21)
+  - `herdr-app` on `PATH`. releases ship 0.1.21
   - `python3`
   - rust, zig 0.16 and curl to build the server
 - build the server
