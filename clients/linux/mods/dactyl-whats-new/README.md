@@ -16,6 +16,7 @@ _the card after an update, and the view that shows what changed_
   "picture": "card.webp",
   "highlights": [
     { "title": "short title", "text": "one or two sentences", "clip": "name.webp", "still": "name-still.webp", "seconds": 5.6,
+      "alt": "what the clip shows, for people who cannot see it",
       "setting": { "section": "terminal", "row": "links_open", "label": "Links that open in a browser pane" } }
   ],
   "also": [
@@ -31,7 +32,8 @@ _the card after an update, and the view that shows what changed_
 - `clip`: animated webp, 960x540, 12 frames a second, 5 to 8 seconds, dark theme, zoom 1.5
 - `still`: the clip's last frame. `seconds`: the clip's length; it plays twice and then rests on the still
 - made-up data only: no real name, home folder, host or session in a picture
-- pictures of earlier versions can be deleted, and `clip` and `still` with them: earlier versions show as text
+- `alt`: what the clip shows. the docs site needs it; the window does not read it
+- pictures of earlier versions can be deleted: earlier versions show as text here. leave `clip`, `still` and `alt` in `notes.json`, because [the docs site](../../../../site/README.md#whats-new) keeps its own copy of the files
 - `node clients/linux/tools/test-news.mjs` checks the files and that all of them together stay under 1.5 MB
 
 from a recording:
@@ -44,6 +46,7 @@ ffmpeg -i take.mkv -vf "scale=960:540:flags=lanczos,fps=12" -c:v libwebp_anim -q
 
 - `git mv releases/next releases/<version>`, with the version from `VERSION`. no code changes
 - write `summary`, and keep four highlights or so: move the rest to `also`
+- `node site/tools/whats-new.mjs` puts the version on the docs site's what's new page. commit what it changes
 - `tools/check.sh mods` fails while `VERSION` has no folder here, and so does the release workflow at the tag
 - a release with fixes only has `also` and no highlights: its card has no picture
 
