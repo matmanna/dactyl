@@ -71,5 +71,17 @@
     "cmd-left": "send:\u0001",
     "cmd-right": "send:\u0005",
     "cmd-backspace": "send:\u0015"
+  },
+  "layout:dactyl": {
+    "cmd-w": "dactyl-topbar.close",
+    "cmd-alt-w": "dactyl-topbar.close_tab"
+  },
+  "layout:dactyl-frost": {
+    "cmd-w": "dactyl-topbar.close",
+    "cmd-alt-w": "dactyl-topbar.close_tab"
+  },
+  "layout:dactyl-glass": {
+    "cmd-w": "dactyl-topbar.close",
+    "cmd-alt-w": "dactyl-topbar.close_tab"
   }
 }

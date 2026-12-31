@@ -48,6 +48,7 @@ if [ "$(dcore ls --all --json)" != '{"hidden_finished":0,"terminals":[]}' ]; the
 fi
 
 py asks.py
+py askers.py
 cd "$dir"
 "$lua" do --fail-fast "$here/api.lua" n=2 name=x > api.out 2> api.err || echo "FAIL api.lua: $(cat api.err)" >> api.out
 cat api.out
@@ -56,6 +57,8 @@ cat events.out
 "$lua" do --fail-fast "$here/more.lua" > more.out 2> more.err || echo "FAIL more.lua: $(cat more.err)" >> more.out
 "$lua" do --fail-fast "$here/clipboard.lua" >> more.out 2>> more.err || echo "FAIL clipboard.lua" >> more.out
 "$lua" do --fail-fast "$here/clipboard.lua" ask=yes >> more.out 2>> more.err || echo "FAIL clipboard.lua ask=yes" >> more.out
+mkdir -p list/.hid list/One list/two && touch list/file.txt && ln -s two list/link && ln -s none list/dead
+"$lua" do --fail-fast "$here/calls.lua" dir="$dir/list" >> more.out 2>> more.err || echo "FAIL calls.lua: $(cat more.err)" >> more.out
 cat more.out
 # -s picks the session calls default to, and --all hears the others
 dcore server status >/dev/null

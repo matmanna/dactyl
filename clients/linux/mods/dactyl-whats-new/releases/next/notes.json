@@ -2,6 +2,7 @@
   "summary": "",
   "highlights": [],
   "also": [
+    "Scripts and plugins written for Rex can do more: list folders, follow the ports a pane listens on, answer other scripts, move tabs between sessions, and be built with a command you confirm.",
     "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it.",
     "dactyl plugin add takes the path of a git repository on this computer, such as ./clock, and update takes its newer commits.",
     "A floating pane opened by a script written for Rex has the right place and size when the window is zoomed.",
@@ -11,6 +12,15 @@
     "The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app.",
     "Dactyl installs on a Mac with Apple silicon and macOS 12 or newer, with the same command as on Linux. Dactyl.app goes into the Applications folder of your home, and notifications come from Dactyl.",
     "The theme previews in settings fill the row at every zoom.",
+    {
+      "text": "Ctrl+Shift+W closes the pane you are in, as in Rex, and the tab once no other pane is left. It closed the whole tab before, which Ctrl+Alt+W still does. On a Mac, Cmd+W and Cmd+Option+W do the same. New shortcuts refresh the sessions, delete to the start of a line, go to its start or end, and reveal a tab bar or pane headers you have hidden.",
+      "setting": {
+        "section": "keyboard",
+        "find": "Close",
+        "label": "Close pane, tab or window"
+      }
+    },
+    "Ports can be forwarded both ways: the ports button and dactyl forward open a port of an ssh machine here, or a port of this computer there, and one that drops starts again by itself.",
     "A notification in the window names the tab and the project on lines of their own and shows what the agent said. A mark tells needs you, finished and failed apart, and at most three show at once."
   ]
 }

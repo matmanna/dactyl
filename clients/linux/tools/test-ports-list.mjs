@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIST, START, STATUS, STOP, TAKEN, parseListing, parseStatus, sessionPorts, takenPorts } from "../mods/dactyl-ports/ports.js";
+import { LIST, STOP, TAKEN, parseListing, sessionPorts, takenPorts } from "../mods/dactyl-ports/ports.js";
 
 if (process.platform !== "linux") { console.log("skip: needs /proc"); process.exit(0); }
 
@@ -122,25 +122,16 @@ const spaced = parseListing(mac(LIST, [400, 500], { PS_OUT: "  400 bash DC_TERMI
 check("macos: a socket path with a space is read to its end", spaced.terminals.map((t) => t.socket).join() === "/my files/one.sock,/my files/two.sock", spaced.terminals);
 check("macos: nothing listens", mac(LIST, []).code === 0);
 check("macos: ports in use", [...takenPorts(mac(TAKEN, []).out)].join() === "4000,5173,6000");
-const state = parseStatus(mac(STATUS, ["300:4000:/none", "300:4001:/none", "301:4000:/none"]).out);
-check("macos: a forward's start time", state.get(300).start === "Mon Dec 28 10:00:00 2026" && state.get(301).start === "");
-check("macos: a forward that listens", mac(STATUS, ["300:4000:/none"]).out.includes("2026|1|") && mac(STATUS, ["300:4001:/none"]).out.includes("2026|0|"));
 
-// a forward started, asked about and stopped, with setsid and as macos does without it
-for (const [name, folders] of [["with setsid", null], ["without", "bare"]]) {
-  if (folders) for (const t of ["sh", "python3", "mkdir", "dirname", "sleep", "uname", "sed", "cut", "tail", "tr", "rm", "grep"]) tool("bare", t, `exec ${real(t)} "$@"`);
-  const env = { PATH: folders ? join(dir, folders) : path };
-  const sh = (script, ...args) => spawnSync("/bin/sh", ["-c", script, "sh", ...args.map(String)], { env, encoding: "utf8" }).stdout;
-  const log = join(dir, "logs", name);
-  const pid = Number(sh(START, log, "sleep", "60").trim());
-  const now = parseStatus(sh(STATUS, `${pid}:1:${log}`)).get(pid);
-  check(`${name}: a forward runs in a session of its own`, pid > 0 && now?.start !== "" && spawnSync("ps", ["-o", "sid=", "-p", pid], { encoding: "utf8" }).stdout.trim() === String(pid));
-  sh(STOP, pid, "0", log);
-  check(`${name}: another start time stops nothing`, spawnSync("kill", ["-0", String(pid)]).status === 0);
-  sh(STOP, pid, now?.start, log);
-  await new Promise((done) => setTimeout(done, 200));
-  check(`${name}: its own does`, parseStatus(sh(STATUS, `${pid}:1:${log}`)).get(pid).start === "" || spawnSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).stdout.startsWith("Z"));
-}
+// a forward of an earlier version is ended only while its start time still matches
+const old = spawn("sleep", ["60"], { stdio: "ignore" });
+const ended = new Promise((done) => old.on("exit", () => done(true)));
+const began = readFileSync(`/proc/${old.pid}/stat`, "utf8").replace(/^.*\) /, "").split(" ")[19];
+const stop = (start) => spawnSync("/bin/sh", ["-c", STOP, "sh", String(old.pid), start, "/none"], { env: { PATH: path } });
+stop("0");
+check("another start time stops nothing", spawnSync("kill", ["-0", String(old.pid)]).status === 0);
+stop(began);
+check("its own does", await Promise.race([ended, new Promise((done) => setTimeout(done, 3000, false))]));
 
 for (const k of kids) k.stdin.end();
 console.log(bad ? `${bad} failed` : "all passed");

@@ -17,7 +17,7 @@ a plugin is what you install. a block is a kind of pane that a plugin, or Dactyl
   - one page shows first what will not work and which programs are not installed, then where it comes from and the commit, the commands, blocks and keys it adds, and the programs named in its source
   - programs and calls are read from its source, so one that a plugin puts together while it runs is not seen
   - `Add and turn on` adds it at the commit that page shows. `Cancel` keeps nothing
-- on the command line, the same facts and one question:
+- on the command line, the same facts and a question:
 
 ```sh
 dactyl plugin add owner/repo
@@ -35,8 +35,9 @@ dactyl plugin add ./clock
 
 what adding does not do
 
-- run anything in the repository: git hooks and build steps are skipped, and submodules are not fetched
-  - a plugin that needs a build, or a program that is not on this computer, says so, with a link to its readme
+- run anything in the repository unasked: git hooks are skipped, and submodules are not fetched
+  - a plugin that may need a build, or a program that is not on this computer, says so, with a link to its readme
+  - for a build, `dactyl plugin add` in a terminal asks for the command its readme gives, shows it, and runs it once you say yes. the window and `--yes` build nothing
 - fetch by itself later. an update is fetched when you ask for one
 
 ## tried in dactyl

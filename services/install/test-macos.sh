@@ -487,8 +487,8 @@ else
   done
   eq "a mac gets command shortcuts, and Dactyl's own" "$(python3 -c 'import json, sys
 k = json.load(open(sys.argv[1]))
-print(k["terminal"]["cmd-c"], k["global"]["cmd-,"], k["global"]["ctrl-shift-d"], "ctrl-shift-c" in k["terminal"])' "$D/keys/keys.json")" \
-    "terminal.copy mod.open:dactyl-settings pane.split:right False"
+print(k["terminal"]["cmd-c"], k["global"]["cmd-,"], k["global"]["ctrl-shift-d"], "ctrl-shift-c" in k["terminal"], k["layout:dactyl"]["cmd-w"])' "$D/keys/keys.json")" \
+    "terminal.copy mod.open:dactyl-settings pane.split:right False dactyl-topbar.close"
 fi
 
 step "window"
