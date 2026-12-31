@@ -776,13 +776,8 @@ class Block(lua.Host):
         if self.redraw_at is not None:
             left = max(0.0, self.redraw_at - time.monotonic())
             timeout = left if timeout is None else min(timeout, left)
-        if self.dropping:
-            left = max(0.0, self.heard_at + PASTE_SILENCE - time.monotonic())
-            timeout = left if timeout is None else min(timeout, left)
-        super().pump(timeout)
-        # a block that was busy has input waiting, which is no silence
-        if self.dropping and time.monotonic() - self.heard_at >= PASTE_SILENCE and not select.select([0], [], [], 0)[0]:
-            self.dropping, self.unread = False, ""
+        super().pump(self.until_silence(timeout))
+        self.end_dropping()
         if self.redraw_at is not None and time.monotonic() >= self.redraw_at:
             self.redraw_at = None
             width, height = self.size()
@@ -790,6 +785,17 @@ class Block(lua.Host):
         if self.give_up_at and time.monotonic() >= self.give_up_at:
             self.lua.kill()
             self.shutdown(1)
+
+    def until_silence(self, timeout):
+        if not self.dropping:
+            return timeout
+        left = max(0.0, self.heard_at + PASTE_SILENCE - time.monotonic())
+        return left if timeout is None else min(timeout, left)
+
+    def end_dropping(self):
+        # a block that was busy has input waiting, which is no silence
+        if self.dropping and time.monotonic() - self.heard_at >= PASTE_SILENCE and not select.select([0], [], [], 0)[0]:
+            self.dropping, self.unread = False, ""
 
     def redraw_soon(self, delay=0.0):
         if self.waiting:
