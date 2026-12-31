@@ -759,7 +759,7 @@ def as_standard_user(name, new, out):
                 shutil.copy(HERE / file, shared)
             shutil.copytree(new, shared / "new")
             code = user.run([sys.executable, "-X", "utf8", shared / "test-windows-real.py", shared / "new", shared / "new", "~/out", name], shared, said, 300)
-            text = said.read_bytes().decode(errors="replace")
+            text = said.read_bytes().decode(errors="replace").replace("\r\n", "\n")
             print(text if user.password not in text else "it said the password", flush=True)
             told = re.findall(r"^passed \d+, failed \d+$", text, re.M)
             note(f"{name}, as a standard user: {told[-1] if told else 'it did not get to its end'}")
