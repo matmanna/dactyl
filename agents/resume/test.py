@@ -63,6 +63,52 @@ class Resume(unittest.TestCase):
         ):
             self.assertEqual(reporter.agent(line.split()), (name, rest), line)
 
+    def package(self, folder, name, version, program):
+        """an npm package with one program, linked as npm links it"""
+        root = self.root / folder / "lib/node_modules" / name
+        (root / "dist").mkdir(parents=True)
+        (root / "package.json").write_text(json.dumps({"name": name, "version": version}))
+        (root / "dist/cli.js").touch(0o755)
+        (self.root / folder / "bin").mkdir()
+        (self.root / folder / "bin" / program).symlink_to(root / "dist/cli.js")
+        return self.root / folder / "bin"
+
+    def test_pi_and_omp_report_themselves_from_some_version_on(self):
+        single = self.root / "single"
+        single.mkdir()
+        (single / "omp").touch(0o755)
+        for name, package, version, own in (
+            ("pi", "@earendil-works/pi-coding-agent", "1.12.0", True), ("pi", "@earendil-works/pi-coding-agent", "1.7.0", True),
+            ("pi", "@earendil-works/pi-coding-agent", "1.6.9", False), ("pi", "@mariozechner/pi-coding-agent", "0.73.1", False),
+            ("omp", "@oh-my-pi/pi-coding-agent", "19.10.0-canary.1", True), ("omp", "@oh-my-pi/pi-coding-agent", "19.2.4", False),
+        ):
+            folder = self.package(f"{name}-{version}", package, version, name)
+            for argv in ([name], ["bun", str(folder / name)]):
+                p = {"argv": argv, "path": f"{self.root}/none:{folder}"}
+                self.assertEqual(reporter.reports_itself(p, name), own, (argv, version))
+        self.assertTrue(reporter.reports_itself({"argv": ["omp"], "path": str(single)}, "omp"))
+        self.assertFalse(reporter.reports_itself({"argv": ["codex"], "path": str(single)}, "codex"))
+
+    def test_the_command_for_an_earlier_pi_or_omp(self):
+        for line, want in (("pi", "pi --continue"), ("pi --session a", "pi --session a"), ("omp", "omp --continue"),
+                           ("omp --session a", "omp --resume a"), ("omp -r a", "omp --resume a")):
+            name, *rest = line.split()
+            self.assertEqual(reporter.resume(name, rest), want.split())
+
+    def test_nothing_is_written_over_the_report_of_pi(self):
+        new, old = (self.package(v, "@earendil-works/pi-coding-agent", v, "pi") for v in ("1.12.0", "1.0.0"))
+        running = [{"pid": n, "started": 1.0, "argv": ["pi"], "path": str(path)} for n, path in ((1, new), (2, old))]
+        said, rounds = [], iter((None, None))
+
+        def wait(_):
+            if next(rounds, "end") == "end":
+                raise KeyboardInterrupt
+
+        with mock.patch.multiple(reporter, processes=lambda: iter(running), report=lambda p, argv: said.append((p["pid"], argv))), \
+                mock.patch.object(reporter.time, "sleep", wait), self.assertRaises(KeyboardInterrupt):
+            reporter.main()
+        self.assertEqual(said, [(2, ["pi", "--continue"])])
+
     def test_codex_takes_the_open_session_written_last(self):
         agent, p = self.agent()
         for at, name, source in ((1, "old", "cli"), (2, "new", "cli"), (3, "helper", {"subagent": "review"})):
@@ -137,7 +183,7 @@ class Resume(unittest.TestCase):
                               folder=lambda pid: "/work", files=lambda pid: iter([(3, "/a.jsonl", 5), (4, "/b.jsonl", 9), (5, "/c.txt", 99)]))
         with mock.patch.multiple(reporter, create=True, MAC=True, macproc=mac), mock.patch.object(os, "getpgid", lambda pid: proc[pid].group):
             self.assertEqual(list(reporter.processes()),
-                             [{"pid": 1, "argv": ["codex"], "token": "tok1", "cwd": "/work", "started": 7.0, "tty": "/dev/ttys001"}])
+                             [{"pid": 1, "argv": ["codex"], "token": "tok1", "cwd": "/work", "started": 7.0, "tty": "/dev/ttys001", "path": ""}])
             self.assertEqual(list(reporter.job(1)), [1, 5])
             self.assertEqual(list(reporter.open_files(1))[0], (3, "/a.jsonl"))
             self.assertEqual(reporter.last_write(1, ".jsonl"), ("/b.jsonl", 9))
