@@ -193,7 +193,7 @@ export default class DactylOwnTheme extends View {
       const made = await ask({ do: "save", colors: colorsOf(this.values, this.kept), name: this.name, was, glass: onGlass() });
       if (was) this.editing = made.name;
       await putOn(cx, made);
-      if (was && was !== made.name) await takeAway(cx, was);
+      if (was && was !== made.name) await takeAway(cx, was, made);
       this.close();
     });
   }

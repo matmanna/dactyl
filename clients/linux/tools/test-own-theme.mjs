@@ -27,21 +27,24 @@ eq("tab reaches every color once", [m.FIELDS.length, new Set(m.FIELDS).size], [1
 
 const theme = (name, light, more = {}) => ({ name, light, colors: { background: "#111111", foreground: "#EEEEEE", accent: "#3366FF", chrome: "#222222", ...more } });
 const world = {};
+const wear = (name) => { world.pair[world.themes.find((t) => t.name === name).light ? "light" : "dark"] = world.layout.startsWith("dactyl-") ? name.replace("dactyl", world.layout) : name; };
 const reset = (over = {}) => Object.assign(world, { layout: "dactyl", themes: [theme("dactyl", false), theme("dactyl-light", true)], pair: { light: "dactyl-light", dark: "dactyl" },
-  settings: { dark: true }, saved: null, shared: {}, asked: [], reply: {}, closed: 0, opened: [], props: {}, code: 0 }, over);
+  settings: { dark: true, appearance: "dark" }, saved: null, shared: {}, asked: [], reply: {}, closed: 0, opened: [], props: {}, code: 0, files: {}, told: [], next: null }, over);
 globalThis.H = {
   shared: (k) => (k === "layout" ? world.layout : world.shared[k]),
   setShared: (k, v) => {
     world.shared[k] = v;
     // the top bar carries out a wish
-    if (k === "dactyl.look.want" && v?.pick) { const t = world.themes.find((x) => x.name === v.pick); world.pair[t.light ? "light" : "dark"] = world.layout === "dactyl" ? v.pick : v.pick.replace("dactyl", world.layout); }
+    if (k === "dactyl.look.want" && v?.pick) wear(v.pick);
   },
+  run: (_command, { name }) => { world.next = name; },
+  layouts: () => ["dactyl", "dactyl-glass", "dactyl-frost", "main"], notify: (n) => world.told.push(n.title),
   themes: () => world.themes, theme: () => shown, settings: () => world.settings, appHome: () => "/app", home: () => "/home/ada", checking: () => false,
-  layoutOptions: () => ({ reduce_motion: "on" }), window: () => ({ visible: true, focused: true }), run() {}, notify() {}, props: () => world.props,
+  layoutOptions: () => ({ reduce_motion: "on" }), window: () => ({ visible: true, focused: true }), props: () => world.props,
   closeOverlay: () => { world.closed++; }, openOverlay: (o) => world.opened.push(o),
-  readTextFile: async (path) => (path.endsWith("updater") ? "/src/clients/linux/setup/update.py\n" : path.includes("/layouts/.state/") ? JSON.stringify({ theme: world.pair })
+  readTextFile: async (path) => (path in world.files ? JSON.stringify(world.files[path]) : path.endsWith("updater") ? "/src/clients/linux/setup/update.py\n" : path === `/app/layouts/.state/${world.layout}.json` ? JSON.stringify({ theme: world.pair })
     : path.endsWith("settings.json") ? '{"zoom": 1}' : path.includes("/themes/") ? JSON.stringify(file) : null),
-  writeTextFile: async (_path, text) => { world.saved = JSON.parse(text); },
+  writeTextFile: async (path, text) => { if (path in world.files) world.files[path] = JSON.parse(text); else world.saved = JSON.parse(text); },
   exec: async (cmd, args) => {
     const asked = JSON.parse(args.at(-1));
     world.asked.push({ cmd, script: args[1], ...asked });
@@ -50,7 +53,7 @@ globalThis.H = {
     return { code: world.code, stdout: said === null ? "" : JSON.stringify(said), stderr: said === null ? "Traceback\nit broke\n" : "" };
   },
 };
-const cx = { sleep: async () => {}, notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {} }, spawn: (f) => { cx.last = f(cx); } };
+const cx = { sleep: async () => { if (world.next) { wear(world.next); world.next = null; } }, notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {} }, spawn: (f) => { cx.last = f(cx); } };
 const a = await load("apply.js");
 
 reset({ reply: { ok: 1 } });
@@ -69,7 +72,7 @@ eq("a dark theme goes on in a dark window", [world.pair.dark, world.saved], ["da
 world.themes.push(theme("dactyl-my-paper", true));
 await a.putOn(cx, made("dactyl-my-paper", true));
 eq("a light one turns the window light and keeps the other settings", [world.pair.light, world.saved], ["dactyl-my-paper", { zoom: 1, appearance: "light" }]);
-world.settings = { dark: false };
+world.settings = { dark: false, appearance: "light" };
 world.themes = world.themes.map((t) => (t.name === "dactyl-my-pine" ? theme(t.name, true) : t));
 await a.putOn(cx, made("dactyl-my-pine", true));
 eq("an edit from dark to light leaves the dark half", world.pair, { light: "dactyl-my-pine", dark: "dactyl" });
@@ -83,6 +86,25 @@ reset({ layout: "dactyl-glass", pair: { light: "dactyl-glass-light", dark: "dact
 world.themes.push(theme("dactyl-my-pine", false), theme("dactyl-glass", false), theme("dactyl-glass-my-pine", false));
 await a.takeAway(cx, "dactyl-my-pine");
 eq("on glass too", world.pair.dark, "dactyl-glass");
+reset({ layout: "main", pair: { light: "paper", dark: "dactyl-my-pine" } });
+world.themes.push(theme("dactyl-my-pine", false));
+await a.takeAway(cx, "dactyl-my-pine");
+eq("a layout that is not Dactyl's gets time to let go", [world.pair.dark, world.asked.length], ["dactyl", 1]);
+reset({ layout: "main", pair: { light: "paper", dark: "dactyl-my-pine" } });
+world.themes.push(theme("dactyl-my-pine", false), theme("dactyl-my-fir", false));
+await a.putOn(cx, made("dactyl-my-fir", false));
+await a.takeAway(cx, "dactyl-my-pine", made("dactyl-my-fir", false));
+eq("a rename there keeps the theme on", world.pair.dark, "dactyl-my-fir");
+const saved = () => ({ "/app/layouts/.state/dactyl-glass.json": { theme: { light: "dactyl-glass-light", dark: "dactyl-glass-my-pine" } }, "/app/layouts/dactyl.json": { title: "Dactyl", theme: { light: "dactyl-light", dark: "dactyl-my-pine" } },
+  "/app/layouts/main.json": { theme: { light: "paper", dark: "dactyl-my-pine" } }, "/app/layouts/dactyl-frost.json": { theme: { dark: "dactyl-frost-my-pine-2" } } });
+const pine = ["dactyl-my-pine", "dactyl-glass-my-pine"].map((n) => theme(n, false));
+reset({ files: saved(), themes: [...pine, theme("dactyl", false)] });
+await a.takeAway(cx, "dactyl-my-pine");
+eq("no layout is left naming a theme that is gone", Object.values(world.files), [{ theme: { light: "dactyl-glass-light", dark: "dactyl-glass" } }, { title: "Dactyl", theme: { light: "dactyl-light", dark: "dactyl" } },
+  { theme: { light: "paper", dark: "dactyl" } }, { theme: { dark: "dactyl-frost-my-pine-2" } }]);
+reset({ files: saved(), themes: [...pine, theme("dactyl", false), theme("dactyl-my-fir", false), theme("dactyl-glass-my-fir", false)] });
+await a.takeAway(cx, "dactyl-my-pine", made("dactyl-my-fir", false));
+eq("a renamed theme keeps its place in the other layouts", Object.values(world.files).slice(0, 3).map((f) => f.theme.dark), ["dactyl-glass-my-fir", "dactyl-my-fir", "dactyl-my-fir"]);
 
 const Panel = (await load("main.js")).default;
 const texts = (el, out = []) => { if (typeof el === "string") out.push(el); for (const k of el?.kids ?? []) texts(k, out); return out; };
