@@ -24,6 +24,14 @@ fire(byId(side(), "tab-one"), "on_mouse_down_out");
 fire(byId(side(), "tab-one"), "on_mouse_up", "middle");
 eq("nor does a press that began elsewhere", ran(), []);
 
+fire(byId(side(), "tab-one"), "on_mouse_down", "left", at(1));
+eq("sidebar: nor does one while a row is dragged", middle(side, "tab-two"), []);
+fire(byId(side(), "tab-two"), "on_mouse_move", { pressed_button: null });
+eq("one let go elsewhere is not dragged any more", middle(side, "tab-two"), ["tab.close two"]);
+fire(byId(bar(), "tb-tab-one"), "on_mouse_down", "left", at(1));
+eq("top bar: nor while a tab is dragged", middle(bar, "tb-tab-two"), []);
+fire(byId(bar(), "tb-tabs"), "on_window_mouse_move", { pressed_button: null, position: { x: 0, y: 0 } });
+
 world.terminals = world.terminals.map((t) => (t.address === "t-two" ? { ...t, foreground: { name: "npm", argv: ["npm", "test"] } } : t));
 eq("a running program is asked about first", [middle(side, "tab-two"), world.shared["dactyl.confirm"]?.body], [["mod.open dactyl-confirm"], "npm test is still running. Closing ends it."]);
 eq("top bar: too", middle(bar, "tb-tab-two"), ["mod.open dactyl-confirm"]);

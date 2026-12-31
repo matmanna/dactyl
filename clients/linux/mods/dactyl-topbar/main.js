@@ -435,7 +435,7 @@ export default class DactylTopbar extends View {
             openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "tab", target: { id: tab.id, space: active.id } } });
           })
           .on_click((e) => { if (!this.tabDrag.moved) run(clickedTwice(tab.id, e) ? "tab.rename" : "tab.select", { id: tab.id }); });
-        middleCloses(el, tab.id);
+        middleCloses(el, tab.id, () => this.tabDrag.id !== null);
       }
       // the space between tabs belongs to the slot, so a closed one leaves nothing behind
       const stretch = (e) => (fill ? e.flex_1().min_w(96) : e.flex_none());

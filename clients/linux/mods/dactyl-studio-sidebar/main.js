@@ -151,7 +151,7 @@ export default class DactylStudioSidebar extends View {
         .text_color(state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : t.dim)
         .child(urgent || line ? line : p))
       .when(Boolean(mark), (el) => el.child(mark))
-      .when(Boolean(lone), (el) => middleCloses(el, lone)), "space", space.id, `${space.machine ?? ""}/${section}`, space.index, t,
+      .when(Boolean(lone), (el) => middleCloses(el, lone, () => Boolean(this.pressed))), "space", space.id, `${space.machine ?? ""}/${section}`, space.index, t,
       (e) => run(clickedTwice(space.id, e) ? "space.rename" : "space.select", { id: space.id }),
       (from) => run("space.move", { id: from, index: space.index }),
       () => this.menu("space", { id: space.id }),
@@ -221,6 +221,8 @@ export default class DactylStudioSidebar extends View {
       .on_mouse_down("left", () => { this.pressed = { kind, id, group, index }; this.over = id; })
       .on_mouse_move((ev, cx) => {
         if (held) this.drag.move(id, ev.pressed_button, held.current ? null : held.open, cx);
+        // let go outside the sidebar
+        if (!ev.pressed_button) this.pressed = null;
         const cur = this.pressed;
         if (!cur) return;
         const over = cur.kind === kind && cur.group === group ? id : null;
@@ -296,7 +298,7 @@ export default class DactylStudioSidebar extends View {
             .tooltip(tip("Close tab", "tab.close"))
             .on_click((_e, cx) => { cx.stop_propagation(); if (!closing) askClose("tab.close", { id: tab.id }); })
             .child(svg("mods/dactyl-studio-sidebar/x.svg").size(11))
-        ).when(!leaving, (el) => middleCloses(el, tab.id)), "tab", tab.id, space.id, tab.index, t,
+        ).when(!leaving, (el) => middleCloses(el, tab.id, () => Boolean(this.pressed))), "tab", tab.id, space.id, tab.index, t,
         (e) => {
           if (clickedTwice(tab.id, e)) return run("tab.rename", { id: tab.id });
           if (!space.active) run("space.select", { id: space.id });

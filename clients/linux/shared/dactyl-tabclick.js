@@ -4,9 +4,9 @@ import { askClose } from "./dactyl-close.js";
 let held = null;
 let last = null;
 
-// closes on the release, so moving off the tab calls it off
-export const middleCloses = (el, id) => el
-  .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); held = id; })
+// closes on the release, so moving off the tab calls it off. dragging() is true while the left button holds a tab
+export const middleCloses = (el, id, dragging) => el
+  .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); held = dragging() ? null : id; })
   .on_mouse_down_out(() => { if (held === id) held = null; })
   .on_mouse_up("middle", () => {
     if (held !== id) return;
