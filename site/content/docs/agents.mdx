@@ -122,6 +122,7 @@ action = "never"
 - a command line that looks like it holds a secret is not written to disk. the terminal gets a shell that says it was not started again
   - the check is a guess: it errs toward yes (`--author x` counts, because of `auth`) and misses cases, such as `tool -k hunter2`
   - [what it catches, what it misses and which files it does not cover](https://github.com/matmanna/dactyl/blob/main/core/docs/security.md#saved-command-lines)
+- blocks from lua files and plugins report themselves: each comes back in its pane with what it had saved
 - settings > terminal > `Start programs again after a restart` turns all of it off and on
 
 ### Claude Code hook

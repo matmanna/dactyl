@@ -12,6 +12,7 @@ py waiting.py
 py connect.py
 py keyevent.py
 py plugincheck.py
+py comeback.py
 py installed.py
 py keys.py
 py managers.py
