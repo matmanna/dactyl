@@ -24,6 +24,8 @@ def check(name, ok, detail=""):
 
 
 class Fake:
+    opening = None  # messages a terminal's stream starts with, in place of the ones below
+
     def __init__(self, path, revision):
         self.revision, self.calls, self.data, self.evil = revision, [], None, False
         self.flood = self.mute = False
@@ -74,6 +76,10 @@ class Fake:
                     return
                 if path == b"/api/data":
                     self.data = send
+                    if self.opening:
+                        for m in self.opening:
+                            send(2, m)
+                        continue
                     first = b"\x81" + bytes(23) + struct.pack("<Q", NONCE)
                     then = b"SNAPSHOT-BYTES\x1b_rex1;%d;{\"type\":\"size\"}\x1b\\live-output\r\n" % NONCE
                     conn.sendall(b"".join(bytes([0x82, len(m)]) + m for m in (first, then)))
