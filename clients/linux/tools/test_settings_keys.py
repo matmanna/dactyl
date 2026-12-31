@@ -207,6 +207,21 @@ class Keys(Home):
                 self.assertNotIn(key, after[scope])
             self.assertEqual(after["terminal"]["ctrl-alt-end"], SHIPPED["terminal"]["ctrl-alt-end"])
 
+    def test_a_press_the_person_emptied_or_took_away_stays_free(self):
+        now = json.loads((self.src / "keys.json").read_text())
+        self.ship("global", "ctrl-alt-home", "tab.new")
+        keys = self.install()
+        (self.src / "keys.json").write_text(json.dumps(now))
+        del keys["terminal"]["ctrl-alt-home"], keys["terminal"]["ctrl-alt-end"], keys["global"]["ctrl-alt-home"]
+        keys["global"]["ctrl-alt-end"] = None
+        self.write(keys)
+        record = json.loads((self.home / "dactyl/keys-shipped.json").read_text())
+        del record["terminal"]["ctrl-alt-home"], record["terminal"]["ctrl-alt-end"]
+        (self.home / "dactyl/keys-shipped.json").write_text(json.dumps(record))
+        after = self.install()
+        self.assertNotIn("ctrl-alt-home", after["terminal"])
+        self.assertNotIn("ctrl-alt-end", after["terminal"])
+
     def test_a_key_the_person_took_away_does_not_come_back(self):
         keys = self.before_rex_close()
         for layout in DACTYL:

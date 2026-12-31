@@ -237,6 +237,7 @@ def merges(profile, d):
     name, value = next((k, v) for k, v in ours["global"].items() if isinstance(v, str))
     layout = json.loads((client / "layout/dactyl.json").read_text())
     other = {"light": "mine", "dark": "mine-dark"}
+    closing = lambda action: {f"layout:{n}": {"ctrl-shift-w": action} for n in ("dactyl", "dactyl-glass", "dactyl-frost")}
     homes = {
         "new": {},
         "no record": {"keys.json": {"global": {name: "mine", "alt-1": "space.select:1", "A": 1, "a": [1, [2], [], {}], "quote\"\\\n\u00eb'<": 0.25}}},
@@ -247,8 +248,16 @@ def merges(profile, d):
                    "settings.json": {"telemetry": True, "list": ["x"]}, "layouts/dactyl.json": {**layout, "theme": other}},
         "old default": {"keys.json": {"global": {name: "old"}}, "dactyl/keys-shipped.json": {"global": {name: "old"}},
                         "layouts/.state/dactyl.json": {"theme": other}, "layouts/dactyl.json": {"theme": 1}},
+        # ctrl-shift-w as it was, changed and removed, and each way a person can hold a press that a new default wants
+        "close as it was": {"keys.json": closing("dactyl-topbar.close_tab")},
+        "close as recorded": {"keys.json": closing("dactyl-topbar.close_tab"), "dactyl/keys-shipped.json": closing("dactyl-topbar.close_tab")},
+        "close changed": {"keys.json": closing("tab.new"), "dactyl/keys-shipped.json": closing("dactyl-topbar.close_tab")},
+        "close removed": {"keys.json": {}, "dactyl/keys-shipped.json": closing("dactyl-topbar.close_tab")},
+        "own presses": {"keys.json": {"global": {"shift-ctrl-backspace": "tab.new", "ctrl-alt-t x": "tab.rename", "CTRL-ALT-end": None}},
+                        "dactyl/keys-shipped.json": {"global": {"ctrl-alt-home": "tab.new"}}},
         "bad record": {"keys.json": {"global": {name: "mine"}}, "dactyl/keys-shipped.json": [1], "layouts/dactyl.json": []},
     }
+    closes = {"close as it was": "dactyl-topbar.close", "close as recorded": "dactyl-topbar.close", "close changed": "tab.new", "close removed": None}
     for case, files in homes.items():
         found = []
         for way in "py", "ps1":
@@ -265,6 +274,12 @@ def merges(profile, d):
                 eq(f"merge.ps1 runs ({case}): {out}", code, 0)
             found.append({p.relative_to(home).as_posix(): json.loads(p.read_text(encoding="utf-8")) for p in home.rglob("*.json")})
         eq(f"merge.ps1 does what merge.py does ({case})", found[1], found[0])
+        kept = {scope: found[1]["keys.json"].get(scope, {}) for scope in ("global", "terminal", "layout:dactyl")}
+        if case in closes:
+            eq(f"ctrl-shift-w ({case})", kept["layout:dactyl"].get("ctrl-shift-w"), closes[case])
+        if case == "own presses":
+            eq("no new key over a person's own", [k for k in ("ctrl-shift-backspace", "ctrl-alt-home", "ctrl-alt-end") if k in kept["terminal"]]
+               + [k for k in ("ctrl-alt-t",) if k in kept["global"]], [])
     home = d / "merges/broken"
     home.mkdir()
     (home / "keys.json").write_text("{ not json")

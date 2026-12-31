@@ -103,12 +103,14 @@ function Get-Press([string]$press) {
     [Array]::Sort($parts, [StringComparer]::Ordinal)
     return $parts -join "-"
 }
-# whether the person has their own action on a key, or on a sequence that starts with it, where a new one would hide it
+# whether the person has changed what a key does, or a sequence that starts with it, where a new one would hide that
 function Test-Held($keys, $record, $ours, $herdr, $scope, $key) {
+    if ($null -ne $record -and $record.ContainsKey("global") -and $record["global"].ContainsKey($key)) {
+        if (-not $keys.ContainsKey("global") -or -not $keys["global"].ContainsKey($key)) { return $true }
+    }
     foreach ($name in @($scope, "global")) {
         if (-not $keys.ContainsKey($name)) { continue }
         foreach ($e in $keys[$name].GetEnumerator()) {
-            if ($null -eq $e.Value) { continue }
             if ((Get-Press $e.Key.Trim().Split(" ")[0]) -cne (Get-Press $key)) { continue }
             $shipped = $false
             foreach ($source in @($record, $ours, $herdr)) {

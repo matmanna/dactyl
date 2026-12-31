@@ -78,13 +78,15 @@ def presses(key):
 
 
 def held(keys, record, ours, herdr, scope, key):
-    """whether the person has their own action on a key, or on a sequence that starts with it, where a new one would hide it"""
+    """whether the person has changed what a key does, or a sequence that starts with it, where a new one would hide that"""
+    if key in (record or {}).get("global", {}) and key not in keys.get("global", {}):
+        return True
     for name in {scope, "global"}:
         for have, value in keys.get(name, {}).items():
             if presses(have)[:1] != presses(key):
                 continue
-            shipped = [source.get(name, {}).get(have) for source in (record or {}, ours, herdr)] + EARLIER.get((name, have), [])
-            if value is not None and value not in shipped:
+            shipped = [source[name][have] for source in (record or {}, ours, herdr) if have in source.get(name, {})] + EARLIER.get((name, have), [])
+            if value not in shipped:
                 return True
     return False
 
