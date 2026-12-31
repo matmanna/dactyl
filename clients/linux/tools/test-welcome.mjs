@@ -320,6 +320,13 @@ await press(page, "tab", "space", "escape", "enter");
 await pass(600);
 eq("only what is ticked is copied", applied, ["herdr.sessions"]);
 
+const says = async (...sources) => {
+  reset(sources);
+  return text((await start()).render(cx)).find((x) => x.endsWith("comes with you"));
+};
+eq("the page says whose setup comes along", [await says(herdr), await says(herdr, { ...herdr, id: "ghostty", name: "Ghostty" }), await says(herdr, { ...herdr, id: "rex", name: "Rex" }, { ...herdr, id: "ghostty", name: "Ghostty" })],
+  ["Your Herdr setup comes with you", "Your Herdr and Ghostty setup comes with you", "Your Herdr, Rex and Ghostty setup comes with you"]);
+
 // plugins and machines
 const more = { id: "rex", name: "Rex", items: [live, item("rex.plugins", "plugins", { names: ["me/clock"], chosen: false })] };
 reset([herdr, more]);

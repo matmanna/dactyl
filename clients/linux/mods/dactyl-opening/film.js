@@ -1,6 +1,6 @@
 // the opening of the first start: the mascot rises into the sky, then the whole picture shrinks into the icon of the
 // welcome page. times are seconds, the art is 64 units wide
-export const T = { rise: 0.1, eye: 0.35, flat: 0.55, shrink: 0.8, lead: 0.3, title: 1.2, rows: 1.24, end: 1.65 };
+export const T = { rise: 0.1, eye: 0.35, flat: 0.65, shrink: 0.8, lead: 0.3, title: 1.2, rows: 1.24, end: 1.65 };
 export const ART = 64;
 // the mascot goes on below its picture, for when the spring lifts it too far
 export const DEEP = 70;
