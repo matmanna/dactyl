@@ -93,7 +93,7 @@ class Rex(rex_test.Fake):
 
     def __init__(self, path, work):
         self.work, self.version, self.colors = work, {"rex_version": "1.1.0", "commit": "c0"}, bytes.fromhex("fafafa202020c04040")
-        self.shift = 0
+        self.shift, self.columns = 0, 80
         super().__init__(str(path), 57)
 
     def block(self, ident, host="here", **more):
@@ -129,7 +129,8 @@ class Rex(rex_test.Fake):
             return reply({"content": "".join(f"\x1b]4;{i};rgb:{c[1:3]}/{c[3:5]}/{c[5:7]}\x1b\\" for i, c in enumerate(ANSI))})
         if method == "data.connect":
             records = b"".join(b"\x01" + self.colors[n:n + 3] + bytes(4) for n in (0, 3, 6))
-            snapshot = (b"GHOSTSNP\x01\x00\x01\x00".ljust(83, b"\0") + records).ljust(133 + self.shift, b"\0") + palette + bytes(400)
+            head = b"GHOSTSNP\x01\x00\x01\x00" + bytes(8) + struct.pack("<HH", self.columns, 24)
+            snapshot = (head.ljust(83, b"\0") + records).ljust(123 + (self.columns + 7) // 8 + self.shift, b"\0") + palette + bytes(400)
             self.opening = b"\x81" + bytes(23) + struct.pack("<Q", 7), snapshot
         super().control(msg, send)
 
@@ -507,9 +508,6 @@ class BringOver(unittest.TestCase):
         self.find()
         self.assertEqual([self.items["rex.sessions"][k] for k in ("state", "left", "chosen", "live")], ["done", 0, False, True])
         self.assertEqual(self.apply("rex.sessions")["state"], "already")
-        # the terminals lose their colors once Dactyl shows them
-        server.colors = bytes(9)
-        server.shift = 1
         self.assertEqual(self.apply("rex.theme")["state"], "done")
 
     def test_rex_that_is_not_running(self):
@@ -518,6 +516,13 @@ class BringOver(unittest.TestCase):
         self.find()
         self.assertEqual([self.items["rex.sessions"][k] for k in ("state", "why", "count", "chosen")], ["no", "not-running", None, False])
         self.assertEqual([x["why"] for x in self.apply("rex.sessions", "rex.sessions:copy")], ["not-running"] * 2)
+
+    def test_rex_colors_of_a_terminal_of_any_width(self):
+        self.dactyl()
+        server = self.rex()
+        for server.columns in (40, 81, 100, 300):
+            self.find()
+            self.assertEqual(self.items["rex.theme"]["themes"][0]["background"], "#fafafa", server.columns)
 
     def test_rex_colors_it_cannot_be_sure_of(self):
         self.dactyl()

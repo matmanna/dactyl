@@ -723,12 +723,13 @@ class RexServer:
 
 
 def snapshot_colors(raw, palette):
-    """background, foreground and cursor stand before the palette in the stream's first message. its layout has no
-    documentation, so the palette that Rex's api gives has to be where it was in 1.0.1 and 1.1.0"""
-    at = 133
+    """background, foreground and cursor stand before the palette in the stream's first message, with one bit for each
+    column of the terminal between them. its layout has no documentation, so the palette that Rex's api gives has to
+    be where it was in 1.0.1 and 1.1.0"""
+    at = 123 + (int.from_bytes(raw[20:22], "little") + 7) // 8
     if raw[:12] != b"GHOSTSNP\x01\x00\x01\x00" or raw[at:at + 48] != palette:
         return None
-    records = [raw[at - 50 + n:at - 42 + n] for n in (0, 8, 16)]
+    records = [raw[n:n + 8] for n in (83, 91, 99)]
     if any(r[0] > 1 or r[4:7] != b"\0\0\0" for r in records) or not (records[0][0] and records[1][0]):
         return None
     color = ["#" + r[1:4].hex() for r in records]
@@ -779,11 +780,8 @@ def rex_session_item(places, server):
             **({"state": "done", "left": 0, "chosen": False} if live else {})}
 
 
-def rex_theme(places, server):
+def rex_theme(server):
     colors = server and server.colors(server.spaces()[1])
-    # a terminal that Dactyl shows live no longer has the colors the Rex app gave it
-    if server and not colors and rex_connection(places, server)[0]:
-        colors = maybe(places.own("dactyl", "rex-colors.json"))
     return [("light" if is_light(colors) else "dark", "Rex", colors, "dactyl-my-rex")] if colors else []
 
 
@@ -806,10 +804,7 @@ def show_rex_sessions(places):
     window(places)
     server = running_rex(places)
     count = len(server.spaces()[0])
-    colors = rex_theme(places, server)
     server.close()
-    if colors:
-        script("merge").save(places.own("dactyl", "rex-colors.json"), colors[0][2])
     bridge = places.own("dactyl", "rex", "dactyl-rex")
     if not os.path.isfile(bridge):
         raise Failed("failed", "The connection to Rex servers is not installed")
@@ -1020,7 +1015,7 @@ def find(places):
     server = look("rex.sessions", lambda: rex_server(places))
     rex = [
         look("rex.sessions", lambda: rex_session_item(places, server)),
-        look("rex.theme", lambda: theme_item(places, "rex.theme", rex_theme(places, server), chosen=first(*herdr, *terminal))),
+        look("rex.theme", lambda: theme_item(places, "rex.theme", rex_theme(server), chosen=first(*herdr, *terminal))),
         look("rex.config", lambda: config_item(places, found)),
         look("rex.plugins", lambda: plugin_item(places, found)),
         look("rex.machines", lambda: machine_item(places, "rex.machines", *rex_hosts(found))),
@@ -1050,7 +1045,7 @@ APPLY = {
     "rex.sessions": show_rex_sessions,
     "rex.sessions:live": show_rex_sessions,
     "rex.sessions:copy": copy_rex_sessions,
-    "rex.theme": lambda p: bring_theme(p, rex_theme(p, running_rex(p)), True),
+    "rex.theme": lambda p: bring_theme(p, rex_theme(running_rex(p)), True),
     "rex.plugins": bring_plugins,
     "ghostty.theme": lambda p: bring_theme(p, *ghostty_themes(p)),
     "ghostty.settings": lambda p: bring_settings(p, ghostty_look(p)),
