@@ -207,6 +207,28 @@ class Keys(Home):
                 self.assertNotIn(key, after[scope])
             self.assertEqual(after["terminal"]["ctrl-alt-end"], SHIPPED["terminal"]["ctrl-alt-end"])
 
+    def test_an_update_hides_no_key_given_to_a_layouts_action(self):
+        keys = self.before_rex_close()
+        for layout in DACTYL:
+            keys[layout]["ctrl-alt-home"] = "dactyl-topbar.close_tab"
+        self.write(keys)
+        for _ in range(2):
+            after = self.install()
+            self.assertNotIn("ctrl-alt-home", after["terminal"])
+            self.assertEqual(after["layout:dactyl"]["ctrl-alt-home"], "dactyl-topbar.close_tab")
+            self.assertEqual(after["terminal"]["ctrl-alt-end"], SHIPPED["terminal"]["ctrl-alt-end"])
+
+    def test_an_update_knows_a_press_in_any_spelling(self):
+        for spelling in ("ctrl-R", "control-shift-r", "shift-ctrl-r", "ctrl-shift-R"):
+            keys = self.before_rex_close()
+            keys["global"][spelling] = "tab.rename"
+            self.write(keys)
+            self.assertNotIn("ctrl-shift-r", self.install()["global"], spelling)
+            shutil.rmtree(self.home)
+            self.home.mkdir()
+        self.assertNotEqual(merge.presses("ctrl-r"), merge.presses("ctrl-R"))
+        self.assertEqual(merge.presses("super-w"), merge.presses("cmd-w"))
+
     def test_a_press_the_person_emptied_or_took_away_stays_free(self):
         now = json.loads((self.src / "keys.json").read_text())
         self.ship("global", "ctrl-alt-home", "tab.new")

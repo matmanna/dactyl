@@ -72,16 +72,27 @@ def shipped_record(path):
     return None
 
 
+ALIASES = {"control": "ctrl", "super": "cmd", "win": "cmd", "secondary": "cmd" if sys.platform == "darwin" else "ctrl"}
+
+
 def presses(key):
-    """a key's presses, each the same whatever order its modifiers are written in"""
-    return [sorted(p.lower().replace("control", "ctrl").split("-")) for p in key.split()]
+    """a key's presses, each the same however it is written: ctrl-R, control-shift-r and shift-ctrl-r are one"""
+    found = []
+    for press in key.split():
+        parts = press.split("-")
+        shifted = len(parts[-1]) == 1 and "A" <= parts[-1] <= "Z"
+        parts = [ALIASES.get(p, p) for p in map(str.lower, parts)]
+        found.append(sorted(parts + ["shift"] if shifted and "shift" not in parts else parts))
+    return found
 
 
 def held(keys, record, ours, herdr, scope, key):
     """whether the person has changed what a key does, or a sequence that starts with it, where a new one would hide that"""
     if key in (record or {}).get("global", {}) and key not in keys.get("global", {}):
         return True
-    for name in {scope, "global"}:
+    # with a terminal focused its keys win over a layout's
+    under = [name for name in keys if scope == "terminal" and name.startswith("layout:") and isinstance(keys[name], dict)]
+    for name in {scope, "global", *under}:
         for have, value in keys.get(name, {}).items():
             if presses(have)[:1] != presses(key):
                 continue

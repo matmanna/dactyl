@@ -97,9 +97,16 @@ function Join-Scopes($first, $second) {
     return $all
 }
 
-# a press written the same whatever order its modifiers are in
+# a press the same however it is written: ctrl-R, control-shift-r and shift-ctrl-r are one
+$aliases = @{ "control" = "ctrl"; "secondary" = "ctrl"; "super" = "cmd"; "win" = "cmd" }
 function Get-Press([string]$press) {
-    $parts = $press.ToLowerInvariant().Replace("control", "ctrl").Split("-")
+    [string[]]$parts = $press.Split("-")
+    $shifted = $parts[-1] -cmatch '^[A-Z]\z'
+    for ($i = 0; $i -lt $parts.Length; $i++) {
+        $parts[$i] = $parts[$i].ToLowerInvariant()
+        if ($aliases.ContainsKey($parts[$i])) { $parts[$i] = $aliases[$parts[$i]] }
+    }
+    if ($shifted -and $parts -cnotcontains "shift") { $parts += "shift" }
     [Array]::Sort($parts, [StringComparer]::Ordinal)
     return $parts -join "-"
 }
@@ -108,7 +115,14 @@ function Test-Held($keys, $record, $ours, $herdr, $scope, $key) {
     if ($null -ne $record -and $record.ContainsKey("global") -and $record["global"].ContainsKey($key)) {
         if (-not $keys.ContainsKey("global") -or -not $keys["global"].ContainsKey($key)) { return $true }
     }
-    foreach ($name in @($scope, "global")) {
+    $names = @($scope, "global")
+    # with a terminal focused its keys win over a layout's
+    if ($scope -ceq "terminal") {
+        foreach ($s in $keys.GetEnumerator()) {
+            if ($s.Key.StartsWith("layout:", [StringComparison]::Ordinal) -and $s.Value -is [Collections.IDictionary]) { $names += $s.Key }
+        }
+    }
+    foreach ($name in $names) {
         if (-not $keys.ContainsKey($name)) { continue }
         foreach ($e in $keys[$name].GetEnumerator()) {
             if ((Get-Press $e.Key.Trim().Split(" ")[0]) -cne (Get-Press $key)) { continue }

@@ -255,6 +255,7 @@ def merges(profile, d):
         "close removed": {"keys.json": {}, "dactyl/keys-shipped.json": closing("dactyl-topbar.close_tab")},
         "own presses": {"keys.json": {"global": {"shift-ctrl-backspace": "tab.new", "ctrl-alt-t x": "tab.rename", "CTRL-ALT-end": None}},
                         "dactyl/keys-shipped.json": {"global": {"ctrl-alt-home": "tab.new"}}},
+        "own layout press": {"keys.json": {"global": {"ctrl-R": "tab.rename"}, "layout:dactyl": {"ctrl-alt-home": "dactyl-topbar.close_tab"}}},
         "bad record": {"keys.json": {"global": {name: "mine"}}, "dactyl/keys-shipped.json": [1], "layouts/dactyl.json": []},
     }
     closes = {"close as it was": "dactyl-topbar.close", "close as recorded": "dactyl-topbar.close", "close changed": "tab.new", "close removed": None}
@@ -280,6 +281,8 @@ def merges(profile, d):
         if case == "own presses":
             eq("no new key over a person's own", [k for k in ("ctrl-shift-backspace", "ctrl-alt-home", "ctrl-alt-end") if k in kept["terminal"]]
                + [k for k in ("ctrl-alt-t",) if k in kept["global"]], [])
+        if case == "own layout press":
+            eq("nor over one in another spelling, or in a layout", ["ctrl-shift-r" in kept["global"], "ctrl-alt-home" in kept["terminal"]], [False, False])
     home = d / "merges/broken"
     home.mkdir()
     (home / "keys.json").write_text("{ not json")
