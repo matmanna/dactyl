@@ -55,7 +55,7 @@ eq("only what is ready is a choice", choicesOf(rex).map((c) => c.label), ["1 plu
 const live = { id: "rex", name: "Rex", items: [item("rex.sessions", "sessions", { count: 2, left: 2, ways: ["live", "copy"], way: "live" })] };
 eq("sessions of Rex go two ways", choicesOf(live).map((c) => [c.ids[0], c.label, c.chosen]), [
   ["rex.sessions", "2 sessions, still running in Rex", true], ["rex.sessions:copy", "2 sessions as new shells", false]]);
-eq("and the row says what closing does", rowsOf({ setups: { sources: [live] } })[0].message, "A running session that you close in Dactyl also ends in Rex");
+eq("and the row says what closing does", rowsOf({ setups: { sources: [live] } })[0].message, "A running session closed here also ends in Rex");
 
 reset([herdr, { id: "rex", name: "Rex", items: [rex.items[0]] }]);
 const screen = { writing: Promise.resolve(), load: async () => {} };

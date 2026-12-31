@@ -2,6 +2,7 @@
   "also": [
     "Pi and oh-my-pi work with nothing to set up: their state shows in the sidebar, each session comes back after a restart, and you can send them text and pictures.",
     "Blocks from Lua files and plugins, such as a board, come back in their pane after a reboot. They became a plain shell before.",
-    "Settings > About has a link to star Dactyl on GitHub, and the window asks for one once, on a later day."
+    "Settings > About has a link to star Dactyl on GitHub, and the window asks for one once, on a later day.",
+    "Settings > About can copy your sessions, theme, font and shortcuts from Herdr, Rex or Ghostty. Rex sessions can keep running."
   ]
 }
