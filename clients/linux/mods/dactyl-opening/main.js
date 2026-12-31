@@ -23,12 +23,12 @@ export default class DactylOpening extends View {
     this.there = new Set();
     this.drawn = [];
     cx.spawn(async (cx) => {
-      for (let waited = 0; waited < LONGEST && !NEEDED.every((n) => this.there.has(n)); waited += 10) await cx.sleep(10);
+      for (let waited = 0; waited < LONGEST && !NEEDED.every((n) => this.there.has(n)); waited += 10) await this.rest(cx, 10);
       if (reduced()) return this.fadeOut(cx);
       // the start still keeps the window busy, and the mascot would rise in jumps
       for (const from = Date.now(); Date.now() - from < BUSY && !this.calm() && !this.over;) {
         cx.notify();
-        await cx.sleep(6);
+        await this.rest(cx, 6);
       }
       let began = Date.now();
       while (!this.over) {
@@ -44,10 +44,16 @@ export default class DactylOpening extends View {
         this.t = this.icon ? (Date.now() - began) / 1000 : Math.min(t, T.shrink);
         if (this.t >= T.end) break;
         cx.notify();
-        await cx.sleep(6);
+        await this.rest(cx, 6);
       }
       this.end(cx);
     });
+  }
+
+  // the first terminal and the page take the keyboard as they open, and any key ends this
+  rest(cx, ms) {
+    if (!this.over && !this.handle.is_focused()) this.handle.focus();
+    return cx.sleep(ms);
   }
 
   // the last pictures came one after the other without a wait

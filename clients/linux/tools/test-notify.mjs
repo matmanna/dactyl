@@ -19,6 +19,7 @@ const stubs = {
   "./dactyl-status.js": `${shared}dactyl-status.js`,
   "./dactyl-notice.js": `${shared}dactyl-notice.js`,
   "./dactyl-missed.js": `${shared}dactyl-missed.js`,
+  "./dactyl-welcome.js": stub(`export const WELCOME = "dactyl-welcome";`),
   "./dactyl-look.js": `${shared}dactyl-look.js`, "./dactyl-desktop.js": `${shared}dactyl-desktop.js`,
   "./dactyl-icons.js": stub("export const deck = () => {}, paneProgram = () => {}, tabLabel = () => {}, watchUserPrograms = () => {};"),
 };

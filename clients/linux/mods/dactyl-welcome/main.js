@@ -261,8 +261,10 @@ export default class DactylWelcome extends View {
     for (let open = true; open;) {
       await cx.sleep(400);
       const r = await exec("herdr-app", ["status"], { timeout: 5000 }).catch(() => null);
-      try { open = r?.code === 0 && JSON.parse(r.stdout).overlays.length > 0; } catch { open = false; }
+      try { open = r?.code === 0 && JSON.parse(r.stdout).overlays.includes("dactyl-own-theme"); } catch { open = false; }
     }
+    this.cards = null;
+    cx.notify();
     this.hold(cx);
   }
 
