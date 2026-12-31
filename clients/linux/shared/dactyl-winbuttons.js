@@ -10,11 +10,12 @@ const KEY = "dactyl.window.buttons";
 const USUAL = { left: [], right: ["minimize", "maximize", "close"] };
 const KDE = { I: "minimize", A: "maximize", X: "close" };
 
-// other desktops keep the usual ones: GNOME's default, close alone, is in gsettings there too
+// other desktops keep the usual ones: GNOME's default, close alone, is in gsettings there too. Budgie calls itself Budgie:GNOME
 const ASK = `case ":$XDG_CURRENT_DESKTOP:" in
+*:Budgie:*) ;;
 *:KDE:*) read=$(command -v kreadconfig6 || command -v kreadconfig5) || exit 0
-  for side in "Left MS" "Right HIAX"; do "$read" --file kwinrc --group org.kde.kdecoration2 --key "ButtonsOn\${side% *}" --default "\${side#* }"; done ;;
-*:GNOME:*) gsettings get org.gnome.desktop.wm.preferences button-layout ;;
+  for side in "Left MS" "Right HIAX"; do timeout 2 "$read" --file kwinrc --group org.kde.kdecoration2 --key "ButtonsOn\${side% *}" --default "\${side#* }" || exit; done ;;
+*:GNOME:*) timeout 2 gsettings get org.gnome.desktop.wm.preferences button-layout ;;
 esac`;
 
 // GNOME says 'appmenu:minimize,close', KDE a line of letters for each side
@@ -34,9 +35,10 @@ export function parseButtons(said) {
 export function watchButtons(cx) {
   if (checking() || onWindows() || window()?.platform === "macos") return;
   repeat(cx, 15000, async () => {
-    let said = "";
-    try { said = (await exec("sh", ["-c", ASK], { timeout: 5000 })).stdout; } catch {}
-    const next = parseButtons(said);
+    let said;
+    try { said = await exec("sh", ["-c", ASK], { timeout: 5000 }); } catch { return; }
+    if (said.code !== 0) return;
+    const next = parseButtons(said.stdout);
     if (JSON.stringify(next) !== JSON.stringify(shared(KEY) ?? null)) setShared(KEY, next);
   }, behind);
 }

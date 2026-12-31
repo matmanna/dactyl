@@ -10,7 +10,7 @@ const had = { window: { platform: "linux", buttons: true, maximized: false }, sh
 globalThis.H = {
   window: () => had.window, layout: () => ({ theme: {} }), checking: () => false, home: () => "/home/robin",
   shared: (k) => had.shared[k], setShared: (k, v) => { had.shared[k] = v; }, run: (...a) => had.ran.push(a),
-  exec: async (...a) => { had.execs.push(a); return { code: 0, stdout: had.said }; },
+  exec: async (...a) => { had.execs.push(a); return { code: had.code ?? 0, stdout: had.said }; },
 };
 const load = fakeHost();
 const { parseButtons, windowButtons, watchButtons } = await load("dactyl-winbuttons.js");
@@ -35,6 +35,10 @@ had.window.maximized = false;
 const answer = async (said) => { had.said = said; let turn; watchButtons({ spawn: (fn) => { turn = fn({ sleep: () => new Promise(() => {}) }); } }); await Promise.race([turn, new Promise((r) => setTimeout(r, 5))]); };
 await answer("'close,minimize:'\n");
 eq("the desktop's answer moves them", [drawn("left"), drawn("right")], [["close", "minimize"], null]);
+had.code = 124;
+await answer("");
+had.code = 0;
+eq("one that fails or takes too long changes nothing", [drawn("left"), drawn("right")], [["close", "minimize"], null]);
 await answer("':'\n");
 eq("a desktop with none gets none", [drawn("left"), drawn("right")], [null, null]);
 await answer("");
@@ -55,7 +59,11 @@ program("kreadconfig6", 'while [ $# -gt 1 ]; do case "$1" in --key) k=$2 ;; --de
 const ask = (desktop) => spawnSync("sh", ["-c", had.execs[0][1][1]], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, XDG_CURRENT_DESKTOP: desktop } }).stdout;
 eq("GNOME is asked with gsettings", ask("ubuntu:GNOME"), "'close:button-layout'\n");
 eq("KDE with kreadconfig", ask("KDE"), "X\nHIAX\n");
-eq("other desktops are not asked", [ask("sway"), ask("")], ["", ""]);
+eq("other desktops are not asked", [ask("sway"), ask(""), ask("Budgie:GNOME")], ["", "", ""]);
+program("gsettings", "exec sleep 8");
+const began = Date.now();
+ask("GNOME");
+eq("one that hangs is stopped", Date.now() - began < 5000, true);
 
 const { ExtraCommands } = await load("dactyl-extra.js");
 let toggled = 0;
