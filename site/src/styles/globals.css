@@ -457,6 +457,12 @@ button[data-theme-toggle] {
   font-weight: 500;
   line-height: 18px;
   color: var(--color-fd-foreground);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+.dx-star a:hover strong {
+  text-decoration-color: currentColor;
 }
 .dx-star span {
   display: block;
