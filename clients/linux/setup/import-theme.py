@@ -406,13 +406,13 @@ def files_of(name, out):
     return [out / f"{form}.json" for form in (name, f"dactyl-glass-{rest}", f"dactyl-frost-{rest}")]
 
 
-def keep(solid, name, out, with_glass, replace=False):
-    """writes a theme and says what it is called"""
-    if with_glass or (replace and any(p.exists() for p in files_of(f"dactyl-my-{name}", out)[1:])):
+def keep(solid, name, out, with_glass, was=None):
+    """writes a theme, with glass forms when it or the theme it was has them, and says what it is called"""
+    if with_glass or any(p.exists() for n in (f"dactyl-my-{name}", was) if n for p in files_of(n, out)[1:]):
         themes = {f"dactyl-my-{name}": solid} | glass_forms(solid, f"my-{name}")
     else:
         themes = {f"dactyl-my-{name}": solid}
-    save(themes, name, out, replace, told=lambda _path: None)
+    save(themes, name, out, True, told=lambda _path: None)
     return {"name": f"dactyl-my-{name}", "light": is_light(solid["background"]), "colors": solid["colors"]}
 
 
@@ -455,7 +455,7 @@ def answer(asked, out):
             plain = slug(name)
         except ValueError:
             plain = "theme"
-        return keep(solid, free(solid, plain, out), out, asked.get("glass"), replace=True)
+        return keep(solid, free(solid, plain, out), out, asked.get("glass"))
     if do == "save":
         solid, _notes = own(asked.get("colors"))
         try:
@@ -469,7 +469,7 @@ def answer(asked, out):
         if not same and os.path.lexists(out / f"dactyl-my-{name}.json"):
             raise Refused("You already have a theme with this name", "name")
         out.mkdir(parents=True, exist_ok=True)
-        return keep(solid, name, out, asked.get("glass"), replace=same)
+        return keep(solid, name, out, asked.get("glass"), was)
     raise ValueError("not something the window asks")
 
 

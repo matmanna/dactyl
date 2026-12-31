@@ -199,6 +199,11 @@ with tempfile.TemporaryDirectory() as d:
           and json.loads((out / "dactyl-glass-my-ocean-floor.json").read_text())["colors"]["well"].startswith("#300000"))
     check("a new name is a new theme until the old one is removed", ask("save", colors=colors, name="Deep", was=saved["name"])["name"] == "dactyl-my-deep" and saved["name"] in there())
     check("removing takes the glass forms along", ask("remove", name=saved["name"]) == {} and not [n for n in there() if "ocean" in n])
+    ask("save", colors=colors, name="Reef", glass=True)
+    ask("save", colors=colors, name="Shoal", was="dactyl-my-reef")
+    check("a new name keeps the glass forms", "dactyl-glass-my-shoal" in there() and "dactyl-frost-my-shoal" in there())
+    (out / "dactyl-my-shoal.json").unlink()
+    check("glass forms left behind do not stand in the way", ask("save", colors={**colors, "background": "#300000"}, name="Shoal").get("name") == "dactyl-my-shoal")
     (out / "dactyl-black.json").write_text("{}")
     for bad in ("dactyl-black", "dactyl", "dactyl-my-../dactyl-black", "../x", None):
         check(f"{bad} cannot be removed or edited", "error" in ask("remove", name=bad) and "error" in ask("save", colors=colors, name="x", was=bad or "dactyl"))
