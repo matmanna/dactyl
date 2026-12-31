@@ -1,0 +1,303 @@
+"""dactyl transfers: files and folders sent to a machine, or fetched from it, by a program of their own that goes on
+after the command that started it
+
+nothing is replaced: a name that is taken gets a number. what was sent is typed into a terminal as a dropped file is
+"""
+import base64
+import glob
+import json
+import os
+import re
+import signal
+import subprocess
+import tempfile
+import time
+import uuid
+
+import coreconn
+import hostos
+import machinecp
+from agentprompts import look, modes, program
+from sendagent import dropped
+
+# seconds before each new try after the line to the machine went away
+PAUSES = (1, 2, 4, 8, 15, 30)
+# seconds an ended one stays listed
+KEPT = {"done": 3600, "failed": 86400, "lost": 86400}
+# the core takes this much for a terminal in one message
+PUT = 8 << 20
+# what a terminal could take as a key, or not take at all
+UNTYPED = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+
+
+class Stopped(BaseException):
+    pass
+
+
+def folder(rex):
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    path = os.path.join(base, "dactyl-rex", "transfers")
+    try:
+        return coreconn.private_dir(path)
+    except OSError as e:
+        raise rex.Fail(rex.FAILED, f"rex: {path}: {e.strerror}")
+
+
+def write(record):
+    new = record["file"] + ".new"
+    with open(new, "w") as f:
+        json.dump(record, f)
+    os.replace(new, record["file"])
+
+
+def runs(pid):
+    try:
+        if hostos.MAC:
+            import macproc
+            return "transfers" in macproc.arguments(pid)[0]
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return b"transfers" in f.read().split(b"\0")
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def remove(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def listed(rex):
+    out = []
+    for path in glob.glob(os.path.join(folder(rex), "*.json")):
+        try:
+            with open(path) as f:
+                record = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if record["state"] == "running" and not runs(record["pid"]):
+            record.update(state="lost", error="its program was ended from outside", ended_ms=int(os.stat(path).st_mtime * 1000))
+        if record["ended_ms"] and time.time() - record["ended_ms"] / 1000 > KEPT.get(record["state"], 0):
+            remove(path)
+            continue
+        out.append(record)
+    return sorted(out, key=lambda r: r["started_ms"])
+
+
+def downloads():
+    try:
+        named = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        named = ""
+    home = os.path.expanduser("~")
+    # it answers with the home folder when there is none
+    return named if os.path.isabs(named) and os.path.normpath(named) != home else os.path.join(home, "Downloads")
+
+
+def typed(rex, ctx, address, paths):
+    """types the paths as a drop does. False when the program there would take them for an answer"""
+    rec = ctx.core.call("terminal.get", {"terminal": address})
+    if rec.get("state") != "live":
+        return False
+
+    def data(call):
+        if look(call, address):
+            raise rex.Fail(rex.FAILED, "it waits for an answer")
+        text = " ".join(dropped(p, program(rec)) for p in paths) + " "
+        return (f"\x1b[200~{text}\x1b[201~" if 2004 in modes(call, address) else text).encode()
+
+    rex.raw_input(ctx, address, data)
+    return True
+
+
+def gone(rex, error):
+    """whether the line was the problem"""
+    return getattr(error, "code", None) == rex.UNREACHABLE or getattr(error, "kind", "") == "unavailable"
+
+
+def fresh(ctx):
+    if ctx._core is not None:
+        ctx._core.close()
+        ctx._core = None
+
+
+def start(rex, ctx, opts, record, work):
+    """work(machine, progress, placing) in a process of its own. prints the record, which goes on changing in its file"""
+    def run(say, up):
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, stop)
+        record["pid"] = os.getpid()
+        last = 0
+
+        def progress(_text, done, total):
+            nonlocal last
+            if time.monotonic() - last > 0.4 or done == total:
+                last = time.monotonic()
+                record.update(done=done, total=total, waits=None)
+                write(record)
+
+        def again(error, tries):
+            if not gone(rex, error) or tries > len(PAUSES):
+                return False
+            record["waits"] = str(error).removeprefix("Error: ").removeprefix("rex: ")
+            write(record)
+            fresh(ctx)
+            time.sleep(PAUSES[tries - 1])
+            return True
+
+        def placing():
+            closing.append("placing")
+            for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                signal.signal(number, signal.SIG_IGN)
+
+        def call(method, params):
+            if "stopped" in closing:
+                fresh(ctx)
+                closing.clear()
+            return ctx.core.call(method, params, limit=params["timeout"] + 30)
+
+        write(record)
+        up([record])
+        try:
+            record["paths"] = work(machinecp.Machine(call, record["machine"], again), progress, placing)
+            placing()
+            record["state"] = "done"
+            if record["terminal"] and record["kind"] == "send":
+                try:
+                    fresh(ctx)
+                    record["typed"] = typed(rex, ctx, record["terminal"], record["paths"])
+                except (rex.Fail, OSError):
+                    pass
+        except Stopped:
+            return
+        except (machinecp.CopyError, rex.Fail) as e:
+            record.update(state="failed", error=re.sub(r"^(rex|Error): ", "", str(e)))
+            if "placing" in closing and gone(rex, e):
+                record["error"] += ". It may have arrived"
+        except OSError as e:
+            record.update(state="failed", error=": ".join(x for x in (e.filename, e.strerror or str(e)) if x))
+        except Exception as e:
+            record.update(state="failed", error=str(e) or type(e).__name__)
+        record.update(ended_ms=int(time.time() * 1000), waits=None)
+        write(record)
+
+    closing = []
+
+    def stop(*_):
+        # a second signal would leave the copy's folder there
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
+        # an answer is still on its way on the open connection
+        closing.append("stopped")
+        remove(record["file"])
+        raise Stopped
+
+    made = rex.in_background(ctx, run)["forwards"][0]
+    if opts.get("json"):
+        return rex.emit_json(made)
+    rex.emit(made["id"])
+
+
+def begin(rex, ctx, kind, names, terminal, to):
+    ident = uuid.uuid4().hex[:12]
+    return {"id": ident, "file": os.path.join(folder(rex), ident + ".json"), "kind": kind, "machine": ctx.machine, "terminal": terminal,
+            "names": names[:3], "count": len(names), "to": to, "state": "running", "done": 0, "total": 0, "waits": None, "error": None,
+            "paths": [], "typed": False, "started_ms": int(time.time() * 1000), "ended_ms": None, "pid": None}
+
+
+def machine_of(rex, ctx):
+    if not ctx.machine:
+        raise rex.Fail(rex.USAGE, "rex: name the machine with -S")
+    host = next((h for h in rex.hosts(ctx) if ctx.machine in (h["label"], h["id"])), None)
+    if not host:
+        raise rex.Fail(rex.NOT_FOUND, f'Error: host "{ctx.machine}" not found')
+    ctx.machine = host["label"]
+
+
+def small(sources):
+    return all(os.path.isfile(src) and os.path.getsize(src) <= PUT for src in sources)
+
+
+def put(ctx, terminal, sources, progress):
+    """what the window does with a small dropped file: the core keeps it as long as the terminal"""
+    total, done, paths = sum(os.path.getsize(src) for src in sources), 0, []
+    for src in sources:
+        with open(src, "rb") as f:
+            data = f.read(PUT + 1)
+        paths.append(ctx.core.call("terminal.put", {"terminal": terminal, "name": machinecp.base(src), "data": base64.b64encode(data).decode()}, limit=300)["path"])
+        done += len(data)
+        progress("", done, max(total, done))
+    return paths
+
+
+def send(rex, ctx, opts, pos):
+    if not pos:
+        raise rex.Fail(rex.USAGE, "rex: transfers send needs a FILE")
+    to = opts.get("to") or "~"
+    sources = [os.path.abspath(os.path.expanduser(p)) for p in pos]
+    for src in sources:
+        if not os.path.exists(src):
+            raise rex.Fail(rex.FAILED, f"rex: {src}: no such file")
+        if not machinecp.is_plain(src):
+            raise rex.Fail(rex.FAILED, f"rex: {src} is not a file or a directory")
+    names = [machinecp.base(src) for src in sources]
+    for name in [*names, to]:
+        if UNTYPED.search(name):
+            raise rex.Fail(rex.FAILED, f"rex: {rex.shown(name)}: a path with control characters cannot be typed into a terminal")
+    machine_of(rex, ctx)
+    terminal = opts.get("type")
+    record = begin(rex, ctx, "send", names, terminal, to)
+    if opts.get("drop"):
+        if not terminal:
+            raise rex.Fail(rex.USAGE, "rex: --drop needs --type")
+        if small(sources):
+            record["to"] = None
+            return start(rex, ctx, opts, record, lambda _machine, progress, _placing: put(ctx, terminal, sources, progress))
+    start(rex, ctx, opts, record, lambda machine, progress, placing:
+          machinecp.upload(machine, sources, to.rstrip("/") + "/", progress, True, placing))
+
+
+def get(rex, ctx, opts, pos):
+    if not pos:
+        raise rex.Fail(rex.USAGE, "rex: transfers get needs a PATH")
+    near = opts.get("from") or "~"
+    paths = [p if p.startswith(("/", "~/")) or p == "~" else near.rstrip("/") + "/" + p for p in pos]
+    to = os.path.abspath(os.path.expanduser(opts.get("to") or downloads()))
+    machine_of(rex, ctx)
+    record = begin(rex, ctx, "get", [p.rstrip("/").rpartition("/")[2] or p for p in paths], opts.get("type"), to)
+    start(rex, ctx, opts, record, lambda machine, progress, placing:
+          machinecp.download(machine, paths, to.rstrip("/") + "/", True, progress, True, placing))
+
+
+def ls(rex, ctx, opts, pos):
+    found = [r for r in listed(rex) if ctx.machine in (None, r["machine"])]
+    if opts.get("json"):
+        return rex.emit_json({"transfers": found})
+    rex.table(["ID", "STATE", "MACHINE", "WHAT", "DONE", "TO"], [
+        [r["id"], r["state"], r["machine"], ("send " if r["kind"] == "send" else "get ") + ", ".join(r["names"]) + (" ..." if r["count"] > 3 else ""),
+         f"{r['done'] * 100 // r['total']}%" if r["total"] else "-", r["to"] or "beside the terminal"] for r in found])
+
+
+def stop(rex, ctx, opts, pos):
+    if not pos:
+        raise rex.Fail(rex.USAGE, "rex: transfers stop needs an ID")
+    known = {r["id"]: r for r in listed(rex)}
+    for ident in pos:
+        if ident not in known:
+            raise rex.Fail(rex.NOT_FOUND, f'Error: transfer "{ident}" not found')
+    for r in (known[i] for i in pos):
+        if r["state"] == "running":
+            try:
+                os.kill(r["pid"], signal.SIGTERM)
+            except OSError:
+                pass
+            until = time.monotonic() + 10
+            while runs(r["pid"]) and time.monotonic() < until:
+                time.sleep(0.05)
+        else:
+            remove(r["file"])
+
+
+def command(rex, verb, ctx, opts, pos):
+    {"send": send, "get": get, "ls": ls, "stop": stop}[verb](rex, ctx, opts, pos)

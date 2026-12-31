@@ -3278,7 +3278,7 @@ def cmd_cp(ctx, opts, pos, command):
         if not machinecp.is_plain(src):
             raise Fail(FAILED, f"rex: {src} is not a file or a directory")
 
-    def progress(text):
+    def progress(text, *_):
         if opts.get("progress"):
             sys.stderr.write(shown(text) + "\n")
 
@@ -3491,7 +3491,7 @@ def in_background(ctx, run):
         os.close(w)
         try:
             with os.fdopen(r) as f:
-                answer = json.loads(f.read() or '{"error": "rex: the forward did not start"}')
+                answer = json.loads(f.read() or '{"error": "rex: it did not start"}')
         except KeyboardInterrupt:
             os.kill(child, signal.SIGTERM)
             raise
@@ -3994,6 +3994,10 @@ COMMANDS = {
     ("page", "state"): (cmd_page_state, {}, "loading|ready|none", "for a program that shows pages: say what its page is doing"),
     ("app",): (cmd_app, {}, "[FOLDER]", "open the dactyl window"),
     ("cp",): (cmd_cp, spec("-r|--recursive! --progress! -s|--session="), "[-r] SOURCE... DEST", "copy files to or from the server's machine (:path is there) or another one (label:path)"),
+    ("transfers", "send"): (cmd_in("transfers", "send"), spec("--to= --type= --drop! --json!"), "[--to FOLDER] [--type TERMINAL [--drop]] FILE...", "send files and folders to the machine named with -S, in the background. --type types their paths into a terminal, and --drop keeps files up to 8 MB beside it as long as it is open"),
+    ("transfers", "get"): (cmd_in("transfers", "get"), spec("--from= --to= --type= --json!"), "[--from FOLDER] [--to FOLDER] PATH...", "fetch files and folders from the machine named with -S into your downloads folder, in the background"),
+    ("transfers", "ls"): (cmd_in("transfers", "ls"), spec("--json!"), "", "list files on their way and those that arrived in the last hour"),
+    ("transfers", "stop"): (cmd_in("transfers", "stop"), {}, "ID...", "stop a transfer and remove what it copied, or take an ended one off the list"),
     ("forward", "new"): (cmd_forward_new, spec("-L|--local=* -R|--remote=* -s|--session= --detach! --json!"), "(-L|-R) port:host:hostport...", "forward ports and sockets until interrupted"),
     ("forward", "open"): (cmd_forward_open, spec("-b|--bind= -p|--port= -s|--session= --url-only! --detach! --json!"), "URL|[host:]port|BLOCK", "forward a port and open it"),
     ("forward", "share"): (cmd_forward_share, spec("-b|--bind= -p|--port= -s|--session= --detach! --json!"), "URL|[host:]port", "listen on the server's machine for a target here"),

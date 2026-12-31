@@ -8,8 +8,13 @@ import shutil
 import stat
 import tarfile
 import tempfile
+import time
 
 CHUNK = 4 << 20
+BLOCK = 64 << 10
+# seconds one piece should take: typing in a terminal of that machine waits behind it
+PIECE = 0.35
+STEP = 90
 PREFIX = ".rex-cp."
 
 
@@ -41,17 +46,49 @@ while [ ! -d "$near" ]; do
   [ -e "$near" ] && { echo "$near is not a directory" >&2; exit 1; }
   near=$(dirname -- "$near")
 done
-stage=$(mktemp -d "$near/.rex-cp.XXXXXX") || exit 1
+stage=$(mktemp -d "$near/.rex-cp.XXXXXX") && echo '*' >"$stage/.gitignore" && : >"$stage/tar" || exit 1
 printf '%s\0%s\0%s\0' "$folder" "$name" "$stage"
 '''
 
-APPEND = 'cat >>"$1/tar"'
+# STAGE OFFSET. a piece sent again takes the place of what the first try left
+APPEND = r'''
+size=$(wc -c <"$1/tar") || exit 1
+[ "$size" -ge "$2" ] || { echo "a part of the copy is missing there" >&2; exit 1; }
+[ "$size" -eq "$2" ] || { head -c "$2" "$1/tar" >"$1/cut" && mv -f "$1/cut" "$1/tar"; } || exit 1
+cat >>"$1/tar"
+'''
+
+# STAGE SIZE
+UNPACK = r'''
+[ "$(wc -c <"$1/tar")" -eq "$2" ] || { echo "a part of the copy is missing there" >&2; exit 1; }
+rm -rf "$1/x" && mkdir "$1/x" && tar -xpof "$1/tar" -C "$1/x"
+'''
+
+# STAGE FOLDER NAME... -> the names they were given: NAME, or NAME-2 and so on when that is taken
+PLACE = r'''
+stage=$1 folder=$2
+shift 2
+mkdir -p "$folder" || exit 1
+taken() { [ -e "$folder/$to" ] || [ -L "$folder/$to" ]; }
+for name do
+  stem=$name end= n=1 to=$name
+  if [ ! -d "$stage/x/$name" ]; then case $name in ?*.*) stem=${name%.*} end=.${name##*.} ;; esac; fi
+  while :; do
+    if ! taken; then
+      if [ -d "$stage/x/$name" ]; then mv "$stage/x/$name" "$folder/$to" || exit 1; break; fi
+      ln "$stage/x/$name" "$folder/$to" 2>/dev/null && break
+      taken || { mv "$stage/x/$name" "$folder/$to" || exit 1; break; }
+    fi
+    n=$((n + 1)) to=$stem-$n$end
+  done
+  printf '%s\0' "$to"
+done
+'''
 
 # STAGE FOLDER NAME...
 FINISH = r'''
 stage=$1 folder=$2
 shift 2
-mkdir "$stage/x" && tar -xpof "$stage/tar" -C "$stage/x" || exit 1
 rm -f "$stage/tar"
 clash='for f do
   if [ -d "$f" ] && [ ! -L "$f" ]; then
@@ -75,7 +112,7 @@ for name do
 done
 '''
 
-# RECURSIVE PATTERN... -> a hidden folder, then d or f and a name for each thing found. their archives are 1, 2, 3...
+# RECURSIVE PATTERN... -> a hidden folder, then d or f, a name and its archive's size for each thing found. their archives are 1, 2, 3...
 GATHER = HOME + r'''
 deep=$1
 shift
@@ -97,6 +134,7 @@ for f do
 done
 stage=$(mktemp -d "${TMPDIR:-/tmp}/.rex-cp.XXXXXX") || exit 1
 trap 'rm -rf "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
 n=0
 printf '%s\0' "$stage"
 for f do
@@ -104,25 +142,41 @@ for f do
   if [ -d "$f" ]; then
     name=$(cd -P "$f" && pwd) && tar -cf "$stage/$n" -C "$f/" . || exit 1
     case $f in */. | */.. | . | .. | */) ;; *) name=$f ;; esac
-    printf 'd\0%s\0' "${name##*/}"
+    printf 'd\0%s\0%d\0' "${name##*/}" "$(wc -c <"$stage/$n")"
   else
     tar -chf "$stage/$n" -C "$(dirname -- "$f")" "./${f##*/}" || exit 1
-    printf 'f\0%s\0' "${f##*/}"
+    printf 'f\0%s\0%d\0' "${f##*/}" "$(wc -c <"$stage/$n")"
   fi
 done
 trap - EXIT
 '''
 
-PART = 'dd if="$1/$2" bs=1048576 skip="$3" count=4 2>/dev/null'
-CLEAN = 'case $1 in */.rex-cp.*) rm -rf -- "$1" ;; esac'
+# STAGE N SKIP COUNT, the last two in blocks
+PART = 'dd if="$1/$2" bs=65536 skip="$3" count="$4" 2>/dev/null'
+# what a stopped copy still had running there can write for a moment
+CLEAN = '''case $1 in */.rex-cp.*) ;; *) exit ;; esac
+for n in 1 2 3 4 5; do rm -rf -- "$1" 2>/dev/null; [ -e "$1" ] || exit 0; sleep 1; done'''
 
 
 class Machine:
-    def __init__(self, call, name):
-        self.call, self.name = call, name
+    def __init__(self, call, name, again=None):
+        """again(error, tries) waits and returns True when a step that can be repeated should be"""
+        self.call, self.name, self.again = call, name, again
 
-    def run(self, script, *args, data=None):
-        params = {"on": self.name, "argv": ["sh", "-c", script, "rex-cp", *args], "timeout": 600}
+    def repeat(self, script, *args, data=None, timeout=600):
+        tries = 0
+        while True:
+            try:
+                return self.run(script, *args, data=data, timeout=timeout)
+            except CopyError:
+                raise
+            except Exception as e:
+                tries += 1
+                if not self.again or not self.again(e, tries):
+                    raise
+
+    def run(self, script, *args, data=None, timeout=600):
+        params = {"on": self.name, "argv": ["sh", "-c", script, "rex-cp", *args], "timeout": timeout}
         if data is not None:
             params["input"] = base64.b64encode(data).decode()
         done = self.call("machine.exec", params)
@@ -138,6 +192,57 @@ class Machine:
             self.run(CLEAN, stage)
         except Exception:
             pass
+
+
+class Pace:
+    """how much to send at once, from what the last piece showed the line to carry"""
+
+    def __init__(self):
+        self.size, self.least = BLOCK, None
+
+    def took(self, seconds, full=True):
+        self.least = seconds if self.least is None else min(self.least, seconds)
+        if full:
+            fits = self.size * PIECE / max(seconds - self.least, 0.001)
+            self.size = max(BLOCK, int(min(fits, self.size * 2, CHUNK)) // BLOCK * BLOCK)
+
+
+class Sender:
+    """the file a tar is written to: it goes to the machine in pieces, and none of it is kept here"""
+
+    def __init__(self, machine, stage, sent):
+        self.machine, self.stage, self.sent = machine, stage, sent
+        self.held, self.at, self.pace, self.over = bytearray(), 0, Pace(), False
+
+    def write(self, data):
+        if self.over:
+            return len(data)
+        self.held += data
+        while len(self.held) >= self.pace.size:
+            self.piece(self.pace.size)
+        return len(data)
+
+    def piece(self, size):
+        data = bytes(self.held[:size])
+        began = time.monotonic()
+        self.machine.repeat(APPEND, self.stage, str(self.at), data=data, timeout=STEP)
+        self.pace.took(time.monotonic() - began)
+        del self.held[:size]
+        self.at += len(data)
+        self.sent(self.at)
+
+    def finish(self):
+        if self.held:
+            self.piece(len(self.held))
+
+
+def weight(path):
+    """bytes a tar of path takes, about"""
+    def one(p):
+        st = os.lstat(p)
+        return 1024 + (st.st_size if stat.S_ISREG(st.st_mode) else 0)
+    path = os.path.realpath(path)
+    return one(path) + sum(one(os.path.join(top, n)) for top, folders, files in os.walk(path) for n in folders + files)
 
 
 def is_plain(path):
@@ -158,27 +263,37 @@ def owned_by_nobody(member):
     return member
 
 
-def upload(machine, sources, dest, progress):
+def upload(machine, sources, dest, progress, keep=False, placing=lambda: None):
+    """progress(text, bytes so far, bytes in all). keep gives a name that is taken there a number instead of
+    replacing what has it. placing() is called once nothing may stop the copy any more"""
     folder, name, stage = (p.decode("utf-8", "surrogateescape")
                            for p in machine.run(BEGIN, dest, str(len(sources))).split(b"\0")[:3])
     try:
         names = [name or base(src) for src in sources]
         if len(set(names)) != len(names):
             raise CopyError("two sources have the same name")
-        with tempfile.TemporaryFile() as held:
-            with tarfile.open(fileobj=held, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        total = sum(weight(src) for src in sources)
+
+        def sent(at):
+            progress(f"{min(at * 100 // max(total, 1), 100)}% sent", min(at, total), total)
+
+        out = Sender(machine, stage, sent)
+        with tarfile.open(fileobj=out, mode="w|", bufsize=BLOCK, format=tarfile.PAX_FORMAT) as tar:
+            try:
                 for src, to in zip(sources, names):
                     tar.add(os.path.realpath(src), arcname=to, filter=owned_by_nobody)
-            total, sent = held.tell(), 0
-            held.seek(0)
-            while True:
-                part = held.read(CHUNK)
-                if not part:
-                    break
-                machine.run(APPEND, stage, data=part)
-                sent += len(part)
-                progress(f"{sent * 100 // total}% sent")
-        machine.run(FINISH, stage, folder, *names)
+            except BaseException:
+                # closing it writes what is left
+                out.over = True
+                raise
+        out.finish()
+        progress("100% sent", total, total)
+        machine.repeat(UNPACK, stage, str(out.at))
+        placing()
+        if keep:
+            names = [n.decode("utf-8", "surrogateescape") for n in machine.run(PLACE, stage, folder, *names).split(b"\0")[:-1]]
+        else:
+            machine.run(FINISH, stage, folder, *names)
     finally:
         machine.clean(stage)
     return [os.path.join(folder, n) for n in names]
@@ -211,27 +326,30 @@ def inside():
     return check
 
 
-def download(machine, patterns, dest, recursive, progress):
+def download(machine, patterns, dest, recursive, progress, keep=False, placing=lambda: None):
     if not hasattr(tarfile, "tar_filter"):
         raise CopyError("copying from a machine needs a newer python (3.12, or a patched 3.8 to 3.11)")
     said = machine.run(GATHER, "1" if recursive else "", *patterns).split(b"\0")
     stage, said = said[0].decode("utf-8", "surrogateescape"), [x.decode("utf-8", "surrogateescape") for x in said[1:-1]]
     try:
-        found = list(zip(said[::2], said[1::2]))
-        if any(not name or "/" in name or name in (".", "..") for _, name in found):
+        found = list(zip(said[::3], said[1::3], map(int, said[2::3])))
+        if any(not name or "/" in name or name in (".", "..") for _, name, _ in found):
             raise CopyError(f"{machine.name} named a file that cannot be written here")
+        total, pace, before = sum(size for _, _, size in found), Pace(), 0
 
         def fetch(n, to):
-            kind, name = found[n]
-            with tempfile.TemporaryFile() as held:
-                at = 0
-                while True:
-                    part = machine.run(PART, stage, str(n + 1), str(at))
+            nonlocal before
+            kind, name, size = found[n]
+            with tempfile.TemporaryFile(dir=os.path.dirname(to)) as held:
+                while held.tell() < size:
+                    blocks, began = pace.size // BLOCK, time.monotonic()
+                    part = machine.repeat(PART, stage, str(n + 1), str(held.tell() // BLOCK), str(blocks), timeout=STEP)
+                    if len(part) != min(blocks * BLOCK, size - held.tell()):
+                        raise CopyError(f"{machine.name} sent only a part of {name}")
+                    pace.took(time.monotonic() - began, len(part) == blocks * BLOCK)
                     held.write(part)
-                    at += 4
-                    progress(f"{name}: {held.tell()} bytes received")
-                    if len(part) < CHUNK:
-                        break
+                    progress(f"{name}: {held.tell()} bytes received", before + held.tell(), total)
+                before += size
                 held.seek(0)
                 folder = to if kind == "d" else to + ".d"
                 os.mkdir(folder)
@@ -243,7 +361,7 @@ def download(machine, patterns, dest, recursive, progress):
                         raise CopyError(f"{machine.name} sent something else than {name}")
                     os.rename(got, to)
 
-        return put([(name, lambda to, n=n: fetch(n, to)) for n, (_, name) in enumerate(found)], dest)
+        return put([(name, lambda to, n=n: fetch(n, to)) for n, (_, name, _) in enumerate(found)], dest, keep, placing)
     except (tarfile.TarError, EOFError) as e:
         raise CopyError(f"{machine.name} sent an archive that was refused: {e}")
     finally:
@@ -283,14 +401,42 @@ def merge(new, old):
         os.replace(new, old)
 
 
-def put(items, dest):
+def place(new, folder, name):
+    """moves new into folder as name, or as name-2 and so on when that is taken. returns where it is"""
+    stem, end = (name, "") if is_folder(new) else os.path.splitext(name)
+    n = 1
+    while True:
+        to = os.path.join(folder, name if n == 1 else f"{stem}-{n}{end}")
+        n += 1
+        if os.path.lexists(to):
+            continue
+        try:
+            if is_folder(new):
+                # an empty folder of ours is the one thing a folder can replace
+                os.mkdir(to)
+                os.rename(new, to)
+            else:
+                try:
+                    os.link(new, to, follow_symlinks=False)
+                except FileExistsError:
+                    raise
+                except (OSError, NotImplementedError):
+                    if os.path.lexists(to):
+                        continue
+                    os.rename(new, to)
+            return to
+        except FileExistsError:
+            continue
+
+
+def put(items, dest, keep=False, placing=lambda: None):
     """items are (name, write it to this path). all are written before the first one is moved into place"""
     into = os.path.isdir(dest) or dest.endswith("/")
     if not into and len(items) > 1:
         raise CopyError("with more than one SOURCE, DEST must be a directory")
     folder = dest if into else os.path.dirname(os.path.abspath(dest))
     targets = [os.path.join(dest, name) if into else dest for name, _ in items]
-    if len(set(targets)) != len(targets):
+    if len(set(targets)) != len(targets) and not keep:
         raise CopyError("two sources have the same name")
     near = os.path.abspath(folder)
     while not os.path.isdir(near):
@@ -302,6 +448,10 @@ def put(items, dest):
         held = [os.path.join(stage, str(n)) for n in range(len(items))]
         for (_, write), to in zip(items, held):
             write(to)
+        placing()
+        if keep:
+            os.makedirs(folder, exist_ok=True)
+            return [place(new, folder, os.path.basename(target)) for new, target in zip(held, targets)]
         for new, target in zip(held, targets):
             bad = clash(new, target)
             if bad and os.path.islink(bad):

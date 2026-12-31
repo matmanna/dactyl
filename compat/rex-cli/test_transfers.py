@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""`dactyl transfers` against two throwaway cores: the second is the other machine, behind a stand-in ssh
+
+needs dactyl-core on PATH. everything is in a scratch folder with its own sockets
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REX = os.path.join(HERE, "dactyl")
+failed = 0
+
+
+def check(name, ok, got=None):
+    global failed
+    failed += not ok
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok or got is None else "  got %r" % (got,)), flush=True)
+
+
+D = tempfile.mkdtemp(prefix="tr.")
+for sub in ("bin", "far", "home", "farhome/work", "here", "got", "r", "state", "config", "tmp"):
+    os.makedirs(os.path.join(D, sub))
+os.chmod(D + "/r", 0o700)
+
+
+def tool(path, text):
+    with open(os.path.join(D, path), "w") as f:
+        f.write(text)
+    os.chmod(os.path.join(D, path), 0o755)
+
+
+tool("bin/ssh", f"""#!/bin/sh
+for last; do :; done
+[ -e "{D}/off" ] && {{ echo "no route" >&2; exit 255; }}
+echo $$ >>"{D}/lines"
+HOME="{D}/farhome" DC_SESSION=peer exec sh -c "$last"
+""")
+CAT = shutil.which("cat")
+tool("far/cat", f"""#!/bin/sh
+[ -e "{D}/slow" ] && sleep 0.3
+[ -e "{D}/full" ] && {{ {CAT} >/dev/null; echo "cat: write error: No space left on device" >&2; exit 1; }}
+exec {CAT} "$@"
+""")
+tool("far/dd", f"""#!/bin/sh
+[ -e "{D}/slow" ] && sleep 0.3
+exec {shutil.which("dd")} "$@"
+""")
+ENV = {"HOME": D + "/home", "PATH": f"{D}/bin:{os.environ['PATH']}", "TERM": "xterm-256color", "SHELL": "/bin/sh", "LANG": "C.UTF-8",
+       "XDG_CONFIG_HOME": D + "/config", "XDG_STATE_HOME": D + "/state", "XDG_RUNTIME_DIR": D + "/r", "TMPDIR": D + "/tmp",
+       "DC_SESSION": "tr", "DC_SSH": D + "/bin/ssh", "HERDR_APP_HOME": D + "/app", "REX_HERDR_APP": D + "/bin/none"}
+
+
+def run(*args, env=ENV):
+    return subprocess.run([sys.executable, "-B", REX, *args], env=env, capture_output=True, text=True, timeout=120)
+
+
+def flag(name, on):
+    if on:
+        open(f"{D}/{name}", "w").close()
+    else:
+        os.unlink(f"{D}/{name}")
+
+
+def listed():
+    return {t["id"]: t for t in json.loads(run("transfers", "ls", "--json").stdout)["transfers"]}
+
+
+def begin(*args):
+    done = run("-S", "box", "transfers", *args[:1], "--json", *args[1:])
+    if done.returncode:
+        return done.stderr.strip()
+    return json.loads(done.stdout)
+
+
+def until(test, limit=40):
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        got = test()
+        if got:
+            return got
+        time.sleep(0.1)
+    return test()
+
+
+def ended(t):
+    def look():
+        with open(t["file"]) as f:
+            now = json.load(f)
+        return now if now["state"] != "running" else None
+    return until(look) or {"state": "still running", "error": None, "paths": []}
+
+
+def put(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def left():
+    return [os.path.join(top, n) for top, folders, _ in os.walk(D) for n in folders if n.startswith(".rex-cp.")]
+
+
+def screen(terminal):
+    return subprocess.run(["dcore", "read", terminal], env=ENV, capture_output=True, text=True).stdout
+
+
+WORK = D + "/farhome/work"
+try:
+    # one that a command starts by itself takes the login's environment, and with it the real ssh
+    started = subprocess.run(["dcore", "server", "start", "--json"], env=ENV, capture_output=True, text=True)
+    pid = json.loads(started.stdout)["pid"]
+    if os.path.isdir("/proc") and ("DC_SSH=" + D + "/bin/ssh").encode() not in read(f"/proc/{pid}/environ").split(b"\0"):
+        sys.exit("the core does not have the stand-in ssh")
+    far = {**ENV, "HOME": D + "/farhome", "PATH": f"{D}/far:{ENV['PATH']}", "DC_SESSION": "peer"}
+    subprocess.run(["dcore", "server", "start"], env=far, capture_output=True)
+    added = run("hosts", "add", "box", "ssh://me@box.example")
+    check("the other machine is there", added.returncode == 0, added.stderr)
+
+    big = put(D + "/here/data set.bin", os.urandom(1 << 20) * 23 + b"end")
+    t = begin("send", "--to", "~/work", big)
+    check("it goes on in the background", isinstance(t, dict) and t["state"] == "running" and t["machine"] == "box", t)
+    t = ended(t)
+    check("a file of 23 MB arrives", t["state"] == "done" and t["paths"] == [WORK + "/data set.bin"] and read(t["paths"][0]) == read(big), t)
+    check("and says how much of it", t["done"] == t["total"] > 23 << 20, t)
+    again = ended(begin("send", "--to", "~/work", big))
+    check("a second one gets a number", again["paths"] == [WORK + "/data set-2.bin"] and len(os.listdir(WORK)) == 2, again)
+
+    tree = D + "/here/-r site"
+    put(tree + "/a/line\nbreak", b"1")
+    put(tree + "/it's \"q\"", b"2")
+    os.symlink("a/line\nbreak", tree + "/link")
+    os.symlink("/nowhere", tree + "/broken")
+    os.mkfifo(tree + "/pipe")
+    for want in ("-r site", "-r site-2"):
+        t = ended(begin("send", "--to", WORK, tree))
+        to = f"{WORK}/{want}"
+        check(f"a folder arrives as {want}", t["paths"] == [to] and sorted(os.listdir(to)) == ["a", "broken", "it's \"q\"", "link"]
+              and read(to + "/a/line\nbreak") == b"1" and os.readlink(to + "/link") == "a/line\nbreak" and os.readlink(to + "/broken") == "/nowhere", t)
+    os.symlink("/nowhere", WORK + "/taken.txt")
+    t = ended(begin("send", "--to", "~/work", put(D + "/here/taken.txt", b"new")))
+    check("a dead link in the way stays", t["paths"] == [WORK + "/taken-2.txt"] and os.readlink(WORK + "/taken.txt") == "/nowhere", t)
+    os.symlink(big, D + "/here/shortcut")
+    t = ended(begin("send", "--to", "~/work", D + "/here/shortcut", put(D + "/here/.env", b"x")))
+    check("a link is followed, and two go at once", t["paths"] == [WORK + "/shortcut", WORK + "/.env"] and not os.path.islink(WORK + "/shortcut"), t)
+    check("nothing hidden is left there", left() == [], left())
+
+    check("a name with a line break is refused", "cannot be typed" in str(begin("send", put(D + "/here/two\nlines", b"x"))))
+    check("so is a missing file", "no such file" in str(begin("send", D + "/here/none")))
+    check("and a machine nobody knows", run("-S", "nowhere", "transfers", "send", big).returncode == 3)
+
+    # typed into a terminal there
+    made = subprocess.run(["dcore", "run", "--bg", "--on", "box", "--json", "--", "sh", "-c", "cd work; PS1='> ' exec sh -i"], env=ENV, capture_output=True, text=True)
+    address = (json.loads(made.stdout or "{}") or {}).get("address")
+    check("a terminal there", bool(address), made.stderr + made.stdout)
+    if address:
+        t = ended(begin("send", "--to", "~/work", "--type", address, put(D + "/here/it's $(x).txt", b"x")))
+        shown = until(lambda: "it" in screen(address) and screen(address), 5)
+        check("its path is typed, quoted for a shell", t["typed"] and r"work/it\'s\ \$\(x\).txt" in shown.replace("\n", ""), (t, shown))
+        check("and not run", "not found" not in shown and shown.count("> ") == 1, shown)
+        t = ended(begin("send", "--drop", "--to", "~/work", "--type", address, put(D + "/here/shot one.png", b"p" * 70000)))
+        check("a small dropped file is kept beside the terminal", t["state"] == "done" and t["typed"] and "/files/" in t["paths"][0] and os.path.getsize(t["paths"][0]) == 70000
+              and not os.path.exists(WORK + "/shot one.png"), t)
+        t = ended(begin("send", "--drop", "--to", "~/work", "--type", address, put(D + "/here/large.bin", b"p" * (8 * 1024 * 1024 + 1)), D + "/here/shot one.png"))
+        check("a large one goes to the folder, and those with it", t["state"] == "done" and sorted(os.path.dirname(p) for p in t["paths"]) == [WORK, WORK], t)
+        t = ended(begin("send", "--to", "~/work", "--type", address.replace("t", "t9"), D + "/here/.env"))
+        check("a terminal that is gone does not fail the copy", t["state"] == "done" and not t["typed"], t)
+
+    # stopped, full
+    before = sorted(os.listdir(WORK))
+    flag("slow", True)
+    t = begin("send", "--to", "~/work", big)
+    until(lambda: listed().get(t["id"], {}).get("done"))
+    check("it says how far it is", 0 < listed()[t["id"]]["done"] < listed()[t["id"]]["total"], listed())
+    check("stop ends it", run("transfers", "stop", t["id"]).returncode == 0 and t["id"] not in listed())
+    check("and leaves nothing there", sorted(os.listdir(WORK)) == before and left() == [], (os.listdir(WORK), left()))
+
+    flag("slow", False)
+
+    before = sorted(os.listdir(WORK))
+    flag("full", True)
+    t = ended(begin("send", "--to", "~/work", big))
+    flag("full", False)
+    check("a full disk is said", t["state"] == "failed" and "No space left" in t["error"], t)
+    check("and leaves nothing either", sorted(os.listdir(WORK)) == before and left() == [], left())
+    run("transfers", "stop", t["id"])
+    check("an ended one can be taken off the list", t["id"] not in listed())
+    os.chmod(put(D + "/here/secret/key", b"x"), 0)
+    if os.geteuid():
+        t = ended(begin("send", D + "/here/secret"))
+        check("a file that cannot be read stops it", t["state"] == "failed" and "Permission denied" in t["error"], t)
+
+    # and back
+    if hasattr(tarfile, "tar_filter"):
+        for want in ("data set.bin", "data set-2.bin"):
+            t = ended(begin("get", "--from", "~/work", "--to", D + "/got", "data set.bin"))
+            check(f"a file comes back as {want}", t["paths"] == [f"{D}/got/{want}"] and read(t["paths"][0]) == read(big), t)
+        t = ended(begin("get", "--to", D + "/got", WORK + "/-r site", "~/work/.env"))
+        check("a folder and a file", t["paths"] == [D + "/got/-r site", D + "/got/.env"] and os.readlink(D + "/got/-r site/broken") == "/nowhere", t)
+        t = ended(begin("get", "--from", "~/work", "none.txt"))
+        check("one that is not there", t["state"] == "failed" and "no such file" in t["error"], t)
+        before = sorted(os.listdir(D + "/got"))
+        flag("slow", True)
+        t = begin("get", "--from", "~/work", "--to", D + "/got", "data set.bin")
+        until(lambda: listed().get(t["id"], {}).get("done"))
+        check("it was still on its way", listed().get(t["id"], {}).get("state") == "running")
+        run("transfers", "stop", t["id"])
+        flag("slow", False)
+        check("stop leaves nothing here or there", sorted(os.listdir(D + "/got")) == before and left() == [], left())
+    else:
+        print("note: this python cannot copy from a machine, those checks are left out")
+    flag("slow", True)
+    t = begin("send", "--to", "~/work", big)
+    until(lambda: listed().get(t["id"], {}).get("done"))
+    flag("off", True)
+    with open(D + "/lines") as f:
+        for pid in f.read().split():
+            try:
+                os.kill(int(pid), 15)
+            except OSError:
+                pass
+    waits = until(lambda: listed()[t["id"]]["waits"], 30)
+    check("a lost line is waited for", bool(waits), listed()[t["id"]])
+    flag("off", False)
+    flag("slow", False)
+    t = ended(t)
+    check("and the copy goes on whole", t["state"] == "done" and read(t["paths"][0]) == read(big), t)
+finally:
+    for session in ("tr", "peer"):
+        subprocess.run(["dcore", "server", "stop"], env={**ENV, "DC_SESSION": session}, capture_output=True, timeout=30)
+    subprocess.run(["chmod", "-R", "u+rwX", D])
+    shutil.rmtree(D, ignore_errors=True)
+sys.exit(1 if failed else 0)

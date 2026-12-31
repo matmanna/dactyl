@@ -7,6 +7,8 @@ import { endedText, endedWith, paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
 import { askClose } from "./dactyl-close.js";
 import { wasDismissed } from "./dactyl-popup.js";
+import { headAt } from "./dactyl-drops.js";
+import { transfers, headLine } from "./dactyl-transfers.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
@@ -52,6 +54,7 @@ export default class DactylPaneHeader extends View {
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const ended = endedWith(terminals().find((x) => x.address === p.terminal));
     const st = ended === null ? p.status : null;
+    const moving = transfers().filter((x) => x.state === "running" && x.terminal && x.terminal === p.terminal).pop();
     const loc = p.page ? "" : tilde(p.cwd, home());
     const menu = () => {
       const b = this.menuAt;
@@ -70,9 +73,15 @@ export default class DactylPaneHeader extends View {
       .text_size(12.5)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
+      .on_window_mouse_move((e) => headAt(pane, e))
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .child(div().flex_1().truncate().text_color(t.dim).child(loc ? `${loc}${p.branch ? " · " + p.branch : ""}` : ""))
+      .when(Boolean(moving), (el) => el.child(div().id(`dh-f-${pane}`).flex_none().truncate().max_w(320).px(6).py(2).rounded(5).text_size(11.5).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", (e, cx) => { this.filesAt = e.bounds; this.filesWereOpen = wasDismissed("dactyl-files"); cx.stop_propagation(); })
+        .on_click((_e, cx) => { cx.stop_propagation(); if (!this.filesWereOpen) openOverlay({ mod: "dactyl-files", kind: "popup", frame: "none", width: 380, at: below(this.filesAt, 380, "right"), props: { pane } }); })
+        .child(headLine(moving))))
       .when(st === "working" || p.page === "loading", (el) => el.child(spinner(t)))
       .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
