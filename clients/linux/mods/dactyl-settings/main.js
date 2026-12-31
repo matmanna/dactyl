@@ -23,11 +23,9 @@ import { blockListRows, blockSettingRows, showBlock } from "./rows-blocks.js";
 import { pluginListRows, pluginPageRows, isPluginPage, loadPluginRows } from "./rows-plugins.js";
 import { blocks, loadBlocks } from "./dactyl-blockopen.js";
 import { plugins, unread } from "./dactyl-plugins.js";
-import { SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, navItems, withPath } from "./model.js";
+import { TILE, SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, fitted, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
 
-const NARROW = 600;
-const TILE = 100;
 const UNREAD_MS = 1000;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
 const settingsFile = () => `${appHome()}/settings.json`;
@@ -56,6 +54,7 @@ export default class DactylSettings extends View {
     this.person = {};
     this.themeNow = {};
     this.columns = 5;
+    this.wide = 0;
     this.column = 0;
     this.choice = null;
     this.version = undefined;
@@ -623,7 +622,18 @@ export default class DactylSettings extends View {
       .when(!last && !choice, (e) => e.child(div().mx(12).h(1).flex_none().bg(t.border)));
   }
 
+  // zoom can change while the card keeps its size in the window
+  fit() {
+    if (!this.wide) return false;
+    const { narrow, columns } = fitted(this.wide, Number(settings()?.zoom) || 1);
+    const changed = narrow !== this.narrow || columns !== this.columns;
+    this.narrow = narrow;
+    this.columns = columns;
+    return changed;
+  }
+
   render(cx) {
+    this.fit();
     if (this.cut) this.lost = true;
     this.cut = true;
     const t = onPopover(theme());
@@ -682,9 +692,8 @@ export default class DactylSettings extends View {
       .border(1).border_color(t.border).shadow_xl().overflow_hidden()
       .on_mouse_down_out(() => this.dismiss())
       .on_size_change((size, cx) => {
-        const narrow = size.width < NARROW;
-        const columns = Math.max(1, Math.floor((size.width - (narrow ? 0 : 172) - 36) / (TILE + 4)));
-        if (narrow !== this.narrow || columns !== this.columns) { this.narrow = narrow; this.columns = columns; cx.notify(); }
+        this.wide = size.width;
+        if (this.fit()) cx.notify();
       })
       .child(side)
       .child(body);
