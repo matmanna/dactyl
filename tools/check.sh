@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# the checks ci runs: tools/check.sh [all | syntax | mods | bench | install | site | compat | core | window]...
+# the checks ci runs: tools/check.sh [all | syntax | mods | browser | bench | install | site | compat | core | window]...
 # with no name: all but compat, core and window. compat needs luajit and a dactyl-core (DACTYL_CORE=/path, or it builds core/)
 # compat-cli, compat-fast, compat-lua and compat-serve are the four parts of compat
 # core is dactyl-core's own format, lint and tests, and needs zig. window opens the real window and needs
@@ -15,9 +15,10 @@ syntax() {
     bash -n "$f"
   done
   for f in agents/resume/*.py bench/*.py bench/lua/*.py brand/tools/*.py clients/linux/setup/*.py clients/linux/tools/*.py clients/linux/browser/*.py clients/linux/browser/dactyl-browser \
-    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/*.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/weblinks.py compat/rex-cli/pagestart.py compat/rex-cli/rexremote.py compat/rex-bridge/rex*.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/sendagent.py compat/rex-cli/paneapi.py compat/rex-cli/test_agent_pane.py compat/rex-cli/test_pi_omp.py compat/rex-cli/pluginmanager.py compat/rex-cli/test_plugins.py compat/rex-cli/test_cache.py compat/rex-cli/test_weblinks.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py compat/acceptance/*.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/sshforward.py compat/rex-cli/test_forward.py compat/rex-cli/test_fast.py services/install/test-windows.py services/install/test-windows-real.py services/install/test-macos-parts.py services/install/macos/needs.py; do
+    compat/rex-bridge/dactyl-rex compat/rex-cli/rex compat/rex-cli/dactyl compat/rex-lua/dactyl-lua compat/rex-lua/dactyl-block compat/rex-lua/*.py compat/rex-cli/rexskill.py compat/rex-cli/rexapps.py compat/rex-cli/weblinks.py compat/rex-cli/pagestart.py compat/rex-cli/rexremote.py compat/rex-bridge/rex*.py compat/rex-cli/appaccess.py compat/rex-cli/agentprompts.py compat/rex-cli/sendagent.py compat/rex-cli/paneapi.py compat/rex-cli/test_agent_pane.py compat/rex-cli/test_pi_omp.py compat/rex-cli/pluginmanager.py compat/rex-cli/test_plugins.py compat/rex-cli/test_cache.py compat/rex-cli/test_weblinks.py compat/rex-serve/rex compat/rex-serve/dactyl-rexd compat/survive/test.py compat/acceptance/*.py services/bridge/*.py compat/rex-cli/machinecp.py compat/rex-cli/sshforward.py compat/rex-cli/test_forward.py compat/rex-cli/test_fast.py services/install/test-windows.py services/install/test-windows-real.py services/install/test-macos-parts.py services/install/macos/needs.py tools/changed.py tools/test_changed.py; do
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
   done
+  python3 -B tools/test_changed.py
 }
 
 mods() {
@@ -77,6 +78,9 @@ mods() {
   python3 -B agents/resume/test.py
   python3 -B compat/rex-lua/tests/macos.py
   python3 -B compat/rex-cli/test_weblinks.py
+}
+
+browser() {
   python3 -B clients/linux/browser/test.py
   python3 -B clients/linux/browser/test_config.py
   # skips itself where no chromium is installed
@@ -172,10 +176,10 @@ window() {
   bash clients/linux/tools/test-real-window.sh ${DACTYL_WINDOW_OUT:+"$DACTYL_WINDOW_OUT"}
 }
 
-[ $# -gt 0 ] || set -- syntax mods bench install site
-[ "$*" != all ] || set -- syntax mods bench install site compat
+[ $# -gt 0 ] || set -- syntax mods browser bench install site
+[ "$*" != all ] || set -- syntax mods browser bench install site compat
 for name in "$@"; do
-  case $name in syntax | mods | bench | install | site | compat | compat-cli | compat-fast | compat-lua | compat-serve | core | window) ;; *) echo "no check called $name" >&2; exit 2 ;; esac
+  case $name in syntax | mods | browser | bench | install | site | compat | compat-cli | compat-fast | compat-lua | compat-serve | core | window) ;; *) echo "no check called $name" >&2; exit 2 ;; esac
 done
 for name in "$@"; do
   echo "== $name"
