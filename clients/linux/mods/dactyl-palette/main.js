@@ -7,7 +7,7 @@ import {
 } from "herdr";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
-import { eachOnce, paneLabel } from "./dactyl-bar.js";
+import { eachOnce, folderName, paneLabel } from "./dactyl-bar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -47,7 +47,6 @@ const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
 const sorted = (value) => JSON.stringify(value, (_k, v) => (isObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
 const actionId = (name, args) => `cmd:${name}:${sorted(args ?? {})}`;
 const titleCase = (s) => s.replace(/[-_]+/g, " ").replace(/(^|\s)([a-z])/g, (_m, a, b) => a + b.toUpperCase());
-const baseName = (path) => String(path ?? "").split("/").filter(Boolean).pop() ?? "";
 
 async function loadDisk() {
   const root = appHome();
@@ -187,13 +186,13 @@ function placeEntries(list) {
   const all = panes().map(asBlock);
   for (const s of eachOnce(spaces())) {
     const tabs = s.tabs ?? [];
-    const words = [s.branch, baseName(s.folder), s.machine];
+    const words = [s.branch, folderName(s.folder), s.machine];
     const shown = tabs.find((t) => t.active) ?? tabs[0];
     const lead = (tab) => {
       const mine = all.filter((p) => p.tab === tab?.id && !p.mod);
       return { mine, pane: mine.find((p) => p.focused) ?? mine[0] };
     };
-    const describe = (mine) => mine.flatMap((p) => [p.name, p.title, p.program?.name, baseName(p.cwd), p.branch]);
+    const describe = (mine) => mine.flatMap((p) => [p.name, p.title, p.program?.name, folderName(p.cwd), p.branch]);
     const first = lead(shown);
     list.push({
       id: `space:${s.id}`, scope: "place", group: "Sessions", title: s.name || "session",
@@ -216,7 +215,7 @@ function placeEntries(list) {
       for (const p of mine) {
         list.push({
           id: `pane:${p.pane}`, scope: "place", group: "Sessions", title: paneLabel(p),
-          where: `${s.name || "session"} / ${t.name || "tab"} / pane`, topics: [], words: [p.program?.name, baseName(p.cwd), p.branch],
+          where: `${s.name || "session"} / ${t.name || "tab"} / pane`, topics: [], words: [p.program?.name, folderName(p.cwd), p.branch],
           program: paneProgram(p), icon: true, steps: [...go, ["pane.focus", { pane: p.pane }]],
         });
       }

@@ -6,6 +6,7 @@ import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, 
 import { onlyHere } from "./dactyl-worktree-work.js";
 import { git, STATUS, readPrograms, checkoutPrograms, branchPrograms } from "./dactyl-git.js";
 import { runningName, listed } from "./dactyl-close.js";
+import { tilde } from "./dactyl-bar.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
@@ -436,7 +437,7 @@ export default class DactylWorktrees extends View {
     });
     const picked = rows[this.sel];
     const path = !picked ? "" : picked.kind === "open" ? picked.w.path : folderFor(this.worktrees[0].path, picked.branch.name, this.base);
-    const short = this.home && path.startsWith(`${this.home}/`) ? `~${path.slice(this.home.length)}` : path;
+    const short = tilde(path, this.home);
     const under = picked ? (this.machine ? `${this.machine}: ` : "") + short : this.busy || this.problem;
     return this.appear.on(v_flex().id("dactyl-worktrees")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)

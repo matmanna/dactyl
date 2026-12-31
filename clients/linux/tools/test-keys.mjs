@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "../shared/dactyl-nav.js";
 import { Grid, CopyMode, keyToken, move, search, findChar } from "../mods/dactyl-copy-mode/motions.js";
 import { scoreEntry } from "../shared/dactyl-match.js";
-import { tilde } from "../shared/dactyl-bar.js";
+import { folderName, tilde } from "../shared/dactyl-bar.js";
 import { shellQuote, typable, splitTyped, parseLs, order } from "../mods/dactyl-go/paths.js";
 import { eq, fakeHost, finish } from "./harness.mjs";
 
@@ -194,6 +194,15 @@ eq("a word is not a path", splitTyped("main", "/home/u", "/w"), null);
 eq("home is unknown", splitTyped("~/x", "", "/w"), null);
 eq("ls output", parseLs("src/\nREADME.md\n./\n"), [{ name: "src", dir: true }, { name: "README.md", dir: false }]);
 eq("home shown as a tilde", tilde("/home/u/projects", "/home/u"), "~/projects");
+const on = (home, ...paths) => paths.map((p) => tilde(p, home));
+eq("only home and what is in it", on("/home/u", "/home/u", "/home/u/a/b", "/home/u2/a", "/home", "/home/u\\a", "/HOME/u/a"), ["~", "~/a/b", "/home/u2/a", "/home", "/home/u\\a", "/HOME/u/a"]);
+eq("macos", on("/Users/u", "/Users/u/Library/x"), ["~/Library/x"]);
+eq("windows", on("C:\\Users\\A Person", "C:\\Users\\A Person", "C:\\Users\\A Person\\dactyl", "C:\\Users\\A Person\\a\\b", "C:\\Users\\A Person2\\a", "D:\\work"),
+  ["~", "~\\dactyl", "~\\a\\b", "C:\\Users\\A Person2\\a", "D:\\work"]);
+eq("windows, as git and other programs write it", on("C:\\Users\\u", "C:/Users/u/dactyl", "c:\\users\\U\\dactyl"), ["~/dactyl", "~\\dactyl"]);
+eq("a folder of a linux machine in a window on windows", on("C:\\Users\\u", "/home/u/a"), ["/home/u/a"]);
+eq("no home or no folder", [tilde("/a", ""), tilde("C:\\a", ""), tilde(null, "/home/u"), tilde("", "C:\\Users\\u")], ["/a", "C:\\a", "", ""]);
+eq("a folder's name", ["/home/u/dactyl", "/home/u/dactyl/", "/home/u/a\\b", "C:\\Users\\u\\dactyl", "C:/Users/u/dactyl", "\\\\server\\share\\a", "/", null].map(folderName), ["dactyl", "dactyl", "a\\b", "dactyl", "dactyl", "a", "", ""]);
 const files = ["clients/linux/keys.json", "site/content/docs/keys.mdx", "docs/keybinds.md", "@types/node/index.d.ts"].map((p) => ({ id: p, title: p }));
 eq("fuzzy match on a file name", order("keys.json", files, scoreEntry)[0].e.title, "clients/linux/keys.json");
 eq("a query starting with @ is not a scope", order("@types", files, scoreEntry)[0]?.e.title, "@types/node/index.d.ts");

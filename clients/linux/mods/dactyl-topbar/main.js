@@ -22,7 +22,7 @@ import { SelectionWatch } from "./dactyl-selection.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
-import { tabsInBar } from "./dactyl-bar.js";
+import { folderName, tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
@@ -283,7 +283,7 @@ export default class DactylTopbar extends View {
     const here = thisComputer(cx);
     const rexId = serverIdOf(active);
     const machineName = (m) => (rexId ? serverName(rexId) : m ? m : here.pending ? "" : here.laptop ? "This laptop" : "This computer");
-    const project = active?.name ?? (active?.folder ? active.folder.split("/").pop() : "session");
+    const project = active?.name ?? (active?.folder ? folderName(active.folder) : "session");
     const inBar = tabsInBar({
       always: layoutOptions().bar_tabs === "always",
       shown: sidebarShown(),
