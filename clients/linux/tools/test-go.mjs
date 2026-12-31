@@ -95,6 +95,8 @@ check("an empty folder has none", (await list(folder("empty", []))).length === 0
   }
   const [seen, names] = started(() => list(repo));
   check("nor does insert path, which lists the repository", same((await names).sort(), ["one.txt", "two.txt"]) && !seen);
+  writeFileSync(join(repo, "caf\u00e9 \"two\".txt"), "");
+  check("a name with other letters or quotes is itself", (await list(repo)).includes("caf\u00e9 \"two\".txt"));
   const direct = [...readdirSync(`${here}shared`).filter((f) => f !== "dactyl-git.js").map((f) => `shared/${f}`), ...readdirSync(`${here}mods`).flatMap((m) => readdirSync(`${here}mods/${m}`).map((f) => `mods/${m}/${f}`))]
     .filter((f) => f.endsWith(".js") && /exec\("git"/.test(readFileSync(here + f, "utf8")));
   check("every mod goes through that one helper", direct.length === 0);

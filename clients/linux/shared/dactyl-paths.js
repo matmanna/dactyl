@@ -1,7 +1,8 @@
 // a windows path begins with a drive or with \\, and git writes it with /. a backslash is part of a name anywhere else
 export const windowsPath = (path) => /^([A-Za-z]:[\\/]|\\\\)/.test(path ?? "");
-export const comparable = (path) => path.replace(/\//g, "\\").toLowerCase();
-export const native = (path) => (windowsPath(path) ? path.replace(/\//g, "\\") : path);
+export const comparable = (path) => backslashed(path).toLowerCase();
+export const backslashed = (path) => path.replace(/\//g, "\\");
+export const native = (path) => (windowsPath(path) ? backslashed(path) : path);
 const slashed = (path) => (windowsPath(path) ? path.replace(/\\/g, "/") : path);
 
 export const isAbsolute = (path, windows) => (windows ? windowsPath(path) : path.startsWith("/"));
@@ -9,7 +10,8 @@ export const samePath = (a, b) => (windowsPath(a) && windowsPath(b) ? comparable
 
 export function within(folder, path) {
   const [f, p, sep] = windowsPath(folder) ? [comparable(folder), comparable(path ?? ""), "\\"] : [folder, String(path ?? ""), "/"];
-  return p === f || p.startsWith(`${f}${sep}`);
+  // the top of a drive ends with its separator already
+  return p === f || p.startsWith(f.endsWith(sep) ? f : `${f}${sep}`);
 }
 
 export function joinPath(dir, name) {
@@ -38,11 +40,23 @@ export function shellQuote(path) {
 
 const POWERSHELL = /^(pwsh|powershell)$/i;
 const UNIX_SHELL = /^(ba|z|fi|da|k)?sh$/i;
+const CMD = /^cmd$/i;
 const SAFE_ON_WINDOWS = /^[A-Za-z0-9_.\\][A-Za-z0-9_.\\:~+-]*$/;
+// these read \U in the quotes of cmd as a character
+const QUOTED = {
+  nu: (path) => (path.includes("'") ? `"${path.replace(/\\/g, "\\\\")}"` : `'${path}'`),
+  elvish: (path) => `'${path.replace(/'/g, "''")}'`,
+  // a raw string cannot end with a backslash
+  xonsh: (path) => { const p = path.replace(/([^:])\\+$/, "$1"); return p.endsWith("\\") ? p : p.includes("'") ? `r"${p}"` : `r'${p}'`; },
+};
 
 // shell: the program that reads it, by name. one that is no shell gets the quotes of cmd
 export function windowsQuote(path, shell = "") {
+  // git can list one from another system, and it would end the quotes
+  if (path.includes('"')) throw new Error('Windows has no path with " in it');
   if (UNIX_SHELL.test(shell)) return shellQuote(path);
+  const quoted = QUOTED[shell.toLowerCase()];
+  if (quoted) return quoted(path);
   if (SAFE_ON_WINDOWS.test(path)) return path;
   // powershell ends a quoted text at a curly quote too
   return POWERSHELL.test(shell) ? `'${path.replace(/['\u2018-\u201b]/g, "$&$&")}'` : `"${path}"`;
@@ -53,12 +67,20 @@ export function windowsCd(path, shell = "") {
   if (UNIX_SHELL.test(shell)) return `cd -- ${quoted}`;
   // [ and ] are a pattern in a path that is not said to be literal
   if (POWERSHELL.test(shell)) return `cd -LiteralPath ${quoted}`;
-  return /^cmd$/i.test(shell) ? `cd /d ${quoted}` : `cd ${quoted}`;
+  return CMD.test(shell) ? `cd /d ${quoted}` : `cd ${quoted}`;
 }
 
 // a terminal acts on control characters even inside quotes, and a file name may hold them
 export function typable(path) {
   return !/[\x00-\x1f\x7f-\x9f]/.test(path);
+}
+
+// why a path is not typed into a terminal, or ""
+export function notTyped(path, windows = false, shell = "") {
+  if (!typable(path)) return "Its name holds control characters.";
+  if (!windows) return "";
+  if (path.includes('"')) return 'Its name holds a ", which no path has on Windows.';
+  return CMD.test(shell) && /%[^%]+%/.test(path) ? "cmd would replace the part of its name between the % signs." : "";
 }
 
 const resolved = (path, sep) => {

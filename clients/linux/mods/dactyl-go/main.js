@@ -3,7 +3,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
 import { uniq, order } from "./paths.js";
-import { shellQuote, windowsQuote, windowsCd, typable, isAbsolute, joinPath, splitTyped } from "./dactyl-paths.js";
+import { shellQuote, windowsQuote, windowsCd, notTyped, backslashed, isAbsolute, joinPath, splitTyped } from "./dactyl-paths.js";
 import { onWindows, listFolder, filesBelow } from "./dactyl-host.js";
 import { tilde } from "./dactyl-bar.js";
 import { git } from "./dactyl-git.js";
@@ -108,8 +108,8 @@ export default class DactylGo extends View {
       const opts = { cwd: this.cwd, on, timeout: 8000 };
       let found = [];
       try {
-        const r = await git(["ls-files", "--cached", "--others", "--exclude-standard"], opts);
-        if (r.code === 0) found = lines(r.stdout);
+        const r = await git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"], opts);
+        if (r.code === 0) found = r.stdout.split("\0").filter(Boolean);
       } catch {}
       if (!found.length) {
         try {
@@ -117,7 +117,7 @@ export default class DactylGo extends View {
             : lines((await exec("sh", ["-c", FIND], opts)).stdout).map((p) => p.replace(/^\.\//, "")).filter((p) => p !== ".");
         } catch {}
       }
-      this.base = found.slice(0, MAX_FILES).map((p) => (this.windows ? p.replace(/\//g, "\\") : p)).map((p) => ({ id: p, title: p, path: p }));
+      this.base = found.slice(0, MAX_FILES).map((p) => (this.windows ? backslashed(p) : p)).map((p) => ({ id: p, title: p.replace(/[\x00-\x1f\x7f-\x9f]/g, "?"), path: p }));
     }
   }
 
@@ -151,7 +151,7 @@ export default class DactylGo extends View {
   }
 
   find(typed, inside) {
-    if (!typed) return order(this.windows ? this.query.replace(/\//g, "\\") : this.query, this.base, scoreEntry);
+    if (!typed) return order(this.windows ? backslashed(this.query) : this.query, this.base, scoreEntry);
     const where = tilde(typed.dir, this.home);
     const entries = inside.filter((x) => x.dir || this.kind === "path")
       .map((x) => ({ id: joinPath(typed.dir, x.name), title: x.dir ? x.name + this.sep() : x.name, path: joinPath(typed.dir, x.name), dir: x.dir, where }));
@@ -171,8 +171,9 @@ export default class DactylGo extends View {
       run("space.new", { machine: e.machine });
       return;
     }
-    if (!typable(e.path) && !(this.kind === "dir" && !(this.shell && this.terminal))) {
-      notify({ title: "Path not typed", body: "Its name holds control characters.", level: "error" });
+    const no = this.kind === "dir" && !(this.shell && this.terminal) ? "" : notTyped(e.path, this.windows, this.reader);
+    if (no) {
+      notify({ title: "Path not typed", body: no, level: "error" });
       return;
     }
     if (this.kind === "dir") {
