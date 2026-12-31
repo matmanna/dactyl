@@ -3,7 +3,9 @@
 a copy is gathered in a hidden folder beside its destination and moved into place once all of it is there
 """
 import base64
+import contextlib
 import os
+import re
 import shutil
 import stat
 import tarfile
@@ -33,7 +35,7 @@ home() {
 }
 '''
 
-# DEST COUNT -> folder, name (empty: DEST is a folder), a hidden folder on the same disk
+# DEST COUNT -> folder, name (empty: DEST is a folder), the nearest folder that is there
 BEGIN = HOME + r'''
 home "$1"
 case $at in */) into=1 ;; *) into= ;; esac
@@ -46,9 +48,14 @@ while [ ! -d "$near" ]; do
   [ -e "$near" ] && { echo "$near is not a directory" >&2; exit 1; }
   near=$(dirname -- "$near")
 done
-stage=$(mktemp -d "$near/.rex-cp.XXXXXX") && echo '*' >"$stage/.gitignore" && : >"$stage/tar" || exit 1
-printf '%s\0%s\0%s\0' "$folder" "$name" "$stage"
+near=$(cd -P -- "$near" && pwd && echo x) || exit 1
+printf '%s\0%s\0%s\0' "$folder" "$name" "${near%??}"
 '''
+
+TEMPORARY = 'near=$(cd -P -- "${TMPDIR:-/tmp}" && pwd && echo x) || exit 1; printf %s "${near%??}"'
+
+# STAGE
+MAKE = 'umask 077; mkdir -- "$1" && echo "*" >"$1/.gitignore" && : >"$1/tar"'
 
 # wc reads the whole file on some systems
 SIZE = r'''
@@ -127,10 +134,10 @@ for name do
 done
 '''
 
-# RECURSIVE PATTERN... -> a hidden folder, then d or f, a name and its archive's size for each thing found. their archives are 1, 2, 3...
+# STAGE RECURSIVE PATTERN... -> d or f, a name and its archive's size for each thing found. their archives are 1, 2, 3...
 GATHER = HOME + SIZE + r'''
-deep=$1
-shift
+stage=$1 deep=$2
+shift 2
 left=$#
 while [ "$left" -gt 0 ]; do
   home "$1"
@@ -149,12 +156,10 @@ for f do
   if [ -d "$f" ]; then [ -n "$deep" ] || { echo "$f is a directory (use -r)" >&2; exit 2; }
   elif [ ! -f "$f" ]; then echo "$f is not a file or a directory" >&2; exit 1; fi
 done
-stage=$(mktemp -d "${TMPDIR:-/tmp}/.rex-cp.XXXXXX") || exit 1
 trap 'rm -rf "$stage"' EXIT
 # what ends this one signals its rm too
 trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM
 n=0
-printf '%s\0' "$stage"
 for f do
   n=$((n + 1))
   if [ -d "$f" ]; then
@@ -173,9 +178,16 @@ trap - EXIT
 # STAGE N SKIP COUNT, the last two in blocks
 PART = 'dd if="$1/$2" bs=65536 skip="$3" count="$4" 2>/dev/null'
 # what a stopped copy still had running there can write for a moment
+# STAGE. ends well only when it is gone
 CLEAN = FOLDERS + '''
-case $1 in */.rex-cp.*) ;; *) exit ;; esac
-for n in 1 2 3 4 5; do wipe "$1"; [ -e "$1" ] || exit 0; sleep 1; done'''
+LC_ALL=C name=${1##*/}
+hex=${name#.rex-cp.}
+case $hex in *[!0-9a-f]*) exit 2 ;; esac
+[ "$name" = ".rex-cp.$hex" ] && [ "${#hex}" -eq 16 ] && [ ! -L "$1" ] || exit 2
+case $1 in *//* | */./* | */../*) exit 2 ;; /*) ;; *) exit 2 ;; esac
+for n in 1 2 3 4 5; do wipe "$1"; [ -e "$1" ] || exit 0; sleep 1; done
+exit 1'''
+OURS = re.compile(r"/(?:.*/)?\.rex-cp\.[0-9a-f]{16}", re.S)
 
 
 def named(*names):
@@ -188,9 +200,10 @@ def named(*names):
 
 
 class Machine:
-    def __init__(self, call, name, again=None):
-        """again(error, tries) waits and returns True when a step that can be repeated should be"""
-        self.call, self.name, self.again = call, name, again
+    def __init__(self, call, name, again=None, holds=lambda stage: None):
+        """again(error, tries) waits and returns True when a step that can be repeated should be. holds(stage) is
+        told of a hidden folder before it is made there, and holds(None) once it is gone"""
+        self.call, self.name, self.again, self.holds = call, name, again, holds
 
     def repeat(self, script, *args, data=None, timeout=600):
         tries = 0
@@ -217,11 +230,26 @@ class Machine:
             raise CopyError(f"{self.name}: the answer was cut short")
         return base64.b64decode(done.get("stdout") or "")
 
-    def clean(self, stage):
+    @contextlib.contextmanager
+    def stage(self, near):
+        path = near.rstrip("/") + "/" + PREFIX + os.urandom(8).hex()
         try:
+            self.holds(path)
+            self.run(MAKE, path)
+            yield path
+        finally:
+            if self.clean(path):
+                self.holds(None)
+
+    def clean(self, stage):
+        """whether it is gone"""
+        try:
+            if not OURS.fullmatch(stage):
+                return False
             self.run(CLEAN, stage)
+            return True
         except Exception:
-            pass
+            return False
 
 
 class Pace:
@@ -296,9 +324,9 @@ def owned_by_nobody(member):
 def upload(machine, sources, dest, progress, keep=False, placing=lambda: None):
     """progress(text, bytes so far, bytes in all). keep gives a name that is taken there a number instead of
     replacing what has it. placing() is called once nothing may stop the copy any more"""
-    folder, name, stage = (p.decode("utf-8", "surrogateescape")
-                           for p in machine.run(BEGIN, dest, str(len(sources))).split(b"\0")[:3])
-    try:
+    folder, name, near = (p.decode("utf-8", "surrogateescape")
+                          for p in machine.run(BEGIN, dest, str(len(sources))).split(b"\0")[:3])
+    with machine.stage(near) as stage:
         names = [name or base(src) for src in sources]
         if len(set(names)) != len(names):
             raise CopyError("two sources have the same name")
@@ -325,8 +353,6 @@ def upload(machine, sources, dest, progress, keep=False, placing=lambda: None):
             names = [n.decode("utf-8", "surrogateescape") for n in machine.run(PLACE, stage, folder, *names).split(b"\0")[:-1]]
         else:
             machine.run(FINISH, stage, folder, *names)
-    finally:
-        machine.clean(stage)
     return [os.path.join(folder, n) for n in names]
 
 
@@ -360,43 +386,45 @@ def inside():
 def download(machine, patterns, dest, recursive, progress, keep=False, placing=lambda: None):
     if not hasattr(tarfile, "tar_filter"):
         raise CopyError("copying from a machine needs a newer python (3.12, or a patched 3.8 to 3.11)")
-    said = machine.run(GATHER, "1" if recursive else "", *patterns).split(b"\0")
-    stage, said = said[0].decode("utf-8", "surrogateescape"), [x.decode("utf-8", "surrogateescape") for x in said[1:-1]]
     try:
-        found = list(zip(said[::3], said[1::3], map(int, said[2::3])))
-        if any(not name or "/" in name or name in (".", "..") for _, name, _ in found):
-            raise CopyError(f"{machine.name} named a file that cannot be written here")
-        total, pace, before = sum(size for _, _, size in found), Pace(), 0
-
-        def fetch(n, to):
-            nonlocal before
-            kind, name, size = found[n]
-            with tempfile.TemporaryFile(dir=os.path.dirname(to)) as held:
-                while held.tell() < size:
-                    blocks, began = pace.size // BLOCK, time.monotonic()
-                    part = machine.repeat(PART, stage, str(n + 1), str(held.tell() // BLOCK), str(blocks), timeout=STEP)
-                    if len(part) != min(blocks * BLOCK, size - held.tell()):
-                        raise CopyError(f"{machine.name} sent only a part of {name}")
-                    pace.took(time.monotonic() - began, len(part) == blocks * BLOCK)
-                    held.write(part)
-                    progress(f"{name}: {held.tell()} bytes received", before + held.tell(), total)
-                before += size
-                held.seek(0)
-                folder = to if kind == "d" else to + ".d"
-                os.mkdir(folder)
-                with tarfile.open(fileobj=held, mode="r:") as tar:
-                    tar.extractall(folder, filter=inside())
-                if kind == "f":
-                    got = os.path.join(folder, "file")
-                    if not os.path.isfile(got) or os.path.islink(got):
-                        raise CopyError(f"{machine.name} sent something else than {name}")
-                    os.rename(got, to)
-
-        return put([(name, lambda to, n=n: fetch(n, to)) for n, (_, name, _) in enumerate(found)], dest, keep, placing)
+        with machine.stage(machine.run(TEMPORARY).decode("utf-8", "surrogateescape")) as stage:
+            return fetched(machine, stage, patterns, dest, recursive, progress, keep, placing)
     except (tarfile.TarError, EOFError) as e:
         raise CopyError(f"{machine.name} sent an archive that was refused: {e}")
-    finally:
-        machine.clean(stage)
+
+
+def fetched(machine, stage, patterns, dest, recursive, progress, keep, placing):
+    said = [x.decode("utf-8", "surrogateescape") for x in machine.run(GATHER, stage, "1" if recursive else "", *patterns).split(b"\0")[:-1]]
+    found = list(zip(said[::3], said[1::3], map(int, said[2::3])))
+    if any(not name or "/" in name or name in (".", "..") for _, name, _ in found):
+        raise CopyError(f"{machine.name} named a file that cannot be written here")
+    total, pace, before = sum(size for _, _, size in found), Pace(), 0
+
+    def fetch(n, to):
+        nonlocal before
+        kind, name, size = found[n]
+        with tempfile.TemporaryFile(dir=os.path.dirname(to)) as held:
+            while held.tell() < size:
+                blocks, began = pace.size // BLOCK, time.monotonic()
+                part = machine.repeat(PART, stage, str(n + 1), str(held.tell() // BLOCK), str(blocks), timeout=STEP)
+                if len(part) != min(blocks * BLOCK, size - held.tell()):
+                    raise CopyError(f"{machine.name} sent only a part of {name}")
+                pace.took(time.monotonic() - began, len(part) == blocks * BLOCK)
+                held.write(part)
+                progress(f"{name}: {held.tell()} bytes received", before + held.tell(), total)
+            before += size
+            held.seek(0)
+            folder = to if kind == "d" else to + ".d"
+            os.mkdir(folder)
+            with tarfile.open(fileobj=held, mode="r:") as tar:
+                tar.extractall(folder, filter=inside())
+            if kind == "f":
+                got = os.path.join(folder, "file")
+                if not os.path.isfile(got) or os.path.islink(got):
+                    raise CopyError(f"{machine.name} sent something else than {name}")
+                os.rename(got, to)
+
+    return put([(name, lambda to, n=n: fetch(n, to)) for n, (_, name, _) in enumerate(found)], dest, keep, placing)
 
 
 def local(sources, dest):

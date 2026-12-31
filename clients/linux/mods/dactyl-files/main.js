@@ -22,7 +22,9 @@ export default class DactylFiles extends View {
     this.path = InputState.new({ placeholder: "dist/build.tar.gz" });
     this.path.on("submit", (_e, cx) => this.get(cx));
     this.overlay = props()?.overlay;
-    if (!checking()) popupOpened("dactyl-files", this.overlay);
+    if (checking()) return;
+    popupOpened("dactyl-files", this.overlay);
+    if (transfers().some((t) => t.stage && t.state !== "running")) ask({ kind: "list" });
   }
 
   close() {
@@ -78,7 +80,7 @@ export default class DactylFiles extends View {
   row(t, r) {
     const id = `fl-${r.id}`;
     const running = r.state === "running";
-    const what = running ? (r.total ? `${percent(r)}% of ${size(r.total)}` : "") : r.state === "done" ? size(r.total) : "Failed";
+    const what = running ? (r.total ? `${percent(r)}% of ${size(r.total)}` : "") : r.state === "done" ? size(r.total) : r.state === "stopped" ? "Stopped" : "Failed";
     const line = stateLine(r);
     return [
       h_flex().id(id).w_full().h(34).px(10).gap(6).items_center().flex_none().rounded(8)
@@ -90,7 +92,7 @@ export default class DactylFiles extends View {
         .child(this.button(t, `${id}-stop`, running ? "Stop" : "Dismiss", () => ask({ kind: "stop", id: r.id }))),
       ...(running && r.total ? [div().w_full().px(10).pb(6).flex_none().child(div().relative().w_full().h(3).rounded(2).bg(t.border)
         .child(div().absolute().left(0).top(0).h(3).rounded(2).bg(t.accent).w(Math.round(((WIDTH - 38) * percent(r)) / 100))))] : []),
-      ...(line ? [div().id(`${id}-note`).w_full().px(10).pb(6).flex_none().text_size(12).text_color(running ? t.muted : t.failed ?? t.blocked).child(line)] : []),
+      ...(line ? [div().id(`${id}-note`).w_full().px(10).pb(6).flex_none().text_size(12).text_color(r.error ? t.failed ?? t.blocked : t.muted).child(line)] : []),
     ];
   }
 

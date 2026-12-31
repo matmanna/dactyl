@@ -65,6 +65,16 @@ eq("elsewhere it does", T.noticeFor(done, false).title, "Sent a to box");
 eq("and so does one that could not be typed", T.noticeFor({ ...done, typed: false }, true).body, "/srv/app/a");
 eq("a download says where it is", T.noticeFor({ ...done, kind: "get", typed: false, paths: ["/home/me/Downloads/a"] }, true).body, "~/Downloads/a");
 eq("a failure says why", T.noticeFor({ ...record, state: "failed", error: "No space left on device" }, true), { title: "Could not send a", body: "No space left on device", level: "error" });
+eq("what is left on the machine is said", [{ state: "stopped" }, { state: "lost", error: "gone" }, { state: "running" }].map((x) => T.stateLine({ ...record, stage: "/srv/.rex-cp.0", ...x })),
+  ["Unfinished copy still on box", "gone. Unfinished copy still on box", ""]);
+eq("a stopped one needs no notice", T.noticeFor({ ...record, state: "stopped" }, false), null);
+kept["dactyl.transfers"] = [record];
+files["/r/1.json"] = JSON.stringify({ ...record, state: "stopped", stage: "/srv/.rex-cp.0" });
+await T.transfer({ kind: "stop", id: "1" });
+eq("a stopped one stays while something is left there", T.transfers().map((t) => t.state), ["stopped"]);
+delete files["/r/1.json"];
+await T.transfer({ kind: "stop", id: "1" });
+eq("and goes with it", T.transfers(), []);
 eq("the pane's header", [T.headLine({ ...record, done: 42, total: 100 }), T.headLine({ ...record, waits: "x" })], ["Sending a 42%", "Connection to box lost, trying again"]);
 
 const D = await load("dactyl-drops.js");
@@ -111,6 +121,10 @@ view.to.set_value("docs");
 view.send(false);
 eq("the folder is seen from the pane's own", JSON.parse(opened[0][0].slice("dactyl-topbar.transfer:".length)), { kind: "pick", folder: false, machine: "box", terminal: "box/t1", to: "/srv/app/docs" });
 const text = (el) => (typeof el === "string" ? el : Array.isArray(el) ? el.map(text).join(" ") : el?.kids ? text(el.kids) : "");
+kept["dactyl.transfers"] = [{ ...record, state: "failed", error: "x", stage: "/srv/.rex-cp.0" }];
+opened.length = 0;
+view.init({}, { spawn() {} });
+eq("opening the panel tries to remove it", opened.map((o) => o[0]), ['dactyl-topbar.transfer:{"kind":"list"}']);
 kept["dactyl.transfers"] = [{ ...record, done: 50, total: 209715200 }, { ...done, id: "2", total: 5 }, { ...record, id: "3", kind: "get", state: "failed", error: "gone" }];
 const drawn = text(view.panel());
 check("the panel lists them", ["0% of 200 MB", "Stop", "Copy path", "Dismiss", "gone", "Downloaded from box"].every((x) => drawn.includes(x)), drawn);

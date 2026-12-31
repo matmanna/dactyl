@@ -35,8 +35,7 @@ export function size(bytes) {
 }
 
 export function stateLine(t) {
-  if (t.state === "failed" || t.state === "lost") return t.error;
-  if (t.state === "done") return "";
+  if (t.state !== "running") return [t.error, t.stage && `Unfinished copy still on ${t.machine}`].filter(Boolean).join(". ");
   return t.waits ? `Connection lost, trying again. ${t.waits}` : "";
 }
 
@@ -84,10 +83,14 @@ async function pick(what) {
 }
 
 export async function transfer(what) {
+  if (what.kind === "list") return load();
   try {
     if (what.kind === "stop") {
       await command(argsOf(what));
-      setShared(TRANSFERS, transfers().filter((t) => t.id !== what.id));
+      // it stays for as long as something of it is on the other machine
+      const now = new Map();
+      for (const t of transfers()) if (t.id === what.id) now.set(t.id, await readOne(t));
+      setShared(TRANSFERS, transfers().map((t) => (now.has(t.id) ? now.get(t.id) : t)).filter(Boolean));
       return;
     }
     const paths = what.kind === "pick" ? await pick(what) : what.paths;
@@ -111,17 +114,19 @@ export async function readOne(t) {
 
 const inView = (t) => panes().some((p) => p.terminal === t.terminal && p.tab === focused()?.tab);
 
+// reading the list also tries again to remove what is left on other machines
+async function load() {
+  try { setShared(TRANSFERS, JSON.parse(await command(["transfers", "ls", "--json"])).transfers); } catch {}
+}
+
 export function watchTransfers(cx) {
   if (checking()) return;
   const still = new Map();
-  const load = async () => {
-    try { setShared(TRANSFERS, JSON.parse(await command(["transfers", "ls", "--json"])).transfers); } catch {}
-  };
   cx.spawn(async (cx) => {
     await load();
     for (;;) {
       await cx.sleep(EVERY);
-      const running = transfers().filter((t) => t.state === "running");
+      const running = transfers().filter((t) => t.state === "running" || t.stage);
       if (!running.length) { still.clear(); continue; }
       const now = new Map();
       for (const t of running) now.set(t.id, await readOne(t));
@@ -130,14 +135,14 @@ export function watchTransfers(cx) {
       if (changed.length) {
         setShared(TRANSFERS, transfers().map((t) => (now.has(t.id) ? now.get(t.id) : t)).filter(Boolean));
         for (const t of changed) {
-          const notice = now.get(t.id) && noticeFor(now.get(t.id), inView(t));
+          const notice = t.state === "running" && now.get(t.id) && noticeFor(now.get(t.id), inView(t));
           if (notice) notify(notice);
         }
-      } else if (running.some((t) => Date.now() - still.get(t.id) > STILL)) {
+      } else if (running.some((t) => t.state === "running" && Date.now() - still.get(t.id) > STILL)) {
         still.clear();
         await load();
         for (const t of transfers()) {
-          const notice = t.state === "lost" && running.some((r) => r.id === t.id) && noticeFor(t, false);
+          const notice = t.state === "lost" && running.some((r) => r.id === t.id && r.state === "running") && noticeFor(t, false);
           if (notice) notify(notice);
         }
       }

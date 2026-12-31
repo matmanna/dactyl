@@ -125,12 +125,26 @@ def screen(terminal):
 
 
 WORK = D + "/farhome/work"
+transfers_run = transfers.runs
 with open(put(D + "/cut/tar", b""), "r+b") as f:
     f.truncate((3 << 30) + 5)
 subprocess.run(["sh", "-c", machinecp.APPEND, "sh", D + "/cut", str(3 << 30)], input=b"new")
 now = os.stat(D + "/cut/tar")
 check("a piece sent again does not copy what was there", now.st_size == (3 << 30) + 3 and now.st_blocks * 512 < 1 << 20, now)
 shutil.rmtree(D + "/cut")
+hidden = ".rex-cp.0123456789abcdef"
+for path, ours in ((hidden, True), (hidden + "0", False), (".rex-cp.0123456789abcdeg", False), (".rex-cp.abc", False), ("x/../" + hidden, False), ("plain", False), ("link/" + hidden, True)):
+    os.makedirs(D + "/ours/x", exist_ok=True)
+    if not os.path.lexists(D + "/ours/link"):
+        os.symlink("x", D + "/ours/link")
+    os.makedirs(f"{D}/ours/{path}/a", exist_ok=True)
+    code = subprocess.run(["sh", "-c", machinecp.CLEAN, "sh", f"{D}/ours/{path}"], capture_output=True).returncode
+    check(f"{path} is {'' if ours else 'not '}removed", (code == 0) == ours == (not os.path.exists(f"{D}/ours/{path}/a")), code)
+    check("and told before it is asked", bool(machinecp.OURS.fullmatch(f"{D}/ours/{path}")) == ours or "/../" in path)
+shutil.rmtree(f"{D}/ours/{hidden}")
+os.symlink(D + "/here", f"{D}/ours/{hidden}")
+check("nor is a link with such a name", subprocess.run(["sh", "-c", machinecp.CLEAN, "sh", f"{D}/ours/{hidden}"]).returncode == 2 and os.path.isdir(D + "/here"))
+shutil.rmtree(D + "/ours")
 check("a path with a line break is not typed", transfers.typed(None, None, "t1", ["/srv/a\nb"]) is False)
 record = {"id": "a", "file": D + "/ends/a.json", "state": "running", "pid": 1, "started_ms": 1, "ended_ms": None}
 put(record["file"], json.dumps(record).encode())
@@ -269,22 +283,72 @@ try:
         check("stop leaves nothing here or there", sorted(os.listdir(D + "/got")) == before and left() == [], left())
     else:
         print("note: this python cannot copy from a machine, those checks are left out")
+    def cut():
+        flag("off", True)
+        with open(D + "/lines") as f:
+            for pid in f.read().split():
+                try:
+                    os.kill(int(pid), 15)
+                except OSError:
+                    pass
+
+    def halfway():
+        t = begin("send", "--to", "~/work", big)
+        until(lambda: listed().get(t["id"], {}).get("done"))
+        return t
+
     flag("slow", True)
-    t = begin("send", "--to", "~/work", big)
-    until(lambda: listed().get(t["id"], {}).get("done"))
-    flag("off", True)
-    with open(D + "/lines") as f:
-        for pid in f.read().split():
-            try:
-                os.kill(int(pid), 15)
-            except OSError:
-                pass
+    t = halfway()
+    os.kill(listed()[t["id"]]["pid"], 9)
+    check("one whose program was killed is lost", until(lambda: listed()[t["id"]]["state"] == "lost", 5), listed())
+    check("and reading the list removes what it left", until(lambda: not left(), 10) and until(lambda: listed()[t["id"]]["stage"] is None, 5), (left(), listed()))
+    run("transfers", "stop", t["id"])
+    check("then it can go", t["id"] not in listed())
+
+    t = halfway()
+    cut()
+    began = time.monotonic()
+    run("transfers", "stop", t["id"])
+    now = until(lambda: listed()[t["id"]], 1)
+    check("one stopped while the line is down stays listed", now["state"] == "stopped" and left() == [now["stage"]], (now, left()))
+    until(lambda: not transfers_run(now["pid"]), 60)
+    began = time.monotonic()
+    check("the list says so, at once", "unfinished copy is still on box" in run("transfers", "ls").stdout and time.monotonic() - began < 3, time.monotonic() - began)
+    began = time.monotonic()
+    run("transfers", "stop", t["id"])
+    check("nor does dismissing it wait", time.monotonic() - began < 3 and t["id"] in listed(), time.monotonic() - began)
+    flag("off", False)
+    flag("slow", False)
+    time.sleep(1)
+    after = ended(begin("send", "--to", "~/work", D + "/here/.env"))
+    check("the next transfer goes on", after["state"] == "done", after)
+    check("and has it removed", until(lambda: not left() and not any(r["id"] == t["id"] for r in listed().values()), 40), (left(), listed()))
+
+    flag("slow", True)
+    t = halfway()
+    os.kill(listed()[t["id"]]["pid"], 9)
+    cut()
+    run("transfers", "stop", t["id"])
+    check("one that was killed stays when it is dismissed", t["id"] in listed(), listed())
+    flag("off", False)
+    check("until it is gone there", until(lambda: t["id"] not in listed(), 60) and left() == [], (left(), listed()))
+
+    t = halfway()
+    cut()
     waits = until(lambda: listed()[t["id"]]["waits"], 30)
     check("a lost line is waited for", bool(waits), listed()[t["id"]])
     flag("off", False)
     flag("slow", False)
     t = ended(t)
     check("and the copy goes on whole", t["state"] == "done" and read(t["paths"][0]) == read(big), t)
+
+    flag("slow", True)
+    t = halfway()
+    os.kill(listed()[t["id"]]["pid"], 9)
+    cut()
+    run("hosts", "remove", "box")
+    run("transfers", "stop", t["id"])
+    check("nothing is waited for on a machine that was forgotten", t["id"] not in listed(), listed())
 finally:
     for session in ("tr", "peer"):
         subprocess.run(["dcore", "server", "stop"], env={**ENV, "DC_SESSION": session}, capture_output=True, timeout=30)

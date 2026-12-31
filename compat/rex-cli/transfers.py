@@ -4,6 +4,8 @@ after the command that started it
 nothing is replaced: a name that is taken gets a number. what was sent is typed into a terminal as a dropped file is
 """
 import base64
+import contextlib
+import fcntl
 import glob
 import json
 import os
@@ -24,6 +26,8 @@ from sendagent import dropped
 PAUSES = (1, 2, 4, 8, 15, 30)
 # seconds an ended one stays listed
 KEPT = {"done": 3600, "failed": 86400, "lost": 86400}
+# seconds between two tries to remove what a copy left on a machine
+TRIED = 10
 # the core takes this much for a terminal in one message
 PUT = 8 << 20
 # what a terminal could take as a key, or not take at all
@@ -45,8 +49,12 @@ def folder(rex):
 
 def write(record):
     new = record["file"] + ".new"
-    with open(new, "w") as f:
-        json.dump(record, f)
+    # a signal may write it again in between, so nothing is held in a buffer
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(record).encode())
+    finally:
+        os.close(fd)
     os.replace(new, record["file"])
 
 
@@ -76,6 +84,58 @@ def read(path):
         return None
 
 
+@contextlib.contextmanager
+def locked(rex, name, wait=True):
+    with open(os.path.join(folder(rex), name), "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
+def change(rex, path, **what):
+    """changes a record that no program of its own writes any more, and removes it once it says nothing"""
+    with locked(rex, "records.lock"):
+        record = read(path)
+        if not record:
+            return
+        record.update(what)
+        if record.get("stage") or not (record.get("dismissed") or record["state"] == "stopped"):
+            write(record)
+        else:
+            remove(path)
+
+
+def left(record):
+    """whether a hidden folder of a copy that is over may still be on its machine"""
+    return bool(record.get("stage")) and not runs(record["pid"])
+
+
+def sweep(rex, ctx, only=None, now=False):
+    """removes what copies left, in a process of its own. now: also what was tried a moment ago"""
+    def due():
+        return [r for r in map(read, glob.glob(os.path.join(folder(rex), "*.json"))) if r and left(r) and only in (None, r["machine"])
+                and (now or time.time() - r.get("tried_ms", 0) / 1000 > TRIED)]
+
+    def run(_say, up):
+        up([])
+        if not now and not os.environ.get("REX_DCORE"):
+            ctx.opts["autostart"] = False
+        with locked(rex, "sweep.lock", now) as mine:
+            for record in due() if mine else ():
+                machine = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=params["timeout"] + 30), record["machine"])
+                if machine.clean(record["stage"]):
+                    change(rex, record["file"], stage=None)
+                else:
+                    change(rex, record["file"], tried_ms=int(time.time() * 1000))
+
+    if due():
+        with contextlib.suppress(rex.Fail):
+            rex.in_background(ctx, run)
+
+
 def listed(rex):
     out = []
     for path in glob.glob(os.path.join(folder(rex), "*.json")):
@@ -87,7 +147,7 @@ def listed(rex):
             continue
         if record["state"] == "running" and not runs(record["pid"]):
             record.update(state="lost", error="its program was ended from outside", ended_ms=int(os.stat(path).st_mtime * 1000))
-        if record["ended_ms"] and time.time() - record["ended_ms"] / 1000 > KEPT.get(record["state"], 0):
+        if record["ended_ms"] and not record.get("stage") and time.time() - record["ended_ms"] / 1000 > KEPT.get(record["state"], 0):
             remove(path)
             continue
         out.append(record)
@@ -163,6 +223,10 @@ def start(rex, ctx, opts, record, work):
             for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 signal.signal(number, signal.SIG_IGN)
 
+        def holds(stage):
+            record["stage"] = stage
+            write(record)
+
         def call(method, params):
             if "stopped" in closing:
                 fresh(ctx)
@@ -172,7 +236,7 @@ def start(rex, ctx, opts, record, work):
         write(record)
         up([record])
         try:
-            record["paths"] = work(machinecp.Machine(call, record["machine"], again), progress, placing)
+            record["paths"] = work(machinecp.Machine(call, record["machine"], again, holds), progress, placing)
             placing()
             record["state"] = "done"
             if record["terminal"] and record["kind"] == "send":
@@ -182,6 +246,8 @@ def start(rex, ctx, opts, record, work):
                 except (rex.Fail, OSError):
                     pass
         except Stopped:
+            if not record["stage"]:
+                remove(record["file"])
             return
         except (machinecp.CopyError, rex.Fail) as e:
             record.update(state="failed", error=re.sub(r"^(rex|Error): ", "", str(e)))
@@ -202,10 +268,15 @@ def start(rex, ctx, opts, record, work):
             signal.signal(number, signal.SIG_IGN)
         # an answer is still on its way on the open connection
         closing.append("stopped")
-        remove(record["file"])
-        remove(record["file"] + ".new")
+        if record["stage"]:
+            record.update(state="stopped", ended_ms=int(time.time() * 1000), waits=None)
+            write(record)
+        else:
+            remove(record["file"])
+            remove(record["file"] + ".new")
         raise Stopped
 
+    sweep(rex, ctx, record["machine"], True)
     made = rex.in_background(ctx, run)["forwards"][0]
     if opts.get("json"):
         return rex.emit_json(made)
@@ -216,7 +287,7 @@ def begin(rex, ctx, kind, names, terminal, to):
     ident = uuid.uuid4().hex[:12]
     return {"id": ident, "file": os.path.join(folder(rex), ident + ".json"), "kind": kind, "machine": ctx.machine, "terminal": terminal,
             "names": names[:3], "count": len(names), "to": to, "state": "running", "done": 0, "total": 0, "waits": None, "error": None,
-            "paths": [], "typed": False, "started_ms": int(time.time() * 1000), "ended_ms": None, "pid": None}
+            "paths": [], "typed": False, "started_ms": int(time.time() * 1000), "ended_ms": None, "pid": None, "stage": None}
 
 
 def machine_of(rex, ctx):
@@ -285,11 +356,15 @@ def get(rex, ctx, opts, pos):
 
 def ls(rex, ctx, opts, pos):
     found = [r for r in listed(rex) if ctx.machine in (None, r["machine"])]
+    sweep(rex, ctx)
     if opts.get("json"):
         return rex.emit_json({"transfers": found})
     rex.table(["ID", "STATE", "MACHINE", "WHAT", "DONE", "TO"], [
         [r["id"], r["state"], r["machine"], ("send " if r["kind"] == "send" else "get ") + ", ".join(r["names"]) + (" ..." if r["count"] > 3 else ""),
          f"{r['done'] * 100 // r['total']}%" if r["total"] else "-", r["to"] or "beside the terminal"] for r in found])
+    for r in found:
+        if r["state"] != "running" and r.get("stage"):
+            rex.emit(f"{r['id']}: an unfinished copy is still on {r['machine']}")
 
 
 def stop(rex, ctx, opts, pos):
@@ -308,7 +383,10 @@ def stop(rex, ctx, opts, pos):
             until = time.monotonic() + 10
             while runs(r["pid"]) and time.monotonic() < until:
                 time.sleep(0.05)
-        else:
+        elif left(r) and any(r["machine"] == h["label"] for h in rex.hosts(ctx)):
+            change(rex, r["file"], dismissed=True)
+            sweep(rex, ctx, r["machine"], True)
+        elif not runs(r["pid"]) or not r.get("stage"):
             remove(r["file"])
 
 
