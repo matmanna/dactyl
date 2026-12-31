@@ -14,7 +14,8 @@ description: every shortcut in the recommended setup, and how to change them
 
 | action | keys | note |
 | --- | --- | --- |
-| close tab | <Keys>ctrl-shift-w</Keys> | with all its panes. <Keys>ctrl-shift-x</Keys> closes one pane |
+| close | <Keys>ctrl-shift-w</Keys> | the focused pane, then the tab when that was its last pane, then the window. asks first when a program is running. on macos <Keys>cmd-w</Keys> too |
+| reveal the tab bar | <Keys>ctrl-alt-t</Keys> | shows a tab bar that is hidden in [settings > layout](/settings). press again to hide it |
 | command palette | <Keys>ctrl-shift-p</Keys> |  |
 | pane menu | <Keys>ctrl-shift-space</Keys> |  |
 | settings | <Keys>ctrl-,</Keys> |  |
@@ -49,6 +50,7 @@ description: every shortcut in the recommended setup, and how to change them
 | new session | <Keys>ctrl-shift-n</Keys> |  |
 | new session on host | <Keys>ctrl-alt-n</Keys> | pick this computer or a remote machine |
 | change session | <Keys>ctrl-shift-k</Keys> |  |
+| refresh sessions | <Keys>ctrl-shift-r</Keys> | connects again to servers that dropped, and names the machines that are not connected |
 | [worktrees](/agents#worktrees) | <Keys>ctrl-alt-g</Keys> | the git worktrees of the folder you are in: open, create, rename, delete |
 | undo close | <Keys>ctrl-alt-shift-t</Keys> | reopens the last closed tab, pane or session, up to 20 back |
 | go to anything | <Keys>ctrl-alt-p</Keys> | the command palette with <Keys>@</Keys> typed: sessions, tabs, panes and machines |
@@ -58,7 +60,7 @@ description: every shortcut in the recommended setup, and how to change them
 | action | keys | note |
 | --- | --- | --- |
 | new tab | <Keys>ctrl-shift-t</Keys> |  |
-| close tab | <Keys>ctrl-alt-w</Keys> |  |
+| close tab | <Keys>ctrl-alt-w</Keys> | with all its panes. on macos <Keys>cmd-alt-w</Keys> too |
 | next tab | <Keys>ctrl-tab</Keys> or <Keys>ctrl-pagedown</Keys> |  |
 | previous tab | <Keys>ctrl-shift-tab</Keys> or <Keys>ctrl-pageup</Keys> |  |
 | go to tab 1 to 9 | <Keys>ctrl-1</Keys> to <Keys>ctrl-9</Keys> |  |
@@ -89,7 +91,8 @@ description: every shortcut in the recommended setup, and how to change them
 | minimize floating window | <Keys>ctrl-alt-m</Keys> | hides the focused floating window; with none focused, brings back the last hidden one |
 | minimize all floating windows | <Keys>ctrl-alt-shift-m</Keys> | hides every floating window, or brings them all back when all are hidden |
 | quick look | <Keys>ctrl-shift-y</Keys> | previews the files and links on screen |
-| close pane | <Keys>ctrl-shift-x</Keys> | in Rex this is the same key as close |
+| close pane | <Keys>ctrl-shift-x</Keys> | only the pane; <Keys>ctrl-shift-w</Keys> goes on to the tab and the window. on macos <Keys>cmd-shift-w</Keys> too |
+| reveal pane headers | <Keys>ctrl-alt-shift-h</Keys> | shows pane headers that are hidden in [settings > layout](/settings). press again to hide them |
 | go to directory | <Keys>ctrl-shift-g</Keys> | in a shell pane it runs `cd`; in any other pane it opens a new tab there |
 | insert path | <Keys>ctrl-shift-i</Keys> | pastes the chosen path at the cursor, and leaves it on the clipboard |
 | copy mode | <Keys>ctrl-alt-c</Keys> | keys below |
@@ -97,6 +100,9 @@ description: every shortcut in the recommended setup, and how to change them
 | scroll page down | <Keys>shift-pagedown</Keys> |  |
 | scroll to top | <Keys>ctrl-shift-home</Keys> |  |
 | scroll to bottom | <Keys>ctrl-shift-end</Keys> |  |
+| delete to the start of the line | <Keys>ctrl-shift-backspace</Keys> | sends `ctrl-u`. on macos <Keys>cmd-backspace</Keys> too |
+| go to the start, end of the line | <Keys>ctrl-alt-home</Keys>, <Keys>ctrl-alt-end</Keys> | sends `ctrl-a`, `ctrl-e`. on macos <Keys>cmd-left</Keys>, <Keys>cmd-right</Keys> too |
+| move back, forward one word | <Keys>ctrl-left</Keys>, <Keys>ctrl-right</Keys> | sends `esc b`, `esc f`. on macos <Keys>alt-left</Keys>, <Keys>alt-right</Keys> instead |
 
 - a right click on a split button in a pane header lists a terminal and the blocks that can open there
 - ctrl-click on a web link opens it in the [browser pane](/browser#links), or where you chose
@@ -222,7 +228,7 @@ description: every shortcut in the recommended setup, and how to change them
 | plain <Keys>ctrl+letter</Keys>, <Keys>alt+letter</Keys> and function keys are never taken | programs in the terminal need them |
 | no <Keys>super</Keys> bindings | the window manager owns them |
 
-- cost: <Keys>ctrl-alt</Keys> chords are used for 30 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
+- cost: <Keys>ctrl-alt</Keys> chords are used for 34 bindings, so emacs users lose `C-M-d`, `C-M-w`, `C-M-n`, `C-M-p`, `C-M-f`, `C-M-c` and `C-M-arrows` inside Dactyl
 - cost: <Keys>ctrl-shift-left</Keys> and <Keys>ctrl-shift-right</Keys> split panes, so programs that select by word with those keys lose them inside Dactyl
 
 ## herdr-app keys that still work
@@ -237,10 +243,11 @@ description: every shortcut in the recommended setup, and how to change them
 
 | key | Rex | Dactyl |
 | --- | --- | --- |
-| <Keys>ctrl-shift-w</Keys> | closes the focused pane first | closes the whole tab. <Keys>ctrl-shift-x</Keys> closes one pane |
+| <Keys>cmd-shift-w</Keys> on macos | closes the window | closes the pane |
 | <Keys>ctrl-shift-k</Keys> | change session | change session. herdr-app's picker lost this key |
 | move tab | stops at the ends | wraps at the ends |
 | font size keys | change terminal font size | zoom the whole interface |
+| send key | not documented what each key sends | the line and word keys under [panes](#panes) |
 | split best fit | not documented | right when the pane has at least 2.1 columns per row, else down |
 | navigate back, forward | not documented how far back | the last 50 panes since the window opened |
 | go to directory | not documented what <Keys>enter</Keys> does | `cd` in a shell pane, a new tab elsewhere |
@@ -257,12 +264,9 @@ these defaults of Rex are not bound, with herdr-app 0.1.21. the count is in [com
 
 | Rex shortcut | why it is not bound |
 | --- | --- |
-| new window | a second window on the same app home. herdr-app refuses to start another one there |
-| refresh sessions | there is no command to re-read a core. the window reads its cores live |
+| new window | a second window needs its own app home, with its own settings and keys |
 | jump to previous, next prompt | there are no prompt marks in scrollback. `terminal.scroll` only goes by lines, pages, top and bottom |
 | find next, find previous | `terminal.search` only opens the find bar. <Keys>enter</Keys> and <Keys>shift-enter</Keys> move through matches inside it |
-| send key (5 keys) | `terminal.send_key` can send them, but Rex's docs do not say what each key sends |
-| reveal toolbar, reveal pane header | nothing to reveal: the top bar and pane headers are always shown |
 
 - Rex's key modes work through the bar on <Keys>ctrl-alt-space</Keys>. in `keys.json` a sequence is its chords with a space between: `"ctrl-b c"`
 
