@@ -5,6 +5,7 @@ needs dactyl-core on PATH. everything is in a scratch folder with its own socket
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -145,6 +146,17 @@ shutil.rmtree(f"{D}/ours/{hidden}")
 os.symlink(D + "/here", f"{D}/ours/{hidden}")
 check("nor is a link with such a name", subprocess.run(["sh", "-c", machinecp.CLEAN, "sh", f"{D}/ours/{hidden}"]).returncode == 2 and os.path.isdir(D + "/here"))
 shutil.rmtree(D + "/ours")
+noted = []
+machine = machinecp.Machine(lambda *_: {"code": 0}, "box", None, noted.append)
+with machine.stage("//srv/www") as path:
+    check("a folder named with two slashes has a hidden folder that can be removed", bool(re.fullmatch(r"/srv/www/\.rex-cp\.[0-9a-f]{16}", path)), path)
+check("and nothing of it stays noted", noted == [path, None], noted)
+try:
+    with machine.stage("/srv/\udcff"):
+        pass
+except machinecp.CopyError:
+    pass
+check("one that cannot be made there is not noted", len(noted) == 2, noted)
 asked = []
 
 

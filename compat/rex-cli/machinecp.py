@@ -237,7 +237,8 @@ class Machine:
 
     @contextlib.contextmanager
     def stage(self, near):
-        path = near.rstrip("/") + "/" + PREFIX + os.urandom(8).hex()
+        path = re.sub("/+", "/", near + "/") + PREFIX + os.urandom(8).hex()
+        named(path)
         try:
             self.holds(path)
             self.run(MAKE, path)
