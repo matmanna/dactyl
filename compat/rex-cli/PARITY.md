@@ -71,12 +71,12 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `rex app [FOLDER]` | `clients/linux/setup/run-dactyl.sh`, or `tab.new` when the window is open | partial | starting the window was not run. with the window open, FOLDER is sent as `tab.new` (stand-in). `REX_APP` names another launcher |
 | `rex cp [-r] SOURCE... DEST` | a local copy, or `tar` over `machine.exec` | works | `:path` is on the server's machine, `label:path` or `-S label` on another one (ran against the stand-in machine). paths there start at the home folder, and patterns are matched there. links given as a SOURCE are followed; fifos, sockets and devices in a folder are left out. a copy is gathered beside DEST and moved into place once all of it is there. a file never replaces a directory, or the other way round. a link already in DEST is never followed: a file replaces it, and a directory in its place is refused. the other machine needs `sh`, `tar`, `dd` and `mktemp`. copying from a machine needs a python whose `tarfile` has filters |
 | `rex forward` | none | works | prints the group's commands |
-| `rex forward new (-L\|-R) ...` | a tcp relay inside the rex process | partial | only when the server is this machine, where `-L` and `-R` are the same thing. tcp ports and unix sockets both ran. a listen path that exists and is not a socket is refused. no reconnect and no takeover of a killed forward's block |
-| `rex forward open [flags] (URL \| [host:]port \| BLOCK)` | the same relay | partial | same limit. BLOCK finds the port with `ss` among the terminal's processes. opening the url was run with `--url-only` only |
-| `rex forward share [flags] (URL \| [host:]port)` | the same relay | partial | same limit |
+| `rex forward new (-L\|-R) ...` | a tcp relay inside the rex process, or with `-S HOST` an `ssh` for each forward | partial | `-S` takes a machine dactyl-core reaches over ssh, a host of the bridge, or `ssh://[USER@]HOST[:PORT]`. a dropped one starts again after 1, 2, 4, 8, 16, 32 and then every 60 seconds, on the same port, and says so on stderr. it stops when ssh needs a person: an unknown or changed host key, a password. the same forward run again takes the place of one whose rex was killed. tcp ports and unix sockets, but a socket on the other machine needs its full path (no `~/`), and one left there after a drop has to be removed there unless its sshd has `StreamLocalBindUnlink yes`. a Herdr Network machine takes `-L` with ports only, through `dcore forward` |
+| `rex forward open [flags] (URL \| [host:]port \| BLOCK)` | the same as `forward new -L` | partial | BLOCK finds the port with `ss` among the terminal's processes, on this machine only: on another one, name the port. opening the url was run with `--url-only` only |
+| `rex forward share [flags] (URL \| [host:]port)` | the same as `forward new -R` | works | |
 | `rex forward ssh-agent` | none | not possible yet | needs a per-terminal `SSH_AUTH_SOCK` owned by dactyl-core that can be pointed at another agent. flags `--agent`, `-s` |
-| `rex forward ls` | state files under `~/.local/state/dactyl-rex/forwards` | partial | lists forwards this program started on this machine. states are `active` and `orphaned`; there is no `away` |
-| `rex forward close [FORWARD...]` | removes the state file; the forward's process sees it and stops | works | |
+| `rex forward ls` | state files under `~/.local/state/dactyl-rex/forwards` | works | lists the forwards of this user on this computer, to every machine; `-S HOST` limits it to one. states are `active`, `away` (it is trying again) and `orphaned`, and dactyl's own `starting` and `failed`. the `MACHINE` column and the reason on stderr are dactyl's own, as are `machine`, `target`, `error` and `retry_ms` in `--json` |
+| `rex forward close [FORWARD...]` | removes the state file; the forward's process sees it and stops | works | also ends the ssh that a killed rex left behind |
 
 flags
 
@@ -119,11 +119,12 @@ flags
 | `cp -s, --session` | partial | accepted, unused: no block is made |
 | `forward new -L`, `-R` | partial | see the command |
 | `forward new -s` | works | recorded with the forward |
+| `forward new`, `open`, `share` with `--detach` | works | dactyl's own: returns once the forward is open, or prints why it could not be, and leaves it running. `--json` prints its entry. one that fails later stays in `forward ls` with the reason until it is closed |
 | `forward open -b`, `-p`, `-s`, `--url-only` | works | |
-| `forward share -b`, `-p`, `-s` | partial | `-p`, `-b '*'` and the default ran; `-b '*'` prints a note that every network interface is open. no connection from another machine was tried |
+| `forward share -b`, `-p`, `-s` | works | `-b '*'` prints a note that every network interface is open, or on another machine that its ssh server decides (`GatewayPorts`) |
 | `forward ls -s`, `--json`, `-q`, `--short` | works | |
 | `forward ls -A, --all` | partial | accepted; every forward is listed unless `-s` is given |
-| `forward close --orphaned`, `--all` | works | |
+| `forward close --orphaned`, `--all` | works | `--orphaned` also removes those that failed |
 | `forward close -s` | partial | accepted, unused |
 
 ## layout
@@ -268,6 +269,7 @@ flags
 on a rex server (`-S HOST` or `REX_SERVER`, where the host has a rex server and no dactyl-core, or `-S ssh://[USER@]HOST`), through `compat/rex-bridge`
 
 - carried out there: `new`, `ls`, `kill`, `session ls`, `inspect`, `rename`, `window ls`, `inspect`, `new`, `rename`, `close`, `block ls`, `rename`, `close`, `send`, `capture`, `wait` and `api call`, with their `--json`
+- `forward` goes over ssh itself and needs no rex server
 - every other command is refused, `send-key` among them: `rex: 'block zoom' is not supported on cabin, which has no dactyl-core and is reached through its Rex server`. it is never run on this computer instead
 - `new` and `window new` refuse `--interactive` and `--host`
 - a host reached over plain ssh has no server to ask, and exits 4

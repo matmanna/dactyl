@@ -297,22 +297,24 @@ def ports():
         listed = lambda: json.loads(out("dcore", "ls", "--json", env=env))["terminals"]  # noqa: E731
         terms = [{"address": t["address"], "pid": json.loads(out("dcore", "get", t["address"], "--json", env=env))["pid"]} for t in listed()]
         code = """import * as p from "%s";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 const sh = (s, ...a) => spawnSync("sh", ["-c", s, "sh", ...a.map(String)], { encoding: "utf8" });
 const terms = JSON.parse(process.argv[1]);
 const r = sh(p.LIST, ...terms.map((t) => t.pid));
-const started = Number(sh(p.START, "%s/fwd/log", "python3", "-m", "http.server", "48125", "--bind", "127.0.0.1").stdout.trim());
+const old = spawn("python3", ["-m", "http.server", "48125", "--bind", "127.0.0.1"], { stdio: "ignore" });
 await new Promise((d) => setTimeout(d, 3000));
-const status = sh(p.STATUS, `${started}:48125:%s/fwd/log`).stdout;
-const first = p.parseStatus(status).get(started);
 const taken = [...p.takenPorts(sh(p.TAKEN).stdout)];
-sh(p.STOP, started, "another time", "/none");
-const kept = p.parseStatus(sh(p.STATUS, `${started}:48125:/none`).stdout).get(started);
-sh(p.STOP, started, first.start, "/none");
+const runs = () => old.exitCode === null && old.signalCode === null;
+sh(p.STOP, old.pid, "another time", "/none");
 await new Promise((d) => setTimeout(d, 500));
-const ended = p.parseStatus(sh(p.STATUS, `${started}:48125:/none`).stdout).get(started);
-console.log(JSON.stringify({ code: r.status, err: r.stderr, raw: r.stdout, listing: p.parseListing(r.stdout).terminals, rows: p.sessionPorts(p.parseListing(r.stdout), terms), taken, status, first, kept, ended }));
-""" % (REPO / "clients/linux/mods/dactyl-ports/ports.js", D, D)
+const kept = runs();
+const began = spawnSync("ps", ["-o", "lstart=", "-p", String(old.pid)], { env: { ...process.env, LC_ALL: "C" }, encoding: "utf8" }).stdout.trim();
+sh(p.STOP, old.pid, began, "/none");
+await new Promise((d) => setTimeout(d, 500));
+const ended = !runs();
+old.kill();
+console.log(JSON.stringify({ code: r.status, err: r.stderr, raw: r.stdout, listing: p.parseListing(r.stdout).terminals, rows: p.sessionPorts(p.parseListing(r.stdout), terms), taken, kept, ended }));
+""" % (REPO / "clients/linux/mods/dactyl-ports/ports.js")
         until(lambda: all(socket.socket().connect_ex(("127.0.0.1", port)) == 0 for port in (48123, 48124)), 15)
         r = json.loads(out("node", "--input-type=module", "-e", code, json.dumps(terms)))
         print(r["raw"][:1500])
@@ -322,9 +324,8 @@ console.log(JSON.stringify({ code: r.status, err: r.stderr, raw: r.stdout, listi
         check("the name of the program", rows and all("ython" in row["name"] for row in r["rows"]), r["rows"])
         check("a terminal that runs has a mark", all(t["id"] for t in r["listing"]), r["listing"])
         check("ports in use on this mac", {48123, 48124, 48125} <= set(r["taken"]), r["taken"])
-        check("a forward has a start time and listens", r["first"]["start"] and r["first"]["listening"], r["status"])
-        check("another start time stops nothing", r["kept"]["start"] == r["first"]["start"], r["kept"])
-        check("its own does", r["ended"]["start"] == "", r["ended"])
+        check("another start time stops nothing", r["kept"])
+        check("its own does", r["ended"])
     finally:
         for p in held:
             p.kill()
@@ -459,6 +460,7 @@ def suites():
     suite("macos-py", "python3", LUA / "tests/macos.py")
     suite("cli-python", "bash", REPO / "compat/rex-cli/test.sh", env=dict(short, DACTYL_CLI_FAST="0"), seconds=420)
     suite("agent-pane", "python3", REPO / "compat/rex-cli/test_agent_pane.py", env=short)
+    suite("forward", "python3", REPO / "compat/rex-cli/test_forward.py", env=short)
     suite("lua-suite", "sh", LUA / "tests/smoke.sh", env=short, seconds=800)
     suite("bridge", "python3", REPO / "compat/rex-bridge/test.py", env=short, seconds=240)
     suite("rex-serve", "sh", REPO / "compat/rex-serve/test.sh", env=short, seconds=420)

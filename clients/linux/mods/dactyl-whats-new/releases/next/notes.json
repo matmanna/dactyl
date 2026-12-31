@@ -7,6 +7,7 @@
     "A floating pane opened by a script written for Rex has the right place and size when the window is zoomed.",
     "Panes no longer say another client is controlling them after the window was reopened at another size, or after a phone or another client has left.",
     "A pane that a Rex script or `rex new --keep-open` asked to keep on this machine stays with its last screen when its program ends.",
-    "The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app."
+    "The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app.",
+    "Ports can be forwarded both ways: the ports button and dactyl forward open a port of an ssh machine here, or a port of this computer there, and one that drops starts again by itself."
   ]
 }
