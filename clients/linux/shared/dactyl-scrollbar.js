@@ -5,10 +5,11 @@ import { settings } from "herdr";
 
 // `area` is the scroll area whose id is `id`. fill: it takes the room left in a column.
 // the window adds an area's own top and bottom padding to its content even when all of it fits, so pad inside it
-export function scrollbar(id, area, fill = false) {
+// out: how far the bar moves into the padding beside the list, as it takes the presses of what it lies on
+export function scrollbar(id, area, fill = false, out = 0) {
   return v_flex().relative().w_full().min_h(0).when(fill, (e) => e.flex_1())
     .child(area)
-    .child(Scrollbar.vertical(id).mode("hover").absolute().inset_0());
+    .child(Scrollbar.vertical(id).mode("hover").absolute().inset_0().when(out > 0, (e) => e.viewport_from_layout().right(-out)));
 }
 
 export const STAY = 1500;

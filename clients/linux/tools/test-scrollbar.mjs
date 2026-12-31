@@ -21,6 +21,9 @@ const area = div().id("list");
 const boxed = walk(scrollbar("list", area));
 check("the bar has the name of its area and lies beside it", boxed.includes(area) && boxed.some((n) => n.kind === "scrollbar" && n.args[0] === "list"));
 
+const barOf = (tree) => walk(tree).find((n) => n.kind === "scrollbar");
+eq("it can move out over the padding, off the buttons of the rows", [calls(barOf(scrollbar("list", div().id("list"), true, 8)), "right"), calls(barOf(scrollbar("list", div().id("list"))), "right")], [[[-8]], []]);
+
 const long = { top: 0, view: 400, content: 4000 };
 const end = thumb({ ...long, top: 3600 });
 check("the thumb goes from end to end", thumb(long).at === 4 && end.at + end.tall === 396, end);

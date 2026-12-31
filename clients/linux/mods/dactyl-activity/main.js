@@ -39,6 +39,6 @@ export default class DactylActivity extends View {
     this.replies.wake(cx);
     return this.replies.attach(this.appear.on(v_flex().id("dactyl-activity"))).w(fitWidth(320)).max_h(fitHeight(560)).p(8).rounded(14).bg(t.popover ?? t.chrome)
       .border(1).border_color(t.border).overflow_hidden()
-      .child(scrollbar("act-list", this.elastic.attach(v_flex().id("act-list").w_full().max_h(fitHeight(542, 18)).overflow_y_scroll()).children(this.elastic.rows(activityCards(t, this, () => closeOverlay(this.overlay), t.popover ?? t.chrome, cx)))));
+      .child(scrollbar("act-list", this.elastic.attach(v_flex().id("act-list").w_full().max_h(fitHeight(542, 18)).overflow_y_scroll()).children(this.elastic.rows(activityCards(t, this, () => closeOverlay(this.overlay), t.popover ?? t.chrome, cx))), false, 8));
   }
 }

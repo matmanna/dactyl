@@ -170,7 +170,7 @@ export default class DactylDeviceSwitcher extends View {
     action("ds-add", "server", "Add remote host", "", () => this.leave(() => run("mod.open", { name: "machine-add" })));
     action("ds-rex", "server", "Connect to a Rex server", "", () => this.leave(() => run("mod.open", { name: "dactyl-rex" })));
     action("ds-settings", "settings", "Settings", shortcut("mod.open", { name: "dactyl-settings" }), () => this.leave(() => run("mod.open", { name: "dactyl-settings" })));
-    rows.push(scrollbar("ds-list", this.elastic.attach(v_flex().id("ds-list").w_full().max_h(fitHeight(440, under === listRows ? 60 : 200)).overflow_y_scroll()).children(this.elastic.rows(listRows))).mt(2));
+    rows.push(scrollbar("ds-list", this.elastic.attach(v_flex().id("ds-list").w_full().max_h(fitHeight(440, under === listRows ? 60 : 200)).overflow_y_scroll()).children(this.elastic.rows(listRows)), false, 8).mt(2));
     if (under !== listRows) rows.push(...under);
     this.picks = picks;
     this.sel = Math.min(this.sel ?? 0, picks.length - 1);

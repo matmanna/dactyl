@@ -488,7 +488,7 @@ export default class DactylStudioSidebar extends View {
           .child(field(t, this.filter))))
       .child(div().flex_1().min_h(0).relative()
         .when(activity, (e) => this.replies.attach(e))
-        .child(scrollbar("studio-list", this.elastic.attach(v_flex().id("studio-list").flex_1().min_h(0).overflow_y_scroll()).children(this.elastic.rows(rows)), true).size_full()))
+        .child(scrollbar("studio-list", this.elastic.attach(v_flex().id("studio-list").flex_1().min_h(0).overflow_y_scroll()).children(this.elastic.rows(rows)), true, 8).size_full()))
       .child(footer);
     // only the content slides, so the column keeps its own colour behind it
     return div().size_full().bg(t.chrome).child(this.side.on(panel, cx));
