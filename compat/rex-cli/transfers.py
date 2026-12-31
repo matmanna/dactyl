@@ -27,6 +27,8 @@ from sendagent import dropped
 PAUSES = (1, 2, 4, 8, 15, 30)
 # seconds an ended one stays listed
 KEPT = {"done": 3600, "failed": 86400, "lost": 86400}
+# and one that left something on its machine
+LEFT = 30 * 86400
 # seconds between two tries to remove what a copy left on a machine
 TRIED = 10
 # seconds one of those tries may take
@@ -177,10 +179,11 @@ def listed(rex):
             record = change(rex, path, "running", state="lost", error="its program was ended from outside", ended_ms=int(time.time() * 1000))
         if not record:
             continue
-        if record["ended_ms"] and not record.get("stage") and time.time() - record["ended_ms"] / 1000 > KEPT.get(record["state"], 0):
+        if record["ended_ms"] and time.time() - record["ended_ms"] / 1000 > (LEFT if record.get("stage") else KEPT.get(record["state"], 0)):
             remove(path)
             continue
-        out.append(record)
+        if not record.get("dismissed"):
+            out.append(record)
     return sorted(out, key=lambda r: r["started_ms"])
 
 

@@ -221,6 +221,9 @@ check("a record names no other file, and no folder that is not a copy's", transf
       and not transfers.left({**transfers.read(D + "/ends/b.json"), "pid": None}))
 os.unlink(D + "/ends/b.json")
 check("one that ends while it is looked at is not lost", [r["state"] for r in transfers.listed(None)] == ["done"])
+for days in (29, 31):
+    put(D + "/ends/d.json", json.dumps({**record, "id": "d", "state": "lost", "stage": "/srv/" + hidden, "ended_ms": int((time.time() - days * 86400) * 1000)}).encode())
+    check(f"what is left on a machine is {'kept' if days < 30 else 'forgotten'} after {days} days", any(r["id"] == "d" for r in transfers.listed(None)) == os.path.exists(D + "/ends/d.json") == (days < 30))
 try:
     # one that a command starts by itself takes the login's environment, and with it the real ssh
     started = subprocess.run(["dcore", "server", "start", "--json"], env=ENV, capture_output=True, text=True)
@@ -389,22 +392,22 @@ try:
     check("the list says so, at once", "unfinished copy is still on box" in run("transfers", "ls").stdout and time.monotonic() - began < 3, time.monotonic() - began)
     began = time.monotonic()
     run("transfers", "stop", t["id"])
-    check("nor does dismissing it wait", time.monotonic() - began < 3 and t["id"] in listed(), time.monotonic() - began)
+    check("nor does dismissing it wait, and the row goes", time.monotonic() - began < 3 and t["id"] not in listed() and os.path.exists(t["file"]), time.monotonic() - began)
     flag("off", False)
     flag("slow", False)
     time.sleep(1)
     after = ended(begin("send", "--to", "~/work", D + "/here/.env"))
     check("the next transfer goes on", after["state"] == "done", after)
-    check("and has it removed", until(lambda: not left() and not any(r["id"] == t["id"] for r in listed().values()), 40), (left(), listed()))
+    check("and has it removed", until(lambda: not left() and not os.path.exists(t["file"]), 40), (left(), listed()))
 
     flag("slow", True)
     t = halfway()
     os.kill(listed()[t["id"]]["pid"], 9)
     cut()
     run("transfers", "stop", t["id"])
-    check("one that was killed stays when it is dismissed", t["id"] in listed(), listed())
+    check("one that was killed goes when it is dismissed, its record stays", t["id"] not in listed() and os.path.exists(t["file"]), listed())
     flag("off", False)
-    check("until it is gone there", until(lambda: t["id"] not in listed(), 60) and left() == [], (left(), listed()))
+    check("until it is gone there", until(lambda: listed() is not None and not os.path.exists(t["file"]), 60) and left() == [], (left(), listed()))
 
     t = halfway()
     os.kill(listed()[t["id"]]["pid"], 9)

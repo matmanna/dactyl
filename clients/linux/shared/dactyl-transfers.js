@@ -11,6 +11,8 @@ const EVERY = 700;
 // a record that stays the same this long may have lost its program
 const STILL = 60000;
 let folder = null;
+// taken off the list, while what they left is still being removed
+const hidden = new Set();
 
 export const transfers = () => shared(TRANSFERS) ?? [];
 
@@ -90,7 +92,7 @@ export async function transfer(what) {
   try {
     if (what.kind === "stop") {
       await command(argsOf(what));
-      // it stays for as long as something of it is on the other machine
+      // one that ran stays when something of it is still on the other machine
       const now = new Map();
       for (const t of transfers()) if (t.id === what.id) now.set(t.id, await readOne(t));
       setShared(TRANSFERS, transfers().map((t) => (now.has(t.id) ? now.get(t.id) : t)).filter(Boolean));
@@ -109,7 +111,9 @@ export async function transfer(what) {
 export async function readOne(t) {
   try {
     const text = await readTextFile(t.file);
-    return text === null ? null : JSON.parse(text);
+    const now = text === null ? null : JSON.parse(text);
+    if (now?.dismissed) hidden.add(t.file);
+    return now?.dismissed ? null : now;
   } catch {
     return t;
   }
@@ -136,7 +140,8 @@ export async function lookAround() {
   const gone = new Set(known.filter((t) => t.state !== "running" && !ids.has(t.id)).map((t) => t.id));
   const added = [];
   for (const id of ids) {
-    const t = known.some((k) => k.id === id) ? null : await readOne({ file: `${folder}/${id}.json` });
+    const file = `${folder}/${id}.json`;
+    const t = known.some((k) => k.id === id) || hidden.has(file) ? null : await readOne({ file });
     if (t?.id) added.push(t);
   }
   if (!gone.size && !added.length) return;
