@@ -1,5 +1,8 @@
 import { windowsPath, comparable } from "./dactyl-paths.js";
 
+// at start the window draws before it has the sessions, and an empty list then says nothing
+export const listComing = (machines) => machines.some((m) => m.layout === "loading");
+
 // each tab is listed in one place: under its session in the sidebar, or else in the bar
 export function tabsInBar({ always, shown, activity, session, unlisted }) {
   return always || !shown || activity || (Boolean(session) && unlisted === session);

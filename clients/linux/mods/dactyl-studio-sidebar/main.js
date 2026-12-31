@@ -13,7 +13,7 @@ import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { tip } from "./dactyl-shortcut.js";
 import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
-import { eachOnce, tilde, unlistedSession } from "./dactyl-bar.js";
+import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
@@ -449,7 +449,7 @@ export default class DactylStudioSidebar extends View {
           .h(folded ? 0 : full).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(inner));
       }
     }
-    if (!list.length) rows.push(asleep(t, needle ? "No matches" : "No sessions yet"));
+    if (!list.length && !listComing(machines())) rows.push(asleep(t, needle ? "No matches" : "No sessions yet"));
     // activity replaces the list with one card per reporting agent, grouped by state
     if (activity) this.replies.wake(cx);
     if (activity) rows.splice(0, rows.length, ...activityCards(t, this, undefined, undefined, cx));

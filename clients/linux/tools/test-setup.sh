@@ -147,7 +147,8 @@ cat >"$D/stubs/herdr-app" <<'EOF'
 case "${1:-}" in
   status) [ -e "$HERDR_APP_HOME/up" ] || exit 2; echo '{'; echo '  "layout": "dactyl-glass"'; echo '}' ;;
   do) echo "$*" >>"$HERDR_APP_HOME/asked" ;;
-  '') [ ! -e "$HERDR_APP_HOME/broken" ] || { echo "no display"; exit 1; }
+  '') cp "$HERDR_APP_HOME/shared.json" "$HERDR_APP_HOME/at-start"
+      [ ! -e "$HERDR_APP_HOME/broken" ] || { echo "no display"; exit 1; }
       sleep 1; : >"$HERDR_APP_HOME/up"; sleep 1 ;;
 esac
 EOF
@@ -155,14 +156,19 @@ ln -s /bin/true "$D/stubs/dactyl-core"
 echo '{"list": ["dactyl"]}' >"$D/b/dactyl/groups.json"
 echo '{"list": ["herdr"]}' >"$D/b/dactyl/groups.herdr-core.json"
 echo dactyl >"$D/b/dactyl/core"
+echo '{"layout": "main", "other": 1}' >"$D/b/shared.json"
 code=0; launch "$C" herdr || code=1
 grep -q dactyl-glass "$D/run.log" && [ ! -e "$D/b/asked" ] || code=1
 check "a slow window is waited for, and keeps the layout the person chose" "$code"
 code=0; grep -q herdr "$D/b/dactyl/groups.json" && grep -q dactyl "$D/b/dactyl/groups.dactyl-core.json" || code=1
 check "and each core has its own groups" "$code"
+at_start() { python3 -I -c 'import json, sys; assert json.load(open(sys.argv[1])) == json.loads(sys.argv[2])' "$D/b/at-start" "$1"; }
+code=0; at_start '{"layout": "dactyl", "other": 1}' || code=1
+check "a window last left in another layout starts in Dactyl's" "$code"
 rm "$D/b/up"
+echo '{"layout": "dactyl-glass"}' >"$D/b/shared.json"
 : >"$D/b/broken"
 code=1; launch "$C" || code=0
-grep -q "no display" "$D/run.log" || code=1
+at_start '{"layout": "dactyl-glass"}' && grep -q "no display" "$D/run.log" || code=1
 check "a window that ends at once is reported with its log" "$code"
 exit "$FAIL"
