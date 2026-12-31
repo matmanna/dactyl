@@ -62,7 +62,7 @@ export async function openLink(url, cx) {
 }
 
 const ELSEWHERE = "This session is on another machine, and its pages cannot be reached from here.";
-const FAILED = { reload: "Page not reloaded", address: "Address not copied", outside: "Page not opened", pick: "No element picked", screenshot: "No screenshot made", tool: "Page tool not started" };
+const FAILED = { reload: "Page not reloaded", address: "Address not copied", outside: "Page not opened", pick: "No element picked", screenshot: "No screenshot made", devtools: "Devtools not opened", tool: "Page tool not started" };
 
 // a tool of the page in the focused pane, else the first one in its tab. the pane hands the result to the agent beside it
 export async function pageTool(what, more = []) {
@@ -74,6 +74,18 @@ export async function pageTool(what, more = []) {
     if (r.code !== 0) throw new Error(lastLine(r));
   } catch (e) {
     notify({ title: FAILED[what], body: String(e?.message ?? e).replace(/^./, (c) => c.toUpperCase()), level: "error" });
+  }
+}
+
+// opens or closes the devtools of the page in the named pane, else in the focused one or the first in its tab
+export async function pageDevtools(pane) {
+  const to = targetFor(panes(), spaces(), { pane });
+  try {
+    if (to.space?.machine) throw new Error(ELSEWHERE);
+    const r = await dactyl(["page", "devtools", "--focus", `--among=${inTab(to.pane?.tab, to.pane?.pane).join(",")}`], { timeout: 15000 });
+    if (r.code !== 0) throw new Error(lastLine(r));
+  } catch (e) {
+    notify({ title: FAILED.devtools, body: String(e?.message ?? e).replace(/^./, (c) => c.toUpperCase()), level: "error" });
   }
 }
 

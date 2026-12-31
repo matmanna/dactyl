@@ -443,6 +443,16 @@ while True:
     if asked.get("do") == "screenshot" and not asked.get("send"):
         open("$D/page/made.png", "w").write("png")
         reply = {"ok": True, "path": "$D/page/made.png", "cut": bool(asked["full"])}
+    row = {"number": 2, "method": "GET", "status": 404, "type": "fetch", "size": 20, "ms": 5, "failed": None, "cached": False, "url": "http://a/x"}
+    if asked.get("do") == "console":
+        reply = {"ok": True, "url": at, "older": 3, "messages": [{"level": "error", "text": "no\x1b[2J room\nlog     forged", "at": "http://a/a.js:1:2", "time": 1}]}
+    if asked.get("do") == "network":
+        reply = {"ok": True, "url": at, "older": 0, "whole": asked["reload"], "requests": [] if asked["failed"] else [row]}
+    if asked.get("do") == "request":
+        reply = {"ok": True, "request": {**row, "said": "Not Found", "mime": "text/plain", "started_by": "", "request_headers": {"Cookie": "(hidden)"}, "response_headers": {}, "request_body": None, "response_body": "none", "hidden": True}}
+        reply = reply if asked["number"] == 2 else {"ok": False, "why": "there is no request 9"}
+    if asked.get("do") == "devtools":
+        reply = {"ok": True, "open": False} if "far" not in at else {"ok": False, "why": "no\x1b[2J devtools"}
     print(json.dumps(reply), file=c.makefile("w"), flush=True)
     c.close()
 EOF
@@ -541,9 +551,12 @@ open(pane.runtime_dir() + "/7.sock", "w").close()
 print(weblinks.sockets() == {7: pane.runtime_dir() + "/7.sock"})
 rec = {"address": "t1", "pid": 7}
 print(weblinks.socket_of(rec, {7: "x"}), weblinks.socket_of({**rec, "address": "box/t1"}, {7: "x"}))
+rec = {"address": "t2", "pid": 8, "argv": ["/x/dactyl-browser", "devtools", "7"]}
+print(weblinks.page_behind(rec, {7: "x"}), weblinks.page_behind({**rec, "argv": ["/x/dactyl-browser", "http://7"]}, {7: "x"}), weblinks.page_behind({**rec, "argv": ["/x/dactyl-browser", "devtools", "\u00b2"]}, {7: "x"}))
 EOF
 )" "True
-x None"
+x None
+x None None"
 P_SAME="$(page "$D/wt/a/sub" "$SAME" same https://old.dev/)"
 P_FAR="$(page "$D/wt/b" "$FAR" far https://far.dev/)"
 listens same
@@ -576,6 +589,29 @@ echo '(page) => 1' >"$D/config/dactyl/page-tools/links.js"
 eq "page tool lists one's own" "$(AT "$HERE1" page tool)" "links"
 AT "$HERE1" page tool links --send
 eq "page tool names it" "$(tail -1 "$D/page/here" | J "d")" "{'do': 'tool', 'name': 'links', 'send': True}"
+eq "page console prints it without control characters or forged lines" "$(AT "$HERE1" page console 2>"$D/said")" "$(printf 'error   no[2J room\n        log     forged  (http://a/a.js:1:2)')"
+eq "and says what it left out" "$(cat "$D/said")" "3 older messages are left out"
+AT "$HERE1" page console --errors -n 5 >/dev/null 2>&1
+eq "page console asks for errors, and for so many" "$(tail -1 "$D/page/here" | J "d")" "{'do': 'console', 'errors': True, 'count': 5}"
+eq "page network" "$(AT "$HERE1" page network 2>"$D/said" | tail -1 | tr -s ' ')" "2 GET 404 fetch 20 B 5 ms http://a/x"
+eq "and that requests may be missing" "$(grep -c -e --reload "$D/said")" "1"
+eq "page network --reload has all of them" "$(AT "$HERE1" page network --reload --json 2>&1 | J "(d['whole'], len(d['requests']))")" "(True, 1)"
+eq "page network --failed with none" "$(AT "$HERE1" page network --reload --failed 2>&1)" "no request failed"
+has "page network --request" "$(AT "$HERE1" page network --request 2)" "status: 404 Not Found"
+eq "what signs a person in is not asked for" "$(tail -1 "$D/page/here" | J "d")" "{'do': 'request', 'number': 2, 'private': False}"
+AT "$HERE1" page network --request 2 --private >/dev/null
+eq "without --private" "$(tail -1 "$D/page/here" | J "d['private']")" "True"
+code "page network with a request that is not there" 1 AT "$HERE1" page network --request 9
+code "page network --request with a word" 2 AT "$HERE1" page network --request two
+TWO="$(printf '\302\262')"
+code "page network --request with a raised two" 2 AT "$HERE1" page network --request "$TWO"
+code "page network --lines with one" 2 AT "$HERE1" page network --lines "$TWO"
+code "page console --lines with none" 2 AT "$HERE1" page console --lines 0
+code "page devtools --ratio with one" 2 AT "$HERE1" page devtools --ratio "$TWO"
+code "page network --private alone" 2 AT "$HERE1" page network --private
+eq "page devtools closes them" "$(AT "$HERE1" page devtools)$(tail -1 "$D/page/here" | J "d")" "{'do': 'devtools'}"
+eq "page devtools that did not open" "$(AT "$HERE1" page devtools "$P_FAR" 2>&1)" 'Error: no\x1b[2J devtools'
+code "page devtools with no such side" 2 AT "$HERE1" page devtools --split sideways
 code "page address of a block with no page" 3 AT "$HERE1" page address "$HERE1"
 NEW="$(cd "$D/wt/a" && AT "$HERE1" browser --new --json https://a.dev/5 | J "d['block_ids'][0]")"
 case "$NEW" in "$P_HERE" | "$P_SAME" | "") bad "browser --new starts another: got '$NEW'" ;; *) ok ;; esac

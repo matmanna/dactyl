@@ -1278,11 +1278,16 @@ def cmd_window_close(ctx, opts, pos, command):
 
 # ---- blocks
 
+def whole(text):
+    """the number a flag was given, None for anything else. isdigit takes characters that int does not"""
+    return int(text) if re.fullmatch("[0-9]{1,9}", text) else None
+
+
 def check_split(opts):
     if opts.get("split") is not None and opts["split"] not in DIRECTIONS:
         raise Fail(USAGE, "rex: --split takes right, left, above or below")
     if opts.get("ratio") is not None:
-        if not opts["ratio"].isdigit() or not 1 <= int(opts["ratio"]) <= 99:
+        if not 1 <= (whole(opts["ratio"]) or 0) <= 99:
             raise Fail(USAGE, "rex: --ratio takes a percentage from 1 to 99")
 
 
@@ -1514,7 +1519,7 @@ def shown_page(ctx, opts, pos):
     else:
         found = [b["rec"] for b in near(ctx, pick_block(ctx, opts))]
     for rec in found:
-        name = weblinks.socket_of(rec, socks)
+        name = weblinks.socket_of(rec, socks) or weblinks.page_behind(rec, socks)
         if name:
             return rec["address"], name
     raise Fail(NOT_FOUND, "Error: no page is open there" if pos else "Error: no page is open in this tab")
@@ -1599,6 +1604,75 @@ def cmd_page_screenshot(ctx, opts, pos, command):
     if made.get("cut"):
         sys.stderr.write("the page is larger than a picture can be, so part of it is cut off\n")
     emit(path)
+
+
+def cmd_page_devtools(ctx, opts, pos, command):
+    """chromium's devtools for the page in a pane, split to its right. again closes them"""
+    if opts.get("ratio") is not None or opts.get("split") is not None:
+        check_split(opts)
+    rec, name = shown_page(ctx, opts, pos)
+    pid = os.path.basename(name).removesuffix(".sock")
+    reply = weblinks.ask(name, {"do": "devtools"})
+    if not reply or not reply.get("ok"):
+        why = (reply or {}).get("why")
+        raise Fail(FAILED, f"Error: {shown(why)}" if isinstance(why, str) and why else "Error: the program in that pane has no devtools")
+    if reply.get("open"):
+        cmd_split(ctx, dict(opts, block="block:" + rec, shell="none"), [], [browser_argv({})[0], "devtools", pid])
+
+
+def read_page(ctx, opts, pos, request, wait=5):
+    """what a page's console or network has. the program answers it with nothing but data"""
+    if opts.get("lines") is not None:
+        if not whole(opts["lines"]):
+            raise Fail(USAGE, "rex: --lines takes a number")
+        request["count"] = int(opts["lines"])
+    _, name = shown_page(ctx, opts, pos)
+    reply = weblinks.ask(name, request, wait)
+    if not reply or not reply.pop("ok", None):
+        why = (reply or {}).get("why")
+        raise Fail(FAILED, f"Error: {shown(why)}" if isinstance(why, str) and why else "Error: the program in that pane gave no result")
+    return reply
+
+
+def page_text(name, found):
+    try:
+        return getattr(browser_module("pagelog"), name)(found)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Fail(FAILED, "Error: the program in that pane gave no result")
+
+
+def cmd_page_console(ctx, opts, pos, command):
+    found = read_page(ctx, opts, pos, {"do": "console", "errors": bool(opts.get("errors"))})
+    if opts.get("json"):
+        return emit_json(found)
+    if found.get("messages"):
+        emit(page_text("console_text", found))
+    else:
+        sys.stderr.write("the console has no errors or warnings\n" if opts.get("errors") else "the console is empty\n")
+    if found.get("older"):
+        sys.stderr.write(f"{found['older']} older messages are left out\n")
+
+
+def cmd_page_network(ctx, opts, pos, command):
+    """the requests of the page, or one of them"""
+    if opts.get("request") is not None:
+        if whole(opts["request"]) is None:
+            raise Fail(USAGE, "rex: --request takes a number from the list")
+        found = read_page(ctx, opts, pos, {"do": "request", "number": int(opts["request"]), "private": bool(opts.get("private"))}).get("request")
+        return emit_json(found) if opts.get("json") else emit(page_text("request_text", found))
+    if opts.get("private"):
+        raise Fail(USAGE, "rex: --private goes with --request")
+    found = read_page(ctx, opts, pos, {"do": "network", "failed": bool(opts.get("failed")), "reload": bool(opts.get("reload"))}, 20 if opts.get("reload") else 5)
+    if opts.get("json"):
+        return emit_json(found)
+    if found.get("requests"):
+        emit(page_text("network_text", found))
+    else:
+        sys.stderr.write("no request failed\n" if opts.get("failed") else "no requests are known\n")
+    if found.get("older"):
+        sys.stderr.write(f"{found['older']} older requests are left out\n")
+    if not found.get("whole"):
+        sys.stderr.write("requests without a number were made before anything recorded them. --reload loads the page again and records all of them\n")
 
 
 def cmd_page_state(ctx, opts, pos, command):
@@ -3672,6 +3746,9 @@ COMMANDS = {
     ("page", "pick"): (cmd_page_pick, spec(SW, "--among= --send!"), "[BLOCK]", "wait for a click on an element of the page in a pane, and print what it is. --send gives it to the agent beside that pane"),
     ("page", "screenshot"): (cmd_page_screenshot, spec(SW, "--among= --full! -o|--output= --send!"), "[BLOCK]", "save a picture of the page in a pane, all of it with --full, and print its path"),
     ("page", "tool"): (cmd_page_tool, spec(SW, "--among= --send!"), "[NAME [BLOCK]]", "run one of your own page tools and print its result, or list them"),
+    ("page", "devtools"): (cmd_page_devtools, spec(SW, "--among= --split= --ratio= --focus!"), "[BLOCK]", "open devtools for the page in a pane, in a pane to its right, or close them"),
+    ("page", "console"): (cmd_page_console, spec(SW, "--among= --errors! -n|--lines= --json!"), "[BLOCK]", "print the newest messages of the page's console, only errors and warnings with --errors"),
+    ("page", "network"): (cmd_page_network, spec(SW, "--among= --failed! --reload! --request= --private! -n|--lines= --json!"), "[BLOCK]", "list the page's requests, only failed ones with --failed, or print one with --request. with it, --private prints the cookies, authorization headers, request bodies and secrets in addresses that are hidden otherwise"),
     ("page", "state"): (cmd_page_state, {}, "loading|ready|none", "for a program that shows pages: say what its page is doing"),
     ("app",): (cmd_app, {}, "[FOLDER]", "open the dactyl window"),
     ("cp",): (cmd_cp, spec("-r|--recursive! --progress! -s|--session="), "[-r] SOURCE... DEST", "copy files to or from the server's machine (:path is there) or another one (label:path)"),

@@ -58,6 +58,16 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `page screenshot` prints the path of the png. `--full` has the whole page, `-o FILE` says where it goes
   - `page tool` lists your own tools, `page tool NAME` runs one and prints its result
   - `--send` gives the result to the agent beside the browser pane, prints nothing and does not wait. the palette uses it
+- `page devtools`, dactyl's own addition: opens chromium's devtools for the page in a pane to its right, and closes them when they are open. `--split` and `--ratio` place the pane as `split` does
+- `page console`, `page network`, dactyl's own additions: what the page wrote to its console and asked the network for, for an agent beside it. they work with devtools closed
+  - `page console` prints the newest 50 messages with their place in the source. `-n` takes up to 200, `--errors` leaves only errors and warnings
+  - `page network` lists requests, `--failed` only those that failed. `--reload` loads the page again first, which records all of them
+  - `page network --request N` prints one request with its headers and the response's body
+  - without `--private` these read `(hidden)`: request bodies, the values of headers and parameters whose names look like credentials, such as `Cookie`, `token`, `code` or `key`, and in an address the name and password, and what follows the `#` unless it is a route such as `#/rooms`
+    - it goes by names, so a secret under another name, or in the path of an address, is printed
+    - `--private` goes with `--request N`. for a request without a number, `--reload` first. addresses in `page console` and the page's own address in `--json` stay hidden
+    - response bodies and the text of console messages are printed as they are
+  - `--json` for both
 - `open URL` follows `links` while the window is open, and uses `REX_OPENER`, else `xdg-open` (`open` on macos), when it is not. `--among` is for the window: it prints what to do as json
 - `block settings FLAVOR [KEY VALUE]`, dactyl's own addition: shows or changes the settings of a block type. `--json` adds their schema
   - only `dev.dactyl.browser` has settings today

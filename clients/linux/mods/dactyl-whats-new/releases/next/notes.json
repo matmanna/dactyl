@@ -7,7 +7,9 @@
     "A floating pane opened by a script written for Rex has the right place and size when the window is zoomed.",
     "Panes no longer say another client is controlling them after the window was reopened at another size, or after a phone or another client has left.",
     "A pane that a Rex script or `rex new --keep-open` asked to keep on this machine stays with its last screen when its program ends.",
+    "The browser pane has devtools: F12 opens them in a pane to the right of the page, and an agent beside it can read the page's console and requests with dactyl page console and dactyl page network.",
     "The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app.",
-    "Dactyl installs on a Mac with Apple silicon and macOS 12 or newer, with the same command as on Linux. Dactyl.app goes into the Applications folder of your home, and notifications come from Dactyl."
+    "Dactyl installs on a Mac with Apple silicon and macOS 12 or newer, with the same command as on Linux. Dactyl.app goes into the Applications folder of your home, and notifications come from Dactyl.",
+    "The theme previews in settings fill the row at every zoom."
   ]
 }
