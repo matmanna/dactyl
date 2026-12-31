@@ -193,7 +193,7 @@ export default class DactylOwnTheme extends View {
       const made = await ask({ do: "save", colors: colorsOf(this.values, this.kept), name: this.name, was, glass: onGlass() });
       if (was) this.editing = made.name;
       await putOn(cx, made);
-      if (was && was !== made.name) await takeAway(cx, was);
+      if (was && was !== made.name) await takeAway(cx, was, made);
       this.close();
     });
   }
@@ -445,7 +445,7 @@ export default class DactylOwnTheme extends View {
     const c = s.colors;
     const font = settings()?.font ?? "JetBrains Mono";
     const line = (...parts) => h_flex().gap(8).children(parts.map(([text, color]) => div().text_size(12).font_family(font).whitespace_nowrap().text_color(color).child(text)));
-    return v_flex().id("ot-sample").w_full().rounded(9).overflow_hidden().border(1).border_color(c.border).bg(s.background)
+    return v_flex().id("ot-sample").w_full().rounded(9).overflow_hidden().border(1).border_color(c.border).bg(c.background)
       .child(h_flex().h(32).flex_none().px(8).gap(4).items_center().bg(c.chrome)
         .child(div().h(22).px(8).flex().items_center().rounded(6).bg(c.selected).text_size(12).text_color(c.foreground).child("storefront"))
         .child(div().h(22).px(8).flex().items_center().text_size(12).text_color(c.muted).child("docs"))

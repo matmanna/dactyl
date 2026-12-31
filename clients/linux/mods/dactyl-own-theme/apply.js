@@ -1,14 +1,15 @@
 // asks setup/import-theme.py, the one place that writes themes, and puts a theme on or takes it off
-import { appHome, exec, readTextFile, settings, setShared, shared, themes } from "herdr";
+import { appHome, exec, layouts, notify, readTextFile, settings, setShared, shared, themes } from "herdr";
 import { LOOKS, paletteOf } from "./dactyl-look.js";
 import { storedThemes, wear } from "./dactyl-wear.js";
 import { editJson } from "./dactyl-save.js";
+import { themeTitle } from "./dactyl-themes.js";
 
 const ASK_MS = 20000;
 const BACK = "dactyl.look.back";
 
 export const onGlass = () => LOOKS.includes(shared("layout")) && shared("layout") !== "dactyl";
-export const mine = () => themes().filter((t) => /^dactyl-my-/.test(t.name));
+export const mine = () => themes().filter((t) => /^dactyl-my-[a-z0-9][a-z0-9-]*$/.test(t.name));
 
 // throws an Error with a field, or with wrong: { color: message }
 export async function ask(request) {
@@ -48,24 +49,47 @@ export async function putOn(cx, made) {
   if (!seen) throw new Error("The theme was saved, but the window did not find it");
   // an edit can make a dark theme light, and then its old half must let go of it
   for (const half of await halvesOf(made.name)) if (half !== halfOf(made.light)) await letGo(cx, made.name, half);
-  if (Boolean(settings()?.dark) === made.light) {
+  const other = Boolean(settings()?.dark) === made.light;
+  const system = (settings()?.appearance ?? "system") === "system";
+  if (other && !system) {
     await editJson(`${appHome()}/settings.json`, (data) => ({ ...(data ?? {}), appearance: halfOf(made.light) }));
   }
   wear({ pick: made.name });
-  if (LOOKS.includes(shared("layout"))) await until(cx, async () => (await halvesOf(made.name)).length > 0);
+  await until(cx, async () => (await halvesOf(made.name)).length > 0);
+  if (other && system) notify({ title: `${themeTitle(made.name)} is now your ${halfOf(made.light)} theme` });
 }
 
 async function letGo(cx, name, half) {
   wear({ pick: stock(half) });
-  if (LOOKS.includes(shared("layout"))) await until(cx, async () => !(await halvesOf(name)).includes(half));
+  await until(cx, async () => !(await halvesOf(name)).includes(half));
 }
 
-export async function takeAway(cx, name) {
+// the window refuses a whole layout whose saved pair names a theme that is gone
+async function letGoSaved(name, next) {
+  for (const layout of layouts()) {
+    const look = LOOKS.includes(layout) ? layout : "dactyl";
+    const instead = (half) => {
+      const form = next && next.light === (half === "light") ? next.name.replace(/^dactyl/, look) : null;
+      return themes().some((t) => t.name === form) ? form : stock(half).replace(/^dactyl/, look);
+    };
+    for (const file of [`.state/${layout}`, layout]) {
+      const path = `${appHome()}/layouts/${file}.json`;
+      let pair;
+      try { pair = JSON.parse(await readTextFile(path))?.theme; } catch { continue; }
+      const halves = ["light", "dark"].filter((h) => paletteOf(String(pair?.[h] ?? "")) === name);
+      if (halves.length) await editJson(path, (data) => ({ ...data, theme: { ...data.theme, ...Object.fromEntries(halves.map((h) => [h, instead(h)])) } }));
+    }
+  }
+}
+
+// next is what a renamed theme is called now
+export async function takeAway(cx, name, next = null) {
   for (const half of await halvesOf(name)) await letGo(cx, name, half);
   // glass keeps the solid theme it stands in for
   const back = shared(BACK) ?? {};
   if (Object.values(back).includes(name)) setShared(BACK, Object.fromEntries(Object.entries(back).filter(([, v]) => v !== name)));
   if ((await halvesOf(name)).length) throw new Error("The theme is still in use");
+  await letGoSaved(name, next);
   await ask({ do: "remove", name });
   await until(cx, () => !themes().some((t) => t.name === name), 3000);
 }
