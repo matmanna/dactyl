@@ -182,6 +182,10 @@ try:
     check("so is a missing file", "no such file" in str(begin("send", D + "/here/none")))
     check("and a machine nobody knows", run("-S", "nowhere", "transfers", "send", big).returncode == 3)
 
+    if sys.platform == "linux":
+        done = run("cp", put(os.fsencode(D) + b"/here/bad\xff", b"x"), "box:work/")
+        check("dactyl cp refuses a name that is not UTF-8", done.returncode == 1 and "valid UTF-8" in done.stderr and left() == [], done.stderr)
+
     # typed into a terminal there
     made = subprocess.run(["dcore", "run", "--bg", "--on", "box", "--json", "--", "sh", "-c", "cd work; PS1='> ' exec sh -i"], env=ENV, capture_output=True, text=True)
     address = (json.loads(made.stdout or "{}") or {}).get("address")

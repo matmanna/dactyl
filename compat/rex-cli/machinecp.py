@@ -178,6 +178,15 @@ case $1 in */.rex-cp.*) ;; *) exit ;; esac
 for n in 1 2 3 4 5; do wipe "$1"; [ -e "$1" ] || exit 0; sleep 1; done'''
 
 
+def named(*names):
+    """a name goes there as JSON"""
+    for name in names:
+        try:
+            name.encode()
+        except UnicodeEncodeError:
+            raise CopyError(f"{ascii(name)[1:-1]}: only a name that is valid UTF-8 can be sent to another machine")
+
+
 class Machine:
     def __init__(self, call, name, again=None):
         """again(error, tries) waits and returns True when a step that can be repeated should be"""
@@ -196,6 +205,7 @@ class Machine:
                     raise
 
     def run(self, script, *args, data=None, timeout=600):
+        named(*args)
         params = {"on": self.name, "argv": ["sh", "-c", script, "rex-cp", *args], "timeout": timeout}
         if data is not None:
             params["input"] = base64.b64encode(data).decode()
@@ -292,6 +302,7 @@ def upload(machine, sources, dest, progress, keep=False, placing=lambda: None):
         names = [name or base(src) for src in sources]
         if len(set(names)) != len(names):
             raise CopyError("two sources have the same name")
+        named(*names)
         total = sum(weight(src) for src in sources)
 
         def sent(at):
