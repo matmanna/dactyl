@@ -195,7 +195,7 @@ while True:
         state("ready")
 EOF
 chmod +x "$D/bin/pages"
-dactyl links open "$D/bin/pages {url}" || fail "the links setting was not written"
+dactyl links open "$D/bin/pages {url}" && dactyl links click all || fail "the links setting was not written"
 app do dactyl-topbar.open_url:https://a.example/one >/dev/null
 until_terminals 'len(ts) == 2 and any(t["title"] == "page https://a.example/one" and t["labels"].get("dactyl.page", "").startswith("loading ") for t in ts)' || fail "a link did not open the chosen program: $(terminals ts)"
 no_errors "with a page loading"

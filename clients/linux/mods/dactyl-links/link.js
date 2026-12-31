@@ -1,4 +1,4 @@
-// a ctrl-click on a link in a terminal: the browser pane in that tab, else the system's browser
+// a ctrl-click on a link in a terminal: a pane or the system's browser, as the links setting says
 import { openInBrowser } from "./dactyl-web.js";
 
 export async function handleLink({ link, source }) {

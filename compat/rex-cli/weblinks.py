@@ -12,7 +12,10 @@ import sys
 STARTER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pagestart.py")
 BUILT_IN = "dev.dactyl.browser"
 OUTSIDE = "outside"
-KEYS = ("open", "outside", "pane")
+KEYS = ("click", "new", "pane", "outside", "open")
+# the links a click may open in a pane. only-listed is what "open": "outside" beside a list of sites has always meant
+CLICKS = ("none", "localhost", "listed", "all", "only-listed")
+SWITCH = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}
 SITE = re.compile(r"(\*\.)?([a-z0-9_-]+\.)+[a-z0-9_-]+|localhost|\*")
 WEB = re.compile(r"https?://", re.I)
 LABEL = "dactyl.page"
@@ -63,20 +66,17 @@ def words(value):
 
 
 def settings(app_home):
-    """the choice and the two lists, with what is wrong in the file"""
-    now = {"open": BUILT_IN, "outside": [], "pane": [], "problems": []}
+    """what links.json asks for, with what is wrong in it"""
     try:
-        asked = read(path())
+        return meaning(read(path()), app_home)
     except ValueError as e:
-        asked = {}
+        now = meaning({}, app_home)
         now["problems"].append(f"links.json {e}, so it is not used")
-    if "open" not in asked:
-        # the switch this setting used to be
-        try:
-            if read(os.path.join(app_home, "shared.json")).get("dactyl.links.pane") is False:
-                now["open"] = OUTSIDE
-        except ValueError:
-            pass
+        return now
+
+
+def meaning(asked, app_home):
+    now = {"click": None, "new": True, "pane": [], "outside": [], "open": None, "problems": []}
     for key, value in asked.items():
         if key == "open":
             if isinstance(value, str) and value.strip() and (not is_command(value) or words(value)):
@@ -85,6 +85,16 @@ def settings(app_home):
                     now["open"] += " {url}"
             else:
                 now["problems"].append("links.json: open takes outside, a block type or a command with {url}")
+        elif key == "click":
+            if value in CLICKS:
+                now["click"] = value
+            else:
+                now["problems"].append(f"links.json: click is one of {', '.join(CLICKS)}")
+        elif key == "new":
+            if isinstance(value, bool):
+                now["new"] = value
+            else:
+                now["problems"].append("links.json: new is true or false")
         elif key in KEYS:
             for entry in value if isinstance(value, list) else [value]:
                 name = site(entry)
@@ -94,11 +104,31 @@ def settings(app_home):
                     now["problems"].append(f"links.json: {key}: {json.dumps(entry)[:60]} is not a host name")
         else:
             now["problems"].append(f"links.json: {json.dumps(key)[:60]} is not a setting")
+    if "open" not in asked and "click" not in asked:
+        # the switch this setting used to be
+        try:
+            if read(os.path.join(app_home, "shared.json")).get("dactyl.links.pane") is False:
+                now["open"] = OUTSIDE
+        except ValueError:
+            pass
+    if not now["click"]:
+        # before click was a setting, open and the lists decided what a click does
+        if now["open"] == OUTSIDE:
+            now["click"] = "only-listed" if now["pane"] else "none"
+        elif now["open"] or now["outside"]:
+            now["click"] = "all"
+        else:
+            now["click"] = "listed" if now["pane"] else "localhost"
+    now["open"] = now["open"] or BUILT_IN
     return now
 
 
-def put(key, text, choices):
-    """writes one key and keeps the others. ValueError says why nothing was written"""
+def one_of(names):
+    return f"{', '.join(names[:-1])} or {names[-1]}"
+
+
+def put(key, text, choices, app_home):
+    """writes one key and keeps what the others mean. ValueError says why nothing was written"""
     text = text.strip()
     if key == "open":
         value = text
@@ -108,6 +138,14 @@ def put(key, text, choices):
                 raise ValueError(f"{found[0] if found else value or 'nothing'} is not a block type that opens pages, or a program on this computer")
             if "{url}" not in value:
                 value += " {url}"
+    elif key == "click":
+        value = text
+        if value not in CLICKS:
+            raise ValueError(f"click is {one_of(CLICKS)}, not {value[:60] or 'nothing'}")
+    elif key == "new":
+        value = SWITCH.get(text.lower())
+        if value is None:
+            raise ValueError(f"new is on or off, not {text[:60] or 'nothing'}")
     else:
         value = []
         for entry in filter(None, re.split(r"[,\s]+", text)):
@@ -121,7 +159,20 @@ def put(key, text, choices):
         asked = read(target)
     except ValueError as e:
         raise ValueError(f"{target} {e}")
+    was = meaning(asked, app_home)
+    click = was["click"]
     asked[key] = value
+    if key == "click":
+        click = value
+        if was["open"] == OUTSIDE:
+            asked["open"] = OUTSIDE if value in ("none", "only-listed") else BUILT_IN
+    elif key == "open" and value == OUTSIDE:
+        click = "only-listed" if was["pane"] and click not in ("none", "localhost") else "none"
+    elif key == "pane":
+        # a list that is written down is there to be used
+        click = {"localhost": "listed", "none": "only-listed"}.get(click, click) if value else "none" if click == "only-listed" else click
+    if key == "click" or "click" in asked or meaning(asked, app_home)["click"] != click:
+        asked["click"] = click
     import tempfile
     folder = os.path.dirname(target)
     os.makedirs(folder, exist_ok=True)
@@ -139,7 +190,8 @@ def host_of(url):
     """the url's host, in the form site() gives a rule"""
     from urllib.parse import urlsplit
     try:
-        host = (urlsplit(url).hostname or "").rstrip(".").lower()
+        # a browser reads a backslash as a slash, so what follows one is no host
+        host = (urlsplit(url.replace("\\", "/")).hostname or "").rstrip(".").lower()
     except ValueError:
         return ""
     try:
@@ -167,6 +219,34 @@ def goes(url, now):
     if max(out, into) < 0:
         return None
     return OUTSIDE if out >= into else "pane"
+
+
+def is_local(host):
+    """whether the host is this computer by name or by a loopback address"""
+    if host in ("localhost", "0.0.0.0") or host.endswith(".localhost"):
+        return True
+    import ipaddress
+    try:
+        at = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return at.is_loopback if at.version == 4 else at in (ipaddress.IPv6Address("::1"), ipaddress.IPv6Address("::"))
+
+
+def asked_for(url, now):
+    """where a page opens that a person or an agent asked for by command"""
+    return goes(url, now) or now["open"]
+
+
+def clicked(url, now):
+    """where a link opens that was clicked, or that a script or a program opened: outside, or pane"""
+    if now["click"] == "none":
+        return OUTSIDE
+    host = host_of(url)
+    into = closest(host, now["pane"]) if now["click"] != "localhost" else -1
+    if now["click"] == "all" or now["click"] != "only-listed" and is_local(host):
+        into = max(into, 0)
+    return "pane" if into > closest(host, now["outside"]) else OUTSIDE
 
 
 def program(name):

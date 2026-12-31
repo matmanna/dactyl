@@ -13,6 +13,14 @@
     "Dactyl installs on a Mac with Apple silicon and macOS 12 or newer, with the same command as on Linux. Dactyl.app goes into the Applications folder of your home, and notifications come from Dactyl.",
     "The theme previews in settings fill the row at every zoom.",
     {
+      "text": "Clicking a web link opens your own browser. Only links to localhost open in a browser pane, unless you had chosen where links open. All puts them back in panes, and you can list sites or keep links from opening new panes.",
+      "setting": {
+        "section": "terminal",
+        "row": "links_open",
+        "label": "Links that open in a browser pane"
+      }
+    },
+    {
       "text": "Ctrl+Shift+W closes the pane you are in, as in Rex, and the tab once no other pane is left. It closed the whole tab before, which Ctrl+Alt+W still does. On a Mac, Cmd+W and Cmd+Option+W do the same. New shortcuts refresh the sessions, delete to the start of a line, go to its start or end, and reveal a tab bar or pane headers you have hidden.",
       "setting": {
         "section": "keyboard",

@@ -105,7 +105,7 @@ description: every shortcut in the recommended setup, and how to change them
 | move back, forward one word | <Keys>ctrl-left</Keys>, <Keys>ctrl-right</Keys> | sends `esc b`, `esc f`. on macos <Keys>alt-left</Keys>, <Keys>alt-right</Keys> instead |
 
 - a right click on a split button in a pane header lists a terminal and the blocks that can open there
-- ctrl-click on a web link opens it in the [browser pane](/browser#links), or where you chose
+- ctrl-click on a web link opens your own browser, or the browser pane for a page on localhost. [settings](/browser#links) change which links use a pane
 
 ## undo close and unread
 
@@ -127,7 +127,7 @@ description: every shortcut in the recommended setup, and how to change them
 
 - lists the files, folders and links on the focused terminal's screen, and in the selection when there is one. only paths that exist are listed
 - <Keys>up</Keys> and <Keys>down</Keys> move, the right side previews the first 40 lines or the folder's entries, <Keys>enter</Keys> opens the item, <Keys>esc</Keys> closes
-- web links open in the [browser pane](/browser#links) or where you chose, everything else with `xdg-open` on linux and `open` on macos
+- web links open [where a click on them would](/browser#links), everything else with `xdg-open` on linux and `open` on macos
   - on macos an app, a script or another program is shown in finder and not started
   - on windows a file is shown selected in its folder in explorer, and a folder opens there
 - in a session on another machine the files are looked up and previewed there; <Keys>enter</Keys> opens only links. a Rex server's files are not listed

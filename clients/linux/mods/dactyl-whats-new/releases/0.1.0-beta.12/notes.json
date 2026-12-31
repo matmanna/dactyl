@@ -18,7 +18,7 @@
       "setting": {
         "section": "terminal",
         "row": "links_open",
-        "label": "Open web links in"
+        "label": "Links that open in a browser pane"
       }
     },
     {
