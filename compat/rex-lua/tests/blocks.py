@@ -771,8 +771,11 @@ def write_all(t, data):
     os.set_blocking(t.fd, True)
 
 
+t.seen = b""
 write_all(t, b"\x1b[200~" + b"t" * 1200000 + b"\x1b[201~")
-check("a paste of 1.2 MB is left out and says so", t.expect("over 1 MiB") and "5 notes" in t.frame() and " Note" not in t.frame(), t.frame())
+# writing the rest can take a mac longer than the notice stays
+said = until(lambda: (t.pump(), b"over 1 MiB" in t.seen)[1])
+check("a paste of 1.2 MB is left out and says so", said and "5 notes" in t.frame() and " Note" not in t.frame(), (said, t.frame()))
 write_all(t, b"\x1b[200~" + b"t" * 1200000)
 t.pump(0.2)
 t.press("t")
