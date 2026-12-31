@@ -82,13 +82,16 @@ export default class DactylOpening extends View {
     if (this.ended) return;
     this.ended = this.over = true;
     setShared(FILM, null);
+    if (!this.icon) return this.gone();
     // the page draws its own icon under this one before this one goes
     this.t = T.end;
     cx.notify();
-    cx.timer.after(50, () => {
-      setShared(LAND, null);
-      closeOverlay(this.overlay);
-    });
+    cx.timer.after(50, () => this.gone());
+  }
+
+  gone() {
+    setShared(LAND, null);
+    closeOverlay(this.overlay);
   }
 
   eye(s) {

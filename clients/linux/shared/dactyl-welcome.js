@@ -12,8 +12,10 @@ export const HEADER = 33;
 
 const NAME = "Welcome";
 const RUN = "dactyl.welcome.run";
-// true while the page is open, so that the next start knows it was left in the middle
+// set while the page is open, so that the next start knows it was left in the middle. "alone" when a session was made for it
 const OPEN = "dactyl.welcome.open";
+// the session that was made for the page
+const MADE = "dactyl.welcome.made";
 export const LONGEST = 6000;
 
 let greeted = false;
@@ -30,7 +32,7 @@ async function until(cx, test, ms = 5000) {
   return null;
 }
 
-const ready = (cx) => until(cx, () => machines()[0]?.layout === "ready", 15000);
+const ready = (cx) => until(cx, () => machines()[0]?.layout === "ready", 120000);
 
 export function filming() {
   const film = shared(FILM);
@@ -42,29 +44,33 @@ export const covered = () => Boolean(filming()) && !filming().shrink;
 
 // shows the page that is open, or opens it. a new space comes with a terminal, which goes once the page is there
 export async function openWelcome(cx) {
-  await ready(cx);
+  if (!(await ready(cx))) return;
   const [open] = mine();
   if (open) return void run("pane.focus", { pane: open.pane });
-  let first = null;
-  if (!spaces().length) {
-    run("space.new", { name: NAME });
-    first = (await until(cx, () => spaces()[0]?.tabs[0]))?.id;
-  }
-  run("tab.new", { name: NAME, mod: WELCOME });
-  setShared(OPEN, true);
-  if (!first) return;
-  if (await until(cx, () => mine().length)) run("tab.close", { id: first, confirmed: true });
+  setShared(OPEN, spaces().length ? true : "alone");
+  if (spaces().length) return void run("tab.new", { name: NAME, mod: WELCOME });
+  run("space.new", { name: NAME });
+  // another program can make a session at the same moment
+  const made = await until(cx, () => spaces().find((s) => s.name === NAME && s.tabs.length));
+  if (!made) return;
+  setShared(MADE, made.id);
+  const first = made.tabs[0].id;
+  run("tab.new", { name: NAME, space: made.id, mod: WELCOME });
+  if (await until(cx, () => mine().length) && panes().filter((p) => p.tab === first).length === 1) run("tab.close", { id: first, confirmed: true });
 }
 
 // the space that was made for the page goes by its folder again when it stays
-const unname = () => { for (const s of spaces()) if (s.name === NAME) run("space.rename", { id: s.id, name: "" }); };
+function unname() {
+  if (spaces().some((s) => s.id === shared(MADE) && s.name === NAME)) run("space.rename", { id: shared(MADE), name: "" });
+  setShared(MADE, null);
+}
 
 // closes the page and shows the space given, or one that is there, or a new terminal
 export async function leaveWelcome(cx, goal) {
   for (const pane of mine()) {
     const space = spaceOf(pane);
     if (!space) continue;
-    const next = spaces().find((s) => s.id === goal) ?? spaces().find((s) => s !== space);
+    const next = spaces().find((s) => s.id === goal) ?? spaces().find((s) => s.id !== space.id);
     const alone = panes().filter((p) => p.tab === pane.tab).length === 1;
     if (!alone) run("pane.close", { pane: pane.pane });
     else if (space.tabs.length > 1) {
@@ -85,9 +91,11 @@ export async function leaveWelcome(cx, goal) {
 // its session with it, a moment after the start
 async function leftOpen(cx) {
   if (!(await ready(cx))) return;
+  if (shared(OPEN) === "alone" && !shared(MADE)) setShared(MADE, spaces().find((s) => s.name === NAME)?.id);
   setShared(OPEN, null);
+  await leaveWelcome(cx);
+  unname();
   for (let i = 0, empty = 0; i < 50; i++) {
-    if (mine().length) await leaveWelcome(cx);
     empty = spaces().length ? 0 : empty + 1;
     if (empty > 5) return void run("space.new", {});
     await cx.sleep(100);

@@ -44,7 +44,8 @@ globalThis.window = { sessionStorage: { getItem: (k) => world.session[k] ?? null
 globalThis.H = {
   props: () => ({}), checking: () => false, appHome: () => "/app", home: () => "/h", theme: () => world.themes.find((t) => t.name === world.theme)?.colors ?? theme, themes: () => world.themes,
   run: (name, args = {}) => { ran.push([name, args]); COMMANDS[name]?.(args); return null; },
-  spaces: () => world.spaces, panes: () => world.panes.map((p) => ({ ...p, focused: p === focusedPane() })), agents: () => world.agents,
+  // the window gives a new copy each time
+  spaces: () => structuredClone(world.spaces), panes: () => world.panes.map((p) => ({ ...p, focused: p === focusedPane() })), agents: () => world.agents,
   machines: () => [{ layout: "ready" }], settings: () => JSON.parse(files["/app/settings.json"] ?? "{}"), layoutOptions: () => world.options, layout: () => ({}),
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; }, window: () => ({ active: true, visible: true }),
   openOverlay: (o) => { ran.push(["overlay", o.mod]); return "o1"; }, closeOverlay: () => {}, notify: (n) => { ran.push(["notify", n.title]); }, nextCommand: () => new Promise(() => {}),
@@ -72,7 +73,7 @@ const load = fakeHost({
   "welcome.js": "mods/dactyl-welcome/main.js", "bring.js": "mods/dactyl-welcome/bring.js", "cards.js": "mods/dactyl-welcome/cards.js",
   "opening.js": "mods/dactyl-opening/main.js", "film.js": "mods/dactyl-opening/film.js",
 });
-const { openWelcome, leaveWelcome, WELCOME } = await load("dactyl-welcome.js");
+const { openWelcome, leaveWelcome, WelcomeWatch, WELCOME } = await load("dactyl-welcome.js");
 const { sourcesOf, ready, away, summaryOf, planOf, progressOf } = await load("bring.js");
 const { cardsOf } = await load("cards.js");
 const Welcome = (await load("welcome.js")).default;
@@ -101,7 +102,7 @@ const walk = (node, seen = []) => {
 };
 const text = (tree) => walk(tree).flatMap((n) => n.kids.filter((k) => typeof k === "string"));
 const start = async (page = new Welcome()) => {
-  newSpace("Welcome");
+  world.shared["dactyl.welcome.made"] = newSpace("Welcome").id;
   COMMANDS["tab.new"]({ mod: WELCOME });
   dropTab(shown().tabs[0].id);
   page.init({}, cx);
@@ -176,7 +177,7 @@ eq("opened later, it goes without a trace", spacesNow(), [["~", ["terminal"]]]);
 // a page left open by the last run, which herdr-app may drop with its session a little later
 for (const [name, late] of [["with its session still there", false], ["whose session goes by itself", true]]) {
   const { welcomeOnce } = await fakeHost()("dactyl-welcome.js");
-  reset([], { shared: { layout: "main", "dactyl.first_run": false, "dactyl.welcome.open": true } });
+  reset([], { shared: { layout: "main", "dactyl.first_run": false, "dactyl.welcome.open": "alone" } });
   newSpace("Welcome");
   if (!late) { COMMANDS["tab.new"]({ mod: WELCOME }); dropTab(shown().tabs[0].id); }
   eq(`a page left open ${name}: no opening`, welcomeOnce(cx), false);
@@ -185,6 +186,39 @@ for (const [name, late] of [["with its session still there", false], ["whose ses
   await pass(3000);
   eq(`a page left open ${name}: a terminal`, spacesNow(), [["~", ["terminal"]]]);
 }
+
+// what someone else opens while the page comes and goes stays
+const makeSpace = COMMANDS["space.new"];
+reset();
+COMMANDS["space.new"] = (a) => { newSpace("api"); makeSpace(a); };
+cx.spawn(openWelcome);
+await pass(200);
+eq("a session made at the same moment stays", spacesNow(), [["api", ["terminal"]], ["Welcome", [WELCOME]]]);
+reset();
+COMMANDS["space.new"] = (a) => { makeSpace(a); world.panes.push({ pane: "split", tab: world.spaces[0].tabs[0].id, mod: null }); };
+cx.spawn(openWelcome);
+await pass(200);
+COMMANDS["space.new"] = makeSpace;
+eq("a first tab that was split stays", spacesNow(), [["Welcome", ["terminal", WELCOME]]]);
+reset();
+newSpace("Welcome");
+cx.spawn(openWelcome);
+await pass(200);
+const watch = new WelcomeWatch();
+watch.see(cx);
+cx.spawn((cx) => leaveWelcome(cx));
+await pass(100);
+watch.see(cx);
+await pass(400);
+eq("a session the person named Welcome keeps its name", spacesNow(), [["Welcome", ["terminal"]]]);
+reset();
+newSpace("site");
+cx.spawn(openWelcome);
+await pass(200);
+COMMANDS["tab.new"]({});
+cx.spawn((cx) => leaveWelcome(cx));
+await pass(200);
+eq("only the page's own tab closes", spacesNow(), [["site", ["terminal", "terminal"]]]);
 
 // nothing found
 reset();

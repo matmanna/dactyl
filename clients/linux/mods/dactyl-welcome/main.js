@@ -246,7 +246,7 @@ export default class DactylWelcome extends View {
 
   // the keyboard goes elsewhere when the layout changes under the page, or the palette closes over it
   hold(cx) {
-    for (const ms of [200, 700, 1500]) cx.timer.after(ms, () => { if (panes().some((p) => p.mod === WELCOME && p.focused)) this.handle.focus(); });
+    for (const ms of [50, 100, 200, 700, 1500]) cx.timer.after(ms, () => { if (panes().some((p) => p.mod === WELCOME && p.focused)) this.handle.focus(); });
   }
 
   // what the keyboard can be on, in order. act is Enter and Space, turn the left and right arrows.
