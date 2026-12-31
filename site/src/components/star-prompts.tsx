@@ -9,13 +9,12 @@ import { Mascot } from './mascot';
 
 type Phase = 'off' | 'on' | 'leaving';
 
-const WAIT = 2_000;
+const WAIT = 500;
 const COUNTED = 'dx-star-note';
 const CARD = 'dx-copy-card';
 const END_NOTE = 'dx-star-note-end';
 
 // kept until the page is loaded again
-const loaded = Date.now();
 let answered = false;
 
 // a browser that blocks storage could not remember an answer, so it reads as answered
@@ -71,17 +70,14 @@ export function StarNote() {
   useEffect(() => {
     if (mode !== 'full' || collapsed) return;
 
-    const timer = setTimeout(
-      () => {
-        if (answered) return;
-        if (!read('sessionStorage', COUNTED)) {
-          write('sessionStorage', COUNTED, 'shown');
-          track('star note shown');
-        }
-        show();
-      },
-      Math.max(600, loaded + WAIT - Date.now()),
-    );
+    const timer = setTimeout(() => {
+      if (answered) return;
+      if (!read('sessionStorage', COUNTED)) {
+        write('sessionStorage', COUNTED, 'shown');
+        track('star note shown');
+      }
+      show();
+    }, WAIT);
     return () => clearTimeout(timer);
   }, [pathname, mode, collapsed]);
 
