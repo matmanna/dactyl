@@ -80,7 +80,7 @@ const NAMES = {
     "mod.open:dactyl-settings": "Settings", "app.settings": "Settings",
     "mod.open:dactyl-shortcuts": "Keyboard shortcuts", "app.help": "Keyboard shortcuts",
     "mod.open:dactyl-device-switcher": "Switch computer", "mod.open:picker": "Switch computer",
-    "mod.open:dactyl-ports": "Ports", "mod.open:dactyl-rex": "Connect to a Rex server",
+    "mod.open:dactyl-ports": "Ports", "mod.open:dactyl-own-theme": "Add a theme", "mod.open:dactyl-rex": "Connect to a Rex server",
     "mod.open:dactyl-scripts": "Scripts", "mod.open:dactyl-leader": "Key sequences",
     "mod.open:dactyl-diagnostics": "Diagnostics",
     "mod.open:dactyl-welcome": "Welcome", "mod.open:dactyl-whats-new": "What's new", "mod.open:dactyl-core-switch": "Switch core",

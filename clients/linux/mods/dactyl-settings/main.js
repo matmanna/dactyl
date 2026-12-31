@@ -10,6 +10,7 @@ import { switchControl } from "./dactyl-switch.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { onPopover, seeThrough } from "./dactyl-look.js";
+import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme, themePicture } from "./dactyl-own-theme.js";
 import { retryRender } from "./dactyl-retry.js";
 import { wear, storedThemes } from "./dactyl-wear.js";
 import { following, setFollowing } from "./dactyl-colors.js";
@@ -240,7 +241,10 @@ export default class DactylSettings extends View {
         wear({ look: on ? "dactyl-glass" : "dactyl-frost" });
       }), { words: "frost" });
     }
-    rows.push(...themeRows(themeGroups(themes(), name, this.read("appearance", "system"), this.themeNow), this.query.trim(), this.columns));
+    rows.push(...themeRows(themeGroups(themes(), name, this.read("appearance", "system"), this.themeNow), this.query.trim(), this.columns, canAddTheme() ? ADD_YOUR_OWN : null));
+    if (canAddTheme() && themes().some((x) => x.name.startsWith("dactyl-my-"))) {
+      add("appearance", "own_themes", "Your themes", button("Edit", (cx) => this.leave(cx, () => openOwnTheme({ view: "mine", back: true }))), { words: "custom imported ghostty rename remove delete colors" });
+    }
     add("appearance", "terminal_colors", "Terminals use the theme's colors", toggle(following(), (cx, on) => {
       setFollowing(on);
       cx.notify();
@@ -459,7 +463,7 @@ export default class DactylSettings extends View {
 
   act(cx, row) {
     if (!row) return;
-    if (row.type === "themes") return wear({ pick: row.items[this.at(row)].name });
+    if (row.type === "themes") return this.pickTheme(cx, row.items[this.at(row)]);
     if (row.enter) return row.enter(cx);
     if (row.type === "switch") row.set(cx, !row.value);
     else if (row.type === "seg") row.set(cx, turned(row.options.map((o) => o.value), row.value, 1, true));
@@ -471,6 +475,11 @@ export default class DactylSettings extends View {
       // a choice may lead to the next question
       if (this.pick === pick) this.closePick(cx);
     }
+  }
+
+  pickTheme(cx, item) {
+    if (item.add) this.leave(cx, () => openOwnTheme({ back: true }));
+    else wear({ pick: item.name });
   }
 
   nudge(cx, row, by) {
@@ -585,17 +594,10 @@ export default class DactylSettings extends View {
 
   // a small window in the theme's own colors, with its name under it
   preview(t, item, cursor) {
-    const c = item.colors;
-    const dot = (color) => div().size(6).rounded_full().flex_none().bg(color);
     return v_flex().id(`theme-${item.name}`).w(TILE).flex_none().p(4).gap(4).items_center().rounded(8).cursor_pointer()
       .when(cursor, (e) => e.bg(t.hover)).hover((s) => s.bg(t.hover))
-      .on_click(() => wear({ pick: item.name }))
-      .child(v_flex().w_full().h(44).rounded(7).overflow_hidden().bg(c.background)
-        .border(2).border_color(item.current ? t.accent : t.border)
-        .child(h_flex().w_full().h(10).flex_none().px(5).items_center().bg(c.chrome).child(div().w(16).h(3).rounded(2).bg(c.accent)))
-        .child(v_flex().flex_1().px(6).justify_center().gap(4)
-          .child(div().w(46).h(3).rounded(2).bg(c.foreground))
-          .child(h_flex().gap(4).children([1, 2, 3, 4, 5].map((n) => dot(c[`ansi${n}`] ?? c.foreground))))))
+      .on_click((_e, cx) => this.pickTheme(cx, item))
+      .child(item.add ? addPicture(t) : themePicture(item.colors, item.current ? t.accent : t.border))
       .child(div().w_full().truncate().text_center().text_size(11)
         .text_color(item.current ? t.foreground : t.muted).when(item.current, (e) => e.font_medium()).child(item.label));
   }

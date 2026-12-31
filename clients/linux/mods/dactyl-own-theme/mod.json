@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Add a theme",
+  "focusable": false,
+  "overlay": { "kind": "dialog", "width": 1, "height": 1, "frame": "none" },
+  "palette": [
+    { "title": "Add a theme", "command": "mod.open", "args": { "name": "dactyl-own-theme" }, "words": "own custom colors colours ghostty import theme file" }
+  ]
+}
