@@ -433,6 +433,22 @@ class BringOver(unittest.TestCase):
         self.assertEqual(found["unreadable"], ["herdr.sessions", "herdr.keys", "herdr.machines"])
         self.assertEqual(sorted(self.items), ["herdr.settings", "herdr.theme"])
 
+    def test_files_that_cannot_be_read(self):
+        self.herdr()
+        self.dactyl()
+        settings = self.home / ".config/herdr-app/settings.json"
+        settings.unlink()
+        os.mkfifo(settings)
+        keys = self.home / ".config/herdr-app/keys.json"
+        with open(keys, "wb") as f:
+            f.truncate(33 << 20)
+        docs = self.home / ".state/herdr-core/default/docs.json"
+        docs.unlink()
+        docs.symlink_to(self.home)
+        write(self.home / ".config/ghostty/config", "font-size = inf\n")
+        self.assertEqual(self.find()["unreadable"], ["herdr.sessions", "herdr.settings", "herdr.keys"])
+        self.assertEqual(sorted(self.items), ["herdr.machines", "herdr.theme"])
+
     def test_dactyl_on_herdr_itself(self):
         self.herdr()
         self.assertFalse(json.loads(self.tool("find", "--json", "--home", str(self.home / ".config/herdr-app")).stdout)["found"])
@@ -516,6 +532,23 @@ class BringOver(unittest.TestCase):
         self.find()
         self.assertEqual([self.items["rex.sessions"][k] for k in ("state", "why", "count", "chosen")], ["no", "not-running", None, False])
         self.assertEqual([x["why"] for x in self.apply("rex.sessions", "rex.sessions:copy")], ["not-running"] * 2)
+
+    def test_a_slow_rex_does_not_hold_up_the_rest(self):
+        self.herdr()
+        self.dactyl()
+        server = self.rex()
+        answer = server.control
+        for silent, wait in (("", 1.5), ("block_creator.list", None), ("com.superlogical.terminal.format", None)):
+            def control(msg, send):
+                if silent in msg.get("method", ""):
+                    if wait is None:
+                        return
+                    time.sleep(wait)
+                answer(msg, send)
+            server.control = control
+            start = time.monotonic()
+            self.assertIn("herdr", [s["id"] for s in self.find()["sources"]])
+            self.assertLess(time.monotonic() - start, 12, silent)
 
     def test_rex_colors_of_a_terminal_of_any_width(self):
         self.dactyl()

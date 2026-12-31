@@ -42,6 +42,9 @@ SETTINGS = ("font", "font_size", "ui_font", "font_weight", "font_weight_bold", "
             "copy_on_select", "clipboard_write", "zoom", "appearance", "sounds", "worktrees")
 COMMANDS = ("space.", "tab.", "pane.", "terminal.", "agent.", "app.", "send:")
 NAMES_SHOWN = 20
+LARGEST = 32 << 20
+# the window waits 20 seconds for find
+REX_WAIT = 6
 
 
 class Failed(Exception):
@@ -61,14 +64,27 @@ def under(variable, *fallback):
     return os.environ.get(variable) or os.path.join(os.path.expanduser("~"), *fallback)
 
 
-def read(path, kind=dict):
-    """None when it is not there. ValueError when it is not what it should be"""
+def contents(path):
+    """None when it is not there. opening a pipe would wait for its other end"""
+    if not os.path.exists(path):
+        return None
+    if not os.path.isfile(path) or os.path.getsize(path) > LARGEST:
+        raise ValueError("not a file this can read")
     try:
         with open(path, encoding="utf-8") as f:
-            value = json.load(f)
-    except (FileNotFoundError, NotADirectoryError):
+            return f.read()
+    except OSError as e:
+        raise ValueError(str(e))
+
+
+def read(path, kind=dict):
+    """None when it is not there. ValueError when it is not what it should be"""
+    said = contents(path)
+    if said is None:
         return None
-    except (OSError, RecursionError) as e:
+    try:
+        value = json.loads(said)
+    except RecursionError as e:
         raise ValueError(str(e))
     if not isinstance(value, kind):
         raise ValueError("not what was expected")
@@ -316,11 +332,7 @@ def theme_item(places, ident, themes, chosen=True):
 
 
 def terminal_theme(places):
-    try:
-        with open(os.path.join(places.terminal, "config.toml"), encoding="utf-8") as f:
-            found = re.search(r"^\[theme\][ \t]*(?:#.*)?$(.*?)(?=^\[|\Z)", f.read(), re.M | re.S)
-    except (OSError, ValueError):
-        return []
+    found = re.search(r"^\[theme\][ \t]*(?:#.*)?$(.*?)(?=^\[|\Z)", contents(os.path.join(places.terminal, "config.toml")) or "", re.M | re.S)
     name = re.search(r"^[ \t]*name[ \t]*=[ \t]*[\"']([^\"'\n]*)[\"']", found[1], re.M) if found else None
     target = TERMINAL_THEMES.get(re.sub(r"[ _]", "-", name[1].lower())) if name else None
     path = os.path.join(os.path.dirname(SETUP), "theme", f"{target}.json")
@@ -637,25 +649,28 @@ def bring_plugins(places):
     return {"state": "done" if made == len(out) else "partly" if made else "failed", "count": made, "failed": len(out) - made, "plugins": out}
 
 
-def rex_bridge():
+def rex_bridge(seconds):
     from importlib.machinery import SourceFileLoader
     loader = SourceFileLoader("dactyl_rex", os.path.join(COMPAT, "rex-bridge", "dactyl-rex"))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_rex", loader))
     loader.exec_module(module)
     module.FIRST_WAIT = module.QUIET_WAIT = module.ANSWER_WAIT = 2
+    end, ready = time.monotonic() + seconds, module.Pipe.ready
+    module.Pipe.ready = lambda pipe, wait: ready(pipe, min(wait, end - time.monotonic()))
     return module
 
 
 class RexServer:
     """Rex's own server on this computer, asked through its socket. nothing here can start one"""
 
-    def __init__(self, socket):
-        self.socket, self.rx = socket, rex_bridge()
+    def __init__(self, socket, seconds):
+        self.socket, self.rx = socket, rex_bridge(seconds)
         self.ctl = self.rx.Control("unix://" + socket, "rex")
         # Dactyl's own answer to Rex's clients can sit on the same socket. it names no build
         self.real = "commit" in self.ctl.call("server.version")
         self.views = self.rx.survey(self.ctl) if self.real else []
         self.here = self.ctl.call("server.status").get("host_id")
+        self.ctl.terminal_flavors()
 
     def tree(self, node, keep):
         if not isinstance(node, dict):
@@ -740,16 +755,13 @@ def snapshot_colors(raw, palette):
             "ansi": ["#" + palette[n:n + 3].hex() for n in range(0, 48, 3)]}
 
 
-def rex_server(places):
+def rex_server(places, seconds=60):
     for path in places.rex_sockets:
         if not os.path.exists(path):
             continue
         try:
-            server = RexServer(path)
-        except Exception as e:
-            # the bridge's own error class is made anew with each load of it
-            if type(e).__name__ != "Fail" and not isinstance(e, (OSError, ValueError, KeyError)):
-                raise
+            server = RexServer(path, seconds)
+        except Exception:
             continue
         if server.real:
             return server
@@ -886,7 +898,9 @@ def ghostty_look(places):
     with contextlib.suppress(ValueError, KeyError):
         size = float(config["font-size"][-1])
         # Ghostty counts points and Dactyl pixels: the same on macos, 3 to 4 elsewhere
-        out["font_size"] = round(size if sys.platform == "darwin" else size * 4 / 3)
+        size = size if sys.platform == "darwin" else size * 4 / 3
+        if 1 <= size <= 200:
+            out["font_size"] = round(size)
     return out
 
 
@@ -988,7 +1002,7 @@ def find(places):
     def look(ident, work):
         try:
             return work()
-        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        except Exception:
             unreadable.append(ident)
             return None
 
@@ -1012,7 +1026,7 @@ def find(places):
         look("herdr-terminal.machines", lambda: machine_item(places, "herdr-terminal.machines", *terminal_machines(places))),
     ]
     found = rex_report(places)
-    server = look("rex.sessions", lambda: rex_server(places))
+    server = look("rex.sessions", lambda: rex_server(places, REX_WAIT))
     rex = [
         look("rex.sessions", lambda: rex_session_item(places, server)),
         look("rex.theme", lambda: theme_item(places, "rex.theme", rex_theme(server), chosen=first(*herdr, *terminal))),
