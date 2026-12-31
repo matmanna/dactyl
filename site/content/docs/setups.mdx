@@ -57,7 +57,7 @@ a script makes the Herdr spaces of this computer again as empty shells, with the
 python3 ~/.local/share/dactyl/client/clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md
 ```
 
-- from a package the script is under `/usr/share/dactyl/client/`
+- from a package the script is under `/usr/share/dactyl/client/`, and with nix under `share/dactyl/client/` in the package's own folder in `/nix/store`
 - every pane of a tab opens in the folder of the tab's first pane, since a split cannot be given a folder of its own
 - `notes.md` records the folder of each pane and what ran in it, leaving out command lines that look like they hold a secret
 - `--scrollback` also prints each original terminal's history into its new pane

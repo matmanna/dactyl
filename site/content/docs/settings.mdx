@@ -20,7 +20,7 @@ settings > appearance shows every palette as a small preview, in every look. `:`
 | `dactyl-rose-pine`, `rose-pine-dawn`, `gruvbox-dark`, `gruvbox-light` | [Rose Pine](https://rosepinetheme.com) and [Gruvbox](https://github.com/morhetz/gruvbox), dark and light. window colors are theirs, adjusted where text was hard to read; terminal colors are unchanged |
 | `dactyl-alpine-milk`, `cobalt-foundry`, `glacier-mint`, `merino-dark`, `merino-light`, `midnight-tundra`, `neon-arcade`, `newsprint-fog`, `petrol-lagoon`, `saffron-nightfall`, `sonoran-dusk`, `static-noir` | palettes from [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), most added there as the Rex terminal's; credit and license in `clients/linux/theme/THIRD-PARTY-NOTICES` |
 
-- the file names all start with `dactyl-`: `static-noir` is `dactyl-static-noir`
+- the file names of all but `dactyl` itself start with `dactyl-`: `static-noir` is `dactyl-static-noir`
 - the terminal takes its text, background, cursor, selection and 16 colors from the theme
   - a shell's startup files can set their own colors with escape codes (pywal does), and those win over the theme's
   - so Dactyl clears them when the theme changes, and in a new shell once its prompt is up. you may see the shell's colors until then
