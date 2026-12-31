@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
-import { agents, panes, run } from "herdr";
-import { deck, paneProgram } from "./dactyl-icons.js";
+import { agents, panes, run, spaces } from "herdr";
+import { deck, paneProgram, tabLabel } from "./dactyl-icons.js";
 import { promptIn, forgetPrompt, wasRefused } from "./dactyl-prompt.js";
 import { long, SHORT } from "./dactyl-reply.js";
 import { agentStates, lineOf, deckMark, workingDots, asleep } from "./dactyl-status.js";
@@ -84,7 +84,9 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
       const ask = key === "blocked" && ["permission", "question"].includes(report?.kind) ? promptIn(a.address, cx) : null;
       if (key !== "blocked") forgetPrompt(a.address);
       const urgent = key === "blocked" || key === "failed";
-      const title2 = report?.title || a.tab_name || a.space_name || "session";
+      const tab = spaces().find((s) => s.id === a.space)?.tabs?.find((x) => x.id === a.tab);
+      // a tab nobody named has its number for a name
+      const title2 = report?.title || (tab && pane && !tab.named ? tabLabel(tab, pane) : a.tab_name) || a.space_name || "session";
       const chip = urgent ? (t.needs ?? t.blocked) : t.muted;
       const id = `agent-${a.address}`;
       const open = replies.open === a.address;

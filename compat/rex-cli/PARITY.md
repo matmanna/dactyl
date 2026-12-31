@@ -300,7 +300,7 @@ flags
 | `rex completion powershell`, `nu` | generated script | partial | completes command and subcommand names |
 | `rex terminfo status`, `setup`, `remove`, `show`, `host install`, `host forget`, `host ls` | none | not possible yet | dactyl-core ships no terminfo entry of its own to install or guard |
 | `rex skill show` | this program's own guide | works | prints the guide in `SKILL.md` |
-| `rex skill status` | this program's skill and hooks | works | the states rex's help lists. `--project`, `--json`. agents are claude, codex, opencode and pi |
+| `rex skill status` | this program's skill and hooks | works | the states rex's help lists. `--project`, `--json`. agents are claude, codex, opencode, pi and omp. codex, pi and omp share `~/.agents/skills` |
 | `rex skill setup` | writes `skills/rex/SKILL.md` and a session start hook | partial | hooks for claude and codex only. `--agent`, `--project`, `--dry-run`, `--force`, `--session-naming`, `--json`. a file without this program's mark is left alone |
 | `rex skill remove` | removes what setup wrote | works | only marked files and hooks. `--agent`, `--project`, `--dry-run`, `--json` |
 | `rex microphone status`, `send FILE`, `install`, `access` | none | not possible yet | dactyl-core has no audio |

@@ -27,6 +27,7 @@ ADDED = {
     "devin": ("Devin", "devin", []),
     "junie": ("Junie", "junie", []),
     "bob": ("Bob", "bob", []),
+    "omp": ("omp", "omp", []),
     "micro": ("micro", "micro", []),
     "kak": ("Kakoune", "kakoune", []),
     "btop": ("btop", "btop", []),
