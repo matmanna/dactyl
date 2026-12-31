@@ -5,7 +5,7 @@ import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel, asBlock } from "./dactyl-icons.js";
-import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below } from "./dactyl-status.js";
+import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below, placeAt } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
 import { welcomeOnce } from "./dactyl-welcome.js";
@@ -335,7 +335,7 @@ export default class DactylTopbar extends View {
           if (this.deviceWasOpen) return;
           const side = find(layout(), "sidebar");
           const sw = side && !side.hidden ? (side.size?.px ?? 272) : 0;
-          openOverlay({ mod: "dactyl-device-switcher", kind: "popup", frame: "none", width: 300, at: this.deviceAt ? below(this.deviceAt, 300) : { x: sw + 60, y: 58 } });
+          openOverlay({ mod: "dactyl-device-switcher", kind: "popup", frame: "none", width: 300, at: this.deviceAt ? below(this.deviceAt, 300) : placeAt(sw + 60, 58) });
         })
         .child(div().relative().size(16).flex_none()
           .child(svg(`mods/dactyl-topbar/${active?.machine || rexId ? "server" : here.laptop ? "laptop" : "desktop"}.svg`).size(16).text_color(t.muted))

@@ -1,34 +1,21 @@
 {
   "summary": "Pick an element or take a screenshot in the browser pane for the agent beside it, and choose where web links open.",
-  "picture": "card.webp",
   "highlights": [
     {
       "title": "Pick an element for your agent",
-      "text": "Press Alt+Shift+C in the browser pane, or the pointer button in its toolbar, and click an element. The agent beside the pane gets its selector, text, html and picture.",
-      "clip": "pick.webp",
-      "still": "pick-still.webp",
-      "seconds": 6.3
+      "text": "Press Alt+Shift+C in the browser pane, or the pointer button in its toolbar, and click an element. The agent beside the pane gets its selector, text, html and picture."
     },
     {
       "title": "Screenshots of a page",
-      "text": "The camera button takes the part of the page you see and gives it to the agent beside the pane. Screenshot full page in the command palette takes all of it.",
-      "clip": "screenshot.webp",
-      "still": "screenshot-still.webp",
-      "seconds": 7.0
+      "text": "The camera button takes the part of the page you see and gives it to the agent beside the pane. Screenshot full page in the command palette takes all of it."
     },
     {
       "title": "A toolbar and sharp pages",
-      "text": "The browser pane has back, forward, reload and the address in one row of icons. Text is sharp on hi-dpi screens, and a page that does not open says why.",
-      "clip": "toolbar.webp",
-      "still": "toolbar-still.webp",
-      "seconds": 7.8
+      "text": "The browser pane has back, forward, reload and the address in one row of icons. Text is sharp on hi-dpi screens, and a page that does not open says why."
     },
     {
       "title": "Choose where web links open",
       "text": "A ctrl-click on a link opens it in the browser pane, another block, a program or your own browser. Two lists of sites win over that choice.",
-      "clip": "links.webp",
-      "still": "links-still.webp",
-      "seconds": 7.5,
       "setting": {
         "section": "terminal",
         "row": "links_open",

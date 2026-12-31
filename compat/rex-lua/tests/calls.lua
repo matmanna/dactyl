@@ -85,7 +85,7 @@ rex.after(3, function()
   local a, z = r.ports[1] or {}, r.ports[2] or {}
   check("ports of both kinds of address", r.status == "ok" and #r.ports == 2 and (a.address == "127.0.0.1" and z.address == "::1" or a.address == "::1" and z.address == "127.0.0.1"), rex.json.encode(r))
   check("a port has its protocol, process and time", a.protocol == "tcp" and a.port < z.port and a.pid == r.processes[1].pid and #r.processes == 1
-    and tostring(a.first_seen_at):match("^%d+%-%d+%-%d+T") ~= nil and r.processes[1].name:match("^python") ~= nil, rex.json.encode(r))
+    and tostring(a.first_seen_at):match("^%d+%-%d+%-%d+T") ~= nil and r.processes[1].name:lower():match("^python") ~= nil, rex.json.encode(r))
   local c = rex.block(writer.block_ids[1])
   local got = c:clipboard_read{}
   check("a copy this script heard is read", got and got.data == "hello there" and got.total == 11 and got.eof == true and got.id == copies[1][2].id, rex.json.encode(got))

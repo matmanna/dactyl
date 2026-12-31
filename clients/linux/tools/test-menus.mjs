@@ -36,7 +36,7 @@ const herdr = {
   themes: () => [{ name: "dactyl-light", light: true, colors: {} }],
   layout: () => null,
   keys: () => [],
-  settings: () => ({}),
+  settings: () => app.settings ?? {},
   layoutOptions: () => app.options ?? {},
   checking: () => false,
   readTextFile: (p) => later(() => app.files[p] ?? null),
@@ -271,5 +271,13 @@ view = withBlocks([]);
 app.shared["dactyl.blocks.problem"] = { file: "init.lua", path: "/h/init.lua", line: "init.lua:2: oops" };
 await pick(view, "init.lua has an error");
 eq("a broken init.lua opens from the menu", app.ran.map((r) => [r[0], r[1].argv?.at(-1)]), [["terminal.open", "/h/init.lua"]]);
+const { below, placeAt } = await import(load("shared/dactyl-status.js"));
+const button = { x: 600, y: 12, width: 40, height: 32 };
+const at = (zoom, f) => { app.settings = { zoom }; return f(); };
+eq("a menu opens under its button, 6 px lower, at every zoom", [0.5, 1, 1.5].map((z) => at(z, () => below(button, 200))), [{ x: 600, y: 47 }, { x: 600, y: 50 }, { x: 600, y: 53 }]);
+eq("and its right edge meets the button's", [0.5, 1, 1.5].map((z) => at(z, () => below(button, 200, "right", 4)).x + 200 * z), [640, 640, 640]);
+eq("one too wide for that stays in the window", at(1.5, () => below(button, 500, "right")).x, 8);
+eq("a menu from the keyboard keeps clear of the bar", at(1.5, () => placeAt(60, 60)), { x: 90, y: 90 });
+app.settings = {};
 rmSync(dir, { recursive: true, force: true });
 finish();
