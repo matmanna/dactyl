@@ -148,6 +148,15 @@ try:
         to = f"{WORK}/{want}"
         check(f"a folder arrives as {want}", t["paths"] == [to] and sorted(os.listdir(to)) == ["a", "broken", "it's \"q\"", "link"]
               and read(to + "/a/line\nbreak") == b"1" and os.readlink(to + "/link") == "a/line\nbreak" and os.readlink(to + "/broken") == "/nowhere", t)
+    shut = D + "/here/shut"
+    put(shut + "/in/a", b"1")
+    for path in (shut + "/in", shut):
+        os.chmod(path, 0o555)
+    t = ended(begin("send", "--to", "~/work", shut))
+    check("a folder that may not be written in arrives so", t["paths"] == [WORK + "/shut"] and read(WORK + "/shut/in/a") == b"1"
+          and [os.stat(WORK + p).st_mode & 0o777 for p in ("/shut", "/shut/in")] == [0o555, 0o555] and left() == [], (t, left()))
+    done = run("cp", "-r", shut, "box:work/shut-cp")
+    check("dactyl cp has it too", done.returncode == 0 and os.stat(WORK + "/shut-cp").st_mode & 0o777 == 0o555 and left() == [], done.stderr)
     os.symlink("/nowhere", WORK + "/taken.txt")
     t = ended(begin("send", "--to", "~/work", put(D + "/here/taken.txt", b"new")))
     check("a dead link in the way stays", t["paths"] == [WORK + "/taken-2.txt"] and os.readlink(WORK + "/taken.txt") == "/nowhere", t)
@@ -208,6 +217,8 @@ try:
             check(f"a file comes back as {want}", t["paths"] == [f"{D}/got/{want}"] and read(t["paths"][0]) == read(big), t)
         t = ended(begin("get", "--to", D + "/got", WORK + "/-r site", "~/work/.env"))
         check("a folder and a file", t["paths"] == [D + "/got/-r site", D + "/got/.env"] and os.readlink(D + "/got/-r site/broken") == "/nowhere", t)
+        t = ended(begin("get", "--from", "~/work", "--to", D + "/got", "shut"))
+        check("one that may not be written in", t["paths"] == [D + "/got/shut"] and os.stat(D + "/got/shut").st_mode & 0o777 == 0o555 and left() == [], t)
         t = ended(begin("get", "--from", "~/work", "none.txt"))
         check("one that is not there", t["state"] == "failed" and "no such file" in t["error"], t)
         before = sorted(os.listdir(D + "/got"))

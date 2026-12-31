@@ -58,14 +58,24 @@ size=$(wc -c <"$1/tar") || exit 1
 cat >>"$1/tar"
 '''
 
+# rm and mv need to write in a folder they remove or move
+FOLDERS = r'''
+wipe() { find "$1" -type d ! -perm -700 -exec chmod u+rwx {} \; 2>/dev/null; rm -rf -- "$1" 2>/dev/null; }
+move() {
+  if [ -d "$1" ] && [ ! -w "$1" ]; then chmod u+w "$1" && mv -f "$1" "$2" && chmod u-w "$2"
+  else mv -f "$1" "$2"; fi
+}
+'''
+
 # STAGE SIZE
-UNPACK = r'''
+UNPACK = FOLDERS + r'''
 [ "$(wc -c <"$1/tar")" -eq "$2" ] || { echo "a part of the copy is missing there" >&2; exit 1; }
-rm -rf "$1/x" && mkdir "$1/x" && tar -xpof "$1/tar" -C "$1/x"
+wipe "$1/x"
+mkdir "$1/x" && tar -xpof "$1/tar" -C "$1/x"
 '''
 
 # STAGE FOLDER NAME... -> the names they were given: NAME, or NAME-2 and so on when that is taken
-PLACE = r'''
+PLACE = FOLDERS + r'''
 stage=$1 folder=$2
 shift 2
 mkdir -p "$folder" || exit 1
@@ -75,9 +85,9 @@ for name do
   if [ ! -d "$stage/x/$name" ]; then case $name in ?*.*) stem=${name%.*} end=.${name##*.} ;; esac; fi
   while :; do
     if ! taken; then
-      if [ -d "$stage/x/$name" ]; then mv "$stage/x/$name" "$folder/$to" || exit 1; break; fi
+      if [ -d "$stage/x/$name" ]; then move "$stage/x/$name" "$folder/$to" || exit 1; break; fi
       ln "$stage/x/$name" "$folder/$to" 2>/dev/null && break
-      taken || { mv "$stage/x/$name" "$folder/$to" || exit 1; break; }
+      taken || { move "$stage/x/$name" "$folder/$to" || exit 1; break; }
     fi
     n=$((n + 1)) to=$stem-$n$end
   done
@@ -86,7 +96,7 @@ done
 '''
 
 # STAGE FOLDER NAME...
-FINISH = r'''
+FINISH = FOLDERS + r'''
 stage=$1 folder=$2
 shift 2
 rm -f "$stage/tar"
@@ -108,7 +118,7 @@ done
 mkdir -p "$folder" || exit 1
 for name do
   if [ -d "$stage/x/$name" ] && [ -d "$folder/$name" ]; then cp -Rpf "$stage/x/$name/." "$folder/$name/" || exit 1
-  else mv -f "$stage/x/$name" "$folder/$name" || exit 1; fi
+  else move "$stage/x/$name" "$folder/$name" || exit 1; fi
 done
 '''
 
@@ -154,8 +164,9 @@ trap - EXIT
 # STAGE N SKIP COUNT, the last two in blocks
 PART = 'dd if="$1/$2" bs=65536 skip="$3" count="$4" 2>/dev/null'
 # what a stopped copy still had running there can write for a moment
-CLEAN = '''case $1 in */.rex-cp.*) ;; *) exit ;; esac
-for n in 1 2 3 4 5; do rm -rf -- "$1" 2>/dev/null; [ -e "$1" ] || exit 0; sleep 1; done'''
+CLEAN = FOLDERS + '''
+case $1 in */.rex-cp.*) ;; *) exit ;; esac
+for n in 1 2 3 4 5; do wipe "$1"; [ -e "$1" ] || exit 0; sleep 1; done'''
 
 
 class Machine:
@@ -393,12 +404,34 @@ def clash(new, old):
     return next(filter(None, (clash(os.path.join(new, n), os.path.join(old, n)) for n in os.listdir(new))), None) if folder else None
 
 
+def move(new, to):
+    """a folder that may not be written in cannot be moved to another one either"""
+    mode = stat.S_IMODE(os.lstat(new).st_mode)
+    closed = is_folder(new) and not os.access(new, os.W_OK)
+    if closed:
+        os.chmod(new, mode | stat.S_IWUSR)
+    os.replace(new, to)
+    if closed:
+        os.chmod(to, mode)
+
+
+def wipe(path):
+    for top, folders, _ in os.walk(path):
+        for name in folders:
+            inner = os.path.join(top, name)
+            if not os.path.islink(inner) and not os.access(inner, os.R_OK | os.W_OK | os.X_OK):
+                os.chmod(inner, 0o700)
+    shutil.rmtree(path, ignore_errors=True)
+
+
 def merge(new, old):
     if is_folder(new) and is_folder(old):
+        if not os.access(new, os.W_OK):
+            os.chmod(new, 0o700)
         for n in os.listdir(new):
             merge(os.path.join(new, n), os.path.join(old, n))
     else:
-        os.replace(new, old)
+        move(new, old)
 
 
 def place(new, folder, name):
@@ -414,7 +447,11 @@ def place(new, folder, name):
             if is_folder(new):
                 # an empty folder of ours is the one thing a folder can replace
                 os.mkdir(to)
-                os.rename(new, to)
+                try:
+                    move(new, to)
+                except OSError:
+                    os.rmdir(to)
+                    raise
             else:
                 try:
                     os.link(new, to, follow_symlinks=False)
@@ -462,5 +499,5 @@ def put(items, dest, keep=False, placing=lambda: None):
         for new, target in zip(held, targets):
             merge(new, target)
     finally:
-        shutil.rmtree(stage, ignore_errors=True)
+        wipe(stage)
     return targets
