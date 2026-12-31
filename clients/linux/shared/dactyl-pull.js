@@ -64,6 +64,15 @@ export function floating(at, tab, places = {}) {
   }));
 }
 
+// the tab a pane had before it was pulled into a split: { name, beside, ... }
+export function wasTab(terminal) {
+  try {
+    return JSON.parse(terminals().find((x) => x.address === terminal).labels["dactyl.was_tab"]);
+  } catch {
+    return {};
+  }
+}
+
 const homeOf = (tab) => spaces().find((s) => s.tabs.some((t) => t.id === tab));
 export const away = (space) => Boolean(space?.machine || serverIdOf(space));
 const zoomedIn = (tab) => panes().some((p) => p.tab === tab && p.zoomed);
@@ -89,6 +98,8 @@ export function whyNotTab(pane) {
   if (panes().filter((x) => x.tab === p.tab).length < 2) return "This pane already has its own tab";
   return null;
 }
+
+export const paneName = (p) => wasTab(p.terminal).name || paneLabel(p);
 
 export const nameOf = (tab) => {
   const it = homeOf(tab)?.tabs.find((t) => t.id === tab);
@@ -119,6 +130,6 @@ export function pullPane(pane, from, e) {
   const p = panes().find((x) => x.pane === pane);
   const at = p && panes().filter((x) => x.tab === p.tab).length > 1 && room();
   if (!at) return false;
-  open(at, e, { pane, shown: p.tab, title: paneLabel(p), why: whyNotTab(pane) });
+  open(at, e, { pane, shown: p.tab, title: paneName(p), why: whyNotTab(pane) });
   return true;
 }

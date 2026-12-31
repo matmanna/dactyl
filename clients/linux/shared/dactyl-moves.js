@@ -1,8 +1,7 @@
 // tabs into splits and panes back to tabs, one after the other
 import { run, spaces, panes, focused, notify } from "herdr";
 import { dactyl, dactylWith, lastLine } from "./dactyl-command.js";
-import { whyNotSplit, whyNotTab, nameOf } from "./dactyl-pull.js";
-import { paneLabel } from "./dactyl-bar.js";
+import { whyNotSplit, whyNotTab, nameOf, paneName } from "./dactyl-pull.js";
 
 export const UNDO_MOVE = "dactyl-topbar.undo_move";
 const GO = "move_go:";
@@ -56,7 +55,7 @@ export class Moves {
     if (why) return say(tab ? "Tab not moved" : "Pane not moved", why, "warning");
     const held = panes().find((p) => (tab ? p.tab === tab && p.terminal : p.pane === pane));
     if (tab && !panes().some((p) => p.tab === job.shown && p.terminal === job.beside)) return say("Tab not moved", "That pane is closed", "warning");
-    const title = tab ? nameOf(tab) : paneLabel(held);
+    const title = tab ? nameOf(tab) : paneName(held);
     const r = await dactyl(tab
       ? ["window", "join", `window:${tab}`, WAY[job.way], `block:${job.beside}`, "--json"]
       : ["block", "part", `block:${held.terminal}`, "--json"], { timeout: 15000 });

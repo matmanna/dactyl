@@ -45,6 +45,9 @@ eq("zoom scales the panes' place", [pullTab({ id: "b" }, ev(540, 300)), pullTab(
 reset();
 app.panes.push({ ...app.panes[0], pane: "p9", terminal: "t9" });
 eq("a header waits for 6 px", [pullPane("p9", { x: 700, y: 67 }, ev(703, 70)), pullPane("p9", { x: 700, y: 67 }, ev(700, 74)), app.open[0].props.pane], [false, true, "p9"]);
+app.terminals = [{ address: "t9", labels: { "dactyl.was_tab": '{"name": "tests"}' } }];
+pullPane("p9", { x: 700, y: 67 }, ev(700, 74));
+eq("a pane goes by the name of the tab it had", app.open.at(-1).props.title, "tests");
 eq("a lone pane is not pulled out", pullPane("p2", { x: 700, y: 67 }, ev(700, 90)), false);
 
 eq("a tab can join its session's tab", whyNotSplit("b", "a"), null);
