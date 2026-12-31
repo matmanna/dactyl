@@ -10,7 +10,7 @@ const load = fakeHost({});
 const world = { platform: "linux", ran: [], code: 0 };
 globalThis.H = {
   exec: async (...a) => { world.ran.push(a); return { code: world.code, stdout: "/run/x", stderr: "" }; },
-  window: () => ({ platform: world.platform }), appHome: () => "/a",
+  window: () => ({ platform: world.platform }), appHome: () => "/a", home: () => "/h",
 };
 const { openOutside, notifyOutside, canNotifyOutside, noticeArgs, runtimeDir, MAC_OPEN } = await load("dactyl-desktop.js");
 const last = () => world.ran.at(-1).slice(0, 2).flat();

@@ -1,5 +1,7 @@
-// what the window asks of the desktop, on linux and on macos
+// what the window asks of the desktop
 import { exec, window, appHome } from "herdr";
+import { onWindows, kindOf } from "./dactyl-host.js";
+import { native, windowsPath } from "./dactyl-paths.js";
 
 export const onMac = () => window()?.platform === "macos";
 
@@ -23,8 +25,16 @@ const pathOf = (target) => {
   try { return decodeURIComponent(m[1]); } catch { return m[1]; }
 };
 
+// windows runs a program or a script that is opened, so a file is shown in its folder instead
+async function openOnWindows(target) {
+  if (/^(https?|mailto):/i.test(target)) return exec("rundll32", ["url.dll,FileProtocolHandler", target]);
+  const path = native(pathOf(target).replace(/^\/(?=[A-Za-z]:)/, ""));
+  if (!windowsPath(path)) throw new Error(`Cannot open ${target}`);
+  return exec("explorer", (await kindOf(path)) === "folder" ? [path] : ["/select,", path]);
+}
+
 // a link, a file or a folder, with the program the person uses for it
-export const openOutside = (target) => (onMac() ? exec("sh", ["-c", MAC_OPEN, "sh", pathOf(target)]) : exec("xdg-open", [target]));
+export const openOutside = (target) => (onWindows() ? openOnWindows(target) : onMac() ? exec("sh", ["-c", MAC_OPEN, "sh", pathOf(target)]) : exec("xdg-open", [target]));
 
 const URGENCY = { error: "critical", warning: "normal", success: "low", info: "low" };
 // notification bodies may hold markup on linux: a link or an image url in a terminal's text must stay text

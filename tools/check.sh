@@ -31,6 +31,8 @@ mods() {
   node clients/linux/tools/test-icons.mjs
   node --experimental-strip-types site/src/components/window-layout.test.mjs
   node clients/linux/tools/test-git.mjs
+  node clients/linux/tools/test-git.mjs windows
+  node clients/linux/tools/test-on-windows.mjs
   node clients/linux/tools/test-news.mjs
   node clients/linux/tools/test-go.mjs
   node clients/linux/tools/test-keys.mjs

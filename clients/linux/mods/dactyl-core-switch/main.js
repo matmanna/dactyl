@@ -1,8 +1,9 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme, exec, hc, home, appHome, checking, readTextFile, writeTextFile } from "herdr";
-import { SHIM, chosen, withCore, serverName } from "./core-setting.js";
+import { placesOn, chosen, withCore, serverName } from "./core-setting.js";
 import { tilde } from "./dactyl-bar.js";
+import { onWindows, programName, kindOf } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
@@ -28,7 +29,7 @@ export default class DactylCoreSwitch extends View {
     this.opened = null;
     this.running = null;
     this.found = {};
-    this.where = { shim: `${appHome()}/${SHIM}`, herdr: `${home()}/.local/bin/herdr-core`, unset: "herdr", home: home() };
+    this.where = placesOn(onWindows(), appHome(), home());
     this.error = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -50,6 +51,7 @@ export default class DactylCoreSwitch extends View {
 
   // HERDR_CORE_DIRS replaces the app's search places, so no setting can mean either core
   async probeLookup() {
+    if (onWindows()) return;
     try {
       const r = await exec("sh", ["-c", 'printf "%s\\n" "${HERDR_CORE_DIRS:-}"; command -v herdr-core || true'], { timeout: 5000 });
       const [dirs, herdr] = r.stdout.split("\n");
@@ -85,7 +87,7 @@ export default class DactylCoreSwitch extends View {
 
   async probeDactyl() {
     const shim = this.where.shim;
-    if ((await readTextFile(shim)) === null) {
+    if ((await kindOf(shim)) === null) {
       this.found.dactyl = { missing: `Not installed. Looked for its launcher at ${tilde(shim, home())}` };
       return;
     }
@@ -96,8 +98,7 @@ export default class DactylCoreSwitch extends View {
   async probeRunning() {
     try {
       const status = JSON.parse((await hc(["server", "status", "--json"])).stdout);
-      const ps = await exec("ps", ["-p", String(status.pid), "-o", "comm="], { timeout: 5000 });
-      this.running = serverName(ps.stdout);
+      this.running = serverName(await programName(status.pid));
     } catch {
       this.running = null;
     }
