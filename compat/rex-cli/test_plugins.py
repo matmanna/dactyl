@@ -95,12 +95,13 @@ def listed(name):
     return next((p for p in data("list")["plugins"] if p["name"] == name), None)
 
 
-def asked(answer, *args, **more):
-    """the command on a terminal, with one answer typed at its question"""
+def asked(answers, *args, **more):
+    """the command on a terminal, with an answer typed at each of its questions"""
+    answers = [answers] if isinstance(answers, str) else answers
     pid, fd = pty.fork()
     if pid == 0:
         os.execve(sys.executable, [sys.executable, "-B", REX, "plugin", *args], dict(ENV, **more))
-    seen, sent, end = b"", False, time.monotonic() + 40
+    seen, sent, end = b"", 0, time.monotonic() + 40
     while time.monotonic() < end:
         if not select.select([fd], [], [], 0.2)[0]:
             continue
@@ -111,9 +112,9 @@ def asked(answer, *args, **more):
         if not got:
             break
         seen += got
-        if not sent and (b"[Y/n]" in seen or b"[y/N]" in seen):
-            os.write(fd, answer.encode() + b"\n")
-            sent = True
+        if len(re.findall(rb"\[Y/n\] |\[y/N\] |\(empty for none\): ", seen)) > sent:
+            os.write(fd, (answers[sent] if sent < len(answers) else "").encode() + b"\n")
+            sent += 1
     os.close(fd)
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), seen.decode()
 
@@ -320,6 +321,38 @@ loads("--yes adds and turns on", lambda: code == 0 and "is on" in out, out + err
 plugin("remove", "me/rex-clock")
 check("--off", data("add", link("me/rex-clock"), "--yes", "--off")["enabled"] is False)
 plugin("remove", "me/rex-clock")
+
+# ---- a build step
+LAMP = 'rex.action{ name = "lamp", title = "Lamp", run = function() end }'
+repo("me/built", {"init.lua": LAMP, "Makefile": "all:\n\tmkdir -p bin\n\techo one > bin/lamp\n\techo more >> notes.txt\n", "notes.txt": "x\n"})
+built, lamp = PLUGINS + "/me/built", PLUGINS + "/me/built/bin/lamp"
+code, out = asked(["", "", ""], "add", link("me/built"))
+check("no command, nothing is built", code == 0 and not os.path.exists(lamp) and "run it?" not in out and "build" not in store.locked()["me/built"], out)
+plugin("remove", "me/built")
+code, out = asked(["", "make", ""], "add", link("me/built"))
+check("the command is shown and enter does not run it", code == 0 and "build step: make" in out and "[y/N]" in out and not os.path.exists(lamp), out)
+check("and it is not kept", "build" not in store.locked()["me/built"])
+plugin("remove", "me/built")
+code, out = asked(["", "exit 3", "y"], "add", link("me/built"))
+check("a build that fails adds nothing", code == 1 and "ended with code 3" in out and data("list")["plugins"] == [] and not os.path.exists(PLUGINS), out)
+code, out = asked(["", "make\x1b[2J", "y"], "add", link("me/built"))
+check("a command with control characters is refused", code == 1 and "plain text" in out, out)
+code, out = asked(["", "make", "y"], "add", link("me/built"))
+check("yes runs it in the plugin's folder", code == 0 and os.path.isfile(lamp) and store.locked()["me/built"].get("build") == "make", out)
+repo("me/built", {"init.lua": LAMP + "\n"})
+before = store.locked()["me/built"]["commit"]
+code, out, err = plugin("update", "me/built", "--yes")
+check("--yes does not run a build", code == 1 and "`make`" in err and store.locked()["me/built"]["commit"] == before and os.path.isfile(lamp), out + err)
+code, out = asked(["y", "n"], "update", "me/built")
+check("an update asks before it builds again", code == 1 and "build step: make" in out and store.locked()["me/built"]["commit"] == before and os.path.isfile(lamp), out)
+code, out = asked(["y", "y"], "update", "me/built")
+check("what the build made is no change of the person's", code == 0 and store.locked()["me/built"]["commit"] != before and os.path.isfile(lamp)
+      and store.locked()["me/built"]["build"] == "make", out)
+with open(built + "/init.lua", "a") as f:
+    f.write("-- mine\n")
+repo("me/built", {"init.lua": LAMP + "\n\n"})
+check("a change of their own still stops it", "changes of your own" in plugin("update", "me/built")[2])
+plugin("remove", "me/built")
 
 # ---- branches, tags, folders
 one = repo("me/many", {"plugins/a/init.lua": 'rex.action{ name = "a", title = "A", run = function() end }', "plugins/b/lua/b.lua": "return {}"})
