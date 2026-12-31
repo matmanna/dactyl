@@ -86,6 +86,20 @@ rexlayout.restore(doc, undo)
 check("that is taken back", doc == before, doc)
 rexlayout.part(doc, "t2", "new", "notes", 0)
 check("a pane gets the place it had", [t[0] for t in shape(doc)] == ["new", "tab0", "tab1"], shape(doc))
+
+def weights(doc):
+    return [round(c["size"]["weight"], 3) for c in doc["spaces"][0]["tabs"][0]["root"]["children"]]
+
+
+for way, anchor in (("right", "t1"), ("left", "t1"), ("right", "t2"), ("left", "t2")):
+    doc = desk(split("row", term("t1"), term("t2")), term("t3"))
+    rexlayout.join(doc, "tab1", anchor, way)
+    rexlayout.part(doc, "t3", "tab1", "n1", 1, anchor)
+    check("a pane %s of %s gives its room back" % (way, anchor), weights(doc) == [0.5, 0.5], weights(doc))
+doc = desk(split("row", term("t1"), term("t2"), term("t3")))
+rexlayout.part(doc, "t2", "new", "")
+check("a pane that was split off gives it to the one before it", weights(doc) == [0.667, 0.333], weights(doc))
+doc = desk(term("t4"), term("t5"))
 check("the last pane of a tab stays", refused(lambda: rexlayout.part(doc, "t4", "y", "")) == "the block already has a window of its own")
 
 doc = desk(term("t1"), term("t2"), term("t3"))

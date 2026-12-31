@@ -51,7 +51,7 @@ CREATOR_ALIAS = "dev.dactyl.terminal"
 FLAVOR = CREATOR + ".shell"
 BROWSER = "dev.dactyl.browser"
 L_OPENER = "dactyl.opener"
-# the window a lone block had before it joined another one: its id, name and place
+# the window a lone block had before it joined another one: its id, name and place, and the block it was put beside
 L_WAS_TAB = "dactyl.was_tab"
 BROWSER_HOME = os.path.join(HERE, "..", "..", "clients", "linux", "browser")
 CLIENT_ID = "client:dactyl-window"
@@ -2163,7 +2163,7 @@ def cmd_window_join(ctx, opts, pos, command):
     labels = {b["addr"]: {TAB: anchor["window"]["raw"], L_WAS_TAB: ""} for b in w["blocks"]}
     if len(labels) == 1:
         was = undo["before"][0]
-        labels[w["blocks"][0]["addr"]][L_WAS_TAB] = json.dumps({"id": w["raw"], "name": was["tab"].get("name") or "", "index": was["index"]})
+        labels[w["blocks"][0]["addr"]][L_WAS_TAB] = json.dumps({"id": w["raw"], "name": was["tab"].get("name") or "", "index": was["index"], "beside": anchor["addr"]})
     settle_labels(ctx, labels)
     if opts.get("json"):
         emit_json({"window_id": anchor["window"]["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo})
@@ -2175,14 +2175,14 @@ def cmd_block_part(ctx, opts, pos, command):
         raise Fail(FAILED, "rex: the block has no place in the layout")
     try:
         was = json.loads((b["rec"].get("labels") or {}).get(L_WAS_TAB) or "{}")
-        was = {"id": str(was["id"]), "name": str(was["name"]), "index": max(0, int(was["index"]))}
+        was = {"id": str(was["id"]), "name": str(was["name"]), "index": max(0, int(was["index"])), "beside": was.get("beside")}
     except (ValueError, KeyError, TypeError):
-        was = {"id": None, "name": "", "index": None}
+        was = {"id": None, "name": "", "index": None, "beside": None}
 
     def change(doc):
         rexlayout.materialize(doc, b["session"])
         tid = was["id"] if was["id"] and rexlayout.find_tab(doc, was["id"])[1] is None else new_id("tb")
-        return tid, rexlayout.part(doc, b["addr"], tid, opts.get("label") or was["name"], was["index"])
+        return tid, rexlayout.part(doc, b["addr"], tid, opts.get("label") or was["name"], was["index"], was["beside"])
 
     (tid, undo), _ = ctx.relayout(change)
     settle_labels(ctx, {b["addr"]: {TAB: tid, L_WAS_TAB: ""}})

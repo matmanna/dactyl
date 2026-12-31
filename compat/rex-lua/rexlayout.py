@@ -434,8 +434,9 @@ def join(doc, tid, anchor, direction, share=0.5):
     return _undo(was, doc, held[1]["id"])
 
 
-def part(doc, addr, tid, name, index=None):
-    """give a pane of a split a tab of its own, at a position (0 based, None: after the tab it leaves)"""
+def part(doc, addr, tid, name, index=None, beside=None):
+    """give a pane of a split a tab of its own, at a position (0 based, None: after the tab it leaves).
+    its room goes to the pane it was put beside, or to the one before it"""
     held = locate(doc, addr)
     if not held:
         raise LayoutError("the block has no place in the layout")
@@ -445,6 +446,11 @@ def part(doc, addr, tid, name, index=None):
     was = [_place_of(space, tab)]
     if index is None:
         index = space["tabs"].index(tab) + 1
+    kids = parent["children"]
+    at = kids.index(held[2])
+    heir = next((c for c in kids if c is not held[2] and beside in leaves(c)), kids[at - 1] if at else kids[1] if len(kids) > 1 else None)
+    if heir:
+        heir["size"] = dict(heir.get("size") or {}, weight=_weight(heir) + _weight(held[2]))
     node = remove(doc, addr)
     node.pop("size", None)
     space["tabs"].insert(index, {"id": tid, "name": name, "root": {"id": tid, "type": "row", "children": [node]}})
