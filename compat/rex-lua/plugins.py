@@ -8,6 +8,7 @@ usage (called by rex, dactyl-lua and dactyl-block):
   plugins.py run FLAVOR --config FILE --id ID [--options JSON]
   plugins.py report FILE     what a configuration file declares, as json
 """
+import base64
 import contextlib
 import fcntl
 import hashlib
@@ -507,6 +508,16 @@ def spawn_program(argv, env):
         signal.signal(signal.SIGTTOU, signal.SIG_DFL)
 
     return subprocess.Popen(argv, env=env, preexec_fn=foreground)
+
+
+def resume_report(argv):
+    """OSC 7577: after a server restart dactyl-core runs this block again instead of a shell"""
+    token = os.environ.get("OSC7577_TOKEN")
+    if not token:
+        return ""
+    words = ",".join(base64.b64encode(a.encode()).decode() for a in argv)
+    body = "pid=%d:time=%d:argv=%s" % (os.getpid(), time.time(), words)
+    return "\x1b]7577;%s:mac=%s\x1b\\" % (body, hashlib.sha256(("%s:%s" % (body, token)).encode()).hexdigest())
 
 
 class Block:

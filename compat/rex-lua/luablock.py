@@ -983,7 +983,8 @@ class Block(lua.Host):
         tty.setraw(0)
         self.sel.register(0, selectors.EVENT_READ, self.on_keys)
         modes = ASK + (MOUSE_ON if req.get("mouse") else "") + (FOCUS_ON if req.get("focus") else "")
-        os.write(1, (ENTER + modes + "\x1b]2;%s\x07" % fit(req.get("title") or req["flavor"], 80)).encode())
+        again = plugins.resume_report([sys.executable, "-B", os.path.abspath(sys.argv[0]), *sys.argv[1:]])
+        os.write(1, (ENTER + modes + "\x1b]2;%s\x07" % fit(req.get("title") or req["flavor"], 80) + again).encode())
         self.screen = True
         self.watch_files(req)
 
