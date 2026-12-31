@@ -6,6 +6,8 @@ import { serverIdOf } from "./dactyl-rexhost.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { SLOP } from "./dactyl-tabdrag.js";
+import { reduced } from "./dactyl-motion.js";
+import { pictureOf, seenIn } from "./dactyl-picture.js";
 
 const LISTS = ["dactyl-studio-sidebar", "dactyl-topbar"];
 const FLOAT = { w: 680, h: 440 };
@@ -48,6 +50,33 @@ export function aimAt(boxes, x, y) {
 export function halfOf(r, way) {
   if (way === "left" || way === "right") return { ...r, x: way === "left" ? r.x : r.x + r.w / 2, w: r.w / 2 };
   return { ...r, y: way === "up" ? r.y : r.y + r.h / 2, h: r.h / 2 };
+}
+
+const leavesOf = (node) => (node.split ? [...leavesOf(node.split.before), ...leavesOf(node.split.after)] : [node]);
+const alongOf = (node, way) => (node.split?.direction === way ? [...alongOf(node.split.before, way), ...alongOf(node.split.after, way)] : [node]);
+
+// the boxes once a pane has left. its room goes to the pane it was put beside or the one before it, as rexlayout.part() gives it
+export function closedUp(tree, area, gone, beside) {
+  const all = boxesOf(tree, area);
+  const walk = (node) => {
+    if (!node.split) return null;
+    const kids = alongOf(node, node.split.direction);
+    const at = kids.findIndex((k) => k.block_id === `block:${gone}`);
+    if (at < 0) return kids.reduce((found, k) => found ?? walk(k), null);
+    const near = [kids[at - 1], kids[at + 1]].filter(Boolean);
+    return [near.find((k) => leavesOf(k).some((l) => l.block_id === `block:${beside}`)) ?? near[0], kids[at]];
+  };
+  const [heir, left] = walk(tree) ?? [];
+  if (!heir) return all;
+  const [a, b] = [heir, left].map((n) => boxesOf({ rect: n.rect, block_id: "it" }, area).it);
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  const w = Math.max(a.x + a.w, b.x + b.w) - x, h = Math.max(a.y + a.h, b.y + b.h) - y;
+  for (const id of leavesOf(heir).map((l) => l.block_id.slice(6))) {
+    const r = all[id];
+    all[id] = { x: x + ((r.x - a.x) / a.w) * w, y: y + ((r.y - a.y) / a.h) * h, w: (r.w / a.w) * w, h: (r.h / a.h) * h };
+  }
+  delete all[gone];
+  return all;
 }
 
 // windows that float over the panes. places is where herdr-app keeps the ones that were moved, in window pixels
@@ -106,11 +135,40 @@ export const nameOf = (tab) => {
   return it ? tabLabel(it, panes().find((p) => p.tab === tab)) : "";
 };
 
-function open(at, e, props) {
+// reading the terminals takes a tenth of a second, so it starts while the pointer is still on its way
+let ahead = null;
+const AGAIN = 1500;
+
+function readAhead(key, shown, tab) {
+  const now = Date.now();
+  if (reduced() || (ahead?.key === key && now - ahead.used < AGAIN)) return;
+  const it = ahead = { key, used: now, picture: null };
+  pictureOf(shown, tab).then((picture) => { it.picture = picture; }, () => {});
+}
+
+function open(at, e, key, props) {
+  const ready = ahead?.key === key ? ahead.picture : null;
+  ahead = null;
   openOverlay({
     mod: "dactyl-pull", kind: "window", frame: "none", at: { x: 0, y: 0 }, width: at.whole.w, height: at.whole.h,
-    props: { ...props, at: e.position, back: focused()?.pane ?? null },
+    props: { ...props, at: e.position, back: focused()?.pane ?? null, picture: ready?.seen === seenIn(props.shown) ? ready : null },
   });
+}
+
+// a pane's header is pressed
+export function pressPane(pane) {
+  const p = panes().find((x) => x.pane === pane);
+  if (p && !whyNotTab(pane)) readAhead(pane, p.tab);
+}
+
+// a click that shakes a little is no drag
+let first = null;
+function moved(id, { x, y }) {
+  const now = Date.now();
+  if (first?.id !== id || now - first.last > AGAIN) first = { id, x, y };
+  first.last = now;
+  if (ahead?.key === id) ahead.used = now;
+  return Math.hypot(x - first.x, y - first.y) >= SLOP;
 }
 
 // call it with each move of the pointer while a tab is held. true: the drag is the overlay's now, release and escape too
@@ -118,9 +176,11 @@ export function pullTab({ id }, e) {
   if (e.pressed_button !== "left") return false;
   const shown = spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id;
   if (!shown || shown === id || !homeOf(id)) return false;
+  const why = whyNotSplit(id, shown);
+  if (!why && moved(id, e.position)) readAhead(id, shown, id);
   const at = room();
   if (!at || !inside(at.area, e.position.x / at.zoom, e.position.y / at.zoom)) return false;
-  open(at, e, { tab: id, shown, title: nameOf(id), why: whyNotSplit(id, shown) });
+  open(at, e, id, { tab: id, shown, title: nameOf(id), why });
   return true;
 }
 
@@ -130,6 +190,6 @@ export function pullPane(pane, from, e) {
   const p = panes().find((x) => x.pane === pane);
   const at = p && panes().filter((x) => x.tab === p.tab).length > 1 && room();
   if (!at) return false;
-  open(at, e, { pane, shown: p.tab, title: paneName(p), why: whyNotTab(pane) });
+  open(at, e, pane, { pane, shown: p.tab, title: paneName(p), why: whyNotTab(pane) });
   return true;
 }

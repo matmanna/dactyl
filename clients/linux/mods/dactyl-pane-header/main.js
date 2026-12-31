@@ -7,7 +7,7 @@ import { asBlock } from "./dactyl-icons.js";
 import { askClose } from "./dactyl-close.js";
 import { wasDismissed } from "./dactyl-popup.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
-import { pullPane } from "./dactyl-pull.js";
+import { pullPane, pressPane } from "./dactyl-pull.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
 function icon(p, size, color) {
@@ -70,7 +70,7 @@ export default class DactylPaneHeader extends View {
       .text_size(12.5)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
-      .on_mouse_down("left", (e, cx) => { this.held = e.position; cx.notify(); })
+      .on_mouse_down("left", (e, cx) => { this.held = e.position; pressPane(pane); cx.notify(); })
       .when(Boolean(this.held), (el) => el
         .on_window_mouse_move((e) => { if (this.held && (e.pressed_button !== "left" || pullPane(pane, this.held, e))) this.held = null; })
         .on_window_mouse_up("left", () => { this.held = null; }))

@@ -10,7 +10,7 @@ const reset = () => Object.assign(app, {
     { id: "far", machine: "studio", tabs: [{ id: "f" }] }, { id: "o", tabs: [{ id: "x" }] }, { id: "rx01234567-1", tabs: [{ id: "r" }] },
   ],
   panes: [["p1", "t1", "a"], ["p2", "t2", "b"], ["p3", "t3", "c"], ["p4", "t4", "f"], ["p5", "t5", "x"], ["p6", "t6", "r"]].map(([pane, terminal, tab]) => ({ pane, terminal, tab, title: "", name: null, program: {} })),
-  focused: { pane: "p1", tab: "a", space: "s" }, terminals: [], shared: {}, settings: {}, ran: [], open: [], closed: [], notes: [], calls: [], answer: null, files: {},
+  focused: { pane: "p1", tab: "a", space: "s" }, terminals: [], shared: {}, settings: {}, ran: [], open: [], closed: [], notes: [], calls: [], answer: null, files: {}, options: { reduce_motion: "on" },
 });
 reset();
 const tree = structuredClone(file);
@@ -23,23 +23,23 @@ globalThis.H = {
   run: (...a) => app.ran.push(a), openOverlay: (o) => { app.open.push(o); return "o1"; }, closeOverlay: (id) => app.closed.push(id), notify: (n) => app.notes.push(n),
   readTextFile: async (path) => app.files[path] ?? null, writeTextFile: async (path, text) => { app.files[path] = text; },
   exec: async (cmd, args) => { if (cmd === "sh" && args[1].includes("mktemp")) return { code: 0, stdout: "/run/x\n", stderr: "" }; app.calls.push(args); return cmd === "rm" ? { code: 0, stdout: "" } : app.answer(args); },
-  layoutOptions: () => ({}),
+  layoutOptions: () => app.options,
 };
-const load = fakeHost({ "pull.js": "mods/dactyl-pull/main.js" });
-const { pullTab, pullPane, aimAt, halfOf, boxesOf, whyNotSplit, whyNotTab, room, floating } = await load("dactyl-pull.js");
+const load = fakeHost({ "pull.js": "mods/dactyl-pull/main.js", "screen.js": "mods/dactyl-pull/screen.js" });
+const { pullTab, pullPane, aimAt, halfOf, boxesOf, closedUp, whyNotSplit, whyNotTab, room, floating } = await load("dactyl-pull.js");
 const { Moves, move, UNDO_MOVE } = await load("dactyl-moves.js");
 const { default: Pull } = await load("pull.js");
 const { snapshot, diffClosed } = await load("dactyl-undo.js");
 const { noticeOf } = await load("dactyl-notice.js");
 const ev = (x, y, button = "left") => ({ position: { x, y }, pressed_button: button });
-const cx = { focus_handle: () => ({ focus() {} }), notify() {}, spawn: (f) => f(cx), sleep: async () => {}, timer: { after: (_ms, f) => f(cx) }, stop_propagation() {} };
+const cx = { new: (View, props) => ({ View, props }), focus_handle: () => ({ focus() {} }), notify() {}, spawn: (f) => f(cx), sleep: async () => {}, timer: { after: (_ms, f) => f(cx) }, stop_propagation() {} };
 const tick = () => new Promise((done) => setTimeout(done, 5));
 
 eq("the panes are beside the sidebar", room().area, { x: 273, y: 52, w: 1119, h: 848 });
 eq("a tab in the list stays the list's", [pullTab({ id: "b" }, ev(120, 123)), pullTab({ id: "b" }, ev(600, 20)), app.open.length], [false, false, 0]);
 eq("so does one that is let go", pullTab({ id: "b" }, ev(600, 400, null)), false);
 eq("the tab in view has nowhere to go", pullTab({ id: "a" }, ev(600, 400)), false);
-eq("over the panes the drag begins", [pullTab({ id: "b" }, ev(600, 400)), app.open[0].props], [true, { tab: "b", shown: "a", title: "tests", why: null, at: { x: 600, y: 400 }, back: "p1" }]);
+eq("over the panes the drag begins", [pullTab({ id: "b" }, ev(600, 400)), app.open[0].props], [true, { tab: "b", shown: "a", title: "tests", why: null, at: { x: 600, y: 400 }, back: "p1", picture: null }]);
 app.settings = { zoom: 2 };
 eq("zoom scales the panes' place", [pullTab({ id: "b" }, ev(540, 300)), pullTab({ id: "b" }, ev(600, 300)), app.open[1].width], [false, true, 700]);
 reset();
@@ -75,53 +75,113 @@ const view = (props) => {
   v.init(undefined, cx);
   return v;
 };
+let v;
 const jobs = () => app.ran.filter(([c]) => c.startsWith("dactyl-topbar.move_go:")).map(([c]) => JSON.parse(c.slice(22)));
 reset();
 for (const [way, x, y] of [["left", 290, 480], ["right", 1380, 480], ["up", 830, 70], ["down", 830, 880]]) {
   reset();
   const v = view({ tab: "b", at: { x: 600, y: 400 } });
+  await tick();
   v.drag(ev(x, y), cx);
   v.render(cx);
-  v.drop();
+  v.drop(cx);
   eq(`a release ${way}`, [jobs(), app.closed], [[{ tab: "b", way, beside: "t1", shown: "a" }], ["o1"]]);
 }
-const calm = (name, at, change = () => {}, props = { tab: "b" }) => {
+const calm = async (name, at, change = () => {}, props = { tab: "b" }) => {
   reset();
   const v = view({ at, ...props });
+  await tick();
   change(v);
   v.render(cx);
-  v.drop();
+  v.drop(cx);
   eq(name, [jobs(), app.closed, app.notes, app.ran], [[], ["o1"], [], [["pane.focus", { pane: "p1" }]]]);
 };
-calm("a release over the list does nothing", { x: 100, y: 300 });
-calm("so does a refused one", { x: 600, y: 400 }, (v) => { v.why = "no"; });
-calm("so does one over a floating pane", { x: 700, y: 450 }, (v) => { v.over = [{ x: 600, y: 400, w: 300, h: 300 }]; });
-calm("a tab closed during the drag ends it", { x: 600, y: 400 }, () => { app.panes = app.panes.filter((p) => p.tab !== "b"); });
-calm("another tab shown during the drag ends it", { x: 600, y: 400 }, () => { app.spaces[0].tabs.forEach((t) => { t.active = t.id === "c"; }); });
-calm("escape ends it", { x: 600, y: 400 }, (v) => {
+await calm("a release over the list does nothing", { x: 100, y: 300 });
+await calm("so does a refused one", { x: 600, y: 400 }, (v) => { v.why = "no"; });
+await calm("so does one over a floating pane", { x: 700, y: 450 }, (v) => { v.over = [{ x: 600, y: 400, w: 300, h: 300 }]; });
+await calm("a tab closed during the drag ends it", { x: 600, y: 400 }, () => { app.panes = app.panes.filter((p) => p.tab !== "b"); });
+await calm("another tab shown during the drag ends it", { x: 600, y: 400 }, () => { app.spaces[0].tabs.forEach((t) => { t.active = t.id === "c"; }); });
+await calm("escape ends it", { x: 600, y: 400 }, (v) => {
   const root = v.render(cx);
   root.calls.find(([n]) => n === "on_key_down")[1]({ key: "escape" }, cx);
 });
-calm("a button found up ends it", { x: 600, y: 400 }, (v) => v.drag(ev(600, 400, null), cx));
+await calm("a button found up ends it", { x: 600, y: 400 }, (v) => v.drag(ev(600, 400, null), cx));
+reset();
+v = view({ tab: "b", at: { x: 1380, y: 480 } });
+v.drop(cx);
+v.drag(ev(100, 100, null), cx);
+await tick();
+eq("a release before the layout is read counts where it was", jobs(), [{ tab: "b", way: "right", beside: "t1", shown: "a" }]);
 reset();
 app.answer = () => ({ code: 0, stdout: JSON.stringify({ layers: [{ layout: { rect: [0, 0, 1, 1], split: { before: { rect: [0, 0, 0.5, 1], block_id: "block:t1" }, after: { rect: [0.5, 0, 0.5, 1], block_id: "block:t9" } } } }] }) });
-let v = view({ tab: "b", at: { x: 1380, y: 480 } });
+v = view({ tab: "b", at: { x: 1380, y: 480 } });
 app.panes.push({ ...app.panes[0], pane: "p9", terminal: "t9" });
 v.render(cx);
 await tick();
-v.drop();
+v.drop(cx);
 eq("a pane opened during the drag is a target too", jobs(), [{ tab: "b", way: "right", beside: "t9", shown: "a" }]);
 reset();
 app.panes.push({ ...app.panes[0], pane: "p9", terminal: "t9" });
 v = view({ pane: "p9", at: { x: 700, y: 400 } });
-v.drop();
+v.drop(cx);
 eq("a pane let go over the panes stays", jobs(), []);
 for (const [name, at] of [["the sidebar", { x: 100, y: 300 }], ["the bar", { x: 700, y: 20 }]]) {
   app.ran = [];
   v = view({ pane: "p9", at });
-  v.drop();
+  v.drop(cx);
   eq(`a pane let go on ${name} becomes a tab`, jobs(), [{ pane: "p9", shown: "a", back: "p1" }]);
 }
+
+// the sliding panes
+const { runsOf } = await load("dactyl-picture.js");
+eq("colors are runs", runsOf("a \x1b[31mred\x1b[0m\x1b[1;38;5;214mx\x1b[0m\r\n\x1b[38;2;1;2;3mr\x1b[48:2::255:0:9mg\x1b[39;49mb \x1b]0;t\x07\x1b[7mz"),
+  [[["a ", null, null, false], ["red", 1, null, false], ["x", "#ffaf00", null, true]], [["r", "#010203", null, false], ["g", "#010203", "#ff0009", false], ["b ", null, null, false], ["z", "bg", "fg", false]]]);
+eq("a color stays over the end of a line", runsOf("\x1b[92ma\nb\x1b[Kc"), [[["a", 10, null, false]], [["bc", 10, null, false]]]);
+const leaf = (id, rect) => ({ rect, block_id: `block:${id}` });
+const row3 = { rect: [0, 0, 1, 1], split: { direction: "horizontal", before: leaf("t1", [0, 0, 0.25, 1]), after: { rect: [0.25, 0, 0.75, 1], split: { direction: "horizontal", before: leaf("t2", [0.25, 0, 0.25, 1]), after: leaf("t3", [0.5, 0, 0.5, 1]) } } } };
+const wide = (gone, beside) => Object.entries(closedUp(row3, area, gone, beside)).map(([id, r]) => [id, r.x, r.w]);
+eq("the pane before one that leaves gets its room", wide("t2"), [["t1", 0, 500], ["t3", 500, 500]]);
+eq("or the one it was put beside", wide("t2", "t3"), [["t1", 0, 250], ["t3", 250, 750]]);
+eq("the first one's room goes to the next", wide("t1"), [["t2", 0, 500], ["t3", 500, 500]]);
+const nested = { rect: [0, 0, 1, 1], split: { direction: "horizontal", before: leaf("t1", [0, 0, 0.5, 1]), after: { rect: [0.5, 0, 0.5, 1], split: { direction: "vertical", before: leaf("t2", [0.5, 0, 0.5, 0.5]), after: leaf("t3", [0.5, 0.5, 0.5, 0.5]) } } } };
+eq("a column beside it grows as one", closedUp(nested, area, "t1"), { t2: { x: 0, y: 0, w: 1000, h: 250 }, t3: { x: 0, y: 250, w: 1000, h: 250 } });
+eq("only its neighbour in a column grows", closedUp(nested, area, "t3").t2, { x: 500, y: 0, w: 500, h: 500 });
+
+const captured = (args) => ({ code: 0, stderr: "", stdout: args.includes("inspect") ? JSON.stringify({ layers: [{ layout: nested }] }) : "\x1b[32mok\x1b[0m\n" });
+const lively = () => { reset(); app.options = {}; app.answer = captured; };
+const drawn = (node, id) => node.kids?.flatMap((k) => (k?.calls?.some(([n, v]) => n === "id" && v === id) ? [k] : k?.calls ? drawn(k, id) : [])) ?? [];
+const place = (node, id) => { const el = drawn(node, id)[0]; return el && ["left", "top", "w", "h"].map((side) => el.calls.find(([n]) => n === side)?.[1]); };
+lively();
+for (const x of [100, 104, 120]) pullTab({ id: "b" }, ev(x, 123));
+pullTab({ id: "b" }, ev(140, 123));
+await tick();
+pullTab({ id: "b" }, ev(600, 400));
+eq("the text is read once, on the way", [app.calls.length, Object.keys(app.open[0].props.picture.text)], [2, ["t1", "t2"]]);
+v = view({ tab: "b", at: { x: 1380, y: 480 }, picture: app.open[0].props.picture });
+let root = v.render(cx);
+eq("the pane makes room", [place(root, "copy-t1"), place(root, "slot")], [[273, 52, 555.5, 848], [836.5, 52, 555.5, 848]]);
+eq("the card is by the pointer", place(root, "card"), [1150, 466, 250, 170]);
+const timers = [];
+const slow = { ...cx, timer: { after: (ms, f) => timers.push([ms, f]) } };
+v.drop(slow);
+root = v.render(slow);
+eq("a release sends the card into its place", [jobs().length, app.closed, place(root, "card")], [1, [], [836.5, 52, 555.5, 848]]);
+app.shared["dactyl.move.done"] = v.key;
+v.render(slow);
+timers.at(-1)[1](slow);
+eq("and the picture goes once the move is done", app.closed, ["o1"]);
+lively();
+v = view({ tab: "b", at: { x: 1380, y: 480 }, picture: { seen: "t1", under: leaf("t1", [0, 0, 1, 1]), hand: leaf("t2", [0, 0, 1, 1]), text: { t1: [], t2: [] } } });
+v.end(slow);
+root = v.render(slow);
+eq("escape lets the panes slide back first", [place(root, "copy-t1"), app.ran, app.closed], [[273, 52, 1119, 848], [["pane.focus", { pane: "p1" }]], []]);
+v.drop(slow);
+eq("a release after it does nothing", jobs(), []);
+lively();
+app.answer = () => ({ code: 1, stdout: "", stderr: "no" });
+v = view({ tab: "b", at: { x: 600, y: 400 } });
+await tick();
+eq("without the text the plain zones stay", [Boolean(v.full), v.plain, Object.keys(v.boxes)], [false, true, ["t1"]]);
 
 // what the bar does with it
 const joined = (tab, to) => (args) => {

@@ -45,7 +45,8 @@ export class Moves {
 
   add(job, cx) {
     // the first look at the layout is taken when the move before it is done
-    this.line = this.line.then(() => (job.undo ? this.back(job.undo) : this.go(job, cx))).catch((e) => say(job.undo ? "Not undone" : "Not moved", String(e?.message ?? e), "error"));
+    this.line = this.line.then(() => (job.undo ? this.back(job.undo) : this.go(job, cx))).catch((e) => say(job.undo ? "Not undone" : "Not moved", String(e?.message ?? e), "error"))
+      .then(() => { if (job.key) setShared("dactyl.move.done", job.key); });
     return this.line;
   }
 
