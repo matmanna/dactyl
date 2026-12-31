@@ -7,7 +7,8 @@ import base64
 import json
 import re
 import time
-from urllib.parse import unquote_plus, urlsplit, urlunsplit
+from collections import Counter
+from urllib.parse import unquote, urlsplit
 
 import pagetools
 import termio
@@ -18,6 +19,8 @@ LONG, BODY = 2000, 20000
 # bytes of json: of an answer's rows, and of one request's headers each way. a command reads at most 4 MiB
 ANSWER, HEADERS = 3 << 20, 1 << 20
 HIDDEN = "(hidden)"
+# headers that are one address
+ADDRESSES = ("location", "content-location", "referer")
 # seconds a log goes on after the last command that read it, with no devtools
 KEEP = 60
 # seconds: for a page that was reloaded to come to rest, and how long without a request that is
@@ -25,57 +28,112 @@ SETTLE, QUIET = 10, 0.5
 MOST = 200
 BUFFER = 10 << 20
 LEVELS = {"error": "error", "assert": "error", "warning": "warning", "info": "info", "debug": "debug", "verbose": "debug"}
-PRIVATE = re.compile(r"cookie|authori[sz]ation|token|secret|passw(?:or)?d|passphrase|passcode|session|(?:api|access|private|auth)[-_]?key|credential|signature|assertion|samlresponse"
-                     r"|(?<![a-z])(?:auth|bearer|code|jwt|key|otp|pass|pin|pwd|sid|sig|ticket)(?![a-z])", re.I)
-RESOURCES = """JSON.stringify([...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")].slice(-%d).map((e) => ({
-  url: e.name, type: e.initiatorType, status: e.responseStatus || null, size: e.transferSize || null, ms: Math.round(e.duration)})))"""
+# what a page loaded, newest last: all are counted, and as many come along as a log keeps
+RESOURCES = """(() => {
+  const all = [...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")].filter((e) => /^(https?|file):/.test(e.name))
+  return JSON.stringify({count: all.length, rows: all.slice(-%d).map((e) => ({
+    url: e.name, type: e.initiatorType, status: e.responseStatus || null, size: e.transferSize || null, ms: Math.round(e.duration)}))})
+})()""" % REQUESTS
+
+# names that look like credentials, in lower case. HARMLESS is taken out of a name before
+PRIVATE = re.compile(r"assertion|authori[sz]ation|cookie|credential|csrf|hmac|passcode|passkey|passphrase|passw(?:or)?d|saml ?(?:art|response)|secret|sessid|session|signature|token|verifier|xsrf"
+                     r"|(?:access|api|auth|client|login|oob|pin|private|reset|user) ?(?:code|key)"
+                     r"|(?<![a-z])(?:auth|bearer|code|jwt|key|otp|pass|pin|pwd|sess|sid|sig|ticket|totp)(?![a-z])")
+HARMLESS = re.compile(r"(?<![a-z])(?:(?:area|cache|color|country|currency|error|exit|http|idempotency|language|postal|public|region|sort|status|surrogate|zip) (?:code|key)"
+                      r"|(?:access control allow|digital|identity|otp|publickey) credentials)(?![a-z])")
+# what divides an address. one inside another has these encoded, once more for each address around it
+MARK = re.compile(r"""[/\\?#&;=@:"'<>,\s]|%(?:25)*(?:2f|5c|3f|23|26|3b|3d|40|3a|22|27|3c|3e|2c|20)""", re.I)
+ROUTE = re.compile(r"(?:!|%(?:25)*21)?(?:[/\\]|%(?:25)*(?:2f|5c))", re.I)
 
 
-def pair(text):
-    """a name=value of an address, without the value when the name says it signs someone in, or an address in the value does"""
-    name, equals, value = text.partition("=")
-    if not value:
-        return text
-    if not PRIVATE.search(unquote_plus(name)):
-        inner = value
-        # one address in another is encoded once more each time
-        for _ in range(3):
-            if re.search("//[^/?#]*@", inner) or any(each and PRIVATE.search(n) for n, _, each in (p.partition("=") for p in re.split("[?&#;]", inner))):
-                break
-            inner, before = unquote_plus(inner), inner
-            if inner == before:
-                return text
-        else:
-            return text
-    return name + equals + HIDDEN
+def credential(name):
+    """whether a name looks like that of something that signs a person in"""
+    for _ in range(6):
+        name, before = unquote(name), name
+        if name == before:
+            break
+    else:
+        return True
+    steps = re.sub("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
+    return any(PRIVATE.search(HARMLESS.sub(" ", re.sub("[^a-z0-9]+", " ", each.lower()))) for each in (name, steps))
 
 
-def pairs(text):
-    return re.sub("[^&;]+", lambda m: pair(m[0]), text)
+def people(marks, end, whole):
+    """where an address has a name and password: from its // to the last @ before its path"""
+    start = last = None
+    depth = 0
+    for n, (kind, level, at, after) in enumerate(marks):
+        if kind == "/" and at == start:
+            start, depth = after, min(depth, level)
+            continue
+        if kind == "@":
+            last = at
+        if start is not None and (kind in "/?#" and level <= depth or kind == "&" and level < depth):
+            if last is not None:
+                yield start, last
+            start = None
+        if kind == "/" and start is None and n and marks[n - 1][3] == at and (marks[n - 1][0] == ":" or marks[n - 1][:2] == ("/", level)):
+            start, last, depth = after, None, level
+    if start is not None and (last is not None or not whole):
+        yield start, last if whole else end
+
+
+def values(text, marks, header):
+    """where the value of a name that looks like a credential is, and what follows a # that is not a route of the page.
+    either goes on to the next & of the same address or of one around it"""
+    start, limit = None, 0
+    part, inside, bracket = "path", False, False
+    for n, (kind, level, at, after) in enumerate(marks):
+        turn = not header and level == 0 and (kind == "?" and part == "path" or kind == "#" and part != "fragment")
+        if start is not None:
+            if not (turn or kind == "&" and level <= limit or kind == ">" and bracket and level == 0):
+                continue
+            yield start, at
+            start = None
+        if turn:
+            part = "query" if kind == "?" else "fragment"
+        if kind in "<>" and level == 0:
+            bracket = header and kind == "<"
+        elif kind == "?" and turn or kind == "&" and level == 0 and not header:
+            inside = False
+        elif kind in "/?":
+            # a path may have an encoded # in it, such as /tags/c%23/2
+            inside = inside or level > 0 or header or part != "path"
+        elif kind == "#" and (turn or inside):
+            if not ROUTE.match(text, after):
+                start, limit = after, level - 1
+        elif kind in "=:":
+            quoted = n > 0 and marks[n - 1][0] in "\"'" and marks[n - 1][3] == at
+            if kind == "=" or quoted:
+                name = text[marks[n - 1 - quoted][3] if n > quoted else 0:marks[n - 1][2] if quoted else at]
+                if credential(name):
+                    # a value in quotes can have an & of its own
+                    quotes = quoted or n + 1 < len(marks) and marks[n + 1][0] in "\"'" and marks[n + 1][2] == after
+                    start, limit = after, level - 1 if quotes else level
+    if start is not None:
+        yield start, len(text)
+
+
+def hide(text, header=False):
+    """an address, or a header's value with addresses in it, without what looks like it signs a person in"""
+    whole = len(text) <= LONG
+    left = "" if whole else cut(text, LONG)[LONG:]
+    text = text[:LONG]
+    marks = []
+    for m in MARK.finditer(text):
+        kind = m[0] if len(m[0]) == 1 else chr(int(m[0][-2:], 16))
+        marks.append(("/" if kind == "\\" else kind, len(m[0]) // 2, m.start(), m.end()))
+    out, done = [], 0
+    for start, end in sorted([*people(marks, len(text), whole), *values(text, marks, header)]):
+        if start < end and end > done:
+            if start >= done:
+                out += [text[done:start], HIDDEN]
+            done = end
+    return "".join(out) + text[done:] + left
 
 
 def address(url, private=False):
-    """an address for a command to print. what signs someone in is left out: the name and password, the values of
-    parameters that are named after it, and what follows the # unless that is a route of the page"""
-    if private:
-        return url
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return ""
-    who, at, host = parts.netloc.rpartition("@")
-    path, semicolon, more = parts.path.partition(";")
-    route, question, asked = parts.fragment.partition("?")
-    if parts.fragment and not (route.startswith(("/", "!/")) and "=" not in route):
-        after = HIDDEN
-    else:
-        after = route + question + pairs(asked)
-    return urlunsplit(parts._replace(netloc=HIDDEN + at + host if at else host, path=path + semicolon + pairs(more), query=pairs(parts.query), fragment=after))
-
-
-def addresses(text):
-    """a header's value, with the addresses in it as above"""
-    return re.sub(r"""(?:[a-z][a-z0-9+.-]*:/)?/[^\s<>"']*[?#;@][^\s<>"']*""", lambda m: address(m[0]), text, flags=re.I)
+    return cut(url, LONG) if private else hide(url)
 
 
 def place(url, line, column, private=False):
@@ -344,13 +402,14 @@ class Log:
         left -= 1
         done()
 
-    def network(self, asked, reply):
+    def network(self, asked, reply, before=(), more=0):
+        """the newest requests. before are rows from before the log began, and more is how many there were besides"""
         self.until = time.monotonic() + KEEP
         rows = [r for r in self.requests.values() if not asked.get("failed") or r["wrong"] or (r["status"] or 0) >= 400]
         rows.sort(key=lambda r: r["number"])
-        kept = rows[-amount(asked):]
-        fit = fitting([self.row(r) for r in kept])
-        reply({"ok": True, "url": shown_address(self.tab.url), "requests": fit, "older": len(rows) - len(fit) + self.lost, "whole": self.whole})
+        most = amount(asked)
+        fit = fitting([*before, *(self.row(r) for r in rows[-most:])][-most:])
+        reply({"ok": True, "url": shown_address(self.tab.url), "requests": fit, "older": len(before) + more + len(rows) - len(fit) + self.lost, "whole": self.whole})
 
     def row(self, r, private=False):
         return {"number": r["number"], "method": pagetools.readable(r["method"])[:20], "status": r["status"], "type": r["type"].lower(), "size": round(r["size"]),
@@ -421,7 +480,7 @@ def amount(asked):
 
 
 def shown_address(url, private=False):
-    return pagetools.readable(cut(address(url, private), LONG))
+    return pagetools.readable(address(url, private))
 
 
 def weight(value):
@@ -442,9 +501,11 @@ def fitting(rows):
 def headers(found, private):
     out, left = {}, HEADERS
     for n, (name, value) in enumerate(found.items()):
-        name, value = pagetools.readable(str(name))[:200], cut(pagetools.readable(str(value)), LONG)
-        if not private:
-            value = HIDDEN if PRIVATE.search(name) else addresses(value)
+        name, value = pagetools.readable(str(name))[:200], pagetools.readable(str(value))
+        if private:
+            value = cut(value, LONG)
+        else:
+            value = HIDDEN if credential(name) else hide(value, name.lower() not in ADDRESSES)
         left -= weight(name) + weight(value) + 4
         if left < 0 or n == 100:
             out["..."] = f"{len(found) - n} more headers"
@@ -507,13 +568,20 @@ def request_text(r):
     return "\n".join(out)
 
 
-def from_page(text):
-    """the rows of a page's own list of what it loaded, for when nothing recorded its requests"""
+def from_page(text, logged=()):
+    """a page's own list of what it loaded, without the addresses in logged, and how many more it has"""
+    found = json.loads(text or "{}")
+    known = Counter(url.partition("#")[0] for url in logged)
     rows = []
-    for e in json.loads(text or "[]"):
+    for e in reversed(found.get("rows", [])):
+        url = e["url"].partition("#")[0]
+        if known[url]:
+            known[url] -= 1
+            continue
         web = urlsplit(e["url"]).scheme in ("http", "https", "file")
         if web and isinstance(e.get("ms"), (int, float)):
             rows.append({"number": None, "method": None, "status": e.get("status") if isinstance(e.get("status"), int) else None, "type": pagetools.readable(str(e.get("type") or ""))[:30],
                          "size": e.get("size") if isinstance(e.get("size"), int) else 0, "ms": e["ms"], "failed": None, "cached": False,
                          "url": shown_address(e["url"])})
-    return rows
+    count = found.get("count")
+    return rows[::-1], max(count - len(found.get("rows", [])), 0) if type(count) is int else 0

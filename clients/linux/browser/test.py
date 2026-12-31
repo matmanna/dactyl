@@ -414,7 +414,9 @@ check("input waits while a picture is made, and keeps its order, with the copy t
 check("a terminal says its theme changed", termio.Input().feed(b"\x1b[?997;1n"), [("theme",)])
 
 import json  # noqa: E402
+import random  # noqa: E402
 import socket  # noqa: E402
+from urllib.parse import quote  # noqa: E402
 import devtools  # noqa: E402
 import pagelog  # noqa: E402
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../compat/rex-cli"))
@@ -506,14 +508,116 @@ secrets = {
     "http://a/x#one": "http://a/x#(hidden)",
     "http://a/#/rooms?key=one&day=2": "http://a/#/rooms?key=(hidden)&day=2",
     "http://a/x;jsessionid=one?b=1": "http://a/x;jsessionid=(hidden)?b=1",
-    "http://a/x?next=http%3A%2F%2Fb%2Fcb%3Fcode%3Done": "http://a/x?next=(hidden)",
-    "http://a/x?next=http%253A%252F%252Fme%253Aone%2540b": "http://a/x?next=(hidden)",
-    "/cb?code=one": "/cb?code=(hidden)"}
+    "http://a/x?next=http%3A%2F%2Fb%2Fcb%3Fcode%3Done%26day%3D2&page=2": "http://a/x?next=http%3A%2F%2Fb%2Fcb%3Fcode%3D(hidden)%26day%3D2&page=2",
+    "http://a/x?next=http%253A%252F%252Fme%253Aone%2540b": "http://a/x?next=http%253A%252F%252F(hidden)%2540b",
+    **{f"http://a/x?{name}=one&page=2": f"http://a/x?{name}=(hidden)&page=2" for name in (
+        "oobCode", "authCode", "accessCode", "userKey", "oauth_verifier", "PHPSESSID", "sessid", "passkey", "totp", "hmac", "TOKEN", "token[]", "APIKey", "key1", "%2574oken", "X-Amz-Signature")},
+    "http://a/x?password=ab;one&page=2": "http://a/x?password=(hidden)&page=2",
+    "http://a/x?tags=pin;pass=one": "http://a/x?tags=pin;pass=(hidden)",
+    "http://a/x?password='ab&one'": "http://a/x?password=(hidden)",
+    "http://a/x?input=%7B%22id%22%3A2%2C%22token%22%3A%22one%22%7D&page=2": "http://a/x?input=%7B%22id%22%3A2%2C%22token%22%3A(hidden)&page=2",
+    "http://a/x;token=ab/one": "http://a/x;token=(hidden)",
+    "http://me:ab%2Fone@a/x": "http://(hidden)@a/x",
+    "http://me:token=ab;one@a/x": "http://(hidden)",
+    "https://p.io/?https%3A%2F%2Fapi.x%2F%3Ftoken%3Done": "https://p.io/?https%3A%2F%2Fapi.x%2F%3Ftoken%3D(hidden)",
+    "https://p.io/?https://me:one@b/": "https://p.io/?https://(hidden)@b/",
+    "https://p/https%3A%2F%2Fapi.x%2F%3Ftoken%3Done?page=2": "https://p/https%3A%2F%2Fapi.x%2F%3Ftoken%3D(hidden)?page=2",
+    "https://p/https%3A%2F%2Fme%3Aone%40b%2F": "https://p/https%3A%2F%2F(hidden)%40b%2F",
+    "https://p/https://me:one@b/x": "https://p/https://(hidden)@b/x",
+    "https://p/https:/me:one@b/x": "https://p/https:/(hidden)@b/x",
+    "http://a/x?next=http%3A%2F%2Fb%2F%23one": "http://a/x?next=http%3A%2F%2Fb%2F%23(hidden)",
+    "http://a/#/cb?day=2#one": "http://a/#/cb?day=2#(hidden)",
+    "http://a/#/cb%3Ftoken%3Done": "http://a/#/cb%3Ftoken%3D(hidden)",
+    "/cb?code=one": "/cb?code=(hidden)",
+    "cb?code=one": "cb?code=(hidden)",
+    "?code=one": "?code=(hidden)",
+    "#access_token=one": "#(hidden)"}
 check("what signs a person in stays out of an address", [pagelog.address(url) for url in secrets], list(secrets.values()))
-plain = ["http://a/keys/x?sort_by=author&monkey=1&zip=%C3%A9&a=b=c", "http://a/#/rooms/2", "http://a/x?q=http%3A%2F%2Fb%2F%40me", "data:text/plain;base64,aGk="]
+plain = ["http://a/keys/x?sort_by=author&monkey=1&zip=%C3%A9&a=b=c", "http://a/#/rooms/2", "http://a/x?q=http%3A%2F%2Fb%2F%40me", "data:text/plain;base64,aGk=",
+         "http://a/x?error_code=42&status_code=404&country_code=US&zip_code=1&sort_key=name&cache_key=2&errorCode=42", "http://a/x?q=http%3A%2F%2Fb%2F%23%2Frooms%2F2", "http://a/x?email=me@b.c&color=%23fff",
+         "http://a/tags/c%23/page/2", "http://a//b/@scope/pkg@1.2/x.js?import", "https://a/css2?family=Inter:wght@400;700&display=swap", "http://a/x?design=1&keyword=x&code"]
 check("the rest of an address is as it was", [pagelog.address(url) for url in plain], plain)
 check("and all of it with --private", [pagelog.address(url, True) for url in secrets], list(secrets))
-check("the page's own list has none either", [r["url"] for r in pagelog.from_page(json.dumps([{"url": url, "ms": 1} for url in secrets if url[0] != "/"]))], [url for url in secrets.values() if url[0] != "/"])
+check("the page's own list has none either", [r["url"] for r in pagelog.from_page(json.dumps({"rows": [{"url": url, "ms": 1} for url in secrets if url[:4] == "http"]}))[0]], [url for url in secrets.values() if url[:4] == "http"])
+
+
+def header(name, value):
+    return pagelog.headers({name: value}, False)[name]
+
+
+secrets = {
+    ("Location", "cb?code=one"): "cb?code=(hidden)",
+    ("location", "#access_token=one"): "#(hidden)",
+    ("Location", "/cb?token=ab 'one"): "/cb?token=(hidden)",
+    ("Content-Location", "?code=one"): "?code=(hidden)",
+    ("Refresh", "0;url=cb?token=one"): "0;url=cb?token=(hidden)",
+    ("Link", "<cb?token=one>; rel=next, </b.css>; rel=preload"): "<cb?token=(hidden)>; rel=next, </b.css>; rel=preload",
+    ("Link", "</a#one>; rel=next"): "</a#(hidden)>; rel=next",
+    ("X-To", "https://a/x,https://me:one@b/y"): "https://a/x,https://(hidden)@b/y",
+    ("X-To", "https://a/x;https://me:one@b/y"): "https://a/x;https://(hidden)@b/y",
+    ("X-To", "/cb?token=ab one"): "/cb?token=(hidden)",
+    ("X-To", "/cb?token=ab'one"): "/cb?token=(hidden)",
+    ("X-To", '/cb?token=ab"one'): "/cb?token=(hidden)",
+    ("X-To", '{"id": 2, "token": "ab&one"}'): '{"id": 2, "token":(hidden)',
+    ("X-To", "/" + "x" * (pagelog.LONG - 15) + " https://me:one@b/y"): "/" + "x" * (pagelog.LONG - 15) + " https://(hidden)... (5 more characters)",
+    ("X-Oob-Code", "one"): "(hidden)",
+    ("X-UserKey", "one"): "(hidden)"}
+check("and out of a header", [header(*each) for each in secrets], list(secrets.values()))
+plain = [("X-Error-Code", "E42"), ("Surrogate-Key", "home"), ("Idempotency-Key", "1"), ("Access-Control-Allow-Credentials", "true"), ("Accept", "text/html,application/xml;q=0.9,*/*;q=0.8"),
+         ("Content-Security-Policy", "default-src 'self'; script-src https://a.com https://b.com/x; report-uri /csp?day=1"), ("Alt-Svc", 'h3=":443"; ma=86400'), ("ETag", 'W/"ab;c"'), ("Vary", "Cookie"),
+         ("WWW-Authenticate", 'Bearer realm="a", error="invalid_token", error_description="it is too old"'), ("Permissions-Policy", 'identity-credentials-get=(self "https://a.com"), otp-credentials=(), geolocation=()')]
+check("one without any stays as it was", [header(*each) for each in plain], [value for _, value in plain])
+
+dice = random.Random(7)
+MARKED = "SEKRIT"
+
+
+def ordinary(depth, marked):
+    """an address with others in it, up to that deep. with marked, the innermost has it as what signs a person in"""
+    host = dice.choice(["http://a.b", "https://a.b:8080", "//a.b", "/x/y", "x"])
+    path, asked, after = dice.choice(["/", "/docs/2", "/a.b/@c/d@1.2/e.js"]), [f"{dice.choice(['page', 'sort_key', 'q', 'errorCode', 'a%5B%5D'])}={dice.choice(['2', 'x%20y', 'a;b', 'caf%C3%A9'])}" for _ in range(dice.randrange(3))], ""
+    if depth:
+        inner = ordinary(depth - 1, marked)
+        how = dice.randrange(5)
+        if how == 0:
+            path = path.rstrip("/") + "/" + quote(inner, safe="")
+        elif how == 1:
+            asked = [quote(inner, safe="")]
+        elif how == 2:
+            after = "#/rooms?next=" + quote(inner, safe="")
+        else:
+            asked.insert(dice.randrange(len(asked) + 1), "next=" + quote(inner, safe="" if how == 3 else "/:"))
+    elif marked:
+        name = dice.choice(["token", "access_token", "oobCode", "userKey", "X-Amz-Signature", "PHPSESSID", "user[password]", "code", "p%61ss"])
+        value = dice.choice(["", "ab;", "ab'", "ab,", "ab/", "ab%26", "ab=", "ab%2F", "ab:", "a@"]) + MARKED
+        how = dice.randrange(5)
+        if how == 0:
+            host = f"https://me:{value.replace('/', '')}@a.b"
+        elif how == 1:
+            path += f";{name}={value}"
+        elif how == 2:
+            after = dice.choice([f"#{name}={value}", f"#/rooms?{name}={value}", f"#{MARKED}"])
+            path = "/x"
+            host = "http://a.b"
+        else:
+            asked.insert(dice.randrange(len(asked) + 1), f"{name}={value}")
+    return host + path + ("?" + "&".join(asked) if asked else "") + after
+
+
+told_of, changed = [], []
+for n in range(3000):
+    url = ordinary(n % 5, True)
+    told_of += [url for shown in (pagelog.address(url), header("Location", url), header("Link", f"</a>; rel=x, <{url}>; rel=next"), header("X-To", f"/a,{url}"), header("Refresh", f"0;url={url}")) if MARKED in shown]
+    url = ordinary(n % 5, False)
+    changed += [url for shown in (pagelog.address(url), header("Link", f"</a>; rel=x, <{url}>; rel=next")) if pagelog.HIDDEN in shown]
+check("wherever it is, up to four addresses deep", (len(told_of), told_of[:3]), (0, []))
+check("and an address without any stays readable", (len(changed), changed[:3]), (0, []))
+took = []
+for bit in ("x", "/", "//", ":/", "%25", "%2f", "token=", "//a@", "&", "<", "aB"):
+    began = time.perf_counter()
+    pagelog.address(bit * 500000)
+    took.append(time.perf_counter() - began)
+check("a long address takes no time", max(took) < 0.1, True)
 
 log = recorded()
 log.tab.url = "http://127.0.0.1:3000/?token=one"
@@ -534,11 +638,26 @@ wide = pagelog.headers({f"h{n}": "\U0001f6a2" * 5000 for n in range(100)}, False
 check("so are headers, which say how many are left out", (len(json.dumps(wide)) <= pagelog.HEADERS + 100, wide["..."]), (True, f"{101 - len(wide)} more headers"))
 kept = []
 tools = devtools.Devtools(None)
-tools.listed(SimpleNamespace(url="http://a/"), None, {"count": pagelog.MOST}, {"result": {"value": json.dumps([{"url": "http://a/" + "\U0001f6a2" * 5000, "ms": 1}] * pagelog.MOST)}}, kept.append)
-check("and the page's own list", (len(json.dumps(kept[0])) < weblinks.MOST, len(kept[0]["requests"]) + kept[0]["older"]), (True, pagelog.MOST))
+tools.listed(SimpleNamespace(url="http://a/"), None, {"count": pagelog.MOST}, {"result": {"value": json.dumps({"count": 900, "rows": [{"url": "http://a/" + "\U0001f6a2" * 5000, "ms": 1}] * pagelog.REQUESTS})}}, kept.append)
+check("and the page's own list", (len(json.dumps(kept[0])) < weblinks.MOST, len(kept[0]["requests"]) + kept[0]["older"]), (True, 900))
+log = recorded()
+for n in range(100):
+    requested(log, f"R{n}", f"http://a/{n}")
 
-check("a page's own list is not taken at its word", pagelog.from_page(json.dumps([{"url": "javascript:x", "ms": 1}, {"url": "http://a/\x1b[2J", "type": "img\x07", "status": "200", "size": {}, "ms": 2}])),
-      [{"number": None, "method": None, "status": None, "type": "img", "size": 0, "ms": 2, "failed": None, "cached": False, "url": "http://a/[2J"}])
+
+def merged(first, count):
+    """what is printed of a page's own list from this number on, with a log that has 0 to 99"""
+    got = []
+    rows = [{"url": f"http://a/{n}", "ms": 1} for n in range(first, 100)]
+    tools.listed(SimpleNamespace(url="http://a/"), log, {"count": count}, {"result": {"value": json.dumps({"count": len(rows), "rows": rows[-pagelog.REQUESTS:]})}}, got.append)
+    return [r["url"] for r in got[0]["requests"]][:1], len(got[0]["requests"]), got[0]["older"]
+
+
+check("a request in both lists counts once", [merged(0, 50), merged(0, 200), merged(-20, 50), merged(-20, 110), merged(-600, 200)],
+      [(["http://a/50"], 50, 50), (["http://a/0"], 100, 0), (["http://a/50"], 50, 70), (["http://a/-10"], 110, 10), (["http://a/-100"], 200, 500)])
+
+check("a page's own list is not taken at its word", pagelog.from_page(json.dumps({"count": "9", "rows": [{"url": "javascript:x", "ms": 1}, {"url": "http://a/\x1b[2J", "type": "img\x07", "status": "200", "size": {}, "ms": 2}]})),
+      ([{"number": None, "method": None, "status": None, "type": "img", "size": 0, "ms": 2, "failed": None, "cached": False, "url": "http://a/[2J"}], 0))
 
 passed, shut = [], []
 host = SimpleNamespace(sel=SimpleNamespace(register=lambda *a: None, unregister=lambda *a: None, modify=lambda *a: None), hide=lambda on: None, tab=None, tabs=[], at=None, redraw=False,
@@ -590,6 +709,22 @@ failing = (beside.why, beside.tab)
 sent.clear()
 beside.event(works[0])
 check("and the text goes when devtools show again", (failing, beside.why, beside.at, "cleared" in sent), ((devtools.TOO_OLD, None), None, "FRONT2", True))
+answers = []
+host.send = lambda method, params=None, *a, then=None, **k: method == "Target.openDevTools" and answers.append(then)
+tools.close()
+ours, theirs = socket.socketpair()
+host.tab = old
+tools.join(ours)
+tools.close()
+answers.pop()(None, {"message": "closed"})
+ours, theirs = socket.socketpair()
+tools.join(ours)
+theirs.recv(100)
+theirs.setblocking(False)
+late = set(tools.failed)
+answers[-1](None, {"message": "not yet"})
+answers.pop()({"targetId": "FRONT3"}, None)
+check("an answer from before they were closed is not about these", (late, tools.failed, [m["method"] for m in told(old)]), (set(), set(), ["Dactyl.show"]))
 theirs.sendall(b"{}\0")
 tools.ready()
 check("a pane that says nonsense is let go", tools.on, False)

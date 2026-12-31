@@ -59,7 +59,8 @@ _web pages in a pane, next to the terminals that serve them_
   - `dactyl page console` prints the newest messages of the console with their place in the source
   - `dactyl page network` lists the requests, `--request N` prints one of them, and `--reload` loads the page again to record all of them
   - control characters are taken out of what a page wrote, and a message cannot start a line of its own
-  - cookie and authorization headers, request bodies, and the parts of an address that sign someone in (a password, `?token=...`, what follows `#`) read `(hidden)`. `--request N --private` prints them for one request
+  - these read `(hidden)`: request bodies, headers and parameters whose names look like credentials (`Cookie`, `?token=...`), and in an address the name and password and what follows `#`, except a route such as `#/rooms`. `--request N --private` prints them for one request
+  - it goes by names, so a secret under another name, or in the path of an address, is printed
   - response bodies and the text of console messages are printed as they are
 - your own page tools: a javascript file each, in `~/.config/dactyl/page-tools/`
 - a page's own copy button fills your clipboard, for five seconds after a press or a key in the page

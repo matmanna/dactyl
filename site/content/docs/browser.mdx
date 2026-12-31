@@ -176,7 +176,8 @@ dactyl page network --request 5
 - `network` lists the requests that were recorded. `--reload` loads the page again first, so all of the page's own are. `--failed` leaves only the failed ones
 - both leave out frames that show another site. devtools have those too
 - `--request` prints one request with its headers and what the server answered
-- cookies, authorization headers and what the page sent read `(hidden)`. so do the parts of an address that sign you in: a password, parameters such as `token`, `code` or `key`, and what follows the `#`, except a route such as `#/rooms`
+- what the page sent reads `(hidden)`, and so do headers and parameters whose names look like credentials, such as `Cookie`, `token`, `code` or `key`. in an address the name and password are hidden too, and what follows the `#`, except a route such as `#/rooms`
+  - it goes by names, so a secret under another name, or in the path of an address, reaches the agent
   - to see them, add `--private` to `--request`: `dactyl page network --request 5 --private`. a request without a number gets one after `--reload`
 - answers and the text of console messages are printed as they are, so a secret in one of those reaches the agent
 

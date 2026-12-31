@@ -63,7 +63,8 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `page console` prints the newest 50 messages with their place in the source. `-n` takes up to 200, `--errors` leaves only errors and warnings
   - `page network` lists requests, `--failed` only those that failed. `--reload` loads the page again first, which records all of them
   - `page network --request N` prints one request with its headers and the response's body
-  - without `--private` these read `(hidden)`: the values of cookie, authorization and similar headers, request bodies, and in an address the name and password, the values of parameters such as `token`, `code` or `key`, and what follows the `#` unless it is a route such as `#/rooms`
+  - without `--private` these read `(hidden)`: request bodies, the values of headers and parameters whose names look like credentials, such as `Cookie`, `token`, `code` or `key`, and in an address the name and password, and what follows the `#` unless it is a route such as `#/rooms`
+    - it goes by names, so a secret under another name, or in the path of an address, is printed
     - `--private` goes with `--request N`. for a request without a number, `--reload` first. addresses in `page console` and the page's own address in `--json` stay hidden
     - response bodies and the text of console messages are printed as they are
   - `--json` for both

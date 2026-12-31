@@ -232,12 +232,14 @@ class Devtools:
         self.log(tab)
 
         def opened(result, error):
-            if not result:
-                self.failed.add(tab.target)
-            elif not self.on or tab.target not in self.fronts:
-                self.browser.send("Target.closeTarget", {"targetId": result["targetId"]})
-            else:
+            wanted = self.on and tab.target in self.fronts
+            if result and wanted:
+                self.failed.discard(tab.target)
                 self.fronts[tab.target] = result["targetId"]
+            elif result:
+                self.browser.send("Target.closeTarget", {"targetId": result["targetId"]})
+            elif wanted:
+                self.failed.add(tab.target)
         self.browser.send("Target.openDevTools", {"targetId": tab.target}, then=opened)
 
     def gone(self, target):
@@ -349,27 +351,23 @@ class Devtools:
         elif log and log.whole:
             log.when_ready(lambda: log.network(asked, reply))
         else:
-            self.browser.send("Runtime.evaluate", {"expression": pagelog.RESOURCES % pagelog.MOST, "returnByValue": True}, tab,
+            self.browser.send("Runtime.evaluate", {"expression": pagelog.RESOURCES, "returnByValue": True}, tab,
                               lambda result, error: self.listed(tab, log, asked, result, reply))
 
     def listed(self, tab, log, asked, result, reply):
         """what the page itself knows about what it loaded before anything recorded it, then what was recorded since"""
-        try:
-            rows = pagelog.from_page(((result or {}).get("result") or {}).get("value"))
-        except (ValueError, TypeError, KeyError):
-            rows = []
-        def got(found):
-            for r in reversed(found["requests"]):
-                known = next((n for n in range(len(rows) - 1, -1, -1) if rows[n]["url"] == r["url"]), None)
-                if known is not None:
-                    del rows[known]
-            all_ = [r for r in rows if not asked.get("failed") or (r["status"] or 0) >= 400] + found["requests"]
-            fit = pagelog.fitting(all_[-pagelog.amount(asked):])
-            reply({**found, "requests": fit, "older": found["older"] + len(all_) - len(fit)})
-        if log:
-            log.when_ready(lambda: log.network(asked, got))
-        else:
-            got({"ok": True, "url": pagelog.shown_address(tab.url), "requests": [], "older": 0, "whole": False})
+        def got():
+            try:
+                rows, more = pagelog.from_page(((result or {}).get("result") or {}).get("value"), [r["url"] for r in log.requests.values()] if log else ())
+            except (ValueError, TypeError, KeyError, AttributeError):
+                rows, more = [], 0
+            if asked.get("failed"):
+                rows = [r for r in rows if (r["status"] or 0) >= 400]
+            if log:
+                return log.network(asked, reply, rows, more)
+            fit = pagelog.fitting(rows[-pagelog.amount(asked):])
+            reply({"ok": True, "url": pagelog.shown_address(tab.url), "requests": fit, "older": len(rows) - len(fit) + more, "whole": False})
+        log.when_ready(got) if log else got()
 
     def reload(self, tab, log, asked, reply):
         """loads the page again and answers once it is at rest"""
