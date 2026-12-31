@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, closeOverlay, props, checking } from "herdr";
 import { newField, field } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { aboveBar, workingDots } from "./dactyl-status.js";
 import { rex, servers, loadServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { Appear } from "./dactyl-motion.js";
@@ -136,6 +137,6 @@ export default class DactylRex extends View {
           .child(field(t, this.input)))
         .child(this.button(t, "rx-go", "Connect", (cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
-      .child(this.elastic.attach(v_flex().id("rx-list").w_full().max_h(440).overflow_y_scroll()).children(this.elastic.rows(rows)));
+      .when(rows.length > 0, (e) => e.child(scrollbar("rx-list", this.elastic.attach(v_flex().id("rx-list").w_full().max_h(440).overflow_y_scroll()).children(this.elastic.rows(rows)))));
   }
 }

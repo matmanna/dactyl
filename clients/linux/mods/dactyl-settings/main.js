@@ -5,6 +5,7 @@ import {
   shared, setShared, appHome, readTextFile, exec, notify, playSound, updates, checking, window,
 } from "herdr";
 import { newField, field } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { editJson } from "./dactyl-save.js";
 import { LAYOUTS } from "./dactyl-arrange.js";
 import { switchControl } from "./dactyl-switch.js";
@@ -676,18 +677,20 @@ export default class DactylSettings extends View {
     const inList = rows.filter((r) => !r.pinned);
     if (inList.length < rows.length) this.block.quiet ??= Date.now();
     const foot = rows.slice(inList.length).map((r, i) => this.line(t, r, inList.length + i, true));
-    const list = this.keyboard() ? this.keys.render(t, cx) : this.elastic.attach(div().id(`set-list-${this.pick ? "pick" : this.block ? "block" : searching ? "search" : this.section}`).flex_1().min_h(0).w_full().pb(12)
+    const id = `set-list-${this.pick ? "pick" : this.block ? "block" : searching ? "search" : this.section}`;
+    const list = this.keyboard() ? this.keys.render(t, cx) : scrollbar(id, this.elastic.attach(div().id(id).flex_1().min_h(0).w_full()
       .overflow_y_scroll())
       .children(inList.length ? this.elastic.rows(inList.map((r, i) => (r.type === "themes"
         ? this.previews(t, r, i, i < rows.length - 1 && !(rows[i + 1].type === "themes" && !rows[i + 1].title))
         : this.line(t, r, i, i === inList.length - 1))))
-        : [div().px(24).py(12).text_size(13).text_color(t.muted).child(this.pick?.row.typed ? "" : "No matching settings")]);
+        : [div().px(24).py(12).text_size(13).text_color(t.muted).child(this.pick?.row.typed ? "" : "No matching settings")])
+      .child(div().h(12).flex_none()), true);
     const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title)
       .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list)
       .when(foot.length > 0, (e) => e.child(v_flex().id("set-foot").flex_none().w_full().py(8).border_t(1).border_color(t.border).children(foot)));
     const side = this.narrow
       ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
-      : v_flex().id("set-nav").flex_none().w(172).h_full().p(10).gap(2).overflow_y_scroll().border_r(1).border_color(t.border).children(nav);
+      : scrollbar("set-nav", v_flex().id("set-nav").size_full().overflow_y_scroll().child(v_flex().w_full().flex_none().p(10).gap(2).children(nav))).flex_none().w(172).h_full().border_r(1).border_color(t.border);
     // the mod covers the window and draws its own card, which shrinks to fit at any size or zoom
     const card = this.appear.on((this.narrow ? v_flex() : h_flex()).id("set-card")).w(760).h(580).max_w_full().max_h_full().bg(t.popover).rounded(12)
       .border(1).border_color(t.border).shadow_xl().overflow_hidden()

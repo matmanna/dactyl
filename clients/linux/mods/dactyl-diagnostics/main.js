@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, home, appHome, closeOverlay, props, updates, terminals, checking } from "herdr";
 import { sections, tail } from "./report.js";
 import { questions } from "./dactyl-system.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { checkUpdate } from "./dactyl-update.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -68,6 +69,6 @@ export default class DactylDiagnostics extends View {
         .child(div().id("dd-close").size(24).flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close())
           .child(svg("mods/dactyl-topbar/x.svg").size(12))))
-      .child(this.elastic.attach(v_flex().id("dd-body").flex_1().min_h(0).gap(14).overflow_y_scroll()).children(this.elastic.rows(body)));
+      .child(scrollbar("dd-body", this.elastic.attach(v_flex().id("dd-body").flex_1().min_h(0).gap(14).overflow_y_scroll()).children(this.elastic.rows(body)), true));
   }
 }

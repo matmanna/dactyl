@@ -3,6 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, home, settings, focused, panes, terminalRows, spaces, readTextFile, closeOverlay, props, checking } from "herdr";
 import { screenText, candidates, resolve, selectedText, isBinary } from "./scan.js";
 import { Appear } from "./dactyl-motion.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { onPopover } from "./dactyl-look.js";
 import { serverIdOf } from "./dactyl-rexhost.js";
@@ -136,9 +137,9 @@ export default class DactylQuickLook extends View {
         else if (e.key === "up" || e.key === "k") this.move(-1, cx2);
         else if (e.key === "enter" || e.key === "o") this.open();
       })
-      .child(this.listElastic.attach(v_flex().id("ql-list").w(260).h_full().min_h(0).flex_none().p(8).gap(2).overflow_y_scroll()).border_r(1).border_color(t.border)
-        .children(this.listElastic.rows(rows.length ? rows : [div().p(10).text_size(13).text_color(t.dim).child(empty)])))
-      .child(this.previewElastic.attach(v_flex().id("ql-preview").flex_1().h_full().min_h(0).min_w(0).p(14).overflow_y_scroll()).text_size(12).text_color(t.muted).font_family(settings()?.font_family ?? "monospace")
-        .children(this.previewElastic.rows(this.preview.split("\n").map((l) => div().whitespace_nowrap().child(l || " ")))));
+      .child(scrollbar("ql-list", this.listElastic.attach(v_flex().id("ql-list").w_full().h_full().min_h(0).px(8).gap(2).overflow_y_scroll()).border_r(1).border_color(t.border)
+        .children(this.listElastic.rows(rows.length ? rows : [div().p(10).text_size(13).text_color(t.dim).child(empty)]))).w(260).h_full().py(8).flex_none())
+      .child(scrollbar("ql-preview", this.previewElastic.attach(v_flex().id("ql-preview").w_full().h_full().min_h(0).min_w(0).px(14).overflow_y_scroll()).text_size(12).text_color(t.muted).font_family(settings()?.font_family ?? "monospace")
+        .children(this.previewElastic.rows([v_flex().flex_none().py(14).children(this.preview.split("\n").map((l) => div().whitespace_nowrap().child(l || " ")))])), true).min_w(0).h_full());
   }
 }

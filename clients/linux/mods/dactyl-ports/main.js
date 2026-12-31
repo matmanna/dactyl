@@ -2,6 +2,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, terminals, focused, theme, exec, hc, appHome, home, checking, readTextFile, closeOverlay, props, shared, setShared } from "herdr";
 import { newField, field } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, servers, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
@@ -373,6 +374,6 @@ export default class DactylPorts extends View {
       .child(h_flex().id("pt-head").w_full().h(30).px(10).gap(8).items_center().flex_none()
         .child(div().flex_1().text_size(13).font_semibold().text_color(t.foreground).child("Ports"))
         .child(div().flex_none().truncate().max_w(200).text_size(12).text_color(t.muted).child(machine ?? "This computer")))
-      .child(this.elastic.attach(v_flex().id("pt-list").w_full().max_h(510).overflow_y_scroll()).children(this.elastic.rows(rows)));
+      .child(scrollbar("pt-list", this.elastic.attach(v_flex().id("pt-list").w_full().max_h(510).overflow_y_scroll()).children(this.elastic.rows(rows))));
   }
 }

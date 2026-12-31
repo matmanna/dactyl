@@ -4,6 +4,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions } from "herdr";
 import { newField, field } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { stack, stackSize, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { Replies } from "./dactyl-reply.js";
@@ -484,7 +485,7 @@ export default class DactylStudioSidebar extends View {
           .child(field(t, this.filter))))
       .child(div().flex_1().min_h(0).relative()
         .when(activity, (e) => this.replies.attach(e))
-        .child(this.elastic.attach(v_flex().id("studio-list").absolute().inset_0().overflow_y_scroll()).children(this.elastic.rows(rows))))
+        .child(scrollbar("studio-list", this.elastic.attach(v_flex().id("studio-list").flex_1().min_h(0).overflow_y_scroll()).children(this.elastic.rows(rows)), true).size_full()))
       .child(footer);
     // only the content slides, so the column keeps its own colour behind it
     return div().size_full().bg(t.chrome).child(this.side.on(panel, cx));

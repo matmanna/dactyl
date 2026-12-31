@@ -2,6 +2,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { theme, closeOverlay, props, shared, panes, spaces, home, checking } from "herdr";
 import { newField, field } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { switchControl } from "./dactyl-switch.js";
 import { blocks, loadBlocks, startBlock, offerRestart, FORM } from "./dactyl-blockopen.js";
 import { PLACES, targetFor } from "./dactyl-blocks.js";
@@ -167,13 +168,13 @@ export default class DactylBlockForm extends View {
       .child(v_flex().px(18).gap(4)
         .child(div().text_size(15).font_medium().text_color(t.foreground).child(block.title))
         .when(Boolean(block.about), (e) => e.child(div().text_size(13).text_color(t.muted).child(block.about))))
-      .child(v_flex().id("bf-rows").track_scroll(this.scroller).overflow_y_scroll().max_h(520).w_full().px(8)
+      .child(scrollbar("bf-rows", v_flex().id("bf-rows").track_scroll(this.scroller).overflow_y_scroll().max_h(520).w_full().px(8)
         .children(this.fields.map((f, i) => this.row(t, f, i, errors)))
         .child(v_flex().id("bf-place").flex_none().w_full().px(10).py(8).gap(6).rounded(8)
           .when(this.at === last, (e) => e.bg(t.hover))
           .on_mouse_down("left", (_e, cx) => { if (this.at !== last) { this.focus(last); cx.notify(); } })
           .child(div().text_size(13).text_color(t.foreground).child("Open in"))
-          .child(this.segments(t, "bf-place", PLACES, this.place, (v) => { this.place = v; }))))
+          .child(this.segments(t, "bf-place", PLACES, this.place, (v) => { this.place = v; })))))
       .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.needs ?? t.blocked).child(this.error)))
       .child(h_flex().px(18).pt(4).gap(4).justify_end()
         .child(dialogButton(t, "bf-cancel", "Cancel", { key: "Esc" }).on_click(() => this.close()))

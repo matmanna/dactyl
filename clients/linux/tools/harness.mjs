@@ -68,6 +68,7 @@ export const div = (...a) => make("div", a), h_flex = (...a) => make("h_flex", a
 export const svg = (...a) => make("svg", a), image = (...a) => make("image", a);
 export class View {}
 export const Popup = { new: (...a) => make("popup", a) };
+export const Scrollbar = { vertical: (...a) => make("scrollbar", a) };
 export const Input = { new: (...a) => make("input", a) }, Checkbox = { new: (...a) => make("checkbox", a) };
 export const InputState = { new: () => { let text = ""; return { on() {}, value: () => text, focus() {}, blur() {}, set_value(v) { text = v; }, set_selected_range() {} }; } };
 export const Textarea = { new: (...a) => make("textarea", a) };

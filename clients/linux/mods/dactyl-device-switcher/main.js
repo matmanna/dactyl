@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, theme, run, closeOverlay, props, setShared, agents } from "herdr";
 import { newField, field } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
@@ -144,7 +145,7 @@ export default class DactylDeviceSwitcher extends View {
       }
     }
     if (!list.length) listRows.push(div().p(10).text_size(12).text_color(t.dim).child("No sessions"));
-    rows.push(this.elastic.attach(v_flex().id("ds-list").w_full().max_h(440).overflow_y_scroll()).pt(2).children(this.elastic.rows(listRows)));
+    rows.push(scrollbar("ds-list", this.elastic.attach(v_flex().id("ds-list").w_full().max_h(440).overflow_y_scroll()).children(this.elastic.rows(listRows))).mt(2));
 
     rows.push(div().id("ds-div").h(1).my(8).mx(2).bg(t.border).flex_none());
     const action = (id, icon, label, keys, go) => {

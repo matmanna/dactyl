@@ -6,6 +6,7 @@ import {
   notify, checking,
 } from "herdr";
 import { newField, field } from "./dactyl-field.js";
+import { ListBar } from "./dactyl-scrollbar.js";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
 import { eachOnce, folderName, paneLabel } from "./dactyl-bar.js";
@@ -509,6 +510,7 @@ export default class DactylPalette extends View {
   init(_props, cx) {
     this.appear = new Appear(cx);
     this.elastic = new Elastic(null);
+    this.bar = new ListBar();
     this.overlay = props()?.overlay;
     popupOpened("dactyl-palette", this.overlay);
     const start = shared("dactyl.palette.start");
@@ -682,6 +684,11 @@ export default class DactylPalette extends View {
               .hover((h) => h.bg("#00000033")).on_click((ev, cx) => { cx.stop_propagation(); this.optionsAt(i); }).child("Options")))
       );
     });
+    const moveTo = (top) => {
+      this.scroll = Math.max(0, Math.min(top, this.maxScroll));
+      while (this.sel < rows.length - 1 && (tops[this.sel].head ? tops[this.sel].title : tops[this.sel].row) < this.scroll) this.sel++;
+      while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + LIST_H) this.sel--;
+    };
     const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;
     return this.appear.on(v_flex().id("dactyl-palette")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
@@ -724,13 +731,13 @@ export default class DactylPalette extends View {
           ? div().id("dp-rows").relative()
               .when(fixed, (el) => el.h(LIST_H).overflow_hidden())
               .on_scroll_wheel((e, cx) => {
-                this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, this.maxScroll));
-                while (this.sel < rows.length - 1 && (tops[this.sel].head ? tops[this.sel].title : tops[this.sel].row) < this.scroll) this.sel++;
-                while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + LIST_H) this.sel--;
+                moveTo(this.scroll - e.delta.y);
+                this.bar.wake(cx);
                 this.elastic.push(e, { top: this.scroll, view: LIST_H, content: this.maxScroll + LIST_H }, cx);
                 cx.notify();
               })
               .children(fixed ? this.elastic.rows([div().id("dp-pull").relative().size_full().children(list)]) : [v_flex().children(list)])
+              .when(fixed, (el) => el.child(this.bar.draw("dp-bar", t, { top: this.scroll, view: LIST_H, content: total }, moveTo)))
           : div().px(16).py(12).text_size(13).text_color(t.dim).child("No matches")
       );
   }

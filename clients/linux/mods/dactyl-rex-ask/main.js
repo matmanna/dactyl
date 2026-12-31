@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, closeOverlay, shared, checking } from "herdr";
 import { newField, field } from "./dactyl-field.js";
+import { ListBar } from "./dactyl-scrollbar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -20,6 +21,7 @@ export default class DactylRexAsk extends View {
   init(_props, cx) {
     this.appear = new Appear(cx);
     this.elastic = new Elastic(null);
+    this.bar = new ListBar();
     this.overlay = props()?.overlay;
     popupOpened("dactyl-rex-ask", this.overlay);
     const asked = shared(ASKED);
@@ -121,6 +123,10 @@ export default class DactylRexAsk extends View {
         list.push(div().absolute().left(0).right(0).top(tops[i] - this.scroll).h(h).child(this.row(t, r, i, h)));
       }
     });
+    const moveTo = (top) => {
+      this.scroll = Math.max(0, Math.min(top, this.maxScroll));
+      this.wheel = true;
+    };
     return this.appear.on(v_flex().id("dactyl-rex-ask")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
@@ -143,12 +149,13 @@ export default class DactylRexAsk extends View {
       .child(n
         ? div().id("ra-rows").relative().when(fixed, (el) => el.h(LIST_H).overflow_hidden())
             .on_scroll_wheel((e, cx) => {
-              this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, this.maxScroll));
-              this.wheel = true;
+              moveTo(this.scroll - e.delta.y);
+              this.bar.wake(cx);
               this.elastic.push(e, { top: this.scroll, view: LIST_H, content: this.maxScroll + LIST_H }, cx);
               cx.notify();
             })
             .children(fixed ? this.elastic.rows([div().id("ra-pull").relative().size_full().children(list)]) : [v_flex().children(list)])
+            .when(fixed, (el) => el.child(this.bar.draw("ra-bar", t, { top: this.scroll, view: LIST_H, content: total }, moveTo)))
         : div().px(18).py(12).text_size(13).text_color(t.dim).child(this.ask.items.length ? "No matches" : "Nothing to choose from"));
   }
 }

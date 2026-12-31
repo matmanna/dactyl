@@ -2,6 +2,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions, notify } from "herdr";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { reduced } from "./dactyl-motion.js";
 import { wear } from "./dactyl-wear.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -274,7 +275,7 @@ export default class DactylWelcome extends View {
       .child(v_flex().items_center().gap(6).flex_none()
         .child(div().size(STAGE).flex_none())
         .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Make yourself at home")))
-      .child(this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).pt(10).children(this.elastic.rows([rows])))
+      .child(scrollbar("welcome-rows", this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).children(this.elastic.rows([rows.pt(10)])), true))
       .child(h_flex().justify_center().flex_none().child(start));
   }
 

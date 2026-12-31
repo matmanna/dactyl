@@ -3,6 +3,7 @@ import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { agents, theme, setAgentOrder, closeOverlay, props } from "herdr";
 import { aboveBar } from "./dactyl-status.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { watchUserPrograms } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { Replies } from "./dactyl-reply.js";
@@ -37,6 +38,6 @@ export default class DactylActivity extends View {
     this.replies.wake(cx);
     return this.replies.attach(this.appear.on(v_flex().id("dactyl-activity"))).w(320).max_h(560).p(8).rounded(14).bg(t.popover ?? t.chrome)
       .border(1).border_color(t.border).overflow_hidden()
-      .child(this.elastic.attach(v_flex().id("act-list").w_full().max_h(542).overflow_y_scroll()).children(this.elastic.rows(activityCards(t, this, () => closeOverlay(this.overlay), t.popover ?? t.chrome, cx))));
+      .child(scrollbar("act-list", this.elastic.attach(v_flex().id("act-list").w_full().max_h(542).overflow_y_scroll()).children(this.elastic.rows(activityCards(t, this, () => closeOverlay(this.overlay), t.popover ?? t.chrome, cx)))));
   }
 }

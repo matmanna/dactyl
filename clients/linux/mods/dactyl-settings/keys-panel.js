@@ -3,6 +3,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { keys, shared, appHome, readTextFile, notify, checking } from "herdr";
 import { newField } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { editJson } from "./dactyl-save.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { listed, loadList } from "./dactyl-rexkeys.js";
@@ -326,8 +327,8 @@ export class KeysPanel {
       this.reveal = false;
       this.scroller.scroll_to_item(Math.max(0, at));
     }
-    return this.elastic.attach(div().id("set-list-keys").flex_1().min_h(0).w_full().pb(12).overflow_y_scroll())
-      .children(this.elastic.rows(children));
+    return scrollbar("set-list-keys", this.elastic.attach(div().id("set-list-keys").flex_1().min_h(0).w_full().overflow_y_scroll())
+      .children(this.elastic.rows([...children, div().h(12).flex_none()])), true);
   }
 
   button(t, id, text, on, press, accent = false) {

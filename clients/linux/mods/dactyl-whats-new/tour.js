@@ -3,6 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, theme, checking, settings } from "herdr";
 import { Appear, reduced } from "./dactyl-motion.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -121,9 +122,9 @@ export class Tour {
       .child(v_flex().px(10).pt(6).pb(12).gap(2).flex_none()
         .child(div().text_size(15).font_medium().text_color(t.foreground).child("What's new"))
         .child(div().text_size(12).text_color(t.muted).child(this.version)))
-      .child(v_flex().id("wn-rows").flex_1().min_h(0).gap(2).overflow_y_scroll()
+      .child(scrollbar("wn-rows", v_flex().id("wn-rows").flex_1().min_h(0).gap(2).overflow_y_scroll()
         .children(rows.filter(([p]) => !p.older).map(([, el]) => el))
-        .when(older.length > 0, (e) => e.child(div().px(10).pt(14).pb(4).flex_none().text_size(12).text_color(t.dim).child("Earlier versions")).children(older)))
+        .when(older.length > 0, (e) => e.child(div().px(10).pt(14).pb(4).flex_none().text_size(12).text_color(t.dim).child("Earlier versions")).children(older)), true))
       .child(div().id("wn-all").px(10).py(6).flex_none().rounded(8).cursor_pointer().text_size(12).text_color(t.muted)
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => cx.open_url(RELEASES)).child("All releases"));
   }
@@ -177,8 +178,8 @@ export class Tour {
     const done = this.at >= (this.last ?? 0);
     const empty = this.pages && !page;
     const body = v_flex().flex_1().min_w(0).h_full()
-      .child(this.elastic.attach(div().id(`wn-body-${this.at}`).flex_1().min_h(0).w_full().overflow_y_scroll().px(24).pt(24).pb(8))
-        .children(this.elastic.rows(page ? [this.page(t, page)] : empty ? [div().text_size(13).text_color(t.muted).child("No release notes in this copy")] : [])))
+      .child(scrollbar(`wn-body-${this.at}`, this.elastic.attach(div().id(`wn-body-${this.at}`).flex_1().min_h(0).w_full().overflow_y_scroll().px(24))
+        .children(this.elastic.rows(page ? [div().w_full().flex_none().pt(24).pb(8).child(this.page(t, page))] : empty ? [div().pt(24).text_size(13).text_color(t.muted).child("No release notes in this copy")] : [])), true))
       .child(h_flex().flex_none().px(16).py(12).gap(4).justify_end()
         .when(!done, (e) => e.child(dialogButton(t, "wn-close", "Close", { key: "Esc" }).on_click(() => this.close())))
         .when(Boolean(page), (e) => e.child(dialogButton(t, "wn-next", done ? "Done" : "Next", { key: "Enter", strong: true }).on_click((_e, cx) => this.next(cx)))));
