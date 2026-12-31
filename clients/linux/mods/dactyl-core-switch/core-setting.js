@@ -1,4 +1,10 @@
-export const SHIM = "mods/dactyl-core-switch/hc";
+const SHIM = "mods/dactyl-core-switch/hc";
+
+// on windows the launcher has the app look for a core only in the shim's folder
+export function placesOn(windows, appHome, home) {
+  if (!windows) return { shim: `${appHome}/${SHIM}`, herdr: `${home}/.local/bin/herdr-core`, unset: "herdr", home };
+  return { shim: `${appHome}\\${SHIM.replace(/\//g, "\\")}.exe`, herdr: `${home}\\AppData\\Local\\Programs\\herdr-core\\herdr-core.exe`, unset: "dactyl", home };
+}
 
 export function expand(path, home) {
   return path.startsWith("~/") ? `${home}/${path.slice(2)}` : path;
