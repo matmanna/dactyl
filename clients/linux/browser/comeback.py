@@ -105,6 +105,8 @@ def kept(url):
         parts.port
     except ValueError:
         return None
+    if parts.scheme == "file" and len(url) > ROOM:
+        return None
     if parts.scheme == "file":
         return None if parts.netloc or not parts.path.startswith("/") or "=" in parts.path and telling(parts.path) else "file://" + parts.path
     if parts.scheme not in ("http", "https") or not re.fullmatch(r"[\w.:\[\]-]+", host):
@@ -126,10 +128,9 @@ def command(program, urls, front, flags=()):
     found = sorted(((n, kept(url)) for n, url in enumerate(urls)), key=lambda each: abs(each[0] - front))
     found, taken = [each for each in found if each[1]] or [(0, BLANK)], []
     for each in found[:TABS]:
-        room -= size(each[1])
-        if room < 0:
-            break
-        taken.append(each)
+        if size(each[1]) <= room:
+            room -= size(each[1])
+            taken.append(each)
     first = taken[0] if taken else (0, BLANK)
     tabs = sorted(taken or [first])
     return [*words, str(tabs.index(first) + 1), *(url for _, url in tabs)]

@@ -804,6 +804,9 @@ for made, least in ((lambda n: f"https://a.dev/{n}", 50), (lambda n: f"https://a
     many = comeback.command("/b", [made(n) for n in range(100)], 70)
     check("as many as fit in a report, around the one in front",
           (len(many) <= 64, len(comeback.report(many)) <= 8192, len(many) - 3 >= least, many[2 + int(many[2])]), (True, True, True, comeback.kept(made(70))))
+check("a tab too long for a report leaves the others", comeback.command("/b", ["https://a.dev/1", "file:///" + "%E3%81%82" * 700, "https://a.dev/3"], 1),
+      ["/b", "resume", "1", "https://a.dev/1", "https://a.dev/3"])
+check("a file's address is read only when it can fit", comeback.kept("file:///" + "a:=" * 20000), None)
 check("the report is signed", re.fullmatch(rb"\x1b\]7577;(pid=\d+:time=\d+:argv=L2I=,YQ==):mac=(.*)\x1b\\", comeback.report(["/b", "a"])).group(2).decode(),
       hashlib.sha256(re.search(rb"pid.*?(?=:mac)", comeback.report(["/b", "a"])).group() + b":token").hexdigest())
 check("a name that is not utf-8 is not reported", comeback.report(["/\udcff"]), b"")
