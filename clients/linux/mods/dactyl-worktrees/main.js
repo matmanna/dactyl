@@ -6,7 +6,8 @@ import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, 
 import { onlyHere } from "./dactyl-worktree-work.js";
 import { git, STATUS, readPrograms, checkoutPrograms, branchPrograms } from "./dactyl-git.js";
 import { runningName, listed } from "./dactyl-close.js";
-import { tilde } from "./dactyl-bar.js";
+import { tilde, folderName } from "./dactyl-bar.js";
+import { samePath } from "./dactyl-paths.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 
@@ -206,7 +207,7 @@ export default class DactylWorktrees extends View {
         }
         const done = await this.git(addArgs(r.branch, path), { timeout: 600000, fetch: true });
         // a failing post-checkout hook also exits with an error, after the worktree is made
-        const made = done.code === 0 || parseWorktrees((await this.git(["worktree", "list", "--porcelain"])).stdout).some((w) => w.path === path);
+        const made = done.code === 0 || parseWorktrees((await this.git(["worktree", "list", "--porcelain"])).stdout).some((w) => samePath(w.path, path));
         if (!made) throw new Error(gitError(done));
         if (done.code !== 0) notify({ title: "Worktree created, its checkout hook failed", body: gitError(done), level: "warning" });
         this.worktrees = [...this.worktrees, { path, branch: r.title }];
@@ -214,7 +215,8 @@ export default class DactylWorktrees extends View {
         this.show(path, r.title);
       } catch (e) {
         this.busy = "";
-        this.problem = String(e?.message ?? e).replace(path, path.split("/").pop());
+        // git writes a windows path with /
+        this.problem = [path, path.replace(/\\/g, "/")].reduce((said, p) => said.replace(p, folderName(path)), String(e?.message ?? e));
         cx.notify();
       }
     });

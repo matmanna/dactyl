@@ -1,7 +1,10 @@
 // renaming and deleting a worktree, with the sessions in it
-import { run, exec, spaces, panes } from "herdr";
+import { run, exec, spaces, panes, terminals } from "herdr";
 import { parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
-import { git } from "./dactyl-git.js";
+import { git, STATUS } from "./dactyl-git.js";
+import { onWindows, kindOf } from "./dactyl-host.js";
+import { folderName } from "./dactyl-bar.js";
+import { within } from "./dactyl-paths.js";
 
 const listed = async (at) => parseWorktrees((await git(["worktree", "list", "--porcelain"], at)).stdout);
 
@@ -11,13 +14,31 @@ export async function onlyHere({ commit, branch }, at) {
   return r.code === 0 ? Number(r.stdout) : null;
 }
 
-export async function removeWorktree({ path, main, machine, branch, withBranch }) {
+const close = (sessions) => { for (const s of sessions) run("space.close", { id: s.id, confirmed: true }); };
+
+// windows keeps a folder that a program was started in. git empties it first and fails then, so there the sessions go before
+async function leave(path, sessions, at, cx) {
+  if ((await kindOf(path)) === "folder") {
+    const left = await git(STATUS, { ...at, cwd: path });
+    if (left.code !== 0) throw new Error(gitError(left));
+    if (left.stdout) throw new Error("It has changes that are not committed");
+  }
+  const tabs = new Set(sessions.flatMap((s) => (s.tabs ?? []).map((t) => t.id)));
+  const own = new Set(panes().filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
+  close(sessions);
+  for (let i = 0; i < 100 && terminals().some((t) => own.has(t.address) && t.state === "live"); i++) await cx.sleep(50);
+  if (own.size) await cx.sleep(300);
+}
+
+export async function removeWorktree({ path, main, machine, branch, withBranch }, cx) {
   const at = { cwd: main, on: machine, timeout: 120000 };
   const all = await listed(at);
   const inside = sessionsIn(all, path, spaces(), machine, panes());
+  const windows = onWindows(machine);
+  if (windows) await leave(path, inside, at, cx);
   const done = await git(["worktree", "remove", "--", path], at);
   if (done.code !== 0) throw new Error(gitError(done));
-  for (const s of inside) run("space.close", { id: s.id, confirmed: true });
+  if (!windows) close(inside);
   if (!withBranch) return;
   const commit = all.find((w) => w.path === path)?.commit;
   if (await onlyHere({ commit, branch }, at) !== 0) throw new Error(`The worktree is deleted. Its branch ${branch} stays, because it has commits that are nowhere else.`);
@@ -27,8 +48,12 @@ export async function removeWorktree({ path, main, machine, branch, withBranch }
 
 // the core looks at its terminals' folders twice a second, and until then they seem to be in none
 async function settled(path, cx) {
-  const old = (p) => p.cwd === path || p.cwd?.startsWith(`${path}/`);
-  for (let i = 0; i < 40 && panes().some(old); i++) await cx.sleep(50);
+  for (let i = 0; i < 40 && panes().some((p) => within(path, p.cwd)); i++) await cx.sleep(50);
+}
+
+async function isFree(path, at) {
+  if (onWindows(at.on)) return !["file", "folder"].includes(await kindOf(path));
+  return (await exec("sh", ["-c", '[ ! -e "$1" ] && [ ! -L "$1" ]', "sh", path], at)).code === 0;
 }
 
 export async function renameWorktree({ path, to, main, machine, branch, name }, cx) {
@@ -37,15 +62,14 @@ export async function renameWorktree({ path, to, main, machine, branch, name }, 
   const move = (from, into) => git(["worktree", "move", "--", from, into], at);
   if (to !== path) {
     // git moves into a folder that is already there
-    const free = await exec("sh", ["-c", '[ ! -e "$1" ] && [ ! -L "$1" ]', "sh", to], at);
-    if (free.code !== 0) throw new Error(`There is already a folder called ${to.split("/").pop()}`);
+    if (!(await isFree(to, at))) throw new Error(`There is already a folder called ${folderName(to)}`);
     const moved = await move(path, to);
-    if (moved.code !== 0) throw new Error(gitError(moved));
+    if (moved.code !== 0) throw new Error(onWindows(machine) && /Permission denied/.test(moved.stderr) ? "Its folder is in use. Close the session in it first." : gitError(moved));
   }
   const done = await git(["branch", "-m", "--", branch, name], at);
   if (done.code !== 0) {
     const back = to === path || (await move(to, path)).code === 0;
-    throw new Error(back ? gitError(done) : `Its folder is now ${to.split("/").pop()}, but the branch kept its name: ${gitError(done)}`);
+    throw new Error(back ? gitError(done) : `Its folder is now ${folderName(to)}, but the branch kept its name: ${gitError(done)}`);
   }
   for (const s of inside) if (s.named && s.name === branch) run("space.rename", { id: s.id, name });
   if (to !== path && !machine) await settled(path, cx);
