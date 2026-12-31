@@ -29,6 +29,7 @@ import { DragHold, openHeld } from "./dactyl-hold.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
+import { windowButtons, watchButtons, glass, pill } from "./dactyl-winbuttons.js";
 import { useOwnName } from "./names.js";
 
 const DECK_H = 20;
@@ -84,26 +85,7 @@ let activityAt = null;
 
 const switcherOpen = () => Date.now() - (Number(shared("dactyl.switcher.alive")) || 0) < 1000;
 
-const glass = () => /^dactyl-(glass|frost)/.test(layout()?.theme?.dark ?? "");
-// glass layouts: a raised pill. plain layouts: a bare glyph on a soft square, filled only on hover
-const pill = (el, t) => glass() ? el.bg(t.raised).border(1).border_color(t.border).rounded_full() : el.rounded(7);
 const soft = (el) => glass() ? el.rounded_full() : el.rounded(8);
-
-function winButton(t, id, label, action, danger = false) {
-  return pill(div()
-    .id(id)
-    .size(26)
-    .flex_none()
-    .flex()
-    .items_center()
-    .justify_center(), t)
-    .text_color(t.muted)
-    .hover((s) => s.bg(danger ? t.failed : t.hover).text_color(t.foreground))
-    .active((s) => s.opacity(0.8))
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click(action)
-    .child(label);
-}
 
 export default class DactylTopbar extends View {
   init(_props, cx) {
@@ -130,6 +112,7 @@ export default class DactylTopbar extends View {
     this.news = new NewsOffer();
     if (first) {
       watchSystemMotion(cx);
+      watchButtons(cx);
       this.news.start(cx, true);
     }
     this.recency = new Recency();
@@ -146,6 +129,7 @@ export default class DactylTopbar extends View {
       await cx.sleep(1000);
       if (!first) {
         watchSystemMotion(cx);
+        watchButtons(cx);
         this.news.start(cx, false);
       }
       watchTelemetry(cx, { ask: !first });
@@ -328,6 +312,9 @@ export default class DactylTopbar extends View {
       .tooltip("Sidebar")
       .on_click((_e, cx) => toggleSidebar(cx))
       .child(svg(`mods/dactyl-topbar/${right ? "sidebar-right" : "sidebar"}.svg`).size(16));
+    // with the sidebar at the left, its top corner has them
+    const corner = right || !sidebarShown() ? windowButtons(t, "left") : null;
+    if (corner) parts.push(corner);
     if (!right) parts.push(toggle);
     parts.push(
       soft(h_flex().id("tb-device").h(36).px(10).gap(9).items_center()).border(1).border_color("#00000000")
@@ -506,14 +493,8 @@ export default class DactylTopbar extends View {
         .child(svg("mods/dactyl-ports/plug.svg").size(16))
     );
     if (right) parts.push(toggle);
-    // Window controls (Linux draws none; draw our own)
-    if (window()?.buttons && window()?.platform !== "macos") {
-      parts.push(h_flex().id("tb-win").gap(4).items_center().ml(4).children([
-        winButton(t, "tb-min", svg("mods/dactyl-topbar/minus.svg").size(14), () => run("window.minimize")),
-        winButton(t, "tb-max", svg("mods/dactyl-topbar/square.svg").size(14), () => run("window.maximize")),
-        winButton(t, "tb-close", svg("mods/dactyl-topbar/x.svg").size(14), () => askClose("window.close"), true),
-      ]));
-    }
+    const controls = windowButtons(t, "right");
+    if (controls) parts.push(controls.ml(4));
 
     this.recency.schedule(cx);
     // nothing is inside a zero sized box, so every press in the window reaches it

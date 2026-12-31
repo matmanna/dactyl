@@ -47,6 +47,7 @@ mods() {
   node clients/linux/tools/test-star.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-tabs.mjs
+  node clients/linux/tools/test-winbuttons.mjs
   node clients/linux/tools/test-tabdrag.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-popup-rows.mjs
