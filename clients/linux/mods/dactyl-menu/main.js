@@ -16,6 +16,7 @@ import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
+import { aboveBar } from "./dactyl-status.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -270,7 +271,7 @@ export default class DactylMenu extends View {
     }
     const list = this.items();
     const on = t.accent_foreground ?? "#FFFFFF";
-    return box
+    const menu = box
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
@@ -295,5 +296,6 @@ export default class DactylMenu extends View {
               div().id(`dm-options-${i}`).flex_none().px(8).py(2).rounded(6).text_size(11).text_color(on)
                 .hover((h) => h.bg("#00000033")).on_click((ev, cx) => { cx.stop_propagation(); this.options(it); }).child("Options"))))
       ));
+    return props()?.kind === "away" ? aboveBar(menu) : menu;
   }
 }
