@@ -1,4 +1,5 @@
-// run: node clients/linux/tools/test-git.mjs
+// run: node clients/linux/tools/test-git.mjs [windows]
+// with windows the window asks git as it does there, in the same repositories
 // the window's git calls in scratch repositories whose own config names programs that leave a mark
 import { readFileSync, writeFileSync, appendFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, existsSync, utimesSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -6,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check, finish } from "./harness.mjs";
 
+const windows = process.argv[2] === "windows";
 const here = new URL("..", import.meta.url).pathname;
 const out = mkdtempSync(join(tmpdir(), "git-"));
 const mod = join(out, "mod");
@@ -28,6 +30,7 @@ for (const f of readdirSync(mod)) {
 const real = ["exec", "shared", "setShared", "View", "spaces", "home", "readTextFile"];
 writeFileSync(join(mod, "host.js"), `
 import { spawnSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
 export const state = { shared: {} };
 export const exec = async (command, args, { cwd } = {}) => {
   const r = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 20000 });
@@ -36,7 +39,16 @@ export const exec = async (command, args, { cwd } = {}) => {
 };
 export const shared = (k) => state.shared[k] ?? null, setShared = (k, v) => { state.shared[k] = v; };
 export class View {}
-export const spaces = () => [], home = () => "/h", readTextFile = async () => null;
+export const spaces = () => [], home = () => ${JSON.stringify(windows ? "C:\\Users\\u" : "/h")};
+export const readTextFile = async (path) => {
+  try {
+    if (!statSync(path).isFile()) throw new Error("Not a regular file");
+    return readFileSync(path, "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+};
 ${[...names].filter((n) => !real.includes(n)).map((n) => `export const ${n} = () => null;`).join("\n")}
 `);
 const { git, STATUS, ownPrograms, readPrograms, checkoutPrograms } = await import(join(mod, "dactyl-git.js"));

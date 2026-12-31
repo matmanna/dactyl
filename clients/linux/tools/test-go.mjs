@@ -27,7 +27,7 @@ export const exec = async (command, args, { cwd, on } = {}) => {
   calls.push({ command, on, lines: r.stdout.split("\\n").length - 1 });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
-export const theme = () => ({}), home = () => "/h", settings = () => ({}), focused = () => null, checking = () => true;
+export const theme = () => ({}), home = () => "/h", readTextFile = async () => null, settings = () => ({}), focused = () => null, checking = () => true;
 export const panes = () => [], spaces = () => [], machines = () => [], closeOverlay = () => {}, props = () => ({}), hc = async () => {}, notify = () => {};
 export const layoutOptions = () => ({ reduce_motion: "on" }), shared = () => null, setShared = () => {}, window = () => null, layout = {}, run = () => {};
 `);
@@ -95,6 +95,8 @@ check("an empty folder has none", (await list(folder("empty", []))).length === 0
   }
   const [seen, names] = started(() => list(repo));
   check("nor does insert path, which lists the repository", same((await names).sort(), ["one.txt", "two.txt"]) && !seen);
+  writeFileSync(join(repo, "caf\u00e9 \"two\".txt"), "");
+  check("a name with other letters or quotes is itself", (await list(repo)).includes("caf\u00e9 \"two\".txt"));
   const direct = [...readdirSync(`${here}shared`).filter((f) => f !== "dactyl-git.js").map((f) => `shared/${f}`), ...readdirSync(`${here}mods`).flatMap((m) => readdirSync(`${here}mods/${m}`).map((f) => `mods/${m}/${f}`))]
     .filter((f) => f.endsWith(".js") && /exec\("git"/.test(readFileSync(here + f, "utf8")));
   check("every mod goes through that one helper", direct.length === 0);

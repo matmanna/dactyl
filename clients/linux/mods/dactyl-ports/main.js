@@ -9,6 +9,7 @@ import { LIST, STOP, TAKEN, CORE, parseListing, sessionPorts, hostFor, serverArg
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { openInBrowser } from "./dactyl-web.js";
+import { onWindows } from "./dactyl-host.js";
 import { openOutside } from "./dactyl-desktop.js";
 import { dactyl, onCore, lastLine as said } from "./dactyl-command.js";
 
@@ -113,6 +114,7 @@ export default class DactylPorts extends View {
         this.error = null;
         return;
       }
+      if (onWindows(machine)) throw new Error("this needs Linux or macOS");
       const mine = (await Promise.all(list.map(async (address) => ({ address, pid: await pidOf(address) })))).filter((t) => t.pid);
       const r = await script(LIST, mine.map((t) => t.pid), { on: machine, timeout: 10000 });
       if (r.code !== 0) throw new Error(lastLine(r.stderr) || "the list command failed");
@@ -187,6 +189,7 @@ export default class DactylPorts extends View {
     this.failed.delete(key);
     cx.notify();
     try {
+      if (onWindows()) throw new Error("This needs Linux or macOS on this computer");
       const listening = await script(TAKEN, [], { timeout: 5000 });
       if (listening.code === 127) throw new Error(lastLine(listening.stderr));
       const taken = new Set([...takenPorts(listening.stdout), ...this.asked]);
@@ -213,6 +216,7 @@ export default class DactylPorts extends View {
     cx.notify();
     if (!port) return;
     try {
+      if (onWindows()) throw new Error("This needs Linux or macOS on this computer");
       const taken = new Set(this.farTaken);
       const mine = plainTarget(this.find(machine)?.target);
       for (const f of this.forwards) if (!f.here && f.target === mine && f.port) taken.add(f.port);

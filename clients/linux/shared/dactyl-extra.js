@@ -2,6 +2,7 @@ import { run, exec, notify, spaces, panes, terminals, focused, machines, agents,
 import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
+import { onWindows } from "./dactyl-host.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
 import { START, JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
@@ -68,6 +69,7 @@ export class ExtraCommands {
   }
 
   async fullscreen() {
+    if (onWindows()) return globalThis.window.toggle_fullscreen();
     let have = {};
     try { have = parseProbe((await exec("sh", ["-c", PROBE])).stdout); } catch {}
     const plan = fullscreenPlan(have);

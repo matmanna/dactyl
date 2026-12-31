@@ -8,7 +8,8 @@ import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "../shared/dac
 import { Grid, CopyMode, keyToken, move, search, findChar } from "../mods/dactyl-copy-mode/motions.js";
 import { scoreEntry } from "../shared/dactyl-match.js";
 import { folderName, tilde } from "../shared/dactyl-bar.js";
-import { shellQuote, typable, splitTyped, parseLs, order } from "../mods/dactyl-go/paths.js";
+import { shellQuote, typable, splitTyped, parseLs } from "../shared/dactyl-paths.js";
+import { order } from "../mods/dactyl-go/paths.js";
 import { eq, fakeHost, finish } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url);
