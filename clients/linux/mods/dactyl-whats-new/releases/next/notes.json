@@ -50,6 +50,7 @@
   ],
   "also": [
     "Dactyl runs on a Mac with Apple silicon and macOS 12 or newer. The install command is the same as on Linux, and it puts Dactyl.app in the Applications folder of your home.",
+    "On Windows, files and folders open in Explorer with the file selected, and programs come back after a restart unless Dactyl runs as administrator.",
     "Panes no longer say another client is controlling them after the window was reopened at another size, or after a phone or another client has left.",
     "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it.",
     "Menus open under their button at every zoom.",
