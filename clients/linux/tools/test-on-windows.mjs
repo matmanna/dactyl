@@ -86,7 +86,7 @@ const PROGRAMS = {
     return [...all.filter((x) => x.isDirectory()), { name: "/" }, ...all.filter((x) => !x.isDirectory())].map((x) => `${x.name}\r\n`).join("");
   },
   tasklist: () => '"dactyl-core.exe","4711","Console","1","12,345 K"\r\n',
-  [`${HOME}\\AppData\\Local\\Programs\\dactyl\\app\\herdr-app.exe`]: () => '{"errors": ["x"]}',
+  powershell: (args) => (/dactyl\\app\\herdr-app\.exe'\) status$/.test(args.at(-1)) ? '{"errors": ["x"]}' : null),
   explorer: () => ({ code: 1, stdout: "", stderr: "" }), rundll32: () => "",
 };
 globalThis.H = {
