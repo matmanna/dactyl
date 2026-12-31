@@ -68,13 +68,22 @@ def remove(path):
         pass
 
 
+def read(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def listed(rex):
     out = []
     for path in glob.glob(os.path.join(folder(rex), "*.json")):
-        try:
-            with open(path) as f:
-                record = json.load(f)
-        except (OSError, ValueError):
+        record = read(path)
+        if record and record["state"] == "running" and not runs(record["pid"]):
+            # it may have ended well since
+            record = read(path)
+        if not record:
             continue
         if record["state"] == "running" and not runs(record["pid"]):
             record.update(state="lost", error="its program was ended from outside", ended_ms=int(os.stat(path).st_mtime * 1000))

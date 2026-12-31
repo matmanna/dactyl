@@ -14,8 +14,9 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REX = os.path.join(HERE, "dactyl")
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "rex-lua")]
 import machinecp
+import transfers
 failed = 0
 
 
@@ -130,6 +131,17 @@ subprocess.run(["sh", "-c", machinecp.APPEND, "sh", D + "/cut", str(3 << 30)], i
 now = os.stat(D + "/cut/tar")
 check("a piece sent again does not copy what was there", now.st_size == (3 << 30) + 3 and now.st_blocks * 512 < 1 << 20, now)
 shutil.rmtree(D + "/cut")
+record = {"id": "a", "file": D + "/ends/a.json", "state": "running", "pid": 1, "started_ms": 1, "ended_ms": None}
+put(record["file"], json.dumps(record).encode())
+
+
+def ends(_pid):
+    put(record["file"], json.dumps({**record, "state": "done", "ended_ms": int(time.time() * 1000)}).encode())
+    return False
+
+
+transfers.runs, transfers.folder = ends, lambda _rex: D + "/ends"
+check("one that ends while it is looked at is not lost", [r["state"] for r in transfers.listed(None)] == ["done"])
 try:
     # one that a command starts by itself takes the login's environment, and with it the real ssh
     started = subprocess.run(["dcore", "server", "start", "--json"], env=ENV, capture_output=True, text=True)
