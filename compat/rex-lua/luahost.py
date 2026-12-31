@@ -116,7 +116,7 @@ API = {
     "client.perform": ("run one of the window's actions", {"client_id": "string?", "action": "string", "args": "object?",
                                                            "block_id": "string?", "session_id": "string?", "origin": "string?",
                                                            "timeout_ms": "number?"}),
-    "client.reply": ("answer what another script asked with client.perform", {"call_id": "string", "result": "any?", "error": "object?"}),
+    "client.reply": ("answer what another script asked with client.perform: a result of any type, or an error", {"call_id": "string", "error": "object?"}),
     "client.set_label": ("the name other scripts find this one by", {"label": "string", "client_id": "string?"}),
     "hosts.list": ("list the machines dactyl-core knows", {}),
     "hosts.put": ("add a machine that dactyl-core reaches over ssh", {"host": "object"}),
