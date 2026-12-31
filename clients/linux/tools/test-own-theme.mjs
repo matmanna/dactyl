@@ -133,6 +133,9 @@ check("with no Ghostty there is only the file", said.includes("From a file") && 
 await p.show(cx, "colors");
 said = texts(p.render(cx));
 check("its own colors show a preview and what is hard to read", said.includes("storefront") && said.includes("Hard to read on this background: Red, Bright blue"), said);
+const paints = (el, id) => (el?.calls?.some((c) => c[0] === "id" && c[1] === id) ? el.calls.find((c) => c[0] === "bg")[1] : el?.kids?.map((k) => paints(k, id)).find(Boolean));
+p.seen = { ...preview, background: "#6A6A72" };
+eq("the preview is on the background the window will have", paints(p.render(cx), "ot-sample"), "#111111");
 p.save(cx);
 await cx.last;
 check("a refused name is said at the name", texts(p.render(cx)).includes("Give it a name with letters or digits") && p.at === "name" && !world.closed);
