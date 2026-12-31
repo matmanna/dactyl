@@ -72,6 +72,23 @@ def shipped_record(path):
     return None
 
 
+def presses(key):
+    """a key's presses, each the same whatever order its modifiers are written in"""
+    return [sorted(p.lower().replace("control", "ctrl").split("-")) for p in key.split()]
+
+
+def held(keys, record, ours, herdr, scope, key):
+    """whether the person has their own action on a key, or on a sequence that starts with it, where a new one would hide it"""
+    for name in {scope, "global"}:
+        for have, value in keys.get(name, {}).items():
+            if presses(have)[:1] != presses(key):
+                continue
+            shipped = [source.get(name, {}).get(have) for source in (record or {}, ours, herdr)] + EARLIER.get((name, have), [])
+            if value is not None and value not in shipped:
+                return True
+    return False
+
+
 def merge_keys(keys, ours, herdr, record):
     """Write a key, or a program's entry, only where it is new, or still holds what was shipped. Returns the new record."""
     wanted = seeds(keys, herdr)
@@ -84,7 +101,7 @@ def merge_keys(keys, ours, herdr, record):
             was = (record or {}).get(scope, {})
             if key not in have:
                 # a key that was written once and is gone was removed by the person
-                if key not in was:
+                if key not in was and not (herdr and held(keys, record, ours, herdr, scope, key)):
                     have[key] = value
             elif record is not None:
                 if key in was:

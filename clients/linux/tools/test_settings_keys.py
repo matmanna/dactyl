@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -20,6 +21,9 @@ spec.loader.exec_module(merge)
 SHIPPED = json.loads((CLIENT / "keys.json").read_text())
 SETTINGS = {"command": "mod.open", "args": {"name": "dactyl-settings"}}
 SPLIT = "pane.split:right"
+DACTYL = ("layout:dactyl", "layout:dactyl-glass", "layout:dactyl-frost")
+ADDED = (("global", "ctrl-shift-r"), ("global", "ctrl-alt-t"), ("global", "ctrl-alt-shift-h"),
+         ("terminal", "ctrl-shift-backspace"), ("terminal", "ctrl-alt-home"), ("terminal", "ctrl-alt-end"))
 
 
 class Home(unittest.TestCase):
@@ -153,9 +157,64 @@ class Keys(Home):
     def test_a_new_default_reaches_an_old_home(self):
         self.old_home()
         self.ship("global", "ctrl-shift-d", "pane.zoom")
-        merge.EARLIER[("global", "ctrl-shift-d")] = [SPLIT]
-        self.addCleanup(merge.EARLIER.clear)
-        self.assertEqual(self.install()["global"]["ctrl-shift-d"], "pane.zoom")
+        with mock.patch.dict(merge.EARLIER, {("global", "ctrl-shift-d"): [SPLIT]}):
+            self.assertEqual(self.install()["global"]["ctrl-shift-d"], "pane.zoom")
+
+    def before_rex_close(self):
+        """a home from the release where ctrl-shift-w closed the tab and these keys did nothing"""
+        now = json.loads((self.src / "keys.json").read_text())
+        then = json.loads(json.dumps(now))
+        for layout in DACTYL:
+            then[layout]["ctrl-shift-w"] = "dactyl-topbar.close_tab"
+        for scope, key in ADDED:
+            del then[scope][key]
+        (self.src / "keys.json").write_text(json.dumps(then))
+        keys = self.install()
+        (self.src / "keys.json").write_text(json.dumps(now))
+        return keys
+
+    def test_an_update_brings_the_new_keys(self):
+        for recorded in (True, False):
+            keys = self.before_rex_close()
+            self.assertNotIn("ctrl-alt-t", keys["global"])
+            if not recorded:
+                (self.home / "dactyl/keys-shipped.json").unlink()
+            after = self.install()
+            for layout in DACTYL:
+                self.assertEqual(after[layout]["ctrl-shift-w"], "dactyl-topbar.close")
+                self.assertEqual(after[layout]["ctrl-alt-w"], "dactyl-topbar.close_tab")
+            for scope, key in ADDED:
+                self.assertEqual(after[scope][key], SHIPPED[scope][key])
+            shutil.rmtree(self.home)
+            self.home.mkdir()
+
+    def test_an_update_leaves_the_persons_own_keys(self):
+        keys = self.before_rex_close()
+        for layout in DACTYL:
+            keys[layout]["ctrl-shift-w"] = "dactyl-topbar.close_pane"
+        keys["global"]["ctrl-shift-r"] = "tab.rename"
+        keys["global"]["shift-ctrl-backspace"] = "tab.new"
+        keys["global"]["ctrl-alt-home"] = "dactyl-topbar.rex_key-key-ctrl-alt-home"
+        keys["global"]["ctrl-alt-t x"] = "dactyl-topbar.rex_key-key-ctrl-alt-t-x"
+        self.write(keys)
+        for _ in range(2):
+            after = self.install()
+            for layout in DACTYL:
+                self.assertEqual(after[layout]["ctrl-shift-w"], "dactyl-topbar.close_pane")
+            self.assertEqual(after["global"]["ctrl-shift-r"], "tab.rename")
+            self.assertEqual(after["global"]["ctrl-alt-home"], "dactyl-topbar.rex_key-key-ctrl-alt-home")
+            for scope, key in (("terminal", "ctrl-shift-backspace"), ("terminal", "ctrl-alt-home"), ("global", "ctrl-alt-t")):
+                self.assertNotIn(key, after[scope])
+            self.assertEqual(after["terminal"]["ctrl-alt-end"], SHIPPED["terminal"]["ctrl-alt-end"])
+
+    def test_a_key_the_person_took_away_does_not_come_back(self):
+        keys = self.before_rex_close()
+        for layout in DACTYL:
+            del keys[layout]["ctrl-shift-w"]
+        self.write(keys)
+        after = self.install()
+        for layout in DACTYL:
+            self.assertNotIn("ctrl-shift-w", after[layout])
 
     def test_a_broken_record_overwrites_nothing(self):
         for broken in ("{", "[1]", '{"global": 3}'):

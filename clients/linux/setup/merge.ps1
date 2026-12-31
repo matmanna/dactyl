@@ -97,6 +97,34 @@ function Join-Scopes($first, $second) {
     return $all
 }
 
+# a press written the same whatever order its modifiers are in
+function Get-Press([string]$press) {
+    $parts = $press.ToLowerInvariant().Replace("control", "ctrl").Split("-")
+    [Array]::Sort($parts, [StringComparer]::Ordinal)
+    return $parts -join "-"
+}
+# whether the person has their own action on a key, or on a sequence that starts with it, where a new one would hide it
+function Test-Held($keys, $record, $ours, $herdr, $scope, $key) {
+    foreach ($name in @($scope, "global")) {
+        if (-not $keys.ContainsKey($name)) { continue }
+        foreach ($e in $keys[$name].GetEnumerator()) {
+            if ($null -eq $e.Value) { continue }
+            if ((Get-Press $e.Key.Trim().Split(" ")[0]) -cne (Get-Press $key)) { continue }
+            $shipped = $false
+            foreach ($source in @($record, $ours, $herdr)) {
+                if ($null -ne $source -and $source.ContainsKey($name) -and $source[$name].ContainsKey($e.Key)) {
+                    if (Test-Same $e.Value $source[$name][$e.Key]) { $shipped = $true }
+                }
+            }
+            if ($earlier.ContainsKey("$name $($e.Key)")) {
+                foreach ($old in $earlier["$name $($e.Key)"]) { if (Test-Same $e.Value $old) { $shipped = $true } }
+            }
+            if (-not $shipped) { return $true }
+        }
+    }
+    return $false
+}
+
 # writes a key, or a program's entry, only where it is new, or still holds what was shipped. returns the new record
 function Merge-Keys($keys, $ours, $herdr, $record) {
     $wanted = Join-Scopes (Get-Seeds $keys $herdr) $ours
@@ -111,7 +139,7 @@ function Merge-Keys($keys, $ours, $herdr, $record) {
             if ($null -ne $record -and $record.ContainsKey($scope) -and $record[$scope].ContainsKey($key)) { $was = $record[$scope] }
             if (-not $have.ContainsKey($key)) {
                 # a key that was written once and is gone was removed by the person
-                if ($null -eq $was) { $have[$key] = $e.Value }
+                if ($null -eq $was -and -not ($herdr.Count -and (Test-Held $keys $record $ours $herdr $scope $key))) { $have[$key] = $e.Value }
                 continue
             }
             if ($null -eq $record) { continue }
