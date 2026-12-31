@@ -15,6 +15,8 @@ import { refreshServers } from "./dactyl-rexhost.js";
 export const UNDO = "dactyl.undo";
 export const UNREAD = "dactyl.unread";
 const CONFIRM = "dactyl.confirm";
+// a held key comes again faster than a person presses twice
+const REPEAT = 120;
 
 const say = (title, body, level = "info") => notify({ title, body, level, timeout: 4000 });
 
@@ -27,6 +29,7 @@ export class ExtraCommands {
   constructor() {
     this.last = null;
     this.waiting = false;
+    this.closed = 0;
   }
 
   observe() {
@@ -184,6 +187,9 @@ export class ExtraCommands {
 
   // what has the keyboard, else the tab, else the window
   closeNearest() {
+    const held = Date.now() - this.closed < REPEAT;
+    this.closed = Date.now();
+    if (held) return;
     const f = focused();
     if (f?.pane || f?.terminal || panes().some((p) => p.focused)) this.close("pane.close");
     else if (spaces().length) this.close("tab.close");

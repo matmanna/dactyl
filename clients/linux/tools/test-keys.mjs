@@ -253,6 +253,19 @@ eq("with no pane focused it is the tab", host.ran, [["tab.close", { id: "tab0", 
 world([], null, []);
 press("close");
 eq("with nothing open it is the window, which asks", [host.ran[0][1].name, host.shared["dactyl.confirm"].command], ["dactyl-confirm", "window.close"]);
+const clock = Date.now;
+const commands = new KeyCommands();
+const times = (list) => {
+  world(["a", "b", "c"], { space: "s", tab: "tab0", pane: "a", terminal: "t-a" });
+  for (const at of list) {
+    Date.now = () => 1000000 + at;
+    commands.run("close", { spawn() {} });
+  }
+  Date.now = clock;
+  return host.ran.length;
+};
+eq("a held key does not go on through the tabs", times([0, 500, 540, 580, 620, 730]), 2);
+eq("two presses close two panes", times([5000, 5180]), 2);
 world(["a", "b"], { space: "s", tab: "tab0", pane: "a", terminal: "t-a" });
 press("close_tab");
 eq("ctrl-alt-w still closes the tab", host.ran[0][0], "tab.close");
