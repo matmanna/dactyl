@@ -8,7 +8,7 @@
   "redirects": [
     {
       "source": "/install",
-      "destination": "/build",
+      "destination": "/#install",
       "permanent": false
     },
     {
@@ -18,12 +18,27 @@
     },
     {
       "source": "/architecture",
-      "destination": "/components",
+      "destination": "/contribute",
       "permanent": false
     },
     {
       "source": "/decisions",
-      "destination": "/components",
+      "destination": "/contribute",
+      "permanent": false
+    },
+    {
+      "source": "/components",
+      "destination": "/settings",
+      "permanent": false
+    },
+    {
+      "source": "/feel",
+      "destination": "/roadmap",
+      "permanent": false
+    },
+    {
+      "source": "/build",
+      "destination": "/contribute",
       "permanent": false
     }
   ]

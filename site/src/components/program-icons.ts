@@ -1,4 +1,4 @@
-// logos from simple-icons 16.41.0 (CC0-1.0). git is CC-BY-3.0, credited in components.mdx
+// logos from simple-icons 16.41.0 (CC0-1.0). git is CC-BY-3.0, credited in contribute.mdx
 // shell is dactyl's own mark, from clients/linux/icons/marks/shell.svg
 type Icon = { bg: string; ink: string; d: string; line?: number };
 
