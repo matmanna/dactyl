@@ -348,6 +348,9 @@ check("an update asks before it builds again", code == 1 and "build step: make" 
 code, out = asked(["y", "y"], "update", "me/built")
 check("what the build made is no change of the person's", code == 0 and store.locked()["me/built"]["commit"] != before and os.path.isfile(lamp)
       and store.locked()["me/built"]["build"] == "make", out)
+shutil.rmtree(built)
+code, out, err = plugin("add", link("me/built"), "--yes")
+check("one whose files are gone keeps its command", code == 0 and "not built" in out and not os.path.exists(lamp) and store.locked()["me/built"].get("build") == "make", out + err)
 with open(built + "/init.lua", "a") as f:
     f.write("-- mine\n")
 repo("me/built", {"init.lua": LAMP + "\n\n"})

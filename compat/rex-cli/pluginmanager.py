@@ -539,7 +539,7 @@ def build_step(rex, source, stage, found, kept):
         raise Stop("a build command is one line of plain text")
     where = os.path.join(stage, source.sub or "")
     rex.emit("build step: " + command)
-    rex.emit("it runs in the plugin's folder with your full access")
+    rex.emit("it runs in a new copy of the plugin's folder, with your full access")
     if not ask("run it?", False):
         if kept:
             raise Stop("the plugin was built with that command, so it is left as it is")
@@ -733,9 +733,11 @@ def add(rex, opts, text):
                 raise Stop("nothing was added")
             elif found["needs"]:
                 on = False
-        build = None
+        build = lock[same].get("build") if same else None
         if terminal() and not opts.get("yes") and not opts.get("json"):
-            build = build_step(rex, source, stage, found, lock[same].get("build") if same else None)
+            build = build_step(rex, source, stage, found, build)
+        elif build and not opts.get("json"):
+            rex.emit("not built. it was built with `%s` before, and only a terminal without --yes asks to run that" % build)
         with plugins.locked("plugin-manager"):
             put_in_place(source, stage, build)
             new, error = turn(source.name, on)

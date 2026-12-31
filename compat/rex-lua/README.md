@@ -87,9 +87,9 @@ a block is a program with your full permissions: it can read and write your file
 - `pluginstore.py` says where plugins are and which file of a repository is loaded. `compat/rex-cli/pluginmanager.py` is the command
 - they load before the configuration file, each on its own: one that raises, calls `os.exit` or runs for more than 5 s is a warning, and the rest go on
 - only with your own configuration file. a file named on the command line is loaded without them
-- one that needs a build: `dactyl plugin add`, in a terminal, asks for the command its readme gives and shows it. it runs only after you say yes, in the plugin's folder, before the plugin is put in place
+- one that needs a build: `dactyl plugin add`, in a terminal, asks for the command its readme gives and shows it. it runs only after you say yes, in a new copy of the plugin's folder, which is then moved into place. a full path that the build writes into a file is the copy's, and wrong after that
   - a build that fails adds nothing. `plugin update` shows the command and asks again
-  - with `--yes` or `--json` nothing is built, and an update of a built plugin is refused
+  - with `--yes` or `--json` nothing is built, and an update of a built plugin is refused. adding one again whose files are gone keeps its command for the next update
 - the steps of amber, lazy.rex and clutch.rex that a configuration file goes through are in [tests/managers.py](tests/managers.py), with stand-ins for the managers
 
 ## safety
