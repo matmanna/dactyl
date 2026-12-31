@@ -12,6 +12,8 @@ export const HEADER = 33;
 
 const NAME = "Welcome";
 const RUN = "dactyl.welcome.run";
+// true while the page is open, so that the next start knows it was left in the middle
+const OPEN = "dactyl.welcome.open";
 const LONGEST = 6000;
 
 let greeted = false;
@@ -49,6 +51,7 @@ export async function openWelcome(cx) {
     first = (await until(cx, () => spaces()[0]?.tabs[0]))?.id;
   }
   run("tab.new", { name: NAME, mod: WELCOME });
+  setShared(OPEN, true);
   if (!first) return;
   if (await until(cx, () => mine().length)) run("tab.close", { id: first, confirmed: true });
 }
@@ -78,6 +81,19 @@ export async function leaveWelcome(cx, goal) {
   }
 }
 
+// a page that was open when Dactyl was last closed is not carried on with. the window may drop it by itself, and
+// its session with it, a moment after the start
+async function leftOpen(cx) {
+  if (!(await ready(cx))) return;
+  setShared(OPEN, null);
+  for (let i = 0, empty = 0; i < 50; i++) {
+    if (mine().length) await leaveWelcome(cx);
+    empty = spaces().length ? 0 : empty + 1;
+    if (empty > 5) return void run("space.new", {});
+    await cx.sleep(100);
+  }
+}
+
 // true for as long as the first start lasts: switching layouts starts the top bar again
 export function welcomeOnce(cx) {
   if (greeted) return true;
@@ -85,8 +101,7 @@ export function welcomeOnce(cx) {
   const again = globalThis.window?.sessionStorage?.getItem(RUN);
   globalThis.window?.sessionStorage?.setItem(RUN, "1");
   if (shared("dactyl.first_run") !== true) {
-    // a page that was open when Dactyl was last closed is not carried on with
-    if (!again) cx.spawn(async (cx) => { if (await ready(cx)) await leaveWelcome(cx); });
+    if (!again && shared(OPEN)) cx.spawn(leftOpen);
     return false;
   }
   greeted = true;
@@ -103,6 +118,7 @@ export class WelcomeWatch {
   see(cx) {
     const open = mine().length > 0;
     if (this.open && !open && !checking()) {
+      setShared(OPEN, null);
       cx.timer.after(300, () => (spaces().length ? unname() : run("space.new", {})));
     }
     this.open = open;

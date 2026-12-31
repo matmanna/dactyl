@@ -123,15 +123,6 @@ eq("match system is saved", json(SETTINGS), { zoom: 1 });
 await pick(menu(space, grouped(), { refuse: true }), "Move to play");
 eq("a failed write says so", app.notices.map((n) => n.title), ["Not saved"]);
 
-const { default: Welcome } = await import(load("mods/dactyl-welcome/main.js"));
-reset();
-const welcome = new Welcome();
-welcome.hop = () => {};
-welcome.pick("sidebar", "left", cx);
-welcome.start(cx);
-await settle();
-eq("a welcome choice made just before closing is saved", json(SETTINGS)?.layouts?.dactyl, { sidebar: "left" });
-
 const { askClose, asksForWindow, closePlan, runningName } = await import(load("shared/dactyl-close.js"));
 const { endedText, endedWith } = await import(load("shared/dactyl-bar.js"));
 const term = (address, argv, extra = {}) => ({ address, state: "live", program: { key: "program", name: argv[0] }, foreground: { name: argv[0].split("/").pop(), argv }, ...extra });

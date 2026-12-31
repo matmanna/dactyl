@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { props, closeOverlay, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, notify, nextCommand, checking, appHome, readTextFile } from "herdr";
+import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, nextCommand, checking, appHome, readTextFile } from "herdr";
 import { findSetups, bringOver } from "./dactyl-bring.js";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { paletteOf } from "./dactyl-look.js";
@@ -64,6 +64,7 @@ export default class DactylWelcome extends View {
       this.canAdd = canAddTheme() && (await readTextFile(`${appHome()}/mods/dactyl-own-theme/mod.json`).catch(() => null)) !== null;
       cx.notify();
     });
+    if (!filming()) this.hold(cx);
     cx.spawn((cx) => this.search(cx));
     cx.timer.after(SEARCH, (cx) => { if (!this.step) { this.enter("look"); cx.notify(); } });
     cx.spawn(async (cx) => {
@@ -124,7 +125,7 @@ export default class DactylWelcome extends View {
     if (this.ending) return;
     this.ending = true;
     cx.spawn(async (cx) => {
-      try { await this.writing; } catch (e) { notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }); }
+      await this.writing;
       this.count();
       const busy = this.came.find((id) => agents().some((a) => a.space === id));
       await leaveWelcome(cx, busy ?? this.came[0]);
@@ -213,6 +214,7 @@ export default class DactylWelcome extends View {
   choose(key, value, cx) {
     this.touched = true;
     if (key === "window") {
+      this.hold(cx);
       if ((value === "glass") !== glassOn()) wear({ look: value === "solid" ? "dactyl" : shared("dactyl.glass.blur") === false ? "dactyl-frost" : "dactyl-glass" });
     } else this.save(() => setOption(key, value));
     cx.notify();
@@ -236,6 +238,11 @@ export default class DactylWelcome extends View {
 
   // ---- keys
 
+  // the keyboard goes elsewhere when the layout changes under the page, or the palette closes over it
+  hold(cx) {
+    for (const ms of [200, 700, 1500]) cx.timer.after(ms, () => { if (panes().some((p) => p.mod === WELCOME && p.focused)) this.handle.focus(); });
+  }
+
   // what the keyboard can be on, in order. act is Enter and Space, turn the left and right arrows.
   // Enter on one without act is the page's main button
   control(id, act, turn, row) {
@@ -245,6 +252,18 @@ export default class DactylWelcome extends View {
 
   ring(t, on, el, round) {
     return on ? el.relative().child(div().absolute().left(-4).right(-4).top(-4).bottom(-4).rounded(round + 4).border(2).border_color(t.accent)) : el;
+  }
+
+  // nothing tells the page that the panel has closed
+  async add(cx) {
+    this.touched = true;
+    openOwnTheme();
+    for (let open = true; open;) {
+      await cx.sleep(400);
+      const r = await exec("herdr-app", ["status"], { timeout: 5000 }).catch(() => null);
+      try { open = r?.code === 0 && JSON.parse(r.stdout).overlays.length > 0; } catch { open = false; }
+    }
+    this.hold(cx);
   }
 
   move(by) {
@@ -432,7 +451,7 @@ export default class DactylWelcome extends View {
       .children(this.cards.map((_c, i) => this.card(t, i, picked, cardW)));
     const strip = h_flex().w(w).flex_none().gap(CARD.gap).items_start().child(this.ring(t, onCards, div().w(cardsW).flex_none().child(cards), 12));
     if (this.canAdd) {
-      const add = (cx) => { this.touched = true; openOwnTheme(); cx.notify(); };
+      const add = (cx) => cx.spawn((cx) => this.add(cx));
       const on = this.control("add", add, undefined, 1);
       strip.child(v_flex().id("welcome-add").w(cardW).flex_none().gap(10).items_center().cursor_pointer().on_click((_e, cx) => add(cx))
         .child(this.ring(t, on, div().w_full().child(addPicture(t).h(96).rounded(12).hover((h) => h.bg(wash(t, "0A")))), 12))
