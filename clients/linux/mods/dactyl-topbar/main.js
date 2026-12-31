@@ -14,6 +14,7 @@ import { barHidden, settleReveals } from "./dactyl-reveal.js";
 import { watchUpdates } from "./dactyl-update.js";
 import { watchMissed } from "./dactyl-missed.js";
 import { NewsOffer } from "./dactyl-news.js";
+import { watchStar, openStar } from "./dactyl-star.js";
 import { Layers } from "./dactyl-layers.js";
 import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
@@ -153,6 +154,7 @@ export default class DactylTopbar extends View {
       watchTelemetry(cx, { ask: !first });
       watchUpdates(cx);
       watchMissed(cx);
+      watchStar(cx);
       watchBlocks(cx);
       watchTransfers(cx);
       this.keys.rex.watch(cx);
@@ -164,6 +166,7 @@ export default class DactylTopbar extends View {
         if (c?.startsWith("open_url:")) { cx.spawn(async (cx) => openLink(c.slice(9), cx)); continue; }
         if (c?.startsWith("watch_selection:")) { this.selections.watch(c.slice(16), cx); continue; }
         if (c?.startsWith("transfer:")) { cx.spawn(async () => transfer(JSON.parse(c.slice(9)))); continue; }
+        if (c === "star") { openStar(cx); continue; }
         if (c === "activity") toggleActivity(true);
         if (c === "layout") toggleSidebar(cx);
         if (c === "filter") focusFilter(cx);

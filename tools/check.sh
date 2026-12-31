@@ -45,6 +45,7 @@ mods() {
   node clients/linux/tools/test-settings-blocks.mjs
   node clients/linux/tools/test-plugins.mjs
   node clients/linux/tools/test-shortcuts.mjs
+  node clients/linux/tools/test-star.mjs
   node clients/linux/tools/test-switch.mjs
   node clients/linux/tools/test-tabdrag.mjs
   node clients/linux/tools/test-notify.mjs
@@ -103,6 +104,7 @@ install() {
 site() {
   cd site
   node --version
+  node tools/whats-new.mjs --check
   npx --yes pnpm@11.28.5 install --frozen-lockfile
   npx --yes pnpm@11.28.5 types:check
 }
