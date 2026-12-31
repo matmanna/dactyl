@@ -70,7 +70,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `forward ls` lists them and `forward close` stops them. `--detach`, dactyl's own addition, leaves one running and returns
   - each is an `ssh` with your own settings and host key check, and without a shared connection (`ControlMaster`). the window's ports button runs the same commands
   - one that drops starts again by itself, with growing pauses up to a minute. it stops when you close it, or when ssh needs an answer only you can give
-  - both ends listen on 127.0.0.1. `-b ADDRESS`, or an address in front of the port, opens more, and says so
+  - on either end a forward asks for 127.0.0.1 only. `-b ADDRESS`, or an address in front of the port, opens more, and says so
   - the machine needs an ssh server and no dactyl-core. a Herdr Network machine takes `-L` only
 - a command that is not built exits 1 with one line: `rex: the command 'terminfo status' is not supported yet`
 
