@@ -113,9 +113,7 @@ class Places:
         run_dir = os.environ.get("REX_RUNTIME_DIR") or os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "rex")
         self.rex_sockets = [os.path.join(run_dir, "server.sock"), os.path.join(self.rex_state, "run", "server.sock")]
         self.bridge = os.path.join(state, "dactyl", "rex", *(["session-" + re.sub(r"[^A-Za-z0-9_-]", "_", session)] if (session := core_env().get("DC_SESSION")) else []))
-        self.ghostty = [os.path.join(config, "ghostty", n) for n in ("config", "config.ghostty")]
-        if sys.platform == "darwin":
-            self.ghostty += [os.path.expanduser("~/Library/Application Support/com.mitchellh.ghostty/" + n) for n in ("config", "config.ghostty")]
+        self.ghostty = script("ghostty").config_files()
         self.own_lua = os.path.join(config, "dactyl", "init.lua")
         self.core = os.path.join(state, "dactyl-core", os.environ.get("DC_SESSION") or os.environ.get("HC_SESSION") or "default")
         # the layout of Dactyl on Herdr itself: one home, so there is nothing to copy
@@ -836,46 +834,19 @@ def rex_hosts(found):
 # ---- ghostty
 
 def ghostty_config(places):
-    """{key: its values, in the order Ghostty reads them}"""
-    out, waiting, seen = {}, [p for p in places.ghostty if os.path.isfile(p)], set()
-    while waiting and len(seen) < 20:
-        path = os.path.realpath(waiting.pop(0))
-        if path in seen or not os.path.isfile(path) or os.path.getsize(path) > 256 * 1024:
-            continue
-        seen.add(path)
-        with open(path, encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
-        for line in lines:
-            key, eq, value = (p.strip() for p in line.partition("="))
-            if not eq or key.startswith("#"):
-                continue
-            value = value.strip('"')
-            if key == "config-file":
-                waiting.append(os.path.join(os.path.dirname(path), os.path.expanduser(value.removeprefix("?").strip('"'))))
-            elif value:
-                out.setdefault(key, []).append(value)
-            else:
-                out.pop(key, None)
-    return out
+    return script("ghostty").settings(places.ghostty)
 
 
 def ghostty_themes(places):
+    ghostty, tool, out = script("ghostty"), script("import-theme"), []
     config = ghostty_config(places)
-    picked = (config.get("theme") or [""])[-1]
-    halves = dict(re.findall(r"(light|dark):([^,]+)", picked)) or ({None: picked} if picked else {})
-    folders = [os.path.join(os.path.dirname(p), "themes") for p in places.ghostty]
-    if os.environ.get("GHOSTTY_RESOURCES_DIR"):
-        folders.append(os.path.join(os.environ["GHOSTTY_RESOURCES_DIR"], "themes"))
-    folders += ["/usr/share/ghostty/themes", "/usr/local/share/ghostty/themes", "/Applications/Ghostty.app/Contents/Resources/ghostty/themes"]
-    tool, out = script("import-theme"), []
-    own = [f"{k} = {v}" for k in ("palette", "background", "foreground", "cursor-color", "selection-background") for v in config.get(k, [])]
+    halves = ghostty.picked(config)
     for name in halves.values():
-        name = name.strip()
-        path = name if os.path.isabs(name) else next((p for f in folders if "/" not in name and os.path.isfile(p := os.path.join(f, name))), None)
+        path = ghostty.theme_file(name)
         if not path:
             continue
         with contextlib.suppress(ValueError, OSError):
-            keys, ansi = tool.parse("\n".join([tool.read(tool.Path(path)), *own]))
+            keys, ansi = tool.parse("\n".join([tool.read(tool.Path(path)), *ghostty.color_lines(config)]))
             colors = {"background": keys["background"], "foreground": keys["foreground"], "ansi": ansi,
                       **{k: keys[v] for k, v in (("cursor", "cursor-color"), ("selection", "selection-background")) if v in keys}}
             label = os.path.basename(name)
