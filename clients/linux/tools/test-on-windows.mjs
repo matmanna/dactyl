@@ -289,11 +289,26 @@ eq("and insert path lists the folder", view.rows().map((r) => r.e.title), ["R&D"
 const { openOutside } = await list("dactyl-desktop.js");
 const started = async (target) => { world.ran = []; await openOutside(target); return world.ran.at(-1).slice(0, 2).flat(); };
 eq("a link", await started("https://example.com/a?b=c&d"), ["rundll32", "url.dll,FileProtocolHandler", "https://example.com/a?b=c&d"]);
-eq("a folder is opened, a file is shown in its own", [await started("C:\\work\\shop\\docs"), await started("file:///C:/work/shop/docs/a%20b.txt")], [["explorer", "C:\\work\\shop\\docs"], ["explorer", "/select,", "C:\\work\\shop\\docs\\a b.txt"]]);
-put("C:\\work\\it's,two\\a,b.txt");
-put("C:\\work\\c, d\\a,b.txt");
-eq("explorer gets quotes around a comma, which exec writes itself when there is a space", [(await started("C:\\work\\it's,two\\"))[3], (await started("C:\\work\\it's,two\\a,b.txt"))[3], await started("C:\\work\\c, d\\a,b.txt")],
-  ["Start-Process ($env:SystemRoot + '\\explorer.exe') ('' + [char]34 + 'C:\\work\\it''s,two' + [char]34)", "Start-Process ($env:SystemRoot + '\\explorer.exe') ('/select,' + [char]34 + 'C:\\work\\it''s,two\\a,b.txt' + [char]34)", ["explorer", "/select,", "C:\\work\\c, d\\a,b.txt"]]);
+// what powershell is given: the path after a script that is the same for every one
+const shown = async (target) => { await started(target); const [command, args] = world.ran[0]; return { command, script: args.at(-2), word: args.at(-1), path: decodeURIComponent(args.at(-1)), then: world.ran.slice(1).map((r) => r.slice(0, 2).flat()) }; };
+const { powershell } = PROGRAMS;
+PROGRAMS.powershell = () => "";
+const aFile = await shown("file:///C:/work/shop/docs/a%20b.txt"), aFolder = await shown("C:\\work\\shop\\docs");
+eq("a folder is opened, a file is shown in its own", [aFolder, aFile].map((x) => [x.command, x.path, x.script.includes("SHOpenFolderAndSelectItems"), x.then]),
+  [["powershell", "C:\\work\\shop\\docs", false, []], ["powershell", "C:\\work\\shop\\docs\\a b.txt", true, []]]);
+const ODD = ["a,b.txt", "it's.txt", "\u2018x\u2019.txt", "50% %PATH%.txt", "R&D.txt", "[a] (b) {c}.txt", "$(calc);`x`.txt", "#1 !~*.txt", "caf\u00e9 \u2603 \u65e5\u672c \ud83d\ude00.txt"];
+for (const name of ODD) put(`C:\\work\\odd, ${name}\\${name}`);
+const odd = [];
+for (const name of ODD) odd.push(await shown(`C:\\work\\odd, ${name}\\${name}`), await shown(`C:\\work\\odd, ${name}`));
+eq("any name gets there whole", odd.map((x) => x.path), ODD.flatMap((name) => [`C:\\work\\odd, ${name}\\${name}`, `C:\\work\\odd, ${name}`]));
+eq("as one plain word, and never in the script", odd.filter((x) => !/^[A-Za-z][\w.%-]*$/.test(x.word) || ![aFile.script, aFolder.script].includes(x.script)), []);
+const fallen = async () => [(await shown("C:\\work\\shop\\docs\\a b.txt")).then, (await shown("C:\\work\\shop\\docs")).then, (await shown("C:\\top.txt")).then];
+const INSTEAD = [[["explorer", "C:\\work\\shop\\docs"]], [["explorer", "C:\\work\\shop\\docs"]], [["explorer", "C:\\"]]];
+PROGRAMS.powershell = () => ({ code: 1, stdout: "", stderr: "" });
+eq("when that fails, explorer opens the folder", await fallen(), INSTEAD);
+PROGRAMS.powershell = () => missing("powershell");
+eq("and without powershell too", await fallen(), INSTEAD);
+PROGRAMS.powershell = powershell;
 eq("nothing else is", await Promise.all(["file://nas/x", "ms-settings:about", "calc.exe"].map((t) => openOutside(t).then(() => "opened", () => "no"))), ["no", "no", "no"]);
 eq("a program's name", await programName(4711), "dactyl-core");
 const { windowsReduced } = await list("dactyl-motion.js");
