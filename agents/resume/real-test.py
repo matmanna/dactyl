@@ -526,8 +526,15 @@ def states(core, kind):
     check("%s: no reply over a draft" % kind, code and "unsent text" in said, said + show())
     core("keys", a.name, "ctrl+c")
     time.sleep(1)
+    for what, draft in {"starts with empty lines": "\n\nfor later", "ends below a line of its own": "notes\n\u2500\u2500 plan \u2500\u2500\n "}.items():
+        dactyl(core, "send-to-agent", draft, "-b", a.name)
+        time.sleep(1)
+        code, said = dactyl(core, "prompts", "reply", a.name, "over it")
+        check("%s: no reply over a draft that %s" % (kind, what), code and "unsent text" in said, said + show())
+        core("keys", a.name, "ctrl+c")
+        time.sleep(1)
 
-    for what, text in {"a line": "say it once", "two lines": "say one\nsay two", "12 lines": "\n".join("say %d" % i for i in range(12)),
+    for what, text in {"a line": "say it once", "two lines": "say one\nsay two", "two paragraphs": "say one\n\nsay two", "12 lines": "\n".join("say %d" % i for i in range(12)),
                        "1500 characters": "say " + "long " * 300 + "end"}.items():
         after = len(SEEN)
         code, said = dactyl(core, "prompts", "reply", a.name, text)

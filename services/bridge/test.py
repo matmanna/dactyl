@@ -506,7 +506,8 @@ try:
                               ("[paste #2 1004 chars]", "\t" + "y" * 1000, True), ("[paste #2 1004 chars]", "y" * 1003, False),
                               (cut + "the end", "a long text up to the end", True), (cut + "the end", "a long text", False), (cut, "a long text", False)):
         check(f"a long paste as pi and omp show it: {short!r} {same}", agentprompts.holds(short, text) == same)
-    for path, name in (("/x/lib/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js", "omp"), ("/x/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js", "pi"), ("/usr/bin/codex", "codex")):
+    for path, name in (("/x/lib/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js", "omp"), ("/x/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js", "pi"),
+                       ("/x/@oh-my-pi/pi-coding-agent/src/cli.ts", "omp"), ("/x/pi-coding-agent/build.sh", "build.sh"), ("/x/pi-coding-agent/node_modules/vitest/dist/cli.js", "cli.js"), ("/usr/bin/codex", "codex")):
         check(f"{path} is {name}", agentprompts.named(path) == name, agentprompts.named(path))
     tall = SCREENS["claude tall plan"]["screen"]
     check("a plan cut to fit the screen is not one it reads", agentprompts.parse_question(tall) is None)

@@ -27,6 +27,7 @@ PASTED = re.compile(r"\[Pasted text #\d+(?: \+(\d+) lines)?\]")
 GEMINI_HINT = "Type your message or @path/to/file"
 PI_PASTED = re.compile(r"\[paste #\d+ (?:\+(\d+) lines|(\d+) chars)\]")
 PI_RULE = re.compile("\u2500{3,}(?: (?:\u2191|\u2193) (\\d+) more \u2500*)?|\u2500{2,} .+ \u2500{2,}")
+PI_SCRIPT = re.compile(r".*?/(@oh-my-pi/)?pi-coding-agent/(?:dist|src)/(?:[\w-]+/)*[\w-]+\.[cm]?[jt]s")
 OMP_GUTTER = "\u2570\u2500 "
 OMP_BRAND = ("\u03c0", "\U000f0d57", "p")
 OMP_CHIP = re.compile(r"\S+ #\d+")
@@ -133,9 +134,9 @@ def tag(since, *parts):
 
 def named(path):
     """the program a script is. an agent that its runtime starts again shows the file inside its package"""
-    if "/@oh-my-pi/pi-coding-agent/" in path:
-        return "omp"
-    return "pi" if "/pi-coding-agent/" in path else os.path.basename(path)
+    if script := PI_SCRIPT.fullmatch(path):
+        return "omp" if script[1] else "pi"
+    return os.path.basename(path)
 
 
 def runs_agent(rec):
@@ -323,11 +324,13 @@ def pi_input(rows):
     """pi draws no mark: its input is what the last two rules hold. rows above that do not fit are only counted"""
     texts = ["".join(c for c, *_ in row).rstrip() for row in rows]
     rules = [i for i, text in enumerate(texts) if PI_RULE.fullmatch(text)]
-    if len(rules) < 2:
+    end = rules[-1] if rules else 0
+    # its rules are as wide as the pane, and a line someone typed is not
+    top = next((i for i in reversed(rules[:-1]) if len(texts[i]) == len(texts[end])), None)
+    if top is None:
         return None
-    top, end = rules[-2:]
     if PI_RULE.fullmatch(texts[end])[1]:
-        return None
+        return CUT
     held = "\n".join(text.strip() for text in texts[top + 1:end]).strip()
     return CUT + held if PI_RULE.fullmatch(texts[top])[1] else held
 
