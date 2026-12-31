@@ -129,26 +129,30 @@ compat() {
   ln -s dactyl-core "$dir/bin/dcore"
   scratch=(env -u DC_TERMINAL_ID -u DC_TERMINAL_SOCKET -u OSC7577_TOKEN -u REX_BLOCK -u DC_SCOPE -u DC_RUNTIME -u DC_SOCKET
     PATH="$dir/bin:$PATH" HOME="$dir/h" XDG_RUNTIME_DIR="$dir/r" XDG_STATE_HOME="$dir/s" DC_SESSION=check)
+  # one that fails does not keep the others from running
+  failed=
+  try() { "${scratch[@]}" "$@" || failed="$failed  $*"$'\n'; }
   if [ "$part" = all ] || [ "$part" = cli ]; then
-    "${scratch[@]}" bash compat/rex-cli/test.sh
-    "${scratch[@]}" DACTYL_CLI_FAST=0 bash compat/rex-cli/test.sh
-    "${scratch[@]}" python3 -B compat/rex-cli/test_agent_pane.py
-    "${scratch[@]}" python3 -B compat/rex-cli/test_pi_omp.py
-    "${scratch[@]}" python3 -B compat/rex-cli/test_forward.py
+    try bash compat/rex-cli/test.sh
+    try DACTYL_CLI_FAST=0 bash compat/rex-cli/test.sh
+    try python3 -B compat/rex-cli/test_agent_pane.py
+    try python3 -B compat/rex-cli/test_pi_omp.py
+    try python3 -B compat/rex-cli/test_forward.py
   fi
   if [ "$part" = all ] || [ "$part" = fast ]; then
-    "${scratch[@]}" python3 -B compat/rex-cli/test_fast.py
+    try python3 -B compat/rex-cli/test_fast.py
   fi
   if [ "$part" = all ] || [ "$part" = lua ]; then
-    "${scratch[@]}" sh compat/rex-lua/tests/smoke.sh
-    "${scratch[@]}" DACTYL_CORE="$dir/bin/dactyl-core" python3 -B bench/lua/bench.py --quick --only dactyl
+    try sh compat/rex-lua/tests/smoke.sh
+    try DACTYL_CORE="$dir/bin/dactyl-core" python3 -B bench/lua/bench.py --quick --only dactyl
   fi
   if [ "$part" = all ] || [ "$part" = serve ]; then
-    "${scratch[@]}" python3 -B compat/rex-bridge/test.py
-    "${scratch[@]}" python3 -B services/bridge/test.py
-    "${scratch[@]}" sh compat/rex-serve/test.sh
-    "${scratch[@]}" DCORE="$dir/bin/dactyl-core" python3 -B compat/survive/test.py
+    try python3 -B compat/rex-bridge/test.py
+    try python3 -B services/bridge/test.py
+    try sh compat/rex-serve/test.sh
+    try DCORE="$dir/bin/dactyl-core" python3 -B compat/survive/test.py
   fi
+  [ -z "$failed" ] || { printf 'failed:\n%s' "$failed" >&2; exit 1; }
 }
 compat-cli() { compat cli; }
 compat-fast() { compat fast; }
