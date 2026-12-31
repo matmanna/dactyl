@@ -30,11 +30,14 @@ curl -fsSL https://get.dactyl.fly | sh
    - `DACTYL_UNSIGNED=1` skips this, for a release host of your own
    - without `ssh-keygen` it stops
    - dactyl-core's own installer is given the checked `core/latest.json`, so it installs the build that list names
-2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for linux x86_64 or aarch64
-3. reads `/releases/app/beta.json`, downloads the window app for this machine, checks the sha256, unpacks it to `~/.local/share/dactyl/app`
+2. runs `/releases/core/install.sh`, the dactyl-core installer from `core/distribution/`, for this machine
+3. reads `/releases/client/beta.json`, downloads Dactyl's files, checks the sha256, unpacks them to `~/.local/share/dactyl/client`
+4. does the same for the window app of this machine, `/releases/app/beta.json`, into `~/.local/share/dactyl/app`
    - the window app is herdr-app (Apache-2.0), shipped with its `LICENSE` and `THIRD-PARTY-NOTICES`
    - it is used from that folder only: a herdr-app already on the machine is not replaced
-4. does the same for `/releases/client/beta.json`, into `~/.local/share/dactyl/client`
+   - after the checksum, `clients/linux/setup/names.py` swaps the texts in it that name herdr and the pictures of its logo, by the table in `names.json`. each new one takes the same number of bytes, and `CHANGED` beside the program says so
+   - when one is not where the table expects it, the program is used as it came and the installer says so
+   - when the change fails for another reason, the program is used as it came too, and the next install or update takes it again
 5. runs `clients/linux/setup/install.sh --no-switch` from there, which fills `~/.herdr-app-dactyl`
 6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none
 7. warns when no vulkan driver is installed
@@ -79,6 +82,8 @@ curl -fsSL https://get.dactyl.fly | sh
 - move `clients/linux/mods/dactyl-whats-new/releases/next` to `releases/<version>`, then write its `summary` and pick its highlights: [how](../../clients/linux/mods/dactyl-whats-new/README.md). `tools/check.sh mods` and the release workflow fail without that folder
 - copy `core/schema/hc.openrpc.json` over `core/schema/released.openrpc.json`
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
+  - it stops when a text or picture of `clients/linux/setup/names.json` is not in a program it changes (`targets`) as often as the table says
+  - after raising the version, look at the setup screen and for new texts and pictures with the name or the logo: the check only finds those that moved, and not a text whose last bytes the compiler now keeps elsewhere
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), assembles, signs, deploys this worker and creates a GitHub release
     - `dist` runs `build-dist.sh` and holds no secret. it makes the hc shim, the packages and the apt and dnf repositories, unsigned
@@ -99,28 +104,26 @@ curl -fsSL https://get.dactyl.fly | sh
 
 ## limits
 
-- `install.sh` finishes on linux x86_64 and aarch64 only; the macos dactyl-core build is published, but this script does not install it
+- `install.sh` finishes on linux x86_64 and aarch64, and on [macos](#macos-apple-silicon) with `DACTYL_MACOS=1`
 - on windows the `dactyl` command has only `update`. the command line in `compat/rex-cli` needs unix sockets, `pwd` and `os.getuid`, which python on windows does not have
-- on windows the claude code and bob hooks, the `rex` command and the rebranded built-in menus are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
+- on windows the claude code and bob hooks and the `rex` command are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
 - macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
 - the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature
 - the signature key sits in the script, which comes from the same host: it protects the files and the checksum list from a swapped download, not from a host takeover
-- the linux binary is static musl; the 0.1.23 binary currently on the host was built on one arch machine and needs glibc 2.39
+- the linux binary is static musl
 - the counter can miss a fetch when two arrive in the same instant (kv has no atomic add)
 - worker assets cap a file at 25 MiB; `build-dist.sh` fails above that (the window app is 22.5 to 24.3 MiB)
-- the window app still shows Herdr's name in places Dactyl's files do not cover
+- on windows the window app's own texts still name herdr: the setup screen when dactyl-core is missing, a few error notices, and the file's description. the file is signed by its maker, and a changed one would not match its signature
+- so does the window app in the deb and rpm packages, which is as its maker built it
+- the window's setup screen, shown when dactyl-core is missing or does not start, has a button that installs herdr-core from its maker's host and runs this window on it. it says so, and that installing Dactyl again is the repair
 
-## what was checked
+## tests
 
 - `test-update.sh`: install, check, update, tampered files and refusals against a local server, with stand-ins for dactyl-core and the window app. also: a part of `install.sh` or `uninstall.sh`, cut at many lengths, runs nothing
-- `test-uninstall.sh`: adds the hooks and the service in a scratch `HOME`, uninstalls and compares the settings files, with a stand-in `systemctl`
-- `sh -n` on the scripts, `test-worker.mjs`: what is counted, and that the script is served when the limit is reached or fails
-- `build-dist.sh` with the 0.1.23 archive and the signing key: builds the file set, signs it, verifies the signature
-- install into an empty `HOME` from a local server: dactyl-core and the window app installed, `dactyl-app` and `dactyl.desktop` written
-- a changed `client/beta.json` is refused, a changed `SHA256SUMS` is refused
-- `uninstall.sh` and `uninstall.sh --all --yes` leave the scratch `HOME` empty of Dactyl files (run with scratch `DC_SESSION` and `XDG_RUNTIME_DIR`: an earlier run without them stopped the real dactyl-core twice)
-- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, older releases, kept edits, refused files, and uninstall from its own, a shared and a chosen folder (in one step and in two) in a scratch profile, with stand-ins for dactyl-core and the window app
-- not checked: running the windows builds, `install.ps1` on windows (the hc shim was run under wine against a stand-in core; the PowerShell was only read), the window starting from `dactyl-app`, the vulkan warning, a machine other than this one
+- `test-uninstall.sh`: adds the hooks and the service in a scratch `HOME`, uninstalls and compares the settings files
+- `test-worker.mjs`: what is counted, and that the script is served when the limit is reached or fails
+- `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, older releases, kept edits, refused files, and uninstall from its own, a shared and a chosen folder, with stand-ins for dactyl-core and the window app
+- to run `uninstall.sh` by hand in a scratch `HOME`, set a scratch `DC_SESSION` and `XDG_RUNTIME_DIR` too, or it stops your own dactyl-core
 
 ## linux arm (aarch64)
 
@@ -128,15 +131,14 @@ curl -fsSL https://get.dactyl.fly | sh
   - a 64-bit system: the installer refuses 32-bit arm, and a 32-bit system on a 64-bit kernel
   - for the window app: glibc 2.35 or newer, `libxcb`, `libxkbcommon` and a vulkan driver
   - for dactyl-core: no glibc (static musl)
-- `.github/workflows/arm.yml` checks it when a pull request gets the `arm` label, and by hand, on github's `ubuntu-24.04-arm` virtual machine
+- `.github/workflows/arm.yml` checks it when a pull request gets the `arm` label, and by hand
   - `test-machine.sh`: install into a scratch `HOME`, start, run, attach, restart, stop, draw a terminal on Xvfb with mesa's software vulkan, uninstall
   - `test-pages.sh`: ubuntu's 64K page kernel on an emulated cortex-a72 in qemu; runs the server, and only `--version` of the window app
-- not run on a raspberry pi, on asahi linux, on a 16K page kernel, with a gpu, or under wayland
 
 ## macos (apple silicon)
 
-- not supported yet: nobody has used it on their own mac. `install.sh` stops there and says so
-- `DACTYL_MACOS=1` in front of `sh` goes on anyway. the same rules apply as on linux: the signature first, then every checksum, never an older version, and what you changed is kept
+- experimental. `install.sh` stops there unless `DACTYL_MACOS=1` is in front of `sh`
+- the same rules apply as on linux: the signature first, then every checksum, never an older version, and what you changed is kept
 - needs
   - an apple silicon mac, and a terminal that does not run under rosetta
   - python3, from `xcode-select --install` or another place. the 3.9 that apple gives is enough, except for copying files from a machine with `dactyl cp`, which needs 3.12 or a patched older one
@@ -158,9 +160,8 @@ curl -fsSL https://get.dactyl.fly | sh
   - ports of a program that left its terminal's process tree, when macos hides the environment of that program
   - for lua scripts and plugins, some of what linux adds: the memory limit, no new privileges, and an end with their host when that is killed
   - knowing that another app is full screen, and the system's reduce motion setting
-- `test-macos.sh` runs on linux with stand-ins for macos, dactyl-core and the window app
-- `.github/workflows/macos.yml` runs on a github mac (macos 15, apple silicon) when a pull request gets the `macos` label, and by hand. nothing here has run on another mac
+- `test-macos.sh` also runs on linux, with stand-ins for macos, dactyl-core and the window app
+- `.github/workflows/macos.yml` runs on a github mac when a pull request gets the `macos` label, and by hand
   - `test-macos.sh` with real files: install, update, the window with a screenshot, the resume service, uninstall
   - `test-macos-parts.py`: processes, launchd, `osascript`, `open`, the ports list, lua blocks and plugins without `XDG_RUNTIME_DIR`, the browser pane with chrome, `dactyl page` (address, pick, screenshot) on such a pane, `pane-api`, and the suites of the command line, lua and rex's server
-- not checked: seeing a notification, a click in the window, a logout and login, the cookies of your own browser in the browser pane, a phone with rex's app
 - dactyl-core is ad hoc signed and not notarized. the installer removes no quarantine mark: files that curl downloads do not get one, so macos does not check them the way it checks a browser's downloads

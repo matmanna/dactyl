@@ -6,7 +6,7 @@ export default function NotFound() {
     <main className="dx-404">
       <Mascot size={96} label="Dactyl looking a little lost" />
       <h1>page not found</h1>
-      <p>nothing lives at this address. the docs start at the home page.</p>
+      <p>there is no page at this address.</p>
       <Link to="/">go to the home page</Link>
     </main>
   );

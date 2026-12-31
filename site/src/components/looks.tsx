@@ -74,7 +74,7 @@ const GLYPHS = {
   eye: 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
   sun: 'M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1',
   moon: 'M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7z',
-  laptop: 'M4 3h8a1 1 0 0 1 1 1v6H3V4a1 1 0 0 1 1-1zM1.5 12.5h13l-1-2.5h-11z',
+  desktop: 'M4 3h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM2 8h12',
 };
 
 function Icon({ name, size = 16 }: { name: keyof typeof GLYPHS; size?: number }) {
@@ -333,7 +333,16 @@ export function Looks() {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
-    if (!document.documentElement.classList.contains('dark')) setLook('light');
+    const html = document.documentElement;
+    let dark = html.classList.contains('dark');
+    if (!dark) setLook('light');
+    const themed = new MutationObserver(() => {
+      const now = html.classList.contains('dark');
+      if (now === dark) return;
+      dark = now;
+      setLook((look) => (now ? (look === 'light' ? 'dark' : look) : 'light'));
+    });
+    themed.observe(html, { attributes: true, attributeFilter: ['class'] });
     setSide(wide());
     const watch = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 999) < 560));
     if (root.current) watch.observe(root.current);
@@ -341,6 +350,7 @@ export function Looks() {
     const seen = new IntersectionObserver(([entry]) => root.current?.toggleAttribute('data-away', !entry?.isIntersecting));
     if (root.current) seen.observe(root.current);
     return () => {
+      themed.disconnect();
       watch.disconnect();
       seen.disconnect();
       clearTimeout(timer.current);
@@ -724,7 +734,7 @@ export function Looks() {
         {sidebar && (
           <nav className="pg-side" data-auto={side === null} aria-label="Sessions">
             <div className="pg-side-head">
-              <Icon name="laptop" />
+              <Icon name="desktop" />
               <span>studio</span>
               <button type="button" className="pg-icon" aria-label="New session" onClick={newSession}>
                 <Icon name="plus" />
@@ -780,10 +790,10 @@ export function Looks() {
               <Icon name="sidebar" />
             </button>
             <button type="button" className="pg-switch" aria-haspopup="menu" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => openMenu(e.currentTarget)}>
-              <Icon name={session?.machine ? 'server' : 'laptop'} />
+              <Icon name={session?.machine ? 'server' : 'desktop'} />
               <span>
                 {session?.name ?? 'session'}
-                <small>{session?.machine ?? 'This laptop'}</small>
+                <small>{session?.machine ?? 'This computer'}</small>
               </span>
               <Icon name="chevron" size={12} />
             </button>
@@ -961,10 +971,10 @@ export function Looks() {
             ) : (
               <>
                 {[...new Set(groups.map((s) => s.machine))].map((machine) => (
-                  <div key={machine ?? 'here'} role="group" aria-label={machine ?? 'This laptop'}>
+                  <div key={machine ?? 'here'} role="group" aria-label={machine ?? 'This computer'}>
                     <h4>
-                      <Icon name={machine ? 'server' : 'laptop'} size={14} />
-                      {machine ?? 'This laptop'}
+                      <Icon name={machine ? 'server' : 'desktop'} size={14} />
+                      {machine ?? 'This computer'}
                     </h4>
                     {groups
                       .filter((s) => s.machine === machine)

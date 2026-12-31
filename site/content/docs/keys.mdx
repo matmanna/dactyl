@@ -12,7 +12,7 @@ description: every shortcut in the recommended setup, and how to change them
 
 | action | keys | note |
 | --- | --- | --- |
-| close (pane, else tab, else window) | <Keys>ctrl-shift-w</Keys> | closes the whole tab; <Keys>ctrl-shift-x</Keys> closes one pane |
+| close tab | <Keys>ctrl-shift-w</Keys> | with all its panes. <Keys>ctrl-shift-x</Keys> closes one pane |
 | command palette | <Keys>ctrl-shift-p</Keys> |  |
 | pane menu | <Keys>ctrl-shift-space</Keys> |  |
 | settings | <Keys>ctrl-,</Keys> |  |
@@ -85,7 +85,7 @@ description: every shortcut in the recommended setup, and how to change them
 | minimize floating window | <Keys>ctrl-alt-m</Keys> | hides the focused floating window; with none focused, brings back the last hidden one |
 | minimize all floating windows | <Keys>ctrl-alt-shift-m</Keys> | hides every floating window, or brings them all back when all are hidden |
 | quick look | <Keys>ctrl-shift-y</Keys> | previews the files and links on screen |
-| close pane | <Keys>ctrl-shift-x</Keys> | Rex has it on the same key as close |
+| close pane | <Keys>ctrl-shift-x</Keys> | in Rex this is the same key as close |
 | go to directory | <Keys>ctrl-shift-g</Keys> | in a shell pane it runs `cd`; in any other pane it opens a new tab there |
 | insert path | <Keys>ctrl-shift-i</Keys> | pastes the chosen path at the cursor, and leaves it on the clipboard |
 | copy mode | <Keys>ctrl-alt-c</Keys> | keys below |
@@ -232,9 +232,9 @@ description: every shortcut in the recommended setup, and how to change them
 | action | keys | note |
 | --- | --- | --- |
 | move between cards | <Keys>up</Keys> and <Keys>down</Keys>, or <Keys>k</Keys> and <Keys>j</Keys> |  |
-| pick an option | <Keys>1</Keys> to <Keys>9</Keys> | the options are worded as the agent words them |
+| pick an option | <Keys>1</Keys> to <Keys>9</Keys> | the options are in the agent's own words |
 | approve, deny | <Keys>a</Keys>, <Keys>d</Keys> | for a request for permission: its plain yes and its no |
-| show a long prompt | <Keys>space</Keys> | options show once all of it does |
+| show a long prompt | <Keys>space</Keys> | the options appear once the whole prompt is shown |
 | reply | <Keys>r</Keys> | opens a field in the card. <Keys>enter</Keys> sends, <Keys>shift-enter</Keys> adds a line, <Keys>esc</Keys> cancels |
 | go to the pane | <Keys>enter</Keys> |  |
 | leave | <Keys>esc</Keys> | the keyboard goes back to the terminal |
@@ -291,7 +291,7 @@ description: every shortcut in the recommended setup, and how to change them
 | relaunch when idle | waits until windows are out of sight | waits until no agent is working |
 
 - 71 of Rex's 80 default shortcuts are bound
-- 9 are not, checked against the commands of herdr-app 0.1.21
+- 9 are not, with herdr-app 0.1.21
 
 | Rex shortcut | why it is not bound |
 | --- | --- |
@@ -308,12 +308,12 @@ description: every shortcut in the recommended setup, and how to change them
 
 - `rex.bind` in `init.lua` sets keys in the window, sequences included: `rex.bind("ctrl+x>2", "pane.split", { direction = "down" })` splits on <Keys>ctrl-x</Keys> then <Keys>2</Keys>
 - a shifted symbol is written as the key and `shift`, as in Rex: `ctrl+x>shift+=` is <Keys>ctrl-x</Keys> then <Keys>+</Keys>
-- after the first key the window waits for the next one. it still waited after 4 seconds
+- after the first key the window waits for the next one, for at least 4 seconds
 - a second key that nothing is bound to goes to the program in the pane, together with the first. <Keys>esc</Keys> does too; in Rex it cancels the sequence
 - a key for closing a pane, tab, session or the window asks first when Dactyl's own shortcut would. a Lua function that closes one does not ask
 - a key bound to an action Dactyl does not have does nothing. the window says so once, and `rex config check` lists each one with its line
   - new window (`client.window.new`) is one of them, see the table above
-- a key that runs Lua starts a program on each press. that took about 50 ms on the computer it was measured on, and a letter typed in that time reaches the program before what the key sends
+- a key that runs Lua starts a program on each press, which took about 50 ms when measured. a letter typed in that time reaches the pane before what the key sends
 
 ## change a key
 

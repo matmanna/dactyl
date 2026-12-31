@@ -87,7 +87,7 @@ const NAMES = {
     "dactyl-topbar.leader": "Key sequences", "dactyl-topbar.diagnostics": "Diagnostics",
     "dactyl-topbar.install_update": "Install update", "dactyl-topbar.relaunch_idle": "Restart when agents finish",
     "dactyl-toast.dismiss": "Dismiss notification", "mod.clone": "Duplicate a mod", "overlay.close": "Close dialog",
-    "app.welcome": "Welcome", "app.whats_new": "What's new in Herdr", "app.feedback": "Send feedback",
+    "app.welcome": "Welcome", "app.whats_new": "What's new", "app.feedback": "Send feedback",
     "app.check_updates": "Check for updates", "app.download_update": "Download update", "app.update": "Install update",
     "app.update_core": "Update core", "app.reset": "Reset to the default screen", "app.theme": "Change theme",
   },

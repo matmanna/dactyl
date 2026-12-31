@@ -73,13 +73,12 @@ export function Node({
   );
 }
 
-export function Edge({ d, fig, both }: { d: string; fig: string; both?: boolean }) {
+export function Edge({ d, fig }: { d: string; fig: string }) {
   return (
     <path
       d={d}
       className="dx-edge"
       markerEnd={`url(#${fig}-a)`}
-      markerStart={both ? `url(#${fig}-a)` : undefined}
     />
   );
 }
@@ -89,13 +88,5 @@ export function Label({ x, y, children, anchor = 'middle', sub }: { x: number; y
     <text x={x} y={y} textAnchor={anchor} className={`dx-label${sub ? ' dx-sub' : ''}`}>
       {children}
     </text>
-  );
-}
-
-export function Key() {
-  return (
-    <p className="dx-key">
-      <span className="dx-k dx-k-ours" /> dactyl <span className="dx-k" /> herdr or other <span className="dx-k dx-k-later" /> planned, not built
-    </p>
   );
 }

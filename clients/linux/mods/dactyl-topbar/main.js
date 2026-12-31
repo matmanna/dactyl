@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, focused, layoutOptions, settings } from "herdr";
+import { spaces, panes, agents, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, focused, layoutOptions, settings, setWindowTitle } from "herdr";
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
@@ -27,6 +27,7 @@ import { DragHold, openHeld } from "./dactyl-hold.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
+import { useOwnName } from "./names.js";
 
 const DECK_H = 20;
 
@@ -104,6 +105,7 @@ function winButton(t, id, label, action, danger = false) {
 
 export default class DactylTopbar extends View {
   init(_props, cx) {
+    if (!checking()) setWindowTitle("Dactyl");
     forgetPopups();
     repeat(cx, 450, (cx) => {
       const open = switcherOpen();
@@ -136,6 +138,7 @@ export default class DactylTopbar extends View {
     this.tabScroll = ScrollHandle.new();
     watchUserPrograms(cx);
     watchServers(cx);
+    cx.spawn(useOwnName);
     // each of these runs a command at once, which puts off the first drawing of the terminal
     cx.spawn(async (cx) => {
       await cx.sleep(1000);

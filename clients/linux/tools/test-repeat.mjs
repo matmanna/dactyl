@@ -2,12 +2,13 @@
 // the periodic checks of the mods against stand-ins for herdr-app: when they run, and what they start
 import { check, fakeClock, fakeHost, finish } from "./harness.mjs";
 
-const load = fakeHost({ "topbar.js": "mods/dactyl-topbar/main.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js" });
+const load = fakeHost({ "topbar.js": "mods/dactyl-topbar/main.js", "names.js": "mods/dactyl-topbar/names.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js" });
 
 const world = { window: {}, shared: {}, files: {}, ran: [], reads: [], notes: [], options: {} };
 const theme = new Proxy({}, { get: () => "#101010" });
 globalThis.H = {
   theme: () => theme, layoutOptions: () => world.options, layout: () => ({}), settings: () => ({}), themes: () => [], layouts: () => [],
+  setWindowTitle: () => {},
   // the app hands a value back as its own copy, keys sorted
   shared: (k) => (k in world.shared ? JSON.parse(world.shared[k]) : null),
   setShared: (k, v) => {

@@ -15,6 +15,16 @@
       "source": "/showcase",
       "destination": "/",
       "permanent": false
+    },
+    {
+      "source": "/architecture",
+      "destination": "/components",
+      "permanent": false
+    },
+    {
+      "source": "/decisions",
+      "destination": "/components",
+      "permanent": false
     }
   ]
 }

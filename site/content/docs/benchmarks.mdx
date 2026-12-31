@@ -5,7 +5,7 @@ description: Dactyl, Herdr and Rex servers measured on the same machine with the
 
 ## results
 
-medians of 3 runs on an AMD Ryzen 7 7840HS laptop (16 threads, linux 7.2.9-arch1-1), quick mode. lower is better except output rate.
+medians of 3 runs on an AMD Ryzen 7 7840HS (16 threads, linux 7.2.9-arch1-1), quick mode. lower is better except output rate.
 
 | | Dactyl | Herdr | Rex |
 | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ input round trip is measured too but left out above: `send` in Dactyl and Herdr 
 
 ## lua
 
-19 lua programs of our own, medians of 5 runs on one laptop, the runtimes taking turns. ms of wall clock for the whole command, so starting the runtime is counted. lower is better.
+19 lua programs of our own, medians of 5 runs on one computer, the runtimes taking turns. ms of wall clock for the whole command, so starting the runtime is counted. lower is better.
 
 | ms, whole command | luajit | lua5.1 | Dactyl 0.1.0-beta.7 | Dactyl | Rex 1.0.1 | Rex 1.1.0-preview.4 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -126,7 +126,7 @@ to run it again: `bench/lua/run.sh`. `--before PATH` adds a column for an older 
 
 ## blocks
 
-how long a lua block takes to handle one key and redraw. the block is a task board with 4,000 made-up tasks ([tasks.lua](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/examples/tasks.lua)) in a 120x40 pseudo-terminal, on one laptop with luajit 2.1. ms, median with p95 in brackets, lower is better.
+how long a lua block takes to handle one key and redraw. the block is a task board with 4,000 made-up tasks ([tasks.lua](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/examples/tasks.lua)) in a 120x40 pseudo-terminal, on one computer with luajit 2.1. ms, median with p95 in brackets, lower is better.
 
 | | before | same block, now | with the virtual list |
 | --- | --- | --- | --- |
@@ -149,7 +149,7 @@ how long a lua block takes to handle one key and redraw. the block is a task boa
 - on lua 5.1 without a jit, the virtual list column is 0.3 to 4.0 ms
 - memory includes a small python program that stood in for dactyl-core. a block does not start one now, so its own memory is lower than the last two columns say. the suite has since left it out
 - not measured: the time a terminal takes to draw the bytes
-- no Rex column: Rex 1.1.0-preview.4 on the same laptop has no `rex.block_type`, and the public docs index listed no page on writing its blocks (read 2026-12-24), so there is no same block to run
+- no Rex column: Rex 1.1.0-preview.4 on the same computer has no `rex.block_type`, and the public docs index listed no page on writing its blocks (read 2026-12-24), so there is no same block to run
 
 to run them again:
 

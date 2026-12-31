@@ -11,13 +11,13 @@ description: build dactyl-core and run the Dactyl window from a checkout, for de
 
 ## what you need
 
-| need | why | checked here |
-| --- | --- | --- |
-| `herdr-app` on `PATH` | Dactyl's window is herdr-app with its own app home | `herdr-app 0.1.21` |
-| `python3` | the setup scripts merge settings and keys | yes |
-| `dactyl-core` on `PATH`, or `DACTYL_CORE=/path/to/dactyl-core` | the server | `dcore 0.1.27` |
-| rust, zig 0.16 and curl | to build dactyl-core | no |
-| a vulkan driver | herdr-app needs one on linux | no |
+| need | why |
+| --- | --- |
+| `herdr-app` on `PATH`. releases ship 0.1.21 | Dactyl's window is herdr-app with its own app home |
+| `python3` | the setup scripts merge settings and keys |
+| `dactyl-core` on `PATH`, or `DACTYL_CORE=/path/to/dactyl-core` | the server |
+| rust, zig 0.16 and curl | to build dactyl-core |
+| a vulkan driver | herdr-app needs one on linux |
 
 ## 1. build dactyl-core
 
@@ -43,7 +43,7 @@ dactyl-core --version # dcore 0.1.27
 clients/linux/setup/run-dactyl.sh
 ```
 
-what it does, read from the script:
+what it does:
 
 - copies the layouts, themes, mods, shared mod code, icons, the lua and Rex bridge files, `keys.json` and `programs.json` into `~/.herdr-app-dactyl` (or `$DACTYL_APP_HOME`)
 - sets `telemetry` to false in that home's `settings.json`
@@ -55,7 +55,7 @@ what it does, read from the script:
 
 besides the app home, this adds the resume hooks to claude code's and bob's settings (when those exist), starts a user service and links the `dactyl` command.
 
-run during the writing of these docs, into a scratch folder:
+to try it in a scratch folder:
 
 ```sh
 clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
