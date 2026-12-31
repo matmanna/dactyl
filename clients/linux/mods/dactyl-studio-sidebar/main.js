@@ -449,7 +449,7 @@ export default class DactylStudioSidebar extends View {
           .h(folded ? 0 : full).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(inner));
       }
     }
-    if (!list.length && !listComing(machines())) rows.push(asleep(t, needle ? "No matches" : "No sessions yet"));
+    if (!list.length && (needle || !listComing(machines()))) rows.push(asleep(t, needle ? "No matches" : "No sessions yet"));
     // activity replaces the list with one card per reporting agent, grouped by state
     if (activity) this.replies.wake(cx);
     if (activity) rows.splice(0, rows.length, ...activityCards(t, this, undefined, undefined, cx));
