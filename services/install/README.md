@@ -87,6 +87,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
   - it stops when a text or picture of `clients/linux/setup/names.json` is not in a program it changes (`targets`) as often as the table says
   - after raising the version, look at the setup screen and for new texts and pictures with the name or the logo: the check only finds those that moved, and not a text whose last bytes the compiler now keeps elsewhere
+- run every suite on the commit you will tag, and wait for its `full` job: `gh workflow run full.yml --ref <branch>`
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), assembles, signs, deploys this worker and creates a GitHub release
     - `dist` runs `build-dist.sh` and holds no secret. it makes the hc shim, the packages and the apt and dnf repositories, unsigned
