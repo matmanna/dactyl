@@ -21,7 +21,7 @@ _a Rex server's sessions in the Dactyl window_
 - changes on either side follow to the other
   - from the server: sessions, windows and splits that are created, closed, renamed, moved or resized
   - from Dactyl: new tabs and splits (a new shell is moved to the server once nothing runs in it), tab and session names, split sizes, swaps, closing
-- closing a pane ends that terminal in Rex. Dactyl does not ask before closing one pane, here or anywhere else; it asks when a whole session would close
+- closing a pane ends that terminal in Rex. Dactyl asks first when a program is running in it, as for any other pane; settings > closing changes that
 - disconnecting takes the panes out of the window and ends nothing on the server
 - a dropped connection keeps the pane and its last screen, says so on the bottom row, and retries after 1, 2, 4, 8, 15 and then every 30 seconds. Enter retries now
 - after a reconnect the screen and scrollback are drawn again from the server
@@ -111,7 +111,6 @@ revision 57:
 - the bridge asks for 57 and uses whatever the server answers. a 1.0.1 server answered 31
 - plugin blocks are recognised by `terminal` in their flavor's `ui` list from `block_creator.list`, and reached with `block.method`
 - sources: rex server 1.0.1's `rex api describe block.method`, and https://github.com/devlead/Devlead.Rex.Client/pull/22
-- not confirmed on a 1.1 server: `data.connect` on a plugin block's `terminal`, `resize` on a plugin block, and blocks on another host
 
 ## where the protocol comes from
 

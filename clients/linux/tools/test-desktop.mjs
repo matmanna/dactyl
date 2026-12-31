@@ -12,7 +12,7 @@ globalThis.H = {
   exec: async (...a) => { world.ran.push(a); return { code: world.code, stdout: "/run/x", stderr: "" }; },
   window: () => ({ platform: world.platform }), appHome: () => "/a",
 };
-const { openOutside, notifyOutside, canNotifyOutside, noticeArgs, runtimeDir, MAC_OPEN } = await load("dactyl-desktop.js");
+const { openOutside, notifyOutside, testOutside, canNotifyOutside, noticeArgs, runtimeDir, MAC_OPEN } = await load("dactyl-desktop.js");
 const last = () => world.ran.at(-1).slice(0, 2).flat();
 
 await openOutside("https://example.com/a?b");
@@ -20,13 +20,25 @@ check("linux opens with xdg-open", last().join(" ") === "xdg-open https://exampl
 await notifyOutside({ title: "-t", body: "<b>&", level: "error" });
 check("linux shows a notice with its urgency, and markup as text", last().join(" ") === "notify-send --app-name=Dactyl --icon=/a/dactyl/icons/app.png --urgency=critical -- -t &lt;b&gt;&amp;", last());
 check("one with no level has no urgency", !noticeArgs({ title: "t" }).some((a) => a.startsWith("--urgency")));
+const failure = (notice) => testOutside(notice).then(() => null, (e) => e.message);
+check("a test notice that was shown says nothing", (await failure({ title: "t" })) === null && last()[0] === "notify-send", last());
 check("linux needs notify-send", await canNotifyOutside());
 world.code = 1;
 check("and says when it is missing", !(await canNotifyOutside()));
+check("a test notice that failed says so", (await failure({ title: "t" })) !== null);
 
 world.platform = "macos";
-await notifyOutside({ title: "-t", body: 'a "quote" & <b>', level: "error" });
-check("macos passes the text as arguments, not as script", last()[0] === "osascript" && last().slice(-3).join("|") === '--|-t|a "quote" & <b>' && !last().slice(0, -2).join(" ").includes("quote"), last());
+await notifyOutside({ title: "-t", body: 'a "quote" & <b>', level: "error" }, "t1");
+check("macos hands the text and the terminal to a script", last().join("|") === 'sh|/a/mods/dactyl-toast/notify-mac.sh|t1|t1|-t|a "quote" & <b>', last());
+await notifyOutside({ title: "t" });
+check("one that leads nowhere has no terminal", JSON.stringify(last().slice(2)) === '["","","t",""]', last());
+check("it is not waited for", world.ran.at(-1)[2] === undefined);
+world.code = 0;
+check("a test notice on macos is", (await failure({ title: "t", body: "b" })) === null && last().slice(2).join("|") === "--wait|||t|b" && world.ran.at(-1)[2].timeout > 30000, last());
+world.code = 3;
+check("and tells that they are turned off", (await failure({ title: "t" })).includes("System Settings"));
+world.code = 1;
+check("or that it failed", (await failure({ title: "t" })) !== null);
 check("macos can always show one", await canNotifyOutside());
 await openOutside("file:///tmp/a%20b.txt");
 check("a file address is opened as its path", last()[0] === "sh" && last().at(-1) === "/tmp/a b.txt", last());

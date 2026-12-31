@@ -154,7 +154,7 @@ class Person(standins.Profile):
     def __init__(self, folder, out):
         # a space in the name, as many profiles have
         super().__init__(folder / "A Person", URL)
-        self.folder, self.out, self.runs = folder, out, 0
+        self.folder, self.out, self.runs, self.programs = folder, out, 0, set()
         self.env.pop("DC_SESSION")
         self.env.update(HERDR_APP_LOG="info", DO_NOT_TRACK="1")
         (folder / "said").mkdir()
@@ -246,6 +246,23 @@ class Person(standins.Profile):
         root = str(self.folder).lower()
         return [p for p in found if root in f"{p['ExecutablePath']} {p['CommandLine']}".lower()]
 
+    def alive(self, ids):
+        """the ones that run, each with its start time, since windows gives a number out again"""
+        listed = ",".join(str(i) for i in ids)
+        if not listed:
+            return set()
+        each = "ForEach-Object { [string]$_.Id + ' ' + $_.StartTime.Ticks }"
+        return set(self.powershell(f"Get-Process -Id {listed} -ErrorAction SilentlyContinue | {each}; exit 0").splitlines())
+
+    def in_terminals(self):
+        """the programs of the terminals. a shell has no path of the scratch folder, so processes() misses it"""
+        try:
+            now = self.alive([t["pid"] for t in (self.ask("get", x["address"]) for x in self.ask("ls")["terminals"]) if t.get("pid")])
+        except (RuntimeError, OSError, ValueError):
+            now = set()
+        self.programs |= now
+        return now
+
     def windows(self):
         """the window itself has no arguments. the launcher's questions to it are the same program with some"""
         return [p["ProcessId"] for p in self.processes() if (p["CommandLine"] or "").lower().rstrip(' "').endswith("herdr-app.exe")]
@@ -271,6 +288,10 @@ class Person(standins.Profile):
     def quit(self):
         self.app("do", "app.quit")
         return until(lambda: not self.windows(), 30)
+
+    def closes(self):
+        """as quit(), and false when there was no window to close"""
+        return bool(self.windows()) and self.quit()
 
     def picture(self, what, name, *more):
         code, said = self.script(self.folder / "picture.ps1", what, self.out / name, *more)
@@ -315,6 +336,8 @@ class Person(standins.Profile):
         until(lambda: not self.launchers(), 30)
         self.keep_logs()
         self.can_resume()
+        programs = self.in_terminals()
+        print(f"      programs in its terminals: {len(programs)}")
         code, said = self.script(self.share / "uninstall.ps1", "-All", "-Yes")
         print(said, flush=True)
         check("uninstall -All finishes", code == 0, f"exit {code}: {said}")
@@ -327,8 +350,12 @@ class Person(standins.Profile):
         print("      dactyl-core's own state and settings, which stay:", state)
         print("      files of other programs:", [f for f in left if f not in ours][:40])
         check("no other file is left", ours == state, [f for f in ours if f not in state])
-        running = until(lambda: not self.processes(), 20)
-        check("nothing is left running", running, self.processes())
+        self.none_left(programs)
+
+    def none_left(self, programs):
+        ids = [x.split()[0] for x in programs]
+        check("nothing is left running", until(lambda: not self.processes(), 20), self.processes())
+        check("the programs in its terminals have ended", until(lambda: not self.alive(ids) & programs, 20), programs)
 
 
 @contextlib.contextmanager
@@ -436,8 +463,10 @@ def core(p, host, new, old):
         check("another process serves", before != after, (before, after))
         check("the terminal and its screen are there", p.state(terminal) == "live" and p.has_marker(terminal), p.dcore("get", terminal))
     with step(p, "stop"):
+        programs = p.in_terminals()
+        check("its terminals have programs", len(programs) >= 1, p.dcore("ls"))
         p.dcore("server", "stop")
-        check("nothing is left running", until(lambda: not p.processes(), 20), p.processes())
+        p.none_left(programs)
         check("status says it is not running", p.run(p.core / "dactyl-core.exe", "server", "status")[0] != 0)
     with step(p, "uninstall with a terminal running"):
         p.dcore("server", "start")
@@ -533,11 +562,13 @@ def window(p, host, new, old):
             # dactyl-core's own prompt calls this one, and goes on telling the window its folder
             p.dcore("send", terminal, f"$global:__hc_prompt = {{ 'PS ~\\dactyl> ' }}; Set-Location '{p.project}'; Clear-Host")
             until(lambda: p.dcore("read", terminal).strip().startswith("PS ~\\dactyl>"), 20)
-            p.dcore("send", terminal, "git status; git log --oneline --no-merges -5")
+            p.dcore("send", terminal, "git status")
             ready = until(lambda: "On branch main" in p.dcore("read", terminal) and p.dcore("read", terminal).strip().endswith("PS ~\\dactyl>"), 30)
             screen = p.dcore("read", terminal)
             check("a command runs in it", ready, screen)
             check("the terminal names no folder or account of the machine", not re.search(rf"{p.folder.name}|{os.environ['USERNAME']}|[A-Z]:\\", screen, re.I), screen)
+            p.dcore("send", terminal, "git log --oneline --no-merges -5")
+            until(lambda: p.dcore("read", terminal).count("PS ~\\dactyl>") == 3 and p.dcore("read", terminal).strip().endswith("PS ~\\dactyl>"), 30)
             time.sleep(2)
             p.shot("window.png")
         with step(p, "the terminal is drawn"):
@@ -582,7 +613,7 @@ def window(p, host, new, old):
             check("the window reports no errors", p.status()["errors"] == [], p.status())
             p.app("do", "overlay.close")
         with step(p, "close it"):
-            check("it closes", p.quit(), p.windows())
+            check("it closes", p.closes(), p.windows())
             check("its terminal goes on", p.state(terminal) == "live", p.dcore("get", terminal))
     p.stop(p.windows())
     with step(p, "open it again"):
@@ -664,7 +695,7 @@ def setup(p, host, new, old):
         p.open_from_menu()
         status = p.wait_open()
         check("the window finds dactyl-core again", status and status["layout"].startswith("dactyl"), status or p.app("status"))
-        check("it closes", p.quit(), p.windows())
+        check("it closes", p.closes(), p.windows())
     with step(p, "uninstall"):
         p.uninstall()
 
@@ -706,7 +737,7 @@ def update(p, host, new, old):
         check("it opens in Dactyl's layout with no errors", status and status["layout"].startswith("dactyl") and status["errors"] == [], status or p.app("status"))
         time.sleep(3)
         p.shot("updated.png")
-        check("it closes", p.quit(), p.windows())
+        check("it closes", p.closes(), p.windows())
     with step(p, "uninstall"):
         p.stop(p.windows())
         p.uninstall()
@@ -771,7 +802,9 @@ def main():
         finally:
             p.keep_logs()
             try:
+                p.in_terminals()
                 p.stop([x["ProcessId"] for x in p.processes()])
+                p.stop([x.split()[0] for x in p.programs & p.alive([x.split()[0] for x in p.programs])])
             finally:
                 if host:
                     host.server.shutdown()
