@@ -290,9 +290,10 @@ const { openOutside } = await list("dactyl-desktop.js");
 const started = async (target) => { world.ran = []; await openOutside(target); return world.ran.at(-1).slice(0, 2).flat(); };
 eq("a link", await started("https://example.com/a?b=c&d"), ["rundll32", "url.dll,FileProtocolHandler", "https://example.com/a?b=c&d"]);
 eq("a folder is opened, a file is shown in its own", [await started("C:\\work\\shop\\docs"), await started("file:///C:/work/shop/docs/a%20b.txt")], [["explorer", "C:\\work\\shop\\docs"], ["explorer", "/select,", "C:\\work\\shop\\docs\\a b.txt"]]);
-put("C:\\work\\it's, two\\a,b.txt");
-eq("explorer gets quotes around a comma", [(await started("C:\\work\\it's, two\\"))[3], (await started("C:\\work\\it's, two\\a,b.txt"))[3]],
-  ["Start-Process ($env:SystemRoot + '\\explorer.exe') ('' + [char]34 + 'C:\\work\\it''s, two' + [char]34)", "Start-Process ($env:SystemRoot + '\\explorer.exe') ('/select,' + [char]34 + 'C:\\work\\it''s, two\\a,b.txt' + [char]34)"]);
+put("C:\\work\\it's,two\\a,b.txt");
+put("C:\\work\\c, d\\a,b.txt");
+eq("explorer gets quotes around a comma, which exec writes itself when there is a space", [(await started("C:\\work\\it's,two\\"))[3], (await started("C:\\work\\it's,two\\a,b.txt"))[3], await started("C:\\work\\c, d\\a,b.txt")],
+  ["Start-Process ($env:SystemRoot + '\\explorer.exe') ('' + [char]34 + 'C:\\work\\it''s,two' + [char]34)", "Start-Process ($env:SystemRoot + '\\explorer.exe') ('/select,' + [char]34 + 'C:\\work\\it''s,two\\a,b.txt' + [char]34)", ["explorer", "/select,", "C:\\work\\c, d\\a,b.txt"]]);
 eq("nothing else is", await Promise.all(["file://nas/x", "ms-settings:about", "calc.exe"].map((t) => openOutside(t).then(() => "opened", () => "no"))), ["no", "no", "no"]);
 eq("a program's name", await programName(4711), "dactyl-core");
 const { windowsReduced } = await list("dactyl-motion.js");

@@ -31,8 +31,8 @@ async function openOnWindows(target) {
   const path = native(pathOf(target).replace(/^\/(?=[A-Za-z]:)/, ""));
   if (!windowsPath(path)) throw new Error(`Cannot open ${target}`);
   const folder = (await kindOf(path)) === "folder";
-  if (!path.includes(",")) return exec("explorer", folder ? [path] : ["/select,", path]);
-  // explorer ends a path at a comma without quotes, and exec writes quotes only around a space
+  // explorer ends a path at a comma without quotes, and exec writes them only around a space
+  if (!path.includes(",") || path.includes(" ")) return exec("explorer", folder ? [path] : ["/select,", path]);
   const words = `'${folder ? "" : "/select,"}' + [char]34 + ${windowsQuote(path.replace(/\\$/, ""), "powershell")} + [char]34`;
   return exec("powershell", ["-NoProfile", "-Command", `Start-Process ($env:SystemRoot + '\\explorer.exe') (${words})`]);
 }

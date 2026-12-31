@@ -704,9 +704,15 @@ def window(p, host, new, old):
             seen = shown_by(lambda: through_window(files / "plain.txt"), files, files / "plain.txt")
             if right(seen, files):
                 check("a file is selected in its folder", right(seen, files, files / "plain.txt"), seen)
+                # this path has a space nowhere, so nothing puts quotes around it
+                comma = p.folder / "commas/a,b.txt"
+                comma.parent.mkdir()
+                comma.write_text("")
+                direct = shown_by(lambda: subprocess.Popen(["explorer", "/select,", str(comma)], env=p.env), comma.parent, comma)
+                note(f"explorer /select, with a comma in the name and no quotes: {'right' if right(direct, comma.parent, comma) else json.dumps(direct)}")
+                seen = shown_by(lambda: through_window(comma), comma.parent, comma)
+                check("so is one with a comma in its name and no space in its path", right(seen, comma.parent, comma), seen)
                 comma = files / "a,b.txt"
-                direct = shown_by(lambda: subprocess.Popen(["explorer", "/select,", str(comma)], env=p.env), files, comma)
-                note(f"explorer /select, with a comma in the name and no quotes: {'right' if right(direct, files, comma) else json.dumps(direct)}")
                 seen = shown_by(lambda: through_window(comma), files, comma)
                 check("so is one with a comma in its name", right(seen, files, comma), seen)
                 seen = shown_by(lambda: through_window(files / "f, g/h,i.txt"), files / "f, g", files / "f, g/h,i.txt")
