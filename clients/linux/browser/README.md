@@ -41,7 +41,7 @@ _web pages in a pane, next to the terminals that serve them_
     - never the name and password in front of a host
     - no part of the query when the name of one part looks like a credential (`token`, `code`, `sig`, `state`, `auth`...). else without the parts whose value looks like a key, holds another address, or has an `=` or `@`
     - what follows `#` only when it is a plain word or a route such as `#/rooms`
-    - only the site, when the path has something that looks like a key, or comes after a word such as `reset`, `invite`, `share` or `verify`. a uuid, and a commit after `commit` or `blob`, stay
+    - only the site, when the path has something that looks like a key, or comes after a word such as `reset`, `invite`, `login` or `verify`. a uuid, and a commit after `commit` or `blob`, stay
     - of a file only its path
     - it goes by looks, so a short secret under a harmless name is saved
     - this is the list of tabs only. chromium's history, in the kept profile, has whole addresses

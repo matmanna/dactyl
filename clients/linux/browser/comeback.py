@@ -17,15 +17,17 @@ TABS, ROOM = 56, 7900
 FLAGS = ("--pane", "--spare")
 
 NAME = re.compile(r"token|secret|passw|passphrase|credential|api[-_]?key|auth|bearer|private|access[-_]key|sshpass|_pwd"
-                  r"|^(?:state|nonce|hash|invite|invitation|magic|confirmation|signed|policy)$", re.I)
+                  r"|^(?:pw|pswd|otp|ott|confirm|reset|verify|state|nonce|hash|invite|invitation|magic|confirmation|signed|policy)$", re.I)
 KEY = re.compile(r"(?:sk-|[sr]k_live_|gh[pousr]_|github_pat_|glpat-|xox[abps]-|eyJ|AKIA|-----BEGIN)")
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 TURNS = re.compile(r"[A-Za-z][0-9]+[A-Za-z]|[0-9][A-Za-z]+[0-9]")
 LOGIN = re.compile(r"[^:/@]*:[^/@]+@")
 # what comes after one of these in a path lets in whoever has it
-OPENS = {"accept-invitation", "accept-invite", "activate", "activation", "callback", "confirm", "confirm-email", "confirmation", "forgot-password", "invitation", "invitations", "invite", "invites",
-         "join", "magic", "magic-link", "password", "password-reset", "reset", "reset-password", "share", "shared", "shared-invite", "sso", "token",
-         "unsubscribe", "verification", "verify", "verify-email"}
+OPENS = {"accept-invitation", "accept-invite", "activate", "activation", "api-key", "apikey", "callback", "confirm",
+         "confirm-email", "confirmation", "forgot-password", "invitation", "invitations", "invite", "invites",
+         "join", "login", "magic", "magic-link", "one-time", "otp", "password", "password-reset", "reset",
+         "reset-password", "share", "shared", "shared-invite", "sign-in", "signin", "sso", "token", "unlock",
+         "unsubscribe", "verification", "verify", "verify-email", "webhook", "webhooks"}
 COMMITS = {"blame", "blob", "commit", "commits", "compare", "raw", "tree"}
 
 
