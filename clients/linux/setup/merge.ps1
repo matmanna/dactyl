@@ -78,7 +78,7 @@ function Get-Seeds($keys, $herdr) {
     foreach ($s in $herdr.GetEnumerator()) {
         $binds = New-Map
         foreach ($e in $s.Value.GetEnumerator()) {
-            if (-not $own -or ([string]$e.Value).StartsWith("app.zoom_", [StringComparison]::Ordinal)) { $binds[$e.Key] = $e.Value }
+            if (-not $own -or ([string]$e.Value).StartsWith("app.zoom_", [StringComparison]::Ordinal) -or $s.Key.StartsWith("layout:", [StringComparison]::Ordinal)) { $binds[$e.Key] = $e.Value }
         }
         $seeds[$s.Key] = $binds
     }

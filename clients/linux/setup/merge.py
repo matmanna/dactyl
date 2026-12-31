@@ -56,8 +56,8 @@ def herdr_defaults():
 def seeds(keys, herdr):
     """herdr-app writes its own shortcuts only when a home has no keys.json, and ours is made first."""
     own = {"tab.new", "space.new"} & {v for v in keys.get("global", {}).values() if isinstance(v, str)}
-    # zoom keys are added to every home: without them ctrl with + or - does nothing
-    return {scope: {k: v for k, v in binds.items() if not own or v.startswith("app.zoom_")}
+    # zoom keys are added to every home: without them ctrl with + or - does nothing. a layout's keys are Dactyl's own
+    return {scope: {k: v for k, v in binds.items() if not own or v.startswith("app.zoom_") or scope.startswith("layout:")}
             for scope, binds in herdr.items()}
 
 

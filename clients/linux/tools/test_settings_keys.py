@@ -231,6 +231,28 @@ class Keys(Home):
         for layout in DACTYL:
             self.assertNotIn("ctrl-shift-w", after[layout])
 
+    def test_on_a_mac_cmd_w_follows_too(self):
+        now = merge.herdr_defaults
+        with mock.patch.object(sys, "platform", "darwin"):
+            mac = now()
+            then = {scope: binds for scope, binds in mac.items() if not scope.startswith("layout:")}
+            for change, want in ((None, "dactyl-topbar.close"), ("tab.new", None), ("gone", None)):
+                with mock.patch.object(merge, "herdr_defaults", lambda: then):
+                    keys = self.install()
+                self.assertEqual(keys["global"]["cmd-w"], "tab.close")
+                self.assertNotIn("cmd-w", keys["layout:dactyl"])
+                if change == "gone":
+                    del keys["global"]["cmd-w"]
+                elif change:
+                    keys["global"]["cmd-w"] = change
+                self.write(keys)
+                after = self.install()
+                for layout in DACTYL:
+                    self.assertEqual(after[layout].get("cmd-w"), want)
+                    self.assertEqual(after[layout]["cmd-alt-w"], "dactyl-topbar.close_tab")
+                shutil.rmtree(self.home)
+                self.home.mkdir()
+
     def test_a_broken_record_overwrites_nothing(self):
         for broken in ("{", "[1]", '{"global": 3}'):
             keys = self.install()
