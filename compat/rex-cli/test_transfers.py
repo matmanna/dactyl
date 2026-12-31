@@ -57,6 +57,7 @@ exec {shutil.which("dd")} "$@"
 """)
 for name in ("rm", "tar"):
     tool("far/" + name, f"""#!/bin/sh
+while [ -e "{D}/stuck" ]; do sleep 0.2; done
 [ -e "{D}/slow" ] && sleep 0.5
 exec {shutil.which(name)} "$@"
 """)
@@ -119,6 +120,16 @@ def read(path):
 
 def left():
     return [os.path.join(top, n) for top, folders, _ in os.walk(D) for n in folders if n.startswith(".rex-cp.")]
+
+
+def sweeps():
+    """how many programs hold or wait for the lock of a machine"""
+    def holds(pid):
+        try:
+            return any(os.readlink(f"/proc/{pid}/fd/{fd}").startswith(D + "/state/dactyl-rex/transfers/sweep-") for fd in os.listdir(f"/proc/{pid}/fd"))
+        except OSError:
+            return False
+    return sum(holds(pid) for pid in os.listdir("/proc") if pid.isdigit()) if os.path.isdir("/proc") else 1
 
 
 def screen(terminal):
@@ -190,6 +201,8 @@ def slowly(script, **more):
 
 check("a step that takes too long is said, and not tried again", slowly("x", doing="unpacking") == "box: unpacking took longer than 10 minutes there. Copy it in smaller parts"
       and asked == [600], asked)
+asked.clear()
+check("a removal has its own limit", not machinecp.Machine(slow, "box").clean("/srv/" + hidden, transfers.REMOVAL) and asked == [60], asked)
 check("a path with a line break is not typed", transfers.typed(None, None, "t1", ["/srv/a\nb"]) is False)
 record = {"id": "a", "file": D + "/ends/a.json", "state": "running", "pid": 1, "machine": "box", "started_ms": 1, "ended_ms": None}
 put(record["file"], json.dumps(record).encode())
@@ -407,6 +420,21 @@ try:
         check(f"nothing is run on a machine that has the label of one with {'another id' if host else 'none'}", os.path.isdir(kept) and listed()[t["id"]]["stage"] == kept, listed())
     put(t["file"], json.dumps({**now, "stage": kept}).encode())
     check("on the one it was for it is removed", until(lambda: listed()[t["id"]]["stage"] is None, 10) and not os.path.exists(kept), listed())
+
+    # a removal there that does not end
+    kept = f"{D}/farhome/work/{hidden}"
+    os.makedirs(kept, exist_ok=True)
+    flag("stuck", True)
+    put(t["file"], json.dumps({**now, "stage": kept}).encode())
+    other = put(os.path.dirname(t["file"]) + "/other.json", json.dumps({**now, "id": "other", "machine": "elsewhere", "stage": kept}).encode())
+    run("transfers", "ls")
+    check("one machine that does not answer keeps none of the others waiting", until(lambda: listed()["other"].get("tried_ms"), 5) and os.path.isdir(kept), listed())
+    os.unlink(other)
+    for _ in range(3):
+        ended(begin("send", "--to", "~/work", D + "/here/.env"))
+    check("and there is one try at a time", until(lambda: sweeps() == 1, 5), sweeps())
+    flag("stuck", False)
+    check("which goes on", until(lambda: listed()[t["id"]]["stage"] is None, 20) and not os.path.exists(kept), listed())
 
     t = halfway()
     cut()

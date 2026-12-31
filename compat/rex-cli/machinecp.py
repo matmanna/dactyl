@@ -256,12 +256,12 @@ class Machine:
             if self.clean(path):
                 self.holds(None)
 
-    def clean(self, stage):
+    def clean(self, stage, timeout=LONGEST):
         """whether it is gone"""
         try:
             if not OURS.fullmatch(stage):
                 return False
-            self.run(CLEAN, stage)
+            self.run(CLEAN, stage, timeout=timeout)
             return True
         except Exception:
             return False

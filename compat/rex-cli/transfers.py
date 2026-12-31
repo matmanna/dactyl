@@ -7,6 +7,7 @@ import base64
 import contextlib
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import re
@@ -28,6 +29,8 @@ PAUSES = (1, 2, 4, 8, 15, 30)
 KEPT = {"done": 3600, "failed": 86400, "lost": 86400}
 # seconds between two tries to remove what a copy left on a machine
 TRIED = 10
+# seconds one of those tries may take
+REMOVAL = 60
 # the core takes this much for a terminal in one message
 PUT = 8 << 20
 # what a terminal could take as a key, or not take at all
@@ -141,26 +144,28 @@ def there(rex, ctx, record):
 
 
 def sweep(rex, ctx, only=None, now=False):
-    """removes what copies left, in a process of its own. now: also what was tried a moment ago"""
-    def due():
-        return [r for r in map(read, glob.glob(os.path.join(folder(rex), "*.json"))) if r and left(r) and only in (None, r["machine"])
+    """removes what copies left, in a process of its own for each machine. now: also what was tried a moment ago"""
+    def due(machine):
+        return [r for r in map(read, glob.glob(os.path.join(folder(rex), "*.json"))) if r and left(r) and machine in (None, r["machine"])
                 and (now or time.time() - r.get("tried_ms", 0) / 1000 > TRIED)]
 
-    def run(_say, up):
+    def run(name, up):
         up([])
         if not now and not os.environ.get("REX_DCORE"):
             ctx.opts["autostart"] = False
-        with locked(rex, "sweep.lock", now) as mine:
-            for record in due() if mine else ():
-                machine = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=params["timeout"] + 30), record["machine"])
-                if there(rex, ctx, record) and machine.clean(record["stage"]):
+        machine, tried = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=params["timeout"] + 5), name), set()
+        with locked(rex, f"sweep-{hashlib.sha256(name.encode()).hexdigest()[:16]}.lock", False) as mine:
+            # one that is dismissed meanwhile is taken along
+            while mine and (record := next((r for r in due(name) if r["id"] not in tried), None)):
+                tried.add(record["id"])
+                if there(rex, ctx, record) and machine.clean(record["stage"], REMOVAL):
                     change(rex, record["file"], stage=None)
                 else:
                     change(rex, record["file"], tried_ms=int(time.time() * 1000))
 
-    if due():
+    for name in {r["machine"] for r in due(only)}:
         with contextlib.suppress(rex.Fail):
-            rex.in_background(ctx, run)
+            rex.in_background(ctx, lambda _say, up, name=name: run(name, up))
 
 
 def listed(rex):
