@@ -36,10 +36,10 @@ eq("a labelled plugin block is called by its title", paneLabel({ terminal: "t8",
 eq("a rename still wins over the label", paneLabel({ name: "logs", terminal: "t8", program: { name: "sh" }, labels: { "dactyl.block": "Clock" } }), "logs");
 eq("a python program is still Python", paneLabel({ terminal: "t8", title: "Files", program: { key: "python", name: "Python" } }), "Python");
 
-eq("an agent toast is titled by where it is",
-  noticeOf({ title: "Claude Code needs you", body: "web / 1" }, { where: "web", state: "blocked", line: "Needs permission: cargo test" }),
-  { title: "web", body: "Needs permission: cargo test", copy: null });
-eq("a finished agent that said nothing", noticeOf({ title: "x" }, { where: "web", state: "done", line: "" }).body, "Finished");
+eq("an agent toast has its tab, what happened, its project and its message",
+  noticeOf({ title: "Claude Code needs you", body: "web / 1" }, { name: "Login", project: "web", state: "blocked", word: "Needs permission", message: "cargo test" }),
+  { title: "Login", state: "Needs permission", project: "web", body: "cargo test", mark: "blocked", copy: null });
+eq("a tab with its project's name says it once", noticeOf({ title: "x" }, { name: "web", project: "web", state: "done", word: "Finished", message: "" }).project, "");
 eq("an error with nowhere to go can be copied", noticeOf({ title: "t", body: "boom", level: "error" }, null).copy, "boom");
 eq("an error that goes somewhere cannot", noticeOf({ title: "t", body: "boom", level: "error", action: { name: "a" } }, null).copy, null);
 eq("a machine login offers the command", noticeOf({ body: "box needs login; run hc machine login box" }, null).copy, "hc machine login box");

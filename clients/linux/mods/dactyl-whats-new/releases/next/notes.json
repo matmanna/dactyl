@@ -20,6 +20,7 @@
         "label": "Close pane, tab or window"
       }
     },
-    "Ports can be forwarded both ways: the ports button and dactyl forward open a port of an ssh machine here, or a port of this computer there, and one that drops starts again by itself."
+    "Ports can be forwarded both ways: the ports button and dactyl forward open a port of an ssh machine here, or a port of this computer there, and one that drops starts again by itself.",
+    "A notification in the window names the tab and the project on lines of their own and shows what the agent said. A mark tells needs you, finished and failed apart, and at most three show at once."
   ]
 }

@@ -20,7 +20,7 @@ const stubs = {
   "./dactyl-notice.js": `${shared}dactyl-notice.js`,
   "./dactyl-missed.js": `${shared}dactyl-missed.js`,
   "./dactyl-look.js": `${shared}dactyl-look.js`, "./dactyl-desktop.js": `${shared}dactyl-desktop.js`,
-  "./dactyl-icons.js": stub("export const deck = () => {}, paneProgram = () => {}, tabLabel = () => {}, watchUserPrograms = () => {};"),
+  "./dactyl-icons.js": stub("export const tile = () => {}, paneProgram = () => {}, tabLabel = () => {}, watchUserPrograms = () => {};"),
 };
 register(stub(`const stubs = ${JSON.stringify(stubs)};
 export const resolve = (name, context, next) => (stubs[name] ? { url: stubs[name], shortCircuit: true } : next(name, context));`));
