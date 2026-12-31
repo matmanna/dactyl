@@ -10,14 +10,15 @@ const PARTS = {
 export const REVEALS = Object.values(PARTS).map((p) => p.seen);
 
 const chosen = (part, options) => options[PARTS[part].option] ?? PARTS[part].shown;
+export const canReveal = (part, options = layoutOptions()) => chosen(part, options) !== PARTS[part].shown;
 export const barHidden = (options = layoutOptions()) => Boolean(options.bar_hidden && !options.bar_revealed);
 export const headersHidden = (options = layoutOptions()) => options.pane_headers === "hidden" && !options.headers_revealed;
 export const showBar = () => setOption("bar_hidden", false);
 
 export function reveal(part) {
-  const { seen, shown, title } = PARTS[part];
+  const { seen, title } = PARTS[part];
   const options = layoutOptions();
-  if (chosen(part, options) !== shown) return setOption(seen, !options[seen]);
+  if (canReveal(part, options)) return setOption(seen, !options[seen]);
   notify({ title, body: "Settings > Layout has the choice", level: "info", timeout: 4000 });
 }
 

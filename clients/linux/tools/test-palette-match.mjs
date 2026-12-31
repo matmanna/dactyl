@@ -20,7 +20,10 @@ const world = {
     layout: "dactyl",
     "dactyl.blocks": [{ flavor: "dev.dactyl.browser", title: "Browser", about: "Web pages in a pane", plugin: "", settings: [{ label: "Logins" }] }],
     "dactyl.plugins": { plugins: [] },
+    "dactyl.undo": [{}], "dactyl.floats": [{ terminal: "t-p9" }], "dactyl.rex.actions": null,
   },
+  terminals: [{ address: "t-p1", foreground: { name: "dactyl-browser" } }], agents: [{ terminal: "t-p2" }],
+  updates: { app: { ready: "2.0" } }, options: { bar_hidden: true, pane_headers: "hidden" }, groups: '{"of":{"s1":"work"}}',
   names: [], layout: layoutFile, extra: { "machine-add": "{}" },
 };
 const colors = { background: "#111111", chrome: "#111111", foreground: "#eeeeee", accent: "#3355ff" };
@@ -30,6 +33,7 @@ const host = {
   readTextFile: async (path) => {
     const mod = path.match(/^\/a\/mods\/([^/]+)\/mod\.json$/)?.[1];
     if (mod) return world.extra[mod] ?? (mods.includes(mod) ? text(`mods/${mod}/mod.json`) : null);
+    if (path.endsWith("/groups.json")) return world.groups;
     return path.endsWith("/config.toml") ? "" : null;
   },
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; },
@@ -39,13 +43,13 @@ const host = {
     { id: "s3", name: "notes", folder: "/h/notes", tabs: [tab("4", "1", true)] },
   ],
   panes: () => [pane("p1", "1", "node", "/h/code/api", true), pane("p2", "2", "claude", "/h/code/api"), pane("p3", "3", "bash", "/h/code/website"), pane("p4", "4", "bash", "/h/notes")],
-  terminals: () => [], machines: () => [{ name: "" }, { name: "buildbox", layout: "ready" }],
+  terminals: () => world.terminals, machines: () => [{ name: "" }, { name: "buildbox", layout: "ready" }],
   commands: () => world.names.map((name) => ({ name, about: "", args: [] })),
   keys: () => Object.entries(bindings).flatMap(([section, list]) => Object.entries(list).map(([keys, a]) => ({ section, keys, action: typeof a === "string" ? a : JSON.stringify(a) }))),
-  layout: () => world.layout, layoutOptions: () => choices, layouts: () => ["dactyl", "dactyl-glass", "dactyl-frost", "main", "terminals", "win98"],
+  layout: () => world.layout, layoutOptions: () => ({ ...choices, ...world.options }), layouts: () => ["dactyl", "dactyl-glass", "dactyl-frost", "main", "terminals", "win98"],
   theme: () => colors, themes: () => themeNames.map((name) => ({ name, light: /light|milk|mint|fog|dawn/.test(name), colors: name === "dactyl" ? colors : {} })),
-  settings: () => ({ zoom: 1 }), fonts: () => [], telemetry: () => ({ setting: false }), updates: () => null, window: () => ({ platform: "linux" }),
-  checking: () => false, appHome: () => "/a", home: () => "/h", props: () => ({}), focused: () => null, agents: () => [],
+  settings: () => ({ zoom: 1 }), fonts: () => [], telemetry: () => ({ setting: false }), updates: () => world.updates, window: () => ({ platform: "linux" }),
+  checking: () => false, appHome: () => "/a", home: () => "/h", props: () => ({}), focused: () => null, agents: () => world.agents,
 };
 globalThis.H = new Proxy(host, { get: (t, k) => t[k] ?? (() => undefined) });
 
@@ -142,7 +146,7 @@ const cases = [
   ["add remote host", "Add a machine"],
   ["machine", ["Switch session or machine", "Add a machine"]],
   ["buildbox", "New session on buildbox"],
-  ["phone", "Settings: Machines"],
+  ["phone", "Let Rex's apps connect", ["Settings: Machines"]],
   // the window
   ["settings", "Open settings"],
   ["set", "Open settings"],
@@ -165,7 +169,7 @@ const cases = [
   ["shortcut", "Keyboard shortcuts"],
   ["help", "Keyboard shortcuts"],
   ["prefix", "Key sequences"],
-  ["notif", "Settings: Notifications", ["Sounds"]],
+  ["notif", "Settings: Notifications", ["Notify when an agent needs you"]],
   ["sound", "Sounds"],
   ["mute", "Sounds"],
   ["confirm", ["Settings: Closing", "Ask before closing a pane, tab or session"]],
@@ -183,6 +187,15 @@ const cases = [
   ["extension", ["Add plugin", "Settings: Blocks"]],
   ["screenshot", "Screenshot page"],
   ["devtools", "Toggle devtools"],
+  ["resize", ["Resize pane left", "Resize pane right", "Resize pane up", "Resize pane down"]],
+  ["copy on select", "Copy when you select"],
+  ["default shell", "Default shell"],
+  ["remove machine", "Settings: Machines"],
+  ["worktree folder", "Folder for new worktrees"],
+  ["desktop notif", "Desktop notifications"],
+  ["reset settings", "Reset settings"],
+  ["source code", "Source code"],
+  ["more settings", "More settings"],
   ["qqqq", null],
 ];
 
@@ -219,6 +232,23 @@ const spelled = (id) => { const [, name, args] = id.match(/^cmd:([^:]+):(.*)$/);
 const other = ["Welcome: look and layout", "Toggle files and changes panel"];
 eq("and the keyboard settings use the same names", entries.filter((e) => e.id.startsWith("cmd:") && !other.includes(e.title))
   .map((e) => [e.title, nameFor(spelled(e.id)).title]).filter(([a, b]) => a !== b), []);
+
+// rows of the settings screen
+const { SETTING_ROWS } = await load("catalog.js");
+const settingsCode = readdirSync(`${here}mods/dactyl-settings`).filter((f) => f.endsWith(".js")).map((f) => text(`mods/dactyl-settings/${f}`)).join("\n");
+eq("settings rows are in the settings screen by that title", SETTING_ROWS.filter(([, , title]) => !settingsCode.includes(`"${title}"`)).map((r) => r[2]), []);
+eq("and by that id", SETTING_ROWS.map((r) => r[1]).filter((id) => !new RegExp(`"${id}"|\\bid: "${id}"`).test(settingsCode) && !/^(sound_|links_)/.test(id)), []);
+eq("copy and paste show their shortcuts", ["Copy selection", "Paste"].filter((t) => !entries.find((e) => e.title === t)?.key), []);
+
+// commands with nothing to act on
+const busy = { shared: { ...world.shared }, terminals: world.terminals, agents: world.agents, updates: world.updates, options: world.options, groups: world.groups };
+Object.assign(world, { terminals: [], agents: [], updates: null, options: {}, groups: null, shared: { ...world.shared, "dactyl.undo": [], "dactyl.floats": [] } });
+const quiet = (await open()).map((e) => e.title);
+eq("commands with nothing to act on are left out", all.filter((t) => !quiet.includes(t)).sort(), [
+  "Copy page address", "Group menu", "Minimize all floating panes", "Minimize floating pane", "Next agent", "Open page in my own browser", "Pick element", "Previous agent",
+  "Relaunch when idle", "Reload page", "Reveal pane headers", "Reveal the tab bar", "Screenshot full page", "Screenshot page", "Toggle devtools", "Undo close",
+]);
+Object.assign(world, busy);
 
 // leaving Dactyl by accident
 eq("the window's own layouts are not listed", all.filter((t) => /^Layout: (Main|Terminals|Win98)|Next layout|default screen|Back to/.test(t)), []);

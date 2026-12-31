@@ -57,6 +57,7 @@ export const COMMANDS = [
   ["pane.rename", {}, "Rename pane", "pane", [], "name"],
   ...["left", "right", "up", "down"].map((d) => ["pane.go", { direction: d }, `Focus pane ${d}`, "pane", [], "move, go"]),
   ...["left", "right", "up", "down"].map((d) => ["pane.swap", { direction: d }, `Swap pane ${d}`, "pane", [], "move"]),
+  ...["left", "right", "up", "down"].map((d) => ["pane.resize", { direction: d }, `Resize pane ${d}`, "pane", [], "grow, shrink, move border, size"]),
   ["space.new", {}, "New session", "session", ["session"], ""],
   ["space.rename", {}, "Rename session", "session", ["session"], "name"],
   ["space.close", {}, "Close session", "session", ["session", "close"], ""],
@@ -103,6 +104,7 @@ export const LEADS = {
   'cmd:layout.toggle:{"id":"sidebar"}': ["sidebar", "toggle"],
   "cmd:dactyl-topbar.install_update:{}": ["update", "upgrade", "version"],
   "cmd:dactyl-topbar.fullscreen:{}": ["fullscreen"],
+  "cmd:dactyl-topbar.undo_close:{}": ["reopen"],
   'cmd:mod.open:{"name":"dactyl-shortcuts"}': ["keys", "help"],
   'cmd:mod.open:{"name":"machine-add"}': ["ssh", "remote", "host"],
   "block:dev.dactyl.browser": ["browser"],
@@ -127,12 +129,12 @@ export const SECTION_TOPICS = {
   machines: ["machine"],
   about: ["update", "privacy"],
 };
-export const SECTION_WORDS = { machines: ["phone", "mobile"], closing: ["confirm", "ask", "warn"], blocks: ["extension", "addon"] };
+export const SECTION_WORDS = { machines: ["phone", "mobile", "rename machine", "remove machine", "update machine"], closing: ["confirm", "ask", "warn"], blocks: ["extension", "addon"] };
 export const OPTION_WORDS = { ask_close: ["confirm", "warn"], ask_window: ["confirm", "warn"], sidebar: ["sidebar"], pane_fade: ["dim", "inactive"] };
 
 // commands that need a target, are covered by other entries, do nothing on linux or in Dactyl's window, or leave Dactyl
 export const HIDDEN = new Set([
-  "space.move", "space.select", "tab.select", "tab.unsettle", "pane.focus", "pane.resize", "terminal.keep",
+  "space.move", "space.select", "tab.select", "tab.unsettle", "pane.focus", "terminal.keep",
   "terminal.park", "terminal.kill", "terminal.show", "terminal.peek", "terminal.pin", "terminal.select",
   "terminal.adjust_selection", "terminal.send_key", "terminal.right_click", "terminal.paste_image",
   "agent.focus", "agent.select", "layout.set", "layout.toggle", "layout.show", "layout.hide", "layout.resize",
@@ -167,6 +169,42 @@ export const SETTINGS = [
   { key: "sounds.enabled", title: "Sounds", where: "alerts", kind: "toggle", def: true, topics: ["alerts"], words: "mute, audio, alert sounds" },
   { key: "updates", title: "Check for updates daily", where: "updates", kind: "toggle", def: true, off: "off", topics: ["update"], words: "automatic, app updates" },
   { key: "telemetry", title: "Share usage data with the window's maker", where: "privacy", kind: "toggle", def: true, unset: true, topics: ["privacy"], words: "usage data for the window's maker", boost: -10 },
+];
+
+// rows of the settings screen that the palette opens there: section, row, title, words
+export const SETTING_ROWS = [
+  ["appearance", "terminal_colors", "Terminals use the theme's colors", "pywal, palette, ansi, background"],
+  ["terminal", "copy_on_select", "Copy when you select", "clipboard, mouse, copy on select"],
+  ["terminal", "clipboard_write", "Programs can set the clipboard", "osc 52, permission"],
+  ["terminal", "history", "History kept per terminal", "scrollback, lines, buffer, memory"],
+  ["terminal", "restore_screen", "Show the old screen after a restart", "restore, resume, scrollback"],
+  ["terminal", "relaunch", "Start programs again after a restart", "restore, resume, relaunch"],
+  ["terminal", "shell", "Default shell", "bash, zsh, fish"],
+  ["terminal", "worktrees", "Folder for new worktrees", "directory, path, git"],
+  ["terminal", "task_titles", "Name agent tabs after their task", "tab title, rename"],
+  ["terminal", "links_open", "Links that open in a browser pane", "web, url, click, localhost"],
+  ["terminal", "links_new", "Open a new pane when the tab has none", "web links, browser"],
+  ["terminal", "links_program", "Open browser panes with", "web links, program, chrome"],
+  ["notifications", "sound_blocked", "Sound when an agent needs you", "alert, mp3, blocked"],
+  ["notifications", "sound_done", "Sound when an agent finishes", "alert, mp3, finished"],
+  ["notifications", "test_sound", "Test the sound", "alert, audio"],
+  ["notifications", "notify_needs", "Notify when an agent needs you", "notifications, alert, blocked, permission"],
+  ["notifications", "notify_done", "Notify when an agent finishes", "notifications, alert, done"],
+  ["notifications", "notify_desktop", "Desktop notifications", "system, alert, popup"],
+  ["notifications", "notify_window", "Notifications in the window", "toast, popup"],
+  ["notifications", "notify_test", "Test a desktop notification", "alert, system"],
+  ["machines", "rex_apps", "Let Rex's apps connect", "phone, mobile, iphone"],
+  ["agents", "reporter", "Reopen other agents after a restart", "resume, codex, opencode, gemini"],
+  ["about", "whats_new_offer", "Offer what's new after an update", "release notes, changelog, popup"],
+  ["about", "shared_what", "What is shared", "telemetry, privacy"],
+  ["about", "copy_version", "Version details", "copy, bug report, support"],
+  ["about", "copy_debug", "Debug details", "copy, bug report, support"],
+  ["about", "source", "Source code", "github, repository"],
+  ["about", "problem", "Report a problem", "bug, issue, feedback, github"],
+  ["about", "star", "Star Dactyl on GitHub", "support, repository"],
+  ["about", "license", "License", "mit, legal"],
+  ["about", "reset", "Reset settings", "default, restore, factory"],
+  ["about", "herdr", "More settings", "advanced, other layouts"],
 ];
 
 export const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-4 : a === b);
