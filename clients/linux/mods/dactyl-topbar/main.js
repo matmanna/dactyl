@@ -8,7 +8,7 @@ import { deck, deckWidth, Recency, watchUserPrograms, tabLabel, asBlock } from "
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below, placeAt } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
-import { welcomeOnce } from "./dactyl-welcome.js";
+import { welcomeOnce, WelcomeWatch } from "./dactyl-welcome.js";
 import { followOptions } from "./dactyl-arrange.js";
 import { barHidden, settleReveals } from "./dactyl-reveal.js";
 import { watchUpdates } from "./dactyl-update.js";
@@ -126,7 +126,8 @@ export default class DactylTopbar extends View {
     this.colors = new TerminalColors();
     this.slots = new Slots();
     this.hops = new Hops();
-    const first = welcomeOnce();
+    const first = welcomeOnce(cx);
+    this.welcome = new WelcomeWatch();
     this.news = new NewsOffer();
     if (first) {
       watchSystemMotion(cx);
@@ -272,6 +273,7 @@ export default class DactylTopbar extends View {
     this.colors.observe(cx);
     this.keys.observe();
     this.layers.observe(cx);
+    this.welcome.see(cx);
     const options = JSON.stringify([shared("layout"), layoutOptions()]);
     if (options !== this.options && !checking()) {
       this.options = options;

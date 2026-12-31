@@ -5,6 +5,7 @@ import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
 import { blockTitle, folderName, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
 import { repeat } from "./dactyl-repeat.js";
+import { WELCOME } from "./dactyl-welcome.js";
 
 const BASE = "dactyl/icons";
 const HOLD_MS = 1000;
@@ -98,6 +99,8 @@ const BLOCK = { key: "dactyl-block", icon: `${BASE}/marks/lua-block.svg`, tint: 
 
 const WEB = { key: "dactyl-browser", icon: `${BASE}/marks/web-page.svg`, tint: true, tile: "#0F8B8D", color: "#FFFFFF" };
 
+const PAGE = { key: WELCOME, name: "Welcome", icon: "mods/dactyl-welcome/mark.svg", tint: true, tile: "#4F74FF", color: "#FFFFFF" };
+
 // for a moment the window draws a new pane as a shell, before it knows the terminal
 function startingTitle(pane) {
   const s = shared(STARTING);
@@ -106,6 +109,7 @@ function startingTitle(pane) {
 
 // a plugin block's pane runs the plugin's own program, so the pane is read as a block
 export function asBlock(pane) {
+  if (pane?.mod === WELCOME) return { ...pane, name: pane.name || "Welcome", program: PAGE };
   if (!pane?.terminal) return pane;
   const terminal = terminalOf(pane.terminal);
   const page = pageState(terminal);
@@ -376,7 +380,7 @@ export class Recency {
     let blockedId = null;
     let urgency = 9;
     for (const p of panesOfSession) {
-      if (p.mod) continue;
+      if (p.mod && p.mod !== WELCOME) continue;
       const program = paneProgram(p);
       const key = identity(program);
       if (!byId.has(key)) byId.set(key, program);

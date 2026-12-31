@@ -1,14 +1,102 @@
-// setup writes dactyl.first_run into a new app home, so a home that was already in use never sees the welcome
-import { shared, setShared, openOverlay, checking } from "herdr";
+// the welcome page is a pane in a tab of its own. setup writes dactyl.first_run into a new app home, so a home that
+// was already in use only shows it when asked
+import { shared, setShared, openOverlay, checking, run, spaces, panes, machines } from "herdr";
+
+export const WELCOME = "dactyl-welcome";
+// { at, shrink }: the opening is on screen, and since when its picture shrinks
+export const FILM = "dactyl.opening";
+// { top, size }: where the page has its icon, from the top of the pane's content
+export const LAND = "dactyl.welcome.icon";
+// a pane's border and header
+export const HEADER = 33;
+
+const RUN = "dactyl.welcome.run";
+const LONGEST = 6000;
 
 let greeted = false;
 
+const mine = () => panes().filter((p) => p.mod === WELCOME);
+const spaceOf = (pane) => spaces().find((s) => s.tabs.some((t) => t.id === pane.tab));
+
+async function until(cx, test, ms = 5000) {
+  for (let waited = 0; waited < ms; waited += 20) {
+    const got = test();
+    if (got) return got;
+    await cx.sleep(20);
+  }
+  return null;
+}
+
+const ready = (cx) => until(cx, () => machines()[0]?.layout === "ready", 15000);
+
+export function filming() {
+  const film = shared(FILM);
+  return film && Date.now() - film.at < LONGEST ? film : null;
+}
+
+// shows the page that is open, or opens it. a new space comes with a terminal, which goes once the page is there
+export async function openWelcome(cx) {
+  await ready(cx);
+  const [open] = mine();
+  if (open) return void run("pane.focus", { pane: open.pane });
+  let first = null;
+  if (!spaces().length) {
+    run("space.new", {});
+    first = (await until(cx, () => spaces()[0]?.tabs[0]))?.id;
+  }
+  run("tab.new", { name: "Welcome", mod: WELCOME });
+  if (!first) return;
+  if (await until(cx, () => mine().length)) run("tab.close", { id: first, confirmed: true });
+}
+
+// closes the page and shows the space given, or one that is there, or a new terminal
+export async function leaveWelcome(cx, goal) {
+  for (const pane of mine()) {
+    const space = spaceOf(pane);
+    if (!space) continue;
+    const next = spaces().find((s) => s.id === goal) ?? spaces().find((s) => s !== space);
+    const alone = panes().filter((p) => p.tab === pane.tab).length === 1;
+    if (!alone) run("pane.close", { pane: pane.pane });
+    else if (space.tabs.length > 1) {
+      if (goal && next) run("space.select", { id: next.id });
+      run("tab.close", { id: pane.tab, confirmed: true });
+    } else if (next) {
+      run("space.select", { id: next.id });
+      run("space.close", { id: space.id, confirmed: true });
+    } else {
+      run("tab.new", { space: space.id });
+      if (await until(cx, () => spaceOf(pane)?.tabs.length > 1)) run("tab.close", { id: pane.tab, confirmed: true });
+    }
+  }
+}
+
 // true for as long as the first start lasts: switching layouts starts the top bar again
-export function welcomeOnce() {
+export function welcomeOnce(cx) {
   if (greeted) return true;
-  if (checking() || shared("dactyl.first_run") !== true) return false;
+  if (checking()) return false;
+  const again = globalThis.window?.sessionStorage?.getItem(RUN);
+  globalThis.window?.sessionStorage?.setItem(RUN, "1");
+  if (shared("dactyl.first_run") !== true) {
+    // a page that was open when Dactyl was last closed is not carried on with
+    if (!again) cx.spawn(async (cx) => { if (await ready(cx)) await leaveWelcome(cx); });
+    return false;
+  }
   greeted = true;
   setShared("dactyl.first_run", false);
-  openOverlay({ mod: "dactyl-welcome", kind: "dialog", modal: true, width: 1, height: 1, frame: "none" });
+  setShared(LAND, null);
+  setShared(FILM, { at: Date.now() });
+  openOverlay({ mod: "dactyl-opening", kind: "window", frame: "none", width: 1, height: 1, at: { x: 0, y: 0 } });
+  cx.spawn(openWelcome);
   return true;
+}
+
+// closing the page's tab, when it is the last one, would leave an empty window. call see from render
+export class WelcomeWatch {
+  see(cx) {
+    const open = mine().length > 0;
+    if (this.open && !open && !checking()) {
+      cx.timer.after(300, () => { if (!spaces().length) run("space.new", {}); });
+    }
+    this.open = open;
+  }
 }

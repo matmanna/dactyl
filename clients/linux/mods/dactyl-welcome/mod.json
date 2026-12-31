@@ -1,6 +1,6 @@
 {
   "place": "none",
   "title": "Welcome",
-  "focusable": false,
-  "overlay": { "kind": "dialog", "width": 1, "height": 1, "frame": "none" }
+  "focusable": true,
+  "overlay": { "kind": "window", "width": 1, "height": 1, "frame": "none" }
 }
