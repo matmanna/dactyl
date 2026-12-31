@@ -148,7 +148,8 @@ kept["dactyl.transfers"] = [{ ...record, state: "failed", error: "x", stage: "/s
 opened.length = 0;
 view.init({}, { spawn() {} });
 eq("opening the panel reads the list, which tries to remove it", opened.map((o) => o[0]), ['dactyl-topbar.transfer:{"kind":"list"}']);
-kept["dactyl.transfers"] = [{ ...record, done: 50, total: 209715200 }, { ...done, id: "2", total: 5 }, { ...record, id: "3", kind: "get", state: "failed", error: "gone" }];
+kept["dactyl.transfers"] = [{ ...record, done: 50, total: 209720000, size: 209715200 }, { ...done, id: "2", total: 1029, size: 5 }, { ...record, id: "4", kind: "get", done: 1, total: 10 }, { ...record, id: "3", kind: "get", state: "failed", error: "gone" }];
 const drawn = text(view.panel());
-check("the panel lists them", ["0% of 200 MB", "Stop", "Copy path", "Dismiss", "gone", "Downloaded from box"].every((x) => drawn.includes(x)), drawn);
+check("an archive's size is not shown for the files'", !drawn.includes("1.0 KB") && !drawn.includes("10% of"), drawn);
+check("the panel lists them", ["0% of 200 MB", "5 B", "10%", "Stop", "Copy path", "Dismiss", "gone", "Downloaded from box"].every((x) => drawn.includes(x)), drawn);
 finish();

@@ -80,7 +80,8 @@ export default class DactylFiles extends View {
   row(t, r) {
     const id = `fl-${r.id}`;
     const running = r.state === "running";
-    const what = running ? (r.total ? `${percent(r)}% of ${size(r.total)}` : "") : r.state === "done" ? size(r.total) : r.state === "stopped" ? "Stopped" : "Failed";
+    const bytes = r.size ?? null;
+    const what = running ? (r.total ? `${percent(r)}%${bytes === null ? "" : ` of ${size(bytes)}`}` : "") : r.state === "done" ? (bytes === null ? "" : size(bytes)) : r.state === "stopped" ? "Stopped" : "Failed";
     const line = stateLine(r);
     return [
       h_flex().id(id).w_full().h(34).px(10).gap(6).items_center().flex_none().rounded(8)

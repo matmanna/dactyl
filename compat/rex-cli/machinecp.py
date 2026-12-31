@@ -61,7 +61,7 @@ MAKE = 'umask 077; mkdir -- "$1" && echo "*" >"$1/.gitignore" && : >"$1/tar"'
 
 # wc reads the whole file on some systems
 SIZE = r'''
-size() { set -- $(ls -ln "$1"); echo "${5:-0}"; }
+size() { set -- $(ls -lnL "$1"); echo "${5:-0}"; }
 '''
 
 # STAGE OFFSET. a piece sent again takes the place of what the first try left
@@ -136,7 +136,7 @@ for name do
 done
 '''
 
-# STAGE RECURSIVE PATTERN... -> d or f, a name and its archive's size for each thing found. their archives are 1, 2, 3...
+# STAGE RECURSIVE PATTERN... -> d or f, a name, its archive's size and a file's own size for each thing found. their archives are 1, 2, 3...
 GATHER = HOME + SIZE + r'''
 stage=$1 deep=$2
 shift 2
@@ -167,11 +167,11 @@ for f do
   if [ -d "$f" ]; then
     name=$(cd -P "$f" && pwd) && tar -cf "$stage/$n" -C "$f/" . || exit 1
     case $f in */. | */.. | . | .. | */) ;; *) name=$f ;; esac
-    printf 'd\0%s\0%d\0' "${name##*/}" "$(size "$stage/$n")"
+    printf 'd\0%s\0%d\0\0' "${name##*/}" "$(size "$stage/$n")"
   else
     # tar takes a backslash in a name for an escape
     ln -s "$f" "$stage/file" && tar -chf "$stage/$n" -C "$stage" file && rm -f "$stage/file" || exit 1
-    printf 'f\0%s\0%d\0' "${f##*/}" "$(size "$stage/$n")"
+    printf 'f\0%s\0%d\0%d\0' "${f##*/}" "$(size "$stage/$n")" "$(size "$f")"
   fi
 done
 trap - EXIT
@@ -300,12 +300,16 @@ class Sender:
 
 
 def weight(path):
-    """bytes a tar of path takes, about"""
+    """bytes a tar of path takes, about, and those of its files"""
     def one(p):
         st = os.lstat(p)
-        return 1024 + (st.st_size if stat.S_ISREG(st.st_mode) else 0)
+        return st.st_size if stat.S_ISREG(st.st_mode) else 0
     path = os.path.realpath(path)
-    return one(path) + sum(one(os.path.join(top, n)) for top, folders, files in os.walk(path) for n in folders + files)
+    n, size = 1, one(path)
+    for top, folders, files in os.walk(path):
+        n += len(folders) + len(files)
+        size += sum(one(os.path.join(top, name)) for name in folders + files)
+    return 1024 * n + size, size
 
 
 def is_plain(path):
@@ -327,7 +331,7 @@ def owned_by_nobody(member):
 
 
 def upload(machine, sources, dest, progress, keep=False, placing=lambda: None):
-    """progress(text, bytes so far, bytes in all). keep gives a name that is taken there a number instead of
+    """progress(text, archive bytes so far, those in all, bytes of the files or None while they are not known). keep gives a name that is taken there a number instead of
     replacing what has it. placing() is called once nothing may stop the copy any more"""
     folder, name, near = (p.decode("utf-8", "surrogateescape")
                           for p in machine.run(BEGIN, dest, str(len(sources))).split(b"\0")[:3])
@@ -336,10 +340,10 @@ def upload(machine, sources, dest, progress, keep=False, placing=lambda: None):
         if len(set(names)) != len(names):
             raise CopyError("two sources have the same name")
         named(*names)
-        total = sum(weight(src) for src in sources)
+        total, size = map(sum, zip(*map(weight, sources)))
 
         def sent(at):
-            progress(f"{min(at * 100 // max(total, 1), 100)}% sent", min(at, total), total)
+            progress(f"{min(at * 100 // max(total, 1), 100)}% sent", min(at, total), total, size)
 
         out = Sender(machine, stage, sent)
         with tarfile.open(fileobj=out, mode="w|", bufsize=BLOCK, format=tarfile.PAX_FORMAT) as tar:
@@ -351,7 +355,7 @@ def upload(machine, sources, dest, progress, keep=False, placing=lambda: None):
                 out.over = True
                 raise
         out.finish()
-        progress("100% sent", total, total)
+        progress("100% sent", total, total, size)
         machine.repeat(UNPACK, stage, str(out.at), doing="unpacking")
         placing()
         if keep:
@@ -400,13 +404,16 @@ def download(machine, patterns, dest, recursive, progress, keep=False, placing=l
 
 def fetched(machine, stage, patterns, dest, recursive, progress, keep, placing):
     said = [x.decode("utf-8", "surrogateescape") for x in machine.run(GATHER, stage, "1" if recursive else "", *patterns, doing="packing").split(b"\0")[:-1]]
-    found = list(zip(said[::3], said[1::3], map(int, said[2::3])))
+    found = list(zip(said[::4], said[1::4], map(int, said[2::4])))
+    sizes = said[3::4]
     if any(not name or "/" in name or name in (".", "..") for _, name, _ in found):
         raise CopyError(f"{machine.name} named a file that cannot be written here")
     total, pace, before = sum(size for _, _, size in found), Pace(), 0
+    # a folder there is not walked only to know its size
+    known, got_size = sum(map(int, sizes)) if all(sizes) else None, 0
 
     def fetch(n, to):
-        nonlocal before
+        nonlocal before, got_size
         kind, name, size = found[n]
         with tempfile.TemporaryFile(dir=os.path.dirname(to)) as held:
             while held.tell() < size:
@@ -416,12 +423,13 @@ def fetched(machine, stage, patterns, dest, recursive, progress, keep, placing):
                     raise CopyError(f"{machine.name} sent only a part of {name}")
                 pace.took(time.monotonic() - began, len(part) == blocks * BLOCK)
                 held.write(part)
-                progress(f"{name}: {held.tell()} bytes received", before + held.tell(), total)
+                progress(f"{name}: {held.tell()} bytes received", before + held.tell(), total, known)
             before += size
             held.seek(0)
             folder = to if kind == "d" else to + ".d"
             os.mkdir(folder)
             with tarfile.open(fileobj=held, mode="r:") as tar:
+                got_size += sum(member.size for member in tar if member.isreg())
                 tar.extractall(folder, filter=inside())
             if kind == "f":
                 got = os.path.join(folder, "file")
@@ -429,7 +437,9 @@ def fetched(machine, stage, patterns, dest, recursive, progress, keep, placing):
                     raise CopyError(f"{machine.name} sent something else than {name}")
                 os.rename(got, to)
 
-    return put([(name, lambda to, n=n: fetch(n, to)) for n, (_, name, _) in enumerate(found)], dest, keep, placing)
+    made = put([(name, lambda to, n=n: fetch(n, to)) for n, (_, name, _) in enumerate(found)], dest, keep, placing)
+    progress("", total, total, got_size)
+    return made
 
 
 def local(sources, dest):

@@ -190,7 +190,7 @@ try:
     check("it goes on in the background", isinstance(t, dict) and t["state"] == "running" and t["machine"] == "box", t)
     t = ended(t)
     check("a file of 23 MB arrives", t["state"] == "done" and t["paths"] == [WORK + "/data set.bin"] and read(t["paths"][0]) == read(big), t)
-    check("and says how much of it", t["done"] == t["total"] > 23 << 20, t)
+    check("and says how much of it", t["done"] == t["total"] > 23 << 20 and t["size"] == os.path.getsize(big), t)
     again = ended(begin("send", "--to", "~/work", big))
     check("a second one gets a number", again["paths"] == [WORK + "/data set-2.bin"] and len(os.listdir(WORK)) == 2, again)
 
@@ -276,7 +276,9 @@ try:
         for want in ("data set.bin", "data set-2.bin"):
             t = ended(begin("get", "--from", "~/work", "--to", D + "/got", "data set.bin"))
             check(f"a file comes back as {want}", t["paths"] == [f"{D}/got/{want}"] and read(t["paths"][0]) == read(big), t)
+            check("with its own size", t["size"] == os.path.getsize(big), t)
         t = ended(begin("get", "--to", D + "/got", WORK + "/-r site", "~/work/.env"))
+        check("a folder's size is that of its files", t["size"] == 3 and t["total"] > 3, t)
         check("a folder and a file", t["paths"] == [D + "/got/-r site", D + "/got/.env"] and os.readlink(D + "/got/-r site/broken") == "/nowhere", t)
         t = ended(begin("get", "--from", "~/work", "--to", D + "/got", "shut"))
         check("one that may not be written in", t["paths"] == [D + "/got/shut"] and os.stat(D + "/got/shut").st_mode & 0o777 == 0o555 and left() == [], t)

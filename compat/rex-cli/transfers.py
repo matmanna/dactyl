@@ -202,11 +202,11 @@ def start(rex, ctx, opts, record, work):
         record["pid"] = os.getpid()
         last = 0
 
-        def progress(_text, done, total):
+        def progress(_text, done, total, size=None):
             nonlocal last
             if time.monotonic() - last > 0.4 or done == total:
                 last = time.monotonic()
-                record.update(done=done, total=total, waits=None)
+                record.update(done=done, total=total, size=size, waits=None)
                 write(record)
 
         def again(error, tries):
@@ -286,7 +286,7 @@ def start(rex, ctx, opts, record, work):
 def begin(rex, ctx, kind, names, terminal, to):
     ident = uuid.uuid4().hex[:12]
     return {"id": ident, "file": os.path.join(folder(rex), ident + ".json"), "kind": kind, "machine": ctx.machine, "terminal": terminal,
-            "names": names[:3], "count": len(names), "to": to, "state": "running", "done": 0, "total": 0, "waits": None, "error": None,
+            "names": names[:3], "count": len(names), "to": to, "state": "running", "done": 0, "total": 0, "size": None, "waits": None, "error": None,
             "paths": [], "typed": False, "started_ms": int(time.time() * 1000), "ended_ms": None, "pid": None, "stage": None}
 
 
@@ -311,7 +311,7 @@ def put(ctx, terminal, sources, progress):
             data = f.read(PUT + 1)
         paths.append(ctx.core.call("terminal.put", {"terminal": terminal, "name": machinecp.base(src), "data": base64.b64encode(data).decode()}, limit=300)["path"])
         done += len(data)
-        progress("", done, max(total, done))
+        progress("", done, max(total, done), max(total, done))
     return paths
 
 

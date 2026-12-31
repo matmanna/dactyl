@@ -3279,7 +3279,7 @@ def cmd_cp(ctx, opts, pos, command):
             raise Fail(FAILED, f"rex: {src} is not a file or a directory")
 
     def progress(text, *_):
-        if opts.get("progress"):
+        if text and opts.get("progress"):
             sys.stderr.write(shown(text) + "\n")
 
     machine = machinecp.Machine(lambda method, params: ctx.core.call(method, params, limit=params["timeout"] + 30), label)
