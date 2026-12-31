@@ -106,6 +106,9 @@ def downloads():
 
 def typed(rex, ctx, address, paths):
     """types the paths as a drop does. False when the program there would take them for an answer"""
+    # the other machine named them
+    if any(UNTYPED.search(p) for p in paths):
+        return False
     rec = ctx.core.call("terminal.get", {"terminal": address})
     if rec.get("state") != "live":
         return False
@@ -200,6 +203,7 @@ def start(rex, ctx, opts, record, work):
         # an answer is still on its way on the open connection
         closing.append("stopped")
         remove(record["file"])
+        remove(record["file"] + ".new")
         raise Stopped
 
     made = rex.in_background(ctx, run)["forwards"][0]

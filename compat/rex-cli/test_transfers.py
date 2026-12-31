@@ -131,6 +131,7 @@ subprocess.run(["sh", "-c", machinecp.APPEND, "sh", D + "/cut", str(3 << 30)], i
 now = os.stat(D + "/cut/tar")
 check("a piece sent again does not copy what was there", now.st_size == (3 << 30) + 3 and now.st_blocks * 512 < 1 << 20, now)
 shutil.rmtree(D + "/cut")
+check("a path with a line break is not typed", transfers.typed(None, None, "t1", ["/srv/a\nb"]) is False)
 record = {"id": "a", "file": D + "/ends/a.json", "state": "running", "pid": 1, "started_ms": 1, "ended_ms": None}
 put(record["file"], json.dumps(record).encode())
 
