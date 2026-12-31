@@ -406,7 +406,7 @@ export default class DactylWelcome extends View {
         for (const r of source.rows) if (r.state === "ready") r.on = next.includes(r.id);
       };
       const open = (cx) => { this.touched = true; this.go(`from-${source.id}`, cx); };
-      const row = 1 + i;
+      const row = 2 + i;
       const on = can && !this.copying && this.control(`source-${source.id}`, flip, undefined, row);
       const text = working ? `Copying ${working.label.toLowerCase()}` : wrong.length ? wrong.join(". ") : summaryOf(source);
       const choose = this.copying ? null : this.ring(t, this.control(`open-${source.id}`, open, undefined, row),
@@ -421,11 +421,14 @@ export default class DactylWelcome extends View {
           .child(div().text_size(14).line_height("19px").truncate().text_color(wrong.length && !working ? t.failed : t.muted).child(text)))
         .children(choose ? [choose] : []), 8)];
     });
-    const at = 1 + rows.length;
+    const at = 2 + rows.length;
     const buttons = this.copying ? [this.button(t, "fresh", "Start fresh", null, at), this.button(t, "bring", "Bring over", null, at, true)] : this.wrong
       ? [this.button(t, "again", "Try again", (cx) => this.bring(cx), at), this.button(t, "on", "Continue", (cx) => this.go("look", cx), at, true)]
       : [this.button(t, "fresh", "Start fresh", (cx) => { this.touched = true; this.go("look", cx); }, at), this.button(t, "bring", "Bring over", (cx) => this.bring(cx), at, true)];
-    return { icon: true, title: "Bring your setup", gap: 28, blocks: rows, foot: 28, buttons };
+    const names = this.sources.map((s) => s.name);
+    const from = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+    const lead = div().text_size(16).line_height("22px").text_color(t.muted).child(`Your ${from} setup comes with you`);
+    return { icon: true, title: "Bring your setup", gap: 10, blocks: [[22, lead], ...rows], between: 24, foot: 28, buttons };
   }
 
   fromPage(t, width, source) {
