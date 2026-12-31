@@ -1,4 +1,14 @@
 {
+  "highlights": [
+    {
+      "title": "Add your own theme",
+      "text": "Settings > Appearance ends with Add your own. Pick a theme from your Ghostty, or choose the background, text, accent and terminal colors yourself.",
+      "clip": "own-theme.webp",
+      "still": "own-theme-still.webp",
+      "alt": "Add your own opens a list of Ghostty themes, and choosing Harbor Lights changes the window's colors",
+      "seconds": 10.1
+    }
+  ],
   "also": [
     "Pi and oh-my-pi work with nothing to set up: their state shows in the sidebar, each session comes back after a restart, and you can send them text and pictures.",
     "Blocks from Lua files and plugins, such as a board, come back in their pane after a reboot. They became a plain shell before.",
