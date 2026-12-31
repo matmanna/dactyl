@@ -5,7 +5,7 @@ import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, servers, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { LIST, STOP, TAKEN, CORE, parseListing, sessionPorts, hostFor, serverArgument, plainTarget, pickPort, parseForwards, endsOf, stateLine, typedPort, takenPorts, lastLine } from "./ports.js";
+import { LIST, STOP, TAKEN, CORE, parseListing, sessionPorts, hostFor, serverArgument, plainTarget, pickPort, parseForwards, toMachine, endsOf, stateLine, typedPort, takenPorts, lastLine } from "./ports.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { openInBrowser } from "./dactyl-web.js";
@@ -78,6 +78,8 @@ export default class DactylPorts extends View {
     this.forwards = [];
     this.machines = [];
     this.farTaken = new Set();
+    // ports here that a forward was asked for and does not have yet
+    this.asked = new Set();
     this.sending = false;
     this.sendError = "";
     this.input = InputState.new({ placeholder: "5173" });
@@ -180,20 +182,23 @@ export default class DactylPorts extends View {
   async forward(machine, row, cx) {
     const key = `${machine}:${row.port}`;
     if (this.busy.has(key)) return;
+    let port = null;
     this.busy.add(key);
     this.failed.delete(key);
     cx.notify();
     try {
       const listening = await script(TAKEN, [], { timeout: 5000 });
       if (listening.code === 127) throw new Error(lastLine(listening.stderr));
-      const taken = takenPorts(listening.stdout);
+      const taken = new Set([...takenPorts(listening.stdout), ...this.asked]);
       for (const f of this.forwards) if (f.here && f.port) taken.add(f.port);
-      const port = pickPort(row.port, taken);
+      port = pickPort(row.port, taken);
       if (!port) throw new Error("No free port on this computer");
+      this.asked.add(port);
       await this.start(machine, "-L", `${port}:localhost:${row.port}`);
     } catch (e) {
       this.failed.set(key, String(e?.message ?? e));
     }
+    this.asked.delete(port);
     this.busy.delete(key);
     cx.notify();
   }
@@ -201,7 +206,8 @@ export default class DactylPorts extends View {
   async send(cx) {
     const { machine } = session();
     if (!machine || this.sending) return;
-    const port = typedPort(this.input.value());
+    const typed = this.input.value();
+    const port = typedPort(typed);
     this.sendError = port ? "" : "Type a port number, such as 5173";
     this.sending = Boolean(port);
     cx.notify();
@@ -213,7 +219,7 @@ export default class DactylPorts extends View {
       const far = pickPort(port, taken);
       if (!far) throw new Error(`No free port on ${machine}`);
       await this.start(machine, "-R", `${far}:localhost:${port}`);
-      this.input.set_value("");
+      if (this.input.value() === typed) this.input.set_value("");
     } catch (e) {
       this.sendError = String(e?.message ?? e);
     }
@@ -277,7 +283,7 @@ export default class DactylPorts extends View {
     const id = `pt-${row.terminal}-${row.port}`;
     const key = `${machine}:${row.port}`;
     const bound = row.reach === "any" ? "all interfaces" : row.reach === "loopback" ? "" : row.reach;
-    const mine = fwd.find((f) => f.here && f.machine && this.nameOf(f) === machine && f.to === row.port && !OVER.has(f.state));
+    const mine = fwd.find((f) => f.here && f.machine && this.nameOf(f) === machine && f.to === row.port && toMachine(f) && !OVER.has(f.state));
     const el = h_flex().id(id).w_full().h(34).px(10).gap(6).items_center().flex_none().rounded(8)
       .hover((s) => s.bg(t.hover))
       .child(div().w(48).flex_none().text_size(13).font_medium().text_color(t.foreground).child(String(row.port)))

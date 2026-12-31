@@ -58,6 +58,15 @@ await press({ calls: [["on_click", (_e, cx) => pressed.fwd(cx)]] });
 eq("forward asks the dactyl command for a free port here", ran[0], [...cli, "-S", "box", "forward", "new", "--detach", "--json", "-L", "5174:localhost:5173"]);
 eq("and reads the list again", ran[1], [...cli, "forward", "ls", "--json"]);
 
+ran.length = 0;
+view.portRow({}, "box", { port: 5173, terminal: "t", reach: "any" }, []);
+const one = pressed.fwd;
+view.portRow({}, "box", { port: 5174, terminal: "t", reach: "any" }, []);
+const two = pressed.fwd;
+await press({ calls: [["on_click", (_e, cx) => { one(cx); two(cx); }]] });
+eq("two at once get a port each", ran.filter((r) => r.includes("new")).map((r) => r.at(-1)).sort(), ["5174:localhost:5173", "5175:localhost:5174"]);
+pressed.fwd = one;
+
 answer = () => ({ code: 4, stdout: "", stderr: "rex: box: Host key verification failed. Connect to it once with ssh yourself and check its key\n" });
 await press({ calls: [["on_click", (_e, cx) => pressed.fwd(cx)]] });
 eq("ssh's reason is shown", view.failed.get("box:5173"), "box: Host key verification failed. Connect to it once with ssh yourself and check its key");
@@ -72,6 +81,9 @@ view.sendRow({}, "box");
 await press({ calls: [["on_click", (_e, cx) => pressed.go(cx)]] });
 eq("send opens the next free port there", ran[0], [...cli, "-S", "box", "forward", "new", "--detach", "--json", "-R", "3001:localhost:3000"]);
 check("and empties the field", view.input.value() === "" && view.sending === false && view.sendError === "");
+view.input.set_value("3000");
+await press({ calls: [["on_click", (_e, cx) => { pressed.go(cx); view.input.set_value("4000"); }]] });
+eq("a port typed while the last one is on its way stays", view.input.value(), "4000");
 ran.length = 0;
 view.input.set_value("web");
 await press({ calls: [["on_click", (_e, cx) => pressed.go(cx)]] });
@@ -105,6 +117,10 @@ view.forwards = list;
 eq("a forward is known by its machine's address", view.nameOf(list[0]), "box");
 const text = (el) => (typeof el === "string" ? el : Array.isArray(el) ? el.map(text).join(" ") : el?.kids ? text(el.kids) : "");
 check("the port's own row shows where it is open", text(view.portRow({}, "box", { port: 5173, terminal: "t", reach: "any" }, list)).includes("localhost:5174"));
+const elsewhere = parseForwards(JSON.stringify({ forwards: [
+  { forward_id: "forward:4", state: "active", direction: "client -> server", listen: "127.0.0.1:6000", connect: "db.lan:5432", machine: "box", target: "me@box.example:2222" },
+] }));
+check("a port of another host behind the machine is not the machine's own", !text(view.portRow({}, "box", { port: 5432, terminal: "t", reach: "any" }, elsewhere)).includes("localhost:6000"));
 globalThis.H.theme = () => ({});
 const drawn = text(view.panel());
 check("both ends are headed by where they are open", drawn.includes("Open on this computer") && drawn.includes("Open on box") && drawn.includes("all interfaces"), drawn);

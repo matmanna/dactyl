@@ -216,6 +216,9 @@ export function parseForwards(stdout) {
 
 const local = (host) => host === "localhost" || isLoopback(host);
 
+// whether it leads to the machine itself and not to a host behind it
+export const toMachine = (f) => local(splitAddress(f.connect)?.host ?? "");
+
 // what a row says: where the port is open, and where that leads
 export function endsOf(f, machine) {
   const name = (at, port, where) => (port === null ? at : `${where}:${port}`);
