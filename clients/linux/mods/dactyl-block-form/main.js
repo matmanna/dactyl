@@ -10,6 +10,7 @@ import { initialValues, checkValues, choiceName } from "./dactyl-blockform.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
+import { covers } from "./dactyl-tabs.js";
 
 const FRESH = 15000;
 const TYPED = ["text", "path", "json", "integer", "number"];
@@ -145,7 +146,7 @@ export default class DactylBlockForm extends View {
     const { errors, ready } = this.check();
     const last = this.fields.length;
     const turn = (by) => (_e, cx) => { this.focus((this.at + by) % (last + 1)); cx.notify(); };
-    return this.appear.on(shell)
+    return covers(this.appear.on(shell))
       .key_context(CONTEXT)
       .on_action(TABS[0][1], turn(1))
       .on_action(TABS[1][1], turn(last))
