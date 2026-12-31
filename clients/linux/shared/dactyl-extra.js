@@ -7,7 +7,8 @@ import { askClose } from "./dactyl-close.js";
 import { START, JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
 import { removeWorktree, renameWorktree } from "./dactyl-worktree-work.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
-import { layerOf } from "./dactyl-layers.js";
+import { layerOf, asFloats } from "./dactyl-layers.js";
+import { setLayer } from "./dactyl-rexkeys.js";
 import { pageCommand, pageTool } from "./dactyl-web.js";
 
 export const UNDO = "dactyl.undo";
@@ -197,21 +198,15 @@ export class ExtraCommands {
     openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind: "group", target: { id } } });
   }
 
-  apply(plan) {
-    plan.minimize.forEach((t) => this.hide(t));
-    plan.restore.forEach((t) => this.openFloat(t));
-  }
-
-  minimizeFloat() {
-    const list = shared(FLOATS) ?? [];
+  // its own floating panes, and the tab's layers of scripts
+  minimize(choose, cx) {
+    const at = focused();
+    const list = [...(shared(FLOATS) ?? []), ...asFloats(terminals(), at?.tab, at?.terminal)];
     if (!list.length) return say("Floating windows", "No floating pane");
-    this.apply(onePlan(list, focused()?.terminal));
-  }
-
-  minimizeAll() {
-    const list = shared(FLOATS) ?? [];
-    if (!list.length) return say("Floating windows", "No floating pane");
-    this.apply(allPlan(list));
+    const layer = (t) => list.find((f) => f.terminal === t)?.layer;
+    const plan = choose(list, at?.terminal);
+    for (const t of plan.minimize) layer(t) ? setLayer(layer(t), "minimized", cx) : this.hide(t);
+    for (const t of plan.restore) layer(t) ? setLayer(layer(t), "normal", cx) : this.openFloat(t);
   }
 
   worktrees(verb) {
@@ -253,8 +248,8 @@ export class ExtraCommands {
     else if (command === "worktree_delete") this.worktrees("delete");
     else if (command === "worktree_go") cx.spawn((cx) => this.worktreeGo(cx));
     else if (command === "float") this.float();
-    else if (command === "float_min") this.minimizeFloat();
-    else if (command === "float_min_all") this.minimizeAll();
+    else if (command === "float_min") this.minimize(onePlan, cx);
+    else if (command === "float_min_all") this.minimize(allPlan, cx);
     else if (command === "session_menu") this.menu("space");
     else if (command === "tab_menu") this.menu("tab");
     else if (command === "group_menu") this.menu("group");
