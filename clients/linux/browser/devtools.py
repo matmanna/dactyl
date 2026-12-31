@@ -4,6 +4,7 @@ the browser that draws the page also runs its devtools, as one more page of its 
 joins the browser's socket, gets the pictures of that page and sends it the mouse and keys. nothing listens on a port
 """
 import json
+import math
 import os
 import selectors
 import socket
@@ -30,7 +31,7 @@ TOO_OLD = "This browser cannot show its devtools here. A newer version of it can
 ALLOWED = ("Page.enable", "Page.navigate", "Page.reload", "Page.bringToFront", "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck",
            "Page.captureScreenshot", "Page.handleJavaScriptDialog", "Runtime.evaluate", "Input.", "Emulation.")
 
-# run once in each devtools page. its menus and its clipboard are the window's own otherwise, and there is no window
+# run once in each devtools page, and true when it is done. its menus and its clipboard are the window's own otherwise, and there is no window
 SETUP = """(() => {
   if (window.%(name)s) return;
   let last = "";
@@ -38,8 +39,8 @@ SETUP = """(() => {
   host.copyText = function (text) { last = String(text ?? ""); return copy.call(this, text); };
   addEventListener("copy", (e) => { last = e.clipboardData?.getData("text/plain") || last; });
   Object.defineProperty(window, "%(name)s", { value: () => { const text = last; last = ""; return text; } });
-  host.setIsDocked(false, () => {});
   DevToolsAPI.setUseSoftMenu(true);
+  return new Promise((done) => host.setIsDocked(false, () => done(true)));
 })()"""
 
 
@@ -128,7 +129,9 @@ class Devtools:
         self.failed = set()
         self.logs = {}
         self.told = None
-        self.opening = self.used = 0.0
+        # when a pane was asked for that has not joined yet, and the commands that wait for it. a clock can start at zero
+        self.opening, self.waiting = None, []
+        self.used = -math.inf
         self.starting = None
 
     @property
@@ -156,26 +159,35 @@ class Devtools:
         except OSError:
             self.browser.tools.say("Devtools could not be opened")
 
-    def toggle(self):
-        """the answer to the command that opens and closes them"""
+    def toggle(self, reply):
+        """the answer to the command that opens and closes them, None while another one opens them: reply gets it then"""
         if self.on:
             self.close()
             return {"ok": True, "open": False}
-        if time.monotonic() - self.opening < OPENING:
-            return {"ok": False, "why": "devtools are being opened"}
+        if self.opening is not None:
+            self.waiting.append(reply)
+            return None
         self.opening = time.monotonic()
         return {"ok": True, "open": True}
+
+    def settled(self, answer):
+        """the pane that was asked for is there, or is not coming"""
+        self.opening = None
+        waiting, self.waiting = self.waiting, []
+        for reply in waiting:
+            reply(answer)
 
     def join(self, conn):
         """a devtools pane came. False when there is one"""
         if self.on:
             return False
-        self.conn, self.out, self.buf, self.told, self.opening = conn, b"", b"", None, 0.0
+        self.conn, self.out, self.buf, self.told = conn, b"", b"", None
         conn.sendall(b'{"ok": true}\n')
         conn.setblocking(False)
         self.browser.sel.register(conn, selectors.EVENT_READ, self.ready)
         self.browser.hide(False)
         self.browser.redraw = True
+        self.settled({"ok": True, "open": False})
         self.poll(time.monotonic())
         return True
 
@@ -203,8 +215,10 @@ class Devtools:
             proc, self.starting = self.starting, None
             said = proc.communicate()[1].decode("utf-8", "replace").strip().splitlines()
             if proc.returncode and not self.on:
-                self.opening = 0.0
+                self.settled({"ok": False, "why": "devtools did not open"})
                 self.browser.tools.say("Devtools did not open: " + pagetools.readable(said[-1])[:200].removeprefix("Error: ") if said else "Devtools did not open")
+        if self.opening is not None and now - self.opening >= OPENING:
+            self.settled({"ok": False, "why": "devtools did not open"})
         if not self.on:
             for target, log in list(self.logs.items()):
                 if now > log.until:
