@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """rexlayout on documents alone, with no dactyl-core"""
-import os, pty, shutil, signal, sys, tempfile, time
+import os, pty, select, shutil, signal, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -62,15 +62,20 @@ with tempfile.TemporaryDirectory() as folder:
             got = open(said).read() if os.path.exists(said) else ""
             check("%s: %s leaves the terminal running" % (shell, name),
                   got == "rex.ended=%s %s\n" % (code, pid) and os.waitpid(pid, os.WNOHANG) == (0, 0), got)
+            # before the wait: a program on macos does not end while its terminal has output that nobody reads
+            os.close(fd)
             if got:
                 os.kill(pid, signal.SIGKILL)
                 os.waitpid(pid, 0)
                 os.remove(said)
-            os.close(fd)
     pid, fd = hold(shutil.which("sh"), ["sh", "-c", "exit 4"], broken)
     end, got = time.monotonic() + 15, (0, 0)
     while got == (0, 0) and time.monotonic() < end:
-        time.sleep(0.1)
+        time.sleep(0.05)
+        try:
+            select.select([fd], [], [], 0.05)[0] and os.read(fd, 65536)
+        except OSError:
+            pass
         got = os.waitpid(pid, os.WNOHANG)
     check("a program whose end cannot be told ends its terminal", got == (pid, 4 << 8), got)
     os.close(fd)

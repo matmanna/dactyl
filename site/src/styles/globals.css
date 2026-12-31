@@ -92,20 +92,6 @@ html > body[data-scroll-locked] {
   border-radius: 0;
   background: none;
 }
-.dx-faq [role='tablist'] {
-  padding: 0;
-}
-.dx-faq [role='tablist'] ~ [role='tabpanel'] {
-  padding: 12px 0 0;
-  border-radius: 0;
-  background: none;
-}
-.dx-faq div:has(> [role='tablist']) {
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
 
 /* home */
 .dx-hero {

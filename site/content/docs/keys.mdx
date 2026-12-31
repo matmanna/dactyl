@@ -3,10 +3,12 @@ title: keyboard shortcuts
 description: every shortcut in the recommended setup, and how to change them
 ---
 
-- linux bindings. the list is `clients/linux/keys.json` plus herdr-app's own defaults
+- the list is for linux and windows: `clients/linux/keys.json` plus herdr-app's own defaults
+  - on macos Dactyl's own keys are the same, and most of herdr-app's defaults use <Keys>cmd</Keys>: `clients/linux/setup/herdr-keys.macos.json`
   - `install.sh` writes both into `keys.json`. the defaults are copied from herdr-app 0.1.21 into `clients/linux/setup/herdr-keys.json`
   - run `install.sh` again if new tab, new session and close do nothing
 - copy and paste stay <Keys>ctrl-shift-c</Keys> and <Keys>ctrl-shift-v</Keys>
+- <span id="activity" className="scroll-m-28" />the keys for [answering agents](/agents#activity) and <span id="worktrees" className="scroll-m-28" />for [worktrees](/agents#worktrees) are on the agents page
 
 ## window and app
 
@@ -36,7 +38,9 @@ description: every shortcut in the recommended setup, and how to change them
 | <Keys>:</Keys> | themes, layouts and look settings |
 
 - <Keys>up</Keys> and <Keys>down</Keys> move, <Keys>pageup</Keys> and <Keys>pagedown</Keys> move ten rows, <Keys>enter</Keys> runs, <Keys>esc</Keys> closes
-- in a list of values for a setting, <Keys>esc</Keys> goes back to the full list
+- a setting that is on or off flips on <Keys>enter</Keys>, the rest open a list of values; both write `settings.json` in the app home. in that list <Keys>esc</Keys> goes back to the full one
+- other words work too: `text size` finds zoom, and initials do, as `nt` for new tab
+- what you used last ranks higher. that list is kept in `dactyl/palette-recent.json` in the app home
 
 ## sessions
 
@@ -45,7 +49,7 @@ description: every shortcut in the recommended setup, and how to change them
 | new session | <Keys>ctrl-shift-n</Keys> |  |
 | new session on host | <Keys>ctrl-alt-n</Keys> | pick this computer or a remote machine |
 | change session | <Keys>ctrl-shift-k</Keys> |  |
-| worktrees | <Keys>ctrl-alt-g</Keys> | the git worktrees of the folder you are in: open, create, rename, delete |
+| [worktrees](/agents#worktrees) | <Keys>ctrl-alt-g</Keys> | the git worktrees of the folder you are in: open, create, rename, delete |
 | undo close | <Keys>ctrl-alt-shift-t</Keys> | reopens the last closed tab, pane or session, up to 20 back |
 | go to anything | <Keys>ctrl-alt-p</Keys> | the command palette with <Keys>@</Keys> typed: sessions, tabs, panes and machines |
 
@@ -103,29 +107,6 @@ description: every shortcut in the recommended setup, and how to change them
 - each pane reopens in the folder it was in, and agents start again from their command. a terminal that is still running in the core is attached again instead
 - the layout of a tab with several panes is not restored
 - a flagged tab shows the finished dot on its top bar tab and its row in the session list. the session list shows tab rows for sessions with two or more tabs
-
-## worktrees
-
-- lists the repository's worktrees with their uncommitted changes, starting on the one you are in. <Keys>enter</Keys> goes to the worktree's session, or starts one named after the branch
-- type a branch to find it. a branch without a worktree gets one, and a name that does not exist yet becomes a new branch from the commit you are on. spaces turn into dashes
-  - <Keys>ctrl-n</Keys> makes a worktree for exactly the name you typed, when the list also finds others. with nothing typed it asks for the name
-- new worktrees go beside the repository: `~/code/shop` gets `~/code/shop.worktrees/feat-cart` for `feat/cart`
-  - `git config --global dactyl.worktrees ~/worktrees` puts them in `~/worktrees/shop/feat-cart` instead
-  - settings > terminal > folder for new worktrees does the same for every repository; git's setting comes first
-- files git ignores (`.env`, `node_modules`) are not copied. git runs the repository's `post-checkout` hook in a new worktree, which can do that
-- <Keys>ctrl-r</Keys> renames the selected worktree in its row; <Keys>enter</Keys> saves, <Keys>esc</Keys> keeps the old name
-  - the branch gets the new name. so do the folder and the session, when they were named after the branch; ones you named yourself stay
-  - terminals in it keep running. a shell shows the old path until its next `cd`. when another program is running there, it is named and a second <Keys>enter</Keys> renames
-  - a branch that was pushed also takes a second <Keys>enter</Keys>. the remote branch keeps its name and stays the upstream
-  - refused: the main worktree, a locked one, one without a branch or with submodules, a branch checked out in two worktrees, and a name or folder that is taken
-- <Keys>ctrl-d</Keys> says what deleting the selected worktree takes with it, and a second <Keys>ctrl-d</Keys> does it: the folder goes, its session closes and the branch stays
-  - <Keys>ctrl-b</Keys> as the second key deletes the branch too. it is offered when every commit on the branch is also on another branch, a tag or a remote
-  - refused: a worktree with uncommitted changes, a locked one, the main one, the one you are in, one with submodules, and one with commits on no branch
-- new, rename and delete worktree are in the command palette, and can be given keys in settings > keyboard
-- on a remote machine it uses that machine's git
-- from a terminal: `dactyl worktree ls`, `dactyl worktree new feat/cart -- claude`, `dactyl worktree rename feat/cart feat/basket`, `dactyl worktree rm feat/cart`
-  - `rm --branch` deletes the branch too. `rm` also refuses while terminals are in the worktree
-  - `rename` does not ask: it prints the new folder, and says when a remote branch keeps the old name
 
 ## floating panes
 
@@ -221,26 +202,8 @@ description: every shortcut in the recommended setup, and how to change them
 | increase, decrease, reset font size | <Keys>ctrl-=</Keys>, <Keys>ctrl--</Keys>, <Keys>ctrl-0</Keys> | zooms the whole interface, terminal text included, as [rex-rune](https://github.com/shuv1337/rex-rune), an unofficial linux window for Rex, does |
 | toggle sidebar | <Keys>ctrl-shift-b</Keys> | hiding the sidebar moves the tabs into the top bar |
 | toggle toolbar layout | <Keys>ctrl-shift-s</Keys> | Rex has above, left and right; dactyl has above and left |
-| toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | shows activity in the sidebar, or as a popup when the sidebar is hidden, and puts [the keyboard](#activity) in it. press again to leave |
+| toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | shows activity in the sidebar, or as a popup when the sidebar is hidden, and puts [the keyboard](/agents#activity) in it. press again to leave |
 | focus tab filter | <Keys>ctrl-alt-f</Keys> | shows the sidebar and a filter field over the session list. <Keys>enter</Keys> shows the first match, <Keys>esc</Keys> clears it |
-
-## activity
-
-- the selected card shows the keys that work on it
-- a click on an option or on `Reply` does the same as its key
-
-| action | keys | note |
-| --- | --- | --- |
-| move between cards | <Keys>up</Keys> and <Keys>down</Keys>, or <Keys>k</Keys> and <Keys>j</Keys> |  |
-| pick an option | <Keys>1</Keys> to <Keys>9</Keys> | the options are in the agent's own words |
-| approve, deny | <Keys>a</Keys>, <Keys>d</Keys> | for a request for permission: its plain yes and its no |
-| show a long prompt | <Keys>space</Keys> | the options appear once the whole prompt is shown |
-| reply | <Keys>r</Keys> | opens a field in the card. <Keys>enter</Keys> sends, <Keys>shift-enter</Keys> adds a line, <Keys>esc</Keys> cancels |
-| go to the pane | <Keys>enter</Keys> |  |
-| leave | <Keys>esc</Keys> | the keyboard goes back to the terminal |
-
-- after an answer, the next card that waits for you is selected
-- [what each agent can be answered with](/components#answering-agents)
 
 ## zoom
 
@@ -290,8 +253,7 @@ description: every shortcut in the recommended setup, and how to change them
 | quick look | previews files and links on screen | lists them and previews files and folders |
 | relaunch when idle | waits until windows are out of sight | waits until no agent is working |
 
-- 71 of Rex's 80 default shortcuts are bound
-- 9 are not, with herdr-app 0.1.21
+these defaults of Rex are not bound, with herdr-app 0.1.21. the count is in [compare](/compare#feature-by-feature).
 
 | Rex shortcut | why it is not bound |
 | --- | --- |

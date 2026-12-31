@@ -224,7 +224,8 @@ for (const [os, home] of [["linux", "/home/u"], ["macos", "/Users/u"]]) {
     { status: ["env", ["HERDR_APP_HOME=/home/u/app", "herdr-app", "status"]], version: ["herdr-app", ["--version"]], log: ["tail", ["-n", "200", "/home/u/app/app.log"]] });
 }
 const asked = questions("C:\\Users\\O'Neil", "C:\\Users\\O'Neil\\.herdr-app-dactyl");
-eq("on windows the window app is started by its path", [asked.status, asked.version].map(([program, args]) => [program.split("\\").at(-1), ...args]), [["herdr-app.exe", "status"], ["herdr-app.exe", "--version"]]);
+eq("on windows the window app is started by its path", [asked.status, asked.version].map(([program, args]) => [program, args.at(-1)]),
+  ["status", "--version"].map((what) => ["powershell", `& ($env:LOCALAPPDATA + '\\Programs\\dactyl\\app\\herdr-app.exe') ${what}`]));
 eq("on windows the log's end is read by powershell", [asked.log[0], asked.log[1].at(-1).split("; ")[1]],
   ["powershell", "Get-Content -Tail 200 -Encoding UTF8 -LiteralPath 'C:\\Users\\O''Neil\\.herdr-app-dactyl/app.log'"]);
 eq("errors from status", errorsOf('{"errors": ["x", {"y": 1}]}'), ["x", '{"y":1}']);
