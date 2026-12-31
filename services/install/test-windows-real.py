@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """installs, runs, updates and removes the real Dactyl on Windows, in scratch profiles
-  test-windows-real.py <releases> <releases of the version before> <out> [published | core | window | setup | update]...
+  test-windows-real.py <releases> <releases of the version before> <out> [published | core | resume | window | setup | update]...
 both release folders come from build-dist.sh with RELEASES_URL=http://127.0.0.1:8737/releases. out gets pictures and logs.
 for a machine that is thrown away afterwards: it changes the PATH of the account it runs as"""
 import contextlib
@@ -27,6 +27,18 @@ spec.loader.exec_module(standins)
 POWERSHELL, REPO, sha = standins.POWERSHELL, standins.REPO, standins.sha
 PORT = 8737
 URL = f"http://127.0.0.1:{PORT}/releases"
+# reports the command that brings it back (OSC 7577), then goes on running
+RESUME = r"""
+param($say)
+$words = "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath, "again"
+$words = ($words | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) }) -join ","
+$body = "pid=${PID}:time=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()):argv=$words"
+$sum = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("${body}:$env:OSC7577_TOKEN"))
+$mac = -join ($sum | ForEach-Object { $_.ToString("x2") })
+[Console]::Write("$([char]27)]7577;${body}:mac=$mac$([char]7)")
+"$say-" + (6 * 7)
+Start-Sleep 600
+"""
 # fills its terminal with one color, so a drawn terminal can be told from a blank window
 PAINT = '$e = [char]27; while ($true) { [Console]::Write("${e}[48;2;255;0;170m${e}[2J${e}[H"); Start-Sleep 1 }\n'
 # picture.ps1 <screen | window | file> <png> [process id]: takes a picture, or reads one, and measures it
@@ -148,6 +160,7 @@ class Person(standins.Profile):
         (folder / "said").mkdir()
         (folder / "paint.ps1").write_text(PAINT)
         (folder / "picture.ps1").write_text(PICTURE)
+        (folder / "resume.ps1").write_text(RESUME)
         self.log = self.home / "app.log"
         self.project = self.root / "dactyl"
 
@@ -432,6 +445,38 @@ def core(p, host, new, old):
         p.uninstall()
 
 
+def resume(p, host, new, old):
+    with step(p, "install"):
+        code, groups = p.run("whoami", "/groups", "/fo", "csv", "/nh")
+        # an administrator without those rights still has the group in this list
+        check("the user is no administrator", code == 0 and "S-1-5-32-544" not in groups and not ctypes.windll.shell32.IsUserAnAdmin(), groups)
+        version = host.publish(new)
+        p.install(host.site / "install.ps1")
+        installed(p, version)
+    with step(p, "dactyl-core is ended hard with two programs running"):
+        print(p.dcore("server", "start"))
+        keep = "run", "--bg", "--keep", "powershell", "-NoProfile"
+        reports = p.ask(*keep, "-ExecutionPolicy", "Bypass", "-File", p.folder / "resume.ps1", "first")["address"]
+        silent = p.ask(*keep, "-Command", "'silent-' + (6 * 7); Start-Sleep 600")["address"]
+        check("the one that reports how to resume runs", until(lambda: "first-42" in p.dcore("read", reports)), p.dcore("read", reports))
+        check("the one that reports nothing runs", until(lambda: "silent-42" in p.dcore("read", silent)), p.dcore("read", silent))
+        time.sleep(2)
+        was = {t: p.ask("get", t)["pid"] for t in (reports, silent)}
+        p.stop([p.ask("server", "status")["pid"], p.holder()])
+        check("both processes of dactyl-core and both programs are gone", until(lambda: not [x for x in p.processes() if x["ProcessId"] in was.values() or x["Name"].lower() in ("dactyl-core.exe", "dcore.exe")], 20), p.processes())
+    with step(p, "start it again"):
+        print(p.dcore("server", "start"))
+        back = until(lambda: "again-42" in p.dcore("read", reports), 45)
+        check("the first program runs again, by the command it reported", back and p.ask("get", reports)["pid"] != was[reports], p.dcore("read", reports))
+        check("the second terminal is a shell", until(lambda: "PS " in p.dcore("read", silent), 45), p.dcore("read", silent))
+        p.dcore("send", silent, "'shell-' + (6 * 7)")
+        check("which takes a command", until(lambda: "shell-42" in p.dcore("read", silent), 20), p.dcore("read", silent))
+        check("and does not run the second program", "silent-42" not in p.dcore("read", silent) and p.ask("get", silent)["pid"] != was[silent], p.dcore("read", silent))
+        check("dactyl-core wrote its log", [f for f in p.logs() if f.name == "core.log"], p.logs())
+    with step(p, "uninstall with them running"):
+        p.uninstall()
+
+
 def window(p, host, new, old):
     with step(p, "install"):
         version = host.publish(new)
@@ -667,13 +712,49 @@ def update(p, host, new, old):
         p.uninstall()
 
 
-PARTS = {f.__name__: f for f in (published, core, window, setup, update)}
+PARTS = {f.__name__: f for f in (published, core, resume, window, setup, update)}
+
+
+def as_standard_user(name, new, out):
+    """runs one part again as a standard user, who is there only for it. such a user cannot read this account's files"""
+    import windows_user
+
+    shared = pathlib.Path(os.environ["PUBLIC"]) / f"dactyl-{secrets.token_hex(4)}"
+    said, user = shared / "said.txt", None
+    try:
+        with windows_user.made() as user:
+            shared.mkdir()
+            for file in "test-windows-real.py", "test-windows.py", "release-key.pub":
+                shutil.copy(HERE / file, shared)
+            shutil.copytree(new, shared / "new")
+            code = user.run([sys.executable, "-X", "utf8", shared / "test-windows-real.py", shared / "new", shared / "new", "~/out", name], shared, said, 300)
+            text = said.read_bytes().decode(errors="replace")
+            print(text if user.password not in text else "it said the password", flush=True)
+            told = re.findall(r"^passed \d+, failed \d+$", text, re.M)
+            note(f"{name}, as a standard user: {told[-1] if told else 'it did not get to its end'}")
+            check(f"{name} passes as a standard user", code == 0 and told, f"exit {code}")
+            folder = user.profile()
+            if folder and (folder / "out").exists():
+                shutil.copytree(folder / "out", out, dirs_exist_ok=True)
+    finally:
+        if user:
+            check("the user and its profile are gone", not user.left, user.left)
+            files = [f for f in [said, *out.rglob("*")] if f.is_file()]
+            check("no log has its password", not [f for f in files if any(user.password.encode(x) in f.read_bytes() for x in ("utf-8", "utf-16-le"))])
+        shutil.rmtree(shared, ignore_errors=True)
 
 
 def main():
-    new, old, out = (pathlib.Path(a).resolve() for a in sys.argv[1:4])
+    new, old, out = (pathlib.Path(a).expanduser().resolve() for a in sys.argv[1:4])
     names = sys.argv[4:] or list(PARTS)
     for name in names:
+        if name == "resume" and ctypes.windll.shell32.IsUserAnAdmin():
+            print(f"\n==== {name}, as a standard user", flush=True)
+            try:
+                as_standard_user(name, new, out)
+            except Exception as e:
+                check(f"{name} runs as a standard user", False, f"{type(e).__name__}: {e}")
+            continue
         folder = scratch("d")
         (out / name).mkdir(parents=True, exist_ok=True)
         print(f"\n==== {name}", flush=True)
