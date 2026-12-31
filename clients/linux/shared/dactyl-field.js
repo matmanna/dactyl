@@ -10,7 +10,7 @@ const MENU = "DactylFieldMenu";
 const UNDO = "dactyl-field-undo";
 const REDO = "dactyl-field-redo";
 const STEPS = { up: -1, down: 1 };
-// letters typed within this long of each other are one undo step
+// letters typed, or taken back, within this long of each other are one undo step
 const PAUSE = 1000;
 const fields = new WeakMap();
 const mac = () => window()?.platform === "macos";
@@ -38,8 +38,11 @@ function changed(state, cx) {
   const now = state.value();
   if (now === f.text) return;
   if (!f.past.length) bindKeys(cx);
-  if (Date.now() - f.at > PAUSE || !f.past.length) f.past.push(f.text);
+  const by = now.length - f.text.length;
+  const kind = Math.abs(by) > 2 || !by ? null : Math.sign(by);
+  if (Date.now() - f.at > PAUSE || !f.past.length || !kind || kind !== f.kind) f.past.push(f.text);
   f.at = Date.now();
+  f.kind = kind;
   f.future = [];
   f.text = now;
 }
