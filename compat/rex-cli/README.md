@@ -74,7 +74,14 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
 - targets as in rex: a full id, a label, a window position, or the end of an id
 - exit statuses as in rex: 0 ok, 1 failed, 2 bad command line, 3 target not found, 4 server unreachable
 - file copy to and from this machine or another one that dactyl-core knows
-- forwards and `rex open` when the server is this machine
+- `rex open` when the server is this machine
+- port forwards, on this computer or to another machine with `-S HOST`
+  - `forward new -L 8080:localhost:80` opens a port of the machine here, `forward new -R 3000:localhost:3000` opens a port of this computer there. `forward open` and `forward share` do the same for one port
+  - `forward ls` lists them and `forward close` stops them. `--detach`, dactyl's own addition, leaves one running and returns
+  - each is an `ssh` with your own settings and host key check, and without a shared connection (`ControlMaster`). the window's ports button runs the same commands
+  - one that drops starts again by itself, with growing pauses up to a minute. it stops when you close it, or when ssh needs an answer only you can give
+  - on either end a forward asks for 127.0.0.1 only. `-b ADDRESS`, or an address in front of the port, opens more, and says so
+  - the machine needs an ssh server and no dactyl-core. a Herdr Network machine takes `-L` only
 - a command that is not built exits 1 with one line: `rex: the command 'terminfo status' is not supported yet`
 
 ## what is covered
@@ -114,6 +121,9 @@ rex capture -b logs --trim
 rex run -s api --wait -- make test
 rex wait --for 10m logs
 rex ls --json
+rex -S studio forward new --detach -L 8080:localhost:80
+rex -S studio forward share --detach 3000
+rex forward ls
 ```
 
 ## setup
@@ -164,7 +174,7 @@ on windows `dactyl` has only `update`, so it cannot answer for `rex`. with dacty
 
 - python 3 and `dcore` on `PATH`
 - `compat/rex-lua` beside this folder, for the layout code and the lua runner
-- optional: `git` repository for `rex skill --project`, `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open` (on macos `lsof` and `open`, which come with it)
+- optional: `git` repository for `rex skill --project`, `ssh` for forwards to another machine, `herdr-app` for window commands, `ss` for `rex forward open BLOCK`, `xdg-open` for `rex open` (on macos `lsof` and `open`, which come with it)
 
 ## settings
 
@@ -194,5 +204,6 @@ on windows `dactyl` has only `update`, so it cannot answer for `rex`. with dacty
 - `compat/rex-cli/test_fast.py` runs `ls`, `send`, `wait` and `capture` with and without python and compares output, errors, exit status and typed bytes
   - needs a `dcore` built from this tree. `test_fast.py bench` times both
 - `compat/rex-cli/test_agent_pane.py` runs `send-to-agent` and every method of `pane-api` against stand-ins that write down what is typed into them
+- `compat/rex-cli/test_forward.py` runs forwards to another machine against a stand-in `ssh`, then against an `sshd` of its own on 127.0.0.1 with its own keys and settings. without `sshd` it does the first part only
 - the dactyl window is replaced by a stand-in that records the commands it is sent
 - another machine is a second throwaway core reached through a stand-in `ssh`

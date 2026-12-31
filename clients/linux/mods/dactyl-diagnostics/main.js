@@ -1,7 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, exec, appHome, closeOverlay, props, updates, terminals, checking } from "herdr";
-import { questions, sections, tail } from "./report.js";
+import { theme, exec, home, appHome, closeOverlay, props, updates, terminals, checking } from "herdr";
+import { sections, tail } from "./report.js";
+import { questions } from "./dactyl-system.js";
 import { checkUpdate } from "./dactyl-update.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -25,7 +26,7 @@ export default class DactylDiagnostics extends View {
     this.data = null;
     if (checking()) return;
     cx.spawn(async (cx) => {
-      const ask = questions(appHome(), process.platform);
+      const ask = questions(home(), appHome());
       const [status, appVersion, coreVersion, machines, log, own] = await Promise.all([
         out(...ask.status),
         out(...ask.version),

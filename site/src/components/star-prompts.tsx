@@ -9,7 +9,7 @@ import { Mascot } from './mascot';
 
 type Phase = 'off' | 'on' | 'leaving';
 
-const WAIT = 30_000;
+const WAIT = 10_000;
 const NOTE = 'dx-star-note';
 const CARD = 'dx-copy-card';
 const END_NOTE = 'dx-star-note-end';
@@ -30,7 +30,7 @@ function write(store: 'localStorage' | 'sessionStorage', key: string, value: str
 }
 
 function endNote() {
-  write('localStorage', NOTE, 'answered');
+  write('sessionStorage', NOTE, 'answered');
   document.dispatchEvent(new Event(END_NOTE));
 }
 
@@ -74,11 +74,9 @@ export function StarNote() {
 
     const timer = setTimeout(
       () => {
-        const seen = read('localStorage', NOTE);
+        const seen = read('sessionStorage', NOTE);
         if (seen === 'answered' || read('sessionStorage', CARD)) return;
-        if (seen && !read('sessionStorage', NOTE)) return;
         if (!seen) {
-          write('localStorage', NOTE, 'shown');
           write('sessionStorage', NOTE, 'shown');
           track('star note shown');
         }
@@ -99,8 +97,10 @@ export function StarNote() {
     <div className="dx-star" {...motion}>
       <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred('note')}>
         <Star size={20} />
-        <strong>Star Dactyl on GitHub</strong>
-        <span>It helps other people find it.</span>
+        <strong>
+          Star <u>Dactyl on GitHub</u>
+        </strong>
+        <span>Any support is appreciated :)</span>
       </a>
       <button
         type="button"

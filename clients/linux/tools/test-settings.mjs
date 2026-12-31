@@ -9,7 +9,7 @@ writeFileSync(join(out, "package.json"), '{"type":"module"}');
 writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run", "writeTextFile", "window"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
-for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js", "dactyl-command.js", "dactyl-desktop.js"]) copy(`${here}shared/${f}`, f);
+for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js", "dactyl-command.js", "dactyl-desktop.js", "dactyl-host.js", "dactyl-paths.js"]) copy(`${here}shared/${f}`, f);
 for (const f of ["model.js", "rows-terminal.js", "system.js", "rows-behavior.js"]) copy(`${here}mods/dactyl-settings/${f}`, f);
 
 let bad = 0;
@@ -107,9 +107,11 @@ const sets = [];
 const active = Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, v.default]));
 behaviorRows((section, id, title, control, more) => made.push({ section, id, title, ...control, ...more }), specs, active, (_cx, id, v) => sets.push([id, v]));
 check("every behavior row has a layout option and a section", made.filter((r) => !r.title || !o.SECTIONS.some(([s]) => s === r.section)).map((r) => r.id), []);
-check("the rows", made.map((r) => r.id), ["pane_headers", "tab_numbers", "tab_icons", "tabs_fill", "pane_fade", "pane_outline", "ask_close", "ask_window"]);
-check("defaults are what the window did before", made.map((r) => r.value), ["always", false, true, false, "light", false, "running", "shortcut"]);
-made[1].set({}, true);
+check("the rows", made.map((r) => r.id), ["bar_hidden", "pane_headers", "tab_numbers", "tab_icons", "tabs_fill", "pane_fade", "pane_outline", "ask_close", "ask_window"]);
+check("defaults are what the window did before", made.map((r) => r.value), [false, "always", false, true, false, "light", false, "running", "shortcut"]);
+const noted = (win) => { let note; behaviorRows((_s, id, _t, _c, more) => { if (id === "bar_hidden") note = more.note; }, specs, active, () => {}, win); return note; };
+check("hiding the bar says what goes with it only where the bar has the window's buttons", [Boolean(noted({ buttons: true })), noted({ buttons: false }), noted()], [true, undefined, undefined]);
+made[2].set({}, true);
 check("a row writes its option", sets, [["tab_numbers", true]]);
 const main = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
 const own = main.children[1].children[1].children[1].children[0];

@@ -19,7 +19,7 @@ const stubs = {
 };
 for (const [name, text] of Object.entries(stubs)) writeFileSync(join(out, `${name}.js`), text);
 const copy = (from) => writeFileSync(join(out, from.split("/").pop()), readFileSync(here + from, "utf8").replace(/from "(herdr|gpui-kit|gpui-base)";/g, 'from "./$1.js";'));
-for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-close.js", "shared/dactyl-bar.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-desktop.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
+for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-close.js", "shared/dactyl-bar.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-desktop.js", "shared/dactyl-host.js", "shared/dactyl-paths.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
   "mods/dactyl-settings/keys-panel.js"]) copy(f);
 copy("mods/dactyl-palette/catalog.js");
 const load = (name) => import(join(out, name));
@@ -84,10 +84,10 @@ const zoom = m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-alt-
 eq("an added key is written", zoom.global["ctrl-alt-9"], "pane.zoom");
 eq("and the others stay", find("Zoom pane", zoom).keys, ["ctrl-shift-z", "ctrl-shift-enter", "ctrl-alt-9"]);
 eq("the row is marked changed", find("Zoom pane", zoom).changed, true);
-const tab = m.assign(fresh(), defaults, "dactyl", find("Close tab"), "ctrl-alt-8", "ctrl-shift-w");
+const tab = m.assign(fresh(), defaults, "dactyl", find("Close tab"), "ctrl-alt-8", "ctrl-alt-w");
 eq("a layout's action is written to every dactyl layout", ["dactyl", "dactyl-glass", "dactyl-frost"].map((l) => run(tab, "ctrl-alt-8", l)),
   Array(3).fill("dactyl-topbar.close_tab"));
-eq("the replaced key is gone everywhere", [run(tab, "ctrl-shift-w"), tab.global["ctrl-shift-w"]], [null, undefined]);
+eq("the replaced key is gone everywhere", [run(tab, "ctrl-alt-w"), tab.global["ctrl-alt-w"]], [null, undefined]);
 eq("the other action is named", m.owner(fresh(), "dactyl", "ctrl-shift-t", find("Zoom pane").id), "New tab");
 const moved = m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-shift-t");
 eq("moving a key leaves it on one action", [find("Zoom pane", moved).keys.includes("ctrl-shift-t"), find("New tab", moved).keys], [true, []]);

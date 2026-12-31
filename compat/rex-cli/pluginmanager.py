@@ -411,7 +411,7 @@ def lines(found, blocks=True):
     if gone:
         out.append("not installed: %s%s" % (names(gone, "name"), ". see " + found["readme"] if found["readme"] else ""))
     if found["build"]:
-        out.append("has a build or install step that dactyl does not run: " + ", ".join(found["build"]))
+        out.append("has a build or install step, which dactyl runs only when you give its command: " + ", ".join(found["build"]))
     if found["mac_only"]:
         out.append("made for macos only: " + ", ".join(found["mac_only"]))
     for m in found["missing"]:
@@ -523,7 +523,47 @@ def is_on(name):
     return (wishes().get(name) or {}).get("enabled") is True
 
 
-def put_in_place(source, stage):
+def build_step(rex, source, stage, found, kept):
+    """the command a person gave to build a plugin with, run once they said yes to it. kept is the one from before"""
+    if not (found["build"] or kept):
+        return None
+    if kept:
+        command = kept
+    else:
+        sys.stderr.write("build command, as its readme gives it (empty for none): ")
+        sys.stderr.flush()
+        command = sys.stdin.readline().strip()
+    if not command:
+        return None
+    if len(command) > 1000 or not command.isprintable():
+        raise Stop("a build command is one line of plain text")
+    where = os.path.join(stage, source.sub or "")
+    rex.emit("build step: " + command)
+    rex.emit("it runs in a new copy of the plugin's folder, with your full access")
+    if not ask("run it?", False):
+        if kept:
+            raise Stop("the plugin was built with that command, so it is left as it is")
+        return None
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    code = subprocess.run(["sh", "-c", command], cwd=where, env=env, stdin=subprocess.DEVNULL).returncode
+    if code:
+        raise Stop("the build step ended with code %d, so nothing was changed" % code)
+    hide_built(stage)
+    return command
+
+
+def hide_built(folder):
+    """what a build made or changed is not the person's own change, which would stop the next update"""
+    made = git(["ls-files", "-z", "--others", "--exclude-standard", "--directory"], folder).split(b"\0")
+    changed = [n for n in git(["ls-files", "-z", "--modified"], folder).split(b"\0") if n]
+    if changed:
+        git(["update-index", "--skip-worktree", "--", *changed], folder)
+    os.makedirs(os.path.join(folder, ".git", "info"), exist_ok=True)
+    with open(os.path.join(folder, ".git", "info", "exclude"), "ab") as f:
+        f.writelines(b"/" + re.sub(rb"([\\*?\[\]!# ])", rb"\\\1", n) + b"\n" for n in made if n and b"\n" not in n)
+
+
+def put_in_place(source, stage, build=None):
     """moves a checked out plugin to its folder and writes where it came from"""
     name = source.name
     place = store.folder(name)
@@ -533,7 +573,7 @@ def put_in_place(source, stage):
         os.rename(place, old)
     os.rename(stage, place)
     shutil.rmtree(old, ignore_errors=True)
-    save(name, lock={"source": source.url, "ref": source.ref, "path": source.sub or None, "commit": source.commit})
+    save(name, lock={"source": source.url, "ref": source.ref, "path": source.sub or None, "commit": source.commit, "build": build})
 
 
 # ---- plugins that rex's own managers keep
@@ -693,8 +733,13 @@ def add(rex, opts, text):
                 raise Stop("nothing was added")
             elif found["needs"]:
                 on = False
+        build = lock[same].get("build") if same else None
+        if terminal() and not opts.get("yes") and not opts.get("json"):
+            build = build_step(rex, source, stage, found, build)
+        elif build and not opts.get("json"):
+            rex.emit("not built. it was built with `%s` before, and only a terminal without --yes asks to run that" % build)
         with plugins.locked("plugin-manager"):
-            put_in_place(source, stage)
+            put_in_place(source, stage, build)
             new, error = turn(source.name, on)
     outcome(rex, opts, source.name, found, on, new, error)
 
@@ -741,8 +786,12 @@ def update(rex, opts, name, entry):
                 go = ask("update?", not found["mac_only"])
         new, error, on = None, None, wish.get("enabled") is True
         if go:
+            build = entry.get("build")
+            if build and (opts.get("yes") or opts.get("json") or not terminal()):
+                raise Stop("%s was built with `%s`. dactyl plugin update %s, in a terminal and without --yes, asks before it runs that again" % (name, build, name))
+            build = build_step(rex, source, stage, found, build) if build else None
             with plugins.locked("plugin-manager"):
-                put_in_place(source, stage)
+                put_in_place(source, stage, build)
                 new, error = turn(name, on)
     if error == NEEDS_LUA:
         error = None
