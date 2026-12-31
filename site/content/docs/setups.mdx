@@ -32,7 +32,7 @@ curl -fsSL https://get.dactyl.fly | sh
 dactyl update             # later
 ```
 
-- those lines are for linux. the ones for macos and windows are in [install](/#install)
+- those lines are for linux and macos. on macos `Dactyl.app` is in the Applications folder of your home. the line for windows is in [install](/#install)
 - debian, ubuntu, fedora and nix have [packages](/#install). those are updated by apt, dnf or nix, and `dactyl update` says how
 - on nixos or with home-manager there is [a module](https://github.com/matmanna/dactyl#install)
 - on arch, use the one-line install. there is no AUR package
@@ -82,7 +82,7 @@ dactyl-core machine ls
 what works
 
 - sessions, tabs and splits there, which keep running when you disconnect. `machine ls` warns when they would stop at logout
-- [worktrees](/agents#worktrees) with that computer's git, and [ports](#ports) forwarded from it
+- [worktrees](/agents#worktrees) with that computer's git, and [ports](#ports) forwarded both ways
 
 what does not
 
@@ -93,12 +93,28 @@ more: [machines](https://github.com/matmanna/dactyl/blob/main/core/docs/machines
 
 ### ports
 
-the plug button in the top bar, or `Ports` in the command palette, lists the tcp ports the session's terminals listen on, the focused pane's first. a port can be opened in the [browser pane](/browser#links), copied, or forwarded from another computer.
+the plug button in the top bar, or `Ports` in the command palette, lists the tcp ports the session's terminals listen on, the focused pane's first. a port can be opened in the [browser pane](/browser#links) or copied. between this computer and an ssh machine, ports can be forwarded both ways.
 
-- a port there forwards to `127.0.0.1` here: `ssh -N -L` for an ssh machine, `dcore forward` for a network machine
-- nothing forwards the other way, from here to the other computer
-- stop ends only a forward that this list started
-- on linux the ports are found with `ss -ltnp` on the session's machine, matched to a terminal through the process tree
+- `Forward` on a port of that machine opens it here. `Send` takes the number of a port here and opens it there
+  - it is opened on `127.0.0.1` only, with the same number when that is free and not below 1024, else another one
+  - a Herdr Network machine takes only the first kind, and a machine reached with a command of its own takes neither
+- `Stop` ends a forward. the list also has the ones started with `dactyl forward`
+- a forward that drops starts again by itself on the same port. it stops when ssh needs an answer from you, such as a password or an unknown host key
+- windows has no ports list yet. on linux the ports are found with `ss -ltnp` on the session's machine, matched to a terminal through the process tree
+
+the same from a terminal, on linux and macos:
+
+```sh
+dactyl -S box forward open --detach 5173    # box's port 5173, here
+dactyl -S box forward share --detach 3000   # this computer's port 3000, on box
+dactyl forward ls
+dactyl forward close --all
+```
+
+- `box` is a machine from `dactyl hosts list`. `ssh://user@host` works too, and needs only an ssh server there
+- `open` also opens the address with your desktop's default app. `--url-only` leaves that out
+- without `-p PORT` both take a free port, and print it. `forward new -L 8080:localhost:80` and `-R 3000:localhost:3000` name both ends
+- without `--detach` it runs until <Keys>ctrl-c</Keys>
 
 ### a computer without dactyl-core
 

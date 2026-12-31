@@ -18,6 +18,7 @@ start any of them in a terminal, as you would elsewhere. what Dactyl adds depend
 
 - the state comes from the program itself, over `OSC 7501`. Dactyl does not guess it from the screen; only [Bob's hook](#bob-hook) looks there, for a request for approval
 - on windows the hooks, the background reporter and `dactyl prompts` are missing, so an agent's state shows and its session comes back only when the agent reports that itself
+  - nothing comes back there while dactyl-core runs with administrator rights. without them, programs do
 - [answering agents](#answering-agents) has a table of what each one takes
 
 ## what the states look like
@@ -166,7 +167,7 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
   - <Keys>ctrl-b</Keys> as the second key deletes the branch too. it is offered when every commit on the branch is also on another branch, a tag or a remote
   - refused: a worktree with uncommitted changes, a locked one, the main one, the one you are in, one with submodules, and one with commits on no branch
 - new, rename and delete worktree are in the command palette, and can be given keys in settings > keyboard
-- on a remote machine it uses that machine's git
+- on a remote machine it uses that machine's git. on windows it needs git 2.45 or newer
 - from a terminal: `dactyl worktree ls`, `dactyl worktree new feat/cart -- claude`, `dactyl worktree rename feat/cart feat/basket`, `dactyl worktree rm feat/cart`
   - `rm --branch` deletes the branch too. `rm` also refuses while terminals are in the worktree
   - `rename` does not ask: it prints the new folder, and says when a remote branch keeps the old name
