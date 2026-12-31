@@ -4,6 +4,7 @@ import { props, closeOverlay, theme, themes, run, spaces, panes, settings, share
 import { findSetups, bringOver } from "./dactyl-bring.js";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { paletteOf } from "./dactyl-look.js";
+import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme } from "./dactyl-own-theme.js";
 import { reduced } from "./dactyl-motion.js";
 import { behind } from "./dactyl-repeat.js";
 import { indicator } from "./dactyl-status.js";
@@ -11,9 +12,6 @@ import { shownTheme, storedThemes, wear } from "./dactyl-wear.js";
 import { WELCOME, LAND, filming, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
 import { sourcesOf, ready, away, summaryOf, planOf, progressOf, chosen } from "./bring.js";
 import { cardsOf, nameOf, REX } from "./cards.js";
-
-// the panel that adds a theme of one's own
-const ADD = "dactyl-own-theme";
 
 const SIDEBAR = [["hidden", "Hidden"], ["left", "Left"], ["right", "Right"]];
 const BAR = [["top", "Top"], ["bottom", "Bottom"]];
@@ -54,7 +52,7 @@ export default class DactylWelcome extends View {
     this.size = null;
     this.handle.focus();
     cx.spawn(async (cx) => {
-      this.canAdd = (await readTextFile(`${appHome()}/mods/${ADD}/mod.json`).catch(() => null)) !== null;
+      this.canAdd = canAddTheme() && (await readTextFile(`${appHome()}/mods/dactyl-own-theme/mod.json`).catch(() => null)) !== null;
       cx.notify();
     });
     cx.spawn((cx) => this.search(cx));
@@ -381,12 +379,11 @@ export default class DactylWelcome extends View {
       .children(this.cards.map((_c, i) => this.card(t, i, picked)));
     const strip = h_flex().w(w).flex_none().gap(14).items_start().child(this.ring(t, onCards, div().w(cardsW).flex_none().child(cards), 12));
     if (this.canAdd) {
-      const add = (cx) => { this.touched = true; run("mod.open", { name: ADD }); cx.notify(); };
+      const add = (cx) => { this.touched = true; openOwnTheme(); cx.notify(); };
       const on = this.control("add", add, undefined, 1);
-      strip.child(this.ring(t, on, v_flex().id("welcome-add").w(ADD_W).h(96).flex_none().rounded(12).border(1).border_dashed().border_color(t.dim).items_center().justify_center().gap(8).cursor_pointer()
-        .text_color(t.muted).hover((s) => s.text_color(t.foreground).bg(wash(t, "0A"))).on_click((_e, cx) => add(cx))
-        .child(svg("mods/dactyl-welcome/plus.svg").size(18))
-        .child(div().text_size(13).font_medium().child("Add your own")), 12));
+      strip.child(v_flex().id("welcome-add").w(ADD_W).flex_none().gap(10).items_center().cursor_pointer().on_click((_e, cx) => add(cx))
+        .child(this.ring(t, on, div().w_full().child(addPicture(t).h(96).rounded(12).hover((h) => h.bg(wash(t, "0A")))), 12))
+        .child(div().text_size(13).line_height("18px").text_color(t.muted).child(ADD_YOUR_OWN)));
     }
     const opts = layoutOptions();
     const settingsRows = [

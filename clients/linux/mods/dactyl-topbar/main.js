@@ -8,7 +8,7 @@ import { deck, deckWidth, Recency, watchUserPrograms, tabLabel, asBlock } from "
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below, placeAt } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
-import { welcomeOnce, WelcomeWatch } from "./dactyl-welcome.js";
+import { welcomeOnce, WelcomeWatch, covered } from "./dactyl-welcome.js";
 import { followOptions } from "./dactyl-arrange.js";
 import { barHidden, settleReveals } from "./dactyl-reveal.js";
 import { watchUpdates } from "./dactyl-update.js";
@@ -536,6 +536,6 @@ export default class DactylTopbar extends View {
         this.news.resized(size.width, cx);
         cx.notify();
       })
-      .children(barHidden() ? [] : parts);
+      .children(barHidden() || covered() ? [] : parts);
   }
 }

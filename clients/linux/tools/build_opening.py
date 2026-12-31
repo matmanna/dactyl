@@ -45,12 +45,12 @@ def main():
         save(box(whole, 64), f"icon-{size}", size)
     head, art = svg.split("</defs>", 1)
     sky, mascot = art.split(SHOULDER, 1)
-    save(box(f"{head}</defs>{sky}</svg>", 64), "sky", 1200)
+    save(box(f"{head}</defs>{sky}</svg>", 64), "sky", 320, 98)
     deep = swapped(f"{head}</defs>{SHOULDER}{mascot}", "M0 0H64V64H0Z", f"M0 0H64V{DEEP}H0Z")
     deep = swapped(deep, CORNER, f"L42 {DEEP}L0 {DEEP}L0 40.8")
     deep = swapped(deep, "42.6 64L38.5 64Z", f"42.6 64L38.5 {DEEP}Z")
     deep = re.sub(r'<ellipse cx="33" cy="33"[^>]*/>', "", deep)
-    save(box(deep, DEEP), "mascot", 2400)
+    save(box(deep, DEEP), "mascot", 1600)
 
 
 if __name__ == "__main__":

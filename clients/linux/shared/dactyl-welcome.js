@@ -34,6 +34,9 @@ export function filming() {
   return film && Date.now() - film.at < LONGEST ? film : null;
 }
 
+// the opening still fills the window. what shows for a moment before it is there stays empty
+export const covered = () => Boolean(filming()) && !filming().shrink;
+
 // shows the page that is open, or opens it. a new space comes with a terminal, which goes once the page is there
 export async function openWelcome(cx) {
   await ready(cx);

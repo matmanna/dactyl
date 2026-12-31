@@ -12,7 +12,7 @@ const LOAD = 90;
 const PATIENCE = 900;
 const FADE = 150;
 // close to the sky, for the moment before its picture is there
-const SKY = () => Background.linear_gradient(225, Background.stop("#2E5BFF", 0), Background.stop("#FFC99A", 1));
+const SKY = "#93A0FB";
 const paint = (path, color) => globalThis.window.paint_path(path, color).absolute().left(0).top(0).size_full();
 
 export default class DactylOpening extends View {
@@ -20,6 +20,7 @@ export default class DactylOpening extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.t = 0;
+    cx.timer.after(20, (cx) => { this.loading = true; cx.notify(); });
     cx.spawn(async (cx) => {
       await cx.sleep(LOAD);
       if (reduced()) return this.fadeOut(cx);
@@ -102,13 +103,13 @@ export default class DactylOpening extends View {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.end(cx); });
     if (!whole) return root.child(this.picture(`icon-${pictureFor(s.size, 1.4)}`, s).rounded(s.round));
     this.up = flat ? 0 : lift(this.t);
-    const all = div().absolute().inset_0().opacity(this.fading ? 0 : 1).bg(SKY())
-      // drawn under the sky, so that each is loaded before its turn
-      .children(PICTURES.map((n) => this.picture(`icon-${n}`, s)));
+    const all = div().absolute().inset_0().opacity(this.fading ? 0 : 1).bg(SKY)
+      // small and under the sky, so that each is loaded before its turn
+      .children(this.loading ? PICTURES.map((n) => this.picture(`icon-${n}`, { x: 0, y: 0, size: 4 })) : []);
     if (flat) all.child(this.picture(`icon-${PICTURES[0]}`, s));
     else {
       all.child(this.picture("sky", s))
-        .child(this.picture("mascot", { ...s, y: s.y + (this.up * s.size) / ART }, DEEP / ART))
+        .children(this.loading ? [this.picture("mascot", { ...s, y: s.y + (this.up * s.size) / ART }, DEEP / ART)] : [])
         .children(this.eye(s));
     }
     return root.child(this.fading ? all.transition("opacity", { duration: FADE, easing: "ease-out" }) : all);
