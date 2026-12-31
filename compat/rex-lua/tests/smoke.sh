@@ -12,6 +12,7 @@ py waiting.py
 py connect.py
 py keyevent.py
 py plugincheck.py
+py comeback.py
 py installed.py
 py keys.py
 py managers.py
@@ -22,7 +23,7 @@ mkdir -p "$dir/config" "$dir/state" "$dir/run"
 chmod 700 "$dir/run" "$dir/state"
 export DACTYL_LUA_HERDR_APP=false HERDR_APP_HOME="$dir/app"
 export XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$dir/run" DC_SESSION=rexlua
-unset DC_TERMINAL_ID DC_TERMINAL_SOCKET REX_BLOCK DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
+unset DC_TERMINAL_ID DC_TERMINAL_SOCKET OSC7577_TOKEN REX_BLOCK DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
 
 status=$(dcore server status --json) || { rm -rf "$dir"; exit 1; }
 pid=$(printf '%s' "$status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["pid"])')
