@@ -14,11 +14,11 @@ _web pages in a pane, next to the terminals that serve them_
     - `Open web links in` in settings > terminal has other choices, and lists of sites that always go to your own browser or to a pane. they are in `~/.config/dactyl/links.json` (or under `XDG_CONFIG_HOME`), and `dactyl links` shows them
     - a session on another machine always uses your own browser
 - the pane
-  - one row with back, forward, reload (stop while a page loads), the address, pick element, screenshot and `+` for a new tab
+  - one row with back, forward, reload (stop while a page loads), the address, pick element, screenshot, devtools and `+` for a new tab
   - a row of tabs above it once there are two
   - the buttons are small pictures drawn in the terminal's text colour, at the size of its cells. back and forward are faint when there is nowhere to go
   - the address shows the host in the text colour and the rest dimmer, without `http://` or `https://`. it gets a background under the mouse and while you type in it
-  - a narrow pane drops pick element and screenshot, then forward, then `+` and reload, then back, and keeps the end of the host
+  - a narrow pane drops pick element, screenshot and devtools, then forward, then `+` and reload, then back, and keeps the end of the host
   - the page has round corners and a thin line around it, and no scrollbar
   - a line over the page grows while it loads
   - the toolbar follows a theme change within about a second, and pages are told whether the pane is dark or light
@@ -49,6 +49,19 @@ _web pages in a pane, next to the terminals that serve them_
   - the click never reaches the page: the pane tells the picker where the pointer is, and sends the page no mouse events meanwhile
 - screenshot: the visible page, or the full page, saved and given to that agent
 - with no agent beside the pane, the text or the path is copied and the address row says so
+- devtools: chromium's own, in a pane to the right of the page. console, network, elements with styles, sources and the rest
+  - f12, the `</>` button, `Toggle devtools` in the command palette and in the pane's `...` and right-click menus, or `dactyl page devtools`. the same again closes them
+  - they follow the page to another address and through a reload, and show the devtools of the tab in front. each tab has its own
+  - picking an element, the outline of it and stopping at a breakpoint happen in the page's pane
+  - they close with the page's pane. closing their pane leaves the page as it is
+  - the page's browser draws them, so they cost nothing while they are closed
+- for an agent beside the page, with devtools open or closed
+  - `dactyl page console` prints the newest messages of the console with their place in the source
+  - `dactyl page network` lists the requests, `--request N` prints one of them, and `--reload` loads the page again to record all of them
+  - control characters are taken out of what a page wrote, and a message cannot start a line of its own
+  - these read `(hidden)`: request bodies, headers and parameters whose names look like credentials (`Cookie`, `?token=...`), and in an address the name and password and what follows `#`, except a route such as `#/rooms`. `--request N --private` prints them for one request
+  - it goes by names, so a secret under another name, or in the path of an address, is printed
+  - response bodies and the text of console messages are printed as they are
 - your own page tools: a javascript file each, in `~/.config/dactyl/page-tools/`
 - a page's own copy button fills your clipboard, for five seconds after a press or a key in the page
 - pages see an ordinary chrome: headless chromium names itself `HeadlessChrome`, and some sites then serve an empty page, so that word is taken out of the user agent
@@ -62,6 +75,7 @@ _web pages in a pane, next to the terminals that serve them_
 | alt-comma, alt-period | back, forward. alt-left and alt-right too, once the window's shortcuts for them are removed |
 | ctrl-r, f5 | reload |
 | alt-shift-c | pick an element, or stop picking. ctrl-shift-c too, once the window's shortcut for it is removed |
+| f12 | open or close devtools. ctrl-shift-i too, once the window's shortcut for it is removed |
 | ctrl-t | new tab |
 | ctrl-w | close the tab, and the pane with its last one |
 | alt-pageup, alt-pagedown | previous, next tab. ctrl-pageup and ctrl-pagedown too, once the window's shortcuts for them are removed |
@@ -70,6 +84,7 @@ _web pages in a pane, next to the terminals that serve them_
 
 - dactyl's window takes alt-left, alt-right, ctrl-pageup and ctrl-pagedown for its own panes and tabs, so by default they do not reach the browser there
   - removing them in settings > keyboard gives them to the browser, and to every other program in a terminal
+- in the devtools pane f12, ctrl-w and ctrl-q close it, ctrl-shift-i too once the window's shortcut for it is removed, and every other key goes to the devtools
 - `ctrl-w` and `ctrl-q` close the pane only when it was opened for the browser. a browser started in a shell gives the shell back
 - every other key goes to the page
 - text pasted into the pane is typed into the page
@@ -152,6 +167,9 @@ what `primary` does:
 - one socket per browser in `$XDG_RUNTIME_DIR/dactyl-browser/` (in `~/.local/state/dactyl/browser/dactyl-browser/` when that is unset), in a folder only you can open. `dactyl-browser open URL` talks to it
   - it takes `open`, `reload` and `address`, as [a block that shows pages](../../../site/content/docs/plugins.mdx) describes
   - `pick`, `screenshot` and `tool` are for `dactyl page`. they answer when the tool is done, and closing the connection stops it
+  - `devtools`, `console`, `network` and `request` are for `dactyl page` too
+  - the devtools pane joins with `devtools-pane`. over that connection it gets the pictures of the devtools and sends them the mouse and keys. it reaches the devtools pages only, not the page
+  - no port is opened for devtools, on any address
 - `DACTYL_BROWSER_SCALE` sets how many pixels a page pixel takes. unset, it follows the cell height, from 1 to 2
 
 ## not there yet
@@ -161,6 +179,8 @@ what `primary` does:
 - a list a page opens from a `<select>`, and date and colour pickers, do not show
 - a key held down reaches the page as presses, so a game that waits for its release does not work
 - no menu on a right click, and no find in page
+- devtools: lists such as the network throttling one do not show, as in a page. the device toolbar, saving a file (such as a har) and choosing a folder do nothing
+- `dactyl page console` and `network` leave out frames of another site, which chromium runs apart from the page. devtools show them
 - a pane behind another tab still draws a page that moves, 4 times a second once nobody has touched it for 2 minutes, since the window does not tell a program that its pane is hidden. with the window closed it stops
 - on cells 27 pixels high or more, a page is softer while you type or scroll, until it has been still for a moment
 - chromium's own pages (`chrome://`) open only when you type them
@@ -170,12 +190,15 @@ what `primary` does:
 - `python3 -B clients/linux/browser/test.py`: keys, mouse, addresses and picture bytes, with no browser
 - `python3 -B clients/linux/browser/test_config.py`: `browser.json`, the choice of browser, `dactyl-browser config` and the cookie copy, with no browser
 - `python3 -B clients/linux/browser/real-test.py`: a real chromium in a pty, against pages the test serves. skips itself when none is installed
+- `python3 -B clients/linux/browser/real-devtools-test.py`: the same for devtools: a page and its devtools in two ptys
 - `node clients/linux/tools/test-web.mjs`: where the window sends a link
 - `node clients/linux/tools/test-settings-blocks.mjs`: the blocks section of settings, against the real command and a scratch config folder
 
 ## code map
 
 - `dactyl-browser`: the program: the rows, input, tabs, the socket
+- `devtools.py`: opens the devtools page, and passes its pictures and input between the page's program and the devtools pane
+- `pagelog.py`: the page's console and requests for `dactyl page console` and `network`, and how they are printed
 - `draw.py`: the buttons' shapes, and a png writer
 - `chrome.py`: starts chromium and speaks the devtools protocol over its pipe
 - `config.py`: reads and writes `browser.json`, has the schema of its settings, and copies the main browser's cookies
