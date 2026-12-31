@@ -6,8 +6,9 @@ import { windowsPath, native, joinPath, parseLs, parseDir } from "./dactyl-paths
 // a command for another machine (on) runs as on linux, and so does one in wsl, where the home folder is a linux one
 export const onWindows = (on) => !on && windowsPath(home());
 
+// cmd looks in the folder it is started in first, so a program is called by its full path here. dir and echo are its own.
 // /a-s leaves out what windows hides from everyone, such as $Recycle.Bin and pagefile.sys
-const DIR = "chcp 65001>nul&dir /b /on /ad-s&echo /&dir /b /on /a-d-s";
+const DIR = "%SystemRoot%\\System32\\chcp.com 65001>nul&dir /b /on /ad-s&echo /&dir /b /on /a-d-s";
 
 export async function listFolder(path, on) {
   if (!onWindows(on)) return parseLs((await exec("ls", ["-1Ap", "--", path], { on, timeout: 5000 })).stdout);
