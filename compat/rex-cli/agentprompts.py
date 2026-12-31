@@ -25,13 +25,19 @@ RULE = re.compile("[\u256d\u2570]?[\u2500\u2501\u2550\u2580\u2584]{10,}.*")
 MARKS = "\u276f\u203a>"
 PASTED = re.compile(r"\[Pasted text #\d+(?: \+(\d+) lines)?\]")
 GEMINI_HINT = "Type your message or @path/to/file"
+PI_PASTED = re.compile(r"\[paste #\d+ (?:\+(\d+) lines|(\d+) chars)\]")
+PI_RULE = re.compile("\u2500{3,}(?: (?:\u2191|\u2193) (\\d+) more \u2500*)?|\u2500{2,} .+ \u2500{2,}")
+OMP_GUTTER = "\u2570\u2500 "
+OMP_BRAND = ("\u03c0", "\U000f0d57", "p")
+OMP_CHIP = re.compile(r"\S+ #\d+")
+OMP_CARD = re.compile("\u2570\u2500* (?:\\+(\\d+) lines|(\\d+) chars) \u2500*\u256f")
 GEMINI_PASTED = re.compile(r"\[Pasted Text: (\d+) (lines|chars)\]")
 SGR = re.compile("\x1b\\[([\\d;:]*)m")
 READY = ("done", "idle", "error")
 RUNNERS = re.compile(r"(node|bun|deno|[Pp]ython[\d.]*|sh|bash|env)")
 # where /proc does not say who reads the terminal
 FULL_SCREEN = re.compile(r"(n?vim?|view|nano|pico|emacs(client)?|hx|helix|micro|kak|ed|less|more|most|man|fzf|top|htop)")
-AGENTS = {"aider", "amp", "bob", "claude", "codex", "copilot", "crush", "droid", "gemini", "goose", "kimi", "opencode", "pi", "qwen"}
+AGENTS = {"aider", "amp", "bob", "claude", "codex", "copilot", "crush", "droid", "gemini", "goose", "kimi", "omp", "opencode", "pi", "qwen"}
 # what these agents show while they wait for permission. none of the last four tells the terminal
 SIGNS = (("esc to cancel", "1. Yes"), ("Press enter to confirm or esc to cancel",), ("Allow once", "Reject"),
          ("Allow for Session", "Deny"), ("Approve Once",))
@@ -125,9 +131,16 @@ def tag(since, *parts):
     return f"{since}-{zlib.crc32(chr(10).join(parts).encode()):08x}"
 
 
+def named(path):
+    """the program a script is. an agent that its runtime starts again shows the file inside its package"""
+    if "/@oh-my-pi/pi-coding-agent/" in path:
+        return "omp"
+    return "pi" if "/pi-coding-agent/" in path else os.path.basename(path)
+
+
 def runs_agent(rec):
     argv = (rec.get("foreground") or {}).get("argv") or rec.get("argv") or []
-    return any(os.path.basename(a) in AGENTS for a in argv[:2])
+    return any(named(a) in AGENTS for a in argv[:2])
 
 
 def shows_prompt(screen):
@@ -238,7 +251,7 @@ def program(rec):
     """the name of the program in front. macos gives a script its interpreter's name, linux the script's"""
     front = rec.get("foreground") or {}
     name, argv = front.get("name") or os.path.basename((rec.get("argv") or [""])[0]), front.get("argv") or []
-    script = os.path.basename(argv[1]) if len(argv) > 1 else ""
+    script = named(argv[1]) if len(argv) > 1 else ""
     return script if script in AGENTS and RUNNERS.fullmatch(name) else name
 
 
@@ -257,7 +270,7 @@ def in_front(rec):
     for pid, _, group, _, stat, args in rows.values():
         if group != front or stat[0] in "ZX":
             continue
-        words = [os.path.basename(w) for w in args.split()[:2]]
+        words = [named(w) for w in args.split()[:2]]
         names[pid] = words[1] if len(words) > 1 and RUNNERS.fullmatch(words[0]) else words[0]
         if names[pid] in AGENTS or app and (app == names[pid] or app.startswith(names[pid] + "-")):
             agents.append(pid)
@@ -270,12 +283,13 @@ def in_front(rec):
 
 
 def cells(line):
-    """a styled line as (character, whether it is dim, whether it has the block cursor)"""
+    """a styled line as (character, whether it is dim, whether it has the block cursor, its color)"""
     out = []
+    ink = None
     faint = grey = block = False
     for i, part in enumerate(SGR.split(line.rstrip("\r"))):
         if not i % 2:
-            out += [(c, faint or grey, block) for c in part]
+            out += [(c, faint or grey, block, ink) for c in part]
             continue
         codes = [int(c or 0) for c in part.replace(":", ";").split(";")]
         while codes:
@@ -285,28 +299,71 @@ def cells(line):
                 color = codes[1:size]
                 del codes[:size]
                 if code == 38:
+                    ink = tuple(color)
                     grey = size == 4 and len(set(color)) == 1 and 60 <= color[0] <= 190 or size == 2 and 232 <= max(color, default=0) < 250
             elif code == 0:
                 faint = grey = block = False
+                ink = None
             elif code in (2, 22):
                 faint = code == 2
             elif code in (7, 27):
                 block = code == 7
             elif 30 <= code <= 39 or 90 <= code <= 97:
                 grey = code == 90
+                ink = None if code == 39 else (code,)
     return out
 
 
 def trim(row):
-    ends = [i for i, (c, _, _) in enumerate(row) if c.strip("\u2502\u2503").strip()]
+    ends = [i for i, (c, *_) in enumerate(row) if c.strip("\u2502\u2503").strip()]
     return row[ends[0]:ends[-1] + 1] if ends else []
 
 
-def input_of(styled):
+def pi_input(rows):
+    """pi draws no mark: its input is what the last two rules hold. rows above that do not fit are only counted"""
+    texts = ["".join(c for c, *_ in row).rstrip() for row in rows]
+    rules = [i for i, text in enumerate(texts) if PI_RULE.fullmatch(text)]
+    if len(rules) < 2:
+        return None
+    top, end = rules[-2:]
+    if PI_RULE.fullmatch(texts[end])[1]:
+        return None
+    held = "\n".join(text.strip() for text in texts[top + 1:end]).strip()
+    return CUT + held if PI_RULE.fullmatch(texts[top])[1] else held
+
+
+def omp_input(rows):
+    """the rows from omp's corner on, as its default shape draws them. what it offers to write there has the color of
+    its name in the row above, which is dim while it is idle"""
+    texts = ["".join(c for c, *_ in row) for row in rows]
+    at = next((i for i in range(len(texts) - 1, 0, -1) if texts[i].startswith(OMP_GUTTER.rstrip())), None)
+    name = next((cell for cell in rows[at - 1] if cell[0].strip()), None) if at else None
+    if not name or name[0] not in OMP_BRAND:
+        return None
+    end = at + 1
+    while end < len(texts) and texts[end].startswith("   "):
+        end += 1
+    inside = [row[3:] for row in rows[at:end]]
+    kept = [[cell for cell in row if cell[3] != name[3]] for row in inside]
+    left = [cell for row in kept for cell in row if cell[0].strip()]
+    # a tip: a key in the color of the corner, far from the start, and dim words
+    if len(kept) == 1 and kept[0] != inside[0] and inside[0][0][0] == " " and all(cell[3] == rows[at][0][3] for cell in left):
+        return ""
+    held = "\n".join("".join(c for c, *_ in row).strip() for row in kept).strip()
+    if OMP_CHIP.fullmatch(held):
+        cards = [found for text in texts[:at] if (found := OMP_CARD.fullmatch(text.strip()))]
+        if len(cards) == 1:
+            return f"[paste #1 +{cards[0][1]} lines]" if cards[0][1] else f"[paste #1 {cards[0][2]} chars]"
+    return held
+
+
+def input_of(styled, app=None):
     """what the agent's input holds: the last part of the screen between two rules that starts with a prompt mark.
     None when there is none, or when a hint and a draft look the same there"""
     rows = [cells(line) for line in styled.split("\n")]
-    texts = ["".join(c for c, _, _ in row).strip() for row in rows]
+    if app in OWN_INPUT:
+        return OWN_INPUT[app](rows)
+    texts = ["".join(c for c, *_ in row).strip() for row in rows]
     rules = [i for i, text in enumerate(texts) if RULE.fullmatch(text)]
     for top, end in reversed(list(zip(rules, rules[1:]))):
         inside = [trim(row) for row in rows[top + 1:end]]
@@ -321,7 +378,7 @@ def input_of(styled):
             first = first[1:]
         inside[0] = first
         if mark == ">":
-            text = "\n".join("".join(c for c, _, _ in row).strip() for row in inside).strip()
+            text = "\n".join("".join(c for c, *_ in row).strip() for row in inside).strip()
             # gemini cli's hint has a color of the theme, and starts after the cursor
             if first and first[0][2] and len(text) > 1:
                 return "" if first[0][0].isspace() and text == GEMINI_HINT else None
@@ -330,10 +387,14 @@ def input_of(styled):
         after = [cell for row in inside for cell in row if cell[0].strip()]
         if after and after[0][2]:
             after = after[1:]
-        if after and all(dim for _, dim, _ in after):
+        if after and all(dim for _, dim, *_ in after):
             return ""
-        return "\n".join("".join(c for c, dim, _ in row if not dim).strip() for row in inside).strip()
+        return "\n".join("".join(c for c, dim, *_ in row if not dim).strip() for row in inside).strip()
     return None
+
+
+CUT = "\x00"
+OWN_INPUT = {"pi": pi_input, "omp": omp_input}
 
 
 def holds(found, text):
@@ -344,6 +405,12 @@ def holds(found, text):
         return True
     if (short := GEMINI_PASTED.fullmatch(found)) and int(short[1]) == (text.count("\n") + 1 if short[2] == "lines" else len(text)):
         return True
+    if short := PI_PASTED.fullmatch(found):
+        # these two count as javascript does, and pi makes a tab four spaces first
+        sizes = [len(t.encode("utf-16-le")) // 2 for t in (text, text.replace("\t", "    "))]
+        return int(short[1]) == text.count("\n") + 1 if short[1] else int(short[2]) in sizes
+    if found.startswith(CUT):
+        return len(found) > 1 and "".join(text.split()).endswith("".join(found[1:].split()))
     return "".join(found.split()) == "".join(text.split())
 
 
@@ -487,7 +554,8 @@ def next_turn(rex, ctx, rec, text, unread):
     blind = False
 
     def held(call):
-        return input_of(call("terminal.read", {"terminal": address, "lines": 0, "unwrap": False, "format": "vt"})["text"])
+        return input_of(call("terminal.read", {"terminal": address, "lines": 0, "unwrap": False, "format": "vt"})["text"],
+                        rec["status"].get("app"))
 
     def same(call):
         now = call("terminal.get", {"terminal": address})

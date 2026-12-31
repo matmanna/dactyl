@@ -3157,7 +3157,7 @@ def cmd_skill(verb):
         agents = opts.get("agent") or []
         for a in agents:
             if a not in rexskill.AGENTS:
-                raise Fail(USAGE, f"rex: --agent is claude, codex, opencode or pi, not {a}")
+                raise Fail(USAGE, f"rex: --agent is claude, codex, opencode, pi or omp, not {a}")
         project, dry_run = opts.get("project"), bool(opts.get("dry_run"))
         try:
             if verb == "status":
