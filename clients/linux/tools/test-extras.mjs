@@ -259,6 +259,22 @@ for (const [command, title, then] of [["close_window", "Close window?", "window.
   eq(`${command} asks first`, [opened, kept["dactyl.confirm"]?.title, kept["dactyl.confirm"]?.command], [[["mod.open", { name: "dactyl-confirm" }]], title, then]);
 }
 
+// check for updates answers every time
+const updater = { out: "", code: 0 };
+const said = [];
+Object.assign(globalThis.H, { notify: (n) => said.push([n.title, n.level]), updates: () => null, readTextFile: async (p) => (p.endsWith("/updater") && updater.out !== null ? "/u/update.py" : null), exec: async () => ({ code: updater.code, stdout: updater.out ?? "", stderr: "no network" }) });
+for (const [name, state, want] of [
+  ["the latest version", { out: '{"kind":"release","installed":"1.0","latest":"1.0","available":false}', code: 0 }, ["Up to date", "success"]],
+  ["a check that fails", { out: "", code: 1 }, ["Could not check for updates", "error"]],
+  ["a copy with no updater", { out: null, code: 0 }, ["Check for updates", "info"]],
+]) {
+  said.length = 0;
+  Object.assign(updater, state);
+  new ExtraCommands().run("install_update", {});
+  for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  eq(`check for updates: ${name}`, said, [want]);
+}
+
 eq("sequences default file has none bound", JSON.parse(text("assets/sequences.json")), { sequences: {}, modes: {} });
 eq("no key is taken from a plain ctrl letter", Object.keys(keys).filter((k) => /^ctrl-[a-z]$/.test(k)), []);
 

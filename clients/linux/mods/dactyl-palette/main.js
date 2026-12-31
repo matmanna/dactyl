@@ -20,7 +20,7 @@ import { formatChord } from "./dactyl-shortcut.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { REVEALS } from "./dactyl-reveal.js";
-import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
+import { COMMANDS, HIDDEN, LEADS, KEYED, FOREIGN_LAYOUTS, SECTION_TOPICS, SECTION_WORDS, OPTION_WORDS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
@@ -37,6 +37,10 @@ const LIST_H = SHOWN * ROW_H;
 const GROUPS = ["Recent", "Sessions", "Blocks", "Actions", "Machines", "Commands", "Look", MORE, IMPORTED, "Settings", "Mods"];
 const SCOPE_HINT = "> commands    @ sessions and tabs    # settings    : themes";
 const RECENT_MAX = 12;
+// the right column, by the word a command of the catalog has
+const PLACES = { tab: "Tabs", pane: "Panes", session: "Sessions", terminal: "Terminal", agent: "Agents", layout: "Layout", window: "Window", app: "Dactyl", machines: "Machines" };
+const ORDER = [...new Set(Object.values(PLACES))];
+const placed = (e) => ORDER.indexOf(e.where) + 1 || ORDER.length + 1;
 
 const recentFile = () => `${appHome()}/dactyl/palette-recent.json`;
 const settingsFile = () => `${appHome()}/settings.json`;
@@ -165,7 +169,8 @@ function boundKeys() {
 function keyFor(bound, name, args) {
   const names = Object.keys(args ?? {});
   const plain = names.length === 0 ? name : names.length === 1 && ["string", "number"].includes(typeof args[names[0]]) ? `${name}:${args[names[0]]}` : null;
-  return (plain && bound.get(plain)) ?? bound.get(actionId(name, args)) ?? "";
+  const id = actionId(name, args);
+  return (plain && bound.get(plain)) ?? bound.get(id) ?? bound.get(KEYED[id]) ?? "";
 }
 
 function layoutNodeIds(node, out = new Set()) {
@@ -199,7 +204,7 @@ function placeEntries(list) {
     const first = lead(shown);
     list.push({
       id: `space:${s.id}`, scope: "place", group: "Sessions", title: s.name || "session",
-      where: s.machine ? `sessions / ${s.machine}` : "sessions", topics: ["session"],
+      where: "Sessions", value: s.machine ?? "", topics: ["session"], boost: -5,
       words: [...words, ...(tabs.length === 1 ? describe(first.mine) : [])],
       program: first.pane ? paneProgram(first.pane) : null, icon: true,
       steps: [["space.select", { id: s.id }]],
@@ -210,7 +215,7 @@ function placeEntries(list) {
       if (tabs.length > 1) {
         list.push({
           id: `tab:${t.id}`, scope: "place", group: "Sessions", title: `${s.name || "session"} / ${t.name || "tab"}`,
-          where: "sessions / tab", topics: [], words: describe(mine),
+          where: "Tabs", topics: [], words: describe(mine),
           program: pane ? paneProgram(pane) : null, icon: true, steps: go,
         });
       }
@@ -218,7 +223,7 @@ function placeEntries(list) {
       for (const p of mine) {
         list.push({
           id: `pane:${p.pane}`, scope: "place", group: "Sessions", title: paneLabel(p),
-          where: `${s.name || "session"} / ${t.name || "tab"} / pane`, topics: [], words: [p.program?.name, folderName(p.cwd), p.branch],
+          where: "Panes", value: `${s.name || "session"} / ${t.name || "tab"}`, topics: [], words: [p.program?.name, folderName(p.cwd), p.branch],
           program: paneProgram(p), icon: true, steps: [...go, ["pane.focus", { pane: p.pane }]],
         });
       }
@@ -228,7 +233,7 @@ function placeEntries(list) {
     if (!m.name || m.layout === "unavailable") continue;
     list.push({
       id: `machine:${m.name}`, scope: "place", group: "Machines", title: `New session on ${m.name}`,
-      where: "machines", topics: ["machine", "session"], words: [], steps: [["space.new", { machine: m.name }]],
+      where: "Machines", topics: ["machine", "session"], words: [], boost: -5, steps: [["space.new", { machine: m.name }]],
     });
   }
 }
@@ -242,7 +247,7 @@ function commandEntries(list, bound) {
     if (name === "mod.open" && cache.modNames && !cache.modNames.has(args.name)) continue;
     list.push({
       id: actionId(name, args), scope: "command", group: name === "mod.open" && where === "machines" ? "Machines" : "Commands",
-      title, where: `commands / ${where}`, topics, words: words.split(","), boost, key: keyFor(bound, name, args), steps: [[name, args]],
+      title, where: PLACES[where], topics, words: words.split(","), boost, key: keyFor(bound, name, args), steps: [[name, args]],
     });
   }
   const nodes = layoutNodeIds(layout());
@@ -250,7 +255,7 @@ function commandEntries(list, bound) {
     if (!known.has("layout.toggle") || !nodes.has(id)) continue;
     const args = { id };
     list.push({
-      id: actionId("layout.toggle", args), scope: "command", group: "Commands", title, where: "commands / layout",
+      id: actionId("layout.toggle", args), scope: "command", group: "Commands", title, where: "Layout",
       topics: id === "sidebar" ? ["sidebar"] : [], words: words.split(","), key: keyFor(bound, "layout.toggle", args),
       steps: [id === "sidebar" && String(shared("layout")).startsWith("dactyl") ? ["dactyl-topbar.layout", {}] : ["layout.toggle", args]],
     });
@@ -260,7 +265,7 @@ function commandEntries(list, bound) {
     const [noun, verb = ""] = c.name.split(".");
     const title = `${verb.replace(/_/g, " ")} ${noun}`.trim().replace(/^./, (ch) => ch.toUpperCase());
     list.push({
-      id: actionId(c.name, {}), scope: "command", group: "Commands", title, where: `commands / ${noun}`,
+      id: actionId(c.name, {}), scope: "command", group: "Commands", title, where: PLACES[noun === "space" ? "session" : noun] ?? titleCase(noun),
       topics: topicsIn(title), words: [c.about], key: keyFor(bound, c.name, {}), steps: [[c.name, {}]],
     });
   }
@@ -269,14 +274,15 @@ function commandEntries(list, bound) {
 
 function modEntries(list, bound, known) {
   const have = new Set(list.map((e) => e.id));
-  const claimed = new Set(["dactyl-topbar.activity"]);
+  const claimed = new Set(["dactyl-topbar.activity", ...Object.values(KEYED)]);
   const add = (mod, name, args, title, words, group) => {
     const id = actionId(name, args);
     if (have.has(id)) return;
     have.add(id);
     const text = `${title} ${words}`;
+    const own = mod.startsWith("dactyl-");
     list.push({
-      id, scope: "command", group: "Mods", title, where: `mods / ${group || cache.modTitles?.[mod] || mod}`,
+      id, scope: "command", group: own ? "Commands" : "Mods", title, where: group || (own ? "Dactyl" : cache.modTitles?.[mod] || "Mods"),
       topics: topicsIn(text), words: [...String(words).split(/[\s,]+/), mod], key: keyFor(bound, name, args), steps: [[name, args]],
     });
   };
@@ -309,12 +315,13 @@ function settingEntries(list, bound) {
   for (const spec of SETTINGS) {
     let now = readSetting(person, spec.key);
     if (now === undefined) now = spec.def;
+    if ("off" in spec) now = now !== spec.off;
     if (spec.key === "telemetry") now = telemetry()?.setting ?? now;
     if (spec.key === "zoom" && typeof live.zoom === "number") now = live.zoom;
     list.push({
       id: `set:${spec.key}`, scope: "setting", scopes: spec.where === "look" ? ["setting", "look"] : ["setting"], group: "Settings",
-      title: spec.title, where: `settings / ${spec.where}`, topics: spec.topics ?? [], words: (spec.words ?? "").split(","),
-      value: valueLabel(spec, now), spec, now,
+      title: spec.title, where: "Settings", topics: spec.topics ?? [], words: (spec.words ?? "").split(","),
+      value: valueLabel(spec, now), boost: spec.boost, spec, now,
     });
   }
   const shown = layout();
@@ -323,10 +330,9 @@ function settingEntries(list, bound) {
   for (const [key, option] of Object.entries(isObject(shown?.options) ? shown.options : {})) {
     if (!isObject(option) || !name || REVEALS.includes(key)) continue;
     const label = typeof option.label === "string" && option.label.trim() ? option.label.trim() : titleCase(key);
-    const where = `settings / ${cache.layoutTitles[name] ?? titleCase(name)} layout`;
     const base = {
-      id: `opt:${name}:${key}`, scope: "setting", group: "Settings", title: label, where,
-      topics: topicsIn(`${label} ${option.description ?? ""}`), words: [option.description ?? "", key.replace(/_/g, " ")],
+      id: `opt:${name}:${key}`, scope: "setting", group: "Settings", title: label, where: "Settings",
+      topics: topicsIn(label), words: [option.description ?? "", key.replace(/_/g, " "), ...(OPTION_WORDS[key] ?? [])],
     };
     if (option.kind === "switch") {
       list.push({ ...base, value: active[key] ? "on" : "off", option: { layout: name, key, values: [{ value: !active[key] }] } });
@@ -338,14 +344,14 @@ function settingEntries(list, bound) {
   }
   const activity = (shared("dactyl.sidebar.mode") ?? "studio") === "activity";
   list.push({
-    id: "set:dactyl.sidebar.mode", scope: "setting", group: "Settings", title: "Sidebar activity view", where: "settings / sidebar",
-    topics: ["sidebar"], words: ["agents", "status", "studio"], value: activity ? "on" : "off", key: bound.get("dactyl-topbar.activity") ?? "",
+    id: "set:dactyl.sidebar.mode", scope: "setting", group: "Settings", title: "Agent activity", where: "Agents",
+    topics: ["sidebar"], words: ["agents", "status", "studio", "sidebar activity view"], value: activity ? "on" : "off", key: bound.get("dactyl-topbar.activity") ?? "",
     fn: () => { setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"); },
   });
   if (cache.hasResume) {
     list.push({
-      id: "set:resume-rules", scope: "setting", group: "Settings", title: "Resume rules: open config file", where: "settings / dactyl-core",
-      topics: ["resume", "settings", "core"], words: ["config.toml", "restore screen"],
+      id: "set:resume-rules", scope: "setting", group: "Settings", title: "Scrollback and restore file", where: "Settings",
+      topics: ["resume", "core"], words: ["config.toml", "restore screen", "resume rules open config file", "history"], boost: -20,
       steps: [["terminal.open", { name: "resume rules", argv: onWindows() ? ["notepad", native(resumeConfig())] : ["sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$1"', "sh", resumeConfig()] }]],
     });
   }
@@ -353,16 +359,16 @@ function settingEntries(list, bound) {
 
 function screenEntries(list, bound) {
   const add = (section, title, words, boost) => list.push({
-    id: `settings:${section ?? "open"}`, scope: "command", group: "Commands", title, where: "commands / app", topics: ["settings", ...(SECTION_TOPICS[section] ?? [])], words, boost,
+    id: `settings:${section ?? "open"}`, scope: "command", group: "Commands", title, where: "Settings", topics: ["settings", ...(SECTION_TOPICS[section] ?? [])], words, boost,
     key: section ? "" : keyFor(bound, "mod.open", { name: "dactyl-settings" }), fn: () => { openSettings(section); },
   });
   add(undefined, "Open settings", ["preferences"], 0);
-  for (const [section, label] of SECTIONS) if (section !== "blocks" || blocks().length || plugins()) add(section, `Settings: ${label.toLowerCase()}`, [section], -20);
+  for (const [section, label] of SECTIONS) if (section !== "blocks" || blocks().length || plugins()) add(section, `Settings: ${label}`, [section, ...(SECTION_WORDS[section] ?? [])], -20);
   for (const b of blocks()) {
     if (!b.settings?.length) continue;
     list.push({
-      id: `settings:block:${b.flavor}`, scope: "command", group: "Commands", title: `${b.title} settings`, where: "commands / app", topics: ["settings", "blocks"],
-      words: ["block", "options", ...b.settings.flatMap((f) => [f.label, ...(f.names ?? [])])], boost: -20, key: "", fn: () => { openSettings("blocks", b.flavor); },
+      id: `settings:block:${b.flavor}`, scope: "command", group: "Commands", title: `Settings: ${b.title}`, where: "Settings", topics: ["settings", "blocks"],
+      words: ["block", "options", `${b.title} settings`, ...b.settings.flatMap((f) => [f.label, ...(f.names ?? [])])], boost: -20, key: "", fn: () => { openSettings("blocks", b.flavor); },
     });
   }
 }
@@ -373,7 +379,7 @@ function lookEntries(list) {
     if (!x.name.startsWith("dactyl") || paletteOf(x.name) !== x.name) continue;
     const group = themeGroup(x.name);
     list.push({
-      id: `theme:${x.name}`, scope: "look", group: group ?? "Look", extra: Boolean(group), title: `Theme: ${group ? themeTitle(x.name) : themeLabel(x.name)}`, where: "look / theme",
+      id: `theme:${x.name}`, scope: "look", group: group ?? "Look", extra: Boolean(group), title: `Theme: ${group ? themeTitle(x.name) : themeLabel(x.name)}`, where: "Themes",
       topics: ["theme"], words: [x.light ? "light" : "dark", x.name], value: x.name === shown ? "current" : "",
       fn: async () => { wear({ pick: x.name }); return setAppearance(x.light ? "light" : "dark"); },
     });
@@ -384,21 +390,26 @@ function lookEntries(list) {
     const glassOn = (shownLayout === "dactyl-glass" || shownLayout === "dactyl-frost") && seeThrough(theme());
     const blurOn = glassOn ? shownLayout === "dactyl-glass" : shared("dactyl.glass.blur") !== false;
     list.push({
-      id: "look:glass", scope: "look", group: "Look", title: "Toggle glass", where: "look / window", topics: ["layout", "theme"],
-      words: ["glass", "translucent", "transparent", "see through", "frost"], value: glassOn ? "on" : "off",
+      id: "look:glass", scope: "look", group: "Look", title: "Glass window", where: "Settings", topics: ["layout", "theme"],
+      words: ["toggle glass", "translucent", "transparent", "opacity", "see through", "frost", "blur"], value: glassOn ? "on" : "off",
       fn: async () => wear({ look: glassOn ? "dactyl" : blurOn ? "dactyl-glass" : "dactyl-frost" }),
     });
     if (glassOn) list.push({
-      id: "look:blur", scope: "look", group: "Look", title: "Toggle blur", where: "look / window", topics: ["layout", "theme"],
-      words: ["blur", "glass", "frost", "background"], value: blurOn ? "on" : "off",
+      id: "look:blur", scope: "look", group: "Look", title: "Blur behind the glass", where: "Settings", topics: ["layout", "theme"],
+      words: ["toggle blur", "frost", "background"], value: blurOn ? "on" : "off",
       fn: async () => { setShared("dactyl.glass.blur", !blurOn); wear({ look: blurOn ? "dactyl-frost" : "dactyl-glass" }); },
     });
   }
+  // a layout of the person's own that was made from Dactyl's still has its top bar
+  if (have.has("dactyl") && !LOOKS.includes(shownLayout) && !JSON.stringify(layout() ?? {}).includes('"dactyl-topbar"')) list.push({
+    id: "layout:back", scope: "look", scopes: ["command", "look"], group: "Look", title: "Back to Dactyl's layout", where: "Layout",
+    topics: ["layout"], words: ["return", "restore", "next layout"], boost: 40, steps: [["layout.switch", { name: "dactyl" }]],
+  });
   for (const name of layouts()) {
-    if (LOOKS.includes(name) && LOOKS.every((n) => have.has(n))) continue;
+    if (FOREIGN_LAYOUTS.includes(name) || (LOOKS.includes(name) && LOOKS.every((n) => have.has(n)))) continue;
     list.push({
-      id: `layout:${name}`, scope: "look", group: "Look", title: `Layout: ${cache.layoutTitles[name] ?? titleCase(name)}`, where: "look / layout",
-      topics: ["layout"], words: [name], value: name === shownLayout ? "current" : "", steps: [["layout.switch", { name }]],
+      id: `layout:${name}`, scope: "look", group: "Look", title: `Layout: ${cache.layoutTitles[name] ?? titleCase(name)}`, where: "Layout",
+      topics: ["layout"], words: [name], boost: -60, value: name === shownLayout ? "current" : "", steps: [["layout.switch", { name }]],
     });
   }
 }
@@ -407,14 +418,14 @@ function blockEntries(list) {
   for (const b of blocks()) {
     const again = restartable(b);
     list.push({
-      id: `block:${b.flavor}`, scope: "command", group: "Blocks", title: `${again ? "Restart" : "Open"} ${b.title}`, where: "blocks",
+      id: `block:${b.flavor}`, scope: "command", group: "Blocks", title: `${again ? "Restart" : "Open"} ${b.title}`, where: "Blocks",
       topics: [], words: ["block", "new pane", b.flavor, b.plugin, b.about], value: b.reason ? (again ? shortReason(b) : `Unavailable: ${shortReason(b).toLowerCase()}`) : "",
       fn: () => openBlock(b), options: b.reason ? null : () => askOptions(b),
     });
   }
   const wrong = problem();
   if (wrong) list.push({
-    id: "block:problem", scope: "command", group: "Blocks", title: `${wrong.file} has an error`, where: "blocks",
+    id: "block:problem", scope: "command", group: "Blocks", title: `${wrong.file} has an error`, where: "Blocks",
     topics: [], words: ["block", "open file", "config", "lua"], value: wrong.line, fn: openProblem,
   });
 }
@@ -437,7 +448,7 @@ function layerEntries(list) {
     if (l.state !== "minimized") continue;
     const t = terminals().find((x) => x.address === l.terminals[0]);
     list.push({
-      id: `layer:${l.id}`, scope: "place", group: "Sessions", title: `Show ${t?.labels?.["rex.label"] || t?.name || t?.program?.name || "floating pane"}`, where: "floating panes",
+      id: `layer:${l.id}`, scope: "place", group: "Sessions", title: `Show ${t?.labels?.["rex.label"] || t?.name || t?.program?.name || "floating pane"}`, where: "Panes",
       topics: [], words: ["float", "minimized", "restore"], key: "", fn: (cx) => { setLayer(l, "normal", cx); },
     });
   }
@@ -447,10 +458,10 @@ function pluginEntries(list) {
   const now = plugins();
   if (!now) return;
   const add = (id, title, more, words = [], value = "") => list.push({
-    id: `plugin:${id}`, scope: "command", group: "Blocks", title, where: "blocks", topics: ["blocks"], words: ["plugin", ...words], value, boost: -10,
+    id: `plugin:${id}`, scope: "command", group: "Blocks", title, where: "Blocks", topics: ["blocks"], words: ["plugin", ...words], value, boost: -10,
     fn: () => { openSettings("blocks", undefined, more); },
   });
-  add("add", "Add plugin", { plugin: "add" }, ["install", "github", "link"]);
+  add("add", "Add plugin", { plugin: "add" }, ["install", "github", "link", "extension", "addon"]);
   for (const p of now.plugins) {
     add(`update:${p.name}`, `Update ${p.name}`, { plugin: p.name, press: "commit" }, ["upgrade", "version"], p.error ? "Did not load" : "");
     add(`remove:${p.name}`, `Remove ${p.name}`, { plugin: p.name, press: "remove" }, ["uninstall", "delete"]);
@@ -472,6 +483,7 @@ function buildIndex() {
   pluginEntries(list);
   for (const e of list) {
     e.aliases = aliasesFor(e.topics, e.words);
+    e.leads = LEADS[e.id];
     e.keyLabel = formatChord(e.key);
   }
   return list;
@@ -567,7 +579,7 @@ export default class DactylPalette extends View {
         // the long theme lists wait for a search or the : scope
         const pool = rank(this.query, this.index).map((r) => r.e).filter((e) => scope || !e.extra);
         const recent = scope ? [] : cache.recent.map((id) => pool.find((e) => e.id === id)).filter(Boolean).slice(0, 5);
-        const rest = GROUPS.slice(1).flatMap((g) => pool.filter((e) => e.group === g && !recent.includes(e)));
+        const rest = GROUPS.slice(1).flatMap((g) => pool.filter((e) => e.group === g && !recent.includes(e)).sort((a, b) => (g === "Commands" ? placed(a) - placed(b) : 0)));
         out = [...recent.map((e) => ({ e, hits: [], head: "Recent" })), ...rest.map((e) => ({ e, hits: [], head: e.group }))];
       }
     }

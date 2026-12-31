@@ -17,7 +17,7 @@ const ROW_H = 32;
 const MAX_FILES = 5000;
 // find prints its own folder first, so one more line than is kept
 const FIND = `find . -maxdepth 4 '(' -name .git -o -name node_modules ')' -prune -o -print | head -n ${MAX_FILES + 1}`;
-const PLACEHOLDER = { host: "New session on host", dir: "Go to directory", path: "Insert path" };
+const PLACEHOLDER = { host: "New session on a machine", dir: "Go to directory", path: "Insert file path" };
 // the clipboard tools keep a child running; without the redirects exec would wait for it
 const CLIP = 'if [ "$(uname -s)" = Darwin ]; then printf %s "$1" | pbcopy; '
   + 'elif [ -n "$WAYLAND_DISPLAY" ] && command -v wl-copy >/dev/null 2>&1; then wl-copy -- "$1" </dev/null >/dev/null 2>&1; '
@@ -198,7 +198,7 @@ export default class DactylGo extends View {
       let code = 1;
       try { code = (await exec("sh", ["-c", CLIP, "sh", shellQuote(e.path)], { timeout: 5000 })).code; } catch {}
       if (code !== 0) {
-        notify({ title: "No clipboard tool found", body: "Insert path needs wl-copy, xclip or xsel.", level: "error" });
+        notify({ title: "No clipboard tool found", body: "Insert file path needs wl-copy, xclip or xsel.", level: "error" });
         return;
       }
       this.close();

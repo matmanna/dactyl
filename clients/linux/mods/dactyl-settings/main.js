@@ -282,7 +282,7 @@ export default class DactylSettings extends View {
         type: "info", shown: { ready: "Connected", loading: "Connecting", unavailable: "Offline" }[m.layout] ?? "",
       }, { words: "host remote ssh device" });
     }
-    add("machines", "add_machine", "Add a machine over SSH", button("Add", (cx) => this.command(cx, "mod.open", { name: "machine-add" })), { words: "host remote" });
+    add("machines", "add_machine", "Add a machine", button("Add", (cx) => this.command(cx, "mod.open", { name: "machine-add" })), { words: "host remote ssh" });
     add("machines", "rex", "Connect to a Rex server", button("Connect", (cx) => this.command(cx, "mod.open", { name: "dactyl-rex" })), { words: "host remote" });
     if (this.rex) add("machines", "rex_apps", "Let Rex's apps connect", toggle(this.rex.on, (cx, on) => this.setRexApps(cx, on)), {
       note: this.rex.problem ?? "Experimental. Open these terminals from Rex's apps over SSH",
