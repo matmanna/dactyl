@@ -176,7 +176,7 @@ check "a shared.json that can not be read is left as it is" "$code"
 mv "$D/b/shared.json" "$D/b/kept.json"; ln -s kept.json "$D/b/shared.json"; chmod 600 "$D/b/kept.json"
 code=0; left '{"layout": "main"}' | grep -q dactyl && [ -L "$D/b/shared.json" ] && [ "$(find "$D/b/kept.json" -perm 600)" ] || code=1
 check "one that is a link stays one, with its permissions" "$code"
-rm "$D/b/up" "$D/b/shared.json"
+rm "$D/b/shared.json"
 echo '{"layout": "dactyl-glass"}' >"$D/b/shared.json"
 # a second start brings the window forward, and opens what it was asked for
 again() {
