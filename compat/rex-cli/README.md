@@ -122,6 +122,7 @@ rex forward ls
   - as `dactyl`, always
   - as `rex`, only when no other `rex` is on `PATH`, so a real rex install is left alone
 - without installing: `compat/rex-cli/dactyl help`
+- to answer for a real `rex` too: [below](#as-rex-beside-a-real-rex)
 - `dactyl` here starts `rex`, the program itself, from compiled code it keeps in `~/.cache/dactyl/cli` (or `XDG_CACHE_HOME`)
   - python compiles a script on every run otherwise. running `rex` directly still works, about 30 ms slower
   - a file there is used only if you own it, nobody else can write to it, and it was made from the current source. otherwise the code is compiled again
@@ -133,6 +134,31 @@ rex forward ls
   - everything else goes to python: other flags, `-S`, errors about a target, a window or session to wait for, and a core that is not running
   - when you change what these commands print, raise the number in `dactyl` and `EDITION` in `dactyl_cli.rs`, and change both sides
   - `rex` run directly is always python
+
+## as rex, beside a real rex
+
+if you have both, a shell alias is not enough: it only works where you type, while scripts, skills and mcp servers run a program called `rex`. give them one, on linux and macos:
+
+```sh
+mkdir -p ~/.local/dactyl-rex
+printf '#!/bin/sh\nPATH="$PATH:$HOME/.local/bin" exec "$HOME/.local/bin/dactyl" "$@"\n' > ~/.local/dactyl-rex/rex
+chmod +x ~/.local/dactyl-rex/rex
+export PATH="$HOME/.local/dactyl-rex:$PATH"
+```
+
+- put the last line in your shell's profile, then open a new shell
+- this hides your real `rex` from everything that sees that `PATH`. to undo: delete the line and `~/.local/dactyl-rex`
+- only typing it yourself? `alias rex=dactyl` is enough
+
+on windows `dactyl` has only `update`, so it cannot answer for `rex`. with dactyl inside wsl, a `rex.cmd` in a folder on your `PATH` can reach it.
+
+```bat
+@wsl.exe --exec sh -c "PATH=$PATH:$HOME/.local/bin exec $HOME/.local/bin/dactyl \"$@\"" rex %*
+```
+
+- it drives the dactyl in wsl, nothing on the windows side
+- a program that starts `rex` without a shell, as node's `spawn` does, does not find a `.cmd` file. give it `cmd.exe /c rex` as the command
+- it competes with a real `rex` on windows. to undo: delete `rex.cmd`
 
 ## needs
 

@@ -1,3 +1,5 @@
+import { folderName } from "./dactyl-bar.js";
+
 export const MAX_UNDO = 20;
 
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ""));
@@ -95,7 +97,7 @@ export function reopenSteps(entry, current) {
 }
 
 export function describe(entry) {
-  const dir = (p) => (p?.cwd ? p.cwd.split("/").filter(Boolean).pop() ?? "/" : "terminal");
+  const dir = (p) => (p?.cwd ? folderName(p.cwd) || "/" : "terminal");
   if (entry.kind === "space") return entry.name ?? dir(entry.tabs[0]?.panes[0]);
   return entry.name ?? dir(entry.panes[0]);
 }

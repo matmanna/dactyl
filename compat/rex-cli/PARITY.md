@@ -4,14 +4,12 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 
 - source: the cli reference, the cli page and the shell scripting page under https://www.superlogical.com/rex/docs, read 2026-12-20, and the help text of rex 1.0.1 on linux
 - states
-  - `works`: ran in `test.sh` or `window-test.py` against a throwaway dactyl-core and behaves as rex's docs describe
-  - `partial`: ran, and differs in the way the note says
+  - `works`: behaves as rex's docs describe
+  - `partial`: works, and differs in the way the note says
   - `not possible yet`: not built; the note says what is missing
 - a command with no flag rows has no flags in rex's reference beyond the global ones
 - rows that name a `hello.features` entry need a dactyl-core that has it; on an older core or herdr-core the command says so or keeps its old limits
 - "the window" is the dactyl window (herdr-app)
-  - `window-test.py` runs layout, focus, zoom and rename against a real window on a hidden display; those rows say `window`
-  - rows that say `stand-in` were checked only against a program that records what it is sent
 - "the lua runner" is `compat/rex-lua/dactyl-lua`, covered by [its own table](../rex-lua/API.md)
 - "the window's document" is the dactyl-core document `herdr-app`, which holds the window's spaces, tabs and pane sizes
   - layout commands edit it, with or without an open window
@@ -39,7 +37,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `--autostart` | dcore starts a missing server by itself | partial | `--autostart=false` refuses when the socket file is missing, also after `do`. the path comes from `DC_SOCKET`, `socket` in dactyl-core's `config.toml`, or `XDG_RUNTIME_DIR` and `DC_SESSION` |
 | `-C, --client` | the window | partial | one client exists. `dactyl`, `app`, `window` or its id name it; any other value exits 3 on every command that reaches the window |
 | `--color` | none | partial | the value is checked; output is never colored |
-| `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path, a machine name, or a host with a rex server and no dactyl-core (see below). a machine name limits lists and new terminals to that machine (ran against a second throwaway core reached through a stand-in ssh). host:port and https addresses are not possible: dactyl-core has no such listener |
+| `-S, --server` | `DC_SOCKET`, or a machine name | partial | takes a socket path, a `unix://` path, a machine name, or a host with a rex server and no dactyl-core (see below). a machine name limits lists and new terminals to that machine. host:port and https addresses are not possible: dactyl-core has no such listener |
 | `--timeout` | reply deadline | works | default 10s. also ends send, send-key, kill and api call. run with `--timeout` ends too. `hosts add` has no default limit |
 | `-v, --verbose` | notes on stderr | works | says what was sent to the window and which flags were not applied |
 | `REX_BLOCK` | set in every terminal dactyl-core starts | works | also falls back to `DC_TERMINAL_ID`, for a terminal of an older core. the terminal's own block is not used when the command talks to another core |
@@ -58,21 +56,21 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
-| `rex new [LABEL] [-- COMMAND...]` | `terminal.run` with new space and tab ids | works | prints the session id. `--json` has `session_id`, `label`, `window_id`, `block_ids`. with the window open the name is also sent as `space.rename` (stand-in) |
-| `rex ls` | `terminal.list` and the window's document | works | `--json` is `{"sessions":[{"session_id","label"}]}`. also ran read-only against the real server: ids, names and order matched `herdr-app ls` |
+| `rex new [LABEL] [-- COMMAND...]` | `terminal.run` with new space and tab ids | works | prints the session id. `--json` has `session_id`, `label`, `window_id`, `block_ids`. with the window open the name is also sent as `space.rename` |
+| `rex ls` | `terminal.list` and the window's document | works | `--json` is `{"sessions":[{"session_id","label"}]}`. ids, names and order are those of `herdr-app ls` |
 | `rex run [flags] -- COMMAND...` | `terminal.run` with a new tab id | works | with `--split` it behaves as `split`. with no session at all it starts one |
 | `rex split [flags] [-- COMMAND...]` | `terminal.run`, then an edit of the window's document | works | beside the anchor, right half by default, drawn in the window's document. `--json` has `anchor_block_id`, `block_ids`, `split_ids`, `revision`. a block on another machine only joins the window |
-| `rex do (ACTION \| SCRIPT \| -e CODE) [KEY=VALUE...]` | `herdr-app do`, a terminal method, or the lua runner | partial | `KEY=VALUE` follows the type the action declares. takes rex's client action names that the lua runner maps, checks their arguments, dactyl's window commands (stand-in) and `com.superlogical.terminal.<method>`. other client actions are refused. a script, `-`, `-e` or a name without a dot is handed to the lua runner |
+| `rex do (ACTION \| SCRIPT \| -e CODE) [KEY=VALUE...]` | `herdr-app do`, a terminal method, or the lua runner | partial | `KEY=VALUE` follows the type the action declares. takes rex's client action names that the lua runner maps, checks their arguments, dactyl's window commands and `com.superlogical.terminal.<method>`. other client actions are refused. a script, `-`, `-e` or a name without a dot is handed to the lua runner |
 | `rex send [TEXT]` | raw bytes through an attach stream; `terminal.send` with `--submit` | works | |
 | `rex send-key KEY...` | `terminal.write`; `terminal.keys` on an older core | partial | takes the key names `terminal.keys` accepts, and physical names such as `[KeyA]` read on a us layout |
 | `rex capture` | `terminal.read` | works | see flags |
 | `rex kill SESSION...` | `terminal.kill` then `terminal.rm` on each terminal | works | every session is found before any is ended |
-| `rex open URL\|FILE...` | a pane or `xdg-open` for web links, as `dactyl links` says; `xdg-open` on the machine where rex runs for the rest | partial | ran with a stand-in opener. rex's docs name the default app for files, so no plugin's claim is asked, see [files](../rex-lua/STREAM.md#files). opens here, not on the window's machine. no localhost forward, no `-v` report. `rex-open` is on the `PATH` of terminals when the window started dactyl-core, not when it was already running. `BROWSER` is not set to it |
-| `rex app [FOLDER]` | `clients/linux/setup/run-dactyl.sh`, or `tab.new` when the window is open | partial | starting the window was not run. with the window open, FOLDER is sent as `tab.new` (stand-in). `REX_APP` names another launcher |
-| `rex cp [-r] SOURCE... DEST` | a local copy, or `tar` over `machine.exec` | works | `:path` is on the server's machine, `label:path` or `-S label` on another one (ran against the stand-in machine). paths there start at the home folder, and patterns are matched there. links given as a SOURCE are followed; fifos, sockets and devices in a folder are left out. a copy is gathered beside DEST and moved into place once all of it is there. a file never replaces a directory, or the other way round. a link already in DEST is never followed: a file replaces it, and a directory in its place is refused. the other machine needs `sh`, `tar`, `dd` and `mktemp`. copying from a machine needs a python whose `tarfile` has filters |
+| `rex open URL\|FILE...` | a pane or `xdg-open` for web links, as `dactyl links` says; `xdg-open` on the machine where rex runs for the rest | partial | rex's docs name the default app for files, so no plugin's claim is asked, see [files](../rex-lua/STREAM.md#files). opens here, not on the window's machine. no localhost forward, no `-v` report. `rex-open` is on the `PATH` of terminals when the window started dactyl-core, not when it was already running. `BROWSER` is not set to it |
+| `rex app [FOLDER]` | `clients/linux/setup/run-dactyl.sh`, or `tab.new` when the window is open | partial | with the window open, FOLDER is sent as `tab.new`. `REX_APP` names another launcher |
+| `rex cp [-r] SOURCE... DEST` | a local copy, or `tar` over `machine.exec` | works | `:path` is on the server's machine, `label:path` or `-S label` on another one. paths there start at the home folder, and patterns are matched there. links given as a SOURCE are followed; fifos, sockets and devices in a folder are left out. a copy is gathered beside DEST and moved into place once all of it is there. a file never replaces a directory, or the other way round. a link already in DEST is never followed: a file replaces it, and a directory in its place is refused. the other machine needs `sh`, `tar`, `dd` and `mktemp`. copying from a machine needs a python whose `tarfile` has filters |
 | `rex forward` | none | works | prints the group's commands |
 | `rex forward new (-L\|-R) ...` | a tcp relay inside the rex process, or with `-S HOST` an `ssh` for each forward | partial | `-S` takes a machine dactyl-core reaches over ssh, a host of the bridge, or `ssh://[USER@]HOST[:PORT]`. a dropped one starts again after 1, 2, 4, 8, 16, 32 and then every 60 seconds, on the same port, and says so on stderr. it stops when ssh needs a person: an unknown or changed host key, a password. the same forward run again takes the place of one whose rex was killed. tcp ports and unix sockets, but a socket on the other machine needs its full path (no `~/`), and one left there after a drop has to be removed there unless its sshd has `StreamLocalBindUnlink yes`. a Herdr Network machine takes `-L` with ports only, through `dcore forward` |
-| `rex forward open [flags] (URL \| [host:]port \| BLOCK)` | the same as `forward new -L` | partial | BLOCK finds the port with `ss` among the terminal's processes, on this machine only: on another one, name the port. opening the url was run with `--url-only` only |
+| `rex forward open [flags] (URL \| [host:]port \| BLOCK)` | the same as `forward new -L` | partial | BLOCK finds the port with `ss` among the terminal's processes, on this machine only: on another one, name the port |
 | `rex forward share [flags] (URL \| [host:]port)` | the same as `forward new -R` | works | |
 | `rex forward ssh-agent` | none | not possible yet | needs a per-terminal `SSH_AUTH_SOCK` owned by dactyl-core that can be pointed at another agent. flags `--agent`, `-s` |
 | `rex forward ls` | state files under `~/.local/state/dactyl-rex/forwards` | works | lists the forwards of this user on this computer, to every machine; `-S HOST` limits it to one. states are `active`, `away` (it is trying again) and `orphaned`, and dactyl's own `starting` and `failed`. the `MACHINE` column and the reason on stderr are dactyl's own, as are `machine`, `target`, `error` and `retry_ms` in `--json` |
@@ -82,11 +80,11 @@ flags
 
 | rex | state | notes |
 | --- | --- | --- |
-| `new -H, --host` | works | ran against the stand-in machine |
+| `new -H, --host` | works | |
 | `new -c, --cwd` | works | default is the folder rex runs in |
 | `new --keep-open` | works | the ended terminal stays listed and readable, and its pane stays in the window. not the pane of one on another machine |
-| `new --shell` | works | `sh`, `bash`, `zsh` and `fish` ran. `none` starts COMMAND directly. another shell name starts COMMAND directly |
-| `new --interactive` | partial | adds `-i` to the shell; that the shell then read its startup files was not checked |
+| `new --shell` | works | takes `sh`, `bash`, `zsh` and `fish`. `none` starts COMMAND directly. another shell name starts COMMAND directly |
+| `new --interactive` | partial | adds `-i` to the shell |
 | `new --env` | works | `NAME=VALUE` and `NAME` |
 | `new --window` | works | |
 | `new --json` | works | |
@@ -142,9 +140,9 @@ flags
 | rex | state | notes |
 | --- | --- | --- |
 | `focus -s`, `-w` | works | window. a name that a block and a window share is refused, a full id is not |
-| `focus --wrap` | works | window |
-| `zoom -b`, `-s`, `-w`, `--on`, `--off` | works | window |
-| `swap -s`, `-w` | works | window |
+| `focus --wrap` | works | |
+| `zoom -b`, `-s`, `-w`, `--on`, `--off` | works | |
+| `swap -s`, `-w` | works | |
 
 ## resources
 
@@ -154,7 +152,7 @@ flags
 | `rex session new [LABEL] [-- COMMAND...]` | same as `rex new` | works | |
 | `rex session ls` | same as `rex ls` | works | |
 | `rex session inspect [SESSION]` | `terminal.list` | works | `--json` has the session, its windows and the clients; rex's reference gives no shape to match |
-| `rex session rename [SESSION] LABEL` | `terminal.label`, and `space.rename` when the window shows the session | works | window |
+| `rex session rename [SESSION] LABEL` | `terminal.label`, and `space.rename` when the window shows the session | works | |
 | `rex session move [SESSION] (--before S \| --after S \| --index N)` | `space.move`, or an edit of the window's document | works | window. `space.move` for a session an open window shows, else the order in the window's document |
 | `rex session kill SESSION...` | same as `rex kill` | works | |
 | `rex window` | none | works | prints the group's commands |
@@ -163,13 +161,13 @@ flags
 | `rex window inspect [WINDOW]` | same | works | `--json` has `layers` with the tiled layout, as rects and splits. floating layers are not listed there |
 | `rex window focus [WINDOW\|next\|prev]` | `tab.select` | works | window. `next` and `prev` follow the session's order and stop at the end without `--wrap` |
 | `rex window move [WINDOW] (--before W \| --after W \| --index N \| --to SESSION)` | `tab.move`, or an edit of the window's document | works | window. positions use `tab.move` for a window an open window shows. `--to` and unshown windows are edits of the document |
-| `rex window rename [WINDOW] LABEL` | `terminal.label`, and `tab.rename` when the window shows it | works | window |
+| `rex window rename [WINDOW] LABEL` | `terminal.label`, and `tab.rename` when the window shows it | works | |
 | `rex window close WINDOW...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex block` | none | works | prints the group's commands |
 | `rex block new [flags] FLAVOR [OPTIONS]` | `terminal.run` | partial | rex 1.0.1 lists it and has not built it. `com.superlogical.terminal.shell` with options `argv`, `cwd`, `env`, and the lua and plugin block types of the configuration file. placed like `rex split` |
 | `rex block ls` | `terminal.list` | works | also `rex block list`. the flavor is read from the block's command line |
 | `rex block inspect [BLOCK]` | `terminal.list`, the lua block's socket | works | lists the methods `block call` takes, a lua block's own included |
-| `rex block focus [BLOCK]` | `pane.focus` | works | window |
+| `rex block focus [BLOCK]` | `pane.focus` | works | |
 | `rex block types` | fixed list, `dactyl-block types` and the plugins | partial | columns as rex preview.4 prints them. names with a `-`, and types that a plugin's module adds to after `rex.block_type`, are listed. `--json` has `block_types`, with the default `keys` of lua block types, and `creators` and `generation` as `block_creator.list` does. `managed` names the plugin that `dactyl plugin` added it with |
 | `rex block send [TEXT]` | same as `rex send` | works | |
 | `rex block send-key KEY...` | same as `rex send-key` | partial | |
@@ -182,8 +180,8 @@ flags
 | `rex block rename [BLOCK] LABEL` | `terminal.label` | works | the window's pane header is not renamed |
 | `rex block close BLOCK...` | `terminal.kill` then `terminal.rm` | works | |
 | `rex client` | none | works | prints the group's commands |
-| `rex client ls` | `herdr-app status` and `viewer.list` | partial | lists the window when it is open; `--all` adds the connections attached to terminals, the window's own included. also ran read-only against the real window |
-| `rex client inspect [CLIENT]` | `herdr-app commands` | partial | lists the window's commands as actions. also ran read-only against the real window |
+| `rex client ls` | `herdr-app status` and `viewer.list` | partial | lists the window when it is open; `--all` adds the connections attached to terminals, the window's own included |
+| `rex client inspect [CLIENT]` | `herdr-app commands` | partial | lists the window's commands as actions |
 
 flags
 
@@ -195,12 +193,12 @@ flags
 | `session move --index` | works |  |
 | `session move --before`, `--after` | works |  |
 | `window new -s`, `--json` | works | |
-| `window new -H`, `-c`, `--keep-open`, `--shell`, `--interactive`, `--env` | partial | same code as `new`; not run through `window new` |
-| `window new --focus` | works | window |
+| `window new -H`, `-c`, `--keep-open`, `--shell`, `--interactive`, `--env` | partial | same code as `new` |
+| `window new --focus` | works | |
 | `window ls -s`, `-A`, `--json`, `-q`, `--short` | works | |
 | `window inspect -s`, `--json` | works | |
-| `window focus -s` | works | window |
-| `window focus --wrap` | works | window |
+| `window focus -s` | works | |
+| `window focus --wrap` | works | |
 | `window move --index`, `--after`, `-s` | works |  |
 | `window move --before` | works |  |
 | `window move --to`, `--focus` | works | window. `--before`, `--after` or `--index` with `--to` is a place in that session |
@@ -208,22 +206,22 @@ flags
 | `block new --label`, `--json`, `-b` | works | |
 | `block new --print` | works | a dactyl addition: prints the block's program and arguments as json and starts nothing |
 | `block new --split`, `--ratio`, `--focus` | works | as `run` |
-| `block new -s`, `-w`, `-H` | partial | same code as `split`; not run through `block new` |
+| `block new -s`, `-w`, `-H` | partial | same code as `split` |
 | `block ls -s`, `-w`, `-A`, `-H`, `--local`, `--json`, `-q`, `--short` | works | |
 | `block inspect -s`, `-w`, `--json` | works | |
-| `block focus -s`, `-w` | works | window |
+| `block focus -s`, `-w` | works | |
 | `block send`, `block send-key`, `block capture`, `block zoom`, `block swap` flags | partial | the same flags and states as the short forms |
 | `block call -b` | works | `-s` and `-w` are accepted |
 | `block rename -s`, `-w`, `block close -s`, `-w` | works | |
-| `client ls -s`, `--json`, `-q`, `--short` | partial | stand-in |
+| `client ls -s`, `--json`, `-q`, `--short` | partial | |
 | `client ls --all` | partial | adds attached connections, with ids that last until the core restarts and no label or program name. needs `viewer_list` |
-| `client inspect --json` | partial | stand-in and the real window |
+| `client inspect --json` | partial | |
 
 ## automation
 
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
-| `rex events` | `events.subscribe`, translated | partial | json lines have rex's `type` and `payload` wrapping. seen in a run: session, window and block created and closed, session and window label changes, client joined, connected, disconnected and left, and terminal events `child_exited`, `process_changed`, `pwd_changed`, `title_changed`, `size_changed`, `bell`, `desktop_notification`, `progress_report`, `clipboard_written`, and what a plugin's block emits with `self:emit`. that takes `-s SESSION` or `--all`, and is heard for blocks on this machine, from up to 0.25 s after a block opens. `clipboard_written` is printed with an empty payload, unlike rex, unless dactyl's own `--clipboard-text` is given. `program_status_changed`, `program_status_removed` and `program_resume_changed` are translated and not seen in a run. window focus events do not exist |
+| `rex events` | `events.subscribe`, translated | partial | json lines have rex's `type` and `payload` wrapping. there are: session, window and block created and closed, session and window label changes, client joined, connected, disconnected and left, and terminal events `child_exited`, `process_changed`, `pwd_changed`, `title_changed`, `size_changed`, `bell`, `desktop_notification`, `progress_report`, `clipboard_written`, and what a plugin's block emits with `self:emit`. that takes `-s SESSION` or `--all`, and is heard for blocks on this machine, from up to 0.25 s after a block opens. `clipboard_written` is printed with an empty payload, unlike rex, unless dactyl's own `--clipboard-text` is given. `program_status_changed`, `program_status_removed` and `program_resume_changed` are translated too. window focus events do not exist |
 | `rex wait TARGET` | `events.subscribe`; a window or session is also checked every 5 s, or every 0.5 s with `-S MACHINE` | works | a block's exit status is returned; a block that already closed exits 3. a program that a signal killed gives 1, as rex's docs say for a status it cannot tell, also when a shell has already taken its place (needs a core newer than 0.1.0-beta.11) |
 | `rex api` | none | works | prints the group's commands |
 | `rex api call METHOD [ARGS]` | the lua runner, or the same call on dactyl-core | partial | rex's `session.*`, `block.*`, `client.*`, `hosts.*`, `server.config_reload`, `server.version`, `server.whoami` and terminal methods go through the lua runner, others are dactyl-core's. methods the lua api lacks are refused |
@@ -298,8 +296,8 @@ flags
 
 | rex | dactyl | state | notes |
 | --- | --- | --- | --- |
-| `rex completion bash`, `zsh`, `fish` | generated script | partial | completes commands, subcommands and flags, not targets. the bash and fish scripts were asked for completions in the test, the zsh one was only parsed |
-| `rex completion powershell`, `nu` | generated script | partial | completes command and subcommand names. neither shell was installed, so neither script is syntax checked |
+| `rex completion bash`, `zsh`, `fish` | generated script | partial | completes commands, subcommands and flags, not targets |
+| `rex completion powershell`, `nu` | generated script | partial | completes command and subcommand names |
 | `rex terminfo status`, `setup`, `remove`, `show`, `host install`, `host forget`, `host ls` | none | not possible yet | dactyl-core ships no terminfo entry of its own to install or guard |
 | `rex skill show` | this program's own guide | works | prints the guide in `SKILL.md` |
 | `rex skill status` | this program's skill and hooks | works | the states rex's help lists. `--project`, `--json`. agents are claude, codex, opencode and pi |

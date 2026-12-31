@@ -9,6 +9,7 @@ which failed. needs node, and luajit for the lua parts
 import ast
 import json
 import os
+import plistlib
 import pty
 import re
 import shutil
@@ -33,9 +34,26 @@ OUT = None
 PARTS = []
 
 
-def part(f):
-    PARTS.append(f)
-    return f
+# all parts together, in seconds. the step in macos.yml has a little more
+TOTAL = 2400
+
+
+def part(seconds):
+    def keep(f):
+        f.seconds = seconds
+        PARTS.append(f)
+        return f
+    return keep
+
+
+class Late(BaseException):
+    """not an Exception, so that nothing in a part takes it for its own"""
+
+
+def late(*_):
+    # what a part does on its way out has a limit too
+    signal.alarm(30)
+    raise Late
 
 
 def check(name, ok, got=""):
@@ -68,6 +86,8 @@ def out(*argv, **options):
 def suite(name, *argv, seconds=300, env=None):
     """a test of the repository, whole. its output goes to a file and its end to the log"""
     log = OUT / (name + ".log")
+    print("     %s, at most %d s" % (name, seconds), flush=True)
+    began = time.time()
     with open(log, "w") as f:
         p = subprocess.Popen([str(a) for a in argv], env=env or ENV, cwd=REPO, stdin=subprocess.DEVNULL, stdout=f, stderr=f, start_new_session=True)
         try:
@@ -81,11 +101,15 @@ def suite(name, *argv, seconds=300, env=None):
             except OSError:
                 pass
             code = "none in %d s" % seconds
+        except Late:
+            os.killpg(p.pid, signal.SIGKILL)
+            print("     " + "\n     ".join(log.read_text(errors="replace").splitlines()[-20:]), flush=True)
+            raise
     text = log.read_text(errors="replace")
     lines = text.splitlines()
-    shown = [line for line in lines if re.search(r"FAIL|Error|Traceback|not ok", line)][:60] + lines[-6:] if code else lines[-3:]
+    shown = [line for line in lines if re.search(r"FAIL|Error|Traceback|not ok", line)][:60] + lines[-60 if isinstance(code, str) else -6:] if code else lines[-3:]
     print("\n".join("     " + line[:300] for line in shown))
-    check("%s: %d ok" % (name, len(re.findall(r"^ok ", text, re.M))), code == 0, code)
+    check("%s: %d ok, %.0f s" % (name, len(re.findall(r"^ok ", text, re.M)), time.time() - began), code == 0, code)
 
 
 def prepare(dist):
@@ -117,7 +141,7 @@ def prepare(dist):
                TERM="xterm-256color", SHELL="/bin/bash", PATH="%s/bin:/usr/bin:/bin:/usr/sbin:/sbin" % D, PYTHONDONTWRITEBYTECODE="1", PYTHONFAULTHANDLER="1", PYTHONUNBUFFERED="1")
 
 
-@part
+@part(60)
 def syntax():
     bad = []
     names = subprocess.run(["git", "-C", str(REPO), "ls-files", "compat", "clients", "agents", "services"], capture_output=True, text=True).stdout.split("\n")
@@ -131,7 +155,7 @@ def syntax():
     check("%d python files parse in %s" % (len(scripts), sys.version.split()[0]), scripts and not bad, bad)
 
 
-@part
+@part(60)
 def processes():
     import hostos
     import macproc
@@ -166,8 +190,9 @@ time.sleep(60)"""
         check("its time on the processor", 0.05 < macproc.cpu_seconds(pid) < 60, macproc.cpu_seconds(pid))
     finally:
         os.kill(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
+        # before the wait: a program on macos does not end while its terminal has output that nobody reads
         os.close(fd)
+        os.waitpid(pid, 0)
     child = subprocess.Popen(["/bin/sleep", "60"], stdout=subprocess.PIPE)
     try:
         import sandbox
@@ -200,7 +225,7 @@ time.sleep(60)"""
     os.waitpid(pid, 0)
 
 
-@part
+@part(120)
 def reporter():
     """a stand-in codex in a terminal, as the resume reporter sees it"""
     codex = D / "bin" / "codex"
@@ -223,11 +248,12 @@ print(json.dumps([[p, r.agent(p["argv"])] for p in r.processes()]))"""
         check("and what it is", mine and mine[0][1] == ["codex", ["--yolo"]], mine)
     finally:
         os.kill(pid, signal.SIGKILL)
+        os.close(fd)
         os.waitpid(pid, 0)
-    suite("resume-test", "python3", REPO / "agents/resume/test.py", env=dict(ENV, PYTHONPATH=str(LUA)))
+    suite("resume-test", "python3", REPO / "agents/resume/test.py", seconds=60, env=dict(ENV, PYTHONPATH=str(LUA)))
 
 
-@part
+@part(120)
 def launchd():
     import agents
     home = D / "launchd"
@@ -254,11 +280,11 @@ def launchd():
     check("the uninstall ends it and removes its file", not shown() and not list(home.glob("Library/LaunchAgents/*")), shown())
 
 
-@part
+@part(120)
 def desktop():
-    suite("desktop-test", "node", REPO / "clients/linux/tools/test-desktop.mjs")
-    code, said, wrong = run("osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run",
-                            "--", "-t", 'a "quote" & <b>')
+    suite("desktop-test", "node", REPO / "clients/linux/tools/test-desktop.mjs", seconds=60)
+    # with no notifier in this home, osascript shows it
+    code, said, wrong = run("sh", REPO / "clients/linux/mods/dactyl-toast/notify-mac.sh", "--wait", "", "", "-t", 'a "quote" & <b>')
     check("osascript takes a notice's title and text as arguments", code == 0, said + wrong)
     code, said, wrong = run("osascript", "-e", "on run argv", "-e", 'return (item 1 of argv) & "|" & (item 2 of argv)', "-e", "end run", "--", "-t", 'a "q" <b>')
     print("     arguments as it reads them:", repr(said), wrong)
@@ -274,6 +300,139 @@ def desktop():
     check("copying reaches the clipboard", code == 0 and out("pbpaste") == "copied \u00e9 text", (code, wrong))
 
 
+# what is in the windows of the notification center. with words, presses what has one of them as its name or action
+SEEN = """function run(words) {
+  const get = (f) => { try { return f(); } catch (e) { return undefined; } };
+  const out = [];
+  let done = "";
+  const walk = (e, depth) => {
+    if (done || depth > 14 || out.length > 200) return;
+    const acts = (get(() => e.actions()) || []).map((a) => [a, String(get(() => a.name())).split("\\n")[0].replace("Name:", ""), String(get(() => a.description()))]);
+    const texts = [get(() => e.name()), get(() => e.description()), get(() => e.value())].filter((t) => typeof t === "string");
+    out.push(" ".repeat(depth) + [get(() => e.role()), get(() => e.subrole()), JSON.stringify(texts), JSON.stringify(acts.map((a) => a[1]))].join(" "));
+    const hit = acts.find((a) => words.includes(a[1]) || words.includes(a[2])) || (texts.some((t) => words.some((w) => t === w || t.includes(w + ","))) && acts.find((a) => a[1] === "AXPress"));
+    if (hit) { hit[0].perform(); done = "pressed " + hit[1]; return; }
+    for (const c of get(() => e.uiElements()) || []) walk(c, depth + 1);
+  };
+  let found = 0;
+  for (const p of Application("System Events").processes.whose({ bundleIdentifier: "com.apple.notificationcenterui" })()) { found++; for (const w of get(() => p.windows()) || []) walk(w, 0); }
+  out.push("processes of the notification center: " + found);
+  return out.join("\\n") + "\\n" + done;
+}"""
+
+
+@part(360)
+def notices():
+    """the notifier app as the installer places it, in the home of the person at the screen: macos knows apps by user, not by HOME"""
+    place = Path(os.environ["HOME"]) / ".dactyl-test"
+    # macos keeps an answer for each identifier, so an earlier run on the same mac must not have used it
+    fresh = "dev.dactyl.test%d" % time.time()
+    shutil.rmtree(place, ignore_errors=True)
+    said = D / "clicked"
+    try:
+        def lay(name, ident=None):
+            home = place / name
+            (home / "notifier").mkdir(parents=True)
+            (home / "app").mkdir()
+            app = home / "notifier/Dactyl.app"
+            out("tar", "-xf", next(Path(sys.argv[1]).resolve().glob("app/**/dactyl-notifier-*.tar.gz")), "-C", home / "notifier")
+            stub = home / "app/herdr-app"
+            stub.write_text('#!/bin/sh\nprintf "%%s\\n" "$HERDR_APP_HOME $*" >>"%s"\n' % said)
+            stub.chmod(0o755)
+            if ident:
+                out("plutil", "-replace", "CFBundleIdentifier", "-string", ident, app / "Contents/Info.plist")
+                out("codesign", "--force", "--sign", "-", "--options", "runtime", app)
+            run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", app)
+            return app, app / "Contents/MacOS/Dactyl"
+
+        app, _ = lay("shipped")
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        check("its name, identifier and icon", (info["CFBundleName"], info["CFBundleIdentifier"], (app / "Contents/Resources/Dactyl.icns").read_bytes()[:4])
+              == ("Dactyl", "dev.dactyl.notifier", b"icns"), info)
+        check("its signature", run("codesign", "--verify", "--strict", app)[0] == 0)
+        _, exe = lay("quiet", fresh + ".quiet")
+        time.sleep(3)
+        check("the person was not asked yet", out(exe, "status").strip() == "unasked", out(exe, "status"))
+        # the kind that needs no answer, which nobody gives here
+        code, _, wrong = run(exe, "post", "t1", 'a "title"', "body", "/h", "t1", env=dict(ENV, DACTYL_NOTIFY_QUIET="1"))
+        check("macos takes a notification", code == 0, wrong)
+        check("and knows it as allowed quietly", out(exe, "status").strip() == "quiet", out(exe, "status"))
+        code, _, wrong = run(exe, "focus", "/h o", 't"1')
+        asked = said.read_text() if said.exists() else ""
+        check("a click's handler asks the window for that terminal", code == 0 and asked == '/h o do agent.focus {"terminal":"t\\"1"}\n', (code, wrong, asked))
+        said.unlink()
+
+        # with the question: told and not checked, unless macos shows it here and it can be answered
+        run("launchctl", "kickstart", "gui/%d/com.apple.notificationcenterui" % os.getuid())
+        app, exe = lay("loud", fresh + ".loud")
+        time.sleep(3)
+        # an answer from before, which macos no longer has
+        out("defaults", "write", fresh + ".loud", "answered", "-bool", "true")
+        seen = lambda *words: run("osascript", "-l", "JavaScript", "-e", SEEN, *words, timeout=90)[1].strip()  # noqa: E731
+        first = subprocess.Popen([str(exe), "post", "t2", "Dactyl test", "body", "/h", "t2"], env=ENV, stderr=subprocess.PIPE, text=True)
+        time.sleep(5)
+        run("screencapture", "-x", OUT / "notice-question.png")
+        print("     the question:\n" + seen())
+        pressed = seen("Allow").splitlines()[-1:]
+        answered = bool(pressed) and pressed[0].startswith("pressed")
+        print("     answered:", pressed)
+        wrong = first.communicate(timeout=60)[1]
+        print("     the first notification ended with", first.returncode, wrong.strip())
+        check("it ends with an answer or gives up", first.returncode in (0, 1, 3), first.returncode)
+        print("     the answer:", out(exe, "status").strip())
+        asks = lambda: run("pgrep", "-f", "%s ask" % exe)[1].split()  # noqa: E731
+        if not answered:
+            # macos may read denied here: only the asking process knows that there is no answer
+            check("with no answer it gives up, and the question stays open", first.returncode == 1 and len(asks()) == 1, (first.returncode, asks()))
+            started = time.time()
+            code, _, wrong = run(exe, "post", "t3", "Dactyl test", "body", "/h", "t3")
+            check("the next notification does not wait for it", code == 1 and time.time() - started < 10 and len(asks()) == 1, (code, wrong, asks()))
+            for pid in asks():
+                os.kill(int(pid), signal.SIGTERM)
+            time.sleep(4)
+            print("     the answer once nothing asks:", out(exe, "status").strip())
+            started = time.time()
+            code, _, wrong = run(exe, "post", "t4", "Dactyl test", "body", "/h", "t4")
+            print("     a notification then ended with", code, wrong.strip(), "after %d s, asking: %s" % (time.time() - started, asks()))
+            check("a question that went away is not taken for a no", code == 1, code)
+            print("     asked again:", run(exe, "ask")[2].strip())
+            run("pkill", "-f", "%s ask" % exe)
+            if out(exe, "status").strip() == "denied":
+                out("defaults", "write", fresh + ".loud", "answered", "-bool", "true")
+                check("after a no from the person nothing is shown", run(exe, "post", "t5", "Dactyl test", "body", "/h", "t5")[0] == 3)
+        if first.returncode == 0:
+            time.sleep(2)
+            run("screencapture", "-x", OUT / "notice.png")
+            print("     the notification:\n" + seen())
+            pressed = seen("Dactyl test").splitlines()[-1:]
+            print("     clicked:", pressed)
+            if pressed and pressed[0].startswith("pressed"):
+                until(said.exists, 10)
+                check("a real click reaches the window", said.exists() and said.read_text() == '/h do agent.focus {"terminal":"t2"}\n', said.exists() and said.read_text())
+            (app / "Contents/Resources/LICENSE").write_text("another")
+            out("codesign", "--force", "--sign", "-", "--options", "runtime", app)
+            print("     the answer after another signature:", out(exe, "status").strip())
+        _, exe = lay("gone", fresh + ".gone")
+        time.sleep(3)
+        asker = subprocess.Popen([str(exe), "ask"], env=ENV, stderr=subprocess.PIPE, text=True)
+        time.sleep(5)
+        check("the question waits", asker.poll() is None, asker.poll())
+        run("pkill", "-x", "usernoted")
+        try:
+            told = asker.communicate(timeout=15)[1].strip()
+        except subprocess.TimeoutExpired:
+            asker.kill()
+            told = "it went on waiting"
+        print("     macos's notification service restarted during the question:", asker.returncode, told)
+        check("that is not a no either", asker.returncode != 3, told)
+        print("     macos's log:\n" + run("sh", "-c", "/usr/bin/log show --last 3m --style compact --predicate 'process == \"usernoted\"' | grep -iE 'dactyl|askpermissions|authoriz' | tail -n 80", timeout=120)[1])
+    finally:
+        run("pkill", "-f", "%s/.*Dactyl ask" % place)
+        for name in ("quiet", "loud", "gone"):
+            run("defaults", "delete", "%s.%s" % (fresh, name))
+        shutil.rmtree(place, ignore_errors=True)
+
+
 def server(session):
     """dactyl-core with no XDG_RUNTIME_DIR, as a mac has it"""
     env = dict(ENV, DC_SESSION=session)
@@ -287,7 +446,7 @@ def stop(env):
     run("dcore", "server", "stop", env=env)
 
 
-@part
+@part(90)
 def ports():
     env = server("ports")
     held = []
@@ -332,7 +491,7 @@ console.log(JSON.stringify({ code: r.status, err: r.stderr, raw: r.stdout, listi
         stop(env)
 
 
-@part
+@part(150)
 def lua():
     env = server("lua")
     config = D / "h/.config/dactyl"
@@ -364,13 +523,13 @@ def lua():
         stop(env)
 
 
-@part
+@part(700)
 def browser():
     import chrome
     print("     found:", chrome.find())
     check("a browser is found in Applications", chrome.find())
-    suite("browser-config", "python3", REPO / "clients/linux/browser/test_config.py")
-    suite("browser-test", "python3", REPO / "clients/linux/browser/test.py")
+    suite("browser-config", "python3", REPO / "clients/linux/browser/test_config.py", seconds=60)
+    suite("browser-test", "python3", REPO / "clients/linux/browser/test.py", seconds=60)
     # a home of its own has no keychain, and chrome waits for one
     wrapper = D / "bin" / "mock-chrome"
     wrapper.write_text('#!/bin/sh\nexec "%s" --use-mock-keychain "$@"\n' % chrome.find())
@@ -389,7 +548,7 @@ def browser():
         print("     %s: %s after %.1f s, said %r" % (name, "answers" if seen else "nothing", time.time() - began, c.said(1)))
         check(name + " draws a page over its pipe", seen)
         c.close()
-    suite("browser-real", "python3", REPO / "clients/linux/browser/real-test.py", seconds=240, env=dict(ENV, DACTYL_BROWSER_CHROME=str(wrapper)))
+    suite("browser-real", "python3", REPO / "clients/linux/browser/real-test.py", seconds=540, env=dict(ENV, DACTYL_BROWSER_CHROME=str(wrapper)))
 
 
 HOLDER = """import importlib.util, os, sys
@@ -405,7 +564,7 @@ while pane.code is None:
 """
 
 
-@part
+@part(180)
 def pages():
     """dactyl page and send-to-agent with no XDG_RUNTIME_DIR. the browser runs below the terminal's own program, which answers for a window"""
     import termios
@@ -436,7 +595,7 @@ def pages():
             (D / "holder.press").touch()
         else:
             asked.kill()
-        said, wrong = asked.communicate()
+        said, wrong = asked.communicate(timeout=30)
         found = json.loads(said or "{}")
         print("     picked:", {k: v for k, v in found.items() if k != "html"}, wrong)
         check("a pick gives the element and its picture", found.get("selector") == "#go" and Path(found.get("picture") or "/none").is_file(), said + wrong)
@@ -451,19 +610,19 @@ def pages():
         stop(env)
 
 
-@part
+@part(1800)
 def suites():
     short = dict(ENV, XDG_RUNTIME_DIR=str(D / "r"), XDG_STATE_HOME=str(D / "s"), DC_SESSION="check")
     for name in ("r", "s"):
         (D / name).mkdir(mode=0o700)
-    suite("colors", "python3", REPO / "clients/linux/tools/test_colors.py")
-    suite("macos-py", "python3", LUA / "tests/macos.py")
+    suite("colors", "python3", REPO / "clients/linux/tools/test_colors.py", seconds=60)
+    suite("macos-py", "python3", LUA / "tests/macos.py", seconds=60)
     suite("cli-python", "bash", REPO / "compat/rex-cli/test.sh", env=dict(short, DACTYL_CLI_FAST="0"), seconds=420)
-    suite("agent-pane", "python3", REPO / "compat/rex-cli/test_agent_pane.py", env=short)
-    suite("forward", "python3", REPO / "compat/rex-cli/test_forward.py", env=short)
+    suite("agent-pane", "python3", REPO / "compat/rex-cli/test_agent_pane.py", env=short, seconds=90)
+    suite("forward", "python3", REPO / "compat/rex-cli/test_forward.py", env=short, seconds=180)
     suite("lua-suite", "sh", LUA / "tests/smoke.sh", env=short, seconds=800)
-    suite("bridge", "python3", REPO / "compat/rex-bridge/test.py", env=short, seconds=240)
-    suite("rex-serve", "sh", REPO / "compat/rex-serve/test.sh", env=short, seconds=420)
+    suite("bridge", "python3", REPO / "compat/rex-bridge/test.py", env=short, seconds=180)
+    suite("rex-serve", "sh", REPO / "compat/rex-serve/test.sh", env=short, seconds=180)
 
 
 def main():
@@ -477,21 +636,34 @@ def main():
     OUT = Path(folder).resolve()
     OUT.mkdir(parents=True, exist_ok=True)
     prepare(Path(dist).resolve())
-    failed = []
+    failed, end = [], time.time() + TOTAL
+    signal.signal(signal.SIGALRM, late)
     for f in PARTS:
         if wanted and f.__name__ not in wanted:
             continue
-        print("\n== %s" % f.__name__, flush=True)
         check.failed, began = 0, time.time()
+        seconds = min(f.seconds, int(end - began))
+        print("\n== %s, at most %d s" % (f.__name__, max(seconds, 0)), flush=True)
+        if seconds < 1:
+            check("the parts before it left time for it", False, "%d s for all of them" % TOTAL)
+            failed.append(f.__name__ + " (not run)")
+            continue
+        signal.alarm(seconds)
         try:
             f()
+            signal.alarm(0)
+        except Late:
+            signal.alarm(0)
+            traceback.print_exc(file=sys.stdout)
+            check("%s ends in time" % f.__name__, False, "it was still here after %d s" % seconds)
         except Exception:
+            signal.alarm(0)
             traceback.print_exc(file=sys.stdout)
             check.failed += 1
         print("     %.0f s" % (time.time() - began), flush=True)
         if check.failed:
             failed.append("%s (%d)" % (f.__name__, check.failed))
-    for line in subprocess.run(["ps", "-ax", "-o", "pid=", "-o", "args="], capture_output=True, text=True).stdout.splitlines():
+    for line in subprocess.run(["ps", "-ax", "-o", "pid=", "-o", "args="], capture_output=True, text=True, timeout=30).stdout.splitlines():
         if str(D) in line:
             os.kill(int(line.split()[0]), signal.SIGTERM)
     shutil.rmtree(D, ignore_errors=True)
