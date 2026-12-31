@@ -281,8 +281,8 @@ export default class DactylWelcome extends View {
     return this.keyed && this.at === id;
   }
 
-  ring(t, on, el, round) {
-    return on ? el.relative().child(div().absolute().left(-4).right(-4).top(-4).bottom(-4).rounded(round + 4).border(2).border_color(t.accent)) : el;
+  ring(t, on, el, round, above = 4) {
+    return on ? el.relative().child(div().absolute().left(-4).right(-4).top(-above).bottom(-above).rounded(round + 4).border(2).border_color(t.accent)) : el;
   }
 
   // nothing tells the page that the panel has closed
@@ -419,7 +419,7 @@ export default class DactylWelcome extends View {
         .child(v_flex().flex_1().min_w(0).pl(18).pr(12).gap(3)
           .child(div().text_size(16).line_height("21px").font_semibold().text_color(t.foreground).child(source.name))
           .child(div().text_size(14).line_height("19px").truncate().text_color(wrong.length && !working ? t.failed : t.muted).child(text)))
-        .children(choose ? [choose] : []), 8)];
+        .children(choose ? [choose] : []), 8, 0)];
     });
     const at = 2 + rows.length;
     const buttons = this.copying ? [this.button(t, "fresh", "Start fresh", null, at), this.button(t, "bring", "Bring over", null, at, true)] : this.wrong
@@ -454,7 +454,7 @@ export default class DactylWelcome extends View {
           .child(v_flex().flex_1().min_w(0).gap(1).text_size(14).text_color(t.muted)
             .child(h_flex().items_center().gap(8).children(r.colors ? [this.swatch(t, r.colors)] : []).child(div().min_w(0).truncate().child(r.detail)))
             .children(more ? [div().truncate().text_size(13).text_color(progress?.state === "failed" ? t.failed : t.dim).child(more)] : [])))
-        .children(both && !progress ? [this.segments(t, `way-${r.id}`, WAYS, r.way, (v) => { r.way = v; this.touched = true; }, 1 + i, true)] : []), 8)];
+        .children(both && !progress ? [this.segments(t, `way-${r.id}`, WAYS, r.way, (v) => { r.way = v; this.touched = true; }, 1 + i, true)] : []), 8, 0)];
     });
     return { title: `From ${source.name}`, gap: 28, blocks: rows, foot: 32, buttons: [this.button(t, "chosen", "Done", (cx) => this.go("bring", cx), 1 + rows.length, true)] };
   }
@@ -519,8 +519,8 @@ export default class DactylWelcome extends View {
     const { height } = this.size;
     const rest = 40 + page.gap + page.blocks.reduce((n, [h]) => n + h, 0) + (page.between ?? 0) + page.foot + 44;
     const large = height - rest - 28 - 112 >= EDGE * 2;
-    const icon = page.icon ? (large ? 112 : 64) : 0;
-    const under = icon ? (large ? 28 : 16) : 0;
+    const icon = page.icon ? (large ? 112 : 48) : 0;
+    const under = icon ? (large ? 28 : 12) : 0;
     return { icon, under, top: Math.max(EDGE, Math.round((height - rest - icon - under) / 2) - HIGHER) };
   }
 
@@ -581,9 +581,9 @@ export default class DactylWelcome extends View {
       .child(this.come(this.title(t, page.title), shown.title));
     const row = (el, above) => this.come(h_flex().w_full().flex_none().justify_center().pt(above).child(el), shown.rows);
     const body = page.blocks.map(([, el], i) => row(el, i === 0 ? page.gap : i === 1 ? page.between ?? 0 : 0));
-    body.push(row(h_flex().h(44).gap(28).items_center().children(page.buttons), page.foot));
+    body.push(row(h_flex().h(44).gap(28).items_center().children(page.buttons), page.foot).pb(EDGE));
     const away = Boolean(this.turning);
-    const list = v_flex().id("welcome-page").size_full().overflow_y_scroll().track_scroll(this.scroll).pt(at.top).pb(EDGE).items_center()
+    const list = v_flex().id("welcome-page").size_full().overflow_y_scroll().track_scroll(this.scroll).pt(at.top).items_center()
       .child(head).children(body);
     const still = reduced() || !this.first;
     return root.child(still ? list : list.opacity(away ? 0 : 1).transition("opacity", { duration: this.turning === "out" ? OUT : IN, easing: "ease-out" }));

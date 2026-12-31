@@ -127,6 +127,7 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
 {
   const [h, r] = sourcesOf(setups(herdr, rex));
   eq("a setup in one line, without what is not ticked", [summaryOf(h), summaryOf(r)], ["2 sessions, theme, 4 shortcuts", "3 live sessions, keys and actions"]);
+  eq("sessions without names are counted", h.rows[0].detail, "2");
   eq("what is copied, in order", planOf([h, r]).map((p) => p.id), ["herdr.sessions", "herdr.theme", "herdr.keys", "rex.sessions"]);
   r.rows[0].way = "copy";
   eq("new shells are another item", [planOf([r]).map((p) => p.id), summaryOf(r)], [["rex.sessions:copy"], "3 sessions, keys and actions"]);

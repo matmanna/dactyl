@@ -4,6 +4,7 @@ import { choicesOf, troubles } from "./dactyl-bring.js";
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const listed = (names, all = names.length) => {
   const shown = names.slice(0, 3);
+  if (!shown.length) return `${all}`;
   return all > shown.length ? `${shown.join(", ")} and ${all - shown.length} more` : shown.join(", ");
 };
 const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
