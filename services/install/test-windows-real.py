@@ -29,6 +29,43 @@ PORT = 8737
 URL = f"http://127.0.0.1:{PORT}/releases"
 # fills its terminal with one color, so a drawn terminal can be told from a blank window
 PAINT = '$e = [char]27; while ($true) { [Console]::Write("${e}[48;2;255;0;170m${e}[2J${e}[H"); Start-Sleep 1 }\n'
+# a view in the window takes no typed text from outside and tells nobody what it shows. this goes into the scratch copy of
+# one: it types what try.json has, writes the rows to tried.json, and then chooses one of them or deletes it
+TRIED = r"""
+import * as herdr from "herdr";
+async function tried(view, cx) {
+  const ask = JSON.parse((await herdr.readTextFile(`${herdr.appHome()}/try.json`)) ?? "{}");
+  const out = { ready: Date.now() - view.began, state: view.state ?? "" };
+  if (ask.query) {
+    const began = Date.now();
+    view.input.set_value(ask.query);
+    view.query = ask.query;
+    view.list?.(cx);
+    while (view.typed?.() && !view.listed.has(view.typed().dir)) await cx.sleep(5);
+    out.listed = Date.now() - began;
+  }
+  out.rows = view.rows().map((r) => (r.e ? r.e.title : `${r.title}: ${view.detail(r)}`));
+  cx.notify();
+  await herdr.writeTextFile(`${herdr.appHome()}/tried.json`, JSON.stringify(out), null);
+  const at = out.rows.indexOf(ask.enter ?? ask.remove);
+  if (at < 0) return;
+  if (ask.enter) return view.runAt(at, cx);
+  for (const _press of [1, 2]) {
+    view.remove(at, cx);
+    while (view.busy) await cx.sleep(50);
+  }
+  await herdr.writeTextFile(`${herdr.appHome()}/removed.json`, JSON.stringify([view.problem, ...view.rows().map((r) => r.title)]), null);
+}
+"""
+# whether windows has its animation effects on, asked of windows and not of the registry
+MOTION = r"""
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Motion {
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint what, uint a, out bool on, uint b);
+}'
+$on = $false
+[Motion]::SystemParametersInfo(0x1042, 0, [ref]$on, 0) | Out-Null
+"$on $((Get-ItemProperty 'HKCU:\Control Panel\Desktop').UserPreferencesMask[4] -band 2)"
+"""
 # picture.ps1 <screen | window | file> <png> [process id]: takes a picture, or reads one, and measures it
 PICTURE = r"""
 param($what, $png, [int]$id)
@@ -214,6 +251,25 @@ class Person(standins.Profile):
         if code:
             raise RuntimeError(f"herdr-app do {' '.join(args)}: exit {code}: {said}")
 
+    def tries(self, command, **ask):
+        """opens a view that TRIED is in, and gives what it showed"""
+        tried = self.home / "tried.json"
+        tried.unlink(missing_ok=True)
+        (self.home / "try.json").write_text(json.dumps(ask), encoding="utf-8")
+        self.do(command)
+        if not until(lambda: tried.exists() and tried.stat().st_size, 30):
+            raise RuntimeError(f"{command} showed nothing: {self.status()}")
+        time.sleep(1)
+        got = json.loads(tried.read_text(encoding="utf-8"))
+        print(f"      {command} {ask}: {json.dumps({**got, 'rows': got['rows'][:12]})}", flush=True)
+        return got
+
+    def where(self, terminal):
+        """the name of the folder a terminal's shell is in"""
+        self.dcore("send", terminal, "Clear-Host; 'now in <' + (Split-Path -Leaf (Get-Location)) + '>'")
+        found = until(lambda: re.search(r"^now in <(.*)>", self.dcore("read", terminal), re.M), 20)
+        return found and found[1]
+
     def status(self):
         code, said = self.app("status")
         return first_json(said) if code == 0 else None
@@ -366,6 +422,14 @@ def held(path):
     return False
 
 
+def patch(file, changes, more=""):
+    text = file.read_text(encoding="utf-8")
+    for old, new in changes.items():
+        assert text.count(old) == 1, f"{file.name} has not this once: {old}"
+        text = text.replace(old, new)
+    file.write_text(more + text, encoding="utf-8", newline="\n")
+
+
 def installed(p, version):
     check("the version is recorded", p.version() == version, p.version())
     for exe, says in (p.core / "dactyl-core.exe", "dcore "), (p.core / "dcore.exe", "dcore "), (p.share / "app/herdr-app.exe", "herdr-app "), (p.share / "shim/hc.exe", "hc "):
@@ -441,11 +505,14 @@ def window(p, host, new, old):
         # as in the next session of the account: PATH has dactyl-core
         p.env["PATH"] = f"{p.env['PATH']};{p.core}"
         # the window draws its text and tells it to nobody, so the diagnostics view also writes what it shows to a file
-        view = p.home / "mods/dactyl-diagnostics/main.js"
-        text = view.read_text(encoding="utf-8")
-        shown_text = "      cx.notify();\n    });\n"
-        assert text.count(shown_text) == 1, "the diagnostics view is drawn once its text is there"
-        view.write_text('import { writeTextFile } from "herdr";\n' + text.replace(shown_text, "      await writeTextFile(`${appHome()}/diagnostics.json`, JSON.stringify(this.data), null);\n" + shown_text), encoding="utf-8")
+        drawn_text = "      cx.notify();\n    });\n"
+        patch(p.home / "mods/dactyl-diagnostics/main.js", {drawn_text: "      await writeTextFile(`${appHome()}/diagnostics.json`, JSON.stringify(this.data), null);\n" + drawn_text}, 'import { writeTextFile } from "herdr";\n')
+        for mod, drawn_text in ("go", "      try { await this.load(); } catch {}\n      cx.notify();\n"), ("worktrees", "e?.message ?? e); }\n      cx.notify();\n    });\n  }\n\n  // naming"):
+            began = "    this.appear = new Appear(cx);\n"
+            patch(p.home / f"mods/dactyl-{mod}/main.js", {began: began + "    this.began = Date.now();\n", drawn_text: drawn_text.replace("cx.notify();\n", "cx.notify();\n      await tried(this, cx);\n")}, TRIED)
+        # what "Copy" beside Debug details copies
+        loaded = "  view.system = { server: running, hooks: found, installed: known.filter((a) => a.installed) };\n"
+        patch(p.home / "mods/dactyl-settings/rows-system.js", {loaded: loaded + "  await writeTextFile(`${appHome()}/copied.json`, JSON.stringify(await details(view, true)), null);\n"})
         # a copy to work in, so the picture shows a project and not a folder of the machine
         for args in ("clone", "-q", "-c", "core.autocrlf=false", "-c", "core.pager=cat", REPO, p.project), ("-C", p.project, "checkout", "-q", "-B", "main"):
             code, said = p.run("git", *args)
@@ -495,6 +562,65 @@ def window(p, host, new, old):
             check("the terminal names no folder or account of the machine", not re.search(rf"{p.folder.name}|{os.environ['USERNAME']}|[A-Z]:\\", screen, re.I), screen)
             time.sleep(2)
             p.shot("window.png")
+        with step(p, "go to directory"):
+            folder = p.project / "it's [a] folder"
+            folder.mkdir()
+            for i in range(3):
+                got = p.tries("dactyl-topbar.go_dir")
+                note(f"go to directory shows its list after {got['ready']} ms")
+                p.app("do", "overlay.close")
+            check("it lists the folders of the one the terminal is in", {"~\\dactyl", "~\\dactyl\\clients", "~\\dactyl\\it's [a] folder"} <= set(got["rows"]) and "~\\dactyl\\README.md" not in got["rows"], got)
+            got = p.tries("dactyl-topbar.go_dir", query="C:\\")
+            note(f"a typed drive is listed after {got['listed']} ms")
+            check("a typed drive is listed", {"C:\\", "Windows\\", "Users\\"} <= set(got["rows"]) and "$Recycle.Bin\\" not in got["rows"], got)
+            p.app("do", "overlay.close")
+            got = p.tries("dactyl-topbar.go_dir", query="~\\dactyl\\")
+            check("so is a folder in the home folder", {"~\\dactyl", "core\\", "it's [a] folder\\"} <= set(got["rows"]), got)
+            p.shot("go-to-directory.png")
+            p.app("do", "overlay.close")
+            p.tries("dactyl-topbar.go_dir", query="~/dactyl/it", enter="it's [a] folder\\")
+            time.sleep(2)
+            check("Enter goes there", p.where(terminal) == folder.name, p.dcore("read", terminal))
+            p.dcore("send", terminal, f"Set-Location '{p.project}'; Clear-Host")
+        with step(p, "insert path"):
+            (folder / "to do.txt").write_text("")
+            time.sleep(2)
+            got = p.tries("dactyl-topbar.insert_path", query="install")
+            note(f"insert path lists this repository after {got['ready']} ms")
+            check("it lists the repository's files", "services\\install\\install.ps1" in got["rows"], got)
+            p.shot("insert-path.png")
+            p.app("do", "overlay.close")
+            p.tries("dactyl-topbar.insert_path", query="to do", enter="it's [a] folder\\to do.txt")
+            quoted = "'it''s [a] folder\\to do.txt'"
+            check("Enter types it, quoted", until(lambda: quoted in p.dcore("read", terminal), 20), p.dcore("read", terminal))
+            p.shot("inserted.png")
+            p.dcore("keys", terminal, "ctrl+c")
+        with step(p, "worktrees"):
+            code, said = p.run("git", "-C", p.project, "worktree", "add", "-q", "-b", "fix/login", p.root / "dactyl.worktrees/fix-login")
+            check("git makes one", code == 0, said)
+            got = p.tries("dactyl-topbar.worktrees")
+            note(f"the worktrees are listed after {got['ready']} ms")
+            check("both are listed, with what changed", got["state"] == "" and got["rows"] == ["main: 1 change, Here", "fix/login: "], got)
+            p.shot("worktrees.png")
+            p.app("do", "overlay.close")
+            p.tries("dactyl-topbar.worktrees", query="docs/links", enter="docs/links: New branch from main")
+            made = p.root / "dactyl.worktrees/docs-links"
+            check("Enter on a new name makes one", until((made / "README.md").exists, 60), p.status())
+            other = until(lambda: (lambda t: t if t != terminal else None)(p.focused()), 30)
+            check("a session opens for it", other, p.app("ls"))
+            if other:
+                until(lambda: "PS " in p.dcore("read", other), 45)
+                check("in its folder", p.where(other) == made.name, p.dcore("read", other))
+            p.do("space.prev")
+            check("the first session is back", until(lambda: p.focused() == terminal, 20), p.app("ls"))
+            p.tries("dactyl-topbar.worktrees", remove="docs/links: Open")
+            removed = p.home / "removed.json"
+            check("its deletion ends", until(removed.exists, 60), p.status())
+            time.sleep(1)
+            said = json.loads(removed.read_text(encoding="utf-8")) if removed.exists() else None
+            check("asked twice, it is deleted with its session open", said == ["", "main", "fix/login"] and not made.exists(), (said, made.exists()))
+            check("and closes the session", other and until(lambda: other not in [t["address"] for t in p.ask("ls")["terminals"] if t["state"] == "live"], 20), p.ask("ls"))
+            p.app("do", "overlay.close")
         with step(p, "the terminal is drawn"):
             p.dcore("send", terminal, f"powershell -NoProfile -ExecutionPolicy Bypass -File {p.folder / 'paint.ps1'}")
             seen = until(lambda: (lambda s: s if s["pink"] >= 10 else None)(p.shot("painted.png")), 40, 2) or p.shot("painted.png")
@@ -536,6 +662,19 @@ def window(p, host, new, old):
             check("it has the versions", "herdr-app 0" in versions and re.search(r"dactyl-core dcore \d", versions), versions)
             check("the window reports no errors", p.status()["errors"] == [], p.status())
             p.app("do", "overlay.close")
+        with step(p, "the text for a bug report"):
+            p.do("mod.open", "--name", "dactyl-settings")
+            written = p.home / "copied.json"
+            check("it is there", until(written.exists, 30), p.status())
+            time.sleep(1)
+            said = json.loads(written.read_text(encoding="utf-8"))
+            print(said)
+            check("it has the system, the versions and the window's errors", all(re.search(x, said, re.M) for x in (r"^system Windows 10\.0\.\d+", r"^dactyl-core \d", r"^herdr-app 0", r"^layout dactyl$", r"^0 window errors$")), said)
+            p.app("do", "overlay.close")
+        with step(p, "animation effects"):
+            asked, bit = p.powershell(MOTION).split()[-2:]
+            note(f"animation effects: {asked}")
+            check("the window reads them as Windows has them", (asked == "True") == (bit == "2"), (asked, bit))
         with step(p, "close it"):
             check("it closes", p.quit(), p.windows())
             check("its terminal goes on", p.state(terminal) == "live", p.dcore("get", terminal))
