@@ -42,7 +42,6 @@ a block is a program with your full permissions: it can read and write your file
 - try the reading list: `./dactyl-block run examples/reading.lua`
   - `a` adds an item and `r` renames one, both ask on the bottom row. `space` marks, `d` removes, `q` quits
   - its methods carry their own keys (`keys`, `title`), it asks with `self:input`, and `draw` prints into a frame
-  - the same file ran in rex 1.1.0-preview.4
 - change a block's keys in `init.lua`: `rex.bind("n", "dactyl.examples.reading.add")`, `rex.unbind("d", "dactyl.examples.reading.remove")`
   - a running block reads the file again when it changes
 - open one from your configuration: `dofile("/path/to/files.lua")` in `init.lua`, then
@@ -146,7 +145,7 @@ cgroup
 - when `systemd-run` and a user systemd manager are there, lua runs in a transient scope with `MemoryMax`, `MemorySwapMax=0` and `TasksMax`
 - otherwise the other limits apply and nothing is printed
 - not on macos
-- `cpu_percent` is off by default: one lua thread cannot pass 100%, and asking for a quota made each start slower on one laptop
+- `cpu_percent` is off by default: one lua thread cannot pass 100%, and asking for a quota makes each start slower
 - the first run asks whether a scope works and keeps a yes in `$XDG_RUNTIME_DIR/dactyl-lua.scope`
 
 change them

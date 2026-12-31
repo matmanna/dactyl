@@ -1,7 +1,7 @@
 // run: node clients/linux/tools/test-notify.mjs
 // a notification's title comes from whatever a terminal program sent
 import { register } from "node:module";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -111,5 +111,30 @@ check("a closed or expired notice opens nothing", wait("no") === "");
 const asked = (env) => wait("yes", { DACTYL_WINDOW_PID: "42", ...env }).split("\n")[1];
 check("sway, hyprland and niri are asked to focus the window", asked({ SWAYSOCK: "s" }) === "swaymsg [pid=42] focus"
   && asked({ HYPRLAND_INSTANCE_SIGNATURE: "h" }) === "hyprctl dispatch focuswindow pid:42" && asked({ NIRI_SOCKET: "n" }) === "niri msg action focus-window --id 9");
+
+// the same on macos, with stand-ins for Dactyl's notifier and osascript
+const macScript = join(home, "mods/dactyl-toast/notify-mac.sh");
+copyFileSync(new URL("../mods/dactyl-toast/notify-mac.sh", import.meta.url), macScript);
+stubbed("osascript", `printf '%s|' osascript "$@" >>"${home}/ran"`);
+const program = "share/dactyl/notifier/Dactyl.app/Contents/MacOS/Dactyl";
+let ended;
+const onMac = (code) => {
+  writeFileSync(join(home, "ran"), "");
+  rmSync(join(home, "share"), { recursive: true, force: true });
+  if (code !== null) {
+    mkdirSync(join(home, program, ".."), { recursive: true });
+    stubbed(program, `printf '%s|' "$@" >>"${home}/ran"\nexit ${code}`);
+  }
+  ended = spawnSync("sh", [macScript, "--wait", "t1", "t1", "-title", 'a "q"'], { env: { PATH: `${home}:${process.env.PATH}`, XDG_DATA_HOME: join(home, "share") } }).status;
+  return readFileSync(join(home, "ran"), "utf8");
+};
+const posted = `post|t1|-title|a "q"|${home}|t1|`;
+check("macos: Dactyl's own app shows it and knows the terminal", onMac(0) === posted);
+check("macos: osascript shows it when that fails", onMac(1).startsWith(`${posted}osascript|-e|`) && onMac(1).endsWith('|--|-title|a "q"|'));
+check("macos: and when that app is not there", onMac(null).startsWith("osascript|-e|"));
+check("macos: a person who said no sees nothing, and the script tells", onMac(3) === posted && ended === 3, ended);
+stubbed("osascript", "exit 1");
+onMac(1);
+check("macos: it fails when osascript does too", ended === 1, ended);
 rmSync(home, { recursive: true, force: true });
 process.exit(bad ? 1 : 0);

@@ -21,7 +21,7 @@ a desktop terminal for people who run several coding agents across a client and 
 
 ## install
 
-any linux, for one user, updated with `dactyl update`:
+linux, or a mac with apple silicon and macos 12 or newer. for one user, updated with `dactyl update`:
 
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
@@ -30,10 +30,10 @@ curl -fsSL https://get.dactyl.fly | sh
 <details>
 <summary>macos <i>[experimental]</i></summary>
 
-for apple silicon. it needs python 3, which `xcode-select --install` brings:
+for apple silicon and macos 12 or newer. it needs apple's command line tools (`xcode-select --install`), which bring python 3:
 
 ```sh
-curl -fsSL https://get.dactyl.fly | DACTYL_MACOS=1 sh
+curl -fsSL https://get.dactyl.fly | sh
 ~/.local/bin/dactyl-app
 ```
 

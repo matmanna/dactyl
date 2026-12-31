@@ -111,7 +111,6 @@ revision 57:
 - the bridge asks for 57 and uses whatever the server answers. a 1.0.1 server answered 31
 - plugin blocks are recognised by `terminal` in their flavor's `ui` list from `block_creator.list`, and reached with `block.method`
 - sources: rex server 1.0.1's `rex api describe block.method`, and https://github.com/devlead/Devlead.Rex.Client/pull/22
-- not confirmed on a 1.1 server: `data.connect` on a plugin block's `terminal`, `resize` on a plugin block, and blocks on another host
 
 ## where the protocol comes from
 

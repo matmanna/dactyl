@@ -72,6 +72,28 @@ for name in dactyl rex; do
   fi
 done
 gone "$bin/dactyl-app"
+# forget <identifier>: what macos keeps about an app
+forget() {
+  if command -v tccutil >/dev/null 2>&1; then tccutil reset All "$1" >/dev/null 2>&1 || true; fi
+  if command -v defaults >/dev/null 2>&1; then defaults delete "$1" >/dev/null 2>&1 || true; fi
+  gone "$HOME/Library/Preferences/$1.plist"
+  gone "$HOME/Library/Saved Application State/$1.savedState"
+  gone "$HOME/Library/Caches/$1"
+  gone "$HOME/Library/HTTPStorages/$1"
+}
+if [ -d "$share/notifier" ]; then
+  # it waits for as long as macos asks whether Dactyl may notify
+  if command -v pkill >/dev/null 2>&1; then pkill -U "$(id -u)" -f "$share/notifier/Dactyl.app/Contents/MacOS/Dactyl ask" || true; fi
+  forget dev.dactyl.notifier
+fi
+# only the app the installer made: another one may use the identifier
+app=$HOME/Applications/Dactyl.app
+if [ -f "$app/Contents/Resources/CHANGED" ] && grep -q '<string>dev\.dactyl\.app</string>' "$app/Contents/Info.plist" 2>/dev/null &&
+  grep -q '<key>DactylBuild</key>' "$app/Contents/Info.plist"; then
+  forget dev.dactyl.app
+  gone "$app"
+  rmdir "$HOME/Applications" 2>/dev/null || true
+fi
 if [ -f "$apps/dactyl.desktop" ] && grep -q "^Exec=$bin/dactyl-app" "$apps/dactyl.desktop"; then gone "$apps/dactyl.desktop"; fi
 
 # the resume reporter and the agent hooks, as clients/linux/setup/agents.py adds them

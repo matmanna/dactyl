@@ -20,6 +20,7 @@ cap=26214400
 
 fail() { echo "build-dist: $*" >&2; exit 1; }
 sum() { sha256sum "$1" | cut -d' ' -f1; }
+least=$(sed -n 's/^mac_least=//p' "$here/install.sh")
 lock() { sed -n "s/^$1=//p" "$here/app.lock"; }
 
 ls "$built"/dactyl-core-*.tar.gz >/dev/null 2>&1 || fail "no dactyl-core-*.tar.gz in $built"
@@ -39,6 +40,9 @@ cp "$root/core/distribution/install.sh" "$root/core/distribution/install.ps1" "$
 client=dactyl-client-$version.tar.gz
 git -C "$root" archive --format=tar.gz -o "$out/client/$client" HEAD $(cat "$here/client.files")
 printf '{"version": "%s", "url": "%s", "sha256": "%s"}\n' "$version" "$base/client/$client" "$(sum "$out/client/$client")" > "$out/client/$channel.json"
+
+# the app that shows notifications on macos: macos/build-notifier.sh makes it
+notifier=dactyl-notifier-macos-aarch64.tar.gz
 
 # the window app comes from herdr's release host, checked against app.lock. linux archives are
 # repacked as xz with no top folder: herdr's gzip ones are over the asset size cap
@@ -70,7 +74,15 @@ for target in linux-x86_64 linux-aarch64 macos-aarch64 windows-x86_64; do
         macos-*)
             # the same tar, so the app keeps its maker's signature
             file=herdr-app-$target.tar.xz
-            gzip -dc "$got" | xz -6 > "$out/app/$app/$file" ;;
+            gzip -dc "$got" | xz -6 > "$out/app/$app/$file"
+            # the installer changes the program's menu texts, so they have to be there
+            mkdir "$work/$target"
+            tar -xzf "$got" -C "$work/$target"
+            python3 -I "$root/clients/linux/setup/macapp.py" check "$work/$target/Herdr.app/Contents/MacOS/Herdr" || fail "macapp.py does not fit this window app"
+            tar -xzf "$built/dactyl-core-$target.tar.gz" -C "$work/$target"
+            [ ! -f "$built/$notifier" ] || tar -xzf "$built/$notifier" -C "$work/$target"
+            set -- "$work/$target"/*.app/Contents/MacOS/*
+            python3 -I "$here/macos/needs.py" "$least" "$@" >&2 || fail "raise mac_least in install.sh" ;;
         *)
             file=$name
             cp "$got" "$out/app/$app/$file" ;;
@@ -86,6 +98,15 @@ case $targets in
         $zigcc -target x86_64-windows-gnu -O2 -municode -o "$out/app/$app/hc-windows-x86_64.exe" "$root/compat/herdr-app/hc.c" || fail "cannot build hc.exe"
         rm -f "$out/app/$app"/*.pdb
         shims=windows-x86_64=hc-windows-x86_64.exe ;;
+esac
+case $targets in
+    *macos-aarch64*)
+        if [ -f "$built/$notifier" ]; then
+            cp "$built/$notifier" "$out/app/$app/"
+            shims="$shims macos-aarch64=$notifier"
+        else
+            echo "build-dist: no $notifier, so notifications on macos go through osascript" >&2
+        fi ;;
 esac
 SHIMS=$shims python3 - "$app" "$base/app/$app" "$out/app/$app" $targets > "$out/app/$channel.json" <<'PY'
 import hashlib, json, os, pathlib, sys
