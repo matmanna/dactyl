@@ -7,6 +7,7 @@ a plugin is what you install. a block is a kind of pane that a plugin, or Dactyl
 
 ## what you need
 
+- linux or macos
 - LuaJIT or Lua 5.1 (`luajit` or `lua5.1`). without one, a plugin can be added but stays off, and Settings > Blocks says so
 
 ## add one
@@ -92,7 +93,33 @@ where things are
 - Dactyl reads `~/.config/rex/init.lua` when it has no `~/.config/dactyl/init.lua`. plugins added here load beside it, and nothing is written to Rex's files
 - plugins kept by Amber, lazy.rex or clutch.rex are listed under `From your Rex setup`. `Import` adds one to Dactyl's own list
   - the Rex setup still loads its own copy. remove it there if you want only Dactyl's
+- your own blocks move in too. one in a lua file runs in a Dactyl terminal, and block types in your `init.lua` open with `rex block new`:
+
+```sh
+~/.herdr-app-dactyl/dactyl/lua/dactyl-block run myblock.lua
+```
+
 - some tools are a program that writes its own lua into Rex's configuration, for example with a `setup rex` command. install those as their readme says. they then show under `From your Rex setup`
+
+blocks written for Rex
+
+- Rex has not documented this api, so expect to edit some blocks
+- no images
+- blocks in other languages are experimental. `rex.plugin` takes the fields Rex does, and each block runs your program in its terminal. a plugin built for Rex draws its terminal blocks too. Rex's protocol is unpublished, so [some of it is missing](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/STREAM.md#missing)
+  - to tell the two apart, a `command` entry without `flavors` is started once in the background before you open its block. `probe = false` in the entry, or `rex.set("dactyl.plugin_probe", false)` for all of them, turns that off. a plugin built for Rex needs it on. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#the-probe)
+- saving a block's lua file or `init.lua` restarts that block in its pane. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#block-plugins-experimental)
+- `rex block call` reaches a block's methods
+- running terminals do not move over. [connect to the Rex server](/setups#a-rex-server) to keep using them
+
+## what limits a script
+
+plugins, blocks and `init.lua` run lua in its own process, with limits. they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read.
+
+- a script can still do whatever the api permits: run commands, read and write your files, type into terminals
+- off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
+- the lua process: no forking, limits on memory, cpu time, file size and calls
+- in a transient systemd user scope when there is one to ask
+- [defaults and how to change them](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/README.md#safety)
 
 ## write a plugin
 

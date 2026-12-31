@@ -71,6 +71,32 @@ a python 3 stdlib script that starts a throwaway server per run for dactyl-core,
 - `DACTYL_LUA_BIN=lua5.1`: another interpreter
 - not measured: the time the terminal takes to put the bytes on the screen
 
+### results
+
+ms from a key to the redrawn block, median with p95 in brackets, lower is better. on one computer with luajit 2.1.
+
+| | every row handed over | with the virtual list |
+| --- | --- | --- |
+| move the selection | 0.9 (2.3) | 0.3 (0.6) |
+| mark a task done | 1.1 (2.9) | 0.2 (0.5) |
+| type in the filter | 0.8 (2.2) | 0.6 (1.0) |
+| clear the filter | 1.1 (2.6) | 0.4 (0.7) |
+| group by project | 1.9 (4.0) | 0.5 (1.0) |
+| change the sort order | 1.3 (3.2) | 0.4 (0.8) |
+| background update | 1.5 (4.3) | 0.3 (0.6) |
+| background update, sorted by progress | 3.6 (6.3) | 2.4 (3.0) |
+| first draw | 79 | 73 |
+| memory | 35 MB | 31 MB |
+
+- one frame at 120 Hz is 8.3 ms
+- the first column is `--all-rows`: the block hands every row to the runtime on each draw. of a list over 100 rows only the rows in view are sent on
+- the second is `python3 bench/blocks.py`. it builds only the rows in view: `rex.tui.list{ count, row, selected }`, dactyl's own
+- a redraw writes only the rows that changed: moving the selection writes about 0.2 KB
+- the block keeps its sorted order until a task it sorts by changes, so changing the order does not sort again. the last action sorts all 4,000 tasks on every update
+- on lua 5.1 without a jit, the virtual list column is 0.3 to 4.0 ms
+- memory includes a small python program that stood in for dactyl-core. a block does not start one now, so its own memory is lower than the table says. the suite has since left it out
+- no rex column: rex 1.1.0-preview.4 on the same computer has no `rex.block_type`, and the public docs index listed no page on writing its blocks (read 2026-12-24), so there is no same block to run
+
 ## browser
 
 - `bench/browser.py` runs `clients/linux/browser/dactyl-browser` in a pseudo-terminal against the chromium on this computer and pages the script serves
@@ -171,3 +197,50 @@ same interface for each: start, stop, server pids, list, create, send, capture, 
   - the other is the highest of the 19 programs, read every 2 ms while each runs, in runs of its own. a peak in a program's last 2 ms can be missed. the json has every program
 - dactyl runs with an empty runtime folder, so `dactyl-lua` finds no systemd user manager and skips the scope it puts around lua in a login session. its times leave that out, and the json says `login_scope: false`
 - every core and server is started in a temp folder and stopped at the end. set `TMPDIR` to a short path if the socket path gets too long
+
+### results
+
+medians of 5 runs on one computer, the runtimes taking turns. ms of wall clock for the whole command, so starting the runtime is counted. lower is better.
+
+| ms, whole command | luajit | lua5.1 | dactyl | rex 1.0.1 | rex 1.1.0-preview.4 |
+| --- | --- | --- | --- | --- | --- |
+| arithmetic | 28 | 212 | 52 | 1373 | 270 |
+| block logic | 90 | 178 | 116 | 507 | 195 |
+| closures | 80 | 189 | 107 | 411 | 191 |
+| config load | 45 | 177 | 64 | 487 | 167 |
+| coroutines | 102 | 200 | 133 | 1347 | 456 |
+| errors | 356 | 194 | 394 | 3633 | 274 |
+| function calls | 14 | 186 | 38 | 966 | 282 |
+| json | 73 | 211 | 91 | 109 | 54 |
+| metamethods | 25 | 173 | 50 | 921 | 261 |
+| method calls | 8 | 194 | 32 | 956 | 256 |
+| number lists | 212 | 191 | 237 | 372 | 154 |
+| small tables | 25 | 199 | 49 | 640 | 167 |
+| sorting | 112 | 194 | 138 | 534 | 233 |
+| string building | 57 | 190 | 64 | 393 | 131 |
+| string patterns | 112 | 178 | 140 | 1147 | 117 |
+| table fields | 11 | 184 | 37 | 748 | 178 |
+| table loops | 17 | 166 | 42 | 933 | 119 |
+| varargs | 71 | 191 | 93 | 807 | 302 |
+| word count | 96 | 197 | 124 | 723 | 335 |
+| all 19, the medians added up | 1533 | 3604 | 2001 | 17007 | 4141 |
+| empty script | 1.0 | 1.0 | 25.9 | 17.8 | 12.3 |
+| memory of a script that only sleeps, MB | 3 | 3 | 18 | 51 | 38 |
+
+- dactyl is `dactyl-lua do FILE`, which runs the script on luajit. rex is `rex do FILE` against a server that is already running. the luajit and lua5.1 columns are the interpreters alone
+- the columns were measured together, in one start of `bench.py`. the last row is a single reading, not a median
+- rex 1.1.0-preview.4 is ahead on catching errors, json, lists of numbers, string patterns and an empty script
+- the `json` program calls `rex.json` under dactyl and rex, and a small encoder of its own under the plain interpreters
+- memory in the last row leaves out the dactyl-core or rex server. the script only sleeps, so the row says nothing about what the 19 programs use
+- not measured: scripts in a window
+
+calls from a script, on dactyl only, microseconds per call except the last row:
+
+| one after another | dactyl |
+| --- | --- |
+| call answered by the host, us | 116 |
+| one request to dactyl-core, us | 156 |
+| terminal.list, us | 335 |
+| rex.session.view, us | 866 |
+| a block's title, us | 338 |
+| events handled per second | 8095 |
