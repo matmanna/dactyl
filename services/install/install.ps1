@@ -260,6 +260,7 @@ try {
 
     # the launcher: the window gets its own home, and reaches dactyl-core through the hc shim
     # it is ascii, so the profile folder, which can have any letter in it, is left to cmd to fill in
+    # start gives the window its log only with /b. cmd starts nothing when it cannot open the log, which a window that hangs still holds
     $coreCmd = if ($env:DC_INSTALL_DIR) { $coreExe } else { "%LOCALAPPDATA%\Programs\dactyl-core\dactyl-core.exe" }
     $launcher = @"
 @echo off
@@ -283,7 +284,9 @@ if not errorlevel 1 (
   echo Dactyl is already running
   exit /b 0
 )
-start "" "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe"
+set "DACTYL_LOG=%HERDR_APP_HOME%\app.log"
+type nul 2>nul >"%DACTYL_LOG%" || set "DACTYL_LOG=nul"
+start "" /b "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" >"%DACTYL_LOG%" 2>&1
 timeout /t 4 /nobreak >nul
 "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" status 2>nul | findstr /r /c:"layout.*dactyl" >nul || "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" do layout.switch --name dactyl >nul 2>&1
 exit /b 0

@@ -57,6 +57,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - a hook or service file you changed is left, and it says so
 - `--all` also removes dactyl-core and `~/.herdr-app-dactyl`, and stops the server first; it asks before doing that, and `--yes` answers for you
 - on windows `install.ps1` has the same rule for older releases. to install one anyway: `$env:DACTYL_ALLOW_OLDER = "1"; irm https://get.dactyl.fly/install.ps1 | iex`
+- the window's log is `app.log` in its home (`~/.herdr-app-dactyl`), started again each time it opens. on windows it is `%USERPROFILE%\.herdr-app-dactyl\app.log`
 - on windows `uninstall.ps1 -All` removes only the files the installer and dactyl-core's updater wrote in dactyl-core's folder
   - the folder and its `PATH` entry go when nothing else is in it
   - without `-All`, a dactyl-core folder picked with `DC_INSTALL_DIR` stays recorded in `release.json`, so a later `-All` finds it. an install after that counts as a first one
