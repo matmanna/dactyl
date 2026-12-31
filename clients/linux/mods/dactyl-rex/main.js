@@ -76,7 +76,7 @@ export default class DactylRex extends View {
   }
 
   button(t, id, label, action) {
-    return div().id(id).h(26).px(10).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted).cursor_pointer()
+    return div().id(id).h(26).px(10).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted)
       .hover((s) => s.bg(t.raised).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
       .on_click((_e, cx) => action(cx))
@@ -104,7 +104,7 @@ export default class DactylRex extends View {
   }
 
   hostRow(t, name) {
-    return h_flex().id(`rx-host-${name}`).w_full().h(30).px(10).flex_none().items_center().rounded(8).cursor_pointer()
+    return h_flex().id(`rx-host-${name}`).w_full().h(30).px(10).flex_none().items_center().rounded(8)
       .hover((h) => h.bg(t.hover))
       .on_click((_e, cx) => this.connect(name, cx))
       .child(div().truncate().text_size(13).text_color(t.foreground).child(name));

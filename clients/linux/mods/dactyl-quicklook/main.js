@@ -121,7 +121,7 @@ export default class DactylQuickLook extends View {
   render(cx) {
     const t = onPopover(theme());
     const list = this.items ?? [];
-    const rows = list.map((it, i) => h_flex().id(`ql-${i}`).h(30).px(10).gap(8).items_center().rounded(8).flex_none().cursor_pointer()
+    const rows = list.map((it, i) => h_flex().id(`ql-${i}`).h(30).px(10).gap(8).items_center().rounded(8).flex_none()
       .when(i === this.at, (e) => e.bg(t.current))
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.show(i, cx))

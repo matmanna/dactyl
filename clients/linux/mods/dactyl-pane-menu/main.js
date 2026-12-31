@@ -93,7 +93,7 @@ export default class DactylPaneMenu extends View {
       .children(list.map((it, i) => v_flex()
         .when(Boolean(it.sep), (e) => e.child(div().h(1).mb(4).mt(2).bg(t.border)))
         .when(Boolean(it.head), (e) => e.child(div().h(1).mb(4).mt(2).bg(t.border)).child(div().px(10).py(2).text_size(11).text_color(t.dim).child(it.head)))
-        .child(h_flex().id(it.id).h(32).px(10).gap(8).items_center().rounded(8).cursor_pointer()
+        .child(h_flex().id(it.id).h(32).px(10).gap(8).items_center().rounded(8)
           .when(i === this.at, (e) => e.bg(t.select ?? t.accent))
           .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
           .on_click((_e, cx) => this.choose(it, cx))

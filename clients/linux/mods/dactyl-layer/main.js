@@ -6,9 +6,10 @@ import { setLayer } from "./dactyl-rexkeys.js";
 import { askClose } from "./dactyl-close.js";
 import { blockTitle, endedText, endedWith } from "./dactyl-bar.js";
 
-function control(t, id, glyph, action) {
-  return div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
+function control(t, id, name, glyph, action) {
+  return div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .tooltip(name)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click(action)
     .child(svg(glyph).size(12));
@@ -33,7 +34,7 @@ export default class DactylLayer extends View {
       .children(ended.map(([name, code]) => div().flex_none().px(4).text_size(11.5).text_color(code ? t.failed : t.muted)
         .child(infos.length > 1 ? `${name}: ${endedText(code).toLowerCase()}` : endedText(code))))
       .when(Boolean(layer), (x) => x
-        .child(control(t, "dl-min", "mods/dactyl-topbar/minus.svg", (_e, cx) => setLayer(layer, "minimized", cx)))
-        .child(control(t, "dl-close", "mods/dactyl-topbar/x.svg", end)));
+        .child(control(t, "dl-min", "Minimize", "mods/dactyl-topbar/minus.svg", (_e, cx) => setLayer(layer, "minimized", cx)))
+        .child(control(t, "dl-close", "Close", "mods/dactyl-topbar/x.svg", end)));
   }
 }

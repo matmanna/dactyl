@@ -78,7 +78,7 @@ export default class DactylRexAsk extends View {
     const on = t.accent_foreground ?? "#FFFFFF";
     const quiet = selected ? on : t.dim;
     const el = h_flex().id(`ra-row-${i}`).h(h).mx(8).px(10).gap(10).items_center().rounded(8)
-      .when(selected, (x) => x.bg(fill)).hover((s) => s.bg(selected ? fill : t.hover)).cursor_pointer()
+      .when(selected, (x) => x.bg(fill)).hover((s) => s.bg(selected ? fill : t.hover))
       .on_click((_e, cx) => { this.sel = i; this.take(i, cx); });
     if (r.kind !== "item") return el.child(div().flex_1().min_w(0).truncate().text_size(13).text_color(selected ? on : t.foreground).child(r.title));
     const { item } = r;

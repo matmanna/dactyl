@@ -101,7 +101,7 @@ export default class DactylScripts extends View {
     const from = Math.max(0, Math.min(this.at - SHOWN + 1, rows.length - SHOWN));
     const row = (a, i) => h_flex().id(`ds-${a.name}`).w_full().px(10).py(7).gap(10).items_center().rounded(8)
       .when(i === this.at, (e) => e.bg(t.selected))
-      .cursor_pointer().hover((s) => s.bg(t.hover))
+      .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.at = i; this.choose(a, cx); })
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().truncate().text_color(t.foreground).child(a.title))

@@ -433,7 +433,7 @@ export default class DactylWorktrees extends View {
             !r.w.main && !r.here && verb("dw-remove", "Delete", "Ctrl+D", (cx) => this.remove(i, cx))];
       return v_flex().id(`dw-row-${k}`).flex_none().mx(8).px(10).rounded(8)
         .when(selected, (x) => x.bg(lit ? selectedBg : t.selected))
-        .hover((h) => h.bg(lit ? selectedBg : selected ? t.selected : t.hover)).cursor_pointer()
+        .hover((h) => h.bg(lit ? selectedBg : selected ? t.selected : t.hover))
         .on_click((_e, cx) => { if (!act) this.runAt(i, cx); })
         .child(h_flex().h(ROW_H).gap(8).items_center()
           .child(act?.input ? field(t, act.input, 13, { color: ink })

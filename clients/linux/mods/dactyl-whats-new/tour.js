@@ -109,7 +109,7 @@ export class Tour {
 
   row(t, page, i) {
     const on = i === this.at;
-    return div().id(`wn-row-${i}`).px(10).py(7).rounded(8).flex_none().cursor_pointer().text_size(13).line_height("18px")
+    return div().id(`wn-row-${i}`).px(10).py(7).rounded(8).flex_none().text_size(13).line_height("18px")
       .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
       .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
       .on_click((_e, cx) => this.go(cx, i)).child(page.label);
@@ -143,13 +143,13 @@ export class Tour {
       .child(div().absolute().inset_0().when(Boolean(page.still), (e) => e.child(image(page.still).size_full().rounded(7))))
       .when(this.playing, (e) => e.child(div().absolute().inset_0().child(image(page.clip).size_full().rounded(7))))
       .when(!this.playing && Boolean(page.clip), (e) => e.child(div().id("wn-play").absolute().right(10).bottom(10).size(28).flex().items_center().justify_center()
-        .rounded(8).cursor_pointer().bg(t.popover).border(1).border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground))
+        .rounded(8).bg(t.popover).border(1).border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground))
         .tooltip("Play").on_click((_e, cx) => this.play(cx)).child(svg("mods/dactyl-whats-new/play.svg").size(14))));
   }
 
   // the setting that turns a change off or sets it up
   link(t, id, setting, key = "") {
-    return h_flex().w_full().child(h_flex().id(id).flex_none().max_w_full().gap(8).items_center().cursor_pointer().text_size(12).line_height("20px").text_color(t.muted)
+    return h_flex().w_full().child(h_flex().id(id).flex_none().max_w_full().gap(8).items_center().text_size(12).line_height("20px").text_color(t.muted)
       .hover((s) => s.text_color(t.foreground)).on_click(() => this.openSetting(setting))
       .child(div().min_w(0).underline().child(settingPath(setting))).when(Boolean(key), (e) => e.child(div().text_size(11).text_color(t.dim).child(key))));
   }

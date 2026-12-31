@@ -153,7 +153,7 @@ export default class DactylDeviceSwitcher extends View {
       const at = picks.length;
       picks.push({ go });
       rows.push(
-        h_flex().id(id).w_full().h(32).px(10).gap(8).items_center().flex_none().rounded(8).cursor_pointer()
+        h_flex().id(id).w_full().h(32).px(10).gap(8).items_center().flex_none().rounded(8)
           .when(chosen, (e) => e.bg(t.select ?? t.accent))
           .on_hover((h, cx) => { if (h && this.sel !== at) { this.sel = at; cx.notify(); } })
           .on_click(go)

@@ -7,6 +7,7 @@ const load = fakeHost({ "topbar.js": "mods/dactyl-topbar/main.js", "names.js": "
 const world = { window: {}, shared: {}, files: {}, ran: [], reads: [], notes: [], options: {} };
 const theme = new Proxy({}, { get: () => "#101010" });
 globalThis.H = {
+  keys: () => [],
   theme: () => theme, layoutOptions: () => world.options, layout: () => ({}), settings: () => ({}), themes: () => [], layouts: () => [],
   setWindowTitle: () => {},
   // the app hands a value back as its own copy, keys sorted

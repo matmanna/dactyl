@@ -23,6 +23,7 @@ import { SelectionWatch } from "./dactyl-selection.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
+import { tip } from "./dactyl-shortcut.js";
 import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { folderName, tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
@@ -90,7 +91,7 @@ const glass = () => /^dactyl-(glass|frost)/.test(layout()?.theme?.dark ?? "");
 const pill = (el, t) => glass() ? el.bg(t.raised).border(1).border_color(t.border).rounded_full() : el.rounded(7);
 const soft = (el) => glass() ? el.rounded_full() : el.rounded(8);
 
-function winButton(t, id, label, action, danger = false) {
+function winButton(t, id, name, label, action, danger = false) {
   return pill(div()
     .id(id)
     .size(26)
@@ -101,6 +102,7 @@ function winButton(t, id, label, action, danger = false) {
     .text_color(t.muted)
     .hover((s) => s.bg(danger ? t.failed : t.hover).text_color(t.foreground))
     .active((s) => s.opacity(0.8))
+    .tooltip(name)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click(action)
     .child(label);
@@ -326,14 +328,14 @@ export default class DactylTopbar extends View {
     const toggle = pill(div().id("tb-sidebar").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
-      .tooltip("Sidebar")
+      .tooltip(tip(sidebarShown() ? "Hide sidebar" : "Show sidebar", "dactyl-topbar.layout"))
       .on_click((_e, cx) => toggleSidebar(cx))
       .child(svg(`mods/dactyl-topbar/${right ? "sidebar-right" : "sidebar"}.svg`).size(16));
     if (!right) parts.push(toggle);
     parts.push(
       soft(h_flex().id("tb-device").h(36).px(10).gap(9).items_center()).border(1).border_color("#00000000")
         .when(switcherOpen(), (e) => glass() ? e.bg(t.raised).border_color(t.border) : e.bg(t.hover))
-        .hover((s) => glass() ? s.bg(t.raised).border_color(t.border) : s.bg(t.hover)).active((s) => s.opacity(0.8)).cursor_pointer()
+        .hover((s) => glass() ? s.bg(t.raised).border_color(t.border) : s.bg(t.hover)).active((s) => s.opacity(0.8))
         .on_mouse_down("left", (e) => { this.deviceAt = e.bounds; this.deviceWasOpen = wasDismissed("dactyl-device-switcher"); })
         .on_click(() => {
           if (this.deviceWasOpen) return;
@@ -403,18 +405,20 @@ export default class DactylTopbar extends View {
         .when(icons, (e) => e.child(icon))
         .child(div().text_size(13).when(tab.active, (e) => e.font_medium()).text_color(tab.active ? t.foreground : t.muted).truncate()
           .when(!fill, (e) => e.max_w(160)).child(label))
-        .when(Boolean(mark), (e) => e.child(mark));
+        .when(Boolean(mark), (e) => e.child(mark))
+        // no width of the text is known, so this goes by its length
+        .when(!leaving && label.length > (fill ? 10 : 20), (e) => e.tooltip(label));
       // a closing tab is only a picture of itself, so it takes no hover or clicks
       const close = soft(div().id(`tb-tab-x-${tab.id}`).size(20).flex_none().flex().items_center().justify_center()).text_color(t.dim)
         .when(!showX, (e) => e.invisible())
         .child(svg("mods/dactyl-topbar/x.svg").size(12));
       if (!leaving) {
-        close.hover((h) => h.bg(t.hover).text_color(t.foreground))
+        close.hover((h) => h.bg(t.hover).text_color(t.foreground)).tooltip(tip("Close tab", "tab.close"))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); askClose("tab.close", { id: tab.id }); });
         const open = () => openHeld(spaces(), run, active.id, tab.id);
         if (this.drag.id === tab.id) el.on_window_mouse_move((e, cx) => this.drag.track(tab.id, e, cx));
-        el = el.when(!moving, (e) => e.hover((s) => s.bg(this.drag.lit === tab.id ? t.selected : tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)).cursor_pointer())
+        el = el.when(!moving, (e) => e.hover((s) => s.bg(this.drag.lit === tab.id ? t.selected : tab.active ? t.raised : t.hover)).active((s) => s.opacity(0.85)))
           // unstopped, the press would move the window
           .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.tabDrag.press(tab.id, active.id, e.position); cx.notify(); })
           .on_mouse_move((e, cx) => this.drag.move(tab.id, e.pressed_button, tab.active ? null : open, cx))
@@ -442,6 +446,7 @@ export default class DactylTopbar extends View {
       pill(div().id("tb-new").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .active((s) => s.opacity(0.8))
+        .tooltip(tip("New tab", "tab.new"))
         .on_click(() => run("tab.new"))
         .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
@@ -451,7 +456,7 @@ export default class DactylTopbar extends View {
     );
     if (inBar && away.length) {
       tabEls.push(
-        soft(div().id("tb-away").h(32).px(10).flex().flex_none().items_center()).text_size(12).text_color(t.dim).cursor_pointer()
+        soft(div().id("tb-away").h(32).px(10).flex().flex_none().items_center()).text_size(12).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (e) => { this.awayAt = e.bounds; })
           .on_click(() => openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: below(this.awayAt, 230), props: { kind: "away", target: { id: active.id } } }))
@@ -478,8 +483,8 @@ export default class DactylTopbar extends View {
       const unseen = states.includes("done");
       parts.push(
         pill(h_flex().id("tb-activity").h(32).px(8).gap(6).flex_none().items_center().justify_center(), t).text_color(t.muted)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.opacity(0.8)).cursor_pointer()
-          .tooltip(needs ? `${needs} waiting on you` : working ? "Agents working" : "Activity")
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.opacity(0.8))
+          .tooltip(tip(needs ? `${needs} waiting on you` : working ? "Agents working" : "Activity", "dactyl-topbar.activity"))
           .on_mouse_down("left", (e) => { activityAt = e.bounds; this.activityWasOpen = wasDismissed("dactyl-activity"); })
           .on_click(() => { if (!this.activityWasOpen) toggleActivity(); })
           .child(badged(svg("mods/dactyl-topbar/eye.svg").size(16), needs ? (t.needs ?? t.blocked) : !working && unseen ? t.done : null, t.chrome))
@@ -487,8 +492,8 @@ export default class DactylTopbar extends View {
       );
       parts.push(
         pill(div().id("tb-palette").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.opacity(0.8)).cursor_pointer()
-          .tooltip("Command palette")
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.opacity(0.8))
+          .tooltip(tip("Command palette", "mod.open", { name: "dactyl-palette" }))
           .on_mouse_down("left", () => { this.paletteWasOpen = wasDismissed("dactyl-palette"); })
           .on_click(() => { if (!this.paletteWasOpen) run("mod.open", { name: "dactyl-palette" }); })
           .child(svg(`mods/dactyl-topbar/${window()?.platform === "macos" ? "command" : "search"}.svg`).size(16))
@@ -498,7 +503,7 @@ export default class DactylTopbar extends View {
       pill(div().id("tb-ports").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .active((s) => s.opacity(0.8))
-        .tooltip("Ports")
+        .tooltip(tip("Ports", "mod.open", { name: "dactyl-ports" }))
         .on_mouse_down("left", (e) => { this.portsAt = e.bounds; this.portsWereOpen = wasDismissed("dactyl-ports"); })
         .on_click(() => {
           if (this.portsWereOpen) return;
@@ -511,9 +516,9 @@ export default class DactylTopbar extends View {
     // Window controls (Linux draws none; draw our own)
     if (window()?.buttons && window()?.platform !== "macos") {
       parts.push(h_flex().id("tb-win").gap(4).items_center().ml(4).children([
-        winButton(t, "tb-min", svg("mods/dactyl-topbar/minus.svg").size(14), () => run("window.minimize")),
-        winButton(t, "tb-max", svg("mods/dactyl-topbar/square.svg").size(14), () => run("window.maximize")),
-        winButton(t, "tb-close", svg("mods/dactyl-topbar/x.svg").size(14), () => askClose("window.close"), true),
+        winButton(t, "tb-min", "Minimize", svg("mods/dactyl-topbar/minus.svg").size(14), () => run("window.minimize")),
+        winButton(t, "tb-max", "Maximize", svg("mods/dactyl-topbar/square.svg").size(14), () => run("window.maximize")),
+        winButton(t, "tb-close", tip("Close", "window.close"), svg("mods/dactyl-topbar/x.svg").size(14), () => askClose("window.close"), true),
       ]));
     }
 

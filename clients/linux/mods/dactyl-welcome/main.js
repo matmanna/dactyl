@@ -221,7 +221,7 @@ export default class DactylWelcome extends View {
   }
 
   tile(t, id, label, on, picture, choose, i) {
-    return give(v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().cursor_pointer().on_click((_e, cx) => choose(cx))
+    return give(v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().on_click((_e, cx) => choose(cx))
       .relative().top(this.kicked === i ? -8 : 0), "top", { response: 300, damping: 0.45 })
       .child(div().w_full().h(56).rounded(8).border(2).border_color(on ? t.accent : t.border).overflow_hidden().child(picture))
       .child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(label));
@@ -243,7 +243,7 @@ export default class DactylWelcome extends View {
     const wash = /^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? `${t.foreground.slice(0, 7)}1A` : t.selected;
     return h_flex().flex_none().p(2).gap(2).rounded(9).border(1).border_color(t.border)
       .children(list.map(([value, label]) =>
-        div().id(`welcome-${key}-${value}`).h(24).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12)
+        div().id(`welcome-${key}-${value}`).h(24).px(10).flex().items_center().rounded(7).text_size(12)
           .text_color(value === now ? t.foreground : t.muted)
           .when(value === now, (e) => e.bg(wash).font_medium())
           .hover((h) => h.text_color(t.foreground))

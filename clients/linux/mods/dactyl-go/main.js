@@ -233,7 +233,7 @@ export default class DactylGo extends View {
       const selected = i === this.sel;
       return h_flex().id(`dg-row-${k}`).h(ROW_H).flex_none().mx(8).px(10).gap(8).items_center().rounded(8)
         .when(selected, (x) => x.bg(selectedBg))
-        .hover((h) => h.bg(selected ? selectedBg : t.hover)).cursor_pointer()
+        .hover((h) => h.bg(selected ? selectedBg : t.hover))
         .on_click((_e, cx) => this.runAt(i, cx))
         .child(h_flex().flex_1().min_w(0).items_center().overflow_hidden().whitespace_nowrap().text_size(13)
           .child(titleWithHits(t, r.e.title, r.hits, selected)))

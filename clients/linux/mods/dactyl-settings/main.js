@@ -553,7 +553,7 @@ export default class DactylSettings extends View {
     if (row.type === "seg") {
       return h_flex().flex_none().flex_wrap().justify_end().gap(2).children(row.options.map((o, i) => {
         const on = same(o.value, row.value);
-        return div().id(`${id}-${i}`).h(28).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(13)
+        return div().id(`${id}-${i}`).h(28).px(10).flex().items_center().rounded(7).text_size(13)
           .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
           .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { if (!on) row.set(cx, o.value); })
@@ -561,7 +561,7 @@ export default class DactylSettings extends View {
       }));
     }
     const small = (bid, text, press) => div().id(bid).h(28).min_w(28).px(10).flex().flex_none().items_center().justify_center().rounded(7)
-      .cursor_pointer().text_size(13).text_color(t.foreground).border(1).border_color(t.border)
+      .text_size(13).text_color(t.foreground).border(1).border_color(t.border)
       .hover((s) => s.bg(t.hover)).active((s) => s.opacity(0.8)).on_click(press).child(text);
     if (row.type === "step") {
       return h_flex().flex_none().gap(4).items_center()
@@ -571,7 +571,7 @@ export default class DactylSettings extends View {
     }
     if (row.type === "button") return small(id, row.label, (_e, cx) => row.press(cx));
     if (row.type === "pick") {
-      return div().id(id).h(28).max_w(220).px(10).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(13)
+      return div().id(id).h(28).max_w(220).px(10).flex().flex_none().items_center().rounded(7).text_size(13)
         .text_color(t.foreground).border(1).border_color(t.border).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.openPick(cx, row)).child(div().truncate().child(String(row.shown ?? "")));
     }
@@ -583,7 +583,7 @@ export default class DactylSettings extends View {
   preview(t, item, cursor) {
     const c = item.colors;
     const dot = (color) => div().size(6).rounded_full().flex_none().bg(color);
-    return v_flex().id(`theme-${item.name}`).w(TILE).flex_none().p(4).gap(4).items_center().rounded(8).cursor_pointer()
+    return v_flex().id(`theme-${item.name}`).w(TILE).flex_none().p(4).gap(4).items_center().rounded(8)
       .when(cursor, (e) => e.bg(t.hover)).hover((s) => s.bg(t.hover))
       .on_click(() => wear({ pick: item.name }))
       .child(v_flex().w_full().h(44).rounded(7).overflow_hidden().bg(c.background)
@@ -609,14 +609,14 @@ export default class DactylSettings extends View {
     const choice = row.type === "choice";
     const chosen = this.sel === i;
     // the rule is inside the row, so each setting is one child for scroll_to_item
-    const small = row.aside && div().id(`aside-${row.id}`).h(28).px(10).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(13)
+    const small = row.aside && div().id(`aside-${row.id}`).h(28).px(10).flex().flex_none().items_center().rounded(7).text_size(13)
       .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => row.aside.press(cx)).child(row.aside.label);
     return v_flex().id(`row-${row.id}`).flex_none().w_full().px(12)
       .when(Boolean(row.head), (e) => e.child(div().px(12).pt(i ? 18 : 6).pb(4).text_size(13).font_medium().text_color(t.muted).child(row.head)))
       .when(Boolean(row.about), (e) => e.child(div().px(12).pb(4).text_size(12).text_color(t.muted).child(row.about)))
       .child(h_flex().id(`hit-${row.id}`).w_full().min_h(choice ? 34 : 52).py(choice ? 4 : 10).px(12).gap(16).items_center().flex_wrap().rounded(8)
         .when(chosen, (e) => e.bg(t.hover))
-        .when(choice, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.act(cx, row)))
+        .when(choice, (e) => e.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.act(cx, row)))
         .child(v_flex().flex_1().min_w(150).gap(2)
           .child(div().text_size(14).text_color(t.foreground).child(row.title))
           .when(Boolean(row.note), (e) => e.child(div().text_size(12).text_color(row.bad ? (t.failed ?? t.blocked) : t.muted).child(row.note))))
@@ -648,7 +648,7 @@ export default class DactylSettings extends View {
     const tile = `${t.foreground.slice(0, 7)}12`;
     const nav = navItems(this.sections()).map(({ id, label, icon, gap, beta }) => {
       const on = id === this.section && !searching;
-      return h_flex().id(`nav-${id}`).h(32).pl(4).pr(10).gap(10).flex_none().items_center().rounded(8).cursor_pointer().text_size(14)
+      return h_flex().id(`nav-${id}`).h(32).pl(4).pr(10).gap(10).flex_none().items_center().rounded(8).text_size(14)
         .when(gap && !this.narrow, (e) => e.mt(10))
         .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
         .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
@@ -667,11 +667,11 @@ export default class DactylSettings extends View {
     const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
       .child(field(t, this.field(), 14))
-      .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.muted)
+      .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).text_size(12).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
-      .when(Boolean(this.pick ?? this.block), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted).cursor_pointer()
+      .when(Boolean(this.pick ?? this.block), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted)
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.back(cx)).child("Back")));
     const said = this.pick ? this.pick.row.message : this.block?.about;
     const inList = rows.filter((r) => !r.pinned);

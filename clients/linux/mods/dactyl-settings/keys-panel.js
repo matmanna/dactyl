@@ -332,7 +332,7 @@ export class KeysPanel {
   }
 
   button(t, id, text, on, press, accent = false) {
-    return div().id(id).h(26).px(9).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer().text_size(12.5)
+    return div().id(id).h(26).px(9).flex().flex_none().items_center().justify_center().rounded(7).text_size(12.5)
       .text_color(accent ? t.accent : t.foreground).border(1).border_color(on ? t.accent : t.border).when(on, (e) => e.bg(t.selected))
       .hover((s) => s.bg(t.hover)).active((s) => s.opacity(0.8))
       .on_click((_e, cx) => { cx.stop_propagation(); press(cx); }).child(text);
@@ -382,7 +382,7 @@ export class KeysPanel {
       if (c.type === "reset") return button(n, "Reset");
       if (c.type === "grant") return button(n, "Use it here");
       if (c.type === "add") {
-        return div().id(`kb-${i}-add`).h(21).min_w(21).px(5).flex().flex_none().items_center().justify_center().rounded(5).cursor_pointer()
+        return div().id(`kb-${i}-add`).h(21).min_w(21).px(5).flex().flex_none().items_center().justify_center().rounded(5)
           .text_size(12).text_color(t.muted).border(1).border_color(focused(n) ? t.accent : "#00000000").when(focused(n), (e) => e.bg(t.selected))
           .opacity(near || !row.keys.length ? 1 : 0)
           .when(!row.keys.length, (e) => e.mr(44))
@@ -393,12 +393,12 @@ export class KeysPanel {
       }
       const own = Boolean(this.defaults) && !row.defaults.includes(c.chord);
       return h_flex().flex_none().items_center().gap(2)
-        .child(h_flex().id(`kb-${i}-${n}`).gap(3).p(2).rounded(7).items_center().cursor_pointer()
+        .child(h_flex().id(`kb-${i}-${n}`).gap(3).p(2).rounded(7).items_center()
           .border(1).border_color(focused(n) ? t.accent : "#00000000").when(focused(n), (e) => e.bg(t.selected))
           .hover((s) => s.bg(t.selected))
           .on_click((_e, cx) => clicked(n)(cx))
           .children(model.caps(c.chord).flatMap((stroke) => stroke.map((w) => cap(w, own)))))
-        .child(div().id(`kb-${i}-${n}-x`).size(16).flex().flex_none().items_center().justify_center().rounded(4).cursor_pointer()
+        .child(div().id(`kb-${i}-${n}-x`).size(16).flex().flex_none().items_center().justify_center().rounded(4)
           .text_size(11).text_color(t.dim).opacity(near ? 1 : 0)
           .hover((s) => s.bg(t.selected).text_color(t.foreground))
           .tooltip("Remove this key")

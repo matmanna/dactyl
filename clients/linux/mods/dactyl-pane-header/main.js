@@ -6,6 +6,7 @@ import { headersHidden } from "./dactyl-reveal.js";
 import { endedText, endedWith, paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
 import { askClose } from "./dactyl-close.js";
+import { tip } from "./dactyl-shortcut.js";
 import { wasDismissed } from "./dactyl-popup.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
 
@@ -29,10 +30,10 @@ export default class DactylPaneHeader extends View {
     this.hovered = false;
   }
 
-  button(t, id, glyph, command, args, tip) {
+  button(t, id, glyph, command, args, name) {
     return div().id(id).p(4).rounded(6).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(tip)
+      .tooltip(tip(name, command, args))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (command === "pane.close") askClose(command, args); else run(command, args); })
       .when(command === "pane.split", (e) => e.on_mouse_down("right", (_e, cx) => {
@@ -86,6 +87,7 @@ export default class DactylPaneHeader extends View {
       .child(
         div().id(`dh-m-${pane}`).size(28).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(tip("Pane menu", "mod.open", { name: "dactyl-pane-menu" }))
           .on_mouse_down("left", (e, cx) => { this.menuAt = e.bounds; this.menuWasOpen = wasDismissed("dactyl-pane-menu", pane); cx.stop_propagation(); })
           .on_click((_e, cx) => { cx.stop_propagation(); if (!this.menuWasOpen) menu(); })
           .child(svg("mods/dactyl-pane-header/dots.svg").size(14))

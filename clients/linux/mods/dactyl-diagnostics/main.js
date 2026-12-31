@@ -66,8 +66,8 @@ export default class DactylDiagnostics extends View {
       })
       .child(h_flex().items_center()
         .child(div().flex_1().text_size(14).font_semibold().text_color(t.foreground).child("Diagnostics"))
-        .child(div().id("dd-close").size(24).flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close())
+        .child(div().id("dd-close").size(24).flex().items_center().justify_center().rounded(6).text_color(t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close (Esc)").on_click(() => this.close())
           .child(svg("mods/dactyl-topbar/x.svg").size(12))))
       .child(scrollbar("dd-body", this.elastic.attach(v_flex().id("dd-body").flex_1().min_h(0).gap(14).overflow_y_scroll()).children(this.elastic.rows(body)), true));
   }

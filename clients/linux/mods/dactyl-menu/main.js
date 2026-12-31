@@ -286,7 +286,7 @@ export default class DactylMenu extends View {
         v_flex()
           .when((Boolean(it.sep) || Boolean(it.head)) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
           .when(Boolean(it.head), (el) => el.child(div().px(10).py(2).text_size(11).text_color(t.dim).child(it.head)))
-          .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground).cursor_pointer()
+          .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground)
             .when(i === this.at, (el) => el.bg(t.select ?? t.accent))
             .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
             .on_click((_e, cx) => this.choose(i, cx))

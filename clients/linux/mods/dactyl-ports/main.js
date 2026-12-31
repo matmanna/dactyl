@@ -264,7 +264,7 @@ export default class DactylPorts extends View {
   }
 
   button(t, id, label, action) {
-    return div().id(id).h(24).px(8).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted).cursor_pointer()
+    return div().id(id).h(24).px(8).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted)
       .hover((s) => s.bg(t.raised).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())

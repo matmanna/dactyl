@@ -105,7 +105,7 @@ export default class DactylBlockForm extends View {
 
   segments(t, id, options, on, pick) {
     return h_flex().flex_wrap().gap(2).children(options.map(([value, label], n) =>
-      div().id(`${id}-${n}`).h(28).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(13)
+      div().id(`${id}-${n}`).h(28).px(10).flex().items_center().rounded(7).text_size(13)
         .text_color(on === value ? t.foreground : t.muted).when(on === value, (e) => e.bg(t.selected).font_medium())
         .hover((s) => s.bg(on === value ? t.selected : t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { pick(value); this.error = ""; cx.notify(); })
