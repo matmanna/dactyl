@@ -58,6 +58,7 @@
   --dx-no: #c62f2a;
   --dx-later: #5c5f68;
   --dx-star: #b7791f;
+  --dx-zigzag: #6e72b3;
 }
 .dark {
   --dx-yes: #6fcf97;
@@ -65,6 +66,7 @@
   --dx-no: #f2615a;
   --dx-later: #8a8e96;
   --dx-star: #e3b341;
+  --dx-zigzag: #989dd4;
 }
 
 html {
@@ -441,7 +443,7 @@ button[data-theme-toggle] {
 }
 .dx-star a svg {
   position: absolute;
-  top: 20px;
+  top: 19px;
   left: 7px;
   fill: currentColor;
   color: var(--dx-star);
@@ -466,18 +468,17 @@ button[data-theme-toggle] {
 .dx-star u::after {
   content: '';
   position: absolute;
-  inset: auto 0 -4px;
+  inset: auto 0 -2px;
   height: 5px;
-  background: currentColor;
-  opacity: 0.55;
+  background: var(--dx-zigzag);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M-4 4L0 1l4 3 4-3 4 3' fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 0 0 / 8px 5px repeat-x;
 }
 .dx-star a:hover u::after {
-  opacity: 1;
+  background: var(--color-fd-primary);
 }
 .dx-star span {
   display: block;
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: 12px;
   line-height: 17px;
   color: var(--color-fd-muted-foreground);
