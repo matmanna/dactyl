@@ -387,7 +387,7 @@ class Person(standins.Profile):
         gone = {f.name: not f.exists() for f in (self.share, self.core, self.home, self.shortcut)}
         check("the window app, dactyl-core, the settings and the Start menu entry are gone", all(gone.values()), gone)
         check("dactyl-core's folder is off PATH", str(self.core).lower() not in self.user_path(), self.user_path())
-        left = [f.relative_to(self.root).as_posix() for f in self.root.rglob("*") if f.is_file() and self.project not in f.parents]
+        left = [f.relative_to(self.root).as_posix() for f in self.root.rglob("*") if f.is_file() and not {self.project, self.root / "dactyl.worktrees"} & set(f.parents)]
         ours = [f for f in left if re.search(r"dactyl|herdr|dcore|(^|/)hc\.exe", f, re.I)]
         state = [f for f in ours if re.match(r"AppData/(Local|Roaming)/dactyl-core/", f)]
         print("      dactyl-core's own state and settings, which stay:", state)
