@@ -100,7 +100,7 @@ export function StarNote() {
         <strong>
           Star <u>Dactyl on GitHub</u>
         </strong>
-        <span>It helps other people find it.</span>
+        <span>Any support is appreciated :)</span>
       </a>
       <button
         type="button"
