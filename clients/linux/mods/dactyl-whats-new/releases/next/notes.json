@@ -1,6 +1,14 @@
 {
   "highlights": [
     {
+      "title": "A new first start",
+      "text": "A short opening, then a Welcome tab that brings your sessions, theme and shortcuts over from Herdr, Rex or Ghostty and lets you pick a look. Welcome in the command palette opens it again.",
+      "clip": "opening.webp",
+      "still": "opening-still.webp",
+      "alt": "Dactyl's mascot rises, the picture shrinks into the app's icon, and the Welcome tab lists a Herdr and a Rex setup to bring over",
+      "seconds": 3.5
+    },
+    {
       "title": "Add your own theme",
       "text": "Settings > Appearance ends with Add your own. Pick a theme from your Ghostty, or choose the background, text, accent and terminal colors yourself.",
       "clip": "own-theme.webp",
