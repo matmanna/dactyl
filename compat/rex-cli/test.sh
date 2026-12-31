@@ -1434,6 +1434,28 @@ eq "swapped block changes window" "$(R block ls -s lay -w two -q)" "$LC"
 R move "$LC" right "$LD"
 eq "moving the last block closes its window" "$(R window ls -s lay -q | wc -l)" "1"
 code "move across sessions" 1 R move "$LD" right "$B1"
+JA="$(R new joins --window base --json -- sleep 600 | J "d['block_ids'][0]")"
+R split -b "$JA" --split=below --focus=false -- sleep 600 >/dev/null
+JB="$(R window new -s joins solo --json -- sleep 600 | J "d['block_ids'][0]")"
+solo() { R block inspect "$JB" --json | J "d['window_id']"; }
+names() { R window ls -s joins --json | J "[w['label'] for w in d['windows']]"; }
+WAS="$(solo)" GROUP="$(tree "$JA")"
+UNDO="$(R window join -s joins solo above "$JA" --json)"
+eq "window join puts it beside a block" "$(solo) $(names)" "$(R block inspect "$JA" --json | J "d['window_id']") ['base']"
+echo "$UNDO" | R window restore
+eq "window restore takes it back" "$(solo) $(names) $(tree "$JA")" "$WAS ['base', 'solo'] $GROUP"
+R window join -s joins solo above "$JA"
+R block part "$JB"
+eq "a block that parts gets its window back" "$(solo) $(names) $(tree "$JA")" "$WAS ['base', 'solo'] $GROUP"
+echo "$UNDO" | R window restore 2>/dev/null; eq "window restore refuses a layout that has changed" "$?" "1"
+code "the last block of a window stays" 1 R block part "$JB"
+code "window restore needs its input" 2 R window restore </dev/null
+code "window join needs a direction" 2 R window join -s joins solo sideways "$JA"
+code "window join needs another window" 1 R window join -s joins solo left "$JB"
+code "window join stays in its session" 1 R window join -s joins solo left "$LD"
+R window join -s joins base right "$JB"
+eq "window join takes a whole window" "$(tree "$JB")" "row(${JB#block:}@0.5 $GROUP@0.5)"
+R session kill joins
 LE="$(R window new -s lay three --json -- sleep 600 | J "d['block_ids'][0]")"
 R window move -s lay three --index 1
 eq "window move --index without a window" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']]")" "['three', 'one']"

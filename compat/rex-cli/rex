@@ -51,6 +51,8 @@ CREATOR_ALIAS = "dev.dactyl.terminal"
 FLAVOR = CREATOR + ".shell"
 BROWSER = "dev.dactyl.browser"
 L_OPENER = "dactyl.opener"
+# the window a lone block had before it joined another one: its id, name and place
+L_WAS_TAB = "dactyl.was_tab"
 BROWSER_HOME = os.path.join(HERE, "..", "..", "clients", "linux", "browser")
 CLIENT_ID = "client:dactyl-window"
 DIRECTIONS = ("right", "left", "above", "below")
@@ -2131,6 +2133,76 @@ def cmd_move(ctx, opts, pos, command):
     set_labels(ctx, [block], TAB, anchor["window"]["raw"])
 
 
+def settle_labels(ctx, labels):
+    """after the layout is written, which decides. a label only stands in for a terminal the layout does not list"""
+    for addr, values in labels.items():
+        try:
+            ctx.core.call("terminal.label", {"terminal": addr, "labels": values})
+        except Fail:
+            pass
+
+
+def cmd_window_join(ctx, opts, pos, command):
+    if len(pos) != 3:
+        raise Fail(USAGE, "rex: window join takes WINDOW DIRECTION ANCHOR")
+    if pos[1] not in DIRECTIONS:
+        raise Fail(USAGE, "rex: DIRECTION is right, left, above or below")
+    check_split(opts)
+    w = pick_window(ctx, {"session": opts.get("session")}, pos[0])
+    anchor = pick_block(ctx, {}, pos[2])
+    if not anchor["window"] or w["session"] is not anchor["session"]:
+        raise Fail(FAILED, "rex: both must be in one session")
+    if w is anchor["window"]:
+        raise Fail(FAILED, "rex: a window cannot be placed beside its own block")
+
+    def change(doc):
+        rexlayout.materialize(doc, w["session"])
+        return rexlayout.join(doc, w["raw"], anchor["addr"], pos[1], int(opts.get("ratio") or 50) / 100)
+
+    undo, _ = ctx.relayout(change)
+    labels = {b["addr"]: {TAB: anchor["window"]["raw"], L_WAS_TAB: ""} for b in w["blocks"]}
+    if len(labels) == 1:
+        was = undo["before"][0]
+        labels[w["blocks"][0]["addr"]][L_WAS_TAB] = json.dumps({"id": w["raw"], "name": was["tab"].get("name") or "", "index": was["index"]})
+    settle_labels(ctx, labels)
+    if opts.get("json"):
+        emit_json({"window_id": anchor["window"]["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo})
+
+
+def cmd_block_part(ctx, opts, pos, command):
+    b = pick_block(ctx, opts, pos[0] if pos else None)
+    if not b["window"]:
+        raise Fail(FAILED, "rex: the block has no place in the layout")
+    try:
+        was = json.loads((b["rec"].get("labels") or {}).get(L_WAS_TAB) or "{}")
+        was = {"id": str(was["id"]), "name": str(was["name"]), "index": max(0, int(was["index"]))}
+    except (ValueError, KeyError, TypeError):
+        was = {"id": None, "name": "", "index": None}
+
+    def change(doc):
+        rexlayout.materialize(doc, b["session"])
+        tid = was["id"] if was["id"] and rexlayout.find_tab(doc, was["id"])[1] is None else new_id("tb")
+        return tid, rexlayout.part(doc, b["addr"], tid, opts.get("label") or was["name"], was["index"])
+
+    (tid, undo), _ = ctx.relayout(change)
+    settle_labels(ctx, {b["addr"]: {TAB: tid, L_WAS_TAB: ""}})
+    if opts.get("json"):
+        emit_json({"window_id": "window:" + tid, "block_ids": [b["id"]], "undo": undo})
+
+
+def cmd_window_restore(ctx, opts, pos, command):
+    try:
+        undo = json.load(sys.stdin)
+        undo = undo.get("undo", undo)
+        tabs = [t for was in undo["before"] for t in rexlayout.leaves(was["tab"]["root"])]
+        if not tabs or not isinstance(undo["after"], dict):
+            raise KeyError("after")
+        ctx.relayout(lambda doc: rexlayout.restore(doc, undo))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Fail(USAGE, "rex: window restore reads what window join --json or block part --json printed")
+    settle_labels(ctx, {addr: {TAB: was["tab"]["id"]} for was in undo["before"] for addr in rexlayout.leaves(was["tab"]["root"])})
+
+
 def current_root(ctx, opts):
     window = pick_window(ctx, opts)
     _, _, addr = window_focus(ctx)
@@ -3711,6 +3783,8 @@ COMMANDS = {
     ("window", "inspect"): (cmd_window_inspect, spec("-s|--session= --json!"), "[WINDOW]", "show one window and its blocks"),
     ("window", "focus"): (cmd_window_focus, spec("-s|--session= --wrap!"), "[WINDOW|next|prev]", "show a window in the dactyl window"),
     ("window", "move"): (cmd_window_move, spec("--before= --after= --index= --to= --focus! -s|--session="), "[WINDOW] --index N", "reorder windows in a session"),
+    ("window", "join"): (cmd_window_join, spec("--ratio= -s|--session= --json!"), "WINDOW DIRECTION ANCHOR", "put a whole window beside a block of another window"),
+    ("window", "restore"): (cmd_window_restore, {}, "", "take back a window join or block part, from its --json output on stdin"),
     ("window", "rename"): (cmd_window_rename, spec("-s|--session="), "[WINDOW] LABEL", "give a window a new label"),
     ("window", "close"): (cmd_window_close, spec("-s|--session="), "WINDOW...", "close windows and end their programs"),
     ("block", "new"): (cmd_block_new, spec(PLACE, "-H|--host= --label= --focus! --json! --print!"), "FLAVOR [OPTIONS]", "start a block of a type from block types"),
@@ -3725,6 +3799,7 @@ COMMANDS = {
     ("block", "zoom"): (cmd_zoom, ZOOM, "[BLOCK]", "zoom a block in the dactyl window"),
     ("block", "swap"): (cmd_swap, spec(SW), "BLOCK OTHER", "swap two blocks of one window"),
     ("block", "move"): (cmd_move, spec("--ratio=", SW), "[BLOCK] DIRECTION ANCHOR", "move a block beside another"),
+    ("block", "part"): (cmd_block_part, spec("--label= --json!", SW), "[BLOCK]", "give a block of a split a window of its own"),
     ("block", "call"): (cmd_block_call, spec("-b|--block= --json!", SW), "METHOD [ARGS]", "call a block's method"),
     ("block", "rename"): (cmd_block_rename, spec(SW), "[BLOCK] LABEL", "give a block a new label"),
     ("block", "close"): (cmd_block_close, spec(SW), "BLOCK...", "close blocks and end their programs"),
