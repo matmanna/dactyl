@@ -452,6 +452,19 @@ class BringOver(unittest.TestCase):
         self.assertEqual(json.loads(Path(keys["backup"], "keys.json").read_text()), before)
         self.assertEqual([x["state"] for x in self.apply("herdr.settings", "herdr.keys")], ["already", "already"])
 
+    def test_an_error_nobody_foresaw_is_one_sentence(self):
+        self.herdr()
+        self.dactyl()
+        (self.app / "keys.json").chmod(0o444)
+        self.app.chmod(0o555)
+        try:
+            got = self.apply("herdr.keys")
+        finally:
+            self.app.chmod(0o755)
+        self.assertEqual((got["state"], got["why"]), ("failed", "failed"))
+        self.assertRegex(got["message"], r"^[\w.-]+ could not be read or saved$")
+        self.assertIn("Errno", got["detail"])
+
     def test_a_key_changed_in_dactyl_stays(self):
         self.herdr()
         self.dactyl()
