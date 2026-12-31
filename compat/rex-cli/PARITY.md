@@ -74,7 +74,7 @@ _every `rex` command and flag in rex's cli reference, and what `compat/rex-cli/r
 | `rex forward share [flags] (URL \| [host:]port)` | the same as `forward new -R` | works | |
 | `rex forward ssh-agent` | none | not possible yet | needs a per-terminal `SSH_AUTH_SOCK` owned by dactyl-core that can be pointed at another agent. flags `--agent`, `-s` |
 | `rex forward ls` | state files under `~/.local/state/dactyl-rex/forwards` | works | lists the forwards of this user on this computer, to every machine; `-S HOST` limits it to one. states are `active`, `away` (it is trying again) and `orphaned`, and dactyl's own `starting` and `failed`. the `MACHINE` column and the reason on stderr are dactyl's own, as are `machine`, `target`, `error` and `retry_ms` in `--json` |
-| `rex forward close [FORWARD...]` | removes the state file; the forward's process sees it and stops | works | also ends the ssh that a killed rex left behind |
+| `rex forward close [FORWARD...]` | removes the state file; the forward's process sees it and stops | works | returns once the ports are free. also ends the ssh that a killed rex left behind |
 
 flags
 

@@ -2,6 +2,7 @@
 
 `rex forward` and the window's ports button both use this file, so the arguments given to ssh are made in one place
 """
+import fcntl
 import json
 import os
 import re
@@ -179,6 +180,35 @@ def arguments(pid):
         return []
 
 
+def hold(path):
+    """locks a forward's file until the descriptor is closed: `close` waits for that, as the port is free then"""
+    fd = os.open(path, os.O_RDONLY)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return fd
+
+
+def close(found, limit=5):
+    """ends these forwards and returns once their ports are free"""
+    held = []
+    for f in found:
+        try:
+            held.append(os.open(f["path"], os.O_RDONLY))
+            os.unlink(f["path"])
+        except OSError:
+            pass
+        if f["state"] == "orphaned":
+            end_child(f)
+    until = time.monotonic() + limit
+    for fd in held:
+        while time.monotonic() < until:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(0.05)
+        os.close(fd)
+
+
 def end_child(record):
     """ends the ssh that a killed `rex forward` left behind, if that pid still runs the same command"""
     child = record.get("child") or {}
@@ -199,13 +229,16 @@ def end_child(record):
 class Keeper(threading.Thread):
     """runs one forward until its file is gone or stop is set, and starts it again after a drop"""
 
-    def __init__(self, machine, record, path, listen, connect, say, env):
+    def __init__(self, machine, record, path, held, listen, connect, say, env):
         super().__init__(daemon=True)
+        self.held = held
         self.machine, self.record, self.path, self.say, self.env = machine, record, path, say, env
         self.listen, self.connect = dict(listen), connect
         self.halt, self.settled = threading.Event(), threading.Event()
         self.was_up = False
         self.failed = None
+        # the port is what it failed on, and not the way to the machine
+        self.denied = False
 
     def wanted(self):
         return not self.halt.is_set() and os.path.exists(self.path)
@@ -223,6 +256,7 @@ class Keeper(threading.Thread):
         except Exception as e:
             self.failed = str(e) or type(e).__name__
         finally:
+            os.close(self.held)
             self.settled.set()
 
     def keep(self):
@@ -254,11 +288,12 @@ class Keeper(threading.Thread):
             argv = command(self.machine, self.record["direction"], self.listen, self.connect)
             child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=self.env)
         except Refused as e:
+            self.denied = True
             return 0, str(e)
         except OSError as e:
             return 0, "cannot run ssh: %s" % e.strerror
         began, up, lines, rest = time.monotonic(), None, [], b""
-        self.asked, denied = 0, False
+        self.asked, self.denied = 0, False
         try:
             self.note(child={"pid": child.pid, "argv": argv})
             fd = child.stderr.fileno()
@@ -276,9 +311,9 @@ class Keeper(threading.Thread):
                             up = time.monotonic()
                             self.opened()
                         elif opens is False:
-                            denied = True
+                            self.denied = True
                             break
-                    if denied:
+                    if self.denied:
                         if self.record["direction"] == HERE_TO_THERE:
                             at = self.listen
                             lines.append("remote port forwarding failed for listen " + ("path " + at["socket"] if "socket" in at else "port %d" % at["port"]))

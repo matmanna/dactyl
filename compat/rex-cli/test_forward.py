@@ -399,6 +399,32 @@ def only_fake(far, run, web):
         p.wait(10)
 
 
+def here(run, web):
+    """forwards on this computer only, and closing in general"""
+    for name, on in (("here", ()), ("to a machine", ("-S", "ssh://me@box"))):
+        port, bad = free(), []
+        for _ in range(5):
+            r = run.rex(*on, "forward", "new", "--detach", "-L", "%d:localhost:%d" % (port, web))
+            bad += [r.stderr] if r.returncode else []
+            run.rex("forward", "close", "--all")
+        check("the port is free once close returns: " + name, not bad, bad)
+    first, second, path = free(), free(), os.path.join(run.folder, "a.sock")
+    r = run.rex("forward", "new", "--detach", "-L", "%d:localhost:%d" % (first, web), "-L", "%d:localhost:%d" % (second, web), "-L", "%s:localhost:%d" % (path, web))
+    ids = r.stdout.split()
+    run.rex("forward", "close", ids[0], ids[2])
+    check("one of several is closed by itself", page(first) is None and page(second) == b"hello" and not os.path.exists(path) and len(run.list()) == 1, run.list())
+    run.rex("forward", "close", "--all")
+    p = run.start("forward", "new", "-L", "%s:localhost:%d" % (path, web))
+    run.state("active")
+    p.terminate()
+    check("a stopped one takes its socket with it", p.wait(10) == 130 and not os.path.exists(path) and run.list() == [])
+    with open(path, "w"):
+        pass
+    r = run.rex("-S", "ssh://me@box", "forward", "new", "-L", "%s:localhost:%d" % (path, web))
+    check("a file in the place of a socket is a failure here", r.returncode == 1 and "is not a socket" in r.stderr and os.path.exists(path), r)
+    os.unlink(path)
+
+
 def only_real(far, run, web):
     path = os.path.join(far.folder, "ssh_config")
     with open(path) as f:
@@ -453,6 +479,7 @@ def main():
             if kind is Fake:
                 refusals(run, web)
                 only_fake(far, run, web)
+                here(run, web)
             else:
                 only_real(far, run, web)
             run.rex("forward", "close", "--all")

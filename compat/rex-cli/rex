@@ -3364,23 +3364,37 @@ def pump(a, b):
         s.close()
 
 
-def serve_forward(listener, connect):
-    while True:
-        try:
-            conn, _ = listener.accept()
-        except OSError:
-            return
-        try:
-            if "socket" in connect:
-                out = socket.socket(socket.AF_UNIX)
-                out.connect(connect["socket"])
-            else:
-                out = socket.create_connection((connect["host"], connect["port"]))
-        except OSError:
-            conn.close()
-            continue
-        threading.Thread(target=pump, args=(conn, out), daemon=True).start()
-        threading.Thread(target=pump, args=(out, conn), daemon=True).start()
+def carry(conn, connect):
+    try:
+        if "socket" in connect:
+            out = socket.socket(socket.AF_UNIX)
+            out.connect(connect["socket"])
+        else:
+            out = socket.create_connection((connect["host"], connect["port"]))
+    except OSError:
+        return conn.close()
+    threading.Thread(target=pump, args=(conn, out), daemon=True).start()
+    pump(out, conn)
+
+
+def serve_forward(listener, listen, connect, path, held):
+    """until the forward's file is gone"""
+    listener.settimeout(0.2)
+    try:
+        while os.path.exists(path):
+            try:
+                conn, _ = listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                time.sleep(0.2)
+                continue
+            threading.Thread(target=carry, args=(conn, connect), daemon=True).start()
+    finally:
+        listener.close()
+        if "socket" in listen and os.path.lexists(listen["socket"]):
+            os.unlink(listen["socket"])
+        os.close(held)
 
 
 def forward_machine(ctx):
@@ -3416,7 +3430,7 @@ def add_forward(ctx, direction, listen, connect, session, **more):
               "created_ms": int(time.time() * 1000), "machine": None, "state": "active", "error": None, **more}
     sshforward.write(path, record, new=True)
     ctx.note(f"{ident} {show_end(listen)} -> {show_end(connect)}")
-    return path, record
+    return path, record, sshforward.hold(path)
 
 
 def run_forwards(ctx, opts, entries, announce=None):
@@ -3519,7 +3533,7 @@ def keep_forwards(ctx, opts, entries, announce, session, say, up, machine):
             for old in forwards():
                 if old["state"] in ("orphaned", "failed") and (old["machine"], old["direction"], old["listen"], old["connect"]) == (
                         machine["label"], direction, show_end(listen), show_end(connect)):
-                    close_forward(old)
+                    sshforward.close([old])
             if here and "host" in listen:
                 try:
                     # ssh takes no port 0 here
@@ -3527,15 +3541,15 @@ def keep_forwards(ctx, opts, entries, announce, session, say, up, machine):
                         listen["port"] = s.getsockname()[1]
                 except sshforward.Refused as e:
                     raise Fail(FAILED, f"rex: {e}")
-            path, record = add_forward(ctx, direction, listen, connect, session, machine=machine["label"], target=machine["target"],
-                                       state="starting", detached=bool(opts.get("detach")), child=None, retry_ms=None)
-            keepers.append(sshforward.Keeper(machine, record, path, listen, connect, tell, ctx.core_env()))
+            path, record, held = add_forward(ctx, direction, listen, connect, session, machine=machine["label"], target=machine["target"],
+                                             state="starting", detached=bool(opts.get("detach")), child=None, retry_ms=None)
+            keepers.append(sshforward.Keeper(machine, record, path, held, listen, connect, tell, ctx.core_env()))
             keepers[-1].start()
         for k in keepers:
             while not k.settled.wait(0.2):
                 pass
             if k.failed:
-                raise Fail(FAILED if machine.get("network") or "did not open" in k.failed else UNREACHABLE, f"rex: {machine['label']}: {k.failed}")
+                raise Fail(FAILED if machine.get("network") or k.denied else UNREACHABLE, f"rex: {machine['label']}: {k.failed}")
             if k.was_up:
                 warn_wide(k.listen, None if k.record["direction"] == sshforward.THERE_TO_HERE else machine["label"])
                 if announce:
@@ -3567,7 +3581,7 @@ def keep_forwards(ctx, opts, entries, announce, session, say, up, machine):
 
 def relay_forwards(ctx, opts, entries, announce, session, say, up):
     """forwards on this computer, where both directions are the same thing"""
-    files, sockets, records = [], [], []
+    files, servers, records, bound = [], [], [], []
     try:
         for direction, listen, connect in entries:
             try:
@@ -3579,7 +3593,7 @@ def relay_forwards(ctx, opts, entries, announce, session, say, up):
                         listener.bind(listen["socket"])
                     finally:
                         os.umask(old)
-                    sockets.append(listen["socket"])
+                    bound.append(listen["socket"])
                 else:
                     listener = sshforward.tcp_listener(listen["host"], listen["port"])
                     listen = dict(listen, port=listener.getsockname()[1])
@@ -3587,21 +3601,28 @@ def relay_forwards(ctx, opts, entries, announce, session, say, up):
                 raise Fail(FAILED, f"rex: {e}")
             listener.listen(64)
             warn_wide(listen)
-            path, record = add_forward(ctx, direction, listen, connect, session)
+            path, record, held = add_forward(ctx, direction, listen, connect, session)
             files.append(path)
             records.append(record)
-            threading.Thread(target=serve_forward, args=(listener, connect), daemon=True).start()
+            servers.append(threading.Thread(target=serve_forward, args=(listener, listen, connect, path, held), daemon=True))
+            servers[-1].start()
+            bound.clear()
             if announce:
                 say(announce(listen))
         up(records)
-        while any(os.path.exists(p) for p in files):
-            time.sleep(0.3)
+        while any(s.is_alive() for s in servers):
+            time.sleep(0.2)
     finally:
-        for p in files + sockets:
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
+        # each server removes its own socket
+        for p in files + bound:
             try:
                 os.unlink(p)
             except OSError:
                 pass
+        for s in servers:
+            s.join(1)
 
 
 def cmd_forward_new(ctx, opts, pos, command):
@@ -3715,15 +3736,6 @@ def forwards_asked(ctx):
     return [f for f in forwards() if not m or f["machine"] == m or m == "ssh://" + str(f.get("target"))]
 
 
-def close_forward(f):
-    try:
-        os.unlink(f["path"])
-    except OSError:
-        pass
-    if f["state"] == "orphaned":
-        sshforward.end_child(f)
-
-
 def cmd_forward_ls(ctx, opts, pos, command):
     found = forwards_asked(ctx)
     if opts.get("session") is not None:
@@ -3755,8 +3767,7 @@ def cmd_forward_close(ctx, opts, pos, command):
         targets = [need("forward", p, items)["f"] for p in pos]
     else:
         raise Fail(USAGE, "rex: forward close needs a FORWARD, --orphaned or --all")
-    for f in targets:
-        close_forward(f)
+    sshforward.close(targets)
 
 
 # ---- completion and help
