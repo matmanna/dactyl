@@ -24,7 +24,9 @@ export const covers = (el) => {
 
 // for the bar. the overlay hears the same release, before or after it
 export const uncovered = (cx, go) => cx.timer.after(20, (cx) => {
-  if (Date.now() - (Number(shared(COVERED)) || 0) > 1000) go(cx);
+  // a clock set back leaves a time ahead of now
+  if (Math.abs(Date.now() - (Number(shared(COVERED)) || 0)) > 1000) go(cx);
+  else setShared(COVERED, null);
 });
 
 // turn(by, cx): 1 for tab, -1 for shift and tab. context: the element's own, if it has one

@@ -53,9 +53,12 @@ for (const hidden of [false, true]) {
 
 const { onTab } = await load("dactyl-tabs.js");
 const { div } = await load("gpui.js");
-const release = (over) => {
-  world.shared["dactyl.overlay.pressed"] = null;
+const release = (over, noted = null) => {
+  world.shared["dactyl.overlay.pressed"] = noted;
   over(onTab(div(), () => {}));
+  return again();
+};
+const again = () => {
   fire(byId(bar(), "dactyl-topbar"), "on_window_mouse_up", "back");
   clock.pass(50, cx);
   return pressed.splice(0);
@@ -66,5 +69,7 @@ eq("a card in the sidebar leaves them alone", release(hears), ["back"]);
 world.props = { overlay: "o1" };
 eq("under an overlay they do nothing", release(hears), []);
 eq("nor when the press closed it", release(press("back")), []);
+eq("the next press goes back at once", again(), ["back"]);
+eq("a time noted before the clock was set back does not count", release(() => {}, Date.now() + 3600000), ["back"]);
 eq("another button's press does not count", release(press("left")), ["back"]);
 finish();
