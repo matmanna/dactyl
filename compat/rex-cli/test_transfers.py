@@ -39,15 +39,24 @@ def tool(path, text):
     os.chmod(os.path.join(D, path), 0o755)
 
 
-tool("bin/ssh", f"""#!/bin/sh
-for last; do :; done
-[ -e "{D}/off" ] && {{ echo "no route" >&2; exit 255; }}
-echo $$ >>"{D}/lines"
-HOME="{D}/farhome" DC_SESSION=peer exec sh -c "$last"
+tool("bin/ssh", f"""#!{sys.executable}
+import os, sys
+if os.getpgrp() != os.getpid():
+    os.setpgid(0, 0)
+# noted before it looks, so that cut() misses none
+with open("{D}/lines", "a") as f:
+    f.write("%d\\n" % os.getpid())
+if os.path.exists("{D}/off"):
+    sys.stderr.write("no route\\n")
+    sys.exit(255)
+os.environ.update(HOME="{D}/farhome", DC_SESSION="peer")
+# some shells stay as the parent of the last command
+os.execvp("sh", ["sh", "-c", sys.argv[-1] + "\\nexit $?"])
 """)
 CAT = shutil.which("cat")
 tool("far/cat", f"""#!/bin/sh
 [ -e "{D}/slow" ] && sleep 0.3
+if [ -e "{D}/hold" ] && ! mkdir "{D}/passed" 2>/dev/null; then while [ -e "{D}/hold" ]; do sleep 0.1; done; fi
 [ -e "{D}/full" ] && {{ {CAT} >/dev/null; echo "cat: write error: No space left on device" >&2; exit 1; }}
 exec {CAT} "$@"
 """)
@@ -73,12 +82,16 @@ def run(*args, env=ENV):
 def flag(name, on):
     if on:
         open(f"{D}/{name}", "w").close()
-    else:
+    elif os.path.exists(f"{D}/{name}"):
         os.unlink(f"{D}/{name}")
 
 
 def listed():
     return {t["id"]: t for t in json.loads(run("transfers", "ls", "--json").stdout)["transfers"]}
+
+
+def row(t):
+    return listed().get(t["id"]) or {**t, "state": "not listed", "stage": "not listed"}
 
 
 def begin(*args):
@@ -104,6 +117,48 @@ def ended(t):
             now = json.load(f)
         return now if now["state"] != "running" else None
     return until(look) or {"state": "still running", "error": None, "paths": []}
+
+
+def halfway():
+    """a transfer of which one piece has arrived, and no other does before the hold ends"""
+    flag("hold", True)
+    if os.path.exists(D + "/passed"):
+        os.rmdir(D + "/passed")
+    t = begin("send", "--to", "~/work", big)
+    until(lambda: listed().get(t["id"], {}).get("done"))
+    return t
+
+
+def kill(t):
+    os.kill(json.loads(read(t["file"]))["pid"], 9)
+
+
+def cut():
+    """ends every line to the other machine, and lets no new one through"""
+    flag("off", True)
+
+    def ends(pid):
+        try:
+            os.killpg(pid, 9)
+        except OSError:
+            return True
+    with open(D + "/lines") as f:
+        lines = [int(pid) for pid in f.read().split()]
+    check("no line is left", until(lambda: all([ends(pid) for pid in lines]), 10) and not on_line())
+    open(D + "/lines", "w").close()
+
+
+def on_line():
+    """the programs that lines started and that still run"""
+    seen = subprocess.run(["ps", "-A", "-o", "pid=,args="], capture_output=True, text=True).stdout.splitlines()
+    return [x for x in seen if x.rstrip().endswith(" connect") and D + "/farhome" in environ(x.split()[0])]
+
+
+def environ(pid):
+    try:
+        return read(f"/proc/{pid}/environ").decode(errors="replace")
+    except OSError:
+        return ""
 
 
 def put(path, data):
@@ -300,13 +355,14 @@ try:
     # stopped, full
     before = sorted(os.listdir(WORK))
     flag("slow", True)
-    t = begin("send", "--to", "~/work", big)
-    until(lambda: listed().get(t["id"], {}).get("done"))
-    check("it says how far it is", 0 < listed()[t["id"]]["done"] < listed()[t["id"]]["total"], listed())
+    t = halfway()
+    now = row(t)
+    check("it says how far it is", now["state"] == "running" and 0 < now["done"] < now["total"], now)
     check("stop ends it", run("transfers", "stop", t["id"]).returncode == 0 and t["id"] not in listed())
     check("and leaves nothing there", sorted(os.listdir(WORK)) == before and left() == [], (os.listdir(WORK), left()))
 
     flag("slow", False)
+    flag("hold", False)
 
     before = sorted(os.listdir(WORK))
     flag("full", True)
@@ -352,19 +408,6 @@ try:
         check("stop leaves nothing here or there", sorted(os.listdir(D + "/got")) == before and left() == [], left())
     else:
         print("note: this python cannot copy from a machine, those checks are left out")
-    def cut():
-        flag("off", True)
-        with open(D + "/lines") as f:
-            for pid in f.read().split():
-                try:
-                    os.kill(int(pid), 15)
-                except OSError:
-                    pass
-
-    def halfway():
-        t = begin("send", "--to", "~/work", big)
-        until(lambda: listed().get(t["id"], {}).get("done"))
-        return t
 
     flag("slow", True)
     t = halfway()
@@ -373,11 +416,11 @@ try:
         now = json.load(f)
     transfers.folder, transfers.runs = lambda _rex: os.path.dirname(t["file"]), transfers_run
     check("one that runs is known by its lock, not by its number", transfers.runs({**now, "pid": 1}) and not transfers.left({**now, "pid": 1}), now)
-    os.kill(listed()[t["id"]]["pid"], 9)
-    check("one whose program was killed is lost", until(lambda: listed()[t["id"]]["state"] == "lost", 5), listed())
+    kill(t)
+    check("one whose program was killed is lost", until(lambda: row(t)["state"] == "lost", 5), listed())
     with open(t["file"]) as f:
         check("which its record keeps", json.load(f)["state"] == "lost")
-    check("and reading the list removes what it left", until(lambda: not left(), 10) and until(lambda: listed()[t["id"]]["stage"] is None, 5), (left(), listed()))
+    check("and reading the list removes what it left", until(lambda: not left(), 10) and until(lambda: row(t)["stage"] is None, 5), (left(), listed()))
     run("transfers", "stop", t["id"])
     check("then it can go", t["id"] not in listed())
 
@@ -385,7 +428,7 @@ try:
     cut()
     began = time.monotonic()
     run("transfers", "stop", t["id"])
-    now = until(lambda: listed()[t["id"]], 1)
+    now = row(t)
     check("one stopped while the line is down stays listed", now["state"] == "stopped" and left() == [now["stage"]], (now, left()))
     until(lambda: not transfers_run(now), 60)
     began = time.monotonic()
@@ -395,6 +438,7 @@ try:
     check("nor does dismissing it wait, and the row goes", time.monotonic() - began < 3 and t["id"] not in listed() and os.path.exists(t["file"]), time.monotonic() - began)
     flag("off", False)
     flag("slow", False)
+    flag("hold", False)
     time.sleep(1)
     after = ended(begin("send", "--to", "~/work", D + "/here/.env"))
     check("the next transfer goes on", after["state"] == "done", after)
@@ -402,7 +446,7 @@ try:
 
     flag("slow", True)
     t = halfway()
-    os.kill(listed()[t["id"]]["pid"], 9)
+    kill(t)
     cut()
     run("transfers", "stop", t["id"])
     check("one that was killed goes when it is dismissed, its record stays", t["id"] not in listed() and os.path.exists(t["file"]), listed())
@@ -410,19 +454,19 @@ try:
     check("until it is gone there", until(lambda: listed() is not None and not os.path.exists(t["file"]), 60) and left() == [], (left(), listed()))
 
     t = halfway()
-    os.kill(listed()[t["id"]]["pid"], 9)
-    now = until(lambda: listed()[t["id"]]["state"] == "lost" and listed()[t["id"]], 5)
+    kill(t)
+    now = row(t)
     until(lambda: not left(), 20)
     kept = f"{D}/farhome/work/{hidden}"
     for host in ("f" * 32, None):
         os.makedirs(kept, exist_ok=True)
-        until(lambda: listed()[t["id"]]["stage"] is None, 10)
+        until(lambda: row(t)["stage"] is None, 10)
         put(t["file"], json.dumps({**now, "stage": kept, "host": host}).encode())
         run("transfers", "ls")
         time.sleep(2)
-        check(f"nothing is run on a machine that has the label of one with {'another id' if host else 'none'}", os.path.isdir(kept) and listed()[t["id"]]["stage"] == kept, listed())
+        check(f"nothing is run on a machine that has the label of one with {'another id' if host else 'none'}", os.path.isdir(kept) and row(t)["stage"] == kept, listed())
     put(t["file"], json.dumps({**now, "stage": kept}).encode())
-    check("on the one it was for it is removed", until(lambda: listed()[t["id"]]["stage"] is None, 10) and not os.path.exists(kept), listed())
+    check("on the one it was for it is removed", until(lambda: row(t)["stage"] is None, 10) and not os.path.exists(kept), listed())
 
     # a removal there that does not end
     kept = f"{D}/farhome/work/{hidden}"
@@ -431,26 +475,27 @@ try:
     put(t["file"], json.dumps({**now, "stage": kept}).encode())
     other = put(os.path.dirname(t["file"]) + "/other.json", json.dumps({**now, "id": "other", "machine": "elsewhere", "stage": kept}).encode())
     run("transfers", "ls")
-    check("one machine that does not answer keeps none of the others waiting", until(lambda: listed()["other"].get("tried_ms"), 5) and os.path.isdir(kept), listed())
+    check("one machine that does not answer keeps none of the others waiting", until(lambda: listed().get("other", {}).get("tried_ms"), 5) and os.path.isdir(kept), listed())
     os.unlink(other)
     for _ in range(3):
         ended(begin("send", "--to", "~/work", D + "/here/.env"))
     check("and there is one try at a time", until(lambda: sweeps() == 1, 5), sweeps())
     flag("stuck", False)
-    check("which goes on", until(lambda: listed()[t["id"]]["stage"] is None, 20) and not os.path.exists(kept), listed())
+    check("which goes on", until(lambda: row(t)["stage"] is None, 20) and not os.path.exists(kept), listed())
 
     t = halfway()
     cut()
-    waits = until(lambda: listed()[t["id"]]["waits"], 30)
-    check("a lost line is waited for", bool(waits), listed()[t["id"]])
+    waits = until(lambda: row(t)["waits"], 30)
+    check("a lost line is waited for", bool(waits), row(t))
     flag("off", False)
     flag("slow", False)
+    flag("hold", False)
     t = ended(t)
     check("and the copy goes on whole", t["state"] == "done" and read(t["paths"][0]) == read(big), t)
 
     flag("slow", True)
     t = halfway()
-    os.kill(listed()[t["id"]]["pid"], 9)
+    kill(t)
     cut()
     run("hosts", "remove", "box")
     run("transfers", "stop", t["id"])
