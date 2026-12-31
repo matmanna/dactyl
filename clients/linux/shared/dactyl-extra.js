@@ -2,6 +2,7 @@ import { run, exec, notify, spaces, panes, terminals, focused, machines, agents,
 import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
+import { onWindows } from "./dactyl-host.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
 import { START, JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
@@ -10,10 +11,14 @@ import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, float
 import { layerOf, asFloats } from "./dactyl-layers.js";
 import { setLayer } from "./dactyl-rexkeys.js";
 import { pageCommand, pageDevtools, pageTool } from "./dactyl-web.js";
+import { reveal } from "./dactyl-reveal.js";
+import { refreshServers } from "./dactyl-rexhost.js";
 
 export const UNDO = "dactyl.undo";
 export const UNREAD = "dactyl.unread";
 const CONFIRM = "dactyl.confirm";
+// a held key comes again faster than a person presses twice
+const REPEAT = 120;
 
 const say = (title, body, level = "info") => notify({ title, body, level, timeout: 4000 });
 
@@ -26,6 +31,7 @@ export class ExtraCommands {
   constructor() {
     this.last = null;
     this.waiting = false;
+    this.closed = 0;
   }
 
   observe() {
@@ -69,6 +75,7 @@ export class ExtraCommands {
   }
 
   async fullscreen() {
+    if (onWindows()) return globalThis.window.toggle_fullscreen();
     let have = {};
     try { have = parseProbe((await exec("sh", ["-c", PROBE])).stdout); } catch {}
     const plan = fullscreenPlan(have);
@@ -181,6 +188,24 @@ export class ExtraCommands {
     askClose(command);
   }
 
+  // what has the keyboard, else the tab, else the window
+  closeNearest() {
+    const held = Date.now() - this.closed < REPEAT;
+    this.closed = Date.now();
+    if (held) return;
+    const f = focused();
+    if (f?.pane || f?.terminal || panes().some((p) => p.focused)) this.close("pane.close");
+    else if (spaces().length) this.close("tab.close");
+    else askClose("window.close", {}, true);
+  }
+
+  async refresh() {
+    setShared("dactyl.groups.rev", Date.now());
+    const lost = await refreshServers();
+    const away = [...machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name), ...lost];
+    say("Sessions refreshed", away.length ? `Not connected: ${away.join(", ")}` : undefined);
+  }
+
   // the sidebar's menus, for the keyboard and the palette
   menu(kind) {
     const space = spaces().find((s) => s.active);
@@ -240,8 +265,12 @@ export class ExtraCommands {
     else if (command === "update_go") guard(this.updateGo());
     else if (command === "relaunch_idle") this.relaunchWhenIdle();
     else if (command === "relaunch_go") this.relaunchGo(cx);
+    else if (command === "close") this.closeNearest();
     else if (command === "close_pane") this.close("pane.close");
     else if (command === "close_tab") this.close("tab.close");
+    else if (command === "refresh") guard(this.refresh());
+    else if (command === "reveal_bar") reveal("bar");
+    else if (command === "reveal_headers") reveal("headers");
     else if (command === "worktrees") this.worktrees();
     else if (command === "worktree_new") this.worktrees("new");
     else if (command === "worktree_rename") this.worktrees("rename");

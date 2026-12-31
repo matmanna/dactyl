@@ -8,6 +8,7 @@ import { onPopover } from "./dactyl-look.js";
 import { serverIdOf } from "./dactyl-rexhost.js";
 import { openInBrowser } from "./dactyl-web.js";
 import { openOutside } from "./dactyl-desktop.js";
+import { onWindows, listFolder, kindOf } from "./dactyl-host.js";
 
 const CHECK = 'for p in "$@"; do if [ -d "$p" ]; then echo d; elif [ -f "$p" ]; then echo f; else echo n; fi; done';
 const PREVIEW_LINES = 40;
@@ -41,8 +42,9 @@ export default class DactylQuickLook extends View {
       const rows = terminalRows(terminal, top, Math.max(1, Math.min(len, 128)))?.rows ?? [];
       const picked = f.selection ? selectedText(new Map(rows.map((r, i) => [top + i, r])), f.selection) : "";
       const lines = picked ? [...picked.split("\n"), ...screenText(rows)] : screenText(rows);
-      const found = candidates(lines);
       const on = this.machine;
+      const windows = onWindows(on);
+      const found = candidates(lines, windows);
       let kinds = [];
       let paths = [];
       const hasPaths = found.some((c) => c.kind === "path");
@@ -52,7 +54,8 @@ export default class DactylQuickLook extends View {
           const own = on ? (await exec("sh", ["-c", 'printf %s "$HOME"'], { on, timeout: 5000 })).stdout.trim() : home();
           const cwd = f.cwd ?? pane?.cwd ?? own;
           paths = found.filter((c) => c.kind === "path").map((c) => resolve(c.value, cwd, own));
-          kinds = (await exec("sh", ["-c", CHECK, "sh", ...paths], { cwd, on, timeout: 8000 })).stdout.trim().split("\n");
+          kinds = windows ? await Promise.all(paths.map((p) => kindOf(p).then((kind) => ({ file: "f", folder: "d" })[kind] ?? "n")))
+            : (await exec("sh", ["-c", CHECK, "sh", ...paths], { cwd, on, timeout: 8000 })).stdout.trim().split("\n");
         } catch {
           if (on) this.problem = `Could not reach ${on}`;
         }
@@ -75,7 +78,11 @@ export default class DactylQuickLook extends View {
       const text = await readTextFile(it.target, { on: this.machine }).catch(() => null);
       preview = text == null ? "Too large to preview" : isBinary(text) ? "Binary file" : text.split("\n").slice(0, PREVIEW_LINES).join("\n");
     } else if (it?.kind === "folder") {
-      try { preview = (await exec("ls", ["-1p", it.target], { on: this.machine, timeout: 5000 })).stdout.split("\n").slice(0, PREVIEW_LINES).join("\n"); } catch {}
+      try {
+        const names = onWindows(this.machine) ? (await listFolder(it.target)).map((x) => (x.dir ? `${x.name}\\` : x.name))
+          : (await exec("ls", ["-1p", it.target], { on: this.machine, timeout: 5000 })).stdout.split("\n");
+        preview = names.slice(0, PREVIEW_LINES).join("\n");
+      } catch {}
     } else if (it) preview = "Enter opens the link in the browser";
     if (it !== this.items?.[this.at]) return;
     this.preview = preview;

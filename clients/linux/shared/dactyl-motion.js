@@ -1,6 +1,7 @@
 // tab, row and icon motion, and the reduce motion choice
 import { div } from "gpui-kit";
 import { layoutOptions, shared, setShared, exec, checking, layout, run } from "herdr";
+import { onWindows } from "./dactyl-host.js";
 import { hidden, behind, repeat } from "./dactyl-repeat.js";
 
 export { hidden };
@@ -38,6 +39,12 @@ export function systemReduced(portal, gnome) {
   return String(gnome ?? "").trim() === "false";
 }
 
+// "Animation effects" in windows' settings is the bit 0x02 of the fifth byte
+export function windowsReduced(said) {
+  const mask = /REG_BINARY\s+([0-9A-F]{10,})/i.exec(said ?? "")?.[1];
+  return Boolean(mask) && (parseInt(mask.slice(8, 10), 16) & 2) === 0;
+}
+
 const PORTAL = ["call", "--session", "--timeout", "2", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop",
   "--method", "org.freedesktop.portal.Settings.ReadOne", "org.freedesktop.appearance", "reduced-motion"];
 
@@ -47,8 +54,8 @@ export function watchSystemMotion(cx) {
   repeat(cx, 15000, async () => {
     const option = layoutOptions().reduce_motion;
     if (option === "on" || option === "off") return;
-    const portal = await out("gdbus", PORTAL);
-    const next = systemReduced(portal, portal ? "" : await out("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]));
+    const portal = onWindows() ? "" : await out("gdbus", PORTAL);
+    const next = onWindows() ? windowsReduced(await out("reg", ["query", "HKCU\\Control Panel\\Desktop", "/v", "UserPreferencesMask"])) : systemReduced(portal, portal ? "" : await out("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]));
     if (next !== (shared("dactyl.motion.system") ?? false)) setShared("dactyl.motion.system", next);
   }, behind);
 }

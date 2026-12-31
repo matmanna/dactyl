@@ -9,6 +9,7 @@ import { LIST, START, STATUS, STOP, TAKEN, CORE, parseListing, sessionPorts, hos
 import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { openInBrowser } from "./dactyl-web.js";
+import { onWindows } from "./dactyl-host.js";
 import { openOutside } from "./dactyl-desktop.js";
 
 const KEY = "dactyl.ports.forwards";
@@ -96,6 +97,7 @@ export default class DactylPorts extends View {
         this.error = null;
         return;
       }
+      if (onWindows(machine)) throw new Error("this needs Linux or macOS");
       const mine = (await Promise.all(list.map(async (address) => ({ address, pid: await pidOf(address) })))).filter((t) => t.pid);
       const r = await script(LIST, mine.map((t) => t.pid), { on: machine, timeout: 10000 });
       if (r.code !== 0) throw new Error(lastLine(r.stderr) || "the list command failed");
@@ -131,6 +133,7 @@ export default class DactylPorts extends View {
     this.failed.delete(key);
     cx.notify();
     try {
+      if (onWindows()) throw new Error("This needs Linux or macOS on this computer");
       const listed = server ? [{ name: server.name, target: server.target }] : JSON.parse((await hc(["machine", "ls", "--json"])).stdout).machines ?? [];
       const listening = await script(TAKEN, [], { timeout: 5000 });
       if (listening.code === 127) throw new Error(lastLine(listening.stderr));

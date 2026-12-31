@@ -1,4 +1,4 @@
-const SEP = /[\s:.\-_/()]/;
+const SEP = /[\s:.\-_/\\()]/;
 
 export const SCOPES = { ">": "command", "@": "place", "#": "setting", ":": "look" };
 

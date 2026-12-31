@@ -8,6 +8,8 @@ import {
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
 import { eachOnce, folderName, paneLabel } from "./dactyl-bar.js";
+import { onWindows, listFolder } from "./dactyl-host.js";
+import { native } from "./dactyl-paths.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -17,6 +19,7 @@ import { wear, shownTheme } from "./dactyl-wear.js";
 import { formatChord } from "./dactyl-shortcut.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
+import { REVEALS } from "./dactyl-reveal.js";
 import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
@@ -65,7 +68,8 @@ async function loadDisk() {
   }
   let names = [];
   try {
-    names = (await exec("ls", ["-1", `${root}/mods`], { timeout: 5000 })).stdout.split("\n").filter((n) => n && !n.startsWith("."));
+    names = (onWindows() ? (await listFolder(`${root}\\mods`)).map((x) => x.name)
+      : (await exec("ls", ["-1", `${root}/mods`], { timeout: 5000 })).stdout.split("\n")).filter((n) => n && !n.startsWith("."));
   } catch {}
   if (!names.length) {
     try { names = JSON.parse((await readTextFile(`${root}/seen.json`)) ?? "[]"); } catch {}
@@ -317,7 +321,7 @@ function settingEntries(list, bound) {
   const name = shared("layout");
   const active = layoutOptions() ?? {};
   for (const [key, option] of Object.entries(isObject(shown?.options) ? shown.options : {})) {
-    if (!isObject(option) || !name) continue;
+    if (!isObject(option) || !name || REVEALS.includes(key)) continue;
     const label = typeof option.label === "string" && option.label.trim() ? option.label.trim() : titleCase(key);
     const where = `settings / ${cache.layoutTitles[name] ?? titleCase(name)} layout`;
     const base = {
@@ -342,7 +346,7 @@ function settingEntries(list, bound) {
     list.push({
       id: "set:resume-rules", scope: "setting", group: "Settings", title: "Resume rules: open config file", where: "settings / dactyl-core",
       topics: ["resume", "settings", "core"], words: ["config.toml", "restore screen"],
-      steps: [["terminal.open", { name: "resume rules", argv: ["sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$1"', "sh", resumeConfig()] }]],
+      steps: [["terminal.open", { name: "resume rules", argv: onWindows() ? ["notepad", native(resumeConfig())] : ["sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$1"', "sh", resumeConfig()] }]],
     });
   }
 }

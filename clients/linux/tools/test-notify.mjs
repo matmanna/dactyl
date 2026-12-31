@@ -9,7 +9,7 @@ import { join } from "node:path";
 const shared = new URL("../shared/", import.meta.url).href;
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const herdr = `export const props = () => globalThis.shown, window = () => ({ active: globalThis.front === true, visible: globalThis.front === true }),
-  exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: 0 }; }, appHome = () => "/app", checking = () => false,
+  exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: 0 }; }, appHome = () => "/app", home = () => "/h", readTextFile = async () => null, checking = () => false,
   closeOverlay = () => { globalThis.closed = (globalThis.closed ?? 0) + 1; }, notify = (n) => { globalThis.told.push(n); }, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => [],
   settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = (k) => (k === "dactyl.notify" ? globalThis.prefs : globalThis.kept[k]), setShared = (k, v) => { globalThis.kept[k] = v; }, layoutOptions = () => ({});`;
 const stubs = {

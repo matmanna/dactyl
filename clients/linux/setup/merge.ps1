@@ -16,6 +16,7 @@ function New-Map { return New-Object "System.Collections.Generic.Dictionary[stri
 
 # EARLIER in merge.py, as "<scope> <key>" = @(values)
 $earlier = New-Map
+foreach ($name in "dactyl", "dactyl-glass", "dactyl-frost") { $earlier["layout:$name ctrl-shift-w"] = @("dactyl-topbar.close_tab") }
 
 function Read-Json($path) {
     if (-not [IO.File]::Exists($path)) { return New-Map }
@@ -77,7 +78,7 @@ function Get-Seeds($keys, $herdr) {
     foreach ($s in $herdr.GetEnumerator()) {
         $binds = New-Map
         foreach ($e in $s.Value.GetEnumerator()) {
-            if (-not $own -or ([string]$e.Value).StartsWith("app.zoom_", [StringComparison]::Ordinal)) { $binds[$e.Key] = $e.Value }
+            if (-not $own -or ([string]$e.Value).StartsWith("app.zoom_", [StringComparison]::Ordinal) -or $s.Key.StartsWith("layout:", [StringComparison]::Ordinal)) { $binds[$e.Key] = $e.Value }
         }
         $seeds[$s.Key] = $binds
     }
@@ -96,6 +97,50 @@ function Join-Scopes($first, $second) {
     return $all
 }
 
+# a press the same however it is written: ctrl-R, control-shift-r and shift-ctrl-r are one
+$aliases = @{ "control" = "ctrl"; "secondary" = "ctrl"; "super" = "cmd"; "win" = "cmd" }
+function Get-Press([string]$press) {
+    [string[]]$parts = $press.Split("-")
+    $shifted = $parts[-1] -cmatch '^[A-Z]\z'
+    for ($i = 0; $i -lt $parts.Length; $i++) {
+        $parts[$i] = $parts[$i].ToLowerInvariant()
+        if ($aliases.ContainsKey($parts[$i])) { $parts[$i] = $aliases[$parts[$i]] }
+    }
+    if ($shifted -and $parts -cnotcontains "shift") { $parts += "shift" }
+    [Array]::Sort($parts, [StringComparer]::Ordinal)
+    return $parts -join "-"
+}
+# whether the person has changed what a key does, or a sequence that starts with it, where a new one would hide that
+function Test-Held($keys, $record, $ours, $herdr, $scope, $key) {
+    if ($null -ne $record -and $record.ContainsKey("global") -and $record["global"].ContainsKey($key)) {
+        if (-not $keys.ContainsKey("global") -or -not $keys["global"].ContainsKey($key)) { return $true }
+    }
+    $names = @($scope, "global")
+    # with a terminal focused its keys win over a layout's
+    if ($scope -ceq "terminal") {
+        foreach ($s in $keys.GetEnumerator()) {
+            if ($s.Key.StartsWith("layout:", [StringComparison]::Ordinal) -and $s.Value -is [Collections.IDictionary]) { $names += $s.Key }
+        }
+    }
+    foreach ($name in $names) {
+        if (-not $keys.ContainsKey($name)) { continue }
+        foreach ($e in $keys[$name].GetEnumerator()) {
+            if ((Get-Press $e.Key.Trim().Split(" ")[0]) -cne (Get-Press $key)) { continue }
+            $shipped = $false
+            foreach ($source in @($record, $ours, $herdr)) {
+                if ($null -ne $source -and $source.ContainsKey($name) -and $source[$name].ContainsKey($e.Key)) {
+                    if (Test-Same $e.Value $source[$name][$e.Key]) { $shipped = $true }
+                }
+            }
+            if ($earlier.ContainsKey("$name $($e.Key)")) {
+                foreach ($old in $earlier["$name $($e.Key)"]) { if (Test-Same $e.Value $old) { $shipped = $true } }
+            }
+            if (-not $shipped) { return $true }
+        }
+    }
+    return $false
+}
+
 # writes a key, or a program's entry, only where it is new, or still holds what was shipped. returns the new record
 function Merge-Keys($keys, $ours, $herdr, $record) {
     $wanted = Join-Scopes (Get-Seeds $keys $herdr) $ours
@@ -110,7 +155,7 @@ function Merge-Keys($keys, $ours, $herdr, $record) {
             if ($null -ne $record -and $record.ContainsKey($scope) -and $record[$scope].ContainsKey($key)) { $was = $record[$scope] }
             if (-not $have.ContainsKey($key)) {
                 # a key that was written once and is gone was removed by the person
-                if ($null -eq $was) { $have[$key] = $e.Value }
+                if ($null -eq $was -and -not ($herdr.Count -and (Test-Held $keys $record $ours $herdr $scope $key))) { $have[$key] = $e.Value }
                 continue
             }
             if ($null -eq $record) { continue }

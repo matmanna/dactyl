@@ -10,7 +10,7 @@ DEFAULTS = {"telemetry": False}
 
 # values Dactyl shipped before the current one, as {(scope, key): [value]}: homes set up before there was a
 # record of what was written are compared with these, so add the old value here when a default changes
-EARLIER = {}
+EARLIER = {(f"layout:{name}", "ctrl-shift-w"): ["dactyl-topbar.close_tab"] for name in ("dactyl", "dactyl-glass", "dactyl-frost")}
 
 
 def load(path):
@@ -56,8 +56,8 @@ def herdr_defaults():
 def seeds(keys, herdr):
     """herdr-app writes its own shortcuts only when a home has no keys.json, and ours is made first."""
     own = {"tab.new", "space.new"} & {v for v in keys.get("global", {}).values() if isinstance(v, str)}
-    # zoom keys are added to every home: without them ctrl with + or - does nothing
-    return {scope: {k: v for k, v in binds.items() if not own or v.startswith("app.zoom_")}
+    # zoom keys are added to every home: without them ctrl with + or - does nothing. a layout's keys are Dactyl's own
+    return {scope: {k: v for k, v in binds.items() if not own or v.startswith("app.zoom_") or scope.startswith("layout:")}
             for scope, binds in herdr.items()}
 
 
@@ -72,6 +72,36 @@ def shipped_record(path):
     return None
 
 
+ALIASES = {"control": "ctrl", "super": "cmd", "win": "cmd", "secondary": "cmd" if sys.platform == "darwin" else "ctrl"}
+
+
+def presses(key):
+    """a key's presses, each the same however it is written: ctrl-R, control-shift-r and shift-ctrl-r are one"""
+    found = []
+    for press in key.split():
+        parts = press.split("-")
+        shifted = len(parts[-1]) == 1 and "A" <= parts[-1] <= "Z"
+        parts = [ALIASES.get(p, p) for p in map(str.lower, parts)]
+        found.append(sorted(parts + ["shift"] if shifted and "shift" not in parts else parts))
+    return found
+
+
+def held(keys, record, ours, herdr, scope, key):
+    """whether the person has changed what a key does, or a sequence that starts with it, where a new one would hide that"""
+    if key in (record or {}).get("global", {}) and key not in keys.get("global", {}):
+        return True
+    # with a terminal focused its keys win over a layout's
+    under = [name for name in keys if scope == "terminal" and name.startswith("layout:") and isinstance(keys[name], dict)]
+    for name in {scope, "global", *under}:
+        for have, value in keys.get(name, {}).items():
+            if presses(have)[:1] != presses(key):
+                continue
+            shipped = [source[name][have] for source in (record or {}, ours, herdr) if have in source.get(name, {})] + EARLIER.get((name, have), [])
+            if value not in shipped:
+                return True
+    return False
+
+
 def merge_keys(keys, ours, herdr, record):
     """Write a key, or a program's entry, only where it is new, or still holds what was shipped. Returns the new record."""
     wanted = seeds(keys, herdr)
@@ -84,7 +114,7 @@ def merge_keys(keys, ours, herdr, record):
             was = (record or {}).get(scope, {})
             if key not in have:
                 # a key that was written once and is gone was removed by the person
-                if key not in was:
+                if key not in was and not (herdr and held(keys, record, ours, herdr, scope, key)):
                     have[key] = value
             elif record is not None:
                 if key in was:
@@ -102,6 +132,9 @@ def layouts(src, dst):
     """copy the shipped layouts, keeping the theme picked in each: herdr-app stores it in the layout file or beside it"""
     for name in sorted(n for n in os.listdir(src) if n.endswith(".json")):
         shipped = load(os.path.join(src, name))
+        if sys.platform == "darwin":
+            # macos draws its window buttons there, so a hidden tab bar keeps the height they need
+            shipped["options"]["bar_hidden"]["set"]["on"]["tabs"]["size"]["px"] = 40
         picked = None
         for old in (os.path.join(dst, ".state", name), os.path.join(dst, name)):
             try:
@@ -113,6 +146,8 @@ def layouts(src, dst):
                 break
         if picked and picked != shipped.get("theme"):
             save(os.path.join(dst, name), {**shipped, "theme": picked})
+        elif sys.platform == "darwin":
+            save(os.path.join(dst, name), shipped)
         else:
             shutil.copyfile(os.path.join(src, name), os.path.join(dst, name))
 

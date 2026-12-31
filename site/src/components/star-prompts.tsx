@@ -9,8 +9,9 @@ import { Mascot } from './mascot';
 
 type Phase = 'off' | 'on' | 'leaving';
 
-const WAIT = 30_000;
+const WAIT = 10_000;
 const NOTE = 'dx-star-note';
+const STARRED = 'dx-starred';
 const CARD = 'dx-copy-card';
 const END_NOTE = 'dx-star-note-end';
 
@@ -30,12 +31,13 @@ function write(store: 'localStorage' | 'sessionStorage', key: string, value: str
 }
 
 function endNote() {
-  write('localStorage', NOTE, 'answered');
+  write('sessionStorage', NOTE, 'answered');
   document.dispatchEvent(new Event(END_NOTE));
 }
 
 function starred(from: 'card' | 'note' | 'icon') {
   track('star link clicked', { from });
+  write('localStorage', STARRED, 'yes');
   endNote();
 }
 
@@ -74,11 +76,9 @@ export function StarNote() {
 
     const timer = setTimeout(
       () => {
-        const seen = read('localStorage', NOTE);
-        if (seen === 'answered' || read('sessionStorage', CARD)) return;
-        if (seen && !read('sessionStorage', NOTE)) return;
+        const seen = read('sessionStorage', NOTE);
+        if (read('localStorage', STARRED) || seen === 'answered' || read('sessionStorage', CARD)) return;
         if (!seen) {
-          write('localStorage', NOTE, 'shown');
           write('sessionStorage', NOTE, 'shown');
           track('star note shown');
         }

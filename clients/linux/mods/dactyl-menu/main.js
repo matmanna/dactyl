@@ -15,6 +15,7 @@ import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from 
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { barHidden, showBar } from "./dactyl-reveal.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -118,6 +119,7 @@ export default class DactylMenu extends View {
       ...(inTab && isBrowser(term) ? [{ label: "Toggle devtools", key: shortcut("dactyl-topbar.page_devtools"), go: () => run(`dactyl-topbar.page_devtools:${pane}`) }] : []),
       ...(inTab ? this.blockItems({ pane }) : []),
       ...(parent ? [item(`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
+      ...(barHidden() ? [{ label: "Show the tab bar", sep: true, work: showBar }] : []),
       ...(inTab ? [{ label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) }] : []),
     ];
   }

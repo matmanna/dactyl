@@ -72,6 +72,10 @@ perform("client.mode.enter", { name = "size", once = true })
 check("client.mode.enter", last() == "do dactyl-topbar.rex_mode-once-size", last())
 perform("client.navigate.back")
 check("client.navigate.back", last() == "do dactyl-topbar.back", last())
+for action, command in pairs{ ["client.close"] = "close", ["client.toolbar.reveal"] = "reveal_bar", ["client.pane_header.reveal"] = "reveal_headers", ["session.refresh"] = "refresh" } do
+  perform(action)
+  check(action, last() == "do dactyl-topbar." .. command, last())
+end
 rex.call("client.perform", { action = "pane.zoom", block_id = one.block_ids[1] })
 check("an action on a block", last() == 'do pane.zoom {"pane": "p:' .. one.block_ids[1]:sub(7) .. '"}', last())
 rex.session.focus_block{ block_id = one.block_ids[1] }
