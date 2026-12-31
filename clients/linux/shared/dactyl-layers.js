@@ -33,14 +33,14 @@ export function layersOf(list) {
 
 const sides = (p) => (Array.isArray(p) ? [p[0] ?? 0, p[1] ?? p[0] ?? 0] : [p ?? 0, p ?? 0]);
 
-// where the layout draws the tab's panes, in window pixels
-export function areaOf(node, rect) {
+// where the layout draws the tab's panes, or the block that hit picks, in window pixels
+export function areaOf(node, rect, hit = (block) => block.content?.tab) {
   if (!node || node.hidden) return null;
-  if (node.content?.tab) return rect;
+  if (hit(node)) return rect;
   const [padY, padX] = sides(node.padding);
   const inner = { x: rect.x + padX, y: rect.y + padY, w: rect.w - 2 * padX, h: rect.h - 2 * padY };
   const kids = (node.children ?? []).filter((c) => !c.hidden);
-  if (node.type === "stack") return kids.map((c) => areaOf(c, inner)).find(Boolean) ?? null;
+  if (node.type === "stack") return kids.map((c) => areaOf(c, inner, hit)).find(Boolean) ?? null;
   const along = node.type === "column" ? "h" : "w";
   const start = node.type === "column" ? "y" : "x";
   const between = (node.gap ?? 0) + (node.divider?.width ?? 0);
@@ -49,8 +49,8 @@ export function areaOf(node, rect) {
   let at = inner[start];
   for (const c of kids) {
     const size = c.size?.px ?? (left * (c.size?.weight ?? 1)) / weight;
-    const hit = areaOf(c, { ...inner, [start]: at, [along]: size });
-    if (hit) return hit;
+    const found = areaOf(c, { ...inner, [start]: at, [along]: size }, hit);
+    if (found) return found;
     at += size + between;
   }
   return null;

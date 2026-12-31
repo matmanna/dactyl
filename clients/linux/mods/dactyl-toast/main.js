@@ -94,7 +94,7 @@ export default class DactylToast extends View {
     return h_flex().id("dactyl-toast").size_full().pl(12).pr(8).py(8).gap(10).items_center().bg(bg).cursor_pointer()
       .on_hover((hover, cx) => { this.hover = hover; cx.notify(); })
       .on_click(() => {
-        if (p.action?.name) run(p.action.name, p.action.args ?? {});
+        if (p.action?.name && !note.act) run(p.action.name, p.action.args ?? {});
         closeOverlay(p.overlay);
       })
       .child(mark)
@@ -107,6 +107,11 @@ export default class DactylToast extends View {
           .when(!this.hover, (e) => e.invisible())
           .hover((s) => s.bg(t.selected).text_color(t.foreground))
           .child(svg("mods/dactyl-toast/x.svg").size(11)))
+        .when(Boolean(note.act), (e) => e.child(
+          button("toast-act", () => { run(p.action.name, p.action.args ?? {}); closeOverlay(p.overlay); })
+            .px(8).h(20).border(1).border_color(t.border).text_size(11.5).text_color(t.foreground)
+            .hover((s) => s.bg(t.selected))
+            .child(note.act)))
         .when(Boolean(note.copy), (e) => e.child(
           button("toast-copy", (_e, cx) => { cx.write_to_clipboard(note.copy); this.copied = true; cx.notify(); })
             .px(8).h(20).border(1).border_color(t.border).text_size(11.5).text_color(t.foreground)

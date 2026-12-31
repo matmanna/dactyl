@@ -10,6 +10,7 @@ import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from 
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { whyNotTab } from "./dactyl-pull.js";
 
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
@@ -39,6 +40,7 @@ export default class DactylPaneMenu extends View {
       item("pm-split-d", "Split down", "pane.split", { direction: "down", pane }),
       item("pm-zoom", "Zoom pane", "pane.zoom", { pane }),
       item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
+      ...(whyNotTab(pane) ? [] : [{ id: "pm-tab", label: "Move pane to new tab", key: shortcut("dactyl-topbar.pane_to_tab"), go: () => run(`dactyl-topbar.pane_to_tab:${pane}`) }]),
       ...(page ? [{ id: "pm-devtools", label: "Toggle devtools", key: shortcut("dactyl-topbar.page_devtools"), go: () => run(`dactyl-topbar.page_devtools:${pane}`) }] : []),
       ...blockRows(blocks(), problem()).map((r, i) => ({
         id: `pm-block-${i}`, label: r.label, head: r.head, note: r.note,

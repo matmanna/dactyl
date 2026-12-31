@@ -11,6 +11,7 @@ import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { eachOnce, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
+import { pullTab } from "./dactyl-pull.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
 import { wake } from "./dactyl-repeat.js";
@@ -459,6 +460,7 @@ export default class DactylStudioSidebar extends View {
     // macos draws its window buttons over the window's top left corner
     const lights = window()?.platform === "macos" && layoutOptions().sidebar !== "right";
     const panel = v_flex().id("dactyl-studio").size_full().pt(lights ? 44 : 10).px(12).pb(12).gap(0)
+      .on_window_mouse_move((e, cx) => { if (this.pressed?.kind === "tab" && pullTab(this.pressed, e)) { this.pressed = null; this.over = null; cx.notify(); } })
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
       // nothing is inside a zero sized box, so every press in the window reaches it
       .child(div().id("studio-presses").absolute().size(0)

@@ -68,7 +68,7 @@ const { default: Menu } = await load("menu.js");
 const menu = (tabs, id = "a") => {
   app.spaces = [{ id: "s", tabs }];
   app.props = { kind: "tab", target: { id, space: "s" } };
-  return new Menu().items().filter((i) => i.label.startsWith("Move"));
+  return new Menu().items().filter((i) => /^Move tab (left|right)$/.test(i.label));
 };
 eq("the tab menu moves a tab, with its keys", menu(T).map((i) => [i.label, i.key]), [["Move tab left", "Ctrl+Shift+Up"], ["Move tab right", "Ctrl+Shift+Down"]]);
 menu(T, "b").forEach((i) => i.go());

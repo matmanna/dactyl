@@ -25,6 +25,7 @@ import { folderName, tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
+import { pullTab } from "./dactyl-pull.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
 import { useOwnName } from "./names.js";
@@ -189,7 +190,8 @@ export default class DactylTopbar extends View {
       this.tabKeys.focus();
       this.scrollTabs(cx);
     }
-    if (was && !this.tabDrag.on) this.endTabDrag();
+    if (this.tabDrag.on && pullTab({ id: this.tabDrag.id }, e)) this.tabDrag.stop();
+    else if (was && !this.tabDrag.on) this.endTabDrag();
     if (was || this.tabDrag.on) cx.notify();
   }
 
