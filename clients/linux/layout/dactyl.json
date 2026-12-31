@@ -79,6 +79,20 @@
         }
       ]
     },
+    "bar_hidden": {
+      "kind": "switch",
+      "label": "Hide the tab bar",
+      "default": false,
+      "set": {
+        "on": {
+          "tabs": {
+            "size": {
+              "px": 8
+            }
+          }
+        }
+      }
+    },
     "bar_tabs": {
       "kind": "choice",
       "label": "Tabs in the bar",

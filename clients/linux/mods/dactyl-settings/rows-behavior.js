@@ -1,5 +1,6 @@
 // rows for how panes, tabs and closing behave: all layout options
 const ROWS = [
+  ["layout", "bar_hidden", "toolbar top show reveal"],
   ["layout", "pane_headers", "title bar header buttons"],
   ["layout", "tab_numbers", "position shortcut ctrl"],
   ["layout", "tab_icons", "program logo tabs"],

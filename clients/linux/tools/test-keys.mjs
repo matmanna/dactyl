@@ -247,6 +247,41 @@ world(["a", "b"], { space: "s", tab: "tab0", pane: "a", terminal: "t-a" });
 press("close_tab");
 eq("ctrl-alt-w still closes the tab", host.ran[0][0], "tab.close");
 
+// reveal
+const settle = () => new Promise((done) => setTimeout(done, 5));
+const saved = (option) => JSON.parse(host.files["/app/settings.json"]).layouts.dactyl[option];
+await settle();
+Object.assign(host, { shared: {}, files: {}, said: null });
+for (const [command, option, chosen, shown] of [["reveal_bar", "bar_hidden", true, false], ["reveal_headers", "pane_headers", "split", "always"]]) {
+  host.options = { [option]: chosen };
+  press(command);
+  await settle();
+  eq(`${command} shows what is hidden`, saved(option), shown);
+  host.options = { [option]: shown };
+  press(command);
+  await settle();
+  eq("and the next press puts the setting back", [saved(option), host.shared["dactyl.revealed"][option]], [chosen, undefined]);
+  eq("nothing was said", host.said, null);
+  press(command);
+  await settle();
+  eq("with nothing hidden it says so and changes nothing", [Boolean(host.said.title), saved(option)], [true, chosen]);
+  host.said = null;
+}
+
+// refresh sessions
+Object.assign(host, {
+  execs: [], shared: {}, machines: [{ name: null, layout: "ready" }, { name: "box", layout: "unavailable" }],
+  files: {
+    "/rex/servers.json": JSON.stringify({ servers: [{ id: "1", name: "lost", want: true }, { id: "2", name: "fine", want: true }, { id: "3", name: "left", want: false }] }),
+    "/rex/1.status.json": '{"state":"failed"}', "/rex/2.status.json": '{"state":"connected"}', "/rex/3.status.json": '{"state":"disconnected"}',
+  },
+});
+globalThis.H.exec = async (_c, a) => { host.execs.push(a.slice(2)); return { code: 0, stdout: "/rex\n", stderr: "" }; };
+press("refresh");
+await settle();
+eq("refresh connects again to a server that dropped, and to no other", host.execs.filter((a) => a[0] !== "state-dir"), [["reconnect", "1"]]);
+eq("it reads the groups again", host.shared["dactyl.groups.rev"] > 0, true);
+eq("and names what is not connected", host.said.body, "Not connected: box, lost");
 globalThis.H = others;
 
 eq("no key is bound twice across spellings", Object.keys(keys.global).length, new Set(Object.keys(keys.global).map((k) => k.toLowerCase())).size);

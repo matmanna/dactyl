@@ -103,7 +103,10 @@
     "ctrl-alt-m": "dactyl-topbar.float_min",
     "ctrl-alt-shift-m": "dactyl-topbar.float_min_all",
     "ctrl-shift-y": "dactyl-topbar.quick_look",
-    "ctrl-alt-space": "dactyl-topbar.leader"
+    "ctrl-alt-space": "dactyl-topbar.leader",
+    "ctrl-shift-r": "dactyl-topbar.refresh",
+    "ctrl-alt-t": "dactyl-topbar.reveal_bar",
+    "ctrl-alt-shift-h": "dactyl-topbar.reveal_headers"
   },
   "terminal": {
     "shift-pageup": {
@@ -129,7 +132,10 @@
       "args": {
         "to": "bottom"
       }
-    }
+    },
+    "ctrl-shift-backspace": "terminal.send_key:ctrl-u",
+    "ctrl-alt-home": "terminal.send_key:ctrl-a",
+    "ctrl-alt-end": "terminal.send_key:ctrl-e"
   },
   "layout:dactyl": {
     "ctrl-shift-x": "dactyl-topbar.close_pane",

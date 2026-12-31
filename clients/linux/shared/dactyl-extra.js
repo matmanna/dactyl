@@ -9,6 +9,8 @@ import { removeWorktree, renameWorktree } from "./dactyl-worktree-work.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 import { layerOf } from "./dactyl-layers.js";
 import { pageCommand, pageTool } from "./dactyl-web.js";
+import { reveal } from "./dactyl-reveal.js";
+import { refreshServers } from "./dactyl-rexhost.js";
 
 export const UNDO = "dactyl.undo";
 export const UNREAD = "dactyl.unread";
@@ -188,6 +190,13 @@ export class ExtraCommands {
     else askClose("window.close", {}, true);
   }
 
+  async refresh() {
+    setShared("dactyl.groups.rev", Date.now());
+    const lost = await refreshServers();
+    const away = [...machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name), ...lost];
+    say("Sessions refreshed", away.length ? `Not connected: ${away.join(", ")}` : undefined);
+  }
+
   // the sidebar's menus, for the keyboard and the palette
   menu(kind) {
     const space = spaces().find((s) => s.active);
@@ -256,6 +265,9 @@ export class ExtraCommands {
     else if (command === "close") this.closeNearest();
     else if (command === "close_pane") this.close("pane.close");
     else if (command === "close_tab") this.close("tab.close");
+    else if (command === "refresh") guard(this.refresh());
+    else if (command === "reveal_bar") reveal("bar");
+    else if (command === "reveal_headers") reveal("headers");
     else if (command === "worktrees") this.worktrees();
     else if (command === "worktree_new") this.worktrees("new");
     else if (command === "worktree_rename") this.worktrees("rename");

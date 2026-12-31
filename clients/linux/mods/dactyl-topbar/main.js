@@ -530,6 +530,6 @@ export default class DactylTopbar extends View {
         this.news.resized(size.width, cx);
         cx.notify();
       })
-      .children(parts);
+      .children(layoutOptions().bar_hidden ? [] : parts);
   }
 }

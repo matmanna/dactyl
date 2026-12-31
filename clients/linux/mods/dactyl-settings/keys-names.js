@@ -14,7 +14,7 @@ const NAMES = {
     "dactyl-topbar.session_menu": "Session menu", "dactyl-topbar.group_menu": "Group menu",
     "dactyl-topbar.worktrees": "Worktrees", "mod.open:dactyl-worktrees": "Worktrees", "dactyl-topbar.go": "Go to anything",
     "dactyl-topbar.worktree_new": "New worktree", "dactyl-topbar.worktree_rename": "Rename worktree", "dactyl-topbar.worktree_delete": "Delete worktree",
-    "dactyl-topbar.filter": "Filter the session list",
+    "dactyl-topbar.filter": "Filter the session list", "dactyl-topbar.refresh": "Refresh sessions",
   },
   Tabs: {
     "tab.new": "New tab", "tab.close": "Close tab", "tab.rename": "Rename tab", "tab.next": "Next tab",
@@ -42,7 +42,7 @@ const NAMES = {
     "dactyl-topbar.float_min": "Minimize floating window",
     "dactyl-topbar.float_min_all": "Minimize all floating windows",
     "dactyl-topbar.undo_close": "Undo close",
-    "mod.open:dactyl-pane-menu": "Pane menu",
+    "mod.open:dactyl-pane-menu": "Pane menu", "dactyl-topbar.reveal_headers": "Reveal pane headers",
   },
   Agents: {
     "agent.next": "Next agent", "agent.prev": "Previous agent", "agent.select": "Go to agent",
@@ -59,7 +59,8 @@ const NAMES = {
     "terminal.scroll": "Scroll", "terminal.scroll:-1": "Scroll up a page", "terminal.scroll:1": "Scroll down a page",
     "terminal.scroll:top": "Scroll to top", "terminal.scroll:bottom": "Scroll to bottom",
     "send:\u0017": "Delete the word before the cursor", "send:\u001bb": "Move back one word",
-    "send:\u001bf": "Move forward one word", "mod.open:dactyl-copy-mode": "Copy mode",
+    "send:\u001bf": "Move forward one word", "terminal.send_key:ctrl-u": "Delete to the start of the line",
+    "terminal.send_key:ctrl-a": "Go to the start of the line", "terminal.send_key:ctrl-e": "Go to the end of the line", "mod.open:dactyl-copy-mode": "Copy mode",
   },
   Window: {
     "app.zoom_in": "Zoom in", "app.zoom_out": "Zoom out", "app.zoom_reset": "Reset zoom",
@@ -67,7 +68,7 @@ const NAMES = {
     "app.hide": "Hide app", "app.hide_others": "Hide other apps", "app.show_all": "Show all apps",
     "app.restart": "Restart", "app.quit": "Quit",
     "dactyl-topbar.fullscreen": "Full screen on or off", "dactyl-topbar.close_window": "Close window",
-    "dactyl-topbar.layout": "Show or hide the sidebar", "layout.toggle:sidebar": "Show or hide the sidebar",
+    "dactyl-topbar.reveal_bar": "Reveal the tab bar", "dactyl-topbar.layout": "Show or hide the sidebar", "layout.toggle:sidebar": "Show or hide the sidebar",
     "layout.toggle": "Show or hide part of the window", "layout.show": "Show part of the window",
     "layout.hide": "Hide part of the window", "layout.resize": "Resize part of the window",
     "layout.select": "Switch panel", "layout.switch": "Next layout", "layout.set": "Set layout",
