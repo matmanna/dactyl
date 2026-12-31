@@ -49,7 +49,7 @@ echo "$*" >"$STUB_DIR/ssh-args"
 case " $* " in *" -N "*)
   echo "$*" >"$STUB_DIR/forward-args"
   echo "debug1: Entering interactive session." >&2
-  echo "debug1: remote forward success for: listen" >&2
+  echo "debug1: remote forward success for: listen $(echo "$*" | sed -n 's/.* -R \([^ ]*\):\([^: ]*:[^: ]*\) .*/\1, connect \2/p')" >&2
   exec sleep 600 ;;
 esac
 # a machine with no dactyl-core. it has a rex server while its folder has a rex command

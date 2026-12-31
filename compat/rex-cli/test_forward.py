@@ -91,8 +91,9 @@ bind, port, host, to = a[a.index(flag) + 1].split(":")
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try: s.bind((bind, int(port)))
 except OSError:
-    if flag == "-R": die("Error: remote port forwarding failed for listen port " + port)
-    die("bind [%%s]:%%s: Address already in use" %% (bind, port), "channel_setup_fwd_listener_tcpip: cannot listen to port: " + port, "Could not request local forwarding.")
+    if flag == "-R": say("debug1: remote forward failure for: listen %%s:%%s, connect %%s:%%s" %% (bind, port, host, to)); say("Warning: remote port forwarding failed for listen port " + port)
+    else: say("debug1: Local connections to %%s:%%s forwarded" %% (bind, port)); say("bind [%%s]:%%s: Address already in use" %% (bind, port)); say("channel_setup_fwd_listener_tcpip: cannot listen to port: " + port)
+    time.sleep(60)
 s.listen(8)
 say("Welcome to box")
 say("debug1: Entering interactive session.")
@@ -398,6 +399,37 @@ def only_fake(far, run, web):
         p.wait(10)
 
 
+def only_real(far, run, web):
+    path = os.path.join(far.folder, "ssh_config")
+    with open(path) as f:
+        plain = f.read()
+    other = socket.socket()
+    other.bind(("127.0.0.1", 0))
+    other.listen()
+    taken = other.getsockname()[1]
+    with open(path, "w") as f:
+        f.write(plain + "  LocalForward 127.0.0.1:%d localhost:%d\n  RemoteForward 127.0.0.1:%d localhost:%d\n" % (taken, web, taken, web))
+    for flag in ("-L", "-R"):
+        port = free()
+        r = run.rex("-S", "ssh://" + far.target, "forward", "new", "--detach", flag, "%d:localhost:%d" % (port, web))
+        check("a taken port in the person's ssh config does not stop %s" % flag, r.returncode == 0 and page(port) == b"hello", r.stderr)
+        r = run.rex("-S", "ssh://" + far.target, "forward", "new", flag, "%d:localhost:%d" % (port, web))
+        check("and one of its own does", r.returncode == 1 and "in use" in r.stderr and str(port) in r.stderr, r.stderr)
+    run.rex("forward", "close", "--all")
+    other.close()
+    r = run.rex("-S", "ssh://" + far.target, "forward", "new", "--detach", "-L", "%d:localhost:%d" % (taken, web))
+    check("nor does the same port in both", r.returncode == 0 and page(taken) == b"hello", r.stderr)
+    far.drop()
+    run.state("away")
+    far.back()
+    check("and it comes back", bool(run.state("active")) and page(taken) == b"hello", run.list())
+    r = run.rex("-S", "ssh://" + far.target, "forward", "share", "--detach", "-b", "::1", str(web))
+    check("a port given on an ipv6 address", r.returncode == 0 and page(r.stdout.strip().rpartition(":")[2], "[::1]") == b"hello" and r.stdout.strip() in [f["listen"] for f in run.list()], r)
+    run.rex("forward", "close", "--all")
+    with open(path, "w") as f:
+        f.write(plain)
+
+
 def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -421,6 +453,8 @@ def main():
             if kind is Fake:
                 refusals(run, web)
                 only_fake(far, run, web)
+            else:
+                only_real(far, run, web)
             run.rex("forward", "close", "--all")
             check(far.name + ": no ssh is left", run.none_left(), run.left())
         finally:

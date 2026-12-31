@@ -25,8 +25,10 @@ SIZE = 8192
 
 # ssh's own lines at -v that say a forward is open. it prints nothing without -v
 OPEN_HERE = "debug1: Entering interactive session"
-OPEN_THERE = "debug1: remote forward success for:"
-GIVEN = re.compile(r"Allocated port (\d+) for remote forward")
+ASKED_HERE = "debug1: Local connections to "
+CLOSED_HERE = re.compile(r"channel_setup_fwd_listener|unix_listener: ")
+ANSWER_THERE = "debug1: remote forward %s for: listen %s,"
+GIVEN = re.compile(r"Allocated port (\d+) for remote forward to (.*)")
 NOISE = re.compile(r"debug\d: |OpenSSH_|Authenticated to |Transferred: |Bytes per second: |Allocated port |Warning: Permanently added "
                    r"|Could not request local forwarding|channel_setup_fwd_listener|@@@")
 UNKNOWN_HOST = re.compile(r"Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED")
@@ -64,6 +66,11 @@ def part(end):
     return "%s:%d" % ("[%s]" % host if ":" in host else host, end["port"])
 
 
+def named(end):
+    """an end as ssh's own lines at -v write it"""
+    return "%s:-2" % end["socket"] if "socket" in end else "%s:%d" % (end["host"], end["port"])
+
+
 def command(machine, direction, listen, connect):
     """the program and arguments that carry one forward. nothing here goes through a shell on this computer"""
     if machine.get("network"):
@@ -75,7 +82,8 @@ def command(machine, direction, listen, connect):
         return [machine["dcore"], "forward", machine["name"], "%d:%d" % (listen["port"], connect["port"])]
     to, port = destination(machine["target"])
     return ["ssh", "-N", "-v",
-            "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=15",
+            # ssh also opens the forwards of ~/.ssh/config, and with yes it ends when one of those is taken
+            "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=no", "-o", "ConnectTimeout=15",
             "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
             # a forward asked of a shared connection stays open after this ssh ends
             "-o", "ControlMaster=no", "-o", "ControlPath=none",
@@ -250,6 +258,7 @@ class Keeper(threading.Thread):
         except OSError as e:
             return 0, "cannot run ssh: %s" % e.strerror
         began, up, lines, rest = time.monotonic(), None, [], b""
+        self.asked, denied = 0, False
         try:
             self.note(child={"pid": child.pid, "argv": argv})
             fd = child.stderr.fileno()
@@ -262,9 +271,18 @@ class Keeper(threading.Thread):
                         found, rest = [rest], b""
                     for line in (x.decode(errors="replace").strip() for x in found):
                         lines = lines[-40:] + [line]
-                        if self.opens(line) and up is None:
+                        opens = self.opens(line) if up is None else None
+                        if opens:
                             up = time.monotonic()
                             self.opened()
+                        elif opens is False:
+                            denied = True
+                            break
+                    if denied:
+                        if self.record["direction"] == HERE_TO_THERE:
+                            at = self.listen
+                            lines.append("remote port forwarding failed for listen " + ("path " + at["socket"] if "socket" in at else "port %d" % at["port"]))
+                        break
                     if chunk:
                         continue
                     if not gone:
@@ -279,16 +297,25 @@ class Keeper(threading.Thread):
         return (time.monotonic() - up if up else 0), reason(lines, self.machine)
 
     def opens(self, line):
+        """True when this line says that the forward is open, False when it says that it cannot be"""
         if self.machine.get("network"):
-            return line.startswith("127.0.0.1:%d -> " % self.listen["port"])
-        if self.record["direction"] == HERE_TO_THERE and self.listen.get("port") == 0:
-            given = GIVEN.match(line)
-            if not given:
+            return line.startswith("127.0.0.1:%d -> " % self.listen["port"]) or None
+        if self.record["direction"] == THERE_TO_HERE:
+            # ssh opens the forward of its arguments before those of its settings
+            self.asked += line.startswith(ASKED_HERE)
+            if self.asked == 1 and CLOSED_HERE.match(line):
                 return False
+            return line.startswith(OPEN_HERE) or None
+        if line.startswith(ANSWER_THERE % ("failure", named(self.listen))):
+            return False
+        if self.listen.get("port") == 0:
+            given = GIVEN.match(line)
+            if not given or given[2] != named(self.connect):
+                return None
             self.listen["port"] = int(given[1])
-            self.record["listen"] = "%s:%s" % (self.listen["host"], given[1])
+            self.record["listen"] = part(self.listen)
             return True
-        return line.startswith(OPEN_HERE if self.record["direction"] == THERE_TO_HERE else OPEN_THERE)
+        return line.startswith(ANSWER_THERE % ("success", named(self.listen))) or None
 
     def opened(self):
         if self.was_up:
