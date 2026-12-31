@@ -58,6 +58,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - a hook or service file you changed is left, and it says so
 - `--all` also removes dactyl-core and `~/.herdr-app-dactyl`, and stops the server first; it asks before doing that, and `--yes` answers for you
 - on windows `install.ps1` has the same rule for older releases. to install one anyway: `$env:DACTYL_ALLOW_OLDER = "1"; irm https://get.dactyl.fly/install.ps1 | iex`
+- the window's log is `app.log` in its home (`~/.herdr-app-dactyl`), started again each time it opens. on windows it is `%USERPROFILE%\.herdr-app-dactyl\app.log`
 - on windows `uninstall.ps1 -All` removes only the files the installer and dactyl-core's updater wrote in dactyl-core's folder
   - the folder and its `PATH` entry go when nothing else is in it
   - without `-All`, a dactyl-core folder picked with `DC_INSTALL_DIR` stays recorded in `release.json`, so a later `-All` finds it. an install after that counts as a first one
@@ -126,6 +127,13 @@ curl -fsSL https://get.dactyl.fly | sh
 - `test-uninstall.sh`: adds the hooks and the service in a scratch `HOME`, uninstalls and compares the settings files
 - `test-worker.mjs`: what is counted, and that the script is served when the limit is reached or fails
 - `test-windows.py`, on windows only (`.github/workflows/windows-install.yml`): install, update, older releases, kept edits, refused files, and uninstall from its own, a shared and a chosen folder, with stand-ins for dactyl-core and the window app
+- `test-windows-real.py`, on windows only (`.github/workflows/windows.yml`): the real programs, when a pull request gets the `windows` label, and by hand. pictures and logs are in the run's files
+  - `published`: this checkout's `install.ps1` against get.dactyl.fly with the release key, `dactyl update`, uninstall in two steps
+  - `core`: start, run a command, a client that is killed, attach again, restart, stop, uninstall with a terminal running
+  - `window`: open from the Start menu, Dactyl's layout, a drawn terminal, every mod's check, `app.log` and its lines in the diagnostics view, no console left open, close and open again, uninstall
+  - `setup`: the window without dactyl-core, and the install that repairs it
+  - `update`: `dactyl update` from the release before with a terminal running, and the window after it
+  - all but `published` install from a local server: dactyl-core and the window app of the releases, checked against their signatures and checksums, with this checkout's files, signed again with a key made for the run
 - to run `uninstall.sh` by hand in a scratch `HOME`, set a scratch `DC_SESSION` and `XDG_RUNTIME_DIR` too, or it stops your own dactyl-core
 
 ## linux arm (aarch64)

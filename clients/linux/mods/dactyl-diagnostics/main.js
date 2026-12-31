@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, appHome, closeOverlay, props, updates, terminals, checking } from "herdr";
-import { sections, tail } from "./report.js";
+import { questions, sections, tail } from "./report.js";
 import { checkUpdate } from "./dactyl-update.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -25,20 +25,20 @@ export default class DactylDiagnostics extends View {
     this.data = null;
     if (checking()) return;
     cx.spawn(async (cx) => {
-      const home = appHome();
+      const ask = questions(appHome(), process.platform);
       const [status, appVersion, coreVersion, machines, log, own] = await Promise.all([
-        out("env", [`HERDR_APP_HOME=${home}`, "herdr-app", "status"]),
-        out("herdr-app", ["--version"]),
+        out(...ask.status),
+        out(...ask.version),
         out("dcore", ["--version"]),
         out("dcore", ["machine", "ls"]),
-        out("tail", ["-n", "200", `${home}/app.log`]),
+        out(...ask.log),
         checkUpdate().catch(() => null),
       ]);
       const u = updates();
       this.data = sections({
         status,
         versions: [...(own ? [`dactyl ${own.installed}`] : []), appVersion, `dactyl-core ${coreVersion}`, own?.available ? `update available: ${own.latest}` : u?.app?.available ? `update available: ${u.app.available}` : "no update available"],
-        core: [`${terminals().length} terminals`, ...machines.split("\n").slice(0, 8)],
+        core: [`${terminals().length} terminals`, ...machines.split(/\r?\n/).slice(0, 8)],
         log: tail(log, 30),
       });
       cx.notify();

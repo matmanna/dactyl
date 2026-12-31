@@ -58,10 +58,23 @@ export function dismissedByThisPress(record, of, now) {
   return Boolean(record?.at) && now - record.at < 200 && (record.of ?? null) === (of ?? null);
 }
 
+// C:\Users\me, C:/Users/me as git writes it, or \\server\share. a backslash is part of a name anywhere else
+const onWindows = (path) => /^([A-Za-z]:[\\/]|\\\\)/.test(path);
+const comparable = (path) => path.replace(/\//g, "\\").toLowerCase();
+
 export function tilde(path, home) {
   if (!home || !path) return path ?? "";
   if (path === home) return "~";
+  if (onWindows(home)) {
+    const inside = comparable(path.slice(0, home.length)) === comparable(home) && /^([\\/]|$)/.test(path.slice(home.length));
+    return inside ? `~${path.slice(home.length)}` : path;
+  }
   return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+
+export function folderName(path) {
+  const text = String(path ?? "");
+  return text.split(onWindows(text) ? /[\\/]/ : "/").filter(Boolean).pop() ?? "";
 }
 
 // the sessions to list. one of this computer with a tab on a machine is listed by that machine's dactyl-core too, under the same id
