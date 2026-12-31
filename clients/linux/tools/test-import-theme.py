@@ -163,6 +163,19 @@ with tempfile.TemporaryDirectory() as d:
     check("a theme elsewhere does not hide one of the same name", [t["id"] for t in ask("found")["themes"]][:2] == ["now/one", "own/Few"])
     (config / "config").write_text(f"theme = {own}/Few\n")
     check("a theme named by its path is listed once", [t["id"] for t in ask("found")["themes"]] == ["now/one", "own/Shared", "shipped/Harbor Night"])
+    (config / "config").unlink()
+    os.mkfifo(config / "config")
+    os.mkfifo(own / "Pipe")
+    check("a pipe in place of the config or a theme does not hide the rest", [t["id"] for t in ask("found")["themes"]] == ["own/Few", "own/Shared", "shipped/Harbor Night"])
+    (config / "config.ghostty").write_text("config-file = config\nconfig-file = a\0b\ntheme = Shared\n")
+    check("nor what another config file says", [t["id"] for t in ask("found")["themes"]][0] == "now/one")
+    for path in (config / "config", config / "config.ghostty", own / "Pipe"):
+        path.unlink()
+    with open(config / "config", "wb") as f:
+        f.truncate(33 << 20)
+    own.chmod(0)
+    check("nor a config that is too large, nor a folder that cannot be read", "shipped/Harbor Night" in [t["id"] for t in ask("found")["themes"]])
+    own.chmod(0o755)
     (config / "config").write_text("")
 
     check("one is added by its name", ask("add", **{"from": "shipped/Harbor Night"})["name"] == "dactyl-my-harbor-night" and there() == ["dactyl-my-harbor-night"])
@@ -186,6 +199,9 @@ with tempfile.TemporaryDirectory() as d:
         c = seen["colors"]
         check(f"{name}: own colors read", tool.ratio(seen["foreground"], seen["background"]) >= 4.5 and window_reads({"colors": c}, [c[k] for k in ("well", "background", "chrome", "popover", "hover", "selected")]))
     check("what was changed is said", ask("preview", colors={**colors, "foreground": "#111111"})["changed"].get("foreground") not in (None, "#111111"))
+    grey = ask("preview", colors={**colors, "background": "#777777"})
+    check("a window on another background than the one typed is said", grey["changed"].get("background") == grey["colors"]["background"] != "#777777" == grey["background"])
+    check("a color name is refused, and short hex is not", list(ask("preview", colors={**colors, "background": "navy", "accent": "19f"})["wrong"]) == ["background"])
     check("faint terminal colors are listed", ask("preview", colors={**colors, "ansi": ["#101418"] * 16})["faint"] == [i for i in range(16) if i not in (0, 8)])
 
     saved = ask("save", colors=colors, name="Ocean Floor")

@@ -38,6 +38,7 @@ export default class DactylOwnTheme extends View {
     this.kept = { background: "" };
     this.name = "";
     this.editing = null;
+    this.draft = null;
     this.seen = null;
     this.wrong = {};
     this.error = "";
@@ -91,21 +92,33 @@ export default class DactylOwnTheme extends View {
     return [["ghostty", this.ghostty ? "From Ghostty" : "From a file"], ["colors", "Your colors"], ...(mine().length ? [["mine", "Your themes"]] : [])];
   }
 
+  // what was typed for a new theme waits here while another tab or theme is shown
+  putAside() {
+    if (this.view === "colors" && !this.editing && this.dirty) this.draft = { values: this.values, kept: this.kept, name: this.name };
+    this.dirty = false;
+  }
+
   async show(cx, view) {
+    this.putAside();
     this.view = view;
     this.error = "";
     this.asking = null;
     this.editing = null;
     if (view === "colors") {
-      await this.start(cx, paletteOf(shownTheme() ?? ""));
-      this.name = "";
-      this.inputs.name.put("");
+      this.name = this.draft?.name ?? "";
+      this.inputs.name.put(this.name);
+      if (this.draft) {
+        Object.assign(this, this.draft, { wrong: {}, dirty: true });
+        for (const f of FIELDS) this.inputs[f].put(this.values[f]);
+        await this.look(cx);
+      } else await this.start(cx, paletteOf(shownTheme() ?? ""));
       this.focus("name");
     } else this.focus(view === "ghostty" && this.many() ? "filter" : view === "ghostty" && this.found.length ? "grid" : view === "ghostty" ? "file" : "row-0-0");
     cx.notify();
   }
 
   async edit(cx, name) {
+    this.putAside();
     this.view = "colors";
     this.error = "";
     this.editing = name;
@@ -123,11 +136,11 @@ export default class DactylOwnTheme extends View {
     this.values = fields;
     this.kept = kept;
     this.wrong = {};
-    this.dirty = false;
     await this.look(cx);
     // a theme can start with a color this panel would make easier to read
-    Object.assign(this.values, this.seen?.changed);
-    if (this.seen) this.seen.changed = {};
+    const { background, ...changed } = this.seen?.changed ?? {};
+    Object.assign(this.values, changed);
+    if (this.seen) this.seen.changed = background ? { background } : {};
     for (const f of FIELDS) this.inputs[f].put(fields[f]);
   }
 
@@ -412,12 +425,13 @@ export default class DactylOwnTheme extends View {
   field(t, id, label) {
     const bad = this.wrong[id];
     const used = !bad && this.seen?.changed?.[id];
+    const why = id === "background" ? "Hard to read on, so the window uses" : "Hard to see on this background, so";
     return v_flex().id(`ot-field-${id}`).flex_none().gap(3)
       .child(h_flex().gap(8).items_center()
         .child(div().w(84).flex_none().text_size(13).text_color(t.foreground).child(label))
         .child(this.swatch(t, id)).child(this.box(t, id, 92, bad)))
       .when(Boolean(bad), (e) => e.child(div().id(`ot-bad-${id}`).pl(92).text_size(12).text_color(t.failed ?? t.blocked).child(bad)))
-      .when(Boolean(used), (e) => e.child(div().pl(92).text_size(12).whitespace_nowrap().text_color(t.muted).child(`Hard to see on this background, so ${used} is used`)));
+      .when(Boolean(used), (e) => e.child(div().pl(92).text_size(12).whitespace_nowrap().text_color(t.muted).child(`${why} ${used}${id === "background" ? "" : " is used"}`)));
   }
 
   swatch(t, id) {
