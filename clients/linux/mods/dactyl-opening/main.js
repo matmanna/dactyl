@@ -3,7 +3,7 @@ import { props, closeOverlay, layout, setShared, shared, theme } from "herdr";
 import { areaOf } from "./dactyl-layers.js";
 import { reduced } from "./dactyl-motion.js";
 import { FILM, LAND, HEADER } from "./dactyl-welcome.js";
-import { T, ART, DEEP, PICTURES, lift, lid, square, pictureFor } from "./film.js";
+import { T, ART, DEEP, TOP, PICTURES, lift, lid, square, pictureFor } from "./film.js";
 
 const DIR = "mods/dactyl-opening";
 // nothing moves before these are there, or this long has passed
@@ -145,7 +145,7 @@ export default class DactylOpening extends View {
       if (flat) all.child(this.picture(`icon-${PICTURES[0]}`, s));
       else {
         all.child(this.picture("sky", s))
-          .child(this.picture("mascot", { ...s, y: s.y + (this.up * s.size) / ART }, DEEP / ART))
+          .child(this.picture("mascot", { ...s, y: s.y + ((this.up + TOP) * s.size) / ART }, (DEEP - TOP) / ART))
           .children(this.eye(s));
       }
     }

@@ -4,6 +4,8 @@ export const T = { rise: 0.1, eye: 0.35, flat: 0.55, shrink: 0.8, lead: 0.3, tit
 export const ART = 64;
 // the mascot goes on below its picture, for when the spring lifts it too far
 export const DEEP = 70;
+// and has nothing above this
+export const TOP = 4;
 const ROUND = 15 / 64;
 const LOW = 41;
 
@@ -40,6 +42,7 @@ export function square(t, width, height, icon) {
   return { x: mix(from.x, icon.x, p), y: mix(from.y, icon.y, p), size, round: size * ROUND * (1 - (1 - clamp(p)) ** 1.7) };
 }
 
-// the window has no smaller copies of a picture to draw from, so there is one for each stage
-export const PICTURES = [2400, 1200, 600, 300, 224];
+// the window has no smaller copies of a picture to draw from, so there is one for each stage. it keeps every picture
+// until it closes, at about three times its pixels in memory, so none is larger than this
+export const PICTURES = [1200, 600, 300, 224];
 export const pictureFor = (size, scale) => PICTURES.findLast((n) => n >= size * scale * 0.98) ?? PICTURES[0];
