@@ -85,7 +85,7 @@ eq("each result is told as it comes", lines, ["failed", "done"]);
 eq("a second copy says it has to wait", (await bringOver(["herdr.sessions"]))[0].message, "Something else is still being copied");
 answers["herdr.sessions"] = { code: 1, stdout: "", stderr: "Traceback\nPermissionError: [Errno 13] Permission denied: '/h/x'\n" };
 const [raw] = await bringOver(["herdr.sessions"]);
-eq("an error of the tool itself is a sentence, with the rest for the log", [raw.message, raw.detail.includes("/h/x")], ["This could not be copied", true]);
+eq("an error of the tool itself is a sentence, with the rest for the log", [raw.message, raw.detail.includes("/h/x")], ["Could not be copied", true]);
 eq("troubles", troubles([
   { state: "done" }, { state: "partly", failed: 1, detail: "no such folder" },
   { state: "failed", machines: [{ name: "box", state: "done" }, { name: "shop", state: "failed", why: "needs-dactyl-core" }, { name: "den", state: "failed", message: "timed out" }] },

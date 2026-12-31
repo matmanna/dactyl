@@ -60,7 +60,7 @@ class Failed(Exception):
 
 def unforeseen(e):
     name = one_line(os.path.basename(str(e.filename))) if isinstance(e, OSError) and e.filename else ""
-    return Failed("failed", f"{name} could not be read or saved" if name else "This could not be copied", f"{type(e).__name__}: {e}"[:300])
+    return Failed("failed", f"{name} could not be read or saved" if name else "Could not be copied", f"{type(e).__name__}: {e}"[:300])
 
 
 def script(name, folder=SETUP):

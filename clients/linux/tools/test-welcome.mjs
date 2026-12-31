@@ -290,7 +290,7 @@ answers = { "herdr.keys": { state: "failed", message: "keys.json is not readable
 await press(page, "enter");
 await pass(1000);
 let said = text(page.render(cx));
-eq("a failure stays on the page with its reason", [page.step, ...["keys.json is not readable", "Try again", "Continue"].map((x) => said.includes(x))], ["bring", true, true, true]);
+eq("a failure stays on the page with its reason", [page.step, ...["Shortcuts: keys.json is not readable", "Try again", "Continue"].map((x) => said.includes(x))], ["bring", true, true, true]);
 applied = []; answers = {};
 page.bring(cx);
 await pass(1000);

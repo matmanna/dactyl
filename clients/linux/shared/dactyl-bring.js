@@ -4,7 +4,7 @@ import { exec, appHome, readTextFile } from "herdr";
 const FIND_MS = 20000;
 const APPLY_MS = 600000;
 
-const COULD_NOT = "This could not be copied";
+const COULD_NOT = "Could not be copied";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 

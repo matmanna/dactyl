@@ -391,8 +391,8 @@ export default class DactylWelcome extends View {
     const rows = this.sources.map((source, i) => {
       const mine = chosen(source);
       const working = mine.find((r) => progressOf(r, this.lines, this.now)?.state === "working");
-      const all = mine.map((r) => progressOf(r, this.lines, this.now)).filter(Boolean);
-      const wrong = all.filter((p) => p.state === "failed").map((p) => p.text);
+      const all = mine.map((r) => ({ label: r.label, ...progressOf(r, this.lines, this.now) })).filter((p) => p.state);
+      const wrong = all.filter((p) => p.state === "failed").map((p) => `${p.label}: ${p.text}`);
       const progress = working ? { state: "working" } : wrong.length ? { state: "failed" } : all.length === mine.length && all.length ? { state: "done" } : null;
       const some = mine.length > 0;
       const can = source.rows.some((r) => r.state === "ready");
