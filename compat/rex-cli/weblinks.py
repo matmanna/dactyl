@@ -115,7 +115,7 @@ def meaning(asked, app_home):
         # before click was a setting, open and the lists decided what a click does
         if now["open"] == OUTSIDE:
             now["click"] = "only-listed" if now["pane"] else "none"
-        elif now["open"]:
+        elif now["open"] or now["outside"]:
             now["click"] = "all"
         else:
             now["click"] = "listed" if now["pane"] else "localhost"
@@ -230,7 +230,7 @@ def is_local(host):
         at = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return at.is_loopback if at.version == 4 else at == ipaddress.IPv6Address("::1")
+    return at.is_loopback if at.version == 4 else at in (ipaddress.IPv6Address("::1"), ipaddress.IPv6Address("::"))
 
 
 def asked_for(url, now):

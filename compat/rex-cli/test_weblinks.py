@@ -20,7 +20,7 @@ weblinks = rex.weblinks
 BUILT_IN = "dev.dactyl.browser"
 CHOICES = [{"value": BUILT_IN}, {"value": "outside"}]
 LOCAL = ["http://localhost", "https://LOCALHOST:5173/a", "http://app.localhost:3000", "http://localhost.:80", "http://127.0.0.1:8080",
-         "http://127.8.9.10", "http://[::1]:3000/x", "http://0.0.0.0:4321"]
+         "http://127.8.9.10", "http://[::1]:3000/x", "http://0.0.0.0:4321", "http://[::]:8000"]
 ELSEWHERE = ["https://a.dev", "http://192.168.1.5:3000", "http://10.0.0.2", "http://172.16.0.1", "http://[fe80::1]", "http://[fd00::1]:3000",
              "http://localhost.a.dev", "http://127.0.0.1.a.dev", "http://localhost@a.dev", "http://a.dev/localhost", "http://a.dev\\@localhost/",
              "http://a.dev#@localhost", "http://notlocalhost", "http://128.0.0.1", "http://box.local", "http://"]
@@ -147,16 +147,16 @@ class Links(unittest.TestCase):
             ({"open": "outside", "pane": ["localhost"]}, None, "only-listed", "pane outside outside"),
             ({"pane": ["a.dev"]}, False, "only-listed", "outside pane outside"),
             ({"pane": ["a.dev"]}, None, "listed", "pane pane outside"),
-            ({"outside": ["a.dev"]}, None, "localhost", "pane outside outside"),
-            ({"outside": ["localhost"]}, None, "localhost", "outside outside outside"),
-            ({"outside": ["*"]}, None, "localhost", "outside outside outside"),
+            ({"outside": ["a.dev"]}, None, "all", "pane outside pane"),
+            ({"outside": ["localhost"]}, None, "all", "outside pane pane"),
+            ({"outside": ["*"]}, None, "all", "outside outside outside"),
         ]
         for asked, switch, choice, goes in table:
             with self.subTest(asked=asked, switch=switch):
                 self.write(asked, switch)
                 self.assertEqual((self.now()["click"], self.now()["new"]), (choice, True))
                 self.assertEqual(" ".join(self.click(u) for u in ("http://localhost:3000", "https://a.dev", "https://b.dev")), goes)
-                if "open" in asked or switch is False:
+                if asked or switch is False:
                     # a change to another key leaves what it means
                     self.put("new", "off")
                     self.assertEqual(self.now()["click"], choice)
@@ -166,6 +166,14 @@ class Links(unittest.TestCase):
     def test_local_subdomains_follow_a_rule_for_localhost(self):
         self.write({"outside": ["localhost"]})
         self.assertEqual((self.click("http://app.localhost"), self.click("http://127.0.0.1")), ("outside", "pane"))
+
+    def test_a_first_list_leaves_the_rule(self):
+        self.write()
+        self.put("outside", "a.dev")
+        self.assertEqual((self.now()["click"], self.click("https://b.dev")), ("localhost", "outside"))
+        self.write({"outside": ["a.dev"]})
+        self.put("outside", "")
+        self.assertEqual((self.now()["click"], self.click("https://a.dev")), ("all", "pane"))
 
     def test_put(self):
         self.write()
