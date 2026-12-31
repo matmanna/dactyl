@@ -62,6 +62,12 @@ stops.presses = [() => {}, () => {}];
 const walk = (by, n) => Array.from({ length: n }, () => { stops.step(by); return `${stops.at} ${focused}`; });
 eq("a text field is one of the stops", walk(1, 4), ["0 dialog", "1 dialog", "-1 field", "0 dialog"]);
 eq("backwards too", walk(-1, 3), ["-1 field", "1 dialog", "0 dialog"]);
+let typing = false;
+stops.handle = { focus() { typing = false; }, is_focused: () => !typing };
+stops.at = 0;
+eq("space presses a button with the ring", stops.key({ key: "space" }, cx), true);
+typing = true;
+eq("one typed after a click back into the field does not, and the ring goes", [stops.key({ key: "space" }, cx), stops.at], [false, -1]);
 eq("a list under a search field wraps through it", [wrapped(3, 3), wrapped(-2, 3), wrapped(1, 3)], [-1, 2, 1]);
 eq("an element keeps the context it had", calls(onTab((await load("gpui.js")).div(), () => {}, "Mine"), "key_context")[0][1], `Mine ${next.context}`);
 

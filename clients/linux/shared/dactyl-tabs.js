@@ -48,6 +48,12 @@ export class Stops {
   // true when the key pressed the ringed control
   key(e, cx) {
     if (this.at < 0 || (e.key !== "enter" && e.key !== "space")) return false;
+    // a click put the keyboard back in the field
+    if (this.field && !this.handle.is_focused()) {
+      this.at = -1;
+      cx.notify();
+      return false;
+    }
     cx.stop_propagation();
     this.presses[this.at](cx);
     return true;
