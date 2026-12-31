@@ -121,6 +121,9 @@ def layouts(src, dst):
     """copy the shipped layouts, keeping the theme picked in each: herdr-app stores it in the layout file or beside it"""
     for name in sorted(n for n in os.listdir(src) if n.endswith(".json")):
         shipped = load(os.path.join(src, name))
+        if sys.platform == "darwin":
+            # macos draws its window buttons there, so a hidden tab bar keeps the height they need
+            shipped["options"]["bar_hidden"]["set"]["on"]["tabs"]["size"]["px"] = 40
         picked = None
         for old in (os.path.join(dst, ".state", name), os.path.join(dst, name)):
             try:
@@ -132,6 +135,8 @@ def layouts(src, dst):
                 break
         if picked and picked != shipped.get("theme"):
             save(os.path.join(dst, name), {**shipped, "theme": picked})
+        elif sys.platform == "darwin":
+            save(os.path.join(dst, name), shipped)
         else:
             shutil.copyfile(os.path.join(src, name), os.path.join(dst, name))
 

@@ -17,6 +17,7 @@ import { wear, shownTheme } from "./dactyl-wear.js";
 import { formatChord } from "./dactyl-shortcut.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
+import { REVEALS } from "./dactyl-reveal.js";
 import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
@@ -318,7 +319,7 @@ function settingEntries(list, bound) {
   const name = shared("layout");
   const active = layoutOptions() ?? {};
   for (const [key, option] of Object.entries(isObject(shown?.options) ? shown.options : {})) {
-    if (!isObject(option) || !name) continue;
+    if (!isObject(option) || !name || REVEALS.includes(key)) continue;
     const label = typeof option.label === "string" && option.label.trim() ? option.label.trim() : titleCase(key);
     const where = `settings / ${cache.layoutTitles[name] ?? titleCase(name)} layout`;
     const base = {

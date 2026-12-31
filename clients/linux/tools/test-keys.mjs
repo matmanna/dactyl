@@ -206,7 +206,8 @@ const bound = Object.values(keys.global).filter((a) => typeof a === "string" && 
 eq("every top bar key has a palette entry", bound.filter((a) => !["dactyl-topbar.activity", "dactyl-topbar.layout"].includes(a) && !palette.includes(a)), []);
 const bar = [...text("mods/dactyl-topbar/main.js").matchAll(/if \(c === "(\w+)"\)/g)].map((m) => m[1]);
 globalThis.H = new Proxy({ spaces: () => [], panes: () => [], terminals: () => [], agents: () => [], layoutOptions: () => ({}), exec: async () => ({ code: 1, stdout: "", stderr: "" }) }, { get: (t, k) => t[k] ?? (() => null) });
-const { KeyCommands } = await fakeHost()("dactyl-keys.js");
+const load = fakeHost();
+const { KeyCommands } = await load("dactyl-keys.js");
 const handles = (command) => bar.includes(command) || new KeyCommands().run(command, { spawn() {}, notify() {} });
 eq("a command nobody knows is not handled", handles("nonsense"), false);
 eq("every top bar command is handled", [...new Set([...bound, ...palette])].filter((a) => !handles(a.split(".")[1])), []);
@@ -249,23 +250,35 @@ eq("ctrl-alt-w still closes the tab", host.ran[0][0], "tab.close");
 
 // reveal
 const settle = () => new Promise((done) => setTimeout(done, 5));
-const saved = (option) => JSON.parse(host.files["/app/settings.json"]).layouts.dactyl[option];
+const { reveal, settleReveals, barHidden, headersHidden } = await load("dactyl-reveal.js");
+const saved = () => JSON.parse(host.files["/app/settings.json"]).layouts.dactyl;
 await settle();
-Object.assign(host, { shared: {}, files: {}, said: null });
-for (const [command, option, chosen, shown] of [["reveal_bar", "bar_hidden", true, false], ["reveal_headers", "pane_headers", "split", "always"]]) {
-  host.options = { [option]: chosen };
-  press(command);
+for (const [command, option, seen, chosen, shown] of [
+  ["reveal_bar", "bar_hidden", "bar_revealed", true, false], ["reveal_headers", "pane_headers", "headers_revealed", "hidden", "always"],
+]) {
+  const start = { [option]: chosen, [seen]: false };
+  Object.assign(host, { shared: {}, said: null, options: { ...start }, files: { "/app/settings.json": JSON.stringify({ layouts: { dactyl: start } }) } });
+  const act = async (f) => { f(); await settle(); host.options = saved(); };
+  await act(settleReveals);
+  await act(() => press(command));
+  await act(settleReveals);
+  eq(`${command} shows what is hidden and leaves the choice`, saved(), { [option]: chosen, [seen]: true });
+  eq("the part is drawn", [barHidden(), headersHidden()], [false, false]);
+  await act(() => press(command));
+  eq("the next press hides it again", saved(), start);
+  await act(() => press(command));
+  const { settleReveals: started } = await load(`dactyl-reveal.js?${command}`);
+  await act(started);
+  eq("a new start hides it again", saved(), start);
+  await act(() => press(command));
+  host.options = { ...saved(), [option]: shown };
+  settleReveals();
   await settle();
-  eq(`${command} shows what is hidden`, saved(option), shown);
-  host.options = { [option]: shown };
-  press(command);
-  await settle();
-  eq("and the next press puts the setting back", [saved(option), host.shared["dactyl.revealed"][option]], [chosen, undefined]);
+  eq("choosing to show it ends the reveal", saved()[seen], false);
   eq("nothing was said", host.said, null);
   press(command);
   await settle();
-  eq("with nothing hidden it says so and changes nothing", [Boolean(host.said.title), saved(option)], [true, chosen]);
-  host.said = null;
+  eq("with nothing hidden it says so and changes nothing", [Boolean(host.said.title), saved()[option]], [true, chosen]);
 }
 
 // refresh sessions

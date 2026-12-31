@@ -14,6 +14,7 @@ import { dialogButton } from "./dactyl-button.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { barHidden, showBar } from "./dactyl-reveal.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -116,6 +117,7 @@ export default class DactylMenu extends View {
         : item("Send right-clicks to program", "terminal.right_click", { terminal: term.address, to: "program" })] : []),
       ...(inTab ? this.blockItems({ pane }) : []),
       ...(parent ? [item(`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
+      ...(barHidden() ? [{ label: "Show the tab bar", sep: true, work: showBar }] : []),
       ...(inTab ? [{ label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) }] : []),
     ];
   }

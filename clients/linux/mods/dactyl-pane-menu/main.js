@@ -9,6 +9,7 @@ import { Appear, MENU } from "./dactyl-motion.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { barHidden, showBar } from "./dactyl-reveal.js";
 
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
@@ -38,23 +39,24 @@ export default class DactylPaneMenu extends View {
       item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
       ...blockRows(blocks(), problem()).map((r, i) => ({
         id: `pm-block-${i}`, label: r.label, head: r.head, note: r.note,
-        go: r.block ? (cx) => this.open(r.block, pane, cx) : r.problem ? openProblem : () => {
+        go: r.block ? (cx) => this.finish(cx, () => openBlock(r.block, { pane })) : r.problem ? openProblem : () => {
           setShared("dactyl.palette.start", { query: ">", group: "Blocks", at: Date.now() });
           run("mod.open", { name: "dactyl-palette" });
         },
         keep: Boolean(r.block),
         options: r.block && !r.block.reason ? () => (r.block.settings?.length ? openSettings("blocks", r.block.flavor) : askOptions(r.block, { pane })) : null,
       })),
+      ...(barHidden() ? [{ id: "pm-bar", label: "Show the tab bar", sep: true, keep: true, go: (cx) => this.finish(cx, showBar) }] : []),
       { id: "pm-close", label: "Close pane", sep: true, key: shortcut("pane.close"), go: () => askClose("pane.close", { pane }) },
     ];
   }
 
-  // closing the popup drops whatever it was still waiting on, so close after the block opens
-  open(block, pane, cx) {
-    if (this.opening) return;
-    this.opening = true;
+  // closing the popup drops whatever it was still waiting on, so close after the work
+  finish(cx, work) {
+    if (this.busy) return;
+    this.busy = true;
     cx.spawn(async () => {
-      await openBlock(block, { pane });
+      await work();
       closeOverlay(props()?.overlay);
     });
   }

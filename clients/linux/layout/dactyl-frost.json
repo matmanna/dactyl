@@ -102,6 +102,20 @@
         }
       }
     },
+    "bar_revealed": {
+      "kind": "switch",
+      "label": "Show the hidden tab bar for now",
+      "default": false,
+      "set": {
+        "on": {
+          "tabs": {
+            "size": {
+              "px": 52
+            }
+          }
+        }
+      }
+    },
     "bar_tabs": {
       "kind": "choice",
       "label": "Tabs in the bar",
@@ -325,6 +339,25 @@
               "pane": {
                 "header": {
                   "height": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "headers_revealed": {
+      "kind": "switch",
+      "label": "Show the hidden pane headers for now",
+      "default": false,
+      "set": {
+        "on": {
+          "main": {
+            "content": {
+              "pane": {
+                "lone": true,
+                "header": {
+                  "height": 32
                 }
               }
             }

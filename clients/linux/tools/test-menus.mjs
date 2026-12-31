@@ -195,6 +195,17 @@ const withBlocks = (list) => {
 };
 eq("no blocks, nothing about them in the menu", withBlocks([]).items().some((i) => i.head === "Blocks"), false);
 eq("blocks are listed in the pane's menu", withBlocks([block]).items().filter((i) => i.head === "Blocks").map((i) => i.label), ["Clock"]);
+const { default: PaneMenu } = await import(load("mods/dactyl-pane-menu/main.js"));
+for (const [name, open] of [["terminal", () => menu(beside, {}, { panes: [{ pane: "p1", tab: "tb1", terminal: "t1", focused: true }] })],
+  ["pane", () => { reset({ props: { pane: "p1" } }); return Object.assign(new PaneMenu(), { at: 0 }); }]]) {
+  view = open();
+  eq(`with the tab bar shown the ${name} menu has no row for it`, view.items().some((i) => i.label === "Show the tab bar"), false);
+  app.options = { bar_hidden: true };
+  const row = view.items().find((i) => i.label === "Show the tab bar");
+  view.choose(name === "pane" ? row : view.items().findIndex((i) => i.label === row.label), cx);
+  await settle();
+  eq(`with it hidden the ${name} menu brings it back`, [json(SETTINGS)?.layouts?.dactyl?.bar_hidden, app.closed], [false, true]);
+}
 const calls = [];
 const opening = (list, answer = { argv: ["run", "clock"] }) => {
   const view = withBlocks(list);
