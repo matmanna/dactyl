@@ -17,7 +17,7 @@ const tree = structuredClone(file);
 tree.children[0].hidden = false;
 globalThis.window = { viewport_size: () => ({ width: 1400, height: 900 }) };
 globalThis.H = {
-  spaces: () => app.spaces, panes: () => app.panes, terminals: () => app.terminals, focused: () => app.focused, layout: () => tree,
+  spaces: () => structuredClone(app.spaces), panes: () => structuredClone(app.panes), terminals: () => app.terminals, focused: () => app.focused, layout: () => tree,
   settings: () => app.settings, shared: (k) => app.shared[k], setShared: (k, v) => { app.shared[k] = v; }, checking: () => false, appHome: () => "/app", home: () => "/home/me",
   props: () => app.props, theme: () => ({ accent: "#3366ff", popover: "#111111", background: "#000000", border: "#222222", muted: "#999999", foreground: "#ffffff" }),
   run: (...a) => app.ran.push(a), openOverlay: (o) => { app.open.push(o); return "o1"; }, closeOverlay: (id) => app.closed.push(id), notify: (n) => app.notes.push(n),

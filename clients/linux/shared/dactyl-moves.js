@@ -89,6 +89,7 @@ export class Moves {
     const it = this.undos.find((u) => u.n === n);
     if (!it) return say("Not undone", "That move is too long ago", "warning");
     this.undos = this.undos.filter((u) => u !== it);
+    run(`dactyl-toast.done:${UNDO_MOVE}:${n}`);
     const r = await dactylWith(JSON.stringify(it.undo), ["window", "restore"], { timeout: 15000 });
     if (r.code !== 0) say("Not undone", /changed since/.test(r.stderr) ? "Its panes have changed since" : lastLine(r), "warning");
   }

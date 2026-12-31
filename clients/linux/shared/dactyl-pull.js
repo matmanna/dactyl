@@ -74,7 +74,7 @@ export function whyNotSplit(tab, beside) {
   const there = homeOf(beside);
   if (!home || !there) return "That tab is closed";
   if (away(home) || away(there)) return "Splits like this work on this computer only";
-  if (home !== there) return "A tab stays in its own session";
+  if (home.id !== there.id) return "A tab stays in its own session";
   if (zoomedIn(beside)) return "Unzoom the pane first";
   if (![tab, beside].every((id) => panes().some((p) => p.tab === id && p.terminal))) return "Only tabs with a terminal can share a split";
   return null;

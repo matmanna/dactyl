@@ -63,7 +63,7 @@ export default class DactylToast extends View {
       if (checking()) return;
       watchUserPrograms(cx);
       cx.spawn(async () => {
-        for (;;) if ((await nextCommand()) === "dismiss") closeOverlay(p.overlay);
+        for (;;) if (["dismiss", `done:${p.action?.name}`].includes(await nextCommand())) closeOverlay(p.overlay);
       });
       return;
     }
@@ -73,7 +73,7 @@ export default class DactylToast extends View {
       return;
     }
     const body = [p.body, said(p)].filter(Boolean).join("\n");
-    desktop({ title: p.title ?? "Dactyl", body, level: p.level ?? "" }, p.action).catch(() => {});
+    desktop({ title: p.title ?? "Dactyl", body, level: p.level ?? "" }, noticeOf(p, null).act ? null : p.action).catch(() => {});
     closeOverlay(p.overlay);
   }
 
