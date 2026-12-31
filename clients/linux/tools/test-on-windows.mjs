@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check, eq, fakeHost, finish } from "./harness.mjs";
-import { splitTyped, windowsQuote, windowsCd, parseDir, joinPath, within, samePath, splitPath, fullPath } from "../shared/dactyl-paths.js";
+import { splitTyped, windowsQuote, windowsCd, notTyped, parseDir, joinPath, within, samePath, splitPath, fullPath } from "../shared/dactyl-paths.js";
 import { folderFor, folderAfter, settingBase, worktreeAt, parseWorktrees, gitError } from "../shared/dactyl-worktrees.js";
 import { candidates, resolve } from "../mods/dactyl-quicklook/scan.js";
 import { placesOn, chosen, withCore } from "../mods/dactyl-core-switch/core-setting.js";
@@ -28,12 +28,17 @@ eq("powershell", PATHS.map((p) => windowsQuote(p, "pwsh")), ["src\\main.rs", "'a
 eq("cmd, and a program that is no shell", PATHS.map((p) => windowsQuote(p, "cmd")), PATHS.map((p, i) => (i === 0 || i === 8 ? p : `"${p}"`)));
 eq("the same with no name", PATHS.map((p) => windowsQuote(p)), PATHS.map((p) => windowsQuote(p, "cmd")));
 eq("git's bash", ["a b.txt", "src\\main.rs", "a.txt"].map((p) => windowsQuote(p, "bash")), ["'a b.txt'", "'src\\main.rs'", "a.txt"]);
-eq("change folder", ["pwsh", "powershell", "cmd", "bash", "nu"].map((s) => windowsCd("D:\\a [b]", s)),
-  ["cd -LiteralPath 'D:\\a [b]'", "cd -LiteralPath 'D:\\a [b]'", 'cd /d "D:\\a [b]"', "cd -- 'D:\\a [b]'", 'cd "D:\\a [b]"']);
+eq("change folder", ["pwsh", "powershell", "cmd", "bash", "nu", "elvish", "xonsh", "ion"].map((s) => windowsCd("D:\\a [b]", s)),
+  ["cd -LiteralPath 'D:\\a [b]'", "cd -LiteralPath 'D:\\a [b]'", 'cd /d "D:\\a [b]"', "cd -- 'D:\\a [b]'", "cd 'D:\\a [b]'", "cd 'D:\\a [b]'", "cd r'D:\\a [b]'", 'cd "D:\\a [b]"']);
+eq("shells that read \\U", ["nu", "elvish", "xonsh"].map((s) => ["C:\\Users\\u", "C:\\it's", "\\\\nas\\a b\\"].map((p) => windowsQuote(p, s))),
+  [["'C:\\Users\\u'", '"C:\\\\it\'s"', "'\\\\nas\\a b\\'"], ["'C:\\Users\\u'", "'C:\\it''s'", "'\\\\nas\\a b\\'"], ["r'C:\\Users\\u'", 'r"C:\\it\'s"', "r'\\\\nas\\a b'"]]);
+const refused = (path, shell) => { try { return windowsQuote(path, shell); } catch { return null; } };
+eq("a quote in a path is refused by every shell", ["cmd", "pwsh", "bash", "nu", ""].map((s) => [refused('a" & calc & "', s), Boolean(notTyped('a"b', true, s))]), Array(5).fill([null, true]));
+eq("cmd gets no %NAME%", [notTyped("a%PATH%b", true, "cmd"), notTyped("50%.txt", true, "cmd"), notTyped("a%PATH%b", true, "pwsh"), notTyped('a"%PATH%', false, "bash"), notTyped("a\nb")].map(Boolean), [true, false, false, false, true]);
 
 // paths
 eq("joined", [joinPath("C:\\", "a"), joinPath("C:\\a", "b"), joinPath("/", "a"), joinPath("/a", "b")], ["C:\\a", "C:\\a\\b", "/a", "/a/b"]);
-eq("within", [within("C:\\w\\shop", "c:/W/shop/src"), within("C:\\w\\shop", "C:\\w\\shopping"), within("/w/shop", "/w/shop/a"), within("/w/shop", "/W/shop"), within("/w", null)], [true, false, true, false, false]);
+eq("within", [within("C:\\w\\shop", "c:/W/shop/src"), within("C:\\w\\shop", "C:\\w\\shopping"), within("/w/shop", "/w/shop/a"), within("/w/shop", "/W/shop"), within("/w", null), within("D:\\", "d:/src"), within("D:\\", "C:\\src"), within("/", "/a")], [true, false, true, false, false, true, false, true]);
 eq("the same folder", [samePath("C:/w/Shop", "C:\\w\\shop"), samePath("/w/Shop", "/w/shop"), samePath("/a", "/a")], [true, false, true]);
 eq("split", [splitPath("C:\\w\\shop"), splitPath("/w/a\\b")], [["C:/w", "shop"], ["/w", "a\\b"]]);
 eq("a folder written in full", ["C:\\trees", "D:/trees", "~\\trees", "\\\\nas\\trees", "trees", "/trees"].map((t) => fullPath(t, true)).concat(["/t", "~/t", "C:\\t"].map((t) => fullPath(t, false))), [true, true, true, true, false, false, true, true, false]);
@@ -41,11 +46,17 @@ eq("a folder's list", parseDir("a b\r\n.git\r\n/\r\nREADME.md\r\n"), [{ name: "a
 eq("one with no folders, and an empty one", [parseDir("/\r\na\r\n"), parseDir("/\r\n")], [[{ name: "a", dir: false }], []]);
 
 // worktrees
-const trees = parseWorktrees("worktree C:/w/shop\nHEAD 1111111111\nbranch refs/heads/main\n\nworktree C:/w/shop.worktrees/feat-x\nHEAD 1111111111\nbranch refs/heads/feat/x\n\n");
+const trees = parseWorktrees("worktree C:/w/shop\nHEAD 1111111111\nbranch refs/heads/main\n\nworktree C:/w/shop.worktrees/feat-x\nHEAD 1111111111\nbranch refs/heads/feat/x\n\n", true);
 eq("git's / become \\", trees.map((w) => w.path), ["C:\\w\\shop", "C:\\w\\shop.worktrees\\feat-x"]);
 eq("the worktree a pane is in", ["C:\\w\\shop\\src", "c:\\W\\shop.worktrees\\feat-x", "C:\\w\\shopping"].map((p) => worktreeAt(trees, p)?.branch ?? null), ["main", "feat/x", null]);
-eq("a new one's folder", [folderFor("C:\\w\\shop", "feat/x"), folderFor("C:\\w\\shop\\.git", "x"), folderFor("C:\\w\\shop", "x", "D:/trees/"), folderFor("C:\\w\\shop", "x", ".trees"), folderFor("C:\\shop", "x")],
-  ["C:\\w\\shop.worktrees\\feat-x", "C:\\w\\shop.worktrees\\x", "D:\\trees\\shop\\x", "C:\\w\\shop\\.trees\\shop\\x", "C:\\shop.worktrees\\x"]);
+eq("a new one's folder", [folderFor("C:\\w\\shop", "feat/x"), folderFor("C:\\w\\shop\\.git", "x"), folderFor("C:\\w\\shop", "x", "D:/trees/"), folderFor("C:\\w\\shop", "x", ".trees"), folderFor("C:\\shop", "x"),
+  folderFor("\\\\nas\\code\\shop", "x"), folderFor("C:\\shop", "x", "//nas/trees")],
+  ["C:\\w\\shop.worktrees\\feat-x", "C:\\w\\shop.worktrees\\x", "D:\\trees\\shop\\x", "C:\\w\\shop\\.trees\\shop\\x", "C:\\shop.worktrees\\x",
+    "\\\\nas\\code\\shop.worktrees\\x", "\\\\nas\\trees\\shop\\x"]);
+eq("a repository at the top of a drive or a share", ["D:\\", "D:\\.git", "\\\\nas\\code\\"].flatMap((m) => [folderFor(m, "x"), folderFor(m, "x", "C:\\trees")]),
+  ["D:\\.worktrees\\x", "C:\\trees\\D\\x", "D:\\.worktrees\\x", "C:\\trees\\D\\x", "\\\\nas\\code\\.worktrees\\x", "C:\\trees\\code\\x"]);
+const network = "worktree //nas/code/shop\nHEAD 1111111111\nbranch refs/heads/main\n\n";
+eq("a network folder is matched on windows", [worktreeAt(parseWorktrees(network, true), "\\\\nas\\code\\shop\\src")?.branch, parseWorktrees(network)[0].path, folderAfter("\\\\nas\\t\\x", "x", "y")], ["main", "//nas/code/shop", "\\\\nas\\t\\y"]);
 eq("a renamed one's", [folderAfter("C:\\w\\shop.worktrees\\feat-x", "feat/x", "fix/y"), folderAfter("C:\\w\\other", "feat/x", "fix/y")], ["C:\\w\\shop.worktrees\\fix-y", "C:\\w\\other"]);
 eq("the folder in settings", ["~\\trees", "~/trees", "D:\\t", "/t", "t"].map((d) => settingBase(JSON.stringify({ worktrees: { directory: d } }), HOME)), [`${HOME}\\trees`, `${HOME}/trees`, "D:\\t", "", ""]);
 eq("no git, as env says it", ["env: 'git': No such file or directory\n", "env: \u2018git\u2019: No such file or directory\n", "env: git: No such file or directory\n"].map((stderr) => gitError({ stderr })), Array(3).fill("Git is not installed"));
@@ -81,7 +92,7 @@ const PROGRAMS = {
   },
   cmd: (args, cwd) => {
     if (args.at(-1) === "ver") return "\r\nMicrosoft Windows [Version 10.0.20348.2700]\r\n";
-    if (args.at(-1) !== "chcp 65001>nul&dir /b /on /ad-s&echo /&dir /b /on /a-d-s") throw new Error(`cmd ${args}`);
+    if (args.at(-1) !== "%SystemRoot%\\System32\\chcp.com 65001>nul&dir /b /on /ad-s&echo /&dir /b /on /a-d-s") throw new Error(`cmd ${args}`);
     const all = readdirSync(cwd, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
     return [...all.filter((x) => x.isDirectory()), { name: "/" }, ...all.filter((x) => !x.isDirectory())].map((x) => `${x.name}\r\n`).join("");
   },
@@ -93,6 +104,7 @@ globalThis.H = {
   checking: () => false, layoutOptions: () => ({}), settings: () => ({}), window: () => ({ platform: "windows" }), props: () => ({ overlay: "o" }), theme: () => ({ foreground: "#ffffff" }),
   home: () => HOME, appHome: () => `${HOME}\\.herdr-app-dactyl`, layout: () => ({}), machines: () => [], agents: () => [], keys: () => [],
   readTextFile: async (path) => {
+    if (world.denied && path.startsWith(world.denied)) throw new Error("Access is denied. (os error 5)");
     const at = here(path);
     if (!existsSync(at)) return null;
     if (!statSync(at).isFile()) throw new Error("Not a regular file");
@@ -179,6 +191,19 @@ for (const args of [["init", "-q"], ["add", "docs", "src"], ["commit", "-qm", "o
 view = await open(Go, "path");
 eq("insert path in a repository", [view.rows().map((r) => r.e.title).sort(), (await ask(view, "src/ma"))[0]], [["R&D\\one.txt", "a\\b\\c\\d\\e.txt", "docs\\a b.txt", "node_modules\\x.js", "src\\main.rs"], "src\\main.rs"]);
 
+put("C:\\work\\shop\\caf\u00e9 & %PATH%.txt");
+world.program = "cmd";
+at("C:\\work\\shop");
+view = await open(Go, "path");
+eq("a name with other letters is itself", await ask(view, "caf"), ["caf\u00e9 & %PATH%.txt"]);
+world.clipboard = null;
+view.runAt(0, cx);
+await settle();
+eq("and cmd does not get its %PATH%", [world.clipboard, world.told.at(-1)?.title], [null, "Path not typed"]);
+rmSync(here("C:\\work\\shop\\caf\u00e9 & %PATH%.txt"));
+world.program = "powershell";
+at("C:\\work\\shop");
+
 view = await open(List);
 eq("the worktrees", view.rows().map((r) => [r.title, view.detail(r)]), [["main", "3 changes, Here"]]);
 view.go({ kind: "add", title: "fix/one", branch: { name: "fix/one", from: null, fresh: true } }, cx);
@@ -192,6 +217,12 @@ eq("it is listed, open", view.rows().map((r) => [r.title, view.detail(r)]), [["m
 view.runAt(1, cx);
 eq("and its session is shown", world.done.at(-1), ["space.select", { id: "s2" }]);
 const rename = async (name) => { view.act.input.set_value(name); view.finishRename(cx); await settle(); };
+world.denied = "C:\\work\\shop.worktrees\\ten";
+view.rename(1, cx);
+await rename("ten");
+check("so does one that cannot be looked at", /already a folder/.test(view.problem), view.problem);
+world.denied = null;
+view.refuse("", cx);
 put("C:\\work\\shop.worktrees\\two\\x");
 view.rename(1, cx);
 await rename("two");
@@ -216,6 +247,29 @@ view.remove(1, cx);
 await settle();
 eq("a change made since stops the deletion, and the session stays", [view.problem, world.live, existsSync(here(three))], ["It has changes that are not committed", ["t1", "t2"], true]);
 rmSync(here(`${three}\\new.txt`));
+const inThree = (...args) => { const r = spawnSync("git", args, { cwd: here(three), encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stderr); return r.stdout.trim(); };
+const refusedFor = async (name, says, before, after) => {
+  view = await open(List);
+  view.remove(1, cx);
+  await settle();
+  before();
+  view.remove(1, cx);
+  await settle();
+  after();
+  eq(`${name}: git is not started to delete, and the session stays`, [view.problem, world.live, existsSync(here(three)), world.ran.some(([, args]) => args.includes("remove"))], [says, ["t1", "t2"], true, false]);
+};
+await refusedFor("locked since", "This worktree is locked", () => G("worktree", "lock", here(three)), () => G("worktree", "unlock", here(three)));
+await refusedFor("a folder that cannot be read", "Its folder cannot be read", () => { world.denied = three; }, () => { world.denied = null; });
+const link = here(`${three}\\.git`);
+const linked = readFileSync(link);
+await refusedFor("a folder that is another repository by now", "Its folder is no longer this worktree", () => { rmSync(link); inThree("init", "-q"); }, () => { rmSync(link, { recursive: true }); writeFileSync(link, linked); });
+const SUB = "It has submodules, and git cannot move or delete a worktree with those";
+const modules = join(inThree("rev-parse", "--absolute-git-dir"), "modules");
+await refusedFor("the submodules git keeps for it", SUB, () => mkdirSync(modules), () => rmSync(modules, { recursive: true }));
+inThree("update-index", "--add", "--cacheinfo", `160000,${inThree("rev-parse", "HEAD")},docs/caf\u00e9`);
+inThree("commit", "-qm", "a submodule");
+put(`${three}\\docs\\caf\u00e9\\.git`, "gitdir: nowhere");
+await refusedFor("a submodule that is there", SUB, () => {}, () => rmSync(here(`${three}\\docs\\caf\u00e9\\.git`)));
 view = await open(List);
 view.remove(1, cx);
 await settle();
@@ -236,6 +290,9 @@ const { openOutside } = await list("dactyl-desktop.js");
 const started = async (target) => { world.ran = []; await openOutside(target); return world.ran.at(-1).slice(0, 2).flat(); };
 eq("a link", await started("https://example.com/a?b=c&d"), ["rundll32", "url.dll,FileProtocolHandler", "https://example.com/a?b=c&d"]);
 eq("a folder is opened, a file is shown in its own", [await started("C:\\work\\shop\\docs"), await started("file:///C:/work/shop/docs/a%20b.txt")], [["explorer", "C:\\work\\shop\\docs"], ["explorer", "/select,", "C:\\work\\shop\\docs\\a b.txt"]]);
+put("C:\\work\\it's, two\\a,b.txt");
+eq("explorer gets quotes around a comma", [(await started("C:\\work\\it's, two\\"))[3], (await started("C:\\work\\it's, two\\a,b.txt"))[3]],
+  ["Start-Process ($env:SystemRoot + '\\explorer.exe') ('' + [char]34 + 'C:\\work\\it''s, two' + [char]34)", "Start-Process ($env:SystemRoot + '\\explorer.exe') ('/select,' + [char]34 + 'C:\\work\\it''s, two\\a,b.txt' + [char]34)"]);
 eq("nothing else is", await Promise.all(["file://nas/x", "ms-settings:about", "calc.exe"].map((t) => openOutside(t).then(() => "opened", () => "no"))), ["no", "no", "no"]);
 eq("a program's name", await programName(4711), "dactyl-core");
 const { windowsReduced } = await list("dactyl-motion.js");

@@ -33,6 +33,7 @@ PAINT = '$e = [char]27; while ($true) { [Console]::Write("${e}[48;2;255;0;170m${
 # one: it types what try.json has, writes the rows to tried.json, and then chooses one of them or deletes it
 TRIED = r"""
 import * as herdr from "herdr";
+import { openOutside } from "./dactyl-desktop.js";
 async function tried(view, cx) {
   const ask = JSON.parse((await herdr.readTextFile(`${herdr.appHome()}/try.json`)) ?? "{}");
   const out = { ready: Date.now() - view.began, state: view.state ?? "" };
@@ -44,6 +45,7 @@ async function tried(view, cx) {
     while (view.typed?.() && !view.listed.has(view.typed().dir)) await cx.sleep(5);
     out.listed = Date.now() - began;
   }
+  if (ask.open) await openOutside(ask.open);
   out.rows = view.rows().map((r) => (r.e ? r.e.title : `${r.title}: ${view.detail(r)}`));
   cx.notify();
   await herdr.writeTextFile(`${herdr.appHome()}/tried.json`, JSON.stringify(out), null);
@@ -56,6 +58,19 @@ async function tried(view, cx) {
   }
   await herdr.writeTextFile(`${herdr.appHome()}/removed.json`, JSON.stringify([view.problem, ...view.rows().map((r) => r.title)]), null);
 }
+"""
+# leaves a file beside itself that says it ran
+PLANTED = r"""
+using System.IO; using System.Reflection;
+class P { static void Main() { string me = Assembly.GetExecutingAssembly().Location; File.WriteAllText(Path.Combine(Path.GetDirectoryName(me), "ran-" + Path.GetFileName(me) + ".txt"), ""); } }
+"""
+# the folders explorer has open, and what is selected in them
+OPEN = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$open = @((New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.Document.Folder })
+ConvertTo-Json -Compress @{ open = @($open | ForEach-Object { @{ folder = $_.Document.Folder.Self.Path; selected = @($_.Document.SelectedItems() | ForEach-Object { $_.Path }) } }) } -Depth 5
+if ($env:CLOSE_THEM) { $open | ForEach-Object { $_.Quit() } }
+exit 0
 """
 # whether windows has its animation effects on, asked of windows and not of the registry
 MOTION = r"""
@@ -626,9 +641,86 @@ def window(p, host, new, old):
             check("Enter types it, quoted", until(lambda: quoted in p.dcore("read", terminal), 20), p.dcore("read", terminal))
             p.shot("inserted.png")
             p.dcore("keys", terminal, "ctrl+c")
+        with step(p, "programs in a listed folder"):
+            other = p.root / "other"
+            (other / "docs").mkdir(parents=True)
+            (other / "docs/caf\u00e9.txt").write_text("")
+            for args in ("init", "-q", other), ("-C", other, "add", "docs"):
+                code, said = p.run("git", *args)
+                check(f"git {args[0] if args[0] != '-C' else args[2]}", code == 0, said)
+            (p.folder / "planted.cs").write_text(PLANTED)
+            code, said = p.run(standins.CSC, "/nologo", f"/out:{p.folder / 'planted.exe'}", p.folder / "planted.cs")
+            check("the program to plant is made", code == 0, said)
+            for name in "chcp", "git", "cmd", "zoxide":
+                shutil.copy(p.folder / "planted.exe", other / f"{name}.exe")
+            for name in "chcp", "git", "dir", "echo":
+                (other / f"{name}.bat").write_text('@echo ran>"%~dp0ran-%~nx0.txt"\n')
+            ran = lambda: sorted(f.name for f in other.glob("ran-*"))
+            for name in "git.exe", "chcp.bat":
+                subprocess.run([str(other / name)], env=p.env, cwd=p.elsewhere, stdout=subprocess.DEVNULL, timeout=30)
+            subprocess.run("cmd /d /s /c \"chcp 65001>nul\"", env=p.env, cwd=other, stdout=subprocess.DEVNULL, timeout=30)
+            check("they say so when they run, and cmd runs one of its folder", {"ran-git.exe.txt", "ran-chcp.bat.txt", "ran-chcp.exe.txt"} <= set(ran()), ran())
+            for f in other.glob("ran-*"):
+                f.unlink()
+            p.dcore("send", terminal, f"Set-Location '{other}'; Clear-Host")
+            time.sleep(3)
+            got = p.tries("dactyl-topbar.go_dir")
+            check("go to directory lists the folder", got["rows"][:1] == ["~\\other"] and "~\\other\\docs" in got["rows"], got)
+            p.app("do", "overlay.close")
+            got = p.tries("dactyl-topbar.go_dir", query="~\\other\\")
+            check("and when it is typed", "docs\\" in got["rows"], got)
+            p.app("do", "overlay.close")
+            got = p.tries("dactyl-topbar.insert_path")
+            check("insert path lists it, with a name that has other letters", {"docs\\caf\u00e9.txt", "git.exe", "chcp.bat"} <= set(got["rows"]), got)
+            p.app("do", "overlay.close")
+            got = p.tries("dactyl-topbar.worktrees")
+            check("so do the worktrees", got["state"] == "" and len(got["rows"]) == 1, got)
+            p.app("do", "overlay.close")
+            check("none of its programs ran", not ran(), ran())
+            p.dcore("send", terminal, f"Set-Location '{p.project}'; Clear-Host")
+            time.sleep(2)
+        with step(p, "files shown in explorer"):
+            files = p.root / "files"
+            for f in "plain.txt", "a,b.txt", "c,d/e.txt", "f, g/h,i.txt":
+                (files / f).parent.mkdir(parents=True, exist_ok=True)
+                (files / f).write_text("")
+
+            def right(seen, folder, file=None):
+                return any(x["folder"].lower() == str(folder).lower() and (not file or str(file).lower() in [y.lower() for y in x["selected"]]) for x in seen)
+
+            def opened(**env):
+                return json.loads(p.powershell(OPEN, **env).strip().splitlines()[0])["open"]
+
+            def shown_by(start, folder, file=None):
+                """what explorer has open once that is right, or after some seconds"""
+                start()
+                until(lambda: right(opened(), folder, file), 15, 1)
+                return opened(CLOSE_THEM="1")
+
+            def through_window(target):
+                p.tries("dactyl-topbar.go_dir", open=str(target))
+                p.app("do", "overlay.close")
+
+            seen = shown_by(lambda: through_window(files / "plain.txt"), files, files / "plain.txt")
+            if right(seen, files):
+                check("a file is selected in its folder", right(seen, files, files / "plain.txt"), seen)
+                comma = files / "a,b.txt"
+                direct = shown_by(lambda: subprocess.Popen(["explorer", "/select,", str(comma)], env=p.env), files, comma)
+                note(f"explorer /select, with a comma in the name and no quotes: {'right' if right(direct, files, comma) else json.dumps(direct)}")
+                seen = shown_by(lambda: through_window(comma), files, comma)
+                check("so is one with a comma in its name", right(seen, files, comma), seen)
+                seen = shown_by(lambda: through_window(files / "f, g/h,i.txt"), files / "f, g", files / "f, g/h,i.txt")
+                check("and one with a comma and a space in its folder's", right(seen, files / "f, g", files / "f, g/h,i.txt"), seen)
+                seen = shown_by(lambda: through_window(files / "c,d"), files / "c,d")
+                check("a folder with a comma is opened", right(seen, files / "c,d"), seen)
+            else:
+                note(f"explorer does not tell what it shows on this machine: {json.dumps(seen)}")
         with step(p, "worktrees"):
             code, said = p.run("git", "-C", p.project, "worktree", "add", "-q", "-b", "fix/login", p.root / "dactyl.worktrees/fix-login")
             check("git makes one", code == 0, said)
+            drive = p.project.drive
+            code, said = p.run("git", "-c", "safe.directory=*", "-C", f"\\\\localhost\\{drive[0]}${str(p.project)[len(drive):]}", "worktree", "list", "--porcelain")
+            note(f"git writes a network folder as {re.sub(re.escape(p.folder.name), '...', said.splitlines()[0]) if said else code}")
             got = p.tries("dactyl-topbar.worktrees")
             note(f"the worktrees are listed after {got['ready']} ms")
             check("both are listed, with what changed", got["state"] == "" and got["rows"] == ["main: 1 change, Here", "fix/login: "], got)
