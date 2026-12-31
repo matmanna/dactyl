@@ -2498,7 +2498,7 @@
       "name": "Apache-2.0"
     },
     "title": "dactyl-core",
-    "version": "0.1.27"
+    "version": "0.1.28"
   },
   "methods": [
     {
@@ -4052,12 +4052,12 @@
           }
         },
         {
-          "description": "Join passively. With no leader, take control only if the grid matches or has never been set.",
+          "description": "Join passively. With no leader, take control if the grid matches or has never been set, or once\nthe last leader is not expected back: 3 s after its connection was lost, half a second after it\nclosed its view, at once for the client that closed it. Also take it from a viewer that got it\nwithout typing, taking focus or sending a resize, if that is on the same connection or this client\nclosed the leading view less than half a second ago. A new size in a viewer's facts is no such\nactivity.",
           "name": "resumed",
           "required": false,
           "schema": {
             "default": false,
-            "description": "Join passively. With no leader, take control only if the grid matches or has never been set.",
+            "description": "Join passively. With no leader, take control if the grid matches or has never been set, or once\nthe last leader is not expected back: 3 s after its connection was lost, half a second after it\nclosed its view, at once for the client that closed it. Also take it from a viewer that got it\nwithout typing, taking focus or sending a resize, if that is on the same connection or this client\nclosed the leading view less than half a second ago. A new size in a viewer's facts is no such\nactivity.",
             "type": "boolean"
           }
         },
