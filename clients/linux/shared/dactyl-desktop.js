@@ -1,7 +1,7 @@
 // what the window asks of the desktop
 import { exec, window, appHome } from "herdr";
 import { onWindows, kindOf } from "./dactyl-host.js";
-import { native, windowsPath } from "./dactyl-paths.js";
+import { native, windowsPath, windowsQuote } from "./dactyl-paths.js";
 
 export const onMac = () => window()?.platform === "macos";
 
@@ -30,7 +30,11 @@ async function openOnWindows(target) {
   if (/^(https?|mailto):/i.test(target)) return exec("rundll32", ["url.dll,FileProtocolHandler", target]);
   const path = native(pathOf(target).replace(/^\/(?=[A-Za-z]:)/, ""));
   if (!windowsPath(path)) throw new Error(`Cannot open ${target}`);
-  return exec("explorer", (await kindOf(path)) === "folder" ? [path] : ["/select,", path]);
+  const folder = (await kindOf(path)) === "folder";
+  if (!path.includes(",")) return exec("explorer", folder ? [path] : ["/select,", path]);
+  // explorer ends a path at a comma without quotes, and exec writes quotes only around a space
+  const words = `'${folder ? "" : "/select,"}' + [char]34 + ${windowsQuote(path.replace(/\\$/, ""), "powershell")} + [char]34`;
+  return exec("powershell", ["-NoProfile", "-Command", `Start-Process ($env:SystemRoot + '\\explorer.exe') (${words})`]);
 }
 
 // a link, a file or a folder, with the program the person uses for it
