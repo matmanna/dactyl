@@ -14,7 +14,7 @@ const NAME = "Welcome";
 const RUN = "dactyl.welcome.run";
 // true while the page is open, so that the next start knows it was left in the middle
 const OPEN = "dactyl.welcome.open";
-const LONGEST = 6000;
+export const LONGEST = 6000;
 
 let greeted = false;
 

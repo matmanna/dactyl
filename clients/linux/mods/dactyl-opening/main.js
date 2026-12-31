@@ -17,6 +17,7 @@ const paint = (path, color) => globalThis.window.paint_path(path, color).absolut
 
 export default class DactylOpening extends View {
   init(_props, cx) {
+    this.overlay = props()?.overlay;
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.t = 0;
@@ -86,7 +87,7 @@ export default class DactylOpening extends View {
     cx.notify();
     cx.timer.after(50, () => {
       setShared(LAND, null);
-      closeOverlay(props()?.overlay);
+      closeOverlay(this.overlay);
     });
   }
 

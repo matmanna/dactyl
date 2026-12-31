@@ -9,7 +9,7 @@ import { reduced } from "./dactyl-motion.js";
 import { behind } from "./dactyl-repeat.js";
 import { indicator } from "./dactyl-status.js";
 import { shownTheme, storedThemes, wear } from "./dactyl-wear.js";
-import { WELCOME, LAND, filming, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
+import { WELCOME, FILM, LAND, LONGEST, filming, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
 import { sourcesOf, ready, away, summaryOf, planOf, progressOf, chosen } from "./bring.js";
 import { cardsOf, nameOf, REX } from "./cards.js";
 
@@ -503,6 +503,7 @@ export default class DactylWelcome extends View {
   followFilm(cx, at) {
     const film = filming();
     if (!film) {
+      if (shared(FILM)) cx.timer.after(0, () => setShared(FILM, null));
       // the keyboard was the opening's
       if (this.told) cx.timer.after(80, () => this.handle.focus());
       this.told = false;
@@ -513,9 +514,11 @@ export default class DactylWelcome extends View {
       cx.timer.after(0, () => setShared(LAND, { top: at.top, size: at.icon }));
     }
     const since = film.shrink ? Date.now() - film.shrink : -1;
-    const wait = !film.shrink ? 4000 : since < TITLE_AT ? TITLE_AT - since : since < ROWS_AT ? ROWS_AT - since : 1000;
-    if (this.waits !== `${film.shrink} ${wait > 1000 ? 0 : since < TITLE_AT ? 1 : since < ROWS_AT ? 2 : 3}`) {
-      this.waits = `${film.shrink} ${wait > 1000 ? 0 : since < TITLE_AT ? 1 : since < ROWS_AT ? 2 : 3}`;
+    const stage = since < 0 ? 0 : since < TITLE_AT ? 1 : since < ROWS_AT ? 2 : 3;
+    if (this.stage !== `${film.at} ${stage}`) {
+      this.stage = `${film.at} ${stage}`;
+      // an opening that stopped half way is over after a while
+      const wait = stage === 1 ? TITLE_AT - since : stage === 2 ? ROWS_AT - since : film.at + LONGEST - Date.now();
       cx.timer.after(wait + 1, (cx) => cx.notify());
     }
     return { icon: false, title: since >= TITLE_AT, rows: since >= ROWS_AT };
