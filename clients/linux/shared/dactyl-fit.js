@@ -27,9 +27,9 @@ export const fitRows = (rows, height, around) => Math.max(1, Math.floor(fitHeigh
 export const fitDialog = (card, width, height) => div().size_full().flex().items_center().justify_center()
   .child(card.w(fitWidth(width)).h(Math.min(height, room().height - 2 * EDGE)));
 
-// what the bar has room for. the palette has the commands of the buttons it leaves out
-export function barRoom(width, buttons) {
-  const free = width - (buttons ? 108 : 0);
+// what the bar has room for beside this many window buttons. the palette has the commands of the buttons it leaves out
+export function barRoom(width, buttons = 0) {
+  const free = width - buttons * 36;
   return { names: free >= 440, more: free >= 300, tabs: free >= 180 };
 }
 

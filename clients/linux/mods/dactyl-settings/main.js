@@ -27,6 +27,7 @@ import { blocks, loadBlocks } from "./dactyl-blockopen.js";
 import { plugins, unread } from "./dactyl-plugins.js";
 import { TILE, SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, fitted, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
+import { bindTabs, onTab, tabKey, ringed, wrapped } from "./dactyl-tabs.js";
 
 const UNREAD_MS = 1000;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
@@ -68,6 +69,7 @@ export default class DactylSettings extends View {
     this.scroller = ScrollHandle.new();
     this.elastic = new Elastic(this.scroller);
     this.handle = cx.focus_handle();
+    bindTabs(cx);
     this.input = newField(cx, { placeholder: "Search settings" });
     this.input.on("change", (_e, cx) => this.typed(cx));
     this.input.on("submit", (_e, cx) => this.enter(cx));
@@ -515,7 +517,10 @@ export default class DactylSettings extends View {
       else this.dismiss();
     } else if (k === "down") this.select(cx, this.sel + 1, rows.length);
     else if (k === "up") this.select(cx, this.sel - 1, rows.length);
-    else if (k === "tab") this.select(cx, this.sel + (mods.shift ? -1 : 1), rows.length);
+    else if (k === "tab") {
+      const to = this.sel + (mods.shift ? -1 : 1);
+      this.select(cx, this.block?.sheet && !this.pick ? to : wrapped(to, rows.length), rows.length);
+    }
     else if ((k === "pageup" || k === "pagedown") && !this.pick) {
       this.go(cx, turned(this.sections().map(([id]) => id), this.section, k === "pageup" ? -1 : 1, true));
     } else if (this.sel >= 0 && this.handle.is_focused() && (k === "left" || k === "right")) {
@@ -583,7 +588,7 @@ export default class DactylSettings extends View {
   preview(t, item, cursor) {
     const c = item.colors;
     const dot = (color) => div().size(6).rounded_full().flex_none().bg(color);
-    return v_flex().id(`theme-${item.name}`).w(TILE).flex_none().p(4).gap(4).items_center().rounded(8)
+    return ringed(v_flex().id(`theme-${item.name}`), cursor, t).w(TILE).flex_none().p(4).gap(4).items_center().rounded(8)
       .when(cursor, (e) => e.bg(t.hover)).hover((s) => s.bg(t.hover))
       .on_click(() => wear({ pick: item.name }))
       .child(v_flex().w_full().h(44).rounded(7).overflow_hidden().bg(c.background)
@@ -614,7 +619,7 @@ export default class DactylSettings extends View {
     return v_flex().id(`row-${row.id}`).flex_none().w_full().px(12)
       .when(Boolean(row.head), (e) => e.child(div().px(12).pt(i ? 18 : 6).pb(4).text_size(13).font_medium().text_color(t.muted).child(row.head)))
       .when(Boolean(row.about), (e) => e.child(div().px(12).pb(4).text_size(12).text_color(t.muted).child(row.about)))
-      .child(h_flex().id(`hit-${row.id}`).w_full().min_h(choice ? 34 : 52).py(choice ? 4 : 10).px(12).gap(16).items_center().flex_wrap().rounded(8)
+      .child(ringed(h_flex().id(`hit-${row.id}`), chosen, t).w_full().min_h(choice ? 34 : 52).py(choice ? 4 : 10).px(12).gap(16).items_center().flex_wrap().rounded(8)
         .when(chosen, (e) => e.bg(t.hover))
         .when(choice, (e) => e.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.act(cx, row)))
         .child(v_flex().flex_1().min_w(150).gap(2)
@@ -704,8 +709,8 @@ export default class DactylSettings extends View {
       .child(side)
       .child(body);
     this.cut = false;
-    return this.keys.capture(div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle), cx)
+    return onTab(div().size_full(), (by, cx) => this.key(tabKey(by), cx)).child(this.keys.capture(div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle), cx)
       .on_key_down((e, cx) => this.key(e, cx))
-      .child(card);
+      .child(card));
   }
 }

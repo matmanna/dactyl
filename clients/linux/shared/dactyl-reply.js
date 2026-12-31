@@ -4,6 +4,7 @@ import { run, panes, shared, checking } from "herdr";
 import { dactylWith, onCore, lastLine } from "./dactyl-command.js";
 import { newField } from "./dactyl-field.js";
 import { answer, promptOf, replyTo } from "./dactyl-prompt.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 
 export const ASKED = "dactyl.activity.keys";
 const CONTEXT = "DactylReply";
@@ -40,6 +41,7 @@ export class Replies {
     this.after = null;
     this.can = false;
     if (checking()) return;
+    bindTabs(cx);
     // without a binding of its own, escape in the field closes the popup it is in
     cx.bind_keys([{ keystroke: "enter", action: SEND, context: FIELD }, { keystroke: "escape", action: CANCEL, context: FIELD }]);
     cx.spawn(async (cx) => {
@@ -240,7 +242,7 @@ export class Replies {
 
   // the list, with its keys
   attach(el) {
-    return el.track_focus(this.handle).key_context(CONTEXT)
+    return onTab(el, (by) => { if (!this.open) this.move(by); }, CONTEXT).track_focus(this.handle)
       .on_action(SEND, (_e, cx) => { cx.stop_propagation(); this.send(cx); })
       .on_action(CANCEL, (_e, cx) => { cx.stop_propagation(); this.stop(cx); })
       .on_key_down((e, cx) => this.key(e, cx));

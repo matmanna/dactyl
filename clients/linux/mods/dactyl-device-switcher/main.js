@@ -9,6 +9,7 @@ import { shortcut } from "./dactyl-shortcut.js";
 import { agentStates, mostUrgent, lineOf, rowMark, aboveBar, thisComputer } from "./dactyl-status.js";
 import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
 import { Appear, MENU } from "./dactyl-motion.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { eachOnce, listComing } from "./dactyl-bar.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
@@ -33,6 +34,7 @@ export default class DactylDeviceSwitcher extends View {
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = this.query.trim() ? 0 : null; cx.notify(); });
     this.input.on("submit", () => this.picks[this.sel]?.go());
     this.input.focus();
+    bindTabs(cx);
     cx.timer.after(60, () => this.input.focus());
     this.overlay = props()?.overlay;
     popupOpened("dactyl-device-switcher", this.overlay);
@@ -66,7 +68,7 @@ export default class DactylDeviceSwitcher extends View {
   }
 
   render(cx) {
-    return aboveBar(this.panel(cx))
+    return onTab(aboveBar(this.panel(cx)), (by, cx) => this.move(by, cx))
       .on_key_down((e, cx) => {
         if (e.key === "down") this.move(1, cx);
         else if (e.key === "up") this.move(-1, cx);

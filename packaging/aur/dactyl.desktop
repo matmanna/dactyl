@@ -2,8 +2,17 @@
 Type=Application
 Name=Dactyl
 GenericName=Terminal for coding agents
-Exec=/usr/bin/dactyl-app
+Exec=/usr/bin/dactyl-app %f
 Icon=dactyl
 Terminal=false
 Categories=Development;System;TerminalEmulator;
 StartupWMClass=Dactyl
+Actions=new-session;settings;
+
+[Desktop Action new-session]
+Name=New session
+Exec=/usr/bin/dactyl-app --new-session
+
+[Desktop Action settings]
+Name=Settings
+Exec=/usr/bin/dactyl-app --settings

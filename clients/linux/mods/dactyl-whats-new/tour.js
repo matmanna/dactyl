@@ -6,6 +6,7 @@ import { Appear, reduced } from "./dactyl-motion.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
+import { bindTabs, onTab, tabKey } from "./dactyl-tabs.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { versions, notesOf, markSeen, settingPath } from "./dactyl-news.js";
 import { openSettings } from "./dactyl-open-settings.js";
@@ -47,6 +48,7 @@ export class Tour {
     this.narrow = false;
     this.handle = cx.focus_handle();
     this.handle.focus();
+    bindTabs(cx);
     cx.spawn(async (cx) => {
       const notes = (await Promise.all((await versions()).map((v) => notesOf(v).catch(() => null)))).filter(Boolean);
       this.version = notes[0]?.version;
@@ -190,7 +192,7 @@ export class Tour {
         if (narrow !== this.narrow) { this.narrow = narrow; cx.notify(); }
       })
       .children(page && !this.narrow ? [this.rail(t), body] : [body]);
-    return div().id("dactyl-whats-new").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle)
+    return onTab(div().id("dactyl-whats-new"), (by, cx) => this.key(tabKey(by), cx)).size_full().flex().items_center().justify_center().p(16).track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(card);
   }

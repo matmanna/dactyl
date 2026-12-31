@@ -28,6 +28,8 @@ const context = () => {
     notified: 0,
     notify() { use(); cx.notified++; },
     stop_propagation() {},
+    bind_keys() {},
+    focus_handle: () => ({ focus() {} }),
     spawn(fn) { use(); const own = context(); own.notify = () => own.notified++; tasks.push(Promise.resolve(fn(own)).then(() => own)); },
     end() { live = false; },
   };
@@ -35,6 +37,25 @@ const context = () => {
 };
 
 const Ports = (await load("main.js")).default;
+
+const ringed = new Ports();
+ringed.init({}, context());
+Object.assign(globalThis.H, { theme: () => ({ select: "#0055FF" }), settings: () => ({}) });
+const row = (port) => ({ port, terminal: "t", reach: "loopback" });
+const ring = () => {
+  const found = [];
+  const walk = (el) => { if (el?.calls?.some((c) => c[0] === "border_color" && c[1] === "#0055FF")) found.push(el.calls.find((c) => c[0] === "id")[1]); [el?.kids ?? []].flat(9).forEach(walk); };
+  walk(ringed.render());
+  return found;
+};
+ringed.rows = [row(5173)];
+ring();
+ringed.stops.step(1);
+eq("tab goes to a port's button", ring(), ["pt-t-5173-open"]);
+ringed.rows = [row(3000), row(5173)];
+eq("and stays on it when a port appears above", [ring(), ringed.stops.at], [["pt-t-5173-open"], 2]);
+ringed.rows = [row(3000)];
+eq("the ring goes when its port does", [ring(), ringed.stops.at], [[], -1]);
 
 const view = new Ports();
 view.init({}, context());

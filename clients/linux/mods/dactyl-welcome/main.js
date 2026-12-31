@@ -4,6 +4,7 @@ import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layo
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { reduced } from "./dactyl-motion.js";
+import { bindTabs, onTab, ringed } from "./dactyl-tabs.js";
 import { wear } from "./dactyl-wear.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { dialogButton } from "./dactyl-button.js";
@@ -25,6 +26,8 @@ const SIDEBAR = [["hidden", "Hidden"], ["left", "Left"], ["right", "Right"]];
 const BAR = [["top", "Top"], ["bottom", "Bottom"]];
 const WINDOW = [["solid", "Solid"], ["glass", "Glass"]];
 const GAPS = [["off", "Together"], ["8", "Spaced"]];
+// where tab goes: the looks, each choice under them, then the button
+const ROWS = ["looks", "sidebar", "bar", "window", "pane_gaps", "start"];
 
 const ICON = 72;
 const STAGE = 104;
@@ -91,6 +94,8 @@ export default class DactylWelcome extends View {
     });
     this.handle = cx.focus_handle();
     this.handle.focus();
+    this.row = -1;
+    bindTabs(cx);
   }
 
   close() {
@@ -205,6 +210,16 @@ export default class DactylWelcome extends View {
     });
   }
 
+  // left and right, on the row tab is at or on the looks
+  change(by, v, cx) {
+    const lists = { sidebar: [SIDEBAR, v.side], bar: [BAR, v.bar], window: [WINDOW, v.glass ? "glass" : "solid"], pane_gaps: [GAPS, v.gaps === "off" ? "off" : "8"] };
+    const key = ROWS[this.row] ?? "looks";
+    if (key === "looks") return this.wear((Math.max(0, v.at) + by + LOOKS.length) % LOOKS.length, cx);
+    if (!lists[key]) return;
+    const [list, now] = lists[key];
+    this.pick(key, list[(list.findIndex(([value]) => value === now) + by + list.length) % list.length][0], cx);
+  }
+
   current(all) {
     if (this.look) return LOOKS.findIndex((l) => l.id === this.look);
     if (!settings()?.appearance) return 0;
@@ -242,7 +257,7 @@ export default class DactylWelcome extends View {
 
   segments(t, key, list, now) {
     const wash = /^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? `${t.foreground.slice(0, 7)}1A` : t.selected;
-    return h_flex().flex_none().p(2).gap(2).rounded(9).border(1).border_color(t.border)
+    return h_flex().flex_none().p(2).gap(2).rounded(9).border(1).border_color(ROWS[this.row] === key ? t.select ?? t.accent : t.border)
       .children(list.map(([value, label]) =>
         div().id(`welcome-${key}-${value}`).h(24).px(10).flex().items_center().rounded(7).text_size(12)
           .text_color(value === now ? t.foreground : t.muted)
@@ -267,10 +282,10 @@ export default class DactylWelcome extends View {
     const looks = LOOKS.map((l, i) => this.tile(t, `look-${l.id}`, l.label, i === v.at,
       l.other ? h_flex().size_full().child(half(l.theme)).child(half(l.other, { side: "right" })) : this.picture(colors(l.theme)),
       (cx) => this.wear(i, cx), i));
-    const start = dialogButton(t, "welcome-start", spaces().length === 0 ? "Open a terminal" : "Done", { key: "Enter", strong: true })
+    const start = dialogButton(t, "welcome-start", spaces().length === 0 ? "Open a terminal" : "Done", { key: "Enter", strong: true, ring: ROWS[this.row] === "start" })
       .on_click((_e, cx) => this.start(cx));
     const rows = v_flex().w_full().gap(16)
-      .child(h_flex().w_full().gap(10).children(looks))
+      .child(ringed(h_flex().w_full().gap(10).children(looks), ROWS[this.row] === "looks", t).p(4).rounded(12))
       .child(v_flex().w_full()
         .child(this.option(t, "Sidebar", "sidebar", SIDEBAR, v.side))
         .child(this.option(t, "Tab bar", "bar", BAR, v.bar))
@@ -299,12 +314,11 @@ export default class DactylWelcome extends View {
     const veil = ease(div().id("welcome-veil").absolute().inset_0().bg(chrome.length > 7 ? "#00000000" : chrome)
       .opacity(this.veil ? 1 : 0), "opacity", this.veil ? DIP : DISSOLVE)
       .child(div().absolute().inset_0().bg("#000000").opacity(chrome.length > 7 ? 0 : SCRIM));
-    return div().id("welcome-window").relative().size_full().track_focus(this.handle)
+    return onTab(div().id("welcome-window"), (by) => { this.row = this.row < 0 && by < 0 ? ROWS.length - 1 : (this.row + by + ROWS.length) % ROWS.length; }).relative().size_full().track_focus(this.handle)
       .on_key_down((e, cx) => {
-        const from = Math.max(0, at);
-        if (e.key === "right" || e.key === "tab") this.wear((from + 1) % LOOKS.length, cx);
-        else if (e.key === "left") this.wear((from + LOOKS.length - 1) % LOOKS.length, cx);
-        else if (e.key === "enter") this.start(cx);
+        const by = { right: 1, left: -1 }[e.key];
+        if (by) this.change(by, v, cx);
+        else if (e.key === "enter" || (e.key === "space" && ROWS[this.row] === "start")) this.start(cx);
         else if (e.key === "escape") this.leave(cx);
         else return;
         cx.stop_propagation();

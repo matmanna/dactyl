@@ -24,6 +24,7 @@ import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { REVEALS } from "./dactyl-reveal.js";
 import { COMMANDS, HIDDEN, SECTION_TOPICS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { shortReason, restartable } from "./dactyl-blocks.js";
@@ -524,9 +525,10 @@ export default class DactylPalette extends View {
     this.input = newField(cx, { placeholder: "Search commands, sessions and settings", value: this.query });
     if (this.query) this.input.set_selected_range({ start: this.query.length, end: this.query.length });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
-    // shift or ctrl with enter asks for the row's options. the input keeps tab to itself
+    // shift or ctrl with enter asks for the row's options
     this.input.on("submit", (e, cx) => { if (!((e?.shift || e?.secondary) && this.optionsAt(this.sel))) this.runAt(this.sel, cx); });
     this.input.focus();
+    bindTabs(cx);
     if (this.query && start.group) {
       this.sel = Math.max(0, this.rows().findIndex((r) => r.head === start.group));
       this.scroll = Infinity;
@@ -692,7 +694,7 @@ export default class DactylPalette extends View {
       while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + listH) this.sel--;
     };
     const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;
-    return this.appear.on(v_flex().id("dactyl-palette")).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(v_flex().id("dactyl-palette")), (by) => { if (rows.length) this.sel = (this.sel + by + rows.length) % rows.length; }).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;

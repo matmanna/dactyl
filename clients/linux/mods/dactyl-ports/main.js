@@ -9,6 +9,7 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { LIST, STOP, TAKEN, CORE, parseListing, sessionPorts, hostFor, serverArgument, plainTarget, pickPort, parseForwards, toMachine, endsOf, stateLine, typedPort, takenPorts, lastLine } from "./ports.js";
 import { Appear, MENU } from "./dactyl-motion.js";
+import { Stops, ringed } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
 import { openInBrowser } from "./dactyl-web.js";
 import { onWindows } from "./dactyl-host.js";
@@ -89,6 +90,9 @@ export default class DactylPorts extends View {
     this.input = newField(cx, { placeholder: "5173" });
     this.input.on("change", (_e, cx) => { this.sendError = ""; cx.notify(); });
     this.input.on("submit", (_e, cx) => cx.spawn((cx) => this.send(cx)));
+    const handle = cx.focus_handle();
+    handle.focus();
+    this.stops = new Stops(cx, handle);
     this.overlay = props()?.overlay;
     popupOpened("dactyl-ports", this.overlay);
     if (checking()) return;
@@ -265,7 +269,9 @@ export default class DactylPorts extends View {
   }
 
   button(t, id, label, action) {
-    return div().id(id).h(24).px(8).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted)
+    this.presses.push(action);
+    this.ids.push(id);
+    return ringed(div().id(id), id === this.on, t).h(24).px(7).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted)
       .hover((s) => s.bg(t.raised).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -342,8 +348,15 @@ export default class DactylPorts extends View {
   }
 
   render() {
-    return aboveBar(this.panel()).on_key_down((e, cx) => {
-      if (e.key !== "escape") return;
+    // rows come and go above the button tab is on
+    this.on = this.ids?.[this.stops.at];
+    this.presses = [];
+    this.ids = [];
+    this.stops.field = session().machine ? this.input : null;
+    const panel = this.panel();
+    this.stops.at = this.ids.indexOf(this.on);
+    return this.stops.on(aboveBar(panel), this.presses).track_focus(this.stops.handle).on_key_down((e, cx) => {
+      if (this.stops.key(e, cx) || e.key !== "escape") return;
       cx.stop_propagation();
       closeOverlay(this.overlay);
     });

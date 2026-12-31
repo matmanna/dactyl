@@ -18,6 +18,7 @@ import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rex
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
 import { wake } from "./dactyl-repeat.js";
+import { windowButtons } from "./dactyl-winbuttons.js";
 import { agentStates, mostUrgent, lineOf, indicator, rowMark, deckMark, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
@@ -199,7 +200,7 @@ export default class DactylStudioSidebar extends View {
   }
 
   menu(kind, target) {
-    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind, target } });
+    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind, target } });
   }
 
   // press, move over another row of the same kind and group, release: reorder. release in place: select
@@ -472,13 +473,16 @@ export default class DactylStudioSidebar extends View {
     this.recency.schedule(cx);
     // the layout pads the sidebar by 10, so a 32 px header centres on the 52 px top bar
     // macos draws its window buttons over the window's top left corner
-    const lights = window()?.platform === "macos" && layoutOptions().sidebar !== "right";
-    const panel = v_flex().id("dactyl-studio").size_full().pt(lights ? 44 : 10).px(12).pb(12).gap(0)
+    const corner = layoutOptions().sidebar !== "right";
+    const lights = window()?.platform === "macos" && corner;
+    const controls = corner ? windowButtons(t, "left") : null;
+    const panel = v_flex().id("dactyl-studio").relative().size_full().pt(lights || controls ? 44 : 10).px(12).pb(12).gap(0)
       .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
       // nothing is inside a zero sized box, so every press in the window reaches it
       .child(div().id("studio-presses").absolute().size(0)
         .on_mouse_down_out((_e, cx) => this.drag.press(cx))
         .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)))
+      .when(Boolean(controls), (e) => e.child(controls.absolute().top(13).left(12)))
       .when(this.filtering && !activity, (e) => e.child(
         h_flex().id("studio-filter").w_full().h(32).px(10).mb(6).gap(8).items_center().flex_none().rounded(8).bg(t.background)
           .on_key_down((ev, cx) => {

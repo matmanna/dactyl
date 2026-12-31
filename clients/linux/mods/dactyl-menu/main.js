@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, theme, themes, layout, spaces, panes, terminals, appHome, readTextFile, setShared, notify } from "herdr";
+import { run, props, openOverlay, closeOverlay, theme, themes, layout, spaces, panes, terminals, appHome, readTextFile, setShared, notify } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { editJson } from "./dactyl-save.js";
 import { askClose } from "./dactyl-close.js";
@@ -10,8 +10,10 @@ import { themeGroup, themeLabel, themeTitle } from "./dactyl-themes.js";
 import { paletteOf } from "./dactyl-look.js";
 import { wear, shownTheme } from "./dactyl-wear.js";
 import { Appear, MENU } from "./dactyl-motion.js";
+import { FromPointer, menuMove } from "./dactyl-menus.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
+import { Stops, bindTabs, onTab } from "./dactyl-tabs.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
@@ -42,15 +44,27 @@ function setAppearance(value) {
 
 const newId = () => "g" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
 
+const boxed = () => props()?.tab === "pane" && !props()?.kind;
+
 export default class DactylMenu extends View {
   init(_props, cx) {
     this.appear = new Appear(cx, MENU);
-    this.at = 0;
+    this.spot = new FromPointer(props()?.keyboard);
+    this.at = this.spot.first;
     this.mode = "menu";
     this.groups = [];
     this.of = {};
     this.handle = cx.focus_handle();
+    // the app draws its own box around a terminal's menu, which cannot open upwards
+    if (boxed()) {
+      cx.timer.after(0, () => {
+        this.close();
+        openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind: "pane", tab: "pane", target: props()?.target } });
+      });
+      return;
+    }
     this.handle.focus();
+    bindTabs(cx);
     cx.spawn(async (cx) => {
       try {
         const g = JSON.parse((await readTextFile(FILE())) ?? "null");
@@ -67,8 +81,9 @@ export default class DactylMenu extends View {
     closeOverlay(props()?.overlay);
   }
 
-  ask(cx, mode, value, done) {
+  ask(mode, value, done, cx) {
     this.mode = mode;
+    this.spot.turn();
     this.done = done;
     this.text = value;
     this.input = newField(cx, { value });
@@ -76,6 +91,7 @@ export default class DactylMenu extends View {
     this.input.on("change", () => { this.text = this.input.value(); });
     this.input.on("submit", (_e, cx) => this.finish(cx));
     this.input.focus();
+    this.stops = new Stops(cx, this.handle, this.input);
   }
 
   // closing the popup drops whatever it was still waiting on, so close after the write
@@ -196,11 +212,11 @@ export default class DactylMenu extends View {
     if (p.kind === "group") {
       const group = this.groups.find((g) => g.id === id);
       return [
-        { label: "Rename group", keep: true, go: (cx) => this.ask(cx, "name", group?.name ?? "", (g, name) => {
+        { label: "Rename group", keep: true, go: (cx) => this.ask("name", group?.name ?? "", (g, name) => {
           const it = g.list.find((x) => x.id === id);
           if (it) it.name = name;
-        }) },
-        { label: "Delete group", sep: true, keep: true, go: () => { this.mode = "delete"; this.handle.focus(); } },
+        }, cx) },
+        { label: "Delete group", sep: true, keep: true, go: (cx) => { this.mode = "delete"; this.spot.turn(); this.handle.focus(); this.stops = new Stops(cx, this.handle); } },
       ];
     }
     const space = spaces().find((s) => s.id === id);
@@ -214,11 +230,11 @@ export default class DactylMenu extends View {
       this.groups.filter((g) => g.id !== current).forEach((g, i) => out.push({
         label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => { d.of[id] = g.id; }),
       }));
-      out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: (cx) => this.ask(cx, "name", "", (g, name) => {
+      out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: (cx) => this.ask("name", "", (g, name) => {
         const gid = newId();
         g.list.push({ id: gid, name, color: null, folded: false });
         g.of[id] = gid;
-      }) });
+      }, cx) });
       if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
     }
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
@@ -240,17 +256,19 @@ export default class DactylMenu extends View {
   }
 
   render(cx) {
+    if (boxed()) return div();
     const t = onPopover(theme());
-    const box = this.appear.on(v_flex().id("dactyl-menu")).track_focus(this.handle).w_full().min_h(0).p(5).rounded(12).bg(t.popover).border(props()?.tab ? 0 : 1).border_color(t.border).text_size(12.8);
-    const button = (id, label, action, strong) => dialogButton(t, id, label, { key: strong ? "Enter" : "Esc", strong }).on_click(action);
+    const box = this.appear.on(v_flex().id("dactyl-menu")).track_focus(this.handle).w_full().min_h(0).p(5).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(12.8);
+    const button = (id, label, action, strong) => dialogButton(t, id, label, { key: strong ? "Enter" : "Esc", strong, ring: this.stops?.at === Number(strong) }).on_click((e, cx) => { if (!this.spot.still()) action(e, cx); });
+    const place = (el) => this.spot.place(el, () => this.close());
     if (this.mode === "name") {
-      return box.p(10).gap(10)
-        .on_key_down((e) => { if (e.key === "escape") this.close(); })
+      return place(this.stops.on(box, [() => this.close(), (cx) => this.finish(cx)]).p(10).gap(10)
+        .on_key_down((e, cx) => { if (!this.stops.key(e, cx) && e.key === "escape") this.close(); })
         .child(div().text_color(t.muted).child("Group name"))
         .child(h_flex().w_full().h(24).child(field(t, this.input)))
         .child(h_flex().gap(4).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
-          .child(button("dm-save", "Save", (_e, cx) => this.finish(cx), true)));
+          .child(button("dm-save", "Save", (_e, cx) => this.finish(cx), true))));
     }
     if (this.mode === "delete") {
       const id = props()?.target?.id;
@@ -261,23 +279,24 @@ export default class DactylMenu extends View {
           for (const k of Object.keys(g.of)) if (g.of[k] === id) delete g.of[k];
         }));
       };
-      return box.p(10).gap(8)
+      return place(this.stops.on(box, [() => this.close(), remove]).p(10).gap(8)
         .track_focus(this.handle)
-        .on_key_down((e, cx) => { if (e.key === "escape") this.close(); else if (e.key === "enter") remove(cx); })
+        .on_key_down((e, cx) => { if (this.stops.key(e, cx)) return; if (e.key === "escape") this.close(); else if (e.key === "enter") remove(cx); })
         .child(div().text_color(t.foreground).child(`Delete ${group?.name ?? "group"}?`))
         .child(div().text_size(12).text_color(t.muted).child("Its sessions stay open and move out of the group."))
         .child(h_flex().gap(4).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
-          .child(button("dm-delete", "Delete", (_e, cx) => remove(cx), true)));
+          .child(button("dm-delete", "Delete", (_e, cx) => remove(cx), true))));
     }
     const list = this.items();
     const on = t.accent_foreground ?? "#FFFFFF";
-    const menu = box
+    const labels = list.map((it) => it.label);
+    const menu = onTab(box, (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; })
       .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
+        const to = menuMove(e, labels, this.at);
+        if (to !== null) this.at = to;
         else if (e.key === "enter") this.choose(this.at, cx);
-        else if ((e.key === "right" || e.key === "tab") && list[this.at]?.options) this.options(list[this.at]);
+        else if (e.key === "right" && list[this.at]?.options) this.options(list[this.at]);
         else if (e.key === "escape") this.close();
         else return;
         cx.notify();
@@ -288,8 +307,8 @@ export default class DactylMenu extends View {
           .when(Boolean(it.head), (el) => el.child(div().px(10).py(2).text_size(11).text_color(t.dim).child(it.head)))
           .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground)
             .when(i === this.at, (el) => el.bg(t.select ?? t.accent))
-            .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
-            .on_click((_e, cx) => this.choose(i, cx))
+            .on_mouse_move((_e, cx) => { if (this.at !== i && !this.spot.still()) { this.at = i; cx.notify(); } })
+            .on_click((_e, cx) => { if (!this.spot.still()) this.choose(i, cx); })
             .child(div().flex_1().min_w(0).truncate().when(Boolean(it.on), (e) => e.font_medium()).child(it.label))
             .when(Boolean(it.note), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : it.on ? t.foreground : t.dim).child(it.on ? `${it.note}, current` : it.note)))
             .when(Boolean(it.key), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : t.dim).child(it.key)))
@@ -297,6 +316,6 @@ export default class DactylMenu extends View {
               div().id(`dm-options-${i}`).flex_none().px(8).py(2).rounded(6).text_size(11).text_color(on)
                 .hover((h) => h.bg("#00000033")).on_click((ev, cx) => { cx.stop_propagation(); this.options(it); }).child("Options"))))
       ));
-    return props()?.kind === "away" ? aboveBar(menu) : menu;
+    return props()?.kind === "away" ? aboveBar(menu) : place(menu);
   }
 }

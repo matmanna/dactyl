@@ -8,6 +8,7 @@ import { editJson } from "./dactyl-save.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { listed, loadList } from "./dactyl-rexkeys.js";
 import * as model from "./keys-model.js";
+import { wrapped } from "./dactyl-tabs.js";
 
 const CONTEXT = "DactylRecord";
 // the window closes a dialog on escape before the dialog hears of it
@@ -279,7 +280,7 @@ export class KeysPanel {
       else this.screen.dismiss();
     } else if (k === "down") this.select(cx, this.sel + 1);
     else if (k === "up") this.select(cx, this.sel - 1);
-    else if (k === "tab") this.select(cx, this.sel + (mods.shift ? -1 : 1));
+    else if (k === "tab") this.select(cx, wrapped(this.sel + (mods.shift ? -1 : 1), this.items().length));
     else if (item && (k === "left" || k === "right")) this.cell = Math.max(0, Math.min(cells.length - 1, this.cell + (k === "right" ? 1 : -1)));
     else if (item && (k === "enter" || k === "space")) this.act(cx, item, cell);
     else if (item && (k === "delete" || k === "backspace")) {
