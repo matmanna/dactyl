@@ -2,7 +2,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
 import { scoreEntry } from "./dactyl-match.js";
-import { shellQuote, typable, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
+import { uniq, order } from "./paths.js";
+import { shellQuote, windowsQuote, windowsCd, typable, isAbsolute, joinPath, splitTyped } from "./dactyl-paths.js";
+import { onWindows, listFolder, filesBelow } from "./dactyl-host.js";
 import { tilde } from "./dactyl-bar.js";
 import { git } from "./dactyl-git.js";
 import { titleWithHits } from "./dactyl-hits.js";
@@ -36,6 +38,8 @@ export default class DactylGo extends View {
     this.machine = space?.machine ?? null;
     this.terminal = f?.shown ?? f?.terminal ?? null;
     this.shell = Boolean(pane?.program?.shell);
+    this.windows = onWindows(this.machine);
+    this.reader = this.shell ? pane.program.name : "";
     this.cwd = f?.cwd ?? pane?.cwd ?? space?.folder ?? "";
     this.home = this.machine ? "" : home();
     this.base = [];
@@ -96,7 +100,7 @@ export default class DactylGo extends View {
       let below = [];
       let known = [];
       if (this.cwd) {
-        try { below = parseLs((await exec("ls", ["-1Ap", "--", this.cwd], { on, timeout: 5000 })).stdout).filter((x) => x.dir && !x.name.startsWith(".")).map((x) => joinPath(this.cwd, x.name)); } catch {}
+        try { below = (await listFolder(this.cwd, on)).filter((x) => x.dir && !x.name.startsWith(".")).map((x) => joinPath(this.cwd, x.name)); } catch {}
       }
       try { known = lines((await exec("zoxide", ["query", "-l"], { on, timeout: 5000 })).stdout).slice(0, 300); } catch {}
       this.base = uniq([...this.base.map((e) => e.path), ...below, ...known]).map((p) => this.place(p));
@@ -109,12 +113,16 @@ export default class DactylGo extends View {
       } catch {}
       if (!found.length) {
         try {
-          const r = await exec("sh", ["-c", FIND], opts);
-          found = lines(r.stdout).map((p) => p.replace(/^\.\//, "")).filter((p) => p !== ".");
+          found = this.windows ? await filesBelow(this.cwd, MAX_FILES)
+            : lines((await exec("sh", ["-c", FIND], opts)).stdout).map((p) => p.replace(/^\.\//, "")).filter((p) => p !== ".");
         } catch {}
       }
-      this.base = found.slice(0, MAX_FILES).map((p) => ({ id: p, title: p, path: p }));
+      this.base = found.slice(0, MAX_FILES).map((p) => (this.windows ? p.replace(/\//g, "\\") : p)).map((p) => ({ id: p, title: p, path: p }));
     }
+  }
+
+  sep() {
+    return this.windows ? "\\" : "/";
   }
 
   typed() {
@@ -127,7 +135,7 @@ export default class DactylGo extends View {
     this.asked.add(dir);
     cx.spawn(async (cx) => {
       let found = [];
-      try { found = parseLs((await exec("ls", ["-1Ap", "--", dir], { on: this.machine, timeout: 5000 })).stdout); } catch {}
+      try { found = await listFolder(dir, this.machine); } catch {}
       this.listed.set(dir, found);
       cx.notify();
     });
@@ -143,10 +151,10 @@ export default class DactylGo extends View {
   }
 
   find(typed, inside) {
-    if (!typed) return order(this.query, this.base, scoreEntry);
+    if (!typed) return order(this.windows ? this.query.replace(/\//g, "\\") : this.query, this.base, scoreEntry);
     const where = tilde(typed.dir, this.home);
     const entries = inside.filter((x) => x.dir || this.kind === "path")
-      .map((x) => ({ id: joinPath(typed.dir, x.name), title: x.dir ? `${x.name}/` : x.name, path: joinPath(typed.dir, x.name), dir: x.dir, where }));
+      .map((x) => ({ id: joinPath(typed.dir, x.name), title: x.dir ? x.name + this.sep() : x.name, path: joinPath(typed.dir, x.name), dir: x.dir, where }));
     const self = typed.rest ? [] : [{ e: { id: typed.dir, title: where, path: typed.dir, dir: true }, hits: [] }];
     return [...self, ...order(typed.rest, entries, scoreEntry)];
   }
@@ -170,7 +178,7 @@ export default class DactylGo extends View {
     if (this.kind === "dir") {
       if (this.shell && this.terminal) {
         cx.spawn(async () => {
-          try { await hc(["send", this.terminal, `cd -- ${shellQuote(e.path)}`]); } catch (err) { notify({ title: "Could not change directory", body: String(err?.message ?? err), level: "error" }); }
+          try { await hc(["send", this.terminal, this.windows ? windowsCd(e.path, this.reader) : `cd -- ${shellQuote(e.path)}`]); } catch (err) { notify({ title: "Could not change directory", body: String(err?.message ?? err), level: "error" }); }
           this.close();
         });
       } else {
@@ -179,7 +187,13 @@ export default class DactylGo extends View {
       }
       return;
     }
-    cx.spawn(async () => {
+    cx.spawn(async (cx) => {
+      if (this.windows) {
+        cx.write_to_clipboard(windowsQuote(e.path, this.reader));
+        this.close();
+        run("terminal.paste");
+        return;
+      }
       let code = 1;
       try { code = (await exec("sh", ["-c", CLIP, "sh", shellQuote(e.path)], { timeout: 5000 })).code; } catch {}
       if (code !== 0) {
@@ -194,8 +208,7 @@ export default class DactylGo extends View {
   descend(cx) {
     const e = this.rows()[this.sel]?.e;
     if (!e?.path || this.kind === "host") return;
-    const full = e.path.startsWith("/") ? e.path : joinPath(this.cwd, e.path);
-    const next = tilde(full, this.home) + (e.dir ? "/" : "");
+    const next = tilde(isAbsolute(e.path, this.windows) ? e.path : joinPath(this.cwd, e.path), this.home) + (e.dir && !e.path.endsWith(this.sep()) ? this.sep() : "");
     this.input.set_value(next);
     this.query = next;
     this.sel = 0;
