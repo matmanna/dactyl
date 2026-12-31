@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { props, closeOverlay, theme, themes, run, spaces, panes, settings, shared, setShared, layoutOptions, notify, nextCommand, checking, appHome, readTextFile } from "herdr";
+import { props, closeOverlay, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, notify, nextCommand, checking, appHome, readTextFile } from "herdr";
 import { findSetups, bringOver } from "./dactyl-bring.js";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { paletteOf } from "./dactyl-look.js";
@@ -27,6 +27,8 @@ const ROWS_AT = 440;
 const EDGE = 24;
 // the pane's header is empty over this page, so the middle is higher up
 const HIGHER = 16;
+// how long sessions that arrive on their own can take the page's place
+const ARRIVE = 15000;
 const CARD = { least: 116, gap: 12 };
 
 // tab leaves for the next thing the window knows, so it is bound here
@@ -54,6 +56,7 @@ export default class DactylWelcome extends View {
     this.sources = [];
     this.lines = new Map();
     this.had = new Set(spaces().map((s) => s.id));
+    this.came = [];
     this.size = null;
     this.handle.focus();
     cx.bind_keys(TABS.map(([keystroke, action]) => ({ keystroke, action, context: CONTEXT })));
@@ -122,9 +125,37 @@ export default class DactylWelcome extends View {
     this.ending = true;
     cx.spawn(async (cx) => {
       try { await this.writing; } catch (e) { notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }); }
-      await leaveWelcome(cx, spaces().find((s) => !this.had.has(s.id))?.id);
+      this.count();
+      const busy = this.came.find((id) => agents().some((a) => a.space === id));
+      await leaveWelcome(cx, busy ?? this.came[0]);
       this.ending = false;
     });
+  }
+
+  // the sessions that came over, in the order they did
+  count() {
+    for (const s of spaces()) {
+      if (this.had.has(s.id)) continue;
+      this.had.add(s.id);
+      this.came.push(s.id);
+    }
+  }
+
+  // the window turns to sessions from Rex as soon as they are there, so the page comes back
+  async stay(cx) {
+    const before = new Set(spaces().map((s) => s.id));
+    for (let end = Date.now() + ARRIVE, back = false; Date.now() < end && !this.ending;) {
+      const pane = panes().find((p) => p.mod === WELCOME);
+      if (!pane) return;
+      this.count();
+      const shown = spaces().find((s) => s.active);
+      if (shown && !before.has(shown.id)) {
+        run("pane.focus", { pane: pane.pane });
+        if (!back) end = Date.now() + 1500;
+        back = true;
+      }
+      await cx.sleep(40);
+    }
   }
 
   save(work) {
@@ -145,8 +176,10 @@ export default class DactylWelcome extends View {
       for (const { id } of plan) {
         this.now = id;
         cx.notify();
+        if (id === "rex.sessions") cx.spawn((cx) => this.stay(cx));
         const [line] = await bringOver([id]);
         this.lines.set(id, line);
+        this.count();
       }
       this.now = null;
       this.wrong = plan.some(({ id }) => ["failed", "partly"].includes(this.lines.get(id)?.state));
@@ -258,6 +291,11 @@ export default class DactylWelcome extends View {
     return on ? el.bg(t.accent).child(svg("mods/dactyl-welcome/check.svg").size(13).text_color(t.accent_foreground ?? "#FFFFFF")) : el.border(1.5).border_color(t.dim);
   }
 
+  swatch(t, c) {
+    return h_flex().w(30).h(18).flex_none().items_center().justify_center().rounded(5).bg(c.background).border(1).border_color(t.hairline ?? t.border)
+      .child(div().text_size(10).line_height("12px").text_color(c.foreground).child("Aa"));
+  }
+
   mark(t, progress, otherwise) {
     if (!progress) return otherwise;
     const el = div().size(22).flex_none().flex().items_center().justify_center();
@@ -279,18 +317,20 @@ export default class DactylWelcome extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); set(value, cx); cx.notify(); }).child(label))), 10);
   }
 
+  // without act it only keeps its place
   button(t, id, label, act, row, strong) {
-    const on = this.control(id, act, undefined, row);
     if (strong) this.main = act;
-    const el = div().id(`welcome-${id}`).flex_none().h(44).flex().items_center().cursor_pointer().text_size(15).rounded(12)
-      .on_click((_e, cx) => act(cx)).child(label);
+    const el = div().id(`welcome-${id}`).flex_none().h(44).flex().items_center().text_size(15).rounded(12).child(label);
+    if (!act) return strong ? el.px(22).bg(t.accent).text_color(t.accent_foreground ?? "#FFFFFF").font_semibold().opacity(0.4) : el.px(6).text_color(t.muted).font_medium().opacity(0.4);
+    const on = this.control(id, act, undefined, row);
+    el.cursor_pointer().on_click((_e, cx) => act(cx));
     return this.ring(t, on, strong
       ? el.px(22).bg(t.accent).text_color(t.accent_foreground ?? "#FFFFFF").font_semibold().hover((s) => s.opacity(0.9))
       : el.px(6).text_color(t.muted).font_medium().hover((s) => s.text_color(t.foreground)), strong ? 12 : 8);
   }
 
   title(t, text) {
-    return div().flex_none().text_size(32).line_height("40px").font_weight(700).text_color(t.foreground).child(text);
+    return div().flex_none().text_size(32).line_height("40px").font_semibold().text_color(t.foreground).child(text);
   }
 
   // ---- pages. each gives its blocks, top to bottom, with their heights: [height, element]
@@ -327,7 +367,7 @@ export default class DactylWelcome extends View {
         .children(choose ? [choose] : []), 8)];
     });
     const at = 1 + rows.length;
-    const buttons = this.copying ? [] : this.wrong
+    const buttons = this.copying ? [this.button(t, "fresh", "Start fresh", null, at), this.button(t, "bring", "Bring over", null, at, true)] : this.wrong
       ? [this.button(t, "again", "Try again", (cx) => this.bring(cx), at), this.button(t, "on", "Continue", (cx) => this.go("look", cx), at, true)]
       : [this.button(t, "fresh", "Start fresh", (cx) => { this.touched = true; this.go("look", cx); }, at), this.button(t, "bring", "Bring over", (cx) => this.bring(cx), at, true)];
     return { icon: true, title: "Bring your setup", gap: 28, blocks: rows, foot: 28, buttons };
@@ -353,7 +393,7 @@ export default class DactylWelcome extends View {
         .child((narrow ? v_flex().gap(2) : h_flex().items_center()).flex_1().min_w(0).pl(18).pr(12)
           .child(div().when(!narrow, (e) => e.w(168)).flex_none().text_size(15).font_medium().text_color(r.state === "away" ? t.muted : t.foreground).child(r.label))
           .child(v_flex().flex_1().min_w(0).gap(1).text_size(14).text_color(t.muted)
-            .child(div().truncate().child(r.detail))
+            .child(h_flex().items_center().gap(8).children(r.colors ? [this.swatch(t, r.colors)] : []).child(div().min_w(0).truncate().child(r.detail)))
             .children(more ? [div().truncate().text_size(13).text_color(progress?.state === "failed" ? t.failed : t.dim).child(more)] : [])))
         .children(both && !progress ? [this.segments(t, `way-${r.id}`, WAYS, r.way, (v) => { r.way = v; this.touched = true; }, 1 + i, true)] : []), 8)];
     });

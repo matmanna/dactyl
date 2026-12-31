@@ -17,7 +17,8 @@ function detailOf(kind, items) {
   if (kind === "look") {
     const theme = items.find((i) => i.kind === "theme");
     const font = items.find((i) => i.kind === "settings");
-    return [theme?.names.join(" and "), [font?.font, font?.font_size].filter(Boolean).join(" ") || (font && "terminal settings")].filter(Boolean).join(", ");
+    // Rex gives its terminals colors without a name
+    return [theme?.id === "rex.theme" ? "Terminal colors" : theme?.names.join(" and "), [font?.font, font?.font_size].filter(Boolean).join(" ") || (font && "terminal settings")].filter(Boolean).join(", ");
   }
   if (kind === "keys") return `${it.left}${it.skipped ? `, ${it.skipped} left out` : ""}`;
   return listed(it.names, it.left);
@@ -36,7 +37,8 @@ function rowsOf(source) {
   }
   for (const [kind, row] of rows) {
     const items = source.items.filter((i) => row.ways[row.way].some((id) => id.split(":")[0] === i.id));
-    Object.assign(row, { id: `${source.id}.${kind}`, label: LABELS[kind], detail: detailOf(kind, items), count: items[0]?.left, items, state: "ready" });
+    Object.assign(row, { id: `${source.id}.${kind}`, label: LABELS[kind], detail: detailOf(kind, items), count: items[0]?.left, items, state: "ready",
+      colors: items.find((i) => i.kind === "theme")?.themes?.find((x) => x.background && x.foreground) });
   }
   for (const i of source.items) {
     const kind = i.kind === "theme" || i.kind === "settings" ? "look" : i.kind;

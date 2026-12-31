@@ -10,6 +10,7 @@ export const LAND = "dactyl.welcome.icon";
 // a pane's border and header
 export const HEADER = 33;
 
+const NAME = "Welcome";
 const RUN = "dactyl.welcome.run";
 const LONGEST = 6000;
 
@@ -44,13 +45,16 @@ export async function openWelcome(cx) {
   if (open) return void run("pane.focus", { pane: open.pane });
   let first = null;
   if (!spaces().length) {
-    run("space.new", {});
+    run("space.new", { name: NAME });
     first = (await until(cx, () => spaces()[0]?.tabs[0]))?.id;
   }
-  run("tab.new", { name: "Welcome", mod: WELCOME });
+  run("tab.new", { name: NAME, mod: WELCOME });
   if (!first) return;
   if (await until(cx, () => mine().length)) run("tab.close", { id: first, confirmed: true });
 }
+
+// the space that was made for the page goes by its folder again when it stays
+const unname = () => { for (const s of spaces()) if (s.name === NAME) run("space.rename", { id: s.id, name: "" }); };
 
 // closes the page and shows the space given, or one that is there, or a new terminal
 export async function leaveWelcome(cx, goal) {
@@ -67,6 +71,7 @@ export async function leaveWelcome(cx, goal) {
       run("space.select", { id: next.id });
       run("space.close", { id: space.id, confirmed: true });
     } else {
+      unname();
       run("tab.new", { space: space.id });
       if (await until(cx, () => spaceOf(pane)?.tabs.length > 1)) run("tab.close", { id: pane.tab, confirmed: true });
     }
@@ -98,7 +103,7 @@ export class WelcomeWatch {
   see(cx) {
     const open = mine().length > 0;
     if (this.open && !open && !checking()) {
-      cx.timer.after(300, () => { if (!spaces().length) run("space.new", {}); });
+      cx.timer.after(300, () => (spaces().length ? unname() : run("space.new", {})));
     }
     this.open = open;
   }

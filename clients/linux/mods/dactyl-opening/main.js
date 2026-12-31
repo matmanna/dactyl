@@ -9,7 +9,7 @@ const DIR = "mods/dactyl-opening";
 // nothing moves before these are there, or this long has passed
 const NEEDED = ["sky", "mascot", `icon-${PICTURES[0]}`];
 const LONGEST = 1000;
-const BUSY = 700;
+const BUSY = 1000;
 // how long the mascot waits for the page to know what it shows
 const PATIENCE = 900;
 const FADE = 150;
@@ -21,15 +21,14 @@ export default class DactylOpening extends View {
     this.handle.focus();
     this.t = 0;
     this.there = new Set();
+    this.drawn = [];
     cx.spawn(async (cx) => {
       for (let waited = 0; waited < LONGEST && !NEEDED.every((n) => this.there.has(n)); waited += 10) await cx.sleep(10);
       if (reduced()) return this.fadeOut(cx);
       // the start still keeps the window busy, and the mascot would rise in jumps
-      for (let calm = 0, from = Date.now(); calm < 3 && Date.now() - from < BUSY && !this.over;) {
-        const at = Date.now();
+      for (const from = Date.now(); Date.now() - from < BUSY && !this.calm() && !this.over;) {
         cx.notify();
         await cx.sleep(6);
-        calm = Date.now() - at < 28 ? calm + 1 : 0;
       }
       let began = Date.now();
       while (!this.over) {
@@ -49,6 +48,11 @@ export default class DactylOpening extends View {
       }
       this.end(cx);
     });
+  }
+
+  // the last pictures came one after the other without a wait
+  calm() {
+    return this.drawn.length > 4 && this.drawn.slice(1).every((at, i) => at - this.drawn[i] < 26);
   }
 
   place(anyway) {
@@ -109,6 +113,7 @@ export default class DactylOpening extends View {
   }
 
   render() {
+    this.drawn = [...this.drawn.slice(-4), Date.now()];
     const { width, height } = globalThis.window.viewport_size();
     const s = square(this.t, width, height, this.icon ?? { x: 0, y: 0, size: 1 });
     const flat = this.t >= T.flat;
@@ -118,9 +123,12 @@ export default class DactylOpening extends View {
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.end(cx); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.end(cx); });
     if (!whole) return root.child(this.picture(`icon-${pictureFor(s.size, 1.4)}`, s).rounded(s.round));
-    this.up = flat ? 0 : lift(this.t);
+    this.up = 0;
     const all = div().absolute().inset_0().bg(theme().chrome)
-      .children([...NEEDED, ...PICTURES.slice(1).map((n) => `icon-${n}`)].map((n) => this.loaded(n)));
+      .children([...NEEDED, ...PICTURES.slice(1).map((n) => `icon-${n}`)].map((n) => this.loaded(n)))
+      // the first shape that shows costs a tenth of a second, so one is drawn under the sky
+      .children(this.eye({ x: 0, y: 0, size: 16 }));
+    this.up = flat ? 0 : lift(this.t);
     if (this.there.has("sky")) {
       if (flat) all.child(this.picture(`icon-${PICTURES[0]}`, s));
       else {

@@ -6,6 +6,7 @@ import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.j
 import { noticeOf, kindOf, wanted } from "./dactyl-notice.js";
 import { keepMissed, noDesktop } from "./dactyl-missed.js";
 import { onPopover } from "./dactyl-look.js";
+import { WELCOME } from "./dactyl-welcome.js";
 import { onMac, noticeArgs, notifyOutside } from "./dactyl-desktop.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
@@ -54,7 +55,9 @@ export default class DactylToast extends View {
     const w = window();
     // the window is not in front: hand the notification to the desktop and show nothing here
     this.away = Boolean(w) && !checking() && (!w.active || !w.visible);
-    if (!checking() && !wanted(shared("dactyl.notify"), kind, this.away)) {
+    // Rex sessions arrive in a layout of their own while the welcome page is open
+    const arriving = p.title === "Layout changed elsewhere" && panes().some((x) => x.mod === WELCOME);
+    if (!checking() && (arriving || !wanted(shared("dactyl.notify"), kind, this.away))) {
       this.hidden = true;
       closeOverlay(p.overlay);
       return;
