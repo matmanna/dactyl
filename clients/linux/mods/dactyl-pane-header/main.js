@@ -5,6 +5,7 @@ import { below } from "./dactyl-status.js";
 import { headersHidden } from "./dactyl-reveal.js";
 import { endedText, endedWith, paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
+import { WELCOME } from "./dactyl-welcome.js";
 import { askClose } from "./dactyl-close.js";
 import { wasDismissed } from "./dactyl-popup.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
@@ -48,6 +49,7 @@ export default class DactylPaneHeader extends View {
     // a header of no height still paints its content, so draw none
     if (!p || headersHidden()) return div();
     const t = theme();
+    if (p.mod === WELCOME && panes().filter((x) => x.tab === p.tab).length === 1) return div().size_full().bg(t.background);
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const ended = endedWith(terminals().find((x) => x.address === p.terminal));

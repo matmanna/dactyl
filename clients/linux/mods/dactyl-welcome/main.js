@@ -25,8 +25,13 @@ const IN = 100;
 const TITLE_AT = 400;
 const ROWS_AT = 440;
 const EDGE = 24;
-const CARD = { w: 124, gap: 12 };
-const ADD_W = 132;
+// the pane's header is empty over this page, so the middle is higher up
+const HIGHER = 16;
+const CARD = { least: 116, gap: 12 };
+
+// tab leaves for the next thing the window knows, so it is bound here
+const CONTEXT = "DactylWelcome";
+const TABS = [["tab", "dactyl-welcome-next"], ["shift-tab", "dactyl-welcome-previous"]];
 
 const glassOn = () => /^dactyl-(glass|frost)$/.test(shared("layout") ?? "");
 const wash = (t, alpha) => (/^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? t.foreground.slice(0, 7) + alpha : t.selected);
@@ -51,6 +56,7 @@ export default class DactylWelcome extends View {
     this.had = new Set(spaces().map((s) => s.id));
     this.size = null;
     this.handle.focus();
+    cx.bind_keys(TABS.map(([keystroke, action]) => ({ keystroke, action, context: CONTEXT })));
     cx.spawn(async (cx) => {
       this.canAdd = canAddTheme() && (await readTextFile(`${appHome()}/mods/dactyl-own-theme/mod.json`).catch(() => null)) !== null;
       cx.notify();
@@ -79,6 +85,7 @@ export default class DactylWelcome extends View {
   enter(step) {
     this.first ??= step;
     this.step = step;
+    this.copying = false;
     this.at = null;
     if (step === "look") {
       this.dressed ??= this.dress();
@@ -142,10 +149,10 @@ export default class DactylWelcome extends View {
         this.lines.set(id, line);
       }
       this.now = null;
-      this.copying = false;
       this.wrong = plan.some(({ id }) => ["failed", "partly"].includes(this.lines.get(id)?.state));
       const pane = panes().find((p) => p.mod === WELCOME);
       if (pane && !pane.focused) run("pane.focus", { pane: pane.pane });
+      if (this.wrong) this.copying = false;
       cx.notify();
       if (this.wrong) return;
       await cx.sleep(400);
@@ -196,7 +203,8 @@ export default class DactylWelcome extends View {
 
   // ---- keys
 
-  // what the keyboard can be on, in order. act is Enter and Space, turn the left and right arrows
+  // what the keyboard can be on, in order. act is Enter and Space, turn the left and right arrows.
+  // Enter on one without act is the page's main button
   control(id, act, turn, row) {
     this.controls.push({ id, act, turn, row });
     return this.keyed && this.at === id;
@@ -206,19 +214,21 @@ export default class DactylWelcome extends View {
     return on ? el.relative().child(div().absolute().left(-4).right(-4).top(-4).bottom(-4).rounded(round + 4).border(2).border_color(t.accent)) : el;
   }
 
+  move(by) {
+    const list = this.controls ?? [];
+    const at = list.findIndex((c) => c.id === this.at);
+    const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
+    this.keyed = true;
+    this.at = next?.id ?? null;
+    if (next?.row !== undefined) this.scroll.scroll_to_item(next.row);
+  }
+
   key(e, cx) {
     const list = this.controls ?? [];
     const at = list.findIndex((c) => c.id === this.at);
-    const shift = e.modifiers?.shift;
-    const move = (by) => {
-      const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
-      this.keyed = true;
-      this.at = next?.id ?? null;
-      if (next?.row !== undefined) this.scroll.scroll_to_item(next.row);
-    };
+    const move = (by) => this.move(by);
     if (e.modifiers?.control || e.modifiers?.alt || e.modifiers?.platform) return;
-    if (e.key === "tab") move(shift ? -1 : 1);
-    else if (e.key === "down") move(1);
+    if (e.key === "down") move(1);
     else if (e.key === "up") move(-1);
     else if (e.key === "left" || e.key === "right") {
       const turn = list[at]?.turn;
@@ -226,7 +236,7 @@ export default class DactylWelcome extends View {
       if (turn) turn(e.key === "left" ? -1 : 1, cx);
       else move(e.key === "left" ? -1 : 1);
     } else if (e.key === "enter" || e.key === "space") {
-      if (at >= 0 && this.keyed) list[at].act(cx);
+      if (this.keyed && list[at]?.act) list[at].act(cx);
       else if (e.key === "enter") this.main?.(cx);
     } else if (e.key === "escape") this.back(cx);
     else return;
@@ -259,7 +269,7 @@ export default class DactylWelcome extends View {
   segments(t, id, list, now, set, row, small) {
     const values = list.map(([v]) => v);
     const at = values.indexOf(now);
-    const on = this.control(id, () => {}, (by, cx) => set(values[Math.min(values.length - 1, Math.max(0, at + by))], cx), row);
+    const on = this.control(id, null, (by, cx) => set(values[Math.min(values.length - 1, Math.max(0, at + by))], cx), row);
     return this.ring(t, on, h_flex().id(`welcome-${id}`).flex_none().h(34).p(3).rounded(10).bg(wash(t, "0F")).children(list.map(([value, label]) =>
       div().id(`welcome-${id}-${value}`).h(28).flex().items_center().justify_center().rounded(8).cursor_pointer().text_size(13)
         .when(Boolean(small), (e) => e.px(12)).when(!small, (e) => e.w(78))
@@ -280,7 +290,7 @@ export default class DactylWelcome extends View {
   }
 
   title(t, text) {
-    return div().flex_none().text_size(32).line_height("40px").font_semibold().text_color(t.foreground).child(text);
+    return div().flex_none().text_size(32).line_height("40px").font_weight(700).text_color(t.foreground).child(text);
   }
 
   // ---- pages. each gives its blocks, top to bottom, with their heights: [height, element]
@@ -350,12 +360,12 @@ export default class DactylWelcome extends View {
     return { title: `From ${source.name}`, gap: 28, blocks: rows, foot: 32, buttons: [this.button(t, "chosen", "Done", (cx) => this.go("bring", cx), 1 + rows.length, true)] };
   }
 
-  card(t, i, picked, row) {
+  card(t, i, picked, w) {
     const { name, colors: c } = this.cards[i];
     const on = name === picked;
-    return v_flex().id(`welcome-theme-${name}`).w(CARD.w).flex_none().items_center().gap(10).cursor_pointer()
+    return v_flex().id(`welcome-theme-${name}`).w(w).flex_none().items_center().gap(10).cursor_pointer()
       .on_click((_e, cx) => { this.touched = true; this.wear(name); cx.notify(); })
-      .child(v_flex().w(CARD.w).h(96).rounded(12).p(on ? 13 : 14).border(on ? 2 : 1).border_color(on ? c.accent : t.hairline ?? t.border).bg(c.background).justify_between()
+      .child(v_flex().w(w).h(96).rounded(12).p(on ? 13 : 14).border(on ? 2 : 1).border_color(on ? c.accent : t.hairline ?? t.border).bg(c.background).justify_between()
         .child(h_flex().items_center().justify_between()
           .child(div().text_size(20).line_height("24px").font_semibold().text_color(c.foreground).child("Aa"))
           .child(div().w(9).h(20).rounded(2).bg(c.cursor ?? c.accent)))
@@ -367,21 +377,24 @@ export default class DactylWelcome extends View {
     const w = Math.min(716, width);
     const picked = this.themesNow();
     const at = this.cards.findIndex((c) => c.name === picked);
-    const onCards = this.control("themes", () => {}, (by, cx) => {
+    const onCards = this.control("themes", null, (by, cx) => {
       const next = Math.min(this.cards.length - 1, Math.max(0, at + by));
       this.touched = true;
       this.wear(this.cards[next].name);
       this.cardScroll.scroll_to_item(next);
       cx.notify();
     }, 1);
-    const cardsW = this.canAdd ? w - ADD_W - 14 : w;
+    // whole cards, the last place for adding one
+    const many = Math.min(5, Math.floor((w + CARD.gap) / (CARD.least + CARD.gap)));
+    const cardW = Math.floor((w - (many - 1) * CARD.gap) / many);
+    const cardsW = this.canAdd ? w - cardW - CARD.gap : w;
     const cards = h_flex().id("welcome-themes").w(cardsW).h(124).flex_none().gap(CARD.gap).overflow_x_scroll().track_scroll(this.cardScroll)
-      .children(this.cards.map((_c, i) => this.card(t, i, picked)));
-    const strip = h_flex().w(w).flex_none().gap(14).items_start().child(this.ring(t, onCards, div().w(cardsW).flex_none().child(cards), 12));
+      .children(this.cards.map((_c, i) => this.card(t, i, picked, cardW)));
+    const strip = h_flex().w(w).flex_none().gap(CARD.gap).items_start().child(this.ring(t, onCards, div().w(cardsW).flex_none().child(cards), 12));
     if (this.canAdd) {
       const add = (cx) => { this.touched = true; openOwnTheme(); cx.notify(); };
       const on = this.control("add", add, undefined, 1);
-      strip.child(v_flex().id("welcome-add").w(ADD_W).flex_none().gap(10).items_center().cursor_pointer().on_click((_e, cx) => add(cx))
+      strip.child(v_flex().id("welcome-add").w(cardW).flex_none().gap(10).items_center().cursor_pointer().on_click((_e, cx) => add(cx))
         .child(this.ring(t, on, div().w_full().child(addPicture(t).h(96).rounded(12).hover((h) => h.bg(wash(t, "0A")))), 12))
         .child(div().text_size(13).line_height("18px").text_color(t.muted).child(ADD_YOUR_OWN)));
     }
@@ -409,7 +422,7 @@ export default class DactylWelcome extends View {
     const large = height - rest - 28 - 112 >= EDGE * 2;
     const icon = page.icon ? (large ? 112 : 64) : 0;
     const under = icon ? (large ? 28 : 16) : 0;
-    return { icon, under, top: Math.max(EDGE, Math.round((height - rest - icon - under) / 2)) };
+    return { icon, under, top: Math.max(EDGE, Math.round((height - rest - icon - under) / 2) - HIGHER) };
   }
 
   // fades in and rises a little once the opening's icon has landed
@@ -444,7 +457,9 @@ export default class DactylWelcome extends View {
   render(cx) {
     if (this.asked || checking()) return div();
     const t = theme();
-    const root = div().id("welcome").relative().size_full().bg(t.background).track_focus(this.handle)
+    const root = div().id("welcome").relative().size_full().bg(t.background).track_focus(this.handle).key_context(CONTEXT)
+      .on_action(TABS[0][1], (_e, cx) => { this.move(1); cx.notify(); })
+      .on_action(TABS[1][1], (_e, cx) => { this.move(-1); cx.notify(); })
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .on_mouse_down("left", (_e, cx) => { this.keyed = false; this.handle.focus(); cx.notify(); })
       .on_key_down((e, cx) => this.key(e, cx));

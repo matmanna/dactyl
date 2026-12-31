@@ -1,18 +1,18 @@
 import { View, div, image, PathBuilder, Background } from "gpui-kit";
-import { props, closeOverlay, layout, setShared, shared } from "herdr";
+import { props, closeOverlay, layout, setShared, shared, theme } from "herdr";
 import { areaOf } from "./dactyl-layers.js";
 import { reduced } from "./dactyl-motion.js";
 import { FILM, LAND, HEADER } from "./dactyl-welcome.js";
 import { T, ART, DEEP, PICTURES, lift, lid, square, pictureFor } from "./film.js";
 
 const DIR = "mods/dactyl-opening";
-// the pictures load while the sky is up
-const LOAD = 90;
+// nothing moves before these are there, or this long has passed
+const NEEDED = ["sky", "mascot", `icon-${PICTURES[0]}`];
+const LONGEST = 1000;
+const BUSY = 700;
 // how long the mascot waits for the page to know what it shows
 const PATIENCE = 900;
 const FADE = 150;
-// close to the sky, for the moment before its picture is there
-const SKY = "#93A0FB";
 const paint = (path, color) => globalThis.window.paint_path(path, color).absolute().left(0).top(0).size_full();
 
 export default class DactylOpening extends View {
@@ -20,10 +20,17 @@ export default class DactylOpening extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.t = 0;
-    cx.timer.after(20, (cx) => { this.loading = true; cx.notify(); });
+    this.there = new Set();
     cx.spawn(async (cx) => {
-      await cx.sleep(LOAD);
+      for (let waited = 0; waited < LONGEST && !NEEDED.every((n) => this.there.has(n)); waited += 10) await cx.sleep(10);
       if (reduced()) return this.fadeOut(cx);
+      // the start still keeps the window busy, and the mascot would rise in jumps
+      for (let calm = 0, from = Date.now(); calm < 3 && Date.now() - from < BUSY && !this.over;) {
+        const at = Date.now();
+        cx.notify();
+        await cx.sleep(6);
+        calm = Date.now() - at < 28 ? calm + 1 : 0;
+      }
       let began = Date.now();
       while (!this.over) {
         const t = (Date.now() - began) / 1000;
@@ -92,6 +99,15 @@ export default class DactylOpening extends View {
     return image(`${DIR}/${name}.webp`).absolute().left(s.x).top(s.y).w(s.size).h(s.size * tall);
   }
 
+  // small and under the sky. a picture has no width until it is there
+  loaded(name) {
+    return div().absolute().left(0).top(0).h(4).on_size_change((size, cx) => {
+      if (size.width < 1 || this.there.has(name)) return;
+      this.there.add(name);
+      cx.notify();
+    }).child(image(`${DIR}/${name}.webp`).h(4));
+  }
+
   render() {
     const { width, height } = globalThis.window.viewport_size();
     const s = square(this.t, width, height, this.icon ?? { x: 0, y: 0, size: 1 });
@@ -103,15 +119,16 @@ export default class DactylOpening extends View {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.end(cx); });
     if (!whole) return root.child(this.picture(`icon-${pictureFor(s.size, 1.4)}`, s).rounded(s.round));
     this.up = flat ? 0 : lift(this.t);
-    const all = div().absolute().inset_0().opacity(this.fading ? 0 : 1).bg(SKY)
-      // small and under the sky, so that each is loaded before its turn
-      .children(this.loading ? PICTURES.map((n) => this.picture(`icon-${n}`, { x: 0, y: 0, size: 4 })) : []);
-    if (flat) all.child(this.picture(`icon-${PICTURES[0]}`, s));
-    else {
-      all.child(this.picture("sky", s))
-        .children(this.loading ? [this.picture("mascot", { ...s, y: s.y + (this.up * s.size) / ART }, DEEP / ART)] : [])
-        .children(this.eye(s));
+    const all = div().absolute().inset_0().bg(theme().chrome)
+      .children([...NEEDED, ...PICTURES.slice(1).map((n) => `icon-${n}`)].map((n) => this.loaded(n)));
+    if (this.there.has("sky")) {
+      if (flat) all.child(this.picture(`icon-${PICTURES[0]}`, s));
+      else {
+        all.child(this.picture("sky", s))
+          .child(this.picture("mascot", { ...s, y: s.y + (this.up * s.size) / ART }, DEEP / ART))
+          .children(this.eye(s));
+      }
     }
-    return root.child(this.fading ? all.transition("opacity", { duration: FADE, easing: "ease-out" }) : all);
+    return root.child(this.fading ? all.opacity(0).transition("opacity", { duration: FADE, easing: "ease-out" }) : all);
   }
 }
