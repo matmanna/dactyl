@@ -42,6 +42,9 @@ SETTINGS = ("font", "font_size", "ui_font", "font_weight", "font_weight_bold", "
             "copy_on_select", "clipboard_write", "zoom", "appearance", "sounds", "worktrees")
 COMMANDS = ("space.", "tab.", "pane.", "terminal.", "agent.", "app.", "send:")
 NAMES_SHOWN = 20
+LARGEST = 32 << 20
+# the window waits 20 seconds for find
+REX_WAIT = 6
 
 
 class Failed(Exception):
@@ -61,14 +64,27 @@ def under(variable, *fallback):
     return os.environ.get(variable) or os.path.join(os.path.expanduser("~"), *fallback)
 
 
-def read(path, kind=dict):
-    """None when it is not there. ValueError when it is not what it should be"""
+def contents(path):
+    """None when it is not there. opening a pipe would wait for its other end"""
+    if not os.path.exists(path):
+        return None
+    if not os.path.isfile(path) or os.path.getsize(path) > LARGEST:
+        raise ValueError("not a file this can read")
     try:
         with open(path, encoding="utf-8") as f:
-            value = json.load(f)
-    except (FileNotFoundError, NotADirectoryError):
+            return f.read()
+    except OSError as e:
+        raise ValueError(str(e))
+
+
+def read(path, kind=dict):
+    """None when it is not there. ValueError when it is not what it should be"""
+    said = contents(path)
+    if said is None:
         return None
-    except (OSError, RecursionError) as e:
+    try:
+        value = json.loads(said)
+    except RecursionError as e:
         raise ValueError(str(e))
     if not isinstance(value, kind):
         raise ValueError("not what was expected")
@@ -86,8 +102,12 @@ def items_in(value):
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
+def one_line(value):
+    return "".join(c for c in value if c.isprintable()) if isinstance(value, str) else ""
+
+
 def text(value):
-    return "".join(c for c in value if c.isprintable())[:80] if isinstance(value, str) else ""
+    return one_line(value)[:80]
 
 
 def shown(names):
@@ -223,21 +243,28 @@ def bring_sessions(places, spaces, folders):
     left = missing_spaces(places, spaces)
     if not left:
         return {"state": "already"}
+    keep = Backup(places)
+    keep.file(places.own("dactyl", "groups.json"))
     if not os.path.exists(places.own("dactyl", "groups.json")):
         run([sys.executable, "-I", os.path.join(SETUP, "import-herdr-folders.py"), places.home], 30)
+    named = [{**s, "name": one_line(s.get("name")), "folder": near(s.get("folder")), "tabs": [{**t, "name": one_line(t.get("name"))} for t in s["tabs"]]} for s in spaces]
     with tempfile.TemporaryDirectory(prefix="bring-over-") as scratch:
         layout, terminals = os.path.join(scratch, "layout.json"), os.path.join(scratch, "terminals")
         with open(layout, "w") as f:
-            json.dump({"herdr-app": {"value": {"spaces": [{**s, "folder": near(s.get("folder"))} for s in spaces]}}}, f)
+            json.dump({"herdr-app": {"value": {"spaces": named}}}, f)
         with open(terminals, "w") as f:
             f.writelines(json.dumps({"address": a, "cwd": near(cwd)}) + "\n" for a, cwd in folders.items() if cwd)
         done = run([sys.executable, "-B", os.path.join(SETUP, "migrate-to-dactyl-core.py"), "--home", places.home,
                     "--layout", layout, "--terminals", terminals], 540, app_env(places))
-    made = sum(line.startswith("made ") for line in done.stdout.splitlines())
+    said = done.stdout.splitlines()
+    made, there = (sum(line.startswith(word) for line in said) for word in ("made ", "skip "))
     if done.returncode and not made:
         raise Failed("failed", last(done))
-    short = len(left) - made
-    return {"state": "partly" if short else "done", "count": made, "failed": short, **({"message": last(done)} if short else {})}
+    # dactyl-core's own file can be older than what the window shows
+    short = len(spaces) - made - there
+    if not made and not short:
+        return {"state": "already"}
+    return {"state": "partly" if short else "done", "count": made, "failed": short, **({"message": last(done)} if short else {}), **keep.said()}
 
 
 # ---- theme
@@ -264,6 +291,14 @@ def is_light(theme):
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 127
 
 
+def one_each(themes):
+    """[(where it was picked for, half, ...)] without the second dark or light one: one of each can show"""
+    out = {}
+    for asked, half, *rest in sorted(themes, key=lambda t: t[0] != t[1]):
+        out.setdefault(half, (half, *rest))
+    return [out[h] for h in ("dark", "light") if h in out]
+
+
 def herdr_themes(places):
     """[(half, the name in Herdr, its file or None)] of what the person picked, and whether it shows in light and dark alike"""
     layout = maybe(os.path.join(places.herdr, "shared.json")).get("layout")
@@ -271,19 +306,19 @@ def herdr_themes(places):
     layouts = os.path.join(places.herdr, "layouts")
     picked = pair_of(layouts, layout) or maybe(os.path.join(places.herdr, "settings.json")).get("theme")
     single = isinstance(picked, str)
-    names = [picked] if single else [picked[h] for h in ("dark", "light") if isinstance(picked.get(h), str)] if isinstance(picked, dict) else []
+    names = {None: picked} if single else {h: picked[h] for h in ("dark", "light") if isinstance(picked.get(h), str)} if isinstance(picked, dict) else {}
     out = []
-    for name in names:
+    for asked, name in names.items():
         # a theme named like a layout belongs to that layout
         if name in STANDARD or not re.fullmatch(r"[\w .-]+", name) or os.path.exists(os.path.join(layouts, name + ".json")):
             continue
         path = os.path.join(places.herdr, "themes", name + ".json")
         if name in BUILT_IN:
-            out.append((BUILT_IN[name], name, None))
+            out.append((asked, BUILT_IN[name], name, None))
         elif os.path.isfile(path):
             with contextlib.suppress(ValueError, KeyError, TypeError):
-                out.append(("light" if is_light(read(path)) else "dark", name, path))
-    return out, single
+                out.append((asked, "light" if is_light(read(path)) else "dark", name, path))
+    return one_each(out), single
 
 
 def target_name(name, path):
@@ -314,11 +349,7 @@ def theme_item(places, ident, themes, chosen=True):
 
 
 def terminal_theme(places):
-    try:
-        with open(os.path.join(places.terminal, "config.toml"), encoding="utf-8") as f:
-            found = re.search(r"^\[theme\][ \t]*(?:#.*)?$(.*?)(?=^\[|\Z)", f.read(), re.M | re.S)
-    except (OSError, ValueError):
-        return []
+    found = re.search(r"^\[theme\][ \t]*(?:#.*)?$(.*?)(?=^\[|\Z)", contents(os.path.join(places.terminal, "config.toml")) or "", re.M | re.S)
     name = re.search(r"^[ \t]*name[ \t]*=[ \t]*[\"']([^\"'\n]*)[\"']", found[1], re.M) if found else None
     target = TERMINAL_THEMES.get(re.sub(r"[ _]", "-", name[1].lower())) if name else None
     path = os.path.join(os.path.dirname(SETUP), "theme", f"{target}.json")
@@ -360,8 +391,13 @@ def bring_theme(places, themes, single):
                 saved(os.path.join(folder, form + ".json"), tool.glass(read(file), look))
             target = form
         done.append(target)
-    for name in (f"{layout}.json", os.path.join(".state", f"{layout}.json")):
-        keep.file(places.own("layouts", name))
+    picked = os.path.join("layouts", ".state", f"{layout}.json")
+    keep.file(places.own("layouts", f"{layout}.json"))
+    keep.file(places.own(picked))
+    shipped = maybe(places.own("layouts", f"{layout}.json")).get("theme")
+    if shipped and not os.path.exists(places.own(picked)):
+        # the window makes this file when a theme is picked, so putting the backup back has to replace it
+        keep.write(picked, {"theme": shipped})
     # a theme file made just now is not in the window's list until it has looked at the folder again
     for target in done:
         for attempt in range(20):
@@ -635,25 +671,28 @@ def bring_plugins(places):
     return {"state": "done" if made == len(out) else "partly" if made else "failed", "count": made, "failed": len(out) - made, "plugins": out}
 
 
-def rex_bridge():
+def rex_bridge(seconds):
     from importlib.machinery import SourceFileLoader
     loader = SourceFileLoader("dactyl_rex", os.path.join(COMPAT, "rex-bridge", "dactyl-rex"))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("dactyl_rex", loader))
     loader.exec_module(module)
     module.FIRST_WAIT = module.QUIET_WAIT = module.ANSWER_WAIT = 2
+    end, ready = time.monotonic() + seconds, module.Pipe.ready
+    module.Pipe.ready = lambda pipe, wait: ready(pipe, min(wait, end - time.monotonic()))
     return module
 
 
 class RexServer:
     """Rex's own server on this computer, asked through its socket. nothing here can start one"""
 
-    def __init__(self, socket):
-        self.socket, self.rx = socket, rex_bridge()
+    def __init__(self, socket, seconds):
+        self.socket, self.rx = socket, rex_bridge(seconds)
         self.ctl = self.rx.Control("unix://" + socket, "rex")
         # Dactyl's own answer to Rex's clients can sit on the same socket. it names no build
         self.real = "commit" in self.ctl.call("server.version")
         self.views = self.rx.survey(self.ctl) if self.real else []
         self.here = self.ctl.call("server.status").get("host_id")
+        self.ctl.terminal_flavors()
 
     def tree(self, node, keep):
         if not isinstance(node, dict):
@@ -721,12 +760,13 @@ class RexServer:
 
 
 def snapshot_colors(raw, palette):
-    """background, foreground and cursor stand before the palette in the stream's first message. its layout has no
-    documentation, so the palette that Rex's api gives has to be where it was in 1.0.1 and 1.1.0"""
-    at = 133
+    """background, foreground and cursor stand before the palette in the stream's first message, with one bit for each
+    column of the terminal between them. its layout has no documentation, so the palette that Rex's api gives has to
+    be where it was in 1.0.1 and 1.1.0"""
+    at = 123 + (int.from_bytes(raw[20:22], "little") + 7) // 8
     if raw[:12] != b"GHOSTSNP\x01\x00\x01\x00" or raw[at:at + 48] != palette:
         return None
-    records = [raw[at - 50 + n:at - 42 + n] for n in (0, 8, 16)]
+    records = [raw[n:n + 8] for n in (83, 91, 99)]
     if any(r[0] > 1 or r[4:7] != b"\0\0\0" for r in records) or not (records[0][0] and records[1][0]):
         return None
     color = ["#" + r[1:4].hex() for r in records]
@@ -737,16 +777,13 @@ def snapshot_colors(raw, palette):
             "ansi": ["#" + palette[n:n + 3].hex() for n in range(0, 48, 3)]}
 
 
-def rex_server(places):
+def rex_server(places, seconds=60):
     for path in places.rex_sockets:
         if not os.path.exists(path):
             continue
         try:
-            server = RexServer(path)
-        except Exception as e:
-            # the bridge's own error class is made anew with each load of it
-            if type(e).__name__ != "Fail" and not isinstance(e, (OSError, ValueError, KeyError)):
-                raise
+            server = RexServer(path, seconds)
+        except Exception:
             continue
         if server.real:
             return server
@@ -777,11 +814,8 @@ def rex_session_item(places, server):
             **({"state": "done", "left": 0, "chosen": False} if live else {})}
 
 
-def rex_theme(places, server):
+def rex_theme(server):
     colors = server and server.colors(server.spaces()[1])
-    # a terminal that Dactyl shows live no longer has the colors the Rex app gave it
-    if server and not colors and rex_connection(places, server)[0]:
-        colors = maybe(places.own("dactyl", "rex-colors.json"))
     return [("light" if is_light(colors) else "dark", "Rex", colors, "dactyl-my-rex")] if colors else []
 
 
@@ -804,10 +838,7 @@ def show_rex_sessions(places):
     window(places)
     server = running_rex(places)
     count = len(server.spaces()[0])
-    colors = rex_theme(places, server)
     server.close()
-    if colors:
-        script("merge").save(places.own("dactyl", "rex-colors.json"), colors[0][2])
     bridge = places.own("dactyl", "rex", "dactyl-rex")
     if not os.path.isfile(bridge):
         raise Failed("failed", "The connection to Rex servers is not installed")
@@ -834,14 +865,18 @@ def rex_hosts(found):
 # ---- ghostty
 
 def ghostty_config(places):
-    return script("ghostty").settings(places.ghostty)
+    unreadable = []
+    config = script("ghostty").settings(places.ghostty, unreadable)
+    if unreadable and not config:
+        raise ValueError("no config that can be read")
+    return config
 
 
 def ghostty_themes(places):
     ghostty, tool, out = script("ghostty"), script("import-theme"), []
     config = ghostty_config(places)
     halves = ghostty.picked(config)
-    for name in halves.values():
+    for asked, name in halves.items():
         path = ghostty.theme_file(name)
         if not path:
             continue
@@ -850,8 +885,8 @@ def ghostty_themes(places):
             colors = {"background": keys["background"], "foreground": keys["foreground"], "ansi": ansi,
                       **{k: keys[v] for k, v in (("cursor", "cursor-color"), ("selection", "selection-background")) if v in keys}}
             label = os.path.basename(name)
-            out.append(("light" if is_light(colors) else "dark", label, colors, "dactyl-my-" + tool.slug(label)))
-    return out, len(halves) == 1 and None in halves
+            out.append((asked, "light" if is_light(colors) else "dark", label, colors, "dactyl-my-" + tool.slug(label)))
+    return one_each(out), len(halves) == 1 and None in halves
 
 
 def ghostty_look(places):
@@ -862,7 +897,9 @@ def ghostty_look(places):
     with contextlib.suppress(ValueError, KeyError):
         size = float(config["font-size"][-1])
         # Ghostty counts points and Dactyl pixels: the same on macos, 3 to 4 elsewhere
-        out["font_size"] = round(size if sys.platform == "darwin" else size * 4 / 3)
+        size = size if sys.platform == "darwin" else size * 4 / 3
+        if 1 <= size <= 200:
+            out["font_size"] = round(size)
     return out
 
 
@@ -925,16 +962,21 @@ class Backup:
     def __init__(self, places):
         self.places, self.folder = places, None
 
-    def file(self, path):
-        if not os.path.isfile(path):
-            return
+    def place(self, name):
         if not self.folder:
             root = self.places.own("dactyl", "backups")
             os.makedirs(root, mode=0o700, exist_ok=True)
             self.folder = tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root)
-        target = os.path.join(self.folder, os.path.relpath(path, self.places.home))
+        target = os.path.join(self.folder, name)
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copy2(path, target)
+        return target
+
+    def file(self, path):
+        if os.path.isfile(path):
+            shutil.copy2(path, self.place(os.path.relpath(path, self.places.home)))
+
+    def write(self, name, value):
+        script("merge").save(self.place(name), value)
 
     def said(self):
         return {"backup": self.folder} if self.folder else {}
@@ -964,7 +1006,7 @@ def find(places):
     def look(ident, work):
         try:
             return work()
-        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        except Exception:
             unreadable.append(ident)
             return None
 
@@ -988,10 +1030,10 @@ def find(places):
         look("herdr-terminal.machines", lambda: machine_item(places, "herdr-terminal.machines", *terminal_machines(places))),
     ]
     found = rex_report(places)
-    server = look("rex.sessions", lambda: rex_server(places))
+    server = look("rex.sessions", lambda: rex_server(places, REX_WAIT))
     rex = [
         look("rex.sessions", lambda: rex_session_item(places, server)),
-        look("rex.theme", lambda: theme_item(places, "rex.theme", rex_theme(places, server), chosen=first(*herdr, *terminal))),
+        look("rex.theme", lambda: theme_item(places, "rex.theme", rex_theme(server), chosen=first(*herdr, *terminal))),
         look("rex.config", lambda: config_item(places, found)),
         look("rex.plugins", lambda: plugin_item(places, found)),
         look("rex.machines", lambda: machine_item(places, "rex.machines", *rex_hosts(found))),
@@ -1021,7 +1063,7 @@ APPLY = {
     "rex.sessions": show_rex_sessions,
     "rex.sessions:live": show_rex_sessions,
     "rex.sessions:copy": copy_rex_sessions,
-    "rex.theme": lambda p: bring_theme(p, rex_theme(p, running_rex(p)), True),
+    "rex.theme": lambda p: bring_theme(p, rex_theme(running_rex(p)), True),
     "rex.plugins": bring_plugins,
     "ghostty.theme": lambda p: bring_theme(p, *ghostty_themes(p)),
     "ghostty.settings": lambda p: bring_settings(p, ghostty_look(p)),

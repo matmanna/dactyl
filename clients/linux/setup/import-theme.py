@@ -363,7 +363,9 @@ def found():
     if not halves and ghostty.color_lines(config):
         show("now/one")
     for where, folder in (("own", ghostty.own_themes()), ("shipped", ghostty.shipped_themes())):
-        listed = sorted(os.listdir(folder), key=str.lower) if folder and os.path.isdir(folder) else []
+        listed = []
+        with contextlib.suppress(OSError):
+            listed = sorted(os.listdir(folder), key=str.lower) if folder and os.path.isdir(folder) else []
         fresh = [n for n in listed if n not in names and not n.startswith(".") and os.path.isfile(os.path.join(folder, n))]
         names.update(fresh)
         for n in [n for n in fresh if os.path.join(folder, n) not in used][:2000]:

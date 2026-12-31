@@ -9,7 +9,7 @@ import shutil
 import sys
 
 COLORS = ("palette", "background", "foreground", "cursor-color", "selection-background")
-LARGEST = 256 * 1024
+LARGEST = 32 << 20
 
 
 def config_home():
@@ -43,16 +43,28 @@ def shipped_themes():
     return next((f for f in found if os.path.isdir(f)), None)
 
 
-def settings(files):
-    """{key: its values, in the order Ghostty reads them}"""
-    out, waiting, seen = {}, [p for p in files if os.path.isfile(p)], set()
+def contents(path):
+    """opening a pipe would wait for its other end"""
+    if not os.path.isfile(path) or os.path.getsize(path) > LARGEST:
+        raise ValueError("not a file this can read")
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def settings(files, unreadable=None):
+    """{key: its values, in the order Ghostty reads them}. files that are there and cannot be read go in unreadable"""
+    out, waiting, seen = {}, list(files), set()
     while waiting and len(seen) < 20:
-        path = os.path.realpath(waiting.pop(0))
-        if path in seen or not os.path.isfile(path) or os.path.getsize(path) > LARGEST:
+        path = waiting.pop(0)
+        if not os.path.exists(path) or (path := os.path.realpath(path)) in seen:
             continue
         seen.add(path)
-        with open(path, encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
+        try:
+            lines = contents(path).splitlines()
+        except (OSError, ValueError):
+            if unreadable is not None:
+                unreadable.append(path)
+            continue
         for line in lines:
             key, eq, value = (p.strip() for p in line.partition("="))
             if not eq or key.startswith("#"):

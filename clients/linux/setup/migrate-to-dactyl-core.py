@@ -355,8 +355,8 @@ def recreate(win, space, saved, mapping, map_path, notes):
         new_args["tab"] = tabs[0]["name"]
     made = win.do("space.new", **new_args)
     new_space, starter_tab = made["space"], made["tab"]
+    # saved once all of it is there: a run that is cut short must not leave a half that counts as finished
     mapping["spaces"][old] = new_space
-    save_json(map_path, mapping)
 
     notes.append(f"\n## {title}\n")
     for i, tab in enumerate(tabs):
@@ -418,9 +418,11 @@ def main():
     os.makedirs(dactyl_dir, exist_ok=True)
     map_path = os.path.join(dactyl_dir, "migrated-from-herdr-core.json")
     mapping = load_json(map_path, {"spaces": {}, "tabs": {}, "panes": {}})
+    # a session gets its group once, so one that was moved to another group stays there
+    grouped = mapping.setdefault("grouped", list(mapping["spaces"].values()))
     live = {s["id"] for s in shown}
 
-    notes, failed = [], 0
+    notes, failed, made = [], 0, []
     for space in spaces:
         title = space.get("name") or "(unnamed)"
         if mapping["spaces"].get(space["id"]) in live:
@@ -429,6 +431,7 @@ def main():
         mapping["spaces"].pop(space["id"], None)
         try:
             recreate(win, space, saved, mapping, map_path, notes)
+            made.append(mapping["spaces"][space["id"]])
         except (RuntimeError, KeyError, IndexError, ValueError) as e:
             failed += 1
             half = mapping["spaces"].pop(space["id"], None)
@@ -439,8 +442,7 @@ def main():
                     win.do("space.close", id=half, confirmed=True)
             print(f"failed {title}: {e}", file=sys.stderr)
 
-    order = [mapping["spaces"][s["id"]] for s in spaces if mapping["spaces"].get(s["id"])]
-    for index, space_id in enumerate(order, 1):
+    for index, space_id in enumerate(made, 1):
         now = [s["id"] for s in win.spaces() if not s.get("machine")]
         if space_id in now and now.index(space_id) != index - 1:
             win.do("space.move", id=space_id, index=index)
@@ -454,11 +456,13 @@ def main():
         herdr_of = load_json(keep, groups).get("of", {})
         of = {k: v for k, v in groups.get("of", {}).items() if k not in source_ids}
         for old, new in mapping["spaces"].items():
-            if old in herdr_of:
+            if old in herdr_of and new not in grouped:
                 of[new] = herdr_of[old]
         groups["of"] = of
         groups["at"] = int(time.time() * 1000)
         save_json(groups_path, groups)
+        mapping["grouped"] = list(mapping["spaces"].values())
+        save_json(map_path, mapping)
         for mod in ("dactyl-studio-sidebar", "dactyl-menu"):
             main_js = os.path.join(args.home, "mods", mod, "main.js")
             if os.path.exists(main_js):

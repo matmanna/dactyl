@@ -51,6 +51,9 @@ else:
     elif name == "tab.new":
         if a["folder"].endswith("refused"):
             sys.exit("no such folder")
+        if a["folder"].endswith("cut-short"):
+            os.kill(os.getppid(), 9)
+            sys.exit()
         out = {"tab": tab(next(s for s in w["spaces"] if s["id"] == a["space"]), a)["id"]}
     elif name == "pane.split":
         t = next(t for s in w["spaces"] for t in s["tabs"] if any(x["pane"] == a["pane"] for x in t["terminals"]))
@@ -93,7 +96,7 @@ class Rex(rex_test.Fake):
 
     def __init__(self, path, work):
         self.work, self.version, self.colors = work, {"rex_version": "1.1.0", "commit": "c0"}, bytes.fromhex("fafafa202020c04040")
-        self.shift = 0
+        self.shift, self.columns = 0, 80
         super().__init__(str(path), 57)
 
     def block(self, ident, host="here", **more):
@@ -129,7 +132,8 @@ class Rex(rex_test.Fake):
             return reply({"content": "".join(f"\x1b]4;{i};rgb:{c[1:3]}/{c[3:5]}/{c[5:7]}\x1b\\" for i, c in enumerate(ANSI))})
         if method == "data.connect":
             records = b"".join(b"\x01" + self.colors[n:n + 3] + bytes(4) for n in (0, 3, 6))
-            snapshot = (b"GHOSTSNP\x01\x00\x01\x00".ljust(83, b"\0") + records).ljust(133 + self.shift, b"\0") + palette + bytes(400)
+            head = b"GHOSTSNP\x01\x00\x01\x00" + bytes(8) + struct.pack("<HH", self.columns, 24)
+            snapshot = (head.ljust(83, b"\0") + records).ljust(123 + (self.columns + 7) // 8 + self.shift, b"\0") + palette + bytes(400)
             self.opening = b"\x81" + bytes(23) + struct.pack("<Q", 7), snapshot
         super().control(msg, send)
 
@@ -316,6 +320,65 @@ class BringOver(unittest.TestCase):
         self.assertEqual(self.apply("herdr.sessions")["count"], 1)
         self.assertEqual(sorted(s["name"] for s in self.window()["spaces"]), ["gone", "site"])
 
+    def failing(self, name):
+        """the second tab of the first session is in a folder of this name"""
+        self.herdr()
+        self.dactyl()
+        (self.home / "work" / name).mkdir()
+        path = self.home / ".state/herdr-core/default/terminals.json"
+        terminals = json.loads(path.read_text())
+        terminals["terminals"]["3"]["foreground"]["cwd"] = str(self.home / "work" / name)
+        write(path, terminals)
+
+    def shown(self):
+        write(self.home / ".state/dactyl-core/default/docs.json", {"herdr-app": {"value": {"spaces": self.window()["spaces"]}}})
+
+    def test_a_run_that_was_cut_short(self):
+        self.failing("cut-short")
+        self.assertEqual(self.apply("herdr.sessions")["state"], "failed")
+        self.assertEqual(len(self.window()["spaces"]), 1)
+        self.shown()
+        (self.home / "work/cut-short").rmdir()
+        self.assertEqual(self.apply("herdr.sessions")["count"], 2)
+        half, site, gone = self.window()["spaces"]
+        self.assertEqual([(s["name"], len(s["tabs"])) for s in (half, site, gone)], [("site", 1), ("site", 2), ("gone", 1)])
+        self.assertEqual(json.loads((self.app / "dactyl/groups.json").read_text())["of"], {site["id"]: "g1"})
+
+    def test_what_was_rearranged_stays(self):
+        self.failing("refused")
+        write(self.home / ".config/herdr-space-folders.json", {"list": [{"id": "g1", "name": "Clients"}, {"id": "g2", "name": "Mine"}], "of": {"old1": "g1", "old2": "g1"}})
+        self.assertEqual(self.apply("herdr.sessions")["state"], "partly")
+        self.shown()
+        gone, = self.window()["spaces"]
+        path = self.app / "dactyl/groups.json"
+        moved = {**json.loads(path.read_text()), "of": {gone["id"]: "g2"}}
+        write(path, moved)
+        (self.home / "work/refused").rmdir()
+        window = self.window()
+        write(self.app / "window.json", {**window, "spaces": [{"id": "mine", "name": "", "folder": "/", "tabs": []}, gone], "did": []})
+        got = self.apply("herdr.sessions")
+        self.assertEqual((got["state"], got["count"]), ("done", 1))
+        site = self.window()["spaces"][-1]
+        self.assertEqual(json.loads(path.read_text())["of"], {gone["id"]: "g2", site["id"]: "g1"})
+        self.assertEqual([a["id"] for name, a in self.window()["did"] if name == "space.move"], [site["id"]])
+        self.assertEqual(json.loads(Path(got["backup"], "dactyl/groups.json").read_text()), moved)
+
+    def test_the_window_knows_better_than_the_saved_layout(self):
+        self.herdr()
+        self.dactyl()
+        self.assertEqual(self.apply("herdr.sessions")["count"], 2)
+        self.assertEqual(self.apply("herdr.sessions"), {"item": "herdr.sessions", "state": "already"})
+
+    def test_odd_names(self):
+        self.herdr()
+        self.dactyl()
+        path = self.home / ".state/herdr-core/default/docs.json"
+        docs = json.loads(path.read_text())
+        docs["herdr-app"]["value"]["spaces"][0]["name"] = 'it\'s "odd"\nmade \x1b]2;x\x07\ud800'
+        write(path, docs)
+        self.assertEqual(self.apply("herdr.sessions"), {"item": "herdr.sessions", "state": "done", "count": 2, "failed": 0})
+        self.assertEqual(self.window()["spaces"][0]["name"], 'it\'s "odd"made ]2;x')
+
     def test_no_window(self):
         self.herdr()
         self.dactyl()
@@ -338,6 +401,31 @@ class BringOver(unittest.TestCase):
         self.assertEqual((got["state"], got["replaces"], got["chosen"]), ("ready", True, False))
         kept = self.apply("herdr.theme")["backup"]
         self.assertEqual(json.loads(Path(kept, "layouts/.state/dactyl.json").read_text())["theme"], {"dark": "dactyl-night"})
+
+    def test_the_backup_brings_the_theme_back(self):
+        self.herdr()
+        self.dactyl()
+        kept = self.apply("herdr.theme")["backup"]
+        write(self.app / "layouts/.state/dactyl.json", {"theme": {"dark": "dactyl-my-harbor"}})
+        shutil.copytree(kept, self.app, dirs_exist_ok=True)
+        self.find()
+        self.assertEqual(self.items["herdr.theme"]["state"], "ready")
+        self.assertEqual(json.loads((self.app / "layouts/.state/dactyl.json").read_text()), {"theme": {"dark": "dactyl", "light": "dactyl-light"}})
+
+    def test_two_dark_themes(self):
+        self.herdr()
+        self.dactyl()
+        write(self.home / ".config/herdr-app/layouts/.state/main.json", {"theme": {"dark": "harbor", "light": "moss"}})
+        self.find()
+        self.assertEqual(self.items["herdr.theme"]["names"], ["harbor"])
+        self.apply("herdr.theme")
+        self.assertEqual(self.window()["did"], [["app.theme", {"name": "dactyl-my-harbor"}]])
+        lines = [f"palette = {i}={c}" for i, c in enumerate(ANSI)]
+        for name in ("One", "Two"):
+            write(self.home / f".config/ghostty/themes/{name}", "\n".join([*lines, "background = #101418", "foreground = #e0e4e8"]))
+        write(self.home / ".config/ghostty/config", "theme = light:One,dark:Two\n")
+        self.find()
+        self.assertEqual(self.items["ghostty.theme"]["names"], ["Two"])
 
     def test_theme_in_a_glass_window(self):
         self.herdr()
@@ -432,6 +520,32 @@ class BringOver(unittest.TestCase):
         self.assertEqual(found["unreadable"], ["herdr.sessions", "herdr.keys", "herdr.machines"])
         self.assertEqual(sorted(self.items), ["herdr.settings", "herdr.theme"])
 
+    def test_files_that_cannot_be_read(self):
+        self.herdr()
+        self.dactyl()
+        settings = self.home / ".config/herdr-app/settings.json"
+        settings.unlink()
+        os.mkfifo(settings)
+        keys = self.home / ".config/herdr-app/keys.json"
+        with open(keys, "wb") as f:
+            f.truncate(33 << 20)
+        docs = self.home / ".state/herdr-core/default/docs.json"
+        docs.unlink()
+        docs.symlink_to(self.home)
+        write(self.home / ".config/ghostty/config", "font-size = inf\n")
+        self.assertEqual(self.find()["unreadable"], ["herdr.sessions", "herdr.settings", "herdr.keys"])
+        self.assertEqual(sorted(self.items), ["herdr.machines", "herdr.theme"])
+
+    def test_a_ghostty_config_that_cannot_be_read(self):
+        self.dactyl()
+        folder = self.home / ".config/ghostty"
+        folder.mkdir(parents=True)
+        os.mkfifo(folder / "config")
+        self.assertEqual(self.find()["unreadable"], ["ghostty.theme", "ghostty.settings"])
+        write(folder / "config.ghostty", "font-family = Iosevka\nfont-size = nan\n")
+        self.assertEqual(self.find()["unreadable"], [])
+        self.assertEqual((self.items["ghostty.settings"]["font"], self.items["ghostty.settings"]["font_size"]), ("Iosevka", None))
+
     def test_dactyl_on_herdr_itself(self):
         self.herdr()
         self.assertFalse(json.loads(self.tool("find", "--json", "--home", str(self.home / ".config/herdr-app")).stdout)["found"])
@@ -507,9 +621,6 @@ class BringOver(unittest.TestCase):
         self.find()
         self.assertEqual([self.items["rex.sessions"][k] for k in ("state", "left", "chosen", "live")], ["done", 0, False, True])
         self.assertEqual(self.apply("rex.sessions")["state"], "already")
-        # the terminals lose their colors once Dactyl shows them
-        server.colors = bytes(9)
-        server.shift = 1
         self.assertEqual(self.apply("rex.theme")["state"], "done")
 
     def test_rex_that_is_not_running(self):
@@ -518,6 +629,30 @@ class BringOver(unittest.TestCase):
         self.find()
         self.assertEqual([self.items["rex.sessions"][k] for k in ("state", "why", "count", "chosen")], ["no", "not-running", None, False])
         self.assertEqual([x["why"] for x in self.apply("rex.sessions", "rex.sessions:copy")], ["not-running"] * 2)
+
+    def test_a_slow_rex_does_not_hold_up_the_rest(self):
+        self.herdr()
+        self.dactyl()
+        server = self.rex()
+        answer = server.control
+        for silent, wait in (("", 1.5), ("block_creator.list", None), ("com.superlogical.terminal.format", None)):
+            def control(msg, send):
+                if silent in msg.get("method", ""):
+                    if wait is None:
+                        return
+                    time.sleep(wait)
+                answer(msg, send)
+            server.control = control
+            start = time.monotonic()
+            self.assertIn("herdr", [s["id"] for s in self.find()["sources"]])
+            self.assertLess(time.monotonic() - start, 12, silent)
+
+    def test_rex_colors_of_a_terminal_of_any_width(self):
+        self.dactyl()
+        server = self.rex()
+        for server.columns in (40, 81, 100, 300):
+            self.find()
+            self.assertEqual(self.items["rex.theme"]["themes"][0]["background"], "#fafafa", server.columns)
 
     def test_rex_colors_it_cannot_be_sure_of(self):
         self.dactyl()
