@@ -10,8 +10,8 @@ _web pages in a pane, next to the terminals that serve them_
   - `Open Browser` in the command palette, or `Blocks` in a pane's `...` and right-click menus
   - a right click on a pane header's split buttons or on the new tab button, then `Browser`
   - `dactyl browser [ADDRESS]` from a terminal: splits a browser pane to the right, or hands the page to a browser that is already open in the same tab, else in the same worktree or folder
-  - ctrl-click on a link in a terminal, `Open` on a port in the ports list, and a link in quick look, use the browser pane in that tab, or split a new one
-    - `Open web links in` in settings > terminal has other choices, and lists of sites that always go to your own browser or to a pane. they are in `~/.config/dactyl/links.json` (or under `XDG_CONFIG_HOME`), and `dactyl links` shows them
+  - ctrl-click on a localhost link in a terminal, `Open` on a port in the ports list, and a localhost link in quick look, use the browser pane in that tab, or split a new one. other links open your own browser
+    - `Links that open in a browser pane` in settings > terminal has other choices: none, listed sites or all, and whether a link may open a new pane. they are in `~/.config/dactyl/links.json` (or under `XDG_CONFIG_HOME`), and `dactyl links` shows them
     - a session on another machine always uses your own browser
 - the pane
   - one row with back, forward, reload (stop while a page loads), the address, pick element, screenshot, devtools and `+` for a new tab

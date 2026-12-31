@@ -34,7 +34,8 @@ async function links(...change) {
   return JSON.parse(r.stdout);
 }
 
-export const linksWith = (now, key, value) => ({ ...now, [key]: key === "open" ? value : value.split(",").map((s) => s.trim()).filter(Boolean) });
+export const linksWith = (now, key, value) => ({ ...now,
+  [key]: key === "new" ? value === "on" : key === "pane" || key === "outside" ? value.split(",").map((s) => s.trim()).filter(Boolean) : value });
 
 function saveLinks(screen, cx, key, value) {
   // with nothing on its way, what shows is what is saved
@@ -58,22 +59,18 @@ function saveLinks(screen, cx, key, value) {
 }
 
 const TYPED = "another program";
+const PAGES = "dev.dactyl.browser";
+const CLICKS = [["none", "None"], ["localhost", "Localhost only"], ["listed", "Localhost and listed sites"], ["all", "All"]];
 
-function linkRows(screen, add, pick) {
+function linkRows(screen, add, { pick, toggle }) {
   const now = screen.links;
   if (!now) return;
-  const known = now.choices.find((c) => c.value === now.open);
-  const options = [...now.choices.map((c) => ({ value: c.value, label: c.title })),
-    ...(known ? [] : [{ value: now.open, label: now.open }]), { value: TYPED, label: "Another program..." }];
-  const command = {
-    section: "terminal", id: "links_command", title: "Open web links in another program", value: null, text: known ? "" : now.open,
-    message: "Type its command. {url} stands for the address",
-    typed: (q) => (q ? [{ value: q, label: `Use ${q}` }] : []), set: (cx, v) => saveLinks(screen, cx, "open", v),
-  };
-  add("terminal", "links_open", "Open web links in", pick(now.open, known?.title ?? now.open, options, (cx, v) => {
-    if (v === TYPED) screen.openPick(cx, command);
-    else saveLinks(screen, cx, "open", v);
-  }), { note: now.problems[0] ?? "From a click, the ports list, quick look or a command", bad: now.problems.length > 0, words: "browser pane page url localhost preview chrome link click" });
+  // only a links.json from before this setting asks for its list without localhost
+  const clicks = [...CLICKS, ...(now.click === "only-listed" ? [["only-listed", "Listed sites only"]] : [])].map(([value, label]) => ({ value, label }));
+  const listed = now.click === "listed" || now.click === "only-listed";
+  add("terminal", "links_open", "Links that open in a browser pane", pick(now.click, clicks.find((c) => c.value === now.click)?.label ?? now.click, clicks,
+    (cx, v) => saveLinks(screen, cx, "click", v)),
+  { note: now.problems[0] ?? (listed || now.click === "localhost" ? "Other links open in your own browser" : undefined), bad: now.problems.length > 0, words: "open web links page url localhost preview chrome click ports quick look" });
   const list = (key, title, note, words) => {
     const text = now[key].join(", ");
     add("terminal", `links_${key}`, title, {
@@ -82,8 +79,27 @@ function linkRows(screen, add, pick) {
       typed: (q) => [{ value: q, label: q ? `Use ${q}` : "None" }],
     }, { note, words });
   };
-  list("outside", "Sites that always open in my own browser", "Such as accounts.google.com, to sign in with the logins you have there", "web links rule always outside login host domain");
-  list("pane", "Sites that always open in a pane", undefined, "web links rule always browser host domain");
+  if (listed) list("pane", "Listed sites", undefined, "web links rule browser pane host domain");
+  if (now.click === "all" || now.outside.length) list("outside", "Sites that always open in my own browser", "Such as accounts.google.com, to sign in with the logins you have there", "web links rule always outside login host domain");
+  if (now.click !== "none") {
+    add("terminal", "links_new", "Open a new pane when the tab has none", toggle(now.new, (cx, on) => saveLinks(screen, cx, "new", on ? "on" : "off")),
+      { note: "Off opens the link in your own browser instead", words: "web links browser pane reuse split" });
+  }
+
+  const program = now.open === "outside" ? PAGES : now.open;
+  const choices = now.choices.filter((c) => c.value !== "outside");
+  const known = choices.find((c) => c.value === program);
+  const options = [...choices.map((c) => ({ value: c.value, label: c.title })),
+    ...(known ? [] : [{ value: program, label: program }]), { value: TYPED, label: "Another program..." }];
+  const command = {
+    section: "terminal", id: "links_command", title: "Open browser panes with another program", value: null, text: known ? "" : program,
+    message: "Type its command. {url} stands for the address",
+    typed: (q) => (q ? [{ value: q, label: `Use ${q}` }] : []), set: (cx, v) => saveLinks(screen, cx, "open", v),
+  };
+  add("terminal", "links_program", "Open browser panes with", pick(program, known?.title ?? program, options, (cx, v) => {
+    if (v === TYPED) screen.openPick(cx, command);
+    else saveLinks(screen, cx, "open", v);
+  }), { words: "web links page url program block chrome" });
 }
 
 function saveCore(screen, cx, key, value) {
@@ -165,7 +181,7 @@ export function terminalRows(screen, add, { toggle, step, pick, button }) {
     setShared("dactyl.tabs.task", on);
     cx.notify();
   }), { words: "tab title program agent name" });
-  linkRows(screen, add, pick);
+  linkRows(screen, add, { pick, toggle });
 
   const sounds = screen.person.sounds ?? {};
   const quiet = silent();

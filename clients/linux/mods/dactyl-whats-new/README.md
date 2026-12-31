@@ -16,7 +16,7 @@ _the card after an update, and the view that shows what changed_
   "picture": "card.webp",
   "highlights": [
     { "title": "short title", "text": "one or two sentences", "clip": "name.webp", "still": "name-still.webp", "seconds": 5.6,
-      "setting": { "section": "terminal", "row": "links_open", "label": "Open web links in" } }
+      "setting": { "section": "terminal", "row": "links_open", "label": "Links that open in a browser pane" } }
   ],
   "also": [
     "a smaller change in one sentence",

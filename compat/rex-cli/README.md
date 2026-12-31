@@ -49,7 +49,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - `sendText` follows the rules of `send-to-agent`. `pasteKey` types ctrl+v. no method presses enter
   - the program is started without `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET`, since clients of the protocol leave the socket alone when the first is set
   - the socket is in `$XDG_RUNTIME_DIR/dactyl-pane-api/`, or in `~/.local/state/dactyl/pane-api/` when that is unset. only you can open it, and it is removed when the program ends. a pane made with `split` gets its own
-- `links [KEY VALUE]`, dactyl's own addition: where web links open. `open` is a block type, `outside` or a command with `{url}`; `outside` and `pane` are lists of hosts. kept in `~/.config/dactyl/links.json`, or under `XDG_CONFIG_HOME`
+- `links [KEY VALUE]`, dactyl's own addition: where web links open. `click` says which links a click opens in a pane: `none`, `localhost`, `listed`, `all` or `only-listed`; `new` is `on` when it may open a new one; `pane` and `outside` are lists of hosts; `open` is what shows pages, a block type or a command with `{url}`. kept in `~/.config/dactyl/links.json`, or under `XDG_CONFIG_HOME`
   - a command is started by `pagestart.py`, which waits up to 2 seconds for a window to show the pane. before that, the terminal says it shows no images
 - `page reload`, `page address`, `page outside`, dactyl's own additions: for the page in a pane, the nearest one or the BLOCK named
   - `page state loading|ready|none` is for the program that shows the page
