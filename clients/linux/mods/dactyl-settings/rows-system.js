@@ -10,7 +10,7 @@ import { REPO, openStar } from "./dactyl-star.js";
 import { count, uptime, versionText, debugText, resetSettings, hookText } from "./system.js";
 
 // the agents the background reporter covers, by the program it runs
-const REPORTED = ["codex", "opencode", "crush", "gemini", "amp", "pi", "aider", "droid", "goose", "qwen", "copilot", "kimi"];
+const REPORTED = ["codex", "opencode", "crush", "gemini", "amp", "pi", "omp", "aider", "droid", "goose", "qwen", "copilot", "kimi"];
 const NAMES = { claude: "Claude Code", bob: "Bob" };
 
 const json = async (run) => {

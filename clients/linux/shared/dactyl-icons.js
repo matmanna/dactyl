@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { appHome, readTextFile, checking, terminals, theme, shared, settings } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
-import { blockTitle, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
+import { blockTitle, folderName, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
 import { repeat } from "./dactyl-repeat.js";
 
 const BASE = "dactyl/icons";
@@ -25,7 +25,7 @@ export const KEY_TO_TILE = {
   claude: "claude-code", codex: "codex", opencode: "opencode", pi: "pi", crush: "crush",
   gemini: "gemini", cursor: "cursor", agent: "cursor", "cursor-agent": "cursor", amp: "amp",
   copilot: "copilot", goose: "goose", kiro: "kiro", grok: "grok", ollama: "ollama",
-  droid: "droid", devin: "devin", junie: "junie", bob: "bob",
+  droid: "droid", devin: "devin", junie: "junie", bob: "bob", omp: "omp",
 
   shell: "shell", nvim: "neovim", vim: "vim", vi: "vim", hx: "helix", emacs: "emacs",
   emacsclient: "emacs", micro: "micro", kak: "kakoune", htop: "htop", btop: "btop", k9s: "k9s",
@@ -418,14 +418,24 @@ export class Recency {
 
 const cleanTitle = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
 
+// pi writes "\u03c0 - session - folder", omp "\u03c0 > session" with a sign for its state, both only the folder before there is a session
+const SIGNED = /^(?:\S+ )?\u03c0(?:-\S+)?(?: [^\p{L}\p{N}\s]+|:)(?: +(.*))?$/u;
+function sessionTitle(title, cwd) {
+  const [signed, rest = ""] = SIGNED.exec(title ?? "") ?? [];
+  if (signed === undefined) return title;
+  const folder = folderName(cwd ?? "");
+  return rest === folder ? "" : rest.endsWith(` - ${folder}`) ? rest.slice(0, -folder.length - 3) : rest;
+}
+
 // a tab's name, or its agent's live title when nobody named the tab
 export function tabLabel(tab, pane) {
   const lead = asBlock(pane);
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : blockTitle(lead) ?? prog ?? "Terminal";
   if (!lead?.program?.agent || shared("dactyl.tabs.task") === false) return base;
-  const live = cleanTitle(lead.title);
-  const path = /^[~/]/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
+  const title = sessionTitle(lead.title, lead.cwd);
+  const live = cleanTitle(title);
+  const path = /^[~/]/.test((title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }

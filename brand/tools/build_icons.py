@@ -16,6 +16,7 @@ CATS = {
         'kiro': ('Kiro', '#7B4DFF', W), 'junie': ('Junie', '#48E054', K), 'grok': ('Grok', K, W),
         'mistral': ('Mistral', '#FA520F', W), 'ollama': ('Ollama', W, K), 'hugging-face': ('Hugging Face', '#FFD21E', K),
         'llama': ('Llama', '#5B6CFF', W), 'fx': ('fx', K, W), 'bob': ('Bob', '#0F62FE', W),
+        'omp': ('omp', '#1A1524', '#F84FCC'),
     },
     'Languages': {
         'python': ('Python', '#3776AB', '#FFD95A'), 'rust': ('Rust', '#201C1A', '#F2A26B'), 'go': ('Go', '#00ADD8', W),
@@ -87,6 +88,10 @@ OWN = {
     'javascript': 'M13.5 10v8.5c0 2.3-1.3 3.7-3.5 3.7-1.9 0-3.2-1-3.7-2.6' + SLETTER,
     'bob': 'M5.2 15.1C5.2 8 9.7 3.85 16 3.85S26.8 8 26.8 15.1M13.3 10.6V4.3M18.7 10.6V4.3M1.6 15.55h28.8M3.4 18.7v4.95c0 2.7 2.25 4.95 5.4 4.95h14.4c3.15 0 5.4-2.25 5.4-4.95V18.7M10.15 20.05h.01M21.85 20.05h.01M13.3 24.2q2.7 1.8 5.4 0',
 }
+# the block logo omp draws in the terminal, src/ui/welcome/logo.ts of @oh-my-pi/pi-coding-agent 19.9.1 (MIT)
+SHAPES = {
+    'omp': '<g transform="translate(2.4 4.6) scale(2.2)" fill="{fg}"><path d="M0 0h12v2H9v8H7V2H5v4H3V2H0Z"/><path d="M3 6h2v2H3Z" fill-opacity=".5"/></g>',
+}
 # marks drawn as an outline get their body filled so they read on the tile
 BODY_FILL = {'bun': '#FBF0DF'}
 DECKS = {'deck-1': ['shell', 'codex', 'docker', 'github'], 'deck-2': ['claude-code', 'crush', 'neovim', 'postgres'], 'deck-3': ['pi', 'python', 'git'], 'deck-4': ['opencode', 'bun'], 'deck-5': ['codex', 'claude-code', 'shell', 'vercel']}
@@ -118,6 +123,8 @@ def rr(x, y, w, h, r):
 def glyph(n, fg, p):
     if n in OWN:
         return f'<path d="{OWN[n]}" fill="none" stroke="{fg}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    if n in SHAPES:
+        return SHAPES[n].replace('{fg}', fg)
     t = open(f'{src}/{n}.svg').read()
     inner = re.search(r'<svg[^>]*>(.*)</svg>', t, re.S).group(1)
     if n in BODY_FILL:
