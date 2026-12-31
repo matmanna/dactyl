@@ -1,21 +1,21 @@
 {
-  "version": "0.1.0-beta.13",
+  "version": "0.1.0-beta.14",
   "client": {
     "urls": [
-      "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.13/dactyl-client-0.1.0-beta.13.tar.gz",
-      "https://get.dactyl.fly/releases/client/dactyl-client-0.1.0-beta.13.tar.gz"
+      "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.14/dactyl-client-0.1.0-beta.14.tar.gz",
+      "https://get.dactyl.fly/releases/client/dactyl-client-0.1.0-beta.14.tar.gz"
     ],
-    "sha256": "64365cbbb6d3a04ed3b78706b5009d2aea7927e4a327aa3dff5d4eb9e518be55"
+    "sha256": "26779699fbb09dd67e7bbc5454f4bf1f3248d5abed4dc4718673e03d49d79cd5"
   },
   "systems": {
     "x86_64-linux": {
       "core": {
         "urls": [
-          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.13/dactyl-core-linux-x86_64.tar.gz",
-          "https://get.dactyl.fly/releases/core/0.1.27/dactyl-core-linux-x86_64.tar.gz"
+          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.14/dactyl-core-linux-x86_64.tar.gz",
+          "https://get.dactyl.fly/releases/core/0.1.28/dactyl-core-linux-x86_64.tar.gz"
         ],
-        "sha256": "64d9e6b9ad8c2d78db4ec745b414250c217a75fae7109881a3649d0f6c9ffae5",
-        "name": "dactyl-core-0.1.27-x86_64.tar.gz"
+        "sha256": "dc5d46dd60ab2200b9920e94eedfaf12ab9c92d09ff17db99cd30be1fea8e4a2",
+        "name": "dactyl-core-0.1.28-x86_64.tar.gz"
       },
       "herdr-app": {
         "url": "https://releases.herdr.dev/app/0.1.21/herdr-app-linux-x86_64.tar.gz",
@@ -26,11 +26,11 @@
     "aarch64-linux": {
       "core": {
         "urls": [
-          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.13/dactyl-core-linux-aarch64.tar.gz",
-          "https://get.dactyl.fly/releases/core/0.1.27/dactyl-core-linux-aarch64.tar.gz"
+          "https://github.com/matmanna/dactyl/releases/download/v0.1.0-beta.14/dactyl-core-linux-aarch64.tar.gz",
+          "https://get.dactyl.fly/releases/core/0.1.28/dactyl-core-linux-aarch64.tar.gz"
         ],
-        "sha256": "7e15cbdb1aafe811c94562f41d2b9e85e62fdc3a380fd4f754716feeb2ba4f28",
-        "name": "dactyl-core-0.1.27-aarch64.tar.gz"
+        "sha256": "0f2dda86a4c99219b747b6acf5852752a917a41d69384d4e1cdb126db31ea810",
+        "name": "dactyl-core-0.1.28-aarch64.tar.gz"
       },
       "herdr-app": {
         "url": "https://releases.herdr.dev/app/0.1.21/herdr-app-linux-aarch64.tar.gz",
