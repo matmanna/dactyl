@@ -23,8 +23,8 @@ UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 TURNS = re.compile(r"[A-Za-z][0-9]+[A-Za-z]|[0-9][A-Za-z]+[0-9]")
 LOGIN = re.compile(r"[^:/@]*:[^/@]+@")
 # what comes after one of these in a path lets in whoever has it
-OPENS = {"activate", "activation", "callback", "confirm", "confirmation", "forgot-password", "invitation", "invitations", "invite", "invites",
-         "join", "magic", "magic-link", "password", "password-reset", "reset", "reset-password", "share", "shared", "sso", "token",
+OPENS = {"accept-invitation", "accept-invite", "activate", "activation", "callback", "confirm", "confirm-email", "confirmation", "forgot-password", "invitation", "invitations", "invite", "invites",
+         "join", "magic", "magic-link", "password", "password-reset", "reset", "reset-password", "share", "shared", "shared-invite", "sso", "token",
          "unsubscribe", "verification", "verify", "verify-email"}
 COMMITS = {"blame", "blob", "commit", "commits", "compare", "raw", "tree"}
 
@@ -69,7 +69,7 @@ def telling(text):
             return True
         if opaque(piece) and not (before in COMMITS and re.fullmatch("[0-9a-f]{40}", piece)):
             return True
-        before = piece.lower() if piece else before
+        before = piece.lower().replace("_", "-") if piece else before
     return False
 
 

@@ -44,6 +44,7 @@ _web pages in a pane, next to the terminals that serve them_
     - only the site, when the path has something that looks like a key, or comes after a word such as `reset`, `invite`, `share` or `verify`. a uuid, and a commit after `commit` or `blob`, stay
     - of a file only its path
     - it goes by looks, so a short secret under a harmless name is saved
+    - this is the list of tabs only. chromium's history, in the kept profile, has whole addresses
 - sharpness
   - a page pixel takes as many pixels as the cell is high, over 18, from 1 to 2, so the page's text grows with the terminal's
   - from 1.5 on, a page that scrolls or moves is drawn with one pixel per page pixel, and with all of them once it has been still for a quarter of a second (0.6 after a key)
