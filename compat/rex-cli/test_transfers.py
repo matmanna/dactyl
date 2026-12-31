@@ -14,6 +14,8 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REX = os.path.join(HERE, "dactyl")
+sys.path.insert(0, HERE)
+import machinecp
 failed = 0
 
 
@@ -117,6 +119,12 @@ def screen(terminal):
 
 
 WORK = D + "/farhome/work"
+with open(put(D + "/cut/tar", b""), "r+b") as f:
+    f.truncate((3 << 30) + 5)
+subprocess.run(["sh", "-c", machinecp.APPEND, "sh", D + "/cut", str(3 << 30)], input=b"new")
+now = os.stat(D + "/cut/tar")
+check("a piece sent again does not copy what was there", now.st_size == (3 << 30) + 3 and now.st_blocks * 512 < 1 << 20, now)
+shutil.rmtree(D + "/cut")
 try:
     # one that a command starts by itself takes the login's environment, and with it the real ssh
     started = subprocess.run(["dcore", "server", "start", "--json"], env=ENV, capture_output=True, text=True)

@@ -50,11 +50,16 @@ stage=$(mktemp -d "$near/.rex-cp.XXXXXX") && echo '*' >"$stage/.gitignore" && : 
 printf '%s\0%s\0%s\0' "$folder" "$name" "$stage"
 '''
 
+# wc reads the whole file on some systems
+SIZE = r'''
+size() { set -- $(ls -ln "$1"); echo "${5:-0}"; }
+'''
+
 # STAGE OFFSET. a piece sent again takes the place of what the first try left
-APPEND = r'''
-size=$(wc -c <"$1/tar") || exit 1
+APPEND = SIZE + r'''
+size=$(size "$1/tar")
 [ "$size" -ge "$2" ] || { echo "a part of the copy is missing there" >&2; exit 1; }
-[ "$size" -eq "$2" ] || { head -c "$2" "$1/tar" >"$1/cut" && mv -f "$1/cut" "$1/tar"; } || exit 1
+[ "$size" -eq "$2" ] || dd if=/dev/null of="$1/tar" bs=1 seek="$2" count=0 2>/dev/null || exit 1
 cat >>"$1/tar"
 '''
 
@@ -68,8 +73,8 @@ move() {
 '''
 
 # STAGE SIZE
-UNPACK = FOLDERS + r'''
-[ "$(wc -c <"$1/tar")" -eq "$2" ] || { echo "a part of the copy is missing there" >&2; exit 1; }
+UNPACK = SIZE + FOLDERS + r'''
+[ "$(size "$1/tar")" -eq "$2" ] || { echo "a part of the copy is missing there" >&2; exit 1; }
 wipe "$1/x"
 mkdir "$1/x" && tar -xpof "$1/tar" -C "$1/x"
 '''
@@ -123,7 +128,7 @@ done
 '''
 
 # RECURSIVE PATTERN... -> a hidden folder, then d or f, a name and its archive's size for each thing found. their archives are 1, 2, 3...
-GATHER = HOME + r'''
+GATHER = HOME + SIZE + r'''
 deep=$1
 shift
 left=$#
@@ -152,10 +157,10 @@ for f do
   if [ -d "$f" ]; then
     name=$(cd -P "$f" && pwd) && tar -cf "$stage/$n" -C "$f/" . || exit 1
     case $f in */. | */.. | . | .. | */) ;; *) name=$f ;; esac
-    printf 'd\0%s\0%d\0' "${name##*/}" "$(wc -c <"$stage/$n")"
+    printf 'd\0%s\0%d\0' "${name##*/}" "$(size "$stage/$n")"
   else
     tar -chf "$stage/$n" -C "$(dirname -- "$f")" "./${f##*/}" || exit 1
-    printf 'f\0%s\0%d\0' "${f##*/}" "$(wc -c <"$stage/$n")"
+    printf 'f\0%s\0%d\0' "${f##*/}" "$(size "$stage/$n")"
   fi
 done
 trap - EXIT
