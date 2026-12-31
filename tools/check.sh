@@ -24,6 +24,7 @@ mods() {
   node clients/linux/tools/test-arrange.mjs
   node clients/linux/tools/test-blocks.mjs
   node clients/linux/tools/test-blockopen.mjs
+  node clients/linux/tools/test-bring.mjs
   node clients/linux/tools/test-desktop.mjs
   node clients/linux/tools/test-extras.mjs
   node clients/linux/tools/test-colors.mjs
@@ -72,6 +73,7 @@ mods() {
   node services/install/test-worker.mjs
   node services/telemetry/test.mjs
   python3 clients/linux/tools/test_migrate.py
+  python3 clients/linux/tools/test_bring_over.py
   python3 clients/linux/tools/test_remote_input.py
   python3 clients/linux/tools/test_settings_keys.py
   python3 -B agents/resume/test.py

@@ -14,6 +14,7 @@ new pane: saved under <app home>/dactyl/scrollback/ and printed by the pane's
 shell. Panes that are not an idle shell, or already hold a copy, are skipped.
 """
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -339,6 +340,55 @@ def describe(rec):
     return f"`{shlex.join(words)}`"
 
 
+def recreate(win, space, saved, mapping, map_path, notes):
+    old = space["id"]
+    title = space.get("name") or "(unnamed)"
+    folder = space.get("folder") or os.path.expanduser("~")
+    tabs = space["tabs"]
+    first_folder, _ = pane_folder(leaves(tabs[0]["root"])[0], saved, folder)
+    extra_first = first_folder != folder
+
+    new_args = {"folder": folder, "focus": False}
+    if space.get("name"):
+        new_args["name"] = space["name"]
+    if not extra_first and tabs[0].get("name"):
+        new_args["tab"] = tabs[0]["name"]
+    made = win.do("space.new", **new_args)
+    new_space, starter_tab = made["space"], made["tab"]
+    mapping["spaces"][old] = new_space
+    save_json(map_path, mapping)
+
+    notes.append(f"\n## {title}\n")
+    for i, tab in enumerate(tabs):
+        tab_leaves = leaves(tab["root"])
+        tab_folder, _ = pane_folder(tab_leaves[0], saved, folder)
+        if i == 0 and not extra_first:
+            new_tab = starter_tab
+        else:
+            tab_args = {"space": new_space, "folder": tab_folder, "focus": False}
+            if tab.get("name"):
+                tab_args["name"] = tab["name"]
+            new_tab = win.do("tab.new", **tab_args)["tab"]
+        mapping["tabs"][tab["id"]] = new_tab
+        first_pane = win.panes_of(new_tab)[0]
+        pairs = build_splits(win, tab["root"], first_pane)
+        label = tab.get("name") or str(i + 1)
+        for n, (leaf, pane) in enumerate(pairs, 1):
+            mapping["panes"][leaf["id"]] = pane
+            leaf_folder, rec = pane_folder(leaf, saved, folder)
+            where = f"tab `{label}`" + (f", pane {n} of {len(pairs)}" if len(pairs) > 1 else "")
+            line = f"- {where}, in `{leaf_folder}`: {describe(rec)}"
+            if leaf_folder != tab_folder:
+                line += f" (the new pane opened in `{tab_folder}`: a split cannot be given its own folder)"
+            if (leaf.get("content") or {}).get("mod"):
+                line += " (the original was a mod pane; a shell was made in its place)"
+            notes.append(line)
+    if extra_first:
+        win.do("tab.close", id=starter_tab, confirmed=True)
+    save_json(map_path, mapping)
+    print(f"made   {title}: {len(tabs)} tabs -> {new_space}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--home", default=os.environ.get("DACTYL_APP_HOME") or os.path.expanduser("~/.herdr-app-dactyl"))
@@ -370,57 +420,24 @@ def main():
     mapping = load_json(map_path, {"spaces": {}, "tabs": {}, "panes": {}})
     live = {s["id"] for s in shown}
 
-    notes = []
+    notes, failed = [], 0
     for space in spaces:
-        old = space["id"]
         title = space.get("name") or "(unnamed)"
-        if mapping["spaces"].get(old) in live:
+        if mapping["spaces"].get(space["id"]) in live:
             print(f"skip   {title}: already recreated")
             continue
-        folder = space.get("folder") or os.path.expanduser("~")
-        tabs = space["tabs"]
-        first_folder, _ = pane_folder(leaves(tabs[0]["root"])[0], saved, folder)
-        extra_first = first_folder != folder
-
-        new_args = {"folder": folder, "focus": False}
-        if space.get("name"):
-            new_args["name"] = space["name"]
-        if not extra_first and tabs[0].get("name"):
-            new_args["tab"] = tabs[0]["name"]
-        made = win.do("space.new", **new_args)
-        new_space, starter_tab = made["space"], made["tab"]
-        mapping["spaces"][old] = new_space
-        save_json(map_path, mapping)
-
-        notes.append(f"\n## {title}\n")
-        for i, tab in enumerate(tabs):
-            tab_leaves = leaves(tab["root"])
-            tab_folder, _ = pane_folder(tab_leaves[0], saved, folder)
-            if i == 0 and not extra_first:
-                new_tab = starter_tab
-            else:
-                tab_args = {"space": new_space, "folder": tab_folder, "focus": False}
-                if tab.get("name"):
-                    tab_args["name"] = tab["name"]
-                new_tab = win.do("tab.new", **tab_args)["tab"]
-            mapping["tabs"][tab["id"]] = new_tab
-            first_pane = win.panes_of(new_tab)[0]
-            pairs = build_splits(win, tab["root"], first_pane)
-            label = tab.get("name") or str(i + 1)
-            for n, (leaf, pane) in enumerate(pairs, 1):
-                mapping["panes"][leaf["id"]] = pane
-                leaf_folder, rec = pane_folder(leaf, saved, folder)
-                where = f"tab `{label}`" + (f", pane {n} of {len(pairs)}" if len(pairs) > 1 else "")
-                line = f"- {where}, in `{leaf_folder}`: {describe(rec)}"
-                if leaf_folder != tab_folder:
-                    line += f" (the new pane opened in `{tab_folder}`: a split cannot be given its own folder)"
-                if (leaf.get("content") or {}).get("mod"):
-                    line += " (the original was a mod pane; a shell was made in its place)"
-                notes.append(line)
-        if extra_first:
-            win.do("tab.close", id=starter_tab, confirmed=True)
-        save_json(map_path, mapping)
-        print(f"made   {title}: {len(tabs)} tabs -> {new_space}")
+        mapping["spaces"].pop(space["id"], None)
+        try:
+            recreate(win, space, saved, mapping, map_path, notes)
+        except (RuntimeError, KeyError, IndexError, ValueError) as e:
+            failed += 1
+            half = mapping["spaces"].pop(space["id"], None)
+            save_json(map_path, mapping)
+            if half:
+                # left as it is, a second run would take it for finished
+                with contextlib.suppress(RuntimeError, ValueError):
+                    win.do("space.close", id=half, confirmed=True)
+            print(f"failed {title}: {e}", file=sys.stderr)
 
     order = [mapping["spaces"][s["id"]] for s in spaces if mapping["spaces"].get(s["id"])]
     for index, space_id in enumerate(order, 1):
@@ -464,6 +481,8 @@ def main():
         mode = "a" if os.path.exists(args.notes) else "w"
         write_private(args.notes, mode, "\n".join((head if mode == "w" else []) + notes) + "\n")
         print(f"notes  {args.notes}")
+    if failed:
+        sys.exit(f"{failed} of {len(spaces)} spaces were not recreated")
 
 
 if __name__ == "__main__":
