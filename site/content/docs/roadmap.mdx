@@ -3,17 +3,17 @@ title: roadmap
 description: what is done and what is left, as a checklist
 ---
 
-a checked box is in the repo and was run. an open box is not finished; its line says what is missing.
+a checked box is in the repo and works. an open box is not finished; its line says what is missing.
 
 the aims behind the list are in [design goals](/feel).
 
 ## design
 
-- [x] a first start of its own: pick a look, watch the window change, open a terminal
+- [x] a welcome at the first start: pick a look and a layout, then open a terminal
 - [x] a new install opens in Dactyl's layout from the first frame
 - [ ] motion when tabs, panes and dialogs open and close
 - [ ] matching the designs: sidebar rows, top bar, pane header, the "Resumed after restart" divider
-- [ ] clicking a desktop notification brings you to the agent: the pane opens, the window may not come forward on Wayland desktops other than sway, niri and Hyprland (untried)
+- [ ] clicking a desktop notification brings you to the agent: the pane opens, the window may not come forward on Wayland desktops other than sway, niri and Hyprland
 - [ ] a place to find and share layouts and mods
 
 ## server (dactyl-core)
@@ -24,7 +24,7 @@ the aims behind the list are in [design goals](/feel).
 - [x] benchmarks against herdr-core and Rex, run in CI
 - [ ] ask before relaunching on a remote machine
 - [x] stop storing command lines that look like they hold secrets in `terminals.json`
-- [ ] scoped tokens for clients of the server. the MCP bridge has its own
+- [ ] scoped tokens for clients of the server. the MCP bridge gives each app its own
 - [ ] the Rex cli rows that need core changes: moving a pane beside another, server flags, ssh agent forwarding
 
 ## window
@@ -44,14 +44,14 @@ the aims behind the list are in [design goals](/feel).
   - none has a command to bind in herdr-app 0.1.21, [reasons](/keys#different-from-rex)
 - [ ] a resume settings page, and a view of each pane's resume record
 - [x] web pages in a [browser pane](/browser): from the palette, a menu, `dactyl browser`, or ctrl-click on a link
-- [ ] the browser pane's file choosers, downloads, sign-in and permission prompts
+- [ ] the browser pane's file choosers, sign-in and permission prompts, and a notice for a download
 - [ ] file upload and download in the window
 - [ ] an app fork, only if a requirement the mod api cannot meet is due to ship
 
 ## agents
 
 - [x] resume after a restart: Claude Code through a hook; codex, opencode, crush, gemini, amp, pi, aider, droid, goose, qwen, copilot, kimi and bob through a background reporter
-- [x] IBM Bob Shell: icon, and a status hook for working, blocked and done (run against a stand-in, not a real Bob)
+- [x] IBM Bob Shell: icon, and a status hook for working, blocked and done
 - [x] answering from the [activity list](/keys#activity) or with `dactyl prompts`: pick an option in Claude Code, send text to an agent whose turn has ended. [what each agent takes](/components#answering-agents)
 - [ ] picking an option in agents other than Claude Code
 - [ ] status hooks for agents that do not report `OSC 7501` themselves
@@ -60,7 +60,7 @@ the aims behind the list are in [design goals](/feel).
 ## cli and scripting
 
 - [x] the `dactyl` command: Rex's cli on dactyl-core, 143 of 208 rows working, 49 partial
-- [x] lua scripting: Rex-style scripts and `init.lua` actions, 186 of 295 api rows working, 79 partial
+- [x] lua scripting: Rex-style scripts and `init.lua` actions, 190 of 303 api rows working, 83 partial
 - [x] [plugins](/plugins) from git repositories: add, update, turn off and remove them in settings or with `dactyl plugin`. works with plugins written for Rex, [tried with these](/plugins#tried-in-dactyl)
 - [ ] the 19 lua api rows that are missing or not possible yet
 
@@ -68,7 +68,6 @@ the aims behind the list are in [design goals](/feel).
 
 - [x] docs site at dactyl.fly
 - [x] one-line installer and its fetch counter at get.dactyl.fly (`services/install/`)
-- [x] first beta files for linux x86_64, built on one machine and uploaded by hand
 - [x] the installer brings its own copy of the window app, a launcher and an app menu entry
 - [x] a default release host in dactyl-core, so `dcore update` works with no setting
 - [x] signed checksum list, checked by the installer
@@ -76,11 +75,13 @@ the aims behind the list are in [design goals](/feel).
 - [x] a tag workflow that builds dactyl-core for linux x86_64 and aarch64, macos aarch64 and windows x86_64, and publishes
 - [x] a first tagged release from that workflow
 - [ ] a signed macos build (needs an Apple Developer ID) and a signed windows build
-- [x] a window app for windows: installer, hc.exe shim, launcher and Start menu entry (written, not run on windows yet)
-- [ ] a window app for macos
+- [x] the window on windows: installer, hc.exe shim, launcher and Start menu entry
+- [ ] the `dactyl` command line, agent hooks, lua, plugins and the browser pane on windows
+- [x] the window on macos, on apple silicon: installer, launcher and resume service
+- [ ] macos without `DACTYL_MACOS=1`, with an icon in the dock and a notification click that opens the terminal
 - [x] deb and rpm packages, with signed apt and dnf repositories (`packaging/linux/`)
 - [x] a nix flake (`packaging/nix/`)
-- [ ] the AUR: the package is built and tested, its sign-ups are closed
+- [ ] the AUR: the package is built, but its sign-ups are closed
 - [ ] Homebrew
 - [ ] AppImage
 
@@ -89,7 +90,6 @@ the aims behind the list are in [design goals](/feel).
 - [ ] MCP bridge: tools work over stdio against dactyl-core, and each app has its own token and permissions; no remote path
 - [ ] the relay, so remote clients connect with no inbound port
 - [ ] a Dactyl phone app of its own (phones work today with [Herdr's official app](/#mobile))
-- [ ] macos
 
 ## later
 

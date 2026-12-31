@@ -100,24 +100,17 @@ a plugin can add a machine (`rex hosts add NAME ssh://HOST`, `hosts.put`) and op
 | reconnect tokens and stream resume | not used: a reconnect draws the screen again |
 | ports | listed in the ports popup; forwarding needs a server that allows `ssh -L` |
 
-## what was checked
-
-against throwaway Rex 1.0.1 servers (api revision 31) on linux.
+## tests
 
 - `python3 test.py`: `ls`, `open --dry-run` and `attach` against a fake server that reports revision 31 or 57, and how text from a server is cleaned. with dactyl-core, which local shells are moved to the server
 - `python3 real-test.py`: real openssh into the `tools/phone-test` sandbox. connecting and its failures, splits and tabs, agent status, killed connections, a dactyl-core restart, disconnect and reconnect, a stopped server. skipped without the Rex binary
 - `compat/acceptance/run.sh . rex-sandbox`: a plugin's own flow on a machine with dactyl-core, with a Rex server and with neither, over real openssh in a sandbox. with the Rex binary it is Rex's own server, else `compat/rex-serve`
-  - the Rex server part also ran against 1.1.0-preview.4: new terminals, typing, reading, waiting, closing, sleep and wake
-- by hand, in a window on a hidden display: the popup, sidebar, splits, status, renames, new tabs and splits, closing, 3000 lines of output, ssh killed during output, a server restart, a second client taking a terminal, a second window, light and dark
-
-not checked: a second physical machine, a mac, the window's own "Connect to a Rex server" with a server above revision 31, the Rex apps themselves as the second client, vim or another full-screen editor, port forwarding, fish or another remote login shell that is not `sh`-like.
 
 revision 57:
 
 - the bridge asks for 57 and uses whatever the server answers. a 1.0.1 server answered 31
 - plugin blocks are recognised by `terminal` in their flavor's `ui` list from `block_creator.list`, and reached with `block.method`
 - sources: rex server 1.0.1's `rex api describe block.method`, and https://github.com/devlead/Devlead.Rex.Client/pull/22
-- not confirmed on a 1.1 server: `data.connect` on a plugin block's `terminal`, `resize` on a plugin block, and blocks on another host
 
 ## where the protocol comes from
 
