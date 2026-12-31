@@ -8,6 +8,16 @@ _the Dactyl docs, built with waku and fumadocs_
 - the mascot is `src/components/mascot.tsx`, redrawn from `brand/app-icon.svg`
 - search is static: the index is built to `/api/search` and searched in the browser
 
+## what's new
+
+- `content/docs/whats-new.mdx` is made from the notes of the app, `clients/linux/mods/dactyl-whats-new/releases/<version>/`, by `node site/tools/whats-new.mjs`. change the notes, not the page
+- it runs at each release, after `releases/next` became the version's folder. commit what it changes
+  - the clips and stills are copied to `public/img/whats-new/<version>/`, because a deploy sends only this folder. a copy stays when the app drops its own
+  - dates come from the github releases. a version that is not out yet gets today's, and the next run corrects it
+  - `releases/next` is left out
+- `tools/whats-new.json` has the dates, pictures for versions whose notes have none, and the versions before 0.1.0-beta.12, which have no notes in the app
+- `tools/check.sh site` runs it with `--check`, which fails when the page or a picture is out of date
+
 ## analytics
 
 - these events go to posthog, and no others:
