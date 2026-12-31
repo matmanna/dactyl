@@ -5,8 +5,9 @@ import { settings, checking } from "herdr";
 
 // the space herdr-app keeps between a popup and the window's edge
 const EDGE = 8;
-// a second click this near the first is the same click, not a choice
+// a second click this near the first and this soon after it is the same click, not a choice
 const STILL = 6;
+const AGAIN = 500;
 
 // room to leave under a menu so that it ends at y instead of being pushed over it
 export function lift(height, y, view) {
@@ -18,6 +19,7 @@ export class FromPointer {
   constructor(keyboard = false) {
     this.at = keyboard || checking() ? null : (globalThis.window?.mouse_position?.() ?? null);
     this.pressed = this.at;
+    this.since = Date.now();
     this.height = 0;
   }
 
@@ -29,11 +31,12 @@ export class FromPointer {
   // the menu shows something else, chosen where the pointer is now
   turn() {
     if (this.at) this.pressed = globalThis.window.mouse_position();
+    this.since = Date.now();
   }
 
-  // true while the pointer is where it opened what the menu shows
+  // true while a click can still be the one that opened what the menu shows
   still() {
-    const now = this.at && globalThis.window.mouse_position();
+    const now = this.at && Date.now() - this.since < AGAIN && globalThis.window.mouse_position();
     return Boolean(now) && Math.hypot(now.x - this.pressed.x, now.y - this.pressed.y) < STILL;
   }
 

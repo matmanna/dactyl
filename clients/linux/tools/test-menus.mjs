@@ -36,6 +36,7 @@ const herdr = {
   themes: () => [{ name: "dactyl-light", light: true, colors: {} }],
   layout: () => null,
   keys: () => [],
+  window: () => null,
   settings: () => app.settings ?? {},
   layoutOptions: () => app.options ?? {},
   checking: () => false,
@@ -293,6 +294,12 @@ pointer.y -= 30;
 eq("one after the pointer moved is", mouse.still(), false);
 mouse.turn();
 eq("until the menu asks its next question there", mouse.still(), true);
+const { now } = Date;
+Date.now = () => now() + 600;
+eq("a click there well after it opened is a choice", mouse.still(), false);
+Date.now = now;
+const startsAt = (props) => { reset({ props }); const view = new PaneMenu(); view.init({}, cx); return view.at; };
+eq("a pane's menu starts on its first item from the keyboard, on none from its button", [startsAt({ overlay: "o1" }), startsAt({ overlay: "o1", pane: "p1" })], [0, -1]);
 delete globalThis.window;
 
 const labels = ["Rename pane", "Split right", "Split down", "Close pane"];

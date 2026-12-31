@@ -17,7 +17,7 @@ import { barHidden, showBar } from "./dactyl-reveal.js";
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
     this.appear = new Appear(cx, MENU);
-    this.spot = new FromPointer();
+    this.spot = new FromPointer(!props()?.pane);
     this.at = this.spot.first;
     this.handle = cx.focus_handle();
     this.handle.focus();
