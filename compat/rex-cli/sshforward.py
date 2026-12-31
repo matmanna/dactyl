@@ -183,7 +183,11 @@ def arguments(pid):
 def hold(path):
     """locks a forward's file until the descriptor is closed: `close` waits for that, as the port is free then"""
     fd = os.open(path, os.O_RDONLY)
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        # some network filesystems have no locks
+        pass
     return fd
 
 
@@ -204,8 +208,10 @@ def close(found, limit=5):
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except OSError:
+            except BlockingIOError:
                 time.sleep(0.05)
+            except OSError:
+                break
         os.close(fd)
 
 

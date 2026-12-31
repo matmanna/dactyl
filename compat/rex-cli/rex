@@ -3499,6 +3499,13 @@ def in_background(ctx, run):
         null = os.open(os.devnull, os.O_RDWR)
         for fd in (0, 1, 2):
             os.dup2(null, fd)
+        # a lock or a pipe of the caller would be kept as long as the forward
+        for fd in map(int, os.listdir("/dev/fd")):
+            if fd > 2 and fd != w:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
         sys.stderr = warnings = io.StringIO()
 
         def answer(**what):
@@ -3524,8 +3531,12 @@ def keep_forwards(ctx, opts, entries, announce, session, say, up, machine):
     keepers, told = [], []
 
     def tell(text):
-        sys.stderr.write(f"rex: {shown(text)}\n")
-        sys.stderr.flush()
+        try:
+            sys.stderr.write(f"rex: {shown(text)}\n")
+            sys.stderr.flush()
+        except OSError:
+            # nobody reads it any more, and the forward goes on
+            sys.stderr = open(os.devnull, "w")
     try:
         for direction, listen, connect in entries:
             listen = dict(listen)
@@ -3553,7 +3564,7 @@ def keep_forwards(ctx, opts, entries, announce, session, say, up, machine):
             if k.was_up:
                 warn_wide(k.listen, None if k.record["direction"] == sshforward.THERE_TO_HERE else machine["label"])
                 if announce:
-                    say(announce(k.listen))
+                    say(announce(k.listen, machine))
         up([k.record for k in keepers])
         while any(k.is_alive() for k in keepers):
             time.sleep(0.2)
@@ -3637,17 +3648,17 @@ def cmd_forward_new(ctx, opts, pos, command):
 def url_target(text, ctx=None, opts=None):
     if re.fullmatch(r"\d+", text):
         return "http", "localhost", int(text), "", None
-    m = re.fullmatch(r"([^:/]+):(\d+)", text)
+    m = re.fullmatch(r"([^:/]+|\[[^\[\]/]+\]):(\d+)", text)
     if m:
-        return "http", m.group(1), int(m.group(2)), "", None
-    m = re.fullmatch(r"([a-z][a-z0-9+.-]*)://([^/:]+)(?::(\d+))?(/.*)?", text)
+        return "http", m.group(1).strip("[]"), int(m.group(2)), "", None
+    m = re.fullmatch(r"([a-z][a-z0-9+.-]*)://([^/:]+|\[[^\[\]/]+\])(?::(\d+))?(/.*)?", text)
     if m:
         defaults = {"http": 80, "https": 443, "postgres": 5432, "postgresql": 5432, "redis": 6379, "mysql": 3306,
                     "ws": 80, "wss": 443, "ssh": 22}
         port = int(m.group(3)) if m.group(3) else defaults.get(m.group(1))
         if port is None:
             raise Fail(USAGE, f"rex: {text} needs a port")
-        return m.group(1), m.group(2), port, m.group(4) or "", None
+        return m.group(1), m.group(2).strip("[]"), port, m.group(4) or "", None
     if ctx is None:
         raise Fail(USAGE, f"rex: {text} is not a URL, a host:port or a port")
     if ctx.machine:
@@ -3676,7 +3687,7 @@ def cmd_forward_open(ctx, opts, pos, command):
     scheme, host, port, rest, _ = url_target(pos[0], ctx, opts)
     listen = open_at(opts)
 
-    def announce(bound):
+    def announce(bound, machine=None):
         url = f"{scheme}://{show_end(dict(bound, host='127.0.0.1') if bound['host'] == '0.0.0.0' else bound)}{rest}"
         if not opts.get("url_only"):
             opener = os.environ.get("REX_OPENER") or shutil.which(hostos.opener())
@@ -3694,8 +3705,8 @@ def cmd_forward_share(ctx, opts, pos, command):
     listen = open_at(opts)
     is_url = "://" in pos[0]
 
-    def announce(bound):
-        name = ctx.machine.removeprefix("ssh://").partition("/")[0].rpartition("@")[2].partition(":")[0] if ctx.machine else socket.gethostname()
+    def announce(bound, machine=None):
+        name = sshforward.destination(machine["target"])[0].rpartition("@")[2] if machine else socket.gethostname()
         at = show_end(dict(bound, host=name) if bound["host"] == "0.0.0.0" else bound)
         return f"{scheme}://{at}{rest}" if is_url else at
 
@@ -3732,8 +3743,18 @@ def forward_shown(f):
 
 def forwards_asked(ctx):
     """all of them, or those of the machine -S names"""
-    m = ctx.machine
-    return [f for f in forwards() if not m or f["machine"] == m or m == "ssh://" + str(f.get("target"))]
+    m, found = ctx.machine, forwards()
+    if not m:
+        return found
+    if m.startswith("ssh://"):
+        return [f for f in found if f.get("target") == m[len("ssh://"):].partition("/")[0]]
+    mine = [f for f in found if m in (f["machine"], f.get("target"))]
+    if not mine and not m.startswith("net:"):
+        host = rexhosts.find(ctx.call, m)
+        if not host:
+            raise Fail(NOT_FOUND, f'Error: host "{m}" not found')
+        mine = [f for f in found if f["machine"] == host["label"]]
+    return mine
 
 
 def cmd_forward_ls(ctx, opts, pos, command):

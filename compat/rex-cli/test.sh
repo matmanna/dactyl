@@ -1180,7 +1180,10 @@ has "forward share goes the other way" "$(R -S box forward share --detach -p 812
 has "with -R" "$(cat "$D/app/forward-args")" "-R 127.0.0.1:8123:localhost:5173 -p 2222 -- me@box.example"
 eq "-S lists a machine's own" "$(R -S box forward ls -q | wc -l) $(R -S ssh://other forward ls -q | wc -l)" "2 0"
 has "forward ls names the machine" "$(R forward ls)" "box"
+BOX_ID="$("${NOAPP[@]}" dcore machine ls --json | J "[m['id'] for m in d['machines'] if m['name'] == 'box'][0]")"
+eq "or by its id" "$(R -S "$BOX_ID" forward ls -q | wc -l)" "2"
 code "forward to a machine that is not there" 3 R -S nowhere forward new -L 0:localhost:80
+code "forward ls of one" 3 R -S nowhere forward ls
 code "--json goes with --detach" 2 R -S box forward new --json -L 0:localhost:80
 has "a block of another machine" "$(R -S box forward open web 2>&1)" "name the port"
 R -S box forward close --all

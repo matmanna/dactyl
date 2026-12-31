@@ -3,6 +3,7 @@
 
 needs no dactyl-core. nothing here reads ~/.ssh: the real ssh gets a config and keys from the scratch folder with -F
 """
+import fcntl
 import getpass
 import http.server
 import json
@@ -87,7 +88,7 @@ if os.path.exists(at("locked")): die("me@box: Permission denied (publickey,passw
 if os.path.exists(at("off")): die("ssh: connect to host box port 22: Connection refused")
 a = sys.argv[1:]
 flag = "-L" if "-L" in a else "-R"
-bind, port, host, to = a[a.index(flag) + 1].split(":")
+bind, port, host, to = (x.strip("[]") for x in re.match(r"(.*?):(\d+):(.*):(\d+)$", a[a.index(flag) + 1]).groups())
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try: s.bind((bind, int(port)))
 except OSError:
@@ -389,6 +390,25 @@ def only_fake(far, run, web):
     check("a password ends it", p.wait(20) == 1 and "it needs a key or an agent" in p.said(), p.said())
     far.flag("locked", False)
     far.back()
+    port, (r, w) = free(), os.pipe()
+    p = subprocess.Popen([sys.executable, REX, "-S", "ssh://me@box", "forward", "new", "-L", "%d:localhost:%d" % (port, web)],
+                         env=run.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=w)
+    p.said = str
+    run.started.append(p)
+    os.close(w)
+    run.state("active")
+    os.close(r)
+    far.drop()
+    away = run.state("away")
+    far.back()
+    check("it comes back when nobody reads what it says", bool(away and run.state("active")) and page(port) == b"hello", p.poll())
+    p.terminate()
+    p.wait(10)
+    r = run.rex("-S", "ssh://me@[::1]:22", "forward", "share", "--detach", "-b", "*", str(web))
+    check("share names a machine by its ipv6 address", r.stdout.startswith("[::1]:"), r)
+    r = run.rex("-S", "ssh://me@box", "forward", "open", "--detach", "--url-only", "http://[::1]:%d/x" % web)
+    check("open takes an ipv6 address", r.returncode == 0 and "[::1]:%d" % web in [f["connect"] for f in run.list()], r)
+    run.rex("forward", "close", "--all")
     for args, words in ((["share", str(web), "-b", "*"], "every network interface of box"),
                         (["open", str(web), "-b", "*", "--url-only"], "listens on every network interface, not only this computer")):
         p = run.start("-S", "ssh://me@box", "forward", *args)
@@ -408,6 +428,19 @@ def here(run, web):
             bad += [r.stderr] if r.returncode else []
             run.rex("forward", "close", "--all")
         check("the port is free once close returns: " + name, not bad, bad)
+    lock, port = os.path.join(run.folder, "lock"), free()
+    with open(lock, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        subprocess.run([sys.executable, REX, "-S", "ssh://me@box", "forward", "new", "--detach", "-L", "%d:localhost:%d" % (port, web)],
+                       env=run.env, pass_fds=(f.fileno(),), stdout=subprocess.DEVNULL, timeout=60)
+    with open(lock) as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            free_again = True
+        except OSError:
+            free_again = False
+    check("--detach keeps no file of its caller open", free_again and page(port) == b"hello")
+    run.rex("forward", "close", "--all")
     first, second, path = free(), free(), os.path.join(run.folder, "a.sock")
     r = run.rex("forward", "new", "--detach", "-L", "%d:localhost:%d" % (first, web), "-L", "%d:localhost:%d" % (second, web), "-L", "%s:localhost:%d" % (path, web))
     ids = r.stdout.split()
