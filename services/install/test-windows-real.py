@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """installs, runs, updates and removes the real Dactyl on Windows, in scratch profiles
-  test-windows-real.py <releases> <releases of the version before> <out> [published | core | window | setup | update]...
+  test-windows-real.py <releases> <releases of the version before> <out> [published | core | resume | window | setup | update]...
 both release folders come from build-dist.sh with RELEASES_URL=http://127.0.0.1:8737/releases. out gets pictures and logs.
 for a machine that is thrown away afterwards: it changes the PATH of the account it runs as"""
 import contextlib
+import ctypes
 import functools
 import http.server
 import importlib.util
@@ -23,12 +24,23 @@ HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("standins", HERE / "test-windows.py")
 standins = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(standins)
-POWERSHELL, sha = standins.POWERSHELL, standins.sha
+POWERSHELL, REPO, sha = standins.POWERSHELL, standins.REPO, standins.sha
 PORT = 8737
 URL = f"http://127.0.0.1:{PORT}/releases"
-APP = r"%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe"
 # fills its terminal with one color, so a drawn terminal can be told from a blank window
 PAINT = '$e = [char]27; while ($true) { [Console]::Write("${e}[48;2;255;0;170m${e}[2J${e}[H"); Start-Sleep 1 }\n'
+# reports the command that brings it back (OSC 7577), then goes on running
+RESUME = r"""
+param($say)
+$words = "powershell", "-NoProfile", "-File", $PSCommandPath, "again"
+$words = ($words | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) }) -join ","
+$body = "pid=${PID}:time=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()):argv=$words"
+$sum = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("${body}:$env:OSC7577_TOKEN"))
+$mac = -join ($sum | ForEach-Object { $_.ToString("x2") })
+[Console]::Write("$([char]27)]7577;${body}:mac=$mac$([char]7)")
+"$say-" + (6 * 7)
+Start-Sleep 600
+"""
 # picture.ps1 <screen | window | file> <png> [process id]: takes a picture, or reads one, and measures it
 PICTURE = r"""
 param($what, $png, [int]$id)
@@ -148,6 +160,9 @@ class Person(standins.Profile):
         (folder / "said").mkdir()
         (folder / "paint.ps1").write_text(PAINT)
         (folder / "picture.ps1").write_text(PICTURE)
+        (folder / "resume.ps1").write_text(RESUME)
+        self.log = self.home / "app.log"
+        self.project = self.root / "dactyl"
 
     def run(self, *command, seconds=240, **env):
         # into a file: a program left running would keep a pipe open, and reading it would never end
@@ -167,8 +182,8 @@ class Person(standins.Profile):
             raise TimeoutError(f"{' '.join(str(c) for c in command)[-300:]} did not end in {seconds} s. it said: {text[-1500:]}")
         return code, text
 
-    def powershell(self, text, seconds=60):
-        code, said = self.run(POWERSHELL, "-NoProfile", "-Command", "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }; " + text, seconds=seconds)
+    def powershell(self, text, seconds=60, **env):
+        code, said = self.run(POWERSHELL, "-NoProfile", "-Command", "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }; " + text, seconds=seconds, **env)
         if code:
             raise RuntimeError(f"powershell: exit {code}: {said}")
         return said
@@ -188,6 +203,10 @@ class Person(standins.Profile):
 
     def ask(self, *args):
         return first_json(self.dcore(*args))
+
+    def holder(self):
+        """the process that keeps the terminals"""
+        return self.ask("server", "status")["holder"]["pid"]
 
     def marker(self):
         """a terminal whose program worked out the text on its screen and goes on running"""
@@ -231,18 +250,20 @@ class Person(standins.Profile):
         """the window itself has no arguments. the launcher's questions to it are the same program with some"""
         return [p["ProcessId"] for p in self.processes() if (p["CommandLine"] or "").lower().rstrip(' "').endswith("herdr-app.exe")]
 
-    def open_from_menu(self):
-        self.powershell(f"Start-Process -FilePath '{self.shortcut}'")
+    def launchers(self):
+        return [p["ProcessId"] for p in self.processes() if p["Name"].lower() == "cmd.exe" and "dactyl-app.cmd" in (p["CommandLine"] or "")]
 
-    def open_with_log(self, log, **env):
-        """the launcher, with the window's log in a file"""
-        text = (self.share / "dactyl-app.cmd").read_text()
-        start = f'start "" "{APP}"\n'
-        assert text.count(start) == 1, "the launcher starts the window with start"
-        copy = self.folder / "logged.cmd"
-        copy.write_text(text.split(start)[0] + f'"{APP}" >"{log}" 2>&1\n')
-        subprocess.Popen(["cmd.exe", "/d", "/c", str(copy)], env={**self.env, **env}, cwd=self.elsewhere, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def open_from_menu(self, **env):
+        self.powershell(f"Start-Process -FilePath '{self.shortcut}'", **env)
+
+    def minimized(self, process):
+        handle = int(self.powershell(f"(Get-Process -Id {process}).MainWindowHandle.ToInt64()"))
+        return not handle or bool(ctypes.windll.user32.IsIconic(ctypes.c_void_p(handle)))
+
+    def said(self):
+        """the lines of the window's log, without colors"""
+        text = self.log.read_text(encoding="utf-8", errors="replace") if self.log.exists() else ""
+        return re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines()
 
     def wait_open(self, seconds=60):
         return until(self.status, seconds)
@@ -276,16 +297,31 @@ class Person(standins.Profile):
 
     def logs(self):
         found = list((self.root / "AppData/Local/dactyl-core").rglob("*.log")) + list(self.folder.glob("*.log"))
-        return found + (list(self.home.glob("*.error")) if self.home.exists() else [])
+        return found + ([self.log] if self.log.exists() else []) + (list(self.home.glob("*.error")) if self.home.exists() else [])
+
+    def keep_logs(self):
+        for log in self.logs():
+            shutil.copy(log, self.out)
+
+    def can_resume(self):
+        """whether dactyl-core brings programs back: it does not for an administrator, which github's account is"""
+        logs = (self.root / "AppData/Local/dactyl-core").rglob("core.log")
+        lines = {x for f in logs for x in f.read_text(errors="replace").splitlines() if "resume disabled" in x}
+        if ctypes.windll.shell32.IsUserAnAdmin():
+            lines = {x for x in lines if "must run as an unelevated user" not in x}
+        check("dactyl-core has nothing against bringing programs back", not lines, lines)
 
     def uninstall(self):
+        until(lambda: not self.launchers(), 30)
+        self.keep_logs()
+        self.can_resume()
         code, said = self.script(self.share / "uninstall.ps1", "-All", "-Yes")
         print(said, flush=True)
         check("uninstall -All finishes", code == 0, f"exit {code}: {said}")
         gone = {f.name: not f.exists() for f in (self.share, self.core, self.home, self.shortcut)}
         check("the window app, dactyl-core, the settings and the Start menu entry are gone", all(gone.values()), gone)
         check("dactyl-core's folder is off PATH", str(self.core).lower() not in self.user_path(), self.user_path())
-        left = [f.relative_to(self.root).as_posix() for f in self.root.rglob("*") if f.is_file()]
+        left = [f.relative_to(self.root).as_posix() for f in self.root.rglob("*") if f.is_file() and self.project not in f.parents]
         ours = [f for f in left if re.search(r"dactyl|herdr|dcore|(^|/)hc\.exe", f, re.I)]
         state = [f for f in ours if re.match(r"AppData/(Local|Roaming)/dactyl-core/", f)]
         print("      dactyl-core's own state and settings, which stay:", state)
@@ -313,6 +349,74 @@ def step(p, name):
         except Exception as e:
             print(f"the logs cannot be read: {e}", flush=True)
     print(f"      {time.monotonic() - began:.0f} s", flush=True)
+
+
+def consoles():
+    """the console windows on the screen, minimized ones too"""
+    user32 = ctypes.WinDLL("user32")
+    user32.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    user32.FindWindowExW.restype = ctypes.c_void_p
+    found, window = set(), None
+    while window := user32.FindWindowExW(None, window, "ConsoleWindowClass", None):
+        if user32.IsWindowVisible(ctypes.c_void_p(window)):
+            found.add(window)
+    return found
+
+
+def held(path):
+    try:
+        path.open("rb").close()
+    except PermissionError:
+        return True
+    return False
+
+
+def unelevated(command):
+    """runs a command without this account's administrator rights, as most people run Dactyl, and gives its exit code"""
+    import msvcrt
+    from ctypes import wintypes as w
+
+    class Label(ctypes.Structure):
+        _fields_ = [("sid", ctypes.c_void_p), ("attributes", w.DWORD)]
+
+    class Startup(ctypes.Structure):
+        _fields_ = [("cb", w.DWORD), ("reserved", w.LPWSTR), ("desktop", w.LPWSTR), ("title", w.LPWSTR),
+                    *((x, w.DWORD) for x in ("x", "y", "width", "height", "columns", "rows", "fill", "flags")),
+                    ("show", w.WORD), ("reserved2_size", w.WORD), ("reserved2", ctypes.c_void_p), ("stdin", w.HANDLE), ("stdout", w.HANDLE), ("stderr", w.HANDLE)]
+
+    class Started(ctypes.Structure):
+        _fields_ = [("process", w.HANDLE), ("thread", w.HANDLE), ("process_id", w.DWORD), ("thread_id", w.DWORD)]
+
+    api, kernel = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def ok(answer):
+        if not answer:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    level, token, sid = w.HANDLE(), w.HANDLE(), ctypes.c_void_p()
+    # this account's scope, "normal user", open
+    ok(api.SaferCreateLevel(2, 0x20000, 1, ctypes.byref(level), None))
+    ok(api.SaferComputeTokenFromLevel(level, None, ctypes.byref(token), 0, None))
+    # 25 is TokenIntegrityLevel, S-1-16-8192 the medium one, 0x20 SE_GROUP_INTEGRITY
+    ok(api.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)))
+    label = Label(sid, 0x20)
+    ok(api.SetTokenInformation(token, 25, ctypes.byref(label), ctypes.sizeof(label) + api.GetLengthSid(sid)))
+    started = Started()
+    sys.stdout.flush()
+    with open(os.devnull, "rb") as nul:
+        handles = [msvcrt.get_osfhandle(f.fileno()) for f in (nul, sys.stdout, sys.stdout)]
+        for handle in set(handles):
+            os.set_handle_inheritable(handle, True)
+        # 0x100 is STARTF_USESTDHANDLES, 0x08000000 CREATE_NO_WINDOW
+        startup = Startup(cb=ctypes.sizeof(Startup), flags=0x100, stdin=handles[0], stdout=handles[1], stderr=handles[2])
+        line = ctypes.create_unicode_buffer(subprocess.list2cmdline(map(str, command)))
+        ok(api.CreateProcessAsUserW(token, None, line, None, None, True, 0x08000000, None, None, ctypes.byref(startup), ctypes.byref(started)))
+    code = w.DWORD()
+    if kernel.WaitForSingleObject(w.HANDLE(started.process), 240000):
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(started.process_id)], timeout=30)
+        return None
+    ok(kernel.GetExitCodeProcess(w.HANDLE(started.process), ctypes.byref(code)))
+    return code.value
 
 
 def installed(p, version):
@@ -381,16 +485,42 @@ def core(p, host, new, old):
         p.uninstall()
 
 
+def resume(p, host, new, old):
+    with step(p, "install"):
+        check("it has no administrator rights", not ctypes.windll.shell32.IsUserAnAdmin())
+        version = host.publish(new)
+        p.install(host.site / "install.ps1")
+        installed(p, version)
+    with step(p, "a program that comes back after a loss"):
+        p.dcore("server", "start")
+        terminal = p.ask("run", "--bg", "--keep", "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", p.folder / "resume.ps1", "first")["address"]
+        check("it runs", until(lambda: "first-42" in p.dcore("read", terminal)), p.dcore("read", terminal))
+        time.sleep(2)
+        was = p.ask("get", terminal)["pid"]
+        p.stop([p.holder()])
+        back = until(lambda: "again-42" in p.dcore("read", terminal), 45)
+        check("it runs again, by the command it reported", back and p.ask("get", terminal)["pid"] != was, p.dcore("read", terminal))
+    with step(p, "uninstall with it running"):
+        p.uninstall()
+
+
 def window(p, host, new, old):
     with step(p, "install"):
         version = host.publish(new)
         p.install(host.site / "install.ps1")
         installed(p, version)
         p.dark()
+        # a copy to work in, so the picture shows a project and not a folder of the machine
+        for args in ("clone", "-q", "-c", "core.autocrlf=false", "-c", "core.pager=cat", REPO, p.project), ("-C", p.project, "checkout", "-q", "-B", "main"):
+            code, said = p.run("git", *args)
+            if code:
+                raise RuntimeError(f"git: exit {code}: {said}")
     shown = drawn = False
     terminal = None
     with step(p, "open it from the Start menu"):
+        before = consoles()
         p.open_from_menu()
+        during = until(lambda: consoles() - before, 10, 0.1)
         status = p.wait_open()
         shown = check("the window answers", status, p.app("status"))
         if shown:
@@ -404,6 +534,10 @@ def window(p, host, new, old):
             status = p.status()
             (p.out / "status.json").write_text(json.dumps(status, indent=2))
             check("it reports no errors", status["errors"] == [], status["errors"])
+            check("the launcher ends", until(lambda: not p.launchers(), 30), p.processes())
+            check("the launcher's console was seen", during)
+            check("no console window is left open", until(lambda: not consoles() - before, 15), p.processes())
+            check("the window goes on without the launcher, and is not minimized", p.windows() == ids and not p.minimized(ids[0]), p.windows())
             seen = p.shot("welcome.png")
             check("the welcome screen is drawn, and dark", seen["colors"] > 20 and seen["light"] < 110, seen)
     if shown:
@@ -415,8 +549,14 @@ def window(p, host, new, old):
             live = [t["address"] for t in p.ask("ls")["terminals"]]
             check("the terminal runs in the installed dactyl-core", terminal in live, (terminal, live))
             check("its shell is ready", until(lambda: "PS " in p.dcore("read", terminal), 45), p.dcore("read", terminal))
-            p.dcore("send", terminal, "git --version; Get-ChildItem C:\\")
-            check("a command runs in it", until(lambda: "git version" in p.dcore("read", terminal), 30), p.dcore("read", terminal))
+            # dactyl-core's own prompt calls this one, and goes on telling the window its folder
+            p.dcore("send", terminal, f"$global:__hc_prompt = {{ 'PS ~\\dactyl> ' }}; Set-Location '{p.project}'; Clear-Host")
+            until(lambda: p.dcore("read", terminal).strip().startswith("PS ~\\dactyl>"), 20)
+            p.dcore("send", terminal, "git status; git log --oneline --no-merges -5")
+            ready = until(lambda: "On branch main" in p.dcore("read", terminal) and p.dcore("read", terminal).strip().endswith("PS ~\\dactyl>"), 30)
+            screen = p.dcore("read", terminal)
+            check("a command runs in it", ready, screen)
+            check("the terminal names no folder or account of the machine", not re.search(rf"{p.folder.name}|{os.environ['USERNAME']}|[A-Z]:\\", screen, re.I), screen)
             time.sleep(2)
             p.shot("window.png")
         with step(p, "the terminal is drawn"):
@@ -435,41 +575,56 @@ def window(p, host, new, old):
                 if code:
                     bad[mod.name] = said.strip()[-600:]
             check("herdr-app check passes for every mod", not bad, json.dumps(bad, indent=2))
+        with step(p, "its log"):
+            lines = p.said()
+            gpu = [x for x in lines if "Using GPU" in x or "Direct3D" in x]
+            check("app.log names the graphics device", any("Using GPU" in x for x in gpu), "\n".join(lines[:20]))
+            for line in gpu:
+                note(line.strip())
+            for line in [x for x in lines if re.search(r"\b(WARN|ERROR)\b", x)][:40]:
+                print("     ", line)
+            wrong = [x for x in lines if re.search(r"ERROR.*herdr_(shell|app)", x)]
+            check("no mod or part of the window failed", not wrong, "\n".join(wrong))
+            shutil.copy(p.log, p.out / "app-first.log")
         with step(p, "close it"):
             check("it closes", p.quit(), p.windows())
             check("its terminal goes on", p.state(terminal) == "live", p.dcore("get", terminal))
     p.stop(p.windows())
-    log = p.folder / "app.log"
-    with step(p, "open it again, with a log"):
-        p.open_with_log(log)
+    with step(p, "open it again"):
+        first = p.said()[:1]
+        p.open_from_menu()
         again = p.wait_open()
         check("the window answers", again, p.app("status"))
         if again and terminal:
             found = until(lambda: f'"terminal": "{terminal}"' in p.app("ls")[1], 15)
             check("the terminal from before is in it", found, p.app("ls")[1])
-        time.sleep(3)
-        lines = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text(encoding="utf-8", errors="replace")).splitlines()
-        for line in [x for x in lines if "Using GPU" in x or "Direct3D" in x]:
-            note(line.strip())
-        for line in [x for x in lines if re.search(r"\b(WARN|ERROR)\b", x)][:40]:
-            print("     ", line)
-        wrong = [x for x in lines if re.search(r"ERROR.*herdr_(shell|app)", x)]
-        check("no mod or part of the window failed", not wrong, "\n".join(wrong))
+        lines = p.said()
+        check("app.log begins again", lines and lines[:1] != first, lines[:3])
     if not drawn:
         with step(p, "without DirectComposition"):
+            p.quit()
             p.stop(p.windows())
-            p.open_with_log(p.folder / "plain.log", GPUI_DISABLE_DIRECT_COMPOSITION="1")
+            until(lambda: not p.launchers(), 30)
+            p.open_from_menu(GPUI_DISABLE_DIRECT_COMPOSITION="1")
             answers = p.wait_open()
             if answers:
                 time.sleep(3)
                 p.shot("plain.png")
             note(f"with GPUI_DISABLE_DIRECT_COMPOSITION=1 the window {'answers: see plain.png' if answers else 'does not answer either'}")
-    with step(p, "whether start can give the window a log"):
-        for name, how in ("probe-b", "/b "), ("probe", ""):
-            (p.folder / f"{name}.cmd").write_text(f'@echo off\nstart "" {how}"{APP}" --version >"{p.folder / name}.txt" 2>&1\n')
-            p.powershell(f"Start-Process -Wait -FilePath '{p.folder / name}.cmd'")
-            time.sleep(2)
-            note(f"start {how}with its output in a file gives {(p.folder / f'{name}.txt').read_text().strip()!r}")
+    with step(p, "open it while another program holds app.log"):
+        if not p.quit():
+            p.stop(p.windows())
+        until(lambda: not p.launchers(), 30)
+        hold = f"$f = [IO.File]::Open('{p.log}', 'OpenOrCreate', 'ReadWrite', 'None'); Start-Sleep 120"
+        holder = subprocess.Popen([POWERSHELL, "-NoProfile", "-Command", hold], env=p.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            check("the log is held", until(lambda: held(p.log), 20))
+            p.open_from_menu()
+            check("the window opens without a log", p.wait_open(), p.app("status"))
+            check("it is one window", len(p.windows()) == 1, p.windows())
+        finally:
+            holder.kill()
+            holder.wait(30)
     with step(p, "uninstall"):
         if p.windows():
             code, said = p.script(p.share / "uninstall.ps1", "-All", "-Yes")
@@ -562,15 +717,32 @@ def update(p, host, new, old):
         p.uninstall()
 
 
-PARTS = {f.__name__: f for f in (published, core, window, setup, update)}
+PARTS = {f.__name__: f for f in (published, core, resume, window, setup, update)}
 
 
 def main():
     new, old, out = (pathlib.Path(a).resolve() for a in sys.argv[1:4])
     names = sys.argv[4:] or list(PARTS)
     for name in names:
-        # not the temp folder by its short name: a running program is found by its full path
-        folder = pathlib.Path(tempfile.mkdtemp(prefix="d", dir=os.environ.get("RUNNER_TEMP"))).resolve()
+        if name == "resume" and "WITHOUT_RIGHTS" not in os.environ:
+            os.environ["WITHOUT_RIGHTS"] = "1"
+            print(f"\n==== {name}, without administrator rights", flush=True)
+            # its files go through the profile, where this account can write without those rights too
+            summary, mine = os.environ.pop("GITHUB_STEP_SUMMARY", None), pathlib.Path(tempfile.mkdtemp(prefix="o", dir=pathlib.Path.home()))
+            try:
+                code = unelevated([sys.executable, "-X", "utf8", pathlib.Path(__file__).resolve(), new, old, mine, name])
+                check("the part without administrator rights passes", code == 0, f"exit {code}")
+            except OSError as e:
+                check("the part without administrator rights starts", False, e)
+            finally:
+                del os.environ["WITHOUT_RIGHTS"]
+                if summary:
+                    os.environ["GITHUB_STEP_SUMMARY"] = summary
+                shutil.copytree(mine, out, dirs_exist_ok=True)
+                shutil.rmtree(mine, ignore_errors=True)
+            continue
+        # inside the account's own profile: dactyl-core brings programs back only when its state is there
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="d", dir=pathlib.Path.home())).resolve()
         (out / name).mkdir(parents=True, exist_ok=True)
         print(f"\n==== {name}", flush=True)
         host = None
@@ -584,8 +756,7 @@ def main():
         except Exception as e:
             check(f"{name} runs to its end", False, f"{type(e).__name__}: {e}")
         finally:
-            for log in p.logs():
-                shutil.copy(log, out / name)
+            p.keep_logs()
             try:
                 p.stop([x["ProcessId"] for x in p.processes()])
             finally:
