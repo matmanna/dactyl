@@ -1,12 +1,13 @@
 // Dactyl pane menu — the "…" menu from the pane header (popup).
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, closeOverlay, props, setShared } from "herdr";
+import { theme, run, closeOverlay, props, setShared, panes, terminals } from "herdr";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { askClose } from "./dactyl-close.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
+import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 
@@ -30,12 +31,15 @@ export default class DactylPaneMenu extends View {
 
   items() {
     const pane = props()?.pane;
+    const terminal = panes().find((p) => p.pane === pane)?.terminal;
+    const page = isBrowser(terminals().find((t) => t.address === terminal));
     const item = (id, label, command, args) => ({ id, label, key: shortcut(command, args), go: () => run(command, args) });
     return [
       item("pm-split-r", "Split right", "pane.split", { direction: "right", pane }),
       item("pm-split-d", "Split down", "pane.split", { direction: "down", pane }),
       item("pm-zoom", "Zoom pane", "pane.zoom", { pane }),
       item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
+      ...(page ? [{ id: "pm-devtools", label: "Toggle devtools", key: shortcut("dactyl-topbar.page_devtools"), go: () => run(`dactyl-topbar.page_devtools:${pane}`) }] : []),
       ...blockRows(blocks(), problem()).map((r, i) => ({
         id: `pm-block-${i}`, label: r.label, head: r.head, note: r.note,
         go: r.block ? (cx) => this.open(r.block, pane, cx) : r.problem ? openProblem : () => {

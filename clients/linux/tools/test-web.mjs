@@ -20,7 +20,7 @@ globalThis.H = {
   terminals: () => world.terminals, notify: (n) => { world.toasts.push(n); return "id"; },
   readTextFile: async () => null, appHome: () => "/a", home: () => "/h", checking: () => world.checking,
 };
-const { openInBrowser, startBrowser, pageCommand, pageTool } = await load("dactyl-web.js");
+const { openInBrowser, startBrowser, pageCommand, pageDevtools, pageTool } = await load("dactyl-web.js");
 const { isBrowser, pageState } = await load("dactyl-bar.js");
 const { asBlock, tabLabel } = await load("dactyl-icons.js");
 const reset = () => { Object.assign(world, { ran: [], calls: [], toasts: [], copied: [], reply: null, code: 0 }); };
@@ -101,6 +101,16 @@ check("the full page is asked for", world.calls[0].endsWith("page screenshot --f
 world.code = 3;
 await pageTool("tool", ["links"]);
 check("a tool with no page says so", world.toasts[0]?.title === "Page tool not started" && world.toasts[0].body === "No page is open in this tab", world.toasts);
+
+reset();
+await pageDevtools();
+check("devtools are for the focused pane's page, else the first in its tab", world.calls[0].endsWith("page devtools --focus --among=t1,t2") && !world.toasts.length, world);
+reset();
+await pageDevtools("p3");
+check("or for the pane whose menu asked", world.calls[0].endsWith("page devtools --focus --among=t3"), world.calls);
+world.code = 3;
+await pageDevtools();
+check("and with no page they say so", world.toasts[0]?.title === "Devtools not opened" && world.toasts[0].body === "No page is open in this tab", world.toasts);
 
 reset();
 world.remote = true;

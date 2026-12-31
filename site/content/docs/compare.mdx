@@ -9,7 +9,7 @@ description: Herdr, Rex and Dactyl feature by feature
 ## in short
 
 - ahead of Rex: Dactyl is open source, has a linux desktop client, keeps programs running through a server restart, and can be restyled through layouts and mods
-- behind Rex: no phone app of its own, macos and windows clients are experimental, and the rows marked partial or planned
+- behind Rex: no phone app of its own, less of it works on macos and windows, and the rows marked partial or planned
 
 ## feature by feature
 
@@ -54,8 +54,8 @@ description: Herdr, Rex and Dactyl feature by feature
 
 notes on the cells:
 
-- Dactyl on macos: experimental, but yes. it needs apple silicon, and `DACTYL_MACOS=1` in front of the installer's `sh`. the window opens with `dactyl-app`, not from the dock, and a click on a desktop notification does not open the terminal
-- Dactyl on windows: experimental, but yes. it needs x86_64. the installer brings the window and dactyl-core, and `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane
+- Dactyl on macos: it needs apple silicon, and `DACTYL_MACOS=1` in front of the installer's `sh`. the window opens with `dactyl-app`, not from the dock, and a click on a desktop notification does not open the terminal
+- Dactyl on windows: it needs x86_64. the installer brings the window and dactyl-core, and `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane
 - Rex clients: mac and ios, and windows in beta for members of its Discord. [rex-rune](https://github.com/shuv1337/rex-rune) is an unofficial linux window by another developer. it connects to the Rex server, and is not part of Rex or of Dactyl
 - Dactyl phones: yes, with Herdr's official app. Rex's app can connect too: experimental, but yes ([how](/setups#a-phone)). a Dactyl phone app is planned
 - Rex server updates: a personal or login server's programs keep running through an upgrade. restarting a server ends them, and only programs that can resume come back

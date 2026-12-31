@@ -195,6 +195,14 @@ const withBlocks = (list) => {
 };
 eq("no blocks, nothing about them in the menu", withBlocks([]).items().some((i) => i.head === "Blocks"), false);
 eq("blocks are listed in the pane's menu", withBlocks([block]).items().filter((i) => i.head === "Blocks").map((i) => i.label), ["Clock"]);
+const paneOf = (argv) => {
+  const view = withBlocks([block]);
+  app.terminals = [{ address: "t1", pid: 5, argv }];
+  return view;
+};
+eq("a shell's menu has no devtools", paneOf(["zsh"]).items().some((i) => i.label === "Toggle devtools"), false);
+await pick(paneOf(["/x/dactyl-browser", "http://localhost:3000"]), "Toggle devtools");
+eq("a browser pane's menu opens or closes them for that pane", [app.closed, app.ran], [true, [["dactyl-topbar.page_devtools:p1", undefined]]]);
 const calls = [];
 const opening = (list, answer = { argv: ["run", "clock"] }) => {
   const view = withBlocks(list);
