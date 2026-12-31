@@ -1,7 +1,7 @@
 // run: node clients/linux/tools/test-tabclick.mjs
 // middle click closes a tab and a double click renames it, in the sidebar and in the top bar; the side buttons go back and forward
 import { eq, finish } from "./harness.mjs";
-import { world, draw, load, byId, fire, ran } from "./drawn.mjs";
+import { world, draw, load, byId, fire, ran, clock, cx } from "./drawn.mjs";
 
 world.options.bar_tabs = "always";
 const bar = await draw("topbar.js"), side = await draw("sidebar.js");
@@ -47,6 +47,24 @@ KeyCommands.prototype.run = (command) => pressed.push(command);
 for (const hidden of [false, true]) {
   world.options.bar_hidden = hidden;
   for (const button of ["back", "forward"]) fire(byId(bar(), "dactyl-topbar"), "on_window_mouse_up", button);
+  clock.pass(50, cx);
   eq(`the side buttons go back and forward${hidden ? " with the bar hidden" : ""}`, pressed.splice(0), ["back", "forward"]);
 }
+
+const { onTab } = await load("dactyl-tabs.js");
+const { div } = await load("gpui.js");
+const release = (over) => {
+  world.shared["dactyl.overlay.pressed"] = null;
+  over(onTab(div(), () => {}));
+  fire(byId(bar(), "dactyl-topbar"), "on_window_mouse_up", "back");
+  clock.pass(50, cx);
+  return pressed.splice(0);
+};
+const hears = (el) => fire(el, "on_window_mouse_up", "back");
+const press = (button) => (el) => fire(el.kids[0], "on_mouse_down_out", { button });
+eq("a card in the sidebar leaves them alone", release(hears), ["back"]);
+world.props = { overlay: "o1" };
+eq("under an overlay they do nothing", release(hears), []);
+eq("nor when the press closed it", release(press("back")), []);
+eq("another button's press does not count", release(press("left")), ["back"]);
 finish();

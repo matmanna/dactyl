@@ -33,6 +33,7 @@ import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide
 import { repeat, wake } from "./dactyl-repeat.js";
 import { windowButtons, buttonsAt, watchButtons, glass, pill } from "./dactyl-winbuttons.js";
 import { useOwnName } from "./names.js";
+import { uncovered } from "./dactyl-tabs.js";
 import { SideFold, barRoom } from "./dactyl-fit.js";
 
 const DECK_H = 20;
@@ -524,8 +525,8 @@ export default class DactylTopbar extends View {
     // macos draws its window buttons over the window's top left corner
     const lights = window()?.platform === "macos" && (right || !sidebarShown());
     return h_flex().id("dactyl-topbar")
-      .on_window_mouse_up("back", (_e, cx) => this.keys.run("back", cx))
-      .on_window_mouse_up("forward", (_e, cx) => this.keys.run("forward", cx))
+      .on_window_mouse_up("back", (_e, cx) => uncovered(cx, (cx) => this.keys.run("back", cx)))
+      .on_window_mouse_up("forward", (_e, cx) => uncovered(cx, (cx) => this.keys.run("forward", cx)))
       .size_full().h(52).pl(lights ? 76 : 12).pr(12).gap(8).items_center().bg(t.chrome)
       .on_size_change((size, cx) => {
         if (size.width === this.barWidth) return;

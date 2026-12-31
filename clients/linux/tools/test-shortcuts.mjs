@@ -11,7 +11,7 @@ process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
 const stubs = {
   herdr: ["keys", "shared", "appHome", "readTextFile", "writeTextFile", "notify", "checking", "layout", "layoutOptions", "setShared", "run", "exec", "focused",
-    "home", "openOverlay", "closeOverlay", "window", "spaces", "panes", "terminals", "theme"]
+    "home", "openOverlay", "closeOverlay", "window", "spaces", "panes", "terminals", "theme", "props"]
     .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"),
   "gpui-kit": "export const div = () => {};",
   "gpui-base": "export const v_flex = () => {}, h_flex = () => {}; export const InputState = { new: () => ({ on() {}, focus() {}, set_value() {}, set_selected_range() {}, value: () => '' }) }; export const ScrollHandle = { new: () => ({}) };",
