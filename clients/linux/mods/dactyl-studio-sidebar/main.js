@@ -9,7 +9,7 @@ import { Replies } from "./dactyl-reply.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
-import { eachOnce, unlistedSession } from "./dactyl-bar.js";
+import { eachOnce, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
@@ -23,12 +23,7 @@ const TAB_H = 30;
 
 const MOTION = 160;
 
-function pathLabel(space) {
-  if (!space.folder) return "";
-  const home = userHome();
-  if (space.folder === home) return "~";
-  return space.folder.startsWith(home + "/") ? "~" + space.folder.slice(home.length) : space.folder;
-}
+const pathLabel = (space) => tilde(space.folder, userHome());
 
 import { nextCommand } from "herdr";
 

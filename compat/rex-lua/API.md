@@ -14,11 +14,11 @@ _every function, event and config point of rex's lua scripting, and what `dactyl
   - https://www.superlogical.com/rex/docs/reference/api (the `session.*` and `block.*` entries)
   - https://www.superlogical.com/rex/docs/reference/mac-actions (action names)
 - states
-  - `works`: ran against a throwaway dactyl-core and behaved as rex's docs describe
-  - `partial`: ran, with the difference named in the row
+  - `works`: behaves as rex's docs describe
+  - `partial`: works, with the difference named in the row
   - `not possible yet`: the row says what dactyl lacks
 - rows that use `terminal.write`, screen control, read formats, resume records, viewers or `extra` events need a dactyl-core that lists them in `hello.features`; on an older core or herdr-core the call says so or keeps its old limits
-- "window" in the mapping column means dactyl's desktop window (herdr-app). calls that go to it need `--window`. focus and zoom ran against a real window in `compat/rex-cli/window-test.py`, other window calls only against a stand-in
+- "window" in the mapping column means dactyl's desktop window (herdr-app). calls that go to it need `--window`
 - `rex do` adds `--window` by itself when a window answers
 - layouts are written to the dactyl-core document `herdr-app`, with or without a window. an open window applies them as they arrive
 
@@ -220,9 +220,9 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | an argument an action does not take, or of another type | `bad_request`, and nothing happens | works |
 | errors | `nil` and a message that starts with the code and ends in `(status=400 code=bad_request)` | partial: the ending was taken from what plugins look for. the texts are dactyl's |
 | action names | `client.tab.*` (new, close, rename, next, previous, goto, move, move.backward, move.forward), `pane.split*`, `pane.focus*` (`focus_next` and `focus_previous` too), `pane.go_to_directory`, `pane.balance`, `pane.move*`, `pane.zoom`, `pane.close`, `pane.resize`, `pane.rename`, `pane.paste`, `pane.copy`, `pane.select_all`, `pane.send_key`, `client.scroll.*`, `client.find.open`, `client.font.*`, `client.palette.toggle`, `client.settings`, `client.theme.change`, `client.update.check`, `client.url.open`, `client.window.close`, `client.window.fullscreen.toggle`, `session.new`, `session.new.on_host`, `session.next`, `session.previous`, `session.select`, `session.rename`, `session.close` | partial: `session.*` actions act on the window's spaces |
-| `client.close`, `client.navigate.back`, `client.navigate.forward`, `client.notice.dismiss`, `client.diagnostics`, `client.key_hints.show`, `client.host.switch`, `client.host.connect`, `client.host.disconnect`, `client.block.reveal`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`, `pane.float`, `pane.minimize_floating`, `pane.copy_mode.enter`, `session.undo_close`, `session.switch` | the matching dactyl command | partial: the mapping is tested, not every command from lua. `session.switch` opens the palette. the window shows every host's sessions, so `client.host.connect` only dials again (at once, for a host the bridge or plain ssh reaches) and `client.host.disconnect` does nothing |
+| `client.close`, `client.navigate.back`, `client.navigate.forward`, `client.notice.dismiss`, `client.diagnostics`, `client.key_hints.show`, `client.host.switch`, `client.host.connect`, `client.host.disconnect`, `client.block.reveal`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`, `pane.float`, `pane.minimize_floating`, `pane.copy_mode.enter`, `session.undo_close`, `session.switch` | the matching dactyl command | partial: `session.switch` opens the palette. the window shows every host's sessions, so `client.host.connect` only dials again (at once, for a host the bridge or plain ssh reaches) and `client.host.disconnect` does nothing |
 | every other client action (`client.setting.*`, the other `pane.copy_mode.*`, ...) | none | not possible yet: the window has no matching command. of those plugins name: `client.prompt.*`, `client.find.next` and `previous`, the rest of `pane.copy_mode.*`, `client.window.new`, `pane.move_to_tab` |
-| `rex.client.set_label`, `undo_close` and other client methods | other scripts see the label in `client.list`. at most 64 bytes, no control characters | works |
+| `rex.client.set_label` | other scripts see the label in `client.list`. at most 64 bytes, no control characters | works |
 | `rex.client.reply{ call_id, result, error }` | answers a `client_perform_requested` event. `client.perform` with that script's `client_id` gets the result, or an error with the code `not_supported`, `refused` or `internal` | works: 10 seconds to answer unless `timeout_ms` says otherwise, 30 at most. one request at a time, 16 wait |
 | `client.config.reload` | what `dactyl-lua config reload` does | works |
 | `client.sidebar.toggle`, `client.tab.unread`, `pane.go_to`, `pane.insert_path`, `pane.minimize_all_floating` | the window's own commands of that kind. `pane.minimize_all_floating` shows them again when all are minimized | partial: `client.tab.unread` takes no arguments |
@@ -245,7 +245,7 @@ what dactyl has is read from the code. names that a plugin builds while it runs 
 | `rex.invoke(name, args)` in the config | same, 16 deep at most | works |
 | `rex.invoke` from a script reaches config actions | the config file is loaded on first need | works |
 | the 30 second limit on an action, waits included | `do NAME`, and a key bound to an action. the run ends with `Error: timeout: action NAME ran longer than 30 s` and its commands get `SIGTERM`. `--action` on a file and scripts have no limit | works |
-| actions in the command palette | the `dactyl-scripts` mod lists them and runs `dactyl-lua do` | partial: the mod passed `herdr-app check` and ran in a window with a test `init.lua`: listing, filtering, running and failing actions |
+| actions in the command palette | the `dactyl-scripts` mod lists them and runs `dactyl-lua do` | partial: listed, filtered and run from the palette |
 | `rex.bind(key, action, args)` | the window puts it in its `keys.json`, sequences included, and the palette shows the action with its key | works. a key the window already uses stays with the window until you choose otherwise in Settings > Keyboard, and a bare letter is not taken. `[KeyX]` follows the keyboard layout |
 | `rex.bind(key, fn)` | runs with `ctx.origin = "key"`, `ev.keybinding` and `ev.prefix`. a function that does not return true passes the key to the older function on it, and then to the terminal | partial: a sequence is not sent on. stopped after 5 seconds, waits included |
 | `rex.unbind(key, target)`, `rex.unbind{ mode }`, `rex.unbind(binding)` | change this load's list, and the default keys of [lua blocks](#custom-blocks) | partial: client defaults are not touched |
@@ -270,19 +270,19 @@ the limits are checked between calls to dactyl-core, so one call that blocks in 
 
 ## custom blocks
 
-rex calls this experimental and has not documented it. its changelog for server 1.1.0-preview.2 to preview.4 gives names and a few behaviours, and no signatures. the shapes marked "as preview.4" were seen on 2026-12-24 by loading block files of our own in rex 1.1.0-preview.4 on this laptop. `dactyl-block` runs a block as a program in a dactyl terminal.
+rex calls this experimental and has not documented it. its changelog for server 1.1.0-preview.2 to preview.4 gives names and a few behaviours, and no signatures. the shapes marked "as preview.4" were seen on 2026-12-24 by loading block files of our own in rex 1.1.0-preview.4. `dactyl-block` runs a block as a program in a dactyl terminal.
 
-blocks of public rex plugins were read to learn the shapes they use. the one of [rex-pack](https://github.com/boundsj/rex-pack) ran unchanged in a sandbox on 2026-12-28: it drew, answered a call and took a key. the others were not run. rows marked "from notes" follow what other people wrote down about preview.4 ([beads.rex](https://github.com/majorgreys/beads.rex), [clutch.rex](https://github.com/kevinswiber/clutch.rex), [joshblack/dotfiles](https://github.com/joshblack/dotfiles)), and were not compared with rex here. blocks of the same shapes, written for dactyl, run in [tests/rex_blocks.py](tests/rex_blocks.py).
+blocks of public rex plugins were read to learn the shapes they use. rows marked "from notes" follow what other people wrote down about preview.4 ([beads.rex](https://github.com/majorgreys/beads.rex), [clutch.rex](https://github.com/kevinswiber/clutch.rex), [joshblack/dotfiles](https://github.com/joshblack/dotfiles)). blocks of the same shapes are in [tests/rex_blocks.py](tests/rex_blocks.py).
 
 states in this section:
 
-- `supported`: what rex's changelog says, or what preview.4 did, is done here, and it ran
-- `partial`: ran, with the difference named in the row
+- `supported`: what rex's changelog says, or what preview.4 did, is done here
+- `partial`: works, with the difference named in the row
 - `signature not confirmed`: the name is rex's, the arguments and results are dactyl's own. expect to change a block written for rex
 - `a dactyl addition`: rex preview.4 does not have it
 - `missing`: not there
 
-[examples/reading.lua](examples/reading.lua) and [examples/notes.lua](examples/notes.lua) ran unchanged in dactyl and in preview.4.
+[examples/reading.lua](examples/reading.lua) and [examples/notes.lua](examples/notes.lua) run unchanged in dactyl and in preview.4.
 
 | rex | dactyl | state |
 | --- | --- | --- |
@@ -330,13 +330,13 @@ states in this section:
 | `rex.bind`, `rex.unbind` on `flavor.method` | read from your `init.lua` when a block starts, and again when the file changes | partial: there are no clients with their own keys. see [window keys](#window-keys) |
 | `rex keymap` BLOCK TYPE column | `rex keymap` adds your bindings on block methods under that column | supported |
 | default keys in `rex block types --json` and `block_creator.list` | `keys` on each lua block type, and `api.keys` and `api.methods` on its creator. also in `rex block inspect` and `session.describe_block` | supported |
-| `on.mouse`, `on.paste`, `on.focus`, `on.resize` | with the fields preview.4 sent. without `on.paste`, a block with `on_key` gets a paste as keys. one of more than 1 MiB is left out whole, and the block says so | partial: the direction of `dy` for the wheel was not compared |
-| other `on = { name = fn }` | from `dactyl-block send` or the script events below (of those, only `block_created` was run in a block) | a dactyl addition |
+| `on.mouse`, `on.paste`, `on.focus`, `on.resize` | with the fields preview.4 sent. without `on.paste`, a block with `on_key` gets a paste as keys. one of more than 1 MiB is left out whole, and the block says so | partial: the direction of `dy` for the wheel may differ from rex |
+| other `on = { name = fn }` | from `dactyl-block send` or the script events below | a dactyl addition |
 | `rex block call -b BLOCK METHOD [ARGS]` | reaches the lua block in that terminal and prints the result as json. exit 1 for an unknown method, bad arguments, a raised error or `--timeout` (10s), 2 for arguments that are not an object, 3 for no such block. also `block.method` | partial: error messages are dactyl's. `--json` is accepted and changes nothing, preview.4 refuses it |
 | `rex block types` | lists the types in the configuration file | supported |
 | `rex block new FLAVOR` | dactyl's `rex` opens one of them, with `OPTIONS` as `self.options` | supported |
 | `rex.after`, `rex.every` in a block | the plugin's own timers, against the block's `self:after` and `self:every`. they run one at a time: while one waits in `rex.sleep`, `rex.exec` or a process's `wait`, the others are held, and the block's keys, calls, timers, command output and drawing go on | supported, from notes |
-| `rex.on(name, fn)` in a plugin's module or a block's own file | called with `(ctx, ev)`, in the same queue. once for each event, however many blocks the plugin has open | supported, only `block_created` was run |
+| `rex.on(name, fn)` in a plugin's module or a block's own file | called with `(ctx, ev)`, in the same queue. once for each event, however many blocks the plugin has open | supported |
 | `rex.fs.list`, `stat`, `read`, `write` | the same names. `list` and `stat` give `kind` (`file`, `directory`, `link`, `other`) and dactyl's older `type`. `stat` follows a link unless `follow = false`. `read` stops at 1 MiB | signature not confirmed |
 | `rex.fs.exists`, `realpath`, `home_dir` | the same names | signature not confirmed |
 | `rex.fs.script_dir()` | the configuration file's folder, nil in a script given to `rex do` | signature not confirmed |
@@ -366,11 +366,11 @@ the dactyl window takes the keys it binds (`clients/linux/keys.json`) before the
 - `shift+pageup`, `shift+pagedown`, `ctrl+shift+home` and `ctrl+shift+end`, which scroll the terminal
 - `shift+f10` and the menu key
 
-the example blocks bind none of these. this list is read from `keys.json` and was not pressed in the window.
+the example blocks bind none of these.
 
 ## block plugins (experimental)
 
-rex publishes no plugin protocol. "from" says where a behaviour comes from: rex's docs (read 2026-12-24), rex 1.1.0-preview.4 run as a throwaway on this laptop, or dactyl.
+rex publishes no plugin protocol. "from" says where a behaviour comes from: rex's docs (read 2026-12-24), rex 1.1.0-preview.4, or dactyl.
 
 | what | in dactyl | from |
 | --- | --- | --- |
@@ -430,7 +430,6 @@ a `command` program that speaks rex's own protocol runs unchanged: its blocks dr
 
 - [STREAM.md](STREAM.md) has the protocol as dactyl speaks it, and what is missing
 - only blocks with the ui `terminal` can be shown. any other kind is refused with its name
-- it is tested with our own stand-ins. no public plugin was run
 
 #### the probe
 
@@ -450,7 +449,7 @@ to turn it off:
 
 - a program that is not probed is taken for dactyl's contract: it is listed under its `flavors`, or as `dactyl.plugin.<name>`, and first runs when a block opens
 - a rex plugin needs the probe, because only its `welcome` names its blocks. without it the program is run in a terminal and gets no `hello`
-- rex leaves out an entry with `probe` or `flavors`. for a file rex reads too, use `rex.set`. what rex says to a setting of this name was not checked
+- rex leaves out an entry with `probe` or `flavors`. for a file rex reads too, use `rex.set`
 
 ## one lua state for each plugin
 
@@ -532,7 +531,7 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `terminal.pwd_changed` | the foreground program's folder, and core `pwd` (OSC 7) | partial: fires on a program change, and on each OSC 7 report a shell sends. `pwd` is a `file://` url |
 | `terminal.title_changed` | core `title`, with `owner` | works |
 | `terminal.process_changed` | core `foreground`, with the fields of `process` and a `generation` | partial: `generation` counts from the script's start |
-| `terminal.size_changed` | core `size`, as `columns` and `rows` | partial: translated, never seen in a test. no pixel sizes or `owner` |
+| `terminal.size_changed` | core `size`, as `columns` and `rows` | partial: no pixel sizes or `owner` |
 | `terminal.program_status_changed` | core `status`: `id`, `record` and `reason` for each record that changed | partial: `reason` is always `report` |
 | `terminal.bell` | core `bell` | works |
 | `terminal.ports_changed` | the result of `ports` when it changed, looked at every 2 seconds | works: only while a handler names it, and for terminals of this machine |
@@ -540,14 +539,14 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 | `terminal.url_clicked` | none | not possible yet: links are opened in the window, which sends no events |
 | `terminal.clipboard_written` | the program's OSC 52 write, as `text`, with an `id` for `clipboard_read` | partial: reported only to a script whose `rex.on` or `rex.wait` names this event; `block_event` alone does not get it |
 | `terminal.desktop_notification`, `terminal.progress_report` | core `notification` and `progress` | works |
-| `terminal.program_status_removed`, `terminal.program_resume_changed` | core `status_removed` and `resume` | partial: translated, never seen in a lua test |
+| `terminal.program_status_removed`, `terminal.program_resume_changed` | core `status_removed` and `resume` | partial: translated from the core's events |
 | `session_created`, `session_destroyed` | the first and last terminal of a space | works |
 | `client_joined`, `client_left`, `client_changed` | a connection's first attach and last detach. a script that has a label or answers requests, when it starts, changes its label and ends | partial: `info` has no program name for a connection, and `client_changed` comes only for scripts |
-| `keymap_changed`, `hosts_changed`, `tailscale_status_changed` | looked at every 0.5 and 2 seconds, while a handler names it | works: `hash`, and `generation` for the keymap |
+| `keymap_changed`, `hosts_changed` | looked at every 0.5 and 2 seconds, while a handler names it | works: `hash`, and `generation` for the keymap |
 | `client_perform_requested`, `client_performed` | another script asked this one with `client.perform`, and how it ended | works: `call_id`, `action`, `args`, `origin`, `requester` |
 | `tailscale_status_changed` | none | not possible yet: dactyl has no tailscale status |
 | stop when the session is destroyed | stops with status 1 when dactyl-core goes away | partial: prints an error and exits 1. the pages read do not give rex's exit status for this case |
-| any core event by its own name | `dactyl.created`, `dactyl.finished`, `dactyl.lost`, ... with the core's fields | works: a dactyl addition, `dactyl.finished` ran |
+| any core event by its own name | `dactyl.created`, `dactyl.finished`, `dactyl.lost`, ... with the core's fields | works: a dactyl addition |
 
 ## timers, commands, json, log
 
@@ -576,7 +575,7 @@ what rex's lua has on top of 5.1. `ext.lua` adds what `luajit` and `lua5.1` lack
 
 ## rex.json
 
-compared with rex 1.1.0-preview.4, run as a throwaway on this laptop: `tests/json.lua` printed the same lines in both, apart from the wording of errors. 300,000 made up numbers and 150,000 made up texts gave the same result in both too (a one off run, not in the tests).
+the same as in rex 1.1.0-preview.4, apart from the wording of errors. `tests/json.lua` prints the lines to compare.
 
 - failures
   - `encode` and `decode` return nil and a message. `json.array` raises

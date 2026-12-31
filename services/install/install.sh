@@ -1,11 +1,14 @@
 #!/bin/sh
-# Installs Dactyl on linux: dactyl-core, the window app, and Dactyl's files for it.
+# Installs Dactyl on linux and macos: dactyl-core, the window app, and Dactyl's files for it.
 #
 #   curl -fsSL https://get.dactyl.fly | sh
 #
 # DACTYL_RELEASES_URL points at another release host. DACTYL_CHANNEL picks beta (default) or stable.
 # DACTYL_UNSIGNED=1 skips the signature check, for a release host of your own.
 # DACTYL_ALLOW_OLDER=1 installs a release that is older than the installed one.
+
+# the oldest macos that every program of a release runs on. build-dist.sh checks it
+mac_least=12.0
 
 say() { printf '%s\n' "$*"; }
 # octal, so this file stays ascii
@@ -28,15 +31,17 @@ get() {
   want=$(awk -v p="$1" '$2 == p { print $1 }' "$tmp/SHA256SUMS")
   [ -n "$want" ] && [ "$(sha256 "$tmp/$2")" = "$want" ] || fail "$1 does not match the signed checksum list"
 }
-# mac_app <folder>: in a folder called Herdr.app the window app would take over ~/.local/bin/herdr-app.
-# the folder's name is not part of its signature
-mac_app() {
-  mv "$1/Herdr.app" "$1/Dactyl.app"
-  cat > "$1/herdr-app" <<'EOF'
-#!/bin/sh
-exec "${0%/*}/Dactyl.app/Contents/MacOS/Herdr" "$@"
-EOF
-  chmod 755 "$1/herdr-app"
+# macapp <arguments of macapp.py>...
+macapp() { python3 -I "$share/client.new/clients/linux/setup/macapp.py" "$@"; }
+# mac_made <arguments of macapp.py>...: with the environment that macos starts Dactyl.app with. it passes on nothing of a shell
+mac_made() {
+  set -- "$@" "HERDR_APP_HOME=${DACTYL_APP_HOME:-$HOME/.herdr-app-dactyl}" "HERDR_CORE_DIRS=$share/client/compat/herdr-app" \
+    HERDR_APP_NO_UPDATE=1 "DACTYL_CORE=${DC_INSTALL_DIR:-$bin}/dactyl-core" \
+    "PATH=$share/app:$bin:$(dirname "$(command -v python3)"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  [ "${XDG_DATA_HOME:-$HOME/.local/share}" = "$HOME/.local/share" ] || set -- "$@" "XDG_DATA_HOME=$XDG_DATA_HOME"
+  [ "${XDG_STATE_HOME:-$HOME/.local/state}" = "$HOME/.local/state" ] || set -- "$@" "XDG_STATE_HOME=$XDG_STATE_HOME"
+  [ "${XDG_CONFIG_HOME:-$HOME/.config}" = "$HOME/.config" ] || set -- "$@" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME"
+  macapp "$@"
 }
 # stage <archive name> <folder>: unpacks beside the folder
 stage() {
@@ -58,6 +63,9 @@ def order(version):
     return [int(m[i]) for i in (1, 2, 3)], not m[4], parts
 sys.exit(not order(sys.argv[1]) < order(sys.argv[2]))' "$1" "$2"; }
 
+# reaches <version> <version>: whether a macos version is at least the second
+reaches() { awk -v have="$1" -v least="$2" 'BEGIN { split(have, h, "."); split(least, l, "."); exit !(h[1] + 0 > l[1] + 0 || (h[1] + 0 == l[1] + 0 && h[2] + 0 >= l[2] + 0)) }'; }
+
 # called on the last line, so a download that was cut off runs nothing
 main() {
 set -eu
@@ -67,26 +75,29 @@ releases=${releases%/}
 channel=${DACTYL_CHANNEL:-beta}
 share=${XDG_DATA_HOME:-$HOME/.local/share}/dactyl
 bin=$HOME/.local/bin
+mac_window=$HOME/Applications/Dactyl.app
 signer='dactyl-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOWete7jYfCfoctBsogzyeAr9Si/BL26/N/eXeho2FIc'
-
-need curl
-need tar
-[ "$(uname -s)" = Darwin ] || need xz
-need python3
-need bash
 
 os=linux
 case "$(uname -s)" in
   Linux) ;;
   Darwin)
     os=macos
-    [ "${DACTYL_MACOS:-}" = 1 ] || [ -f "$share/release.json" ] || fail "macos is not supported yet. DACTYL_MACOS=1 tries it anyway, on apple silicon"
-    [ "$(uname -m)" = arm64 ] || fail "no macos build for $(uname -m): dactyl needs apple silicon, and a terminal that does not run under rosetta"
-    # apple's python3 is a stand-in that opens a dialog until the command line tools are there
-    [ "$(command -v python3)" != /usr/bin/python3 ] || xcode-select -p >/dev/null 2>&1 || fail "needs python3: install apple's command line tools with xcode-select --install"
+    [ "$(uname -m)" = arm64 ] || fail "dactyl needs a mac with apple silicon, and this one reports $(uname -m). if it has apple silicon, use a terminal that does not run under rosetta"
+    mac=$(sw_vers -productVersion) || fail "cannot read the version of macos"
+    reaches "$mac" "$mac_least" || fail "dactyl needs macos $mac_least or newer, and this mac has $mac"
     ;;
-  *) fail "linux only for now" ;;
+  *) fail "no build for $(uname -s): this script installs on linux and macos" ;;
 esac
+need curl
+need tar
+[ "$os" = macos ] || need xz
+need python3
+need bash
+# apple's python3 is a stand-in that opens a dialog until the command line tools are there
+if [ "$os" = macos ] && [ "$(command -v python3)" = /usr/bin/python3 ]; then
+  xcode-select -p >/dev/null 2>&1 || fail "needs python3: install apple's command line tools with xcode-select --install"
+fi
 case "$(uname -m)" in
   x86_64 | amd64) target=linux-x86_64 ;;
   aarch64 | arm64) target=$os-aarch64 ;;
@@ -142,6 +153,10 @@ names_sum=
 if [ "$os" = linux ]; then
   names_sum=$(sha256 "$names.json")
   [ "$(recorded names_sha256)" = "$names_sum" ] || new_app=1
+else
+  mac_mark=$(mac_made mark "$app_sum")
+  if [ -e "$mac_window" ] && ! macapp has "$mac_window"; then fail "$mac_window is another app. move it away, then run this again"; fi
+  macapp has "$mac_window" "$mac_mark" || new_app=1
 fi
 if [ -n "$new_app" ]; then
   say "downloading the window app (24 MB)"
@@ -149,21 +164,33 @@ if [ -n "$new_app" ]; then
   curl -fsSL "$(field "$tmp/app.json" targets "$target" url)" -o "$tmp/app.tar.xz" || fail "cannot download the window app"
   [ "$(sha256 "$tmp/app.tar.xz")" = "$app_sum" ] || fail "the window app download does not match its checksum"
   stage app.tar.xz "$share/app"
+  runs=$share/app.new/herdr-app
+  named=0
   if [ "$os" = linux ]; then
-    named=0
     python3 -I "$names.py" apply "$target" "$share/app.new/herdr-app" "$share/app.new/CHANGED" 2>"$tmp/names.log" || named=$?
-    case $named in
-      0) ;;
-      3) say "this window app keeps its maker's name and logo in a few places: they are not where they were" ;;
-      *)
-        # not recorded, so the next run of this script takes the program again
-        names_sum=
-        say "this window app keeps its maker's name and logo for now, the next install or update tries again: $(tail -n 1 "$tmp/names.log")" ;;
-    esac
   else
-    mac_app "$share/app.new"
+    mac_made build "$share/app.new/Herdr.app" "$share/app.new/Dactyl.app" "$mac_mark" 2>"$tmp/names.log" || named=$?
+    case $named in 0 | 3 | 4) ;; *) cat "$tmp/names.log" >&2; fail "cannot make Dactyl.app" ;; esac
+    printf '#!/bin/sh\nexec "%s/Contents/MacOS/Dactyl" "$@"\n' "$mac_window" > "$share/app.new/herdr-app"
+    chmod 755 "$share/app.new/herdr-app"
+    runs=$share/app.new/Dactyl.app/Contents/MacOS/Dactyl
   fi
-  "$share/app.new/herdr-app" --version >/dev/null 2>&1 || fail "the window app does not run on this machine"
+  case $named in
+    0) ;;
+    3) say "this window app keeps its maker's name and logo in a few places: they are not where they were" ;;
+    *)
+      # not recorded, so the next run of this script takes the program again
+      names_sum=
+      say "this window app keeps its maker's name and logo for now, the next install or update tries again: $(tail -n 1 "$tmp/names.log")" ;;
+  esac
+  "$runs" --version >/dev/null 2>&1 || fail "the window app does not run on this machine"
+fi
+new_notifier=
+if [ "$os" = macos ] && notifier_sum=$(field "$tmp/app.json" shims "$target" sha256 2>/dev/null); then
+  curl -fsSL "$(field "$tmp/app.json" shims "$target" url)" -o "$tmp/notifier.tar.gz" || fail "cannot download the app that shows notifications"
+  [ "$(sha256 "$tmp/notifier.tar.gz")" = "$notifier_sum" ] || fail "the download of the app that shows notifications does not match its checksum"
+  stage notifier.tar.gz "$share/notifier"
+  new_notifier=1
 fi
 
 # the core installer restarts a running core, so an unchanged core is left alone. it refuses an older one
@@ -175,7 +202,18 @@ if is_older "$core_version" "${core_have#dcore }"; then
 elif [ "$(recorded core_sha256)" != "$core_sum" ] || [ "$core_have" != "dcore $core_version" ]; then
   DACTYL_RELEASES_URL=$releases DC_MANIFEST=$tmp/core.json sh "$tmp/core-install.sh"
 fi
+if [ -n "$new_app" ] && [ "$os" = macos ]; then
+  mkdir -p "$HOME/Applications"
+  rm -rf "$mac_window"
+  mv "$share/app.new/Dactyl.app" "$mac_window"
+fi
 [ -z "$new_app" ] || swap "$share/app"
+[ -z "$new_notifier" ] || swap "$share/notifier"
+# launch services finds new apps by itself, but later
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+if [ "$os" = macos ] && [ -x "$lsregister" ]; then
+  for app in "$mac_window" "$share/notifier/Dactyl.app"; do [ ! -d "$app" ] || "$lsregister" -f "$app" >/dev/null 2>&1 || true; done
+fi
 swap "$share/client"
 say "dactyl $version, window app $(field "$tmp/app.json" version)"
 
@@ -225,7 +263,7 @@ EOF
 if [ -n "$had" ]; then
   say "updated from $had. close the Dactyl window and open it again to use the new one: terminals keep running"
 else
-  if [ "$os" = macos ]; then say "installed. to open Dactyl, run: $bin/dactyl-app"
+  if [ "$os" = macos ]; then say "installed. open Dactyl from the Applications folder in your home or with spotlight, or run: $bin/dactyl-app"
   else say "installed. open Dactyl from the app menu, or run: $bin/dactyl-app"; fi
   say "to update it: $bin/dactyl update"
   say "to remove it: sh $share/uninstall.sh"

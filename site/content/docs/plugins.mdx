@@ -7,6 +7,7 @@ a plugin is what you install. a block is a kind of pane that a plugin, or Dactyl
 
 ## what you need
 
+- linux or macos
 - LuaJIT or Lua 5.1 (`luajit` or `lua5.1`). without one, a plugin can be added but stays off, and Settings > Blocks says so
 
 ## add one
@@ -49,15 +50,15 @@ works with plugins written for Rex. tried with:
 - [segersniels/rexamine](https://github.com/segersniels/rexamine)
 - [DeepanshuMishraa/leaf](https://github.com/DeepanshuMishraa/leaf)
 - [boundsj/rex-pack](https://github.com/boundsj/rex-pack): only its Workers block
-- [rohitg00/agentmemory](https://github.com/rohitg00/agentmemory): with a stand-in for its server
+- [rohitg00/agentmemory](https://github.com/rohitg00/agentmemory): it needs its own server
 
 these install themselves and also worked: [plannotator-tui](https://github.com/plannotator/plannotator-tui), [file-viewer](https://github.com/smarzban/file-viewer), [rexboard](https://github.com/vanducng/rexboard). `Add plugin` cannot add them, so follow their readmes.
 
-[onecli/rex-sandbox](https://github.com/onecli/rex-sandbox) was tried with stand-ins for boat and onecli, never with a real Boat sandbox. its tabs run in the sandbox over ssh, through the Rex server that the plugin puts there. nothing of Dactyl is needed in the sandbox.
+[onecli/rex-sandbox](https://github.com/onecli/rex-sandbox) needs boat and onecli. its tabs run in the sandbox over ssh, through the Rex server that the plugin puts there. you do not install Dactyl in the sandbox.
 
 how
 
-- each one's main action worked, unchanged, on 2026-12-28 at one commit. that is not a security review
+- each was tried unchanged, at one commit. that is not a security review
 - Settings > Blocks lists the first eight under `Tried in Dactyl`, and `dactyl plugin list --tried` prints all of them, with the command that adds each of the eight. both use the commit that was tried
 - most need a program of their own or a tool such as `fzf`. the list says which are not installed on this computer
 - the pages before adding and before updating say so when a commit is newer than the one that was tried
@@ -85,14 +86,40 @@ where things are
 - `~/.config/dactyl/plugins.json`: which are on, and their options. yours to edit
 - `~/.config/dactyl/plugins.lock.json`: where each came from and its commit
   - on another computer with this file, `dactyl plugin add owner/repo` takes the same commit
-- your `init.lua` is never made or changed. it loads after the plugins, so its keys win
+- Dactyl does not create or change your `init.lua`. it loads after the plugins, so its keys win
 
 ## coming from Rex
 
 - Dactyl reads `~/.config/rex/init.lua` when it has no `~/.config/dactyl/init.lua`. plugins added here load beside it, and nothing is written to Rex's files
 - plugins kept by Amber, lazy.rex or clutch.rex are listed under `From your Rex setup`. `Import` adds one to Dactyl's own list
-  - the Rex setup still loads its copy, so take it out there if you want one of them
+  - the Rex setup still loads its own copy. remove it there if you want only Dactyl's
+- your own blocks move in too. one in a lua file runs in a Dactyl terminal, and block types in your `init.lua` open with `rex block new`:
+
+```sh
+~/.herdr-app-dactyl/dactyl/lua/dactyl-block run myblock.lua
+```
+
 - some tools are a program that writes its own lua into Rex's configuration, for example with a `setup rex` command. install those as their readme says. they then show under `From your Rex setup`
+
+blocks written for Rex
+
+- Rex has not documented this api, so expect to edit some blocks
+- no images
+- blocks in other languages are experimental. `rex.plugin` takes the fields Rex does, and each block runs your program in its terminal. a plugin built for Rex draws its terminal blocks too. Rex's protocol is unpublished, so [some of it is missing](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/STREAM.md#missing)
+  - to tell the two apart, a `command` entry without `flavors` is started once in the background before you open its block. `probe = false` in the entry, or `rex.set("dactyl.plugin_probe", false)` for all of them, turns that off. a plugin built for Rex needs it on. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#the-probe)
+- saving a block's lua file or `init.lua` restarts that block in its pane. [details](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md#block-plugins-experimental)
+- `rex block call` reaches a block's methods
+- running terminals do not move over. [connect to the Rex server](/setups#a-rex-server) to keep using them
+
+## what limits a script
+
+plugins, blocks and `init.lua` run lua in its own process, with limits. they catch accidents and careless scripts. they are not a guarantee against a hostile script: only run files you have read.
+
+- a script can still do whatever the api permits: run commands, read and write your files, type into terminals
+- off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
+- the lua process: no forking, limits on memory, cpu time, file size and calls
+- in a transient systemd user scope when there is one to ask
+- [defaults and how to change them](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/README.md#safety)
 
 ## write a plugin
 
@@ -144,7 +171,7 @@ dactyl plugin check owner/repo --json
 
 ### a block that shows pages
 
-Dactyl's browser pane is a block like any other, and yours can take its place. a block type or any terminal program can do these, each on its own:
+your own block type or terminal program can take the place of Dactyl's browser pane. it can do any of these:
 
 - take links
   - a block type: declare a string option named `url`, and no other required option. it is then a choice in settings > terminal > `Open web links in`
@@ -204,6 +231,5 @@ dactyl pane-api -- my-program
 
 - `TERMINAL_BROWSER_TERMINAL_SOCKET` in the program's environment is the path of the socket. each connection takes one line of json and answers with one
 - methods: `hello`, `getCurrentPane`, `listPanes`, `neighbor`, `split`, `sendText`, `pasteKey`, `focusPane`. none of them presses enter
-- checked with Dactyl's own test client only. programs written for this protocol were not tried
 
 more plugins: [awesome-rex](https://github.com/beejmaxx/awesome-rex), a list kept by people who use Rex

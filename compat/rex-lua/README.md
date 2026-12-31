@@ -42,7 +42,6 @@ a block is a program with your full permissions: it can read and write your file
 - try the reading list: `./dactyl-block run examples/reading.lua`
   - `a` adds an item and `r` renames one, both ask on the bottom row. `space` marks, `d` removes, `q` quits
   - its methods carry their own keys (`keys`, `title`), it asks with `self:input`, and `draw` prints into a frame
-  - the same file ran in rex 1.1.0-preview.4
 - change a block's keys in `init.lua`: `rex.bind("n", "dactyl.examples.reading.add")`, `rex.unbind("d", "dactyl.examples.reading.remove")`
   - a running block reads the file again when it changes
 - open one from your configuration: `dofile("/path/to/files.lua")` in `init.lua`, then
@@ -110,7 +109,7 @@ off inside lua
 - loading native code: `package.loadlib`, c modules in `require`, and under luajit `ffi`, `string.buffer` and `jit.util`
 - precompiled bytecode in `load`, `loadstring`, `loadfile`, `dofile` and `require`
 - `io.popen` and `os.execute`, as in rex
-- rex 1.0.1 and 1.1.0-preview.4, tried on one laptop, have no `ffi` or `debug.getregistry`, and their `package.loadlib` raised
+- rex 1.0.1 and 1.1.0-preview.4 have no `ffi` or `debug.getregistry`, and their `package.loadlib` raises
 - `native = on` allows all but `io.popen` and `os.execute`
 
 the lua process
@@ -149,7 +148,7 @@ cgroup
 - when `systemd-run` and a user systemd manager are there, lua runs in a transient scope with `MemoryMax`, `MemorySwapMax=0` and `TasksMax`
 - otherwise the other limits apply and nothing is printed
 - not on macos
-- `cpu_percent` is off by default: one lua thread cannot pass 100%, and asking for a quota made each start slower on one laptop
+- `cpu_percent` is off by default: one lua thread cannot pass 100%, and asking for a quota makes each start slower
 - the first run asks whether a scope works and keeps a yes in `$XDG_RUNTIME_DIR/dactyl-lua.scope`
 
 change them
@@ -194,7 +193,7 @@ start-up time
 
 ## speed
 
-- measured with `bench/lua/run.sh`; the table is on the [benchmarks page](../../site/content/docs/benchmarks.mdx)
+- measured with `bench/lua/run.sh`; the table is in [bench](../../bench/README.md#lua-scripts)
 
 ## what you need
 
@@ -277,9 +276,6 @@ start-up time
   - `dactyl-lua keymap --keys-json` prints the bindings without writing them
 - floating layers: `session.new_layer` draws a pane over the tab, which `clients/linux/shared/dactyl-layers.js` keeps in place
 - prompts: `rex.ui.pick` and `rex.ui.input` open `clients/linux/mods/dactyl-rex-ask/`
-- checked: the mod passes `herdr-app check` and `node --check`
-- run in a window: listing, filtering, running and failing actions from a test `init.lua`
-- not done: the fragment has not been loaded by the app
 
 ## config reference
 

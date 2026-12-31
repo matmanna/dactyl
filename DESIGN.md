@@ -154,7 +154,7 @@ The world is a neutral dark window with one accent for selection and status colo
 
 **Desktop reference: 1440×900 artboard, 1400×860 window inset in mockups.**
 - Sidebar: 272px wide, padding 14px top / 10px inline / 12px bottom; groups 252px wide; rows 32px tall.
-- Top bar: 52px tall, 12px inline padding, 8px gap; sidebar toggle, device switcher pill ("api / This laptop"), tabs, activity control, "+" button; window controls at the right on Linux.
+- Top bar: 52px tall, 12px inline padding, 8px gap; sidebar toggle, device switcher pill ("api / This computer"), tabs, activity control, "+" button; window controls at the right on Linux.
 - Pane area fills the rest; panes are rounded dark cards divided by a hairline; pane headers show program icon, name, path and a "..." menu.
 - Settings window: 920×640 in mockups; navigation rail 208px with 14px/10px padding and 2px gap; content area 28px vertical / 36px horizontal padding.
 - Activity sidebar: same 272px width, grouped Blocked / Working / Done; rows about 90 to 134px tall with a detail line; ages at the right edge.
@@ -195,7 +195,7 @@ Glass ships as two optional layouts, glass and frost. The window uses the compos
 
 **Activity sidebar**: same width and styling, grouped Blocked / Working / Done. Rows show app icon tile, title (`lead` 15px), status/detail line (`small` `ink-3`), age at right, and small status pills ("Waiting for permission", "Editing Pricing.svelte", "Running 14 tests", "Generating routes"). Collapsing headers and a quiet empty state.
 
-**Device switcher**: a 300px `menu` popover from the top-bar pill: filter/create field at top, machine headers ("This laptop", "Build box", "Cloud VM"), session rows with checkmark for current and shortcuts (Alt+1..6) right-aligned, divider, then "New session" (Ctrl+Shift+N) and "Add remote host".
+**Device switcher**: a 300px `menu` popover from the top-bar pill: filter/create field at top, machine headers ("This computer", "Build box", "Cloud VM"), session rows with checkmark for current and shortcuts (Alt+1..6) right-aligned, divider, then "New session" (Ctrl+Shift+N) and "Add remote host".
 
 **Command palette**: 620px `menu` floating panel centered near the top: search field with magnifier, grouped results (Sessions, Resume, Machines, Extensions), selected row filled `select` with white text, shortcut hints right-aligned. Power features live here, not on the main screen.
 
