@@ -1,5 +1,5 @@
 // tabs into splits and panes back to tabs, one after the other
-import { run, spaces, panes, focused, notify } from "herdr";
+import { run, spaces, panes, focused, notify, setShared } from "herdr";
 import { dactyl, dactylWith, lastLine } from "./dactyl-command.js";
 import { whyNotSplit, whyNotTab, nameOf, paneName } from "./dactyl-pull.js";
 
@@ -69,7 +69,8 @@ export class Moves {
       const stays = panes().find((p) => p.pane === job.back && p.tab !== to) ?? lead(job.shown);
       if (stays) run("pane.focus", { pane: stays.pane });
     }
-    const n = ++this.count;
+    // the last one undone is remembered over a restart, so no number comes twice
+    const n = this.count = Math.max(this.count + 1, Date.now());
     this.undos = [...this.undos, { n, undo: done.undo }].slice(-KEPT);
     notify({ title: tab ? `${title} moved into the split` : `${title} moved to its own tab`, level: "info", timeout: 6000, action: { name: `${UNDO_MOVE}:${n}`, args: {} } });
   }
@@ -88,7 +89,7 @@ export class Moves {
     const it = this.undos.find((u) => u.n === n);
     if (!it) return say("Not undone", "That move is too long ago", "warning");
     this.undos = this.undos.filter((u) => u !== it);
-    run(`dactyl-toast.done:${UNDO_MOVE}:${n}`);
+    setShared("dactyl.move.undone", n);
     const r = await dactylWith(JSON.stringify(it.undo), ["window", "restore"], { timeout: 15000 });
     if (r.code !== 0) say("Not undone", /changed since/.test(r.stderr) ? "Its panes have changed since" : lastLine(r), "warning");
   }

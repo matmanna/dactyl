@@ -138,11 +138,13 @@ await moves.add({ tab: "b", way: "up", beside: "t1", shown: "a" }, cx);
 eq("the layout is told", last().slice(-6), ["window", "join", "window:b", "above", "block:t1", "--json"]);
 eq("the moved pane is focused", app.ran, [["pane.focus", { pane: "p2" }]]);
 const note = app.notes[0];
-eq("the notice can take it back", [note.title, note.action.name, noticeOf(note, null).act], ["tests moved into the split", `${UNDO_MOVE}:1`, "Undo"]);
-moves.run("undo_move:1", cx);
+const n1 = Number(note.action.name.split(":")[1]);
+eq("the notice can take it back", [note.title, note.action.name, noticeOf(note, null).act], ["tests moved into the split", `${UNDO_MOVE}:${n1}`, "Undo"]);
+moves.run(`undo_move:${n1}`, cx);
 await moves.line;
+eq("its notice hears of it", app.shared["dactyl.move.undone"], n1);
 eq("undo hands the layout its old tabs", [last().slice(-2), JSON.parse(app.files["/run/x/text"]).of, app.notes.length], [["window", "restore"], "b", 1]);
-moves.run("undo_move:1", cx);
+moves.run(`undo_move:${n1}`, cx);
 await moves.line;
 eq("only once", app.notes.at(-1).body, "That move is too long ago");
 

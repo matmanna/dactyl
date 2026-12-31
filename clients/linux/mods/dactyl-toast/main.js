@@ -63,7 +63,7 @@ export default class DactylToast extends View {
       if (checking()) return;
       watchUserPrograms(cx);
       cx.spawn(async () => {
-        for (;;) if (["dismiss", `done:${p.action?.name}`].includes(await nextCommand())) closeOverlay(p.overlay);
+        for (;;) if ((await nextCommand()) === "dismiss") closeOverlay(p.overlay);
       });
       return;
     }
@@ -84,6 +84,10 @@ export default class DactylToast extends View {
     // once, and not in init: agents() does not list them yet there
     if (this.agent === undefined) this.agent = agentOf(p);
     const note = noticeOf(p, this.agent);
+    if (note.act && p.action.name.endsWith(`:${shared("dactyl.move.undone")}`)) {
+      cx.timer.after(0, () => closeOverlay(p.overlay));
+      return div();
+    }
     const bg = this.hover ? t.hover : t.popover;
     const mark = this.agent
       ? deck([this.agent.program], 28, { id: "toast-deck", ring: bg, tooltip: false, ...deckMark(this.agent.state, t) })
