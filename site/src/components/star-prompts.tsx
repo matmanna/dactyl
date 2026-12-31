@@ -11,7 +11,6 @@ type Phase = 'off' | 'on' | 'leaving';
 
 const WAIT = 10_000;
 const NOTE = 'dx-star-note';
-const STARRED = 'dx-starred';
 const CARD = 'dx-copy-card';
 const END_NOTE = 'dx-star-note-end';
 
@@ -37,7 +36,6 @@ function endNote() {
 
 function starred(from: 'card' | 'note' | 'icon') {
   track('star link clicked', { from });
-  write('localStorage', STARRED, 'yes');
   endNote();
 }
 
@@ -77,7 +75,7 @@ export function StarNote() {
     const timer = setTimeout(
       () => {
         const seen = read('sessionStorage', NOTE);
-        if (read('localStorage', STARRED) || seen === 'answered' || read('sessionStorage', CARD)) return;
+        if (seen === 'answered' || read('sessionStorage', CARD)) return;
         if (!seen) {
           write('sessionStorage', NOTE, 'shown');
           track('star note shown');
@@ -99,8 +97,10 @@ export function StarNote() {
     <div className="dx-star" {...motion}>
       <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred('note')}>
         <Star size={20} />
-        <strong>Star Dactyl on GitHub</strong>
-        <span>It helps other people find it.</span>
+        <strong>
+          Star <u>Dactyl on GitHub</u>
+        </strong>
+        <span>Any support is appreciated :)</span>
       </a>
       <button
         type="button"

@@ -13,7 +13,7 @@ globalThis.H = {
   openOverlay: (o) => { opened.push(o); return `o${++n}`; }, closeOverlay: (id) => closed.push(id),
 };
 globalThis.window = { viewport_size: () => ({ width: 1280, height: 820 }) };
-const { layerOf, layersOf, areaOf, frameOf, layoutOf, Layers, CLOSED } = await load("dactyl-layers.js");
+const { layerOf, layersOf, areaOf, frameOf, layoutOf, asFloats, Layers, CLOSED } = await load("dactyl-layers.js");
 
 const term = (address, layer, more = {}) => ({ address, state: "live", labels: { "rex.detached": "sp", "rex.layer": JSON.stringify(layer), ...more } });
 const base = { id: "layer:a", window: "tb1", bounds: [0.25, 0.25, 0.5, 0.5], order: 1 };
@@ -39,6 +39,9 @@ const turn = () => { opened.length = closed.length = 0; layers.observe(cx); whil
 list = [term("t1", { ...base, focus: Date.now() })];
 eq("one that asks for the keyboard opens as a popup", turn(), [["popup"], []]);
 eq("and is left alone after", turn(), [[], []]);
+eq("the shortcuts for floating panes see a tab's layers",
+  asFloats([term("t1", base), term("t2", base), term("t3", { ...base, id: "layer:b", state: "minimized" }), term("t4", { ...base, id: "layer:c", window: "tb2" })], "tb1", "t2")
+    .map((f) => [f.terminal, f.minimized, f.layer.id]), [["t2", false, "layer:a"], ["t3", true, "layer:b"]]);
 shares[CLOSED] = "o1";
 eq("a press beside it leaves it open, without the keyboard", turn(), [["window"], []]);
 list = [term("t1", { ...base, focus: 1, bounds: [0, 0, 1, 1] })];

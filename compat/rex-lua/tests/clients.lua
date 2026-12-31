@@ -148,6 +148,36 @@ fails("attach to nothing", "session_not_found", rex.session.attach{ session_id =
 fails("attach_all needs a scope", "bad_request", rex.call("session.attach_all", {}))
 check("detach", rex.session.detach{ session_id = other.session_id } ~= nil)
 
+-- more of the window's actions
+for action, line in pairs{ ["client.sidebar.toggle"] = 'do layout.toggle {"id": "sidebar"}', ["client.tab.unread"] = "do dactyl-topbar.unread",
+  ["pane.go_to"] = "do dactyl-topbar.go", ["pane.insert_path"] = "do dactyl-topbar.insert_path", ["pane.minimize_all_floating"] = "do dactyl-topbar.float_min_all" } do
+  perform(action)
+  check(action, last() == line, last())
+end
+local wide = rex.session.new_window{ window_label = "wide", layout = rex.layout.horizontal(0.5, block("sleep", "600"), block("sleep", "600")) }
+rex.session.focus_block{ block_id = wide.block_ids[2] }
+local r, err = perform("pane.move_to_new_tab")
+local after = rex.session.view{}
+local alone
+for i, w in ipairs(after.windows) do if w.window_id == wide.window_id then alone = after.windows[i + 1] end end
+check("pane.move_to_new_tab", r and alone and #alone.blocks == 1 and alone.blocks[1].block_id == wide.block_ids[2] and #window(after, wide.window_id).blocks == 1, err or after)
+check("and the window shows it", after.active_window_id == (alone or {}).window_id, after.active_window_id)
+fails("a pane that is alone already", "conflict", perform("pane.move_to_new_tab"))
+r, err = perform("pane.new_floating")
+local floats = window(rex.session.view{}, alone.window_id).layers
+check("pane.new_floating", r and #floats == 2 and floats[2].kind == "floating", err or floats)
+r, err = perform("client.tab.move_to_next_session")
+local there = window(rex.session.view{ session_id = other.session_id }, alone.window_id)
+check("client.tab.move_to_next_session", r and there and #there.layers == 2, err or there)
+check("the window goes with it", did('do tab.select {"id": "' .. alone.window_id:sub(8) .. '"}'))
+fails("there is no session after the last", "refused", perform("client.tab.move_to_next_session"))
+perform("client.tab.move_to_previous_session")
+check("client.tab.move_to_previous_session", window(rex.session.view{}, alone.window_id) ~= nil)
+rex.session.close_window{ window_id = alone.window_id }
+rex.session.close_window{ window_id = wide.window_id }
+local generation = rex.call("server.status").config.generation
+check("client.config.reload", perform("client.config.reload") and rex.call("server.status").config.generation == generation + 1)
+
 -- another server
 check("an unknown server raises", not pcall(rex.server, "nowhere"))
 

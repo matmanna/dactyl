@@ -238,7 +238,8 @@ class Pane(luablock.Block):
         if self.give_up_at:
             left = max(0.0, self.give_up_at - time.monotonic())
             timeout = left if timeout is None else min(timeout, left)
-        lua.Host.pump(self, timeout)
+        lua.Host.pump(self, self.until_silence(timeout))
+        self.end_dropping()
         if self.give_up_at and time.monotonic() >= self.give_up_at:
             self.shutdown(1)
 
