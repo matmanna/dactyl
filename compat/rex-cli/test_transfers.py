@@ -458,13 +458,13 @@ try:
     now = row(t)
     until(lambda: not left(), 20)
     kept = f"{D}/farhome/work/{hidden}"
+    until(lambda: row(t)["stage"] is None, 10)
+    now.pop("tried_ms", None)
     for host in ("f" * 32, None):
         os.makedirs(kept, exist_ok=True)
-        until(lambda: row(t)["stage"] is None, 10)
         put(t["file"], json.dumps({**now, "stage": kept, "host": host}).encode())
-        run("transfers", "ls")
-        time.sleep(2)
-        check(f"nothing is run on a machine that has the label of one with {'another id' if host else 'none'}", os.path.isdir(kept) and row(t)["stage"] == kept, listed())
+        looked = until(lambda: row(t).get("tried_ms"), 10)
+        check(f"nothing is run on a machine that has the label of one with {'another id' if host else 'none'}", looked and os.path.isdir(kept) and row(t)["stage"] == kept, listed())
     put(t["file"], json.dumps({**now, "stage": kept}).encode())
     check("on the one it was for it is removed", until(lambda: row(t)["stage"] is None, 10) and not os.path.exists(kept), listed())
 
@@ -477,10 +477,11 @@ try:
     run("transfers", "ls")
     check("one machine that does not answer keeps none of the others waiting", until(lambda: listed().get("other", {}).get("tried_ms"), 5) and os.path.isdir(kept), listed())
     os.unlink(other)
-    for _ in range(3):
-        ended(begin("send", "--to", "~/work", D + "/here/.env"))
+    flag("hold", False)
+    sent = [begin("send", "--to", "~/work", D + "/here/.env") for _ in range(3)]
     check("and there is one try at a time", until(lambda: sweeps() == 1, 5), sweeps())
     flag("stuck", False)
+    check("those copies arrive", [ended(s)["state"] for s in sent] == ["done"] * 3)
     check("which goes on", until(lambda: row(t)["stage"] is None, 20) and not os.path.exists(kept), listed())
 
     t = halfway()
