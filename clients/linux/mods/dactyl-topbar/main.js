@@ -421,7 +421,7 @@ export default class DactylTopbar extends View {
           .on_hover((h, cx) => { if (h) this.drag.leave(tab.id, cx); this.hoverTab = h ? tab.id : this.hoverTab === tab.id ? null : this.hoverTab; cx.notify(); })
           .on_mouse_down("right", (_e, cx) => {
             cx.stop_propagation();
-            openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "tab", target: { id: tab.id, space: active.id } } });
+            openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind: "tab", target: { id: tab.id, space: active.id } } });
           })
           .on_click(() => { if (!this.tabDrag.moved) run("tab.select", { id: tab.id }); });
       }
@@ -443,7 +443,7 @@ export default class DactylTopbar extends View {
         .on_click(() => run("tab.new"))
         .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
-          openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "open", target: { place: "tab", space: active?.id } } });
+          openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind: "open", target: { place: "tab", space: active?.id } } });
         })
         .child(svg("mods/dactyl-topbar/plus.svg").size(16))
     );
@@ -452,7 +452,7 @@ export default class DactylTopbar extends View {
         soft(div().id("tb-away").h(32).px(10).flex().flex_none().items_center()).text_size(12).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (e) => { this.awayAt = e.bounds; })
-          .on_click(() => openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: below(this.awayAt, 230), props: { kind: "away", target: { id: active.id } } }))
+          .on_click(() => openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, at: below(this.awayAt, 230), props: { kind: "away", target: { id: active.id } } }))
           .child(`${away.length} put away`)
       );
     }

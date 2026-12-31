@@ -192,7 +192,7 @@ export default class DactylStudioSidebar extends View {
   }
 
   menu(kind, target) {
-    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind, target } });
+    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind, target } });
   }
 
   // press, move over another row of the same kind and group, release: reorder. release in place: select
