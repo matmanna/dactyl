@@ -80,6 +80,7 @@ export const TILES = {
   "nomad": ["#06D092", "#111111"],
   "notion": ["#FFFFFF", "#111111"],
   "ollama": ["#FFFFFF", "#111111"],
+  "omp": ["#1A1524", "#F84FCC"],
   "opencode": ["#F4F4F2", "#111111"],
   "orbstack": ["#5E5CE6", "#FFFFFF"],
   "package": ["#B7791F", "#FFFFFF"],

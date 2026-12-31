@@ -5,7 +5,7 @@ import shutil
 import stat
 import tempfile
 
-AGENTS = ("claude", "codex", "opencode", "pi")
+AGENTS = ("claude", "codex", "opencode", "pi", "omp")
 # ownership marks: a file or hook without them is never changed or removed
 MARK = "<!-- installed by dactyl rex skill"
 HOOK_MARK = "# dactyl-rex-skill"
@@ -28,6 +28,8 @@ def user_dir(agent):
         return env.get("CODEX_HOME") or os.path.join(home(), ".codex")
     if agent == "opencode":
         return os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home(), ".config"), "opencode")
+    if agent == "omp":
+        return env.get("PI_CODING_AGENT_DIR") or os.path.join(home(), env.get("PI_CONFIG_DIR") or ".omp", "agent")
     return env.get("PI_CODING_AGENT_DIR") or os.path.join(home(), ".pi", "agent")
 
 
@@ -37,14 +39,27 @@ def places(agent, root):
         base = os.path.join(root, ".agents") if root else os.path.join(home(), ".agents")
         return os.path.join(base, "skills", "rex", "SKILL.md"), None
     if root:
-        skill = {"claude": ".claude", "codex": ".agents", "opencode": ".opencode", "pi": ".pi"}[agent]
+        skill = {"claude": ".claude", "opencode": ".opencode"}.get(agent, ".agents")
         hook = {"claude": os.path.join(".claude", "settings.json"), "codex": os.path.join(".codex", "hooks.json")}.get(agent)
         return (os.path.join(root, skill, "skills", "rex", "SKILL.md"),
                 os.path.join(root, hook) if hook else None)
-    # codex reads user skills from ~/.agents, not from CODEX_HOME
-    base = os.path.join(home(), ".agents") if agent == "codex" else user_dir(agent)
+    # codex reads user skills from ~/.agents, not from CODEX_HOME. pi and omp read them there too, and pi warns at
+    # its start about a second one of the same name in its own folder
+    base = user_dir(agent) if agent in ("claude", "opencode") else os.path.join(home(), ".agents")
     name = {"claude": "settings.json", "codex": "hooks.json"}.get(agent)
     return os.path.join(base, "skills", "rex", "SKILL.md"), os.path.join(user_dir(agent), name) if name else None
+
+
+def former(agent, root):
+    """where an earlier version put pi's skill, if it is there and still ours"""
+    if agent != "pi":
+        return None
+    path = os.path.join(root, ".pi") if root else user_dir(agent)
+    path = os.path.join(path, "skills", "rex", "SKILL.md")
+    # people link one skills folder to the other
+    if os.path.realpath(path) == os.path.realpath(places(agent, root)[0]):
+        return None
+    return path if skill_state(path, root, "", None)[0] in ("current", "outdated") else None
 
 
 def found(agent):
@@ -195,14 +210,24 @@ def set_hook(path, install):
     write(os.path.realpath(path), json.dumps(doc, indent=2) + "\n")
 
 
+def drop(path):
+    os.unlink(path)
+    try:
+        os.rmdir(os.path.dirname(path))
+    except OSError:
+        pass
+
+
 def status(guide, agents, project):
     root = repository() if project else None
     items = []
     for agent in agents or AGENTS:
         skill, hook = places(agent, root)
         detected = found(agent)
-        items.append({"agent": agent, "found": detected, "item": "skill", "path": skill,
-                      "state": skill_state(skill, root, guide, None)[0]})
+        state = skill_state(skill, root, guide, None)[0]
+        if state in ("current", "missing") and former(agent, root):
+            state = "outdated"
+        items.append({"agent": agent, "found": detected, "item": "skill", "path": skill, "state": state})
         items.append({"agent": agent, "found": detected, "item": "hook", "path": hook,
                       "state": hook_state(hook, root) if hook else "unsupported"})
     return items
@@ -214,10 +239,14 @@ def setup(guide, agents, project, dry_run, force, naming):
     installed = [skill_state(places(a, root)[0], root, guide, None)[1] for a in AGENTS]
     installed = {had for had in installed if had is not None}
     inherited = installed.pop() if len(installed) == 1 else False
-    results, written = [], set()
+    old, shared = former("pi", root), places("pi", root)[0]
+    moved = skill_state(old, root, guide, None)[1] if old else None
+    results, written, refused = [], set(), set()
     for agent in chosen:
         skill, hook = places(agent, root)
         state, had = skill_state(skill, root, guide, naming)
+        if state == "missing" and skill == shared:
+            had = moved
         want = naming if naming is not None else had if had is not None else inherited
         if had is not None and naming is None:
             state = skill_state(skill, root, guide, want)[0]
@@ -233,9 +262,15 @@ def setup(guide, agents, project, dry_run, force, naming):
                         if not dry_run:
                             os.unlink(os.path.dirname(skill))
                     action = "replaced"
+            if action == "conflict":
+                refused.add(skill)
             if not dry_run and action in ("installed", "updated", "replaced"):
                 write(skill, skill_text(guide, want))
             results.append({"agent": name, "item": "skill", "path": skill, "state": state, "action": action})
+        if skill not in refused and (old := former(agent, root)):
+            if not dry_run:
+                drop(old)
+            results.append({"agent": name, "item": "skill", "path": old, "state": "outdated", "action": "removed"})
         if hook:
             state = hook_state(hook, root)
             action = {"current": "unchanged", "missing": "installed", "outdated": "updated"}.get(state, "conflict")
@@ -256,12 +291,12 @@ def remove(guide, agents, project, dry_run):
             state = skill_state(skill, root, guide, None)[0]
             if state in ("current", "outdated"):
                 if not dry_run:
-                    os.unlink(skill)
-                    try:
-                        os.rmdir(os.path.dirname(skill))
-                    except OSError:
-                        pass
+                    drop(skill)
                 results.append({"agent": name, "item": "skill", "path": skill, "state": state, "action": "removed"})
+        if old := former(agent, root):
+            if not dry_run:
+                drop(old)
+            results.append({"agent": name, "item": "skill", "path": old, "state": "outdated", "action": "removed"})
         if hook and hook_state(hook, root) in ("current", "outdated"):
             if not dry_run:
                 set_hook(hook, False)

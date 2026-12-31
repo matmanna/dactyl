@@ -23,7 +23,7 @@ def here(b):
 
 
 def picture(rex, path):
-    """the path as a terminal writes a dropped file. agents attach a pasted path to a picture"""
+    """the whole path of a picture, or raise"""
     path = os.path.abspath(path)
     if not os.path.isfile(path):
         raise rex.Fail(rex.NOT_FOUND, f"Error: there is no file {rex.shown(path)}")
@@ -31,6 +31,14 @@ def picture(rex, path):
         raise rex.Fail(rex.USAGE, "rex: --image takes a " + ", ".join(PICTURES[:-1]) + " or " + PICTURES[-1] + " file")
     if not path.isprintable():
         raise rex.Fail(rex.USAGE, "rex: the path of the picture has characters that cannot be sent")
+    return path
+
+
+def dropped(path, name):
+    """the path as a terminal writes a dropped file. agents attach a pasted path to a picture"""
+    if name == "pi":
+        # it leaves the path as text, for its model to open as written
+        return f'"{path}"' if " " in path and '"' not in path else path
     return re.sub(r"([^\w@%+=:,./-])", r"\\\1", path)
 
 
@@ -79,6 +87,7 @@ def type_into(rex, ctx, b, make, agent=False):
 
 def deliver(rex, ctx, b, text, path=None, agent=False):
     text = plain(text)
+    path = path and dropped(path, program(b["rec"]))
 
     def make(pastes):
         if not pastes:

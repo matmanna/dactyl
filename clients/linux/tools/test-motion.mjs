@@ -78,6 +78,12 @@ check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program]
   check("and takes the block icon", icons.paneProgram(pane).key === "dactyl-block");
   check("its tab is called by the block's title", icons.tabLabel({ named: false }, pane) === "Clock");
   check("a named tab keeps its name", icons.tabLabel({ named: true, name: "logs" }, pane) === "logs");
+  for (const [title, name] of [["\u03c0 - shop", "Pi"], ["\u03c0 - Fix the login - shop", "Fix the login"], ["\u03c0 >", "Pi"], ["\u03c0 > shop", "Pi"],
+    ["\u03c0 > Fix the login", "Fix the login"], ["\u03c0 \u2819 Fix the login", "Fix the login"], ["\u03c0 ! Fix the login", "Fix the login"],
+    ["\u03c0: Fix the login", "Fix the login"], ["w \u03c0-work > Fix - the login", "Fix - the login"], ["\u2733 Fix the login", "Fix the login"]]) {
+    const got = icons.tabLabel({ named: false }, { terminal: "ts", title, cwd: "/h/shop", program: { key: "pi", name: "Pi", agent: true } });
+    check(`a tab whose title is ${title} is called ${name}`, got === name, got);
+  }
   check("another pane is left alone", icons.asBlock({ terminal: "ts", program: pane.program }).program.name === "sh" && icons.asBlock(null) === null);
 
   const argv = ["python3", "-B", "/x/rex-lua/plugins.py", "run", "example.demo.flaky", "--title", "Flaky", "--config", "/c"];

@@ -13,7 +13,8 @@ a small background program. every 5 seconds it looks for these agents in termina
 | crush | `crush --session <id>`, else `crush --continue` | the session in its own last line of `.crush/logs/crush.log`, else the id on its command line |
 | gemini | `gemini --resume <id>`, else `gemini --resume` | the id after `--resume` or `--session-id` on its command line, else the newest session for the folder |
 | amp | `amp threads continue <id>`, else `amp` | the thread id on its command line |
-| pi | `pi --session <id>`, else `pi --continue` | the id on its command line, else the newest session for the folder |
+| pi before 1.7.0 | `pi --session <id>`, else `pi --continue` | the id on its command line, else the newest session for the folder |
+| omp before 19.3.0 | `omp --resume <id>`, else `omp --continue` | the id on its command line, else the newest session for the folder |
 | aider | `aider --restore-chat-history` | the chat history file in the folder |
 | droid | `droid --resume <id>`, else `droid --resume` | the id on its command line, else the last modified session |
 | goose | `goose session --resume --session-id <id>` or `--name <name>`, else `goose session --resume` | the id or name on its command line, else the most recently used session in any folder |
@@ -25,6 +26,8 @@ a small background program. every 5 seconds it looks for these agents in termina
 - opencode and crush say which session only after a message: a new session, or one picked from a list, counts from its first message
 - codex, opencode and amp with no session id found are reported as the bare command, so the app still comes back
 - an agent is matched by program name only, as the command itself or as the script a `node`, `bun`, `deno` or `python` runs
+- later versions of pi and omp report their own session, and the newest report wins, so the script stays silent for them
+  - the version is read from the `package.json` of the program on the agent's `PATH`. a program without one, such as omp's single file, counts as a later version
 - bob's status (working, blocked, done) comes from its own hook: [../bob/](../bob/README.md)
 - claude code is not covered here. it reports through its own hook: [../claude-code/](../claude-code/README.md)
 
@@ -41,10 +44,12 @@ a small background program. every 5 seconds it looks for these agents in termina
 
 ## tests
 
-- `python3 -B agents/resume/real-test.py [claude codex opencode crush]` runs the real programs in a scratch dactyl-core, against a fake model server, in namespaces with no network and an empty `/home`
+- `python3 -B agents/resume/real-test.py [claude codex opencode crush pi omp]` runs the real programs in a scratch dactyl-core, against a fake model server, in namespaces with no network and an empty `/home`
   - it runs on linux only and skips what is not installed. ci does not run it
+  - for pi and omp it also checks their state, the skill, and the text and pictures sent to them
   - a resume counts when the next request to the model carries the earlier prompt
 - `python3 -B agents/resume/test.py` covers the session lookup; `tools/check.sh mods` runs it
+- `compat/rex-cli/test_pi_omp.py` runs stand-ins for pi and omp in a scratch dactyl-core; `tools/check.sh compat-cli` runs it
 
 ## needs
 

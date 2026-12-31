@@ -1149,8 +1149,31 @@ R skill setup --agent claude >/dev/null 2>&1
 eq "unreadable settings are left alone" "$(cat "$H/.claude/settings.json") $(state claude hook)" "not json unreadable"
 R skill remove >/dev/null
 rm "$H/.claude/settings.json"
-R skill setup --agent codex --agent opencode --agent pi >/dev/null
-eq "other agents" "$(cd "$H" && ls .agents/skills/rex/SKILL.md .codex/hooks.json ../config/opencode/skills/rex/SKILL.md .pi/agent/skills/rex/SKILL.md 2>/dev/null | wc -l)" "4"
+R skill setup --agent codex --agent opencode >/dev/null
+eq "other agents" "$(cd "$H" && ls .agents/skills/rex/SKILL.md .codex/hooks.json ../config/opencode/skills/rex/SKILL.md 2>/dev/null | wc -l)" "3"
+# before 0.1.0-beta.15 pi had a copy of its own
+mkdir -p "$H/.pi/agent/skills"; mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/rex"
+eq "pi's own copy is outdated" "$(state pi skill) $(state omp skill)" "outdated missing"
+R skill setup --agent pi --agent omp >/dev/null
+eq "pi and omp use the shared one" "$(state pi skill) $(state omp skill) $(ls "$H/.pi/agent/skills")" "current current "
+R skill setup --agent pi --session-naming >/dev/null
+mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/rex"
+R skill setup --agent pi >/dev/null
+has "the choice in pi's own copy is kept" "$(cat "$H/.agents/skills/rex/SKILL.md")" "session rename"
+mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/rex"
+mkdir -p "$H/.agents/skills/rex"; echo "someone's" >"$H/.agents/skills/rex/SKILL.md"
+eq "a foreign shared skill shows" "$(state pi skill)" "foreign"
+R skill setup --agent codex --agent pi >/dev/null
+eq "pi keeps its copy when the shared one is someone's own" "$(cat "$H/.agents/skills/rex/SKILL.md") $(ls "$H/.pi/agent/skills/rex")" "someone's SKILL.md"
+rm -r "$H/.agents/skills/rex" "$H/.pi/agent/skills"
+ln -s "$H/.agents/skills" "$H/.pi/agent/skills"
+R skill setup --agent pi >/dev/null
+eq "a skills folder linked to the shared one keeps the skill" "$(state pi skill) $(ls "$H/.agents/skills/rex")" "current SKILL.md"
+rm "$H/.pi/agent/skills"
+mkdir -p "$H/.pi/agent/skills/rex"; echo "someone's" >"$H/.pi/agent/skills/rex/SKILL.md"
+R skill setup --agent pi >/dev/null
+eq "a skill of someone's own stays in pi's folder" "$(cat "$H/.pi/agent/skills/rex/SKILL.md")" "someone's"
+rm -r "$H/.pi/agent/skills/rex"
 R skill remove >/dev/null
 eq "remove all" "$(cd "$H" && ls .agents/skills/rex/SKILL.md ../config/opencode/skills/rex/SKILL.md .pi/agent/skills/rex/SKILL.md 2>/dev/null | wc -l)" "0"
 mkdir -p "$D/work/repo/.git" "$D/work/outside"

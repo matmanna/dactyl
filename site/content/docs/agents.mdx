@@ -11,9 +11,10 @@ start any of them in a terminal, as you would elsewhere. what Dactyl adds depend
 | --- | --- | --- |
 | Claude Code | yes | its session, through [a hook](#claude-code-hook) |
 | IBM Bob Shell | yes, through [a hook](#bob-hook) | its task when the id is known, else the latest one |
+| Pi, oh-my-pi | yes, with nothing to install. [which versions](#pi-and-oh-my-pi) | its session |
 | Codex, OpenCode, Crush | they do not report when they wait or are ready. `dactyl prompts ls` lists what they wait for | its session when its id is found |
 | Gemini CLI | it does not report when it is ready | its session when the id is known, else the newest one in the folder |
-| Amp, Pi, Aider, Droid, Goose, Qwen, Copilot, Kimi | when the agent reports it | yes. [what each one starts with](https://github.com/matmanna/dactyl/blob/main/agents/resume/README.md) |
+| Amp, Aider, Droid, Goose, Qwen, Copilot, Kimi | when the agent reports it | yes. [what each one starts with](https://github.com/matmanna/dactyl/blob/main/agents/resume/README.md) |
 | any other program | when it reports it | when it reported how to resume (`OSC 7577`), or with [a relaunch rule](#relaunch-rules) |
 
 - the state comes from the program itself, over `OSC 7501`. Dactyl does not guess it from the screen; only [Bob's hook](#bob-hook) looks there, for a request for approval
@@ -63,6 +64,7 @@ in the [activity list](#activity) and with `dactyl prompts`.
 | --- | --- | --- |
 | Claude Code | requests to run a command, create a file or edit a file; questions; plans | when its turn has ended, to a question, or to a plan as what to change |
 | IBM Bob Shell | in its pane | when its turn has ended, with [its hook](#bob-hook). if its input cannot be read, a second enter sends anyway |
+| Pi, oh-my-pi | in its pane. `dactyl prompts ls` lists what they wait for | when its turn has ended |
 | another agent that reports its state | in its pane | when its turn has ended. if its input is drawn as Claude Code or Gemini CLI draw theirs, one enter. if it cannot be read, a second enter sends anyway |
 | Codex, OpenCode, Crush | in its pane. `dactyl prompts ls` lists what they wait for | in its pane: they do not report when they are ready |
 | Gemini CLI | in its pane | in its pane: its input can be read, but it does not report when it is ready |
@@ -72,7 +74,7 @@ in the [activity list](#activity) and with `dactyl prompts`.
   - the agent's turn has ended, or it asks a question that takes text. never while it works, and never to a request for permission
   - nothing changed since you read it
   - the agent is the program in front in its terminal. an editor or pager it started is not the agent
-  - its input is empty. it is read from the screen: the text between two horizontal lines, after a `❯` or `>`. a hint counts as empty
+  - its input is empty. it is read from the screen: the text between two horizontal lines, after a `❯` or `>` or as Pi and oh-my-pi draw it. a hint counts as empty
 - it is pasted, then all of this is looked at again before enter is pressed. if the input shows more than your text, or another program has the terminal, the text stays in the pane without enter and the card says so
 - if only the input cannot be read, the card says that unsent text there would be sent too, and a second enter sends anyway
   - every other check stays. text that was seen in the input is never sent along
@@ -141,9 +143,25 @@ action = "never"
 - the install adds it to `~/.bob/settings/settings.json` when `~/.bob` exists
 - resume comes from the background reporter: `bob chat --resume <task id>`, else `bob chat --resume latest`
 
+### Pi and oh-my-pi
+
+both report their state over `OSC 7501` and how to reopen their session over `OSC 7577` by themselves, so there is no hook for them. several sessions in one folder each come back as their own.
+
+| agent | state from | session from | before that |
+| --- | --- | --- | --- |
+| Pi (`pi`) | 1.1.0 | 1.7.0 | the background reporter: the id on its command line, else the newest session in the folder |
+| oh-my-pi (`omp`) | 18.8.7 | 19.3.0 | the same |
+
+- Pi runs commands without asking. when one of its extensions asks, a yes or no shows as `Needs permission` and a choice as `Has a question`, unless the extension names the kind itself
+- oh-my-pi asks before it runs a tool only with another approval mode than its default, for example `omp --approval-mode always-ask`
+- text can be sent to oh-my-pi with one enter while its input has the default shape. with another shape the input cannot be read, and a second enter sends anyway
+  - a text longer than its input can show, in a small pane for example, is typed there but not sent: press enter in the pane
+- a picture or a page element you send goes into the input. oh-my-pi attaches the picture; Pi gets its path, which its model opens
+- `dactyl skill setup --agent pi --agent omp` writes the skill to `~/.agents/skills/rex`, which both read
+
 ### other agents
 
-a background reporter looks at the terminals every 5 seconds and reports how to reopen the session of codex, opencode, crush, gemini, amp, pi, aider, droid, goose, qwen, copilot, kimi and bob.
+a background reporter looks at the terminals every 5 seconds and reports how to reopen the session of codex, opencode, crush, gemini, amp, aider, droid, goose, qwen, copilot, kimi and bob, and of an earlier pi or omp.
 
 - opencode and crush say which session only after a message, so a new session counts from its first one
 - to turn a hook or the reporter off: [settings > agents](/settings#agents-server-and-this-app)
