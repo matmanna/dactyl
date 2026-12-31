@@ -39,6 +39,9 @@ export function filming() {
   return film && Date.now() - film.at < LONGEST ? film : null;
 }
 
+// the window had no session before the page, as on a first start
+export const alone = () => shared(OPEN) === "alone";
+
 // the opening still fills the window. what shows for a moment before it is there stays empty
 export const covered = () => Boolean(filming()) && !filming().shrink;
 
@@ -71,8 +74,8 @@ export async function leaveWelcome(cx, goal) {
     const space = spaceOf(pane);
     if (!space) continue;
     const next = spaces().find((s) => s.id === goal) ?? spaces().find((s) => s.id !== space.id);
-    const alone = panes().filter((p) => p.tab === pane.tab).length === 1;
-    if (!alone) run("pane.close", { pane: pane.pane });
+    const sole = panes().filter((p) => p.tab === pane.tab).length === 1;
+    if (!sole) run("pane.close", { pane: pane.pane });
     else if (space.tabs.length > 1) {
       if (goal && next) run("space.select", { id: next.id });
       run("tab.close", { id: pane.tab, confirmed: true });

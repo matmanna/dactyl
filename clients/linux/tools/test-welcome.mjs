@@ -48,7 +48,7 @@ globalThis.H = {
   spaces: () => structuredClone(world.spaces), panes: () => world.panes.map((p) => ({ ...p, focused: p === focusedPane() })), agents: () => world.agents,
   machines: () => [{ layout: "ready" }], settings: () => JSON.parse(files["/app/settings.json"] ?? "{}"), layoutOptions: () => world.options, layout: () => ({}),
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; }, window: () => ({ active: true, visible: true }),
-  openOverlay: (o) => { ran.push(["overlay", o.mod]); return "o1"; }, closeOverlay: () => {}, notify: (n) => { ran.push(["notify", n.title]); }, nextCommand: () => new Promise(() => {}),
+  openOverlay: (o) => { ran.push(["overlay", o.mod]); return "o1"; }, closeOverlay: (o) => { ran.push(["closed", o]); }, notify: (n) => { ran.push(["notify", n.title]); }, nextCommand: () => new Promise(() => {}),
   readTextFile: async (path) => files[path] ?? null,
   writeTextFile: async (path, text) => { if (world.denied) throw new Error("Permission denied"); files[path] = text; return null; },
   exec: async (_cmd, args) => {
@@ -103,6 +103,7 @@ const walk = (node, seen = []) => {
 const text = (tree) => walk(tree).flatMap((n) => n.kids.filter((k) => typeof k === "string"));
 const start = async (page = new Welcome()) => {
   world.shared["dactyl.welcome.made"] = newSpace("Welcome").id;
+  world.shared["dactyl.welcome.open"] = "alone";
   COMMANDS["tab.new"]({ mod: WELCOME });
   dropTab(shown().tabs[0].id);
   page.init({}, cx);
@@ -155,6 +156,20 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
   check("it covers the window before it shrinks", before.x <= 0 && before.y <= 0 && before.x + before.size >= 1200 && before.y + before.size >= 750, before);
   check("it ends where the page has its icon", ["x", "y", "size"].every((k) => Math.abs(after[k] - icon[k]) < 0.5), after);
   check("the mascot is up and awake by then", Math.abs(lift(T.shrink)) < 0.5 && lid(T.shrink) > 0.98);
+}
+
+{
+  const Opening = (await load("opening.js")).default;
+  const open = async (does, ms) => {
+    reset();
+    const view = new Opening();
+    view.init({}, cx);
+    await does(view);
+    await pass(ms);
+    return ran.filter((r) => r[0] === "closed").length;
+  };
+  eq("a window without a place for panes: the opening ends", await open(() => {}, 12000), 1);
+  eq("a key ends it at once, one time", await open((view) => view.end(cx), 3000), 1);
 }
 
 // the tab
@@ -238,6 +253,7 @@ page.choose("bar", "bottom", cx);
 page.finish(cx);
 await pass(300);
 eq("a choice that cannot be saved does not keep the page open", spacesNow(), [["~", ["terminal"]]]);
+check("and says so", ran.some((r) => r[0] === "notify" && r[1] === "Not saved"));
 
 // a setup
 const arrive = (...names) => () => { for (const n of names) newSpace(n, false); };
@@ -290,11 +306,44 @@ await press(page, "tab", "space", "escape", "enter");
 await pass(600);
 eq("only what is ticked is copied", applied, ["herdr.sessions"]);
 
+// plugins and machines
+const more = { id: "rex", name: "Rex", items: [live, item("rex.plugins", "plugins", { names: ["me/clock"], chosen: false })] };
+reset([herdr, more]);
+page = await start();
+page.go("from-herdr", cx);
+await pass(300);
+for (const r of page.sources[0].rows) r.on = false;
+page.go("bring", cx);
+await pass(300);
+await press(page, "tab", "space");
+eq("a tick on a source leaves machines out", page.sources[0].rows.filter((r) => r.on).map((r) => r.kind), ["sessions", "look", "keys"]);
+reset([{ ...more, items: [more.items[1]] }]);
+page = await start();
+await press(page, "tab", "space");
+eq("a source with only plugins opens its items", [page.step, page.sources[0].rows[0].on], ["from-rex", false]);
+
+reset([herdr]);
+page = await start();
+page.render(cx);
+page.key({ key: "enter", is_held: true }, cx);
+await pass(300);
+eq("a key held down from the opening copies nothing", applied, []);
+page.bring(cx);
+page.bring(cx);
+await pass(1000);
+eq("two quick presses copy once", applied, ["herdr.sessions", "herdr.theme", "herdr.keys"]);
+
 reset([rex]);
 page = await start();
 page.go("look", cx);
 await pass(300);
 eq("someone from Rex starts in Merino Dark", world.theme, "dactyl-merino-dark");
+reset([rex]);
+page = await start();
+world.shared["dactyl.welcome.open"] = true;
+page.go("look", cx);
+await pass(300);
+eq("someone who opens the page later keeps their theme", world.theme, "dactyl");
 reset([rex]);
 files["/app/settings.json"] = '{"appearance":"dark"}';
 page = await start();

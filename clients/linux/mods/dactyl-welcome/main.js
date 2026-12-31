@@ -9,7 +9,7 @@ import { reduced } from "./dactyl-motion.js";
 import { behind } from "./dactyl-repeat.js";
 import { indicator } from "./dactyl-status.js";
 import { shownTheme, storedThemes, wear } from "./dactyl-wear.js";
-import { WELCOME, FILM, LAND, LONGEST, filming, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
+import { WELCOME, FILM, LAND, LONGEST, filming, alone, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
 import { sourcesOf, ready, away, summaryOf, planOf, progressOf, chosen } from "./bring.js";
 import { cardsOf, nameOf, REX } from "./cards.js";
 
@@ -86,7 +86,7 @@ export default class DactylWelcome extends View {
     this.searching = true;
     const found = await findSetups();
     this.searching = false;
-    this.sources = sourcesOf(found, this.sources);
+    if (found) this.sources = sourcesOf(found, this.sources);
     if (!this.step) this.enter(ready(this.sources) ? "bring" : "look");
     else if (this.step === "look" && !this.touched && ready(this.sources)) this.go("bring", cx);
     cx.notify();
@@ -98,15 +98,17 @@ export default class DactylWelcome extends View {
     this.copying = false;
     this.at = null;
     if (step === "look") {
-      this.dressed ??= this.dress();
+      this.dress();
       this.cards = null;
     }
   }
 
-  // someone who comes from Rex starts in the colors they know, unless they chose others before
+  // on a first start, someone who comes from Rex starts in the colors they know, unless they chose others before
   async dress() {
     const rex = this.sources.find((s) => s.id === "rex");
-    if (!rex || rex.rows.some((r) => r.kind === "look") || settings()?.appearance) return;
+    if (this.dressed || !rex || !alone()) return;
+    this.dressed = true;
+    if (rex.rows.some((r) => r.kind === "look") || settings()?.appearance) return;
     const { dark, light } = await storedThemes(shared("layout"));
     if ((dark ?? "dactyl") === "dactyl" && (light ?? "dactyl-light") === "dactyl-light") this.wear(REX);
   }
@@ -173,6 +175,7 @@ export default class DactylWelcome extends View {
   // ---- bring your setup
 
   bring(cx) {
+    if (this.copying) return;
     const plan = planOf(this.sources).filter(({ id }) => !["done", "already"].includes(this.lines.get(id)?.state));
     this.touched = true;
     if (!plan.length) return this.go("look", cx);
@@ -296,6 +299,7 @@ export default class DactylWelcome extends View {
       if (turn) turn(e.key === "left" ? -1 : 1, cx);
       else move(e.key === "left" ? -1 : 1);
     } else if (e.key === "enter" || e.key === "space") {
+      if (e.is_held) return cx.stop_propagation();
       if (this.keyed && list[at]?.act) list[at].act(cx);
       else if (e.key === "enter") this.main?.(cx);
     } else if (e.key === "escape") this.back(cx);
@@ -371,11 +375,14 @@ export default class DactylWelcome extends View {
       const progress = working ? { state: "working" } : wrong.length ? { state: "failed" } : all.length === mine.length && all.length ? { state: "done" } : null;
       const some = mine.length > 0;
       const can = source.rows.some((r) => r.state === "ready");
-      const flip = () => {
+      const flip = (cx) => {
         if (this.copying || !can) return;
         this.touched = true;
+        const next = some ? [] : source.off ?? source.rows.filter((r) => r.usual).map((r) => r.id);
+        // plugins and machines are only ticked one by one
+        if (!some && !next.length) return open(cx);
         if (some) source.off = mine.map((r) => r.id);
-        for (const r of source.rows) if (r.state === "ready") r.on = some ? false : !source.off || source.off.includes(r.id);
+        for (const r of source.rows) if (r.state === "ready") r.on = next.includes(r.id);
       };
       const open = (cx) => { this.touched = true; this.go(`from-${source.id}`, cx); };
       const row = 1 + i;
@@ -386,7 +393,7 @@ export default class DactylWelcome extends View {
           .hover((s) => s.bg(wash(t, "0F"))).on_click((_e, cx) => { cx.stop_propagation(); open(cx); }).child("Choose"), 8);
       return [76, this.ring(t, on, h_flex().id(`welcome-source-${source.id}`).w(Math.min(560, width)).h(76).flex_none().px(4).items_center()
         .when(i > 0, (e) => e.border_t(1).border_color(t.hairline ?? t.border))
-        .when(can && !this.copying, (e) => e.cursor_pointer().on_click((_e, cx) => { flip(); cx.notify(); }))
+        .when(can && !this.copying, (e) => e.cursor_pointer().on_click((_e, cx) => { flip(cx); cx.notify(); }))
         .child(this.mark(t, progress ?? (can || away([source]) ? null : { state: "done" }), can ? this.tick(t, some) : div().size(22).flex_none()))
         .child(v_flex().flex_1().min_w(0).pl(18).pr(12).gap(3)
           .child(div().text_size(16).line_height("21px").font_semibold().text_color(t.foreground).child(source.name))
@@ -411,7 +418,8 @@ export default class DactylWelcome extends View {
       const both = r.ways?.live && r.ways?.copy && r.on;
       const lead = r.state === "ready" ? this.mark(t, progress, this.tick(t, r.on))
         : div().size(22).flex_none().flex().items_center().justify_center().children(r.state === "used" ? [svg("mods/dactyl-welcome/check.svg").size(15).text_color(t.done)] : []);
-      const more = progress?.state === "failed" ? progress.text : both && r.way === "live" ? "Closing one in Dactyl also ends it in Rex" : r.kind === "plugins" && r.on ? "Plugins run with your full access" : null;
+      const more = progress?.state === "failed" ? progress.text : both && r.way === "live" ? "Closing one in Dactyl also ends it in Rex" : !r.on ? null
+        : r.kind === "plugins" ? "Plugins run with your full access" : r.kind === "machines" ? "Dactyl connects to each over SSH" : null;
       const tall = more || narrow ? 72 : 60;
       return [tall, this.ring(t, on, h_flex().id(`welcome-item-${r.id}`).w(w).h(tall).flex_none().px(4).items_center()
         .when(i > 0, (e) => e.border_t(1).border_color(t.hairline ?? t.border))

@@ -12,6 +12,8 @@ const LONGEST = 1000;
 const BUSY = 1000;
 // how long the mascot waits for the page to know what it shows
 const PATIENCE = 900;
+// a layout without a place for panes never says where the icon goes
+const LIMIT = 6;
 const FADE = 150;
 const paint = (path, color) => globalThis.window.paint_path(path, color).absolute().left(0).top(0).size_full();
 
@@ -43,7 +45,7 @@ export default class DactylOpening extends View {
           }
         }
         this.t = this.icon ? (Date.now() - began) / 1000 : Math.min(t, T.shrink);
-        if (this.t >= T.end) break;
+        if (this.t >= T.end || t > LIMIT) break;
         cx.notify();
         await this.rest(cx, 6);
       }

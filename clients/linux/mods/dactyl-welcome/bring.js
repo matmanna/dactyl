@@ -32,7 +32,7 @@ function rowsOf(source) {
     const row = rows.get(kind) ?? { kind, ways: {}, on: false };
     row.ways[c.kind === "live" ? "live" : "copy"] = c.ids;
     row.way = row.ways.live ? "live" : "copy";
-    row.on = row.on || c.chosen;
+    row.usual = row.on = row.on || c.chosen;
     rows.set(kind, row);
   }
   for (const [kind, row] of rows) {
