@@ -279,6 +279,12 @@ def rows_of(png):
     return rows, step
 
 
+def coloured(png):
+    rows, step = rows_of(png)
+    pixel = rows[100][100 * step:100 * step + 3]
+    return max(pixel) - min(pixel) > 60
+
+
 def apart(one, two):
     """(how far the channels of two pictures are apart at most, how many pixels differ, the first and last of their rows),
     or with pictures of two sizes: the width, height and bytes for a pixel of each"""
@@ -568,6 +574,8 @@ def video_in_a_frame(env, site):
         pane = Pane(env, f"{site}/{page}")
         try:
             pane.until(f"a page with a video in {whose} frame", lambda: pane.title == "inside waits" and pane.pictures)
+            # a press goes to the frame once chromium has drawn it: its canvas is the only colour
+            pane.until("and the frame is drawn", lambda: coloured(pane.last))
             rates = {}
             for word in ("plays", "muted"):
                 pane.press(10, 8)
