@@ -236,7 +236,10 @@ class Person(standins.Profile):
     def alive(self, ids):
         """the ones that run, each with its start time, since windows gives a number out again"""
         listed = ",".join(str(i) for i in ids)
-        return set(self.powershell(f'Get-Process -Id {listed} -ErrorAction SilentlyContinue | ForEach-Object {{ [string]$_.Id + ' ' + $_.StartTime.Ticks }}; exit 0').splitlines()) if listed else set()
+        if not listed:
+            return set()
+        each = "ForEach-Object { [string]$_.Id + ' ' + $_.StartTime.Ticks }"
+        return set(self.powershell(f"Get-Process -Id {listed} -ErrorAction SilentlyContinue | {each}; exit 0").splitlines())
 
     def in_terminals(self):
         """the programs of the terminals. a shell has no path of the scratch folder, so processes() misses it"""
