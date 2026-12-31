@@ -9,6 +9,7 @@ import { tilde } from "./dactyl-bar.js";
 import { git } from "./dactyl-git.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { Appear } from "./dactyl-motion.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
 
 const WIDTH = 620;
@@ -59,6 +60,7 @@ export default class DactylGo extends View {
     });
     this.input.on("submit", (_e, cx) => this.runAt(this.sel, cx));
     this.input.focus();
+    bindTabs(cx);
     this.handle = cx.focus_handle();
     if (checking()) return;
     cx.timer.after(300, () => this.input.focus());
@@ -241,7 +243,7 @@ export default class DactylGo extends View {
     const typed = this.typed();
     const waiting = Boolean(typed) && !this.listed.has(typed.dir);
     const under = this.kind === "host" ? null : (this.machine ? `${this.machine}: ` : "") + (tilde(this.cwd, this.home) || "no folder");
-    return this.appear.on(v_flex().id("dactyl-go")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(v_flex().id("dactyl-go")), (by, cx) => { if (by > 0 && this.kind !== "host") this.descend(cx); else if (n) this.sel = (this.sel + by + n) % n; }).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -249,8 +251,7 @@ export default class DactylGo extends View {
           cx.stop_propagation();
           return this.close();
         }
-        if (k === "tab") this.descend(cx);
-        else if (!n) return;
+        if (!n) return;
         else if (k === "down") this.sel = Math.min(this.sel + 1, n - 1);
         else if (k === "up") this.sel = Math.max(this.sel - 1, 0);
         else if (k === "pagedown") this.sel = Math.min(this.sel + SHOWN, n - 1);

@@ -7,6 +7,7 @@ import { shortcut } from "./dactyl-shortcut.js";
 import { askClose } from "./dactyl-close.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { FromPointer, menuMove } from "./dactyl-menus.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
@@ -20,6 +21,7 @@ export default class DactylPaneMenu extends View {
     this.at = this.spot.first;
     this.handle = cx.focus_handle();
     this.handle.focus();
+    bindTabs(cx);
     this.overlay = props()?.overlay;
     this.pane = props()?.pane;
     popupOpened("dactyl-pane-menu", this.overlay, this.pane);
@@ -81,12 +83,13 @@ export default class DactylPaneMenu extends View {
     const t = theme();
     const list = this.items();
     const on = t.accent_foreground ?? "#FFFFFF";
-    const menu = this.appear.on(v_flex().id("dactyl-pane-menu")).track_focus(this.handle).w(220).p(8).rounded(12).bg(t.popover).border(1).border_color(t.border).gap(2)
+    const labels = list.map((it) => it.label);
+    const menu = onTab(this.appear.on(v_flex().id("dactyl-pane-menu")), (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; }).track_focus(this.handle).w(220).p(8).rounded(12).bg(t.popover).border(1).border_color(t.border).gap(2)
       .on_key_down((e, cx) => {
-        const to = menuMove(e, list.map((it) => it.label), this.at);
+        const to = menuMove(e, labels, this.at);
         if (to !== null) this.at = to;
         else if (e.key === "enter") { if (list[this.at]) this.choose(list[this.at], cx); }
-        else if ((e.key === "right" || e.key === "tab") && list[this.at]?.options) this.options(list[this.at]);
+        else if (e.key === "right" && list[this.at]?.options) this.options(list[this.at]);
         else if (e.key === "escape") closeOverlay(props()?.overlay);
         else return;
         cx.stop_propagation();

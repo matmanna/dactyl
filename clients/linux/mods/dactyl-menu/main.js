@@ -12,6 +12,7 @@ import { Appear, MENU } from "./dactyl-motion.js";
 import { FromPointer, menuMove } from "./dactyl-menus.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
+import { Stops, bindTabs, onTab } from "./dactyl-tabs.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
@@ -62,6 +63,7 @@ export default class DactylMenu extends View {
       return;
     }
     this.handle.focus();
+    bindTabs(cx);
     cx.spawn(async (cx) => {
       try {
         const g = JSON.parse((await readTextFile(FILE())) ?? "null");
@@ -78,7 +80,7 @@ export default class DactylMenu extends View {
     closeOverlay(props()?.overlay);
   }
 
-  ask(mode, value, done) {
+  ask(mode, value, done, cx) {
     this.mode = mode;
     this.spot.turn();
     this.done = done;
@@ -88,6 +90,7 @@ export default class DactylMenu extends View {
     this.input.on("change", () => { this.text = this.input.value(); });
     this.input.on("submit", (_e, cx) => this.finish(cx));
     this.input.focus();
+    this.stops = new Stops(cx, this.handle, this.input);
   }
 
   // closing the popup drops whatever it was still waiting on, so close after the write
@@ -208,11 +211,11 @@ export default class DactylMenu extends View {
     if (p.kind === "group") {
       const group = this.groups.find((g) => g.id === id);
       return [
-        { label: "Rename group", keep: true, go: () => this.ask("name", group?.name ?? "", (g, name) => {
+        { label: "Rename group", keep: true, go: (cx) => this.ask("name", group?.name ?? "", (g, name) => {
           const it = g.list.find((x) => x.id === id);
           if (it) it.name = name;
-        }) },
-        { label: "Delete group", sep: true, keep: true, go: () => { this.mode = "delete"; this.spot.turn(); this.handle.focus(); } },
+        }, cx) },
+        { label: "Delete group", sep: true, keep: true, go: (cx) => { this.mode = "delete"; this.spot.turn(); this.handle.focus(); this.stops = new Stops(cx, this.handle); } },
       ];
     }
     const space = spaces().find((s) => s.id === id);
@@ -226,11 +229,11 @@ export default class DactylMenu extends View {
       this.groups.filter((g) => g.id !== current).forEach((g, i) => out.push({
         label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => { d.of[id] = g.id; }),
       }));
-      out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: () => this.ask("name", "", (g, name) => {
+      out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: (cx) => this.ask("name", "", (g, name) => {
         const gid = newId();
         g.list.push({ id: gid, name, color: null, folded: false });
         g.of[id] = gid;
-      }) });
+      }, cx) });
       if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
     }
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
@@ -242,7 +245,7 @@ export default class DactylMenu extends View {
     if (!it || this.saving) return;
     if (it.work) return this.save(cx, it.work);
     if (!it.keep) this.close();
-    it.go();
+    it.go(cx);
     cx.notify();
   }
 
@@ -255,11 +258,11 @@ export default class DactylMenu extends View {
     if (boxed()) return div();
     const t = onPopover(theme());
     const box = this.appear.on(v_flex().id("dactyl-menu")).track_focus(this.handle).w_full().min_h(0).p(5).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(12.8);
-    const button = (id, label, action, strong) => dialogButton(t, id, label, { key: strong ? "Enter" : "Esc", strong }).on_click((e, cx) => { if (!this.spot.still()) action(e, cx); });
+    const button = (id, label, action, strong) => dialogButton(t, id, label, { key: strong ? "Enter" : "Esc", strong, ring: this.stops?.at === Number(strong) }).on_click((e, cx) => { if (!this.spot.still()) action(e, cx); });
     const place = (el) => this.spot.place(el, () => this.close());
     if (this.mode === "name") {
-      return place(box.p(10).gap(10)
-        .on_key_down((e) => { if (e.key === "escape") this.close(); })
+      return place(this.stops.on(box, [() => this.close(), (cx) => this.finish(cx)]).p(10).gap(10)
+        .on_key_down((e, cx) => { if (!this.stops.key(e, cx) && e.key === "escape") this.close(); })
         .child(div().text_color(t.muted).child("Group name"))
         .child(Input.new(this.input))
         .child(h_flex().gap(4).justify_end()
@@ -275,9 +278,9 @@ export default class DactylMenu extends View {
           for (const k of Object.keys(g.of)) if (g.of[k] === id) delete g.of[k];
         }));
       };
-      return place(box.p(10).gap(8)
+      return place(this.stops.on(box, [() => this.close(), remove]).p(10).gap(8)
         .track_focus(this.handle)
-        .on_key_down((e, cx) => { if (e.key === "escape") this.close(); else if (e.key === "enter") remove(cx); })
+        .on_key_down((e, cx) => { if (this.stops.key(e, cx)) return; if (e.key === "escape") this.close(); else if (e.key === "enter") remove(cx); })
         .child(div().text_color(t.foreground).child(`Delete ${group?.name ?? "group"}?`))
         .child(div().text_size(12).text_color(t.muted).child("Its sessions stay open and move out of the group."))
         .child(h_flex().gap(4).justify_end()
@@ -286,12 +289,13 @@ export default class DactylMenu extends View {
     }
     const list = this.items();
     const on = t.accent_foreground ?? "#FFFFFF";
-    const menu = box
+    const labels = list.map((it) => it.label);
+    const menu = onTab(box, (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; })
       .on_key_down((e, cx) => {
-        const to = menuMove(e, list.map((it) => it.label), this.at);
+        const to = menuMove(e, labels, this.at);
         if (to !== null) this.at = to;
         else if (e.key === "enter") this.choose(this.at, cx);
-        else if ((e.key === "right" || e.key === "tab") && list[this.at]?.options) this.options(list[this.at]);
+        else if (e.key === "right" && list[this.at]?.options) this.options(list[this.at]);
         else if (e.key === "escape") this.close();
         else return;
         cx.notify();

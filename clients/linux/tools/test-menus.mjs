@@ -66,7 +66,7 @@ function load(path) {
   return file;
 }
 
-const cx = { spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
+const cx = { bind_keys: () => {}, stop_propagation: () => {}, spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((done) => setImmediate(done)); };
 const json = (p) => JSON.parse(app.files[p] ?? "null");
 const GROUPS = "/app/dactyl/groups.json";
@@ -109,7 +109,7 @@ await settle();
 eq("renaming a group is saved", json(GROUPS)?.list[0].name, "office");
 
 view = menu({ kind: "group", target: { id: "g1" } }, grouped());
-view.mode = "delete";
+view.choose(view.items().findIndex((i) => i.label === "Delete group"), cx);
 view.appear = { on: (el) => el };
 view.render(cx);
 app.keyed({ key: "enter" }, cx);

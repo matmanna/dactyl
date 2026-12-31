@@ -28,6 +28,8 @@ const context = () => {
     notified: 0,
     notify() { use(); cx.notified++; },
     stop_propagation() {},
+    bind_keys() {},
+    focus_handle: () => ({ focus() {} }),
     spawn(fn) { use(); const own = context(); own.notify = () => own.notified++; tasks.push(Promise.resolve(fn(own)).then(() => own)); },
     end() { live = false; },
   };
