@@ -369,7 +369,7 @@ let has = false;
 page.handle = { focus() { has = true; }, is_focused: () => has };
 await pass(1000);
 eq("the page leaves the keyboard to what is over it", has, false);
-world.overlays = [];
+world.overlays = ["dactyl-toast"];
 await pass(1000);
 eq("and takes it back after", has, true);
 

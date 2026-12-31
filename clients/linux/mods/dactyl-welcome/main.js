@@ -261,7 +261,7 @@ export default class DactylWelcome extends View {
     const lost = () => !behind() && !filming() && !this.handle.is_focused() && panes().some((p) => p.mod === WELCOME && p.focused);
     for (;;) {
       await cx.sleep(300);
-      if (lost() && (await this.overlays())?.length === 0 && lost()) this.handle.focus();
+      if (lost() && (await this.overlays())?.every((name) => name === "dactyl-toast") && lost()) this.handle.focus();
     }
   }
 
