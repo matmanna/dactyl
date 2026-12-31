@@ -627,10 +627,9 @@ export default class DactylSettings extends View {
   // zoom can change while the card keeps its size in the window
   fit() {
     if (!this.wide) return false;
-    const { narrow, columns } = fitted(this.wide, Number(settings()?.zoom) || 1);
-    const changed = narrow !== this.narrow || columns !== this.columns;
-    this.narrow = narrow;
-    this.columns = columns;
+    const now = fitted(this.wide, Number(settings()?.zoom) || 1, this.tall);
+    const changed = Object.keys(now).some((k) => now[k] !== this[k]);
+    Object.assign(this, now);
     return changed;
   }
 
@@ -655,8 +654,9 @@ export default class DactylSettings extends View {
         .on_click((_e, cx) => this.go(cx, id))
         .child(div().size(24).flex_none().flex().items_center().justify_center().rounded(6).bg(tile)
           .child(svg(`mods/dactyl-settings/${icon}.svg`).size(14).text_color(on ? t.foreground : t.muted)))
-        .child(label)
-        .when(beta, (e) => e.child(div().id(`nav-${id}-beta`).h(16).px(5).flex().flex_none().items_center().rounded(4).bg(tile)
+        .when(this.icons && !on, (e) => e.pr(4).tooltip(label))
+        .when(!this.icons || on, (e) => e.child(label))
+        .when(beta && !this.icons, (e) => e.child(div().id(`nav-${id}-beta`).h(16).px(5).flex().flex_none().items_center().rounded(4).bg(tile)
           .text_size(10).font_medium().text_color(t.muted).child("Beta")));
     });
     if (this.reveal && rows.length && !this.keyboard()) {
@@ -669,9 +669,10 @@ export default class DactylSettings extends View {
       .child(field(t, this.field(), 14))
       .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).text_size(12).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
+    const nested = Boolean(this.pick ?? this.block);
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
-      .when(Boolean(this.pick ?? this.block), (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted)
+      .when(nested, (e) => e.child(div().id("set-back").text_size(13).text_color(t.muted)
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.back(cx)).child("Back")));
     const said = this.pick ? this.pick.row.message : this.block?.about;
     const inList = rows.filter((r) => !r.pinned);
@@ -685,7 +686,7 @@ export default class DactylSettings extends View {
         : this.line(t, r, i, i === inList.length - 1))))
         : [div().px(24).py(12).text_size(13).text_color(t.muted).child(this.pick?.row.typed ? "" : "No matching settings")])
       .child(div().h(12).flex_none()), true);
-    const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).child(title)
+    const body = v_flex().flex_1().min_w(0).min_h(0).h_full().child(search).child(div().flex_none().h(1).bg(t.border)).when(!this.short || nested || searching, (e) => e.child(title))
       .when(Boolean(said), (e) => e.child(div().flex_none().px(24).pb(8).text_size(13).text_color(t.muted).child(said))).child(list)
       .when(foot.length > 0, (e) => e.child(v_flex().id("set-foot").flex_none().w_full().py(8).border_t(1).border_color(t.border).children(foot)));
     const side = this.narrow
@@ -697,6 +698,7 @@ export default class DactylSettings extends View {
       .on_mouse_down_out(() => this.dismiss())
       .on_size_change((size, cx) => {
         this.wide = size.width;
+        this.tall = size.height;
         if (this.fit()) cx.notify();
       })
       .child(side)

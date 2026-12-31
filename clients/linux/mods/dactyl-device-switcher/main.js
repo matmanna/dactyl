@@ -11,6 +11,7 @@ import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { eachOnce, listComing } from "./dactyl-bar.js";
+import { fitWidth, fitHeight } from "./dactyl-fit.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -145,14 +146,14 @@ export default class DactylDeviceSwitcher extends View {
       }
     }
     if (!list.length && !listComing(machines())) listRows.push(div().p(10).text_size(12).text_color(t.dim).child("No sessions"));
-    rows.push(scrollbar("ds-list", this.elastic.attach(v_flex().id("ds-list").w_full().max_h(440).overflow_y_scroll()).children(this.elastic.rows(listRows))).mt(2));
-
-    rows.push(div().id("ds-div").h(1).my(8).mx(2).bg(t.border).flex_none());
+    // with no height for both, the actions scroll with the list
+    const under = fitHeight(440, 200) < 96 ? listRows : [];
+    under.push(div().id("ds-div").h(1).my(8).mx(2).bg(t.border).flex_none());
     const action = (id, icon, label, keys, go) => {
       const chosen = picked();
       const at = picks.length;
-      picks.push({ go });
-      rows.push(
+      picks.push({ go, at: under === listRows ? listRows.length : undefined });
+      under.push(
         h_flex().id(id).w_full().h(32).px(10).gap(8).items_center().flex_none().rounded(8)
           .when(chosen, (e) => e.bg(t.select ?? t.accent))
           .on_hover((h, cx) => { if (h && this.sel !== at) { this.sel = at; cx.notify(); } })
@@ -169,10 +170,12 @@ export default class DactylDeviceSwitcher extends View {
     action("ds-add", "server", "Add remote host", "", () => this.leave(() => run("mod.open", { name: "machine-add" })));
     action("ds-rex", "server", "Connect to a Rex server", "", () => this.leave(() => run("mod.open", { name: "dactyl-rex" })));
     action("ds-settings", "settings", "Settings", shortcut("mod.open", { name: "dactyl-settings" }), () => this.leave(() => run("mod.open", { name: "dactyl-settings" })));
+    rows.push(scrollbar("ds-list", this.elastic.attach(v_flex().id("ds-list").w_full().max_h(fitHeight(440, under === listRows ? 60 : 200)).overflow_y_scroll()).children(this.elastic.rows(listRows))).mt(2));
+    if (under !== listRows) rows.push(...under);
     this.picks = picks;
     this.sel = Math.min(this.sel ?? 0, picks.length - 1);
 
-    return this.appear.on(v_flex().id("dactyl-device-switcher")).w(300).p(8).rounded(12).bg(t.popover)
+    return this.appear.on(v_flex().id("dactyl-device-switcher")).w(fitWidth(300)).p(8).rounded(12).bg(t.popover)
       .border(1).border_color(t.border).children(rows);
   }
 }

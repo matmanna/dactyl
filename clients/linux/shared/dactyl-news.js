@@ -3,6 +3,7 @@ import { appHome, readTextFile, shared, setShared, openOverlay, checking, settin
 import * as fs from "fs/promises";
 import { installedVersion, windowPid, STATE } from "./dactyl-update.js";
 import { SECTIONS } from "./dactyl-open-settings.js";
+import { fitWidth } from "./dactyl-fit.js";
 
 const SEEN = "dactyl.news.seen";
 const OFFER = "dactyl.news.offer";
@@ -134,6 +135,9 @@ export class NewsOffer {
     if (!offer || !this.width || wasSeen(offer.version)) return;
     // an open one keeps its place, so it is closed first
     if (this.shown) closeOverlay(this.shown);
+    this.shown = null;
+    // over a small terminal it would cover the text
+    if (fitWidth(CARD.width * 2) < CARD.width * 2) return;
     this.shown = openOverlay({ mod: MOD, kind: "window", key: MOD, frame: "none", width: CARD.width, at: placeOf(this.width), props: this.props });
   }
 }

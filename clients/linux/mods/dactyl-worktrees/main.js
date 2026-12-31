@@ -12,6 +12,7 @@ import { samePath } from "./dactyl-paths.js";
 import { onWindows } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { fitWidth, fitRows } from "./dactyl-fit.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -408,14 +409,15 @@ export default class DactylWorktrees extends View {
   render() {
     const t = onPopover(theme());
     const rows = this.rows();
+    const shown = fitRows(SHOWN, ROW_H, 114);
     const n = rows.length;
     this.sel = Math.min(this.sel, Math.max(0, n - 1));
     if (this.sel < this.top) this.top = this.sel;
-    if (this.sel >= this.top + SHOWN) this.top = this.sel - SHOWN + 1;
-    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - SHOWN)));
+    if (this.sel >= this.top + shown) this.top = this.sel - shown + 1;
+    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - shown)));
     const selectedBg = t.select ?? t.accent;
     const onSelected = t.accent_foreground ?? "#FFFFFF";
-    const list = rows.slice(this.top, this.top + SHOWN).map((r, k) => {
+    const list = rows.slice(this.top, this.top + shown).map((r, k) => {
       const i = this.top + k;
       const selected = i === this.sel;
       const act = selected && r.kind === "open" && this.act?.path === r.w.path ? this.act : null;
@@ -447,7 +449,7 @@ export default class DactylWorktrees extends View {
     const path = !picked ? "" : picked.kind === "open" ? picked.w.path : folderFor(this.worktrees[0].path, picked.branch.name, this.base);
     const short = tilde(path, this.home);
     const under = picked ? (this.machine ? `${this.machine}: ` : "") + short : this.busy || this.problem;
-    return this.appear.on(v_flex().id("dactyl-worktrees")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return this.appear.on(v_flex().id("dactyl-worktrees")).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .when(this.inner(), (x) => x.key_context(INNER).on_action("dactyl-back", (_e, cx) => { cx.stop_propagation(); this.back(cx); }))
       .on_key_down((e, cx) => {
@@ -468,8 +470,8 @@ export default class DactylWorktrees extends View {
         if (!n || this.busy || this.act?.input) return;
         if (k === "down") this.sel = Math.min(this.sel + 1, n - 1);
         else if (k === "up") this.sel = Math.max(this.sel - 1, 0);
-        else if (k === "pagedown") this.sel = Math.min(this.sel + SHOWN, n - 1);
-        else if (k === "pageup") this.sel = Math.max(this.sel - SHOWN, 0);
+        else if (k === "pagedown") this.sel = Math.min(this.sel + shown, n - 1);
+        else if (k === "pageup") this.sel = Math.max(this.sel - shown, 0);
         else return;
         this.act = null;
         this.problem = "";

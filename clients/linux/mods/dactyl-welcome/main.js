@@ -7,6 +7,7 @@ import { reduced } from "./dactyl-motion.js";
 import { wear } from "./dactyl-wear.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { dialogButton } from "./dactyl-button.js";
+import { fitHeight } from "./dactyl-fit.js";
 
 // with reduce motion the card and the mascot are simply where they end up
 const ease = (el, prop, duration) => (reduced() ? el : el.transition(prop, { duration, easing: "ease-in-out" }));
@@ -256,6 +257,10 @@ export default class DactylWelcome extends View {
       .child(this.segments(t, key, list, now));
   }
 
+  staged() {
+    return fitHeight(400) === 400;
+  }
+
   sheet(t, v) {
     const colors = (name) => v.all.find((x) => x.name === name)?.colors ?? t;
     const half = (name, opts) => div().flex_1().h_full().overflow_hidden().child(this.picture(colors(name), opts));
@@ -273,7 +278,7 @@ export default class DactylWelcome extends View {
         .child(this.option(t, "Panes", "pane_gaps", GAPS, v.gaps === "off" ? "off" : "8")));
     return v_flex().w_full().max_h_full().px(24).pt(8).pb(16).gap(16).rounded(12).bg(t.popover).text_size(13).border(1).border_color(t.border)
       .child(v_flex().items_center().gap(6).flex_none()
-        .child(div().size(STAGE).flex_none())
+        .when(this.staged(), (e) => e.child(div().size(STAGE).flex_none()))
         .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Make yourself at home")))
       .child(scrollbar("welcome-rows", this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).children(this.elastic.rows([rows.pt(10)])), true))
       .child(h_flex().justify_center().flex_none().child(start));
@@ -290,7 +295,7 @@ export default class DactylWelcome extends View {
       .opacity(this.shown ? 1 : 0), "opacity", 180)
       .child(this.sheet(theme(), v))
       .child(old)
-      .child(h_flex().id("welcome-mascot").absolute().top(9).left(0).right(0).justify_center().child(this.mascot()));
+      .when(this.staged(), (e) => e.child(h_flex().id("welcome-mascot").absolute().top(9).left(0).right(0).justify_center().child(this.mascot())));
     const veil = ease(div().id("welcome-veil").absolute().inset_0().bg(chrome.length > 7 ? "#00000000" : chrome)
       .opacity(this.veil ? 1 : 0), "opacity", this.veil ? DIP : DISSOLVE)
       .child(div().absolute().inset_0().bg("#000000").opacity(chrome.length > 7 ? 0 : SCRIM));

@@ -54,6 +54,7 @@ export function followOptions() {
   const was = shared("dactyl.sidebar.option") ?? "hidden";
   if (was === sidebar) return;
   setShared("dactyl.sidebar.option", sidebar);
+  setShared("dactyl.sidebar.folded", null);
   if (sidebar === "hidden") run("layout.hide", { id: "sidebar" });
   else if (was === "hidden") run("layout.show", { id: "sidebar" });
 }

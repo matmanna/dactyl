@@ -50,6 +50,7 @@ mods() {
   node clients/linux/tools/test-tabclick.mjs
   node clients/linux/tools/test-tips.mjs
   node clients/linux/tools/test-start.mjs
+  node clients/linux/tools/test-fit.mjs
   node clients/linux/tools/test-tabdrag.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-popup-rows.mjs

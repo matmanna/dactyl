@@ -11,6 +11,7 @@ import { git } from "./dactyl-git.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
+import { fitWidth, fitRows } from "./dactyl-fit.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -221,14 +222,15 @@ export default class DactylGo extends View {
   render() {
     const t = onPopover(theme());
     const rows = this.rows();
+    const shown = fitRows(SHOWN, ROW_H, 84);
     const n = rows.length;
     this.sel = Math.min(this.sel, Math.max(0, n - 1));
     if (this.sel < this.top) this.top = this.sel;
-    if (this.sel >= this.top + SHOWN) this.top = this.sel - SHOWN + 1;
-    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - SHOWN)));
+    if (this.sel >= this.top + shown) this.top = this.sel - shown + 1;
+    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - shown)));
     const selectedBg = t.select ?? t.accent;
     const onSelected = t.accent_foreground ?? "#FFFFFF";
-    const list = rows.slice(this.top, this.top + SHOWN).map((r, k) => {
+    const list = rows.slice(this.top, this.top + shown).map((r, k) => {
       const i = this.top + k;
       const selected = i === this.sel;
       return h_flex().id(`dg-row-${k}`).h(ROW_H).flex_none().mx(8).px(10).gap(8).items_center().rounded(8)
@@ -242,7 +244,7 @@ export default class DactylGo extends View {
     const typed = this.typed();
     const waiting = Boolean(typed) && !this.listed.has(typed.dir);
     const under = this.kind === "host" ? null : (this.machine ? `${this.machine}: ` : "") + (tilde(this.cwd, this.home) || "no folder");
-    return this.appear.on(v_flex().id("dactyl-go")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return this.appear.on(v_flex().id("dactyl-go")).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -254,8 +256,8 @@ export default class DactylGo extends View {
         else if (!n) return;
         else if (k === "down") this.sel = Math.min(this.sel + 1, n - 1);
         else if (k === "up") this.sel = Math.max(this.sel - 1, 0);
-        else if (k === "pagedown") this.sel = Math.min(this.sel + SHOWN, n - 1);
-        else if (k === "pageup") this.sel = Math.max(this.sel - SHOWN, 0);
+        else if (k === "pagedown") this.sel = Math.min(this.sel + shown, n - 1);
+        else if (k === "pageup") this.sel = Math.max(this.sel - shown, 0);
         else return;
         cx.stop_propagation();
         cx.notify();

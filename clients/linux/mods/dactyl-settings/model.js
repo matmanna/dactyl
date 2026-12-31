@@ -94,10 +94,11 @@ export const TILE = 100;
 const NARROW = 600;
 
 // width is in window pixels, which zoom scales, and the sizes here are from before zoom
-export function fitted(width, zoom = 1) {
+export function fitted(width, zoom = 1, height = Infinity) {
   const wide = Math.round(width / zoom);
+  const tall = height / zoom;
   const narrow = wide < NARROW;
-  return { narrow, columns: Math.max(1, Math.floor((wide - (narrow ? 0 : 172) - 36) / (TILE + 4))) };
+  return { narrow, icons: narrow && (wide < 480 || tall < 400), short: tall < 300, columns: Math.max(1, Math.floor((wide - (narrow ? 0 : 172) - 36) / (TILE + 4))) };
 }
 
 // the previews as list rows, so the keyboard and scrolling treat each line of them as a row

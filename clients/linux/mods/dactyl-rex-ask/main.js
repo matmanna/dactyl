@@ -10,6 +10,7 @@ import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { ASKED, answerAsk, stillAsked } from "./dactyl-rexask.js";
 import { Ask } from "./ask.js";
+import { fitWidth, fitHeight } from "./dactyl-fit.js";
 
 const WIDTH = 620;
 const LIST_H = 320;
@@ -98,6 +99,7 @@ export default class DactylRexAsk extends View {
     const { spec } = this.ask;
     const rows = this.ask.rows();
     const n = rows.length;
+    const listH = fitHeight(LIST_H, 86);
     this.sel = Math.min(this.sel, Math.max(0, n - 1));
     const tall = this.ask.tall ? TALL_H : ROW_H;
     const tops = [];
@@ -107,11 +109,11 @@ export default class DactylRexAsk extends View {
       total += r.kind === "item" ? tall : ROW_H;
     }
     tops.push(total);
-    const fixed = total > LIST_H;
-    this.maxScroll = Math.max(0, total - LIST_H);
+    const fixed = total > listH;
+    this.maxScroll = Math.max(0, total - listH);
     if (n && !this.wheel) {
       this.scroll = Math.min(this.scroll, tops[this.sel]);
-      this.scroll = Math.max(this.scroll, tops[this.sel + 1] - LIST_H);
+      this.scroll = Math.max(this.scroll, tops[this.sel + 1] - listH);
     }
     this.wheel = false;
     this.scroll = Math.max(0, Math.min(this.scroll, this.maxScroll));
@@ -119,7 +121,7 @@ export default class DactylRexAsk extends View {
     rows.forEach((r, i) => {
       const h = tops[i + 1] - tops[i];
       if (!fixed) list.push(this.row(t, r, i, h));
-      else if (tops[i + 1] > this.scroll && tops[i] < this.scroll + LIST_H) {
+      else if (tops[i + 1] > this.scroll && tops[i] < this.scroll + listH) {
         list.push(div().absolute().left(0).right(0).top(tops[i] - this.scroll).h(h).child(this.row(t, r, i, h)));
       }
     });
@@ -127,7 +129,7 @@ export default class DactylRexAsk extends View {
       this.scroll = Math.max(0, Math.min(top, this.maxScroll));
       this.wheel = true;
     };
-    return this.appear.on(v_flex().id("dactyl-rex-ask")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return this.appear.on(v_flex().id("dactyl-rex-ask")).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const step = { down: 1, up: -1, pagedown: 8, pageup: -8 }[e.key];
@@ -147,15 +149,15 @@ export default class DactylRexAsk extends View {
       .child(h_flex().h(40).px(18).items_center().flex_none()
         .child(field(t, this.input, 15)))
       .child(n
-        ? div().id("ra-rows").relative().when(fixed, (el) => el.h(LIST_H).overflow_hidden())
+        ? div().id("ra-rows").relative().when(fixed, (el) => el.h(listH).overflow_hidden())
             .on_scroll_wheel((e, cx) => {
               moveTo(this.scroll - e.delta.y);
               this.bar.wake(cx);
-              this.elastic.push(e, { top: this.scroll, view: LIST_H, content: this.maxScroll + LIST_H }, cx);
+              this.elastic.push(e, { top: this.scroll, view: listH, content: this.maxScroll + listH }, cx);
               cx.notify();
             })
             .children(fixed ? this.elastic.rows([div().id("ra-pull").relative().size_full().children(list)]) : [v_flex().children(list)])
-            .when(fixed, (el) => el.child(this.bar.draw("ra-bar", t, { top: this.scroll, view: LIST_H, content: total }, moveTo)))
+            .when(fixed, (el) => el.child(this.bar.draw("ra-bar", t, { top: this.scroll, view: listH, content: total }, moveTo)))
         : div().px(18).py(12).text_size(13).text_color(t.dim).child(this.ask.items.length ? "No matches" : "Nothing to choose from"));
   }
 }

@@ -54,8 +54,9 @@ check("another layout lists its own themes too", offered("main", "light"), [["li
 check("glass marks the palette it shows", groups("dactyl-glass", "dark", { dark: "dactyl-glass" })[0].items.map((i) => i.current), [true, false]);
 const lines = (query, columns) => m.themeRows(groups("dactyl", "system"), query, columns).map((r) => [r.title, r.items.map((i) => i.label)]);
 check("previews wrap into rows", lines("", 1), [["Dark theme", ["Dactyl"]], ["", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
-check("the card has as many previews beside each other at every zoom", [0.5, 0.8, 1, 1.25, 3].map((z) => m.fitted(760 * z, z)), Array(5).fill({ narrow: false, columns: 5 }));
-check("a small window has fewer", [m.fitted(500), m.fitted(500, 0.8)], [{ narrow: true, columns: 4 }, { narrow: false, columns: 4 }]);
+check("the card has as many previews beside each other at every zoom", [0.5, 0.8, 1, 1.25, 3].map((z) => m.fitted(760 * z, z)), Array(5).fill({ narrow: false, icons: false, short: false, columns: 5 }));
+check("a small window has fewer", [m.fitted(500), m.fitted(500, 0.8)], [{ narrow: true, icons: false, short: false, columns: 4 }, { narrow: false, icons: false, short: false, columns: 4 }]);
+check("a smaller one has the sections as icons, a low one no heading", [m.fitted(440), m.fitted(550, 1, 380), m.fitted(700, 1, 280)].map((f) => [f.narrow, f.icons, f.short]), [[true, true, false], [true, true, false], [false, false, true]]);
 check("a name searched for leaves that preview", lines("charc", 5), [["Dark theme", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
 check("the search finds them by name", m.filterRows(m.themeRows(groups("dactyl", "dark"), "charcoal", 5), "charcoal", "about").length, 1);
 

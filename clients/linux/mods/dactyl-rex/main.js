@@ -8,6 +8,7 @@ import { rex, servers, loadServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { onPopover } from "./dactyl-look.js";
+import { fitWidth, fitHeight } from "./dactyl-fit.js";
 
 const WIDTH = 420;
 const SUGGESTED = 5;
@@ -129,7 +130,7 @@ export default class DactylRex extends View {
     if (known.length) rows.push(...known.map((s) => this.serverRow(t, s)));
     if (known.length && suggested.length) rows.push(div().id("rx-div").h(1).my(8).mx(2).bg(t.border).flex_none());
     if (suggested.length) rows.push(this.label(t, "rx-ssh", "From your ssh config"), ...suggested.map((h) => this.hostRow(t, h)));
-    return this.appear.on(v_flex().id("dactyl-rex")).w(WIDTH).max_h(560).p(8).rounded(12).bg(t.popover ?? t.chrome).border(1).border_color(t.border).overflow_hidden()
+    return this.appear.on(v_flex().id("dactyl-rex")).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).rounded(12).bg(t.popover ?? t.chrome).border(1).border_color(t.border).overflow_hidden()
       .child(h_flex().id("rx-head").w_full().h(30).px(10).items_center().flex_none()
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Connect to a Rex server")))
       .child(h_flex().id("rx-add").w_full().gap(6).pb(6).items_center().flex_none()
@@ -137,6 +138,6 @@ export default class DactylRex extends View {
           .child(field(t, this.input)))
         .child(this.button(t, "rx-go", "Connect", (cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
-      .when(rows.length > 0, (e) => e.child(scrollbar("rx-list", this.elastic.attach(v_flex().id("rx-list").w_full().max_h(440).overflow_y_scroll()).children(this.elastic.rows(rows)))));
+      .when(rows.length > 0, (e) => e.child(scrollbar("rx-list", this.elastic.attach(v_flex().id("rx-list").w_full().max_h(fitHeight(440, 90)).overflow_y_scroll()).children(this.elastic.rows(rows)))));
   }
 }
