@@ -1156,6 +1156,20 @@ mkdir -p "$H/.pi/agent/skills"; mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/
 eq "pi's own copy is outdated" "$(state pi skill) $(state omp skill)" "outdated missing"
 R skill setup --agent pi --agent omp >/dev/null
 eq "pi and omp use the shared one" "$(state pi skill) $(state omp skill) $(ls "$H/.pi/agent/skills")" "current current "
+R skill setup --agent pi --session-naming >/dev/null
+mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/rex"
+R skill setup --agent pi >/dev/null
+has "the choice in pi's own copy is kept" "$(cat "$H/.agents/skills/rex/SKILL.md")" "session rename"
+mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/rex"
+mkdir -p "$H/.agents/skills/rex"; echo "someone's" >"$H/.agents/skills/rex/SKILL.md"
+eq "a foreign shared skill shows" "$(state pi skill)" "foreign"
+R skill setup --agent codex --agent pi >/dev/null
+eq "pi keeps its copy when the shared one is someone's own" "$(cat "$H/.agents/skills/rex/SKILL.md") $(ls "$H/.pi/agent/skills/rex")" "someone's SKILL.md"
+rm -r "$H/.agents/skills/rex" "$H/.pi/agent/skills"
+ln -s "$H/.agents/skills" "$H/.pi/agent/skills"
+R skill setup --agent pi >/dev/null
+eq "a skills folder linked to the shared one keeps the skill" "$(state pi skill) $(ls "$H/.agents/skills/rex")" "current SKILL.md"
+rm "$H/.pi/agent/skills"
 mkdir -p "$H/.pi/agent/skills/rex"; echo "someone's" >"$H/.pi/agent/skills/rex/SKILL.md"
 R skill setup --agent pi >/dev/null
 eq "a skill of someone's own stays in pi's folder" "$(cat "$H/.pi/agent/skills/rex/SKILL.md")" "someone's"

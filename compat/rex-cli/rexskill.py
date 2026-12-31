@@ -56,6 +56,9 @@ def former(agent, root):
         return None
     path = os.path.join(root, ".pi") if root else user_dir(agent)
     path = os.path.join(path, "skills", "rex", "SKILL.md")
+    # people link one skills folder to the other
+    if os.path.realpath(path) == os.path.realpath(places(agent, root)[0]):
+        return None
     return path if skill_state(path, root, "", None)[0] in ("current", "outdated") else None
 
 
@@ -221,8 +224,10 @@ def status(guide, agents, project):
     for agent in agents or AGENTS:
         skill, hook = places(agent, root)
         detected = found(agent)
-        items.append({"agent": agent, "found": detected, "item": "skill", "path": skill,
-                      "state": "outdated" if former(agent, root) else skill_state(skill, root, guide, None)[0]})
+        state = skill_state(skill, root, guide, None)[0]
+        if state in ("current", "missing") and former(agent, root):
+            state = "outdated"
+        items.append({"agent": agent, "found": detected, "item": "skill", "path": skill, "state": state})
         items.append({"agent": agent, "found": detected, "item": "hook", "path": hook,
                       "state": hook_state(hook, root) if hook else "unsupported"})
     return items
@@ -234,10 +239,14 @@ def setup(guide, agents, project, dry_run, force, naming):
     installed = [skill_state(places(a, root)[0], root, guide, None)[1] for a in AGENTS]
     installed = {had for had in installed if had is not None}
     inherited = installed.pop() if len(installed) == 1 else False
-    results, written = [], set()
+    old, shared = former("pi", root), places("pi", root)[0]
+    moved = skill_state(old, root, guide, None)[1] if old else None
+    results, written, refused = [], set(), set()
     for agent in chosen:
         skill, hook = places(agent, root)
         state, had = skill_state(skill, root, guide, naming)
+        if state == "missing" and skill == shared:
+            had = moved
         want = naming if naming is not None else had if had is not None else inherited
         if had is not None and naming is None:
             state = skill_state(skill, root, guide, want)[0]
@@ -253,10 +262,12 @@ def setup(guide, agents, project, dry_run, force, naming):
                         if not dry_run:
                             os.unlink(os.path.dirname(skill))
                     action = "replaced"
+            if action == "conflict":
+                refused.add(skill)
             if not dry_run and action in ("installed", "updated", "replaced"):
                 write(skill, skill_text(guide, want))
             results.append({"agent": name, "item": "skill", "path": skill, "state": state, "action": action})
-        if old := former(agent, root):
+        if skill not in refused and (old := former(agent, root)):
             if not dry_run:
                 drop(old)
             results.append({"agent": name, "item": "skill", "path": old, "state": "outdated", "action": "removed"})
