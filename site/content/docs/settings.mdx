@@ -138,7 +138,7 @@ each is saved per layout in `settings.json`, and copied to the plain, glass and 
 
 ## notifications
 
-an agent's notice shows its program icon, where it is and what it said. it is on the desktop when the window is in the back, and in the window's corner when it is in front.
+an agent's notice shows its program icon, its tab, what happened, its project and what it said. it is on the desktop when the window is in the back, and in the window's corner when it is in front.
 
 | setting | where it is kept | takes effect |
 | --- | --- | --- |
@@ -149,8 +149,11 @@ an agent's notice shows its program icon, where it is and what it said. it is on
 - on linux, clicking a desktop notification opens the agent's session, tab and pane, if the notification service has actions
   - on X11, sway, niri and Hyprland the click also brings the window forward. on GNOME, KDE and other Wayland desktops it may stay where it is
   - one notification per terminal: a newer one replaces it. a click is waited for up to four hours
-- on linux, desktop notifications need `notify-send`; macos needs nothing extra. without `notify-send`, and on windows, a notice is kept and shown in the window once it is in front, the last five at most
-- in the window: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
+- on linux, desktop notifications need `notify-send`; macos needs nothing extra. without `notify-send`, and on windows, the last five notices are kept, and up to three of them show in the window once it is in front
+- in the window: bottom right, one size (longer text is cut or scrolls), about 5 s or 8 s for errors, and hovering does not pause it
+  - three at most. a newer one about the same agent takes the older one's place, and a fourth closes the oldest, one that needs you or tells of an error last
+  - a filled mark means an agent needs you, a check that it finished, a cross that it failed
+  - what an agent said when it finished is shown in the window only, not on the desktop
   - errors with nowhere to go, and machine logins, have a Copy button
 
 ## agents, server and this app

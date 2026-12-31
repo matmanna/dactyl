@@ -34,16 +34,17 @@ export function mostUrgent(list) {
 
 const KIND = { permission: "Needs permission", question: "Has a question", auth: "Needs sign-in" };
 
+// what happened, in two or three words
+export const wordOf = (state, report) => (state === "blocked" ? KIND[report?.kind] ?? "Needs input" : state === "failed" ? "Failed" : state === "done" ? "Finished" : "");
+
+export const messageOf = (report) => (report?.msg ?? "").split("\n", 1)[0].trim();
+
 // one line saying what the agent wants or is doing, or "" when it said nothing
 export function lineOf(state, report) {
-  const msg = (report?.msg ?? "").split("\n", 1)[0].trim();
-  if (state === "blocked") {
-    const kind = KIND[report?.kind] ?? "Needs input";
-    return msg ? `${kind}: ${msg}` : kind;
-  }
-  if (state === "failed") return msg ? `Failed: ${msg}` : "Failed";
+  const msg = messageOf(report);
   if (state === "working") return msg;
-  return "";
+  if (state !== "blocked" && state !== "failed") return "";
+  return msg ? `${wordOf(state, report)}: ${msg}` : wordOf(state, report);
 }
 
 // one swing of a dot, from dim to bright and back; the middle dot is half a swing behind the outer two
