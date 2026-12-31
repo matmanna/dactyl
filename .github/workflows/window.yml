@@ -3,6 +3,7 @@ name: window
 # the client from this checkout in the real window app, on a hidden display
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - clients/**
@@ -15,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: window-${{ github.ref }}
+  group: window-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

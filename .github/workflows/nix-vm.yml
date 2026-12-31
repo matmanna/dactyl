@@ -3,6 +3,11 @@ name: nix-vm
 # builds dactyl-core from source with nix, then opens the window on a nixos virtual machine. publishes nothing
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
   pull_request:
     types: [labeled]
 
@@ -12,9 +17,9 @@ permissions:
 jobs:
   nixos:
     # when the nix label is added. add it again for another run
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'nix'
+    if: inputs.full || github.event_name == 'workflow_dispatch' || github.event.label.name == 'nix'
     concurrency:
-      group: nix-vm-${{ github.ref }}
+      group: nix-vm-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 45

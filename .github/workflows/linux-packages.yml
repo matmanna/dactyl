@@ -7,12 +7,13 @@ on:
       - packaging/linux/**
       - .github/workflows/linux-packages.yml
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: linux-packages-${{ github.ref }}
+  group: linux-packages-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

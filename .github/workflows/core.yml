@@ -3,6 +3,7 @@ name: core
 # dactyl-core's own format, lint and tests, and a check of its dependencies
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - core/**
@@ -15,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: core-${{ github.ref }}
+  group: core-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
