@@ -1,6 +1,7 @@
 import { run, exec, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking, appHome, readTextFile } from "herdr";
 import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
+import { placeAt } from "./dactyl-status.js";
 import { PROBE, parseProbe, fullscreenPlan, readyToUpdate } from "./dactyl-system.js";
 import { onWindows } from "./dactyl-host.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
@@ -213,14 +214,14 @@ export class ExtraCommands {
     let target = { id: space.id };
     if (kind === "tab") target = { id: space.tabs.find((t) => t.active)?.id, space: space.id };
     if (kind === "group") return this.groupMenu(space);
-    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind, target } });
+    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: placeAt(60, 60), props: { kind, target } });
   }
 
   async groupMenu(space) {
     let id = null;
     try { id = JSON.parse((await readTextFile(`${appHome()}/dactyl/groups.json`)) ?? "{}").of?.[space.id] ?? null; } catch {}
     if (!id) return say("Group menu", "This session is in no group");
-    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: { x: 60, y: 60 }, props: { kind: "group", target: { id } } });
+    openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, at: placeAt(60, 60), props: { kind: "group", target: { id } } });
   }
 
   // its own floating panes, and the tab's layers of scripts
