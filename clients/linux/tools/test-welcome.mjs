@@ -1,5 +1,6 @@
 // run: node clients/linux/tools/test-welcome.mjs
 // the welcome page and its opening against stand-ins for herdr-app and for setup/bring-over.py
+import { readFileSync, readdirSync } from "node:fs";
 import { check, eq, fakeClock, fakeHost, finish } from "./harness.mjs";
 
 const theme = { chrome: "#101010", background: "#000000", foreground: "#ffffff", muted: "#999999", dim: "#777777", failed: "#f2615a", done: "#6fcf97", accent: "#2f6fd6", border: "#333333" };
@@ -151,7 +152,19 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
 
 // the opening's square covers the window, then ends on the icon
 {
-  const { T, square, lift, lid } = await load("film.js");
+  const { T, PICTURES, pictureFor, square, lift, lid } = await load("film.js");
+  const dir = new URL("../mods/dactyl-opening/", import.meta.url);
+  const pixels = (name) => {
+    const b = readFileSync(new URL(name, dir));
+    const [w, h] = b.toString("latin1", 12, 16) === "VP8X" ? [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1] : [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+    return w * h;
+  };
+  const names = readdirSync(dir).filter((n) => n.endsWith(".webp"));
+  eq("there is a picture for every stage and no other", names.sort(), [...PICTURES.map((n) => `icon-${n}.webp`), "mascot.webp", "sky.webp"].sort());
+  eq("each stage has its size", PICTURES.map((n) => pixels(`icon-${n}.webp`)), PICTURES.map((n) => n * n));
+  const all = names.reduce((sum, n) => sum + pixels(n), 0);
+  check("the window keeps few pixels of them", all < 3.2e6, all);
+  eq("the largest is drawn over a large window, the smallest at the end", [pictureFor(1200, 1.4), pictureFor(112, 1.4)], [1200, 224]);
   const icon = { x: 544, y: 110, size: 112 };
   const before = square(T.shrink, 1200, 750, icon), after = square(T.end, 1200, 750, icon);
   check("it covers the window before it shrinks", before.x <= 0 && before.y <= 0 && before.x + before.size >= 1200 && before.y + before.size >= 750, before);

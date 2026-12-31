@@ -14,9 +14,11 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "mods/dactyl-opening"
 TILE = "M15 0H49A15 15 0 0 1 64 15V49A15 15 0 0 1 49 64H15A15 15 0 0 1 0 49V15A15 15 0 0 1 15 0Z"
 CORNER = "L41.6 64L15 64A15 15 0 0 1 0 49L0 40.8"
 SHOULDER = '<path d="M38.5 58.5C43'
-SIZES = (2400, 1200, 600, 300, 224)
+SIZES = (1200, 600, 300, 224)
 # the mascot goes on below the picture, for when its spring lifts it too far
 DEEP = 70
+# there is nothing of it above this
+TOP = 4
 
 
 def save(svg, name, width, quality=94):
@@ -33,8 +35,8 @@ def swapped(text, old, new):
     return text.replace(old, new)
 
 
-def box(svg, height):
-    return re.sub(r"<svg [^>]*>", f'<svg viewBox="0 0 64 {height}" width="64" height="{height}" xmlns="http://www.w3.org/2000/svg">', svg, count=1)
+def box(svg, height, top=0):
+    return re.sub(r"<svg [^>]*>", f'<svg viewBox="0 {top} 64 {height - top}" width="64" height="{height - top}" xmlns="http://www.w3.org/2000/svg">', svg, count=1)
 
 
 def main():
@@ -50,7 +52,7 @@ def main():
     deep = swapped(deep, CORNER, f"L42 {DEEP}L0 {DEEP}L0 40.8")
     deep = swapped(deep, "42.6 64L38.5 64Z", f"42.6 64L38.5 {DEEP}Z")
     deep = re.sub(r'<ellipse cx="33" cy="33"[^>]*/>', "", deep)
-    save(box(deep, DEEP), "mascot", 1600)
+    save(box(deep, DEEP, TOP), "mascot", 1024)
 
 
 if __name__ == "__main__":
