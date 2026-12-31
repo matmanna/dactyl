@@ -254,10 +254,18 @@ sent.clear()
 slow.missed(slow.cast + 0.5)
 early = list(sent)
 slow.missed(slow.cast + 2)
-check("frames are asked for again when none came, also over an older picture", (drawn, early, sent, bool(slow.picture)), ([], [], ["Page.startScreencast"], True))
-for _ in range(5):
-    slow.missed(slow.cast + 2)
-check("and not for ever", sent.count("Page.startScreencast"), 3)
+check("frames are asked for again when none came, also over an older picture", (drawn, early, sent[-1:], bool(slow.picture)), ([], [], ["Page.startScreencast"], True))
+soon = len(sent)
+slow.missed(slow.cast + 1.9)
+check("with more time each time", len(sent), soon)
+for _ in range(9):
+    slow.missed(slow.cast + 40)
+check("and not for ever", (sent.count("Page.startScreencast"), sent.count("Emulation.setDeviceMetricsOverride")), (pane.AGAIN, pane.AGAIN))
+slow.reasked = 0
+slow.event(frame(800, 479))
+sent.clear()
+slow.missed(slow.cast + 2)
+check("a frame of another size does not end that", sent[-1:], ["Page.startScreencast"])
 slow.event(frame(800, 518))
 sent.clear()
 slow.missed(slow.cast + 2)
@@ -663,9 +671,21 @@ passed, shut = [], []
 host = SimpleNamespace(sel=SimpleNamespace(register=lambda *a: None, unregister=lambda *a: None, modify=lambda *a: None), hide=lambda on: None, tab=None, tabs=[], at=None, redraw=False,
                        send=lambda method, params=None, *a, **k: shut.append((method, params)), chrome=SimpleNamespace(handed={}, send=lambda method, params, session, then: passed.append((method, session))))
 tools = devtools.Devtools(host)
-check("the command opens once", (tools.toggle(), tools.toggle()["ok"]), ({"ok": True, "open": True}, False))
+fresh = pane.Browser(None, pane.config.Config())
+check("on a clock that starts at zero nobody has pressed a key yet", [0.0 - at for at in (fresh.pressed, fresh.touched, fresh.asked, fresh.named, fresh.devtools.used)], [float("inf")] * 5)
+later, clock = [], time.monotonic
+time.monotonic = lambda: 0.0
+check("the command opens once, also with a clock that starts at zero", (tools.toggle(later.append), tools.toggle(later.append), tools.toggle(later.append), later), ({"ok": True, "open": True}, None, None, []))
+tools.poll(devtools.OPENING - 0.1)
+early = list(later)
+tools.poll(devtools.OPENING)
+check("one that comes meanwhile hears that no pane came", (early, later), ([], [{"ok": False, "why": "devtools did not open"}] * 2))
+later.clear()
+check("and the next one opens", (tools.toggle(later.append), tools.toggle(later.append)), ({"ok": True, "open": True}, None))
+time.monotonic = clock
 ours, theirs = socket.socketpair()
 check("one pane joins, a second does not", (tools.join(ours), tools.join(ours), theirs.recv(100)), (True, False, b'{"ok": true}\n'))
+check("and one that waited hears that they are open", later, [{"ok": True, "open": False}])
 tools.fronts, tools.sessions, host.chrome.handed = {"PAGE": "FRONT"}, {"DS"}, {"DS": tools.pass_on, "OTHER": print}
 wants = [("Input.dispatchKeyEvent", {}, "DS"), ("Page.navigate", {"url": "devtools://devtools/x"}, "DS"), ("Target.attachToTarget", {"targetId": "FRONT"}, None),
          ("Input.dispatchKeyEvent", {}, "PAGESESSION"), ("Page.navigate", {"url": "file:///etc/hosts"}, "DS"), ("Target.attachToTarget", {"targetId": "PAGE"}, None),
@@ -675,7 +695,7 @@ for n, (method, params, session) in enumerate(wants):
 check("a devtools pane reaches its own pages and nothing else", passed, [("Input.dispatchKeyEvent", "DS"), ("Page.navigate", "DS"), ("Target.attachToTarget", None)])
 theirs.setblocking(False)
 check("and is told so", [json.loads(m)["id"] for m in theirs.recv(1 << 16).split(b"\0") if m], [3, 4, 5, 6, 7, 8])
-check("the command closes them, with what drew them", (tools.toggle(), shut, tools.on, list(host.chrome.handed)), ({"ok": True, "open": False}, [("Target.closeTarget", {"targetId": "FRONT"})], False, ["OTHER"]))
+check("the command closes them, with what drew them", (tools.toggle(None), shut, tools.on, list(host.chrome.handed)), ({"ok": True, "open": False}, [("Target.closeTarget", {"targetId": "FRONT"})], False, ["OTHER"]))
 ours, theirs = socket.socketpair()
 tools.join(ours)
 theirs.recv(100)
@@ -701,13 +721,22 @@ check("a chromium that cannot show them says so in the pane", (tools.failed, too
 host.send = lambda method, params=None, *a, then=None, **k: then and then({"targetId": "FRONT2"} if method == "Target.openDevTools" else None, None)
 works = told(new)
 check("only for the page it was about", ([m["method"] for m in works], told(old), told(new)), (["Dactyl.show"], [wrong], works))
-beside = browser(framed=True, shown=1, sharp=False, why=None, about="", tools=SimpleNamespace(cancel=lambda why: None), fit=lambda tab: None, clear_page=lambda: sent.append("cleared"))
+beside = browser(rimmed=True, framed=True, shown=1, sharp=False, why=None, about="", tools=SimpleNamespace(cancel=lambda why: None), fit=lambda tab: None, clear_page=lambda: sent.append("cleared"))
 beside.__class__ = pane.DevtoolsPane
 beside.event(works[0])
 beside.event(wrong)
 failing = (beside.why, beside.tab)
 sent.clear()
 beside.event(works[0])
+shows = pane.Tab("FRONT2")
+shows.session, shows.sized = "S", (800, 540, 1, 1)
+beside.tabs, fitted = [shows], []
+beside.fit = lambda tab: fitted.append(tab.sized)
+beside.event({"method": "Page.loadEventFired", "sessionId": "S", "params": {}})
+waits["Runtime.evaluate"]({"result": {"type": "undefined"}}, None)
+again = list(fitted)
+waits["Runtime.evaluate"]({"result": {"type": "boolean", "value": True}}, None)
+check("devtools get their size once they have a window of their own", (again, fitted), ([], [None]))
 check("and the text goes when devtools show again", (failing, beside.why, beside.at, "cleared" in sent), ((devtools.TOO_OLD, None), None, "FRONT2", True))
 answers = []
 host.send = lambda method, params=None, *a, then=None, **k: method == "Target.openDevTools" and answers.append(then)

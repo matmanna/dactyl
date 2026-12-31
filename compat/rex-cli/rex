@@ -1616,7 +1616,8 @@ def cmd_page_devtools(ctx, opts, pos, command):
         check_split(opts)
     rec, name = shown_page(ctx, opts, pos)
     pid = os.path.basename(name).removesuffix(".sock")
-    reply = weblinks.ask(name, {"do": "devtools"})
+    # while another command opens them this one gets its answer once they are there
+    reply = weblinks.ask(name, {"do": "devtools"}, 12)
     if not reply or not reply.get("ok"):
         why = (reply or {}).get("why")
         raise Fail(FAILED, f"Error: {shown(why)}" if isinstance(why, str) and why else "Error: the program in that pane has no devtools")

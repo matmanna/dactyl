@@ -13,6 +13,7 @@ and the mouse and keys go back to the page
 import base64
 import fcntl
 import json
+import math
 import os
 import re
 import select
@@ -76,6 +77,8 @@ WATCHED, LEFT = 30, 4
 USED, HOVERED, SEEN, FILM = 10, 2, 120, 600
 # this many pictures in a row, none of them later than APART, are a page that keeps moving
 RUN, APART = 4, 0.6
+# how often frames are asked for again, after one second, two, four and so on
+AGAIN = 6
 # a frame of another origin has no contentDocument
 PLAYS = """(() => { const plays = (d) => Array.from(d.getElementsByTagName("video")).some((v) => !v.paused && !v.muted && v.volume > 0 && v.readyState > 2)
   || Array.from(d.getElementsByTagName("iframe")).some((f) => f.contentDocument && plays(f.contentDocument));
@@ -257,8 +260,8 @@ class Browser:
         self.pixels = False
         self.pictures = None
         self.started = time.monotonic()
-        self.asked = 0.0
-        self.named = 0.0
+        # a clock can start at zero, so what never happened is not at zero
+        self.asked = self.named = self.touched = self.pressed = -math.inf
         self.fg = self.bg = None
         self.inked = None
         self.placed = set()
@@ -282,7 +285,7 @@ class Browser:
         self.sharp = False
         self.moves = []
         self.plain = None
-        self.asking = self.touched = 0.0
+        self.asking = 0.0
         self.known, self.redrawn, self.busy = [], [], False
         self.sizing = self.fitted = self.cast = 0.0
         self.framed, self.reasked = True, 0
@@ -290,10 +293,9 @@ class Browser:
         self.grabbing, self.kept = 0.0, []
         self.answered = 0.0
         self.away = False
-        self.pressed = 0.0
         self.ask_copy = 0.0
         self.secret = "_" + os.urandom(8).hex()
-        self.framed = None
+        self.rimmed = None
         self.wide = 1
         self.line = 0
         self.redraw = True
@@ -459,7 +461,7 @@ class Browser:
 
     def settle(self, now):
         """a page that has been still for a moment is asked for once with every pixel"""
-        if self.scale < QUICK or self.sharp or not self.moves or self.rolling or now - self.asking < 2:
+        if self.scale < QUICK or self.sharp or not self.moves or self.rolling or self.asking and now - self.asking < 2:
             return
         if self.due or self.one or self.owed or self.rate and now - self.acked < STILL:
             return
@@ -485,11 +487,12 @@ class Browser:
         self.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True}, tab, got)
 
     def missed(self, now):
-        """chromium can lose the request for frames while it changes to another page, and then sends none"""
+        """chromium can lose the request for frames or the size while it changes to another page, and then sends none that fits"""
         tab = self.tab
-        if self.framed or self.reasked >= 3 or self.early or now - self.cast < 1 or self.away or not tab or not tab.sized or tab.problem or tab.dialog:
+        if self.framed or self.reasked >= AGAIN or self.early or self.due or self.shot or self.asking or now - self.cast < 2 ** self.reasked or self.away or not tab or not tab.sized or tab.problem or tab.dialog:
             return
         self.reasked += 1
+        tab.sized = None
         self.fit(tab)
 
     def late(self, now):
@@ -801,8 +804,10 @@ class Browser:
                 # sent before chromium read that no more are wanted
                 return
             size, now = struct.unpack(">II", base64.b64decode(p["data"][:44])[16:24]), time.monotonic()
-            self.framed, self.reasked = True, 0
             off = tab.sized and max(abs(a - round(b * tab.sized[3])) for a, b in zip(size, tab.sized)) > 2
+            self.framed = bool(not off or self.asking or self.shot)
+            if self.framed:
+                self.reasked = 0
             if off and self.shot:
                 self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, tab)
                 return
@@ -893,11 +898,11 @@ class Browser:
         thick = max(round(2 * big), 2)
         line = b"".join(bytes((*fg, 178 if self.gap <= y < self.gap + thick else 0)) * (cw * self.cols) for y in range(ch))
         out.append(termio.keep(base64.b64encode(icons.png(cw * self.cols, ch, line)), LINE))
-        self.framed = False
+        self.rimmed = False
         if self.bg and self.rows - self.top > 2:
             self.wide, made = icons.rim((cw, ch), self.cols, self.rows - self.top, self.gap, round(8 * big), max(round(big), 1), self.bg, icons.mix(self.bg, fg, 0.14))
             out += [termio.keep(data, RIM + down * 3 + across) for (down, across), data in made.items()]
-            self.framed = True
+            self.rimmed = True
         # a picture sent again takes its old places with it
         self.placed = set()
         self.write(b"".join(out))
@@ -998,7 +1003,7 @@ class Browser:
             out.append(f"\x1b[{self.top + 2};3H\x1b[2m{termio.clip(NO_PICTURES, self.cols - 4)}\x1b[0m")
         elif tab and tab.problem:
             out += self.problem(tab.problem, wanted)
-        elif self.pictures and self.framed and self.shown:
+        elif self.pictures and self.rimmed and self.shown:
             wanted.update(self.edges())
         if self.pictures:
             for (ident, place), (row, col, cols, rows, over) in wanted.items():
@@ -1472,7 +1477,7 @@ class Browser:
             why = self.use(name, None if send else conn, **how)
             return {"ok": False, "why": why} if why else {"ok": True} if send else None
         if what == "devtools":
-            return self.devtools.toggle()
+            return self.devtools.toggle(lambda answer: self.reply(conn, answer))
         if what == "devtools-pane":
             return None if self.devtools.join(conn) else {"ok": False, "why": "The devtools of this page are open already."}
         if what in ("console", "network", "request"):
@@ -1708,7 +1713,14 @@ class DevtoolsPane(Browser):
                 self.show(p["front"])
         elif method in ("Page.domContentEventFired", "Page.loadEventFired"):
             tab = next((t for t in self.tabs if t.session == e.get("sessionId")), None)
-            self.send("Runtime.evaluate", {"expression": devtools.SETUP % {"name": self.secret}}, tab)
+
+            def alone(result, error):
+                if ((result or {}).get("result") or {}).get("value") is True:
+                    # chromium opened a window for them, which has a size of its own
+                    tab.sized = None
+                    self.fit(tab)
+
+            self.send("Runtime.evaluate", {"expression": devtools.SETUP % {"name": self.secret}, "awaitPromise": True, "returnByValue": True}, tab, alone)
         elif method in ("Page.screencastFrame", "Page.javascriptDialogOpening", "Page.javascriptDialogClosed"):
             super().event(e)
 
@@ -1744,7 +1756,7 @@ class DevtoolsPane(Browser):
         out = "\x1b[?25l"
         if self.pictures:
             self.ink()
-            wanted = self.edges() if self.framed and self.shown else {}
+            wanted = self.edges() if self.rimmed and self.shown else {}
             for (ident, place), (row, col, cols, rows, over) in wanted.items():
                 out += f"\x1b[{row};{col + 1}H" + termio.put(ident, place, cols, rows, over).decode()
             self.placed = set(wanted)
