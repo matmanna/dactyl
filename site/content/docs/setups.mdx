@@ -41,7 +41,7 @@ dactyl update             # later
 
 what works
 
-- everything in these docs, unless a page says otherwise. start with [getting started](/start)
+- on linux, everything in these docs, unless a page says otherwise. [what is missing on macos and windows](/compare#feature-by-feature). start with [getting started](/start)
 - it runs beside a Herdr window and leaves Herdr's settings alone
 
 what does not
@@ -51,13 +51,15 @@ what does not
 
 ### bring your Herdr sessions over
 
-a script makes your Herdr spaces again as empty shells with the same names, folders, tabs and splits. running programs stay where they are.
+a script makes the Herdr spaces of this computer again as empty shells, with the same names, tabs and splits. running programs stay where they are. for the one-line install, with the Dactyl window open:
 
 ```sh
 python3 ~/.local/share/dactyl/client/clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md
 ```
 
-- `notes.md` records what ran in each pane, leaving out command lines that look like they hold a secret
+- from a package the script is under `/usr/share/dactyl/client/`
+- every pane of a tab opens in the folder of the tab's first pane, since a split cannot be given a folder of its own
+- `notes.md` records the folder of each pane and what ran in it, leaving out command lines that look like they hold a secret
 - `--scrollback` also prints each original terminal's history into its new pane
 
 ## another computer over ssh
@@ -165,7 +167,7 @@ dactyl-core attach web   # ctrl-\ leaves it running
 what works
 
 - terminals outlive the shell that started them, and [relaunch rules](/agents#relaunch-rules) start programs again after a reboot
-- with the install, the `dactyl` command: Rex's command line, [plugins](/plugins) and [answering agents](/agents#answering-agents) with `dactyl prompts`
+- with the install, on linux and macos, the `dactyl` command: Rex's command line, [plugins](/plugins) and [answering agents](/agents#answering-agents) with `dactyl prompts`
 
 what does not
 
@@ -248,7 +250,8 @@ for looking in on agents, and typing to them, away from the computer.
 | [Rex's app](#with-rexs-app) | experimental, but yes. the computer has to run linux or macos |
 | a Dactyl phone app | planned |
 
-a paired phone has a full shell on your computer. lock your phone.
+- a paired phone has a full shell on your computer. lock your phone
+- a mac takes ssh connections once Remote Login is on, in System Settings > General > Sharing
 
 ### with Herdr's app
 
@@ -278,7 +281,6 @@ sudo loginctl enable-linger "$USER"   # linux only, so it works after you log ou
 
 then add the machine over ssh in Rex's app. `dactyl rex-apps status` shows the state and `dactyl rex-apps off` undoes it.
 
-- a mac takes ssh connections once Remote Login is on, in System Settings > General > Sharing
 - ssh only. the bridge does nothing for Rex's pairing or tailscale, and opens no network port
 - closing a tab on the phone ends what runs in it, with no undo
 - the desktop window decides each terminal's size, so a phone sees desktop-sized columns

@@ -14,9 +14,10 @@ start any of them in a terminal, as you would elsewhere. what Dactyl adds depend
 | Codex, OpenCode, Crush | they do not report when they wait or are ready. `dactyl prompts ls` lists what they wait for | its session when its id is found |
 | Gemini CLI | it does not report when it is ready | its session when the id is known, else the newest one in the folder |
 | Amp, Pi, Aider, Droid, Goose, Qwen, Copilot, Kimi | when the agent reports it | yes. [what each one starts with](https://github.com/matmanna/dactyl/blob/main/agents/resume/README.md) |
-| any other program | when it reports it | with [a relaunch rule](#relaunch-rules) |
+| any other program | when it reports it | when it reported how to resume (`OSC 7577`), or with [a relaunch rule](#relaunch-rules) |
 
-- the state comes from the program itself, over `OSC 7501`. Dactyl does not guess it from the screen
+- the state comes from the program itself, over `OSC 7501`. Dactyl does not guess it from the screen; only [Bob's hook](#bob-hook) looks there, for a request for approval
+- on windows the hooks, the background reporter and `dactyl prompts` are missing, so an agent's state shows and its session comes back only when the agent reports that itself
 - [answering agents](#answering-agents) has a table of what each one takes
 
 ## what the states look like
@@ -126,7 +127,8 @@ action = "never"
 
 `agents/claude-code/osc7577-hook.sh` reports `claude --resume <session id>` over `OSC 7577` when a session starts, and clears it when you end the session (not when claude is killed).
 
-- `clients/linux/setup/install.sh` adds it to `~/.claude/settings.json`; the terminal must be a kept one (`dactyl-core run --keep`)
+- the install adds it to `~/.claude/settings.json` when `~/.claude` exists
+- it works in a kept terminal. the ones the window opens are, and from a shell `dactyl-core run --keep` starts one
 
 ### Bob hook
 
@@ -134,7 +136,7 @@ action = "never"
 
 - idle when a session starts, working on a prompt or a tool call, done when the turn ends
 - blocked when Bob's approval prompt is on screen. Bob has no hook for that prompt, so the hook reads the pane with `dcore read` until the tool has run
-- `clients/linux/setup/install.sh` adds it to `~/.bob/settings/settings.json` when `~/.bob` exists
+- the install adds it to `~/.bob/settings/settings.json` when `~/.bob` exists
 - resume comes from the background reporter: `bob chat --resume <task id>`, else `bob chat --resume latest`
 
 ### other agents

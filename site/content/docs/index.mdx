@@ -21,7 +21,7 @@ title: home
 - terminals keep running when the window closes and when the server restarts
 - [activity](/agents#activity) (<Keys>ctrl-shift-.</Keys>) lists the agents that need you, are working or just finished, when they report their state. some can be answered there, without opening their pane
 - one sidebar has the sessions on this computer and on [machines you reach over ssh](/setups#another-computer-over-ssh)
-- when a program is lost, in a reboot for example, an agent that reported how to resume starts again. so does a program with a [relaunch rule](/agents#relaunch-rules)
+- when a program is lost, in a reboot for example, a program that reported how to resume, as Claude Code does, starts again. so does one with a [relaunch rule](/agents#relaunch-rules)
 - Rex's shortcuts, command line and lua scripts work [in part](/compare#feature-by-feature)
 
 it is a beta. the [roadmap](/roadmap) lists what is missing.
@@ -92,7 +92,7 @@ partly.
 - mcp: rex's docs list one [community mcp server](https://www.superlogical.com/rex/docs/community/community-mcp.md), which searches docs and discord and never touches your terminals. dactyl's own mcp server is early. it drives dactyl-core, so an app connected to it can read and write your terminals
 - the counts are in [compare](/compare)
 
-the installer already links `dactyl` as `rex` when no other `rex` is on your `PATH`. with both installed, [a small `rex` script](https://github.com/matmanna/dactyl/blob/main/compat/rex-cli/README.md#as-rex-beside-a-real-rex) sends what calls `rex` to dactyl.
+on linux and macos the installer already links `dactyl` as `rex` when no other `rex` is on your `PATH`. with both installed, [a small `rex` script](https://github.com/matmanna/dactyl/blob/main/compat/rex-cli/README.md#as-rex-beside-a-real-rex) sends what calls `rex` to dactyl.
 
 </Accordion>
 
@@ -126,7 +126,7 @@ it is not faster at everything: raw output was level there and behind on a githu
 
 no. dactyl has its own window folder (`~/.herdr-app-dactyl`), its own server, sockets and settings. your herdr-app and herdr-core are left as they were.
 
-the installer does add resume hooks to claude code's and bob's settings (when those exist) and starts a user service that helps agents come back.
+on linux and macos the installer does add resume hooks to claude code's and bob's settings (when those exist) and starts a user service that helps agents come back.
 
 </Accordion>
 
@@ -146,7 +146,7 @@ a herdr layout replaces dactyl's sidebar and bars with its own. mods are code wi
 
 <Accordion id="herdr-sessions" title="can my herdr spaces come with me?">
 
-partly. a script makes them again as empty shells with the same names, folders, tabs and splits. running programs stay where they are. [how](/setups#bring-your-herdr-sessions-over)
+partly. a script makes them again as empty shells with the same names, tabs and splits. running programs stay where they are. [how](/setups#bring-your-herdr-sessions-over)
 
 </Accordion>
 

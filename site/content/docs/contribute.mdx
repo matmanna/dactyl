@@ -13,7 +13,7 @@ these steps are for linux. the window runs beside an existing Herdr window and n
 | --- | --- |
 | `herdr-app` on `PATH`. releases ship 0.1.21 | Dactyl's window is herdr-app with its own app home. Dactyl adds a layout, themes and mods to it and points it at dactyl-core |
 | `python3` | the setup scripts merge settings and keys |
-| rust, zig 0.16 and curl | to build dactyl-core |
+| git, curl, tar, rust and zig 0.16 | to get the source and build dactyl-core |
 | a vulkan driver | herdr-app needs one on linux |
 
 ### 1. build dactyl-core
@@ -42,7 +42,7 @@ DACTYL_CORE="$PWD/core/target/release/dactyl-core" clients/linux/setup/run-dacty
 - switches the window to the `dactyl` layout unless a dactyl layout is already chosen
 - if the window is already running, prints its status and starts nothing
 - `DACTYL_CORE_KIND=herdr` in front starts it on herdr-core. close the window first. dactyl-core and its terminals keep running after you switch
-  - careful with `dcore server stop`: it ends the program in every terminal. at the next start only kept terminals (see `dcore keep`) come back, with the command they reported for resuming, one a [relaunch rule](/agents#relaunch-rules) allows, or a shell
+  - careful with `dcore server stop`: it ends the program in every terminal. at the next start only kept terminals (those of the window, and `dcore run --keep`) come back, with the command they reported for resuming, one a [relaunch rule](/agents#relaunch-rules) allows, or a shell
 
 ### 3. check your change
 
@@ -72,17 +72,17 @@ clients/linux/setup/install.sh --home /tmp/dactyl-try --no-switch
 | path | what |
 | --- | --- |
 | `core/` | dactyl-core, the herdr-core fork. `core/UPSTREAM.md` lists every change |
-| `clients/linux/layout/`, `theme/` | the layouts and themes |
+| `clients/linux/layout/`, `clients/linux/theme/` | the layouts and themes |
 | `clients/linux/mods/` | one folder per mod |
 | `clients/linux/shared/` | code every mod uses; install copies it into each mod |
 | `clients/linux/browser/` | the browser pane |
-| `clients/linux/icons/`, `programs.json` | icon tiles and program entries the window loads |
+| `clients/linux/icons/`, `clients/linux/programs.json` | icon tiles and program entries the window loads |
 | `clients/linux/tools/` | scripts that build the icon files, and the tests of the window's parts |
 | `clients/linux/setup/` | install, start, glass and migration scripts |
 | `clients/linux/keys.json` | key bindings merged into the app home |
 | `agents/` | the Claude Code and Bob hooks, the resume reporter |
 | `compat/herdr-app/` | the `hc` shim, which lets an unmodified herdr-app run on dactyl-core |
-| `compat/rex-cli/`, `rex-lua/` | Rex's command line and lua scripts, carried out on dactyl-core |
+| `compat/rex-cli/`, `compat/rex-lua/` | Rex's command line and lua scripts, carried out on dactyl-core |
 | `compat/rex-bridge/` | shows a Rex server's sessions in the Dactyl window |
 | `compat/rex-serve/` | lets Rex's own clients connect to dactyl-core |
 | `compat/acceptance/` | the checks behind [tried in dactyl](/plugins#tried-in-dactyl) |
@@ -124,7 +124,7 @@ herdr-app check /tmp/dactyl-try/mods/dactyl-toast
 | `dactyl-pane-header` | pane icon, name, path, status, hover split and zoom, a menu button |
 | `dactyl-pane-menu` | split, zoom, rename, close for one pane, and the blocks that can open beside it |
 | `dactyl-menu` | right-click menus for sessions, tabs, groups, split buttons and the new tab button; theme and appearance |
-| `dactyl-toast` | in-window toasts; desktop notifications through `notify-send` when the window is in the back |
+| `dactyl-toast` | in-window toasts; desktop notifications when the window is in the back |
 | `dactyl-links` | sends a ctrl-click on a web link in a terminal where the [links setting](/browser#links) says |
 | `dactyl-raise` | asks for the window to come forward after a click on a desktop notification |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core |
@@ -162,11 +162,11 @@ herdr-app check /tmp/dactyl-try/mods/dactyl-toast
 | --- | --- |
 | glass and frost layouts and themes | `python3 clients/linux/setup/build-glass.py` |
 | tiles in `brand/icons/` | `brand/tools/build_icons.py` |
-| `clients/linux/icons/`, `programs.json` | `clients/linux/tools/build_icons.py` |
+| `clients/linux/icons/`, `clients/linux/programs.json` | `clients/linux/tools/build_icons.py` |
 | Simple Icons tiles | `clients/linux/tools/build_simple_icons.py`, from a pinned simple-icons package in `clients/linux/.cache/` |
 | pre-rotated deck tiles | `clients/linux/tools/build_decks.py` |
 
-- run `build-glass.py` after changing `layout/dactyl.json`, or a `theme/dactyl.json`, `dactyl-light.json`, `dactyl-charcoal.json` or `dactyl-charcoal-light.json`. it takes no arguments
+- run `build-glass.py` after changing `clients/linux/layout/dactyl.json`, or `dactyl.json`, `dactyl-light.json`, `dactyl-charcoal.json` or `dactyl-charcoal-light.json` in `clients/linux/theme/`. it takes no arguments
 - icon assets are not hot reloaded: restart the window to see a changed tile
 
 ## program icons

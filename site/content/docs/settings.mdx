@@ -20,6 +20,7 @@ settings > appearance shows every palette as a small preview, in every look. `:`
 | `dactyl-rose-pine`, `rose-pine-dawn`, `gruvbox-dark`, `gruvbox-light` | [Rose Pine](https://rosepinetheme.com) and [Gruvbox](https://github.com/morhetz/gruvbox), dark and light. window colors are theirs, adjusted where text was hard to read; terminal colors are unchanged |
 | `dactyl-alpine-milk`, `cobalt-foundry`, `glacier-mint`, `merino-dark`, `merino-light`, `midnight-tundra`, `neon-arcade`, `newsprint-fog`, `petrol-lagoon`, `saffron-nightfall`, `sonoran-dusk`, `static-noir` | palettes from [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), most added there as the Rex terminal's; credit and license in `clients/linux/theme/THIRD-PARTY-NOTICES` |
 
+- the file names all start with `dactyl-`: `static-noir` is `dactyl-static-noir`
 - the terminal takes its text, background, cursor, selection and 16 colors from the theme
   - a shell's startup files can set their own colors with escape codes (pywal does), and those win over the theme's
   - so Dactyl clears them when the theme changes, and in a new shell once its prompt is up. you may see the shell's colors until then
@@ -43,7 +44,7 @@ a layout says which parts the window has and where they are. Dactyl brings three
 
 `Glass window` and `Blur behind the glass` are in settings > appearance.
 
-- the blur behind glass comes from your compositor. niri needs a window rule for it
+- on linux the blur behind glass comes from your compositor. niri needs a window rule for it
 - only `dactyl`, `dactyl-charcoal` and imports made with `--glass` have glass forms. picking another palette turns glass off, and turning glass on from one shows dactyl's glass theme until glass is off again
 - if a glass layout ends up with a solid theme (set from herdr's settings, say), the top bar puts the pair right
   - from the command line: `HERDR_APP_HOME=~/.herdr-app-dactyl herdr-app do app.theme --name dactyl-charcoal`
@@ -85,7 +86,7 @@ dactyl theme import ~/Downloads/"My Theme"
 - working dots and the pane header spinner move while work is in flight and the window is focused
 - `reduce motion` (settings > appearance, or the palette) is `follow system`, `off` or `on`
   - when it applies, tabs and rows just appear and go, icons do not hop, the dots and spinner hold still, and the welcome shows its card and mascot without movement or blinking. color and the state dot still say what happened
-  - `follow system` asks the desktop portal for its reduced motion setting, or gnome's animation switch without a portal, and looks again every 15 seconds
+  - on linux `follow system` asks the desktop portal for its reduced motion setting, or gnome's animation switch without a portal, and looks again every 15 seconds. it does not see the setting of macos or windows: pick `on` there
   - the choice is saved per layout in `settings.json`, and copied to the plain, glass and frost layouts
 
 ## panes, tabs and closing
@@ -145,10 +146,10 @@ an agent's notice shows its program icon, where it is and what it said. it is on
 | notify for each of those, on the desktop, in the window | `shared.json` | the next notification |
 
 - the notify switches do not change the sounds, and messages that are not about an agent are always shown
-- clicking a desktop notification opens the agent's session, tab and pane, if the notification service has actions
+- on linux, clicking a desktop notification opens the agent's session, tab and pane, if the notification service has actions
   - on X11, sway, niri and Hyprland the click also brings the window forward. on GNOME, KDE and other Wayland desktops it may stay where it is
   - one notification per terminal: a newer one replaces it. a click is waited for up to four hours
-- on linux, desktop notifications need `notify-send`; macos needs nothing extra. without `notify-send` a notice is kept and shown in the window once it is in front, the last five at most
+- on linux, desktop notifications need `notify-send`; macos needs nothing extra. without `notify-send`, and on windows, a notice is kept and shown in the window once it is in front, the last five at most
 - in the window: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
   - errors with nowhere to go, and machine logins, have a Copy button
 
