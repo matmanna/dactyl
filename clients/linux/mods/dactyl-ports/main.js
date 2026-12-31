@@ -266,8 +266,9 @@ export default class DactylPorts extends View {
   }
 
   button(t, id, label, action) {
-    const at = this.presses.push(action) - 1;
-    return ringed(div().id(id), at === this.stops.at, t).h(24).px(7).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted).cursor_pointer()
+    this.presses.push(action);
+    this.ids.push(id);
+    return ringed(div().id(id), id === this.on, t).h(24).px(7).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted).cursor_pointer()
       .hover((s) => s.bg(t.raised).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -344,9 +345,13 @@ export default class DactylPorts extends View {
   }
 
   render() {
+    // rows come and go above the button tab is on
+    this.on = this.ids?.[this.stops.at];
     this.presses = [];
+    this.ids = [];
     this.stops.field = session().machine ? this.input : null;
     const panel = this.panel();
+    this.stops.at = this.ids.indexOf(this.on);
     return this.stops.on(aboveBar(panel), this.presses).track_focus(this.stops.handle).on_key_down((e, cx) => {
       if (this.stops.key(e, cx) || e.key !== "escape") return;
       cx.stop_propagation();
