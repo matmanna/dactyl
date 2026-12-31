@@ -69,11 +69,11 @@ input round trip is measured too but left out above: `send` in Dactyl and Herdr 
 
 ## lua and blocks
 
-19 lua programs of our own, ms of wall clock for all of them, starting the runtime included. lower is better.
+19 lua programs of our own. ms of wall clock, starting the runtime included: the median of each program, added up. lower is better.
 
 | | luajit | lua5.1 | Dactyl | Rex 1.0.1 | Rex 1.1.0-preview.4 |
 | --- | --- | --- | --- | --- | --- |
 | all 19 programs | 1533 | 3604 | 2001 | 17007 | 4141 |
 
-- a lua block with 4,000 rows handles a key and redraws in 0.2 to 0.6 ms, and in 2.4 ms when it sorts them all again
-- [every program and action, how they were measured and how to run them](https://github.com/matmanna/dactyl/blob/main/bench/README.md#lua-scripts)
+- a [lua block with 4,000 rows](https://github.com/matmanna/dactyl/blob/main/bench/README.md#blocks) handles a key and redraws in 0.2 to 0.6 ms, and in 2.4 ms when it sorts them all again
+- [every program, how they were measured and how to run them](https://github.com/matmanna/dactyl/blob/main/bench/README.md#lua-scripts)

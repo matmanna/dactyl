@@ -107,7 +107,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - `install.sh` finishes on linux x86_64 and aarch64, and on [macos](#macos-apple-silicon) with `DACTYL_MACOS=1`
 - on windows the `dactyl` command has only `update`. the command line in `compat/rex-cli` needs unix sockets, `pwd` and `os.getuid`, which python on windows does not have
 - on windows the claude code and bob hooks and the `rex` command are not set up; the hc shim (`compat/herdr-app/hc.c`) is built with zig by `build-dist.sh`
-- macos and windows dactyl-core builds are unsigned (macos is ad hoc signed): macos asks before the first run, windows may show smartscreen
+- the windows dactyl-core build is not signed, and windows may show smartscreen. the macos one is ad hoc signed: see [macos](#macos-apple-silicon)
 - the windows installer needs ssh-keygen.exe (Windows OpenSSH client) to check the signature
 - the signature key sits in the script, which comes from the same host: it protects the files and the checksum list from a swapped download, not from a host takeover
 - the linux binary is static musl

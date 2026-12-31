@@ -95,7 +95,10 @@ terminals keep running when you close the window. when the program in one is los
 
 ### relaunch rules
 
-set in `~/.config/dactyl-core/config.toml`. there are none by default, so without a config dactyl-core behaves like herdr-core.
+set in `~/.config/dactyl-core/config.toml`, on windows `%APPDATA%\dactyl-core\config.toml`.
+
+- on linux and macos the install writes that file when there is none, with [rules for common commands](https://github.com/matmanna/dactyl/blob/main/clients/linux/setup/resume-defaults.toml) such as `npm run`, `cargo run`, `ssh` and `vim`
+- without the file there are no rules, and dactyl-core behaves like herdr-core
 
 ```toml
 [[resume.rule]]

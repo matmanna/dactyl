@@ -75,7 +75,7 @@ sh ~/.local/share/dactyl/uninstall.sh
 - it leaves dactyl-core with your terminals running, and the window's settings in `~/.herdr-app-dactyl`
 - `--all` removes those two as well. it stops the server, which ends every terminal in it, and asks first. dactyl-core's own settings in `~/.config/dactyl-core` stay
 
-on windows, with `-All` for the same:
+on windows. `-All` at the end does what `--all` does above, and asks first too:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\dactyl\uninstall.ps1"
@@ -87,4 +87,4 @@ a package goes the way it came. it does not touch your home folder, so first tur
 | --- | --- |
 | apt | `sudo apt remove dactyl dactyl-window` |
 | dnf | `sudo dnf remove dactyl dactyl-window` |
-| nix | `nix profile remove dactyl` |
+| nix | `nix profile remove dactyl`, or the name that `nix profile list` shows for it |

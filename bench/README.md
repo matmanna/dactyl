@@ -223,12 +223,12 @@ medians of 5 runs on one computer, the runtimes taking turns. ms of wall clock f
 | table loops | 17 | 166 | 42 | 933 | 119 |
 | varargs | 71 | 191 | 93 | 807 | 302 |
 | word count | 96 | 197 | 124 | 723 | 335 |
-| all 19 | 1533 | 3604 | 2001 | 17007 | 4141 |
+| all 19, the medians added up | 1533 | 3604 | 2001 | 17007 | 4141 |
 | empty script | 1.0 | 1.0 | 25.9 | 17.8 | 12.3 |
 | memory of a script that only sleeps, MB | 3 | 3 | 18 | 51 | 38 |
 
 - dactyl is `dactyl-lua do FILE`, which runs the script on luajit. rex is `rex do FILE` against a server that is already running. the luajit and lua5.1 columns are the interpreters alone
-- every column comes from one run
+- the columns were measured together, in one start of `bench.py`. the last row is a single reading, not a median
 - rex 1.1.0-preview.4 is ahead on catching errors, json, lists of numbers, string patterns and an empty script
 - the `json` program calls `rex.json` under dactyl and rex, and a small encoder of its own under the plain interpreters
 - memory in the last row leaves out the dactyl-core or rex server. the script only sleeps, so the row says nothing about what the 19 programs use

@@ -245,7 +245,7 @@ for looking in on agents, and typing to them, away from the computer.
 | app | does it work |
 | --- | --- |
 | [Herdr's official app](#with-herdrs-app) | yes |
-| [Rex's app](#with-rexs-app) | experimental, but yes. the computer has to run linux |
+| [Rex's app](#with-rexs-app) | experimental, but yes. the computer has to run linux or macos |
 | a Dactyl phone app | planned |
 
 a paired phone has a full shell on your computer. lock your phone.
@@ -256,7 +256,7 @@ a paired phone has a full shell on your computer. lock your phone.
 
 ```sh
 ln -s ~/.herdr-app-dactyl/mods/dactyl-core-switch/hc ~/.local/bin/herdr-core
-sudo loginctl enable-linger "$USER"
+sudo loginctl enable-linger "$USER"   # linux only, so it works after you log out
 ```
 
 then add the computer in the app.
@@ -273,14 +273,15 @@ turn it on in settings > machines > `Let Rex's apps connect`, or:
 
 ```sh
 dactyl rex-apps on
-sudo loginctl enable-linger "$USER"   # so it works after you log out
+sudo loginctl enable-linger "$USER"   # linux only, so it works after you log out
 ```
 
 then add the machine over ssh in Rex's app. `dactyl rex-apps status` shows the state and `dactyl rex-apps off` undoes it.
 
+- a mac takes ssh connections once Remote Login is on, in System Settings > General > Sharing
 - ssh only. the bridge does nothing for Rex's pairing or tailscale, and opens no network port
 - closing a tab on the phone ends what runs in it, with no undo
 - the desktop window decides each terminal's size, so a phone sees desktop-sized columns
 - terminals only: no file blocks or floating panes
-- while on, the few calls Rex's apps make to `rex` (server status, server start, dial-stdio, version) go to the bridge. every other `rex` command, and all of `dactyl`, works as before
+- while on, the few calls Rex's apps make to `rex` (server status, server start, dial-stdio, autostart-status, version) go to the bridge. every other `rex` command, and all of `dactyl`, works as before
 - it does not turn on where `rex` is a real Rex or another program

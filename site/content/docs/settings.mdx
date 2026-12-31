@@ -148,7 +148,7 @@ an agent's notice shows its program icon, where it is and what it said. it is on
 - clicking a desktop notification opens the agent's session, tab and pane, if the notification service has actions
   - on X11, sway, niri and Hyprland the click also brings the window forward. on GNOME, KDE and other Wayland desktops it may stay where it is
   - one notification per terminal: a newer one replaces it. a click is waited for up to four hours
-- desktop notifications need `notify-send`. without it a notice is kept and shown in the window once it is in front, the last five at most
+- on linux, desktop notifications need `notify-send`; macos needs nothing extra. without `notify-send` a notice is kept and shown in the window once it is in front, the last five at most
 - in the window: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
   - errors with nowhere to go, and machine logins, have a Copy button
 

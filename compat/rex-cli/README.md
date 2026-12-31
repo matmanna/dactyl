@@ -147,6 +147,7 @@ on windows `dactyl` has only `update`, so it cannot answer for `rex`. with dacty
 ```
 
 - it drives the dactyl in wsl, nothing on the windows side
+- a program that starts `rex` without a shell, as node's `spawn` does, does not find a `.cmd` file. give it `cmd.exe /c rex` as the command
 - it competes with a real `rex` on windows. to undo: delete `rex.cmd`
 
 ## needs
