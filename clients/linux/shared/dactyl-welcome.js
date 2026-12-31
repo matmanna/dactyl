@@ -117,6 +117,7 @@ export function welcomeOnce(cx) {
   }
   greeted = true;
   setShared("dactyl.first_run", false);
+  setShared(OPEN, true);
   setShared(LAND, null);
   setShared(FILM, { at: Date.now() });
   openOverlay({ mod: "dactyl-opening", kind: "window", frame: "none", width: 1, height: 1, at: { x: 0, y: 0 } });

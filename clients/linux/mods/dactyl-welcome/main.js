@@ -70,7 +70,9 @@ export default class DactylWelcome extends View {
       this.canAdd = canAddTheme() && (await readTextFile(`${appHome()}/mods/dactyl-own-theme/mod.json`).catch(() => null)) !== null;
       cx.notify();
     });
-    if (!filming()) this.hold(cx);
+    // the opening has the keyboard until it is over
+    this.behindFilm = Boolean(filming());
+    if (!this.behindFilm) this.hold(cx);
     cx.spawn((cx) => this.search(cx));
     cx.timer.after(SEARCH, (cx) => { if (!this.step) { this.enter("look"); cx.notify(); } });
     cx.spawn(async (cx) => {
@@ -512,11 +514,11 @@ export default class DactylWelcome extends View {
     const film = filming();
     if (!film) {
       if (shared(FILM)) cx.timer.after(0, () => setShared(FILM, null));
-      // the keyboard was the opening's
-      if (this.told) cx.timer.after(80, () => this.handle.focus());
-      this.told = false;
+      if (this.behindFilm) this.hold(cx);
+      this.behindFilm = this.told = false;
       return { icon: true, title: true, rows: true };
     }
+    this.behindFilm = true;
     if (at.icon && !this.told) {
       this.told = true;
       cx.timer.after(0, () => setShared(LAND, { top: at.top, size: at.icon }));

@@ -71,7 +71,7 @@ const pass = async (ms) => { for (let left = ms; left > 0; left -= 20) { await t
 
 const load = fakeHost({
   "welcome.js": "mods/dactyl-welcome/main.js", "bring.js": "mods/dactyl-welcome/bring.js", "cards.js": "mods/dactyl-welcome/cards.js",
-  "opening.js": "mods/dactyl-opening/main.js", "film.js": "mods/dactyl-opening/film.js",
+  "opening.js": "mods/dactyl-opening/main.js", "film.js": "mods/dactyl-opening/film.js", "header.js": "mods/dactyl-pane-header/main.js",
 });
 const { openWelcome, leaveWelcome, WelcomeWatch, WELCOME } = await load("dactyl-welcome.js");
 const { sourcesOf, ready, away, summaryOf, planOf, progressOf } = await load("bring.js");
@@ -350,6 +350,25 @@ page = await start();
 page.go("look", cx);
 await pass(300);
 eq("unless they chose a look before", world.theme, "dactyl");
+
+reset();
+world.shared["dactyl.opening"] = { at: clock.now };
+page = await start();
+world.shared["dactyl.opening"] = null;
+let taken = 0;
+page.handle = { focus() { taken++; } };
+page.render(cx);
+await pass(300);
+check("an opening that ends before the page is drawn hands over the keyboard", taken > 0);
+
+{
+  const Header = (await load("header.js")).default;
+  globalThis.H.props = () => ({ pane: world.panes[0].pane });
+  let stopped = 0;
+  new Header().render().calls.find((c) => c[0] === "on_mouse_down")[2](null, { stop_propagation() { stopped++; } });
+  globalThis.H.props = () => ({});
+  eq("a press on the empty header leaves the keyboard on the page", stopped, 1);
+}
 
 reset([], { options: { reduce_motion: "on" } });
 page = await start();
