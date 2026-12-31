@@ -126,7 +126,7 @@ check("a button's mask has a value for every pixel", (len(cover), min(cover) == 
 check("the arrow's shaft is inked and its corner is not", (cover[9 * 16 + 8] > 0.5, cover[0]), (True, 0.0))
 made = base64.b64decode(draw.icon(cover, 16, 18, (255, 255, 255), 0.85))
 check("a button is a png of the size asked for", (made[:8], int.from_bytes(made[16:20], "big"), int.from_bytes(made[20:24], "big")), (b"\x89PNG\r\n\x1a\n", 16, 18))
-check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "forward", "pick", "plus", "reload", "screenshot", "stop"])
+check("every button has a shape and a letter", sorted(draw.SHAPES), ["back", "close", "devtools", "forward", "pick", "plus", "reload", "screenshot", "stop"])
 check("a tint is between the two colours", draw.mix((0, 0, 0), (200, 100, 50), 0.1), (20, 10, 5))
 
 wide, edges = draw.rim((8, 18), 40, 10, 4, 8, 1, (0, 0, 0), (90, 90, 90))
@@ -197,6 +197,7 @@ def browser(**more):
     """a pane program with no chromium, that keeps what it would have sent"""
     made = object.__new__(pane.Browser)
     made.send = lambda method, params=None, tab=None, then=None: (sent.append(method), waits.update({method: then}))
+    made.devtools = pane.devtools.Devtools(made)
     made.__dict__.update({"rate": 0, "using": 0.0, "looked": 0.0, "elsewhere": False, "owed": 0, "acked": 0.0, "due": 0.0, "one": False,
                           "moving": 0, "last": None, "hidden": False, "away": False, "shot": False, "tools": SimpleNamespace(busy=False, now=None), "agent": None, "secret": "_x", "bg": None, "cell": None, "at": None, "redraw": False, "edit": None, "tabs": [], **more})
     return made
@@ -235,8 +236,8 @@ slow.picture, given = None, slow.fitted
 slow.event(frame(800, 479))
 sent.clear()
 slow.late(given + 0.6)
-check("with no other it is drawn, and the size is given again", (slow.picture, "Emulation.setDeviceMetricsOverride" in sent, slow.fitted),
-      (frame(800, 479)["params"]["data"].encode(), True, given))
+check("with no other it is drawn, and the size and a frame are asked for again", (slow.picture, "Emulation.setDeviceMetricsOverride" in sent, sent[-1], slow.fitted),
+      (frame(800, 479)["params"]["data"].encode(), True, "Page.startScreencast", given))
 slow.picture, sized.fits, slow.fitted = None, False, slow.fitted - 2
 slow.event(frame(800, 479))
 held, first = (slow.picture, bool(slow.early)), slow.early[2]
@@ -411,6 +412,118 @@ check("input waits while a picture is made, and keeps its order, with the copy t
       (["Page.reload"], ["Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Runtime.evaluate"], []))
 
 check("a terminal says its theme changed", termio.Input().feed(b"\x1b[?997;1n"), [("theme",)])
+
+import json  # noqa: E402
+import socket  # noqa: E402
+import devtools  # noqa: E402
+import pagelog  # noqa: E402
+
+asked_of = []
+
+
+def recorded():
+    """a log whose chromium only notes what it was asked"""
+    asked_of.clear()
+    log = pagelog.Log(SimpleNamespace(send=lambda *a, **k: None, chrome=SimpleNamespace(handed={}, send=lambda method, params, session, then=None: asked_of.append((method, then)))),
+                      SimpleNamespace(target="T", frame="F", url="http://127.0.0.1:3000/"))
+    log.attached({"sessionId": "S"}, None)
+    log.begun(None, None)
+    return log
+
+
+def hears(log, method, **params):
+    log.hear(json.dumps({"method": method, "params": params, "sessionId": "S"}).encode())
+
+
+def answer(act, **asked):
+    got = []
+    act(asked, got.append)
+    return got[0]
+
+
+text = lambda value: {"type": "string", "value": value}
+check("marks in a console message are filled in", pagelog.formatted([text("%s of %d, 100%% %cdone"), text("two"), {"type": "number", "value": 3, "description": "3"}, text("color: red"), text("more")]), "two of 3, 100% done more")
+check("values read as they are typed", [pagelog.short(v) for v in ({"type": "undefined"}, {"type": "object", "subtype": "null", "value": None}, {"type": "number", "unserializableValue": "-0"}, {"type": "boolean", "value": True})],
+      ["undefined", "null", "-0", "true"])
+log = recorded()
+call = {"stackTrace": {"callFrames": [{"url": "http://127.0.0.1:3000/a.js", "lineNumber": 4, "columnNumber": 2}]}}
+hears(log, "Runtime.consoleAPICalled", type="log", args=[text("fine\x1b]0;owned\x07\nerror   forged\r\u202e")], **call)
+hears(log, "Runtime.consoleAPICalled", type="error", args=[text("wrong")])
+hears(log, "Runtime.consoleAPICalled", type="error", args=[text("wrong")])
+shown = pagelog.console_text(answer(log.console))
+check("a page's message has no control characters, and its lines are indented", (any(ord(c) < 32 and c != "\n" or c == "\u202e" for c in shown), [line[:8] for line in shown.split("\n")]), (False, ["log     ", " " * 8, "error   "]))
+check("a message has its place, and equal ones are counted", ("(http://127.0.0.1:3000/a.js:5:3)" in shown, shown.endswith("wrong  (x2)")), (True, True))
+check("only errors, and only as many as asked for", [len(answer(log.console, errors=True)["messages"]), answer(log.console, count=1)["older"]], [2, 2])
+hears(log, "Log.entryAdded", entry={"level": "error", "text": "first", "timestamp": -1})
+check("messages are in the order they were written", answer(log.console)["messages"][0]["text"], "first")
+for n in range(pagelog.LINES + 5):
+    hears(log, "Runtime.consoleAPICalled", type="log", args=[text("x" * 5000)])
+many = answer(log.console, count=100000)
+check("what a page writes is bounded", (len(log.lines), len(many["messages"]) <= pagelog.MOST, len(many["messages"][0]["text"]) < pagelog.LONG + 50, len(json.dumps(many)) < pagelog.ANSWER * 2), (pagelog.LINES, True, True, True))
+hears(log, "Runtime.consoleAPICalled", type="clear", args=[])
+check("console.clear() clears it", answer(log.console)["messages"], [])
+
+
+def requested(log, ident, url, **more):
+    hears(log, "Network.requestWillBeSent", requestId=ident, timestamp=1.0, type=more.pop("type", "Fetch"), request={"url": url, "method": "POST", "headers": {"Authorization": "Bearer one", "Accept": "text/plain"}, "hasPostData": True, "postData": "pin=1234"}, **more)
+
+
+log = recorded()
+requested(log, "D", "http://127.0.0.1:3000/", type="Document", frameId="F", loaderId="D")
+requested(log, "R", "http://127.0.0.1:3000/api")
+hears(log, "Network.responseReceived", requestId="R", type="Fetch", response={"status": 500, "statusText": "Broken", "mimeType": "text/plain", "headers": {"Set-Cookie": "sid=two", "X-Trace": "a\x1b[2J\nstatus: 200"}})
+hears(log, "Network.loadingFinished", requestId="R", timestamp=1.25, encodedDataLength=1500)
+found = answer(log.network, failed=True)
+check("a failed request, with its time and size", [(r["number"], r["status"], r["ms"], r["size"]) for r in found["requests"]], [(2, 500, 250, 1500)])
+check("the table of it", pagelog.network_text(found).split("\n")[1].split(), ["2", "POST", "500", "fetch", "1.5", "kB", "250", "ms", "http://127.0.0.1:3000/api"])
+
+
+def one(private):
+    got = []
+    log.request({"number": 2, "private": private}, got.append)
+    next(then for method, then in asked_of[::-1] if method == "Network.getResponseBody")({"body": "no\x1b[31m room"}, None)
+    return pagelog.request_text(got[0]["request"])
+
+
+said = one(False)
+check("what signs a person in stays hidden, and so does what they sent", [part in said for part in ("Bearer one", "sid=two", "pin=1234", "Authorization: (hidden)", "Set-Cookie: (hidden)", "request body: (hidden)", "Accept: text/plain")],
+      [False, False, False, True, True, True, True])
+check("a header cannot add a line of its own or a control character", ("\nstatus: 200" in said, "\x1b" in said), (False, False))
+check("until it is asked for", [part in one(True) for part in ("Bearer one", "sid=two", "pin=1234")], [True, True, True])
+check("a request that is not there", answer(log.request, number=9), {"ok": False, "why": "there is no request 9"})
+for n in range(pagelog.REQUESTS + 5):
+    requested(log, f"N{n}", "http://127.0.0.1:3000/n")
+check("the requests that are kept are bounded", (len(log.requests), answer(log.network, count=1)["older"]), (pagelog.REQUESTS, pagelog.REQUESTS + 6))
+check("another page's requests start anew", (requested(log, "E", "http://127.0.0.1:3000/b", type="Document", frameId="F", loaderId="E"), [r["number"] for r in answer(log.network)["requests"]])[1], [1])
+check("a page's own list is not taken at its word", pagelog.from_page(json.dumps([{"url": "javascript:x", "ms": 1}, {"url": "http://a/\x1b[2J", "type": "img\x07", "status": "200", "size": {}, "ms": 2}])),
+      [{"number": None, "method": None, "status": None, "type": "img", "size": 0, "ms": 2, "failed": None, "cached": False, "url": "http://a/[2J"}])
+
+passed, shut = [], []
+host = SimpleNamespace(sel=SimpleNamespace(register=lambda *a: None, unregister=lambda *a: None, modify=lambda *a: None), hide=lambda on: None, tab=None, tabs=[], at=None, redraw=False,
+                       send=lambda method, params=None, *a, **k: shut.append((method, params)), chrome=SimpleNamespace(handed={}, send=lambda method, params, session, then: passed.append((method, session))))
+tools = devtools.Devtools(host)
+check("the command opens once", (tools.toggle(), tools.toggle()["ok"]), ({"ok": True, "open": True}, False))
+ours, theirs = socket.socketpair()
+check("one pane joins, a second does not", (tools.join(ours), tools.join(ours), theirs.recv(100)), (True, False, b'{"ok": true}\n'))
+tools.fronts, tools.sessions, host.chrome.handed = {"PAGE": "FRONT"}, {"DS"}, {"DS": tools.pass_on, "OTHER": print}
+wants = [("Input.dispatchKeyEvent", {}, "DS"), ("Page.navigate", {"url": "devtools://devtools/x"}, "DS"), ("Target.attachToTarget", {"targetId": "FRONT"}, None),
+         ("Input.dispatchKeyEvent", {}, "PAGESESSION"), ("Page.navigate", {"url": "file:///etc/hosts"}, "DS"), ("Target.attachToTarget", {"targetId": "PAGE"}, None),
+         ("Network.getCookies", {}, "DS"), ("Browser.close", {}, None), ("Browser.setWindowBounds", {"windowId": 1}, None)]
+for n, (method, params, session) in enumerate(wants):
+    tools.asked({"id": n, "method": method, "params": params, **({"sessionId": session} if session else {})})
+check("a devtools pane reaches its own pages and nothing else", passed, [("Input.dispatchKeyEvent", "DS"), ("Page.navigate", "DS"), ("Target.attachToTarget", None)])
+theirs.setblocking(False)
+check("and is told so", [json.loads(m)["id"] for m in theirs.recv(1 << 16).split(b"\0") if m], [3, 4, 5, 6, 7, 8])
+check("the command closes them, with what drew them", (tools.toggle(), shut, tools.on, list(host.chrome.handed)), ({"ok": True, "open": False}, [("Target.closeTarget", {"targetId": "FRONT"})], False, ["OTHER"]))
+ours, theirs = socket.socketpair()
+tools.join(ours)
+theirs.recv(100)
+host.send = lambda method, params=None, *a, then=None, **k: then and then(None, {"message": "'Target.openDevTools' wasn't found"})
+tools.open_for(SimpleNamespace(target="OLD", session="S", frame="F", url="http://a/"))
+check("a chromium that cannot show them says so in the pane", json.loads(theirs.recv(1000).strip(b"\0")), {"method": "Dactyl.failed", "params": {"why": devtools.TOO_OLD}})
+theirs.sendall(b"{}\0")
+tools.ready()
+check("a pane that says nonsense is let go", tools.on, False)
 
 print("passed" if not bad else f"{bad} failed")
 sys.exit(1 if bad else 0)

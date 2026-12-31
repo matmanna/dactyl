@@ -1,0 +1,377 @@
+"""chromium's own devtools in a pane beside the page
+
+the browser that draws the page also runs its devtools, as one more page of its own. the devtools pane is another process: it
+joins the browser's socket, gets the pictures of that page and sends it the mouse and keys. nothing listens on a port
+"""
+import json
+import os
+import selectors
+import socket
+import subprocess
+import sys
+import time
+
+import chrome
+import pagelog
+import pagetools
+
+SCHEME = "devtools://"
+# a pane that was asked for and has not joined by now is not coming
+OPENING = 8
+USED = 10
+# bytes that may wait for a devtools pane that does not read them
+BEHIND = 64 << 20
+# a page keeps these open
+LASTING = ("EventSource", "WebSocket")
+# with this chromium's devtools want a place in the page's window, and offer to be moved there
+DOCKS = "&can_dock=true"
+TOO_OLD = "This browser cannot show its devtools here. A newer version of it can."
+# what the devtools pane may ask of its own pages
+ALLOWED = ("Page.enable", "Page.navigate", "Page.reload", "Page.bringToFront", "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck",
+           "Page.captureScreenshot", "Page.handleJavaScriptDialog", "Runtime.evaluate", "Input.", "Emulation.")
+
+# run once in each devtools page. its menus and its clipboard are the window's own otherwise, and there is no window
+SETUP = """(() => {
+  if (window.%(name)s) return;
+  let last = "";
+  const host = window.InspectorFrontendHost, copy = host.copyText;
+  host.copyText = function (text) { last = String(text ?? ""); return copy.call(this, text); };
+  addEventListener("copy", (e) => { last = e.clipboardData?.getData("text/plain") || last; });
+  Object.defineProperty(window, "%(name)s", { value: () => { const text = last; last = ""; return text; } });
+  host.setIsDocked(false, () => {});
+  DevToolsAPI.setUseSoftMenu(true);
+})()"""
+
+
+class Refused(Exception):
+    pass
+
+
+class Link:
+    """the devtools pane's end. it is used like a chromium"""
+
+    def __init__(self, pid):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(5)
+        said = b""
+        try:
+            self.sock.connect(os.path.join(folder(), f"{pid}.sock"))
+            self.sock.sendall(b'{"do": "devtools-pane"}\n')
+            while not said.endswith(b"\n"):
+                more = self.sock.recv(1)
+                if not more:
+                    break
+                said += more
+            answer = json.loads(said or b"{}")
+        except (OSError, ValueError):
+            raise Refused("The page these devtools were for is closed.")
+        if not answer.get("ok"):
+            raise Refused(answer.get("why") or "The page these devtools were for is closed.")
+        self.sock.settimeout(None)
+        self.inp = self.sock.fileno()
+        self.buf, self.last, self.then = b"", 0, {}
+
+    def send(self, method, params=None, session=None, then=None):
+        self.last += 1
+        message = {"id": self.last, "method": method, "params": params or {}}
+        if session:
+            message["sessionId"] = session
+        if then:
+            self.then[self.last] = then
+        try:
+            self.sock.sendall(json.dumps(message, separators=(",", ":")).encode() + b"\0")
+        except OSError:
+            raise chrome.Closed()
+
+    def read(self):
+        try:
+            data = self.sock.recv(1 << 20, socket.MSG_DONTWAIT)
+        except BlockingIOError:
+            return []
+        except OSError:
+            raise chrome.Closed()
+        if not data:
+            raise chrome.Closed()
+        self.buf += data
+        *whole, self.buf = self.buf.split(b"\0")
+        events = []
+        for raw in whole:
+            message = json.loads(raw)
+            then = self.then.pop(message["id"], None) if "id" in message else None
+            if then:
+                then(message.get("result"), message.get("error"))
+            elif "method" in message:
+                events.append(message)
+        return events
+
+    def close(self):
+        self.sock.close()
+
+
+def folder():
+    state = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "dactyl", "browser")
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or state, "dactyl-browser")
+
+
+class Devtools:
+    """the page's end: opens devtools for the page in front, and passes on what the pane may ask of them"""
+
+    def __init__(self, browser):
+        self.browser = browser
+        self.conn = None
+        self.out = b""
+        self.buf = b""
+        # by page: the devtools page made for it, None while chromium makes it
+        self.fronts = {}
+        self.sessions, self.windows = set(), set()
+        self.logs = {}
+        self.told = None
+        self.opening = self.used = 0.0
+        self.starting = None
+
+    @property
+    def on(self):
+        return self.conn is not None
+
+    def watched(self, now):
+        """whether the person works in the devtools, so the page beside them is looked at too"""
+        return self.on and now - self.used < USED
+
+    # opening and closing
+
+    def ask(self):
+        """a key or the button: the command that splits panes asks back here, as it does for the palette"""
+        if self.on:
+            return self.close()
+        ident = os.environ.get("DC_TERMINAL_ID")
+        if not ident or not os.path.isfile(pagetools.DACTYL):
+            return self.browser.tools.say("Devtools need a pane of a Dactyl window")
+        if self.starting and self.starting.poll() is None:
+            return
+        try:
+            self.starting = subprocess.Popen([sys.executable, "-B", pagetools.DACTYL, "page", "devtools", "--focus", ident],
+                                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        except OSError:
+            self.browser.tools.say("Devtools could not be opened")
+
+    def toggle(self):
+        """the answer to the command that opens and closes them"""
+        if self.on:
+            self.close()
+            return {"ok": True, "open": False}
+        if time.monotonic() - self.opening < OPENING:
+            return {"ok": False, "why": "devtools are being opened"}
+        self.opening = time.monotonic()
+        return {"ok": True, "open": True}
+
+    def join(self, conn):
+        """a devtools pane came. False when there is one"""
+        if self.on:
+            return False
+        self.conn, self.out, self.buf, self.told, self.opening = conn, b"", b"", None, 0.0
+        conn.sendall(b'{"ok": true}\n')
+        conn.setblocking(False)
+        self.browser.sel.register(conn, selectors.EVENT_READ, self.ready)
+        self.browser.hide(False)
+        self.browser.redraw = True
+        self.poll(time.monotonic())
+        return True
+
+    def close(self):
+        conn, self.conn = self.conn, None
+        if not conn:
+            return
+        self.browser.sel.unregister(conn)
+        conn.close()
+        for session in self.sessions:
+            self.browser.chrome.handed.pop(session, None)
+        fronts, self.fronts = self.fronts, {}
+        self.sessions, self.windows = set(), set()
+        for front in filter(None, fronts.values()):
+            self.browser.send("Target.closeTarget", {"targetId": front})
+        for log in self.logs.values():
+            log.end()
+        self.logs = {}
+        self.browser.redraw = True
+
+    def poll(self, now):
+        """follows the page in front. with no devtools and no log there is nothing here to do"""
+        if self.starting and self.starting.poll() is not None:
+            proc, self.starting = self.starting, None
+            said = proc.communicate()[1].decode("utf-8", "replace").strip().splitlines()
+            if proc.returncode and not self.on:
+                self.opening = 0.0
+                self.browser.tools.say("Devtools did not open: " + pagetools.readable(said[-1])[:200].removeprefix("Error: ") if said else "Devtools did not open")
+        if not self.on:
+            for target, log in list(self.logs.items()):
+                if now > log.until:
+                    log.end()
+                    del self.logs[target]
+            return
+        tab = self.browser.tab
+        if not tab or not tab.session:
+            return
+        if tab.target not in self.fronts:
+            self.open_for(tab)
+        front = self.fronts.get(tab.target)
+        state = {"front": front, "all": [f for f in self.fronts.values() if f], "title": tab.title or pagetools.address(tab.url).replace("about:blank", "")}
+        if front and state != self.told:
+            self.told = state
+            self.tell({"method": "Dactyl.show", "params": state})
+
+    def open_for(self, tab):
+        self.fronts[tab.target] = None
+        self.log(tab)
+
+        def opened(result, error):
+            if not result:
+                self.tell({"method": "Dactyl.failed", "params": {"why": TOO_OLD}})
+            elif not self.on or tab.target not in self.fronts:
+                self.browser.send("Target.closeTarget", {"targetId": result["targetId"]})
+            else:
+                self.fronts[tab.target] = result["targetId"]
+        self.browser.send("Target.openDevTools", {"targetId": tab.target}, then=opened)
+
+    def gone(self, target):
+        """a page of the browser closed: the devtools go with their page, and the pane with devtools that closed themselves"""
+        log = self.logs.pop(target, None)
+        if log:
+            log.end()
+        if target in self.fronts:
+            self.fronts.pop(target)
+        elif target in self.fronts.values():
+            self.fronts = {page: front for page, front in self.fronts.items() if front != target}
+            if self.told and self.told["front"] == target and any(t.target == self.browser.at for t in self.browser.tabs):
+                self.close()
+
+    # the pane's side
+
+    def tell(self, message):
+        self.pass_on(json.dumps(message, separators=(",", ":")).encode())
+
+    def pass_on(self, raw):
+        if self.conn and len(self.out) > BEHIND:
+            self.close()
+        elif self.conn:
+            self.out += raw + b"\0"
+            self.flush()
+
+    def flush(self):
+        """the page must not wait for the devtools pane, so what does not fit now goes later"""
+        waited = bool(self.out)
+        try:
+            while self.out:
+                self.out = self.out[self.conn.send(self.out[:1 << 20]):]
+        except BlockingIOError:
+            pass
+        except OSError:
+            return self.close()
+        if waited:
+            self.browser.sel.modify(self.conn, selectors.EVENT_READ | (selectors.EVENT_WRITE if self.out else 0), self.ready)
+
+    def ready(self):
+        if self.out:
+            self.flush()
+        if not self.conn:
+            return
+        try:
+            data = self.conn.recv(1 << 18)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            return self.close()
+        self.buf += data
+        *whole, self.buf = self.buf.split(b"\0")
+        try:
+            for raw in whole:
+                self.asked(json.loads(raw))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.close()
+
+    def asked(self, message):
+        """a request of the pane goes to its own devtools pages and nowhere else"""
+        ident, method, params, session = message["id"], message["method"], message.get("params") or {}, message.get("sessionId")
+        fronts = [f for f in self.fronts.values() if f]
+
+        def answer(result, error):
+            if method == "Target.attachToTarget" and result and self.conn:
+                self.sessions.add(result["sessionId"])
+                self.browser.chrome.handed[result["sessionId"]] = self.pass_on
+            elif method == "Browser.getWindowForTarget" and result:
+                self.windows.add(result["windowId"])
+            self.tell({"id": ident, **({"error": error} if error else {"result": result})})
+
+        if session:
+            allowed = session in self.sessions and method.startswith(ALLOWED) and (method != "Page.navigate" or str(params.get("url")).startswith(SCHEME))
+        elif method in ("Target.attachToTarget", "Browser.getWindowForTarget"):
+            allowed = params.get("targetId") in fronts
+        else:
+            allowed = method == "Browser.setWindowBounds" and params.get("windowId") in self.windows
+        if not allowed:
+            return self.tell({"id": ident, "error": {"code": -32000, "message": "not allowed"}})
+        if method.startswith("Input."):
+            self.used = time.monotonic()
+        self.browser.chrome.send(method, params, session, answer)
+
+    # for an agent
+
+    def log(self, tab):
+        log = self.logs.get(tab.target)
+        if not log or log.over:
+            log = self.logs[tab.target] = pagelog.Log(self.browser, tab)
+        return log
+
+    def read(self, asked, reply):
+        """what a command asked of the page in front. the answer comes when chromium has given it"""
+        what, tab = asked["do"], self.browser.tab
+        if not tab or not tab.session or tab.url in ("", "about:blank"):
+            return reply({"ok": False, "why": "no page is loaded"})
+        log = self.logs.get(tab.target)
+        if what == "console":
+            log = self.log(tab)
+            return log.when_ready(lambda: log.console(asked, reply))
+        if what == "request":
+            return log.when_ready(lambda: log.request(asked, reply)) if log else reply({"ok": False, "why": "nothing recorded the requests of this page"})
+        if asked.get("reload") is True:
+            log = self.log(tab)
+            log.when_ready(lambda: self.reload(tab, log, asked, reply))
+        elif log and log.whole:
+            log.when_ready(lambda: log.network(asked, reply))
+        else:
+            self.browser.send("Runtime.evaluate", {"expression": pagelog.RESOURCES % pagelog.MOST, "returnByValue": True}, tab,
+                              lambda result, error: self.listed(tab, log, asked, result, reply))
+
+    def listed(self, tab, log, asked, result, reply):
+        """what the page itself knows about what it loaded before anything recorded it, then what was recorded since"""
+        try:
+            rows = pagelog.from_page(((result or {}).get("result") or {}).get("value"))
+        except (ValueError, TypeError, KeyError):
+            rows = []
+        def got(found):
+            for r in reversed(found["requests"]):
+                known = next((n for n in range(len(rows) - 1, -1, -1) if rows[n]["url"] == r["url"]), None)
+                if known is not None:
+                    del rows[known]
+            all_ = [r for r in rows if not asked.get("failed") or (r["status"] or 0) >= 400] + found["requests"]
+            count = pagelog.amount(asked)
+            reply({**found, "requests": all_[-count:], "older": found["older"] + max(len(all_) - count, 0)})
+        if log:
+            log.when_ready(lambda: log.network(asked, got))
+        else:
+            got({"ok": True, "url": pagetools.address(tab.url), "requests": [], "older": 0, "whole": False})
+
+    def reload(self, tab, log, asked, reply):
+        """loads the page again and answers once it is at rest"""
+        began = time.monotonic()
+        log.whole = False
+        self.browser.again(tab)
+
+        def look():
+            now = time.monotonic()
+            busy = tab.loading or not log.whole or now - log.changed < pagelog.QUIET or any(r["done"] is None and r["type"] not in LASTING for r in log.requests.values())
+            if log.over or not busy or now - began > pagelog.SETTLE:
+                return log.network(asked, reply)
+            self.browser.later.append((now + 0.1, look))
+        self.browser.later.append((began + 0.3, look))

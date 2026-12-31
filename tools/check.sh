@@ -76,6 +76,7 @@ mods() {
   python3 -B clients/linux/browser/test_config.py
   # skips itself where no chromium is installed
   python3 -B clients/linux/browser/real-test.py
+  python3 -B clients/linux/browser/real-devtools-test.py
 }
 
 bench() {
