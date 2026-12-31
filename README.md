@@ -21,35 +21,47 @@ a desktop terminal for people who run several coding agents across a client and 
 
 ## install
 
-linux, or a mac with apple silicon and macos 12 or newer. for one user, updated with `dactyl update`:
+linux and macos:
 
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
 ```
 
-<details>
-<summary>macos <i>[experimental]</i></summary>
+update it with `dactyl update`.
 
-for apple silicon and macos 12 or newer. it needs apple's command line tools (`xcode-select --install`), which bring python 3:
+<details>
+<summary>linux</summary>
+
+- x86_64 or 64-bit arm, with glibc 2.35 or newer and a vulkan driver
+- the line above installs for one user. the apt and dnf packages are for the whole system, and apt or dnf updates them
+- [what else it needs](https://dactyl.fly/start#what-you-need)
+
+</details>
+
+<details>
+<summary>macos</summary>
 
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
 ~/.local/bin/dactyl-app
 ```
 
+- apple silicon, and macos 12 or newer
+- it needs apple's command line tools (`xcode-select --install`), which bring python 3
+- it installs for one user
 - [what it installs and what is missing there](services/install/README.md#macos-apple-silicon)
 
 </details>
 
 <details>
-<summary>windows <i>[experimental]</i></summary>
-
-for x86_64. then open Dactyl from the Start menu:
+<summary>windows</summary>
 
 ```sh
 powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"
 ```
 
+- then open Dactyl from the Start menu
+- x86_64, and the OpenSSH client, for `ssh-keygen`
 - it brings the window and dactyl-core. `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane
 
 </details>

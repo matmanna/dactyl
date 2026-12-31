@@ -2,6 +2,7 @@
 import fcntl
 import json
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -62,6 +63,10 @@ def arguments(profile, width, height):
     ]
 
 
+# chromium writes an event's session last
+SESSION = re.compile(rb',"sessionId":"([0-9A-F]+)"}$')
+
+
 class Chrome:
     def __init__(self, binary, profile, width, height):
         to_r, to_w = os.pipe()
@@ -85,6 +90,8 @@ class Chrome:
         self.buf = b""
         self.last = 0
         self.then = {}
+        # sessions whose events go on as they came, to a function given for each
+        self.handed = {}
 
     def send(self, method, params=None, session=None, then=None):
         self.last += 1
@@ -131,6 +138,12 @@ class Chrome:
         *whole, self.buf = self.buf.split(b"\0")
         events = []
         for raw in whole:
+            if self.handed and raw.startswith(b'{"method"'):
+                session = SESSION.search(raw, max(len(raw) - 80, 0))
+                to = session and self.handed.get(session[1].decode())
+                if to:
+                    to(raw)
+                    continue
             try:
                 message = json.loads(raw)
             except ValueError:

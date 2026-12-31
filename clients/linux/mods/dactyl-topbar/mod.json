@@ -38,6 +38,7 @@
     { "title": "Pick element", "command": "dactyl-topbar.page_pick", "group": "Panes", "words": "browser web page inspect select dom agent" },
     { "title": "Screenshot page", "command": "dactyl-topbar.page_screenshot", "group": "Panes", "words": "browser web picture capture image agent" },
     { "title": "Screenshot full page", "command": "dactyl-topbar.page_screenshot_full", "group": "Panes", "words": "browser web picture capture image long agent" },
+    { "title": "Toggle devtools", "command": "dactyl-topbar.page_devtools", "group": "Panes", "words": "browser web page inspect console network elements styles debug f12" },
     { "title": "Float pane or dock it back", "command": "dactyl-topbar.float", "group": "Panes", "words": "floating window detach" },
     { "title": "Minimize floating window", "command": "dactyl-topbar.float_min", "group": "Panes", "words": "hide restore" },
     { "title": "Minimize all floating windows", "command": "dactyl-topbar.float_min_all", "group": "Panes", "words": "hide restore" },

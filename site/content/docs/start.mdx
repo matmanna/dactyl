@@ -11,8 +11,8 @@ description: what Dactyl needs, the first start, opening terminals and agents, g
     - glass blur is up to your compositor; niri needs a window rule for it
   - the server needs no gpu
   - for the one-line install: `curl`, `tar`, `xz`, `bash`, `python3` and `ssh-keygen`
-- macos: experimental, but yes. apple silicon, a terminal that does not run under rosetta, and python 3, which `xcode-select --install` brings
-- windows: experimental, but yes. x86_64, and the OpenSSH client, for `ssh-keygen`
+- macos: apple silicon, a terminal that does not run under rosetta, and python 3, which `xcode-select --install` brings
+- windows: x86_64, and the OpenSSH client, for `ssh-keygen`
 - nixos: the flake is `github:matmanna/dactyl`, for x86_64 and aarch64
   - `nix run github:matmanna/dactyl` tries it without installing. [the module](https://github.com/matmanna/dactyl#install) puts it in a configuration, and so does the package `dactyl.packages.${system}.default`
   - with nix on another linux the window does not find your graphics driver. use that system's own package or the one-line install

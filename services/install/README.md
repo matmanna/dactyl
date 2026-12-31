@@ -133,6 +133,7 @@ curl -fsSL https://get.dactyl.fly | sh
   - `window`: open from the Start menu, Dactyl's layout, a drawn terminal, every mod's check, `app.log` and its lines in the diagnostics view, no console left open, close and open again, uninstall
   - `setup`: the window without dactyl-core, and the install that repairs it
   - `update`: `dactyl update` from the release before with a terminal running, and the window after it
+  - `resume`: dactyl-core ended hard: a program that reported how to resume comes back, one that reported nothing is a shell again. dactyl-core does this only for a user without administrator rights, so `windows_user.py` makes one for the part and removes it. it refuses anywhere but on GitHub's own machines
   - all but `published` install from a local server: dactyl-core and the window app of the releases, checked against their signatures and checksums, with this checkout's files, signed again with a key made for the run
 - to run `uninstall.sh` by hand in a scratch `HOME`, set a scratch `DC_SESSION` and `XDG_RUNTIME_DIR` too, or it stops your own dactyl-core
 

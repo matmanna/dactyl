@@ -8,7 +8,7 @@ import { START, JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
 import { removeWorktree, renameWorktree } from "./dactyl-worktree-work.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 import { layerOf } from "./dactyl-layers.js";
-import { pageCommand, pageTool } from "./dactyl-web.js";
+import { pageCommand, pageDevtools, pageTool } from "./dactyl-web.js";
 import { reveal } from "./dactyl-reveal.js";
 import { refreshServers } from "./dactyl-rexhost.js";
 
@@ -284,6 +284,7 @@ export class ExtraCommands {
     else if (command === "page_pick") guard(pageTool("pick"));
     else if (command === "page_screenshot") guard(pageTool("screenshot"));
     else if (command === "page_screenshot_full") guard(pageTool("screenshot", ["--full"]));
+    else if (/^page_devtools(:|$)/.test(command)) guard(pageDevtools(command.slice(14) || undefined));
     else if (command.startsWith("page_tool:")) guard(pageTool("tool", [command.slice(10)]));
     else if (command === "quick_look") run("mod.open", { name: "dactyl-quicklook" });
     else if (command === "leader" || command.startsWith("leader_")) this.leader(command);

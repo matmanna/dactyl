@@ -100,7 +100,7 @@ class Pane:
         self.shows = True
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
-            os.execve(sys.executable, [sys.executable, "-B", BROWSER, first], env)
+            os.execve(sys.executable, [sys.executable, "-B", BROWSER, *([first] if isinstance(first, str) else first)], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
         self.out = b""
         self.done = 0

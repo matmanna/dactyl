@@ -206,6 +206,14 @@ for (const [name, open] of [["terminal", () => menu(beside, {}, { panes: [{ pane
   await settle();
   eq(`with it hidden the ${name} menu brings it back`, [json(SETTINGS)?.layouts?.dactyl?.bar_hidden, app.closed], [false, true]);
 }
+const paneOf = (argv) => {
+  const view = withBlocks([block]);
+  app.terminals = [{ address: "t1", pid: 5, argv }];
+  return view;
+};
+eq("a shell's menu has no devtools", paneOf(["zsh"]).items().some((i) => i.label === "Toggle devtools"), false);
+await pick(paneOf(["/x/dactyl-browser", "http://localhost:3000"]), "Toggle devtools");
+eq("a browser pane's menu opens or closes them for that pane", [app.closed, app.ran], [true, [["dactyl-topbar.page_devtools:p1", undefined]]]);
 const calls = [];
 const opening = (list, answer = { argv: ["run", "clock"] }) => {
   const view = withBlocks(list);

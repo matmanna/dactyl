@@ -12,6 +12,7 @@ import { Appear, MENU } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
+import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
@@ -115,6 +116,7 @@ export default class DactylMenu extends View {
       ...(term ? [toProgram
         ? item("Use this right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
         : item("Send right-clicks to program", "terminal.right_click", { terminal: term.address, to: "program" })] : []),
+      ...(inTab && isBrowser(term) ? [{ label: "Toggle devtools", key: shortcut("dactyl-topbar.page_devtools"), go: () => run(`dactyl-topbar.page_devtools:${pane}`) }] : []),
       ...(inTab ? this.blockItems({ pane }) : []),
       ...(parent ? [item(`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
       ...(barHidden() ? [{ label: "Show the tab bar", sep: true, work: showBar }] : []),

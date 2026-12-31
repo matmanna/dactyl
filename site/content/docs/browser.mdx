@@ -88,7 +88,7 @@ a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-ope
 
 ![two tabs above the address, with the boats page open](/img/browser-tabs.webp)
 
-- one row has back, forward, reload (stop while a page loads), the address, [pick element and screenshot](#pick-an-element), and `+` for a new tab
+- one row has back, forward, reload (stop while a page loads), the address, [pick element, screenshot](#pick-an-element) and [devtools](#devtools), and `+` for a new tab
 - tabs get a row above it once there are two. a middle click closes one
 - the pane header and the window's tab show the page's title, and a spinner while a page loads
 - pages are told whether Dactyl is dark or light
@@ -106,6 +106,7 @@ a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-ope
 | <Keys>ctrl-l</Keys> or <Keys>f6</Keys> | type an address |
 | <Keys>ctrl-r</Keys> or <Keys>f5</Keys> | reload |
 | <Keys>alt-shift-c</Keys> | [pick an element](#pick-an-element) |
+| <Keys>f12</Keys> | open or close [devtools](#devtools) |
 | <Keys>ctrl-t</Keys> | new tab |
 | <Keys>ctrl-w</Keys> | close the tab, and the pane with its last one |
 | <Keys>ctrl-q</Keys> | quit, and close the pane |
@@ -117,6 +118,7 @@ a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-ope
   - <Keys>alt-left</Keys> and <Keys>alt-right</Keys> move between panes, <Keys>ctrl-pageup</Keys> and <Keys>ctrl-pagedown</Keys> between the window's tabs, so the browser has its own keys for those
   - remove them in settings > keyboard and the browser takes them as well: back, forward, previous and next tab
   - <Keys>ctrl-shift-c</Keys> copies in a terminal. removed there, it picks an element too
+  - <Keys>ctrl-shift-i</Keys> inserts a file path. removed there, it opens devtools too
 - every other key goes to the page
 
 ## pick an element
@@ -152,6 +154,32 @@ dactyl page pick | jq -r .selector
 dactyl page screenshot
 dactyl page screenshot --full -o page.png
 ```
+
+## devtools
+
+the browser's own devtools, in a pane to the right of the page: console, network, elements with styles, sources and the rest.
+
+- open them with <Keys>f12</Keys> in the page, the `</>` button in its row, `Toggle devtools` in the command palette and the pane's menus, or `dactyl page devtools` in a terminal. the same again closes them
+- they stay with the page through a reload and a new address, and change with the browser's tabs
+- they close when the page's pane does
+- a browser from before this was possible says so in the pane. a newer version of it works
+
+an agent beside the page can read the console and the requests, with devtools open or closed:
+
+```sh
+dactyl page console --errors
+dactyl page network --reload
+dactyl page network --request 5
+```
+
+- `console` prints the newest 50 messages, with the file and line each came from
+- `network` lists the requests that were recorded. `--reload` loads the page again first, so all of the page's own are. `--failed` leaves only the failed ones
+- both leave out frames that show another site. devtools have those too
+- `--request` prints one request with its headers and what the server answered
+- what the page sent reads `(hidden)`, and so do headers and parameters whose names look like credentials, such as `Cookie`, `token`, `code` or `key`. in an address the name and password are hidden too, and what follows the `#`, except a route such as `#/rooms`
+  - it goes by names, so a secret under another name, or in the path of an address, reaches the agent
+  - to see them, add `--private` to `--request`: `dactyl page network --request 5 --private`. a request without a number gets one after `--reload`
+- answers and the text of console messages are printed as they are, so a secret in one of those reaches the agent
 
 ## page tools of your own
 
@@ -224,6 +252,7 @@ dactyl block settings dev.dactyl.browser sites "github.com, example.com"
 - downloads are saved in `~/Downloads`, and the pane does not say so
 - lists from a `<select>`, date pickers and colour pickers do not show
 - right-click menus and find in page
+- in devtools: the device toolbar, and saving to a file
 - a browser pane for a session on another machine
 
 files, the environment variables and what a login copy does step by step: [the browser's readme](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md).
