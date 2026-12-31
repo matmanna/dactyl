@@ -165,7 +165,18 @@ check "and each core has its own groups" "$code"
 at_start() { python3 -I -c 'import json, sys; assert json.load(open(sys.argv[1])) == json.loads(sys.argv[2])' "$D/b/at-start" "$1"; }
 code=0; at_start '{"layout": "dactyl", "other": 1}' || code=1
 check "a window last left in another layout starts in Dactyl's" "$code"
-rm "$D/b/up"
+# left <text>: what a start makes of a shared.json with this text
+left() {
+  rm -f "$D/b/up"
+  printf '%s' "$1" >"$D/b/shared.json"
+  launch "$C" && ! grep -q Traceback "$D/run.log" && cat "$D/b/at-start"
+}
+code=0; [ "$(left '{"layout": ')" = '{"layout": ' ] && [ "$(left '[1]')" = '[1]' ] || code=1
+check "a shared.json that can not be read is left as it is" "$code"
+mv "$D/b/shared.json" "$D/b/kept.json"; ln -s kept.json "$D/b/shared.json"; chmod 600 "$D/b/kept.json"
+code=0; left '{"layout": "main"}' | grep -q dactyl && [ -L "$D/b/shared.json" ] && [ "$(find "$D/b/kept.json" -perm 600)" ] || code=1
+check "one that is a link stays one, with its permissions" "$code"
+rm "$D/b/up" "$D/b/shared.json"
 echo '{"layout": "dactyl-glass"}' >"$D/b/shared.json"
 : >"$D/b/broken"
 code=1; launch "$C" || code=0

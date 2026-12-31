@@ -72,16 +72,22 @@ fi
 # the window reads its layout from here at start. one switched to later shows the old one first
 start_in_dactyl() {
   local file="$DEMO_HOME/shared.json"
-  [ -s "$file" ] && ! grep -q '"layout": *"dactyl' "$file" || return 0
+  [ -s "$file" ] && [ -w "$file" ] && ! grep -q '"layout": *"dactyl' "$file" || return 0
   python3 -I - "$file" <<'EOF' || true
-import json, os, sys
-path = sys.argv[1]
-with open(path) as f:
-    data = json.load(f)
-data["layout"] = "dactyl"
-with open(path + ".tmp", "w") as f:
+import json, os, shutil, sys
+path = os.path.realpath(sys.argv[1])
+try:
+    with open(path) as f:
+        data = json.load(f)
+    data["layout"] = "dactyl"
+except (ValueError, TypeError):
+    sys.exit()
+# two starts at once must not write the same file
+new = f"{path}.{os.getpid()}"
+with open(new, "w") as f:
     json.dump(data, f)
-os.replace(path + ".tmp", path)
+shutil.copymode(path, new)
+os.replace(new, path)
 EOF
 }
 
