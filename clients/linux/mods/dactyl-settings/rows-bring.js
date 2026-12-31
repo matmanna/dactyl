@@ -29,7 +29,7 @@ export function bringRows(screen, add) {
     const choices = choicesOf(source);
     if (!choices.length) continue;
     const has = (kind) => choices.some((c) => c.kind === kind);
-    const notes = [has("live") && "A running session that you close in Dactyl also ends in Rex", has("plugins") && "Plugins run with your full access"].filter(Boolean);
+    const notes = [has("live") && "A running session closed here also ends in Rex", has("plugins") && "Plugins run with your full access"].filter(Boolean);
     add("about", `bring-${source.id}`, `Copy from ${source.name}`, {
       type: "pick", shown: screen.bringing === source.id ? "Copying..." : "Choose", value: undefined,
       message: notes.join(". ") || undefined,
