@@ -210,6 +210,45 @@ const { KeyCommands } = await fakeHost()("dactyl-keys.js");
 const handles = (command) => bar.includes(command) || new KeyCommands().run(command, { spawn() {}, notify() {} });
 eq("a command nobody knows is not handled", handles("nonsense"), false);
 eq("every top bar command is handled", [...new Set([...bound, ...palette])].filter((a) => !handles(a.split(".")[1])), []);
+
+// ctrl-shift-w, as the window would run it
+const host = {};
+const world = (panes, focused, tabs = [["a", "b"], ["c"]], running = []) => {
+  Object.assign(host, { ran: [], shared: {}, focused });
+  const at = tabs.flatMap((ids, i) => ids.map((id) => ({ pane: id, tab: `tab${i}`, terminal: `t-${id}`, focused: focused?.pane === id })));
+  host.panes = at.filter((p) => panes.includes(p.pane));
+  host.spaces = tabs.length ? [{ id: "s", active: true, tabs: tabs.map((_t, i) => ({ id: `tab${i}`, active: i === 0 })) }] : [];
+  host.terminals = at.map((p) => ({ address: p.terminal, state: "live", program: { shell: !running.includes(p.pane), name: "make" } }));
+};
+const others = globalThis.H;
+globalThis.H = {
+  run: (name, args) => host.ran.push([name, args]), focused: () => host.focused, panes: () => host.panes, spaces: () => host.spaces,
+  terminals: () => host.terminals, shared: (k) => host.shared[k], setShared: (k, v) => { host.shared[k] = v; }, layoutOptions: () => host.options ?? {},
+  notify: (n) => { host.said = n; }, machines: () => host.machines ?? [], exec: async (...a) => { host.execs.push(a[1].slice(2)); return { code: 0, stdout: "", stderr: "" }; },
+  appHome: () => "/app", readTextFile: async (path) => host.files?.[path] ?? null, writeTextFile: async (path, text) => { (host.files ??= {})[path] = text; return null; },
+};
+const press = (command) => new KeyCommands().run(command, { spawn() {} });
+world(["a", "b", "c"], { space: "s", tab: "tab0", pane: "a", terminal: "t-a" });
+press("close");
+eq("close takes the focused pane, not the tab", host.ran, [["pane.close", { pane: "a" }]]);
+world(["a", "b", "c"], { space: "s", tab: "tab0", pane: "a", terminal: "t-a" }, undefined, ["a"]);
+press("close");
+eq("and asks first when something runs in it", [host.ran[0][1].name, host.shared["dactyl.confirm"].title, host.shared["dactyl.confirm"].args], ["dactyl-confirm", "Close pane?", { pane: "a" }]);
+world(["a"], { space: "s", tab: "tab0", pane: "a", terminal: "t-a" }, [["a"]]);
+press("close");
+eq("a session's last pane takes the session along", host.ran, [["space.close", { id: "s", confirmed: true }]]);
+world(["a", "b"], { space: "s", tab: "tab0", pane: null, terminal: null }, [["a", "b"], []]);
+press("close");
+eq("with no pane focused it is the tab", host.ran, [["tab.close", { id: "tab0", confirmed: true }]]);
+world([], null, []);
+press("close");
+eq("with nothing open it is the window, which asks", [host.ran[0][1].name, host.shared["dactyl.confirm"].command], ["dactyl-confirm", "window.close"]);
+world(["a", "b"], { space: "s", tab: "tab0", pane: "a", terminal: "t-a" });
+press("close_tab");
+eq("ctrl-alt-w still closes the tab", host.ran[0][0], "tab.close");
+
+globalThis.H = others;
+
 eq("no key is bound twice across spellings", Object.keys(keys.global).length, new Set(Object.keys(keys.global).map((k) => k.toLowerCase())).size);
 
 // the keys.json an install leaves in an app home
@@ -237,7 +276,7 @@ const zoomKeys = ["ctrl-=", "ctrl-+", "ctrl--", "ctrl-0"];
 eq("but still gets the zoom keys", zoomKeys.map((k) => edited.global[k]), ["app.zoom_in", "app.zoom_in", "app.zoom_out", "app.zoom_reset"]);
 eq("without taking a zoom key the person bound", installed({ global: { "ctrl-shift-t": "tab.new", "ctrl-0": "tab.select:1" } }).global["ctrl-0"], "tab.select:1");
 const withTopbar = readdirSync(new URL("layout", here)).filter((f) => text(`layout/${f}`).includes("dactyl-topbar")).map((f) => f.replace(".json", ""));
-const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "dactyl-topbar.close_tab", "ctrl-alt-w": "dactyl-topbar.close_tab", "shift-f10": "dactyl-topbar.session_menu", menu: "dactyl-topbar.session_menu", "ctrl-shift-s": "dactyl-topbar.layout", "ctrl-shift-b": "dactyl-topbar.layout" };
+const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "dactyl-topbar.close", "ctrl-alt-w": "dactyl-topbar.close_tab", "shift-f10": "dactyl-topbar.session_menu", menu: "dactyl-topbar.session_menu", "ctrl-shift-s": "dactyl-topbar.layout", "ctrl-shift-b": "dactyl-topbar.layout" };
 eq("close and sidebar keys go through the top bar in dactyl layouts", withTopbar.filter((n) => JSON.stringify(keys[`layout:${n}`]) !== JSON.stringify(closers)), []);
 eq("and stay herdr-app's own elsewhere", [fresh.global["ctrl-shift-x"], fresh.global["ctrl-shift-w"]], ["pane.close", "tab.close"]);
 

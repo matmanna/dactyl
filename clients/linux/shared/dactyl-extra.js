@@ -180,6 +180,14 @@ export class ExtraCommands {
     askClose(command);
   }
 
+  // what has the keyboard, else the tab, else the window
+  closeNearest() {
+    const f = focused();
+    if (f?.pane || f?.terminal || panes().some((p) => p.focused)) this.close("pane.close");
+    else if (spaces().length) this.close("tab.close");
+    else askClose("window.close", {}, true);
+  }
+
   // the sidebar's menus, for the keyboard and the palette
   menu(kind) {
     const space = spaces().find((s) => s.active);
@@ -245,6 +253,7 @@ export class ExtraCommands {
     else if (command === "update_go") guard(this.updateGo());
     else if (command === "relaunch_idle") this.relaunchWhenIdle();
     else if (command === "relaunch_go") this.relaunchGo(cx);
+    else if (command === "close") this.closeNearest();
     else if (command === "close_pane") this.close("pane.close");
     else if (command === "close_tab") this.close("tab.close");
     else if (command === "worktrees") this.worktrees();

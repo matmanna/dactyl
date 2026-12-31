@@ -16,6 +16,7 @@ function New-Map { return New-Object "System.Collections.Generic.Dictionary[stri
 
 # EARLIER in merge.py, as "<scope> <key>" = @(values)
 $earlier = New-Map
+foreach ($name in "dactyl", "dactyl-glass", "dactyl-frost") { $earlier["layout:$name ctrl-shift-w"] = @("dactyl-topbar.close_tab") }
 
 function Read-Json($path) {
     if (-not [IO.File]::Exists($path)) { return New-Map }

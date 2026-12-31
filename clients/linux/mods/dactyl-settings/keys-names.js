@@ -29,7 +29,7 @@ const NAMES = {
     "pane.swap": "Swap panes", ...each("pane.swap", (d) => `Swap with the pane ${to(d)}`),
     ...each("pane.resize", (d) => `Resize pane ${d}`),
     "pane.resize": "Resize pane", "pane.close": "Close pane", "pane.zoom": "Zoom pane", "pane.rename": "Rename pane", "pane.focus": "Focus pane",
-    "dactyl-topbar.close_pane": "Close pane",
+    "dactyl-topbar.close": "Close pane, tab or window", "dactyl-topbar.close_pane": "Close pane",
     "dactyl-topbar.split_left": "Split left", "dactyl-topbar.split_up": "Split up",
     "dactyl-topbar.split_auto": "Split automatically",
     "dactyl-topbar.pane_next": "Focus the next pane", "dactyl-topbar.pane_prev": "Focus the previous pane",

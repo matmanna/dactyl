@@ -84,10 +84,10 @@ const zoom = m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-alt-
 eq("an added key is written", zoom.global["ctrl-alt-9"], "pane.zoom");
 eq("and the others stay", find("Zoom pane", zoom).keys, ["ctrl-shift-z", "ctrl-shift-enter", "ctrl-alt-9"]);
 eq("the row is marked changed", find("Zoom pane", zoom).changed, true);
-const tab = m.assign(fresh(), defaults, "dactyl", find("Close tab"), "ctrl-alt-8", "ctrl-shift-w");
+const tab = m.assign(fresh(), defaults, "dactyl", find("Close tab"), "ctrl-alt-8", "ctrl-alt-w");
 eq("a layout's action is written to every dactyl layout", ["dactyl", "dactyl-glass", "dactyl-frost"].map((l) => run(tab, "ctrl-alt-8", l)),
   Array(3).fill("dactyl-topbar.close_tab"));
-eq("the replaced key is gone everywhere", [run(tab, "ctrl-shift-w"), tab.global["ctrl-shift-w"]], [null, undefined]);
+eq("the replaced key is gone everywhere", [run(tab, "ctrl-alt-w"), tab.global["ctrl-alt-w"]], [null, undefined]);
 eq("the other action is named", m.owner(fresh(), "dactyl", "ctrl-shift-t", find("Zoom pane").id), "New tab");
 const moved = m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-shift-t");
 eq("moving a key leaves it on one action", [find("Zoom pane", moved).keys.includes("ctrl-shift-t"), find("New tab", moved).keys], [true, []]);

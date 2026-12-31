@@ -10,7 +10,7 @@ DEFAULTS = {"telemetry": False}
 
 # values Dactyl shipped before the current one, as {(scope, key): [value]}: homes set up before there was a
 # record of what was written are compared with these, so add the old value here when a default changes
-EARLIER = {}
+EARLIER = {(f"layout:{name}", "ctrl-shift-w"): ["dactyl-topbar.close_tab"] for name in ("dactyl", "dactyl-glass", "dactyl-frost")}
 
 
 def load(path):

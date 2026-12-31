@@ -133,7 +133,7 @@
   },
   "layout:dactyl": {
     "ctrl-shift-x": "dactyl-topbar.close_pane",
-    "ctrl-shift-w": "dactyl-topbar.close_tab",
+    "ctrl-shift-w": "dactyl-topbar.close",
     "ctrl-alt-w": "dactyl-topbar.close_tab",
     "shift-f10": "dactyl-topbar.session_menu",
     "menu": "dactyl-topbar.session_menu",
@@ -142,7 +142,7 @@
   },
   "layout:dactyl-frost": {
     "ctrl-shift-x": "dactyl-topbar.close_pane",
-    "ctrl-shift-w": "dactyl-topbar.close_tab",
+    "ctrl-shift-w": "dactyl-topbar.close",
     "ctrl-alt-w": "dactyl-topbar.close_tab",
     "shift-f10": "dactyl-topbar.session_menu",
     "menu": "dactyl-topbar.session_menu",
@@ -151,7 +151,7 @@
   },
   "layout:dactyl-glass": {
     "ctrl-shift-x": "dactyl-topbar.close_pane",
-    "ctrl-shift-w": "dactyl-topbar.close_tab",
+    "ctrl-shift-w": "dactyl-topbar.close",
     "ctrl-alt-w": "dactyl-topbar.close_tab",
     "shift-f10": "dactyl-topbar.session_menu",
     "menu": "dactyl-topbar.session_menu",
