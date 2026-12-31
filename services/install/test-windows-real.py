@@ -45,7 +45,11 @@ async function tried(view, cx) {
     while (view.typed?.() && !view.listed.has(view.typed().dir)) await cx.sleep(5);
     out.listed = Date.now() - began;
   }
-  if (ask.open) await openOutside(ask.open);
+  if (ask.open) {
+    out.asked = Date.now();
+    out.code = (await openOutside(ask.open)).code;
+    out.answered = Date.now() - out.asked;
+  }
   out.rows = view.rows().map((r) => (r.e ? r.e.title : `${r.title}: ${view.detail(r)}`));
   cx.notify();
   await herdr.writeTextFile(`${herdr.appHome()}/tried.json`, JSON.stringify(out), null);
@@ -71,14 +75,6 @@ $open = @((New-Object -ComObject Shell.Application).Windows() | Where-Object { $
 ConvertTo-Json -Compress @{ open = @($open | ForEach-Object { @{ folder = $_.Document.Folder.Self.Path; selected = @($_.Document.SelectedItems() | ForEach-Object { $_.Path }) } }) } -Depth 5
 if ($env:CLOSE_THEM) { $open | ForEach-Object { $_.Quit() } }
 exit 0
-"""
-# opens the folder of the file in $env:SHOW_FILE with the file selected, by the function windows has for that
-SELECT = r"""
-Add-Type 'using System; using System.Runtime.InteropServices; public static class Show {
-  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr ILCreateFromPathW(string path);
-  [DllImport("shell32.dll")] public static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr items, uint flags);
-}'
-"answer $([Show]::SHOpenFolderAndSelectItems([Show]::ILCreateFromPathW($env:SHOW_FILE), 0, [IntPtr]::Zero, 0))"
 """
 # whether windows has its animation effects on, asked of windows and not of the registry
 MOTION = r"""
@@ -444,16 +440,40 @@ def step(p, name):
     print(f"      {time.monotonic() - began:.0f} s", flush=True)
 
 
-def consoles():
-    """the console windows on the screen, minimized ones too"""
+def windows_of(kind):
+    """the windows of a class on the screen, minimized ones too"""
     user32 = ctypes.WinDLL("user32")
     user32.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
     user32.FindWindowExW.restype = ctypes.c_void_p
     found, window = set(), None
-    while window := user32.FindWindowExW(None, window, "ConsoleWindowClass", None):
+    while window := user32.FindWindowExW(None, window, kind, None):
         if user32.IsWindowVisible(ctypes.c_void_p(window)):
             found.add(window)
     return found
+
+
+def consoles():
+    return windows_of("ConsoleWindowClass")
+
+
+@contextlib.contextmanager
+def watched():
+    """when the first new explorer window came, and the console windows that came meanwhile, also for a moment"""
+    before, texts, seen, over = windows_of("CabinetWClass"), consoles(), {"at": None, "consoles": set()}, threading.Event()
+
+    def look():
+        while not over.wait(0.005):
+            if not seen["at"] and windows_of("CabinetWClass") - before:
+                seen["at"] = time.time()
+            seen["consoles"] |= consoles() - texts
+
+    watcher = threading.Thread(target=look, daemon=True)
+    watcher.start()
+    try:
+        yield seen
+    finally:
+        over.set()
+        watcher.join()
 
 
 def scratch(letter):
@@ -699,67 +719,58 @@ def window(p, host, new, old):
             def opened(**env):
                 return json.loads(p.powershell(OPEN, **env).strip().splitlines()[0])["open"]
 
-            def shown_by(start, folder, file=None):
+            took, flashed, unanswered = {"a file": [], "a folder": []}, set(), []
+
+            def shown_by_window(target, folder, file=None):
                 """what explorer has open once that is right, or after some seconds"""
-                start()
-                until(lambda: right(opened(), folder, file), 15, 1)
+                with watched() as came:
+                    got = p.tries("dactyl-topbar.go_dir", open=str(target))
+                    until(lambda: right(opened(), folder, file), 15, 1)
+                p.app("do", "overlay.close")
+                flashed.update(came["consoles"])
+                if got["code"]:
+                    unanswered.append(target.name)
+                if came["at"]:
+                    took["a file" if file else "a folder"].append(round(came["at"] * 1000 - got["asked"]))
                 return opened(CLOSE_THEM="1")
 
-            def through_window(target):
-                p.tries("dactyl-topbar.go_dir", open=str(target))
-                p.app("do", "overlay.close")
-
-            seen = shown_by(lambda: through_window(files / "plain.txt"), files, files / "plain.txt")
+            seen = shown_by_window(files / "plain.txt", files, files / "plain.txt")
             if right(seen, files):
                 check("a file is selected in its folder", right(seen, files, files / "plain.txt"), seen)
                 # this path has a space nowhere, so nothing puts quotes around it
                 comma = p.folder / "commas/a,b.txt"
                 comma.parent.mkdir()
                 comma.write_text("")
-                direct = shown_by(lambda: subprocess.Popen(["explorer", "/select,", str(comma)], env=p.env), comma.parent, comma)
-                note(f"explorer /select, with a comma in the name and no quotes: {'right' if right(direct, comma.parent, comma) else json.dumps(direct)}")
-                seen = shown_by(lambda: through_window(comma), comma.parent, comma)
+                seen = shown_by_window(comma, comma.parent, comma)
                 check("so is one with a comma in its name and no space in its path", right(seen, comma.parent, comma), seen)
                 comma = files / "a,b.txt"
-                seen = shown_by(lambda: through_window(comma), files, comma)
+                seen = shown_by_window(comma, files, comma)
                 check("so is one with a comma in its name", right(seen, files, comma), seen)
-                seen = shown_by(lambda: through_window(files / "f, g/h,i.txt"), files / "f, g", files / "f, g/h,i.txt")
+                seen = shown_by_window(files / "f, g/h,i.txt", files / "f, g", files / "f, g/h,i.txt")
                 check("and one with a comma and a space in its folder's", right(seen, files / "f, g", files / "f, g/h,i.txt"), seen)
-                seen = shown_by(lambda: through_window(files / "c,d"), files / "c,d")
+                seen = shown_by_window(files / "c,d", files / "c,d")
                 check("a folder with a comma is opened", right(seen, files / "c,d"), seen)
+                # each in a folder of its own that explorer never had open, with the same name
+                for name in "a,b", "a b", "it's", "50% %PATH%", "R&D", "[a] (b)", "caf\u00e9 \u65e5\u672c \u0416":
+                    file = p.folder / "names" / name / f"{name}.txt"
+                    file.parent.mkdir(parents=True)
+                    for f in "0.txt", file.name, "z.txt":
+                        (file.parent / f).write_text("")
+                    seen = shown_by_window(file, file.parent, file)
+                    check(f"a file is selected in a folder not opened before: {ascii(name)}", right(seen, file.parent, file) and len(seen) == 1, seen)
+                    seen = shown_by_window(file.parent, file.parent)
+                    check(f"and the folder is opened: {ascii(name)}", right(seen, file.parent) and len(seen) == 1, seen)
+                p.tries("dactyl-topbar.go_dir", open=str(p.folder / "names/a,b/a,b.txt"))
+                p.app("do", "overlay.close")
+                time.sleep(2)
+                p.picture("screen", "selected.png")
+                opened(CLOSE_THEM="1")
+                check("no console window came up, not even for a moment", not flashed, flashed)
+                check("windows did it each time, not the way for when that fails", not unanswered, unanswered)
+                for what, times in took.items():
+                    note(f"from the click to the window, {what}: {sorted(times)[len(times) // 2]} ms in the middle, {times} ms" if times else f"no new window was seen for {what}")
             else:
-                note(f"explorer does not tell what it shows on this machine: {json.dumps(seen)}")
-
-            def explorer(file):
-                subprocess.Popen(["explorer", "/select,", str(file)], env=p.env)
-
-            def twice(file):
-                explorer(file)
-                time.sleep(3)
-                explorer(file)
-
-            def attempt(name, start, alone=True, folder=None):
-                """starts it for a file in a folder that explorer never had open, and tells when the file was selected"""
-                file = p.folder / "select" / (folder or name) / "b.txt"
-                file.parent.mkdir(parents=True, exist_ok=True)
-                for f in "a.txt", "b.txt", "c.txt":
-                    (file.parent / f).write_text("")
-                began = time.monotonic()
-                start(file)
-                if alone:
-                    time.sleep(8)
-                    p.picture("screen", f"select-{name}.png")
-                until(lambda: right(opened(), file.parent, file), 8, 1)
-                took = time.monotonic() - began
-                seen = opened(CLOSE_THEM="1")
-                note(f"explorer, {name}: {'selected' if right(seen, file.parent, file) else 'NOT selected'} after {took:.0f} s, {len(seen)} windows")
-
-            attempt("asked-at-once", explorer, alone=False)
-            attempt("left-alone", explorer)
-            attempt("same-folder-again", explorer, folder="left-alone")
-            attempt("through-the-window", through_window)
-            attempt("started-twice", twice)
-            attempt("shell-function", lambda file: print(p.powershell(SELECT, SHOW_FILE=str(file))))
+                check("explorer opens the folder of a file", False, seen)
         with step(p, "worktrees"):
             code, said = p.run("git", "-C", p.project, "worktree", "add", "-q", "-b", "fix/login", p.root / "dactyl.worktrees/fix-login")
             check("git makes one", code == 0, said)
