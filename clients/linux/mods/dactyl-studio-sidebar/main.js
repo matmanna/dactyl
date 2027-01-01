@@ -16,7 +16,7 @@ import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { pullTab, heldPane, aimRows } from "./dactyl-pull.js";
-import { heldInto, holdInto, aimInto, whyNotInto } from "./dactyl-into.js";
+import { markedInto, heldInto, holdInto, dropInto, seenInto, aimInto, whyNotInto } from "./dactyl-into.js";
 import { move } from "./dactyl-moves.js";
 import { SLOP } from "./dactyl-tabdrag.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
@@ -78,6 +78,7 @@ export default class DactylStudioSidebar extends View {
     this.over = null;
     this.drag = new DragHold();
     this.carrying = false;
+    this.keyed = false;
     this.carryKeys = cx.focus_handle();
     this.filterAt = shared("dactyl.sidebar.filter") ?? null;
     this.filtering = false;
@@ -225,23 +226,38 @@ export default class DactylStudioSidebar extends View {
   }
 
   // a tab pressed here is on its way to another session, or to another place in its own
-  carry(e) {
+  carry(e, cx) {
     const p = this.pressed;
     if (this.carrying || p?.kind !== "tab" || Math.hypot(e.position.x - p.at.x, e.position.y - p.at.y) < SLOP) return;
     this.carrying = true;
-    // escape only reaches the sidebar while it has the keyboard
-    this.carryKeys.focus();
     holdInto({ tab: p.id, home: p.group, over: null });
+    cx.notify();
   }
 
-  putDown(drop, keys = true) {
+  // after a draw: a marked session has been seen, and only over one does the sidebar need the keyboard, for escape
+  drawn() {
+    const late = this.into?.over && seenInto(this.into.over);
+    if (late) move(late);
+    const keys = this.carrying && Boolean(heldInto()?.over);
+    if (keys === this.keyed) return;
+    this.keyed = keys;
+    if (keys) this.carryKeys.focus();
+    else this.giveBack();
+  }
+
+  giveBack() {
+    const pane = focused()?.pane;
+    if (pane) run("pane.focus", { pane });
+  }
+
+  putDown(at, keys = true) {
     if (!this.carrying) return;
     this.carrying = false;
-    const held = heldInto();
-    holdInto(null);
-    const pane = keys && focused()?.pane;
-    if (pane) run("pane.focus", { pane });
-    if (drop && held?.over) move({ tab: held.tab, into: held.over });
+    const from = this.pressed?.at;
+    const into = at && from ? dropInto(Math.hypot(at.x - from.x, at.y - from.y)) : holdInto(null);
+    if (keys && this.keyed) this.giveBack();
+    this.keyed = false;
+    if (into) move(into);
   }
 
   menu(kind, target) {
@@ -410,7 +426,9 @@ export default class DactylStudioSidebar extends View {
       cx.timer.after(30, () => this.filter.focus());
     }
     this.tellBar();
-    this.into = heldInto();
+    this.into = markedInto();
+    const over = this.into?.over;
+    if ((over && this.into.seen !== over) || this.keyed !== (this.carrying && Boolean(over))) cx.timer.after(0, () => this.drawn());
     const needle = this.needle();
     const list = eachOnce(spaces()).filter((s) => matchesFilter(s, needle));
     const allPanes = panes();
@@ -538,20 +556,20 @@ export default class DactylStudioSidebar extends View {
     const panel = v_flex().id("dactyl-studio").relative().size_full().pt(lights || controls ? 44 : 10).px(12).pb(12).gap(0)
       .on_window_mouse_move((e, cx) => {
         const taken = e.pressed_button === "left" && this.pressed?.kind === "tab" && pullTab(this.pressed, e);
-        if (taken || e.pressed_button !== "left") { this.putDown(false, !taken); this.letGo(cx); } else this.carry(e);
+        if (taken || e.pressed_button !== "left") { this.putDown(null, !taken); this.letGo(cx); } else this.carry(e, cx);
       })
       // nothing is inside a zero sized box, so every press in the window reaches it
       .child(div().id("studio-presses").absolute().size(0).track_focus(this.carryKeys)
         .on_key_down((e, cx) => {
           if (e.key !== "escape" || !this.carrying) return;
           cx.stop_propagation();
-          this.putDown(false);
+          this.putDown(null);
           this.letGo(cx);
         })
         .on_mouse_down_out((_e, cx) => this.drag.press(cx))
-        .on_window_mouse_up("left", (_e, cx) => {
+        .on_window_mouse_up("left", (e, cx) => {
           this.drag.release(cx);
-          this.putDown(true);
+          this.putDown(e.position);
           // the row under the pointer has its turn first
           const was = this.pressed;
           if (was) cx.timer.after(0, (cx) => { if (this.pressed === was) this.letGo(cx); });

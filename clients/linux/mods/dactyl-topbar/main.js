@@ -32,7 +32,7 @@ import { Drops } from "./dactyl-drops.js";
 import { transfer, watchTransfers } from "./dactyl-transfers.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { pullTab, heldPane, holdPane, aimBar } from "./dactyl-pull.js";
-import { heldInto, holdInto } from "./dactyl-into.js";
+import { heldInto, holdInto, dropInto } from "./dactyl-into.js";
 import { move } from "./dactyl-moves.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
@@ -223,7 +223,7 @@ export default class DactylTopbar extends View {
     if (this.tabDrag.id === null) return;
     const was = this.tabDrag.on;
     const space = spaces().find((s) => s.active);
-    const into = was && heldInto()?.over ? { tab: this.tabDrag.id, into: heldInto().over } : null;
+    const into = was ? dropInto() : null;
     const to = this.tabDrag.drop(space?.id, space?.tabs ?? []);
     if (was) this.endTabDrag();
     if (into) move(into);

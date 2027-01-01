@@ -1,14 +1,37 @@
 // a tab or a pane held over the sidebar's sessions, to go into one of them
 import { spaces, panes, shared, setShared } from "herdr";
-import { away, whyNotTab } from "./dactyl-pull.js";
+import { whyNotTab } from "./dactyl-pull.js";
+import { serverIdOf } from "./dactyl-rexhost.js";
 
 const HELD = "dactyl.into";
+const FAR = 24;
 export const SAME = "It is in that session already";
 
-// { tab or pane, home, over }. who holds it says what and from which session, and the sidebar says which one it is over
-export const heldInto = () => shared(HELD) ?? null;
+// { tab or pane, home, over, seen, dropped }. the holder sets what and its home, the sidebar what it is over and has drawn as the target
+export const markedInto = () => shared(HELD) ?? null;
+export const heldInto = () => (markedInto()?.dropped ? null : markedInto());
 export function holdInto(next) {
   if (JSON.stringify(heldInto()) !== JSON.stringify(next)) setShared(HELD, next);
+}
+
+const jobOf = ({ tab, pane, over }) => (tab ? { tab, into: over } : { pane, into: over });
+
+// what a release does: the move, or null. a session not drawn as the target yet gets it once it is, unless the pointer hardly moved
+export function dropInto(moved = FAR) {
+  const held = heldInto();
+  const ready = Boolean(held?.over) && held.seen === held.over;
+  if (held?.over && !ready && moved >= FAR) setShared(HELD, { ...held, dropped: true });
+  else holdInto(null);
+  return ready ? jobOf(held) : null;
+}
+
+// the sidebar has drawn a session as the target. returns the move that waited for it
+export function seenInto(over) {
+  const held = markedInto();
+  if (!held || held.over !== over) return null;
+  if (!held.dropped) holdInto({ ...held, seen: over });
+  else setShared(HELD, null);
+  return held.dropped ? jobOf(held) : null;
 }
 
 const tabOf = ({ tab, pane }, all) => tab ?? all.find((p) => p.pane === pane)?.tab;
@@ -20,41 +43,50 @@ export function wholeTab(it, all = panes()) {
   return it.tab || all.filter((p) => p.tab === tab).length === 1 ? tab : null;
 }
 
+const closed = (it) => ("tab" in it ? (it.tab ? "That tab is closed" : "No tab is open") : it.pane ? "That pane is closed" : "No pane is in view");
+
 // why it cannot leave its session, whichever it would go to
-function whyStays(it, all, home) {
-  if (!home) return it.tab ? "That tab is closed" : "That pane is closed";
-  if (away(home)) return "Only sessions on this computer can give and take tabs";
+function whyStays(it, all) {
   const whole = wholeTab(it, all);
   if (!whole) return whyNotTab(it.pane);
   return all.some((p) => p.tab === whole && p.terminal) ? null : "Only tabs with a terminal can move to another session";
 }
 
+const LATER = { machine: "This does not work on another machine yet", rex: "This does not work in Rex sessions yet" };
+
 function whyNotThere(there, home) {
   if (!there) return "That session is closed";
-  if (away(there)) return "Only sessions on this computer can give and take tabs";
-  return there.id === home.id ? SAME : null;
+  if (there.id === home.id) return SAME;
+  const [from, to] = [home, there].map((s) => ({ machine: s.machine || "", rex: serverIdOf(s) || "" }));
+  if (from.machine !== to.machine) return "Programs cannot move between machines";
+  if (from.rex !== to.rex) return from.rex && to.rex ? "Programs cannot move between Rex servers" : "Programs cannot move between Rex and Dactyl";
+  return from.rex ? LATER.rex : from.machine ? LATER.machine : null;
 }
 
 // why a tab or a pane cannot go into a session, or null
 export function whyNotInto(it, into) {
   const all = panes(), list = spaces();
   const home = homeIn(list, tabOf(it, all));
-  return whyStays(it, all, home) ?? whyNotThere(list.find((s) => s.id === into), home);
+  return home ? whyNotThere(list.find((s) => s.id === into), home) ?? whyStays(it, all) : closed(it);
 }
 
 // the sessions it can go into
 export function takers(it) {
   const all = panes(), list = spaces();
   const home = homeIn(list, tabOf(it, all));
-  if (!home || list.length < 2 || whyStays(it, all, home)) return [];
-  return list.filter((s, i) => list.findIndex((x) => x.id === s.id) === i && !whyNotThere(s, home));
+  if (!home) return [];
+  const open = list.filter((s, i) => list.findIndex((x) => x.id === s.id) === i && !whyNotThere(s, home));
+  return open.length && !whyStays(it, all) ? open : [];
 }
 
 // why there is nowhere to go
 export function whyNowhere(it) {
   const all = panes(), list = spaces();
   const home = homeIn(list, tabOf(it, all));
-  return whyStays(it, all, home) ?? list.map((s) => whyNotThere(s, home)).find((why) => why && why !== SAME) ?? "There is no other session";
+  if (!home) return closed(it);
+  const why = list.map((s) => whyNotThere(s, home)).filter((x) => x !== SAME);
+  if (!why.length) return "There is no other session";
+  return why.includes(null) ? whyStays(it, all) : why.find((x) => Object.values(LATER).includes(x)) ?? why[0];
 }
 
 // e is a move of the pointer measured against a session's rows. view is where the list shows, in window pixels
@@ -64,6 +96,6 @@ export function aimInto(id, e, view) {
   if (e.pressed_button !== "left") return holdInto(null);
   const { x, y } = e.local_position;
   const shown = !view || (e.position.y >= view.y && e.position.y < view.y + view.height);
-  if (shown && held.home !== id && x >= 0 && y >= 0 && x < e.bounds.width && y < e.bounds.height) holdInto({ ...held, over: id });
-  else if (held.over === id) holdInto({ ...held, over: null });
+  const on = shown && held.home !== id && x >= 0 && y >= 0 && x < e.bounds.width && y < e.bounds.height;
+  if (on !== (held.over === id)) holdInto({ ...held, over: on ? id : null, seen: null });
 }
