@@ -304,11 +304,11 @@ eq("or in one where an agent runs", shown().name, "api");
 
 reset([herdr]);
 page = await start();
-answers = { "herdr.keys": { state: "failed", message: "keys.json is not readable" } };
+answers = { "herdr.keys": { state: "failed", message: "Could not be copied" } };
 await press(page, "enter");
 await pass(1000);
 let said = text(page.render(cx));
-eq("a failure stays on the page with its reason", [page.step, ...["Shortcuts: keys.json is not readable", "Try again", "Continue"].map((x) => said.includes(x))], ["bring", true, true, true]);
+eq("a failure stays on the page with its reason", [page.step, ...["Shortcuts: could not be copied", "Try again", "Continue"].map((x) => said.includes(x))], ["bring", true, true, true]);
 applied = []; answers = {};
 page.bring(cx);
 await pass(1000);
@@ -321,6 +321,19 @@ said = text(page.render(cx));
 check("space takes the tick away", said.includes("Nothing chosen"), said);
 await press(page, "tab", "enter");
 eq("Choose opens the items", page.step, "from-herdr");
+const clickBack = () => walk(page.render(cx)).find((n) => n.calls.some((c) => c[0] === "id" && c[1] === "welcome-back"))?.calls.find((c) => c[0] === "on_click")[1](null, cx);
+clickBack();
+await pass(300);
+eq("its back button goes back", page.step, "bring");
+check("the first page has none", clickBack() === undefined && !text(page.render(cx)).includes("Back"));
+page.go("look", cx);
+await pass(300);
+eq("the look has one, once", text(page.render(cx)).filter((x) => x === "Back").length, 1);
+clickBack();
+await pass(300);
+page.go("from-herdr", cx);
+await pass(300);
+page.at = null;
 await press(page, "tab", "space", "escape", "enter");
 await pass(600);
 eq("only what is ticked is copied", applied, ["herdr.sessions"]);
@@ -386,6 +399,52 @@ page.handle = { focus() { taken++; }, is_focused: () => true };
 page.render(cx);
 await pass(300);
 check("an opening that ends before the page is drawn hands over the keyboard", taken > 0);
+
+// asked for again, as the command palette does
+{
+  const props = globalThis.H.props;
+  const films = () => ran.filter((r) => r[0] === "overlay" && r[1] === "dactyl-opening").length;
+  const ask = async () => {
+    globalThis.H.props = () => ({ overlay: "o2" });
+    new Welcome().init({}, cx);
+    globalThis.H.props = props;
+    await pass(200);
+  };
+  reset();
+  newSpace("site");
+  await ask();
+  eq("Welcome in the palette plays the opening and opens the page", [films(), spacesNow()], [1, [["site", ["terminal", WELCOME]]]]);
+  await ask();
+  eq("asking twice plays one opening", films(), 1);
+
+  reset([herdr]);
+  page = await start();
+  page.go("look", cx);
+  await pass(300);
+  await ask();
+  page.render(cx);
+  await pass(100);
+  eq("a page that is open goes back to the step with the icon", [films(), page.step, world.shared["dactyl.welcome.icon"]?.size > 0], [1, "bring", true]);
+  const first = world.shared["dactyl.opening"].at;
+  world.shared["dactyl.opening"] = world.shared["dactyl.welcome.icon"] = null;
+  await ask();
+  page.render(cx);
+  await pass(100);
+  eq("every opening hears where the icon is", [world.shared["dactyl.opening"].at > first, world.shared["dactyl.welcome.icon"]?.size > 0], [true, true]);
+
+  reset([herdr]);
+  page = await start();
+  page.go("look", cx);
+  await ask();
+  await pass(300);
+  page.render(cx);
+  eq("asked while the page turns, it goes back after", page.step, "bring");
+
+  reset([], { options: { reduce_motion: "on" } });
+  newSpace("site");
+  await ask();
+  eq("reduce motion: the page opens without it", [films(), spacesNow()], [0, [["site", ["terminal", WELCOME]]]]);
+}
 
 reset([], { overlays: ["dactyl-palette"] });
 page = await start();

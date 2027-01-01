@@ -12,6 +12,9 @@ DEFAULTS = {"telemetry": False}
 # record of what was written are compared with these, so add the old value here when a default changes
 EARLIER = {(f"layout:{name}", "ctrl-shift-w"): ["dactyl-topbar.close_tab"] for name in ("dactyl", "dactyl-glass", "dactyl-frost")}
 
+# shortcuts herdr-app has that Dactyl does not: these lead to the window's own layouts, and back only with another press
+DROPPED = {("global", "ctrl-shift-l"): "layout.switch", ("global", "cmd-shift-l"): "layout.switch"}
+
 
 def load(path):
     if not os.path.exists(path):
@@ -51,6 +54,23 @@ def herdr_defaults():
     # the macos file opens Dactyl's settings, palette, switcher and shortcuts where herdr-app's own opens its
     name = "herdr-keys.macos.json" if sys.platform == "darwin" else "herdr-keys.json"
     return load(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
+
+
+def kept(herdr):
+    return {scope: {k: v for k, v in binds.items() if DROPPED.get((scope, k)) != v} for scope, binds in herdr.items()}
+
+
+def drop(keys, record):
+    """once for each home, as what the person binds after that is theirs: null in the record says it was done"""
+    if record is None:
+        return
+    for (scope, key), value in DROPPED.items():
+        done = record.setdefault(scope, {})
+        if key in done and done[key] is None:
+            continue
+        if keys.get(scope, {}).get(key) == value:
+            del keys[scope][key]
+        done[key] = None
 
 
 def seeds(keys, herdr):
@@ -162,12 +182,13 @@ def main(src, home, own):
     if record is None:
         print("could not read " + shipped + ", so only missing shortcuts were added")
     ours = load(os.path.join(src, "keys.json"))
-    written = merge_keys(keys, ours, herdr_defaults(), record)
+    herdr = kept(herdr_defaults())
+    drop(keys, record)
+    written = merge_keys(keys, ours, herdr, record)
     save(os.path.join(home, "keys.json"), keys)
     os.makedirs(os.path.dirname(shipped), exist_ok=True)
     save(shipped, written)
     # what the keyboard settings compare with and reset to
-    herdr = herdr_defaults()
     save(os.path.join(home, "dactyl", "keys-default.json"),
          {scope: {**herdr.get(scope, {}), **ours.get(scope, {})} for scope in {**herdr, **ours}})
 

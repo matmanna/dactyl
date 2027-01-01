@@ -33,6 +33,7 @@ export default class DactylFiles extends View {
     const handle = cx.focus_handle();
     handle.focus();
     this.stops = new Stops(cx, handle, this.target ? this.to : null);
+    if (this.target) this.to.focus();
     this.overlay = props()?.overlay;
     if (checking()) return;
     popupOpened("dactyl-files", this.overlay);

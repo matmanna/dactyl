@@ -19,6 +19,7 @@ export const TILES = {
   "crush": ["#8658F2", "#FFFFFF"],
   "cursor": ["#16171A", "#FFFFFF"],
   "d2": ["#4A6FF3", "#FFFFFF"],
+  "dactyl": ["#6C93FF", "#FFFFFF"],
   "dart": ["#0175C2", "#FFFFFF"],
   "database": ["#0E9F8E", "#FFFFFF"],
   "datadog": ["#632CA6", "#FFFFFF"],

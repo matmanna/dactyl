@@ -5,6 +5,7 @@ import {
   layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
   notify, checking, agents, updates,
 } from "herdr";
+import { WELCOME } from "./dactyl-welcome.js";
 import { newField, field } from "./dactyl-field.js";
 import { ListBar } from "./dactyl-scrollbar.js";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
@@ -221,8 +222,11 @@ function idle() {
 
 function placeEntries(list) {
   const all = panes().map(asBlock);
+  // the welcome page has its command, which also plays the opening
+  const page = (tab) => all.some((p) => p.tab === tab.id && p.mod === WELCOME) && all.every((p) => p.tab !== tab.id || p.mod === WELCOME);
   for (const s of eachOnce(spaces())) {
-    const tabs = s.tabs ?? [];
+    const tabs = (s.tabs ?? []).filter((t) => !page(t));
+    if (!tabs.length && s.tabs?.length) continue;
     const words = [s.branch, folderName(s.folder), s.machine];
     const shown = tabs.find((t) => t.active) ?? tabs[0];
     const lead = (tab) => {
@@ -241,7 +245,7 @@ function placeEntries(list) {
     for (const t of tabs) {
       const { mine, pane } = lead(t);
       const go = [["space.select", { id: s.id }], ["tab.select", { id: t.id }]];
-      if (tabs.length > 1) {
+      if (s.tabs.length > 1) {
         list.push({
           id: `tab:${t.id}`, scope: "place", group: "Sessions", title: `${s.name || "session"} / ${t.name || "tab"}`,
           where: "Tabs", topics: [], words: describe(mine),

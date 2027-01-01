@@ -83,7 +83,7 @@ export const COMMANDS = [
   ["app.zoom_reset", {}, "Reset zoom", "app", ["size"], ""],
   ["app.restart", {}, "Restart Dactyl", "app", ["resume"], "window"],
   ["mod.open", { name: "dactyl-whats-new" }, "What's new", "app", ["update"], "release notes, changes, changelog"],
-  ["mod.open", { name: "dactyl-welcome" }, "Welcome: look and layout", "app", [], "intro, onboarding, customize, sidebar, tab bar"],
+  ["mod.open", { name: "dactyl-welcome" }, "Welcome", "app", [], "intro, look and layout, onboarding, customize, sidebar, tab bar"],
   ["mod.open", { name: "dactyl-device-switcher" }, "Switch session or machine", "machines", ["machine", "session"], ""],
   ["mod.open", { name: "machine-add" }, "Add a machine", "machines", ["machine"], "add remote host, connect"],
   ["mod.open", { name: "dactyl-pane-menu" }, "Pane menu", "pane", [], ""],

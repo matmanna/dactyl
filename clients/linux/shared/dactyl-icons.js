@@ -27,6 +27,7 @@ export const KEY_TO_TILE = {
   gemini: "gemini", cursor: "cursor", agent: "cursor", "cursor-agent": "cursor", amp: "amp",
   copilot: "copilot", goose: "goose", kiro: "kiro", grok: "grok", ollama: "ollama",
   droid: "droid", devin: "devin", junie: "junie", bob: "bob", omp: "omp",
+  [WELCOME]: "dactyl",
 
   shell: "shell", nvim: "neovim", vim: "vim", vi: "vim", hx: "helix", emacs: "emacs",
   emacsclient: "emacs", micro: "micro", kak: "kakoune", htop: "htop", btop: "btop", k9s: "k9s",
@@ -99,7 +100,7 @@ const BLOCK = { key: "dactyl-block", icon: `${BASE}/marks/lua-block.svg`, tint: 
 
 const WEB = { key: "dactyl-browser", icon: `${BASE}/marks/web-page.svg`, tint: true, tile: "#0F8B8D", color: "#FFFFFF" };
 
-const PAGE = { key: WELCOME, name: "Welcome", icon: "mods/dactyl-welcome/mark.svg", tint: true, tile: "#4F74FF", color: "#FFFFFF" };
+const PAGE = { key: WELCOME, name: "Welcome", icon: "mods/dactyl-welcome/mark.svg", tint: true, tile: "#6C93FF", color: "#FFFFFF" };
 
 // for a moment the window draws a new pane as a shell, before it knows the terminal
 function startingTitle(pane) {
