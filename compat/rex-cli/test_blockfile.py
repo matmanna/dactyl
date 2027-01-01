@@ -12,8 +12,9 @@ import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, HERE + "/../rex-lua"]
 import blockfile
+import rexlayout
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" %s></svg>'
 GRID = {"part": "grid", "id": "g", "states": [{"id": "ok"}], "items": [{"name": "a", "file": "a.png"}]}
@@ -84,6 +85,10 @@ class Files(unittest.TestCase):
     def test_control_characters_go(self):
         block, _ = blockfile.check({"title": "a\x1b[31mb\u202ec", "parts": [{"part": "text", "text": "1\r\n2"}]})
         self.assertEqual((block["title"], block["parts"][0]["text"]), ("a[31mbc", "1\n2"))
+        self.assertEqual(blockfile.plain("a\U000e0041\U000e007fb\u200b\u2060\ufeff\u00adc\u3164"), "abc")
+        self.assertEqual(blockfile.plain("x" + "\u200d\u200c\ufe0f" * 9 + "y"), "x\u200dy")
+        for text in ("\U0001f469\u200d\U0001f4bb", "\u2764\ufe0f\u200d\U0001f525", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\u0915\u094d\u200d\u0937", "1\ufe0f\u20e3"):
+            self.assertEqual(blockfile.plain(text), text)
 
     def test_files_that_cannot_be_read(self):
         os.mkfifo(self.dir + "/pipe.block.json")
@@ -113,8 +118,8 @@ class Files(unittest.TestCase):
         self.assertEqual(blockfile.picture(self.write("s.svg", SVG % b'viewBox="0 0 24 12"'), into)["size"], [24, 12])
         self.assertTrue(blockfile.picture(self.write("h.png", png(4000, 3000)), into)["heavy"])
         for name, data, why in [("big.png", png(20000, 20000), "Too large to show"), ("t.png", b"text", "Not a picture"), ("t.txt", b"text", "Not a picture")]:
-            self.assertEqual(blockfile.picture(self.write(name, data), into), {"missing": why})
-        self.assertEqual(blockfile.picture(self.dir + "/none.png", into), {"missing": "No such file"})
+            self.assertEqual(blockfile.picture(self.write(name, data), into)["missing"], why)
+        self.assertEqual(blockfile.picture(self.dir + "/none.png", into), {"missing": "No such file", "again": True})
 
     def test_command(self):
         good = self.write("good.block.json", {"title": "Good", "parts": [{**GRID, "items": [{"name": "a", "file": "none.png"}]}]})
@@ -199,7 +204,9 @@ class Files(unittest.TestCase):
             (SVG % b'width="900in" height="900in"', "Too large to show"),
             (SVG % b"", "Has no width and height"), (b"<svg " * 50000, "Not a picture"), (b"<html/>", "Not a picture"),
             (SVG.replace(b"></svg>", b">" + b"".join(b'<g id="a%d"><use href="#a%d"/><use href="#a%d"/></g>' % (i, i - 1, i - 1) for i in range(1, 40)) + b'<use href="#a39"/></svg>') % b'width="9" height="9"', "Too much to draw"),
-            (b'<!DOCTYPE svg [<!ENTITY a "b">]>' + SVG % b'width="9" height="9"', "Holds XML entities"),
+            (b'<!DOCTYPE svg [<!ENTITY a "b">]>' + SVG % b'width="9" height="9"', None),
+            (b'<!DOCTYPE svg [<!ENTITY a "b">]>' + SVG.replace(b"></svg>", b"><text>&a;</text></svg>") % b'width="9" height="9"', "Uses XML entities"),
+            (b'<!DOCTYPE svg [<!ENTITY a "b"><!ENTITY c "&a;&a;">]>' + SVG % b'width="9" height="9"', "Uses XML entities"),
         ]:
             self.assertEqual(why("a.svg", data), said, data[:80])
         for size, found in [(b'width="1in" height="2cm"', [96, 75.59]), (b'width="50%" viewBox="0 0 200 100"', [100, 100]), (b'viewBox="0,0,7,8"', [7, 8])]:
@@ -212,9 +219,83 @@ class Files(unittest.TestCase):
         webp = b"RIFF\0\0\0\0WEBPVP8X" + struct.pack("<I", 10) + b"\x02\0\0\0" + (999).to_bytes(3, "little") * 2
         self.assertIsNone(why("still.webp", webp + b"ANMF\x02\0\0\0xx" * 2))
         self.assertEqual(why("film.webp", webp + b"ANMF\x02\0\0\0xx" * 60), "Too large to show")
-        block = {"parts": [{"part": "picture", "file": self.write("big.png", png(5000, 4000))} for _ in range(4)]}
+        block = {"parts": [{"part": "picture", "file": self.write(f"big{i}.png", png(5000, 4000))} for i in (0, 0, 1, 2, 3)]}
+        blockfile.pictures(block, self.dir, None)
+        self.assertEqual(["src" in p["picture"] for p in block["parts"]], [True, True, True, False, False])
+        films = [{"file": self.write(f"{i}.gif", gif + frame * 20 + b";" * (i + 1))} for i in range(4)]
+        block = {"parts": [{"part": "picture", **f} for f in films]}
         blockfile.pictures(block, self.dir, None)
         self.assertEqual(["src" in p["picture"] for p in block["parts"]], [True, True, False, False])
+        drawings = [{"name": str(i), "file": self.write(f"g{i}.png", png(2990, 3000) + b"x" * i)} for i in range(20)]
+        block = {"parts": [{"part": "grid", "items": [dict(d) for d in drawings]}, {"part": "grid", "items": [dict(d) for d in drawings[:3]]}]}
+        blockfile.pictures(block, self.dir, None)
+        self.assertEqual([sum("src" in i["picture"] for i in p["items"]) for p in block["parts"]], [16, 3])
+
+    def test_layers_of_an_svg(self):
+        def why(body, size=b'width="200" height="200"', more=b""):
+            return blockfile.picture(self.write("l.svg", SVG.replace(b"></svg>", b">" + body + b"</svg>") % size), None).get("missing")
+        gradient = b'<defs><linearGradient id="a"><stop/></linearGradient><linearGradient id="b" href="#a"/></defs><path fill="url(#b)" stroke="url(#a)"/>'
+        clip = b'<defs><clipPath id="c"><path/></clipPath><mask id="m"><path fill="#fff"/></mask></defs><g clip-path="url(#c)"><g mask="url(#m)"><path opacity=".5"/></g></g>'
+        shadow = b'<filter id="f"><feOffset/><feGaussianBlur stdDeviation="4"/><feBlend/></filter><g filter="url(#f)"><path/></g>'
+        for body in (gradient, clip, shadow, gradient + clip + shadow, b"<style>.a{fill:#fff;opacity:.5}</style><path class='a'/>", b'<marker id="m"><path/></marker><path marker-end="url(#m)"/>', b'<path style="marker:none;marker-mid:none" marker-mid="none"/>',
+                     b'<g style="opacity: 1;filter: none;mask:none" filter="none">' * 30 + b"</g>" * 30):
+            self.assertIsNone(why(body, b'width="512" height="512"'), body)
+        nested = b"".join(b'<mask id="m%d"><path fill="#fff" mask="url(#m%d)"/></mask>' % (i, i + 1) for i in range(90)) + b'<path mask="url(#m0)"/>'
+        twice = b"".join(b'<mask id="m%d"><path mask="url(#m%d)"/><path mask="url(#m%d)"/></mask>' % (i, i + 1, i + 1) for i in range(20)) + b'<path mask="url(#m0)"/>'
+        for body, said in [
+            (b"<style>.a{mask:url(#m)}</style>", "Its style sheet uses url()"), (b"<style><![CDATA[.a{mask:URL (#m)}]]></style>", "Its style sheet uses url()"),
+            (b"<style>.a{mask:u\\72l(#m)}</style>", "Its style sheet uses url()"), (b"<style>@import 'a.css';</style>", "Its style sheet uses url()"),
+            (nested, "Too much to draw"), (twice, "Too much to draw"), (b'<path opacity=".5"/>' * 1100, "Too much to draw"), (b'<g style="opacity/* */: .5">' * 100 + b"</g>" * 100, "Too much to draw"),
+            (b'<g style="filter: blur(4px)">' * 9 + b"</g>" * 9, "Too much to draw"), (b'<mask id="m"><path/></mask>' + b'<g style="mask: url( \'#m\' )">' * 9 + b"</g>" * 9, "Too much to draw"), (b'<g style="opacity:.5">' * 100 + b"</g>" * 100, "Too much to draw"),
+            (b'<g marker-mid="url(#m)"/>', "Too much to draw"), (b'<g style="fill:red;marker: URL(#m)"/>', "Too much to draw"), (b'<marker id="m">' + b"<path/>" * 200 + b'</marker><g marker-end="url(#m)">' + b"<path/>" * 200 + b"</g>", "Too much to draw"),
+            (b'<pattern id="p"><path/></pattern><path fill="url(#p)"/>', "Too much to draw"), (b"<filter><feTurbulence/></filter>", "Too much to draw"), (b'<image href="a.png"/>', "Holds another picture"),
+        ]:
+            self.assertEqual(why(body, b'width="400" height="400"'), said, body[:80])
+        self.assertEqual(why(clip, b'width="3000" height="3000"'), "Too much to draw")
+
+    def test_a_picture_that_is_cut_off(self):
+        whole = b"GIF89a" + struct.pack("<HHBBB", 9, 9, 0x80, 0, 0) + b"\0" * 6 + b"\x2c" + struct.pack("<HHHHB", 0, 0, 9, 9, 0) + b"\x02\x02\x4c\x01\x00;"
+        webp = b"RIFF\0\0\0\0WEBPVP8X" + struct.pack("<I", 10) + b"\x02\0\0\0" + (9).to_bytes(3, "little") * 2 + b"ANMF\x02\0\0\0xx" * 2
+        for name, data in (("a.gif", whole), ("a.webp", webp), ("a.png", png(9, 9)), ("a.svg", SVG % b'width="9" height="9"')):
+            self.assertNotIn("missing", blockfile.picture(self.write(name, data), None))
+            for end in range(len(data)):
+                found = blockfile.picture(self.write(name, data[:end]), None)
+                self.assertTrue("size" in found or found.get("again"), (name, end, found))
+        path = self.write("a.block.json", {"title": "A", "parts": [{"part": "picture", "file": "t.gif"}]})
+        self.write("t.gif", whole[:10])
+        ran = self.rex("block", "check", path)
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "1 of its pictures cannot be shown"), ran.stderr)
+
+    def test_two_open_files_of_one_name(self):
+        def tab(name, *files):
+            return {"id": name, "root": {"children": [{"id": f"{name}{i}", "content": {"mod": blockfile.MOD, "props": {"file": f}}} for i, f in enumerate(files)]}}
+        tabs = [tab("a", "/x/review.block.json"), tab("b", "/y/review.block.json"), tab("c", "/z/review.block.json"), tab("d", "/z/one.block.json"), tab("e")]
+        world = mock.Mock(doc_tabs={t["id"]: t for t in tabs}, doc_spaces={"s": {"tabs": tabs[:2]}, "o": {"tabs": [tabs[2], tabs[4]]}, "r": {"tabs": [tabs[3]]}})
+
+        class Fail(Exception):
+            def __init__(self, _code, text):
+                super().__init__(text)
+
+        def near(name, here):
+            cli = mock.Mock(env_block=lambda *_: here and {"window": {"raw": here}}, Fail=Fail, shown=str)
+            return blockfile.named_pane(cli, mock.Mock(world=world), name)
+        self.assertEqual([near("review", t) for t in ("a", "b", "c", "e")], ["a0", "b0", "c0", "c0"])
+        self.assertEqual((near("one", "a"), near("one", None), near("none", "a"), near("/y/review.block.json", "a"), near("c0", "a")), ("d0", "d0", None, "b0", "c0"))
+        for here in ("d", None):
+            with self.assertRaises(Fail) as failed:
+                near("review", here)
+            self.assertTrue(all(p in str(failed.exception) for p in ("a0", "b0", "c0", "/y/review.block.json")))
+
+    def test_answers_that_cannot_be_saved(self):
+        good = self.write("good.block.json", {"title": "Good", "parts": []})
+        self.write("full", b"")
+        self.env["XDG_STATE_HOME"] = self.dir + "/full"
+        for more in ((), ("--json",)):
+            ran = self.rex("block", "check", good, *more)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIs(json.loads(ran.stdout)["saves"], False)
+        with mock.patch.dict(os.environ, self.env), blockfile.alone(good):
+            pass
 
     def test_links_to_pictures(self):
         into = self.dir + "/x/dactyl/pictures"
@@ -255,17 +336,29 @@ class Files(unittest.TestCase):
                 return "agent"
 
             def app_do(self, name, args):
+                if name == "pane.rename" and not window.setdefault("late", []):
+                    window["late"].append(name)
+                    raise Fail(1, "no such pane")
                 window["ran"].append(name)
-                if name == "pane.split":
-                    time.sleep(0.2)
-                    pane = f"p{len(window['panes'])}"
-                    window["panes"][pane] = args["props"]["file"]
-                    window["focused"] = pane
-                    return {"pane": pane}
                 if name == "pane.focus":
                     window["focused"] = args["pane"]
+                if name == "pane.split":
+                    window["panes"]["split"] = args["props"]["file"]
+                    window["focused"] = "split"
+                    return {"pane": "split"}
 
-        cli = mock.Mock(pick_block=lambda *_: None, emit=lambda *_: None, emit_json=lambda *_: None, shown=str)
+            def relayout(self, change):
+                if window.get("closed"):
+                    raise Fail(1, "no")
+                change(window["doc"])
+                time.sleep(0.2)
+                window["panes"] = {n["id"]: n["content"]["props"]["file"] for n in window["doc"]["spaces"][0]["tabs"][0]["root"]["children"][1:]}
+
+        class Fail(Exception):
+            pass
+
+        window["doc"] = {"spaces": [{"id": "s", "tabs": [{"id": "t", "root": {"id": "r", "type": "row", "children": [{"id": "agent", "type": "block", "content": {"terminal": "t1"}}]}}]}]}
+        cli = mock.Mock(pick_block=lambda *_: {"addr": "t1"}, rexlayout=rexlayout, Fail=Fail, emit=lambda *_: None, emit_json=lambda *_: None, shown=str)
         seen = mock.patch.object(blockfile, "on_screen", lambda _: [{"pane": p, "file": f} for p, f in window["panes"].items()])
         with mock.patch.dict(os.environ, self.env), seen:
             ran = [threading.Thread(target=blockfile.open_file, args=(cli, Ctx(), {}, path)) for _ in range(3)]
@@ -273,9 +366,13 @@ class Files(unittest.TestCase):
                 t.start()
             for t in ran:
                 t.join()
-            self.assertEqual((list(window["panes"]), window["focused"]), (["p0"], "agent"))
+            pane = list(window["panes"])[0]
+            self.assertEqual((len(window["panes"]), window["focused"], window["ran"]), (1, "agent", ["pane.rename"]))
             blockfile.open_file(cli, Ctx(), {"focus": True}, path)
-            self.assertEqual((list(window["panes"]), window["focused"]), (["p0"], "p0"))
+            self.assertEqual((list(window["panes"]), window["focused"]), ([pane], pane))
+            window.update(panes={}, focused="agent", closed=True)
+            blockfile.open_file(cli, Ctx(), {}, path)
+            self.assertEqual((list(window["panes"]), window["focused"]), (["split"], "agent"))
 
 
 if __name__ == "__main__":

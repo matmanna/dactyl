@@ -28,15 +28,32 @@ eq("a mark can be taken back", m.stateOf(icons, m.setMark(icons, marked, icons.i
 eq("a new version of the picture waits again", m.stateOf(icons, marked, { ...icons.items[0], picture: { src: "9.png" } }), null);
 eq("so does one whose state says something else now", m.stateOf({ ...icons, states: [{ id: "yes", label: "Delete" }] }, marked, icons.items[0]), null);
 
-const approve = { part: "check", id: "ok", label: "Approve the release", asks: "Approve the release" };
+const approve = { part: "check", id: "ok", label: "Approve the release" };
 const agreed = m.setOn(approve, {}, true);
-eq("an answer stays with its question", [approve, { ...approve, asks: "Delete the old database" }].map((p) => m.isOn(p, agreed)), [true, false]);
-for (const [name, part] of [["a field", { part: "field", id: "ok", asks: approve.asks }], ["a list", { ...ideas, id: "ok", asks: approve.asks }], ["a grid", { ...icons, id: "ok", asks: approve.asks }]])
+eq("a check stays with its label, and comes back with it", [approve, { ...approve, label: "Delete the old database" }, approve].map((p) => m.isOn(p, agreed)), [true, false, true]);
+for (const [name, part] of [["a field", { part: "field", id: "ok" }], ["a list", { ...ideas, id: "ok" }], ["a grid", { ...icons, id: "ok" }]])
   eq(`an answer to a check is none to ${name}`, m.answers({ parts: [part] }, agreed), m.answers({ parts: [part] }, {}));
+
+const all2 = [(k) => m.setText(note, k, "my words"), (k) => m.add(ideas, k, "Mine"), (k) => m.setTick(ideas, k, ideas.items[0], true), (k) => m.setMark(icons, k, icons.items[0], "yes")].reduce((k, f) => f(k), agreed);
+const relabelled = { title: "Another", parts: [{ ...ideas, label: "Another" }, { ...note, label: "Another" }, { ...icons, label: "Another" }, approve] };
+eq("another title or label clears nothing", [m.answers(relabelled, all2), m.cleared({ title: "T", parts: [ideas, note, icons, approve] }, relabelled, all2)],
+  [{ ideas: { ticked: ["a", "b", "Mine"], added: ["Mine"] }, note: "my words", icons: { yes: ["x"], no: ["y"] }, ok: true }, 0]);
+const before = { title: "T", parts: [{ ...ideas, items: [{ id: "a", text: "First" }, { id: "Two", text: "Two" }] }, icons, approve] };
+const given = m.setTick(ideas, all2, { id: "Two", text: "Two" }, true);
+const now = (change) => ({ title: "T", parts: [{ ...before.parts[0], ...change.list }, { ...icons, ...change.grid }, { ...approve, ...change.check }] });
+eq("answers that are cleared are counted", [{ list: { items: [{ id: "a", text: "Other" }, { id: "New", text: "New" }] } }, { list: { items: [{ id: "a", text: "First" }] } }, { check: { label: "Delete" } },
+  { grid: { states: [{ id: "yes", label: "Delete" }, { id: "no" }] } }, { grid: { items: [{ ...icons.items[0], picture: { src: "9.png" } }] } }].map((c) => m.cleared(before, now(c), given)), [2, 0, 1, 1, 0]);
+
+let many = {};
+for (let i = 0; i < 400; i++) many = m.setTick({ ...ideas, items: [{ id: "a", text: `v${i}` }] }, many, { id: "a", text: `v${i}` }, true);
+eq("answers to old words are kept up to a limit", [Object.keys(many.ticks.ideas).length, Object.keys(many.ticks.ideas).at(-1)], [202, "a\nv399"]);
+const huge = { ...given, text: { note: "kept", gone: "\u4e2d".repeat(400000) } };
+const small = m.written("/f", block, huge);
+eq("a file that would be too long keeps the answers to what is there now", [small.length < 9000, m.answers(block, m.keptFrom(small))], [true, m.answers(block, huge)]);
 const builtIn = { part: "list", id: "toString", ticks: true, items: [{ id: "constructor", text: "constructor" }, { id: "valueOf", text: "valueOf" }] };
 eq("names that every object has are only names", [m.answers({ parts: [builtIn] }, {}), m.fieldText({ part: "field", id: "constructor" }, {}), m.about("{constructor}", { name: "x" }, icons, {})],
   [{ toString: { ticked: [], added: [] } }, "", "{constructor}"]);
-for (const text of ["", "[]", "{", "null", '{"kept":[1]}', '{"kept":{"ideas":5,"note":["x"]}}', '{"kept":{"ideas":{"kind":"list","ticks":[],"added":{}}}}'])
+for (const text of ["", "[]", "{", "null", '{"kept":[1]}', '{"kept":{"ideas":5,"note":["x"]}}', '{"kept":{"ticks":{"ideas":[]},"added":{"ideas":{}},"text":[]}}'])
   eq(`saved answers that read ${text || "nothing"}`, m.answers(block, m.keptFrom(text)), m.answers(block, {}));
 
 const shared = JSON.parse(readFileSync(new URL("blockfile-answers.json", import.meta.url), "utf8"));

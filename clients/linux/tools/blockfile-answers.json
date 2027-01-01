@@ -7,7 +7,6 @@
     {
      "part": "list",
      "id": "l",
-     "asks": "Ideas",
      "ticks": true,
      "items": [
       {
@@ -36,21 +35,20 @@
       {
        "part": "field",
        "id": "f",
-       "asks": "Note",
-       "text": "as it was"
+       "text": "as it was",
+       "label": "Note"
       },
       {
        "part": "check",
        "id": "k",
-       "asks": "Go",
-       "on": true
+       "on": true,
+       "label": "Go"
       }
      ]
     },
     {
      "part": "grid",
      "id": "g",
-     "asks": "Icons",
      "states": [
       {
        "id": "yes",
@@ -108,7 +106,6 @@
     {
      "part": "list",
      "id": "l",
-     "asks": "Ideas",
      "ticks": true,
      "items": [
       {
@@ -128,6 +125,10 @@
       {
        "id": "d",
        "text": "Third"
+      },
+      {
+       "id": "word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 ",
+       "text": "word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 "
       }
      ]
     },
@@ -137,21 +138,20 @@
       {
        "part": "field",
        "id": "f",
-       "asks": "Note",
-       "text": "as it was"
+       "text": "as it was",
+       "label": "Note"
       },
       {
        "part": "check",
        "id": "k",
-       "asks": "Go",
-       "on": true
+       "on": true,
+       "label": "Go"
       }
      ]
     },
     {
      "part": "grid",
      "id": "g",
-     "asks": "Icons",
      "states": [
       {
        "id": "yes",
@@ -184,53 +184,37 @@
    ]
   },
   "kept": {
-   "l": {
-    "kind": "list",
-    "asks": "Ideas",
-    "ticks": {
-     "a": {
-      "on": true,
-      "text": "First"
-     },
-     "b": {
-      "on": false,
-      "text": "Second"
-     },
-     "c": {
-      "on": true,
-      "text": "Old"
-     }
-    },
-    "added": [
+   "text": {
+    "f": ""
+   },
+   "added": {
+    "l": [
      "Third",
      "Fourth"
     ]
    },
-   "f": {
-    "kind": "field",
-    "asks": "Note",
-    "text": ""
+   "checks": {
+    "k": {
+     "Go": false
+    }
    },
-   "k": {
-    "kind": "check",
-    "asks": "Go",
-    "on": false
+   "ticks": {
+    "l": {
+     "a\nFirst": true,
+     "b\nSecond": false,
+     "c\nOld": true,
+     "\nword \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 ": true
+    }
    },
-   "g": {
-    "kind": "grid",
-    "asks": "Icons",
-    "marks": {
-     "x": {
+   "marks": {
+    "g": {
+     "x\nX\n1.png": {
       "as": "yes",
-      "label": "Yes",
-      "name": "X",
-      "of": "1.png"
+      "label": "Yes"
      },
-     "y": {
+     "y\nY\ny.png": {
       "as": null,
-      "label": null,
-      "name": "Y",
-      "of": "y.png"
+      "label": null
      }
     }
    }
@@ -240,6 +224,7 @@
     "ticked": [
      "a",
      "d",
+     "word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 ",
      "Fourth"
     ],
     "added": [
@@ -257,14 +242,13 @@
   }
  },
  {
-  "name": "answers to other questions",
+  "name": "answers to other words",
   "block": {
    "title": "T",
    "parts": [
     {
      "part": "list",
      "id": "l",
-     "asks": "Ideas",
      "ticks": true,
      "items": [
       {
@@ -293,21 +277,20 @@
       {
        "part": "field",
        "id": "f",
-       "asks": "Note",
-       "text": "as it was"
+       "text": "as it was",
+       "label": "Note"
       },
       {
        "part": "check",
        "id": "k",
-       "asks": "Go",
-       "on": true
+       "on": true,
+       "label": "Go"
       }
      ]
     },
     {
      "part": "grid",
      "id": "g",
-     "asks": "Icons",
      "states": [
       {
        "id": "yes",
@@ -340,53 +323,34 @@
    ]
   },
   "kept": {
-   "l": {
-    "kind": "list",
-    "asks": "Another question",
-    "ticks": {
-     "a": {
-      "on": true,
-      "text": "First"
-     },
-     "b": {
-      "on": false,
-      "text": "Second"
-     },
-     "c": {
-      "on": true,
-      "text": "Old"
-     }
-    },
-    "added": [
-     "Third",
+   "text": {
+    "f": "mine"
+   },
+   "added": {
+    "l": [
      "Fourth"
     ]
    },
-   "f": {
-    "kind": "field",
-    "asks": "Another question",
-    "text": ""
+   "checks": {
+    "k": {
+     "Stop": false
+    }
    },
-   "k": {
-    "kind": "check",
-    "asks": "Another question",
-    "on": false
+   "ticks": {
+    "l": {
+     "a\nOther": true,
+     "b\nOther": false
+    }
    },
-   "g": {
-    "kind": "grid",
-    "asks": "Another question",
-    "marks": {
-     "x": {
+   "marks": {
+    "g": {
+     "x\nX\n2.png": {
       "as": "yes",
-      "label": "Yes",
-      "name": "X",
-      "of": "1.png"
+      "label": "Yes"
      },
-     "y": {
-      "as": null,
-      "label": null,
-      "name": "Y",
-      "of": "y.png"
+     "y\nY\ny.png": {
+      "as": "yes",
+      "label": "No"
      }
     }
    }
@@ -394,11 +358,14 @@
   "answers": {
    "l": {
     "ticked": [
-     "b"
+     "b",
+     "Fourth"
     ],
-    "added": []
+    "added": [
+     "Fourth"
+    ]
    },
-   "f": "as it was",
+   "f": "mine",
    "k": true,
    "g": {
     "yes": [],
@@ -416,7 +383,6 @@
     {
      "part": "list",
      "id": "l",
-     "asks": "Ideas",
      "ticks": true,
      "items": [
       {
@@ -445,21 +411,20 @@
       {
        "part": "field",
        "id": "f",
-       "asks": "Note",
-       "text": "as it was"
+       "text": "as it was",
+       "label": "Note"
       },
       {
        "part": "check",
        "id": "k",
-       "asks": "Go",
-       "on": true
+       "on": true,
+       "label": "Go"
       }
      ]
     },
     {
      "part": "grid",
      "id": "g",
-     "asks": "Icons",
      "states": [
       {
        "id": "yes",
@@ -492,20 +457,23 @@
    ]
   },
   "kept": {
-   "l": {
-    "ticks": {
-     "a": true
-    },
-    "added": [
-     "Third"
+   "text": {
+    "f": 5
+   },
+   "added": {
+    "l": "Third"
+   },
+   "checks": {
+    "k": false
+   },
+   "ticks": {
+    "l": [
+     "a"
     ]
    },
-   "f": "typed",
-   "k": false,
-   "g": {
-    "x": {
-     "as": "yes",
-     "of": "1.png"
+   "marks": {
+    "g": {
+     "x\nX\n1.png": "yes"
     }
    }
   },

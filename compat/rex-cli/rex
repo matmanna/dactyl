@@ -2203,7 +2203,7 @@ def cmd_block_close(ctx, opts, pos, command):
     files, blocks = importlib.import_module("blockfile"), []
     shown_files = []
     for p in pos:
-        pane = None if ctx.machine or match("block", p, ctx.world.visible_blocks()) else files.named_pane(ctx, p)
+        pane = None if ctx.machine or match("block", p, ctx.world.visible_blocks()) else files.named_pane(sys.modules[__name__], ctx, p)
         (shown_files if pane else blocks).append(pane or pick_block(ctx, opts, p))
     end_blocks(ctx, blocks)
     for pane in shown_files:

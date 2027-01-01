@@ -23,9 +23,19 @@ MAX_PARTS, MAX_DEPTH, MAX_ITEMS, MAX_PROBLEMS = 200, 4, 2000, 50
 LONG, IN_VIEW, MAX_DRAWN = 60, 15, 200
 # a picture takes 4 bytes a pixel, for each frame, in the window while it is drawn
 MAX_PIXELS, GRID_PIXELS, MAX_PICTURE, MAX_SHAPES = 50_000_000, 9_000_000, 64 << 20, 20_000
+GRID_TOTAL = 150_000_000
+# a layer of an svg can reach 25 times the size of the picture: 840 MB for these inside each other
+MAX_LAYERS, MAX_LAYERED = 1000, 8_400_000
+LAYER = re.compile(r"(?<![-\w])(?:opacity|mask|clip-path|filter|mix-blend-mode|isolation)\s*:(?!\s*url|\s*(?:1|1\.0+|none|auto|normal)\s*(?:!|;|\}|$))", re.I)
+# blur(4) and the like, which stand for a filter of a few steps
+FILTER = re.compile(r"(?<![-\w])filter\s*:(?!\s*(?:url|none))", re.I)
+REMARK = re.compile(r"/\*.*?\*/", re.S)
+UNDRAWN = ("defs", "symbol", "mask", "clipPath", "filter", "marker", "linearGradient", "radialGradient", "style")
 LINK, LINK_DAYS = re.compile(r"[0-9a-f]{32}\.\w+"), 30
 PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
-CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+# and characters that show nothing. emoji and some scripts need the joiners and one variation selector
+CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\xad\u061c\u115f\u1160\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb\U000e0000-\U000e00ff]")
+REPEATED = re.compile("([\u200c\u200d\ufe00-\ufe0f\U000e0100-\U000e01ef])[\u200c\u200d\ufe00-\ufe0f\U000e0100-\U000e01ef]{2,}")
 ID = re.compile(r"[A-Za-z][\w-]{0,40}", re.ASCII)
 SAVED = re.compile(r"[A-Za-z0-9][\w.-]{0,80}", re.ASCII)
 NAMED = re.compile(r"\{([^\W\d][\w-]*)(?::([\w-]+))?\}")
@@ -63,7 +73,8 @@ FILE = {"title*": {80}, "about": {300}, "parts*": "parts", "foot": "parts"}
 
 def plain(text):
     # half of a surrogate pair is text that json can hold and no file, terminal or window can
-    return CONTROLS.sub("", text.replace("\r\n", "\n").encode("utf-16", "surrogatepass").decode("utf-16", "replace"))
+    text = CONTROLS.sub("", text.replace("\r\n", "\n").encode("utf-16", "surrogatepass").decode("utf-16", "replace"))
+    return REPEATED.sub(r"\1", text)
 
 
 class Reader:
@@ -263,10 +274,6 @@ def check(value):
         if "key" in part and keys.setdefault(part["key"], at) != at:
             reader.say(at + ".key", f"{part['key']!r} is taken by {keys[part['key']]}")
     if not reader.problems:
-        # what a person answered, next to the words that were answered
-        for part, _ in [*each(block["parts"], "parts"), *each(block.get("foot"), "foot")]:
-            if "id" in part:
-                part["asks"] = part.get("label") or block["title"]
         drawn = sum(weight(part) for part, _ in [*each(block["parts"], "parts"), *each(block.get("foot"), "foot")])
         if drawn > MAX_DRAWN:
             reader.say("", f"there is too much to draw at once: {drawn} rows, bars and parts, and {MAX_DRAWN} are the most. a list or numbers with more than {LONG} rows counts as {IN_VIEW}")
@@ -282,7 +289,7 @@ def weight(part):
     if part["part"] in ("list", "numbers"):
         shown = rows if len(rows) <= LONG else sorted(rows, key=lambda r: -len(r.get("points") or []))[:IN_VIEW]
         return 1 + len(shown) + sum(len(r.get("points") or []) for r in shown) // 8
-    return 1 + (len(rows) if part["part"] == "bars" else 0) + len(part.get("text") or "") // 1000
+    return (3 if part["part"] == "button" else 1) + (len(rows) if part["part"] == "bars" else 0) + len(part.get("text") or "") // 1000
 
 
 def jpeg_size(data):
@@ -305,49 +312,64 @@ UNITS = {"": 1, "px": 1, "pt": 4 / 3, "pc": 16, "in": 96, "cm": 96 / 2.54, "mm":
 
 
 def svg(data):
-    """((width, height), None) of an svg, or (None, why it is not drawn)"""
-    root, stack, known = {}, [], {}
+    """((width, height, what drawing it takes), None) of an svg, or (None, why it is not drawn). it counts no more than
+    icons and logos need: a mask, a clip path, a filter or opacity is a layer as large as the picture, or larger"""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None, "Not a picture"
+    # one that is declared and not used does nothing
+    if "<!ENTITY" in text and re.search(r"&(?!(?:lt|gt|amp|quot|apos|#\w+);)|<!ENTITY\s+(?:%|(?:lt|gt|amp|quot|apos)\b)", text):
+        return None, "Uses XML entities"
+    much = ValueError("Too much to draw")
+    root, stack, ids, css = {}, [], {}, []
 
     def start(name, attrs):
         kind = name.rpartition("}")[2]
-        if not stack and not root:
-            if kind != "svg":
+        if not stack:
+            if root or kind != "svg":
                 raise ValueError("Not a picture")
             root.update(attrs)
         if kind in ("image", "feImage"):
             raise ValueError("Holds another picture")
-        if len(stack) > 200:
-            raise ValueError("Too much to draw")
-        refs = [v[1:] for k, v in attrs.items() if k.rpartition("}")[2] == "href" and v.startswith("#")]
-        for value in attrs.values():
-            refs += re.findall(r"url\(\s*[\"']?#([^\"')\s]+)", value) if "url(" in value else []
-        stack.append([attrs.get("id"), 1, refs])
-
-    def end(_name):
-        ident, count, refs = stack.pop()
-        if ident:
-            known[ident] = (count, refs)
+        if kind in ("pattern", "feMorphology", "feConvolveMatrix", "feTurbulence") or len(stack) > 200:
+            raise much
+        refs, style = [], REMARK.sub("", attrs.get("style", ""))
+        if "\\" in style or re.search(r"marker(?:-mid)?\s*:[^;]*url", style + ";marker-mid:" + attrs.get("marker-mid", ""), re.I):
+            raise much
+        for name, value in attrs.items():
+            if name.rpartition("}")[2] == "href" and value.strip().startswith("#"):
+                refs.append((value.strip()[1:], False))
+            if re.search(r"url\s*\(", value, re.I):
+                refs += [(i, "marker" in name + value) for i in re.findall(r"url\s*\(\s*[\"']?\s*#([^\"')\s]+)", value, re.I)]
+        own = bool(LAYER.search(";".join([style, *(f"{k}:{attrs[k]}" for k in ("mask", "clip-path", "filter", "opacity", "mix-blend-mode", "isolation") if k in attrs)])))
+        steps = 3 if FILTER.search(f"{style};filter:{attrs.get('filter', 'none')}") else 0
+        node = {"kind": kind, "own": own + steps, "refs": refs, "kids": []}
+        if "id" in attrs:
+            ids.setdefault(attrs["id"], []).append(node)
         if stack:
-            stack[-1][1] += count
-            stack[-1][2] += refs
-        else:
-            known[None] = (count, refs)
+            stack[-1]["kids"].append(node)
+        stack.append(node)
 
-    def entity(*_):
-        raise ValueError("Holds XML entities")
+    def words(text):
+        if stack and stack[-1]["kind"] == "style":
+            css.append(text)
 
-    parser = expat.ParserCreate(namespace_separator="}")
-    parser.StartElementHandler, parser.EndElementHandler, parser.EntityDeclHandler = start, end, entity
+    parser = expat.ParserCreate("utf-8", "}")
+    parser.StartElementHandler, parser.EndElementHandler, parser.CharacterDataHandler = start, lambda _: top.append(stack.pop()), words
+    top = []
     try:
-        parser.Parse(data, True)
-        if shapes(known) > MAX_SHAPES:
-            return None, "Too much to draw"
+        parser.Parse(text.encode(), True)
+        rules = REMARK.sub("", "".join(css))
+        if re.search(r"url\s*\(|@import|\\", rules, re.I):
+            return None, "Its style sheet uses url()"
+        count, layers, depth = drawn(top[-1], ids, bool(LAYER.search(rules)) + 3 * bool(FILTER.search(rules)))
     except ValueError as e:
         return None, str(e)
     except expat.ExpatError:
         return None, "Not a picture"
     except RecursionError:
-        return None, "Too much to draw"
+        return None, str(much)
     box = re.fullmatch(r"[-+\d.e]+[\s,]+[-+\d.e]+[\s,]+([\d.]+)[\s,]+([\d.]+)", root.get("viewBox", "").strip()[:200])
 
     def side(name, i):
@@ -360,21 +382,42 @@ def svg(data):
         size = round(side("width", 1), 2), round(side("height", 2), 2)
     except (TypeError, ValueError, KeyError):
         return None, "Has no width and height"
-    return (size, None) if min(size) > 0 else (None, "Has no width and height")
+    if not min(size) > 0:
+        return None, "Has no width and height"
+    # the window draws it at twice its size
+    pixels = size[0] * size[1] * 4
+    if pixels > MAX_PIXELS:
+        return None, "Too large to show"
+    if count > MAX_SHAPES or layers > MAX_LAYERS or pixels * depth > MAX_LAYERED or pixels * layers > MAX_PIXELS:
+        return None, str(much)
+    return (*size, pixels * (1 + depth)), None
 
 
-def shapes(known):
-    """how many elements are drawn once each one that is used again has been copied in"""
+def drawn(top, ids, styled):
+    """(elements, layers, layers inside each other) once each element that is used again has been copied in"""
     done = {}
 
-    def cost(ident):
-        if ident not in done:
-            done[ident] = 0
-            count, refs = known.get(ident, (0, []))
-            done[ident] = min(count + sum(cost(r) for r in refs), 1 << 40)
-        return done[ident]
+    def cost(node):
+        if id(node) in done:
+            return done[id(node)]
+        done[id(node)] = (0, 0, 0)
+        own = node["own"] + styled
+        count, layers, deep = 1, own, 0
+        for kid in node["kids"]:
+            if kid["kind"] not in UNDRAWN:
+                c, n, d = cost(kid)
+                count, layers, deep = count + c, layers + n, max(deep, d)
+        for name, marker in node["refs"]:
+            # a marker on a group is drawn on everything in it
+            times = count if marker else 1
+            for other in ids.get(name, ()):
+                c, n, d = cost(other)
+                more = {"mask": 2, "clipPath": 1, "filter": 1 + sum(3 if k["kind"] == "feDropShadow" else 1 for k in other["kids"])}.get(other["kind"], 0)
+                count, layers, deep, own = count + c * times, layers + (n + more) * times, max(deep, d), own + more
+        done[id(node)] = min(count, 1 << 40), min(layers, 1 << 40), own + deep
+        return done[id(node)]
 
-    return cost(None)
+    return cost(top)
 
 
 def frames(data, pixels):
@@ -397,6 +440,8 @@ def frames(data, pixels):
                 at = blocks(at + 11 + table(data[at + 9]))
             elif data[at] == 0x21:
                 at = blocks(at + 2)
+            elif data[at] == 0:
+                at += 1
             else:
                 break
     elif data[:4] == b"RIFF":
@@ -446,23 +491,25 @@ def picture(path, into):
             if ending == ".svg":
                 size, why = svg(f.read(MAX_BYTES))
                 if why:
-                    return {"missing": why}
+                    return {"missing": why, **({"again": True} if why == "Not a picture" else {})}
+                size, pixels = size[:2], size[2]
             else:
                 head = f.read(1 << 18)
                 size = size_of(head)
                 if not size or not min(size):
-                    return {"missing": "Not a picture"}
+                    return {"missing": "Not a picture", "again": True}
                 if head[:3] == b"GIF" or head[:4] == b"RIFF":
                     with mmap.mmap(fd, 0, prot=mmap.PROT_READ) as data:
                         many = frames(data, size[0] * size[1])
+                pixels = size[0] * size[1] * many
     except FileNotFoundError:
-        return {"missing": "No such file"}
-    except (OSError, ValueError):
-        return {"missing": "Could not be read"}
-    pixels = size[0] * size[1] * many
+        return {"missing": "No such file", "again": True}
+    # one that is still being written ends early
+    except (OSError, ValueError, IndexError, struct.error):
+        return {"missing": "Could not be read", "again": True}
     if pixels > MAX_PIXELS:
         return {"missing": "Too large to show"}
-    out = {"size": list(size), "src": version(path, found, ending)}
+    out = {"size": list(size), "src": version(path, found, ending), "pixels": pixels}
     if pixels > GRID_PIXELS:
         out["heavy"] = True
     if into:
@@ -482,14 +529,21 @@ def pictures(block, folder, into):
     if into:
         os.makedirs(into, mode=0o700, exist_ok=True)
         trim(into)
-    room = MAX_PIXELS
-    for part, _ in each(block["parts"], "parts"):
-        if part["part"] == "picture" and "file" in part:
-            found = picture(os.path.join(folder, os.path.expanduser(part["file"])), into)
-            room -= found["size"][0] * found["size"][1] if "size" in found else 0
-            part["picture"] = found if room >= 0 else {"missing": "Too large to show with the others"}
-        for entry in part["items"] if part["part"] == "grid" else []:
-            entry["picture"] = picture(os.path.join(folder, os.path.expanduser(entry["file"])), into)
+    # the window keeps every picture that it has drawn
+    single, small, counted = MAX_PIXELS, GRID_TOTAL, set()
+    for at, entry in shown_files(block):
+        found = picture(os.path.join(folder, os.path.expanduser(entry["file"])), into)
+        pixels = found.pop("pixels", 0)
+        if found.get("src") not in counted and not (found.get("heavy") and "items" in at):
+            left = (small if "items" in at else single) - pixels
+            if left < 0:
+                found = {"missing": "Too large to show with the others"}
+            elif "items" in at:
+                small = left
+            else:
+                single = left
+            counted.add(found.get("src"))
+        entry["picture"] = found
 
 
 def trim(into):
@@ -528,44 +582,46 @@ def kept_in(path):
     return kept
 
 
+def words_of(name, text, *more):
+    """the key of an answer: the item and the words it was given to"""
+    return "\n".join(["" if name == text else name, text, *more])
+
+
 def answers(block, kept):
     """what a person ticked, typed and marked, with the file's own values for the rest. model.js says the same"""
-    def sub(part, name, kind):
-        entry = kept.get(part["id"])
-        if not isinstance(entry, dict) or entry.get("kind") != part["part"] or entry.get("asks") != part["asks"]:
-            return None
-        return entry.get(name) if isinstance(entry.get(name), kind) else None
-
-    def same(entry, **words):
-        return isinstance(entry, dict) and all(entry.get(k) == v for k, v in words.items())
+    def sub(name, part, kind):
+        entry = kept.get(name)
+        entry = entry.get(part["id"]) if isinstance(entry, dict) else None
+        return entry if isinstance(entry, kind) else kind()
 
     out = {}
     for part, _ in [*each(block["parts"], "parts"), *each(block.get("foot"), "foot")]:
         kind, items = part["part"], part.get("items") or []
         if kind == "check":
-            on = sub(part, "on", bool)
-            out[part["id"]] = bool(part.get("on")) if on is None else on
+            on = sub("checks", part, dict).get(part["label"])
+            out[part["id"]] = on if isinstance(on, bool) else bool(part.get("on"))
         elif kind == "field":
-            text = sub(part, "text", str)
-            out[part["id"]] = part.get("text", "") if text is None else text
+            text = (kept.get("text") if isinstance(kept.get("text"), dict) else {}).get(part["id"])
+            out[part["id"]] = text if isinstance(text, str) else part.get("text", "")
         elif kind == "list":
-            added = [t for t in sub(part, "added", list) or [] if isinstance(t, str)]
-            ticks = sub(part, "ticks", dict) or {}
+            added = [t for t in sub("added", part, list) if isinstance(t, str)]
+            ticks = sub("ticks", part, dict)
             ticked = []
             for item in items:
-                tick = ticks.get(item["id"])
-                on = bool(tick.get("on")) if same(tick, text=item["text"]) else item["text"] in added or bool(item.get("ticked"))
+                on = ticks.get(words_of(item["id"], item["text"]))
+                if not isinstance(on, bool):
+                    on = item["text"] in added or bool(item.get("ticked"))
                 if on and not item.get("done"):
                     ticked.append(item["id"])
             own = {item["text"] for item in items} | {item["id"] for item in items}
             added = [t for t in added if t not in own]
             out[part["id"]] = {"ticked": ticked + added, "added": added}
         elif kind == "grid":
-            marks, labels = sub(part, "marks", dict) or {}, {s["id"]: s.get("label") or s["id"] for s in part.get("states") or []}
+            marks, labels = sub("marks", part, dict), {s["id"]: s.get("label") or s["id"] for s in part.get("states") or []}
             found = {state: [] for state in labels}
             for item in items:
-                mark, state = marks.get(item["id"]), item.get("state")
-                if same(mark, name=item["name"], of=item["picture"].get("src") or item["file"]) and mark.get("label") == labels.get(mark.get("as")):
+                mark, state = marks.get(words_of(item["id"], item["name"], item["picture"].get("src") or item["file"])), item.get("state")
+                if isinstance(mark, dict) and mark.get("label") == labels.get(mark.get("as")):
                     state = mark.get("as")
                 if state in found:
                     found[state].append(item["id"])
@@ -629,19 +685,42 @@ def on_screen(ctx):
     return [hit for tab, t in ctx.world.doc_tabs.items() for hit in walk(t.get("root") or {}, tab)]
 
 
-def named_pane(ctx, text):
-    """the open block file that a name, a path or a pane's id means, or None"""
-    path = file_of(text)
-    hits = [f for f in on_screen(ctx) if text == f["pane"] or os.path.realpath(f["file"]) == path] or [f for f in on_screen(ctx) if text == f["label"]]
+def named_pane(rex, ctx, text):
+    """the open block file that a name, a path or a pane's id means, or None. the nearest to the pane that asks"""
+    path, files = file_of(text), on_screen(ctx)
+    hits = [f for f in files if text == f["pane"] or os.path.realpath(f["file"]) == path] or [f for f in files if text == f["label"]]
+    me = rex.env_block(ctx, ctx.world.visible_blocks()) if len(hits) > 1 else None
+    if me and me["window"]:
+        space = next((s.get("tabs") or [] for s in ctx.world.doc_spaces.values() if any(t.get("id") == me["window"]["raw"] for t in s.get("tabs") or [])), [])
+        for tabs in ({me["window"]["raw"]}, {t.get("id") for t in space}):
+            near = [f for f in hits if f["tab"] in tabs]
+            if near:
+                hits = near
+                break
+    if len(hits) > 1:
+        raise rex.Fail(rex.NOT_FOUND, "\n".join([f"Error: {len(hits)} panes show {rex.shown(text)}, name one of them", *(f"  {f['pane']}  {rex.shown(f['file'])}" for f in hits)]))
     return hits[0]["pane"] if hits else None
+
+
+def answers_folder(path):
+    """makes the folder for the answers. false when nothing can be written there"""
+    made = os.path.dirname(answers_file(path))
+    try:
+        os.makedirs(made, mode=0o700, exist_ok=True)
+    except OSError:
+        return False
+    return os.access(made, os.W_OK | os.X_OK)
 
 
 @contextlib.contextmanager
 def alone(path):
     """one command at a time for a file, so that two at once do not both open it"""
-    lock = answers_file(path)[:-len(".json")] + ".lock"
-    os.makedirs(os.path.dirname(lock), mode=0o700, exist_ok=True)
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        answers_folder(path)
+        fd = os.open(answers_file(path)[:-len(".json")] + ".lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError:
+        yield
+        return
     try:
         end = time.monotonic() + 10
         while time.monotonic() < end:
@@ -692,26 +771,53 @@ def open_file(rex, ctx, opts, path):
     with alone(path):
         there = opened(ctx, path)
         pane = there[0] if there else split(rex, ctx, opts, path, block, side)
-    if there and opts.get("focus"):
+    # a pane that has the focus loses the keyboard when it gets it again
+    if there and opts.get("focus") and (ctx.app_status() or {}).get("focused_pane") != pane:
         ctx.app_do("pane.focus", {"pane": pane})
+    if not answers_folder(path):
+        sys.stderr.write(f"rex: answers to this block cannot be saved in {rex.shown(os.path.dirname(answers_file(path)))}\n")
     if opts.get("json"):
         return rex.emit_json({"pane": pane, "file": path, "new": not there})
     rex.emit(f"{'already open' if there else 'opened'}: {rex.shown(block['title'])}")
 
 
 def split(rex, ctx, opts, path, block, side):
-    before = (ctx.app_status() or {}).get("focused_pane")
-    anchor = ctx.app_pane(rex.pick_block(ctx, opts))
-    stay = bool(before and not opts.get("focus"))
-    pane = ctx.app_do("pane.split", {"direction": "down" if side == "below" else "right", "pane": anchor, "mod": MOD,
-                                     "props": {"file": path, **({"quiet": True} if stay else {})}}).get("pane")
-    # the person may be typing in the pane that asked, and a letter is a button here
-    if stay:
-        ctx.app_do("pane.focus", {"pane": before})
-    ctx.app_do("pane.rename", {"pane": pane, "name": block["title"]})
+    beside = rex.pick_block(ctx, opts)
+    pane = None if opts.get("focus") else placed(rex, ctx, beside["addr"], path, side)
+    if not pane:
+        before = (ctx.app_status() or {}).get("focused_pane")
+        stay = bool(before and not opts.get("focus"))
+        pane = ctx.app_do("pane.split", {"direction": "down" if side == "below" else "right", "pane": ctx.app_pane(beside), "mod": MOD,
+                                         "props": {"file": path, **({"quiet": True} if stay else {})}}).get("pane")
+        # the person may be typing in the pane that asked, and a letter is a button here
+        if stay:
+            ctx.app_do("pane.focus", {"pane": before})
+    # a window takes a moment to show a pane that came from the document
     end = time.monotonic() + 3
+    while time.monotonic() < end:
+        try:
+            ctx.app_do("pane.rename", {"pane": pane, "name": block["title"]})
+            break
+        except rex.Fail:
+            time.sleep(0.05)
     while pane not in opened(ctx, path) and time.monotonic() < end:
         time.sleep(0.05)
+    return pane
+
+
+def placed(rex, ctx, beside, path, side):
+    """puts the pane in the window's document. a split by the window takes the keyboard, and with it a letter that is being typed"""
+    pane = rex.rexlayout.new_id("p")
+
+    def change(doc):
+        rex.rexlayout.insert(doc, beside, pane, side)
+        node = rex.rexlayout.locate(doc, pane)[2]
+        node["id"], node["content"] = pane, {"mod": MOD, "props": {"file": path, "quiet": True}}
+
+    try:
+        ctx.relayout(change)
+    except rex.Fail:
+        return None
     return pane
 
 
@@ -738,10 +844,8 @@ def command(rex, verb, ctx, opts, pos):
         if into and os.path.realpath(into).split("/")[-2:] != ["dactyl", "pictures"]:
             raise rex.Fail(rex.USAGE, "rex: --pictures takes the window's own folder for pictures")
         pictures(block, os.path.dirname(path), into)
-        if into:
-            os.makedirs(os.path.dirname(answers_file(path)), mode=0o700, exist_ok=True)
     if opts.get("json"):
-        return rex.emit_json({"block": block, "problems": problems, "answers": answers_file(path),
+        return rex.emit_json({"block": block, "problems": problems, "answers": answers_file(path), "saves": answers_folder(path),
                               **({"panes": showing(rex, ctx, path)} if opts.get("panes") else {})})
     if problems:
         report(rex, path, problems)

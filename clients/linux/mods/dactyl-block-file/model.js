@@ -1,10 +1,18 @@
-// what a person did in a block file, on top of what the file says. an answer is saved beside the words it answers, and
-// one whose words have changed is not an answer any more. blockfile.py says the same for the command line
-// kept: { id: { kind, asks, on | text | ticks, added | marks } }
+// what a person did in a block file, on top of what the file says. blockfile.py says the same for the command line.
+// typed text and added items are the person's own, and stay with the part's id. a tick, a check and a mark are kept under
+// the words that they were given to, so they come back when the words do
+// kept: { text: { id: text }, added: { id: [text] }, checks, ticks: { id: { words: on } }, marks: { id: { words: { as, label } } } }
 
 const has = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const KINDS = { on: "boolean", text: "string" };
+const KINDS = ["text", "added", "checks", "ticks", "marks"];
+// how many answers of a part are kept for words that are not in the file now
+const PAST = 200;
+// the window reads a file of 1 MB at most
+const LONGEST = 900000;
+
+// the key of an answer: the item and the words it was given to. blockfile.py makes the same one
+export const wordsOf = (id, text, ...more) => [id === text ? "" : id, text, ...more].join("\n");
 
 export const each = (parts, out = []) => {
   for (const p of parts ?? []) {
@@ -21,29 +29,43 @@ export const named = (block, id) => partsOf(block).find((p) => p.id === id) ?? n
 export function keptFrom(text) {
   let kept;
   try { kept = JSON.parse(text)?.kept; } catch {}
-  return isObject(kept) ? Object.fromEntries(Object.entries(kept).filter(([, e]) => isObject(e))) : {};
+  return Object.fromEntries(KINDS.map((k) => [k, isObject(kept) && has(kept, k) && isObject(kept[k]) ? kept[k] : {}]));
 }
 
-function said(part, kept, name) {
-  const e = has(kept, part.id) ? kept[part.id] : null;
-  if (!e || e.kind !== part.part || e.asks !== part.asks || !has(e, name)) return null;
-  const v = e[name];
-  if (has(KINDS, name)) return typeof v === KINDS[name] ? v : null;
-  return name === "added" ? (Array.isArray(v) ? v.filter((t) => typeof t === "string") : null) : isObject(v) ? v : null;
+const TYPES = { text: (v) => typeof v === "string", added: Array.isArray, checks: isObject, ticks: isObject, marks: isObject };
+function said(kept, kind, id) {
+  const all = kept[kind];
+  return all && has(all, id) && TYPES[kind](all[id]) ? all[id] : null;
 }
+const put = (kept, kind, id, value) => ({ ...kept, [kind]: { ...kept[kind], [id]: value } });
 
-function put(part, kept, changes) {
-  const names = { check: ["on"], field: ["text"], list: ["ticks", "added"], grid: ["marks"] }[part.part] ?? [];
-  const old = Object.fromEntries(names.map((n) => [n, said(part, kept, n)]).filter(([, v]) => v !== null));
-  return { ...kept, [part.id]: { kind: part.part, asks: part.asks, ...old, ...changes } };
+// the newest goes last, and the oldest of those that are for other words goes first
+function under(kept, kind, id, words, value, now) {
+  const { [words]: _old, ...rest } = said(kept, kind, id) ?? {};
+  const all = Object.keys(rest);
+  if (all.length > now.length + PAST) {
+    const here = new Set(now.map((w) => w()));
+    const past = all.filter((k) => !here.has(k));
+    for (const k of past.slice(0, past.length - PAST)) delete rest[k];
+  }
+  return put(kept, kind, id, { ...rest, [words]: value });
 }
+const at = (kept, kind, id, words) => {
+  const all = said(kept, kind, id);
+  return all && has(all, words) ? all[words] : null;
+};
 
-export const fieldText = (part, kept) => said(part, kept, "text") ?? part.text ?? "";
-export const isOn = (part, kept) => said(part, kept, "on") ?? Boolean(part.on);
-export const setText = (part, kept, text) => put(part, kept, { text });
-export const setOn = (part, kept, on) => put(part, kept, { on });
+export const fieldText = (part, kept) => said(kept, "text", part.id) ?? part.text ?? "";
+export const setText = (part, kept, text) => put(kept, "text", part.id, text);
+export const isOn = (part, kept) => {
+  const on = at(kept, "checks", part.id, part.label);
+  return typeof on === "boolean" ? on : Boolean(part.on);
+};
+export const setOn = (part, kept, on) => under(kept, "checks", part.id, part.label, on, []);
 
-const addedTo = (part, kept) => said(part, kept, "added") ?? [];
+export const asks = (block) => partsOf(block).some((p) => ["check", "field", "grid", "list"].includes(p.part));
+
+const addedTo = (part, kept) => (said(kept, "added", part.id) ?? []).filter((t) => typeof t === "string");
 
 // an item the person added goes once the file has one with its text
 export function listItems(part, kept) {
@@ -54,26 +76,27 @@ export function listItems(part, kept) {
   return [...own, ...added.filter((text) => !known.has(text)).map((text) => ({ id: text, text, added: true }))];
 }
 
-export function ticked(part, kept, item) {
+const tickOf = (part, kept, item) => {
+  const on = at(kept, "ticks", part.id, wordsOf(item.id, item.text));
+  return typeof on === "boolean" ? on : null;
+};
+export function ticked(part, kept, item, added = null) {
   if (item.done) return false;
-  const ticks = said(part, kept, "ticks");
-  const e = ticks && has(ticks, item.id) ? ticks[item.id] : null;
-  if (!item.added && isObject(e) && e.text === item.text) return Boolean(e.on);
-  return Boolean(item.added || item.ticked || addedTo(part, kept).includes(item.text));
+  return Boolean(item.added || (tickOf(part, kept, item) ?? (item.ticked || (added ?? addedTo(part, kept)).includes(item.text))));
 }
 
 export function setTick(part, kept, item, on) {
   if (item.done) return kept;
   const added = addedTo(part, kept);
   // one the person added goes when its tick is taken away
-  if (item.added) return put(part, kept, { added: on ? [...added.filter((t) => t !== item.text), item.text] : added.filter((t) => t !== item.text) });
-  return put(part, kept, { ticks: { ...said(part, kept, "ticks"), [item.id]: { on, text: item.text } } });
+  if (item.added) return put(kept, "added", part.id, on ? [...added.filter((t) => t !== item.text), item.text] : added.filter((t) => t !== item.text));
+  return under(kept, "ticks", part.id, wordsOf(item.id, item.text), on, (part.items ?? []).map((i) => () => wordsOf(i.id, i.text)));
 }
 
 export function add(part, kept, text) {
   const words = text.trim();
   if (!words || listItems(part, kept).some((i) => i.text === words)) return kept;
-  return put(part, kept, { added: [...addedTo(part, kept), words] });
+  return put(kept, "added", part.id, [...addedTo(part, kept), words]);
 }
 
 const of = (item) => item.picture?.src ?? item.file ?? null;
@@ -83,14 +106,60 @@ const labelOf = (part, as) => {
 };
 
 // a mark is for the picture that was looked at, so a new version of it waits again
-function stateFrom(part, marks, item) {
-  const m = marks && has(marks, item.id) ? marks[item.id] : null;
-  return isObject(m) && m.name === item.name && m.of === of(item) && (m.label ?? null) === labelOf(part, m.as) ? m.as : item.state ?? null;
+const pictureWords = (item) => wordsOf(item.id, item.name, of(item) ?? "");
+export function stateOf(part, kept, item) {
+  const m = at(kept, "marks", part.id, pictureWords(item));
+  return isObject(m) && (m.label ?? null) === labelOf(part, m.as) ? m.as : item.state ?? null;
 }
-export const stateOf = (part, kept, item) => stateFrom(part, said(part, kept, "marks"), item);
 
 export function setMark(part, kept, item, as) {
-  return put(part, kept, { marks: { ...said(part, kept, "marks"), [item.id]: { as, label: labelOf(part, as), name: item.name, of: of(item) } } });
+  return under(kept, "marks", part.id, pictureWords(item), { as, label: labelOf(part, as) }, (part.items ?? []).map((i) => () => pictureWords(i)));
+}
+
+// what is written. when that is too long for the window to read again, only what the file asks for now
+export function written(file, block, kept) {
+  const text = (all) => `${JSON.stringify({ file, kept: all }, null, 1)}\n`;
+  const whole = text(kept);
+  if (whole.length < LONGEST / 3 || whole.length + 2 * (whole.match(/[^\0-\x7f]/g)?.length ?? 0) < LONGEST) return whole;
+  const now = { text: [], added: [], checks: [], ticks: [], marks: [] };
+  for (const p of partsOf(block)) {
+    const kinds = { field: ["text"], list: ["added", "ticks"], check: ["checks"], grid: ["marks"] }[p.part] ?? [];
+    const words = new Set(p.part === "check" ? [p.label] : (p.items ?? []).map((i) => (p.part === "grid" ? pictureWords(i) : wordsOf(i.id, i.text))));
+    for (const kind of kinds) {
+      const all = said(kept, kind, p.id);
+      if (all !== null) now[kind].push([p.id, kind === "text" || kind === "added" ? all : Object.fromEntries(Object.entries(all).filter(([k]) => words.has(k)))]);
+    }
+  }
+  return text(Object.fromEntries(Object.entries(now).map(([k, v]) => [k, Object.fromEntries(v)])));
+}
+
+// how many answers of the person were for words that the file has changed from one version to the next
+export function cleared(before, after, kept) {
+  let count = 0;
+  for (const p of partsOf(before)) {
+    const now = named(after, p.id);
+    if (!now || now.part !== p.part) continue;
+    if (p.part === "check") count += Number(isOn(p, kept) !== Boolean(p.on) && isOn(now, kept) !== isOn(p, kept));
+    if (p.part !== "list" && p.part !== "grid") continue;
+    const list = p.part === "list";
+    const given = (part, i) => (list ? Boolean(tickOf(part, kept, i)) : at(kept, "marks", part.id, pictureWords(i)) !== null && stateOf(part, kept, i));
+    const words = (i) => (list ? i.text : i.name);
+    const old = new Set((p.items ?? []).map(words));
+    const items = new Map((now.items ?? []).map((i) => [i.id, i]));
+    const texts = new Set((now.items ?? []).map(words));
+    let gone = 0;
+    for (const i of p.items ?? []) {
+      const answer = given(p, i);
+      if (!answer) continue;
+      const next = items.get(i.id);
+      // a new version of a picture waits again, and shows that
+      if (next) count += Number((list || of(next) === of(i)) && !(list ? ticked(now, kept, next) : stateOf(now, kept, next) === answer));
+      else if (i.id === words(i) && !texts.has(words(i))) gone++;
+    }
+    // an item without an id of its own is a new one when its words change
+    count += Math.min(gone, (now.items ?? []).filter((i) => i.id === words(i) && !old.has(words(i))).length);
+  }
+  return count;
 }
 
 const ALL = "";
@@ -98,10 +167,9 @@ export const WAITING = "-";
 
 export function filters(part, kept) {
   const all = part.items ?? [];
-  const marks = said(part, kept, "marks");
   const count = new Map();
   for (const i of all) {
-    const state = stateFrom(part, marks, i);
+    const state = stateOf(part, kept, i);
     count.set(state, (count.get(state) ?? 0) + 1);
   }
   return [
@@ -114,8 +182,7 @@ export function filters(part, kept) {
 export function gridItems(part, kept, filter = ALL) {
   const all = part.items ?? [];
   if (filter === ALL) return all;
-  const marks = said(part, kept, "marks");
-  return all.filter((i) => stateFrom(part, marks, i) === (filter === WAITING ? null : filter));
+  return all.filter((i) => stateOf(part, kept, i) === (filter === WAITING ? null : filter));
 }
 
 // what `dactyl block answers` prints
