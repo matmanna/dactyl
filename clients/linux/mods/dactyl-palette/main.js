@@ -38,6 +38,7 @@ import { UNDO } from "./dactyl-extra.js";
 import { listed, placeOf, loadList, setLayer, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
 import { plugins, loadPlugins } from "./dactyl-plugins.js";
 import { fitWidth, fitRows } from "./dactyl-fit.js";
+import { copiedSelection } from "./dactyl-copied.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -703,6 +704,7 @@ export default class DactylPalette extends View {
       for (const [name, args] of e.steps ?? []) {
         if (isClose(name)) askClose(name, args);
         else run(name, args);
+        if (name === "terminal.copy") copiedSelection();
       }
     });
   }

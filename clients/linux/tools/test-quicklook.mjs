@@ -27,7 +27,7 @@ export const exec = async (cmd, args, o) => {
 };
 const text = "see ~/notes.txt and https://example.com/x";
 export const spaces = () => (at.space ? [at.space] : []), focused = () => (at.space ? { space: at.space.id, terminal: "t", pane: "p", cwd: "/srv" } : null);
-export const notify = () => {}, panes = () => [], terminals = () => [], terminalRows = () => ({ total: 1, rows: [{ cells: [...text].map((c, col) => ({ col, text: c, width: 1 })) }] }), closeOverlay = () => {}, props = () => ({});
+export const notify = () => {}, panes = () => [], terminals = () => [], terminalRows = () => ({ total: 1, rows: [{ cells: [...text].map((c, col) => ({ col, text: c, width: 1 })) }] }), closeOverlay = () => {}, openOverlay = () => "o", props = () => ({});
 export const layoutOptions = () => ({ reduce_motion: "on" }), shared = () => null, setShared = () => {}, window = () => null, layout = {}, run = () => {};
 `);
 

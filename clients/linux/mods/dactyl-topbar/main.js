@@ -21,6 +21,7 @@ import { KeyCommands } from "./dactyl-keys.js";
 import { openLink } from "./dactyl-web.js";
 import { holdSizes, letSizes } from "./dactyl-command.js";
 import { SelectionWatch } from "./dactyl-selection.js";
+import { MouseCopies } from "./dactyl-copied.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
@@ -117,6 +118,7 @@ export default class DactylTopbar extends View {
     }
     this.keys = new KeyCommands();
     this.selections = new SelectionWatch();
+    this.copies = new MouseCopies();
     this.layers = new Layers();
     this.colors = new TerminalColors();
     this.slots = new Slots();
@@ -572,6 +574,10 @@ export default class DactylTopbar extends View {
         this.news.resized(size.width, cx);
         if (!sliding()) cx.notify();
       })
-      .children(barHidden() || covered() ? [] : parts);
+      .children(barHidden() || covered() ? [] : parts)
+      // also while the bar is hidden
+      .child(div().id("tb-copies").absolute().size(0)
+        .on_mouse_down_out((e, cx) => this.copies.press(e, cx))
+        .on_window_mouse_up("left", (e) => this.copies.release(e)));
   }
 }

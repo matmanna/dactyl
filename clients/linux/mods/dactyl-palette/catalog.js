@@ -175,6 +175,7 @@ export const SETTINGS = [
 export const SETTING_ROWS = [
   ["appearance", "terminal_colors", "Terminals use the theme's colors", "pywal, palette, ansi, background"],
   ["terminal", "copy_on_select", "Copy when you select", "clipboard, mouse, copy on select"],
+  ["terminal", "copied", "Show when something is copied", "clipboard, toast, notice, copy"],
   ["terminal", "clipboard_write", "Programs can set the clipboard", "osc 52, permission"],
   ["terminal", "history", "History kept per terminal", "scrollback, lines, buffer, memory"],
   ["terminal", "restore_screen", "Show the old screen after a restart", "restore, resume, scrollback"],
