@@ -4,6 +4,7 @@ import { run, props, openOverlay, closeOverlay, theme, themes, layout, spaces, p
 import { newField, field } from "./dactyl-field.js";
 import { editJson } from "./dactyl-save.js";
 import { editGroups, groupsFile, regroup } from "./dactyl-groups.js";
+import { editProjects, mark } from "./dactyl-projects.js";
 import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { rex, serverIdOf } from "./dactyl-rexhost.js";
@@ -321,6 +322,13 @@ export default class DactylMenu extends View {
         g.of[id] = gid;
       }, cx) });
       if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => regroup(d, id, null)) });
+    }
+    // the sidebar says whether this worktree sits in its project or was taken out
+    const project = props()?.target?.project;
+    if (local && project) {
+      out.push(project === "in"
+        ? { label: "Move out of project", work: () => editProjects((p) => mark(p.apart, id, true)) }
+        : { label: "Move back to project", work: async () => { await editProjects((p) => mark(p.apart, id, false)); await editGroups((g) => regroup(g, id, null)); } });
     }
     if (this.repository) out.push({ label: "Worktrees...", sep: true, keep: true, go: (cx) => this.showWorktrees(cx) });
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
