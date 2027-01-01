@@ -68,6 +68,7 @@ _web pages in a pane, next to the terminals that serve them_
   - f12, the `</>` button, `Toggle devtools` in the command palette and in the pane's `...` and right-click menus, or `dactyl page devtools`. the same again closes them
   - they follow the page to another address and through a reload, and show the devtools of the tab in front. each tab has its own
   - picking an element, the outline of it and stopping at a breakpoint happen in the page's pane
+  - they fill their pane. docking is off, so the key and the command for it do nothing
   - they close with the page's pane. closing their pane leaves the page as it is
   - the page's browser draws them, so they cost nothing while they are closed
 - for an agent beside the page, with devtools open or closed

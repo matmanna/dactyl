@@ -670,6 +670,7 @@ import json  # noqa: E402
 import random  # noqa: E402
 import socket  # noqa: E402
 from urllib.parse import quote  # noqa: E402
+import selectors  # noqa: E402
 import devtools  # noqa: E402
 import pagelog  # noqa: E402
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../compat/rex-cli"))
@@ -988,6 +989,89 @@ waits["Runtime.evaluate"]({"result": {"type": "undefined"}}, None)
 again = list(fitted)
 waits["Runtime.evaluate"]({"result": {"type": "boolean", "value": True}}, None)
 check("devtools get their size once they have a window of their own", (again, fitted), ([], [None]))
+DOCKED = "devtools://devtools/bundled/devtools_app.html?remoteBase=https://x/@1/&targetType=tab&can_dock=true"
+check("an address that docks devtools, wherever it says so", [devtools.undocked(u) for u in (DOCKED, "devtools://d/a.html?can_dock=true&targetType=tab", "devtools://d/a.html?can_dock=true", "devtools://d/a.html?a=1&can_dock=&b=can_dock", "devtools://d/a.html")],
+      [DOCKED[:-len("&can_dock=true")], "devtools://d/a.html?targetType=tab", "devtools://d/a.html?", "devtools://d/a.html?a=1&b=can_dock", "devtools://d/a.html"])
+AWAY = DOCKED[:-len("&can_dock=true")]
+
+
+class Loads:
+    """the devtools pane's own set-up, against devtools that are at an address and go to others as told"""
+
+    def __init__(self, at=DOCKED, goes=lambda url: url):
+        self.at, self.goes, self.ready, self.went, self.cleared, self.asks = at, goes, False, [], 0, []
+        self.pane = browser(later=[], fit=lambda tab: None)
+        self.pane.__class__ = pane.DevtoolsPane
+        self.tab = pane.Tab("FRONT")
+        self.tab.session, self.tab.sized = "S", (800, 540, 1, 1)
+        self.pane.tabs, self.pane.send = [self.tab], self.sent
+
+    def sent(self, method, params=None, tab=None, then=None):
+        if method == "Page.navigate":
+            self.went.append(params["url"])
+            to = self.goes(params["url"])
+            if to is not None:
+                self.at, self.ready = to or self.at, False
+                self.asks.append(lambda: then and then({"errorText": "no"} if to == "" else {}, None))
+        elif method == "Page.resetNavigationHistory":
+            self.cleared += 1
+        elif method == "Runtime.evaluate":
+            self.asks.append(lambda: then(*self.answer(params["expression"])))
+
+    def answer(self, setup):
+        docked = "can_dock" in self.at
+        if self.ready:
+            return {"result": {"type": "undefined"}}, None
+        if docked and "if (true && stays)" in setup:
+            return {"result": {"value": self.at}}, None
+        self.ready = True
+        return {"result": {"value": not docked}}, None
+
+    def load(self, times=1):
+        for _ in range(times):
+            self.ready = False
+            for event in ("Page.domContentEventFired", "Page.loadEventFired"):
+                self.pane.event({"method": event, "sessionId": "S", "params": {}})
+                while self.asks:
+                    self.asks.pop(0)()
+        return self
+
+    def late(self):
+        """the clock passes the time an answer may take"""
+        due, self.pane.later = self.pane.later, []
+        for _, act in due:
+            act()
+        while self.asks:
+            self.asks.pop(0)()
+        return self
+
+
+made = Loads().load(2)
+check("devtools at a docked address are sent away once", (made.went, made.ready, made.tab.undocks, made.tab.sized), ([AWAY], True, 0, None))
+check("with no way back to it", made.cleared > 0, True)
+made.at, made.went = DOCKED, []
+check("one they get back to later is left again", (made.load(2).went, made.ready), ([AWAY], True))
+made = Loads(goes=lambda url: DOCKED).load(50)
+check("an address that stays docked is left a few times, and then they are set up there", (len(made.went), made.ready, made.cleared), (devtools.UNDOCKS, True, 0))
+made.at, made.goes = AWAY, lambda url: url
+made.load()
+made.at = DOCKED
+check("and is left again once another one was fine", (len(made.load(2).went), made.at), (devtools.UNDOCKS + 1, AWAY))
+made = Loads(goes=lambda url: None).load()
+check("a way that is never answered is waited for", (made.went, made.ready), ([AWAY], False))
+check("tried once more", (made.late().went, made.ready), ([AWAY] * 2, False))
+check("and then they are set up where they are", (made.late().went, made.at, made.ready, made.late().went), ([AWAY] * 2, DOCKED, True, [AWAY] * 2))
+made = Loads()
+made.pane.set_up(made.tab)
+made.asks.pop(0)()
+answer = made.asks.pop(0)
+made.load()
+check("devtools that are there before the answer that says so are left alone", (made.late().went, made.ready, answer(), made.went, made.tab.undocks), ([AWAY], True, None, [AWAY], 0))
+made = Loads(goes=lambda url: "").load()
+check("the same for one that fails", (made.went, made.at, made.ready), ([AWAY] * 2, DOCKED, True))
+made = Loads()
+made.pane.event({"method": "Page.loadEventFired", "sessionId": "GONE", "params": {}})
+check("devtools that are gone are not asked", made.asks, [])
 check("and the text goes when devtools show again", (failing, beside.why, beside.at, "cleared" in sent), ((devtools.TOO_OLD, None), None, "FRONT2", True))
 answers = []
 host.send = lambda method, params=None, *a, then=None, **k: method == "Target.openDevTools" and answers.append(then)
@@ -1005,6 +1089,62 @@ late = set(tools.failed)
 answers[-1](None, {"message": "not yet"})
 answers.pop()({"targetId": "FRONT3"}, None)
 check("an answer from before they were closed is not about these", (late, tools.failed, [m["method"] for m in told(old)]), (set(), set(), ["Dactyl.show"]))
+
+
+def leaving(say, *, meanwhile=b""):
+    """the devtools pane goes while the page's program is at it. what that raised, whether a pane is there, and what is left to send"""
+    loop = selectors.DefaultSelector()
+    page = SimpleNamespace(sel=loop, chrome=SimpleNamespace(handed={}, send=lambda *a: None), hide=lambda on: None, tab=None, tabs=[], at=None, redraw=False, send=lambda *a, **k: None)
+    page.devtools = devtools.Devtools(page)
+    ours, theirs = socket.socketpair()
+    try:
+        page.devtools.join(ours)
+        say(page.devtools, theirs)
+        theirs.close()
+        turn = [key for key, _ in loop.select(1)]
+        if meanwhile:
+            page.devtools.pass_on(meanwhile)
+        for key in turn:
+            key.data()
+        return None, page.devtools.on, page.devtools.out
+    except Exception as e:
+        return repr(e), page.devtools.on, page.devtools.out
+
+
+gone = (None, False, b"")
+check("a pane that goes with pictures on their way to it", leaving(lambda tools, pane: tools.pass_on(b"x" * (4 << 20)), meanwhile=b"y"), gone)
+check("with nothing on its way", leaving(lambda tools, pane: None), gone)
+check("after something that is no request", leaving(lambda tools, pane: pane.sendall(b"[" * 100000 + b"\0")), gone)
+near, far = socket.socketpair()
+far.close()
+early_pane = devtools.Devtools(SimpleNamespace(sel=selectors.DefaultSelector(), hide=lambda on: None, tab=None))
+try:
+    early_pane.join(near)
+except OSError:
+    near.close()
+check("and one that is gone before it has joined", (early_pane.on, early_pane.close()), (False, None))
+near, far = socket.socketpair()
+waiting = browser(sel=selectors.DefaultSelector())
+waiting.sel.register(near, selectors.EVENT_READ, "waits")
+waiting.reply(near, {"ok": True})
+waiting.stopped(near)
+check("a command that leaves in the turn its answer goes out", near.fileno(), -1)
+near, far = socket.socketpair()
+far.sendall(b"{}\n")
+
+
+def too_deep(text):
+    raise RecursionError
+
+
+# a newer python reads 8192 brackets, an older one does not
+loads, json.loads = json.loads, too_deep
+try:
+    browser().taken(near)
+except RecursionError:
+    pass
+json.loads = loads
+check("a command that is no request", near.fileno(), -1)
 theirs.sendall(b"{}\0")
 tools.ready()
 check("a pane that says nonsense is let go", tools.on, False)
