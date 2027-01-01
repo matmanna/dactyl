@@ -65,6 +65,7 @@ mods() {
   node clients/linux/tools/test-web.mjs
   node clients/linux/tools/test-selection.mjs
   node clients/linux/tools/test-scroll.mjs
+  node clients/linux/tools/test-own-theme.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs

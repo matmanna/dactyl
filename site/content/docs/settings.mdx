@@ -45,14 +45,14 @@ a layout says which parts the window has and where they are. Dactyl brings three
 `Glass window` and `Blur behind the glass` are in settings > appearance.
 
 - on linux the blur behind glass comes from your compositor. niri needs a window rule for it
-- only `dactyl`, `dactyl-charcoal` and imports made with `--glass` have glass forms. picking another palette turns glass off, and turning glass on from one shows dactyl's glass theme until glass is off again
+- only `dactyl`, `dactyl-charcoal`, imports made with `--glass` and themes added while glass is on have glass forms. picking another palette turns glass off, and turning glass on from one shows dactyl's glass theme until glass is off again
 - if a glass layout ends up with a solid theme (set from herdr's settings, say), the top bar puts the pair right
   - from the command line: `HERDR_APP_HOME=~/.herdr-app-dactyl herdr-app do app.theme --name dactyl-charcoal`
   - in the glass or frost layout the names are `dactyl-glass-charcoal` and `dactyl-frost-charcoal`
   - add `-light` for the light half
   - turning glass on or off keeps charcoal
 
-a theme from an import, and the extra palettes Dactyl ships, start without glass forms: every theme file is one more tile in settings. make them for the themes you use.
+other themes, yours and the extra palettes Dactyl ships, start without glass forms: every theme file is one more tile in settings. make them for the themes you use.
 
 ```sh
 dactyl theme glass "Merino Dark"
@@ -61,9 +61,28 @@ dactyl theme glass "Merino Dark"
 - turning glass on then keeps the theme
 - their terminal colors are the same, over a translucent background, so they read less well than in the solid window
 
+## add a theme
+
+`Add your own` is the last theme preview in settings > appearance, and `Add a theme` is in the command palette. on linux and macos.
+
+- from Ghostty: click a theme to add it and put it on
+  - listed are the theme your Ghostty config uses (both, for a light and dark pair) with the colors written in the config, the themes in `~/.config/ghostty/themes`, and the ones Ghostty came with
+  - `Choose a theme file` takes a Ghostty theme from anywhere else
+  - without Ghostty that button is all there is
+- your colors: start from the theme you use and change the background, text, accent and the 16 terminal colors
+  - colors are hex: `#1e90ff`, `1e90ff` or `#19f`. a preview follows as you type
+  - text and accent are moved away from the background when they are too close to it to read. around the terminal, a middle grey background is made lighter or darker. the panel shows the color it uses
+  - terminal colors stay as you typed them. the ones that are hard to read on the background are listed
+- your themes: edit, rename or remove what you added. settings > appearance > `Your themes` opens the same list
+  - removing the theme in use puts dactyl's own back on
+- a theme you add goes on at once, and `Light or dark` changes with it
+  - on `System` that stays as it is: a light theme added while the system is dark is kept as your light theme, for when the system turns light
+- with glass on it gets glass forms too
+- nothing is written to Ghostty's files
+
 ## import a theme
 
-a Ghostty theme file (16 `palette` lines, `background`, `foreground`) becomes a Dactyl theme.
+the same from the command line: a Ghostty theme file (16 `palette` lines, `background`, `foreground`) becomes a Dactyl theme.
 
 ```sh
 dactyl theme import ~/Downloads/"My Theme"
@@ -75,7 +94,7 @@ dactyl theme import ~/Downloads/"My Theme"
 - updates never write over them, since no theme Dactyl ships starts with `dactyl-my-`
 - `--name` names it something else; `--replace` writes over an earlier import of the same name; `--glass` makes its glass forms too
 - terminal colors are kept as they are. window colors are worked out from them: 4.5:1 for text, 3:1 for controls and state dots. terminal colors below that are listed when you import
-- to remove one, delete its file, and its `dactyl-glass-` and `dactyl-frost-` files if you made them
+- `Your themes` in settings lists these too. by hand, delete the theme's file, and its `dactyl-glass-` and `dactyl-frost-` files if you made them
 
 ## motion
 

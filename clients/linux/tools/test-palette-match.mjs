@@ -80,7 +80,7 @@ const cases = [
   ["theme", "Settings: Appearance", ["Theme: Dactyl"]],
   ["change theme", "Settings: Appearance"],
   ["color theme", "Settings: Appearance"],
-  ["colour", ["Light or dark", "Theme: Dactyl"]],
+  ["colour", ["Add a theme", "Light or dark", "Theme: Dactyl"]],
   [":night", "Theme: Dactyl Night"],
   [":glass", "Glass window"],
   ["glass", "Glass window"],
