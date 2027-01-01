@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, terminals, theme, home, openOverlay } from "herdr";
+import { props, run, theme, home, openOverlay } from "herdr";
 import { below } from "./dactyl-status.js";
 import { headersHidden } from "./dactyl-reveal.js";
 import { endedText, endedWith, paneLabel, tilde } from "./dactyl-bar.js";
@@ -8,6 +8,8 @@ import { asBlock } from "./dactyl-icons.js";
 import { WELCOME } from "./dactyl-welcome.js";
 import { askClose } from "./dactyl-close.js";
 import { tip } from "./dactyl-shortcut.js";
+import { whole } from "./dactyl-retry.js";
+import { drawnPanes, drawnTerminals } from "./dactyl-once.js";
 import { wasDismissed } from "./dactyl-popup.js";
 import { headAt } from "./dactyl-drops.js";
 import { transfers, headLine } from "./dactyl-transfers.js";
@@ -46,16 +48,20 @@ export default class DactylPaneHeader extends View {
       .child(svg(`mods/dactyl-pane-header/${glyph}.svg`).size(14));
   }
 
-  render() {
+  render(cx) {
+    return whole(this, cx, () => this.draw());
+  }
+
+  draw() {
     const pane = props()?.pane;
-    const p = asBlock(panes().find((x) => x.pane === pane));
+    const p = asBlock(drawnPanes().find((x) => x.pane === pane));
     // a header of no height still paints its content, so draw none
     if (!p || headersHidden()) return div();
     const t = theme();
-    if (p.mod === WELCOME && panes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+    if (p.mod === WELCOME && drawnPanes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
-    const ended = endedWith(terminals().find((x) => x.address === p.terminal));
+    const ended = endedWith(drawnTerminals().find((x) => x.address === p.terminal));
     const st = ended === null ? p.status : null;
     const moving = transfers().filter((x) => x.state === "running" && x.terminal && x.terminal === p.terminal).pop();
     const loc = p.page ? "" : tilde(p.cwd, home());

@@ -1,6 +1,7 @@
 // a shell's startup files (pywal and the like) can set a terminal's colors with escape codes, and those win over
 // the theme's. this clears them when the theme changes and when a new shell is ready
-import { appHome, exec, hc, shared, setShared, terminals, theme, checking } from "herdr";
+import { appHome, exec, hc, shared, setShared, theme, checking } from "herdr";
+import { drawnTerminals } from "./dactyl-once.js";
 
 const FOLLOW = "dactyl.colors.follow";
 
@@ -27,7 +28,7 @@ export class TerminalColors {
   observe(cx) {
     const t = theme();
     const next = plan(this.seen, {
-      on: following(), look: [t.background, t.foreground, t.accent].map((c) => String(c).slice(0, 7)).join(" "), addresses: terminals().map((x) => x.address),
+      on: following(), look: [t.background, t.foreground, t.accent].map((c) => String(c).slice(0, 7)).join(" "), addresses: drawnTerminals().map((x) => x.address),
     });
     this.seen = next.seen;
     if (!next.clear.length || checking()) return;

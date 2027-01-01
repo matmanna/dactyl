@@ -33,6 +33,8 @@ import { transfer, watchTransfers } from "./dactyl-transfers.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide, sliding, endSlide, mendSide, sideNow, sideShown } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
+import { whole } from "./dactyl-retry.js";
+import { drawnSpaces, drawnPanes } from "./dactyl-once.js";
 import { windowButtons, buttonsAt, watchButtons, glass, pill } from "./dactyl-winbuttons.js";
 import { useOwnName } from "./names.js";
 import { uncovered } from "./dactyl-tabs.js";
@@ -246,6 +248,10 @@ export default class DactylTopbar extends View {
   }
 
   render(cx) {
+    return whole(this, cx, () => this.draw(cx));
+  }
+
+  draw(cx) {
     const t = theme();
     wake(cx);
     this.showZoom(cx);
@@ -259,9 +265,10 @@ export default class DactylTopbar extends View {
       this.options = options;
       cx.spawn(async () => { settleReveals(); followOptions(); });
     }
-    const list = spaces();
+    const list = drawnSpaces();
     const active = list.find((s) => s.active);
-    const allPanes = panes();
+    const allPanes = drawnPanes();
+    const sideOpen = sideShown();
     const tabs = active?.tabs ?? [];
     const activeTab = tabs.find((tb) => tb.active) ?? tabs[0];
     const lead = activeTab ? allPanes.find((p) => p.tab === activeTab.id) : null;
@@ -271,19 +278,19 @@ export default class DactylTopbar extends View {
     const project = active?.name ?? (active?.folder ? folderName(active.folder) : listComing(machines()) ? "" : "session");
     const inBar = tabsInBar({
       always: layoutOptions().bar_tabs === "always",
-      shown: sideShown(),
+      shown: sideOpen,
       activity: (shared("dactyl.sidebar.mode") ?? "studio") === "activity",
       session: active?.id,
       unlisted: shared("dactyl.sidebar.unlisted"),
     });
     // popups hang from controls that move when the sidebar does
     const right = layoutOptions().sidebar === "right";
-    const stance = `${sideShown()} ${right}`;
+    const stance = `${sideOpen} ${right}`;
     if (this.stance !== undefined && stance !== this.stance) {
       for (const name of ["dactyl-activity", "dactyl-device-switcher", "dactyl-ports"]) closePopup(name);
     }
     this.stance = stance;
-    this.fold.drawn(sideShown(), cx);
+    this.fold.drawn(sideOpen, cx);
 
     if (Date.now() > (this.adoptUntil ?? 0)) {
       const now = sideNow();
@@ -301,7 +308,7 @@ export default class DactylTopbar extends View {
     // the percentage takes the machine name's line, and the whole bar when that line has no room
     // sizes come in window pixels, which zoom scales
     // with the sidebar at the left, its top corner has the ones at that end
-    const atLeft = right || !sideShown();
+    const atLeft = right || !sideOpen;
     const room = barRoom((this.barWidth ?? Infinity) * 100 / (this.zoom || 100), buttonsAt("right").length + (atLeft ? buttonsAt("left").length : 0));
     const solo = Boolean(this.zoomNote) && !room.names;
     const swapped = Boolean(this.zoomNote) && !solo;
@@ -312,7 +319,7 @@ export default class DactylTopbar extends View {
     const toggle = pill(div().id("tb-sidebar").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
-      .tooltip(tip(sideShown() ? "Hide sidebar" : "Show sidebar", "dactyl-topbar.layout"))
+      .tooltip(tip(sideOpen ? "Hide sidebar" : "Show sidebar", "dactyl-topbar.layout"))
       .on_click((_e, cx) => toggleSidebar(cx))
       .child(svg(`mods/dactyl-topbar/${right ? "sidebar-right" : "sidebar"}.svg`).size(16));
     const corner = atLeft ? windowButtons(t, "left") : null;
@@ -464,7 +471,7 @@ export default class DactylTopbar extends View {
       })
       .children(tabEls));
     // Activity and the palette sit at the right end while the sidebar is closed
-    if (!sideShown() && room.tabs) {
+    if (!sideOpen && room.tabs) {
       const states = agentStates(agents()).map((x) => x.state);
       const needs = states.filter((s) => s === "blocked" || s === "failed").length;
       const working = states.includes("working");
@@ -516,7 +523,7 @@ export default class DactylTopbar extends View {
         .child(div().id("tb-zoom").text_size(12).font_semibold().text_color(t.foreground).child(this.zoomNote)));
     }
     // macos draws its window buttons over the window's top left corner
-    const lights = window()?.platform === "macos" && (right || !sideShown());
+    const lights = window()?.platform === "macos" && (right || !sideOpen);
     return h_flex().id("dactyl-topbar")
       .on_window_mouse_up("back", (_e, cx) => uncovered(cx, (cx) => this.keys.run("back", cx)))
       .on_window_mouse_up("forward", (_e, cx) => uncovered(cx, (cx) => this.keys.run("forward", cx)))
