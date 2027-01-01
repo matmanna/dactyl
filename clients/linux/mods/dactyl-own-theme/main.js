@@ -3,7 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, props, closeOverlay, pickFiles, appHome, readTextFile, settings, checking } from "herdr";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { bindTabs, onTab } from "./dactyl-tabs.js";
+import { bindTabs, onBack, onTab } from "./dactyl-tabs.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { newField, fieldBox } from "./dactyl-field.js";
 import { onPopover, paletteOf, popupCard } from "./dactyl-look.js";
@@ -319,6 +319,10 @@ export default class DactylOwnTheme extends View {
     cx.notify();
   }
 
+  steps() {
+    return Boolean(this.asking || (this.editing && !props()?.edit) || (this.at === "filter" && this.query));
+  }
+
   escape(cx) {
     if (this.at !== "filter" || !this.query) return this.leave(cx);
     this.inputs.filter.put("");
@@ -534,8 +538,8 @@ export default class DactylOwnTheme extends View {
       .child(div().h(12).flex_none())
       .children(body)
       .when(Boolean(this.error), (e) => e.child(div().id("ot-error").flex_none().px(20).py(10).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)));
-    return onTab(div().id("dactyl-own-theme"), (by) => { if (this.view) this.step(by); }).size_full().flex().items_center().justify_center().p(16).track_focus(this.handle)
-      .on_key_down((e, cx) => this.key(e, cx))
-      .child(card);
+    const page = div().id("dactyl-own-theme").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle);
+    return onTab(div().size_full(), (by) => { if (this.view) this.step(by); })
+      .child(onBack(page, this.steps(), (cx) => this.escape(cx)).on_key_down((e, cx) => this.key(e, cx)).child(card));
   }
 }

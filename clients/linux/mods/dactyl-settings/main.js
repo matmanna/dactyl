@@ -29,7 +29,7 @@ import { blocks, loadBlocks } from "./dactyl-blockopen.js";
 import { plugins, unread } from "./dactyl-plugins.js";
 import { TILE, SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, fitted, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
-import { bindTabs, onTab, tabKey, ringed, wrapped } from "./dactyl-tabs.js";
+import { bindTabs, onBack, onTab, tabKey, ringed, wrapped } from "./dactyl-tabs.js";
 import { bringRows, loadBringRows } from "./rows-bring.js";
 
 const UNREAD_MS = 1000;
@@ -430,6 +430,10 @@ export default class DactylSettings extends View {
     this.restore(cx, back);
   }
 
+  steps() {
+    return !this.keyboard() && Boolean(this.pick || this.query || this.block);
+  }
+
   escape(cx) {
     if (this.keyboard()) this.keys.escape(cx);
     else if (this.pick) this.closePick(cx);
@@ -712,7 +716,8 @@ export default class DactylSettings extends View {
       .child(side)
       .child(body);
     this.cut = false;
-    return onTab(div().size_full(), (by, cx) => this.key(tabKey(by), cx)).child(this.keys.capture(div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle), cx)
+    const page = onBack(div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle), this.steps(), (cx) => this.escape(cx));
+    return onTab(div().size_full(), (by, cx) => this.key(tabKey(by), cx)).child(this.keys.capture(page, cx)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(card));
   }

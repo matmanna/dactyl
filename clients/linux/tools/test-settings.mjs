@@ -137,7 +137,10 @@ const files = Object.fromEntries(readdirSync(`${here}mods/dactyl-settings`).filt
 const { default: Settings } = await fakeHost(files)("main.js");
 const cx = { notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {} }, spawn() {}, stop_propagation() {} };
 const named = (el, id) => (el?.calls?.some((c) => c[0] === "id" && c[1] === id) ? el : el?.kids?.map((k) => named(k, id)).find(Boolean));
-const ways = { "the key": (p) => p.key({ key: "escape", keystroke: "escape" }, cx), "a click on Esc": (p) => named(p.render(cx), "set-close").calls.find((c) => c[0] === "on_click")[1]({}, cx) };
+const acting = (el) => el?.calls?.find((c) => c[0] === "on_action" && ["dactyl-step-back", "dactyl-back"].includes(c[1])) ?? el?.kids?.map(acting).find(Boolean);
+// the window closes an overlay on escape unless the page took the key
+const key = (p) => { const own = acting(p.render(cx)); if (own) own[2]({}, cx); else if (p.keys.record) p.key({ key: "escape", keystroke: "escape" }, cx); else world.closed++; };
+const ways = { "the key": key, "a click on Esc": (p) => named(p.render(cx), "set-close").calls.find((c) => c[0] === "on_click")[1]({}, cx) };
 for (const [way, leave] of Object.entries(ways)) {
   const page = () => { const p = new Settings(); p.init(null, cx); world.closed = 0; return p; };
   const seen = [];

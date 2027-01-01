@@ -176,7 +176,10 @@ const named = (el, id) => (el?.calls?.some((c) => c[0] === "id" && c[1] === id) 
 const click = (id) => named(p.render(cx), id).calls.find((c) => c[0] === "on_click")[1]({}, cx);
 const filled = (id) => named(p.render(cx), id).calls.some((c) => c[0] === "bg");
 eq("the button that removes leads, and only while it asks", [filled("ot-row-0-1"), filled("ot-row-0-0")], [true, false]);
-p.key({ key: "escape" }, { ...cx, stop_propagation() {} });
+// the window closes an overlay on escape unless the page took the key
+const taking = (el) => el?.calls?.find((c) => c[0] === "on_action" && c[1] === "dactyl-step-back") ?? el?.kids?.map(taking).find(Boolean);
+taking(p.render(cx))?.[2]({}, { ...cx, stop_propagation() {} });
+check("nothing to take back leaves escape to the window", !taking(p.render(cx)));
 check("escape takes the question back", p.asking === null && !world.closed && !filled("ot-row-0-1"));
 const clock = fakeClock();
 click("ot-row-0-1");
