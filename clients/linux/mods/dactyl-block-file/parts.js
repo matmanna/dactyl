@@ -223,7 +223,9 @@ function numbers(t, p, on) {
   const el = v_flex().flex_none().when(Boolean(p.label), (e) => e.child(div().pb(4).child(heading(t, p.label))));
   if (!long) return el.children(p.items.map(draw));
   const id = `n-${on.nth(p)}`;
-  return el.child(scrollbar(id, v_flex().w_full().h(longHeight(on)).child(v_virtual_list(id, p.items.length, p.items.map(tall), String,
+  // half a row at the end shows that there are more
+  const high = longHeight(on);
+  return el.child(scrollbar(id, v_flex().w_full().h(high - (high % 34) + 17).child(v_virtual_list(id, p.items.length, p.items.map(tall), String,
     ({ start, end }) => p.items.slice(start, end).map((i, n) => draw(i, start + n))).track_scroll(on.scroll(on.nth(p), true)).size_full())));
 }
 
