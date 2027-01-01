@@ -194,6 +194,7 @@ class WS:
     def __init__(self, pipe, path, protocol):
         self.pipe, self.buf, self.closed = pipe, bytearray(), None
         self.op, self.parts = None, bytearray()
+        self.corked = None
         key = base64.b64encode(os.urandom(16)).decode()
         pipe.write(("GET %s HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                     "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n\r\n"
@@ -238,8 +239,14 @@ class WS:
                                          bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else
                                          bytes([0x80 | 127]) + struct.pack(">Q", n))
         body = bytes(b ^ mask[i & 3] for i, b in enumerate(payload)) if n < 4096 else _mask(payload, mask)
+        if self.corked is not None:
+            self.corked += head + mask + body
+            return
+        self.put(head + mask + body)
+
+    def put(self, data):
         try:
-            self.pipe.write(head + mask + body)
+            self.pipe.write(data)
         except TimeoutError:
             self.give_up("The Rex server stopped answering.")
 
@@ -368,22 +375,36 @@ class Control:
         answers = {}
         # 64 is the most sessions rex 1.0.1 keeps. more at once could fill the pipe both ways
         for at in range(0, len(payloads), 64):
-            waiting = {self.request(method, p) for p in payloads[at:at + 64]}
-            until = time.monotonic() + ANSWER_WAIT
-            while waiting:
-                held = getattr(self.ws, "held", [])
-                op, raw = held.pop(0) if held else self.ws.next(until)
-                msg = self.take(raw)
-                if not msg or msg.get("id") not in waiting:
-                    continue
-                waiting.remove(msg["id"])
-                if "error" in msg:
-                    e = msg["error"]
-                    got = Fail("%s: %s (%s)" % (method, e.get("message"), e.get("code")), e.get("code"))
-                else:
-                    got = msg.get("payload") or {}
-                answers[int(msg["id"])] = got
+            waiting = {self.request(method, p): method for p in payloads[at:at + 64]}
+            answers.update(self.answers(waiting))
         return [answers[i] for i in sorted(answers)]
+
+    def answers(self, waiting):
+        """by number, for requests that were sent: {id: method}"""
+        answers, until = {}, time.monotonic() + ANSWER_WAIT
+        while waiting:
+            held = getattr(self.ws, "held", [])
+            op, raw = held.pop(0) if held else self.ws.next(until)
+            msg = self.take(raw)
+            if not msg or msg.get("id") not in waiting:
+                continue
+            method = waiting.pop(msg["id"])
+            if "error" in msg:
+                e = msg["error"]
+                got = Fail("%s: %s (%s)" % (method, e.get("message"), e.get("code")), e.get("code"))
+            else:
+                got = msg.get("payload") or {}
+            answers[int(msg["id"])] = got
+        return answers
+
+    def together(self, calls):
+        """different requests in one write, so that a dropped connection took all of them or none"""
+        self.ws.corked = bytearray()
+        waiting = {self.request(*call): call[0] for call in calls}
+        data, self.ws.corked = bytes(self.ws.corked), None
+        self.ws.put(data)
+        got = self.answers(waiting)
+        return [got[i] for i in sorted(got)]
 
     def terminal_flavors(self):
         """Flavors other than the shell whose blocks have a terminal. Only revision 57 and later has any."""
@@ -846,6 +867,12 @@ def linked(args):
     return rexlink.main(sys.modules[__name__], args)
 
 
+def arranged(args):
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import rexmove
+    return rexmove.main(sys.modules[__name__], args)
+
+
 def hosted(args):
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import rexhost
@@ -894,21 +921,22 @@ def main():
                        ("reconnect", "connect a remembered server again, now"),
                        ("forget", "disconnect and stop remembering"),
                        ("new-session", "make a session on a connected server"),
+                       ("arrange", argparse.SUPPRESS),
                        ("status", "the remembered servers"), ("resume", "start what should be running"),
                        ("stop-all", "stop the background processes, keeping what to resume"),
                        ("hosts", "host names from ~/.ssh/config"), ("state-dir", "where the servers are remembered"),
                        ("serve", argparse.SUPPRESS)):
         p = sub.add_parser(name, help=what)
-        if name in ("connect", "disconnect", "reconnect", "forget", "new-session", "serve"):
+        if name in ("connect", "disconnect", "reconnect", "forget", "new-session", "arrange", "serve"):
             p.add_argument("target", help="an ssh host, or the id that status prints")
         p.add_argument("--state", help="folder for what is remembered")
         p.add_argument("--core", help="the core the window runs (default: dcore)")
         p.add_argument("--app", help="the herdr-app program")
         p.add_argument("--json", action="store_true")
         p.add_argument("--rex", default=os.environ.get("DACTYL_REX_BIN", "rex"), help="path of rex on the server")
-        p.set_defaults(run=linked, server="")
+        p.set_defaults(run=arranged if name == "arrange" else linked, server="")
     args = ap.parse_args()
-    args.server = args.server or (default_server() if args.run is not linked else "")
+    args.server = args.server or (default_server() if args.run not in (linked, arranged) else "")
     try:
         return args.run(args)
     except Fail as e:

@@ -439,6 +439,15 @@ class Pane:
                     pass
         self.data = self.ctl = None
 
+    def moved(self):
+        """whether the terminal went to another session, where the pane goes after it"""
+        try:
+            hit = self.rx.locate(self.ctl, self.want)
+        except (self.rx.Fail, OSError):
+            hit = None
+        self.drop()
+        return bool(hit)
+
     def banner(self, text):
         """on the last row, over the kept screen. the next full paint removes it"""
         cols, rows = self.rx.tty_size(self.fd_out)[:2] if os.isatty(self.fd_out) else (80, 24)
@@ -490,7 +499,8 @@ class Pane:
                     self.connect()
                     self.run_connected()
                 except Closed:
-                    self.code = 0
+                    if not self.moved():
+                        self.code = 0
                 except (Lost, self.rx.Fail, OSError) as e:
                     reason = str(e) if isinstance(e, self.rx.Fail) else "Lost the connection to %s." % self.rx.host_of(self.args.server)
                     self.drop()

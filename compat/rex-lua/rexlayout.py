@@ -235,8 +235,9 @@ def edit(call, change, name=DOC):
             return result, got.get("version") or 0
         try:
             done = call("doc.set", {"name": name, "value": value, "version": got.get("version") or 0})
-        except Exception:
-            if attempt == 5:
+        except Exception as e:
+            # final: it is known not to be another writer
+            if attempt == 5 or getattr(e, "final", False):
                 raise
             continue
         return result, (done or {}).get("version") or (got.get("version") or 0) + 1
