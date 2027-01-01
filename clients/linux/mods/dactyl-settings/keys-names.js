@@ -31,7 +31,7 @@ const NAMES = {
     "dactyl-topbar.close": "Close pane, tab or window", "dactyl-topbar.close_pane": "Close pane",
     "dactyl-topbar.split_left": "Split pane left", "dactyl-topbar.split_up": "Split pane up",
     "dactyl-topbar.split_auto": "Split pane best fit",
-    "dactyl-topbar.tab_split_left": "Move tab into split left", "dactyl-topbar.tab_split_right": "Move tab into split right",
+    "dactyl-topbar.tab_split_left": "Move tab into split on the left", "dactyl-topbar.tab_split_right": "Move tab into split on the right",
     "dactyl-topbar.tab_split_up": "Move tab into split above", "dactyl-topbar.tab_split_down": "Move tab into split below",
     "dactyl-topbar.pane_to_tab": "Move pane to new tab",
     "dactyl-topbar.pane_next": "Focus next pane", "dactyl-topbar.pane_prev": "Focus previous pane",

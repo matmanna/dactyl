@@ -204,7 +204,7 @@ export default class DactylPull extends View {
       this.rested = true;
       cx.timer.after(16, (cx) => cx.notify());
     }
-    const root = div().id("dactyl-pull").size_full().relative().track_focus(this.handle).cursor_pointer()
+    const root = div().id("dactyl-pull").size_full().relative().track_focus(this.handle).cursor_grabbing()
       .on_window_mouse_move((e, cx) => this.drag(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.drop(cx))
       .on_key_down((e, cx) => this.key(e, cx))
