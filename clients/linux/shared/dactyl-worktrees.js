@@ -1,5 +1,5 @@
 import { folderName } from "./dactyl-bar.js";
-import { windowsPath, backslashed, isAbsolute, splitPath, within } from "./dactyl-paths.js";
+import { windowsPath, backslashed, comparable, isAbsolute, splitPath, within } from "./dactyl-paths.js";
 
 // the list hands renames and deletes to the top bar, which outlives it
 export const START = "dactyl.worktrees.start";
@@ -9,7 +9,10 @@ export const WATCHED = "dactyl.worktree.watched";
 
 const lines = (text) => String(text ?? "").split("\n").filter(Boolean);
 
-// git worktree list --porcelain: the main worktree is always first. git for windows writes C:/ and //server/
+// git for windows writes C:/ and //server/
+export const gitPath = (path, windows) => (windows && /^([A-Za-z]:|\/)\//.test(path) ? backslashed(path) : path);
+
+// git worktree list --porcelain: the main worktree is always first
 export function parseWorktrees(text, windows = false) {
   return String(text ?? "").split("\n\n").map((block) => {
     const w = { path: "", branch: null, head: "", commit: "", bare: false, locked: false, missing: false };
@@ -17,7 +20,7 @@ export function parseWorktrees(text, windows = false) {
       const cut = line.indexOf(" ");
       const key = cut < 0 ? line : line.slice(0, cut);
       const value = cut < 0 ? "" : line.slice(cut + 1);
-      if (key === "worktree") w.path = windows && /^([A-Za-z]:|\/)\//.test(value) ? backslashed(value) : value;
+      if (key === "worktree") w.path = gitPath(value, windows);
       else if (key === "HEAD") { w.commit = value; w.head = value.slice(0, 7); }
       else if (key === "branch") w.branch = value.replace(/^refs\/heads\//, "");
       else if (key === "bare") w.bare = true;
@@ -110,13 +113,65 @@ export function worktreeAt(worktrees, folder) {
   return worktrees.filter((w) => !w.bare && within(w.path, folder)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 
-// where a session's panes are now comes before the folder it started in, which a rename leaves behind
-export function sessionsIn(worktrees, path, spaces, machine, panes = []) {
-  const place = (s) => {
-    const tabs = new Set((s.tabs ?? []).map((t) => t.id));
-    return [...panes.filter((p) => tabs.has(p.tab)).map((p) => p.cwd), s.folder].map((at) => worktreeAt(worktrees, at)).find(Boolean);
+// worktreeAt for many folders: one look-up for each folder level instead of a look at every worktree
+function finder(worktrees) {
+  const windows = worktrees.some((w) => !w.bare && windowsPath(w.path));
+  const sep = windows ? "\\" : "/";
+  const key = (path) => (windows ? comparable(path) : path);
+  const found = new Map(worktrees.filter((w) => !w.bare).map((w) => [key(w.path).replace(windows ? /\\+$/ : /\/+$/, ""), w]));
+  return (folder) => {
+    for (let at = folder ? key(folder) : null; at !== null;) {
+      const w = found.get(at);
+      if (w) return w;
+      const cut = at.lastIndexOf(sep);
+      at = cut < 0 ? null : at.slice(0, cut);
+    }
+    return null;
   };
-  return spaces.filter((s) => (s.machine ?? null) === (machine ?? null) && place(s)?.path === path);
+}
+
+// where a session's panes are now comes before the folder it started in, which a rename leaves behind
+export function sessionsByWorktree(worktrees, spaces, machine, panes = []) {
+  const at = finder(worktrees);
+  const here = spaces.filter((s) => (s.machine ?? null) === (machine ?? null));
+  const owner = new Map(here.flatMap((s) => (s.tabs ?? []).map((t) => [t.id, s])));
+  const cwds = new Map(here.map((s) => [s, []]));
+  for (const p of panes) cwds.get(owner.get(p.tab))?.push(p.cwd);
+  const out = new Map();
+  for (const s of here) {
+    let w = null;
+    for (const cwd of [...cwds.get(s), s.folder]) if ((w = at(cwd))) break;
+    if (w) (out.get(w.path) ?? out.set(w.path, []).get(w.path)).push(s);
+  }
+  return out;
+}
+
+export const sessionsIn = (worktrees, path, spaces, machine, panes) => sessionsByWorktree(worktrees, spaces, machine, panes).get(path) ?? [];
+
+export function renameRefusal(w, worktrees) {
+  if (w.main) return "The main worktree keeps its name";
+  if (!w.branch) return "It has no branch to rename";
+  if (w.missing) return "Its folder is gone";
+  if (w.locked) return "This worktree is locked";
+  const nested = folderAfter(w.path, w.branch, "") !== w.path && nestedIn(w, worktrees);
+  if (nested) return nested;
+  return worktrees.filter((x) => x.branch === w.branch).length > 1 ? `${w.branch} is checked out in another worktree too` : "";
+}
+
+// git moves or deletes a worktree with whatever lies in the folders it ignores
+export function nestedIn(w, worktrees) {
+  const inside = worktrees.filter((x) => x.path !== w.path && !x.missing && within(w.path, x.path));
+  if (!inside.length) return "";
+  return inside.every((x) => x.away) ? "A worktree inside its folder is locked, and that one's folder is not there" : "Another worktree is inside its folder";
+}
+
+export function deleteRefusal(w, worktrees, here = false, changed = 0) {
+  if (w.main) return "The main worktree cannot be deleted";
+  if (here) return "This session is in that worktree. Switch to another one first.";
+  if (w.locked) return "This worktree is locked";
+  const nested = nestedIn(w, worktrees);
+  if (nested) return nested;
+  return changed ? `Commit or discard its ${changed === 1 ? "change" : `${changed} changes`} first` : "";
 }
 
 export const titleOf = (w) => w.branch ?? (w.head ? `detached at ${w.head}` : folderName(w.path));

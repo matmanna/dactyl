@@ -1,16 +1,18 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, appHome, readTextFile, notify, shared, setShared, terminals, checking } from "herdr";
+import { theme, run, closeOverlay, props, spaces, panes, exec, home, appHome, readTextFile, notify, shared, setShared, terminals, checking } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
-import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
-import { onlyHere } from "./dactyl-worktree-work.js";
+import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, sessionsByWorktree, renameRefusal, deleteRefusal, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
+import { onlyHere, inUse, markAway, placeOf, shownPlace, realFolder } from "./dactyl-worktree-work.js";
+import { Held } from "./dactyl-held.js";
 import { git, STATUS, readPrograms, checkoutPrograms, branchPrograms } from "./dactyl-git.js";
 import { runningName, listed } from "./dactyl-close.js";
 import { tilde, folderName } from "./dactyl-bar.js";
 import { samePath } from "./dactyl-paths.js";
 import { onWindows } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
+import { ListBar } from "./dactyl-scrollbar.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover, popupCard } from "./dactyl-look.js";
 import { escButton } from "./dactyl-button.js";
@@ -22,6 +24,12 @@ const ROW_H = 32;
 const INNER = "DactylWorktree";
 const FIND = "Find a worktree or name a branch";
 const NAME = "Name the new branch";
+const LOOKING = "Looking for work that is only here";
+// an answer this soon after the question was not meant for it
+const SOON = 500;
+// how long after a click in the menu another one there can belong to it
+const FROM_MENU = 1500;
+const STILL = 6;
 
 const typedName = (text) => text.trim().replace(/\s+/g, "-");
 const commits = (n) => (n === 1 ? "1 commit" : `${n} commits`);
@@ -29,10 +37,19 @@ const commits = (n) => (n === 1 ? "1 commit" : `${n} commits`);
 export default class DactylWorktrees extends View {
   init(_props, cx) {
     this.appear = new Appear(cx);
-    const f = checking() ? null : focused();
-    const space = spaces().find((s) => s.id === f?.space) ?? spaces().find((s) => s.active) ?? null;
-    this.machine = space?.machine ?? null;
-    this.cwd = f?.cwd ?? panes().find((p) => p.pane === f?.pane)?.cwd ?? space?.folder ?? "";
+    const start = checking() ? null : shared(START);
+    if (start) setShared(START, null);
+    this.start = start && Date.now() - start.at < 3000 ? start.verb : "";
+    this.asked = start?.space ?? null;
+    this.keys = new Held(start?.key);
+    this.opened = this.asked ? globalThis.window?.mouse_position?.() ?? null : null;
+    this.openedAt = Date.now();
+    this.clickedOpen = Boolean(this.asked && !start.key);
+    const shown = checking() ? { id: null, machine: null, cwd: "" } : shownPlace();
+    const space = this.asked ? spaces().find((s) => s.id === this.asked) : null;
+    this.machine = (this.asked ? space?.machine : shown.machine) ?? null;
+    this.cwd = !this.asked || (space && space.id === shown.id) ? shown.cwd : space ? placeOf(space, null).cwd : "";
+    this.shownAt = shown.machine === this.machine ? shown.cwd : "";
     this.home = this.machine ? "" : home();
     this.worktrees = [];
     this.branches = [];
@@ -42,14 +59,16 @@ export default class DactylWorktrees extends View {
     this.state = "Reading worktrees";
     this.sel = 0;
     this.top = 0;
-    const start = checking() ? null : shared(START);
-    if (start) setShared(START, null);
-    this.start = start && Date.now() - start.at < 3000 ? start.verb : "";
+    this.wheeled = 0;
+    this.bar = new ListBar();
     this.ask(cx, this.start === "new");
     this.handle = cx.focus_handle();
     bindTabs(cx);
     if (checking()) return;
-    cx.timer.after(300, () => (this.act?.input ?? this.input).focus());
+    const type = () => (this.act?.input ?? this.input).focus();
+    // after a click the menu's guard opens with the keyboard, and what is typed then is meant for the list
+    if (this.clickedOpen) cx.timer.after(0, type);
+    cx.timer.after(300, type);
     cx.spawn(async (cx) => {
       try { await this.load(cx); } catch (e) { this.state = String(e?.message ?? e); }
       cx.notify();
@@ -67,10 +86,32 @@ export default class DactylWorktrees extends View {
       this.top = 0;
       this.act = null;
       this.problem = "";
+      this.opened = null;
+      this.keys.free("enter");
       cx.notify();
     });
-    this.input.on("submit", (_e, cx) => (this.act ? this.remove(this.sel, cx) : this.runAt(this.sel, cx)));
+    this.input.on("submit", (_e, cx) => this.enter(cx));
     this.input.focus();
+  }
+
+  // a key can be down since before the list had the keyboard, and a stall makes its repeats as late as any press
+  repeats(key, held) {
+    const unsure = this.clickedOpen && this.act && !this.act.input && !this.keys.knows(key);
+    return this.keys.repeats(key, held) || unsure;
+  }
+
+  enter(cx) {
+    if (this.repeats("enter")) return;
+    if (this.act) this.remove(this.sel, cx);
+    else this.runAt(this.sel, cx);
+  }
+
+  // false for a click where the menu was clicked, and for one more on the answer that emptied the row under it
+  clicked() {
+    const now = this.opened && Date.now() - this.openedAt < FROM_MENU && globalThis.window.mouse_position();
+    if (now && Math.hypot(now.x - this.opened.x, now.y - this.opened.y) < STILL) return false;
+    this.opened = null;
+    return Date.now() - (this.deletedAt ?? 0) >= SOON;
   }
 
   git(args, options = {}) {
@@ -84,6 +125,7 @@ export default class DactylWorktrees extends View {
   async load(cx) {
     if (!this.cwd) { this.state = "No folder is open"; return; }
     if (this.machine) this.home = (await exec("sh", ["-c", 'printf %s "$HOME"'], { on: this.machine, timeout: 5000 })).stdout.trim();
+    if (!this.begun) [this.cwd, this.shownAt] = await Promise.all([this.cwd, this.shownAt].map((at) => realFolder(at, this.machine)));
     const [trees, refs, base] = await Promise.all([
       this.git(["worktree", "list", "--porcelain"]),
       this.git(["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads", "refs/remotes"]),
@@ -93,19 +135,26 @@ export default class DactylWorktrees extends View {
       this.state = /not a git repository/.test(trees.stderr) ? "Not a git repository" : gitError(trees);
       return;
     }
-    this.worktrees = this.parse(trees);
+    this.worktrees = await markAway(this.parse(trees), this.machine);
     this.branches = parseBranches(refs.stdout);
     this.remotes = refs.stdout.split("\n").filter((l) => l.startsWith("refs/remotes/")).map((l) => l.slice(13));
     this.base = base.stdout.trim() || settingBase(await readTextFile(`${appHome()}/settings.json`).catch(() => null), this.home);
     this.state = "";
     this.begin(cx);
     cx.notify();
-    await Promise.all(this.worktrees.filter((w) => !w.bare && !w.missing).slice(0, 30).map(async (w) => {
+    const read = async (w) => {
       const at = { cwd: w.path, on: this.machine, timeout: 8000 };
       const r = (await readPrograms(at)).length ? null : await git(STATUS, at);
       if (r?.code === 0) this.dirty.set(w.path, changes(r.stdout));
       else this.unread.add(w.path);
-    }));
+    };
+    const first = this.deleting;
+    if (first) {
+      try { if (!first.missing) await read(first); } finally { this.deleting = this.busyAt = null; this.busy = ""; }
+      const at = this.input.value() ? -1 : this.rows().findIndex((r) => r.w.path === first.path);
+      if (at >= 0) this.remove(at, cx);
+    }
+    await Promise.all(this.worktrees.filter((w) => !w.bare && !w.missing && !w.away && w !== first).slice(0, 30).map(read));
   }
 
   // what the list opens on: the worktree you are in, or what the palette asked for
@@ -115,10 +164,23 @@ export default class DactylWorktrees extends View {
     if (this.input.value()) return;
     const rows = this.rows();
     const first = (test) => rows.findIndex(test);
-    const here = first((r) => r.here);
+    const mine = worktreeAt(this.worktrees, this.cwd);
+    const here = first((r) => r.w === mine);
+    if (this.asked) {
+      this.sel = Math.max(0, here);
+      if (here < 0 && ["rename", "delete"].includes(this.start)) this.problem = "This session is in none of these worktrees";
+      if (here >= 0 && this.start === "rename") this.rename(here, cx);
+      if (here >= 0 && this.start === "delete") { this.deleting = mine; this.busy = LOOKING; this.busyAt = mine.path; }
+      return;
+    }
     const other = first((r) => !r.w.main && !r.here);
     if (this.start === "rename" && here >= 0 && !rows[here].w.main) this.rename(here, cx);
     this.sel = Math.max(0, this.start === "delete" || (this.start === "rename" && !this.act) ? other : here);
+  }
+
+  // the worktree of the shown session
+  here() {
+    return worktreeAt(this.worktrees, this.shownAt)?.path;
   }
 
   sessions(path) {
@@ -136,7 +198,7 @@ export default class DactylWorktrees extends View {
   named(name) {
     if (this.state || !name) return null;
     const w = this.worktrees.find((x) => x.branch === name);
-    if (w) return { kind: "open", w, title: name, here: worktreeAt(this.worktrees, this.cwd)?.path === w.path, session: this.sessions(w.path)[0] };
+    if (w) return { kind: "open", w, title: name, here: this.here() === w.path };
     const branch = this.branches.find((b) => b.name === name) ?? (validBranch(name) ? { name, fresh: true } : null);
     return branch && { kind: "add", branch, title: name };
   }
@@ -145,9 +207,9 @@ export default class DactylWorktrees extends View {
     if (this.naming) return [this.named(typedName(this.input.value()))].filter(Boolean);
     const typed = this.input.value().trim();
     const q = typed.toLowerCase();
-    const here = worktreeAt(this.worktrees, this.cwd)?.path;
+    const here = this.here();
     const open = this.worktrees.filter((w) => !w.bare).map((w) => ({
-      kind: "open", w, title: titleOf(w), here: w.path === here, session: this.sessions(w.path)[0],
+      kind: "open", w, title: titleOf(w), here: w.path === here,
     }));
     if (!q) return open;
     const taken = new Set(this.worktrees.map((w) => w.branch));
@@ -274,14 +336,12 @@ export default class DactylWorktrees extends View {
     const r = this.rows()[i];
     if (this.busy || this.act?.input || r?.kind !== "open") return;
     this.sel = i;
-    const twice = this.worktrees.filter((w) => w.branch === r.w.branch).length > 1;
-    const no = r.w.main ? "The main worktree keeps its name" : !r.w.branch ? "It has no branch to rename" : r.w.missing ? "Its folder is gone"
-      : r.w.locked ? "This worktree is locked" : twice ? `${r.w.branch} is checked out in another worktree too` : "";
+    const no = renameRefusal(r.w, this.worktrees);
     if (no) return this.refuse(no, cx);
     const input = newField(cx, { value: r.w.branch });
     input.set_selected_range({ start: 0, end: r.w.branch.length });
-    input.on("change", (_e, cx) => { this.problem = ""; cx.notify(); });
-    input.on("submit", (_e, cx) => this.finishRename(cx));
+    input.on("change", (_e, cx) => { this.problem = ""; this.opened = null; this.keys.free("enter"); cx.notify(); });
+    input.on("submit", (_e, cx) => { if (!this.keys.repeats("enter")) this.finishRename(cx); });
     this.problem = "";
     this.act = { path: r.w.path, input };
     this.bindEscape(cx);
@@ -317,7 +377,7 @@ export default class DactylWorktrees extends View {
         if (ask && answered !== ask) error = ask;
         else error = await this.work("rename", { path, to, branch: old, name }, cx);
         if (!error) {
-          if (worktreeAt(this.worktrees, this.cwd)?.path === path) this.cwd = to + this.cwd.slice(path.length);
+          for (const at of ["cwd", "shownAt"]) if (worktreeAt(this.worktrees, this[at])?.path === path) this[at] = to + this[at].slice(path.length);
           this.act = null;
           this.input.focus();
           await this.load(cx);
@@ -333,39 +393,53 @@ export default class DactylWorktrees extends View {
   }
 
   // the first press says what goes, the second does it
-  remove(i, cx, withBranch = false) {
+  // clicks: which click in a row it is, 0 for a key
+  remove(i, cx, withBranch = false, clicks = 0) {
     const r = this.rows()[i];
     if (this.busy || this.act?.input || r?.kind !== "open") return;
     const armed = this.act?.path === r.w.path;
     if (withBranch && !(armed && this.act.branch)) return;
-    const n = this.dirty.get(r.w.path) ?? 0;
-    const no = r.w.main ? "The main worktree cannot be deleted" : r.here ? "This session is in that worktree. Switch to another one first."
-      : r.w.locked ? "This worktree is locked" : n ? `Commit or discard its ${n === 1 ? "change" : `${n} changes`} first` : "";
+    // the second and third click of a triple one answer nothing
+    if (armed && (Date.now() - this.act.at < SOON || [1, 2].includes(this.act.clicks && clicks - this.act.clicks))) return;
+    const no = deleteRefusal(r.w, this.worktrees, r.here, this.dirty.get(r.w.path));
     if (no) return this.refuse(no, cx);
     this.sel = i;
     this.problem = "";
-    this.busy = armed ? `Deleting ${r.title}` : "Looking for work that is only here";
+    this.busy = armed ? `Deleting ${r.title}` : LOOKING;
+    this.busyAt = r.w.path;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         if (armed) await this.finishRemove(r, withBranch, cx);
-        else await this.arm(r, cx);
+        else await this.arm(r, cx, clicks);
       } catch (e) {
         this.act = null;
         this.problem = String(e?.message ?? e);
       }
       this.busy = "";
+      this.busyAt = null;
       cx.notify();
     });
   }
 
-  async arm(r, cx) {
+  // what deleting a worktree closes. a session of another name than the one that was asked about is named
+  closing(r) {
+    const all = this.sessions(r.w.path);
+    if (!all.length) return "";
+    if (all.length === 1 && (!this.asked || all[0].id === this.asked)) return ", and closes its session";
+    return `, and closes the ${all.length > 1 ? "sessions" : "session"} ${listed(all.map((s) => s.name))}`;
+  }
+
+  async arm(r, cx, clicks) {
+    const typed = this.input.value();
     const main = { cwd: this.worktrees[0].path, on: this.machine, timeout: 8000 };
-    const [alone, status, branch] = await Promise.all([
+    const [alone, status, branch, used] = await Promise.all([
       onlyHere(r.w, main),
       r.w.missing ? [] : readPrograms({ ...main, cwd: r.w.path }),
       r.w.branch ? branchPrograms(main) : [],
+      r.w.branch ? inUse(r.w, this.worktrees, main).catch(() => null) : null,
     ]);
+    if (this.input.value() !== typed) return;
     if (!r.w.branch && alone !== 0) {
       this.problem = alone ? `It has ${commits(alone)} on no branch. Make a branch there first.` : "Git could not tell if its commits are on a branch";
       return;
@@ -373,12 +447,14 @@ export default class DactylWorktrees extends View {
     this.bindEscape(cx);
     const names = this.running(r.w.path);
     const programs = [...new Set([...status, ...branch])];
+    const free = alone === 0 && used === false;
+    const stays = alone ? `: it has ${commits(alone)} found nowhere else` : used ? ": another worktree uses it" : free ? " unless you delete it too" : "";
     this.act = {
-      path: r.w.path, at: Date.now(), branch: alone === 0 && Boolean(r.w.branch),
+      path: r.w.path, at: Date.now(), clicks, branch: free,
       note: [
-        `Deletes its folder, with any files git ignores${r.session ? ", and closes its session" : ""}.`,
+        `Deletes its folder, with any files git ignores${this.closing(r)}.`,
         names.length && `${listed(names)} ${names.length > 1 ? "are" : "is"} still running there.`,
-        r.w.branch && (alone ? `The branch stays: it has ${commits(alone)} found nowhere else.` : `The branch stays${alone === 0 ? " unless you delete it too" : ""}.`),
+        r.w.branch && `The branch stays${stays}.`,
         programs.length && `Git runs this repository's ${programs.join(", ")}.`,
       ].filter(Boolean).join(" "),
     };
@@ -387,7 +463,12 @@ export default class DactylWorktrees extends View {
   async finishRemove(r, withBranch, cx) {
     const error = await this.work("delete", { path: r.w.path, branch: r.w.branch, title: r.title, withBranch }, cx);
     this.act = null;
+    this.deletedAt = Date.now();
+    // git cannot be started in a folder that is gone
+    const inside = worktreeAt(this.worktrees, this.cwd)?.path === r.w.path && this.cwd;
+    if (inside) this.cwd = this.worktrees[0].path;
     await this.load(cx);
+    if (inside && this.worktrees.some((w) => w.path === r.w.path)) this.cwd = inside;
     this.problem = error;
   }
 
@@ -402,11 +483,16 @@ export default class DactylWorktrees extends View {
     return parts.length ? `Its ${parts.join(" and ")} ${parts.length > 1 ? "get" : "gets"} the same name.` : "";
   }
 
-  detail(r) {
+  // the sessions of every worktree, by its path
+  occupied() {
+    return sessionsByWorktree(this.worktrees, spaces(), this.machine, panes());
+  }
+
+  detail(r, open) {
     if (r.kind === "add") return r.branch.fresh ? this.fresh() : r.branch.from ? `From ${r.branch.from}` : "New worktree";
     if (r.w.missing) return "Folder is gone";
     const n = this.dirty.get(r.w.path) ?? 0;
-    return [this.unread.has(r.w.path) ? "Changes not read" : n && (n === 1 ? "1 change" : `${n} changes`), r.here ? "Here" : r.session && "Open"].filter(Boolean).join(", ");
+    return [this.unread.has(r.w.path) ? "Changes not read" : n && (n === 1 ? "1 change" : `${n} changes`), r.here ? "Here" : open?.has(r.w.path) && "Open"].filter(Boolean).join(", ");
   }
 
   render() {
@@ -420,30 +506,41 @@ export default class DactylWorktrees extends View {
     this.top = Math.max(0, Math.min(this.top, Math.max(0, n - shown)));
     const selectedBg = t.select ?? t.accent;
     const onSelected = t.accent_foreground ?? "#FFFFFF";
+    const open = this.occupied();
+    // the selection stays in view, and a question goes with the row it was on
+    const moveTo = (top) => {
+      if (this.busy || this.act?.input) return;
+      this.top = Math.max(0, Math.min(Math.round(top), n - shown));
+      const sel = Math.max(this.top, Math.min(this.sel, this.top + shown - 1));
+      if (sel === this.sel) return;
+      this.sel = sel;
+      this.act = null;
+      this.problem = "";
+    };
     const list = rows.slice(this.top, this.top + shown).map((r, k) => {
       const i = this.top + k;
       const selected = i === this.sel;
       const act = selected && r.kind === "open" && this.act?.path === r.w.path ? this.act : null;
       const lit = selected && !act?.input;
       const ink = lit ? onSelected : t.foreground;
-      const note = selected ? this.busy || this.problem || act?.note || (act && this.follows(r)) : "";
+      const doing = this.busyAt && this.busyAt !== r.w?.path ? "" : this.busy;
+      const note = selected ? doing || this.problem || act?.note || (act && this.follows(r)) : "";
       const verb = (id, label, key, go) => h_flex().id(id).flex_none().h(22).px(8).gap(6).items_center().rounded(6).text_size(12).text_color(onSelected)
-        .hover((h) => h.bg("#00000033")).on_click((_e, cx) => { cx.stop_propagation(); go(cx); })
+        .hover((h) => h.bg("#00000033")).on_click((e, cx) => { cx.stop_propagation(); if (this.clicked()) go(cx, e?.click_count || 1); })
         .child(label).child(div().text_size(11).opacity(0.75).child(key));
       const verbs = !selected || this.busy || r.kind !== "open" || act?.input ? []
-        : act ? [act.branch && verb("dw-both", "Delete with branch", "Ctrl+B", (cx) => this.remove(i, cx, true)),
-          // the second click of a double click is not an answer
-          verb("dw-delete", "Delete", "Ctrl+D", (cx) => { if (Date.now() - act.at > 400) this.remove(i, cx); })]
+        : act ? [act.branch && verb("dw-both", "Delete with branch", "Ctrl+B", (cx, clicks) => this.remove(i, cx, true, clicks)),
+          verb("dw-delete", "Delete", "Ctrl+D", (cx, clicks) => this.remove(i, cx, false, clicks))]
           : [!r.w.main && r.w.branch && verb("dw-rename", "Rename", "Ctrl+R", (cx) => this.rename(i, cx)),
-            !r.w.main && !r.here && verb("dw-remove", "Delete", "Ctrl+D", (cx) => this.remove(i, cx))];
+            !r.w.main && !r.here && verb("dw-remove", "Delete", "Ctrl+D", (cx, clicks) => this.remove(i, cx, false, clicks))];
       return v_flex().id(`dw-row-${k}`).flex_none().mx(8).px(10).rounded(8)
         .when(selected, (x) => x.bg(lit ? selectedBg : t.selected))
         .hover((h) => h.bg(lit ? selectedBg : selected ? t.selected : t.hover))
-        .on_click((_e, cx) => { if (!act) this.runAt(i, cx); })
+        .on_click((_e, cx) => { if (!act && this.clicked()) this.runAt(i, cx); })
         .child(h_flex().h(ROW_H).gap(8).items_center()
           .child(act?.input ? field(t, act.input, 13, { color: ink })
             : div().flex_1().min_w(0).truncate().text_size(13).text_color(ink).child(act ? `Delete ${r.title}?` : r.title))
-          .when(!act, (x) => x.child(div().flex_none().text_size(12).text_color(selected ? onSelected : t.dim).child(this.detail(r))))
+          .when(!act, (x) => x.child(div().flex_none().text_size(12).text_color(selected ? onSelected : t.dim).child(this.detail(r, open))))
           .when(r.branch?.fresh && !this.naming && !selected, (x) => x.child(div().flex_none().text_size(11).text_color(t.dim).child("Ctrl+N")))
           .children(verbs.filter(Boolean)))
         .when(Boolean(note), (x) => x.child(div().mt(-4).pb(8).text_size(12).line_height("17px").text_color(lit ? onSelected : this.problem && !this.busy ? (t.needs ?? t.blocked) : t.muted).child(note)));
@@ -454,9 +551,11 @@ export default class DactylWorktrees extends View {
     const under = picked ? (this.machine ? `${this.machine}: ` : "") + short : this.busy || this.problem;
     return onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-worktrees"))), (by) => { if (!n || this.busy || this.act?.input) return; this.sel = (this.sel + by + n) % n; this.act = null; this.problem = ""; }, this.inner() ? INNER : "").w(fitWidth(WIDTH)).pb(10)
       .track_focus(this.handle)
+      .on_key_up((e) => this.keys.up(e))
       .when(this.inner(), (x) => x.on_action("dactyl-back", (_e, cx) => { cx.stop_propagation(); this.back(cx); }))
       .on_key_down((e, cx) => {
         const k = e.key;
+        this.opened = null;
         if (k === "escape") {
           cx.stop_propagation();
           return this.inner() ? this.back(cx) : this.close();
@@ -464,7 +563,7 @@ export default class DactylWorktrees extends View {
         const mods = e.modifiers ?? {};
         if (mods.control && !mods.alt && !mods.shift && "nrdb".includes(k)) {
           cx.stop_propagation();
-          if (e.is_held) return;
+          if (this.repeats(k, e.is_held)) return;
           if (k === "n") this.create(cx);
           else if (k === "r") this.rename(this.sel, cx);
           else this.remove(this.sel, cx, k === "b");
@@ -492,7 +591,17 @@ export default class DactylWorktrees extends View {
           .child(div().text_size(12).text_color(under === this.problem ? (t.needs ?? t.blocked) : t.dim).truncate().child(under))
       ))
       .child(
-        n ? v_flex().id("dw-rows").children(list)
+        n ? v_flex().id("dw-rows").relative().children(list)
+          .on_scroll_wheel((e, cx) => {
+            this.wheeled -= e.delta.y;
+            const by = Math.trunc(this.wheeled / ROW_H);
+            if (!by) return;
+            this.wheeled -= by * ROW_H;
+            moveTo(this.top + by);
+            this.bar.wake(cx);
+            cx.notify();
+          })
+          .when(n > shown, (x) => x.child(this.bar.draw("dw-bar", t, { top: this.top * ROW_H, view: shown * ROW_H, content: n * ROW_H }, (px) => moveTo(px / ROW_H))))
           : div().px(16).py(12).text_size(13).text_color(t.dim).child(this.state || (this.naming ? (this.input.value().trim() ? "Git does not take that as a branch name" : this.fresh()) : "No matches"))
       );
   }

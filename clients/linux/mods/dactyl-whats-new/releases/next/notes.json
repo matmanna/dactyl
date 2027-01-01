@@ -40,6 +40,11 @@
     "The address in a browser pane can be copied: select all or part of it with the mouse or Shift and the arrows, then Ctrl+C. Ctrl+Shift+V pastes one.",
     "Drag a tab or a pane onto another session in the sidebar to move it there with its programs running. Move tab to session and Move pane to session in the menus and the command palette do the same.",
     "Buttons, text fields and popups look and behave the same everywhere, and a click on Esc in the corner of a popup closes it.",
+    "A session's right-click menu can open, create, rename and delete git worktrees.",
+    "Deleting a worktree takes a new press: a held key or a double click no longer answers for you. One with another worktree inside it is refused.",
+    "Dragging tabs and panes also works within another machine and within a Rex server.",
+    "The worktree list opens in a repository with very many worktrees, where it showed no rows, and it scrolls with the wheel and a scrollbar.",
+    "Right-click the sidebar's + to start a new session with a terminal or a block.",
     "The opening of Welcome fills the window at any zoom, and the mascot starts to rise sooner. Welcome's page, the field menu, scrolling in the palette and closing tabs are right at any zoom too."
   ]
 }

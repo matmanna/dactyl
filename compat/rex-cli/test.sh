@@ -1255,6 +1255,41 @@ mkdir "$D/work/got/two"
 R cp "box:far/in/\$(touch owned)*" "$D/work/got" 2>/dev/null
 [ -e "$D/work/owned" ] || [ -e "$D/home/owned" ] && bad "a name was run by a shell" || ok
 eq "cp with machines leaves no hidden folder" "$(hidden)" ""
+
+# a machine's own layout, changed from here
+there() { "${NOAPP[@]}" DC_SESSION=peer "$REX" "$@"; }
+rooms() { there ls --json | python3 -c 'import json, sys; print([s["label"] for s in json.load(sys.stdin)["sessions"] if s["label"] in ("mill", "barn")])'; }
+tabs_of() { there window ls -s "$1" --json | J "[w['label'] for w in d['windows']]"; }
+runs() { there api call terminal.list '{"all":true}' | J "sorted((t['address'], t.get('pid')) for t in d['terminals'] if t['address'] in ('$MA', '$MB', '$MC'))"; }
+MA="$(there new mill --window one --json -- sleep 600 | J "d['block_ids'][0][6:]")"
+MB="$(there window new -s mill two --json -- sleep 600 | J "d['block_ids'][0][6:]")"
+MC="$(there new barn --window three --json -- sleep 600 | J "d['block_ids'][0][6:]")"
+OURS="$(R api call doc.get '{"name":"herdr-app"}')" RUNS="$(runs)"
+UNDO="$(R -S box window move two -s mill --to barn --json)"
+eq "window move --to on a machine" "$(tabs_of mill) $(tabs_of barn)" "['one'] ['three', 'two']"
+eq "its blocks are named as they are from here" "$(echo "$UNDO" | J "d['block_ids']")" "['block:box/$MB']"
+echo "$UNDO" | R -S box window restore
+eq "window restore on a machine" "$(tabs_of mill) $(tabs_of barn)" "['one', 'two'] ['three']"
+UNDO="$(R -S box window join two -s mill right "block:box/$MA" --json)"
+eq "window join on a machine" "$(tabs_of mill) $(R -S box window inspect one -s mill --json | J "d['block_ids']")" "['one'] ['block:box/$MA', 'block:box/$MB']"
+has "the block remembers its window there" "$(there api call terminal.list '{"all":true}' | J "[t['labels'].get('dactyl.was_tab') for t in d['terminals'] if t['address'] == '$MB']")" "\"beside\": \"$MA\""
+R -S box block part "block:box/$MB" --to barn --label later
+eq "block part --to on a machine" "$(tabs_of mill) $(tabs_of barn)" "['one'] ['three', 'later']"
+R -S box window move later -s barn --index 1
+eq "window move --index on a machine" "$(tabs_of barn)" "['later', 'three']"
+UNDO="$(R -S box window move one -s mill --to barn --json)"
+eq "a session there that gives its last window closes" "$(rooms)" "['barn']"
+echo "$UNDO" | R -S box window restore
+eq "and comes back" "$(rooms)" "['mill', 'barn']"
+eq "no program ended" "$(runs)" "$RUNS"
+eq "the layout here stays as it was" "$(R api call doc.get '{"name":"herdr-app"}')" "$OURS"
+code "window move --to on a machine needs a session of it" 3 R -S box window move one -s mill --to "$SID"
+for n in 1 2 3 4; do there window new -s mill "w$n" -- sleep 600 >/dev/null; done
+WRITERS=()
+for n in 1 2 3 4; do R -S box window move "w$n" -s mill --to barn & WRITERS+=($!); there window new -s mill "x$n" -- sleep 600 >/dev/null; done
+for p in "${WRITERS[@]}"; do wait "$p"; done
+eq "two sides that change a layout at once lose nothing" "$(there window ls -s barn --json | J "sorted(w['label'] for w in d['windows'])") $(there window ls -s mill --json | J "sorted(w['label'] for w in d['windows'])")" "['later', 'three', 'w1', 'w2', 'w3', 'w4'] ['one', 'x1', 'x2', 'x3', 'x4']"
+there kill mill barn
 [ -z "$GETS" ] || eq "cp checks an archive's names" "$(cd "$D/work" && python3 -B - "$(dirname "$REX")" <<'EOF'
 import io, os, sys, tarfile, tempfile
 sys.path.insert(0, sys.argv[1])
@@ -1937,6 +1972,98 @@ G -C "$WD/shop" worktree add -q --detach "$W/loose"
 G -C "$W/loose" commit -q --allow-empty -m loose
 has "worktree rm of commits on no branch" "$(RW rm "$W/loose" 2>&1)" "1 commit on no branch"
 G -C "$WD/shop" worktree remove "$W/loose"
+echo .trees >>"$WD/shop/.git/info/exclude"
+G -C "$WD/shop" worktree add -q -b outer "$W/outer"
+G -C "$WD/shop" worktree add -q -b inner "$W/outer/.trees/inner"
+has "worktree rm with another one inside" "$(RW rm outer 2>&1)" "another worktree is inside its folder"
+code "worktree rm with another one inside" 1 RW rm --branch outer
+has "worktree rename with another one inside" "$(RW rename outer moved 2>&1)" "another worktree is inside its folder"
+eq "both stay" "$(ls -d "$W/outer/.trees/inner") $(G -C "$WD/shop" branch --list outer --format='%(refname:short)')" "$W/outer/.trees/inner outer"
+G -C "$WD/shop" worktree add -q -b still "$WD/own"
+G -C "$WD/shop" worktree add -q -b deep "$WD/own/.trees/deep"
+eq "one whose folder does not move is renamed" "$(RW rename still stays)" "$WD/own"
+G -C "$WD/shop" worktree lock "$W/outer/.trees/inner"
+rm -r "$W/outer/.trees/inner"
+has "worktree rm with a locked one inside whose folder is gone" "$(RW rm outer 2>&1)" "a worktree inside its folder is locked, and that one's folder is not there"
+G -C "$WD/shop" worktree unlock "$W/outer/.trees/inner"
+code "one that is missing is no hindrance" 0 RW rm outer
+G -C "$WD/shop" worktree prune
+# a branch that another worktree rebases or bisects
+G -C "$WD/shop" worktree add -q -b used "$W/used"
+for n in 1 2 3 4; do G -C "$W/used" commit -q --allow-empty -m "$n"; done
+G -C "$WD/shop" tag used-kept used
+G -C "$WD/shop" worktree add -q -f "$W/second" used
+G -C "$W/second" bisect start used main >/dev/null
+has "worktree rm --branch of one being bisected" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+G -C "$W/second" bisect reset >/dev/null 2>&1
+G -C "$W/second" -c sequence.editor="sed -i.old 1ibreak" rebase -q -i main >/dev/null 2>&1
+eq "a rebase is under way" "$(G -C "$W/second" branch --show-current)$(cat "$(G -C "$W/second" rev-parse --git-path rebase-merge/head-name)")" "refs/heads/used"
+has "worktree rm --branch of one being rebased" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+eq "the worktree stays too" "$(ls -d "$W/used")" "$W/used"
+G -C "$W/second" rebase --abort
+G -C "$W/second" bisect start used main >/dev/null
+G -C "$W/second" switch -q -c elsewhere
+has "worktree rm --branch of one bisected where another branch is checked out now" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+G -C "$WD/shop" worktree lock "$W/second"; rm -r "$W/second"
+has "also when that one's folder is gone" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+G -C "$WD/shop" worktree unlock "$W/second"; G -C "$WD/shop" worktree prune
+G -C "$WD/shop" worktree add -q -f "$W/second" used; rm -r "$W/second"
+has "worktree rm --branch of one checked out in a folder that is gone" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+eq "and the worktree is there" "$(ls -d "$W/used")" "$W/used"
+G -C "$WD/shop" worktree prune
+G -C "$WD/shop" worktree add -q --detach "$W/usb"; G -C "$WD/shop" worktree lock "$W/usb"; rm -r "$W/usb"
+G -C "$WD/shop" config branch.used.description words
+code "worktree rm --branch once it is free, with a locked worktree that is gone" 0 RW rm --branch used
+eq "leaves no settings or log of the branch" "$(G -C "$WD/shop" config --get-regexp '^branch[.]used' ; ls "$WD/shop/.git/logs/refs/heads" | grep -x used)" ""
+G -C "$WD/shop" worktree unlock "$W/usb"; G -C "$WD/shop" worktree prune
+# a no-break space at the end of a name is part of it
+NB=$'nb\xc2\xa0'
+G -C "$WD/shop" worktree add -q -b "$NB" "$W/nb" used-kept
+G -C "$WD/shop" worktree add -q -f "$W/second" "$NB"
+G -C "$W/second" bisect start "$NB" main >/dev/null
+has "worktree rm --branch of one being bisected, its name ending in a no-break space" "$(RW rm --branch "$NB" 2>&1)" 'is in use in another worktree'
+eq "and it is there" "$(ls -d "$W/nb") $(G -C "$WD/shop" branch --list "$NB" --format='%(refname:short)')" "$W/nb $NB"
+G -C "$W/second" bisect reset >/dev/null 2>&1
+G -C "$WD/shop" worktree remove --force "$W/second"
+code "and goes once it is free" 0 RW rm --branch "$NB"
+# what changes while the command runs: a git that first does what is in git-hook, once
+REAL_GIT="$(command -v git)"
+cat >"$D/bin/git" <<EOF
+#!/bin/sh
+if [ -e "$D/app/git-hook" ]; then
+  read -r word <"$D/app/git-hook"
+  case " \$* " in *" \$word "*)
+    mv "$D/app/git-hook" "$D/app/git-hook-ran"
+    [ "\$word" != remove ] || "$REAL_GIT" "\$@" || exit
+    PATH="$PATH" sh -c "\$(sed 1d "$D/app/git-hook-ran")"
+    [ "\$word" != remove ] || exit 0 ;;
+  esac
+fi
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$D/bin/git"
+AS="$REAL_GIT -c user.name=t -c user.email=t@example.invalid"
+hook() { printf '%s\n' "$@" >"$D/app/git-hook"; }
+G -C "$WD/shop" worktree add -q -b swap "$W/swap"
+hook rev-list "$AS -C '$W/swap' switch -qc swapped"
+has "a worktree that changes its branch meanwhile stays" "$(RW rm --branch swap 2>&1)" "another branch is checked out there now"
+eq "with both branches" "$(ls -d "$W/swap") $(G -C "$WD/shop" branch --list 'swap*' --format='%(refname:short)' | xargs)" "$W/swap swap swapped"
+G -C "$WD/shop" worktree add -q -b turn "$W/turn"
+hook check-ref-format "$AS -C '$W/turn' switch -qc turned"
+has "nor is one renamed that changes its branch meanwhile" "$(RW rename turn round 2>&1)" "another branch is checked out there now"
+eq "its folder and branches stay" "$(ls -d "$W/turn") $(G -C "$WD/shop" branch --list 'turn*' 'round' --format='%(refname:short)' | xargs)" "$W/turn turn turned"
+G -C "$WD/shop" worktree add -q --detach "$W/loose"
+hook rev-list "$AS -C '$W/loose' commit -q --allow-empty -m late"
+# the first count is taken before the commit is seen
+has "so does one that gets commits on no branch" "$(RW rm "$W/loose" 2>&1)" "1 commit on no branch"
+eq "its folder is there" "$(ls -d "$W/loose")" "$W/loose"
+G -C "$WD/shop" worktree remove "$W/loose"
+G -C "$WD/shop" worktree add -q -b late "$W/late"
+hook remove "$AS -C '$WD/shop' update-ref refs/heads/late \$($AS -C '$WD/shop' commit-tree -p main -m late 'main^{tree}')"
+OUT="$(RW rm --branch late 2>&1)"; CODE=$?
+eq "a branch that gets a commit at the last moment stays, and that is a failure" "$CODE $(G -C "$WD/shop" log -1 --format=%s late)" "1 late"
+has "it says what is gone and what is not" "$OUT" 'the worktree is deleted; its branch "late" stays'
+rm -f "$D/bin/git" "$D/app/git-hook" "$D/app/git-hook-ran"
 has "worktree outside a repository" "$(cd "$D/home" && R worktree ls 2>&1)" "not a git repository"
 
 R kill "$SID"

@@ -32,6 +32,10 @@ BACKOFF = (1, 2, 4, 8, 15, 30)
 SHELLS = ("sh", "bash", "zsh", "fish", "dash", "ksh", "nu", "tcsh")
 L_SERVER, L_SESSION, L_WINDOW, L_BLOCK = "rex.server", "rex.session", "rex.window", "rex.block"
 NEAR = 0.015
+# pauses before the sessions are read again, when a block that was there is missing
+LOOKS = 0.03, 0.06, 0.12
+# what a move puts in a new window until the pane is there, see rexmove.py
+STANDIN = "dactyl-stand-in"
 
 
 # ---- what is remembered: hosts and ids, never a password or a key
@@ -373,6 +377,8 @@ class Link:
     def connect(self):
         self.ctl = self.rx.Control(self.entry["target"], self.entry.get("rex") or "rex")
         self.ctl.call("session.attach_all", {"event_scope": "session"})
+        import rexmove
+        self.moves = rexmove.abilities(self.rx, self.ctl)
 
     def remote(self):
         out = {}
@@ -381,7 +387,8 @@ class Link:
             for w in view.get("windows") or []:
                 trees, names = [], {}
                 for layer in w.get("layers") or []:
-                    keep = {b["block_id"] for b in layer.get("blocks") or [] if self.ctl.kind(b)}
+                    keep = {b["block_id"] for b in layer.get("blocks") or []
+                            if self.ctl.kind(b) and not (b.get("label") or "").startswith(STANDIN)}
                     names.update({b["block_id"]: b.get("label") or "" for b in layer.get("blocks") or []})
                     tree = from_layout(layer.get("layout"), keep)
                     if tree:
@@ -397,6 +404,19 @@ class Link:
                 windows.append({"id": w["window_id"], "label": label, "tree": flatten(tree), "layout": w["layers"][0].get("layout")})
             out[sid] = {"label": self.rx.clean(view.get("label") or ""), "windows": windows}
         return out
+
+    def settled(self):
+        """the sessions, read again while a block with a pane is in none or in two, as it is for a moment on its way"""
+        last = {b for s in (self.known.get("remote") or {}).values() for w in s["windows"] for b in leaves(w["tree"])}
+        for wait in (*LOOKS, None):
+            remote = self.remote()
+            there = [b for s in remote.values() for w in s["windows"] for b in leaves(w["tree"])]
+            away = last - set(there)
+            if away:
+                away &= {t["labels"].get(L_BLOCK) for t in self.mine(self.records()).values() if t.get("state") == "live"}
+            if wait is None or not away and len(there) == len(set(there)):
+                return remote
+            time.sleep(wait)
 
     def rex(self, method, payload):
         """a change asked of the server. a refusal is logged and the server's state wins"""
@@ -737,13 +757,15 @@ class Link:
         tabs = {w["id"]: self.tab_id(w["id"]) for s in remote.values() for w in s["windows"]}
         folders = {}
         for sid, session in remote.items():
-            if sid not in last and session["windows"]:
+            if session["windows"] and not (last.get(sid) or {}).get("windows") and not self.known.get("emptied", {}).get(sid):
                 try:
                     block = leaves(session["windows"][0]["tree"])[0]
                     front = self.ctl.block("process", sid, block).get("foreground") or {}
                     folders[sid] = self.rx.folder_of(self.entry["target"], front.get("cwd"))
                 except self.rx.Fail:
                     pass
+        home = {tabs[w["id"]]: spaces[sid] for sid, s in remote.items() for w in s["windows"]}
+        emptied = dict(self.known.get("emptied") or {})
         ended = {a for a, t in records.items() if (t.get("labels") or {}).get(L_SERVER) == self.ident
                  and t.get("state") != "live"}
 
@@ -754,7 +776,12 @@ class Link:
                 gone -= set(self.records())
             ended.update(gone)
             placed = set(by_address) | ended
-            keep = set(spaces.values())
+            keep, carried = set(spaces.values()), {}
+            for space in doc["spaces"]:
+                for tab in [t for t in space.get("tabs") or [] if home.get(t.get("id"), space.get("id")) != space.get("id")]:
+                    if self.ours(space):
+                        carried[tab["id"]] = tab
+                        space["tabs"].remove(tab)
             for space in list(doc["spaces"]):
                 mine = space.get("id") in keep
                 for tab in list(space.get("tabs") or []):
@@ -765,6 +792,9 @@ class Link:
                         rexlayout.remove({"spaces": [space]}, address)
                 if self.ours(space) and not mine and not space.get("tabs"):
                     if space in doc["spaces"]:
+                        gave = next((sid for sid in remote if self.space_id(sid) == space["id"]), None)
+                        if gave:
+                            emptied[gave] = {"at": doc["spaces"].index(space), "space": space}
                         doc["spaces"].remove(space)
             for sid, session in remote.items():
                 if sid not in spaces:
@@ -772,16 +802,17 @@ class Link:
                 space = rexlayout.find_space(doc, spaces[sid])
                 was = last.get(sid) or {}
                 if space is None:
-                    space = {"id": spaces[sid], "name": session["label"], "machine": None, "tabs": [],
-                             "folder": folders.get(sid) or ""}
-                    doc["spaces"].append(space)
+                    was_there = emptied.get(sid) or {}
+                    space = dict({"machine": None, "folder": folders.get(sid) or ""}, **(was_there.get("space") or {}))
+                    space.update(id=spaces[sid], name=session["label"], tabs=[])
+                    doc["spaces"].insert(was_there.get("at", len(doc["spaces"])), space)
                 elif session["label"] != was.get("label"):
                     space["name"] = session["label"]
                 old = {w["id"]: w for w in was.get("windows") or []}
                 order = []
                 for window in session["windows"]:
                     tid = tabs[window["id"]]
-                    tab = next((t for t in space["tabs"] if t.get("id") == tid), None)
+                    tab = next((t for t in space["tabs"] if t.get("id") == tid), None) or carried.get(tid)
                     if tab is None:
                         tab = {"id": tid, "name": window["label"], "root": {"id": tid, "type": "row", "children": []}}
                     elif window["id"] not in old or window["label"] != old[window["id"]]["label"]:
@@ -805,12 +836,27 @@ class Link:
                 self.end(address)
         for address in extra:
             self.end(address)
-        self.known.update(remote=remote, spaces=spaces, tabs=tabs)
+        self.relabel(remote, records, panes)
+        emptied = {sid: was for sid, was in emptied.items() if sid in remote and sid not in spaces}
+        self.known.update(remote=remote, spaces=spaces, tabs=tabs, emptied=emptied)
         write_json(self.sync_path, self.known)
         return made
 
+    def relabel(self, remote, records, panes):
+        """a terminal's labels say where it is, and a move to another session changes that"""
+        for sid, session in remote.items():
+            for window in session["windows"]:
+                where = {L_SESSION: sid, L_WINDOW: window["id"], rexlayout.SPACE: self.space_id(sid), rexlayout.TAB: self.tab_id(window["id"])}
+                for address in (panes.get(b) for b in leaves(window["tree"])):
+                    had = (records.get(address) or {}).get("labels")
+                    if had and any(had.get(k) != v for k, v in where.items()):
+                        try:
+                            self.core.call("terminal.label", {"terminal": address, "labels": where})
+                        except rexlayout.LayoutError:
+                            pass
+
     def sync(self):
-        remote = self.remote()
+        remote = self.settled()
         records = self.records()
         doc = self.document()
         panes = {a: t["labels"][L_BLOCK] for a, t in self.mine(records).items() if t.get("state") == "live"}
@@ -819,7 +865,7 @@ class Link:
             sent = self.push_edits(remote, doc, panes)
         sent |= self.push_new(remote, doc, records)
         if sent:
-            remote = self.remote()
+            remote = self.settled()
         made = self.apply(remote)
         if self.entry.get("show") and self.known.get("spaces"):
             first = next(iter(self.known["spaces"].values()))
@@ -827,7 +873,7 @@ class Link:
             if self.app("space.select", "--id", first):
                 self.registry.update(self.ident, show=False)
                 self.entry["show"] = False
-        set_status(self.state, self.ident, "connected", sessions=len(remote))
+        set_status(self.state, self.ident, "connected", sessions=len(remote), moves=self.moves)
         return made
 
     def cleanup(self):

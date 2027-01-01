@@ -76,7 +76,8 @@ export const seenIn = (tab) => own(tab).map((p) => p.terminal).join();
 export async function treeOf(tab) {
   const list = own(tab);
   if (list.length === 1) return { rect: [0, 0, 1, 1], block_id: `block:${list[0].terminal}` };
-  const r = await dactyl(["window", "inspect", `window:${tab}`, "--json"], { timeout: 5000 });
+  const machine = list[0]?.terminal?.split("/").slice(0, -1).join("/");
+  const r = await dactyl([...(machine ? ["-S", machine] : []), "window", "inspect", `window:${tab}`, "--json"], { timeout: 5000 });
   if (r.code !== 0) throw new Error(lastLine(r));
   return JSON.parse(r.stdout).layers[0].layout;
 }

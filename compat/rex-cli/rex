@@ -366,6 +366,8 @@ class Ctx:
         self.app = os.environ.get("REX_HERDR_APP", "herdr-app")
         self.server = opts.get("server") or os.environ.get("REX_SERVER") or ""
         self.machine = None
+        # the machine whose own layout this command works on, see machinelayout.py
+        self.there, self.mute = None, False
         self.socket = None
         if self.server:
             s = self.server
@@ -453,6 +455,12 @@ class Ctx:
     def refresh(self):
         self._world = None
         return self.world
+
+    def abroad(self, answer):
+        if not self.there:
+            return answer
+        import machinelayout
+        return machinelayout.outside(self.there, answer)
 
     def app_home(self):
         return (os.environ.get("HERDR_APP_HOME") or os.environ.get("DACTYL_APP_HOME")
@@ -548,7 +556,7 @@ def need(kind, text, items, positional=False):
 
 def elsewhere(ctx):
     core = os.environ.get("DC_TERMINAL_SOCKET")
-    return bool(ctx.machine or (ctx.socket_path() != core if core else ctx.socket or os.environ.get("DC_SESSION")))
+    return bool(ctx.machine or ctx.there or (ctx.socket_path() != core if core else ctx.socket or os.environ.get("DC_SESSION")))
 
 
 def env_address(ctx):
@@ -960,7 +968,7 @@ def git(args, cwd=None, check=True):
     try:
         r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace")
     except FileNotFoundError:
-        raise Fail(FAILED, "rex: git not found")
+        raise Fail(FAILED, f"rex: there is no folder {cwd}" if cwd and not os.path.isdir(cwd) else "rex: git not found")
     if check and r.returncode != 0:
         raise Fail(FAILED, "rex: " + (r.stderr.strip() or "git failed"))
     return r
@@ -999,6 +1007,59 @@ def in_worktree(trees, path):
         inside = [t["path"] for t in trees if cwd == t["path"] or cwd.startswith(t["path"].rstrip("/") + "/")]
         return max(inside, key=len, default=None)
     return lambda b: not b["rec"].get("machine") and owner((b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd") or "") == path
+
+
+def check_holds_none(trees, tree):
+    """git moves or deletes a worktree with whatever lies in the folders it ignores"""
+    inside = [t for t in trees if t["path"].startswith(tree["path"].rstrip("/") + "/") and not t["missing"]]
+    # git does not say that a locked one's folder is gone, as on a drive that is not plugged in
+    if inside and all(t["locked"] and not os.path.lexists(t["path"]) for t in inside):
+        raise Fail(FAILED, "rex: a worktree inside its folder is locked, and that one's folder is not there")
+    if inside:
+        raise Fail(FAILED, "rex: another worktree is inside its folder")
+
+
+def used_elsewhere(trees, tree):
+    """git branch -D also refuses a branch that another worktree is rebasing or bisecting, also when that one's folder is gone
+    or has another branch checked out by now. git's own folder tells for all of them"""
+    branch = tree["branch"]
+    if any(t["branch"] == branch for t in trees if t["path"] != tree["path"]):
+        return True
+    ask = lambda what, cwd: git(["rev-parse", "--path-format=absolute", what], cwd=cwd).stdout.removesuffix("\n")
+    common = ask("--git-common-dir", trees[0]["path"])
+    own = None if tree["missing"] else ask("--git-dir", tree["path"])
+    try:
+        folders = [common] + [e.path for e in os.scandir(os.path.join(common, "worktrees")) if e.is_dir() and e.path != own]
+        for folder in folders:
+            for name in ("rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"):
+                try:
+                    with open(os.path.join(folder, name), errors="replace") as f:
+                        if any(line.rstrip("\r\n").removeprefix("refs/heads/") == branch for line in f):
+                            return True
+                except FileNotFoundError:
+                    pass
+    except OSError as e:
+        raise Fail(FAILED, f"rex: git's own folder cannot be read: {e.strerror}")
+    return False
+
+
+def same_worktree(trees, tree):
+    now = next((t for t in trees if t["path"] == tree["path"]), None)
+    if not now or now["branch"] != tree["branch"]:
+        raise Fail(FAILED, "rex: another branch is checked out there now")
+    return now
+
+
+def check_removable(trees, tree, with_branch):
+    main, branch = trees[0]["path"], tree["branch"]
+    check_holds_none(trees, tree)
+    alone = commits_only_in(tree, main) if with_branch or not branch else 0
+    if alone:
+        count = f"{alone} commit" + ("" if alone == 1 else "s")
+        raise Fail(FAILED, f'rex: "{branch}" has {count} found nowhere else; without --branch the branch stays' if branch
+                   else f"rex: it has {count} on no branch; make a branch there first")
+    if with_branch and used_elsewhere(trees, tree):
+        raise Fail(FAILED, f'rex: "{branch}" is in use in another worktree; without --branch the branch stays')
 
 
 def worktree_folder(main, branch, app_home):
@@ -1083,14 +1144,18 @@ def cmd_worktree_rm(ctx, opts, pos, command):
     main, branch = trees[0]["path"], tree["branch"]
     if opts.get("branch") and not branch:
         raise Fail(USAGE, "rex: that worktree has no branch")
-    alone = commits_only_in(tree, main) if opts.get("branch") or not branch else 0
-    if alone:
-        count = f"{alone} commit" + ("" if alone == 1 else "s")
-        raise Fail(FAILED, f'rex: "{branch}" has {count} found nowhere else; without --branch the branch stays' if branch
-                   else f"rex: it has {count} on no branch; make a branch there first")
-    git(["worktree", "remove", "--", tree["path"]], cwd=main)
+    check_removable(trees, tree, opts.get("branch"))
+    # an agent there can have gone on meanwhile
+    trees = worktrees(ctx)
+    now = same_worktree(trees, tree)
+    check_removable(trees, now, opts.get("branch"))
+    git(["worktree", "remove", "--", now["path"]], cwd=main)
     if opts.get("branch"):
-        git(["branch", "-q", "-D", "--", branch], cwd=main)
+        # git branch -D takes whatever the branch is at by then, commits that were not checked too
+        gone = git(["update-ref", "-d", "refs/heads/" + branch, now["commit"]], cwd=main, check=False)
+        if gone.returncode != 0:
+            raise Fail(FAILED, f'rex: the worktree is deleted; its branch "{branch}" stays: ' + (gone.stderr.strip() or "git failed"))
+        git(["config", "--local", "--remove-section", "branch." + branch], cwd=main, check=False)
 
 
 def cmd_worktree_rename(ctx, opts, pos, command):
@@ -1101,18 +1166,33 @@ def cmd_worktree_rename(ctx, opts, pos, command):
     main, path, old = trees[0]["path"], tree["path"], tree["branch"]
     if git(["check-ref-format", "--branch", name], check=False).returncode != 0:
         raise Fail(USAGE, f'rex: "{name}" is not a branch name git takes')
-    why = ("that is the repository's main worktree" if tree["main"] else "that worktree has no branch" if not old
-           else "its folder is gone" if tree["missing"] else "that worktree is locked" if tree["locked"]
-           else "its branch is checked out in another worktree too" if sum(t["branch"] == old for t in trees) > 1 else None)
-    if why:
-        raise Fail(FAILED, "rex: " + why)
+
+    def check(trees, tree):
+        why = ("that is the repository's main worktree" if tree["main"] else "that worktree has no branch" if not old
+               else "its folder is gone" if tree["missing"] else "that worktree is locked" if tree["locked"]
+               else "its branch is checked out in another worktree too" if sum(t["branch"] == old for t in trees) > 1 else None)
+        if why:
+            raise Fail(FAILED, "rex: " + why)
+
+    check(trees, tree)
     # a folder named after its branch gets the new name, as in the window (dactyl-worktrees.js)
     to = os.path.join(os.path.dirname(path), name.replace("/", "-")) if os.path.basename(path) == old.replace("/", "-") else path
     if to != path and os.path.lexists(to):
         raise Fail(FAILED, "rex: there is already a folder at " + shown(to))
+    # git would go on looking for that one in the old folder, and forget it at its next clean-up
+    if to != path:
+        check_holds_none(trees, tree)
     here = in_worktree(trees, path)
     held = [s for s in ctx.world.sessions if s["label"] == old and any(here(b) for b in s["blocks"])]
+    # an agent there can have gone on meanwhile
+    trees = worktrees(ctx)
+    now = same_worktree(trees, tree)
+    check(trees, now)
     if to != path:
+        check_holds_none(trees, now)
+        # git moves into a folder that is already there
+        if os.path.lexists(to):
+            raise Fail(FAILED, "rex: there is already a folder at " + shown(to))
         git(["worktree", "move", "--", path, to], cwd=main)
     done = git(["branch", "-m", "--", old, name], cwd=main, check=False)
     if done.returncode != 0:
@@ -1197,14 +1277,14 @@ def tiled_layer(ctx, w):
 
 def cmd_window_inspect(ctx, opts, pos, command):
     w = pick_window(ctx, opts, pos[0] if pos else None)
-    info = {**window_view(w), "blocks": [block_view(b) for b in w["blocks"]], "layers": [tiled_layer(ctx, w)]}
+    info = ctx.abroad({**window_view(w), "blocks": [block_view(b) for b in w["blocks"]], "layers": [tiled_layer(ctx, w)]})
     if opts.get("json"):
         return emit_json(info)
     emit(f"window   {w['id']}")
     emit(f"label    {shown(w['label'] or '-')}")
     emit(f"session  {w['session']['id']}")
     for b in w["blocks"]:
-        emit(f"block    {b['id']}  {shown(b['label'] or '-')}")
+        emit(f"block    {ctx.abroad({'block_id': b['id']})['block_id']}  {shown(b['label'] or '-')}")
 
 
 def cmd_window_focus(ctx, opts, pos, command):
@@ -1239,13 +1319,18 @@ def relocate(ctx, sessions, move, moved):
     def change(doc):
         ctx.place(doc, *sessions)
         result = move(doc)
-        return result, [(space, tab) for space, tab in (rexlayout.find_tab(doc, tid) for tid in moved(result)) if tab]
+        tabs = [(space, tab) for space, tab in (rexlayout.find_tab(doc, tid) for tid in moved(result)) if tab]
+        return result, tabs, {addr: {rexlayout.L_DETACHED: space["id"]} for space, tab in tabs for addr in layers_on(ctx, tab["id"])}
 
-    (result, tabs), _ = ctx.relayout(change)
+    (result, tabs, floating), _ = ctx.relayout(change)
+    # nothing sets a floating layer's label again, so they go first, and one that got no answer is tried once more
+    missed = settle_labels(ctx, floating, LABEL_WAIT - LABEL_AGAIN)
+    if missed:
+        ctx.mute = False
+        settle_labels(ctx, missed, LABEL_AGAIN)
     for space, tab in tabs:
         where = {SPACE: space["id"], L_SESSION: space.get("name") or ""}
         settle_labels(ctx, {addr: {TAB: tab["id"], **where} for addr in rexlayout.leaves(tab["root"])})
-        settle_labels(ctx, {addr: {rexlayout.L_DETACHED: space["id"]} for addr in layers_on(ctx, tab["id"])})
     return result
 
 
@@ -1277,9 +1362,9 @@ def cmd_window_move(ctx, opts, pos, command):
 
             ctx.relayout(change)
     if opts.get("json"):
-        emit_json({"window_id": w["id"], "session_id": target["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo})
+        emit_json(ctx.abroad({"window_id": w["id"], "session_id": target["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo}))
     if opts.get("focus"):
-        ctx.app_do("tab.select", {"id": w["raw"]})
+        ctx.app_do("tab.select", {"id": f"{ctx.there}/{w['raw']}" if ctx.there else w["raw"]})
 
 
 def cmd_window_rename(ctx, opts, pos, command):
@@ -2163,13 +2248,25 @@ def cmd_move(ctx, opts, pos, command):
     set_labels(ctx, [block], TAB, anchor["window"]["raw"])
 
 
-def settle_labels(ctx, labels):
-    """after the layout is written, which decides. a label only stands in for a terminal the layout does not list"""
+LABEL_WAIT, LABEL_AGAIN = 5, 2
+
+
+def settle_labels(ctx, labels, limit=LABEL_WAIT):
+    """after the layout is written, which decides. a label only stands in for a terminal the layout does not list.
+    gives back those that got no answer"""
+    missed = {}
     for addr, values in labels.items():
-        try:
-            ctx.core.call("terminal.label", {"terminal": addr, "labels": values})
-        except Fail:
-            pass
+        if not ctx.mute:
+            try:
+                ctx.core.call("terminal.label", {"terminal": addr, "labels": values}, limit=limit)
+                continue
+            except Fail as e:
+                # the move is done, and each further one would be waited for too
+                ctx.mute = e.code == UNREACHABLE or getattr(e, "kind", "") == "unavailable"
+                if not ctx.mute:
+                    continue
+        missed[addr] = values
+    return missed
 
 
 def was_labels(blocks):
@@ -2202,7 +2299,7 @@ def cmd_window_join(ctx, opts, pos, command):
         labels[w["blocks"][0]["addr"]][L_WAS_TAB] = json.dumps({"id": w["raw"], "name": was["tab"].get("name") or "", "index": was["index"], "beside": anchor["addr"]})
     settle_labels(ctx, labels)
     if opts.get("json"):
-        emit_json({"window_id": anchor["window"]["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo})
+        emit_json(ctx.abroad({"window_id": anchor["window"]["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo}))
 
 
 def cmd_block_part(ctx, opts, pos, command):
@@ -2230,7 +2327,7 @@ def cmd_block_part(ctx, opts, pos, command):
     undo["labels"] = was_labels([b])
     settle_labels(ctx, {b["addr"]: {L_WAS_TAB: ""}})
     if opts.get("json"):
-        emit_json({"window_id": "window:" + tid, "block_ids": [b["id"]], "undo": undo})
+        emit_json(ctx.abroad({"window_id": "window:" + tid, "block_ids": [b["id"]], "undo": undo}))
 
 
 def cmd_window_restore(ctx, opts, pos, command):
@@ -4059,6 +4156,9 @@ CAPTURE = spec("-b|--block= --format= --trim! --unwrap!", SW)
 ZOOM = spec("-b|--block= --on! --off!", SW)
 CREATE = spec(PLACE, TERM, "--label= --focus! --json! --wait!")
 
+# with -S MACHINE these work on that machine's own layout
+MACHINE_LAYOUT = {("window", "move"), ("window", "join"), ("window", "restore"), ("window", "inspect"), ("block", "part")}
+
 COMMANDS = {
     ("session", "new"): (cmd_session_new, spec(TERM, "--window= --json!"), "[LABEL] [-- COMMAND...]", "start a session with one window and one terminal"),
     ("session", "ls"): (cmd_session_ls, spec(LIST), "", "list sessions"),
@@ -4287,6 +4387,9 @@ def main(argv):
             far = rexremote.server_of(ctx.call, ctx.machine)
         if far:
             return rexremote.run(sys.modules[__name__], ctx, far, path, opts, pos, command)
+        if ctx.machine and path in MACHINE_LAYOUT:
+            import machinelayout
+            opts, pos = machinelayout.enter(sys.modules[__name__], ctx, opts, pos)
         if handler is cmd_do:
             handler(ctx, opts, pos, command, original=argv[argv.index("do") + 1:])
         else:

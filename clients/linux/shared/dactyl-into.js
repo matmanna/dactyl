@@ -1,6 +1,6 @@
 // a tab or a pane held over the sidebar's sessions, to go into one of them
 import { spaces, panes, shared, setShared } from "herdr";
-import { whyNotTab } from "./dactyl-pull.js";
+import { whyNotTab, whyNotServer } from "./dactyl-pull.js";
 import { serverIdOf } from "./dactyl-rexhost.js";
 
 const HELD = "dactyl.into";
@@ -66,7 +66,7 @@ function whyStays(it, all) {
   return all.some((p) => p.tab === whole && p.terminal) ? null : "Only tabs with a terminal can move to another session";
 }
 
-const LATER = { machine: "This does not work on another machine yet", rex: "This does not work in Rex sessions yet" };
+const APART = /^Programs cannot move between /;
 
 function whyNotThere(there, home) {
   if (!there) return "That session is closed";
@@ -74,7 +74,7 @@ function whyNotThere(there, home) {
   const [from, to] = [home, there].map((s) => ({ machine: s.machine || "", rex: serverIdOf(s) || "" }));
   if (from.machine !== to.machine) return "Programs cannot move between machines";
   if (from.rex !== to.rex) return from.rex && to.rex ? "Programs cannot move between Rex servers" : "Programs cannot move between Rex and Dactyl";
-  return from.rex ? LATER.rex : from.machine ? LATER.machine : null;
+  return whyNotServer(there, "session");
 }
 
 // why a tab or a pane cannot go into a session, or null
@@ -100,7 +100,7 @@ export function whyNowhere(it) {
   if (!home) return closed(it);
   const why = list.map((s) => whyNotThere(s, home)).filter((x) => x !== SAME);
   if (!why.length) return "There is no other session";
-  return why.includes(null) ? whyStays(it, all) : why.find((x) => Object.values(LATER).includes(x)) ?? why[0];
+  return why.includes(null) ? whyStays(it, all) : why.find((x) => !APART.test(x)) ?? why[0];
 }
 
 // e is a move of the pointer measured against a session's rows. view is where the list shows, in window pixels

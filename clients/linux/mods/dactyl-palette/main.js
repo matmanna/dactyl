@@ -26,7 +26,7 @@ import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { REVEALS, canReveal } from "./dactyl-reveal.js";
 import { COMMANDS, HIDDEN, LEADS, KEYED, FOREIGN_LAYOUTS, SECTION_TOPICS, SECTION_WORDS, OPTION_WORDS, SETTINGS, SETTING_ROWS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
-import { bindTabs, onTab } from "./dactyl-tabs.js";
+import { BACK_CONTEXT, bindTabs, onBack, onTab } from "./dactyl-tabs.js";
 import { onPopover, popupCard } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { shortReason, restartable } from "./dactyl-blocks.js";
@@ -457,13 +457,13 @@ function lookEntries(list) {
   }
 }
 
-function blockEntries(list) {
+function blockEntries(list, where) {
   for (const b of blocks()) {
     const again = restartable(b);
     list.push({
       id: `block:${b.flavor}`, scope: "command", group: "Blocks", title: `${again ? "Restart" : "Open"} ${b.title}`, where: "Blocks",
       topics: [], words: ["block", "new pane", b.flavor, b.plugin, b.about], value: b.reason ? (again ? shortReason(b) : `Unavailable: ${shortReason(b).toLowerCase()}`) : "",
-      fn: () => openBlock(b), options: b.reason ? null : () => askOptions(b),
+      fn: () => openBlock(b, where), options: b.reason ? null : () => askOptions(b, where),
     });
   }
   const wrong = problem();
@@ -511,7 +511,7 @@ function pluginEntries(list) {
   }
 }
 
-function buildIndex() {
+function buildIndex(where) {
   const bound = boundKeys();
   const list = [];
   placeEntries(list);
@@ -520,7 +520,7 @@ function buildIndex() {
   settingEntries(list, bound);
   screenEntries(list, bound);
   lookEntries(list);
-  blockEntries(list);
+  blockEntries(list, where);
   actionEntries(list, bound);
   layerEntries(list);
   pluginEntries(list);
@@ -585,15 +585,18 @@ export default class DactylPalette extends View {
     this.overlay = props()?.overlay;
     popupOpened("dactyl-palette", this.overlay);
     const start = shared("dactyl.palette.start");
-    this.query = typeof start?.query === "string" && Date.now() - Number(start.at) < 3000 ? start.query : "";
+    const fresh = Date.now() - Number(start?.at) < 3000;
+    this.query = typeof start?.query === "string" && fresh ? start.query : "";
+    // the sidebar's new session menu led here, so a block still gets a session of its own
+    this.where = fresh ? start?.where : undefined;
     this.sel = 0;
     this.scroll = 0;
     this.maxScroll = 0;
     this.pick = start?.into && Date.now() - Number(start.at) < 3000 && takers(start.into).length ? sessionPick(start.into) : null;
     // used up, or the next opening would show it too
-    if (this.pick) setShared("dactyl.palette.start", null);
+    if (this.pick || this.where) setShared("dactyl.palette.start", null);
     this.rowsFor = null;
-    this.index = buildIndex();
+    this.index = buildIndex(this.where);
     this.input = newField(cx, { placeholder: this.pick ? "Search sessions" : "Search commands, sessions and settings", value: this.query });
     if (this.query) this.input.set_selected_range({ start: this.query.length, end: this.query.length });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
@@ -610,13 +613,13 @@ export default class DactylPalette extends View {
     watchUserPrograms(cx);
     cx.spawn(async (cx) => {
       await loadDisk();
-      this.index = buildIndex();
+      this.index = buildIndex(this.where);
       this.rowsFor = null;
       cx.notify();
     });
     cx.spawn(async (cx) => {
       if (!(await Promise.all([loadBlocks(), loadPlugins()])).some(Boolean)) return;
-      this.index = buildIndex();
+      this.index = buildIndex(this.where);
       this.rowsFor = null;
       cx.notify();
     });
@@ -783,7 +786,9 @@ export default class DactylPalette extends View {
       while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + listH) this.sel--;
     };
     const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;
-    return onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-palette"))), (by) => { if (rows.length) this.sel = (this.sel + by + rows.length) % rows.length; }).w(fitWidth(WIDTH)).pb(10)
+    const back = Boolean(this.pick && !this.pick.only);
+    const card = onBack(this.appear.on(popupCard(t, v_flex().id("dactyl-palette"))), back, (cx) => this.escape(cx));
+    return onTab(card, (by) => { if (rows.length) this.sel = (this.sel + by + rows.length) % rows.length; }, back ? BACK_CONTEXT : "").w(fitWidth(WIDTH)).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;

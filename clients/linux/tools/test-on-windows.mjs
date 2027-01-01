@@ -120,6 +120,9 @@ globalThis.H = {
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; }, notify: (n) => world.told.push(n), closeOverlay: () => {},
   run: (command, args) => { world.done.push([command, args]); if (command.startsWith("dactyl-topbar.")) commands.run(command.slice(14), cx); if (command === "space.close") setTimeout(() => { world.live = ["t1"]; }, 20); }, updates: () => ({ app: { version: "0.1.21" } }),
 };
+const { now } = Date;
+let ahead = 0;
+Date.now = () => now() + ahead;
 let jobs = [];
 const cx = { notify() {}, bind_keys() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }), timer: { after() {}, every() {} }, write_to_clipboard: (t) => { world.clipboard = t; },
   spawn: (f) => { jobs.push(f({ ...cx, sleep: () => new Promise((r) => setTimeout(r, 1)) })); } };
@@ -205,7 +208,7 @@ world.program = "powershell";
 at("C:\\work\\shop");
 
 view = await open(List);
-eq("the worktrees", view.rows().map((r) => [r.title, view.detail(r)]), [["main", "3 changes, Here"]]);
+eq("the worktrees", view.rows().map((r) => [r.title, view.detail(r, view.occupied())]), [["main", "3 changes, Here"]]);
 view.go({ kind: "add", title: "fix/one", branch: { name: "fix/one", from: null, fresh: true } }, cx);
 await settle();
 const one = "C:\\work\\shop.worktrees\\fix-one";
@@ -213,7 +216,7 @@ eq("a new one opens in its folder", [view.problem, world.done.at(-1)], ["", ["sp
 world.panes.push({ pane: "p2", tab: "b2", terminal: "t2", cwd: `${one}\\docs`, program: {} });
 world.spaces.push({ id: "s2", name: "fix/one", named: true, folder: one, machine: null, tabs: [{ id: "b2" }] });
 view = await open(List);
-eq("it is listed, open", view.rows().map((r) => [r.title, view.detail(r)]), [["main", "3 changes, Here"], ["fix/one", "Open"]]);
+eq("it is listed, open", view.rows().map((r) => [r.title, view.detail(r, view.occupied())]), [["main", "3 changes, Here"], ["fix/one", "Open"]]);
 view.runAt(1, cx);
 eq("and its session is shown", world.done.at(-1), ["space.select", { id: "s2" }]);
 const rename = async (name) => { view.act.input.set_value(name); view.finishRename(cx); await settle(); };
@@ -243,6 +246,7 @@ view = await open(List);
 view.remove(1, cx);
 await settle();
 put(`${three}\\new.txt`);
+ahead += 1000;
 view.remove(1, cx);
 await settle();
 eq("a change made since stops the deletion, and the session stays", [view.problem, world.live, existsSync(here(three))], ["It has changes that are not committed", ["t1", "t2"], true]);
@@ -253,6 +257,7 @@ const refusedFor = async (name, says, before, after) => {
   view.remove(1, cx);
   await settle();
   before();
+  ahead += 1000;
   view.remove(1, cx);
   await settle();
   after();
@@ -273,6 +278,7 @@ await refusedFor("a submodule that is there", SUB, () => {}, () => rmSync(here(`
 view = await open(List);
 view.remove(1, cx);
 await settle();
+ahead += 1000;
 view.remove(1, cx);
 await settle();
 eq("the session is closed before its folder is deleted", [view.problem, world.live, existsSync(here(three))], ["", ["t1"], false]);

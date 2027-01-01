@@ -37,6 +37,7 @@ const MOTION = 160;
 
 const pathLabel = (space) => tilde(space.folder, userHome());
 
+import { keyIsHere } from "./dactyl-blocks.js";
 import { nextCommand } from "herdr";
 
 function matchesFilter(space, needle) {
@@ -492,7 +493,8 @@ export default class DactylStudioSidebar extends View {
     const over = this.into?.over;
     if ((over && this.into.seen !== over) || this.keyed !== (this.carrying && Boolean(over))) cx.timer.after(0, () => this.drawn());
     const needle = this.needle();
-    const list = eachOnce(drawnSpaces()).filter((s) => matchesFilter(s, needle));
+    const everywhere = eachOnce(drawnSpaces());
+    const list = everywhere.filter((s) => matchesFilter(s, needle));
     const allPanes = drawnPanes();
     const agentList = agents();
     const agentsBySpace = new Map();
@@ -534,8 +536,12 @@ export default class DactylStudioSidebar extends View {
           .child(
             h_flex().id(`new-${mkey || "local"}`).size(32).flex_none().items_center().justify_center().rounded(8).text_color(t.muted)
               .hover((s2) => s2.bg(t.hover).text_color(t.foreground))
-              .tooltip(tip("New session", rexId || mkey ? null : "space.new"))
-              .on_click(() => (rexId ? rex("new-session", rexId).catch(() => {}) : run("space.new", mkey ? { machine: mkey } : {})))
+              .tooltip(tip("New session", rexId || mkey || !keyIsHere(everywhere) ? null : "space.new"))
+              .on_click(() => (rexId ? rex("new-session", rexId).catch(() => {}) : run("space.new", { machine: mkey || "" })))
+              .on_mouse_down("right", (_e, cx) => {
+                cx.stop_propagation();
+                openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind: "open", target: { place: "session", ...(rexId ? { rex: rexId } : mkey ? { machine: mkey } : {}) } } });
+              })
               .child(svg("mods/dactyl-studio-sidebar/plus.svg").size(17))
           )
       );

@@ -3,3 +3,21 @@ compat/rex-serve/make-snapshot.py export-ignore
 compat/rex-serve/phone-slot.sh export-ignore
 compat/rex-serve/test.py export-ignore
 compat/rex-serve/test.sh export-ignore
+
+# tests, benches and their stand-ins stay out of github's language count
+tests/** -linguist-detectable
+**/tests/** -linguist-detectable
+bench/** -linguist-detectable
+**/phone-test/** -linguist-detectable
+compat/acceptance/** -linguist-detectable
+compat/survive/** -linguist-detectable
+clients/linux/tools/drawn.mjs -linguist-detectable
+clients/linux/tools/harness.mjs -linguist-detectable
+services/install/windows_user.py -linguist-detectable
+**/test.* -linguist-detectable
+**/test-* -linguist-detectable
+**/test_* -linguist-detectable
+**/*-test.* -linguist-detectable
+**/*_test.* -linguist-detectable
+**/*.test.* -linguist-detectable
+**/*tests.rs -linguist-detectable
