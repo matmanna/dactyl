@@ -18,6 +18,7 @@ const State = { new: ({ value = "" } = {}) => {
 } };
 const { newField, field } = await load("dactyl-field.js");
 const t = H.theme();
+H.settings ??= () => ({});
 const f = newField(cx, { value: "" }, State);
 const draw = () => field(t, f);
 const type = (text) => { for (const c of text) { clock.now += 50; f.replace(c); } };
@@ -78,6 +79,17 @@ press(); act("escape");
 eq("escape closes the menu", popup(), null);
 press(); fire(popup(), "on_mouse_down_out");
 eq("a press beside it too", popup(), null);
+
+// the press is told in window px and the menu is placed in the px before zoom
+{
+  const was = H.settings;
+  H.settings = () => ({ zoom: 0.5 });
+  press();
+  const spot = walk(draw()).find((n) => calls(n, "left").length && calls(n, "top").length);
+  eq("the menu opens under the pointer at any zoom", [calls(spot, "left")[0][0], calls(spot, "top")[0][0]], [10, 12]);
+  fire(popup(), "on_mouse_down_out");
+  H.settings = was;
+}
 
 const root = new URL("..", import.meta.url).pathname;
 const files = ["mods", "shared"].flatMap((d) => readdirSync(root + d, { recursive: true }).filter((n) => n.endsWith(".js")).map((n) => `${d}/${n}`));
