@@ -25,8 +25,18 @@ export function arranged(tree, { side, bar }) {
   }));
   const children = move(tree.children.map((n) => (n === work ? { ...work, children: inner } : n)), "sidebar", right);
   const next = { ...tree, children };
-  const order = (n) => JSON.stringify(n, (k, v) => (k === "options" ? undefined : v));
+  const order = (n) => JSON.stringify(n, (k, v) => (k === "options" || (k === "hidden" && !v) ? undefined : v));
   return order(next) === order(tree) ? null : next;
+}
+
+// the tree of a moment in which the sidebar slides, as it will be after that
+function settledSide(list, { hidden, px }) {
+  return list.map((n) => {
+    if (n.id === "sidebar") return { ...n, hidden: Boolean(hidden), ...(Number(px) ? { size: { px } } : {}) };
+    const { size, ...rest } = n;
+    const same = n.id === "sheet" && size?.px ? rest : n;
+    return same.children ? { ...same, children: settledSide(same.children, { hidden, px }) } : same;
+  });
 }
 
 let motion = null;
@@ -48,7 +58,7 @@ export function followOptions() {
   if (next) {
     // after an update the layout file is the shipped one, sidebar shut, and setting it would keep it shut
     const kept = shared("dactyl.sidebar.state");
-    const children = kept ? hide(next.children, "sidebar", Boolean(kept.hidden)) : next.children;
+    const children = kept ? settledSide(next.children, kept) : next.children;
     run("layout.set", { layout: { ...next, children } });
   }
   const was = shared("dactyl.sidebar.option") ?? "hidden";

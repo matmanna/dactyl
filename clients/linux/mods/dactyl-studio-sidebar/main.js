@@ -16,7 +16,7 @@ import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
-import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
+import { Slots, Hops, Folds, slot, gone, reduced, hidden, onSide } from "./dactyl-motion.js";
 import { wake } from "./dactyl-repeat.js";
 import { windowButtons } from "./dactyl-winbuttons.js";
 import { agentStates, mostUrgent, lineOf, indicator, rowMark, deckMark, badged, thisComputer, asleep } from "./dactyl-status.js";
@@ -46,7 +46,6 @@ function panesByTab(allPanes) {
 
 export default class DactylStudioSidebar extends View {
   init(_props, cx) {
-    this.side = new SideSlide();
     this.elastic = new Elastic();
     this.replies = new Replies(cx, {
       leave: (_cx, gone) => gone || this.replies.back(),
@@ -496,7 +495,6 @@ export default class DactylStudioSidebar extends View {
         .when(activity, (e) => this.replies.attach(e))
         .child(scrollbar("studio-list", this.elastic.attach(v_flex().id("studio-list").flex_1().min_h(0).overflow_y_scroll()).children(this.elastic.rows(rows)), true, 8).size_full()))
       .child(footer);
-    // only the content slides, so the column keeps its own colour behind it
-    return div().size_full().bg(t.chrome).child(this.side.on(panel, cx));
+    return div().relative().size_full().overflow_hidden().bg(t.chrome).child(onSide(panel));
   }
 }
