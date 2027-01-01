@@ -70,6 +70,7 @@ mods() {
   node clients/linux/tools/test-quicklook.mjs
   node clients/linux/tools/test-web.mjs
   node clients/linux/tools/test-selection.mjs
+  node clients/linux/tools/test-copied.mjs
   node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-own-theme.mjs
   node clients/linux/tools/test-scrollbar.mjs

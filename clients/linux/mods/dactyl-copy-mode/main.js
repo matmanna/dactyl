@@ -4,8 +4,16 @@ import { theme, run, focused, panes, terminals, terminalRows, closeOverlay, prop
 import { CopyMode, Grid, keyToken } from "./motions.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
+import { copiedSelection } from "./dactyl-copied.js";
 
 const WIDTH = 240;
+
+// the window's own selection is a moment behind the key that copies
+function between({ at, to, mode }) {
+  if (mode !== "line") return { start: at, end: to };
+  const [from, until] = at.row <= to.row ? [at, to] : [to, at];
+  return { start: { row: from.row, col: 0 }, end: { row: until.row, col: Infinity } };
+}
 
 export default class DactylCopyMode extends View {
   init(_props, cx) {
@@ -27,8 +35,8 @@ export default class DactylCopyMode extends View {
         const total = terminalRows(terminal, 0, 1)?.total ?? 1;
         return { top: 0, len: total };
       },
-      select: (at, to, mode) => run("terminal.select", { terminal, at, to, mode }),
-      copy: () => run("terminal.copy"),
+      select: (at, to, mode) => { this.chosen = { at, to, mode }; run("terminal.select", { terminal, at, to, mode }); },
+      copy: () => { run("terminal.copy"); copiedSelection({ terminal, selection: between(this.chosen) }); },
       scroll: (lines) => run("terminal.scroll", { terminal, lines }),
     });
     if (checking()) return;

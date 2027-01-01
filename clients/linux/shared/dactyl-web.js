@@ -4,6 +4,7 @@ import { targetFor, placeCommand } from "./dactyl-blocks.js";
 import { STARTING } from "./dactyl-bar.js";
 import { dactyl, lastLine } from "./dactyl-command.js";
 import { openOutside } from "./dactyl-desktop.js";
+import { copied } from "./dactyl-copied.js";
 
 // a herdr-core window has no blocks, and its list is empty. until the list is known the command line answers
 const noBlocks = () => Array.isArray(shared("dactyl.blocks")) && !shared("dactyl.blocks").length;
@@ -98,7 +99,7 @@ export async function pageCommand(what, cx) {
     if (r.code !== 0) throw new Error(lastLine(r));
     if (what !== "address") return;
     cx.write_to_clipboard(r.stdout.trim());
-    notify({ title: "Address copied", body: r.stdout.trim(), level: "success", timeout: 3000 });
+    copied();
   } catch (e) {
     const said = String(e?.message ?? e);
     notify({ title: FAILED[what], body: said.replace(/^./, (c) => c.toUpperCase()), level: "error" });

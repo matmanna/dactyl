@@ -30,6 +30,7 @@ import { TILE, SECTIONS, sectionId, filterRows, range, percent, stepped, turned,
 import { loadSystem, systemRows } from "./rows-system.js";
 import { bindTabs, onTab, tabKey, ringed, wrapped } from "./dactyl-tabs.js";
 import { bringRows, loadBringRows } from "./rows-bring.js";
+import { SHOW, showsCopied } from "./dactyl-copied.js";
 
 const UNREAD_MS = 1000;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
@@ -277,6 +278,7 @@ export default class DactylSettings extends View {
     add("terminal", "scroll_speed", "Scroll speed", step(Number(this.live("terminal_scroll_speed", 1)), SPEEDS, (cx, v) => this.save(cx, "terminal_scroll_speed", v), percent), { words: "wheel trackpad" });
     add("terminal", "scrollbars", "Scrollbar", toggle(this.live("pane_scrollbars", true), key("pane_scrollbars", true)), { words: "scrollback position" });
     add("terminal", "copy_on_select", "Copy when you select", toggle(this.read("copy_on_select", true), key("copy_on_select", true)), { words: "clipboard mouse" });
+    add("terminal", "copied", "Show when something is copied", toggle(showsCopied(), (cx, on) => { setShared(SHOW, on); cx.notify(); }), { words: "clipboard toast notice copy" });
     add("terminal", "clipboard_write", "Programs can set the clipboard", toggle(this.read("clipboard_write", true), key("clipboard_write", true)), { words: "osc 52 copy permission" });
     option("terminal", "padding", "inside space margin");
 

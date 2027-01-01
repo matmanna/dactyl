@@ -20,6 +20,7 @@ import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { openLink } from "./dactyl-web.js";
 import { SelectionWatch } from "./dactyl-selection.js";
+import { MouseCopies } from "./dactyl-copied.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
@@ -112,6 +113,7 @@ export default class DactylTopbar extends View {
     }
     this.keys = new KeyCommands();
     this.selections = new SelectionWatch();
+    this.copies = new MouseCopies();
     this.layers = new Layers();
     this.colors = new TerminalColors();
     this.slots = new Slots();
@@ -522,9 +524,9 @@ export default class DactylTopbar extends View {
     this.recency.schedule(cx);
     // nothing is inside a zero sized box, so every press in the window reaches it
     parts.push(div().id("tb-presses").absolute().size(0)
-      .on_mouse_down_out((_e, cx) => this.drag.press(cx))
+      .on_mouse_down_out((e, cx) => { this.drag.press(cx); this.copies.press(e, cx); })
       .on_window_mouse_move((e, cx) => this.drops.move(e, this.drag.ours, cx))
-      .on_window_mouse_up("left", (_e, cx) => { this.drag.release(cx); this.dropTab(cx); }));
+      .on_window_mouse_up("left", (e, cx) => { this.drag.release(cx); this.dropTab(cx); this.copies.release(e); }));
     if (solo) {
       for (const part of parts) part.opacity(0);
       parts.push(div().absolute().left(0).right(0).top(0).bottom(0).flex().items_center().justify_center()
