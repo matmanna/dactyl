@@ -62,7 +62,7 @@ const { loadPluginRows } = await load("rows-plugins.js");
 const { loadPlugins } = await load("dactyl-plugins.js");
 
 const jobs = [];
-const cx = { notify() {}, stop_propagation() {}, open_url: (u) => world.opened.push(u), focus_handle: () => ({ focus() {}, is_focused: () => true }), timer: { after() {} }, spawn: (fn) => { const j = fn(cx); jobs.push(j); return j; }, sleep: (ms) => (ms === 1000 ? Promise.resolve() : new Promise(() => {})), bind_keys() {} };
+const cx = { notify() {}, stop_propagation() {}, open_url: (u) => world.opened.push(u), focus_handle: () => ({ focus() {}, is_focused: () => true }), timer: { after() {}, every() {} }, spawn: (fn) => { const j = fn(cx); jobs.push(j); return j; }, sleep: (ms) => (ms === 1000 ? Promise.resolve() : new Promise(() => {})), bind_keys() {} };
 const words = (node) => (typeof node === "string" ? [node] : (node?.kids ?? []).flatMap(words));
 const settle = async () => { while (jobs.length) await Promise.all(jobs.splice(0)); };
 const make = () => {

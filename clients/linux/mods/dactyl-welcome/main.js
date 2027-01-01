@@ -7,7 +7,7 @@ import { paletteOf } from "./dactyl-look.js";
 import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme } from "./dactyl-own-theme.js";
 import { reduced } from "./dactyl-motion.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
-import { bindTabs, onTab } from "./dactyl-tabs.js";
+import { bindAgain, bindTabs, onTab } from "./dactyl-tabs.js";
 import { behind } from "./dactyl-repeat.js";
 import { questions } from "./dactyl-system.js";
 import { indicator } from "./dactyl-status.js";
@@ -120,7 +120,7 @@ export default class DactylWelcome extends View {
   go(step, cx) {
     if (this.turning) return;
     // shortcuts that came over made the window read keys.json again, which forgets tab
-    for (const ms of [0, 1000]) cx.timer.after(ms, bindTabs);
+    for (const ms of [0, 1000]) cx.timer.after(ms, bindAgain);
     if (reduced()) {
       this.enter(step);
       return cx.notify();

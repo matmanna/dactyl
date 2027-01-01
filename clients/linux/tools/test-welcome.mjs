@@ -66,7 +66,7 @@ globalThis.H = {
 const clock = fakeClock();
 const focus = { focused: true, focus() {}, is_focused: () => true };
 const cx = {
-  notify() {}, stop_propagation() {}, bind_keys: () => { bound++; }, focus_handle: () => focus, spawn: (fn) => { fn(cx); }, timer: { after: clock.after },
+  notify() {}, stop_propagation() {}, bind_keys: () => { bound++; }, focus_handle: () => focus, spawn: (fn) => { fn(cx); }, timer: { after: clock.after, every: clock.every },
   sleep: (ms) => new Promise((done) => clock.after(ms, done)),
 };
 const turn = async () => { for (let i = 0; i < 12; i++) await new Promise((done) => setImmediate(done)); };

@@ -8,7 +8,8 @@ import { editJson } from "./dactyl-save.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { listed, loadList } from "./dactyl-rexkeys.js";
 import * as model from "./keys-model.js";
-import { wrapped } from "./dactyl-tabs.js";
+import { bindAgain, wrapped } from "./dactyl-tabs.js";
+import { outlineButton } from "./dactyl-button.js";
 
 const CONTEXT = "DactylRecord";
 // the window closes a dialog on escape before the dialog hears of it
@@ -81,6 +82,7 @@ export class KeysPanel {
       cx.notify();
       // long enough for the window to have read the file again
       await cx.sleep(600);
+      bindAgain(cx);
       this.bindEscape(cx);
       cx.notify();
     });
@@ -113,11 +115,11 @@ export class KeysPanel {
   cells(item) {
     if (item.kind === "sequences") return [{ type: "sequences" }];
     if (item.kind === "tools") {
-      if (this.confirm) return [{ type: "reset-all-now" }, { type: "keep" }];
+      if (this.confirm) return [{ type: "keep" }, { type: "reset-all-now" }];
       return [...(item.changed ? [{ type: "reset-all" }] : []), { type: "file" }];
     }
     const { row } = item;
-    if (this.clash?.id === row.id) return [{ type: "move" }, { type: "keep" }];
+    if (this.clash?.id === row.id) return [{ type: "keep" }, { type: "move" }];
     if (model.clashes(row).length) return [...row.keys.map((chord) => ({ type: "key", chord })), { type: "grant" }, { type: "add" }];
     return [...row.keys.map((chord) => ({ type: "key", chord })), { type: "add" }, ...(row.changed ? [{ type: "reset" }] : [])];
   }
@@ -133,7 +135,7 @@ export class KeysPanel {
     else if (cell.type === "keep") { this.clash = null; this.confirm = false; this.cell = 0; }
     else if (cell.type === "reset-all") {
       this.confirm = true;
-      this.cell = 0;
+      this.cell = 1;
       this.bindEscape(cx);
     }
     else if (cell.type === "reset-all-now") {
@@ -180,6 +182,12 @@ export class KeysPanel {
     return element.key_context(ASKING).on_action("dactyl-back", (_e, cx) => { cx.stop_propagation(); this.back(cx); });
   }
 
+  escape(cx) {
+    if (this.record) { this.record = null; cx.notify(); }
+    else if (this.clash || this.confirm || this.query) this.back(cx);
+    else this.screen.dismiss();
+  }
+
   // escape, one step at a time
   back(cx) {
     if (this.clash || this.confirm) {
@@ -215,7 +223,7 @@ export class KeysPanel {
     const title = model.owner(this.file, layout, chord, row.id);
     if (title) {
       this.clash = { id: row.id, chord, replace: rec.replace, title };
-      this.cell = 0;
+      this.cell = 1;
       this.reveal = true;
       this.bindEscape(cx);
     } else this.save(cx, (data) => model.assign(data, this.defaults, this.layout(), row, chord, rec.replace));
@@ -238,7 +246,7 @@ export class KeysPanel {
     this.record = null;
     if (held.length) {
       this.clash = { id: row.id, chord: held[0].chord, title: held.map((h) => h.title).join(", "), reset: true };
-      this.cell = 0;
+      this.cell = 1;
       this.bindEscape(cx);
     } else this.save(cx, (data) => model.reset(data, this.defaults, this.layout(), row));
   }
@@ -276,8 +284,7 @@ export class KeysPanel {
     const cells = item ? this.cells(item) : [];
     const cell = cells[Math.min(this.cell, cells.length - 1)];
     if (k === "escape") {
-      if (this.clash || this.confirm || this.query) this.back(cx);
-      else this.screen.dismiss();
+      this.escape(cx);
     } else if (k === "down") this.select(cx, this.sel + 1);
     else if (k === "up") this.select(cx, this.sel - 1);
     else if (k === "tab") this.select(cx, wrapped(this.sel + (mods.shift ? -1 : 1), this.items().length));
@@ -332,11 +339,8 @@ export class KeysPanel {
       .children(this.elastic.rows([...children, div().h(12).flex_none()])), true);
   }
 
-  button(t, id, text, on, press, accent = false) {
-    return div().id(id).h(26).px(9).flex().flex_none().items_center().justify_center().rounded(7).text_size(12.5)
-      .text_color(accent ? t.accent : t.foreground).border(1).border_color(on ? t.accent : t.border).when(on, (e) => e.bg(t.selected))
-      .hover((s) => s.bg(t.hover)).active((s) => s.opacity(0.8))
-      .on_click((_e, cx) => { cx.stop_propagation(); press(cx); }).child(text);
+  button(t, id, text, ring, press, strong = false) {
+    return outlineButton(t, id, text, { ring, strong }).on_click((_e, cx) => { cx.stop_propagation(); press(cx); });
   }
 
   item(t, item, i) {
@@ -344,7 +348,7 @@ export class KeysPanel {
     const selected = this.sel === i;
     const focused = (n) => selected && Math.min(this.cell, cells.length - 1) === n;
     const clicked = (n) => (cx) => { this.sel = i; this.cell = n; this.act(cx, item, cells[n]); };
-    const button = (n, text) => this.button(t, `kb-${i}-${n}`, text, focused(n), clicked(n));
+    const button = (n, text, strong) => this.button(t, `kb-${i}-${n}`, text, focused(n), clicked(n), strong);
     const line = (name, note, right) => h_flex().id(`key-${item.id}`).mx(12).px(12).py(4).min_h(36).flex_none().gap(12).items_center().flex_wrap().rounded(8)
       .when(selected, (e) => e.bg(t.hover))
       .on_hover((on, cx) => { this.hover = on ? item.id : this.hover === item.id ? null : this.hover; cx.notify(); })
@@ -357,7 +361,7 @@ export class KeysPanel {
       const note = this.confirm ? "Reset every shortcut to its default?"
         : item.changed ? `${item.changed} changed from the default` : "Choose a key to change it";
       return line(div().text_size(12.5).text_color(this.confirm ? t.foreground : t.muted).child(note), null,
-        right().gap(6).children(cells.map((c, n) => button(n, { "reset-all": "Reset all", "reset-all-now": "Reset all", keep: "Cancel", file: "Open file" }[c.type]))));
+        right().gap(6).children(cells.map((c, n) => button(n, { "reset-all": "Reset all", "reset-all-now": "Reset all", keep: "Cancel", file: "Open file" }[c.type], c.type === "reset-all-now"))));
     }
     if (item.kind === "sequences") {
       return line(name("Key sequences"), "Keys pressed one after another, and modes, are set in their own file", right().child(button(0, "Edit file")));
@@ -373,7 +377,7 @@ export class KeysPanel {
     }
     if (this.clash?.id === row.id) {
       return line(title, `${model.chordText(this.clash.chord)} is used by ${this.clash.title}`,
-        right().gap(6).child(button(0, "Move it here")).child(button(1, "Cancel"))).bg(t.selected);
+        right().gap(6).child(button(0, "Cancel")).child(button(1, "Move it here", true))).bg(t.selected);
     }
     const near = selected || this.hover === item.id;
     const cap = (text, own) => div().h(21).min_w(21).px(6).flex().flex_none().items_center().justify_center().rounded(5)

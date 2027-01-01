@@ -3,7 +3,7 @@ import { div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme } from "herdr";
 import { Appear } from "./dactyl-motion.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { markSeen, wasSeen, CARD } from "./dactyl-news.js";
 
@@ -30,7 +30,7 @@ export class Offer {
       return div();
     }
     const t = onPopover(theme());
-    return this.appear.on(v_flex().id("whats-new-offer")).w(CARD.width).rounded(12).bg(t.popover).border(1).border_color(t.border).overflow_hidden()
+    return this.appear.on(popupCard(t, v_flex().id("whats-new-offer"))).w(CARD.width).overflow_hidden()
       // a press that gets through would drag the card
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .when(Boolean(picture), (e) => e.child(div().id("whats-new-picture").w_full().h(Math.round((CARD.width - 2) * 9 / 16)).flex_none()
