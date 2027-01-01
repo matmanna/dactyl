@@ -85,7 +85,7 @@ description: every shortcut in the recommended setup, and how to change them
   - on the row of a session with one tab it closes the session
 - a double click on a tab renames it. on a session in the sidebar it renames the session
 - a right click on the new tab button lists a terminal and the [blocks](/blocks) a tab can open with
-- drag a tab along the bar to move it: a line marks where it lands. <Keys>esc</Keys>, or letting go away from the bar, leaves it where it was
+- drag a tab along the bar to move it: a line marks where it lands. <Keys>esc</Keys> leaves it where it was, and over the panes it goes [into a split](#panes)
 - a right click on a tab has Move tab left and Move tab right too
 - drag a file from another program and hold it over a tab or a session for half a second to open it, then drop it in the terminal
 
@@ -121,6 +121,11 @@ description: every shortcut in the recommended setup, and how to change them
 | move back, forward one word | <Keys>ctrl-left</Keys>, <Keys>ctrl-right</Keys> | sends `esc b`, `esc f`. on macos <Keys>alt-left</Keys>, <Keys>alt-right</Keys> instead |
 
 - a right click on a split button in a pane header lists a terminal and the blocks that can open there
+- drag a tab from the sidebar or the top bar onto a pane to put it left, right, above or below, whichever edge is nearest
+- drag a pane by its header, or by the dots in the middle of it, onto the sidebar or the top bar to make it a tab. the list shows its place, and away from the tabs it goes back to the place it had
+  - over another pane the header swaps the two. the dots swap them too, and near an edge they put the pane beside the other one
+  - <Keys>esc</Keys> cancels, and the notice after a move has an undo button. it works within one session on this computer
+  - Move tab into split and Move pane to new tab in the menus and the palette do the same, with no keys set
 - ctrl-click on a web link opens your own browser, or the browser pane for a page on localhost. [settings](/browser#links) change which links use a pane
 
 ## undo close and unread

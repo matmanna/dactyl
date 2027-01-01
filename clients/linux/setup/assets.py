@@ -22,7 +22,7 @@ CLIENT = os.path.dirname(SETUP)
 COMPAT = os.path.join(os.path.dirname(os.path.dirname(CLIENT)), "compat")
 LUA = ("dactyl-lua", "dactyl-block", "luahost.py", "luablock.py", "rex.lua", "ext.lua", "helpers.lua", "sandbox.lua",
        "rexlayout.py", "sandbox.py", "plugins.py", "pluginstore.py", "blockapi.py", "rexplugin.py", "pluginhost.py",
-       "pluginpane.py", "sharedpictures.py", "openclaims.py", "coreconn.py", "clientactions.py", "keyevent.py", "pastes.py", "remoteserver.py", "serverinfo.py",
+       "pluginpane.py", "openclaims.py", "coreconn.py", "clientactions.py", "keyevent.py", "pastes.py", "remoteserver.py", "serverinfo.py",
        "termstate.py", "termlists.py", "scriptclient.py", "viewstate.py", "plugincheck.py", "API.md", "rexkeys.py",
        "rexasks.py", "rexhosts.py", "rexlayers.py", "resumerules.py",
        "sharedhost.py", "sharedpane.py", "shared.lua", "hostos.py", "macproc.py")

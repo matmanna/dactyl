@@ -76,7 +76,7 @@ export default class DactylToast extends View {
       return;
     }
     const body = [p.body, said(p)].filter(Boolean).join("\n");
-    desktop({ title: p.title ?? "Dactyl", body, level: p.level ?? "" }, p.action).catch(() => {});
+    desktop({ title: p.title ?? "Dactyl", body, level: p.level ?? "" }, noticeOf(p, null).act ? null : p.action).catch(() => {});
     closeOverlay(p.overlay);
   }
 
@@ -87,6 +87,10 @@ export default class DactylToast extends View {
     // once, and not in init: agents() does not list them yet there
     if (this.agent === undefined) this.agent = agentOf(p);
     const note = noticeOf(p, this.agent);
+    if (note.act && p.action.name.endsWith(`:${shared("dactyl.move.undone")}`)) {
+      cx.timer.after(0, () => closeOverlay(p.overlay));
+      return div();
+    }
     const bg = this.hover ? t.hover : t.popover;
     const mark = this.agent
       ? deck([this.agent.program], 28, { id: "toast-deck", ring: bg, tooltip: false, ...deckMark(this.agent.state, t) })
@@ -97,7 +101,7 @@ export default class DactylToast extends View {
     return h_flex().id("dactyl-toast").size_full().pl(12).pr(8).py(8).gap(10).items_center().bg(bg)
       .on_hover((hover, cx) => { this.hover = hover; cx.notify(); })
       .on_click(() => {
-        if (p.action?.name) run(p.action.name, p.action.args ?? {});
+        if (p.action?.name && !note.act) run(p.action.name, p.action.args ?? {});
         closeOverlay(p.overlay);
       })
       .child(mark)
@@ -110,6 +114,11 @@ export default class DactylToast extends View {
           .when(!this.hover, (e) => e.invisible())
           .hover((s) => s.bg(t.selected).text_color(t.foreground))
           .child(svg("mods/dactyl-toast/x.svg").size(11)))
+        .when(Boolean(note.act), (e) => e.child(
+          button("toast-act", () => { run(p.action.name, p.action.args ?? {}); closeOverlay(p.overlay); })
+            .px(8).h(20).border(1).border_color(t.border).text_size(11.5).text_color(t.foreground)
+            .hover((s) => s.bg(t.selected))
+            .child(note.act)))
         .when(Boolean(note.copy), (e) => e.child(
           button("toast-copy", (_e, cx) => { cx.write_to_clipboard(note.copy); this.copied = true; cx.notify(); })
             .px(8).h(20).border(1).border_color(t.border).text_size(11.5).text_color(t.foreground)

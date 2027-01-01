@@ -350,11 +350,14 @@ def insert(doc, anchor, addr, direction, share=0.5):
     """put addr beside anchor, giving it `share` of the anchor's room; returns the split's id"""
     if addr == anchor:
         raise LayoutError("a block cannot be placed beside itself")
-    kind, before = AXIS[direction]
     held = locate(doc, anchor)
     if not held:
         raise LayoutError("the anchor has no place in the layout")
-    node = remove(doc, addr, keep_tab=held[1].get("id")) or _leaf(addr)
+    return _beside(doc, anchor, remove(doc, addr, keep_tab=held[1].get("id")) or _leaf(addr), direction, share)
+
+
+def _beside(doc, anchor, node, direction, share):
+    kind, before = AXIS[direction]
     _, tab, target, parent = locate(doc, anchor)
     new = dict(node)
     if parent is not None and parent.get("type") == kind:
@@ -381,6 +384,190 @@ def insert(doc, anchor, addr, direction, share=0.5):
     if size:
         target["size"] = size
     return split_id
+
+
+def _spread(node):
+    """a row in a row, or a column in a column, as one"""
+    kids = []
+    for child in node.get("children") or []:
+        _spread(child)
+        inner = child.get("children")
+        if not inner or child.get("type") != node.get("type"):
+            kids.append(child)
+            continue
+        total = sum(_weight(c) for c in inner) or 1
+        kids += [dict(c, size={"weight": _weight(child) * _weight(c) / total}) for c in inner]
+    if kids:
+        node["children"] = kids
+
+
+def _place_of(space, tab):
+    import copy
+    return {"space": space.get("id"), "index": space["tabs"].index(tab), "tab": copy.deepcopy(tab)}
+
+
+def _undo(before, doc, beside, *tabs):
+    """what restore() needs: the tabs as they were and as they are now, and a pane that took or gave the room"""
+    import copy
+    return {"before": before, "after": {tid: copy.deepcopy(find_tab(doc, tid)[1]["root"]) for tid in tabs}, "beside": beside}
+
+
+def _what(node):
+    """a pane by its terminal, or by its mod"""
+    content = node.get("content") or {}
+    return terminal_of(node) or "mod " + str(content.get("mod") or sorted(content))
+
+
+def _inside(node):
+    return [x for c in node["children"] for x in _inside(c)] if node.get("children") else [_what(node)]
+
+
+def _solid(node):
+    while len(node.get("children") or []) == 1:
+        node = node["children"][0]
+    return node
+
+
+def _pairs(one, two):
+    """the nodes of two trees side by side, None when the panes or their arrangement differ"""
+    one, two = _solid(one), _solid(two)
+    kids, others = one.get("children") or [], two.get("children") or []
+    if len(kids) != len(others) or (one.get("type") == "column") != (two.get("type") == "column") or not kids and _what(one) != _what(two):
+        return None
+    out = [(one, two)]
+    for x, y in zip(kids, others):
+        got = _pairs(x, y)
+        if got is None:
+            return None
+        out += got
+    return out
+
+
+def _shares(node, groups, beside):
+    """how much of a row each group of panes has. a pane of no group counts for the one it was put beside"""
+    out = [0.0] * len(groups)
+    for child in node["children"]:
+        held = _inside(child)
+        at = [i for i, g in enumerate(groups) if any(x in held for x in g)] or [i for i, g in enumerate(groups) if beside in g]
+        if len(at) > 1:
+            return None
+        if at:
+            out[at[0]] += _weight(child)
+    total = sum(out) or 1
+    return [x / total for x in out]
+
+
+def _keep_sizes(node, then, now, beside):
+    """a border moved since the undo was made stays where it is"""
+    kids = node["children"]
+    groups = [_inside(c) for c in kids]
+    old, new = _shares(then, groups, beside), _shares(now, groups, beside)
+    if not old or not new or all(abs(a - b) < 0.002 for a, b in zip(old, new)):
+        return
+    for i, c in enumerate(kids):
+        if new[i]:
+            continue
+        heir = next((k for k, g in enumerate(groups) if beside in g and new[k]), None)
+        if heir is None:
+            return
+        both = new[heir]
+        new[i] = both * _weight(c) / (_weight(c) + _weight(kids[heir]))
+        new[heir] = both - new[i]
+    for c, share in zip(kids, new):
+        c["size"] = {"weight": share}
+
+
+def _keep(node, pairs, beside):
+    """put on an old tree what was changed since: the names of its panes and the sizes"""
+    kids = node.get("children") or []
+    if not kids:
+        for then, now in pairs:
+            if _what(then) == _what(node) and (terminal_of(node) or then.get("id") == node.get("id")):
+                mine = {k: node[k] for k in ("id", "size") if k in node}
+                node.clear()
+                node.update({k: v for k, v in now.items() if k not in ("id", "size")}, **mine)
+        return
+    for child in kids:
+        _keep(child, pairs, beside)
+    mine = set(_inside(node))
+    # the split that divides them now can have another id, or more panes
+    over = [(len(mine & held), -len(held), then, now) for then, now in pairs for held in [set(_inside(then))] if then.get("type") == node.get("type") and len(mine & held) > 1]
+    if over:
+        then, now = max(over, key=lambda o: o[:2])[2:]
+        _keep_sizes(node, then, now, beside)
+
+
+def join(doc, tid, anchor, direction, share=0.5):
+    """put a whole tab beside anchor in another tab of its session, its panes arranged as they were"""
+    space, tab = find_tab(doc, tid)
+    held = locate(doc, anchor)
+    if tab is None or not held:
+        raise LayoutError("the window or the anchor has no place in the layout")
+    if held[1] is tab:
+        raise LayoutError("a window cannot be placed beside its own block")
+    if held[0] is not space:
+        raise LayoutError("both must be in one session")
+    was = [_place_of(space, tab), _place_of(space, held[1])]
+    space["tabs"].remove(tab)
+    node = tab["root"]
+    _collapse(node, root=True)
+    if len(node.get("children") or []) == 1:
+        node = node["children"][0]
+    node = dict(node, id="adopt:p:" + terminal_of(node) if terminal_of(node) else new_id("s"))
+    node.pop("size", None)
+    _beside(doc, anchor, node, direction, share)
+    _spread(held[1]["root"])
+    return _undo(was, doc, anchor, held[1]["id"])
+
+
+def part(doc, addr, tid, name, index=None, beside=None):
+    """give a pane of a split a tab of its own, at a position (0 based, None: after the tab it leaves).
+    its room goes to the pane it was put beside, or to the one before it"""
+    held = locate(doc, addr)
+    if not held:
+        raise LayoutError("the block has no place in the layout")
+    space, tab, _, parent = held
+    if parent is None or len(leaves(tab["root"])) < 2:
+        raise LayoutError("the block already has a window of its own")
+    was = [_place_of(space, tab)]
+    if index is None:
+        index = space["tabs"].index(tab) + 1
+    kids = parent["children"]
+    at = kids.index(held[2])
+    heir = next((c for c in kids if c is not held[2] and beside in leaves(c)), kids[at - 1] if at else kids[1] if len(kids) > 1 else None)
+    if heir:
+        heir["size"] = dict(heir.get("size") or {}, weight=_weight(heir) + _weight(held[2]))
+    node = remove(doc, addr)
+    node.pop("size", None)
+    space["tabs"].insert(index, {"id": tid, "name": name, "root": {"id": tid, "type": "row", "children": [node]}})
+    return _undo(was, doc, heir and _inside(heir)[0], tab["id"], tid)
+
+
+def restore(doc, undo):
+    """take back a join or a part, unless a pane of those tabs was opened, closed or moved since"""
+    import copy
+    before, since = copy.deepcopy(undo["before"]), []
+    for tid, root in undo["after"].items():
+        _, tab = find_tab(doc, tid)
+        pairs = tab and _pairs(root, tab["root"])
+        if not pairs:
+            raise LayoutError("the panes have changed since")
+        since += pairs
+    for was in before:
+        if find_space(doc, was["space"]) is None or was["tab"]["id"] not in undo["after"] and find_tab(doc, was["tab"]["id"])[1]:
+            raise LayoutError("the panes have changed since")
+    kept = {was["tab"]["id"] for was in before}
+    for tid in undo["after"]:
+        if tid not in kept:
+            space, tab = find_tab(doc, tid)
+            space["tabs"].remove(tab)
+    for was in before:
+        _, tab = find_tab(doc, was["tab"]["id"])
+        _keep(was["tab"]["root"], since, undo.get("beside"))
+        if tab:
+            tab["root"] = was["tab"]["root"]
+        else:
+            find_space(doc, was["space"])["tabs"].insert(was["index"], was["tab"])
 
 
 def drop(call, addr):

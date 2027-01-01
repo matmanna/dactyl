@@ -20,6 +20,7 @@ import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from 
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { away, whyNotTab } from "./dactyl-pull.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { aboveBar } from "./dactyl-status.js";
 
@@ -121,6 +122,7 @@ export default class DactylMenu extends View {
         item("Split right", "pane.split", { direction: "right", pane }),
         item("Split down", "pane.split", { direction: "down", pane }),
         item("Zoom pane", "pane.zoom", { pane }),
+        ...(whyNotTab(pane) ? [] : [{ label: "Move pane to new tab", key: shortcut("dactyl-topbar.pane_to_tab"), go: () => run(`dactyl-topbar.pane_to_tab:${pane}`) }]),
       ] : []),
       ...(term ? [toProgram
         ? item("Use this right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
@@ -149,8 +151,13 @@ export default class DactylMenu extends View {
     const id = p.target?.id;
     // the app opens this as the terminal's right-click menu too, with { tab: "pane", target }
     if (p.tab === "pane") return this.paneItems(p.target ?? {});
+    if (this.splitting) {
+      return [["Left", "left"], ["Right", "right"], ["Above", "up"], ["Below", "down"]].map(([label, way]) => (
+        { label, key: shortcut(`dactyl-topbar.tab_split_${way}`), go: () => run(`dactyl-topbar.tab_split_${way}:${id}`) }));
+    }
     if (p.kind === "tab") {
-      const tabs = spaces().find((s) => s.id === p.target.space)?.tabs ?? [];
+      const space = spaces().find((s) => s.id === p.target.space);
+      const tabs = space?.tabs ?? [];
       const tab = tabs.find((x) => x.id === id);
       const movable = tab && !tab.settled && tabs.filter((x) => !x.settled).length > 1;
       const move = (label, by) => ({ label, key: shortcut("tab.move", { by }), go: () => run("tab.move", { id, by }) });
@@ -161,6 +168,7 @@ export default class DactylMenu extends View {
           ? { label: "Bring tab back", go: () => run("tab.unsettle", { id }) }
           : { label: "Put tab away", go: () => run("tab.settle", { id }) },
         ...(movable ? [move("Move tab left", -1), move("Move tab right", 1)] : []),
+        ...(movable && !away(space) ? [{ label: "Move tab into split...", keep: true, go: () => { this.splitting = true; this.at = 0; } }] : []),
         ...this.blockItems({ space: p.target.space, place: "tab" }, "New tab with"),
         { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },
       ];
