@@ -447,6 +447,9 @@ class Ctx:
         self._world = None
         return result, version
 
+    def place(self, doc, *sessions):
+        return rexlayout.place(doc, self.refresh(), *sessions)
+
     def refresh(self):
         self._world = None
         return self.world
@@ -909,8 +912,7 @@ def cmd_session_move(ctx, opts, pos, command):
     order.insert(index - 1, s["raw"])
 
     def change(doc):
-        for x in sessions:
-            rexlayout.materialize(doc, x)
+        ctx.place(doc, *sessions)
         doc["spaces"].sort(key=lambda sp: order.index(sp.get("id")) if sp.get("id") in order else len(order))
 
     ctx.relayout(change)
@@ -1225,25 +1227,17 @@ def cmd_window_focus(ctx, opts, pos, command):
 
 def pick_target(ctx, text):
     """a session to move something to, also one that shows only pages of the window and so has no terminal"""
-    raw = text[8:] if text.startswith("session:") else text
-    space = ctx.world.doc_spaces.get(raw)
-    if space and not any(s["raw"] == raw for s in ctx.world.sessions):
-        return {"id": "session:" + raw, "raw": raw, "label": space.get("name") or "", "windows": [], "blocks": []}
-    return need("session", text, ctx.world.sessions)
+    known = {s["raw"] for s in ctx.world.sessions}
+    pages = [{"id": "session:" + raw, "raw": raw, "label": space.get("name") or "", "windows": [], "blocks": []}
+             for raw, space in ctx.world.doc_spaces.items() if raw and raw not in known]
+    return need("session", text, ctx.world.sessions + pages)
 
 
 def relocate(ctx, sessions, move, moved):
     """a move between sessions, then the labels of the terminals and floating layers that went along.
     moved(what move returned) names the tabs"""
-    tried = []
-
     def change(doc):
-        # whoever wrote first may have closed a pane, which must not come back
-        world = ctx.refresh() if tried else ctx.world
-        tried.append(True)
-        for s in world.sessions:
-            if s["raw"] in [x["raw"] for x in sessions]:
-                rexlayout.materialize(doc, s)
+        ctx.place(doc, *sessions)
         result = move(doc)
         return result, [(space, tab) for space, tab in (rexlayout.find_tab(doc, tid) for tid in moved(result)) if tab]
 
@@ -1262,7 +1256,8 @@ def layers_on(ctx, tab):
 
 def cmd_window_move(ctx, opts, pos, command):
     w = pick_window(ctx, opts, pos[0] if pos else None)
-    session = w["session"]
+    session = target = w["session"]
+    undo = None
     if opts.get("to") is not None:
         target = pick_target(ctx, opts["to"])
         placed = any(opts.get(k) is not None for k in ("before", "after", "index"))
@@ -1271,18 +1266,18 @@ def cmd_window_move(ctx, opts, pos, command):
         if target is not session:
             index = place(opts, target["windows"] + [w], w, "window") - 1 if placed else None
             undo = relocate(ctx, (session, target), lambda doc: rexlayout.send(doc, w["raw"], target["raw"], index), lambda undo: [w["raw"]])
-            if opts.get("json"):
-                emit_json({"window_id": w["id"], "session_id": target["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo})
     else:
         index = place(opts, session["windows"], w, "window")
         if w["managed"] and ctx.app_status():
             ctx.app_do("tab.move", {"id": w["raw"], "index": index})
         else:
             def change(doc):
-                rexlayout.materialize(doc, session)
+                ctx.place(doc, session)
                 rexlayout.move_tab(doc, w["raw"], session["raw"], index - 1)
 
             ctx.relayout(change)
+    if opts.get("json"):
+        emit_json({"window_id": w["id"], "session_id": target["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo})
     if opts.get("focus"):
         ctx.app_do("tab.select", {"id": w["raw"]})
 
@@ -1353,10 +1348,8 @@ def cmd_split(ctx, opts, pos, command):
     rec = spawn(ctx, opts, command, anchor["session"]["raw"], anchor["window"]["raw"], label=opts.get("label"))
     split = None
     if not (ctx.machine or "/" in anchor["addr"] or "/" in rec["address"]):
-        session = next((s for s in ctx.refresh().sessions if s["raw"] == anchor["session"]["raw"]), anchor["session"])
-
         def change(doc):
-            rexlayout.materialize(doc, session)
+            ctx.place(doc, anchor["session"])
             return rexlayout.insert(doc, anchor["addr"], rec["address"], opts.get("split") or "right", ratio)
 
         split = ctx.relayout(change)
@@ -2140,7 +2133,7 @@ def cmd_swap(ctx, opts, pos, command):
         return ctx.app_do("pane.swap", {"pane": ctx.app_pane(a), "target": ctx.app_pane(b)})
 
     def change(doc):
-        rexlayout.materialize(doc, a["session"])
+        ctx.place(doc, a["session"])
         rexlayout.swap(doc, a["addr"], b["addr"])
 
     ctx.relayout(change)
@@ -2163,7 +2156,7 @@ def cmd_move(ctx, opts, pos, command):
         raise Fail(FAILED, "rex: both blocks must be placed in the same session")
 
     def change(doc):
-        rexlayout.materialize(doc, anchor["session"])
+        rexlayout.still(ctx.place(doc, anchor["session"]), block["addr"])
         rexlayout.insert(doc, anchor["addr"], block["addr"], direction, int(opts.get("ratio") or 50) / 100)
 
     ctx.relayout(change)
@@ -2198,7 +2191,7 @@ def cmd_window_join(ctx, opts, pos, command):
         raise Fail(FAILED, "rex: a window cannot be placed beside its own block")
 
     def change(doc):
-        rexlayout.materialize(doc, w["session"])
+        ctx.place(doc, w["session"])
         return rexlayout.join(doc, w["raw"], anchor["addr"], pos[1], int(opts.get("ratio") or 50) / 100)
 
     undo, _ = ctx.relayout(change)
@@ -2254,10 +2247,12 @@ def cmd_window_restore(ctx, opts, pos, command):
             if any(layers_on(ctx, tid) for tid in undo["after"] if tid not in tabs):
                 raise Fail(FAILED, "rex: the panes have changed since")
         was_tabs = {str(addr): {L_WAS_TAB: str(value)} for addr, value in (undo.get("labels") or {}).items()}
-        relocate(ctx, (), lambda doc: rexlayout.restore(doc, undo), lambda _: tabs)
+        done = relocate(ctx, (), lambda doc: rexlayout.restore(doc, undo), lambda _: tabs)
     except (ValueError, KeyError, TypeError, AttributeError):
         raise Fail(USAGE, "rex: window restore reads what window join, window move --to or block part printed with --json")
     settle_labels(ctx, was_tabs)
+    if opts.get("json"):
+        emit_json({"closed_sessions": done["closed"]})
 
 
 def current_root(ctx, opts):
@@ -4084,7 +4079,7 @@ COMMANDS = {
     ("window", "focus"): (cmd_window_focus, spec("-s|--session= --wrap!"), "[WINDOW|next|prev]", "show a window in the dactyl window"),
     ("window", "move"): (cmd_window_move, spec("--before= --after= --index= --to= --focus! --json! -s|--session="), "[WINDOW] --index N", "reorder windows in a session, or move one to another with --to"),
     ("window", "join"): (cmd_window_join, spec("--ratio= -s|--session= --json!"), "WINDOW DIRECTION ANCHOR", "put a whole window beside a block of another window"),
-    ("window", "restore"): (cmd_window_restore, {}, "", "take back a window join or block part, from its --json output on stdin"),
+    ("window", "restore"): (cmd_window_restore, spec("--json!"), "", "take back a window join or block part, from its --json output on stdin"),
     ("window", "rename"): (cmd_window_rename, spec("-s|--session="), "[WINDOW] LABEL", "give a window a new label"),
     ("window", "close"): (cmd_window_close, spec("-s|--session="), "WINDOW...", "close windows and end their programs"),
     ("block", "new"): (cmd_block_new, spec(PLACE, "-H|--host= --label= --focus! --json! --print!"), "FLAVOR [OPTIONS]", "start a block of a type from block types"),
