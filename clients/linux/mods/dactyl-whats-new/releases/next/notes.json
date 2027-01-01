@@ -7,6 +7,7 @@
     "Opening Dactyl again brings its window forward. dactyl-app FOLDER opens a folder, and the launcher icon has New session and Settings.",
     "A right-click near the edge of the window no longer opens the menu with Close pane under the pointer.",
     "Tab and Shift+Tab move through dialogs, menus and the command palette.",
-    "Full screen no longer needs a tool for each desktop, and the window buttons follow GNOME's and KDE's settings."
+    "Full screen no longer needs a tool for each desktop, and the window buttons follow GNOME's and KDE's settings.",
+    "Settings > About can copy your sessions, theme, font and shortcuts from Herdr, Rex or Ghostty. Rex sessions can keep running."
   ]
 }
