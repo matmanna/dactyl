@@ -31,7 +31,7 @@ function bring(screen, cx, source, choice) {
 function ask(screen, cx, source, choice) {
   if (!(choice.terminals > (screen.setups?.large ?? Infinity))) return bring(screen, cx, source, choice);
   screen.openPick(cx, {
-    id: `bring-sure-${source.id}`, title: `Copy ${choice.sessions} sessions?`, message: `${choice.terminals} terminals open, and each starts a shell now`,
+    id: `bring-sure-${source.id}`, title: `Copy ${choice.sessions} sessions?`, message: `This opens ${choice.terminals} terminals, and each starts a shell`,
     options: [{ value: "no", label: "Cancel" }, { value: "yes", label: `Copy ${amountOf(choice.sessions, choice.terminals)}` }],
     set: (cx, v) => { if (v === "yes") bring(screen, cx, source, choice); },
   });

@@ -318,7 +318,7 @@ page = await start();
 await pass(2000);
 await press(page, "enter");
 const words = () => text(page.render(cx));
-check("many sessions are asked about first, and the button names them", !applied.length && words().includes("190 terminals open, and each starts a shell now") && words().includes("Copy 87 sessions (190 terminals)"), words());
+check("many sessions are asked about first, and the button names them", !applied.length && words().includes("This opens 190 terminals, and each starts a shell") && words().includes("Copy 87 sessions (190 terminals)"), words());
 await press(page, "enter");
 eq("Enter on the question cancels", [applied, page.confirm], [[], false]);
 answers = { "herdr-terminal.sessions": { state: "stopped", count: 3 } };

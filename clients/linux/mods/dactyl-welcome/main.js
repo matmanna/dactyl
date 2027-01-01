@@ -458,7 +458,7 @@ export default class DactylWelcome extends View {
         this.button(t, "bring", label, (cx) => this.bring(cx), at, true, this.used ? null : (cx) => this.bring(cx))];
     const names = this.sources.map((s) => s.name);
     const from = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    const lead = div().text_size(16).line_height("22px").text_color(t.muted).child(this.confirm && shells.sessions ? `${shells.terminals} terminals open, and each starts a shell now` : `Your ${from} setup comes with you`);
+    const lead = div().text_size(16).line_height("22px").text_color(t.muted).child(this.confirm && shells.sessions ? `This opens ${shells.terminals} terminals, and each starts a shell` : `Your ${from} setup comes with you`);
     return { icon: true, title: "Bring your setup", gap: 10, blocks: [[22, lead], ...rows], between: 24, foot: 28, buttons };
   }
 

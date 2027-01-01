@@ -107,7 +107,7 @@ ran = [];
 rowsOf(screen)[0].set(cx, "sessions");
 await settle();
 eq("many are asked about, Cancel first, and nothing runs", [ran, asked.title, asked.message, asked.options.map((o) => o.label)],
-  [[], "Copy 87 sessions?", "190 terminals open, and each starts a shell now", ["Cancel", "Copy 87 sessions (190 terminals)"]]);
+  [[], "Copy 87 sessions?", "This opens 190 terminals, and each starts a shell", ["Cancel", "Copy 87 sessions (190 terminals)"]]);
 asked.set(cx, "no");
 await settle();
 eq("cancel copies nothing", ran, []);
