@@ -11,7 +11,7 @@ import { tip } from "./dactyl-shortcut.js";
 import { whole } from "./dactyl-retry.js";
 import { drawnPanes, drawnTerminals } from "./dactyl-once.js";
 import { wasDismissed } from "./dactyl-popup.js";
-import { headAt } from "./dactyl-drops.js";
+import { headAt, headSized } from "./dactyl-heads.js";
 import { transfers, headLine } from "./dactyl-transfers.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
 import { pullPane, pullGrip, onGrip } from "./dactyl-pull.js";
@@ -72,7 +72,9 @@ export default class DactylPaneHeader extends View {
     const p = asBlock(drawnPanes().find((x) => x.pane === pane));
     if (!p) return div();
     // a header of no height still paints its content, so draw none
-    if (headersHidden()) return div().size_full().child(this.grip(pane));
+    const placed = (el) => el.size_full().on_window_mouse_move((e, cx) => headAt(pane, e, cx))
+      .on_mouse_down_out((e, cx) => headAt(pane, e, cx)).on_size_change((size, cx) => headSized(pane, size, cx));
+    if (headersHidden()) return placed(div().id(`dh-none-${pane}`)).child(this.grip(pane));
     const t = theme();
     if (p.mod === WELCOME && drawnPanes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
     const name = paneLabel(p);
@@ -102,10 +104,12 @@ export default class DactylPaneHeader extends View {
       .on_mouse_down("left", (e) => { this.held = { x: e.position.x, y: e.position.y }; })
       .on_window_mouse_up("left", () => { this.held = null; })
       // an element keeps one listener of a kind
-      .on_window_mouse_move((e) => {
-        headAt(pane, e);
+      .on_window_mouse_move((e, cx) => {
+        headAt(pane, e, cx);
         if (this.held && (e.pressed_button !== "left" || pullPane(pane, this.held, e))) this.held = this.gripped = null;
       })
+      .on_mouse_down_out((e, cx) => headAt(pane, e, cx))
+      .on_size_change((size, cx) => headSized(pane, size, cx))
       .child(this.grip(pane))
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
