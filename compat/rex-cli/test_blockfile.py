@@ -6,12 +6,16 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import blockfile
 
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" %s></svg>'
 GRID = {"part": "grid", "id": "g", "states": [{"id": "ok"}], "items": [{"name": "a", "file": "a.png"}]}
 
 
@@ -106,7 +110,7 @@ class Files(unittest.TestCase):
         self.assertEqual(os.readlink(f"{into}/{first['src']}"), path)
         self.write("a.png", png(64, 33) + b"more")
         self.assertNotEqual(blockfile.picture(path, into)["src"], first["src"])
-        self.assertEqual(blockfile.picture(self.write("s.svg", b'<svg xmlns="x" viewBox="0 0 24 12">'), into)["size"], [24, 12])
+        self.assertEqual(blockfile.picture(self.write("s.svg", SVG % b'viewBox="0 0 24 12"'), into)["size"], [24, 12])
         self.assertTrue(blockfile.picture(self.write("h.png", png(4000, 3000)), into)["heavy"])
         for name, data, why in [("big.png", png(20000, 20000), "Too large to show"), ("t.png", b"text", "Not a picture"), ("t.txt", b"text", "Not a picture")]:
             self.assertEqual(blockfile.picture(self.write(name, data), into), {"missing": why})
@@ -119,14 +123,159 @@ class Files(unittest.TestCase):
         bad = self.rex("block", "check", self.write("bad.block.json", {"parts": []}))
         self.assertEqual(bad.returncode, 1)
         self.assertIn("'title' is missing", bad.stderr)
-        self.assertEqual(json.loads(self.rex("block", "answers", good).stdout), {})
+        self.assertEqual(json.loads(self.rex("block", "answers", good).stdout), {"g": {"ok": []}})
 
     def test_saved_files_are_block_types(self):
         self.write("config/dactyl/blocks/ideas.block.json", {"title": "Ideas", "about": "To tick", "parts": []})
         self.write("config/dactyl/blocks/bad.block.json", b"{")
         found = {t["flavor"]: t for t in json.loads(self.rex("block", "types", "--json").stdout)["block_types"]}
         self.assertEqual((found["dactyl.file.ideas"]["title"], found["dactyl.file.ideas"]["description"]), ("Ideas", "To tick"))
-        self.assertIn("line 1", found["dactyl.file.bad"]["description"])
+        self.assertIn("unavailable: bad.block.json: line 1", found["dactyl.file.bad"]["state"])
+
+    def test_one_bad_saved_file(self):
+        self.write("config/dactyl/blocks/ideas.block.json", {"title": "Ideas", "parts": []})
+        self.write("config/dactyl/blocks/half.block.json", b'{"title": "a \\ud800 b", "parts": [{"part": "picture", "file": "x\\ud800.png"}]}')
+        self.write("config/dactyl/blocks/odd.block.json", {"title": "Odd", "parts": []})
+        real = blockfile.read
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(blockfile, "read", lambda p: 1 / 0 if "odd" in p else real(p)):
+            found = {t["title"]: t["state"] for t in blockfile.types()}
+        self.assertEqual(found, {"Ideas": "available", "a \ufffd b": "available", "odd": "unavailable: odd.block.json: the file could not be read: ZeroDivisionError"})
+        ran = self.rex("block", "types")
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual(self.rex("block", "check", self.dir + "/config/dactyl/blocks/half.block.json").returncode, 0)
+
+    def test_answers(self):
+        with open(HERE + "/../../clients/linux/tools/blockfile-answers.json", encoding="utf-8") as f:
+            for case in json.load(f):
+                self.assertEqual(blockfile.answers(case["block"], case["kept"]), case["answers"], case["name"])
+        path = self.write("a.block.json", {"title": "A", "parts": [{"part": "check", "id": "ok", "label": "Approve", "on": True}]})
+        self.assertEqual(json.loads(self.rex("block", "answers", path).stdout), {"ok": True})
+        with mock.patch.dict(os.environ, self.env):
+            kept = blockfile.answers_file(path)
+        for data in (b"{", b"[]", b'{"kept": []}', b"[" * 200000):
+            self.write(kept, data)
+            ran = self.rex("block", "answers", path)
+            self.assertEqual((ran.returncode, ran.stdout), (1, ""))
+            self.assertIn("cannot be read", ran.stderr)
+        for wrong in (self.dir + "/none.block.json", self.write("bad.block.json", b"{")):
+            ran = self.rex("block", "answers", wrong)
+            self.assertEqual((ran.returncode, ran.stdout), (1, ""))
+
+    def test_same_file_by_two_names(self):
+        path = self.write("dots/two.block.json", {"title": "Two", "parts": []})
+        os.makedirs(self.dir + "/config/dactyl")
+        os.symlink(self.dir + "/dots", self.dir + "/config/dactyl/blocks")
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual({blockfile.file_of(n) for n in ("dactyl.file.two", path, self.dir + "/config/dactyl/blocks/two.block.json")}, {os.path.realpath(path)})
+
+    def test_words_that_are_wrong(self):
+        for data, said in [
+            (b'{"title": "a", "title": "b", "parts": []}', "'title' is there twice"),
+            (b'{"title": " ", "parts": []}', "title: is empty"),
+            ({"title": "a", "parts": [GRID, {"part": "text", "of": "g", "text": "{nmae}"}]}, "{nmae} is not one of {name}"),
+            ({"title": "a", "parts": [{"part": "button", "label": "x", "send": {"text": "{id\u00e9e}"}}]}, "is not the id of a part"),
+            ({"title": "a", "parts": [{"part": "check", "id": "id\u00e9e", "label": "x"}]}, "has to be a name"),
+        ]:
+            block, found = blockfile.read(self.write("w.block.json", data))
+            self.assertIsNone(block)
+            self.assertTrue(any(said in p for p in found), (data, found))
+        self.assertEqual(blockfile.check({"title": "a\nb", "parts": []})[0]["title"], "a b")
+        many = problems({"part": "list", "id": "l", "items": [{"text": "a"}] * 500})
+        self.assertEqual((len(many), many[-1]), (blockfile.MAX_PROBLEMS + 1, "and 449 more"))
+
+    def test_as_much_as_can_be_drawn(self):
+        points = [{"label": "n", "value": 1, "points": list(range(60))}]
+        long = [{"part": "list", "id": f"l{k}", "items": [{"text": str(i)} for i in range(500)]} for k in range(8)]
+        for parts in (long, [{"part": "numbers", "items": points * 200}] * 3, [{"part": "text", "text": "a\n" * 4000}] * 60):
+            self.assertTrue(any("too much" in p or "the most" in p for p in problems(*parts)), str(parts)[:80])
+        self.assertEqual(problems(*long[:3]), [])
+
+    def test_what_a_picture_takes(self):
+        def why(name, data):
+            return blockfile.picture(self.write(name, data), None).get("missing")
+        for data, said in [
+            (SVG % b'width="90000" height="90000"', "Too large to show"),
+            (b'<!-- <svg width="9" height="9"> -->' + SVG % b'width="90000" height="90000"', "Too large to show"),
+            (SVG % b'width="900in" height="900in"', "Too large to show"),
+            (SVG % b"", "Has no width and height"), (b"<svg " * 50000, "Not a picture"), (b"<html/>", "Not a picture"),
+            (SVG.replace(b"></svg>", b">" + b"".join(b'<g id="a%d"><use href="#a%d"/><use href="#a%d"/></g>' % (i, i - 1, i - 1) for i in range(1, 40)) + b'<use href="#a39"/></svg>') % b'width="9" height="9"', "Too much to draw"),
+            (b'<!DOCTYPE svg [<!ENTITY a "b">]>' + SVG % b'width="9" height="9"', "Holds XML entities"),
+        ]:
+            self.assertEqual(why("a.svg", data), said, data[:80])
+        for size, found in [(b'width="1in" height="2cm"', [96, 75.59]), (b'width="50%" viewBox="0 0 200 100"', [100, 100]), (b'viewBox="0,0,7,8"', [7, 8])]:
+            self.assertEqual(blockfile.picture(self.write("b.svg", SVG % size), None)["size"], found)
+        self.assertEqual(why("zero.png", png(0, 5)), "Not a picture")
+        frame = b"\x2c" + struct.pack("<HHHHB", 0, 0, 1000, 1000, 0) + b"\x02\x01\x00\x00"
+        gif = b"GIF89a" + struct.pack("<HHBBB", 1000, 1000, 0, 0, 0)
+        self.assertIsNone(why("still.gif", gif + frame * 2 + b";"))
+        self.assertEqual(why("film.gif", gif + frame * 60 + b";"), "Too large to show")
+        webp = b"RIFF\0\0\0\0WEBPVP8X" + struct.pack("<I", 10) + b"\x02\0\0\0" + (999).to_bytes(3, "little") * 2
+        self.assertIsNone(why("still.webp", webp + b"ANMF\x02\0\0\0xx" * 2))
+        self.assertEqual(why("film.webp", webp + b"ANMF\x02\0\0\0xx" * 60), "Too large to show")
+        block = {"parts": [{"part": "picture", "file": self.write("big.png", png(5000, 4000))} for _ in range(4)]}
+        blockfile.pictures(block, self.dir, None)
+        self.assertEqual(["src" in p["picture"] for p in block["parts"]], [True, True, False, False])
+
+    def test_links_to_pictures(self):
+        into = self.dir + "/x/dactyl/pictures"
+        os.makedirs(into)
+        old, kept = self.write("old.png", png(4, 4)), self.write("kept.png", png(4, 4))
+        names = [blockfile.picture(p, into)["src"] for p in (old, kept)]
+        self.write("old.png", png(4, 5) + b"more")
+        os.symlink(old, into + "/mine.png")
+        blockfile.trim(into)
+        self.assertEqual(len(os.listdir(into)), 3, "a link that may be on screen stays")
+        for name in os.listdir(into):
+            os.utime(f"{into}/{name}", (1, 1), follow_symlinks=False)
+        blockfile.trim(into)
+        self.assertEqual(sorted(os.listdir(into)), sorted([names[1], "mine.png"]))
+        good = self.write("p.block.json", {"title": "P", "parts": []})
+        self.assertEqual(self.rex("block", "check", good, "--pictures", self.dir).returncode, 2)
+
+    def test_names_on_the_command_line(self):
+        self.write("m.json", {"title": "M", "parts": []})
+        for name, said in [("m.json", "write ./m.json"), ("dactyl.file.nope", "there is no nope.block.json")]:
+            with mock.patch.dict(os.environ, self.env):
+                self.assertIn(said, blockfile.misnamed(name))
+        self.assertIsNone(blockfile.misnamed("browser"))
+
+    def test_open(self):
+        """two at once end in one pane, and the focus stays where it is unless asked for"""
+        path = self.write("one.block.json", {"title": "One", "parts": []})
+        window = {"focused": "agent", "panes": {}, "ran": []}
+
+        class Ctx:
+            machine, world = None, None
+            _world = None
+
+            def app_status(self):
+                return {"focused_pane": window["focused"]}
+
+            def app_pane(self, _block):
+                return "agent"
+
+            def app_do(self, name, args):
+                window["ran"].append(name)
+                if name == "pane.split":
+                    time.sleep(0.2)
+                    pane = f"p{len(window['panes'])}"
+                    window["panes"][pane] = args["props"]["file"]
+                    window["focused"] = pane
+                    return {"pane": pane}
+                if name == "pane.focus":
+                    window["focused"] = args["pane"]
+
+        cli = mock.Mock(pick_block=lambda *_: None, emit=lambda *_: None, emit_json=lambda *_: None, shown=str)
+        seen = mock.patch.object(blockfile, "on_screen", lambda _: [{"pane": p, "file": f} for p, f in window["panes"].items()])
+        with mock.patch.dict(os.environ, self.env), seen:
+            ran = [threading.Thread(target=blockfile.open_file, args=(cli, Ctx(), {}, path)) for _ in range(3)]
+            for t in ran:
+                t.start()
+            for t in ran:
+                t.join()
+            self.assertEqual((list(window["panes"]), window["focused"]), (["p0"], "agent"))
+            blockfile.open_file(cli, Ctx(), {"focus": True}, path)
+            self.assertEqual((list(window["panes"]), window["focused"]), (["p0"], "p0"))
 
 
 if __name__ == "__main__":

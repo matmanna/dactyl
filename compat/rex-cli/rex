@@ -1832,6 +1832,8 @@ def cmd_block_new(ctx, opts, pos, command):
         if options:
             raise Fail(USAGE, "rex: a block file takes no options")
         return files.open_file(sys.modules[__name__], ctx, opts, path)
+    if files.misnamed(pos[0]):
+        raise Fail(NOT_FOUND, "Error: " + files.misnamed(pos[0]))
     if pos[0] not in (FLAVOR, CREATOR_ALIAS + ".shell"):
         if ctx.machine or opts.get("host"):
             raise unsupported("a browser block on another machine" if pos[0] == BROWSER else "a lua block on another machine")
@@ -1853,18 +1855,21 @@ def cmd_block_new(ctx, opts, pos, command):
 def cmd_block_ls(ctx, opts, pos, command):
     w = ctx.world
     if opts.get("all"):
-        blocks = w.visible_blocks()
+        blocks, tabs = w.visible_blocks(), set(w.doc_tabs)
     elif opts.get("window") is not None:
-        blocks = pick_window(ctx, opts)["blocks"]
+        window = pick_window(ctx, opts)
+        blocks, tabs = window["blocks"], {window["raw"]}
     else:
-        blocks = pick_session(ctx, opts)["blocks"]
+        session = pick_session(ctx, opts)
+        blocks, tabs = session["blocks"], {t.get("id") for t in (w.doc_spaces.get(session["raw"]) or {}).get("tabs") or []}
     if opts.get("local"):
         blocks = [b for b in blocks if "/" not in b["addr"] and not rexhosts.of(b["rec"])]
     if opts.get("host"):
         known = rexhosts.find(ctx.core.call, opts["host"]) or {"id": None}
         blocks = [b for b in blocks if b["addr"].startswith(opts["host"] + "/") or (rexhosts.of(b["rec"]) or [""])[0] == known["id"]]
+    files = [] if ctx.machine or opts.get("host") else [f for f in importlib.import_module("blockfile").on_screen(ctx) if f["tab"] in tabs]
     if opts.get("json"):
-        return emit_json({"blocks": [block_view(b, h) for b, h in zip(blocks, on_hosts(ctx, blocks))]})
+        return emit_json({"blocks": [block_view(b, h) for b, h in zip(blocks, on_hosts(ctx, blocks))], **({"files": files} if files else {})})
     if opts.get("quiet"):
         for b in blocks:
             emit(b["id"])
@@ -1878,7 +1883,8 @@ def cmd_block_ls(ctx, opts, pos, command):
             show_id(b["window"]["id"], opts) if b["window"] else "-",
             "running" if b["live"] else "exited",
             (b["rec"].get("foreground") or {}).get("name") or (b["rec"].get("argv") or [""])[0],
-            folder(b)] for b in blocks])
+            folder(b)] for b in blocks]
+          + [[f["pane"], f["label"], "file", show_id("window:" + f["tab"], opts), "-", "-", rexapps.short(f["file"])] for f in files])
 
 
 METHODS = {
@@ -2194,7 +2200,14 @@ def cmd_block_rename(ctx, opts, pos, command):
 def cmd_block_close(ctx, opts, pos, command):
     if not pos:
         raise Fail(USAGE, "rex: block close needs at least one BLOCK")
-    end_blocks(ctx, [pick_block(ctx, opts, p) for p in pos])
+    files, blocks = importlib.import_module("blockfile"), []
+    shown_files = []
+    for p in pos:
+        pane = None if ctx.machine or match("block", p, ctx.world.visible_blocks()) else files.named_pane(ctx, p)
+        (shown_files if pane else blocks).append(pane or pick_block(ctx, opts, p))
+    end_blocks(ctx, blocks)
+    for pane in shown_files:
+        ctx.app_do("pane.close", {"pane": pane})
 
 
 def lua(ctx):

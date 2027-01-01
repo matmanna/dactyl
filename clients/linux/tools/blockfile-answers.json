@@ -1,0 +1,529 @@
+[
+ {
+  "name": "defaults",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "asks": "Ideas",
+     "ticks": true,
+     "items": [
+      {
+       "id": "a",
+       "text": "First"
+      },
+      {
+       "id": "b",
+       "text": "Second",
+       "ticked": true
+      },
+      {
+       "id": "c",
+       "text": "Old",
+       "done": true
+      },
+      {
+       "id": "d",
+       "text": "Third"
+      }
+     ]
+    },
+    {
+     "part": "row",
+     "parts": [
+      {
+       "part": "field",
+       "id": "f",
+       "asks": "Note",
+       "text": "as it was"
+      },
+      {
+       "part": "check",
+       "id": "k",
+       "asks": "Go",
+       "on": true
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "asks": "Icons",
+     "states": [
+      {
+       "id": "yes",
+       "label": "Yes"
+      },
+      {
+       "id": "no"
+      }
+     ],
+     "items": [
+      {
+       "id": "x",
+       "name": "X",
+       "file": "x.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "y",
+       "name": "Y",
+       "file": "y.png",
+       "state": "no",
+       "picture": {
+        "missing": "No such file"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {},
+  "answers": {
+   "l": {
+    "ticked": [
+     "b"
+    ],
+    "added": []
+   },
+   "f": "as it was",
+   "k": true,
+   "g": {
+    "yes": [],
+    "no": [
+     "y"
+    ]
+   }
+  }
+ },
+ {
+  "name": "answered",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "asks": "Ideas",
+     "ticks": true,
+     "items": [
+      {
+       "id": "a",
+       "text": "First"
+      },
+      {
+       "id": "b",
+       "text": "Second",
+       "ticked": true
+      },
+      {
+       "id": "c",
+       "text": "Old",
+       "done": true
+      },
+      {
+       "id": "d",
+       "text": "Third"
+      }
+     ]
+    },
+    {
+     "part": "row",
+     "parts": [
+      {
+       "part": "field",
+       "id": "f",
+       "asks": "Note",
+       "text": "as it was"
+      },
+      {
+       "part": "check",
+       "id": "k",
+       "asks": "Go",
+       "on": true
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "asks": "Icons",
+     "states": [
+      {
+       "id": "yes",
+       "label": "Yes"
+      },
+      {
+       "id": "no"
+      }
+     ],
+     "items": [
+      {
+       "id": "x",
+       "name": "X",
+       "file": "x.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "y",
+       "name": "Y",
+       "file": "y.png",
+       "state": "no",
+       "picture": {
+        "missing": "No such file"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {
+   "l": {
+    "kind": "list",
+    "asks": "Ideas",
+    "ticks": {
+     "a": {
+      "on": true,
+      "text": "First"
+     },
+     "b": {
+      "on": false,
+      "text": "Second"
+     },
+     "c": {
+      "on": true,
+      "text": "Old"
+     }
+    },
+    "added": [
+     "Third",
+     "Fourth"
+    ]
+   },
+   "f": {
+    "kind": "field",
+    "asks": "Note",
+    "text": ""
+   },
+   "k": {
+    "kind": "check",
+    "asks": "Go",
+    "on": false
+   },
+   "g": {
+    "kind": "grid",
+    "asks": "Icons",
+    "marks": {
+     "x": {
+      "as": "yes",
+      "label": "Yes",
+      "name": "X",
+      "of": "1.png"
+     },
+     "y": {
+      "as": null,
+      "label": null,
+      "name": "Y",
+      "of": "y.png"
+     }
+    }
+   }
+  },
+  "answers": {
+   "l": {
+    "ticked": [
+     "a",
+     "d",
+     "Fourth"
+    ],
+    "added": [
+     "Fourth"
+    ]
+   },
+   "f": "",
+   "k": false,
+   "g": {
+    "yes": [
+     "x"
+    ],
+    "no": []
+   }
+  }
+ },
+ {
+  "name": "answers to other questions",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "asks": "Ideas",
+     "ticks": true,
+     "items": [
+      {
+       "id": "a",
+       "text": "First"
+      },
+      {
+       "id": "b",
+       "text": "Second",
+       "ticked": true
+      },
+      {
+       "id": "c",
+       "text": "Old",
+       "done": true
+      },
+      {
+       "id": "d",
+       "text": "Third"
+      }
+     ]
+    },
+    {
+     "part": "row",
+     "parts": [
+      {
+       "part": "field",
+       "id": "f",
+       "asks": "Note",
+       "text": "as it was"
+      },
+      {
+       "part": "check",
+       "id": "k",
+       "asks": "Go",
+       "on": true
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "asks": "Icons",
+     "states": [
+      {
+       "id": "yes",
+       "label": "Yes"
+      },
+      {
+       "id": "no"
+      }
+     ],
+     "items": [
+      {
+       "id": "x",
+       "name": "X",
+       "file": "x.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "y",
+       "name": "Y",
+       "file": "y.png",
+       "state": "no",
+       "picture": {
+        "missing": "No such file"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {
+   "l": {
+    "kind": "list",
+    "asks": "Another question",
+    "ticks": {
+     "a": {
+      "on": true,
+      "text": "First"
+     },
+     "b": {
+      "on": false,
+      "text": "Second"
+     },
+     "c": {
+      "on": true,
+      "text": "Old"
+     }
+    },
+    "added": [
+     "Third",
+     "Fourth"
+    ]
+   },
+   "f": {
+    "kind": "field",
+    "asks": "Another question",
+    "text": ""
+   },
+   "k": {
+    "kind": "check",
+    "asks": "Another question",
+    "on": false
+   },
+   "g": {
+    "kind": "grid",
+    "asks": "Another question",
+    "marks": {
+     "x": {
+      "as": "yes",
+      "label": "Yes",
+      "name": "X",
+      "of": "1.png"
+     },
+     "y": {
+      "as": null,
+      "label": null,
+      "name": "Y",
+      "of": "y.png"
+     }
+    }
+   }
+  },
+  "answers": {
+   "l": {
+    "ticked": [
+     "b"
+    ],
+    "added": []
+   },
+   "f": "as it was",
+   "k": true,
+   "g": {
+    "yes": [],
+    "no": [
+     "y"
+    ]
+   }
+  }
+ },
+ {
+  "name": "another shape",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "asks": "Ideas",
+     "ticks": true,
+     "items": [
+      {
+       "id": "a",
+       "text": "First"
+      },
+      {
+       "id": "b",
+       "text": "Second",
+       "ticked": true
+      },
+      {
+       "id": "c",
+       "text": "Old",
+       "done": true
+      },
+      {
+       "id": "d",
+       "text": "Third"
+      }
+     ]
+    },
+    {
+     "part": "row",
+     "parts": [
+      {
+       "part": "field",
+       "id": "f",
+       "asks": "Note",
+       "text": "as it was"
+      },
+      {
+       "part": "check",
+       "id": "k",
+       "asks": "Go",
+       "on": true
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "asks": "Icons",
+     "states": [
+      {
+       "id": "yes",
+       "label": "Yes"
+      },
+      {
+       "id": "no"
+      }
+     ],
+     "items": [
+      {
+       "id": "x",
+       "name": "X",
+       "file": "x.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "y",
+       "name": "Y",
+       "file": "y.png",
+       "state": "no",
+       "picture": {
+        "missing": "No such file"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {
+   "l": {
+    "ticks": {
+     "a": true
+    },
+    "added": [
+     "Third"
+    ]
+   },
+   "f": "typed",
+   "k": false,
+   "g": {
+    "x": {
+     "as": "yes",
+     "of": "1.png"
+    }
+   }
+  },
+  "answers": {
+   "l": {
+    "ticked": [
+     "b"
+    ],
+    "added": []
+   },
+   "f": "as it was",
+   "k": true,
+   "g": {
+    "yes": [],
+    "no": [
+     "y"
+    ]
+   }
+  }
+ }
+]
