@@ -1191,6 +1191,7 @@ class Browser:
             self.use("pick")
             return
         if self.edit:
+            self.edit.settle()
             if mods == CTRL and (name == "insert" or name == "char" and text in ("c", "x")):
                 chosen = termio.plain(self.edit.chosen())
                 if chosen and self.clip(chosen) and text == "x":
@@ -1295,13 +1296,11 @@ class Browser:
         cell, width = self.in_address(px)
         count = self.counted("left", int(px // self.cell[0]), self.top - 1)
         if not self.edit:
-            url = address_of(self.tab)
-            self.edit = Edit(url)
-            # the scheme comes into view now, so a second press finds the word that was under the first
-            self.edit.aimed = termio.under(url, width, int(cell))
-            self.edit.view(width)
-            at = self.edit.near(cell)
-            self.edit.pull = (px, at, at)
+            edit = self.edit = Edit(address_of(self.tab))
+            # what was pressed stays under the pointer until the button is up. then the scheme comes into view
+            edit.start, edit.still = termio.begins(edit.text, width), True
+            at, edit.aimed = edit.near(cell), edit.under(cell)
+            edit.pull = (px, at, at)
             return
         edit = self.edit
         edit.touched = True
@@ -1320,7 +1319,8 @@ class Browser:
         start, first, last = edit.pull
         if start is not None and abs(px - start) < self.cell[0] / 2:
             return
-        at = edit.near(self.in_address(px)[0])
+        cell, width = self.in_address(px)
+        at = edit.near(min(cell, width))
         edit.pull, edit.touched, edit.aimed = (None, first, last), True, None
         edit.mark, edit.at = (last, at) if at < first else (first, max(at, last))
         self.redraw = True
@@ -1338,7 +1338,7 @@ class Browser:
                     self.drag_address(px)
                 return
             if kind != "wheel":
-                self.edit.pull = None
+                self.edit.pull, self.edit.still, self.redraw = None, False, True
             if kind == "release":
                 return
         over = next((w for r, a, b, w in self.hits if r == row and a <= col < b), None) if not self.held else None
@@ -1424,14 +1424,16 @@ class Browser:
             elif kind == "mouse":
                 self.mouse(*e[1:])
             elif kind == "paste":
-                if self.edit:
+                if self.tab and self.tab.dialog:
+                    pass
+                elif self.edit:
                     text = "".join(termio.plain(line) for line in e[1].splitlines())
                     if text:
                         self.edit.insert(text)
                         self.redraw = True
                 elif self.tools.busy:
                     pass
-                elif self.tab and not self.tab.dialog:
+                elif self.tab:
                     self.send("Input.insertText", {"text": e[1]}, self.tab)
             elif kind in ("cell", "area"):
                 height, width = e[1], e[2]
@@ -1914,8 +1916,9 @@ def address_of(tab):
 
 class Edit:
     """the address while it is being typed. what lies between at, the cursor, and mark is selected"""
-    # the first character in view, the press that is being dragged, and the character the first press was on
-    start, pull, aimed = 0, None, None
+    # the first character in view, the press that is being dragged, the character the first press was on,
+    # and whether the view stays as it was before that press
+    start, pull, aimed, still = 0, None, None, False
 
     def __init__(self, text):
         self.text = text
@@ -1932,7 +1935,12 @@ class Edit:
         first, last = self.span()
         return self.text[first:last]
 
+    def settle(self):
+        """ends a drag: its places are those of the text before a key or a paste"""
+        self.pull, self.aimed, self.still = None, None, False
+
     def insert(self, text):
+        self.settle()
         first, last = self.span()
         self.text = self.text[:first] + text + self.text[last:]
         self.at, self.mark, self.touched = first + len(text), None, True
@@ -1946,8 +1954,10 @@ class Edit:
 
     def view(self, width):
         """the part in view: before, in and after the selection, and the cursor's cell"""
-        ends = self.back(len(self.text), width - 1)
-        self.start = min(max(self.start, self.back(self.at, width - 1)), self.at, ends)
+        if not self.still:
+            self.start = min(self.start, self.back(len(self.text), width - 1))
+        if not self.still or self.pull[0] is None:
+            self.start = min(max(self.start, self.back(self.at, width - 1)), self.at)
         end = self.start + len(termio.fits(self.text[self.start:self.start + width * 2], width))
         first, last = (min(max(n, self.start), end) for n in self.span())
         return self.text[self.start:first], self.text[first:last], self.text[last:end], termio.cells(self.text[self.start:self.at])

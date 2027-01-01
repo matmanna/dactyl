@@ -105,6 +105,7 @@ while an address is typed:
 | ctrl-shift-v, shift-insert | the window's paste: line breaks and the spaces around it are left out, and enter opens it |
 | shift with left, right, home, end | select. with alt, left and right go by word. with ctrl too, once the window's shortcuts for them are removed |
 | ctrl-a | select all |
+| ctrl-w, ctrl-backspace | delete a word, or what is selected |
 
 - a click selects the whole address, the next one places the cursor. a drag selects, a double click takes a word, a triple click all of it
 - ctrl-v does nothing there: the browser never reads your clipboard, and the window gives it the text only with its own paste keys

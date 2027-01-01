@@ -287,16 +287,13 @@ def shown(url, width):
     return host, "" if rest == "/" else clip(rest, width - cells(host)) if width - cells(host) > 3 else ""
 
 
-def under(url, width, cell):
-    """which character of the address is at a cell of what shown() gives"""
+def begins(url, width):
+    """which character of the address is the first in what shown() gives"""
     host, rest = shown(url, width)
-    if host:
-        whole = url.partition("://")[2]
-        ends = len(url) - len(whole) + min((whole.find(c) for c in "/?#" if c in whole), default=len(whole))
-        at = ends - len(host) + cell
-    else:
-        at = len(url) - len(rest) + cell if url.startswith("file:") else cell
-    return min(max(at, 0), len(url))
+    if not host:
+        return len(url) - len(rest) if url.startswith("file:") else 0
+    whole = url.partition("://")[2]
+    return len(url) - len(whole) + min((whole.find(c) for c in "/?#" if c in whole), default=len(whole)) - len(host)
 
 
 def tail(text, width):

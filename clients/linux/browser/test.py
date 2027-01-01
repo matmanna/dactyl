@@ -516,7 +516,7 @@ types(bar, at_cell(bar, 4), at_cell(bar, 30, button=35), at_cell(bar, 20, button
 check("a move with no button held ends a drag", drawn(bar)[1:], (LONG, 4))
 bar, copied = row()
 types(bar, at_cell(bar, 9), b"\x1b[<32;%d;9M" % (drawn(bar)[0] + 15), b"\x1b[<0;%d;9m" % (drawn(bar)[0] + 15))
-check("a drag that leaves the row stays in the address, and the page hears nothing of it", (drawn(bar)[1], bar.held, bar.edit.pull), ("https://a[.dev/]boats/list?page=2&sort=name", 0, None))
+check("a drag that leaves the row stays in the address, and the page hears nothing of it", (drawn(bar)[1], bar.held, bar.edit.pull), ("https://a.dev/boa[ts/li]st?page=2&sort=name", 0, None))
 bar, copied = row(cols=34)
 types(bar, CTRL_L)
 drag(bar, 5, -1, -2, -3)
@@ -536,9 +536,72 @@ types(bar, CTRL_L, paste(b"\n"))
 check("a paste of nothing leaves the address", drawn(bar)[1], f"[{LONG}]")
 bar.key("escape", 0, "")
 check("escape leaves the row as it was", (bar.edit, bar.tab.url), (None, LONG))
-check("where a cell of a resting address is in the whole one",
-      [url[termio.under(url, 40, cell):] for url, cell in (("https://me@a.dev/b", 0), ("https://a.dev/b", 6), ("file:///home/b", 5), ("about:version", 6), ("https://a.dev/", 30))],
-      ["a.dev/b", "b", "/b", "version", ""])
+check("where a resting address begins in the whole one",
+      [url[termio.begins(url, 40):] for url in ("https://me@a.dev/b", "https://a.dev/b", "file:///home/b", "about:version", "https://a.dev/")],
+      ["a.dev/b", "a.dev/b", "/home/b", "about:version", "a.dev/"])
+
+for url, cols, start, cell, want in ((LONG, 100, 6, 11, "boats"), (LONG, 40, 2, 5, "dev"), ("https://me:word@a.dev/boats", 100, 6, 11, "boats"), ("file:///srv/boats", 100, 5, 10, "boats")):
+    bar, copied = row(url, cols=cols)
+    left, before, _ = drawn(bar)
+    types(bar, at_cell(bar, start), at_cell(bar, cell, button=32))
+    held = drawn(bar)[1].replace("[", "").replace("]", "")
+    types(bar, at_cell(bar, cell, "m"), CTRL_C)
+    check(f"a drag on a resting address takes what was under it ({url}, {cols} wide)", (before[start:cell], copied, held[:8]), (want, [want], before[:8]))
+check("and the whole of it is in view after", drawn(bar)[1], "file:///srv/[boats]")
+bar, copied = row("https://a.dev/" + "0123456789" * 30, cols=40)
+types(bar, CTRL_L, b"\x1b[H")
+drag(bar, 2, 60, 61, 62)
+check("a drag past the right end moves the address one character at a time", bar.edit.start, 3)
+
+for name, key, want in (("ctrl-x", CTRL_X, ""), ("ctrl-u", b"\x15", ""), ("a letter", b"q", "q"), ("a paste", paste(b"b.dev"), "b.dev")):
+    bar, copied = row()
+    click(bar, 20, 2)
+    types(bar, at_cell(bar, 20), key, at_cell(bar, 23, button=32), at_cell(bar, 23, "m"))
+    check(f"{name} with the button held ends the drag", (bar.edit.text, bar.edit.at, bar.edit.chosen()), (want, len(want), ""))
+bar, copied = row()
+types(bar, CTRL_L)
+types(bar, at_cell(bar, 14), at_cell(bar, 30, button=32), b"\x1b[D", at_cell(bar, 35, button=32))
+check("so does an arrow", (bar.edit.at, bar.edit.chosen()), (14, ""))
+bar, copied = row()
+types(bar, CTRL_L, b"\x1b[D")
+bar.tab.dialog = {"kind": "confirm", "message": "sure?"}
+sent.clear()
+bar.typed(events(paste(b"b.dev")))
+check("a paste while a page asks something goes nowhere", (bar.edit.text, sent), (LONG, []))
+
+import random  # noqa: E402
+dice, wrong = random.Random(1), []
+KEYS = [b"\x1b[D", b"\x1b[C", b"\x1b[1;2D", b"\x1b[1;2C", b"\x1b[1;6D", b"\x1b[1;6C", b"\x1b[H", b"\x1b[F", b"\x1b[1;2H", b"\x1b[1;2F", CTRL_X, CTRL_C,
+        b"\x01", b"\x15", b"\x17", b"\x7f", b"\x1b[3~", b"q", "\u6f22".encode(), paste("b\u6f22/c\n".encode()), b"\x1bb", b"\x1bf"]
+for n in range(150):
+    bar, copied = row(dice.choice([LONG, "", "https://\u6f22\u5b57.dev/e\u0301x", "a"]), cols=dice.choice([5, 12, 34, 60, 100]))
+    if dice.random() < 0.5:
+        types(bar, CTRL_L)
+    down = False
+    for _ in range(25):
+        cell = dice.choice([3, 3, dice.randint(-2, 50)])
+        if dice.random() < 0.45:
+            part = dice.choice(KEYS) if bar.edit else CTRL_L
+        elif down and dice.random() < 0.7:
+            part = at_cell(bar, cell, button=32)
+        else:
+            drawn(bar)
+            wide = next(b - a - 2 for _, a, b, what in bar.hits if what == ("address",))
+            part, down = at_cell(bar, cell if down else min(max(cell, 0), wide - 1), "m" if down else "M"), not down
+        try:
+            types(bar, part)
+            drawn(bar)
+            edit = bar.edit
+            if edit and not (0 <= edit.at <= len(edit.text) and 0 <= (edit.mark or 0) <= len(edit.text)):
+                wrong.append((n, part, edit.at, edit.mark, len(edit.text)))
+            if edit:
+                before, picked, after, cursor = edit.view(20)
+                if termio.cells(before + picked + after) > 20 or cursor > 19 and not picked:
+                    wrong.append((n, part, "wide", cursor))
+        except Exception as e:
+            wrong.append((n, part, repr(e)))
+            break
+check("any keys and presses, in any order, keep the cursor and the selection in the text", (len(wrong), wrong[:2]), (0, []))
 
 wide = pagetools.Tools(SimpleNamespace(scale=2, shooting=lambda on: None), lambda: tempfile.gettempdir())
 steps = wide.shoot(None, True, True)
