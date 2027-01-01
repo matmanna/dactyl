@@ -138,11 +138,17 @@ for mod in "$REPO"/clients/linux/mods/*/; do
   python3 -I -c 'import json, sys; sys.exit("overlay" not in json.load(open(sys.argv[1])))' "$mod/mod.json" || continue
   app do mod.open --name "$name" >/dev/null || fail "$name: mod.open was refused"
   # the confirm and block options dialogs close themselves when nothing asked for them, so only their errors are checked
-  # dactyl-shortcuts hands over to the settings screen and closes, dactyl-raise closes once the window is forward
-  [ "$name" = dactyl-confirm ] || [ "$name" = dactyl-block-form ] || [ "$name" = dactyl-shortcuts ] || [ "$name" = dactyl-raise ] || until_status "'$name' in s['overlays']" || { no_errors "$name"; fail "$name did not open"; }
+  # dactyl-shortcuts hands over to the settings screen and closes, dactyl-raise closes once the window is forward,
+  # dactyl-welcome opens its page
+  [ "$name" = dactyl-confirm ] || [ "$name" = dactyl-block-form ] || [ "$name" = dactyl-shortcuts ] || [ "$name" = dactyl-raise ] || [ "$name" = dactyl-welcome ] || until_status "'$name' in s['overlays']" || { no_errors "$name"; fail "$name did not open"; }
   sleep 1
   no_errors "$name"
   [ "$name" != dactyl-shortcuts ] || until_status "'dactyl-settings' in s['overlays']" || fail "$name did not open settings"
+  if [ "$name" = dactyl-welcome ]; then
+    # it hands over to a page in a tab of its own and closes
+    app ls | grep -q '"name": "Welcome"' || fail "the welcome page did not open"
+    app do tab.close >/dev/null
+  fi
   if [ "$(status "s['overlays'] != []")" = True ]; then
     app do overlay.close >/dev/null
     until_status "s['overlays'] == []" || fail "$name did not close"

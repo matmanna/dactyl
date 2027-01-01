@@ -5,7 +5,7 @@ const FILE = "/app/dactyl/star.json";
 const MINUTE = 60000;
 const pause = () => new Promise((done) => setImmediate(done));
 
-let now, file, denied, front, overlays, prefs, chrome, told, asked, opened, onRead, raced;
+let now, file, denied, front, overlays, page, prefs, chrome, told, asked, opened, onRead, raced;
 globalThis.H = {
   appHome: () => "/app", home: () => "/h", checking: () => false,
   readTextFile: async (path) => {
@@ -24,7 +24,7 @@ globalThis.H = {
   exec: async (_cmd, args) => { asked.push(args.at(-1)); return overlays === null ? { code: 1, stdout: "" } : { code: 0, stdout: JSON.stringify({ overlays }) }; },
   notify: (n) => { told.push(n); return "o1"; },
   shared: (key) => (key === "dactyl.notify" ? prefs : undefined), window: () => ({ active: front, visible: front }),
-  theme: () => ({ chrome }), terminals: () => [], settings: () => ({}), machines: () => [], spaces: () => [], updates: () => ({}),
+  theme: () => ({ chrome }), terminals: () => [], settings: () => ({}), machines: () => [], spaces: () => [], panes: () => (page ? [{ mod: "dactyl-welcome" }] : []), updates: () => ({}),
 };
 
 // local time, so it is read back as the same day in every zone
@@ -134,7 +134,7 @@ for (const text of ["{", "[]", "3", ""]) {
 }
 
 const bad = {
-  "the welcome": () => { overlays = ["dactyl-welcome"]; }, "the what's new card": () => { overlays = ["dactyl-whats-new"]; }, "another notice": () => { overlays = ["dactyl-toast"]; },
+  "the welcome": () => { page = true; }, "the what's new card": () => { overlays = ["dactyl-whats-new"]; }, "another notice": () => { overlays = ["dactyl-toast"]; },
   "a window in the back": () => { front = false; }, "notices in the window turned off": () => { prefs = { window: false }; }, "a window that does not answer": () => { overlays = null; },
 };
 for (const [name, make] of Object.entries(bad)) {
@@ -143,7 +143,7 @@ for (const [name, make] of Object.entries(bad)) {
   await start(11);
   await pass(60 * MINUTE);
   const before = [told.length, state().shown];
-  front = true; overlays = []; prefs = undefined;
+  front = true; overlays = []; prefs = undefined; page = false;
   await pass(6 * MINUTE);
   eq(`${name}: it waits for a calm moment`, [before, told.length], [[0, undefined], 1]);
 }

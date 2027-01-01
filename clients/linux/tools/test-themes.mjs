@@ -77,20 +77,9 @@ for (const name of names) {
   const hues = load(name).ansi.slice(1, 7);
   check(`${name} ansi colours differ`, new Set(hues).size === 6 && hues.every((h) => !grey(h)));
 }
-// clicks each look in the welcome, outside a dactyl layout, where a pick goes straight to the app
-const picks = [];
-globalThis.H = new Proxy({ run: (name, args) => picks.push(args.name), shared: () => "main", readTextFile: async () => null, writeTextFile: async () => {} }, { get: (t, k) => t[k] ?? (() => []) });
-const Welcome = (await fakeHost({ "welcome.js": "mods/dactyl-welcome/main.js" })("welcome.js")).default;
-const welcome = Object.assign(new Welcome(), { elastic: { attach: (el) => el, rows: (r) => r }, hop() {}, dissolve: (_cx, change) => change() });
-const click = (node) => {
-  if (!node?.calls) return;
-  const said = (name) => node.calls.find((c) => c[0] === name)?.[1];
-  if (said("id")?.startsWith("welcome-look-")) said("on_click")({}, {});
-  node.kids.forEach(click);
-};
-click(welcome.sheet(load("dactyl").colors, { all: [], at: 0, glass: false, side: "left", bar: "top", gaps: "8" }));
-check(`the welcome's themes all ship: ${picks}`, picks.length > 0 && picks.every((n) => all.includes(n)));
-for (const name of ["dactyl-charcoal", "dactyl-catppuccin-mocha"]) check(`the welcome offers ${name}`, picks.includes(name));
+const { cardsOf, REX } = await fakeHost({ "cards.js": "mods/dactyl-welcome/cards.js" })("cards.js");
+const cards = cardsOf(all.map((name) => ({ name })), "dactyl").map((t) => t.name);
+for (const name of ["dactyl", "dactyl-rose-pine", "dactyl-gruvbox-dark", "dactyl-alpine-milk", REX]) check(`the welcome offers ${name}`, cards.slice(0, 5).includes(name));
 
 // every look with every palette, picked and toggled
 const shipped = all.map((name) => ({ name, light: load(name).colors.background > "#8" }));

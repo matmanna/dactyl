@@ -1,7 +1,8 @@
 // the one notice, ever, that asks for a star on GitHub: on a later day than the first start, in a calm moment
-import { appHome, readTextFile, writeTextFile, checking, exec, home, notify, shared, window } from "herdr";
+import { appHome, readTextFile, writeTextFile, checking, exec, home, notify, panes, shared, window } from "herdr";
 import { questions } from "./dactyl-system.js";
 import { lightTheme } from "./dactyl-icons.js";
+import { WELCOME } from "./dactyl-welcome.js";
 
 export const REPO = "https://github.com/matmanna/dactyl";
 const FIRST_MS = 180000;
@@ -46,9 +47,9 @@ async function next() {
 
 const inFront = () => Boolean(window()?.active && window()?.visible) && shared("dactyl.notify")?.window !== false;
 
-// in front, with no dialog, card, menu or other notice open
+// in front, with no dialog, card, menu, welcome page or other notice open
 async function calm() {
-  if (!inFront()) return false;
+  if (!inFront() || panes().some((p) => p.mod === WELCOME)) return false;
   try {
     const r = await exec(...questions(home(), appHome()).status, { timeout: 8000 });
     return r.code === 0 && JSON.parse(r.stdout).overlays?.length === 0 && inFront();

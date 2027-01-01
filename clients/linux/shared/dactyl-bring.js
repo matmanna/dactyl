@@ -4,6 +4,8 @@ import { exec, appHome, readTextFile } from "herdr";
 const FIND_MS = 20000;
 const APPLY_MS = 600000;
 
+const COULD_NOT = "Could not be copied";
+
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 async function tool(args, timeout) {
@@ -33,10 +35,11 @@ export async function bringOver(ids, told = () => {}) {
     try {
       const r = await tool(["apply", id], APPLY_MS);
       try { line = JSON.parse(r.stdout.trim().split("\n").pop()); } catch {}
-      line ??= { item: id, state: "failed", why: "failed", message: (r?.stderr ?? "").trim().split("\n").pop() || "It could not be started" };
+      line ??= { item: id, state: "failed", why: "failed", message: r?.stderr?.includes("already running") ? "Something else is still being copied" : COULD_NOT, detail: (r?.stderr ?? "").trim().slice(-300) };
     } catch (e) {
-      line = { item: id, state: "failed", why: "failed", message: String(e?.message ?? e) };
+      line = { item: id, state: "failed", why: "failed", message: COULD_NOT, detail: String(e?.message ?? e) };
     }
+    if (["failed", "partly"].includes(line.state)) console.log("copying a setup:", JSON.stringify(line));
     out.push(line);
     told(line);
   }
@@ -74,6 +77,6 @@ export function troubles(lines) {
     if (l.state !== "failed" && l.state !== "partly") return [];
     const each = [...(l.machines ?? []), ...(l.plugins ?? [])].filter((x) => x.state !== "done");
     if (each.length) return each.map((x) => (x.why === "needs-dactyl-core" ? `${x.name} needs dactyl-core. Use Add a machine over SSH` : `${x.name}: ${x.message}`));
-    return [l.failed ? `${count(l.failed, "session")} not made: ${l.message}` : l.message];
+    return [l.failed ? `${count(l.failed, "session")} could not be made` : l.message];
   });
 }

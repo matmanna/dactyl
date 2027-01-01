@@ -75,6 +75,7 @@ mods() {
   node clients/linux/tools/test-scrollbar.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
+  node clients/linux/tools/test-welcome.mjs
   node clients/linux/tools/test-window.mjs
   node clients/linux/tools/test-worktrees.mjs
   python3 clients/linux/tools/test_colors.py
