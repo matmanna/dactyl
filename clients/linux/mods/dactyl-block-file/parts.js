@@ -16,14 +16,14 @@ const WRAP = 460;
 export const toneOf = (t, tone) => ({ good: t.done, bad: t.failed, warn: t.needs ?? t.blocked, accent: t.select ?? t.accent, dim: t.muted }[tone] ?? t.foreground);
 const wash = (t, alpha) => (/^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? t.foreground.slice(0, 7) + alpha : t.raised);
 const heading = (t, label) => div().text_size(13).font_semibold().text_color(t.foreground).child(label);
-const lined = (el, text) => el.children(String(text).split("\n").map((line) => div().min_h(18).child(line || " ")));
+export const isLong = (rows) => rows.length > 60;
 
 function text(t, p, on) {
   const host = p.of ? model.named(on.block, p.of) : null;
   const item = host ? on.chosen(host) : null;
   if (host && !item) return div();
   const said = host ? model.about(p.text, item, host, on.kept) : p.text;
-  const el = lined(v_flex().min_w(0).text_size(SIZES[p.size] ?? 13).text_color(p.tone ? toneOf(t, p.tone) : p.size === "small" ? t.muted : t.foreground), said);
+  const el = div().min_w(0).text_size(SIZES[p.size] ?? 13).text_color(p.tone ? toneOf(t, p.tone) : p.size === "small" ? t.muted : t.foreground).child(said);
   return p.size === "title" ? el.font_semibold() : el;
 }
 
@@ -42,13 +42,16 @@ function picture(t, p, on) {
 
 const button = (t, p, on) => on.stop(p, dialogButton(t, `b-${on.nth(p)}`, p.label, { key: p.key?.toUpperCase() ?? "", strong: p.strong, ring: on.ring(p) })
   .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-  .on_click((_e, cx) => on.press(p, cx)), (cx) => on.press(p, cx));
+  .on_click((_e, cx) => on.press(p, cx)), (cx, key) => on.press(p, cx, key));
 
 const box = (t, is, off = false) => div().size(15).flex_none().rounded(4).border_1().flex().items_center().justify_center()
   .border_color(is ? t.select ?? t.accent : off ? t.border : t.dim).when(is, (e) => e.bg(t.select ?? t.accent).child(svg("mods/dactyl-block-file/check.svg").size(11).text_color(t.accent_foreground ?? "#FFFFFF")));
 
 function check(t, p, on) {
-  const flip = (cx) => on.keep({ ...on.kept, [p.id]: !model.isOn(p, on.kept) }, cx);
+  const flip = (cx) => {
+    const to = !model.isOn(p, on.kept);
+    on.change((kept) => model.setOn(p, kept, to), cx);
+  };
   return on.stop(p, ringed(h_flex().id(`c-${p.id}`), on.ring(p), t).self_start().gap(8).px(6).py(4).items_center().rounded(6).text_size(13).text_color(t.foreground)
     .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); on.take(p.id, cx); }).on_click((_e, cx) => flip(cx))
     .child(box(t, model.isOn(p, on.kept))).child(div().min_w(0).child(p.label)), flip);
@@ -65,33 +68,63 @@ function input(t, p, on) {
     .child(h_flex().when(Boolean(state), (e) => e.child(on.stop(p, typed(t, p, on, p.id, state), (cx) => on.type(p.id, cx)))));
 }
 
+function item(t, p, on, entry, tall) {
+  return h_flex().w_full().items_start().gap(9).px(8).py(6).rounded(6).flex_none().when(Boolean(tall), (e) => e.h(tall).overflow_hidden())
+    .when(Boolean(p.ticks), (e) => e.child(div().pt(2).child(entry.done ? div().size(15).flex().items_center().justify_center().child(svg("mods/dactyl-block-file/check.svg").size(12).text_color(t.done)) : box(t, model.ticked(p, on.kept, entry)))))
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .child(div().text_size(13).text_color(entry.done ? t.muted : t.foreground).child(entry.text))
+      .when(hasNote(entry), (e) => e.child(h_flex().flex_wrap().gap(7).text_size(12).text_color(t.muted)
+        .when(Boolean(entry.note), (x) => x.child(div().min_w(0).child(entry.note)))
+        .when(entry.plus !== undefined, (x) => x.child(div().text_color(t.done).child(`+${entry.plus}`)))
+        .when(entry.minus !== undefined, (x) => x.child(div().text_color(t.failed).child(`-${entry.minus}`))))));
+}
+
+const hasNote = (entry) => Boolean(entry.note || entry.plus !== undefined || entry.minus !== undefined);
+const numbersOf = (entry) => ` +${entry.plus ?? ""} -${entry.minus ?? ""}`;
+
 function list(t, p, on, fills) {
   const items = model.listItems(p, on.kept);
   const at = on.cursor(p, items);
   const here = on.ring(p);
-  const rows = items.map((item, i) => h_flex().id(`i-${p.id}-${i}`).items_start().gap(9).px(8).py(6).rounded(6).flex_none()
-    .when(here && i === at, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
-    .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); on.take(p.id, cx); on.move(p, i, cx); })
-    .on_click((_e, cx) => { if (p.ticks) on.keep(model.tick(p, on.kept, item), cx); })
-    .when(Boolean(p.ticks), (e) => e.child(div().pt(2).child(item.done ? div().size(15).flex().items_center().justify_center().child(svg("mods/dactyl-block-file/check.svg").size(12).text_color(t.done)) : box(t, model.ticked(p, on.kept, item)))))
-    .child(v_flex().flex_1().min_w(0).gap(2)
-      .child(div().text_size(13).text_color(item.done ? t.muted : t.foreground).child(item.text))
-      .when(Boolean(item.note || item.plus !== undefined || item.minus !== undefined), (e) => e.child(h_flex().flex_wrap().gap(7).text_size(12).text_color(t.muted)
-        .when(Boolean(item.note), (x) => x.child(div().min_w(0).child(item.note)))
-        .when(item.plus !== undefined, (x) => x.child(div().text_color(t.done).child(`+${item.plus}`)))
-        .when(item.minus !== undefined, (x) => x.child(div().text_color(t.failed).child(`-${item.minus}`)))))));
-  const say = items.length ? [] : [div().px(8).py(6).text_size(13).text_color(t.muted).child(p.empty ?? "Nothing here yet")];
-  const all = v_flex().id(`l-${p.id}`).w_full().children([...rows, ...say]);
-  const room = fills ? scrollbar(`l-${p.id}`, all.h_full().min_h(0).overflow_y_scroll().track_scroll(on.scroll(p.id)), true) : all.flex_none();
+  const flip = (entry, cx) => {
+    if (!p.ticks || !entry || entry.done) return;
+    const to = !model.ticked(p, on.kept, entry);
+    on.change((kept) => model.setTick(p, kept, entry, to), cx);
+  };
+  const id = `l-${p.id}`;
+  let room;
+  if (isLong(items)) {
+    const wide = on.inner - 16 - (p.ticks ? 24 : 0);
+    const tall = (e) => 14 + on.lines(e.text, wide) * 21 + (hasNote(e) ? 2 + on.lines((e.note ?? "") + numbersOf(e), wide) * 20 : 0);
+    const sizes = items.map(tall);
+    const press = (key, cx) => {
+      const i = Number(key);
+      on.move(p, i, cx, false);
+      flip(items[i], cx);
+    };
+    const rows = v_virtual_list(id, items.length, sizes, String, ({ start, end }) => items.slice(start, end).map((e, n) => item(t, p, on, e, sizes[start + n])
+      .when(here && start + n === at, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)))).track_scroll(on.scroll(p.id, true)).on_item_click(press).size_full();
+    room = scrollbar(id, v_flex().w_full().when(fills, (e) => e.flex_1().min_h(0)).when(!fills, (e) => e.h(longHeight(on)))
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); on.take(p.id, cx); }).child(rows), fills);
+  } else {
+    const rows = items.map((e, i) => item(t, p, on, e).id(`i-${p.id}-${i}`).when(here && i === at, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); on.take(p.id, cx); on.move(p, i, cx, false); })
+      .on_click((_e, cx) => flip(e, cx)));
+    const say = items.length ? [] : [div().px(8).py(6).text_size(13).text_color(t.muted).child(p.empty ?? "Nothing here yet")];
+    const all = v_flex().id(id).w_full().children([...rows, ...say]);
+    room = fills ? scrollbar(id, all.h_full().min_h(0).overflow_y_scroll().track_scroll(on.scroll(p.id)), true) : all.flex_none();
+  }
   const el = on.stop(p, v_flex().min_w(0).gap(6).when(fills, (e) => e.flex_1().min_h(90)).when(!fills, (e) => e.flex_none())
     .when(Boolean(p.label), (e) => e.child(heading(t, p.label))).child(room), (cx) => {
-    const item = model.listItems(p, on.kept)[on.cursor(p, model.listItems(p, on.kept))];
-    if (p.ticks && item) on.keep(model.tick(p, on.kept, item), cx);
+    const all = model.listItems(p, on.kept);
+    flip(all[on.cursor(p, all)], cx);
   });
-  const id = `${p.id}+`;
-  const state = on.fields.get(id);
-  return state ? el.child(h_flex().flex_none().child(on.stop({ id }, typed(t, p, on, id, state), (cx) => on.type(id, cx)))) : el;
+  const more = `${p.id}+`;
+  const state = on.fields.get(more);
+  return state ? el.child(h_flex().flex_none().child(on.stop({ id: more }, typed(t, p, on, more, state), (cx) => on.type(more, cx)))) : el;
 }
+
+const longHeight = (on) => Math.round(Math.max(120, Math.min(300, on.high * 0.4)));
 
 export function gridShape(width, size = 104) {
   const wide = Math.max(1, width);
@@ -140,7 +173,7 @@ function grid(t, p, on, fills) {
       const y = (e.local_position?.y ?? 0) / on.zoom + handle.offset().y;
       const c = Math.floor(x / (cell + GAP));
       const i = Math.floor(y / row) * columns + c;
-      if (x >= 0 && c < columns && i < items.length) on.move(p, i, cx);
+      if (x >= 0 && c < columns && i < items.length) on.move(p, i, cx, false);
     });
   return v_flex().min_w(0).gap(8).when(fills, (e) => e.flex_1().min_h(0)).when(!fills, (e) => e.flex_none())
     .when(Boolean(p.label), (e) => e.child(heading(t, p.label)))
@@ -169,7 +202,6 @@ function bars(t, p, on) {
     .child(h_flex().gap(items.length > 24 ? 2 : 6).children(items.map((i, n) => div().flex_1().min_w(0).h(16).flex().justify_center().whitespace_nowrap().text_size(11.5).text_color(t.muted).child(n % nth ? "" : i.label))));
 }
 
-
 function spark(t, points) {
   const all = model.sparkPoints(points);
   const path = all.slice(1).reduce((b, [x, y]) => b.line_to(`${x}%`, `${y}%`), PathBuilder.stroke(1.5).move_to(`${all[0][0]}%`, `${all[0][1]}%`)).build();
@@ -178,15 +210,21 @@ function spark(t, points) {
 
 function numbers(t, p, on) {
   const tight = on.inner < 380;
-  return v_flex().flex_none().when(Boolean(p.label), (e) => e.child(div().pb(4).child(heading(t, p.label))))
-    .children(p.items.map((i, n) => {
-      const moved = model.change(i, p);
-      return h_flex().gap(12).py(7).items_center().when(n > 0, (e) => e.border_t(1).border_color(t.border))
-        .child(v_flex().flex_1().min_w(0).child(div().text_size(13).text_color(t.foreground).child(i.label)).when(Boolean(i.note), (e) => e.child(div().text_size(12).text_color(t.muted).child(i.note))))
-        .when((i.points?.length ?? 0) > 1 && !tight, (e) => e.child(spark(t, i.points)))
-        .child(div().flex_none().min_w(64).text_right().text_size(13).font_medium().text_color(t.foreground).child(shown(i.value, p.unit)))
-        .child(div().flex_none().w(52).text_right().text_size(12.5).text_color(moved ? toneOf(t, moved.tone) : t.muted).child(moved?.text ?? ""));
-    }));
+  const long = isLong(p.items);
+  const tall = (i) => (i.note ? 54 : 34);
+  const draw = (i, n) => {
+    const moved = model.change(i, p);
+    return h_flex().w_full().gap(12).items_center().when(n > 0, (e) => e.border_t(1).border_color(t.border)).when(long, (e) => e.h(tall(i)).overflow_hidden().pr(8)).when(!long, (e) => e.py(7))
+      .child(v_flex().flex_1().min_w(0).child(div().text_size(13).text_color(t.foreground).when(long, (e) => e.truncate()).child(i.label)).when(Boolean(i.note), (e) => e.child(div().text_size(12).text_color(t.muted).when(long, (x) => x.truncate()).child(i.note))))
+      .when((i.points?.length ?? 0) > 1 && !tight, (e) => e.child(spark(t, i.points)))
+      .child(div().flex_none().min_w(64).text_right().text_size(13).font_medium().text_color(t.foreground).child(shown(i.value, p.unit)))
+      .child(div().flex_none().w(52).text_right().text_size(12.5).text_color(moved ? toneOf(t, moved.tone) : t.muted).child(moved?.text ?? ""));
+  };
+  const el = v_flex().flex_none().when(Boolean(p.label), (e) => e.child(div().pb(4).child(heading(t, p.label))));
+  if (!long) return el.children(p.items.map(draw));
+  const id = `n-${on.nth(p)}`;
+  return el.child(scrollbar(id, v_flex().w_full().h(longHeight(on)).child(v_virtual_list(id, p.items.length, p.items.map(tall), String,
+    ({ start, end }) => p.items.slice(start, end).map((i, n) => draw(i, start + n))).track_scroll(on.scroll(on.nth(p), true)).size_full())));
 }
 
 function row(t, p, on) {

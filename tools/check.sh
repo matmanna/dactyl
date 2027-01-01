@@ -26,6 +26,7 @@ mods() {
   node clients/linux/tools/test-blocks.mjs
   node clients/linux/tools/test-blockopen.mjs
   node clients/linux/tools/test-blockfile.mjs
+  node clients/linux/tools/test-blockfile-view.mjs
   node clients/linux/tools/test-bring.mjs
   node clients/linux/tools/test-desktop.mjs
   node clients/linux/tools/test-extras.mjs

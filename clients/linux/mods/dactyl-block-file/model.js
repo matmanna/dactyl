@@ -1,4 +1,10 @@
-// what a person did in a block file, on top of what the file says. kept: { id: value }, as it is saved
+// what a person did in a block file, on top of what the file says. an answer is saved beside the words it answers, and
+// one whose words have changed is not an answer any more. blockfile.py says the same for the command line
+// kept: { id: { kind, asks, on | text | ticks, added | marks } }
+
+const has = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const KINDS = { on: "boolean", text: "string" };
 
 export const each = (parts, out = []) => {
   for (const p of parts ?? []) {
@@ -11,23 +17,80 @@ export const each = (parts, out = []) => {
 export const partsOf = (block) => [...each(block?.parts), ...each(block?.foot)];
 export const named = (block, id) => partsOf(block).find((p) => p.id === id) ?? null;
 
+// the saved text as kept, without anything of another shape
+export function keptFrom(text) {
+  let kept;
+  try { kept = JSON.parse(text)?.kept; } catch {}
+  return isObject(kept) ? Object.fromEntries(Object.entries(kept).filter(([, e]) => isObject(e))) : {};
+}
+
+function said(part, kept, name) {
+  const e = has(kept, part.id) ? kept[part.id] : null;
+  if (!e || e.kind !== part.part || e.asks !== part.asks || !has(e, name)) return null;
+  const v = e[name];
+  if (has(KINDS, name)) return typeof v === KINDS[name] ? v : null;
+  return name === "added" ? (Array.isArray(v) ? v.filter((t) => typeof t === "string") : null) : isObject(v) ? v : null;
+}
+
+function put(part, kept, changes) {
+  const names = { check: ["on"], field: ["text"], list: ["ticks", "added"], grid: ["marks"] }[part.part] ?? [];
+  const old = Object.fromEntries(names.map((n) => [n, said(part, kept, n)]).filter(([, v]) => v !== null));
+  return { ...kept, [part.id]: { kind: part.part, asks: part.asks, ...old, ...changes } };
+}
+
+export const fieldText = (part, kept) => said(part, kept, "text") ?? part.text ?? "";
+export const isOn = (part, kept) => said(part, kept, "on") ?? Boolean(part.on);
+export const setText = (part, kept, text) => put(part, kept, { text });
+export const setOn = (part, kept, on) => put(part, kept, { on });
+
+const addedTo = (part, kept) => said(part, kept, "added") ?? [];
+
 // an item the person added goes once the file has one with its text
 export function listItems(part, kept) {
   const own = part.items ?? [];
-  const added = (kept[part.id]?.added ?? []).filter((text) => !own.some((i) => i.text === text || i.id === text));
-  return [...own, ...added.map((text) => ({ id: text, text, added: true }))];
+  const added = addedTo(part, kept);
+  if (!added.length) return own;
+  const known = new Set(own.flatMap((i) => [i.text, i.id]));
+  return [...own, ...added.filter((text) => !known.has(text)).map((text) => ({ id: text, text, added: true }))];
 }
 
 export function ticked(part, kept, item) {
   if (item.done) return false;
-  const said = kept[part.id]?.ticks?.[item.id];
-  return said ?? Boolean(item.ticked || item.added);
+  const ticks = said(part, kept, "ticks");
+  const e = ticks && has(ticks, item.id) ? ticks[item.id] : null;
+  if (!item.added && isObject(e) && e.text === item.text) return Boolean(e.on);
+  return Boolean(item.added || item.ticked || addedTo(part, kept).includes(item.text));
 }
 
+export function setTick(part, kept, item, on) {
+  if (item.done) return kept;
+  const added = addedTo(part, kept);
+  // one the person added goes when its tick is taken away
+  if (item.added) return put(part, kept, { added: on ? [...added.filter((t) => t !== item.text), item.text] : added.filter((t) => t !== item.text) });
+  return put(part, kept, { ticks: { ...said(part, kept, "ticks"), [item.id]: { on, text: item.text } } });
+}
+
+export function add(part, kept, text) {
+  const words = text.trim();
+  if (!words || listItems(part, kept).some((i) => i.text === words)) return kept;
+  return put(part, kept, { added: [...addedTo(part, kept), words] });
+}
+
+const of = (item) => item.picture?.src ?? item.file ?? null;
+const labelOf = (part, as) => {
+  const s = part.states?.find((x) => x.id === as);
+  return s ? s.label ?? s.id : null;
+};
+
 // a mark is for the picture that was looked at, so a new version of it waits again
-export function stateOf(part, kept, item) {
-  const said = kept[part.id]?.marks?.[item.id];
-  return said && said.of === (item.picture?.src ?? null) ? said.as : item.state ?? null;
+function stateFrom(part, marks, item) {
+  const m = marks && has(marks, item.id) ? marks[item.id] : null;
+  return isObject(m) && m.name === item.name && m.of === of(item) && (m.label ?? null) === labelOf(part, m.as) ? m.as : item.state ?? null;
+}
+export const stateOf = (part, kept, item) => stateFrom(part, said(part, kept, "marks"), item);
+
+export function setMark(part, kept, item, as) {
+  return put(part, kept, { marks: { ...said(part, kept, "marks"), [item.id]: { as, label: labelOf(part, as), name: item.name, of: of(item) } } });
 }
 
 const ALL = "";
@@ -35,44 +98,27 @@ export const WAITING = "-";
 
 export function filters(part, kept) {
   const all = part.items ?? [];
-  const count = (state) => all.filter((i) => stateOf(part, kept, i) === state).length;
+  const marks = said(part, kept, "marks");
+  const count = new Map();
+  for (const i of all) {
+    const state = stateFrom(part, marks, i);
+    count.set(state, (count.get(state) ?? 0) + 1);
+  }
   return [
     { id: ALL, label: "All", count: all.length },
-    { id: WAITING, label: "To review", count: count(null) },
-    ...(part.states ?? []).map((s) => ({ id: s.id, label: s.label ?? s.id, count: count(s.id) })),
+    { id: WAITING, label: "To review", count: count.get(null) ?? 0 },
+    ...(part.states ?? []).map((s) => ({ id: s.id, label: s.label ?? s.id, count: count.get(s.id) ?? 0 })),
   ];
 }
 
 export function gridItems(part, kept, filter = ALL) {
   const all = part.items ?? [];
-  return filter === ALL ? all : all.filter((i) => stateOf(part, kept, i) === (filter === WAITING ? null : filter));
+  if (filter === ALL) return all;
+  const marks = said(part, kept, "marks");
+  return all.filter((i) => stateFrom(part, marks, i) === (filter === WAITING ? null : filter));
 }
 
-export function mark(part, kept, item, as) {
-  const old = kept[part.id] ?? {};
-  const next = stateOf(part, kept, item) === as ? null : as;
-  return { ...kept, [part.id]: { ...old, marks: { ...old.marks, [item.id]: { as: next, of: item.picture?.src ?? null } } } };
-}
-
-export function tick(part, kept, item) {
-  if (item.done) return kept;
-  const old = kept[part.id] ?? {};
-  // one the person added goes when its tick is taken away
-  if (item.added) return { ...kept, [part.id]: { ...old, added: old.added.filter((text) => text !== item.text) } };
-  return { ...kept, [part.id]: { ...old, ticks: { ...old.ticks, [item.id]: !ticked(part, kept, item) } } };
-}
-
-export function add(part, kept, text) {
-  const said = text.trim();
-  if (!said || listItems(part, kept).some((i) => i.text === said)) return kept;
-  const old = kept[part.id] ?? {};
-  return { ...kept, [part.id]: { ...old, added: [...(old.added ?? []), said] } };
-}
-
-export const fieldText = (part, kept) => kept[part.id] ?? part.text ?? "";
-export const isOn = (part, kept) => kept[part.id] ?? Boolean(part.on);
-
-// what an agent or a script reads
+// what `dactyl block answers` prints
 export function answers(block, kept) {
   const out = {};
   for (const p of partsOf(block)) {
@@ -85,29 +131,29 @@ export function answers(block, kept) {
 }
 
 const NAMED = /\{([A-Za-z][\w-]*)(?::([\w-]+))?\}/g;
-const lines = (list) => list.map((text) => `- ${text}`).join("\n");
+const lines = (list) => list.map((text) => `- ${text.replace(/\n/g, "\n  ")}`).join("\n");
 
-// the text a button sends, or null when all that it names is empty
+// the text a button sends, or null when all that it names is empty. a line break at its end could be taken for enter
 export function textToSend(block, kept, template) {
   let asked = 0;
   let empty = 0;
   const text = template.replace(NAMED, (_all, id, state) => {
     const p = named(block, id);
-    const said = !p ? "" : p.part === "list" ? lines(listItems(p, kept).filter((i) => ticked(p, kept, i)).map((i) => i.text))
+    const words = !p ? "" : p.part === "list" ? lines(listItems(p, kept).filter((i) => ticked(p, kept, i)).map((i) => i.text))
       : p.part === "grid" ? lines(gridItems(p, kept, state ?? ALL).map((i) => (i.name === i.file ? i.name : `${i.name} (${i.file})`)))
         : p.part === "field" ? fieldText(p, kept).trim() : p.part === "check" ? (isOn(p, kept) ? "yes" : "no") : "";
     asked++;
-    if (!said) empty++;
-    return said || "(none)";
-  });
-  return asked && asked === empty ? null : text;
+    if (!words) empty++;
+    return words || "(none)";
+  }).trimEnd();
+  return !text || (asked && asked === empty) ? null : text;
 }
 
 // {name} and the like in a text that is about the chosen picture or item
 export function about(text, item, part, kept) {
   const state = item && part?.part === "grid" ? stateOf(part, kept, item) : null;
-  const facts = { ...item, size: item?.picture?.size?.join(" x ") ?? "", state: part?.states?.find((s) => s.id === state)?.label ?? state ?? "To review" };
-  return text.replace(NAMED, (all, name) => (name in facts || ["note", "file", "name", "text"].includes(name) ? String(facts[name] ?? "") : all)).replace(/ +$/gm, "");
+  const facts = { name: item?.name, file: item?.file, text: item?.text, note: item?.note, size: item?.picture?.size?.join(" x "), state: labelOf(part ?? {}, state) ?? "To review" };
+  return text.replace(NAMED, (all, name) => (has(facts, name) ? String(facts[name] ?? "") : all)).replace(/ +$/gm, "");
 }
 
 // the window says that a program is an agent once it reported a state. the same names as in agentprompts.py
@@ -123,6 +169,22 @@ export function agentFor(panes, spaces, tab, to) {
   return found.find((p) => p.tab === tab) ?? found[0] ?? null;
 }
 
+// a send moves the keyboard to the agent, where enter sends the text. not before the key that pressed the button is up,
+// and not while a second press of it may follow
+export class Keys {
+  constructor() { this.held = null; this.at = -Infinity; }
+
+  down(key, now) { this.held = key; this.at = now; }
+
+  up(key, now) {
+    if (this.held === key) this.held = null;
+    this.at = now;
+  }
+
+  // without a key up and without repeats the key went up somewhere else
+  quiet(now) { return now - this.at > (this.held === null ? 600 : 2500); }
+}
+
 export const change = (item, part) => {
   const by = item.change;
   if (by === undefined) return null;
@@ -136,6 +198,16 @@ export function contain(size, width, height) {
   const [w, h] = size ?? [1, 1];
   const by = Math.min(width / w, height / h);
   return [Math.max(1, Math.round(w * by)), Math.max(1, Math.round(h * by))];
+}
+
+// how many lines a text takes at 13 px, a little more than it does
+export function linesFor(text, width) {
+  const fit = Math.max(40, width);
+  return String(text).split("\n").reduce((n, line) => {
+    let px = 0;
+    for (const c of line) px += c < "\u0300" ? 7.6 : 14;
+    return n + Math.max(1, Math.ceil((px * 1.06) / fit));
+  }, 0);
 }
 
 // a line through the numbers, in percent of its box

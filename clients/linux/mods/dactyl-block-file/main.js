@@ -1,12 +1,13 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
-import { props, theme, settings, panes, spaces, focused, run, notify, appHome, readTextFile, writeTextFile, nextCommand, checking } from "herdr";
+import { exec, props, theme, settings, panes, spaces, focused, run, notify, home, appHome, readTextFile, writeTextFile, nextCommand, checking } from "herdr";
 import { dactyl, dactylWith, lastLine } from "./dactyl-command.js";
 import { newField } from "./dactyl-field.js";
-import { repeat } from "./dactyl-repeat.js";
+import { behind, repeat } from "./dactyl-repeat.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
+import { questions } from "./dactyl-system.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
-import { draw } from "./parts.js";
+import { draw, isLong } from "./parts.js";
 import * as model from "./model.js";
 
 const PICTURES = "dactyl/pictures";
@@ -14,7 +15,12 @@ const POLL = 500;
 // a file that is being written is not wrong yet
 const HALF = 350;
 const SAVE = 250;
+// until a check that could not run is tried again
+const AGAIN = 5000;
 const SAID = 5000;
+const GUARD = 300;
+// how long a pane that opened without the keyboard leaves it alone
+const QUIET = 3000;
 const PAD = 16;
 const ARROWS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const TALL = 440;
@@ -23,18 +29,25 @@ const UNREAD = "\0";
 
 export default class DactylBlockFile extends View {
   init(_props, cx) {
-    Object.assign(this, { file: props()?.file, block: null, problems: null, kept: {}, fields: new Map(), scrolls: new Map(), columns: new Map(), cursors: {}, filters: {}, stops: [], at: null, typing: null, size: null, said: null, text: undefined });
+    Object.assign(this, {
+      file: props()?.file, quiet: Boolean(props()?.quiet), since: Date.now(), block: null, problems: null, text: undefined,
+      answers: null, written: null, again: Infinity, kept: {}, ops: [], keys: new model.Keys(), handing: null, measured: { lines: new Map() },
+      fields: new Map(), field: null, scrolls: new Map(), columns: new Map(), cursors: {}, filters: {}, stops: [], at: null, typing: null, size: null, said: null,
+    });
     if (checking() || typeof this.file !== "string") return;
     this.handle = cx.focus_handle();
     bindTabs(cx);
     cx.spawn(async (cx) => {
       for (;;) {
-        if (await nextCommand() === "focus") this.handle.focus();
+        if (await nextCommand() === "focus") this.back();
         cx.notify();
       }
     });
+    cx.spawn((cx) => this.guard(cx));
     repeat(cx, POLL, (cx) => this.look(cx));
   }
+
+  close() { this.save(); }
 
   // the header shows the title as the pane's name, unless the person gave it another one
   own(mine) {
@@ -47,22 +60,71 @@ export default class DactylBlockFile extends View {
     return Boolean(pane?.focused);
   }
 
+  // the keyboard goes to the field that was in use, or to the block
+  back() { (this.fields.get(this.field) ?? this.handle).focus(); }
+
   // the window does not see that a press in a mod is a press in its pane
-  front(cx, field) {
-    const to = () => (field ?? this.handle).focus();
+  front(cx) {
     const pane = panes().find((p) => p.pane === this.pane);
     if (pane && !pane.focused) {
       run("pane.focus", { pane: pane.pane });
       // that takes the keyboard too, a moment later
-      cx.timer.after(40, to);
+      cx.timer.after(40, () => this.back());
     }
-    to();
+    this.back();
+  }
+
+  // the pane has the focus and nothing in it has the keyboard
+  lost() {
+    if (!this.block || this.typing || this.handle.is_focused() || behind()) return false;
+    if (this.quiet && Date.now() - this.since < QUIET) return false;
+    return panes().some((p) => p.pane === this.pane && p.focused);
+  }
+
+  // a command that gives the pane the focus, or a popup that closes over it, leaves the keyboard elsewhere.
+  // a field in a sidebar takes it too, and keeps it
+  async guard(cx) {
+    let due = true;
+    let had = false;
+    for (;;) {
+      await cx.sleep(GUARD);
+      try {
+        const pane = panes().find((p) => p.pane === this.pane);
+        if (pane && !pane.focused) {
+          due = true;
+          this.quiet = false;
+        } else if (this.typing || this.handle.is_focused()) {
+          due = false;
+          had = true;
+        } else if ((due || had) && this.lost()) {
+          const over = !(await this.overlays())?.every((name) => name === "dactyl-toast");
+          due = due || over;
+          had = false;
+          if (due && !over && this.lost()) this.back();
+        }
+      } catch {}
+    }
+  }
+
+  async overlays() {
+    const r = await exec(...questions(home(), appHome()).status, { timeout: 5000 });
+    return r.code === 0 ? JSON.parse(r.stdout).overlays : null;
   }
 
   async look(cx) {
+    try {
+      await this.read(cx);
+    } catch (e) {
+      this.problems = [String(e?.message ?? e)];
+      cx.notify();
+    }
+  }
+
+  async read(cx) {
     const text = await readTextFile(this.file).catch(() => UNREAD);
-    if (text === this.text) return;
+    if (text === this.text && !(Date.now() > this.again)) return this.sync(cx);
     this.text = text;
+    this.again = Infinity;
     let said;
     try {
       const r = await dactyl(["block", "check", this.file, "--json", "--panes", "--pictures", `${appHome()}/${PICTURES}`], { timeout: 20000 });
@@ -70,6 +132,7 @@ export default class DactylBlockFile extends View {
       said = JSON.parse(r.stdout);
     } catch (e) {
       said = { block: null, problems: [String(e?.message ?? e)] };
+      this.again = Date.now() + AGAIN;
     }
     if (said.problems.length && !this.problems) {
       await cx.sleep(HALF);
@@ -78,68 +141,108 @@ export default class DactylBlockFile extends View {
     this.problems = said.problems.length ? said.problems : null;
     if (said.block) {
       const first = !this.block;
-      if (first) await this.recall(said.answers);
+      this.answers = said.answers;
+      if (first) this.load(await readTextFile(this.answers).catch(() => null));
       this.block = said.block;
-      this.fit(cx);
+      this.measured = { lines: new Map() };
       const focused = this.own(said.panes ?? []);
+      this.fit(cx);
       // only what is drawn can have the keyboard
-      if (first && focused) cx.timer.after(30, () => { if (!this.typing) this.handle.focus(); });
+      if (first && focused && !this.quiet) cx.timer.after(30, () => { if (!this.typing) this.back(); });
     }
     cx.notify();
   }
 
-  async recall(path) {
-    this.answers = path;
-    this.written = await readTextFile(path).catch(() => null);
-    try { this.kept = JSON.parse(this.written)?.kept ?? {}; } catch { this.kept = {}; }
+  load(text) {
+    this.written = text;
+    this.kept = this.ops.reduce((kept, op) => op(kept), model.keptFrom(text));
+  }
+
+  // another pane of the same file may have written answers
+  async sync(cx) {
+    if (!this.answers || this.saving) return;
+    const text = await readTextFile(this.answers).catch(() => null);
+    if (this.saving || text === this.written) return;
+    this.load(text);
+    this.fit(cx);
+    cx.notify();
   }
 
   fit(cx) {
     for (const id of ["bf-top", "bf-end"]) this.scroll(id);
     const want = new Map();
     for (const p of model.partsOf(this.block)) {
-      if (p.part === "grid" || p.part === "list") this.scroll(p.id, p.part === "grid");
+      if (["grid", "list", "numbers"].includes(p.part)) for (const virtual of [true, false]) this.scroll(p.id ?? this.nth(p), virtual);
       if (p.part === "field") want.set(p.id, { placeholder: p.hint ?? "", value: model.fieldText(p, this.kept) });
       if (p.part === "list" && p.add) want.set(`${p.id}+`, { placeholder: p.add });
     }
-    for (const [id, state] of this.fields) if (!want.has(id)) { state.release(); this.fields.delete(id); }
-    for (const [id, options] of want) {
-      if (this.fields.has(id)) continue;
-      const state = newField(cx, options);
-      const own = !id.endsWith("+");
-      state.on("focus", (_e, cx) => { this.typing = id; this.at = id; cx.notify(); });
-      state.on("blur", (_e, cx) => { if (this.typing === id) this.typing = null; cx.notify(); });
-      state.on("change", (_e, cx) => { if (own) this.keep({ ...this.kept, [id]: state.value() }, cx); });
-      state.on("submit", (_e, cx) => {
-        if (own) return;
-        const list = model.named(this.block, id.slice(0, -1));
-        this.keep(model.add(list, this.kept, state.value()), cx);
-        state.set_value("");
-        this.scroll(list.id).scroll_to_item(model.listItems(list, this.kept).length - 1);
-      });
-      this.fields.set(id, state);
+    for (const [id, state] of this.fields) {
+      const options = want.get(id);
+      if (options && options.placeholder === state.hint) {
+        if (options.value !== undefined && options.value !== state.value()) state.set_value(options.value);
+        continue;
+      }
+      state.release();
+      this.fields.delete(id);
+      if (this.typing === id) this.typing = null;
     }
+    for (const [id, options] of want) if (!this.fields.has(id)) this.fields.set(id, this.make(id, options, cx));
   }
 
-  keep(kept, cx) {
-    this.kept = kept;
+  make(id, options, cx) {
+    const state = newField(cx, options);
+    state.hint = options.placeholder;
+    const own = !id.endsWith("+");
+    const part = () => model.named(this.block, own ? id : id.slice(0, -1));
+    state.on("focus", (_e, cx) => { this.typing = this.field = this.at = id; cx.notify(); });
+    state.on("blur", (_e, cx) => { if (this.typing === id) this.typing = null; cx.notify(); });
+    state.on("change", (_e, cx) => {
+      const p = part();
+      const text = state.value();
+      if (own && p?.part === "field" && text !== model.fieldText(p, this.kept)) this.change((kept) => model.setText(p, kept, text), cx, SAVE);
+    });
+    state.on("submit", (_e, cx) => {
+      const p = part();
+      if (own || p?.part !== "list") return;
+      const text = state.value();
+      this.change((kept) => model.add(p, kept, text), cx);
+      state.set_value("");
+      this.reveal(p, model.listItems(p, this.kept).length - 1);
+    });
+    return state;
+  }
+
+  // op: kept => kept. it sets a value, so it can be done again on answers that another pane wrote
+  change(op, cx, later = 0) {
+    this.ops.push(op);
+    this.kept = op(this.kept);
     cx.notify();
     const turn = this.turn = (this.turn ?? 0) + 1;
-    cx.timer.after(SAVE, (cx) => { if (turn === this.turn) cx.spawn(() => this.save()); });
+    if (!later) this.save();
+    else cx.timer.after(later, () => { if (turn === this.turn) this.save(); });
   }
 
-  async save() {
-    const put = async () => {
-      const text = `${JSON.stringify({ file: this.file, answers: model.answers(this.block, this.kept), kept: this.kept }, null, 2)}\n`;
-      await writeTextFile(this.answers, text, this.written);
-      this.written = text;
-    };
-    try {
-      await put();
-    } catch {
-      // another pane of the same file wrote it
-      this.written = await readTextFile(this.answers).catch(() => null);
-      await put().catch((e) => notify({ title: "Your answers were not saved", body: String(e?.message ?? e), level: "error" }));
+  save() {
+    if (this.saving || !this.ops.length || !this.answers) return;
+    this.saving = this.write().then(() => { this.saving = null; this.save(); }, (e) => {
+      this.saving = null;
+      notify({ title: "Your answers were not saved", body: String(e?.message ?? e), level: "error" });
+    });
+  }
+
+  async write() {
+    for (let left = 5; ; left--) {
+      const count = this.ops.length;
+      const text = `${JSON.stringify({ file: this.file, kept: this.kept }, null, 2)}\n`;
+      try {
+        if (text !== this.written) await writeTextFile(this.answers, text, this.written);
+        this.ops.splice(0, count);
+        this.load(text);
+        return;
+      } catch (e) {
+        if (!left) throw e;
+        this.load(await readTextFile(this.answers).catch(() => null));
+      }
     }
   }
 
@@ -148,7 +251,14 @@ export default class DactylBlockFile extends View {
 
   ring(p) { return this.at !== null && this.at === (p.id ?? this.nth(p)) && !this.typing && this.keyed && this.handle.is_focused(); }
 
-  nth(p) { return `#${this.order.indexOf(p)}`; }
+  nth(p) { return `#${model.partsOf(this.block).indexOf(p)}`; }
+
+  lines(text, width) {
+    const m = this.measured;
+    if (m.width !== width) Object.assign(m, { width, lines: new Map() });
+    if (!m.lines.has(text)) m.lines.set(text, model.linesFor(text, width));
+    return m.lines.get(text);
+  }
 
   stop(p, el, go) {
     this.stops.push({ id: p.id ?? this.nth(p), go, turn: p.turn, area: this.area });
@@ -181,25 +291,31 @@ export default class DactylBlockFile extends View {
     return items[this.cursor(p, items)] ?? null;
   }
 
-  move(p, index, cx) {
+  move(p, index, cx, show = true) {
     const items = p.part === "grid" ? this.shownIn(p) : model.listItems(p, this.kept);
     const to = Math.max(0, Math.min(index, items.length - 1));
     this.cursors[p.id] = { id: items[to]?.id ?? null, index: to };
-    if (p.part === "grid") this.scroll(p.id, true).scroll_to_item(Math.floor(to / (this.columns.get(p.id) ?? 1)), "center");
-    else this.scroll(p.id).scroll_to_item(to);
+    if (show) this.reveal(p, to);
     cx.notify();
+  }
+
+  reveal(p, index) {
+    if (p.part === "grid") this.scroll(p.id, true).scroll_to_item(Math.floor(index / (this.columns.get(p.id) ?? 1)), "center");
+    else if (isLong(model.listItems(p, this.kept))) this.scroll(p.id, true).scroll_to_item(index, "center");
+    else this.scroll(p.id).scroll_to_item(index);
   }
 
   take(id, cx) {
     this.at = id;
+    this.field = null;
     this.keyed = false;
     this.front(cx);
     cx.notify();
   }
 
   type(id, cx) {
-    this.at = id;
-    this.front(cx, this.fields.get(id));
+    this.at = this.field = id;
+    this.front(cx);
     cx.notify();
   }
 
@@ -212,23 +328,31 @@ export default class DactylBlockFile extends View {
     if (next.area?.area) this.scroll(next.area.area).scroll_to_item(next.area.index);
     if (this.fields.has(next.id)) return this.type(next.id, cx);
     this.at = next.id;
+    this.field = null;
     this.handle.focus();
     cx.notify();
   }
 
   key(e, cx) {
     const m = e.modifiers ?? {};
+    this.keys.down(e.key, Date.now());
     if (!this.handle.is_focused()) {
       if (e.key !== "escape" || !this.typing) return;
       cx.stop_propagation();
       this.keyed = true;
+      this.field = null;
       return this.handle.focus();
     }
     if (m.control || m.alt || m.platform || m.function || m.ctrl || m.cmd) return;
+    if (this.handing) {
+      // the same key again is a second press of the button. another one is work here, so the keyboard stays
+      if (e.key === this.handing.key) return cx.stop_propagation();
+      this.handing = null;
+    }
     const own = model.partsOf(this.block).find((p) => p.part === "button" && p.key === e.key && !m.shift);
     if (own) {
       cx.stop_propagation();
-      if (!e.is_held) this.press(own, cx);
+      if (!e.is_held) this.press(own, cx, e.key);
       return;
     }
     const at = this.stops.find((s) => s.id === this.at);
@@ -249,24 +373,26 @@ export default class DactylBlockFile extends View {
     }
     if (e.key === "enter" || e.key === "space") {
       cx.stop_propagation();
+      if (e.is_held) return;
       this.keyed = true;
-      (at ?? this.stops.find((s) => s.id === part?.id))?.go(cx);
+      (at ?? this.stops.find((s) => s.id === part?.id))?.go(cx, e.key);
     }
   }
 
-  press(p, cx) {
-    if (p.send) return cx.spawn((cx) => this.send(p, cx));
+  press(p, cx, key = null) {
+    if (p.send) return cx.spawn((cx) => this.send(p, cx, key));
     const grid = model.named(this.block, p.mark.in);
     const item = this.chosen(grid);
     if (!item) return;
     const before = this.shownIn(grid);
     const index = before.indexOf(item);
     const was = model.stateOf(grid, this.kept, item);
-    this.keep(model.mark(grid, this.kept, item, p.mark.as), cx);
+    const as = was === p.mark.as ? null : p.mark.as;
+    this.change((kept) => model.setMark(grid, kept, item, as), cx);
     // on to the next one that waits, unless the mark was taken back
     const after = this.shownIn(grid);
     const from = after.indexOf(item);
-    const next = was === p.mark.as ? -1 : after.findIndex((i, n) => n > (from < 0 ? index - 1 : from) && model.stateOf(grid, this.kept, i) === null);
+    const next = as === null ? -1 : after.findIndex((i, n) => n > (from < 0 ? index - 1 : from) && model.stateOf(grid, this.kept, i) === null);
     this.move(grid, next >= 0 ? next : from >= 0 ? from : index, cx);
   }
 
@@ -276,20 +402,25 @@ export default class DactylBlockFile extends View {
     cx.timer.after(SAID, (cx) => { if (this.said === said) { this.said = null; cx.notify(); } });
   }
 
-  async send(p, cx) {
+  async send(p, cx, key) {
     if (this.sending) return;
     const text = model.textToSend(this.block, this.kept, p.send.text);
     if (text === null) return this.tell("There is nothing to send yet", cx);
     const agent = model.agentFor(panes(), spaces(), panes().find((x) => x.pane === this.pane)?.tab ?? focused()?.tab, p.send.to);
     if (!agent) return this.tell(p.send.to ? `No ${p.send.to} runs in this session` : "No agent runs in this session", cx);
-    this.sending = true;
+    const mine = this.handing = this.sending = { key };
     try {
-      const r = await dactylWith(text, ["send-to-agent", "-b", `block:${agent.terminal}`, "--agents-only"], { timeout: 20000 });
+      const r = await dactylWith(text, ["send-to-agent", "-b", `block:${agent.terminal}`, "--agents-only", "--focus=false"], { timeout: 20000 });
       if (r.code !== 0) throw new Error(lastLine(r));
+      this.tell(`Sent to ${agent.program?.name ?? "the agent"}`, cx);
+      this.sending = null;
+      while (this.handing === mine && !this.keys.quiet(Date.now())) await cx.sleep(50);
+      if (this.handing === mine && panes().some((x) => x.pane === this.pane && x.focused)) run("pane.focus", { pane: agent.pane });
     } catch (e) {
       notify({ title: "Not sent", body: String(e?.message ?? e), level: "error" });
     }
-    this.sending = false;
+    if (this.sending === mine) this.sending = null;
+    if (this.handing === mine) this.handing = null;
     cx.notify();
   }
 
@@ -311,7 +442,6 @@ export default class DactylBlockFile extends View {
 
   body(t) {
     const { parts, foot = [] } = this.block;
-    this.order = model.partsOf(this.block);
     this.stops = [];
     const last = parts.findLastIndex((p) => p.part === "grid" || p.part === "list");
     // the list takes the room that is left, and a pane without such room is one page that scrolls
@@ -351,8 +481,9 @@ export default class DactylBlockFile extends View {
     const hints = this.high >= 300 || this.said ? this.hints(t) : null;
     return onTab(v_flex().id("block-file"), (by, cx) => this.step(by, cx)).size_full().bg(t.background).track_focus(this.handle)
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
-      .on_mouse_down("left", (_e, cx) => { this.keyed = false; this.front(cx); cx.notify(); })
+      .on_mouse_down("left", (_e, cx) => { this.keyed = false; this.field = null; this.front(cx); cx.notify(); })
       .on_key_down((e, cx) => this.key(e, cx))
+      .on_key_up((e) => this.keys.up(e.key, Date.now()))
       .when(Boolean(this.problems), (e) => e.child(v_flex().flex_none().px(PAD).py(7).gap(2).text_size(12).border_b(1).border_color(t.border).text_color(t.failed)
         .child(div().font_medium().child("The file has a mistake. This is what it said before.")).child(div().truncate().text_color(t.muted).child(this.problems?.[0] ?? ""))))
       .children(body).when(Boolean(hints), (e) => e.child(hints));
