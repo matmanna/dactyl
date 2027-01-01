@@ -220,7 +220,8 @@ class Host:
             endpoint = self.path + ".data"
             self.data = listen(endpoint)
             env = rexplugin.environment(self.decl)
-            env["PATH"] = command_folder() + os.pathsep + env.get("PATH", os.defpath)
+            env["REX_BIN_DIR"] = command_folder()
+            env["PATH"] = env["REX_BIN_DIR"] + os.pathsep + env.get("PATH", os.defpath)
             env.update(TERM="dumb", REX_SERVER="unix://" + self.core, REX_RUNTIME_DIR=plugins.runtime_dir())
             self.scratch = tempfile.mkdtemp(prefix="scratch-", dir=plugins.runtime_dir())
             self.pipes = rexplugin.Pipes(self.decl["command"], env, rexplugin.state_dir(self.name),

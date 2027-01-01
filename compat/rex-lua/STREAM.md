@@ -12,7 +12,7 @@ _what a `rex.plugin{ command = ... }` program written for rex and dactyl say to 
 - one process runs the program and serves every block of that plugin on that dactyl-core
   - the first block starts it. it ends 2 seconds after the last block leaves
   - it is separate from the panes, so closing the first block leaves the others running
-- each pane runs a small client. it gets the open stream itself, so what the program draws is copied to the pane byte for byte
+- each pane runs a small client. it gets the open stream itself, so what the program draws is copied to the pane byte for byte, but for [pictures in shared memory](#the-terminal-stream)
 - what the program prints goes to `$XDG_STATE_HOME/dactyl/plugin-logs/<name>.log` (`~/.local/state` when unset), at most 1 MB and one `.old`
 - [the probe](API.md#the-probe) also starts the program once, without a block, to read its `welcome`. after the program or its entry changes, that run overlaps the one still serving blocks
 
@@ -23,7 +23,8 @@ _what a `rex.plugin{ command = ... }` program written for rex and dactyl say to 
 | `REX_PLUGIN_PIPES` | `3,4`: read descriptor 3, write descriptor 4 |
 | `REX_SERVER` | `unix://` and dactyl-core's socket. the `rex` below accepts it. it does not speak rex's http api, for that see [rex-serve](../rex-serve) |
 | `REX_RUNTIME_DIR` | dactyl's folder for running plugins |
-| `PATH` | starts with a folder whose `rex` is dactyl's, so a plugin that runs `rex split` or `rex api call` reaches dactyl |
+| `REX_BIN_DIR` | a folder whose `rex` is dactyl's |
+| `PATH` | starts with that folder, so a plugin that runs `rex split` or `rex api call` reaches dactyl |
 | `TERM` | `dumb`. the terminal's own comes with `terminal.open` |
 
 - the working folder is the plugin's state folder
@@ -91,6 +92,8 @@ events sent: `session_attached`, `focus` (`action` is `in` or `out`), `block_eve
 - the cell size is 0 by 0 when the terminal does not say it
 - mouse, bracketed paste, the kitty keyboard and focus reports work as in any terminal: the program turns them on
 - kitty pictures pass through both ways. whether one shows, and whether a query is answered, is up to the program that shows the pane
+  - the window takes pictures in the stream only (`t=d`). one in shared memory (`t=s`) is read by the pane, removed, and sent in the stream, compressed. so it also reaches a second window, and a window on another machine
+  - pictures in files (`t=f`, `t=t`) do not show
   - dactyl-core drops a picture sent while no window has the pane open, so a new block waits up to 2 s for a connected window to show it before `terminal.open`. a tab in the background keeps its pictures
   - after a program has sent a picture, each window that comes to the pane makes dactyl resize the program to one row less and back, so it draws again
   - a program that does not draw its pictures again after a resize shows none until it next sends them

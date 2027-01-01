@@ -17,12 +17,14 @@ import time
 import blockapi
 import pluginhost
 import plugins
+import sharedpictures
 from rexplugin import MAX_LINE
 
 INPUT, RESIZE = 1, 2
 CONNECT, CELL_WAIT, NO_REASON = 20.0, 0.3, 2.0
 SHOWN_WAIT, SHOWN_POLL, SETTLE = 2.0, 0.1, 0.2
 SHRUNK = 0.1
+AT_ONCE = 0.03
 MAX_WAITING = 1 << 20
 CELL = re.compile(rb"\x1b\[6;(\d+);(\d+)t")
 CELL_PART = re.compile(rb"\x1b(\[(6(;\d*){0,2})?)?$")
@@ -38,6 +40,7 @@ class Stream:
         self.number, self.fd = number, fd
         self.count, self.over, self.over_at = 0, False, None
         self.end = None
+        self.pictures = sharedpictures.Pictures()
         os.set_blocking(fd, False)
 
 
@@ -224,6 +227,14 @@ class Block(plugins.Block):
             s.over, s.over_at = True, time.monotonic()
             return
         s.count += len(data)
+        s.pictures.feed(data)
+
+    def draw_stream(self):
+        pictures, end = self.stream.pictures, time.monotonic() + AT_ONCE
+        data = pictures.take()
+        # a page that replaces another arrives whole, or the pane is empty for a moment
+        while pictures.ready and time.monotonic() < end:
+            data += pictures.take()
         self.write(data)
         if not self.viewers and os.environ.get("DC_TERMINAL_ID") and PICTURE.search(self.tail + data):
             self.watch_viewers()
@@ -244,7 +255,7 @@ class Block(plugins.Block):
 
     def check_stream(self):
         s, now = self.stream, time.monotonic()
-        if not s:
+        if not s or s.pictures.ready:
             return
         if s.end:
             whole = isinstance(s.end["count"], int) and s.count >= s.end["count"]
@@ -461,15 +472,18 @@ class Block(plugins.Block):
                  *([self.server, *self.callers] if self.server else [])]
         writes = []
         if self.stream:
-            reads += [] if self.stream.over else [self.stream.fd]
+            reads += [] if self.stream.over or self.stream.pictures.ready else [self.stream.fd]
             writes += [self.stream.fd] if self.out else []
         soon = self.want_open or self.shrink_at or self.grow_at or self.stream and (self.stream.over or self.stream.end)
-        ready, room, _ = select.select(reads, writes, [], 0.05 if soon else plugins.POLL)
+        busy = self.stream and self.stream.pictures.ready
+        ready, room, _ = select.select(reads, writes, [], 0 if busy else 0.05 if soon else plugins.POLL)
         if wake in ready:
             os.read(wake, 64)
         stream = self.stream
         if stream and stream.fd in ready:
             self.from_stream()
+        if stream and stream.pictures.ready:
+            self.draw_stream()
         if stream and stream.fd in room:
             self.to_stream()
         if 0 in ready:

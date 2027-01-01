@@ -311,6 +311,7 @@ start-up time
 - `rexplugin.py`: starts a `command` plugin written for rex and reads the block types it offers
 - `pluginhost.py`: the one process that runs such a plugin and serves its blocks
 - `pluginpane.py`: what runs in the pane of each of those blocks
+- `sharedpictures.py`: puts pictures that a program left in shared memory into its terminal stream
 - `openclaims.py`: opens files in the block types that claim them
 - `ext.lua`: what rex's lua has on top of 5.1
 - `helpers.lua`: `rex.text`, `rex.time`, `rex.lock` and the width of text
