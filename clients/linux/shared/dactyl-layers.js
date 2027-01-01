@@ -1,5 +1,6 @@
 // floating layers plugins open with session.new_layer. compat/rex-lua/rexlayers.py writes them on their terminals' labels
 import { openOverlay, closeOverlay, terminals, spaces, focused, layout, shared, setShared, run, checking, settings } from "herdr";
+import { drawnSpaces, drawnTerminals } from "./dactyl-once.js";
 
 export const CLOSED = "dactyl.layers.closed";
 const LABEL = "rex.layer";
@@ -117,11 +118,11 @@ export class Layers {
 
   observe(cx) {
     if (checking()) return;
-    const layers = layersOf(terminals());
+    const layers = layersOf(drawnTerminals());
     const tab = focused()?.tab;
     const closed = shared(CLOSED);
     if (!layers.length && !this.open.size) return;
-    const tabs = new Set(spaces().flatMap((s) => (s.tabs ?? []).map((x) => x.id)));
+    const tabs = new Set(drawnSpaces().flatMap((s) => (s.tabs ?? []).map((x) => x.id)));
     // a layer goes with its tab, once this window has seen the tab
     for (const l of layers) {
       if (tabs.has(l.window)) this.seen.add(l.window);

@@ -133,7 +133,8 @@ export class Slots {
       if (!still()) return;
       if (gone(entry)) {
         this.list = this.list.filter((e) => e !== entry);
-        this.sizes.delete(entry.id);
+        // it may have come back as a new entry meanwhile
+        if (!this.list.some((e) => e.id === entry.id)) this.sizes.delete(entry.id);
       } else entry.phase = "live";
       cx2.notify();
     });

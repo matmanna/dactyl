@@ -125,6 +125,14 @@ check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program]
   check("then shrinks", s.list[1].phase === "shrink");
   pass(400);
   check("then is gone", phases() === "x:live z:live");
+  check("and its width with it", !s.sizes.has("y"));
+  s.update("a", items("x"), cx);
+  pass(100);
+  s.update("a", items("x", "z"), cx);
+  pass(150);
+  const back = s.list.find((e) => e.id === "z");
+  check("one that comes back while it closes opens at its width", back.phase === "grow" && last(motion.slot(motion.during(1, () => true), s, back, "w"), "w") === 80, [back.phase, s.sizes.get("z")]);
+  pass(400);
   s.update("a", items("z", "x"), cx);
   check("a moved tab starts where it was", s.list.map((e) => `${e.phase} ${e.by}`).join() === "shift 100,shift -80");
   pass(30);

@@ -45,6 +45,7 @@ export default class DactylDiagnostics extends View {
         versions: [...(own ? [`dactyl ${own.installed}`] : []), appVersion, `dactyl-core ${coreVersion}`, own?.available ? `update available: ${own.latest}` : u?.app?.available ? `update available: ${u.app.available}` : "no update available"],
         core: [`${terminals().length} terminals`, ...machines.split(/\r?\n/).slice(0, 8)],
         log: tail(log, 30),
+        cuts: globalThis.dactylCuts,
       });
       cx.notify();
     });
