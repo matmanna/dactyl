@@ -236,59 +236,125 @@ export class Appear {
   }
 }
 
-// the layout changes once per toggle, so programs beside the sidebar are resized once:
-// the content slides in after the column opens, and slides out before it closes
-export const SIDE = "dactyl.sidebar.slide";
-export const SIDE_IN = 160;
-export const SIDE_OUT = 130;
+// the terminal gets its final width once, when a slide starts, so programs in it are resized once.
+// after that only the sidebar's width changes, and what is beside it moves along
+export const SIDE = "dactyl.sidebar.sheet";
+export const SIDE_MS = 220;
+const SIDE_FADE = 100;
+const SIDE_FRAME = 8;
+const SIDE_LEAST = 44;
+const DIVIDER = 1;
 // a record older than this was left by a reload that lost the timer
 const STALE = 1000;
 
-const leaving = (s) => Boolean(s?.out) && Date.now() - s.at < STALE;
-
-export function toggleSide(shown, cx) {
-  const node = { id: "sidebar" };
-  const was = shared(SIDE);
-  if (reduced() || hidden()) {
-    setShared(SIDE, null);
-    run(shown ? "layout.hide" : "layout.show", node);
-    return;
+function find(node, id) {
+  if (node?.id === id) return node;
+  for (const c of node?.children ?? []) {
+    const found = find(c, id);
+    if (found) return found;
   }
-  if (!shown) {
-    setShared(SIDE, { out: false, at: Date.now() });
-    run("layout.show", node);
-  } else if (leaving(was)) {
-    setShared(SIDE, null);
-  } else {
-    const at = Date.now();
-    setShared(SIDE, { out: true, at });
-    cx.timer.after(SIDE_OUT, () => {
-      if (shared(SIDE)?.at !== at) return;
-      run("layout.hide", node);
-      setShared(SIDE, null);
-    });
-  }
+  return null;
 }
 
-export class SideSlide {
-  constructor() {
-    this.seen = 0;
-    this.arriving = false;
-  }
+const widthOf = (node) => node.size?.px ?? 272;
+const settled = (t) => 1 - (1 - Math.min(1, t)) ** 4;
 
-  on(el, cx) {
-    const s = shared(SIDE);
-    if (reduced()) return el;
-    if (s && !s.out && s.at !== this.seen && Date.now() - s.at < STALE) {
-      this.seen = s.at;
-      this.arriving = true;
-      cx.timer.after(SET, (cx2) => { this.arriving = false; cx2.notify(); });
-    }
-    const nodes = layout()?.children ?? [];
-    const at = nodes.findIndex((n) => n.id === "sidebar");
-    const width = nodes[at]?.size?.px ?? 272;
-    const away = this.arriving || leaving(s);
-    const duration = this.arriving ? 1 : leaving(s) ? SIDE_OUT : SIDE_IN;
-    return el.relative().left(away ? (at > 0 ? width : -width) : 0).transition("left", { duration, easing: "ease-out" });
+export function sliding() {
+  const s = shared(SIDE);
+  return s && s.layout === shared("layout") && Date.now() - s.at < STALE ? s : null;
+}
+
+// the sidebar as it is, or as it will be when a slide ends
+export function sideNow() {
+  const side = find(layout(), "sidebar");
+  if (!side) return null;
+  const s = sliding();
+  return s ? { hidden: s.out, px: s.px } : { hidden: Boolean(side.hidden), px: widthOf(side) };
+}
+
+export const sideShown = () => {
+  const side = sideNow();
+  return Boolean(side) && !side.hidden && side.px >= 160;
+};
+
+function endSide({ out, px }) {
+  const whole = () => run("layout.resize", { id: "sidebar", px });
+  if (!out) whole();
+  run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
+  run("layout.resize", { id: "sheet", weight: 1 });
+  if (out) whole();
+  setShared(SIDE, null);
+}
+
+// for a mod that starts while a slide runs: true when there was one to end
+export function endSlide() {
+  const s = shared(SIDE);
+  if (s) endSide(s);
+  return Boolean(s);
+}
+
+let thin = null;
+
+// a slide that lost its timer leaves widths behind, and the layout has no least width for the sidebar so that it can slide
+export function mendSide() {
+  const s = shared(SIDE);
+  if (s && !sliding()) endSide(s);
+  if (s) return;
+  const tree = layout();
+  const side = find(tree, "sidebar");
+  if (find(tree, "sheet")?.size?.px) run("layout.resize", { id: "sheet", weight: 1 });
+  // layout() is a moment behind, and a drag may still go on
+  const was = thin;
+  thin = side && !side.hidden && widthOf(side) < SIDE_LEAST ? widthOf(side) : null;
+  if (thin !== null && thin === was) run("layout.resize", { id: "sidebar", px: SIDE_LEAST });
+}
+
+// bar is the width of the top bar, which is as wide as what is beside the sidebar. open is the width to open at
+export function toggleSide(cx, bar, open) {
+  const now = sideNow();
+  if (!now) return;
+  const was = sliding();
+  const out = !now.hidden;
+  const px = out ? now.px : open ?? now.px;
+  const tree = layout();
+  const total = was?.total ?? bar + (now.hidden ? 0 : now.px + DIVIDER);
+  const beside = (find(tree, "work-body")?.children ?? []).reduce((n, c) => n + (c.id === "sheet" || c.hidden ? 0 : c.size?.px ?? 0), 0);
+  const sheet = total - (out ? 0 : px + DIVIDER) - beside;
+  if (reduced() || hidden() || !(sheet > 0)) {
+    if (was) return endSide({ out, px });
+    if (!out && px !== now.px) run("layout.resize", { id: "sidebar", px });
+    run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
+    return;
   }
+  const at = Date.now();
+  const from = was ? widthOf(find(tree, "sidebar")) : out ? px : 0;
+  const to = out ? 0 : px;
+  const next = { out, at, px, total, layout: shared("layout") };
+  setShared(SIDE, next);
+  if (!was && !out) run("layout.resize", { id: "sidebar", px: 0 });
+  run("layout.resize", { id: "sheet", px: sheet });
+  if (!was && !out) run("layout.show", { id: "sidebar" });
+  cx.spawn(async (cx) => {
+    await cx.sleep(SIDE_FRAME);
+    const began = Date.now();
+    for (;;) {
+      await cx.sleep(SIDE_FRAME);
+      if (shared(SIDE)?.at !== at) return;
+      const t = (Date.now() - began) / SIDE_MS;
+      const width = Math.round(from + (to - from) * settled(t));
+      if (Math.abs(width - to) <= 1 || shared("layout") !== next.layout) return endSide(next);
+      run("layout.resize", { id: "sidebar", px: width });
+    }
+  });
+}
+
+// while it slides the sidebar's content keeps its width and hangs from the moving edge
+export function onSide(el) {
+  if (reduced()) return el;
+  const s = sliding();
+  if (s) {
+    const first = layout()?.children?.[0]?.id === "sidebar";
+    el.absolute().top(0)[first ? "right" : "left"](0).w(s.px);
+  }
+  return el.opacity(s?.out ? 0 : 1).transition("opacity", { duration: s?.out ? SIDE_FADE : 1, easing: "ease-out" });
 }
