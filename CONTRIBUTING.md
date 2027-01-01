@@ -25,8 +25,8 @@ _how to report, change and check things in dactyl_
 
 run what covers your change.
 
-- `bash tools/check.sh`: the quick checks ci runs on pull requests, except ones that only change root `*.md` files, `brand/` or `site/img/`
-- `bash tools/check.sh compat`: the rex and mcp tests, and terminals surviving a `dactyl-core` update; ci runs it when `core/`, `compat/` or `services/bridge/` changes
+- `bash tools/check.sh`: the quick checks. ci runs the parts whose files changed: `syntax`, `mods`, `browser`, `bench`, `install` and `site`
+- `bash tools/check.sh compat`: the rex and mcp tests, and terminals surviving a `dactyl-core` update; ci runs it when `core/`, `compat/`, `services/bridge/`, `clients/linux/setup/` or `bench/lua/` changes
   - `compat-cli`, `compat-fast`, `compat-lua` and `compat-serve` each run one part of it
   - needs luajit, and builds `core/` unless `DACTYL_CORE=/path/to/dactyl-core` is set
   - the `rex` command line checks in `compat/rex-serve` are skipped unless `REX=/path/to/rex` is set
@@ -36,12 +36,21 @@ run what covers your change.
 - `bash tools/check.sh window`: every mod and overlay in the real window; ci runs it on pull requests that change `clients/`, `compat/herdr-app/` or `services/install/app.lock`
   - needs Xvfb, xwd, imagemagick and a vulkan driver
   - set `DACTYL_HERDR_APP=/path/to/herdr-app` and `DACTYL_CORE=/path/to/dactyl-core`, both are copied to a scratch folder first
-- the `installer` workflow runs the public installer and uninstaller once a week
-- `bench` and `arm` run when their label is added to a pull request, and by hand. remove and add the label for another run
-  - add `arm` before a release that changes `core/`, `services/install/` or `clients/linux/setup/`
 - actions minutes cost money: run the checks here first, push once, and put related changes in one pull request
 - `[skip ci]` in the last commit message skips the cloud checks, for a commit you already checked here
   - not on a pull request into `main`, and never on a release commit: it would stop the release too
+
+what runs when:
+
+- on a pull request: only what its files can affect
+  - `tools/changed.py` has the rules for the quick checks. a change to `tools/` or a workflow, or a file it does not know, runs all of them
+  - a new file that a check reads needs a rule there. `python3 tools/test_changed.py` tests them
+  - `checks` is the one to wait for: it passes when every part passed or had nothing to check
+- by label: `arm`, `bench`, `macos`, `nix` and `windows` run that suite. remove and add the label for another run
+- once a week: `installer` runs the public installer and uninstaller, and `bench` compares
+- before a release, and for a change that touches much: `full` runs every suite but `bench` and `aur`, and ends in one job called `full`
+  - `gh workflow run full.yml --ref <branch>`, or the `full` label on a pull request
+  - it publishes nothing
 
 one at a time:
 

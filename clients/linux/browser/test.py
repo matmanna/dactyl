@@ -483,6 +483,12 @@ def requested(log, ident, url, **more):
 
 
 log = recorded()
+hears(log, "Network.requestWillBeSentExtraInfo", requestId="E", headers={"Cookie": "a=1"})
+hears(log, "Network.responseReceivedExtraInfo", requestId="E", headers={"Set-Cookie": "b=2"})
+requested(log, "E", "http://127.0.0.1:3000/early")
+hears(log, "Network.responseReceived", requestId="E", type="Fetch", response={"status": 200, "headers": {"Accept": "x"}})
+check("headers that come before their request are kept", ([log.requests["E"][k] for k in ("sent", "got")], log.early), ([{"Cookie": "a=1"}, {"Set-Cookie": "b=2"}], {}))
+log = recorded()
 requested(log, "D", "http://127.0.0.1:3000/", type="Document", frameId="F", loaderId="D")
 requested(log, "R", "http://127.0.0.1:3000/api")
 hears(log, "Network.responseReceived", requestId="R", type="Fetch", response={"status": 500, "statusText": "Broken", "mimeType": "text/plain", "headers": {"Set-Cookie": "sid=two", "X-Trace": "a\x1b[2J\nstatus: 200"}})

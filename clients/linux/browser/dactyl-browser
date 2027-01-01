@@ -1730,13 +1730,16 @@ class Browser:
         time.sleep(0.3)
         said = [termio.plain(line)[:300] for line in self.chrome.said()]
         text = ["Chromium stopped before it showed a page.", *(said or ["It wrote nothing."]), "", "Press a key to close."]
-        self.write(("\x1b[2J\x1b[H" + "\r\n".join(text) + "\r\n").encode())
         # the pane closing must end the wait
         for sig in (signal.SIGHUP, signal.SIGTERM):
             signal.signal(sig, signal.SIG_DFL)
         try:
             os.set_blocking(0, True)
             termios.tcflush(0, termios.TCIFLUSH)
+        except OSError:
+            pass
+        self.write(("\x1b[2J\x1b[H" + "\r\n".join(text) + "\r\n").encode())
+        try:
             os.read(0, 1)
         except OSError:
             pass
@@ -1933,10 +1936,12 @@ def check():
     return 0
 
 
-def wait_for_key():
+def wait_for_key(text):
+    """says text and waits. raw mode drops what was typed before it, so it comes first"""
     saved = termios.tcgetattr(0)
     try:
         tty.setraw(0)
+        os.write(1, text.encode() + b"\r\n")
         os.read(0, 1)
     finally:
         termios.tcsetattr(0, termios.TCSADRAIN, saved)
@@ -1976,8 +1981,7 @@ def main(argv):
         try:
             return DevtoolsPane(argv[1]).run(None)
         except devtools.Refused as e:
-            print(f"{termio.plain(str(e))} Press a key to close.")
-            wait_for_key()
+            wait_for_key(f"{termio.plain(str(e))} Press a key to close.")
             close_pane()
             return 1
     if argv == ["config"]:
@@ -2018,9 +2022,8 @@ def main(argv):
         asked.profile = "own"
         asked.problems.append(f"browser.json: {asked.browser} was not found, using {os.path.basename(binary or '')} and the pane's own profile")
     if not binary:
-        print("Dactyl's browser needs Chrome or Chromium, and none was found.")
-        print("Install one, or set DACTYL_BROWSER_CHROME to its path. Press a key to close.")
-        wait_for_key()
+        print("Dactyl's browser needs Chrome or Chromium, and none was found.", flush=True)
+        wait_for_key("Install one, or set DACTYL_BROWSER_CHROME to its path. Press a key to close.")
         return 1
     named()
     return Browser(first, asked, back).run(binary)

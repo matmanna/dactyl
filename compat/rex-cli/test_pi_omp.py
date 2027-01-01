@@ -26,6 +26,13 @@ STANDIN = r'''#!%s
 import base64, hashlib, json, os, re, sys, time, tty
 KIND, LOG = %r, %r
 file = os.path.realpath(__file__)
+# a reporter of agents this computer runs would find the token in /proc and write a resume command of its own
+if "OSC7577_TOKEN" in os.environ:
+    fd = os.memfd_create("token") if hasattr(os, "memfd_create") else os.open(LOG + ".token-%%d" %% os.getpid(), os.O_RDWR | os.O_CREAT, 0o600)
+    os.write(fd, os.environ.pop("OSC7577_TOKEN").encode())
+    os.dup2(fd, 9)
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+token = os.pread(9, 4096, 0).decode()
 tty.setraw(0)
 held, talk, shown = "", [], ""
 
@@ -37,7 +44,7 @@ def status(state, kind="", msg=""):
 
 def resume(argv):
     body = "pid=%%d:time=%%d:argv=%%s" %% (os.getpid(), time.time(), ",".join(base64.b64encode(a.encode()).decode() for a in argv))
-    out("\x1b]7577;%%s:mac=%%s\x1b\\" %% (body, hashlib.sha256((body + ":" + os.environ["OSC7577_TOKEN"]).encode()).hexdigest()))
+    out("\x1b]7577;%%s:mac=%%s\x1b\\" %% (body, hashlib.sha256((body + ":" + token).encode()).hexdigest()))
 
 def draw(offer=""):
     wide = os.get_terminal_size(0).columns
