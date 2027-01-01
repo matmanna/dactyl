@@ -749,39 +749,80 @@ check("devtools get their size once they have a window of their own", (again, fi
 DOCKED = "devtools://devtools/bundled/devtools_app.html?remoteBase=https://x/@1/&targetType=tab&can_dock=true"
 check("an address that docks devtools, wherever it says so", [devtools.undocked(u) for u in (DOCKED, "devtools://d/a.html?can_dock=true&targetType=tab", "devtools://d/a.html?can_dock=true", "devtools://d/a.html?a=1&can_dock=&b=can_dock", "devtools://d/a.html")],
       [DOCKED[:-len("&can_dock=true")], "devtools://d/a.html?targetType=tab", "devtools://d/a.html?", "devtools://d/a.html?a=1&b=can_dock", "devtools://d/a.html"])
-orders = []
+AWAY = DOCKED[:-len("&can_dock=true")]
 
 
-def answers_to(method, params=None, tab=None, then=None):
-    orders.append((method, (params or {}).get("url")))
-    waits[method] = then
-    if method == "Runtime.evaluate":
-        orders[-1] = (method, "if (true &&" in params["expression"])
+class Loads:
+    """the devtools pane's own set-up, against devtools that are at an address and go to others as told"""
+
+    def __init__(self, at=DOCKED, goes=lambda url: url):
+        self.at, self.goes, self.ready, self.went, self.cleared, self.asks = at, goes, False, [], 0, []
+        self.pane = browser(later=[], fit=lambda tab: None)
+        self.pane.__class__ = pane.DevtoolsPane
+        self.tab = pane.Tab("FRONT")
+        self.tab.session, self.tab.sized = "S", (800, 540, 1, 1)
+        self.pane.tabs, self.pane.send = [self.tab], self.sent
+
+    def sent(self, method, params=None, tab=None, then=None):
+        if method == "Page.navigate":
+            self.went.append(params["url"])
+            to = self.goes(params["url"])
+            if to is not None:
+                self.at, self.ready = to or self.at, False
+                self.asks.append(lambda: then and then({"errorText": "no"} if to == "" else {}, None))
+        elif method == "Page.resetNavigationHistory":
+            self.cleared += 1
+        elif method == "Runtime.evaluate":
+            self.asks.append(lambda: then(*self.answer(params["expression"])))
+
+    def answer(self, setup):
+        docked = "can_dock" in self.at
+        if self.ready:
+            return {"result": {"type": "undefined"}}, None
+        if docked and "if (true && stays)" in setup:
+            return {"result": {"value": self.at}}, None
+        self.ready = True
+        return {"result": {"value": not docked}}, None
+
+    def load(self, times=1):
+        for _ in range(times):
+            self.ready = False
+            for event in ("Page.domContentEventFired", "Page.loadEventFired"):
+                self.pane.event({"method": event, "sessionId": "S", "params": {}})
+                while self.asks:
+                    self.asks.pop(0)()
+        return self
+
+    def late(self):
+        """the clock passes the time an answer may take"""
+        due, self.pane.later = self.pane.later, []
+        for _, act in due:
+            act()
+        while self.asks:
+            self.asks.pop(0)()
+        return self
 
 
-def loaded(value):
-    beside.event({"method": "Page.loadEventFired", "sessionId": "S", "params": {}})
-    waits["Runtime.evaluate"]({"result": {"value": value}}, None)
-
-
-beside.send, beside.fit = answers_to, lambda tab: None
-loaded(DOCKED)
-loaded(DOCKED)
-check("devtools on it are sent away, once at a time", orders, [("Runtime.evaluate", True), ("Page.navigate", DOCKED[:-len("&can_dock=true")]), ("Runtime.evaluate", True)])
-for _ in range(devtools.UNDOCKS - 1):
-    waits["Page.navigate"](None, {"message": "not now"})
-    loaded(DOCKED)
-waits["Page.navigate"]({}, None)
-orders.clear()
-loaded(True)
-check("after a few times they are taken as they are", orders[0], ("Runtime.evaluate", False))
-check("and there is no way back to an address they left", orders[1:], [("Page.resetNavigationHistory", None)])
-orders.clear()
-loaded(DOCKED)
-check("one they get back to later is left again", orders, [("Runtime.evaluate", True), ("Page.navigate", DOCKED[:-len("&can_dock=true")])])
-orders.clear()
-beside.event({"method": "Page.loadEventFired", "sessionId": "GONE", "params": {}})
-check("devtools that are gone are not asked", orders, [])
+made = Loads().load(2)
+check("devtools at a docked address are sent away once", (made.went, made.ready, made.tab.undocks, made.tab.sized), ([AWAY], True, 0, None))
+check("with no way back to it", made.cleared > 0, True)
+made.at, made.went = DOCKED, []
+check("one they get back to later is left again", (made.load(2).went, made.ready), ([AWAY], True))
+made = Loads(goes=lambda url: DOCKED).load(50)
+check("an address that stays docked is left a few times, and then they are set up there", (len(made.went), made.ready, made.cleared), (devtools.UNDOCKS, True, 0))
+made.at, made.goes = AWAY, lambda url: url
+made.load()
+made.at = DOCKED
+check("and is left again once another one was fine", (len(made.load(2).went), made.at), (devtools.UNDOCKS + 1, AWAY))
+made = Loads(goes=lambda url: None).load()
+check("a way that is never answered is waited for", (made.went, made.ready), ([AWAY], False))
+check("tried once more", (made.late().went, made.ready), ([AWAY] * 2, False))
+check("and then they are set up where they are", (made.late().went, made.at, made.ready, made.late().went), ([AWAY] * 2, DOCKED, True, [AWAY] * 2))
+made = Loads(goes=lambda url: "").load()
+check("the same for one that fails", (made.went, made.at, made.ready), ([AWAY] * 2, DOCKED, True))
+made = Loads()
+made.pane.event({"method": "Page.loadEventFired", "sessionId": "GONE", "params": {}})
+check("devtools that are gone are not asked", made.asks, [])
 check("and the text goes when devtools show again", (failing, beside.why, beside.at, "cleared" in sent), ((devtools.TOO_OLD, None), None, "FRONT2", True))
 answers = []
 host.send = lambda method, params=None, *a, then=None, **k: method == "Target.openDevTools" and answers.append(then)

@@ -221,7 +221,7 @@ class Tab:
         # the frames of other sites in it, by their session, and which sessions have a video that plays
         self.inside, self.plays = {}, set()
         # for devtools: how often they were sent from an address that docks them, and whether they are on their way
-        self.undocks, self.leaving = 0, False
+        self.undocks, self.leaving = 0, None
 
 
 class PageState:
@@ -1809,23 +1809,38 @@ class DevtoolsPane(Browser):
         self.set_up(tab)
 
     def set_up(self, tab):
-        def landed(result, error):
-            tab.leaving = False
-
         def got(result, error):
             value = ((result or {}).get("result") or {}).get("value")
-            if value is True:
-                tab.undocks = 0
-                # the docked address is one step back otherwise
-                self.send("Page.resetNavigationHistory", tab=tab)
+            if isinstance(value, bool):
+                if value:
+                    tab.undocks = 0
+                    # the docked address is one step back otherwise
+                    self.send("Page.resetNavigationHistory", tab=tab)
                 # chromium opened a window for them, which has a size of its own
                 tab.sized = None
                 self.fit(tab)
             elif isinstance(value, str) and not tab.leaving:
-                tab.leaving, tab.undocks = True, tab.undocks + 1
-                self.send("Page.navigate", {"url": devtools.undocked(value)}, tab, landed)
+                self.undock(tab, value)
         setup = devtools.SETUP % {"name": self.secret, "undock": json.dumps(tab.undocks < devtools.UNDOCKS)}
         self.send("Runtime.evaluate", {"expression": setup, "awaitPromise": True, "returnByValue": True}, tab, got)
+
+    def undock(self, tab, docked):
+        """sends devtools away from an address that docks them. when that fails it is tried once more, and then they stay there"""
+        trip = tab.leaving = object()
+        tab.undocks += 1
+
+        def landed(result, error):
+            if tab.leaving is not trip:
+                return
+            tab.leaving = None
+            if result is not None and not result.get("errorText"):
+                return
+            if tab.undocks < devtools.UNDOCKS:
+                tab.undocks = devtools.UNDOCKS - 1
+                return self.undock(tab, docked)
+            self.set_up(tab)
+        self.send("Page.navigate", {"url": devtools.undocked(docked)}, tab, landed)
+        self.later.append((time.monotonic() + devtools.LANDS, lambda: landed(None, None)))
 
     def name(self, tab):
         if time.monotonic() - self.pressed < 5:

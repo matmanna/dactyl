@@ -65,15 +65,109 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
 
-# the devtools pane's program, whose first tries to leave the address that docks devtools do not work
-STUCK = """import sys
+# the devtools pane's program, which also writes down what its devtools are at. they can have trouble to leave the address that docks them:
+# twice and always end at it again, never gets no answer, badly gets an error
+WATCHED = """import json, os, runpy, sys, time
 sys.dont_write_bytecode = True
 sys.path.insert(0, %r)
-import devtools, runpy
-right, tries = devtools.undocked, [1] * (devtools.UNDOCKS - 1)
-devtools.undocked = lambda url: url if tries and tries.pop() else right(url)
+import devtools
+trouble, seen = os.environ["TROUBLE"], os.environ["SEEN"]
+right, send, poll, went = devtools.undocked, devtools.Link.send, devtools.Devtools.poll, []
+
+
+def undocked(url):
+    went.append(url)
+    if trouble == "always" or trouble == "twice" and len(went) < 3:
+        return url
+    return right(url)
+
+
+def note(result, error):
+    value = ((result or {}).get("result") or {}).get("value")
+    if value:
+        with open(seen + ".new", "w") as f:
+            json.dump({**value, "went": len(went)}, f)
+        os.replace(seen + ".new", seen)
+
+
+def watch(self, now):
+    poll(self, now)
+    pane = self.browser
+    if pane.tab and pane.tab.session and now - getattr(self, "noted", 0) > 0.1:
+        self.noted = now
+        send(pane.chrome, "Runtime.evaluate", {"expression": %r, "awaitPromise": True, "returnByValue": True}, pane.tab.session, note)
+        pane.later.append((now + 0.1, lambda: None))
+
+
+devtools.undocked, devtools.Devtools.poll = undocked, watch
+
+
+def fails(self, method, params=None, session=None, then=None):
+    if method != "Page.navigate":
+        send(self, method, params, session, then)
+    elif trouble == "badly":
+        then({"errorText": "net::ERR_ABORTED"}, None)
+
+
+if trouble in ("never", "badly"):
+    devtools.Link.send = fails
 runpy.run_path(%r, run_name="__main__")
 """
+STATE = """(async () => {
+  const all = [];
+  const go = (root) => { for (const e of root.querySelectorAll("*")) { all.push(e); if (e.shadowRoot) go(e.shadowRoot); } };
+  go(document);
+  if (!all.some((e) => e.matches(".close-devtools"))) return;
+  const ui = await import("./ui/legacy/legacy.js");
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  const tab = all.find((e) => e.getAttribute("role") === "tab" && e.getBoundingClientRect().width > 0)?.getBoundingClientRect();
+  return {
+    tab: tab && [(tab.x + tab.width / 2) / innerWidth, (tab.y + tab.height / 2) / innerHeight], docked: location.search.includes("can_dock"), ready: /userActivation/.test(InspectorFrontendHost.setIsDocked), soft: ui.ContextMenu.ContextMenu.useSoftMenu,
+    menu: all.filter((e) => e.getAttribute("role")?.startsWith("menuitem")).length, close: all.some((e) => e.matches(".close-devtools") && e.getBoundingClientRect().width > 0),
+    types: at?.getAttribute("aria-label") ?? "", found: all.find((e) => e.matches(".filtered-list-widget-item.selected"))?.textContent ?? "",
+  };
+})()"""
+
+
+def watched(env, page, trouble=""):
+    """a devtools pane and a function for what its devtools are at"""
+    program, seen = env["HOME"] + "/watched.py", f"{env['HOME']}/seen-{trouble}"
+    with open(program, "w") as f:
+        f.write(WATCHED % (HERE, STATE, real.BROWSER))
+    plain, real.BROWSER = real.BROWSER, program
+    pane = real.Pane({**env, "TROUBLE": trouble, "SEEN": seen}, ["devtools", str(page.pid)])
+    real.BROWSER = plain
+
+    def at(name):
+        try:
+            with open(seen) as f:
+                return json.load(f)[name]
+        except FileNotFoundError:
+            return None
+    return pane, at
+
+
+def palette(tools, at, page):
+    """asks for the command menu until it is there: devtools hear no keys at first"""
+    asked = [0.0]
+
+    def there():
+        if at("types") == "Quick open prompt":
+            return True
+        if time.time() - asked[0] > 2:
+            asked[0] = time.time()
+            tools.keys(b"\x1b[27;6;80~")
+    until("the command menu opens", there, page, tools)
+
+
+def right_click(tools, at, page):
+    until("the devtools have tabs", lambda: at("tab"), page, tools)
+    x, y = at("tab")
+    tools.keys(b"\x1b[<2;%d;%dM\x1b[<2;%d;%dm" % ((x * real.COLS + 1, y * real.ROWS + 1) * 2))
+    until("a right click shows a menu", lambda: at("menu") and at("soft"), page, tools)
+    tools.keys(b"\x1b")
+    until("and escape closes it", lambda: at("menu") == 0, page, tools)
 
 
 def fills(pane):
@@ -82,12 +176,6 @@ def fills(pane):
         return False
     rows, step = real.rows_of(pane.last)
     return len({bytes(row[x:x + step]) for row in rows[:len(rows) // 12] for x in range(0, len(row) // 5 // step * step, step)}) > 8
-
-
-def corner(pane):
-    """the end of the devtools' own toolbar, where docked ones have a button to close them"""
-    rows, step = real.rows_of(pane.last)
-    return [bytes(row[-40 * step:]) for row in rows[2:24]]
 
 
 def both(*panes):
@@ -213,7 +301,7 @@ def main():
         second.start()
         wait(1.5, page)
         check("another that comes meanwhile waits", answers, [])
-        tools = real.Pane(env, ["devtools", str(page.pid)])
+        tools, at = watched(env, page)
         refused = devtools.TOO_OLD[:12].encode()
         until("devtools fill their own pane, or say why not", lambda: refused in tools.out or tools.pictures and tools.pictures[-1]["rows"] == real.ROWS and (tools.pictures[-1]["width"], tools.pictures[-1]["height"]) == (real.COLS * real.CELL_W, real.ROWS * real.CELL_H), page, tools)
         if refused in tools.out:
@@ -230,17 +318,18 @@ def main():
         check("the socket is for this user only", os.stat(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{page.pid}.sock").st_mode & 0o777, 0o600)
         check("a second pane is refused", ask(env, page, {"do": "devtools-pane"}, tools)["ok"], False)
         until("they fill it from its corner", lambda: fills(tools), page, tools)
-        wait(2, page, tools)
-        before = corner(tools)
+        until("and are set up", lambda: at("ready"), page, tools)
+        palette(tools, at, page)
+        tools.keys(b"\x1b")
+        until("and closes", lambda: at("types") not in (None, "Quick open prompt"), page, tools)
+        right_click(tools, at, page)
         tools.keys(b"\x1b[27;6;68~")
-        wait(2, page, tools)
-        check("the key that docks them gives them no button to close", corner(tools) == before, True)
-        tools.keys(b"\x1b[27;6;80~")
-        wait(1, page, tools)
+        palette(tools, at, page)
+        check("the key that docks them gives them no button to close", (at("close"), at("docked")), (False, False))
         tools.keys(b"Show Console")
-        wait(1, page, tools)
+        until("which finds the console", lambda: at("found").startswith("Show Console"), page, tools)
         tools.keys(b"\r")
-        wait(1.5, page, tools)
+        until("and goes to its prompt", lambda: at("types") == "Console prompt", page, tools)
         tools.keys(b"document.title = 'typed ' + document.querySelector('h1').textContent\r")
         until("an expression typed in the console runs in the page", lambda: page.title == "typed rooms", page, tools)
         until("and the devtools follow its title", lambda: tools.title == "DevTools - typed rooms", page, tools)
@@ -248,16 +337,18 @@ def main():
         until("copy() fills the clipboard", lambda: b"\x1b]52;c;ZnJvbSB0aGUgY29uc29sZQ==" in tools.out, page, tools)
         tools.keys(b"\x12")
         until("ctrl-r in the devtools loads the page again", lambda: page.title == "a", page, tools)
-        wait(1, page, tools)
-        said = ask(env, page, {"do": "network"}, tools)
-        check("with devtools the requests are recorded", (said["whole"], len(said["requests"])), (True, 5))
+
+        def recorded():
+            said = ask(env, page, {"do": "network"}, tools)
+            return said["whole"] and len(said["requests"]) == 5
+        until("with devtools the requests are recorded", recorded, page, tools)
         page.keys(b"\x0c")
         page.keys(f"{site}/b\r".encode())
         until("they follow the page to another address", lambda: page.title == "b" and tools.title == "DevTools - b", page, tools)
         check("whose console starts anew", [m["text"].split()[0] for m in ask(env, page, {"do": "console"}, tools)["messages"]].count("ready"), 1)
         ask(env, page, {"open": site + "/a"}, tools)
         until("and to another tab", lambda: page.title == "a" and tools.title == "DevTools - a", page, tools)
-        wait(2, page, tools)
+        until("which are set up too", lambda: at("ready") and fills(tools), page, tools)
         drawn = len(tools.pictures)
         page.keys(b"\x1b[5;3~")
         until("and back", lambda: page.title == "b" and tools.title == "DevTools - b" and len(tools.pictures) > drawn, page, tools)
@@ -279,15 +370,18 @@ def main():
         until("and again", lambda: tools.title == "DevTools - a" and tools.pictures, page, tools)
         tools.keys(b"\x1b[24~")
         until("and close", lambda: tools.code is not None, page, tools)
-        whole, real.BROWSER = real.BROWSER, scratch + "/stuck.py"
-        with open(real.BROWSER, "w") as f:
-            f.write(STUCK % (HERE, whole))
+        for trouble, docked, went in (("twice", False, devtools.UNDOCKS), ("always", True, devtools.UNDOCKS), ("never", True, 2), ("badly", True, 2)):
+            tools, at = watched(env, page, trouble)
+            until(f"devtools that leave a docked address {trouble} are set up", lambda: at("ready"), page, tools)
+            check("where they should be", (at("docked"), at("went")), (docked, went))
+            right_click(tools, at, page)
+            if not docked:
+                until("and fill their pane", lambda: fills(tools), page, tools)
+            tools.keys(b"\x1b[24~")
+            until("and close", lambda: tools.code is not None, page, tools)
+            check("once and for all", at("went"), went)
         tools = real.Pane(env, ["devtools", str(page.pid)])
-        real.BROWSER = whole
-        until("devtools that stay docked at first", lambda: tools.title == "DevTools - a" and tools.pictures, page, tools)
-        until("fill their pane all the same", lambda: fills(tools), page, tools)
-        wait(2, page, tools)
-        check("and go on to", fills(tools), True)
+        until("they open once more", lambda: tools.title == "DevTools - a" and tools.pictures, page, tools)
         page.keys(b"\x11")
         until("they go with the page's pane", lambda: tools.code is not None and page.code is not None, page, tools)
         tools = real.Pane(env, ["devtools", str(page.pid)])
