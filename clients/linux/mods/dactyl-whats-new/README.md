@@ -33,7 +33,8 @@ _the card after an update, and the view that shows what changed_
 - `still`: the clip's last frame. `seconds`: the clip's length; it plays twice and then rests on the still
 - made-up data only: no real name, home folder, host or session in a picture
 - `alt`: what the clip shows. the docs site needs it; the window does not read it
-- pictures of earlier versions can be deleted: earlier versions show as text here. leave `clip`, `still` and `alt` in `notes.json`, because [the docs site](../../../../site/README.md#whats-new) keeps its own copy of the files
+- the first highlight in `next` brings a `summary` and a `picture` called `card.webp` with it
+- pictures of earlier versions can be deleted: earlier versions show as text here. once `next` has pictures, delete the last release's, as the size limit is for all of them. leave `clip`, `still` and `alt` in `notes.json`, because [the docs site](../../../../site/README.md#whats-new) keeps its own copy of the files
 - `node clients/linux/tools/test-news.mjs` checks the files and that all of them together stay under 1.5 MB
 
 from a recording:

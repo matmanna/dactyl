@@ -126,14 +126,27 @@ check(`VERSION has notes: move releases/next to releases/${version}`, shipped.in
 const settingsSource = readdirSync(join(root, "clients/linux/mods/dactyl-settings")).filter((f) => f.endsWith(".js"))
   .map((f) => readFileSync(join(root, "clients/linux/mods/dactyl-settings", f), "utf8")).join("\n");
 const found = (s) => (s.row ? settingsSource.includes(`"${s.row}", "${s.label}"`) : !s.find || settingsSource.toLowerCase().includes(s.find.toLowerCase()));
+const webpSize = (path) => {
+  const b = readFileSync(path);
+  const kind = b.toString("latin1", 12, 16);
+  if (kind === "VP8X") return [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1];
+  if (kind === "VP8 ") return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+  const bits = b.readUInt32LE(21);
+  return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
+};
 let bytes = 0;
 for (const v of [...shipped, ...coming]) {
   const notes = await notesOf(v);
   check(`${v} has notes`, Boolean(notes) && (v === "next" || Boolean(notes.summary)));
   const wanted = (notes?.highlights ?? []).flatMap((h) => [h.clip, h.still]).concat(notes?.picture).filter(Boolean).map((p) => p.split("/").pop());
-  if (v === shipped[0] || v === "next") {
+  // next's pictures take the place of the last release's
+  if (v === "next" || (v === shipped[0] && !coming.length)) {
     check(`${v} has every picture it names`, wanted.every((f) => existsSync(join(real, v, f))), wanted);
     check(`${v} has a still and a length for each clip`, notes.highlights.every((h) => !h.clip || (h.still && h.seconds)));
+    if (notes.highlights.length) {
+      const card = join(real, v, "card.webp");
+      check(`${v} has a summary and its own card picture of 640x360`, Boolean(notes.summary) && notes.picture?.endsWith("/card.webp") && existsSync(card) && String(webpSize(card)) === "640,360");
+    }
   }
   const raw = JSON.parse(readFileSync(join(real, v, "notes.json"), "utf8"));
   const settings = [...(notes?.highlights ?? []), ...(notes?.also ?? [])].map((x) => x.setting).filter(Boolean);
