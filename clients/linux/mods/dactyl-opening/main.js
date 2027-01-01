@@ -6,10 +6,12 @@ import { FILM, LAND, HEADER, filming } from "./dactyl-welcome.js";
 import { T, ART, DEEP, TOP, PICTURES, lift, lid, square, pictureFor } from "./film.js";
 
 const DIR = "mods/dactyl-opening";
-// nothing moves before these are there, or this long has passed
-const NEEDED = ["sky", "mascot", `icon-${PICTURES[0]}`];
+const ICON = `icon-${PICTURES[0]}`;
+const ALL = ["mascot", "sky", ...PICTURES.map((n) => `icon-${n}`)];
+// the mascot does not wait longer than this for its picture
 const LONGEST = 1000;
-const BUSY = 1000;
+// the most the rise goes on between two pictures, so that a busy window slows it and does not make it jump
+const STEP = 34;
 // how long the mascot waits for the page to know what it shows
 const PATIENCE = 900;
 // a layout without a place for panes never says where the icon goes
@@ -32,28 +34,31 @@ export default class DactylOpening extends View {
     this.handle.focus();
     this.t = 0;
     this.there = new Set();
-    this.drawn = [];
+    this.renders = 0;
     cx.spawn(async (cx) => {
-      for (let waited = 0; waited < LONGEST && !NEEDED.every((n) => this.there.has(n)); waited += 10) await this.rest(cx, 10);
+      const needed = reduced() ? ["mascot", "sky", ICON] : ["mascot"];
+      for (let waited = 0; waited < LONGEST && !needed.every((n) => this.there.has(n)); waited += 10) await this.rest(cx, 10);
       if (reduced()) return this.fadeOut(cx);
-      // the start still keeps the window busy, and the mascot would rise in jumps
-      for (const from = Date.now(); Date.now() - from < BUSY && !this.calm() && !this.over;) {
-        cx.notify();
-        await this.rest(cx, 6);
-      }
-      let began = Date.now();
+      const from = Date.now();
+      let last = from, began = null, rising = T.rise;
       while (!this.over) {
-        const t = (Date.now() - began) / 1000;
-        if (t >= T.shrink && !this.icon) {
-          this.icon = this.place(t >= T.shrink + PATIENCE / 1000);
-          // held here until the page says where its icon is
-          if (this.icon) {
-            began = Date.now() - T.shrink * 1000;
-            setShared(FILM, { at: Date.now(), shrink: Date.now() });
+        const now = Date.now();
+        const waited = (now - from) / 1000;
+        if (!this.icon) {
+          rising = Math.min(T.shrink, rising + Math.min(now - last, STEP) / 1000);
+          const late = waited >= T.shrink - T.rise + PATIENCE / 1000;
+          if (rising >= T.shrink && (this.there.has(ICON) || late)) {
+            this.icon = this.place(late);
+            // held here until the page says where its icon is
+            if (this.icon) {
+              began = now - T.shrink * 1000;
+              setShared(FILM, { at: now, shrink: now });
+            }
           }
         }
-        this.t = this.icon ? (Date.now() - began) / 1000 : Math.min(t, T.shrink);
-        if (this.t >= T.end || t > LIMIT) break;
+        last = now;
+        this.t = this.icon ? (now - began) / 1000 : rising;
+        if (this.t >= T.end || waited > LIMIT) break;
         cx.notify();
         await this.rest(cx, 6);
       }
@@ -65,14 +70,6 @@ export default class DactylOpening extends View {
   rest(cx, ms) {
     if (!this.over && !this.handle.is_focused()) this.handle.focus();
     return cx.sleep(ms);
-  }
-
-  // the last pictures came at an even pace, however long each takes to draw
-  calm() {
-    if (this.drawn.length < 5) return false;
-    const gaps = this.drawn.slice(1).map((at, i) => at - this.drawn[i]);
-    const most = Math.max(...gaps);
-    return most < 100 && most <= Math.max(26, Math.min(...gaps) * 1.5 + 4);
   }
 
   place(anyway) {
@@ -136,8 +133,18 @@ export default class DactylOpening extends View {
     }).child(image(`${DIR}/${name}.webp`).h(4));
   }
 
+  // a picture takes a few frames to be there and colors do not: the sky's own, from yellow to blue
+  dawn(s) {
+    const box = PathBuilder.fill().move_to(s.x, s.y).line_to(s.x + s.size, s.y).line_to(s.x + s.size, s.y + s.size).line_to(s.x, s.y + s.size).close().build();
+    const half = (from, to) => paint(box, Background.linear_gradient(45, from, to));
+    return [
+      half(Background.stop("#FFDA8B", 0), Background.stop("#A1A2FF", 0.5)),
+      half(Background.stop("#A1A2FF00", 0.5), Background.stop("#2E5CFF", 1)),
+    ];
+  }
+
   render() {
-    this.drawn = [...this.drawn.slice(-4), Date.now()];
+    this.renders++;
     const { width, height } = room();
     const s = square(this.t, width, height, this.icon ?? { x: 0, y: 0, size: 1 });
     const flat = this.t >= T.flat;
@@ -149,15 +156,17 @@ export default class DactylOpening extends View {
     if (!whole) return root.child(this.picture(`icon-${pictureFor(s.size * zoomed(), 1.4)}`, s).rounded(s.round));
     this.up = 0;
     const all = div().absolute().inset_0().bg(theme().chrome)
-      .children([...NEEDED, ...PICTURES.slice(1).map((n) => `icon-${n}`)].map((n) => this.loaded(n)))
-      // the first shape that shows costs a tenth of a second, so one is drawn under the sky
-      .children(this.eye({ x: 0, y: 0, size: 16 }));
+      // one picture at first: the others would hold up the one that moves
+      .children((this.there.has("mascot") ? ALL : ["mascot"]).map((n) => this.loaded(n)));
+    // the first shape that shows costs a tenth of a second, so one is drawn under the sky
+    if (this.renders > 1) all.children(this.eye({ x: 0, y: 0, size: 16 }));
     this.up = flat ? 0 : lift(this.t);
-    if (this.there.has("sky")) {
-      if (flat) all.child(this.picture(`icon-${PICTURES[0]}`, s));
-      else {
-        all.child(this.picture("sky", s))
-          .child(this.picture("mascot", { ...s, y: s.y + ((this.up + TOP) * s.size) / ART }, (DEEP - TOP) / ART))
+    if (flat && this.there.has(ICON)) all.child(this.picture(ICON, s));
+    else {
+      if (this.there.has("sky")) all.child(this.picture("sky", s));
+      else all.children(this.dawn(s));
+      if (this.there.has("mascot")) {
+        all.child(this.picture("mascot", { ...s, y: s.y + ((this.up + TOP) * s.size) / ART }, (DEEP - TOP) / ART))
           .children(this.eye(s));
       }
     }

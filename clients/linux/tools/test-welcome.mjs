@@ -225,14 +225,40 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
   files["/app/settings.json"] = '{"zoom":0.8}';
   size = { width: 1200, height: 800 };
   eq("zoomed out, it lands in the middle of the place for panes", view.place(true)?.x, (1500 - 112) / 2);
-  const paced = (...gaps) => { view.drawn = gaps.reduce((at, g) => [...at, at.at(-1) + g], [0]); return view.calm(); };
-  eq("the mascot waits for an even pace, slow or fast, not for a fast one", [paced(16, 16, 17, 16), paced(48, 51, 52, 44), paced(16, 200, 16, 16), paced(300, 300, 300, 300), paced(16, 16, 16)], [true, true, false, false, false]);
   view.end(cx);
   await pass(200);
   Object.assign(window, { viewport_size: was.viewport });
   H.layout = was.layout;
   if (was.files === undefined) delete files["/app/settings.json"];
   else files["/app/settings.json"] = was.files;
+}
+
+// the sky is there at once, and the mascot moves as soon as its own picture is
+{
+  const Opening = (await load("opening.js")).default;
+  const { T } = await load("film.js");
+  const was = { layout: H.layout, paint: window.paint_path };
+  let shapes = 0;
+  window.paint_path = () => (shapes++, new (class { absolute() { return this; } left() { return this; } top() { return this; } size_full() { return this; } })());
+  H.layout = () => ({ content: { tab: {} } });
+  reset();
+  const view = new Opening();
+  view.init({}, cx);
+  const pictures = () => walk(view.render()).filter((n) => n.kind === "image").map((n) => String(n.args[0]).split("/").pop());
+  eq("the first frame draws the sky's colors and asks for the mascot only", [pictures(), shapes], [["mascot.webp"], 2]);
+  await pass(100);
+  eq("nothing moves without the mascot", view.t, 0);
+  view.there.add("mascot");
+  await pass(30);
+  check("with it the rise begins", view.t > T.rise && view.t < T.rise + 0.06, view.t);
+  const before = view.t;
+  clock.now += 500;
+  await pass(6);
+  check("a busy window slows the rise and does not jump it", view.t - before < 0.08, view.t - before);
+  view.end(cx);
+  await pass(200);
+  H.layout = was.layout;
+  window.paint_path = was.paint;
 }
 
 // the page is laid out for the room it has at every zoom
