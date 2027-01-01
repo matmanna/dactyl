@@ -26,6 +26,9 @@ import { Held } from "./dactyl-held.js";
 
 // how long the worktree rows wait for git before they open without it
 const PATIENCE = 400;
+// how long and how wide the last click is held back from what is behind the menu
+const AGAIN = 500;
+const GUARD = 24;
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -70,6 +73,7 @@ export default class DactylMenu extends View {
       });
       return;
     }
+    if (props()?.kind === "guard") { cx.timer.after(AGAIN, () => this.close()); return; }
     this.handle.focus();
     bindTabs(cx);
     cx.spawn(async (cx) => {
@@ -98,30 +102,31 @@ export default class DactylMenu extends View {
       if (this.inWorktrees) return;
       const on = this.items()[this.at]?.label;
       if (found) this.repository = found;
-      if (this.waiting) return this.showWorktrees(cx);
+      if (this.waiting) return this.showWorktrees(cx, true);
       if (on) this.at = this.items().findIndex((it) => it.label === on);
       cx.notify();
     });
   }
 
   async readWorktrees(space, cwd) {
-    const found = await worktreesOf(cwd, space.machine);
-    if (!found?.mine) return found;
     const shown = shownPlace();
-    const here = shown.machine === (space.machine ?? null) && worktreeAt(found.worktrees, await realFolder(shown.cwd, shown.machine))?.path === found.mine.path;
+    const near = shown.machine === (space.machine ?? null);
+    const [found, at] = await Promise.all([worktreesOf(cwd, space.machine), near ? realFolder(shown.cwd, shown.machine) : null]);
+    if (!found?.mine) return found;
+    const here = near && worktreeAt(found.worktrees, at)?.path === found.mine.path;
     const tabs = new Set(space.tabs.map((t) => t.id));
     const used = new Set(panes().filter((p) => tabs.has(p.tab)).map((p) => worktreeAt(found.worktrees, p.cwd)?.path).filter(Boolean));
     return { ...found, here, several: used.size > 1 };
   }
 
   // the rows stay as they open
-  showWorktrees(cx) {
-    if (this.reading && !this.waiting) {
+  showWorktrees(cx, now = false) {
+    if (this.inWorktrees || (this.waiting && !now)) return;
+    if (this.reading && !now) {
       this.waiting = true;
-      cx.timer.after(PATIENCE, (cx) => this.showWorktrees(cx));
+      cx.timer.after(PATIENCE, (cx) => this.showWorktrees(cx, true));
       return;
     }
-    if (this.inWorktrees) return;
     this.inWorktrees = this.worktreeItems(props()?.target?.id);
     this.at = 0;
     this.spot.turn();
@@ -130,7 +135,10 @@ export default class DactylMenu extends View {
 
   worktreeItems(id) {
     const { worktrees, mine, here, several } = this.repository;
-    const item = (label, command, verb) => ({ label, key: shortcut(`dactyl-topbar.${command}`), go: () => openWorktrees(verb, id, this.chosenBy) });
+    const item = (label, command, verb) => ({ label, key: shortcut(`dactyl-topbar.${command}`), go: () => {
+      openWorktrees(verb, id, this.chosenBy);
+      if (!this.chosenBy) this.guard();
+    } });
     const one = mine && !several;
     return [
       item("Open worktree", "worktrees", ""),
@@ -316,6 +324,12 @@ export default class DactylMenu extends View {
     cx.notify();
   }
 
+  // a second click would close the list, or reach what is behind the menu
+  guard() {
+    const at = globalThis.window?.mouse_position?.();
+    if (at) openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: GUARD, height: GUARD, at: { x: at.x - GUARD / 2, y: at.y - GUARD / 2 }, props: { kind: "guard" } });
+  }
+
   options(it) {
     this.close();
     it.options();
@@ -323,6 +337,7 @@ export default class DactylMenu extends View {
 
   render(cx) {
     if (boxed()) return div();
+    if (props()?.kind === "guard") return div().id("dactyl-menu-guard").size(GUARD).occlude();
     const t = onPopover(theme());
     const box = this.appear.on(v_flex().id("dactyl-menu")).track_focus(this.handle).w_full().min_h(0).p(5).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(12.8);
     const button = (id, label, action, strong) => dialogButton(t, id, label, { key: strong ? "Enter" : "Esc", strong, ring: this.stops?.at === Number(strong) }).on_click((e, cx) => { if (!this.spot.still()) action(e, cx); });

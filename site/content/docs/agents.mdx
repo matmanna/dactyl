@@ -184,7 +184,7 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
   - a branch that was pushed also takes a second <Keys>enter</Keys>. the remote branch keeps its name and stays the upstream
   - refused: the main worktree, a locked one, one without a branch or with submodules, a branch checked out in two worktrees, a folder to move that has another worktree inside, and a name or folder that is taken
 - <Keys>ctrl-d</Keys> says what deleting the selected worktree takes with it, and a second <Keys>ctrl-d</Keys> does it: the folder goes, its session closes and the branch stays
-  - <Keys>ctrl-b</Keys> as the second key deletes the branch too. it is offered when every commit on the branch is also on another branch, a tag or a remote
+  - <Keys>ctrl-b</Keys> as the second key deletes the branch too. it is offered when every commit on the branch is also on another branch, a tag or a remote, and no other worktree uses it
   - refused: a worktree with uncommitted changes, a locked one, the main one, the one you are in, one with submodules, one with another worktree inside its folder, and one with commits on no branch
   - the answer has to be a new press: a key still held, a double click or a click right after the question does nothing
 - a session's right-click menu starts from the worktree that session is in

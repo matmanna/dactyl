@@ -92,8 +92,8 @@ class Driver {
     this.up(name);
   }
   up(name) { this.draw().calls.find(([n]) => n === "on_key_up")?.[1]({ key: name.replace("ctrl-", "") }, cx); }
-  async click(id) {
-    const e = { click_count: 1, modifiers: {} };
+  async click(id, count = 1) {
+    const e = { click_count: count, modifiers: {} };
     find(this.draw(), id)?.calls.find(([n]) => n === "on_click")[1](e, cx);
     await settle();
   }
@@ -393,6 +393,7 @@ const commit = (at) => G(at, "commit", "-q", "--allow-empty", "-m", `more ${++sa
   check("and the worktree of the shown session", d.view.problem.startsWith("This session is in that worktree.") && existsSync(folder(at, "docs")), d.view.problem);
   d = await Driver.open(at, ["delete", "s2"]);
   check("else it asks, and deletes nothing yet", d.row().includes("Delete fix/sums?") && existsSync(folder(at, "fix/sums")), d.view.problem);
+  wait(1000);
   await d.key("ctrl-d");
   check("the key does it, closes that session, and the list goes on", !existsSync(folder(at, "fix/sums")) && !state.spaces.some((s) => s.id === "s2") && !d.view.problem && d.view.rows()[0].title === "main", d.view.problem);
   d = await Driver.open(at, ["rename", "closed"]);
@@ -411,7 +412,7 @@ const there = (at) => ["cart", "docs", "totals"].filter((b) => existsSync(folder
   globalThis.window = { mouse_position: () => ({ ...pointer }), viewport_size: () => ({ width: 1200, height: 700 }) };
   let d = await Driver.open(at, ["delete", "cart"]);
   await d.click("dw-both");
-  wait(3000);
+  wait(1000);
   await d.click("dw-both");
   check("a click where the menu was clicked deletes nothing", there(at) === "cart,docs,totals" && branches(at).includes("cart"));
   await d.click("dw-row-0");
@@ -419,19 +420,35 @@ const there = (at) => ["cart", "docs", "totals"].filter((b) => existsSync(folder
   pointer.x += 50;
   await d.click("dw-both");
   check("once the pointer moved it answers", there(at) === "docs,totals" && !branches(at).includes("cart"), d.view.problem);
+  wait(300);
   await d.click("dw-row-0");
   check("and one more click on that answer goes nowhere", !state.closed);
   d = await Driver.open(at);
   await d.pick("docs");
   wait(1000);
   await d.click("dw-remove");
-  for (let i = 0; i < 4; i++) { wait(300); await d.click("dw-delete"); }
-  check("clicks in a row are one answer, to the list's own question too", there(at) === "docs,totals");
-  await d.down("ctrl-b");
-  check("a key so soon is none either", there(at) === "docs,totals");
-  wait(600);
+  for (const count of [2, 3]) { wait(350); await d.click("dw-delete", count); }
+  check("a triple click only asks, to the list's own question too", there(at) === "docs,totals" && Boolean(d.view.act));
+  wait(350);
+  await d.click("dw-delete", 4);
+  check("who goes on clicking gets through", there(at) === "totals", d.view.problem);
+  session("docs", "docs", at);
+  G(at, "worktree", "add", "-q", folder(at, "docs"), "docs");
+  d = await Driver.open(at);
+  await d.pick("docs");
+  wait(1000);
+  await d.key("ctrl-d");
+  wait(200);
+  await d.down("ctrl-d");
+  d.up("ctrl-d");
+  check("a key so soon is no answer", there(at) === "docs,totals");
+  wait(350);
+  await d.down("ctrl-d");
+  check("and does not put off the next one", there(at) === "totals", d.view.problem);
+  d = await Driver.open(at, ["delete", "totals"]);
+  wait(1600);
   await d.click("dw-delete");
-  check("a later click is", there(at) === "totals", d.view.problem);
+  check("where the menu was clicked Delete works after a moment too", there(at) === "", d.view.problem);
   delete globalThis.window;
 }
 for (const [system, repeat] of [["x11", (d, k) => d.up(k)], ["wayland", () => {}]]) {
@@ -464,6 +481,35 @@ for (const [system, repeat] of [["x11", (d, k) => d.up(k)], ["wayland", () => {}
   d.up("enter");
   await d.key("enter");
   check(`${system}: let go and pressed, it deletes`, there(at) === "totals", d.view.problem);
+}
+{
+  const at = three();
+  const d = await Driver.open(at, ["delete", "cart"]);
+  wait(700);
+  for (let i = 0; i < 60; i++) { wait(40); await d.down("ctrl-d"); }
+  check("a ctrl-d that went down before the list had the keyboard deletes nothing", there(at) === "cart,docs,totals" && Boolean(d.view.act));
+  d.up("ctrl-d");
+  wait(200);
+  await d.down("ctrl-d");
+  check("let go and pressed it does", there(at) === "docs,totals", d.view.problem);
+}
+for (const stall of [1700, 2500, 60000]) {
+  const at = three();
+  const d = await Driver.open(at);
+  await d.pick("cart");
+  await d.down("ctrl-d");
+  for (let i = 0; i < 10; i++) { wait(33); await d.down("ctrl-d"); }
+  wait(stall);
+  for (let i = 0; i < 20; i++) { await d.down("ctrl-d"); wait(33); }
+  check(`a window that hears nothing for ${stall / 1000} s of a hold deletes nothing`, there(at) === "cart,docs,totals" && Boolean(d.view.act));
+  // and when the release went to another view
+  wait(5000);
+  await d.down("ctrl-d");
+  check("the press after a lost release is none", there(at) === "cart,docs,totals");
+  d.up("ctrl-d");
+  wait(200);
+  await d.down("ctrl-d");
+  check("the one after that is", there(at) === "docs,totals", d.view.problem);
 }
 {
   const at = three();
@@ -544,6 +590,36 @@ for (const [system, repeat] of [["x11", (d, k) => d.up(k)], ["wayland", () => {}
   check("so is one being bisected", G(second, "branch", "--show-current") === "" && /in use in another worktree/.test(said) && branches(at).includes("cart"), said);
 }
 {
+  const at = repository("cart", "docs", "totals", "usb");
+  const job = (b) => work.removeWorktree({ path: folder(at, b), main: at, machine: null, branch: b, withBranch: true }, cx).then(() => "", (e) => e.message);
+  const USED = /^Its branch \w+ is in use in another worktree$/;
+  const gone = (b) => { G(at, "worktree", "lock", folder(at, b)); rmSync(folder(at, b), { recursive: true }); };
+  for (let i = 0; i < 4; i++) commit(folder(at, "docs"));
+  G(at, "tag", "kept", "docs");
+  // a bisect keeps its branch also when another one is checked out meanwhile
+  const second = folder(at, "second");
+  G(at, "worktree", "add", "-q", "-f", second, "docs");
+  G(second, "bisect", "start", "docs", "main");
+  G(second, "switch", "-q", "--ignore-other-worktrees", "-c", "elsewhere");
+  let said = await job("docs");
+  check("a branch bisected where another one is checked out now is kept, with its worktree", USED.test(said) && existsSync(folder(at, "docs")) && branches(at).includes("docs"), said);
+  const d = await Driver.open(at);
+  await d.pick("docs");
+  await d.key("ctrl-d");
+  check("the question says so and does not offer the branch", d.view.act?.branch === false && d.view.act.note.includes("The branch stays: another worktree uses it."), d.view.act?.note ?? d.view.problem);
+  gone("second");
+  said = await job("docs");
+  check("also when that one's folder is gone", USED.test(said) && existsSync(folder(at, "docs")), said);
+  G(at, "worktree", "add", "-q", "-f", folder(at, "third"), "totals");
+  rmSync(folder(at, "third"), { recursive: true });
+  said = await job("totals");
+  check("so is a branch checked out in a folder that is gone", USED.test(said) && existsSync(folder(at, "totals")), said);
+  G(folder(at, "usb"), "switch", "-q", "--detach");
+  gone("usb");
+  said = await job("cart");
+  check("a locked worktree that is gone stops no other branch", said === "" && !branches(at).includes("cart") && !existsSync(folder(at, "cart")), said);
+}
+{
   const at = repository("cart");
   const bare = join(at, "../bare.git");
   G(at, "clone", "-q", "--bare", at, bare);
@@ -576,6 +652,12 @@ for (const [system, repeat] of [["x11", (d, k) => d.up(k)], ["wayland", () => {}
   const kept = await work.renameWorktree({ ...job, path: own, to: own, branch: "stays", name: "stayed" }, cx).catch((e) => e.message);
   check("one whose folder stays can be", kept === undefined && branches(at).includes("stayed"), kept);
   check("a delete refuses too when it came after the question", said === "Another worktree is inside its folder" && existsSync(join(inner, "new.txt")), said);
+  G(at, "worktree", "lock", inner);
+  rmSync(inner, { recursive: true });
+  const away = await Driver.open(at);
+  await away.pick("outer");
+  await away.key("ctrl-d");
+  check("one inside that is locked and gone is called that", away.view.problem === "A worktree inside its folder is locked, and that one's folder is not there" && !away.view.act, away.view.problem);
 }
 {
   const at = three();

@@ -9,7 +9,10 @@ export const WATCHED = "dactyl.worktree.watched";
 
 const lines = (text) => String(text ?? "").split("\n").filter(Boolean);
 
-// git worktree list --porcelain: the main worktree is always first. git for windows writes C:/ and //server/
+// git for windows writes C:/ and //server/
+export const gitPath = (path, windows) => (windows && /^([A-Za-z]:|\/)\//.test(path) ? backslashed(path) : path);
+
+// git worktree list --porcelain: the main worktree is always first
 export function parseWorktrees(text, windows = false) {
   return String(text ?? "").split("\n\n").map((block) => {
     const w = { path: "", branch: null, head: "", commit: "", bare: false, locked: false, missing: false };
@@ -17,7 +20,7 @@ export function parseWorktrees(text, windows = false) {
       const cut = line.indexOf(" ");
       const key = cut < 0 ? line : line.slice(0, cut);
       const value = cut < 0 ? "" : line.slice(cut + 1);
-      if (key === "worktree") w.path = windows && /^([A-Za-z]:|\/)\//.test(value) ? backslashed(value) : value;
+      if (key === "worktree") w.path = gitPath(value, windows);
       else if (key === "HEAD") { w.commit = value; w.head = value.slice(0, 7); }
       else if (key === "branch") w.branch = value.replace(/^refs\/heads\//, "");
       else if (key === "bare") w.bare = true;
@@ -124,19 +127,24 @@ export function renameRefusal(w, worktrees) {
   if (!w.branch) return "It has no branch to rename";
   if (w.missing) return "Its folder is gone";
   if (w.locked) return "This worktree is locked";
-  if (folderAfter(w.path, w.branch, "") !== w.path && nestedIn(w, worktrees)) return NESTED;
+  const nested = folderAfter(w.path, w.branch, "") !== w.path && nestedIn(w, worktrees);
+  if (nested) return nested;
   return worktrees.filter((x) => x.branch === w.branch).length > 1 ? `${w.branch} is checked out in another worktree too` : "";
 }
 
 // git moves or deletes a worktree with whatever lies in the folders it ignores
-export const nestedIn = (w, worktrees) => worktrees.some((x) => x.path !== w.path && !x.missing && within(w.path, x.path));
-export const NESTED = "Another worktree is inside its folder";
+export function nestedIn(w, worktrees) {
+  const inside = worktrees.filter((x) => x.path !== w.path && !x.missing && within(w.path, x.path));
+  if (!inside.length) return "";
+  return inside.every((x) => x.away) ? "A worktree inside its folder is locked, and that one's folder is not there" : "Another worktree is inside its folder";
+}
 
 export function deleteRefusal(w, worktrees, here = false, changed = 0) {
   if (w.main) return "The main worktree cannot be deleted";
   if (here) return "This session is in that worktree. Switch to another one first.";
   if (w.locked) return "This worktree is locked";
-  if (nestedIn(w, worktrees)) return NESTED;
+  const nested = nestedIn(w, worktrees);
+  if (nested) return nested;
   return changed ? `Commit or discard its ${changed === 1 ? "change" : `${changed} changes`} first` : "";
 }
 

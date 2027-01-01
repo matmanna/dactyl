@@ -1811,7 +1811,10 @@ eq "both stay" "$(ls -d "$W/outer/.trees/inner") $(G -C "$WD/shop" branch --list
 G -C "$WD/shop" worktree add -q -b still "$WD/own"
 G -C "$WD/shop" worktree add -q -b deep "$WD/own/.trees/deep"
 eq "one whose folder does not move is renamed" "$(RW rename still stays)" "$WD/own"
+G -C "$WD/shop" worktree lock "$W/outer/.trees/inner"
 rm -r "$W/outer/.trees/inner"
+has "worktree rm with a locked one inside whose folder is gone" "$(RW rm outer 2>&1)" "a worktree inside its folder is locked, and that one's folder is not there"
+G -C "$WD/shop" worktree unlock "$W/outer/.trees/inner"
 code "one that is missing is no hindrance" 0 RW rm outer
 G -C "$WD/shop" worktree prune
 # a branch that another worktree rebases or bisects
@@ -1826,10 +1829,22 @@ G -C "$W/second" -c sequence.editor="sed -i.old 1ibreak" rebase -q -i main >/dev
 eq "a rebase is under way" "$(G -C "$W/second" branch --show-current)$(cat "$(G -C "$W/second" rev-parse --git-path rebase-merge/head-name)")" "refs/heads/used"
 has "worktree rm --branch of one being rebased" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
 eq "the worktree stays too" "$(ls -d "$W/used")" "$W/used"
-G -C "$W/second" rebase --abort; G -C "$WD/shop" worktree remove "$W/second"
+G -C "$W/second" rebase --abort
+G -C "$W/second" bisect start used main >/dev/null
+G -C "$W/second" switch -q -c elsewhere
+has "worktree rm --branch of one bisected where another branch is checked out now" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+G -C "$WD/shop" worktree lock "$W/second"; rm -r "$W/second"
+has "also when that one's folder is gone" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+G -C "$WD/shop" worktree unlock "$W/second"; G -C "$WD/shop" worktree prune
+G -C "$WD/shop" worktree add -q -f "$W/second" used; rm -r "$W/second"
+has "worktree rm --branch of one checked out in a folder that is gone" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+eq "and the worktree is there" "$(ls -d "$W/used")" "$W/used"
+G -C "$WD/shop" worktree prune
+G -C "$WD/shop" worktree add -q --detach "$W/usb"; G -C "$WD/shop" worktree lock "$W/usb"; rm -r "$W/usb"
 G -C "$WD/shop" config branch.used.description words
-code "worktree rm --branch once it is free" 0 RW rm --branch used
+code "worktree rm --branch once it is free, with a locked worktree that is gone" 0 RW rm --branch used
 eq "leaves no settings or log of the branch" "$(G -C "$WD/shop" config --get-regexp '^branch[.]used' ; ls "$WD/shop/.git/logs/refs/heads" | grep -x used)" ""
+G -C "$WD/shop" worktree unlock "$W/usb"; G -C "$WD/shop" worktree prune
 # what changes while the command runs: a git that first does what is in git-hook, once
 REAL_GIT="$(command -v git)"
 cat >"$D/bin/git" <<EOF
@@ -1852,6 +1867,10 @@ G -C "$WD/shop" worktree add -q -b swap "$W/swap"
 hook rev-list "$AS -C '$W/swap' switch -qc swapped"
 has "a worktree that changes its branch meanwhile stays" "$(RW rm --branch swap 2>&1)" "another branch is checked out there now"
 eq "with both branches" "$(ls -d "$W/swap") $(G -C "$WD/shop" branch --list 'swap*' --format='%(refname:short)' | xargs)" "$W/swap swap swapped"
+G -C "$WD/shop" worktree add -q -b turn "$W/turn"
+hook check-ref-format "$AS -C '$W/turn' switch -qc turned"
+has "nor is one renamed that changes its branch meanwhile" "$(RW rename turn round 2>&1)" "another branch is checked out there now"
+eq "its folder and branches stay" "$(ls -d "$W/turn") $(G -C "$WD/shop" branch --list 'turn*' 'round' --format='%(refname:short)' | xargs)" "$W/turn turn turned"
 G -C "$WD/shop" worktree add -q --detach "$W/loose"
 hook rev-list "$AS -C '$W/loose' commit -q --allow-empty -m late"
 # the first count is taken before the commit is seen

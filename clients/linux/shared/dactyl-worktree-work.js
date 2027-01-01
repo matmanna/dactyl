@@ -1,12 +1,18 @@
 // renaming and deleting a worktree, with the sessions in it
 import { run, exec, spaces, panes, terminals, focused, setShared, readTextFile } from "herdr";
-import { START, NESTED, nestedIn, parseWorktrees, worktreeAt, sessionsIn, gitError } from "./dactyl-worktrees.js";
+import { START, nestedIn, gitPath, parseWorktrees, worktreeAt, sessionsIn, gitError } from "./dactyl-worktrees.js";
 import { git } from "./dactyl-git.js";
-import { onWindows, kindOf } from "./dactyl-host.js";
+import { onWindows, kindOf, listFolder } from "./dactyl-host.js";
 import { folderName } from "./dactyl-bar.js";
-import { within, samePath, joinPath, backslashed } from "./dactyl-paths.js";
+import { within, samePath, joinPath } from "./dactyl-paths.js";
 
-const listed = async (at) => parseWorktrees((await git(["worktree", "list", "--porcelain"], at)).stdout, onWindows(at.on));
+const listed = async (at) => markAway(parseWorktrees((await git(["worktree", "list", "--porcelain"], at)).stdout, onWindows(at.on)), at.on);
+
+// git does not say that a locked worktree's folder is gone, as on a drive that is not plugged in
+export async function markAway(worktrees, on) {
+  await Promise.all(worktrees.filter((w) => w.locked).map(async (w) => { w.away = await isFree(w.path, { on, timeout: 5000 }).catch(() => false); }));
+  return worktrees;
+}
 
 // space: the session whose menu asked, key: the key that chose it there
 export function openWorktrees(verb = "", space = null, key = null) {
@@ -38,16 +44,16 @@ export async function realFolder(cwd, on) {
   if (r?.code !== 0) return cwd;
   const [top, prefix] = r.stdout.split("\n");
   const path = prefix ? `${top}/${prefix.replace(/\/$/, "")}` : top;
-  return onWindows(on) ? backslashed(path) : path;
+  return gitPath(path, onWindows(on));
 }
 
 // the repository's worktrees and the one that holds the folder, or null outside a repository
 export async function worktreesOf(cwd, on) {
   if (!cwd) return null;
-  const r = await git(["worktree", "list", "--porcelain"], { cwd, on, timeout: 8000 });
+  const [r, real] = await Promise.all([git(["worktree", "list", "--porcelain"], { cwd, on, timeout: 8000 }), realFolder(cwd, on)]);
   if (r.code !== 0) return null;
-  const worktrees = parseWorktrees(r.stdout, onWindows(on));
-  return { worktrees, mine: worktreeAt(worktrees, await realFolder(cwd, on)) };
+  const worktrees = await markAway(parseWorktrees(r.stdout, onWindows(on)), on);
+  return { worktrees, mine: worktreeAt(worktrees, real) };
 }
 
 // commits that no other branch, tag or remote has, or null when git cannot tell
@@ -106,22 +112,32 @@ async function leave(worktree, sessions, at, cx) {
 
 const MOVED = "Another branch is checked out there now";
 
-// git branch -D also refuses a branch that another worktree is rebasing or bisecting
-async function inUse(branch, at) {
-  const others = (await listed(at)).filter((w) => !w.bare && !w.missing);
-  if (others.some((w) => w.branch === branch)) return true;
-  const files = ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"].flatMap((f) => ["--git-path", f]);
-  const said = await Promise.all(others.filter((w) => !w.branch).map(async (w) => {
-    const r = await git(["rev-parse", "--path-format=absolute", ...files], { ...at, cwd: w.path });
+// git branch -D also refuses a branch that another worktree is rebasing or bisecting, also when that one's folder is gone or has
+// another branch checked out by now. git's own folder tells for all of them
+export async function inUse({ path, branch }, worktrees, at) {
+  if (worktrees.some((w) => w.path !== path && w.branch === branch)) return true;
+  const ask = async (what, cwd) => {
+    const r = await git(["rev-parse", "--path-format=absolute", what], { ...at, cwd });
     if (r.code !== 0) throw new Error(gitError(r));
-    return Promise.all(r.stdout.split("\n").filter(Boolean).map((f) => readTextFile(f, { on: at.on })));
-  }));
-  return said.flat().some((name) => name?.trim().replace(/^refs\/heads\//, "") === branch);
+    return gitPath(r.stdout.replace(/\r?\n$/, ""), onWindows(at.on));
+  };
+  const own = worktrees.find((w) => w.path === path);
+  const [common, mine] = await Promise.all([ask("--git-common-dir", at.cwd), own && !own.missing ? ask("--git-dir", path) : null]);
+  const folders = [common];
+  if (worktrees.some((w) => !w.main)) {
+    const parent = joinPath(common, "worktrees");
+    const found = (await listFolder(parent, at.on)).filter((x) => x.dir).map((x) => joinPath(parent, x.name));
+    if (!found.length) throw new Error("Git's own folder cannot be read");
+    folders.push(...found.filter((x) => !mine || !samePath(x, mine)));
+  }
+  const files = folders.flatMap((folder) => ["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"].map((name) => joinPath(folder, name)));
+  const said = await Promise.all(files.map((file) => readTextFile(file, { on: at.on })));
+  return said.some((text) => text?.split(/\r?\n/).some((line) => line.replace(/^refs\/heads\//, "") === branch));
 }
 
 // git branch -D takes whatever the branch is at by then, commits nobody was asked about too
 async function deleteBranch(branch, commit, at) {
-  if (await inUse(branch, at)) throw new Error("it is in use in another worktree");
+  if (await inUse({ path: null, branch }, await listed(at), at)) throw new Error("it is in use in another worktree");
   const gone = await git(["update-ref", "-d", `refs/heads/${branch}`, commit], at);
   if (gone.code !== 0) throw new Error(gitError(gone));
   await git(["config", "--local", "--remove-section", `branch.${branch}`], at);
@@ -133,7 +149,9 @@ export async function removeWorktree({ path, main, machine, branch, withBranch }
   const worktree = all.find((w) => w.path === path);
   if (!worktree) throw new Error("Git does not list this worktree");
   if (worktree.branch !== branch) throw new Error(MOVED);
-  if (nestedIn(worktree, all)) throw new Error(NESTED);
+  const nested = nestedIn(worktree, all);
+  if (nested) throw new Error(nested);
+  if (withBranch && await inUse(worktree, all, at)) throw new Error(`Its branch ${branch} is in use in another worktree`);
   if (!branch && await onlyHere(worktree, at) !== 0) throw new Error("It has commits on no branch. Make a branch there first.");
   const inside = sessionsIn(all, path, spaces(), machine, panes());
   const windows = onWindows(machine);
@@ -167,7 +185,8 @@ export async function renameWorktree({ path, to, main, machine, branch, name }, 
   const worktree = all.find((w) => w.path === path);
   if (worktree?.branch !== branch) throw new Error(MOVED);
   // git would go on looking for that one in the old folder, and forget it at its next clean-up
-  if (to !== path && nestedIn(worktree, all)) throw new Error(NESTED);
+  const nested = to !== path && nestedIn(worktree, all);
+  if (nested) throw new Error(nested);
   const inside = sessionsIn(all, path, spaces(), machine, panes());
   const move = (from, into) => git(["worktree", "move", "--", from, into], at);
   if (to !== path) {

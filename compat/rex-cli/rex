@@ -954,7 +954,7 @@ def git(args, cwd=None, check=True):
     try:
         r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace")
     except FileNotFoundError:
-        raise Fail(FAILED, "rex: git not found")
+        raise Fail(FAILED, f"rex: there is no folder {cwd}" if cwd and not os.path.isdir(cwd) else "rex: git not found")
     if check and r.returncode != 0:
         raise Fail(FAILED, "rex: " + (r.stderr.strip() or "git failed"))
     return r
@@ -995,39 +995,50 @@ def in_worktree(trees, path):
     return lambda b: not b["rec"].get("machine") and owner((b["rec"].get("foreground") or {}).get("cwd") or b["rec"].get("cwd") or "") == path
 
 
-def holds_another(trees, tree):
+def check_holds_none(trees, tree):
     """git moves or deletes a worktree with whatever lies in the folders it ignores"""
-    return any(t is not tree and not t["missing"] and t["path"].startswith(tree["path"].rstrip("/") + "/") for t in trees)
-
-
-NESTED = "another worktree is inside its folder"
+    inside = [t for t in trees if t["path"].startswith(tree["path"].rstrip("/") + "/") and not t["missing"]]
+    # git does not say that a locked one's folder is gone, as on a drive that is not plugged in
+    if inside and all(t["locked"] and not os.path.lexists(t["path"]) for t in inside):
+        raise Fail(FAILED, "rex: a worktree inside its folder is locked, and that one's folder is not there")
+    if inside:
+        raise Fail(FAILED, "rex: another worktree is inside its folder")
 
 
 def used_elsewhere(trees, tree):
-    """git branch -D also refuses a branch that another worktree is rebasing or bisecting"""
+    """git branch -D also refuses a branch that another worktree is rebasing or bisecting, also when that one's folder is gone
+    or has another branch checked out by now. git's own folder tells for all of them"""
     branch = tree["branch"]
-    names = [x for f in ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START") for x in ("--git-path", f)]
-    for t in trees:
-        if t["path"] == tree["path"] or t["bare"] or t["missing"]:
-            continue
-        if t["branch"] == branch:
-            return True
-        if t["branch"]:
-            continue
-        for path in git(["rev-parse", "--path-format=absolute", *names], cwd=t["path"]).stdout.splitlines():
-            try:
-                with open(path, errors="replace") as f:
-                    if f.read().strip().removeprefix("refs/heads/") == branch:
-                        return True
-            except FileNotFoundError:
-                pass
+    if any(t["branch"] == branch for t in trees if t["path"] != tree["path"]):
+        return True
+    ask = lambda what, cwd: git(["rev-parse", "--path-format=absolute", what], cwd=cwd).stdout.removesuffix("\n")
+    common = ask("--git-common-dir", trees[0]["path"])
+    own = None if tree["missing"] else ask("--git-dir", tree["path"])
+    try:
+        folders = [common] + [e.path for e in os.scandir(os.path.join(common, "worktrees")) if e.is_dir() and e.path != own]
+        for folder in folders:
+            for name in ("rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"):
+                try:
+                    with open(os.path.join(folder, name), errors="replace") as f:
+                        if any(line.strip().removeprefix("refs/heads/") == branch for line in f):
+                            return True
+                except FileNotFoundError:
+                    pass
+    except OSError as e:
+        raise Fail(FAILED, f"rex: git's own folder cannot be read: {e.strerror}")
     return False
+
+
+def same_worktree(trees, tree):
+    now = next((t for t in trees if t["path"] == tree["path"]), None)
+    if not now or now["branch"] != tree["branch"]:
+        raise Fail(FAILED, "rex: another branch is checked out there now")
+    return now
 
 
 def check_removable(trees, tree, with_branch):
     main, branch = trees[0]["path"], tree["branch"]
-    if holds_another(trees, tree):
-        raise Fail(FAILED, "rex: " + NESTED)
+    check_holds_none(trees, tree)
     alone = commits_only_in(tree, main) if with_branch or not branch else 0
     if alone:
         count = f"{alone} commit" + ("" if alone == 1 else "s")
@@ -1122,9 +1133,7 @@ def cmd_worktree_rm(ctx, opts, pos, command):
     check_removable(trees, tree, opts.get("branch"))
     # an agent there can have gone on meanwhile
     trees = worktrees(ctx)
-    now = next((t for t in trees if t["path"] == tree["path"]), None)
-    if not now or now["branch"] != branch:
-        raise Fail(FAILED, "rex: another branch is checked out there now")
+    now = same_worktree(trees, tree)
     check_removable(trees, now, opts.get("branch"))
     git(["worktree", "remove", "--", now["path"]], cwd=main)
     if opts.get("branch"):
@@ -1143,21 +1152,33 @@ def cmd_worktree_rename(ctx, opts, pos, command):
     main, path, old = trees[0]["path"], tree["path"], tree["branch"]
     if git(["check-ref-format", "--branch", name], check=False).returncode != 0:
         raise Fail(USAGE, f'rex: "{name}" is not a branch name git takes')
-    why = ("that is the repository's main worktree" if tree["main"] else "that worktree has no branch" if not old
-           else "its folder is gone" if tree["missing"] else "that worktree is locked" if tree["locked"]
-           else "its branch is checked out in another worktree too" if sum(t["branch"] == old for t in trees) > 1 else None)
-    if why:
-        raise Fail(FAILED, "rex: " + why)
+
+    def check(trees, tree):
+        why = ("that is the repository's main worktree" if tree["main"] else "that worktree has no branch" if not old
+               else "its folder is gone" if tree["missing"] else "that worktree is locked" if tree["locked"]
+               else "its branch is checked out in another worktree too" if sum(t["branch"] == old for t in trees) > 1 else None)
+        if why:
+            raise Fail(FAILED, "rex: " + why)
+
+    check(trees, tree)
     # a folder named after its branch gets the new name, as in the window (dactyl-worktrees.js)
     to = os.path.join(os.path.dirname(path), name.replace("/", "-")) if os.path.basename(path) == old.replace("/", "-") else path
     if to != path and os.path.lexists(to):
         raise Fail(FAILED, "rex: there is already a folder at " + shown(to))
     # git would go on looking for that one in the old folder, and forget it at its next clean-up
-    if to != path and holds_another(trees, tree):
-        raise Fail(FAILED, "rex: " + NESTED)
+    if to != path:
+        check_holds_none(trees, tree)
     here = in_worktree(trees, path)
     held = [s for s in ctx.world.sessions if s["label"] == old and any(here(b) for b in s["blocks"])]
+    # an agent there can have gone on meanwhile
+    trees = worktrees(ctx)
+    now = same_worktree(trees, tree)
+    check(trees, now)
     if to != path:
+        check_holds_none(trees, now)
+        # git moves into a folder that is already there
+        if os.path.lexists(to):
+            raise Fail(FAILED, "rex: there is already a folder at " + shown(to))
         git(["worktree", "move", "--", path, to], cwd=main)
     done = git(["branch", "-m", "--", old, name], cwd=main, check=False)
     if done.returncode != 0:
