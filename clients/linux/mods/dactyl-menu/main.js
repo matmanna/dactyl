@@ -24,6 +24,15 @@ import { away, whyNotTab } from "./dactyl-pull.js";
 import { takers } from "./dactyl-into.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { aboveBar } from "./dactyl-status.js";
+import { renameRefusal, deleteRefusal, worktreeAt, titleOf } from "./dactyl-worktrees.js";
+import { openWorktrees, placeOf, worktreesOf, shownPlace, realFolder } from "./dactyl-worktree-work.js";
+import { Held } from "./dactyl-held.js";
+
+// how long the worktree rows wait for git before they open without it
+const PATIENCE = 400;
+// how long and how wide the last click is held back from what is behind the menu
+const AGAIN = 500;
+const GUARD = 24;
 
 // app.theme stores the theme for its half; appearance decides which half shows
 function setAppearance(value) {
@@ -47,6 +56,7 @@ export default class DactylMenu extends View {
     this.mode = "menu";
     this.groups = [];
     this.of = {};
+    this.keys = new Held();
     this.handle = cx.focus_handle();
     // the app draws its own box around a terminal's menu, which cannot open upwards
     if (boxed()) {
@@ -56,6 +66,7 @@ export default class DactylMenu extends View {
       });
       return;
     }
+    if (props()?.kind === "guard") { cx.timer.after(AGAIN, () => this.close()); return; }
     this.handle.focus();
     bindTabs(cx);
     cx.spawn(async (cx) => {
@@ -65,9 +76,69 @@ export default class DactylMenu extends View {
       } catch {}
       cx.notify();
     });
+    if (props()?.kind === "space") this.findWorktrees(cx);
     if (props()?.tab === "pane" || ["tab", "open"].includes(props()?.kind)) cx.spawn(async (cx) => {
       if (await loadBlocks()) cx.notify();
     });
+  }
+
+  // the window knows most branches already. git says the rest after the menu is drawn
+  findWorktrees(cx) {
+    const space = spaces().find((s) => s.id === props()?.target?.id);
+    if (!space) return;
+    const { cwd, branch } = placeOf(space);
+    this.repository = branch ? { worktrees: [], mine: null } : null;
+    this.reading = true;
+    cx.spawn(async (cx) => {
+      const found = await this.readWorktrees(space, cwd).catch(() => null);
+      this.reading = false;
+      if (this.inWorktrees) return;
+      const on = this.items()[this.at]?.label;
+      if (found) this.repository = found;
+      if (this.waiting) return this.showWorktrees(cx, true);
+      if (on) this.at = this.items().findIndex((it) => it.label === on);
+      cx.notify();
+    });
+  }
+
+  async readWorktrees(space, cwd) {
+    const shown = shownPlace();
+    const near = shown.machine === (space.machine ?? null);
+    const [found, at] = await Promise.all([worktreesOf(cwd, space.machine), near ? realFolder(shown.cwd, shown.machine) : null]);
+    if (!found?.mine) return found;
+    const here = near && worktreeAt(found.worktrees, at)?.path === found.mine.path;
+    const tabs = new Set(space.tabs.map((t) => t.id));
+    const used = new Set(panes().filter((p) => tabs.has(p.tab)).map((p) => worktreeAt(found.worktrees, p.cwd)?.path).filter(Boolean));
+    return { ...found, here, several: used.size > 1 };
+  }
+
+  // the rows stay as they open
+  showWorktrees(cx, now = false) {
+    if (this.inWorktrees || (this.waiting && !now)) return;
+    if (this.reading && !now) {
+      this.waiting = true;
+      cx.timer.after(PATIENCE, (cx) => this.showWorktrees(cx, true));
+      return;
+    }
+    this.inWorktrees = this.worktreeItems(props()?.target?.id);
+    this.at = 0;
+    this.spot.turn();
+    cx.notify();
+  }
+
+  worktreeItems(id) {
+    const { worktrees, mine, here, several } = this.repository;
+    const item = (label, command, verb) => ({ label, key: shortcut(`dactyl-topbar.${command}`), go: () => {
+      openWorktrees(verb, id, this.chosenBy);
+      if (!this.chosenBy) this.guard();
+    } });
+    const one = mine && !several;
+    return [
+      item("Open worktree", "worktrees", ""),
+      item("New worktree", "worktree_new", "new"),
+      ...(one && !renameRefusal(mine, worktrees) ? [item(`Rename worktree ${titleOf(mine)}`, "worktree_rename", "rename")] : []),
+      ...(one && !deleteRefusal(mine, worktrees, here) ? [item(`Delete worktree ${titleOf(mine)}`, "worktree_delete", "delete")] : []),
+    ];
   }
 
   close() {
@@ -221,6 +292,7 @@ export default class DactylMenu extends View {
         { label: "Delete group", sep: true, keep: true, go: (cx) => { this.mode = "delete"; this.spot.turn(); this.handle.focus(); this.stops = new Stops(cx, this.handle); } },
       ];
     }
+    if (this.inWorktrees) return this.inWorktrees;
     const space = spaces().find((s) => s.id === id);
     const local = space && !space.machine && !serverIdOf(space);
     const current = this.of[id];
@@ -239,17 +311,25 @@ export default class DactylMenu extends View {
       }, cx) });
       if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => regroup(d, id, null)) });
     }
+    if (this.repository) out.push({ label: "Worktrees...", sep: true, keep: true, go: (cx) => this.showWorktrees(cx) });
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
     return out;
   }
 
-  choose(i, cx) {
+  choose(i, cx, key = null) {
+    this.chosenBy = key;
     const it = this.items()[i];
     if (!it || this.saving) return;
     if (it.work) return this.save(cx, it.work);
     if (!it.keep) this.close();
     it.go(cx);
     cx.notify();
+  }
+
+  // a second click would close the list, or reach what is behind the menu
+  guard() {
+    const at = globalThis.window?.mouse_position?.();
+    if (at) openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: GUARD, height: GUARD, at: { x: at.x - GUARD / 2, y: at.y - GUARD / 2 }, props: { kind: "guard" } });
   }
 
   options(it) {
@@ -259,6 +339,7 @@ export default class DactylMenu extends View {
 
   render(cx) {
     if (boxed()) return div();
+    if (props()?.kind === "guard") return div().id("dactyl-menu-guard").size(GUARD).occlude();
     const t = onPopover(theme());
     const box = this.appear.on(v_flex().id("dactyl-menu")).track_focus(this.handle).w_full().min_h(0).p(5).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(12.8);
     const button = (id, label, action, strong) => dialogButton(t, id, label, { key: strong ? "Enter" : "Esc", strong, ring: this.stops?.at === Number(strong) }).on_click((e, cx) => { if (!this.spot.still()) action(e, cx); });
@@ -294,10 +375,11 @@ export default class DactylMenu extends View {
     const on = t.accent_foreground ?? "#FFFFFF";
     const labels = list.map((it) => it.label);
     const menu = onTab(box, (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; })
+      .on_key_up((e) => this.keys.up(e))
       .on_key_down((e, cx) => {
         const to = menuMove(e, labels, this.at);
         if (to !== null) this.at = to;
-        else if (e.key === "enter") this.choose(this.at, cx);
+        else if (e.key === "enter") { if (!this.keys.repeats("enter", e.is_held)) this.choose(this.at, cx, "enter"); }
         else if (e.key === "right" && list[this.at]?.options) this.options(list[this.at]);
         else if (e.key === "escape") this.close();
         else return;
