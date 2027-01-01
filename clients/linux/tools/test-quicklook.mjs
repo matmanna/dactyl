@@ -14,7 +14,7 @@ writeFileSync(join(out, "host.js"), `
 export const div = () => null, h_flex = div, v_flex = div;
 export class View {}
 export const revealed = [];
-export const ScrollHandle = { new: () => ({ scroll_to_item: (i) => revealed.push(i) }) };
+export const Scrollbar = {}, ScrollHandle = { new: () => ({ scroll_to_item: (i) => revealed.push(i) }) };
 export const at = { checking: true, space: null, ran: [], fail: false };
 export const readTextFile = async (path, o) => { at.ran.push(["read", path, o?.on ?? null]); return "text of " + path; };
 export const writeTextFile = async () => {};

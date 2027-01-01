@@ -78,6 +78,7 @@ for (const mod of readdirSync(mods)) {
   for (const file of readdirSync(`${mods}${mod}`).filter((f) => f.endsWith(".js"))) {
     const source = readFileSync(`${mods}${mod}/${file}`, "utf8");
     if (source.includes(".on_key_down(")) check(`${mod}/${file} takes tab`, /onTab\(|stops\.on\(|"shift-tab", "dactyl-block-previous"/.test(source));
+    if (source.includes(".on_key_down(")) check(`${mod}/${file} keeps back and forward from the window`, /onTab\(|stops\.on\(|covers\(/.test(source));
   }
 }
 finish();

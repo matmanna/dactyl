@@ -170,7 +170,7 @@ export default class DactylCoreSwitch extends View {
       const state = this.state(id);
       return h_flex().id(`cs-${id}`).w_full().px(10).py(8).gap(10).items_center().rounded(8)
         .when(i === this.at, (e) => e.bg(t.selected))
-        .when(usable, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.at = i; this.choose(id, cx); }))
+        .when(usable, (e) => e.hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.at = i; this.choose(id, cx); }))
         .child(div().flex_none().size(14).rounded_full().border_1().border_color(on ? t.accent : t.input).flex().items_center().justify_center()
           .when(on, (e) => e.child(div().size(6).rounded_full().bg(t.accent))))
         .child(v_flex().flex_1().min_w(0).gap(2)

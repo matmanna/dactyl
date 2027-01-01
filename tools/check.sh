@@ -29,6 +29,7 @@ mods() {
   node clients/linux/tools/test-desktop.mjs
   node clients/linux/tools/test-extras.mjs
   node clients/linux/tools/test-colors.mjs
+  node clients/linux/tools/test-field.mjs
   node clients/linux/tools/test-hold.mjs
   node clients/linux/tools/test-icons.mjs
   node --experimental-strip-types site/src/components/window-layout.test.mjs
@@ -48,6 +49,10 @@ mods() {
   node clients/linux/tools/test-shortcuts.mjs
   node clients/linux/tools/test-star.mjs
   node clients/linux/tools/test-switch.mjs
+  node clients/linux/tools/test-tabclick.mjs
+  node clients/linux/tools/test-tips.mjs
+  node clients/linux/tools/test-start.mjs
+  node clients/linux/tools/test-fit.mjs
   node clients/linux/tools/test-tabs.mjs
   node clients/linux/tools/test-winbuttons.mjs
   node clients/linux/tools/test-tabdrag.mjs
@@ -66,6 +71,7 @@ mods() {
   node clients/linux/tools/test-selection.mjs
   node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-own-theme.mjs
+  node clients/linux/tools/test-scrollbar.mjs
   node clients/linux/tools/test-palette-match.mjs
   node clients/linux/tools/test-themes.mjs
   node clients/linux/tools/test-window.mjs

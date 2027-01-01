@@ -108,7 +108,30 @@ if state="$(HERDR_APP_HOME="$DEMO_HOME" herdr-app status 2>/dev/null)"; then
   exit 0
 fi
 
+# the window reads its layout from here at start. one switched to later shows the old one first
+start_in_dactyl() {
+  local file="$DEMO_HOME/shared.json"
+  [ -s "$file" ] && [ -w "$file" ] && ! grep -q '"layout": *"dactyl' "$file" || return 0
+  python3 -I - "$file" <<'EOF' || true
+import json, os, shutil, sys
+path = os.path.realpath(sys.argv[1])
+try:
+    with open(path) as f:
+        data = json.load(f)
+    data["layout"] = "dactyl"
+except (ValueError, TypeError):
+    sys.exit()
+# two starts at once must not write the same file
+new = f"{path}.{os.getpid()}"
+with open(new, "w") as f:
+    json.dump(data, f)
+shutil.copymode(path, new)
+os.replace(new, path)
+EOF
+}
+
 use_groups_for_core
+start_in_dactyl
 echo "Starting Dactyl window from $DEMO_HOME on $CORE_KIND-core"
 start_window
 # a slow machine takes longer to answer than a fast one

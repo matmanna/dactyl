@@ -2,7 +2,7 @@
 import { keys, shared } from "herdr";
 
 const NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc", enter: "Enter", space: "Space" };
-const OURS = { "pane.close": "dactyl-topbar.close_pane", "tab.close": "dactyl-topbar.close_tab" };
+const OURS = { "window.close": "dactyl-topbar.close_window", "pane.close": "dactyl-topbar.close_pane", "tab.close": "dactyl-topbar.close_tab" };
 
 function press(chord) {
   const parts = chord.endsWith("-") ? [...chord.slice(0, -1).split("-").filter(Boolean), "-"] : chord.split("-");
@@ -31,6 +31,12 @@ export function boundChord(bindings, layout, command, args) {
   const wanted = new Set([value ? `${command}:${value}` : command, OURS[command]]);
   const found = [...bound].filter(([, action]) => wanted.has(action)).map(([chord]) => chord);
   return found.find((c) => c.startsWith("ctrl-shift-")) ?? found[0] ?? "";
+}
+
+// a button's tooltip: its name, and the key that does the same
+export function tip(name, command, args) {
+  const key = command && shortcut(command, args);
+  return key ? `${name} (${key})` : name;
 }
 
 export const shortcut = (command, args) => formatChord(boundChord(keys(), shared("layout"), command, args));

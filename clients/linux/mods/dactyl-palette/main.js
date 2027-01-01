@@ -1,10 +1,12 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, commands, keys, spaces, machines, panes, terminals, layout, layouts,
   layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
   notify, checking, agents, updates,
 } from "herdr";
+import { newField, field } from "./dactyl-field.js";
+import { ListBar } from "./dactyl-scrollbar.js";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
 import { eachOnce, folderName, paneLabel, pageState } from "./dactyl-bar.js";
@@ -31,12 +33,12 @@ import { FLOATS } from "./dactyl-float.js";
 import { UNDO } from "./dactyl-extra.js";
 import { listed, placeOf, loadList, setLayer, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
 import { plugins, loadPlugins } from "./dactyl-plugins.js";
+import { fitWidth, fitRows } from "./dactyl-fit.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
 const ROW_H = 32;
 const HEAD_H = 26;
-const LIST_H = SHOWN * ROW_H;
 const GROUPS = ["Recent", "Sessions", "Blocks", "Actions", "Machines", "Commands", "Look", MORE, IMPORTED, "Settings", "Mods"];
 const SCOPE_HINT = "> commands    @ sessions and tabs    # settings    : themes";
 const RECENT_MAX = 12;
@@ -555,6 +557,7 @@ export default class DactylPalette extends View {
   init(_props, cx) {
     this.appear = new Appear(cx);
     this.elastic = new Elastic(null);
+    this.bar = new ListBar();
     this.overlay = props()?.overlay;
     popupOpened("dactyl-palette", this.overlay);
     const start = shared("dactyl.palette.start");
@@ -565,7 +568,7 @@ export default class DactylPalette extends View {
     this.pick = null;
     this.rowsFor = null;
     this.index = buildIndex();
-    this.input = InputState.new({ placeholder: "Search commands, sessions and settings", value: this.query });
+    this.input = newField(cx, { placeholder: "Search commands, sessions and settings", value: this.query });
     if (this.query) this.input.set_selected_range({ start: this.query.length, end: this.query.length });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
     // shift or ctrl with enter asks for the row's options
@@ -679,6 +682,8 @@ export default class DactylPalette extends View {
   render() {
     const t = onPopover(theme());
     const rows = this.rows();
+    const shown = fitRows(SHOWN, ROW_H, 84);
+    const listH = shown * ROW_H;
     this.sel = Math.min(this.sel, Math.max(0, rows.length - 1));
     const tops = [];
     let y = 0;
@@ -688,19 +693,19 @@ export default class DactylPalette extends View {
       y += (head ? HEAD_H : 0) + ROW_H;
     });
     const total = y;
-    const fixed = total > LIST_H;
-    this.maxScroll = Math.max(0, total - LIST_H);
+    const fixed = total > listH;
+    this.maxScroll = Math.max(0, total - listH);
     const at = tops[this.sel];
     if (at) {
       const from = at.head ? at.title : at.row;
       if (from < this.scroll) this.scroll = from;
-      if (at.row + ROW_H > this.scroll + LIST_H) this.scroll = at.row + ROW_H - LIST_H;
+      if (at.row + ROW_H > this.scroll + listH) this.scroll = at.row + ROW_H - listH;
     }
     this.scroll = Math.max(0, Math.min(this.scroll, this.maxScroll));
     // rows are placed at their edges: stacked rounded heights drift from the model when zoomed
     const place = (el, start, end) =>
-      fixed ? el.absolute().left(0).right(0).top(start - this.scroll).bottom(LIST_H - (end - this.scroll)) : el.flex_none().h(end - start);
-    const visible = (start, end) => !fixed || (end > this.scroll && start < this.scroll + LIST_H);
+      fixed ? el.absolute().left(0).right(0).top(start - this.scroll).bottom(listH - (end - this.scroll)) : el.flex_none().h(end - start);
+    const visible = (start, end) => !fixed || (end > this.scroll && start < this.scroll + listH);
     const selectedBg = t.select ?? t.accent;
     const onSelected = t.accent_foreground ?? "#FFFFFF";
     const list = [];
@@ -716,7 +721,7 @@ export default class DactylPalette extends View {
       list.push(
         place(h_flex(), row, row + ROW_H).id(`dp-row-${i}`).mx(8).px(10).gap(8).items_center().rounded(8)
           .when(selected, (x) => x.bg(selectedBg))
-          .hover((h) => h.bg(selected ? selectedBg : t.hover)).cursor_pointer()
+          .hover((h) => h.bg(selected ? selectedBg : t.hover))
           .on_click((_e, cx) => this.runAt(i, cx))
           .when(Boolean(e.icon), (x) => x.child(tile(e.program, 22)))
           .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_hidden().whitespace_nowrap().text_size(13)
@@ -729,8 +734,13 @@ export default class DactylPalette extends View {
               .hover((h) => h.bg("#00000033")).on_click((ev, cx) => { cx.stop_propagation(); this.optionsAt(i); }).child("Options")))
       );
     });
+    const moveTo = (top) => {
+      this.scroll = Math.max(0, Math.min(top, this.maxScroll));
+      while (this.sel < rows.length - 1 && (tops[this.sel].head ? tops[this.sel].title : tops[this.sel].row) < this.scroll) this.sel++;
+      while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + listH) this.sel--;
+    };
     const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;
-    return onTab(this.appear.on(v_flex().id("dactyl-palette")), (by) => { if (rows.length) this.sel = (this.sel + by + rows.length) % rows.length; }).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(v_flex().id("dactyl-palette")), (by) => { if (rows.length) this.sel = (this.sel + by + rows.length) % rows.length; }).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -750,8 +760,8 @@ export default class DactylPalette extends View {
         if (!n) return;
         if (k === "down") this.sel = Math.min(this.sel + 1, n - 1);
         else if (k === "up") this.sel = Math.max(this.sel - 1, 0);
-        else if (k === "pagedown") this.sel = Math.min(this.sel + SHOWN, n - 1);
-        else if (k === "pageup") this.sel = Math.max(this.sel - SHOWN, 0);
+        else if (k === "pagedown") this.sel = Math.min(this.sel + shown, n - 1);
+        else if (k === "pageup") this.sel = Math.max(this.sel - shown, 0);
         else return;
         cx.stop_propagation();
         cx.notify();
@@ -759,7 +769,7 @@ export default class DactylPalette extends View {
       .child(
         h_flex().id("dp-head").h(48).px(16).gap(10).items_center().flex_none()
           .child(svg("mods/dactyl-palette/search.svg").size(16).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
+          .child(field(t, this.input, 15))
           .child(div().text_size(11).text_color(t.dim).child("Esc"))
       )
       .when(Boolean(under), (x) => x.child(
@@ -769,15 +779,15 @@ export default class DactylPalette extends View {
       .child(
         rows.length
           ? div().id("dp-rows").relative()
-              .when(fixed, (el) => el.h(LIST_H).overflow_hidden())
+              .when(fixed, (el) => el.h(listH).overflow_hidden())
               .on_scroll_wheel((e, cx) => {
-                this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, this.maxScroll));
-                while (this.sel < rows.length - 1 && (tops[this.sel].head ? tops[this.sel].title : tops[this.sel].row) < this.scroll) this.sel++;
-                while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + LIST_H) this.sel--;
-                this.elastic.push(e, { top: this.scroll, view: LIST_H, content: this.maxScroll + LIST_H }, cx);
+                moveTo(this.scroll - e.delta.y);
+                this.bar.wake(cx);
+                this.elastic.push(e, { top: this.scroll, view: listH, content: this.maxScroll + listH }, cx);
                 cx.notify();
               })
               .children(fixed ? this.elastic.rows([div().id("dp-pull").relative().size_full().children(list)]) : [v_flex().children(list)])
+              .when(fixed, (el) => el.child(this.bar.draw("dp-bar", t, { top: this.scroll, view: listH, content: total }, moveTo)))
           : div().px(16).py(12).text_size(13).text_color(t.dim).child("No matches")
       );
   }

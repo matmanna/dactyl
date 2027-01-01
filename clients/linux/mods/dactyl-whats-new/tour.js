@@ -3,6 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, theme, checking, settings } from "herdr";
 import { Appear, reduced } from "./dactyl-motion.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { bindTabs, onTab, tabKey } from "./dactyl-tabs.js";
@@ -110,7 +111,7 @@ export class Tour {
 
   row(t, page, i) {
     const on = i === this.at;
-    return div().id(`wn-row-${i}`).px(10).py(7).rounded(8).flex_none().cursor_pointer().text_size(13).line_height("18px")
+    return div().id(`wn-row-${i}`).px(10).py(7).rounded(8).flex_none().text_size(13).line_height("18px")
       .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
       .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
       .on_click((_e, cx) => this.go(cx, i)).child(page.label);
@@ -123,9 +124,9 @@ export class Tour {
       .child(v_flex().px(10).pt(6).pb(12).gap(2).flex_none()
         .child(div().text_size(15).font_medium().text_color(t.foreground).child("What's new"))
         .child(div().text_size(12).text_color(t.muted).child(this.version)))
-      .child(v_flex().id("wn-rows").flex_1().min_h(0).gap(2).overflow_y_scroll()
+      .child(scrollbar("wn-rows", v_flex().id("wn-rows").flex_1().min_h(0).gap(2).overflow_y_scroll()
         .children(rows.filter(([p]) => !p.older).map(([, el]) => el))
-        .when(older.length > 0, (e) => e.child(div().px(10).pt(14).pb(4).flex_none().text_size(12).text_color(t.dim).child("Earlier versions")).children(older)))
+        .when(older.length > 0, (e) => e.child(div().px(10).pt(14).pb(4).flex_none().text_size(12).text_color(t.dim).child("Earlier versions")).children(older)), true))
       .child(div().id("wn-all").px(10).py(6).flex_none().rounded(8).cursor_pointer().text_size(12).text_color(t.muted)
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => cx.open_url(RELEASES)).child("All releases"));
   }
@@ -144,13 +145,13 @@ export class Tour {
       .child(div().absolute().inset_0().when(Boolean(page.still), (e) => e.child(image(page.still).size_full().rounded(7))))
       .when(this.playing, (e) => e.child(div().absolute().inset_0().child(image(page.clip).size_full().rounded(7))))
       .when(!this.playing && Boolean(page.clip), (e) => e.child(div().id("wn-play").absolute().right(10).bottom(10).size(28).flex().items_center().justify_center()
-        .rounded(8).cursor_pointer().bg(t.popover).border(1).border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground))
+        .rounded(8).bg(t.popover).border(1).border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground))
         .tooltip("Play").on_click((_e, cx) => this.play(cx)).child(svg("mods/dactyl-whats-new/play.svg").size(14))));
   }
 
   // the setting that turns a change off or sets it up
   link(t, id, setting, key = "") {
-    return h_flex().w_full().child(h_flex().id(id).flex_none().max_w_full().gap(8).items_center().cursor_pointer().text_size(12).line_height("20px").text_color(t.muted)
+    return h_flex().w_full().child(h_flex().id(id).flex_none().max_w_full().gap(8).items_center().text_size(12).line_height("20px").text_color(t.muted)
       .hover((s) => s.text_color(t.foreground)).on_click(() => this.openSetting(setting))
       .child(div().min_w(0).underline().child(settingPath(setting))).when(Boolean(key), (e) => e.child(div().text_size(11).text_color(t.dim).child(key))));
   }
@@ -179,8 +180,8 @@ export class Tour {
     const done = this.at >= (this.last ?? 0);
     const empty = this.pages && !page;
     const body = v_flex().flex_1().min_w(0).h_full()
-      .child(this.elastic.attach(div().id(`wn-body-${this.at}`).flex_1().min_h(0).w_full().overflow_y_scroll().px(24).pt(24).pb(8))
-        .children(this.elastic.rows(page ? [this.page(t, page)] : empty ? [div().text_size(13).text_color(t.muted).child("No release notes in this copy")] : [])))
+      .child(scrollbar(`wn-body-${this.at}`, this.elastic.attach(div().id(`wn-body-${this.at}`).flex_1().min_h(0).w_full().overflow_y_scroll().px(24))
+        .children(this.elastic.rows(page ? [div().w_full().flex_none().pt(24).pb(8).child(this.page(t, page))] : empty ? [div().pt(24).text_size(13).text_color(t.muted).child("No release notes in this copy")] : [])), true))
       .child(h_flex().flex_none().px(16).py(12).gap(4).justify_end()
         .when(!done, (e) => e.child(dialogButton(t, "wn-close", "Close", { key: "Esc" }).on_click(() => this.close())))
         .when(Boolean(page), (e) => e.child(dialogButton(t, "wn-next", done ? "Done" : "Next", { key: "Enter", strong: true }).on_click((_e, cx) => this.next(cx)))));

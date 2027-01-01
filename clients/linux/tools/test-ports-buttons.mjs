@@ -9,7 +9,7 @@ const ran = [];
 let answer = () => ({ code: 0, stdout: '{"forwards":[]}', stderr: "" });
 globalThis.H = {
   shared: (k) => kept[k] ?? null, setShared: (k, v) => { kept[k] = v; },
-  layoutOptions: () => ({ reduce_motion: "on" }),
+  layoutOptions: () => ({ reduce_motion: "on" }), settings: () => ({}),
   spaces: () => [], panes: () => [], terminals: () => [], focused: () => null, props: () => ({}), checking: () => true,
   appHome: () => "/app", home: () => "/home/me", readTextFile: async (path) => (path.endsWith("/updater") ? "/share/clients/linux/setup/update.py" : null),
   hc: async () => ({ stdout: JSON.stringify({ machines: [{ name: "box", target: "me@box.example:2222" }, { name: "pi", target: "net:pi", network: true }, { name: "vm", via: "vm-shell" }] }) }),

@@ -1,8 +1,11 @@
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { theme, props, closeOverlay, pickFiles, appHome, readTextFile, settings, checking } from "herdr";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
+import { newField, field } from "./dactyl-field.js";
 import { onPopover, paletteOf } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { themeTitle } from "./dactyl-themes.js";
@@ -16,9 +19,6 @@ const WAIT_MS = 120;
 const MORE = 60;
 const NARROW = 600;
 const CLEAR = "#00000000";
-// an input moves on tab by itself and says nothing, so tab is bound here
-const CONTEXT = "DactylOwnTheme";
-const TABS = [["tab", "dactyl-own-theme-next"], ["shift-tab", "dactyl-own-theme-previous"]];
 
 export default class DactylOwnTheme extends View {
   init(_props, cx) {
@@ -46,11 +46,11 @@ export default class DactylOwnTheme extends View {
     this.asking = null;
     this.turn = 0;
     this.inputs = {};
-    this.input("filter", "Filter themes", (v, cx) => { this.query = v; this.tile = 0; this.most = MORE; this.elastic.handle.scroll_to_item(0); cx.notify(); });
-    this.input("name", "", (v) => { this.name = v; delete this.wrong.name; });
-    for (const f of FIELDS) this.input(f, "#", (v, cx) => { this.values[f] = v; this.edited(cx); });
+    this.input(cx, "filter", "Filter themes", (v, cx) => { this.query = v; this.tile = 0; this.most = MORE; this.elastic.handle.scroll_to_item(0); cx.notify(); });
+    this.input(cx, "name", "", (v) => { this.name = v; delete this.wrong.name; });
+    for (const f of FIELDS) this.input(cx, f, "#", (v, cx) => { this.values[f] = v; this.edited(cx); });
     if (checking()) return;
-    cx.bind_keys(TABS.flatMap(([keystroke, action]) => [{ keystroke, action, context: CONTEXT }, { keystroke, action, context: `${CONTEXT} > Input` }]));
+    bindTabs(cx);
     const { edit, view } = props() ?? {};
     cx.spawn(async (cx) => {
       try {
@@ -65,8 +65,8 @@ export default class DactylOwnTheme extends View {
     });
   }
 
-  input(id, placeholder, changed) {
-    const input = InputState.new({ placeholder });
+  input(cx, id, placeholder, changed) {
+    const input = newField(cx, { placeholder });
     let was = "";
     input.on("change", (_e, cx) => {
       const now = input.value();
@@ -366,7 +366,7 @@ export default class DactylOwnTheme extends View {
     const on = this.at === "views";
     return h_flex().id("ot-views").flex_none().px(16).gap(2).children(this.views().map(([id, label]) => {
       const now = id === this.view;
-      return div().id(`ot-view-${id}`).h(30).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(13)
+      return div().id(`ot-view-${id}`).h(30).px(10).flex().items_center().rounded(7).text_size(13)
         .border(1).border_color(on && now ? t.accent : CLEAR)
         .text_color(now ? t.foreground : t.muted).when(now, (e) => e.bg(t.selected).font_medium())
         .hover((s) => s.bg(now ? t.selected : t.hover).text_color(t.foreground))
@@ -376,7 +376,7 @@ export default class DactylOwnTheme extends View {
   }
 
   button(t, id, label, press, bad = false) {
-    return div().id(`ot-${id}`).h(30).px(10).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(13)
+    return div().id(`ot-${id}`).h(30).px(10).flex().flex_none().items_center().rounded(7).text_size(13)
       .text_color(bad ? t.failed ?? t.blocked : t.foreground).border(1).border_color(this.at === id ? t.accent : t.border)
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => press(cx)).child(label);
   }
@@ -384,7 +384,7 @@ export default class DactylOwnTheme extends View {
   box(t, id, wide, wrong) {
     return h_flex().h(30).px(8).items_center().rounded(7).border(1).border_color(wrong ? t.failed ?? t.blocked : this.at === id ? t.accent : t.input ?? t.border)
       .when(Boolean(wide), (e) => e.w(wide).flex_none()).when(!wide, (e) => e.flex_1().min_w(0))
-      .child(Input.new(this.inputs[id]).flex_1().h_full().text_size(13).text_color(t.foreground));
+      .child(field(t, this.inputs[id]));
   }
 
   fromGhostty(t) {
@@ -402,16 +402,16 @@ export default class DactylOwnTheme extends View {
       return h_flex().id(`ot-line-${line.from}`).flex_none().px(16).gap(GAP).children(line.items.map((item, n) => {
         const at = line.from + n;
         const chosen = at === this.tile && (this.at === "grid" || (this.at === "filter" && Boolean(this.query.trim())));
-        return v_flex().id(`ot-tile-${item.id}`).w(tile).flex_none().p(3).gap(4).items_center().rounded(8).cursor_pointer()
+        return v_flex().id(`ot-tile-${item.id}`).w(tile).flex_none().p(3).gap(4).items_center().rounded(8)
           .border(1).border_color(chosen ? t.accent : CLEAR).when(chosen, (e) => e.bg(t.hover)).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.add(cx, { from: item.id }))
           .child(themePicture(item.colors, t.border))
           .child(div().w_full().truncate().text_center().text_size(11).text_color(chosen ? t.foreground : t.muted).child(this.busy === item.id ? "Adding" : item.name));
       }));
     });
-    const list = this.elastic.attach(v_flex().id("ot-ghostty").flex_1().min_h(0).w_full().pb(16).overflow_y_scroll())
-      .children(lines.length ? this.elastic.rows(lines) : [div().px(24).py(8).text_size(13).text_color(t.muted).child("No matching themes")]);
-    return [tools, v_flex().id("ot-list").flex_1().min_h(0).w_full().on_scroll_wheel((_e, cx) => this.grow(cx)).child(list)];
+    const list = this.elastic.attach(v_flex().id("ot-ghostty").flex_1().min_h(0).w_full().overflow_y_scroll())
+      .children(lines.length ? this.elastic.rows([...lines, div().h(16).flex_none()]) : [div().px(24).py(8).text_size(13).text_color(t.muted).child("No matching themes")]);
+    return [tools, v_flex().id("ot-list").flex_1().min_h(0).w_full().on_scroll_wheel((_e, cx) => this.grow(cx)).child(scrollbar("ot-ghostty", list, true))];
   }
 
   // more tiles are drawn as the end comes near
@@ -487,11 +487,11 @@ export default class DactylOwnTheme extends View {
       ...this.terminalColors(t),
     ];
     const notes = faint.length ? `Hard to read on this background: ${faint.map(colorName).join(", ")}` : "";
-    const fields = this.elastic.attach(v_flex().id("ot-colors").min_h(0).pl(20).pr(12).pb(12).gap(6).overflow_y_scroll()).children(this.elastic.rows(rows));
+    const fields = this.elastic.attach(v_flex().id("ot-colors").flex_1().min_h(0).pl(20).pr(12).gap(6).overflow_y_scroll()).children(this.elastic.rows([...rows, div().h(6).flex_none()]));
     const side = v_flex().flex_none().gap(8).child(this.sample(narrow)).when(Boolean(notes), (e) => e.child(div().id("ot-faint").text_size(12).text_color(t.muted).child(notes)));
     const body = narrow
-      ? v_flex().flex_1().min_h(0).gap(12).child(side.px(20)).child(fields.flex_1())
-      : h_flex().flex_1().min_h(0).items_start().child(fields.w(400).flex_none().h_full()).child(side.flex_1().min_w(0).pl(8).pr(20));
+      ? v_flex().flex_1().min_h(0).gap(12).child(side.px(20)).child(scrollbar("ot-colors", fields, true))
+      : h_flex().flex_1().min_h(0).items_start().child(scrollbar("ot-colors", fields).w(400).flex_none().h_full()).child(side.flex_1().min_w(0).pl(8).pr(20));
     const foot = h_flex().id("ot-foot").flex_none().px(20).py(12).gap(4).justify_end().border_t(1).border_color(t.border)
       .child(dialogButton(t, "ot-cancel", "Cancel", { key: "Esc" }).border(1).border_color(this.at === "cancel" ? t.accent : CLEAR).on_click((_e, cx) => this.leave(cx)))
       .child(dialogButton(t, "ot-save", this.busy === "save" ? "Saving" : "Save", { key: "Enter", strong: true }).border(1).border_color(this.at === "save" ? t.accent : CLEAR)
@@ -509,14 +509,13 @@ export default class DactylOwnTheme extends View {
         .child(this.button(t, `row-${i}-0`, asking ? "Keep" : "Edit", (cx) => { this.at = `row-${i}-0`; this.press(cx, item.name, 0); }))
         .child(this.button(t, `row-${i}-1`, this.busy === item.name ? "Removing" : "Remove", (cx) => { this.at = `row-${i}-1`; this.press(cx, item.name, 1); }, asking));
     });
-    return [this.elastic.attach(v_flex().id("ot-mine").flex_1().min_h(0).w_full().pb(12).gap(2).overflow_y_scroll()).children(this.elastic.rows(rows))];
+    return [scrollbar("ot-mine", this.elastic.attach(v_flex().id("ot-mine").flex_1().min_h(0).w_full().gap(2).overflow_y_scroll()).children(this.elastic.rows([...rows, div().h(10).flex_none()])), true)];
   }
 
   render() {
     const t = onPopover(theme());
     const narrow = Boolean(this.wide) && this.wide < NARROW;
     const body = this.view === "ghostty" ? this.fromGhostty(t) : this.view === "colors" ? this.colors(t, narrow) : this.view === "mine" ? this.yours(t) : [];
-    const turn = (by) => (_e, cx) => { if (this.view) { this.step(by); cx.notify(); } };
     const card = this.appear.on(v_flex().id("ot-card")).w(760).h(580).max_w_full().max_h_full().bg(t.popover).rounded(12).border(1).border_color(t.border).shadow_xl().overflow_hidden()
       .on_mouse_down_out(() => { if (!this.busy && !(this.view === "colors" && this.dirty)) this.close(); })
       .on_size_change((size, cx) => {
@@ -525,14 +524,13 @@ export default class DactylOwnTheme extends View {
       })
       .child(h_flex().flex_none().pl(20).pr(12).pt(12).pb(8).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(16).font_semibold().text_color(t.foreground).child(this.editing ? `Edit ${themeTitle(this.editing)}` : "Add a theme"))
-        .child(div().id("ot-close").flex_none().h(28).px(8).flex().items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.muted)
+        .child(div().id("ot-close").flex_none().h(28).px(8).flex().items_center().rounded(7).text_size(12).text_color(t.muted)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close()).child("Esc")))
       .when(!this.editing && Boolean(this.view), (e) => e.child(this.segments(t)))
       .child(div().h(12).flex_none())
       .children(body)
       .when(Boolean(this.error), (e) => e.child(div().id("ot-error").flex_none().px(20).py(10).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)));
-    return div().id("dactyl-own-theme").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle)
-      .key_context(CONTEXT).on_action(TABS[0][1], turn(1)).on_action(TABS[1][1], turn(-1))
+    return onTab(div().id("dactyl-own-theme"), (by) => { if (this.view) this.step(by); }).size_full().flex().items_center().justify_center().p(16).track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(card);
   }

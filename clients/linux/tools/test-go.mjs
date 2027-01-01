@@ -19,7 +19,7 @@ writeFileSync(join(mod, "host.js"), `
 import { spawnSync } from "node:child_process";
 export const div = () => null, h_flex = div, v_flex = div, svg = div;
 export class View {}
-export const Input = {}, InputState = {};
+export const Input = {}, InputState = {}, Popup = {};
 export const calls = [];
 export const exec = async (command, args, { cwd, on } = {}) => {
   const r = spawnSync(command, args, { cwd, encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, GIT_CEILING_DIRECTORIES: ${JSON.stringify(out)} } });
@@ -29,7 +29,7 @@ export const exec = async (command, args, { cwd, on } = {}) => {
 };
 export const theme = () => ({}), home = () => "/h", readTextFile = async () => null, settings = () => ({}), focused = () => null, checking = () => true;
 export const panes = () => [], spaces = () => [], machines = () => [], closeOverlay = () => {}, props = () => ({}), hc = async () => {}, notify = () => {};
-export const layoutOptions = () => ({ reduce_motion: "on" }), shared = () => null, setShared = () => {}, window = () => null, layout = {}, run = () => {};
+export const layoutOptions = () => ({ reduce_motion: "on" }), shared = () => null, setShared = () => {}, window = () => null, keys = {}, layout = {}, run = () => {};
 `);
 
 const Go = (await import(join(mod, "main.js"))).default;

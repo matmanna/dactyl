@@ -5,6 +5,7 @@ import { window, layout, shared, setShared, exec, run, checking } from "herdr";
 import { onWindows } from "./dactyl-host.js";
 import { behind, repeat } from "./dactyl-repeat.js";
 import { askClose } from "./dactyl-close.js";
+import { tip } from "./dactyl-shortcut.js";
 
 const KEY = "dactyl.window.buttons";
 const USUAL = { left: [], right: ["minimize", "maximize", "close"] };
@@ -49,16 +50,20 @@ export const pill = (el, t) => glass() ? el.bg(t.raised).border(1).border_color(
 
 const icon = (name) => (name === "minimize" ? "minus" : name === "close" ? "x" : window()?.maximized ? "restore" : "square");
 
+const title = (name) => (name === "minimize" ? "Minimize" : name === "close" ? tip("Close", "window.close") : window()?.maximized ? "Restore" : "Maximize");
+
+export const buttonsAt = (side) => (!window()?.buttons || window()?.platform === "macos" ? [] : (shared(KEY) ?? USUAL)[side] ?? []);
+
 // null when there are none to draw on this side
 export function windowButtons(t, side) {
-  if (!window()?.buttons || window()?.platform === "macos") return null;
-  const names = (shared(KEY) ?? USUAL)[side] ?? [];
+  const names = buttonsAt(side);
   if (!names.length) return null;
   return h_flex().id(`tb-win-${side}`).gap(4).items_center().children(names.map((name) =>
     pill(div().id(`tb-${name}`).size(26).flex_none().flex().items_center().justify_center(), t)
       .text_color(t.muted)
       .hover((s) => s.bg(name === "close" ? t.failed : t.hover).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
+      .tooltip(title(name))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => (name === "close" ? askClose("window.close") : run(`window.${name}`)))
       .child(svg(`mods/dactyl-topbar/${icon(name)}.svg`).size(14))));

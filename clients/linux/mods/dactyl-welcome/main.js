@@ -2,11 +2,13 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions, notify } from "herdr";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { reduced } from "./dactyl-motion.js";
 import { bindTabs, onTab, ringed } from "./dactyl-tabs.js";
 import { wear } from "./dactyl-wear.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { dialogButton } from "./dactyl-button.js";
+import { fitHeight } from "./dactyl-fit.js";
 
 // with reduce motion the card and the mascot are simply where they end up
 const ease = (el, prop, duration) => (reduced() ? el : el.transition(prop, { duration, easing: "ease-in-out" }));
@@ -235,7 +237,7 @@ export default class DactylWelcome extends View {
   }
 
   tile(t, id, label, on, picture, choose, i) {
-    return give(v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().cursor_pointer().on_click((_e, cx) => choose(cx))
+    return give(v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().on_click((_e, cx) => choose(cx))
       .relative().top(this.kicked === i ? -8 : 0), "top", { response: 300, damping: 0.45 })
       .child(div().w_full().h(56).rounded(8).border(2).border_color(on ? t.accent : t.border).overflow_hidden().child(picture))
       .child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(label));
@@ -257,7 +259,7 @@ export default class DactylWelcome extends View {
     const wash = /^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? `${t.foreground.slice(0, 7)}1A` : t.selected;
     return h_flex().flex_none().p(2).gap(2).rounded(9).border(1).border_color(ROWS[this.row] === key ? t.select ?? t.accent : t.border)
       .children(list.map(([value, label]) =>
-        div().id(`welcome-${key}-${value}`).h(24).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12)
+        div().id(`welcome-${key}-${value}`).h(24).px(10).flex().items_center().rounded(7).text_size(12)
           .text_color(value === now ? t.foreground : t.muted)
           .when(value === now, (e) => e.bg(wash).font_medium())
           .hover((h) => h.text_color(t.foreground))
@@ -268,6 +270,10 @@ export default class DactylWelcome extends View {
     return h_flex().w_full().h(32).items_center()
       .child(div().flex_1().text_color(t.foreground).child(title))
       .child(this.segments(t, key, list, now));
+  }
+
+  staged() {
+    return fitHeight(400) === 400;
   }
 
   sheet(t, v) {
@@ -287,9 +293,9 @@ export default class DactylWelcome extends View {
         .child(this.option(t, "Panes", "pane_gaps", GAPS, v.gaps === "off" ? "off" : "8")));
     return v_flex().w_full().max_h_full().px(24).pt(8).pb(16).gap(16).rounded(12).bg(t.popover).text_size(13).border(1).border_color(t.border)
       .child(v_flex().items_center().gap(6).flex_none()
-        .child(div().size(STAGE).flex_none())
+        .when(this.staged(), (e) => e.child(div().size(STAGE).flex_none()))
         .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Make yourself at home")))
-      .child(this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).pt(10).children(this.elastic.rows([rows])))
+      .child(scrollbar("welcome-rows", this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).children(this.elastic.rows([rows.pt(10)])), true))
       .child(h_flex().justify_center().flex_none().child(start));
   }
 
@@ -304,7 +310,7 @@ export default class DactylWelcome extends View {
       .opacity(this.shown ? 1 : 0), "opacity", 180)
       .child(this.sheet(theme(), v))
       .child(old)
-      .child(h_flex().id("welcome-mascot").absolute().top(9).left(0).right(0).justify_center().child(this.mascot()));
+      .when(this.staged(), (e) => e.child(h_flex().id("welcome-mascot").absolute().top(9).left(0).right(0).justify_center().child(this.mascot())));
     const veil = ease(div().id("welcome-veil").absolute().inset_0().bg(chrome.length > 7 ? "#00000000" : chrome)
       .opacity(this.veil ? 1 : 0), "opacity", this.veil ? DIP : DISSOLVE)
       .child(div().absolute().inset_0().bg("#000000").opacity(chrome.length > 7 ? 0 : SCRIM));

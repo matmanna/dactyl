@@ -33,7 +33,7 @@ export class Offer {
     return this.appear.on(v_flex().id("whats-new-offer")).w(CARD.width).rounded(12).bg(t.popover).border(1).border_color(t.border).overflow_hidden()
       // a press that gets through would drag the card
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .when(Boolean(picture), (e) => e.child(div().id("whats-new-picture").w_full().h(Math.round((CARD.width - 2) * 9 / 16)).flex_none().cursor_pointer()
+      .when(Boolean(picture), (e) => e.child(div().id("whats-new-picture").w_full().h(Math.round((CARD.width - 2) * 9 / 16)).flex_none()
         .border_b(1).border_color(t.border).on_click(() => this.answer(true)).child(image(picture).size_full().rounded_t(11))))
       .child(v_flex().p(12).gap(12)
         .child(v_flex().px(2).gap(4)
