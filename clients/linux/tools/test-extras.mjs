@@ -227,6 +227,8 @@ const errorLines = (status) => sections({ status, versions: [], core: [], log: [
 eq("none is said only when the window answered", [errorLines('{"errors":[]}'), errorLines("connection refused"), errorLines("")],
   [["None"], ["Could not read the window's status"], ["Could not read the window's status"]]);
 eq("sections are in order", sections({ status: '{"errors":[]}', versions: ["v"], core: ["c"], log: ["l"] }).map((s) => s.title), ["Errors", "Versions", "Core", "Window", "Log"]);
+eq("draws that did not finish are listed when there were any", sections({ status: "", versions: [], core: [], log: [], cuts: { DactylTopbar: { times: 3, at: new Date(2026, 0, 2, 9, 5, 7).getTime() } } })[1],
+  { title: "Unfinished draws", lines: ["Top bar: 3, last at 09:05:07"] });
 
 // files
 const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");

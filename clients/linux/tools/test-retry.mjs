@@ -69,6 +69,7 @@ never.show();
 await turn();
 await pass(60000);
 check("and not for ever", never.drawn.length === 11);
+check("each cut is counted, with the time of the last", globalThis.dactylCuts.Object.times === 13 && globalThis.dactylCuts.Object.at > clock.now - 60000);
 
 // a cut comes after 50 ms, and with 54 terminals one read of these takes up to 1.4 ms
 const { draw } = await import("./drawn.mjs");
