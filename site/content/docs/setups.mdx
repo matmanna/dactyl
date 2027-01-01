@@ -48,19 +48,52 @@ what works
 
 what does not
 
-- your Herdr sessions are not in it. a script [makes them again as empty shells](#bring-your-herdr-sessions-over)
+- your Herdr sessions are not in it. you can [copy them as empty shells](#bring-your-herdr-or-rex-setup-over)
 - to see herdr-core's own terminals in this window, close it and run `DACTYL_CORE_KIND=herdr ~/.local/bin/dactyl-app`
 
-### bring your Herdr sessions over
+### bring your Herdr or Rex setup over
 
-a script makes the Herdr spaces of this computer again as empty shells, with the same names, tabs and splits. running programs stay where they are. for the one-line install, with the Dactyl window open:
+when Dactyl finds a Herdr, Rex or Ghostty setup with something it does not have yet, settings > about has a row for it, such as `Copy from Herdr`. choose what to copy. on linux and macos.
+
+| | Herdr's window | Herdr in the terminal | Rex | Ghostty |
+| --- | --- | --- | --- | --- |
+| sessions, tabs and splits | as empty shells | as empty shells | still running, or as empty shells | <S v="no" /> |
+| sidebar groups | <S v="yes" /> | <S v="no" /> | <S v="no" /> | <S v="no" /> |
+| theme | <S v="yes" /> | catppuccin, gruvbox and rose pine | the colors of its terminals | <S v="yes" /> |
+| font | <S v="yes" /> | <S v="no" /> | <S v="no" /> | <S v="yes" /> |
+| shortcuts | the ones you changed | <S v="no" /> | read from `init.lua` | <S v="no" /> |
+| ssh machines | <S v="yes" /> | <S v="yes" /> | the ones in `init.lua` | <S v="no" /> |
+| plugins | <S v="no" /> | <S v="no" /> | <S v="yes" /> | <S v="no" /> |
+
+- nothing is written to the files of Herdr, Rex or Ghostty
+- what you already set in Dactyl is kept, apart from the theme. a copy of each changed file goes to `~/.herdr-app-dactyl/dactyl/backups`
+  - to undo a copy: close the window and copy what is in that folder's newest subfolder over `~/.herdr-app-dactyl`
+- empty shells: every pane of a tab opens in the folder of the tab's first pane, since a split cannot be given a folder of its own. running programs stay where they are
+- Rex's sessions can be copied while Rex runs on this computer
+  - still running: Dactyl connects to the Rex server and shows its panes. closing one in Dactyl ends it in Rex
+- Rex's colors: only while its terminals have been given some by a Rex app
+- shortcuts: a key that Dactyl uses for something else is left out, and so is one for a Herdr panel
+- machines: a Herdr machine needs dactyl-core on it first. `Add a machine over SSH` asks before copying it there
+- Rex's `~/.config/rex/init.lua` is read as it is, with its keys, actions and plugins, while there is no `~/.config/dactyl/init.lua`. plugins that it does not load can be copied, and [run with your full access](/plugins)
+
+the same from a terminal, for the one-line install. sessions and themes need the Dactyl window open:
 
 ```sh
-python3 ~/.local/share/dactyl/client/clients/linux/setup/migrate-to-dactyl-core.py --notes notes.md
+cd ~/.local/share/dactyl/client/clients/linux/setup
+python3 bring-over.py find
+python3 bring-over.py apply herdr.sessions herdr.keys --dry-run
 ```
 
-- from a package the script is under `/usr/share/dactyl/client/`, and with nix under `share/dactyl/client/` in the package's own folder in `/nix/store`
-- every pane of a tab opens in the folder of the tab's first pane, since a split cannot be given a folder of its own
+- without `--dry-run` it copies. running it again skips what is there
+- `rex.sessions` shows Rex's sessions still running, `rex.sessions:copy` makes empty shells
+- from a package the folder is under `/usr/share/dactyl/client/`, and with nix under `share/dactyl/client/` in the package's own folder in `/nix/store`
+
+for Herdr's window there is also an older script, with a record of what ran in each pane:
+
+```sh
+python3 migrate-to-dactyl-core.py --notes notes.md
+```
+
 - `notes.md` records the folder of each pane and what ran in it, leaving out command lines that look like they hold a secret
 - `--scrollback` also prints each original terminal's history into its new pane
 
