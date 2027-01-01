@@ -35,6 +35,8 @@ class World:
 
     def __init__(self, far):
         self.sessions, self.blocks = [], []
+        # the window's own document, with its mod panes, is dactyl-core's alone
+        self.doc_spaces, self.doc_tabs = {}, {}
         views = far.rx.views_of(far.ctl)
         # a tab that another rex server shows is a block in no window here, and only this call lists it
         loose = far.ctl.call_all("session.list_blocks", [{"session_id": sid} for sid in views])

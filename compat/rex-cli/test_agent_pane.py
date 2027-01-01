@@ -170,6 +170,9 @@ def send_tests():
     check("also from another tab", other.typed(), pasted("from another tab"))
     ok("send-to-agent", "-b", agent.id, "by name", env=me)
     check("a pane can be named", agent.typed(), pasted("by name"))
+    window_calls()
+    ok("send-to-agent", "--focus=false", "-b", agent.id, "stay", env=me)
+    check("the focus can stay where it is", (agent.typed(), window_calls()), (pasted("stay"), []))
 
     alone = Pane("page", "new", "two")
     code, out, err = cli("send-to-agent", "x", env=alone.as_caller())

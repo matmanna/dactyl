@@ -126,8 +126,20 @@ export async function startBlock(block, where = {}, options = undefined) {
   try {
     const r = await dactyl(printArgs(block, options), { timeout: 30000 });
     if (r.code !== 0) return lastLine(r);
+    const made = JSON.parse(r.stdout);
+    if (made.mod) {
+      const shown = panes().find((p) => made.open?.includes(p.pane) && to.space?.tabs.some((t) => t.id === p.tab));
+      if (shown) {
+        run("pane.focus", { pane: shown.pane });
+        return null;
+      }
+      const command = placeCommand(where.place ?? "right", { mod: made.mod, props: made.props }, to);
+      if (!command) return "Open a session first.";
+      run(...command);
+      return null;
+    }
     setShared(STARTING, { title: block.title, at: Date.now(), before: panes().map((p) => p.terminal) });
-    run(...placeCommand(where.place ?? "right", JSON.parse(r.stdout).argv, to));
+    run(...placeCommand(where.place ?? "right", made.argv, to));
   } catch (e) {
     return String(e?.message ?? e);
   }

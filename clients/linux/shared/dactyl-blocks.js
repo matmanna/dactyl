@@ -110,9 +110,11 @@ export function targetFor(panes, spaces, { pane: wanted, space: inSpace } = {}) 
   return { space, pane: asked ?? mine.find((p) => p.focused) ?? mine[0] ?? null };
 }
 
-// the window starts the terminal itself, so it never has to take in a layout written by someone else
-export function placeCommand(place, argv, { space, pane }) {
-  if (!space) return ["space.new", { argv }];
-  if (place === "tab" || !pane) return ["tab.new", { space: space.id, argv }];
-  return ["pane.split", { direction: place, pane: pane.pane, argv }];
+// the window starts the terminal itself, so it never has to take in a layout written by someone else.
+// what: the program's argv, or { mod, props } for a block file, which needs a session to stand in
+export function placeCommand(place, asked, { space, pane }) {
+  const what = Array.isArray(asked) ? { argv: asked } : asked;
+  if (!space) return what.argv ? ["space.new", what] : null;
+  if (place === "tab" || !pane) return ["tab.new", { space: space.id, ...what }];
+  return ["pane.split", { direction: place, pane: pane.pane, ...what }];
 }

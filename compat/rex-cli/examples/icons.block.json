@@ -1,0 +1,79 @@
+{
+  "title": "Icon review",
+  "about": "Pictures to approve or reject",
+  "parts": [
+    {
+      "part": "row",
+      "parts": [
+        { "part": "picture", "of": "icons", "height": 190 },
+        {
+          "part": "column",
+          "parts": [
+            {
+              "part": "text",
+              "of": "icons",
+              "size": "title",
+              "text": "{name}"
+            },
+            {
+              "part": "text",
+              "of": "icons",
+              "size": "small",
+              "text": "{file}\n{state}\n{note}"
+            },
+            {
+              "part": "row",
+              "parts": [
+                {
+                  "part": "button",
+                  "label": "Approve",
+                  "key": "a",
+                  "strong": true,
+                  "mark": { "in": "icons", "as": "approved" }
+                },
+                {
+                  "part": "button",
+                  "label": "Reject",
+                  "key": "r",
+                  "mark": { "in": "icons", "as": "rejected" }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "part": "grid",
+      "id": "icons",
+      "filter": true,
+      "size": 92,
+      "states": [
+        { "id": "approved", "label": "Approved", "tone": "good" },
+        { "id": "rejected", "label": "Rejected", "tone": "bad" }
+      ],
+      "items": [
+        { "name": "Harbor", "file": "icons/harbor.svg", "note": "crane and quay", "state": "approved" },
+        { "name": "Lantern", "file": "icons/lantern.svg", "note": "handle is a little thin" },
+        { "name": "Orchard", "file": "icons/orchard.svg" },
+        { "name": "Ferry", "file": "icons/ferry.svg", "note": "side view" },
+        { "name": "Quarry", "file": "icons/quarry.svg" },
+        { "name": "Signal", "file": "icons/signal.svg", "note": "reads well at 16 px" },
+        { "name": "Ledger", "file": "icons/ledger.svg" },
+        { "name": "Compass", "file": "icons/compass.svg" },
+        { "name": "Kettle", "file": "icons/kettle.svg" },
+        { "name": "Ridge", "file": "icons/ridge.svg" }
+      ]
+    }
+  ],
+  "foot": [
+    {
+      "part": "button",
+      "label": "Send rejected to the agent",
+      "key": "s",
+      "send": {
+        "text": "Draw these icons again, then save the block file so that they show:\n{icons:rejected}"
+      }
+    }
+  ]
+}

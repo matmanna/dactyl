@@ -1,0 +1,497 @@
+[
+ {
+  "name": "defaults",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "ticks": true,
+     "items": [
+      {
+       "id": "a",
+       "text": "First"
+      },
+      {
+       "id": "b",
+       "text": "Second",
+       "ticked": true
+      },
+      {
+       "id": "c",
+       "text": "Old",
+       "done": true
+      },
+      {
+       "id": "d",
+       "text": "Third"
+      }
+     ]
+    },
+    {
+     "part": "row",
+     "parts": [
+      {
+       "part": "field",
+       "id": "f",
+       "text": "as it was",
+       "label": "Note"
+      },
+      {
+       "part": "check",
+       "id": "k",
+       "on": true,
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "states": [
+      {
+       "id": "yes",
+       "label": "Yes"
+      },
+      {
+       "id": "no"
+      }
+     ],
+     "items": [
+      {
+       "id": "x",
+       "name": "X",
+       "file": "x.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "y",
+       "name": "Y",
+       "file": "y.png",
+       "state": "no",
+       "picture": {
+        "missing": "No such file"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {},
+  "answers": {
+   "l": {
+    "ticked": [
+     "b"
+    ],
+    "added": []
+   },
+   "f": "as it was",
+   "k": true,
+   "g": {
+    "yes": [],
+    "no": [
+     "y"
+    ]
+   }
+  }
+ },
+ {
+  "name": "answered",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "ticks": true,
+     "items": [
+      {
+       "id": "a",
+       "text": "First"
+      },
+      {
+       "id": "b",
+       "text": "Second",
+       "ticked": true
+      },
+      {
+       "id": "c",
+       "text": "Old",
+       "done": true
+      },
+      {
+       "id": "d",
+       "text": "Third"
+      },
+      {
+       "id": "word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 ",
+       "text": "word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 "
+      }
+     ]
+    },
+    {
+     "part": "row",
+     "parts": [
+      {
+       "part": "field",
+       "id": "f",
+       "text": "as it was",
+       "label": "Note"
+      },
+      {
+       "part": "check",
+       "id": "k",
+       "on": true,
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "states": [
+      {
+       "id": "yes",
+       "label": "Yes"
+      },
+      {
+       "id": "no"
+      }
+     ],
+     "items": [
+      {
+       "id": "x",
+       "name": "X",
+       "file": "x.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "y",
+       "name": "Y",
+       "file": "y.png",
+       "state": "no",
+       "picture": {
+        "missing": "No such file"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {
+   "text": {
+    "f": ""
+   },
+   "added": {
+    "l": [
+     "Third",
+     "Fourth"
+    ]
+   },
+   "checks": {
+    "k": {
+     "Go": false
+    }
+   },
+   "ticks": {
+    "l": {
+     "a\nFirst": true,
+     "b\nSecond": false,
+     "c\nOld": true,
+     "\nword \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 ": true
+    }
+   },
+   "marks": {
+    "g": {
+     "x\nX\n1.png": {
+      "as": "yes",
+      "label": "Yes"
+     },
+     "y\nY\ny.png": {
+      "as": null,
+      "label": null
+     }
+    }
+   }
+  },
+  "answers": {
+   "l": {
+    "ticked": [
+     "a",
+     "d",
+     "word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 word \ud83d\ude00 ",
+     "Fourth"
+    ],
+    "added": [
+     "Fourth"
+    ]
+   },
+   "f": "",
+   "k": false,
+   "g": {
+    "yes": [
+     "x"
+    ],
+    "no": []
+   }
+  }
+ },
+ {
+  "name": "answers to other words",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "ticks": true,
+     "items": [
+      {
+       "id": "a",
+       "text": "First"
+      },
+      {
+       "id": "b",
+       "text": "Second",
+       "ticked": true
+      },
+      {
+       "id": "c",
+       "text": "Old",
+       "done": true
+      },
+      {
+       "id": "d",
+       "text": "Third"
+      }
+     ]
+    },
+    {
+     "part": "row",
+     "parts": [
+      {
+       "part": "field",
+       "id": "f",
+       "text": "as it was",
+       "label": "Note"
+      },
+      {
+       "part": "check",
+       "id": "k",
+       "on": true,
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "states": [
+      {
+       "id": "yes",
+       "label": "Yes"
+      },
+      {
+       "id": "no"
+      }
+     ],
+     "items": [
+      {
+       "id": "x",
+       "name": "X",
+       "file": "x.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "y",
+       "name": "Y",
+       "file": "y.png",
+       "state": "no",
+       "picture": {
+        "missing": "No such file"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {
+   "text": {
+    "f": "mine"
+   },
+   "added": {
+    "l": [
+     "Fourth"
+    ]
+   },
+   "checks": {
+    "k": {
+     "Stop": false
+    }
+   },
+   "ticks": {
+    "l": {
+     "a\nOther": true,
+     "b\nOther": false
+    }
+   },
+   "marks": {
+    "g": {
+     "x\nX\n2.png": {
+      "as": "yes",
+      "label": "Yes"
+     },
+     "y\nY\ny.png": {
+      "as": "yes",
+      "label": "No"
+     }
+    }
+   }
+  },
+  "answers": {
+   "l": {
+    "ticked": [
+     "b",
+     "Fourth"
+    ],
+    "added": [
+     "Fourth"
+    ]
+   },
+   "f": "mine",
+   "k": true,
+   "g": {
+    "yes": [],
+    "no": [
+     "y"
+    ]
+   }
+  }
+ },
+ {
+  "name": "another shape",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "ticks": true,
+     "items": [
+      {
+       "id": "a",
+       "text": "First"
+      },
+      {
+       "id": "b",
+       "text": "Second",
+       "ticked": true
+      },
+      {
+       "id": "c",
+       "text": "Old",
+       "done": true
+      },
+      {
+       "id": "d",
+       "text": "Third"
+      }
+     ]
+    },
+    {
+     "part": "row",
+     "parts": [
+      {
+       "part": "field",
+       "id": "f",
+       "text": "as it was",
+       "label": "Note"
+      },
+      {
+       "part": "check",
+       "id": "k",
+       "on": true,
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "states": [
+      {
+       "id": "yes",
+       "label": "Yes"
+      },
+      {
+       "id": "no"
+      }
+     ],
+     "items": [
+      {
+       "id": "x",
+       "name": "X",
+       "file": "x.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "y",
+       "name": "Y",
+       "file": "y.png",
+       "state": "no",
+       "picture": {
+        "missing": "No such file"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {
+   "text": {
+    "f": 5
+   },
+   "added": {
+    "l": "Third"
+   },
+   "checks": {
+    "k": false
+   },
+   "ticks": {
+    "l": [
+     "a"
+    ]
+   },
+   "marks": {
+    "g": {
+     "x\nX\n1.png": "yes"
+    }
+   }
+  },
+  "answers": {
+   "l": {
+    "ticked": [
+     "b"
+    ],
+    "added": []
+   },
+   "f": "as it was",
+   "k": true,
+   "g": {
+    "yes": [],
+    "no": [
+     "y"
+    ]
+   }
+  }
+ }
+]

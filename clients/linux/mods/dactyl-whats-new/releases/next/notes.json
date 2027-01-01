@@ -19,6 +19,7 @@
   ],
   "also": [
     "Pi and oh-my-pi work with nothing to set up: their state shows in the sidebar, each session comes back after a restart, and you can send them text and pictures.",
+    "An agent can put a small tool beside itself, such as pictures to approve or ideas to tick: it writes a NAME.block.json, and dactyl block new shows it.",
     "Blocks from Lua files and plugins, such as a board, come back in their pane after a reboot. They became a plain shell before.",
     "Browser panes come back after a reboot with the tabs that were open. Addresses are saved without what looks like a login or a key.",
     "Settings > About has a link to star Dactyl on GitHub, and the window asks for one once, on a later day.",

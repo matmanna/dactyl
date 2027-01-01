@@ -1,0 +1,39 @@
+{
+  "title": "Ideas",
+  "about": "Ideas to tick and send to an agent",
+  "parts": [
+    {
+      "part": "list",
+      "id": "ideas",
+      "ticks": true,
+      "add": "New idea",
+      "items": [
+        { "text": "Remember the last filter of the order list when somebody comes back to it from an order" },
+        { "text": "Show the delivery day in the cart, before the address is asked for", "ticked": true },
+        { "text": "Let the search box find orders by the last four digits of the card" },
+        { "text": "Group the settings that nobody has changed", "done": true, "note": "done by Claude", "plus": 148, "minus": 37 }
+      ]
+    }
+  ],
+  "foot": [
+    {
+      "part": "button",
+      "label": "Send to Claude",
+      "key": "c",
+      "strong": true,
+      "send": {
+        "to": "claude",
+        "text": "Build these ideas, one commit for each:\n{ideas}"
+      }
+    },
+    {
+      "part": "button",
+      "label": "Send to Codex",
+      "key": "x",
+      "send": {
+        "to": "codex",
+        "text": "Build these ideas, one commit for each:\n{ideas}"
+      }
+    }
+  ]
+}

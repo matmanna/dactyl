@@ -35,7 +35,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
   - a site that `links` sends to your own browser opens there, and so does a page whose program is not installed
   - `--new` always opens another pane, `--check` says what the terminal can draw, `--print` prints the program and arguments and starts nothing
   - it takes the placement flags of `rex split`. not on another machine
-- `send-to-agent [TEXT]`, dactyl's own addition: puts text in the input of the agent beside this pane and focuses it. it never presses enter
+- `send-to-agent [TEXT]`, dactyl's own addition: puts text in the input of the agent beside this pane and focuses it (`--focus=false` leaves the focus where it is). it never presses enter
   - text comes from standard input without TEXT. `--image FILE` adds a picture, `-b` names the pane, `--json` prints what got it
   - the pane: the one this pane was opened from when an agent runs there, else an agent in the same tab, else the terminal beside it
   - `--agents-only` leaves out a terminal without an agent, and exits 3 when there is no other pane

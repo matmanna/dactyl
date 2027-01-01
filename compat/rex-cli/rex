@@ -1752,7 +1752,7 @@ def block_types():
                           "description": entry.get("description") or "a block of the plugin " + decl["name"],
                           "state": "unavailable: " + down["reason"] if down else "available",
                           "plugin": decl["name"], "options_schema": entry.get("options_schema")})
-    return types, module, found
+    return types + importlib.import_module("blockfile").types(), module, found
 
 
 def cmd_block_types(ctx, opts, pos, command):
@@ -1826,6 +1826,14 @@ def cmd_block_new(ctx, opts, pos, command):
     if opts.get("print") and pos[0] in (FLAVOR, CREATOR_ALIAS + ".shell"):
         raise Fail(USAGE, "rex: --print is for the block types of the configuration file")
     options = json_arg(pos[1] if len(pos) > 1 else None)
+    files = importlib.import_module("blockfile")
+    path = files.file_of(pos[0])
+    if path:
+        if options:
+            raise Fail(USAGE, "rex: a block file takes no options")
+        return files.open_file(sys.modules[__name__], ctx, opts, path)
+    if files.misnamed(pos[0]):
+        raise Fail(NOT_FOUND, "Error: " + files.misnamed(pos[0]))
     if pos[0] not in (FLAVOR, CREATOR_ALIAS + ".shell"):
         if ctx.machine or opts.get("host"):
             raise unsupported("a browser block on another machine" if pos[0] == BROWSER else "a lua block on another machine")
@@ -1847,18 +1855,21 @@ def cmd_block_new(ctx, opts, pos, command):
 def cmd_block_ls(ctx, opts, pos, command):
     w = ctx.world
     if opts.get("all"):
-        blocks = w.visible_blocks()
+        blocks, tabs = w.visible_blocks(), set(w.doc_tabs)
     elif opts.get("window") is not None:
-        blocks = pick_window(ctx, opts)["blocks"]
+        window = pick_window(ctx, opts)
+        blocks, tabs = window["blocks"], {window["raw"]}
     else:
-        blocks = pick_session(ctx, opts)["blocks"]
+        session = pick_session(ctx, opts)
+        blocks, tabs = session["blocks"], {t.get("id") for t in (w.doc_spaces.get(session["raw"]) or {}).get("tabs") or []}
     if opts.get("local"):
         blocks = [b for b in blocks if "/" not in b["addr"] and not rexhosts.of(b["rec"])]
     if opts.get("host"):
         known = rexhosts.find(ctx.core.call, opts["host"]) or {"id": None}
         blocks = [b for b in blocks if b["addr"].startswith(opts["host"] + "/") or (rexhosts.of(b["rec"]) or [""])[0] == known["id"]]
+    files = [] if ctx.machine or opts.get("host") else [f for f in importlib.import_module("blockfile").on_screen(ctx) if f["tab"] in tabs]
     if opts.get("json"):
-        return emit_json({"blocks": [block_view(b, h) for b, h in zip(blocks, on_hosts(ctx, blocks))]})
+        return emit_json({"blocks": [block_view(b, h) for b, h in zip(blocks, on_hosts(ctx, blocks))], **({"files": files} if files else {})})
     if opts.get("quiet"):
         for b in blocks:
             emit(b["id"])
@@ -1872,7 +1883,8 @@ def cmd_block_ls(ctx, opts, pos, command):
             show_id(b["window"]["id"], opts) if b["window"] else "-",
             "running" if b["live"] else "exited",
             (b["rec"].get("foreground") or {}).get("name") or (b["rec"].get("argv") or [""])[0],
-            folder(b)] for b in blocks])
+            folder(b)] for b in blocks]
+          + [[f["pane"], f["label"], "file", show_id("window:" + f["tab"], opts), "-", "-", rexapps.short(f["file"])] for f in files])
 
 
 METHODS = {
@@ -2188,7 +2200,14 @@ def cmd_block_rename(ctx, opts, pos, command):
 def cmd_block_close(ctx, opts, pos, command):
     if not pos:
         raise Fail(USAGE, "rex: block close needs at least one BLOCK")
-    end_blocks(ctx, [pick_block(ctx, opts, p) for p in pos])
+    files, blocks = importlib.import_module("blockfile"), []
+    shown_files = []
+    for p in pos:
+        pane = None if ctx.machine or match("block", p, ctx.world.visible_blocks()) else files.named_pane(sys.modules[__name__], ctx, p)
+        (shown_files if pane else blocks).append(pane or pick_block(ctx, opts, p))
+    end_blocks(ctx, blocks)
+    for pane in shown_files:
+        ctx.app_do("pane.close", {"pane": pane})
 
 
 def lua(ctx):
@@ -3961,7 +3980,9 @@ COMMANDS = {
     ("window", "move"): (cmd_window_move, spec("--before= --after= --index= --to= --focus! -s|--session="), "[WINDOW] --index N", "reorder windows in a session"),
     ("window", "rename"): (cmd_window_rename, spec("-s|--session="), "[WINDOW] LABEL", "give a window a new label"),
     ("window", "close"): (cmd_window_close, spec("-s|--session="), "WINDOW...", "close windows and end their programs"),
-    ("block", "new"): (cmd_block_new, spec(PLACE, "-H|--host= --label= --focus! --json! --print!"), "FLAVOR [OPTIONS]", "start a block of a type from block types"),
+    ("block", "new"): (cmd_block_new, spec(PLACE, "-H|--host= --label= --focus! --json! --print!"), "FLAVOR|FILE [OPTIONS]", "start a block of a type from block types, or show a NAME.block.json"),
+    ("block", "check"): (cmd_in("blockfile", "check"), spec("--json! --panes! --pictures="), "FILE", "say what is wrong with a NAME.block.json"),
+    ("block", "answers"): (cmd_in("blockfile", "answers"), spec("--json!"), "FILE", "print what the person ticked, typed and marked in a NAME.block.json"),
     ("block", "ls"): (cmd_block_ls, spec(SW, "-A|--all! -H|--host= --local!", LIST), "", "list blocks"),
     ("block", "inspect"): (cmd_block_inspect, spec(SW, "--json!"), "[BLOCK]", "show one block and its methods"),
     ("block", "focus"): (cmd_block_focus, spec(SW), "[BLOCK]", "focus a block in the dactyl window"),
@@ -4033,7 +4054,7 @@ COMMANDS = {
     ("theme", "import"): (cmd_theme_import, spec("--name= --replace! --glass!"), "[--name NAME] [--replace] [--glass] FILE...", "add Ghostty theme files to the dactyl window"),
     ("theme", "glass"): (cmd_theme_glass, spec("--replace!"), "[--replace] NAME", "add the glass and frost forms of a theme"),
     ("browser",): (cmd_browser, spec(PLACE, "-H|--host= --label= --focus! --json! --new! --print! --check!"), "[ADDRESS]", "open a web page in a browser pane: one in this window or worktree that is already open, else a new one"),
-    ("send-to-agent",): (cmd_in("sendagent", "send-to-agent"), spec("-b|--block= --image= --json! --agents-only!"), "[TEXT]", "put text, and a picture with --image, in the input of the agent beside this pane, without submitting it (stdin without TEXT)"),
+    ("send-to-agent",): (cmd_in("sendagent", "send-to-agent"), spec("-b|--block= --image= --json! --agents-only! --focus!"), "[TEXT]", "put text, and a picture with --image, in the input of the agent beside this pane, without submitting it (stdin without TEXT)"),
     ("pane-api",): (cmd_in("paneapi", "pane-api"), {}, "-- COMMAND...", "run a program with a socket on which it can find, split, focus and type into panes"),
     ("version",): (cmd_version, spec("--json!"), "", "print version information"),
     ("update",): (cmd_update, spec("--check! --installed! --json!"), "", "update dactyl-core, the window app and dactyl's files"),

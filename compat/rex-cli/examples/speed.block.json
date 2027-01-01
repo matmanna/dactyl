@@ -1,0 +1,33 @@
+{
+  "title": "Start time",
+  "about": "Start time by version, and what it is made of",
+  "parts": [
+    {
+      "part": "bars",
+      "label": "Cold start by version",
+      "unit": "ms",
+      "limit": { "value": 200, "label": "Limit" },
+      "items": [
+        { "label": "0.4", "value": 236, "tone": "bad" },
+        { "label": "0.5", "value": 228, "tone": "bad" },
+        { "label": "0.6", "value": 204, "tone": "bad" },
+        { "label": "0.7", "value": 188 },
+        { "label": "0.8", "value": 193 },
+        { "label": "0.9", "value": 171 },
+        { "label": "1.0", "value": 158 }
+      ]
+    },
+    {
+      "part": "numbers",
+      "label": "This version",
+      "unit": "ms",
+      "better": "lower",
+      "items": [
+        { "label": "Cold start", "value": 158, "points": [236, 228, 204, 188, 193, 171, 158], "change": -7.6 },
+        { "label": "Warm start", "note": "window already open", "value": 41, "points": [44, 43, 45, 42, 41, 40, 41], "change": 2.5 },
+        { "label": "Open a 5 MB file", "value": 92, "points": [140, 131, 120, 118, 101, 97, 92], "change": -5.2 },
+        { "label": "Memory after an hour", "value": "184 MB", "points": [171, 173, 176, 180, 179, 182, 184], "change": 1.1 }
+      ]
+    }
+  ]
+}
