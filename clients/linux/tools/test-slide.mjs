@@ -9,7 +9,7 @@ const shipped = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
 const LATE = 3;
 let size = { width: 1200, height: 700 };
 let zoom = 1;
-let layouts, sent, sheets, drawn, answer, live = 0, holds = null, held, cores, core = null, slow = 0;
+let layouts, sent, sheets, drawn, answer, live = 0, holds = null, held, cores, core = null, slow = 0, frozen = false, until = 0, loose;
 globalThis.window = { viewport_size: () => size };
 const seek = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => seek(c, id)).find(Boolean));
 const tree = () => layouts[world.shared.layout];
@@ -29,7 +29,10 @@ function command(name, args) {
     if (name === "layout.resize") node.size = args.weight ? { weight: args.weight } : { px: args.px };
     else if (name === "layout.hide" || name === "layout.show") node.hidden = name === "layout.hide";
     else if (name === "layout.toggle") node.hidden = !node.hidden;
-    if (sheets.at(-1) !== sheet()) sheets.push(sheet());
+    if (sheets.at(-1) !== sheet()) {
+      sheets.push(sheet());
+      if (clock.now >= until) loose.push(clock.now);
+    }
     drawn.push({ left: size.width / zoom - beside(), right: size.width / zoom - beside() + sheet() });
   });
 }
@@ -39,8 +42,13 @@ Object.assign(globalThis.H, {
     if (args[0] !== "hold-size" || holds === null) return { code: 1, stdout: "", stderr: "" };
     held.push(args[2]);
     cores.push(command);
+    if (frozen) {
+      await new Promise((done) => clock.after(200, done));
+      throw new Error("timed out");
+    }
     if (slow) await new Promise((done) => clock.after(slow, done));
     if (command === "/gone") throw new Error("no such file");
+    if (!holds) until = clock.now + Number(args[2]);
     return { code: holds, stdout: "", stderr: "" };
   },
   layout: () => tree(), settings: () => ({ zoom }), run: command,
@@ -85,6 +93,8 @@ const fresh = async ({ width = 1200, px = 272, hidden = false, change } = {}) =>
   sheets = [];
   drawn = [];
   held = [];
+  until = 0;
+  loose = [];
   cores = [];
   world.options = { reduce_motion: "off", sidebar: "left", bar: "top" };
   world.window = {};
@@ -175,7 +185,40 @@ slow = 80;
 await fresh({ px: 300 });
 await press(800);
 check("a core that answers late lets go later", side().hidden && held.join() === "600,80", held);
+slow = 25;
+const many = [];
+for (let gap = 150; gap <= 300; gap += 2) {
+  await fresh({ px: 300 });
+  await press(gap);
+  await press(1500);
+  if (loose.length > 2 || side().hidden || side().size.px !== 300 || !clean() || held.at(-1) !== "30") many.push([gap, loose.length, held.join()]);
+}
+check("a second press near the end of a slide keeps its own hold", !many.length, many);
 slow = 0;
+await fresh({ px: 300 });
+frozen = true;
+const from = clock.now;
+for (let i = 0; i < 4; i++) await press(95);
+await wait(300);
+check("presses do not queue up behind a core that does not answer", !side().hidden && clean() && loose.at(-1) - from < 900 && held.filter((ms) => ms === "600").length === 1, [loose.map((t) => t - from), held]);
+frozen = false;
+held = [];
+await press();
+check("it is left alone for a while", side().hidden && !held.length, held);
+await wait(5000);
+await press();
+check("then asked again", !side().hidden && held.join() === "600,30", held);
+await fresh({ px: 300 });
+holds = 2;
+await press(60);
+holds = 0;
+await press();
+check("a hold that came too late for its slide is let go", !side().hidden && clean() && held.join() === "600,600,30", held);
+await fresh({ px: 300 });
+await press(60);
+tree().gap = 6;
+await press();
+check("a slide that is cut short lets go of the newer hold", !side().hidden && held.join() === "600,600,30", held);
 core = "/gone";
 holds = 2;
 await fresh({ px: 300 });

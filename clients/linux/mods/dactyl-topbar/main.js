@@ -58,7 +58,7 @@ function toggleSidebar(cx) {
   cx.spawn(async (cx) => {
     const held = !reduced() && allHere() && await holdSizes();
     const side = sideNow();
-    if (!side) return held && letSizes();
+    if (!side) return held && letSizes(held);
     const zoom = Number(settings()?.zoom) || 1;
     toggleSide(cx, barWidth / zoom, side.hidden ? widthToOpen(side.px) : side.px, zoom, held);
   });
