@@ -188,6 +188,53 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
   eq("a key ends it at once, one time", await open((view) => view.end(cx), 3000), 1);
 }
 
+// the opening fills the window at every zoom and shape, also when the window changes under it
+{
+  const Opening = (await load("opening.js")).default;
+  const { T } = await load("film.js");
+  const { PathBuilder, Background } = await load("gpui.js");
+  const chain = new Proxy({}, { get: () => () => chain });
+  PathBuilder.fill = PathBuilder.stroke = () => chain;
+  Background.linear_gradient = Background.stop = () => null;
+  const was = { viewport: window.viewport_size, layout: H.layout, files: files["/app/settings.json"] };
+  let size;
+  window.viewport_size = () => size;
+  window.paint_path = () => new (class { absolute() { return this; } left() { return this; } top() { return this; } size_full() { return this; } })();
+  H.layout = () => ({ content: { tab: {} } });
+  const view = new Opening();
+  reset();
+  view.init({}, cx);
+  view.there = new Set(["sky", "mascot", "icon-1200"]);
+  // where the big pictures are, in window px
+  const drawn = (t, zoom) => {
+    view.t = t;
+    return walk(view.render()).filter((n) => n.kind === "image").map((n) => Object.fromEntries(n.calls.map(([k, v]) => [k, v])))
+      .filter((c) => c.left !== undefined && c.w > 100).map((c) => ({ x: c.left * zoom, y: c.top * zoom, w: c.w * zoom, h: c.h * zoom }));
+  };
+  const covers = (b) => b && b.x <= 0.5 && b.y <= 0.5 && b.x + b.w >= size.width - 0.5 && b.y + b.h >= size.height - 0.5 && Math.abs(b.w - b.h) < 0.5;
+  const bare = [];
+  for (const zoom of [0.5, 0.8, 1, 1.5]) {
+    files["/app/settings.json"] = JSON.stringify({ zoom });
+    // one view, as the window is resized while it plays
+    for (const [width, height] of [[1235, 740], [2000, 400], [500, 900], [1600, 1000]]) {
+      size = { width, height };
+      for (const t of [0, T.flat]) if (!covers(drawn(t, zoom)[0])) bare.push([zoom, width, height, t]);
+    }
+  }
+  eq("the picture covers the window, square, at every zoom, shape and size", bare, []);
+  files["/app/settings.json"] = '{"zoom":0.8}';
+  size = { width: 1200, height: 800 };
+  eq("zoomed out, it lands in the middle of the place for panes", view.place(true)?.x, (1500 - 112) / 2);
+  const paced = (...gaps) => { view.drawn = gaps.reduce((at, g) => [...at, at.at(-1) + g], [0]); return view.calm(); };
+  eq("the mascot waits for an even pace, slow or fast, not for a fast one", [paced(16, 16, 17, 16), paced(48, 51, 52, 44), paced(16, 200, 16, 16), paced(300, 300, 300, 300), paced(16, 16, 16)], [true, true, false, false, false]);
+  view.end(cx);
+  await pass(200);
+  Object.assign(window, { viewport_size: was.viewport });
+  H.layout = was.layout;
+  if (was.files === undefined) delete files["/app/settings.json"];
+  else files["/app/settings.json"] = was.files;
+}
+
 // the tab
 reset();
 cx.spawn(openWelcome);

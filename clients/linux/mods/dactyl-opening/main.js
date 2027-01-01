@@ -1,5 +1,5 @@
 import { View, div, image, PathBuilder, Background } from "gpui-kit";
-import { props, closeOverlay, layout, setShared, shared, theme } from "herdr";
+import { props, closeOverlay, layout, setShared, shared, settings, theme } from "herdr";
 import { areaOf } from "./dactyl-layers.js";
 import { reduced } from "./dactyl-motion.js";
 import { FILM, LAND, HEADER, filming } from "./dactyl-welcome.js";
@@ -16,6 +16,14 @@ const PATIENCE = 900;
 const LIMIT = 6;
 const FADE = 150;
 const paint = (path, color) => globalThis.window.paint_path(path, color).absolute().left(0).top(0).size_full();
+
+const zoomed = () => Number(settings()?.zoom) || 1;
+
+// viewport_size is in window px and what a mod draws is scaled by zoom
+function room() {
+  const { width, height } = globalThis.window.viewport_size();
+  return { width: width / zoomed(), height: height / zoomed() };
+}
 
 export default class DactylOpening extends View {
   init(_props, cx) {
@@ -59,14 +67,17 @@ export default class DactylOpening extends View {
     return cx.sleep(ms);
   }
 
-  // the last pictures came one after the other without a wait
+  // the last pictures came at an even pace, however long each takes to draw
   calm() {
-    return this.drawn.length > 4 && this.drawn.slice(1).every((at, i) => at - this.drawn[i] < 26);
+    if (this.drawn.length < 5) return false;
+    const gaps = this.drawn.slice(1).map((at, i) => at - this.drawn[i]);
+    const most = Math.max(...gaps);
+    return most < 100 && most <= Math.max(26, Math.min(...gaps) * 1.5 + 4);
   }
 
   place(anyway) {
     const land = shared(LAND);
-    const { width, height } = globalThis.window.viewport_size();
+    const { width, height } = room();
     const area = areaOf(layout(), { x: 0, y: 0, w: width, h: height });
     if (!area || (!land && !anyway)) return null;
     const { top, size } = land ?? { top: area.h * 0.12, size: 112 };
@@ -127,7 +138,7 @@ export default class DactylOpening extends View {
 
   render() {
     this.drawn = [...this.drawn.slice(-4), Date.now()];
-    const { width, height } = globalThis.window.viewport_size();
+    const { width, height } = room();
     const s = square(this.t, width, height, this.icon ?? { x: 0, y: 0, size: 1 });
     const flat = this.t >= T.flat;
     const whole = this.t < T.shrink || !this.icon;
@@ -135,7 +146,7 @@ export default class DactylOpening extends View {
       .on_key_down((_e, cx) => { cx.stop_propagation(); this.end(cx); })
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.end(cx); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.end(cx); });
-    if (!whole) return root.child(this.picture(`icon-${pictureFor(s.size, 1.4)}`, s).rounded(s.round));
+    if (!whole) return root.child(this.picture(`icon-${pictureFor(s.size * zoomed(), 1.4)}`, s).rounded(s.round));
     this.up = 0;
     const all = div().absolute().inset_0().bg(theme().chrome)
       .children([...NEEDED, ...PICTURES.slice(1).map((n) => `icon-${n}`)].map((n) => this.loaded(n)))
