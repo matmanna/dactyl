@@ -20,7 +20,7 @@ import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from 
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
-import { away, whyNotTab } from "./dactyl-pull.js";
+import { whyNotServer, whyNotTab } from "./dactyl-pull.js";
 import { takers } from "./dactyl-into.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { aboveBar } from "./dactyl-status.js";
@@ -241,7 +241,7 @@ export default class DactylMenu extends View {
           ? { label: "Bring tab back", go: () => run("tab.unsettle", { id }) }
           : { label: "Put tab away", go: () => run("tab.settle", { id }) },
         ...(movable ? [move("Move tab left", -1), move("Move tab right", 1)] : []),
-        ...(movable && !away(space) ? [{ label: "Move tab into split...", keep: true, go: () => { this.splitting = true; this.at = 0; } }] : []),
+        ...(movable && !whyNotServer(space, "split") ? [{ label: "Move tab into split...", keep: true, go: () => { this.splitting = true; this.at = 0; } }] : []),
         ...(takers({ tab: id }).length ? [{ label: "Move tab to session...", key: shortcut("dactyl-topbar.tab_to_session"), go: () => run(`dactyl-topbar.tab_to_session:${id}`) }] : []),
         ...this.blockItems({ space: p.target.space, place: "tab" }, "New tab with"),
         { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },

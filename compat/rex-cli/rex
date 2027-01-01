@@ -366,6 +366,8 @@ class Ctx:
         self.app = os.environ.get("REX_HERDR_APP", "herdr-app")
         self.server = opts.get("server") or os.environ.get("REX_SERVER") or ""
         self.machine = None
+        # the machine whose own layout this command works on, see machinelayout.py
+        self.there, self.mute = None, False
         self.socket = None
         if self.server:
             s = self.server
@@ -453,6 +455,12 @@ class Ctx:
     def refresh(self):
         self._world = None
         return self.world
+
+    def abroad(self, answer):
+        if not self.there:
+            return answer
+        import machinelayout
+        return machinelayout.outside(self.there, answer)
 
     def app_home(self):
         return (os.environ.get("HERDR_APP_HOME") or os.environ.get("DACTYL_APP_HOME")
@@ -548,7 +556,7 @@ def need(kind, text, items, positional=False):
 
 def elsewhere(ctx):
     core = os.environ.get("DC_TERMINAL_SOCKET")
-    return bool(ctx.machine or (ctx.socket_path() != core if core else ctx.socket or os.environ.get("DC_SESSION")))
+    return bool(ctx.machine or ctx.there or (ctx.socket_path() != core if core else ctx.socket or os.environ.get("DC_SESSION")))
 
 
 def env_address(ctx):
@@ -1269,14 +1277,14 @@ def tiled_layer(ctx, w):
 
 def cmd_window_inspect(ctx, opts, pos, command):
     w = pick_window(ctx, opts, pos[0] if pos else None)
-    info = {**window_view(w), "blocks": [block_view(b) for b in w["blocks"]], "layers": [tiled_layer(ctx, w)]}
+    info = ctx.abroad({**window_view(w), "blocks": [block_view(b) for b in w["blocks"]], "layers": [tiled_layer(ctx, w)]})
     if opts.get("json"):
         return emit_json(info)
     emit(f"window   {w['id']}")
     emit(f"label    {shown(w['label'] or '-')}")
     emit(f"session  {w['session']['id']}")
     for b in w["blocks"]:
-        emit(f"block    {b['id']}  {shown(b['label'] or '-')}")
+        emit(f"block    {ctx.abroad({'block_id': b['id']})['block_id']}  {shown(b['label'] or '-')}")
 
 
 def cmd_window_focus(ctx, opts, pos, command):
@@ -1311,13 +1319,18 @@ def relocate(ctx, sessions, move, moved):
     def change(doc):
         ctx.place(doc, *sessions)
         result = move(doc)
-        return result, [(space, tab) for space, tab in (rexlayout.find_tab(doc, tid) for tid in moved(result)) if tab]
+        tabs = [(space, tab) for space, tab in (rexlayout.find_tab(doc, tid) for tid in moved(result)) if tab]
+        return result, tabs, {addr: {rexlayout.L_DETACHED: space["id"]} for space, tab in tabs for addr in layers_on(ctx, tab["id"])}
 
-    (result, tabs), _ = ctx.relayout(change)
+    (result, tabs, floating), _ = ctx.relayout(change)
+    # nothing sets a floating layer's label again, so they go first, and one that got no answer is tried once more
+    missed = settle_labels(ctx, floating, LABEL_WAIT - LABEL_AGAIN)
+    if missed:
+        ctx.mute = False
+        settle_labels(ctx, missed, LABEL_AGAIN)
     for space, tab in tabs:
         where = {SPACE: space["id"], L_SESSION: space.get("name") or ""}
         settle_labels(ctx, {addr: {TAB: tab["id"], **where} for addr in rexlayout.leaves(tab["root"])})
-        settle_labels(ctx, {addr: {rexlayout.L_DETACHED: space["id"]} for addr in layers_on(ctx, tab["id"])})
     return result
 
 
@@ -1349,9 +1362,9 @@ def cmd_window_move(ctx, opts, pos, command):
 
             ctx.relayout(change)
     if opts.get("json"):
-        emit_json({"window_id": w["id"], "session_id": target["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo})
+        emit_json(ctx.abroad({"window_id": w["id"], "session_id": target["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo}))
     if opts.get("focus"):
-        ctx.app_do("tab.select", {"id": w["raw"]})
+        ctx.app_do("tab.select", {"id": f"{ctx.there}/{w['raw']}" if ctx.there else w["raw"]})
 
 
 def cmd_window_rename(ctx, opts, pos, command):
@@ -2235,13 +2248,25 @@ def cmd_move(ctx, opts, pos, command):
     set_labels(ctx, [block], TAB, anchor["window"]["raw"])
 
 
-def settle_labels(ctx, labels):
-    """after the layout is written, which decides. a label only stands in for a terminal the layout does not list"""
+LABEL_WAIT, LABEL_AGAIN = 5, 2
+
+
+def settle_labels(ctx, labels, limit=LABEL_WAIT):
+    """after the layout is written, which decides. a label only stands in for a terminal the layout does not list.
+    gives back those that got no answer"""
+    missed = {}
     for addr, values in labels.items():
-        try:
-            ctx.core.call("terminal.label", {"terminal": addr, "labels": values})
-        except Fail:
-            pass
+        if not ctx.mute:
+            try:
+                ctx.core.call("terminal.label", {"terminal": addr, "labels": values}, limit=limit)
+                continue
+            except Fail as e:
+                # the move is done, and each further one would be waited for too
+                ctx.mute = e.code == UNREACHABLE or getattr(e, "kind", "") == "unavailable"
+                if not ctx.mute:
+                    continue
+        missed[addr] = values
+    return missed
 
 
 def was_labels(blocks):
@@ -2274,7 +2299,7 @@ def cmd_window_join(ctx, opts, pos, command):
         labels[w["blocks"][0]["addr"]][L_WAS_TAB] = json.dumps({"id": w["raw"], "name": was["tab"].get("name") or "", "index": was["index"], "beside": anchor["addr"]})
     settle_labels(ctx, labels)
     if opts.get("json"):
-        emit_json({"window_id": anchor["window"]["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo})
+        emit_json(ctx.abroad({"window_id": anchor["window"]["id"], "block_ids": [b["id"] for b in w["blocks"]], "undo": undo}))
 
 
 def cmd_block_part(ctx, opts, pos, command):
@@ -2302,7 +2327,7 @@ def cmd_block_part(ctx, opts, pos, command):
     undo["labels"] = was_labels([b])
     settle_labels(ctx, {b["addr"]: {L_WAS_TAB: ""}})
     if opts.get("json"):
-        emit_json({"window_id": "window:" + tid, "block_ids": [b["id"]], "undo": undo})
+        emit_json(ctx.abroad({"window_id": "window:" + tid, "block_ids": [b["id"]], "undo": undo}))
 
 
 def cmd_window_restore(ctx, opts, pos, command):
@@ -4131,6 +4156,9 @@ CAPTURE = spec("-b|--block= --format= --trim! --unwrap!", SW)
 ZOOM = spec("-b|--block= --on! --off!", SW)
 CREATE = spec(PLACE, TERM, "--label= --focus! --json! --wait!")
 
+# with -S MACHINE these work on that machine's own layout
+MACHINE_LAYOUT = {("window", "move"), ("window", "join"), ("window", "restore"), ("window", "inspect"), ("block", "part")}
+
 COMMANDS = {
     ("session", "new"): (cmd_session_new, spec(TERM, "--window= --json!"), "[LABEL] [-- COMMAND...]", "start a session with one window and one terminal"),
     ("session", "ls"): (cmd_session_ls, spec(LIST), "", "list sessions"),
@@ -4359,6 +4387,9 @@ def main(argv):
             far = rexremote.server_of(ctx.call, ctx.machine)
         if far:
             return rexremote.run(sys.modules[__name__], ctx, far, path, opts, pos, command)
+        if ctx.machine and path in MACHINE_LAYOUT:
+            import machinelayout
+            opts, pos = machinelayout.enter(sys.modules[__name__], ctx, opts, pos)
         if handler is cmd_do:
             handler(ctx, opts, pos, command, original=argv[argv.index("do") + 1:])
         else:

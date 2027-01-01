@@ -1255,6 +1255,41 @@ mkdir "$D/work/got/two"
 R cp "box:far/in/\$(touch owned)*" "$D/work/got" 2>/dev/null
 [ -e "$D/work/owned" ] || [ -e "$D/home/owned" ] && bad "a name was run by a shell" || ok
 eq "cp with machines leaves no hidden folder" "$(hidden)" ""
+
+# a machine's own layout, changed from here
+there() { "${NOAPP[@]}" DC_SESSION=peer "$REX" "$@"; }
+rooms() { there ls --json | python3 -c 'import json, sys; print([s["label"] for s in json.load(sys.stdin)["sessions"] if s["label"] in ("mill", "barn")])'; }
+tabs_of() { there window ls -s "$1" --json | J "[w['label'] for w in d['windows']]"; }
+runs() { there api call terminal.list '{"all":true}' | J "sorted((t['address'], t.get('pid')) for t in d['terminals'] if t['address'] in ('$MA', '$MB', '$MC'))"; }
+MA="$(there new mill --window one --json -- sleep 600 | J "d['block_ids'][0][6:]")"
+MB="$(there window new -s mill two --json -- sleep 600 | J "d['block_ids'][0][6:]")"
+MC="$(there new barn --window three --json -- sleep 600 | J "d['block_ids'][0][6:]")"
+OURS="$(R api call doc.get '{"name":"herdr-app"}')" RUNS="$(runs)"
+UNDO="$(R -S box window move two -s mill --to barn --json)"
+eq "window move --to on a machine" "$(tabs_of mill) $(tabs_of barn)" "['one'] ['three', 'two']"
+eq "its blocks are named as they are from here" "$(echo "$UNDO" | J "d['block_ids']")" "['block:box/$MB']"
+echo "$UNDO" | R -S box window restore
+eq "window restore on a machine" "$(tabs_of mill) $(tabs_of barn)" "['one', 'two'] ['three']"
+UNDO="$(R -S box window join two -s mill right "block:box/$MA" --json)"
+eq "window join on a machine" "$(tabs_of mill) $(R -S box window inspect one -s mill --json | J "d['block_ids']")" "['one'] ['block:box/$MA', 'block:box/$MB']"
+has "the block remembers its window there" "$(there api call terminal.list '{"all":true}' | J "[t['labels'].get('dactyl.was_tab') for t in d['terminals'] if t['address'] == '$MB']")" "\"beside\": \"$MA\""
+R -S box block part "block:box/$MB" --to barn --label later
+eq "block part --to on a machine" "$(tabs_of mill) $(tabs_of barn)" "['one'] ['three', 'later']"
+R -S box window move later -s barn --index 1
+eq "window move --index on a machine" "$(tabs_of barn)" "['later', 'three']"
+UNDO="$(R -S box window move one -s mill --to barn --json)"
+eq "a session there that gives its last window closes" "$(rooms)" "['barn']"
+echo "$UNDO" | R -S box window restore
+eq "and comes back" "$(rooms)" "['mill', 'barn']"
+eq "no program ended" "$(runs)" "$RUNS"
+eq "the layout here stays as it was" "$(R api call doc.get '{"name":"herdr-app"}')" "$OURS"
+code "window move --to on a machine needs a session of it" 3 R -S box window move one -s mill --to "$SID"
+for n in 1 2 3 4; do there window new -s mill "w$n" -- sleep 600 >/dev/null; done
+WRITERS=()
+for n in 1 2 3 4; do R -S box window move "w$n" -s mill --to barn & WRITERS+=($!); there window new -s mill "x$n" -- sleep 600 >/dev/null; done
+for p in "${WRITERS[@]}"; do wait "$p"; done
+eq "two sides that change a layout at once lose nothing" "$(there window ls -s barn --json | J "sorted(w['label'] for w in d['windows'])") $(there window ls -s mill --json | J "sorted(w['label'] for w in d['windows'])")" "['later', 'three', 'w1', 'w2', 'w3', 'w4'] ['one', 'x1', 'x2', 'x3', 'x4']"
+there kill mill barn
 [ -z "$GETS" ] || eq "cp checks an archive's names" "$(cd "$D/work" && python3 -B - "$(dirname "$REX")" <<'EOF'
 import io, os, sys, tarfile, tempfile
 sys.path.insert(0, sys.argv[1])

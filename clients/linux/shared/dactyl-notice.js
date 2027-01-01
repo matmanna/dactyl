@@ -1,3 +1,6 @@
+// the action of a notice that goes when its move is done
+export const MOVING = "dactyl-topbar.move_wait:";
+
 // what a toast says and offers to copy, or the name of the only button that runs its action. agent is { where, state, line } for one that waits, failed or finished
 export function noticeOf({ title, body, level, action }, agent) {
   const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(body ?? "");
