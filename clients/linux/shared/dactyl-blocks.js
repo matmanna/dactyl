@@ -111,6 +111,9 @@ export function targetFor(panes, spaces, { pane: wanted, space: inSpace, place }
   return { space, pane: asked ?? mine.find((p) => p.focused) ?? mine[0] ?? null };
 }
 
+// the key for a new session makes it on the machine in view
+export const keyIsHere = (spaces) => !spaces.find((s) => s.active)?.machine;
+
 // the window starts the terminal itself, so it never has to take in a layout written by someone else
 export function placeCommand(place, argv, { space, pane }) {
   // without a machine the window uses the one in view, and blocks run on this one

@@ -45,9 +45,11 @@ button("new-local").calls.find(([n]) => n === "on_click")[1]({}, cx);
 button("new-box").calls.find(([n]) => n === "on_click")[1]({}, cx);
 eq("a left click makes a session on its own computer, whichever is in view", app.ran, [["space.new", { machine: "" }], ["space.new", { machine: "box" }]]);
 
-const { targetFor, placeCommand } = await load("dactyl-blocks.js");
+const { targetFor, placeCommand, keyIsHere } = await load("dactyl-blocks.js");
 eq("a block for a session of its own takes no pane of the shown one", targetFor(H.panes(), H.spaces(), { place: "session" }), { space: null, pane: null });
 eq("and is what the session starts with", placeCommand("session", ["run"], targetFor(H.panes(), H.spaces(), { place: "session" })), ["space.new", { machine: "", argv: ["run"] }]);
+
+eq("the key for a new session is named while this computer is in view", [keyIsHere(H.spaces()), keyIsHere([{ active: true, machine: "box" }]), keyIsHere([])], [true, false, true]);
 
 const { startBlock } = await load("dactyl-blockopen.js");
 const { startBrowser } = await load("dactyl-web.js");
