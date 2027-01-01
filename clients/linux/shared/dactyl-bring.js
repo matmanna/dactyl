@@ -1,39 +1,63 @@
 // what a Herdr, Rex or Ghostty setup on this computer has, and copying it: setup/bring-over.py find and apply
-import { exec, appHome, readTextFile, writeTextFile, openOverlay, closeOverlay } from "herdr";
+import { exec, appHome, readTextFile, writeTextFile, openOverlay } from "herdr";
 
 const FIND_MS = 20000;
 const APPLY_MS = 600000;
 
 const COULD_NOT = "Could not be copied";
 
-export const CARD = { mod: "dactyl-copying", width: 440, height: 108 };
+export const CARD = { mod: "dactyl-copying", width: 460, height: 108 };
+// under the top bar, clear of the buttons a page has at its foot
+const TOP = 60;
 
-// what bring-over.py recorded of the last copy, or null
-export async function lastCopy() {
+// whether a copy runs and what copies left to take back: see bring-over.py state. null when nothing can be said
+export async function copyState() {
   try {
-    return JSON.parse(await readTextFile(`${appHome()}/dactyl/bring-over.run.json`));
+    const r = await tool(["state"], FIND_MS);
+    return r?.code === 0 ? JSON.parse(r.stdout) : null;
   } catch {
     return null;
   }
 }
 
-export const stopCopy = (run) => writeTextFile(`${appHome()}/dactyl/bring-over.stop`, run);
+// a write is turned down unless it names what the file holds now
+export async function stopCopy(run) {
+  const path = `${appHome()}/dactyl/bring-over.stop`;
+  try {
+    const now = await readTextFile(path);
+    if (now !== run) await writeTextFile(path, run, now);
+  } catch {
+    // a second press got there first
+  }
+}
 
 // verb: remove or restore, see bring-over.py
-export async function takeBack(verb) {
+export async function takeBack(verb, ...args) {
   try {
-    const r = await tool([verb], APPLY_MS);
+    const r = await tool([verb, ...args], APPLY_MS);
     return JSON.parse(r.stdout.trim().split("\n").pop());
   } catch {
     return { state: "failed", message: "Something else is still being copied" };
   }
 }
 
+// true for a press that is not part of the one that showed the button: a double click, and a held key that
+// arrives as one press after another, never come this far apart
+export function settled(ms = 800) {
+  let last = Date.now();
+  return () => {
+    const now = Date.now();
+    const ok = now - last >= ms;
+    last = now;
+    return ok;
+  };
+}
+
 // progress and Stop stay on screen whatever is closed. it outlives the page that started the copy
 function showCard(run) {
   const view = globalThis.window?.viewport_size?.();
-  return openOverlay({ ...CARD, kind: "window", frame: "none", key: CARD.mod, props: { run },
-    ...(view ? { at: { x: Math.max(0, view.width - CARD.width - 16), y: Math.max(0, view.height - CARD.height - 16) } } : {}) });
+  openOverlay({ ...CARD, kind: "window", frame: "none", key: CARD.mod, props: { run },
+    ...(view ? { at: { x: Math.max(0, view.width - CARD.width - 16), y: TOP } } : {}) });
 }
 
 const makesShells = (id) => id.endsWith(".sessions:copy") || (id.endsWith(".sessions") && id !== "rex.sessions");
@@ -64,7 +88,8 @@ export async function bringOver(ids, told = () => {}, run = String(Date.now())) 
   const out = [];
   for (const id of ids) {
     let line = null;
-    const card = makesShells(id) ? showCard(run) : null;
+    // one card is up, and a second copy that has to wait leaves it to the first
+    if (makesShells(id)) showCard(run);
     try {
       const r = await tool(["apply", id, "--run", run], APPLY_MS);
       try { line = JSON.parse(r.stdout.trim().split("\n").pop()); } catch {}
@@ -72,7 +97,6 @@ export async function bringOver(ids, told = () => {}, run = String(Date.now())) 
     } catch (e) {
       line = { item: id, state: "failed", why: "failed", message: COULD_NOT, detail: String(e?.message ?? e) };
     }
-    if (card && (await lastCopy())?.run !== run) closeOverlay(card);
     if (["failed", "partly"].includes(line.state)) console.log("copying a setup:", JSON.stringify(line));
     out.push(line);
     told(line);

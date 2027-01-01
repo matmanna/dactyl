@@ -405,8 +405,73 @@ def note(path, made=None, more=0):
     record["total"] = record.get("total", 0) + more
     if made:
         record.setdefault("sessions", []).append(made)
-    record["at"] = int(time.time() * 1000)
     save_json(path, record)
+
+
+def typed(pid):
+    """how much a process has read, which grows with anything typed into its shell. None where that is not told"""
+    try:
+        with open(os.path.join(os.environ.get("DACTYL_PROC") or "/proc", str(pid), "io")) as f:
+            return next(int(line.split()[1]) for line in f if line.startswith("rchar:"))
+    except (OSError, ValueError, StopIteration, IndexError):
+        return None
+
+
+def asked(core, *args):
+    try:
+        out = subprocess.run([core, *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return out.stdout if out.returncode == 0 else ""
+
+
+def shells_at_rest(core, terminals, longest=5):
+    """{terminal: its shell and what that has read, once it shows a prompt and reads no more, else None}"""
+    out, last, end = dict.fromkeys(terminals), {}, time.monotonic() + longest
+    if not os.path.isdir(os.environ.get("DACTYL_PROC") or "/proc"):
+        return out
+    while time.monotonic() < end and not all(out.values()):
+        for t in [t for t in terminals if not out[t]]:
+            try:
+                pid = json.loads(asked(core, "get", t, "--json"))["pid"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            now = {"pid": pid, "read": typed(pid)}
+            if now["read"] is not None and now == last.get(t) and asked(core, "read", t).strip():
+                out[t] = now
+            last[t] = now
+        time.sleep(0.2)
+    return out
+
+
+def doc_spaces(path):
+    try:
+        return load_json(path, {})["herdr-app"]["value"]["spaces"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def as_made(win, args, space_id, panes):
+    """one session as the copy left it: remove only takes one that still is exactly this"""
+    # the file is written a moment after the window changes
+    for _ in range(30):
+        spaces = doc_spaces(args.docs)
+        doc = next((s for s in spaces if s.get("id") == space_id), None)
+        if doc and set(panes) == {leaf.get("id") for tab in doc["tabs"] for leaf in leaves(tab["root"])}:
+            break
+        doc = None
+        time.sleep(0.1)
+    terminals = [leaf["content"]["terminal"] for tab in (doc or {}).get("tabs", []) for leaf in leaves(tab["root"])
+                 if (leaf.get("content") or {}).get("terminal")]
+    rest = shells_at_rest(args.core, terminals)
+    # one the person is looking at may have been typed into already
+    try:
+        looking = any(s["id"] == space_id and s.get("active") for s in win.spaces())
+    except (RuntimeError, ValueError, KeyError):
+        looking = True
+    if looking:
+        rest = dict.fromkeys(rest)
+    return {"run": args.run, "space": space_id, "doc": doc, "group": None, "order": [s.get("id") for s in spaces], "terminals": rest}
 
 
 def main():
@@ -422,6 +487,7 @@ def main():
     ap.add_argument("--record", help="add each session made to this json file")
     ap.add_argument("--stop-file", help="stop before the next session once this file holds --run")
     ap.add_argument("--run", default="")
+    ap.add_argument("--docs", help="the core's docs.json, read for what each session recorded looks like")
     args = ap.parse_args()
 
     layout_path = args.layout or os.path.join(
@@ -461,8 +527,10 @@ def main():
         try:
             panes = recreate(win, space, saved, mapping, map_path, notes)
             made.append(mapping["spaces"][space["id"]])
-            note(args.record, {"space": made[-1], "panes": panes})
-            time.sleep(args.pace * len(panes))
+            start = time.monotonic()
+            if args.record:
+                note(args.record, as_made(win, args, made[-1], panes))
+            time.sleep(max(0, args.pace * len(panes) - (time.monotonic() - start)))
         except (RuntimeError, KeyError, IndexError, ValueError) as e:
             failed += 1
             half = mapping["spaces"].pop(space["id"], None)
@@ -477,6 +545,13 @@ def main():
         now = [s["id"] for s in win.spaces() if not s.get("machine")]
         if space_id in now and now.index(space_id) != index - 1:
             win.do("space.move", id=space_id, index=index)
+    if args.record and made and not args.keep_order:
+        time.sleep(0.3)
+        record, order = load_json(args.record, {}), [s.get("id") for s in doc_spaces(args.docs)]
+        for session in record.get("sessions", []):
+            if session["space"] in made:
+                session["order"] = order
+        save_json(args.record, record)
 
     groups_path = os.path.join(dactyl_dir, "groups.json")
     groups = load_json(groups_path)
@@ -486,9 +561,10 @@ def main():
             save_json(keep, groups)
         herdr_of = load_json(keep, groups).get("of", {})
         of = {k: v for k, v in groups.get("of", {}).items() if k not in source_ids}
+        given = {}
         for old, new in mapping["spaces"].items():
             if old in herdr_of and new not in grouped:
-                of[new] = herdr_of[old]
+                of[new] = given[new] = herdr_of[old]
         groups["of"] = of
         groups["at"] = int(time.time() * 1000)
         save_json(groups_path, groups)
@@ -498,6 +574,11 @@ def main():
             main_js = os.path.join(args.home, "mods", mod, "main.js")
             if os.path.exists(main_js):
                 os.utime(main_js)
+        if args.record:
+            record = load_json(args.record, {})
+            for session in record.get("sessions", []):
+                session["group"] = given.get(session["space"], session["group"])
+            save_json(args.record, record)
         print(f"groups {len(of)} spaces mapped in {groups_path}")
 
     if args.scrollback:

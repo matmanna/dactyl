@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, machines, nextCommand, checking, appHome, home, readTextFile } from "herdr";
-import { findSetups, bringOver, amountOf, CARD as COPY_CARD } from "./dactyl-bring.js";
+import { findSetups, bringOver, amountOf, settled, CARD as COPY_CARD } from "./dactyl-bring.js";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { paletteOf } from "./dactyl-look.js";
 import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme } from "./dactyl-own-theme.js";
@@ -197,6 +197,7 @@ export default class DactylWelcome extends View {
     this.confirm = !sure && shellsOf(plan).terminals > (this.large ?? 0);
     if (this.confirm) {
       this.at = null;
+      this.sure = settled();
       return cx.notify();
     }
     const copy = String(Date.now());
@@ -452,7 +453,7 @@ export default class DactylWelcome extends View {
     const cancel = (cx) => { this.confirm = false; cx.notify(); };
     // in a window that is being used, Enter alone copies nothing
     const buttons = this.copying ? [this.button(t, "fresh", "Start fresh", null, at), this.button(t, "bring", "Bring over", null, at, true)]
-      : this.confirm && shells.sessions ? [this.button(t, "sure", label, (cx) => this.bring(cx, true), at), this.button(t, "cancel", "Cancel", cancel, at, true)]
+      : this.confirm && shells.sessions ? [this.button(t, "sure", label, (cx) => { if (this.sure()) this.bring(cx, true); }, at), this.button(t, "cancel", "Cancel", cancel, at, true)]
       : this.wrong ? [this.button(t, "again", "Try again", (cx) => this.bring(cx), at), this.button(t, "on", "Continue", (cx) => this.go("look", cx), at, true)]
       : [this.button(t, "fresh", "Start fresh", (cx) => { this.touched = true; this.go("look", cx); }, at),
         this.button(t, "bring", label, (cx) => this.bring(cx), at, true, this.used ? null : (cx) => this.bring(cx))];
