@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
 import { theme, window, checking } from "herdr";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
 import { formatChord } from "./dactyl-shortcut.js";
 
 const CONTEXT = "DactylField";
@@ -97,7 +97,7 @@ function step(menu, by) {
 function card(state, menu) {
   const t = onPopover(theme());
   const on = t.accent_foreground ?? "#FFFFFF";
-  return v_flex().id("field-menu").w(180).p(5).rounded(12).bg(t.popover).border(1).border_color(t.border).shadow_lg().text_size(12.8)
+  return popupCard(t, v_flex().id("field-menu")).w(180).p(5).text_size(12.8)
     .on_mouse_down_out((_e, cx) => close(state, cx))
     .children(menu.list.map((item, i) => {
       const lit = i === menu.at && item.can;
@@ -110,6 +110,10 @@ function card(state, menu) {
         .child(div().flex_none().text_size(11).text_color(lit ? on : t.dim).child(formatChord(`${mac() ? "cmd" : "ctrl"}-${item.key}`)));
     }));
 }
+
+// the box a field sits in. on: it has the keyboard.
+export const fieldBox = (t, el, { on = false, wrong = false } = {}) => h_flex().h(30).px(10).items_center().rounded(8).bg(t.background)
+  .border(1).border_color(wrong ? t.failed ?? t.blocked : on ? t.select ?? t.accent : t.border).child(el);
 
 // draw(state) is the bare field, for one that is not a line of text
 export function field(t, state, size = 13, { color = t.foreground, draw = (s) => Input.new(s).h_full() } = {}) {

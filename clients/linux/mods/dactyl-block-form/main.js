@@ -1,15 +1,15 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { theme, closeOverlay, props, shared, panes, spaces, home, checking } from "herdr";
-import { newField, field } from "./dactyl-field.js";
+import { newField, field, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { switchControl } from "./dactyl-switch.js";
 import { blocks, loadBlocks, startBlock, offerRestart, FORM } from "./dactyl-blockopen.js";
 import { PLACES, targetFor } from "./dactyl-blocks.js";
 import { initialValues, checkValues, choiceName } from "./dactyl-blockform.js";
 import { Appear } from "./dactyl-motion.js";
-import { onPopover } from "./dactyl-look.js";
-import { dialogButton } from "./dactyl-button.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { dialogButton, segment } from "./dactyl-button.js";
 import { covers } from "./dactyl-tabs.js";
 
 const FRESH = 15000;
@@ -106,11 +106,8 @@ export default class DactylBlockForm extends View {
 
   segments(t, id, options, on, pick) {
     return h_flex().flex_wrap().gap(2).children(options.map(([value, label], n) =>
-      div().id(`${id}-${n}`).h(28).px(10).flex().items_center().rounded(7).text_size(13)
-        .text_color(on === value ? t.foreground : t.muted).when(on === value, (e) => e.bg(t.selected).font_medium())
-        .hover((s) => s.bg(on === value ? t.selected : t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { pick(value); this.error = ""; cx.notify(); })
-        .child(String(label))));
+      segment(t, `${id}-${n}`, String(label), on === value)
+        .on_click((_e, cx) => { pick(value); this.error = ""; cx.notify(); })));
   }
 
   row(t, f, i, errors) {
@@ -133,15 +130,14 @@ export default class DactylBlockForm extends View {
       }));
     }
     return box.child(head)
-      .child(div().w_full().h(30).px(8).flex().items_center().rounded(7).border(1).border_color(this.at === i ? t.accent : t.border)
-        .child(field(t, this.inputs[f.name])))
-      .when(Boolean(errors[f.name]), (e) => e.child(div().text_size(12).text_color(t.needs ?? t.blocked).child(errors[f.name])));
+      .child(fieldBox(t, field(t, this.inputs[f.name]), { on: this.at === i, wrong: Boolean(errors[f.name]) }).w_full())
+      .when(Boolean(errors[f.name]), (e) => e.child(div().text_size(12).text_color(t.failed ?? t.blocked).child(errors[f.name])));
   }
 
   render() {
     const t = onPopover(theme());
     const block = this.block;
-    const shell = v_flex().id("dactyl-block-form").track_focus(this.handle).w(440).py(14).gap(8).rounded(12).bg(t.popover).border(1).border_color(t.border);
+    const shell = popupCard(t, v_flex().id("dactyl-block-form")).track_focus(this.handle).w(440).py(14).gap(8);
     if (!block) return this.appear.on(shell);
     const { errors, ready } = this.check();
     const last = this.fields.length;
@@ -176,7 +172,7 @@ export default class DactylBlockForm extends View {
           .on_mouse_down("left", (_e, cx) => { if (this.at !== last) { this.focus(last); cx.notify(); } })
           .child(div().text_size(13).text_color(t.foreground).child("Open in"))
           .child(this.segments(t, "bf-place", PLACES, this.place, (v) => { this.place = v; })))))
-      .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.needs ?? t.blocked).child(this.error)))
+      .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
       .child(h_flex().px(18).pt(4).gap(4).justify_end()
         .child(dialogButton(t, "bf-cancel", "Cancel", { key: "Esc" }).on_click(() => this.close()))
         .child(dialogButton(t, "bf-open", "Open", { key: "Enter", strong: true }).opacity(ready && !this.busy ? 1 : 0.4).on_click((_e, cx) => this.open(cx))));

@@ -1,13 +1,14 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, closeOverlay, props, checking } from "herdr";
-import { newField, field } from "./dactyl-field.js";
+import { newField, field, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { aboveBar, workingDots } from "./dactyl-status.js";
 import { rex, servers, loadServers, STATE_WORDS } from "./dactyl-rexhost.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { outlineButton, rowButton } from "./dactyl-button.js";
 import { covers } from "./dactyl-tabs.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
 
@@ -78,11 +79,7 @@ export default class DactylRex extends View {
   }
 
   button(t, id, label, action) {
-    return div().id(id).h(26).px(10).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted)
-      .hover((s) => s.bg(t.raised).text_color(t.foreground))
-      .active((s) => s.opacity(0.8))
-      .on_click((_e, cx) => action(cx))
-      .child(label);
+    return rowButton(t, id, label).on_click((_e, cx) => action(cx));
   }
 
   serverRow(t, s) {
@@ -131,13 +128,12 @@ export default class DactylRex extends View {
     if (known.length) rows.push(...known.map((s) => this.serverRow(t, s)));
     if (known.length && suggested.length) rows.push(div().id("rx-div").h(1).my(8).mx(2).bg(t.border).flex_none());
     if (suggested.length) rows.push(this.label(t, "rx-ssh", "From your ssh config"), ...suggested.map((h) => this.hostRow(t, h)));
-    return covers(this.appear.on(v_flex().id("dactyl-rex"))).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).rounded(12).bg(t.popover ?? t.chrome).border(1).border_color(t.border).overflow_hidden()
+    return covers(this.appear.on(popupCard(t, v_flex().id("dactyl-rex")))).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).overflow_hidden()
       .child(h_flex().id("rx-head").w_full().h(30).px(10).items_center().flex_none()
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Connect to a Rex server")))
-      .child(h_flex().id("rx-add").w_full().gap(6).pb(6).items_center().flex_none()
-        .child(h_flex().flex_1().min_w(0).h(34).px(10).items_center().rounded(8).bg(t.background).border(1).border_color(t.border)
-          .child(field(t, this.input)))
-        .child(this.button(t, "rx-go", "Connect", (cx) => this.connect(this.query, cx))))
+      .child(h_flex().id("rx-add").w_full().px(10).gap(6).pb(6).items_center().flex_none()
+        .child(fieldBox(t, field(t, this.input)).flex_1().min_w(0))
+        .child(outlineButton(t, "rx-go", "Connect", { strong: true }).on_click((_e, cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
       .when(rows.length > 0, (e) => e.child(scrollbar("rx-list", this.elastic.attach(v_flex().id("rx-list").w_full().max_h(fitHeight(440, 90)).overflow_y_scroll()).children(this.elastic.rows(rows)), false, 8)));
   }

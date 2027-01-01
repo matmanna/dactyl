@@ -5,10 +5,11 @@ import { aboveBar } from "./dactyl-status.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { Appear, MENU } from "./dactyl-motion.js";
-import { onPopover } from "./dactyl-look.js";
-import { onTab, ringed, Stops } from "./dactyl-tabs.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { outlineButton, rowButton } from "./dactyl-button.js";
+import { onTab, Stops } from "./dactyl-tabs.js";
 import { openOutside } from "./dactyl-desktop.js";
-import { newField, field } from "./dactyl-field.js";
+import { newField, field, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
 import { ask, transfers, remotePane, wantedPath, nameOf, percent, size, stateLine } from "./dactyl-transfers.js";
@@ -81,13 +82,10 @@ export default class DactylFiles extends View {
     this.elastic.handle.scroll_to_item(this.lines[this.stops.at] ?? 0);
   }
 
-  button(t, id, label, action) {
-    return ringed(div().id(id), this.stop(id, action), t).h(24).px(8).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted)
-      .hover((s) => s.bg(t.raised).text_color(t.foreground))
-      .active((s) => s.opacity(0.8))
+  button(t, id, label, action, { make = rowButton, strong = false } = {}) {
+    return make(t, id, label, { ring: this.stop(id, action), strong })
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
-      .child(label);
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); });
   }
 
   label(t, id, text) {
@@ -96,9 +94,8 @@ export default class DactylFiles extends View {
   }
 
   field(t, id, input, ...buttons) {
-    return h_flex().id(id).w_full().px(10).pb(6).gap(4).items_center().flex_none()
-      .child(h_flex().flex_1().min_w(0).h(30).px(10).items_center().rounded(8).bg(t.background).border(1).border_color(t.border)
-        .child(field(t, input)))
+    return h_flex().id(id).w_full().px(10).pb(6).gap(6).items_center().flex_none()
+      .child(fieldBox(t, field(t, input)).flex_1().min_w(0))
       .children(buttons);
   }
 
@@ -143,9 +140,9 @@ export default class DactylFiles extends View {
     const rows = machine ? [
       this.label(t, "fl-send-label", `Send to this folder on ${machine}`),
       this.field(t, "fl-send", this.to,
-        this.button(t, "fl-files", "Files", () => this.send(false)), this.button(t, "fl-folder", "Folder", () => this.send(true))),
+        this.button(t, "fl-files", "Files", () => this.send(false), { make: outlineButton }), this.button(t, "fl-folder", "Folder", () => this.send(true), { make: outlineButton })),
       this.label(t, "fl-get-label", `Download a file or folder from ${machine}`),
-      (this.stop("fl-path", () => {}), this.field(t, "fl-get", this.path, this.button(t, "fl-go", "Download", (cx) => this.get(cx)))),
+      (this.stop("fl-path", () => {}), this.field(t, "fl-get", this.path, this.button(t, "fl-go", "Download", (cx) => this.get(cx), { make: outlineButton, strong: true }))),
     ] : [div().px(10).py(8).text_size(12).text_color(t.dim).child("The focused pane is on this computer")];
     this.lines = this.ids.map((_id, i) => (i < 2 ? 0 : 2));
     for (const [kind, text] of [["send", (at) => `Sent to ${at}`], ["get", (at) => `Downloaded from ${at}`]]) {
@@ -159,7 +156,7 @@ export default class DactylFiles extends View {
         }
       }
     }
-    return this.appear.on(v_flex().id("dactyl-files")).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).rounded(12).bg(t.popover ?? t.chrome).border(1).border_color(t.border).overflow_hidden()
+    return this.appear.on(popupCard(t, v_flex().id("dactyl-files"))).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).overflow_hidden()
       .child(h_flex().id("fl-head").w_full().h(30).px(10).gap(8).items_center().flex_none()
         .child(div().flex_1().text_size(13).font_semibold().text_color(t.foreground).child("Files"))
         .child(div().flex_none().truncate().max_w(200).text_size(12).text_color(t.muted).child(machine ?? "This computer")))

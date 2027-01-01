@@ -11,7 +11,8 @@ import { LAYOUTS } from "./dactyl-arrange.js";
 import { switchControl } from "./dactyl-switch.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { onPopover, seeThrough } from "./dactyl-look.js";
+import { onPopover, popupCard, seeThrough } from "./dactyl-look.js";
+import { dialogButton, escButton, outlineButton, segment } from "./dactyl-button.js";
 import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme, themePicture } from "./dactyl-own-theme.js";
 import { retryRender } from "./dactyl-retry.js";
 import { wear, storedThemes } from "./dactyl-wear.js";
@@ -573,16 +574,10 @@ export default class DactylSettings extends View {
     if (row.type === "seg") {
       return h_flex().flex_none().flex_wrap().justify_end().gap(2).children(row.options.map((o, i) => {
         const on = same(o.value, row.value);
-        return div().id(`${id}-${i}`).h(28).px(10).flex().items_center().rounded(7).text_size(13)
-          .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
-          .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { if (!on) row.set(cx, o.value); })
-          .child(o.label);
+        return segment(t, `${id}-${i}`, o.label, on).on_click((_e, cx) => { if (!on) row.set(cx, o.value); });
       }));
     }
-    const small = (bid, text, press) => div().id(bid).h(28).min_w(28).px(10).flex().flex_none().items_center().justify_center().rounded(7)
-      .text_size(13).text_color(t.foreground).border(1).border_color(t.border)
-      .hover((s) => s.bg(t.hover)).active((s) => s.opacity(0.8)).on_click(press).child(text);
+    const small = (bid, text, press) => outlineButton(t, bid, text).on_click(press);
     if (row.type === "step") {
       return h_flex().flex_none().gap(4).items_center()
         .child(small(`${id}-less`, "-", (_e, cx) => this.nudge(cx, row, -1)))
@@ -591,9 +586,7 @@ export default class DactylSettings extends View {
     }
     if (row.type === "button") return small(id, row.label, (_e, cx) => row.press(cx));
     if (row.type === "pick") {
-      return div().id(id).h(28).max_w(220).px(10).flex().flex_none().items_center().rounded(7).text_size(13)
-        .text_color(t.foreground).border(1).border_color(t.border).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.openPick(cx, row)).child(div().truncate().child(String(row.shown ?? "")));
+      return outlineButton(t, id, div().min_w(0).truncate().child(String(row.shown ?? ""))).max_w(220).on_click((_e, cx) => this.openPick(cx, row));
     }
     if (row.type === "choice") return div().flex_none().text_size(12).text_color(t.muted).child(row.current ? "Current" : "");
     return div().flex_none().text_size(13).text_color(t.muted).child(row.shown ?? "");
@@ -622,8 +615,7 @@ export default class DactylSettings extends View {
     const choice = row.type === "choice";
     const chosen = this.sel === i;
     // the rule is inside the row, so each setting is one child for scroll_to_item
-    const small = row.aside && div().id(`aside-${row.id}`).h(28).px(10).flex().flex_none().items_center().rounded(7).text_size(13)
-      .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => row.aside.press(cx)).child(row.aside.label);
+    const small = row.aside && dialogButton(t, `aside-${row.id}`, row.aside.label).on_click((_e, cx) => row.aside.press(cx));
     return v_flex().id(`row-${row.id}`).flex_none().w_full().px(12)
       .when(Boolean(row.head), (e) => e.child(div().px(12).pt(i ? 18 : 6).pb(4).text_size(13).font_medium().text_color(t.muted).child(row.head)))
       .when(Boolean(row.about), (e) => e.child(div().px(12).pb(4).text_size(12).text_color(t.muted).child(row.about)))
@@ -680,8 +672,7 @@ export default class DactylSettings extends View {
     const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
       .child(field(t, this.field(), 14))
-      .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).text_size(12).text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
+      .child(escButton(t, "set-close", () => this.dismiss()));
     const nested = Boolean(this.pick ?? this.block);
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
@@ -706,8 +697,7 @@ export default class DactylSettings extends View {
       ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
       : scrollbar("set-nav", v_flex().id("set-nav").size_full().overflow_y_scroll().child(v_flex().w_full().flex_none().p(10).gap(2).children(nav))).flex_none().w(172).h_full().border_r(1).border_color(t.border);
     // the mod covers the window and draws its own card, which shrinks to fit at any size or zoom
-    const card = this.appear.on((this.narrow ? v_flex() : h_flex()).id("set-card")).w(760).h(580).max_w_full().max_h_full().bg(t.popover).rounded(12)
-      .border(1).border_color(t.border).shadow_xl().overflow_hidden()
+    const card = this.appear.on(popupCard(t, (this.narrow ? v_flex() : h_flex()).id("set-card"))).w(760).h(580).max_w_full().max_h_full().overflow_hidden()
       .on_mouse_down_out(() => this.dismiss())
       .on_size_change((size, cx) => {
         this.wide = size.width;

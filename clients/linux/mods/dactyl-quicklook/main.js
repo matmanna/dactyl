@@ -6,7 +6,7 @@ import { Appear } from "./dactyl-motion.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
 import { serverIdOf } from "./dactyl-rexhost.js";
 import { openInBrowser } from "./dactyl-web.js";
 import { openOutside } from "./dactyl-desktop.js";
@@ -131,7 +131,7 @@ export default class DactylQuickLook extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(i === this.at ? t.foreground : t.muted).child(it.label))
       .child(div().text_size(11).text_color(t.dim).child(it.kind)));
     const empty = this.items ? this.problem ?? "No files or links on screen" : "Looking at the screen";
-    return fitDialog(onTab(this.appear.on(h_flex().id("dactyl-quicklook")), (by, cx) => this.move(by, cx)).rounded(12).bg(t.popover).border(1).border_color(t.border).overflow_hidden()
+    return fitDialog(onTab(this.appear.on(popupCard(t, h_flex().id("dactyl-quicklook"))), (by, cx) => this.move(by, cx)).overflow_hidden()
       .track_focus(this.handle)
       .on_key_down((e, cx2) => {
         cx2.stop_propagation();

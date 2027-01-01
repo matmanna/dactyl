@@ -14,6 +14,7 @@ import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { remotePane } from "./dactyl-transfers.js";
+import { popupCard } from "./dactyl-look.js";
 
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
@@ -86,7 +87,7 @@ export default class DactylPaneMenu extends View {
     const list = this.items();
     const on = t.accent_foreground ?? "#FFFFFF";
     const labels = list.map((it) => it.label);
-    const menu = onTab(this.appear.on(v_flex().id("dactyl-pane-menu")), (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; }).track_focus(this.handle).w(220).p(8).rounded(12).bg(t.popover).border(1).border_color(t.border).gap(2)
+    const menu = onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-pane-menu"))), (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; }).track_focus(this.handle).w(220).p(8).gap(2)
       .on_key_down((e, cx) => {
         const to = menuMove(e, labels, this.at);
         if (to !== null) this.at = to;

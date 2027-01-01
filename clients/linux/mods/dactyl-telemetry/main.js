@@ -3,7 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, checking } from "herdr";
 import { DETAILS_URL, readChoice, markAsked, choose, endpoint } from "./dactyl-telemetry.js";
 import { Appear } from "./dactyl-motion.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { Stops, ringed } from "./dactyl-tabs.js";
 
@@ -53,7 +53,7 @@ export default class DactylTelemetry extends View {
     const button = (b, i) => dialogButton(t, `tel-${b.id}`, b.label, { strong: b.share, ring: this.stops.at === i })
       .on_click((_e, cx) => this.pick(b.share, cx));
     const presses = [(cx) => cx.open_url(DETAILS_URL), ...[BUTTONS[1], BUTTONS[0]].map((b) => (cx) => this.pick(b.share, cx))];
-    return this.stops.on(this.appear.on(v_flex().id("dactyl-telemetry")), presses).track_focus(this.handle).w_full().p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
+    return this.stops.on(this.appear.on(popupCard(t, v_flex().id("dactyl-telemetry"))), presses).track_focus(this.handle).w_full().p(16).gap(12).text_size(13)
       .on_key_down((e, cx) => {
         if (this.stops.key(e, cx)) return;
         if (e.key === "left" || e.key === "right") this.stops.step(e.key === "left" ? -1 : 1);

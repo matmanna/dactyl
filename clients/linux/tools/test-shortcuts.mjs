@@ -24,6 +24,7 @@ const copy = (from) => writeFileSync(join(out, from.split("/").pop()), readFileS
 for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-close.js", "shared/dactyl-bar.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-desktop.js", "shared/dactyl-host.js", "shared/dactyl-paths.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "shared/dactyl-tabs.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
   "mods/dactyl-settings/keys-panel.js"]) copy(f);
 copy("mods/dactyl-palette/catalog.js");
+copy("shared/dactyl-button.js");
 const load = (name) => import(join(out, name));
 const { nameFor, LISTED } = await load("keys-names.js");
 const m = await load("keys-model.js");
@@ -175,6 +176,8 @@ eq("a recorded key is saved", [file.global["ctrl-alt-r"], file["mod:editor"]], [
 p.listen(cx, row(p, "Rename pane"), null);
 p.press(cx, "ctrl-shift-t");
 eq("a used key asks first", [p.clash?.title, await saved().then((f) => f.global["ctrl-shift-t"])], ["New tab", "tab.new"]);
+const asked = p.cells({ row: row(p, "Rename pane") }).map((c) => c.type);
+eq("Cancel is first, as in every dialog, and Enter still moves it", [asked, asked[p.cell]], [["keep", "move"], "move"]);
 p.move(cx);
 eq("and moves it when told to", await saved().then((f) => f.global["ctrl-shift-t"]), "pane.rename");
 p.remove(cx, row(p, "Rename pane"), "ctrl-shift-t");
