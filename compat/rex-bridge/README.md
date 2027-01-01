@@ -20,7 +20,7 @@ _a Rex server's sessions in the Dactyl window_
 - each pane shows the program, folder, title, agent status and ports that the server reports
 - changes on either side follow to the other
   - from the server: sessions, windows and splits that are created, closed, renamed, moved or resized
-  - from Dactyl: new tabs and splits (a new shell is moved to the server once nothing runs in it), tab and session names, split sizes, swaps, closing
+  - from Dactyl: new tabs and splits (a new shell is moved to the server once nothing runs in it), tab and session names, split sizes, swaps, closing. tabs into splits, panes into tabs of their own and both to another session of the server, see [moves](#moves)
 - closing a pane ends that terminal in Rex. Dactyl asks first when a program is running in it, as for any other pane; settings > closing changes that
 - disconnecting takes the panes out of the window and ends nothing on the server
 - a dropped connection keeps the pane and its last screen, says so on the bottom row, and retries after 1, 2, 4, 8, 15 and then every 30 seconds. Enter retries now
@@ -82,6 +82,14 @@ a plugin can add a machine (`rex hosts add NAME ssh://HOST`, `hosts.put`) and op
 - `-S` takes a host's name from `dactyl hosts`, `unix:///path/to/server.sock`, `ssh://[user@]host[:port]` or a host name. without it: `$DACTYL_REX_SERVER`, `$REX_SERVER`, then the local socket
 - `--rex PATH` when `rex` is somewhere else on the server
 
+## moves
+
+- `rexmove.py` has the window's moves and their undo, run as `dactyl-rex arrange`. each is one write, so a dropped connection took all of it or nothing, and after a drop the server is asked what it has
+- a window to another session is `session.transfer_window`, a window into a split one `session.move_block` for each of its blocks
+- Rex has no call that gives a block its own window. a new window opens with a stand-in, the block goes beside it, the stand-in closes
+  - the stand-in is a `sleep` of 1 to 5 seconds, so it ends by itself if the connection drops. Dactyl never lists it. an open Rex window shows the new tab, under its final name, for the round trip before the block is in it
+- what a server has no call for is refused before anything changes. `moves` in the status file names what it can do
+
 ## what does not map
 
 | Rex | what the bridge does |
@@ -89,7 +97,7 @@ a plugin can add a machine (`rex hosts add NAME ssh://HOST`, `hosts.put`) and op
 | floating layers | shown beside the tiled panes |
 | zoomed and detached blocks | zoom is not copied |
 | blocks with no terminal (files, onboarding, tunnels) | left out |
-| moving a pane to another tab or session from Dactyl | not carried: it moves back |
+| a session with no windows | not in the sidebar. it comes back to its place with its next window |
 | reordering sessions from Dactyl | not carried |
 | reopening a closed pane from Dactyl | not supported |
 | a name cleared in Dactyl | the Rex name stays |

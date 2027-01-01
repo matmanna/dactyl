@@ -191,10 +191,11 @@ class Pipe:
 # ---- websocket client (RFC 6455), no extensions, over a Pipe
 
 class WS:
+    corked = None
+
     def __init__(self, pipe, path, protocol):
         self.pipe, self.buf, self.closed = pipe, bytearray(), None
         self.op, self.parts = None, bytearray()
-        self.corked = None
         key = base64.b64encode(os.urandom(16)).decode()
         pipe.write(("GET %s HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                     "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n\r\n"
