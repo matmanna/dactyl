@@ -245,13 +245,6 @@ export function typedPort(text) {
   return port >= 1 && port <= 65535 ? port : null;
 }
 
-// args: none. prints the core the app runs: the first in HERDR_CORE_DIRS, else the one on PATH
-export const CORE = `
-IFS=:
-for d in \${HERDR_CORE_DIRS:-}; do for n in herdr-core hc; do [ -x "$d/$n" ] && { echo "$d/$n"; exit 0; }; done; done
-command -v hc || command -v herdr-core
-`;
-
 // args: none. prints what listens on this computer in the columns of ss
 export const TAKEN = `
 [ "$(uname -s)" = Darwin ] || exec ss -ltnH

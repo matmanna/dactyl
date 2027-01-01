@@ -2,7 +2,7 @@
 import { shared, setShared, closeOverlay, checking } from "herdr";
 import { dismissedByThisPress } from "./dactyl-bar.js";
 
-const NAMES = ["dactyl-palette", "dactyl-device-switcher", "dactyl-activity", "dactyl-ports", "dactyl-pane-menu", "dactyl-rex-ask"];
+const NAMES = ["dactyl-palette", "dactyl-device-switcher", "dactyl-activity", "dactyl-ports", "dactyl-pane-menu", "dactyl-rex-ask", "dactyl-files"];
 const key = (name) => `dactyl.popup.${name}`;
 
 export function closePopup(name) {
@@ -10,6 +10,8 @@ export function closePopup(name) {
   if (id) closeOverlay(id);
   return Boolean(id);
 }
+
+export const popupIsOpen = () => NAMES.some((name) => shared(key(name))?.id);
 
 export function popupOpened(name, id, of) {
   if (checking()) return;
