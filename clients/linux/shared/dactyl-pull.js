@@ -1,8 +1,8 @@
 // a tab pulled from its list over the panes, and a pane pulled back to the tabs
-import { spaces, panes, focused, layout, settings, openOverlay, shared, setShared, terminals, theme } from "herdr";
+import { spaces, panes, machines, focused, layout, settings, openOverlay, shared, setShared, terminals, theme } from "herdr";
 import { areaOf, frameOf, layersOf } from "./dactyl-layers.js";
 import { FLOATS, floatKey } from "./dactyl-float.js";
-import { serverIdOf } from "./dactyl-rexhost.js";
+import { serverIdOf, serverOf } from "./dactyl-rexhost.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { SLOP, gapAt } from "./dactyl-tabdrag.js";
@@ -107,14 +107,31 @@ export function floating(at, tab, places = {}) {
 // the tab a pane had before it was pulled into a split: { name, beside, ... }
 export function wasTab(terminal) {
   try {
-    return JSON.parse(terminals().find((x) => x.address === terminal).labels["dactyl.was_tab"]);
+    const { address, labels } = terminals().find((x) => x.address === terminal);
+    const was = JSON.parse(labels["dactyl.was_tab"]);
+    // another machine writes its own addresses
+    const on = address.slice(0, address.lastIndexOf("/") + 1);
+    return on && was.beside ? { ...was, beside: on + was.beside } : was;
   } catch {
     return {};
   }
 }
 
 export const homeOf = (tab) => spaces().find((s) => s.tabs.some((t) => t.id === tab));
-export const away = (space) => Boolean(space?.machine || serverIdOf(space));
+
+// what runs a session's programs: "" here, a machine's name, or rex: and a server's id
+export const serverOn = (space) => (serverIdOf(space) ? `rex:${serverIdOf(space)}` : space?.machine || "");
+
+const LACKS = { session: "This Rex server cannot move tabs between sessions", split: "This Rex server cannot move panes" };
+
+// why nothing in a session can be moved now, or null. need is "split" or "session"
+export function whyNotServer(space, need) {
+  const rex = serverOf(space);
+  if (rex && rex.state !== "connected") return `${rex.name} is not connected`;
+  if (rex) return rex.moves && !rex.moves.includes(need) ? LACKS[need] : null;
+  return space?.machine && machines().some((m) => m.name === space.machine && m.layout === "unavailable") ? `${space.machine} is not connected` : null;
+}
+
 const zoomedIn = (tab) => panes().some((p) => p.tab === tab && p.zoomed);
 
 // why a tab cannot go beside the panes of another one, or null
@@ -122,8 +139,9 @@ export function whyNotSplit(tab, beside) {
   const home = homeOf(tab);
   const there = homeOf(beside);
   if (!home || !there) return "That tab is closed";
-  if (away(home) || away(there)) return "Splits like this work on this computer only";
   if (home.id !== there.id) return "A tab stays in its own session";
+  const why = whyNotServer(home, "split");
+  if (why) return why;
   if (zoomedIn(beside)) return "Unzoom the pane first";
   if (![tab, beside].every((id) => panes().some((p) => p.tab === id && p.terminal))) return "Only tabs with a terminal can share a split";
   return null;
@@ -170,7 +188,8 @@ export function aimBar(tabs, widths, offset, e) {
 export function whyNotTab(pane) {
   const p = panes().find((x) => x.pane === pane);
   if (!p?.terminal) return "Only a terminal can have a tab of its own";
-  if (away(homeOf(p.tab))) return "This works on this computer only";
+  const why = whyNotServer(homeOf(p.tab), "split");
+  if (why) return why;
   if (p.zoomed || zoomedIn(p.tab)) return "Unzoom the pane first";
   if (panes().filter((x) => x.tab === p.tab).length < 2) return "This pane already has its own tab";
   return null;

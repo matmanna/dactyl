@@ -434,6 +434,8 @@ def main(rx, args):
         return 0
     except Refused as e:
         raise rx.Fail(str(e))
+    except OSError:
+        raise rx.Fail("the connection was lost before anything changed")
     except Unsure as e:
         sys.stderr.write("dactyl-rex: %s\n" % e)
         return 4

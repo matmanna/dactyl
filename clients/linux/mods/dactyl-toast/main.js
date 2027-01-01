@@ -3,7 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextCommand, spaces, panes, agents, shared } from "herdr";
 import { reportOf, lineOf, stateOf, deckMark } from "./dactyl-status.js";
 import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.js";
-import { noticeOf, kindOf, wanted } from "./dactyl-notice.js";
+import { noticeOf, kindOf, wanted, MOVING } from "./dactyl-notice.js";
 import { keepMissed, noDesktop } from "./dactyl-missed.js";
 import { onPopover } from "./dactyl-look.js";
 import { WELCOME } from "./dactyl-welcome.js";
@@ -70,6 +70,10 @@ export default class DactylToast extends View {
       });
       return;
     }
+    if (p.action?.name?.startsWith(MOVING)) {
+      closeOverlay(p.overlay);
+      return;
+    }
     if (noDesktop()) {
       if (wanted(shared("dactyl.notify"), kind, false)) keepMissed(p);
       closeOverlay(p.overlay);
@@ -87,7 +91,8 @@ export default class DactylToast extends View {
     // once, and not in init: agents() does not list them yet there
     if (this.agent === undefined) this.agent = agentOf(p);
     const note = noticeOf(p, this.agent);
-    if (note.act && p.action.name.endsWith(`:${shared("dactyl.move.undone")}`)) {
+    const moving = p.action?.name?.startsWith(MOVING) && p.action.name.slice(MOVING.length);
+    if ((note.act && p.action.name.endsWith(`:${shared("dactyl.move.undone")}`)) || (moving && shared("dactyl.move.waited")?.includes(Number(moving)))) {
       cx.timer.after(0, () => closeOverlay(p.overlay));
       return div();
     }

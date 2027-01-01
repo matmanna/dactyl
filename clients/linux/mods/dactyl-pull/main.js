@@ -1,10 +1,11 @@
 // over the whole window while a tab or a pane is pulled out of its place
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { props, theme, run, spaces, panes, closeOverlay, checking, appHome, readTextFile, layoutOptions, shared, home } from "herdr";
-import { room, boxesOf, aimAt, halfOf, closedUp, wasTab, inside, floating, holdPane, heldPane, placeBack, nameOf, homeOf, escaped, still } from "./dactyl-pull.js";
+import { props, theme, run, spaces, panes, closeOverlay, checking, appHome, readTextFile, layoutOptions, shared, home, notify } from "herdr";
+import { room, boxesOf, aimAt, halfOf, closedUp, wasTab, inside, floating, holdPane, heldPane, placeBack, nameOf, homeOf, serverOn, escaped, still } from "./dactyl-pull.js";
 import { pictureOf, treeOf, seenIn } from "./dactyl-picture.js";
 import { move } from "./dactyl-moves.js";
+import { nameOn } from "./dactyl-movejob.js";
 import { heldInto, holdInto, dropInto, whyNotInto } from "./dactyl-into.js";
 import { onPopover } from "./dactyl-look.js";
 import { paneLabel, tilde } from "./dactyl-bar.js";
@@ -19,6 +20,9 @@ const MS = 180;
 // the terminals draw themselves in their new size before the picture goes
 const SETTLE = 140;
 const LONGEST = 4000;
+// another server can take long, and then a notice tells of it instead
+const ELSEWHERE = 500;
+const NO_ANSWER = 1500;
 const OTHER = { left: "right", right: "left", up: "down", down: "up" };
 
 const glide = (el) => ["left", "top", "width", "height"].reduce((e, side) => e.transition(side, { duration: MS, easing: "ease-out" }), el);
@@ -185,6 +189,11 @@ export default class DactylPull extends View {
     const to = this.target();
     if (this.loading && !to.list) {
       this.late = true;
+      if (serverOn(homeOf(this.shown))) cx.timer.after(NO_ANSWER, () => {
+        if (!this.loading || this.phase !== "drag") return;
+        this.end();
+        notify({ title: this.tab ? "Tab not moved" : "Pane not moved", body: `${nameOn(serverOn(homeOf(this.shown)))} does not answer`, level: "warning", timeout: 4000 });
+      });
       return;
     }
     const into = to.into && dropInto();
@@ -203,7 +212,7 @@ export default class DactylPull extends View {
       this.fixed = to;
       this.since = Date.now();
       this.free(to.swap ? this.pane : this.back);
-      cx.timer.after(LONGEST, () => this.close());
+      cx.timer.after(serverOn(homeOf(this.shown)) ? ELSEWHERE : LONGEST, () => this.close());
       cx.notify();
     } else this.end();
     move(job);

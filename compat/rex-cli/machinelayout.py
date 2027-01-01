@@ -38,7 +38,12 @@ class There:
             params["terminal"] = f"{self.name}/{params['terminal']}"
         if method == "doc.set":
             return self.write(params)
-        got = self.core.call(method, params, **how)
+        try:
+            got = self.core.call(method, params, **how)
+        except self.main.Fail as e:
+            if getattr(e, "kind", "") == "needs_update":
+                raise self.main.Fail(self.main.FAILED, f"rex: {self.name} needs a newer Dactyl for this")
+            raise
         if method == "terminal.list":
             got = dict(got, terminals=[dict(t, address=t["address"].removeprefix(self.name + "/")) for t in got.get("terminals") or []])
         return got

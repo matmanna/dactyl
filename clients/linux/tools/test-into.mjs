@@ -26,7 +26,7 @@ globalThis.H = {
   run: (...a) => app.ran.push(a), openOverlay: (o) => { app.open.push(o); return "o1"; }, closeOverlay: (id) => app.closed.push(id), notify: (n) => app.notes.push(n),
   readTextFile: async (path) => app.files[path] ?? null, writeTextFile: async (path, text) => { app.files[path] = text; },
   exec: async (cmd, args) => { if (cmd === "sh" && args[1].includes("mktemp")) return { code: 0, stdout: "/run/x\n", stderr: "" }; if (cmd === "rm") return { code: 0, stdout: "" }; app.calls.push(args); return app.answer(args); },
-  layoutOptions: () => ({ reduce_motion: "on", bar_tabs: "always" }), keys: () => [], layouts: () => [], commands: () => [], telemetry: () => null, themes: () => [], agents: () => [], machines: () => [],
+  layoutOptions: () => ({ reduce_motion: "on", bar_tabs: "always" }), keys: () => [], layouts: () => [], commands: () => [], telemetry: () => null, themes: () => [], agents: () => [], machines: () => app.machines ?? [],
   window: () => ({ visible: true, active: true, platform: "linux" }), updates: () => null, nextCommand: () => new Promise(() => {}), fetch: async () => null, setWindowTitle() {},
 };
 const load = fakeHost({ "pull.js": "mods/dactyl-pull/main.js", "screen.js": "mods/dactyl-pull/screen.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js", "names.js": "mods/dactyl-topbar/names.js", "topbar.js": "mods/dactyl-topbar/main.js", "palette.js": "mods/dactyl-palette/main.js", "catalog.js": "mods/dactyl-palette/catalog.js" });
@@ -36,17 +36,26 @@ const { Moves } = await load("dactyl-moves.js");
 const ev = (x, y, button = "left") => ({ position: { x, y }, pressed_button: button });
 const later = [];
 const cx = { bind_keys() {}, new: (View, props) => ({ View, props }), focus_handle: () => ({ focus() { app.ran.push(["sidebar.keys"]); } }), notify() {}, spawn() {}, sleep: async () => {}, timer: { after: (_ms, f) => later.push(f), every() {} }, stop_propagation() {} };
-const live = { ...cx, spawn: (f) => f(live) };
+const live = { ...cx, spawn: (f) => f(live), sleep: (ms) => new Promise((done) => setTimeout(done, ms >= 500 ? 20 : 0)) };
 const jobs = () => app.ran.filter(([c]) => c.startsWith("dactyl-topbar.move_go:")).map(([c]) => JSON.parse(c.slice(22)));
 
 eq("a tab can go into another session here", whyNotInto({ tab: "b" }, "o"), null);
 eq("so can a pane of a split, and one alone in its tab", [whyNotInto({ pane: "p9" }, "o"), whyNotInto({ pane: "p2" }, "o")], [null, null]);
 const MACHINES = "Programs cannot move between machines", REX = "Programs cannot move between Rex and Dactyl";
-const NOT_YET = "This does not work on another machine yet", REX_YET = "This does not work in Rex sessions yet";
+const mini = (more) => { app.shared["dactyl.rex.servers"] = [{ id: "01234567", name: "mini", state: "connected", moves: ["session", "split"], ...more }]; };
+mini();
 app.spaces.push({ id: "far2", name: "far too", machine: "studio", tabs: [tab("f2")] }, { id: "rx01234567-2", name: "rex too", tabs: [tab("r2")] }, { id: "rx89abcdef-1", name: "other rex", tabs: [tab("r3")] });
 eq("programs stay on their machine and their server", [["b", "far"], ["f", "o"], ["f", "rx01234567-1"], ["r", "far"], ["b", "rx01234567-1"], ["r", "o"], ["r", "rx89abcdef-1"]].map(([t, to]) => whyNotInto({ tab: t }, to)), [MACHINES, MACHINES, MACHINES, MACHINES, REX, REX, "Programs cannot move between Rex servers"]);
-eq("between two sessions of one other place it is only missing", [whyNotInto({ tab: "f" }, "far2"), whyNotInto({ tab: "r" }, "rx01234567-2")], [NOT_YET, REX_YET]);
-eq("and that is what the menu command says there", [whyNowhere({ tab: "f" }), whyNowhere({ tab: "r" })], [NOT_YET, REX_YET]);
+eq("between two sessions of one other place they can", [whyNotInto({ tab: "f" }, "far2"), whyNotInto({ tab: "r" }, "rx01234567-2"), takers({ tab: "f" }).map((s) => s.id), takers({ tab: "r" }).map((s) => s.id)], [null, null, ["far2"], ["rx01234567-2"]]);
+app.machines = [{ name: "studio", layout: "unavailable" }];
+mini({ moves: ["split"] });
+const LACKS = "This Rex server cannot move tabs between sessions";
+eq("not without a connection or a fitting command", [whyNotInto({ tab: "f" }, "far2"), whyNotInto({ tab: "r" }, "rx01234567-2")], ["studio is not connected", LACKS]);
+eq("and that is what the menu command says there", [whyNowhere({ tab: "f" }), whyNowhere({ tab: "r" })], ["studio is not connected", LACKS]);
+mini({ state: "reconnecting" });
+eq("a lost rex server is named", whyNotInto({ tab: "r" }, "rx01234567-2"), "mini is not connected");
+check("every reason fits a notice", ["studio is not connected", LACKS, MACHINES, REX, "Programs cannot move between Rex servers"].every((x) => x.length < 60));
+app.machines = [];
 reset();
 eq("what has closed is told", [whyNotInto({ tab: "gone" }, "o"), whyNotInto({ pane: "gone" }, "o"), whyNotInto({ tab: "b" }, "gone")], ["That tab is closed", "That pane is closed", "That session is closed"]);
 check("a page of the window stays", /terminal/.test(whyNotInto({ tab: "page" }, "o")));
